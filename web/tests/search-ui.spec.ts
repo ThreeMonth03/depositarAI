@@ -695,7 +695,7 @@ test("a search after an omitted condition and its retry request ten results", as
   });
   await page.goto("/");
   await expect(page.getByLabel("結果數")).toHaveCount(0);
-  await search(page, "只要附近的資料");
+  await search(page, "附近的海岸侵蝕資料");
   await expect(page.locator(".results .result-notices")).toContainText(
     "未套用的條件：附近",
   );
@@ -707,7 +707,7 @@ test("a search after an omitted condition and its retry request ten results", as
   const alert = page.getByRole("alert");
   await expect(alert).toContainText("搜尋服務維護中，請稍後再試。");
   expect(turns).toEqual([
-    { query: "只要附近的資料", top_k: 10 },
+    { query: "附近的海岸侵蝕資料", top_k: 10 },
     { query: "颱風路徑", top_k: 10 },
   ]);
 

@@ -12,8 +12,6 @@ from urllib.parse import urlsplit
 import httpx
 
 from search.api.conversation.public_replies import (
-    CLARIFICATION_CAPABILITY,
-    CLARIFICATION_HEADER,
     OverviewResponse,
 )
 from search.api.conversation.turn_replies import (
@@ -292,7 +290,6 @@ class Upstream:
     ):
         """Run one turn with any opaque keys set by the website."""
         keys = {
-            CLARIFICATION_HEADER: CLARIFICATION_CAPABILITY,
             OVERVIEW_PUBLISHER_HEADER: "1",
             CLIENT_HEADER: client,
             NETWORK_HEADER: network,

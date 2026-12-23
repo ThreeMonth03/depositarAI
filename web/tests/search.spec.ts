@@ -216,46 +216,6 @@ test("shows cleared conditions and removes their chips from the new result", asy
   await expect(applied(page)).toHaveCount(0);
 });
 
-test("shows a direction notice with broad research results", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await ask(page, "我在研究港口照度，先幫我想想可以找哪一類資料");
-  const result = latest(page);
-  const notice = result.getByText(
-    "先搜尋你的研究主題。你可以再指定想深入的方向。",
-  );
-  await expect(notice).toHaveClass("turn-notice");
-  await expect(notice).toBeVisible();
-  await expect(result.locator(".result-card").first()).toBeVisible();
-});
-
-test("selects a displayed research direction by ordinal and narrows its format", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await ask(page, "先問我港口運輸要查哪一類資料");
-  await expect(
-    page.getByText("要先查哪一項？請選擇「漁港船舶登記」、「碼頭裝卸紀錄」。", {
-      exact: true,
-    }),
-  ).toBeVisible();
-  const chosen = page.waitForResponse(
-    (response) =>
-      response.url().endsWith("/api/turn") &&
-      response.request().method() === "POST",
-  );
-  await ask(page, "第 2 個");
-  const { result } = await (await chosen).json();
-  expect(result.status).toBe("ok");
-  expect(result.state.topic).toBe("碼頭裝卸紀錄");
-  await expect(latest(page).locator(".result-card").first()).toBeVisible();
-  await ask(page, "只要 CSV");
-  await expect(
-    applied(page).filter({ hasText: listsFormat("CSV") }),
-  ).toBeVisible();
-});
-
 test("labels an unsupported condition while keeping time and format", async ({
   page,
 }) => {
@@ -546,8 +506,8 @@ test("mobile layout, rejection and an omitted geographic condition", async ({
     "請描述你想找的公開資料集",
   );
   await expect(page.locator(".result-card")).toHaveCount(0);
-  await ask(page, "只要附近的資料");
-  await expect(caption(page)).toContainText("附近或距離篩選");
+  await ask(page, "附近的海岸侵蝕資料");
+  await expect(caption(page)).toHaveText("未套用：附近");
   await expect(latest(page).locator(".result-card").first()).toBeVisible();
   await page.screenshot({ path: "test-results/mobile.png", fullPage: true });
   expect(
@@ -564,7 +524,7 @@ test("a place and distance search displays an unapplied condition", async ({
   await ask(page, "找澎湖方圓六公里的古蹟資料");
   await expect(latest(page).locator(".result-card").first()).toBeVisible();
   await expect(latest(page).locator(".search-topic")).toContainText("澎湖");
-  await expect(latest(page).getByText("未套用：附近或距離篩選")).toBeVisible();
+  await expect(caption(page)).toHaveText("未套用：方圓六公里");
 });
 
 test("first-turn update date and numeric questions search with notices", async ({
@@ -573,7 +533,7 @@ test("first-turn update date and numeric questions search with notices", async (
   await page.goto("/");
   await ask(page, "找 2024 年最後更新的水質資料");
   await expect(latest(page).locator(".result-card").first()).toBeVisible();
-  await expect(caption(page)).toContainText("資料最後更新日期");
+  await expect(caption(page)).toHaveText("未套用：2024 年");
   await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(0);
   await page.getByRole("button", { name: "新搜尋" }).click();
 
@@ -652,10 +612,10 @@ test("waived time and a dismissible place exclusion explain the search", async (
   await page.goto("/");
   await ask(page, "找最近的氣候資料");
   await expect(latest(page).locator(".result-card").first()).toBeVisible();
-  await expect(latest(page).getByText(/未套用的搜尋期間：最近/)).toBeVisible();
+  await expect(caption(page)).toHaveText("未套用：最近");
   await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(0);
   await ask(page, "改成最近");
-  await expect(latest(page).getByText(/未套用的搜尋期間：最近/)).toBeVisible();
+  await expect(caption(page)).toHaveText("未套用：最近");
   await ask(page, "隨便，最新的就好");
   await expect(
     page.locator(".assistant").last().locator(".turn-notice"),
@@ -722,7 +682,7 @@ test("lunar searches explain unapplied dates; Gregorian correction remains searc
     applied(page).filter({ hasText: overlap("2022 年 2 月 1 日") }),
   ).toHaveCount(1);
   await ask(page, "改成民國111年2月29日");
-  await expect(latest(page).getByText(/日期無效，未套用/)).toBeVisible();
+  await expect(caption(page)).toHaveText("未套用：民國111年2月29日");
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(1);
   await expect(
@@ -756,9 +716,7 @@ test("lunar range replaces old year, retains format and warning across turns; su
   await expect(conditions(page)).toContainText("農曆日期只作文字搜尋");
   await expect(page.getByRole("alert")).toHaveCount(0);
   await ask(page, "只要 CSV");
-  await expect(page.locator(".results").last()).toContainText(
-    "未套用農曆日期篩選",
-  );
+  await expect(caption(page)).toHaveText("未套用：農曆日期");
   await expect(applied(page).filter({ hasText: /資料涵蓋與/ })).toHaveCount(0);
   await ask(page, "改成2024年");
   await expect(applied(page).filter({ hasText: /資料涵蓋/ })).toHaveCount(1);

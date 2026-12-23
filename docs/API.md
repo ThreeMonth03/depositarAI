@@ -67,7 +67,7 @@ session sidecars carrying `place_source`, losing their saved area and extended
 conditions.
 
 The integer `conversation_contract_version` in `/v1/version` is currently
-`20` and identifies the current `TurnRequest` and `TurnResponse`. Version 11
+`22` and identifies the current `TurnRequest` and `TurnResponse`. Version 11
 added `degraded`. Version 12 added `source` to card `temporal_coverage`.
 Format, publisher, data type, and language use the `{mode, include, exclude}`
 groups below. Dataset cards must include `temporal_coverage`,
@@ -80,10 +80,8 @@ inferred value, the card uses `inferred_language` (`zho` or `eng`) and the
 website adds “推測：” (Inferred). When language is unknown, both fields are
 omitted.
 
-A BFF using contract 18 can preserve the user's original answer as
-`submitted_query` when it resolves a choice. Degraded search uses that
-original text. On success, it commits a new search state with empty
-conditions.
+Since contract 18, a degraded search uses the original text. On success, it
+commits a new search state with empty conditions.
 
 Contract 19 adds optional `state.place_source` for map and typed areas.
 Contract 20 adds the `conflicting_format` and `conflicting_extension` notice
@@ -91,6 +89,9 @@ label categories.
 Contract 21 lets the website ask the API for each card's publisher ID, which it
 uses to limit how many sources one publisher gives an AI overview. The ID never
 reaches the browser.
+Contract 22 removes the pending question, the displayed choices, and the
+paired period and format searches. The API reads every turn from its own text,
+the committed state, and the displayed datasets.
 
 The `/v1/turn` response size limit starts at 1 MiB, with an extra allowance
 for the UTF-8 JSON bytes of the cards' `language` fields. Search results
@@ -113,22 +114,6 @@ wire change must update this version, the BFF image label
 Version checks read diagnostics only. Verify live search and follow-ups
 separately.
 
-A newer BFF requests optional `plan.clarification` with
-`X-Depositar-Clarification: 1`. If the header is absent or the API is older,
-the response uses the base v14 fields. The BFF stores validated clarification
-choices to resolve the next reply by name or position. It checks the saved
-order and converts an answer to an ordinal only when it can recover the
-choice from the original wording. It sends both the ordinal and original
-text to the API.
-
-Planning can resume for simple choices between two topics, format choices
-with an explicit topic, and format replacements for an existing topic.
-The API plans with the topic in the original wording and the chosen
-condition, then checks the applied result before retrieval. Other explicit
-answers go to the planner with their original text and pending question.
-If an ordinal cannot be resolved, the service asks the user to restate the
-condition. Older APIs also ask for a restatement when they receive an ordinal.
-
 ## Turn request
 
 In the following example, the query means “River water quality observations,
@@ -138,7 +123,6 @@ CSV only.”
 {
   "query": "河川水質觀測資料，只要 CSV",
   "state": {"topic": "", "time": null, "formats": null, "unapplied_time": null},
-  "pending": null,
   "context": {"reference_time": "2026-10-16T08:00:00+00:00", "timezone": "Asia/Taipei"},
   "top_k": 5
 }
@@ -148,7 +132,6 @@ CSV only.”
 |---|---|
 | `query` | Required. One question of 1–512 characters, subject to control character and query validation. |
 | `state` | Structured conditions returned by the previous turn. Omit on the first turn. |
-| `pending` | Previous input awaiting clarification, up to 512 characters, or null. The trusted backend stores it. |
 | `context` | Offset-aware RFC3339 time and an IANA time zone for this turn. Relative dates require a trusted reference time. |
 | `top_k` | Maximum cards to return, as an integer from 1 to 20. Defaults to 5. |
 
@@ -260,9 +243,8 @@ presence nor absence can be confirmed. See
 with format and time conditions using AND. Cards list `extensions` separately
 in `condition_parts`.
 
-The model can copy extensions only from the current or pending input.
-Use a leading dot, as in `.abc123`, or a list of bare extensions immediately
-after a word such as “副檔名” (file extension) or “extension”. Only whitespace,
+The API reads extensions only from the current input. Use a leading dot, as
+in `.abc123`, or a list of bare extensions immediately after a word such as “副檔名” (file extension) or “extension”. Only whitespace,
 colons, equals signs, and these words may appear before the first value:
 “是” (is), “為” (is), “不是” (is not), “要” (include), “不要” (exclude),
 “只要” (only), or “is”. Separate multiple values by commas, ideographic
@@ -322,12 +304,10 @@ lower-ranked cards. Older saved responses can omit this field.
 
 The website sends `condition_tools` in live and recovered search replies with
 condition IDs for the current turn, selectable formats, per-group format
-and catalog field value limits, available years, and per-group search
-`choices` with each `id` and `label`. The browser uses `POST /api/turn` with
-the current `version` and one `edit`. Remove with
+and catalog field value limits, and available years. The browser uses
+`POST /api/turn` with the current `version` and one `edit`. Remove with
 `{"op":"remove","id":"…"}`, update with `{"op":"update","id":"…","value":{…}}`,
-or add with `{"op":"add","value":{…}}`. For a per-group search, use
-`{"op":"choose","id":"…"}` to apply that choice's time and format together.
+or add with `{"op":"add","value":{…}}`.
 “載入更多結果” (Load more results) uses `{"op":"repeat"}` and outer
 `top_k: 20`. It reuses the committed search text and all conditions, skips
 the planning model, and counts toward the search quota.
@@ -342,7 +322,7 @@ condition IDs if committed. If confirmed uncommitted, the client can
 resubmit the original attempt.
 
 - Time uses `group: "time"` and the fields `start_year` and `end_year`.
-  Years are integers from 1900 to 2100. One endpoint may be `null`. When set,
+  Years are integers from 1700 to 2100. One endpoint may be `null`. When set,
   the start and end use January 1 and December 31 of their respective years.
   An edit modifies the existing time condition if present.
 - Formats use `group: "formats_include"` or `"formats_exclude"` and
@@ -360,9 +340,7 @@ resubmit the original attempt.
 
 The trusted BFF sends `edit`, `state`, `context`, and `top_k` to
 `POST /v1/turn`. For removal, it resolves the ID to a server-side `group`.
-For updates to an ID-checked group, it sends only the values. For a per-group
-search, the BFF looks up the turn's `choice` and sends the validated
-`{time, format}`.
+For updates to an ID-checked group, it sends only the values.
 
 The API revalidates and applies the typed edit directly. Edits use the same
 queue, quota, and retry rules as search and commit state only after
@@ -382,17 +360,18 @@ Responses include `status`, `message`, `state`, `reason`, `revision`,
 Pass `state` back as the conditions for the next turn.
 
 The server produces up to four `notices` using standard names for dates and
-formats. Display them verbatim above the results. Explicit format values
-that were skipped appear individually under “未套用的條件” (Unapplied conditions).
-The API checks planned date boundaries and format values against the current
-text and committed conditions. Accepted format wording includes “逗號分隔”
+formats. Display them verbatim above the results. Conditions that were
+skipped appear individually under “未套用的條件” (Unapplied conditions).
+A program reads every date, format and place from the message. The planner
+only chooses what each of them does, so no condition can have a value that
+the message does not contain. Accepted format wording includes “逗號分隔”
 (comma separated) and `comma-separated values` for CSV, and “Excel 格式”
-(Excel format) for XLSX.
+(Excel format) for XLSX. The
+[planning guide](development/CONVERSATION_PLANNING.md) describes the steps.
 
-Before retrieval, the API checks the period against the original text.
 Reversed endpoints are reordered and the corrected period is shown.
-Invalid dates and periods that cannot be verified are skipped. Other
-confirmed conditions still apply.
+Invalid dates and periods that cannot be read are skipped with a notice.
+Other confirmed conditions still apply.
 
 A new session can browse by format, date, or area alone, for example `pdf`,
 `2020年` (year 2020), or “臺南” (Tainan). In these responses `state.topic` is
@@ -410,83 +389,43 @@ calendar. For an explicit month and year, including `YYYY/MM` or
 month-first forms, submit both endpoints as `YYYY-MM` and use the first and
 last day of that month for retrieval.
 
-If the planner proposes a Gregorian interval for an explicit lunar date,
-the API keeps the lunar date or full lunar range as retrieval text. If it
-cannot extract a date within the length limit, it retrieves using the
-full current input. Both cases show “未套用農曆日期篩選” (Lunar date filter
-not applied).
+An explicit lunar date or range stays in the search as retrieval text and
+shows “未套用農曆日期篩選” (Lunar date filter not applied).
 
-`refine` starts from the committed conditions and can correct the topic
-of the same search. `new_search` starts with empty conditions and can carry
-over conditions explicitly requested in the current turn. The planner
-retains a condition if it restates it unchanged. Format edits are checked
-for values, inclusion or exclusion direction, and group mode. Formats and
-extensions have separate inclusion and exclusion groups that can each be
-kept, cleared, or replaced. Exclusion wording can precede or follow the
-value, as in “不要 CSV 格式” (exclude CSV format) and “CSV 格式的不要” (leave
-out CSV-formatted results).
+`refine` starts from the committed conditions and can correct the topic of
+the same search. `new_search` starts with empty conditions, apart from those
+that the message keeps and an area drawn on the map. A message that has only
+conditions, such as “2016 年呢” (what about 2016?), always refines the search
+in force. Formats and extensions have separate inclusion and exclusion
+groups. Exclusion wording can precede or follow the value, as in “不要 CSV
+格式” (exclude CSV format) and “CSV 格式的不要” (leave out CSV-formatted
+results).
 
-A clarification appears only when a non-search request lacks a necessary
-object or the user explicitly asks to choose before searching. Choices
-must be grounded in the original wording. Pending clarification input
-saved by older versions can still be used. Convert relative dates using
-the current turn's reference clock and skip periods that cannot be resolved.
+The API asks a question only when the message, the committed search, and the
+displayed datasets do not say what data the user wants, or which displayed
+dataset a question is about. It never offers numbered answers to choose from.
+Relative dates use the current turn's reference clock and local time zone.
 
 Questions about numbers, comparisons, or calculations search for the data
 topic and show “這裡不直接回答數值或比較；以下是可能含有相關數據的資料集。”
 (This service does not directly answer numeric or comparison questions.
-These datasets may contain relevant data.) Free-text requests for dataset
-language, such as “英文資料集” (English-language datasets), and location
-exclusions, such as “除了台北市以外” (except Taipei City) or “不是台北的”
-(excluding Taipei), are unapplied conditions. Search for the remaining topic
-and supported conditions, and list the language or excluded place under
-“未套用的條件” (Unapplied conditions). Excluded places and
-language-only words are removed from `state.topic`. If no topic remains,
-return `missing_topic`. If the planner asks for clarification due to an
-unsupported condition, the API may omit a separate location exclusion
-clause and retry once within the turn deadline. For example, it can omit
-the parenthetical part of “空氣品質資料（不含台北）” (air quality data excluding
-Taipei). Parentheses must balance, and the content must match a location
-exclusion in the vocabulary. Text inside book-title marks or paired quotes
-is ineligible for this retry.
+These datasets may contain relevant data.) “英文資料集” (English-language
+datasets) sets the dataset language. A search cannot exclude a location. For
+“除了台北市以外” (except Taipei City) or “不是台北的” (not in Taipei), the
+API searches for the rest and names the place under “未套用的條件” (Unapplied
+conditions). If no topic and no condition remains, it returns
+`missing_topic`.
 
-After planning the topic, the API can add short noun phrases explicitly
-joined with “和” (and), “與” (and), “及” (and), “以及” (as well as), or an
-ideographic comma. For example, if “找河川水質與地下水水質資料” (find river and
-groundwater quality data) yields only “河川水質” (river water quality), it
-can add “地下水水質” (groundwater quality). Each missing phrase must come
-from the same topic clause, contain up to five Han characters, and contain
-no place name, condition, or request wording. If any missing phrase fails
-these rules, or the expanded plan fails contract validation, use the original
-plan and condition handling. Expansion changes the retrieval topic only.
-Time, formats, and unapplied conditions still depend on the original
-wording and plan.
+The topic uses the words of the message. If the planner returns only
+“河川水質” (river water quality) for “找河川水質與地下水水質資料” (find river
+and groundwater quality data), the API adds the other part, which must stand
+beside it and be joined by a word such as “和”, “與”, “及”, “or” or “and”.
 
-For a new search such as “A 跟 B 的關係” (the relationship between A and B),
-keep both topics and the study area in the plan. If the text then specifies
-what data to find in this turn, search within that scope. Additional time
-and format conditions apply to the turn's topic. If the planner omits a
-topic, it can retry once within the turn deadline and keep the original
-plan's time and formats. If the topic is still incomplete, the API applies
-the short-phrase rules above and updates the topic label to match the
-expanded search. Other missing parts appear under “未套用的條件” (Unapplied
-conditions). The server resolves relative periods from the local date in
-the reference time zone. The plan only needs that date.
-
-A separate time clause like “不要 2020 年以前的” (exclude anything before
-2020) sets the start date. In a follow-up, intersect that period with the
-existing one. If they do not overlap, keep the existing period and show a
-notice. An explicit “時間不限” (no time limit) at the end of the sentence
-clears the time restriction. “不是” (is not) and “不在” (outside) count as
-exclusions only when a place name immediately follows and is followed by
-“的” (a modifier ending) or the end of the sentence. For example,
-“不是台北市政府發布的” (not published by the Taipei City Government) fails
-that rule. An optional preference such as “最好有測站經緯度” (prefer station
-coordinates) produces “未套用偏好條件…” (Preference not applied…). Omit that
-notice if the same clause names a format, extension, or time, as it may
-be an applied condition. These checks use fixed wording rules and perform
-no geographic resolution. The same notices cover era conversion and lunar
-text.
+“時間不限” (no time limit) clears the time restriction. An optional
+preference such as “最好有測站經緯度” (prefer station coordinates) produces
+“未套用偏好條件…” (Preference not applied…). An exclusion of dates, such as
+“不要 2020 年以前的” (nothing from before 2020), is not applied and shows a
+notice. When it names exactly the period in force, that period also ends.
 
 In text search, use `county:` plus an administrative code for an explicit
 area filter. Five digits identify a county or city. Eight digits identify a
@@ -498,57 +437,55 @@ topic. A reference to “這個檔案” (this file) alone, without an identifia
 dataset or topic, returns `clarification_required` and keeps the committed
 state.
 
-A reference to old conditions or an unrecognized choice, such as
-“改回上一版” (switch back to the previous version), keeps the current
-recognizable conditions and adds a notice. “改成 CSV” (change to CSV)
-replaces the format inclusion and keeps the topic, time, and exclusion list.
-“沿用剛才的年份與格式” (keep the previous years and formats) can carry both
-conditions over to a new topic. “不限副檔名” (any extension) clears the
-extension filter. “格式限 CSV 排除 ZIP” (CSV format only, exclude ZIP) applies
-both format groups. “取消 ZIP 排除” (stop excluding ZIP) removes that
-exclusion.
+A message that names no condition the API can read, such as “改回上一版”
+(switch back to the previous version), keeps the committed conditions.
+“改成 CSV” (change to CSV) replaces the format inclusion and keeps the topic,
+time, and exclusion list. “沿用剛才的年份與格式” (keep the previous years and
+formats) carries both conditions over to a new topic. “不限副檔名” (any
+extension) clears the extension filter. “格式限 CSV 排除 ZIP” (CSV format
+only, exclude ZIP) applies both format groups. “取消 ZIP 排除” (stop
+excluding ZIP) removes that exclusion.
 
 `state.time` contains one contiguous period. A same-topic refinement with no
-mention of time keeps the committed period. An additional date can be merged
-if the periods overlap or touch. If there is a gap, the search keeps the
-original period and omits the addition. Other explicit filters from the turn
-can still apply. “2000–2010 但不要 2009” (2000–2010 except 2009) searches
-2000–2010 and explains that one year cannot be excluded.
+mention of time keeps the committed period. Periods that overlap or touch
+are joined, as in “再加上 2016 年” (also 2016) after 2010–2015. If there is a
+gap, the search keeps the original period and names the addition in a
+notice. Other explicit filters from the turn can still apply. “2000–2010 但
+不要 2009” (2000–2010 except 2009) searches 2000–2010 and explains that the
+exclusion was not applied.
 
 An upper coverage limit such as “資料涵蓋截至 2018 年底” (data coverage
-through the end of 2018) uses the explicit start if supplied. A same-topic
-refinement may use the committed start. If neither exists, the start is
-open. The end date is inclusive.
+through the end of 2018) uses the explicit start if supplied, then the
+committed start in a refinement. If the committed period starts later than
+the new end, the start becomes open and a notice says so. The end date is
+inclusive.
 
 A turn applies one flat set of conditions. “2023 年的 PDF 或 2024 年的 CSV”
-(PDFs for 2023 or CSVs for 2024) searches 2023–2024 for records listing PDF
-or CSV. `condition_warning` explains that other combinations can appear.
-When each branch has a confirmed Gregorian period and format, the API
-returns separate search options in `condition_choices`. The BFF binds them
-to that session and turn. The browser selects one by its ID from the header.
+(PDFs for 2023 or CSVs for 2024) pairs each period with a format, which one
+set cannot express. The API applies none of the four and names them in a
+notice.
 
 “最近” (recently) without a range is skipped with a notice. If the same
 sentence also gives a period ending today, such as “近十年” (the past ten
-years), use that explicit period. Ignore “最近” (lately) when it describes
-the speaker's circumstances.
+years), that period applies.
 
 | `status` | Caller behavior |
 |---|---|
-| `ok` | Show `search.cards` and applied conditions. Zero cards can be a successful result. |
-| `clarification_required` | Show the question and keep the pending input for clarification. |
+| `ok` | Show `search.cards` and applied conditions. Zero cards can be a successful result. An answer about a shown dataset has no `search`: show `message` and `catalog_sources` instead. |
+| `clarification_required` | Show the question. The next turn is read like any other, with the returned conditions. |
 | `rejected` | Show the reason and retain the returned conditions. |
 | `unavailable` | The turn could not finish, HTTP 503. Leave committed state intact. |
 | `degraded` | The queue could not accept the turn (`reason` is `none`) or no usable plan was available (`plan_unavailable`). Run plain search with the original text using only text and vector retrieval. `applied_conditions`, `relevant_count`, and `plan` are `null`. Returned `state` uses the original text as the new topic and clears prior conditions. The website displays `message` verbatim to list the dropped fields and direct the user to the condition bar. |
 
-For incomplete or malformed planner output, the API can retry once in the
-same turn using fixed instructions that describe the first error type.
-Validate the second output by the same rules. Invalid output is never
-repaired into conditions. Retry only if there is enough of the 120-second
-deadline left after reserving time for plain search. A timeout counts as
-failure. If planning still fails, the API can return `degraded` with
-`plan_unavailable`. A busy, unreachable, or timed-out model also falls
-back to plain search. If a turn was admitted but plain search capacity is
-exhausted, return 503 `unavailable`.
+For incomplete or malformed planner output, the API can ask once more in the
+same turn, with a fixed note about what a usable reply needs. Validate the
+second output by the same rules. Invalid output is never repaired into
+conditions. Retry only if there is enough of the 120-second deadline left
+after reserving time for plain search. A timeout counts as failure and is
+not retried. If planning still fails, a message that has only conditions
+applies those with a single possible meaning and names the others. Any other
+message returns `degraded` with `plan_unavailable`. If a turn was admitted
+but plain search capacity is exhausted, return 503 `unavailable`.
 
 `search` includes dataset cards, parsed and applied conditions, the actual
 reference time, ranking, and fallback details. For clarifications use the
@@ -664,7 +601,7 @@ browser.
 
 | Field | Contents |
 |---|---|
-| `plan` | The validated plan behind the reply, with relative times converted to dates. On success, applying it to the request state produces the response state. If retrieval fails after application, the reply still includes it and keeps the original state. For conflicting formats it reports the plan that could not be applied. When the model chooses rejection or clarification, it reports that decision. The value is `null` when rules end the turn or it fails before a model proposal, rules turn the model's plan into a clarification, or an error prevents application. Examples of rule-driven clarification include refining without a topic, a relative date that cannot be resolved or conflicts with an explicit date, and no remaining topic after lunar text is removed. The capture records these plans as unavailable. An `ok` turn always has a new-search or refinement plan. When rules adjust a model plan, return the adjusted version. Examples include clearing time after “不限時間” (no time limit), removing an excluded place from the topic, and changing an explicit requirement for all formats to `all`. `topic_zh` is the translation described above and is used only for retrieval and ranking in that turn. It does not enter state. In older captures, a missing `topic_zh` is treated as `null`. |
+| `plan` | The edits between the request state and the response state, with relative times converted to dates. Applying it to the request state produces the response state. A question about a displayed dataset has the action `ask_about_identified_record` and the dataset's rank instead. The value is `null` when the turn changed nothing, for example after a refusal, a clarification, or a planner failure. An `ok` search always has a new-search or refinement plan. Older captures can hold refusals, clarifications, and fields that have since been removed. |
 | `search.rerank_scores` | Reranker scores in card order, or `null` if there are no scores. With scores, `relevant_count` is the number of cards that reach the threshold. |
 
 Each card's `temporal_coverage` comes from the same sealed catalog. It

@@ -43,16 +43,6 @@ def catalog_date_clause(before, after):
     )
 
 
-def date_is_title(query):
-    """Check for an unquoted census or report title beginning with a year."""
-    dates = tuple(re.finditer(r"(?<![0-9])[12]\d{3}(?![0-9])", query))
-    return bool(dates) and all(
-        _DATED_TITLE.match(query[match.end() :])
-        and not _COVERAGE_DATE.search(query)
-        for match in dates
-    )
-
-
 # Short classifiers can also begin a subject after a bare calendar year.
 _RECORD_UNIT = (
     r"(?:[筆笔](?![記记录錄])|件(?![數数])|列(?![車车為为])|份(?![額额])|"
@@ -144,10 +134,6 @@ _EXPLICIT_QUANTITY_SUFFIX = (
     rf"(?:{_RECORD_SUFFIX}{_UNIT_BOUNDARY}|{_CLASSIFIED_RECORD_SUFFIX}"
     rf"|{_EXPLICIT_MEASUREMENT_SUFFIX})"
 )
-_EXPLICIT_QUANTITY_YEAR = re.compile(
-    rf"(?<![a-z0-9_.])({_PLAUSIBLE_YEAR}){_EXPLICIT_QUANTITY_SUFFIX}",
-    re.IGNORECASE,
-)
 _UNLABELED_QUANTITY = (
     rf"(?<![a-z0-9_.])(?:"
     rf"(?:{_COUNT_LIMIT}\s*{_COUNT_RANGE}|{_AMOUNT_RANGE}"
@@ -155,18 +141,17 @@ _UNLABELED_QUANTITY = (
     rf"|{_PLAUSIBLE_YEAR}(?:{_EXPLICIT_QUANTITY_SUFFIX}"
     rf"|{_UNIT_GAP}{_MEASUREMENT_UNIT}{_UNIT_BOUNDARY}))"
 )
+# 2024號測站 and "no. 2024" tell which one is meant, and not when.
+_NUMBERED = (
+    rf"(?:{_PLAUSIBLE_YEAR}\s*[號号]"
+    rf"|(?:[編编代站][號号碼码]|\b(?:no\.|number|id)|#)\s*[:：]?\s*"
+    rf"{_PLAUSIBLE_YEAR})"
+)
 _QUANTITY = re.compile(
     rf"(?:(?:{_LABEL_AMOUNT}|{_LABELED_MEASUREMENT}"
     rf"|{_COUNT_TOTAL}\s*{_COUNT_RANGE}{_AMOUNT_END})(?:{_COUNT_UNIT})?"
-    rf"|{_UNLABELED_QUANTITY}|{_LIMITED_DATASET_COUNT})"
+    rf"|{_UNLABELED_QUANTITY}|{_LIMITED_DATASET_COUNT}|{_NUMBERED})"
     rf"(?:\s*{_COMPARISON_SUFFIX})?",
-    re.IGNORECASE,
-)
-_RECORD_COUNT_CONDITION = re.compile(
-    rf"{_LABEL_AMOUNT}(?:{_RECORD_SUFFIX})?"
-    rf"|(?:{_COUNT_LIMIT}|{_COUNT_TOTAL})\s*{_COUNT_RANGE}{_RECORD_SUFFIX}"
-    rf"|(?<![a-z0-9_.]){_COUNT_RANGE}{_RECORD_SUFFIX}\s*以[上下]"
-    rf"|{_LIMITED_DATASET_COUNT}",
     re.IGNORECASE,
 )
 _TIME_AMOUNT_UNIT = (
@@ -218,50 +203,6 @@ def without_quantities(query):
         previous = end
     parts.append(query[previous:])
     return "".join(parts)
-
-
-def explicit_quantity_years(query):
-    """Return year-shaped numerals used in explicit counts or measurements."""
-    return {match[1] for match in _EXPLICIT_QUANTITY_YEAR.finditer(query)}
-
-
-def quantity_only_evidence(query, evidence, *, incidental_only=False):
-    """Whether every occurrence of a quotation belongs to an amount."""
-    text = without_quoted_titles(query)
-    if not evidence.strip() or evidence not in text:
-        return False
-    amounts = tuple(
-        (start, noun.end() if noun else end)
-        for start, end in _quantity_spans(text)
-        for noun in (_RECORD_NOUN_AFTER_AMOUNT.match(text, end),)
-    )
-    if incidental_only:
-        limits = tuple(
-            match.span()
-            for pattern in (_RECORD_COUNT_CONDITION, _NUMERIC_COMPARISON)
-            for match in pattern.finditer(text)
-        )
-        amounts = tuple(
-            (start, end)
-            for start, end in amounts
-            if not any(low < end and start < high for low, high in limits)
-        )
-    return all(
-        any(
-            start <= match.start() and match.end() <= end
-            for start, end in amounts
-        )
-        for match in re.finditer(re.escape(evidence), text)
-    )
-
-
-_RECORD_NOUN_AFTER_AMOUNT = re.compile(rf"\s*(?:的\s*)?{_RECORD_NOUN}")
-
-
-def stated_record_counts(query):
-    """Return explicit record-count conditions omitted from retrieval."""
-    matches = _RECORD_COUNT_CONDITION.finditer(query)
-    return tuple(dict.fromkeys(match[0] for match in matches))
 
 
 def without_quoted_titles(text):

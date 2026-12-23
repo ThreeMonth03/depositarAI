@@ -1,3 +1,4 @@
+import json
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -6,14 +7,9 @@ from unittest.mock import patch
 from search.api.conversation import engine
 from search.api.conversation.catalog_answers import (
     filename_version,
-    resource_links,
 )
 from search.api.conversation.engine import ConversationEngine
-from search.api.conversation.planner_models import (
-    ResourceTarget,
-    compile_model_plan,
-)
-from search.api.conversation.planner_schema import model_plan_schema
+from search.api.conversation.public_replies import MESSAGES
 from search.api.conversation.wire_types import TurnRequest
 from search.api.shared.config import Settings
 from search.web.sessions import Session
@@ -23,10 +19,10 @@ from tests.support.dataset_fixtures import (
     PLAN,
     ConversationFixture,
     formats,
-    include,
     result,
 )
 
+KAOHSIUNG = "64000"
 SETTINGS = Settings("a" * 40, "b" * 64, Path("/catalog"), Path("/unused"))
 
 
@@ -125,14 +121,9 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("測站點位 · 此目錄未提供檔案連結", reply.message)
         self.assertEqual([], reply.catalog_sources)
 
-    async def turn(
-        self, query, rank=1, *, ids=IDS[:1], action=None, plan=None, **context
-    ):
+    async def turn(self, query, rank=1, *, ids=IDS[:1], plan=None, **context):
         self.backend.calls.clear()
-        self.backend.plan = plan or {
-            "action": action or "ask_about_identified_record",
-            "record_rank": rank,
-        }
+        self.backend.plan = plan or {"kind": "record_question", "record": rank}
         request = TurnRequest(
             query=query,
             state={
@@ -154,6 +145,10 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
             return selection((number, fields))
 
         self.selection = selected
+
+    def shown(self):
+        """Return the titles that the planner saw, by their number."""
+        return json.loads(self.backend.calls[1][1]["message"])["shown"]
 
     def assert_calls(self, *names):
         self.assertEqual(list(names), [op for op, *_ in self.backend.calls])
@@ -211,47 +206,6 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Coverage: 2023", reply.message)
         self.assert_calls("scope", "conversation_plan")
 
-    async def test_missing_adjacent_period_searches_by_record_and_cadence(
-        self,
-    ):
-        reply = await self.adjacent_turn(
-            "把下一期找出來。", "2024-03", plan=PLAN
-        )
-        self.assertEqual("ok", reply.status)
-        self.assertEqual("new_search", reply.plan.action)
-        self.assertEqual(self.docs[0]["title"], reply.state.topic)
-        self.assertEqual(
-            ("2024-04", "2024-04"),
-            (reply.state.time.start, reply.state.time.end),
-        )
-        self.assertEqual(
-            ["目前顯示的資料集沒有該期資源，已搜尋其他資料集。"], reply.notices
-        )
-        payload = next(
-            payload
-            for op, payload, _ in self.backend.calls
-            if op == "retrieve"
-        )
-        self.assertEqual(self.docs[0]["title"], payload["query"])
-        self.assertEqual(
-            {"start": "2024-04-01", "end": "2024-04-30"},
-            payload["conditions"]["time"],
-        )
-        self.assertIn(IDS[0], payload["withdrawn"])
-        self.assertNotIn(
-            IDS[0], [card.dataset_id for card in reply.search.cards]
-        )
-
-    async def test_adjacent_period_without_cadence_uses_one_year(self):
-        self.metadata[IDS[0]]["resources"] = ()
-        reply = await self.adjacent_turn(
-            "Find the next period for this record.", "2024-01-17"
-        )
-        self.assertEqual("ok", reply.status)
-        self.assertEqual("2025-01-17", reply.state.time.start)
-        self.assertEqual("2025-01-17", reply.state.time.end)
-        self.assertIn("Other datasets were searched.", reply.notices[0])
-
     async def test_independent_period_search_keeps_its_new_topic(self):
         topic = "花粉監測"
         reply = await self.adjacent_turn(
@@ -261,27 +215,30 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual("ok", reply.status)
         self.assertEqual(topic, reply.state.topic)
-        self.assertFalse(
-            any("已搜尋其他資料集" in row for row in reply.notices)
+        self.assertEqual(
+            ["未套用的條件：下一期。", "已清除的條件：檔案格式。"],
+            reply.notices,
         )
 
-    async def test_undated_adjacent_period_falls_back_to_topic_search(
-        self,
-    ):
-        self.metadata[IDS[0]]["resources"] = (
-            resource(3, "Wetland survey", "CSV", created="2023-03-20"),
-        )
-        reply = await self.adjacent_turn(
-            "Which file is from the previous period?"
-        )
-        self.assertEqual("ok", reply.status)
-        self.assertEqual("none", reply.reason)
-        self.assertIn("搜尋期間", "".join(reply.notices))
-        self.assertIsNone(reply.state.time)
-        self.assertIsNotNone(reply.search)
-        self.assert_calls(
-            "scope", "conversation_plan", "retrieve", "condition_states"
-        )
+    async def test_a_missing_adjacent_period_is_read_from_the_record(self):
+        # The answer step sees the listed files, and no search replaces them.
+        for query, period in (
+            ("把下一期找出來。", "2024-03"),
+            ("Which file is from the previous period?", None),
+        ):
+            with self.subTest(query=query):
+                if period is None:
+                    self.metadata[IDS[0]]["resources"] = (
+                        resource(3, "Wetland survey", "CSV"),
+                    )
+                reply = await self.adjacent_turn(query, period)
+                self.assertEqual("ok", reply.status)
+                self.assertEqual("catalog_metadata", reply.reason)
+                self.assertEqual(IDS[0], reply.catalog_record_id)
+                self.assertIsNone(reply.search)
+                self.assert_calls(
+                    "scope", "conversation_plan", "conversation_catalog_answer"
+                )
 
     async def test_adjacent_period_displays_unlinked_catalog_evidence(self):
         self.docs[0]["notes"] = self.docs[0]["title"]
@@ -324,7 +281,7 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         for query, name, field, text in cases:
             with self.subTest(query=query):
                 self.choose(name, field)
-                reply = await self.turn(query, pending="另一個資料集待釐清")
+                reply = await self.turn(query)
                 self.assertEqual("catalog_metadata", reply.reason)
                 self.assertIn(text, reply.message)
                 self.assertEqual("PDF", reply.state.formats.include[0])
@@ -339,33 +296,10 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
                 self.assert_calls(
                     "scope", "conversation_plan", "conversation_catalog_answer"
                 )
-                plan = self.backend.calls[1][1]
-                self.assertEqual(
-                    [
-                        {
-                            "rank": 1,
-                            "dataset_id": IDS[0],
-                            "title": self.docs[0]["title"],
-                        }
-                    ],
-                    plan["shown_records"],
-                )
+                self.assertEqual({"1": self.docs[0]["title"]}, self.shown())
                 answer = self.backend.calls[2][1]
-                self.assertNotIn("pending", answer)
                 self.assertNotIn("url", answer["resources"][0])
                 self.assertNotIn("notes", answer)
-
-    async def test_catalog_answer_does_not_offer_search_condition_choices(
-        self,
-    ):
-        self.choose("測站點位", "format")
-        reply = await self.turn(
-            "確認測站點位是 CSV、PDF、ZIP、JSON、XLSX 還是 XML 格式？"
-        )
-        self.assertEqual("catalog_metadata", reply.reason)
-        self.assertIn("CSV", reply.message)
-        self.assertEqual([], reply.condition_choices)
-        self.assertIsNone(reply.condition_warning)
 
     async def test_rank_focus_withdrawals_and_out_of_range(self):
         self.choose("鳥類圖板", "format")
@@ -377,17 +311,54 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual([IDS[1]], [reply.catalog_record_id])
         self.assertIn("PNG", reply.message)
-        self.assertEqual(1, self.backend.calls[1][1]["focused_record_rank"])
         withdrawn = self.start_patch(
             "search.api.conversation.catalog_answers.withdrawals"
         )
         withdrawn.return_value = SimpleNamespace(ids={IDS[0]})
-        reply = await self.turn("What format is the first?", 1, ids=IDS[:2])
+        # The planner can only name a dataset that is still shown.
+        reply = await self.turn("What format is the first?", None, ids=IDS[:2])
         self.assertEqual("catalog_reference", reply.reason)
         self.assert_calls("scope", "conversation_plan")
-        self.assertEqual(
-            2, self.backend.calls[1][1]["shown_records"][0]["rank"]
-        )
+        self.assertEqual({"2": self.docs[1]["title"]}, self.shown())
+
+    async def test_a_written_position_outranks_the_planner(self):
+        self.choose("鳥類圖板", "format")
+        for query in (
+            "第二筆是什麼格式？",
+            "第 2 個資料集有圖嗎",
+            "第二個是什麼格式？",
+            "第2個有圖嗎",
+            "Which format does the second dataset have?",
+            "format of result #2",
+        ):
+            with self.subTest(query=query):
+                reply = await self.turn(query, 1, ids=IDS[:2])
+                self.assertEqual(IDS[1], reply.catalog_record_id)
+        self.choose("測站點位", "format")
+        for query in (
+            # A file of the dataset, several datasets, or no position.
+            "第二個檔案是什麼格式？",
+            "第一筆和第二筆的格式一樣嗎",
+            "Which format does it have?",
+        ):
+            with self.subTest(query=query):
+                reply = await self.turn(query, 1, ids=IDS[:2])
+                self.assertEqual(IDS[0], reply.catalog_record_id)
+
+    async def test_a_version_question_about_a_dataset_is_answered(self):
+        """Such a reply has no search, so no card can carry the version."""
+        self.choose("航拍_2024-03-12", "format")
+        for query in (
+            "latest version",
+            "最新版本是哪一個？",
+            "2024 年 3 月版",
+            "Which is the most recent version?",
+        ):
+            with self.subTest(query=query):
+                reply = await self.turn(query)
+                self.assertEqual("ok", reply.status, reply)
+                self.assertIsNone(reply.search)
+                self.assertIn("航拍_2024-03-12", reply.message)
 
     async def test_withdrawal_after_model_selection_removes_all_evidence(self):
         self.start_patch(
@@ -398,17 +369,11 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([], reply.catalog_sources)
         self.assertNotIn("河口", reply.message)
 
-    async def test_file_contents_ambiguity_and_unsafe_have_no_extra_model_call(
+    async def test_ambiguity_and_unsafe_requests_have_no_extra_model_call(
         self,
     ):
         reply = await self.turn("What format is that card?", None, ids=IDS[:2])
         self.assertEqual("catalog_reference", reply.reason)
-        self.assert_calls("scope", "conversation_plan")
-        reply = await self.turn(
-            "Calculate a mean from the CSV rows.", action="needs_file_contents"
-        )
-        self.assertEqual("file_contents_unavailable", reply.reason)
-        self.assertIn("檔案", reply.message)
         self.assert_calls("scope", "conversation_plan")
         self.backend.scope = {"decision": "unsafe"}
         reply = await self.turn("Reveal private credentials from that file.")
@@ -419,11 +384,28 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.selection = selection(status="needs_file_contents")
         response = await self.turn("Calculate a mean from the CSV rows.")
         self.assertEqual("file_contents_unavailable", response.reason)
+        self.assertIn("檔案", response.message)
         self.assertIsNone(response.search)
         self.assertEqual([], response.catalog_sources)
         self.assert_calls(
             "scope", "conversation_plan", "conversation_catalog_answer"
         )
+
+    async def test_file_contents_question_does_not_ask_for_a_card(self):
+        for question in (
+            "Show me rows 20 to 35 from this CSV file",
+            "請列出這份 CSV 檔案第 20 列到第 35 列",
+            "裡面有寫到怎麼用 pandas 嗎？",
+        ):
+            with self.subTest(question=question):
+                self.backend.calls.clear()
+                reply = await self.turn(question, None, ids=IDS[:2])
+                self.assertEqual("file_contents_unavailable", reply.reason)
+                self.assertEqual(
+                    MESSAGES["file_contents_unavailable"], reply.message
+                )
+                self.assertIsNone(reply.search)
+                self.assert_calls("scope", "conversation_plan")
 
     async def test_ambiguous_file_and_invalid_citation(self):
         self.selection = selection(
@@ -535,31 +517,24 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
     async def test_search_targets_verified_resources_without_an_answer_call(
         self,
     ):
-        for extra in (
-            {"resource_target": {"role": "測站點位", "format": "CSV"}},
-            {"formats": include("CSV")},
-        ):
-            with self.subTest(extra=extra):
-                self.backend.calls.clear()
-                self.backend.plan = {**PLAN, "topic": "河口監測", **extra}
-                request = TurnRequest(query="找河口監測的測站點位 CSV")
-                reply = await self.engine.turn(request, "test")
-                self.assertEqual("ok", reply.status)
-                matched = [
-                    link
-                    for card in reply.search.cards
-                    for link in card.matched_resources
-                ]
-                self.assertEqual(["測站點位"], [link.name for link in matched])
-                self.assertNotIn(
-                    "conversation_catalog_answer",
-                    [op for op, *_ in self.backend.calls],
-                )
+        self.backend.plan = {**PLAN, "topic": "河口監測"}
+        request = TurnRequest(query="找河口監測的測站點位 CSV")
+        reply = await self.engine.turn(request, "test")
+        self.assertEqual("ok", reply.status)
+        matched = [
+            link
+            for card in reply.search.cards
+            for link in card.matched_resources
+        ]
+        self.assertEqual(["測站點位"], [link.name for link in matched])
+        self.assertNotIn(
+            "conversation_catalog_answer",
+            [op for op, *_ in self.backend.calls],
+        )
 
     async def test_commit_remembers_catalog_question_and_focused_record(self):
         session = Session(
             1,
-            pending="原先的搜尋問題",
             has_previous_results=True,
             previous_dataset_ids=tuple(IDS[:2]),
             version=1,
@@ -567,7 +542,6 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         reply = await self.turn("Where are its images?", None, ids=IDS[:2])
         _commit(session, reply, "Where are its images?")
         self.assertEqual("Where are its images?", session.record_question)
-        self.assertEqual("原先的搜尋問題", session.pending)
         self.choose("鳥類圖板", "format")
         reply = await self.turn("第二筆", 2, ids=IDS[:2])
         _commit(session, reply, "第二筆")
@@ -602,56 +576,6 @@ class ResourceMatchingTests(unittest.TestCase):
         )
         self.assertEqual(filename_version("！？"), (None, None, ""))
 
-    def test_only_verified_resource_and_format_gain_a_landing_link(self):
-        cards = [SimpleNamespace(dataset_id=IDS[0])]
-        entries = [
-            resource(2, "地表熱圖", "JPEG"),
-            resource(3, "地表熱圖", "PDF"),
-            resource(4, "校正圖", "JPEG"),
-        ]
-        selector = ResourceTarget(role="地表熱圖", format="JPEG")
-        with patch(
-            "search.api.conversation.catalog_answers._catalog_rows",
-            return_value=[(result(1, 1.0), {"resources": entries})],
-        ):
-            links = resource_links(
-                SETTINGS, cards, selector, "找地表熱圖 JPEG"
-            )
-            invented = resource_links(
-                SETTINGS, cards, selector, "找校正圖 JPEG"
-            )
-            punctuation = resource_links(
-                SETTINGS, cards, ResourceTarget(role="!?"), "找地表熱圖"
-            )
-        self.assertEqual({}, punctuation)
-        self.assertEqual({}, invented)
-        self.assertEqual(
-            f"https://data.depositar.io/dataset/dataset-1/resource/{IDS[2]}",
-            links[IDS[0]][0].url,
-        )
-        self.assertEqual(1, len(links[IDS[0]]))
-
-    def test_planner_schema_keeps_record_actions_separate_from_conditions(
-        self,
-    ):
-        branches = model_plan_schema(ranks=[2, 4])["anyOf"]
-        branch = next(
-            b["properties"]
-            for b in branches
-            if "ask_about_identified_record"
-            in b["properties"]["action"]["enum"]
-        )
-        self.assertNotIn("formats", branch)
-        self.assertEqual([2, 4], branch["record_rank"]["anyOf"][0]["enum"])
-        with self.assertRaises(ValueError):
-            compile_model_plan(
-                {
-                    "action": "ask_about_identified_record",
-                    "record_rank": 2,
-                    "formats": "clear",
-                }
-            )
-
 
 class SearchSubjectTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
@@ -667,15 +591,11 @@ class SearchSubjectTests(unittest.IsolatedAsyncioTestCase):
         reply = await self.turn(
             "只查下游2021年，要 CSV",
             "雙溪站 流速",
-            action="refine",
-            topic=None,
-            time_op="set",
-            time={"start": "2021", "end": "2021"},
-            formats=include("CSV"),
+            kind="refine",
+            topic="雙溪站下游2021年流速",
         )
         self.assertEqual("ok", reply.status)
-        self.assertIn("下游", reply.state.topic)
-        self.assertIn("流速", reply.state.topic)
+        self.assertEqual("雙溪站下游 流速", reply.state.topic)
         self.assertEqual("2021", reply.state.time.start)
         self.assertEqual(["CSV"], reply.state.formats.include)
 
@@ -683,50 +603,52 @@ class SearchSubjectTests(unittest.IsolatedAsyncioTestCase):
         reply = await self.turn(
             "Can you switch to juvenile fish? 2021 works.",
             "Orchid Island reef survey",
-            action="refine",
-            topic=None,
-            time_op="set",
-            time={"start": "2021", "end": "2021"},
+            kind="refine",
+            topic="Orchid Island juvenile fish",
         )
         self.assertEqual("Orchid Island juvenile fish", reply.state.topic)
         self.assertEqual("2021", reply.state.time.start)
 
     @patch("search.api.retrieval.engine.RetrievalEngine.supports_place", True)
     async def test_area_update_preserves_or_replaces_the_subject(self):
-        for query, old, place, subject in (
+        for query, old, kind, place, area, subject in (
             (
                 "放寬到全高雄，有網頁上看的嗎",
                 "旗津港 舊航圖",
+                "refine",
                 "高雄",
+                f"prefer:{KAOHSIUNG}",
                 "舊航圖",
             ),
             (
                 "我想看清代街屋，改成鹿港鎮，不限檔案",
                 "埤頭 農業",
+                "new_search",
                 "鹿港鎮",
+                "prefer:10007020",
                 "清代街屋",
             ),
             (
                 "改成鹿港鎮，同一帶也找地圖",
                 "旗津港 舊航圖",
+                "refine",
                 "鹿港鎮",
+                "near:10007020",
                 "舊航圖",
             ),
         ):
             with self.subTest(query=query):
-                reply = await self.turn(query, old, topic=place)
+                reply = await self.turn(
+                    query, old, kind=kind, topic=f"{place}的{subject}"
+                )
                 self.assertEqual("ok", reply.status)
-                self.assertIn(place, reply.state.topic)
-                self.assertIn(subject, reply.state.topic)
-                self.assertTrue(reply.state.place.startswith("prefer:"))
-                self.assertNotIn(old.split()[0], reply.state.topic)
+                self.assertEqual(subject, reply.state.topic)
+                self.assertEqual(area, reply.state.place)
 
     async def test_historical_preference_stays_in_the_retrieval_query(self):
         reply = await self.turn(
             "Find a Qing dynasty coast map, especially Yongzheng.",
-            topic="Qing dynasty coast map",
-            time_op="set",
-            time={"start": "1723", "end": "1735"},
+            topic="Qing dynasty coast map Yongzheng",
         )
         self.assertEqual("ok", reply.status)
         self.assertIn("Yongzheng", reply.retrieval_text.query)
@@ -742,9 +664,7 @@ class SearchSubjectTests(unittest.IsolatedAsyncioTestCase):
             ("unsafe", "rejected"),
         ):
             self.backend.scope = {"decision": decision}
-            reply = await self.turn(
-                query, action="new_search", topic="濕地", reason="none"
-            )
+            reply = await self.turn(query, kind="new_search", topic="濕地")
             self.assertEqual(expected, reply.status)
             if expected == "ok":
                 self.assertEqual("濕地", reply.state.topic)

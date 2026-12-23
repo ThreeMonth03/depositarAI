@@ -2,10 +2,8 @@
 
 import re
 from dataclasses import dataclass
-from datetime import date
 from typing import NamedTuple
 
-from search.planning.contract import checked_query
 from search.planning.predicates import date_bounds
 
 from .calendar_cache import _memoize_for_turn
@@ -26,10 +24,7 @@ from .calendar_masking import (
     _NUMERIC_COMPARISON,
     BOOK_TITLE,
     _quantity_spans,
-    catalog_date_clause,
     without_quantities,
-    without_quoted_titles,
-    without_titled_fiscal_years,
     without_titles,
 )
 from .notice_codes import coded
@@ -68,8 +63,8 @@ _LUNAR_DATE = re.compile(
     re.IGNORECASE,
 )
 _RELATIVE_PREFIX = re.compile(
-    r"(?:最近|近期|過去|过去|未來|未来|近|前|後|后|每|連續|连续|第|"
-    r"[這这那同某該该本上下]|為期|为期|長達|长达|相隔|至少|至多|最多|"
+    r"(?:最近|近期|過去|过去|未來|未来|(?<!附)近|前|後|后|每|連續|连续|第|"
+    r"[這这那同某該该本下]|(?<!加)上|為期|为期|長達|长达|相隔|至少|至多|最多|"
     r"超[過过]|不到|不足|[須须][滿满]|[約约])\s*$"
 )
 _RELATIVE_SUFFIX = re.compile(r"\s*(?:前|後|后|來|来|內|内)")
@@ -91,13 +86,6 @@ _EXACT_ERA_QUALIFIERS = (
 )
 _COMPLEX_TIME_QUALIFIERS = (
     rf"{_EXACT_ERA_QUALIFIERS}|半年|初|底|末|春|夏|秋|冬|季"
-)
-_COMPLEX_TIME = re.compile(
-    rf"{_COMPLEX_TIME_QUALIFIERS}|"
-    r"以前|以後|以后|之前|之後|之后|截至|截止[於于]|"
-    r"起|至|到|從|从|不|排除|取消|移除|清除|去掉|以外|前|後|后|"
-    r"[~～—]|\b(?:before|after|since|until|from|between|except|not)\b",
-    re.IGNORECASE,
 )
 _EXACT_TIME_QUALIFIERS = re.compile(_COMPLEX_TIME_QUALIFIERS, re.I)
 _ERA_QUALIFIERS = re.compile(_EXACT_ERA_QUALIFIERS, re.I)
@@ -160,36 +148,12 @@ _DETACHED_DATE_SCOPE = re.compile(
     r"(?:以前|之前|以[後后]|之[後后]|不限|不只|或\s*更[早晚遲迟]?)"
     r"\s*(?:也|都)?\s*(?:要|算|可以|可|納入|纳入)?\s*(?=[,.;。!?:、()]|$)"
 )
-_CUTOFF_CLAUSE = re.compile(
-    r"(?:^|[,;。!?])\s*(?:資料涵蓋|资料涵盖)?\s*(?:截至|截止[至於于])\s*"
-)
-_CUTOFF_END = re.compile(r"\s*(?P<end_of_period>[底末])?\s*(?=[,;。!?]|$)")
-_EXCLUDE_EARLIER_YEARS = re.compile(
-    r"(?:^|[,;。!?])\s*(?:也|並|并|且|但)?\s*(?:不要|排除|不含)\s*"
-    r"(?P<year>[0-9]{4})\s*年\s*(?:以前|之前)\s*的?\s*(?=[,;。!?]|$)"
-)
 _START_PREFIX = re.compile(
     r"(?:從|从|自|始於|始于|\b(?:since|from|starting(?:\s+on)?))\s*$",
     re.IGNORECASE,
 )
 _START_SUFFIX = re.compile(
     r"\s*(?:起|開始|开始|以後|以后|之後|之后|後|后|\bonward[s]?\b)",
-    re.IGNORECASE,
-)
-_START_WORDS = re.compile(
-    rf"(?:元旦|{_NUMBER}\s*[月日])\s*(?:起|開始|开始)|"
-    r"\b(?:since|starting)\s+",
-    re.IGNORECASE,
-)
-_TIME_WORDS = re.compile(
-    rf"{_NUMBER}\s*(?:個|个)?\s*[月季週周天]|{_NUMBER}\s*[日號号]"
-    rf"|元旦|年初|年[底末]|上半年|下半年|上一?年份|{FISCAL_YEAR.pattern}"
-    r"|(?:農曆|农历|陰曆|阴历)\s*(?:正月|區間|区间|期間|期间)"
-    r"|(?:取消|移除|清除|不限|不限制)\s*(?:時間|时间|日期|年份|期間|期间)"
-    r"|(?:時間|时间|日期|年份|期間|期间)\s*(?:不限|不限制)"
-    r"|\b(?:date range|any time|all years|no (?:date|time) limit|"
-    r"(?:remove|clear) (?:the )?(?:time|date|year)(?: range| filter)?|"
-    r"(?:first|second|third|fourth|last|this|next) quarter)\b",
     re.IGNORECASE,
 )
 YEAR_PART = re.compile(
@@ -242,15 +206,6 @@ def lunar_date_text(query):
     return None
 
 
-@dataclass(frozen=True)
-class RangeCorrection:
-    query: str
-    bounds: tuple[str, str]
-    before: str
-    after: str
-    coverage_only: bool
-
-
 class _ReversedRange(NamedTuple):
     span: tuple[int, int]
     start: str
@@ -259,21 +214,11 @@ class _ReversedRange(NamedTuple):
 
 @dataclass(frozen=True)
 class CalendarText:
-    query: str
     reason: str = ""
-    message: str = ""
     notices: tuple[str, ...] = ()
     exact: str | None = None
+    # The words before and after the exact date.
     exact_context: tuple[str, str] | None = None
-    literal: bool = False
-    lunar_date: bool = False
-    lunar_fallback_query: str | None = None
-    english_range: tuple[str, str] | None = None
-    edit_range: tuple[str | None, str | None] | None = None
-    assumed_range: tuple[str, str] | None = None
-    condition_text: str | None = None
-    range_correction: RangeCorrection | None = None
-    excluded_range: tuple[str | None, str | None] | None = None
     reversed_range: _ReversedRange | None = None
 
 
@@ -404,7 +349,8 @@ def _catalog_era(year, eras, coverage_years):
     return None
 
 
-def _resolve_short_years(query, series_era=None, coverage_years=None):
+def _resolve_short_years(query, coverage_years=None):
+    """Return the era of each short year, or the reason that one has none."""
     inferred = _inherited_eras(query)
     fiscal_years = list(FISCAL_YEAR.finditer(query))
     for match in _date_matches(query):
@@ -413,59 +359,35 @@ def _resolve_short_years(query, series_era=None, coverage_years=None):
             or match["era"]
             or match.span() in inferred
             or _duration(query, match)
-        ):
-            continue
-        if any(
-            span.start() <= match.start() < span.end() for span in fiscal_years
+            or _within(match, fiscal_years)
         ):
             continue
         try:
             year = _short_year_value(query, match)
-        except ValueError as error:
-            return inferred, _invalid_short_year(query, error)
+        except ValueError:
+            return inferred, "invalid_date"
         if year is None or _unmarked_year(match):
             continue
         eras = _short_year_eras(match)
-        era = series_era or _catalog_era(year, eras, coverage_years)
-        if era in eras:
-            inferred[match.span()] = era
-        elif len(eras) == 1:
-            inferred[match.span()] = eras[0]
-        else:
-            return inferred, _short_year_question(query, match, year, eras)
-    return inferred, None
+        era = _catalog_era(year, eras, coverage_years)
+        if era not in eras and len(eras) != 1:
+            return inferred, "ambiguous_era" if eras else "invalid_date"
+        inferred[match.span()] = era if era in eras else eras[0]
+    return inferred, ""
 
 
-def _invalid_short_year(query, error):
-    message = (
-        "年份不能為零。請寫出民國或西元年份。"
-        if str(error) == "zero year"
-        else "年份是哪一年？請用數字寫出民國或西元年份。"
-    )
-    return CalendarText(query, "invalid_date", message)
+def _within(match, spans):
+    return any(span.start() <= match.start() < span.end() for span in spans)
 
 
-def _short_year_question(query, match, year, eras):
-    if not eras:
-        return CalendarText(query, "invalid_date", "日期無效。請確認年月日。")
-    return CalendarText(
-        query,
-        "ambiguous_era",
-        f"「{match['year']}年」是民國還是西元？"
-        f"請回覆「民國{year}年」（西元{year + 1911}年）"
-        f"或「西元{year}年」。",
-    )
-
-
-def _normalize_civil_matches(query, matches, inferred=None):
-    replacements, dates, notices = [], [], []
+def _civil_dates(matches, inferred):
+    """Return the Gregorian dates and a notice for each converted year."""
+    dates, notices = [], []
     for match in matches:
         if match["iso"]:
             value = _civil_value(match, None)
-            if value != match[0]:
-                replacements.append((match.start(), match.end(), value))
         else:
-            era = _era(match) or (inferred or {}).get(match.span())
+            era = _era(match) or inferred.get(match.span())
             value = _checked_civil_value(match, era)
             if era == "roc" or era in _JAPANESE_ERAS:
                 notices.append(
@@ -478,73 +400,9 @@ def _normalize_civil_matches(query, matches, inferred=None):
                         inferred=False,
                     )
                 )
-            text = value + ("年" if len(value) == 4 else "")
-            replacements.append((match.start(), match.end(), text))
         date_bounds(value)
         dates.append(value)
-    normalized = query
-    for start, end, value in reversed(replacements):
-        normalized = normalized[:start] + value + normalized[end:]
-    normalized = checked_query(normalized)
-    return normalized, dates, notices
-
-
-def coverage_cutoff(calendar):
-    """Read a civil coverage cutoff independently of its lower bound."""
-    if calendar.reason or calendar.lunar_date:
-        return None
-    text = calendar.query
-    prefix = _CUTOFF_CLAUSE.search(text)
-    if prefix is None:
-        return None
-    match = _DATE.match(text, prefix.end())
-    suffix = match and _CUTOFF_END.match(text, match.end())
-    if not suffix:
-        return None
-    try:
-        _, dates, _ = _normalize_civil_matches(text, [match])
-        _, high, precision = date_bounds(dates[0])
-    except ValueError:
-        return None
-    if suffix["end_of_period"] and precision == "day":
-        return None
-    return date.fromordinal(high).isoformat()
-
-
-def exclusion_lower_bound(calendar, *, standalone=False):
-    """Read a single, explicitly negated before-year coverage clause."""
-    if calendar.reason or calendar.lunar_date:
-        return None
-    query = without_titles(calendar.query)
-    if standalone:
-        match = _EXCLUDE_EARLIER_YEARS.fullmatch(
-            calendar.query.rstrip(" .!?。")
-        )
-    else:
-        match = _EXCLUDE_EARLIER_YEARS.search(query)
-    if match and len(stated_years(query)) == 1:
-        return match["year"]
-    return None
-
-
-def coverage_start(calendar, planned_start, committed_start, cutoff):
-    """Read the cutoff's start, including a separately worded lower bound."""
-    text = calendar.query
-    for match, _ in stated_years(text):
-        if _start_word(text, match):
-            _, dates, _ = _normalize_civil_matches(text, [match])
-            return dates[0]
-    if _START_WORDS.search(text):
-        # The cutoff supplies the year for a named New Year's Day start.
-        new_year = cutoff[:4] + "-01-01"
-        if (
-            re.search(r"元旦\s*(?:起|開始|开始)", text)
-            and planned_start is not None
-            and date_bounds(planned_start)[0] == date_bounds(new_year)[0]
-        ):
-            return planned_start
-        raise ValueError("the coverage start must resolve to an explicit date")
-    return committed_start
+    return dates, notices
 
 
 def _start_word(text, match):
@@ -583,48 +441,12 @@ def stated_years(query):
     return found
 
 
-def compares_quantities(query, *, evidence=None):
+def compares_quantities(query):
     """Recognize numeric limits outside stated dates and titled works."""
     text = without_titles(query)
     for match, _ in reversed(stated_years(text)):
         text = text[: match.start()] + "#" + text[match.end() :]
-    if evidence is None:
-        return bool(_NUMERIC_COMPARISON.search(text))
-    quoted = re.compile(rf"(?<!\d){re.escape(evidence)}(?!\d)")
-    return any(
-        quoted.search(match[0]) for match in _NUMERIC_COMPARISON.finditer(text)
-    )
-
-
-def time_wording(query):
-    """Whether the latest text supplies literal or calendar time wording."""
-    return bool(
-        stated_years(query)
-        or _TIME_WORDS.search(without_titled_fiscal_years(query))
-        or _YEAR_PART.search(query)
-    )
-
-
-_TIME_ONLY_PART = re.compile(
-    rf"(?:的\s*)?(?P<open>\(\s*)?(?:{_YEAR_PART.pattern})"
-    r"(?(open)\s*\))",
-    re.IGNORECASE,
-)
-_TIME_ONLY_OTHER = re.compile(
-    rf"(?:第|上(?:一)?|下(?:一)?)\s*{_NUMBER}\s*年|上一?年"
-    rf"|(?:前|後|后)\s*{_NUMBER}\s*[年月日週周天]"
-    rf"|{_NUMBER}\s*月(?:\s*{_NUMBER}\s*[日號号])?|最近|近期"
-)
-
-
-def time_qualifier(text):
-    """Whether an entire suffix is a quarter or half-year qualifier."""
-    return bool(_TIME_ONLY_PART.fullmatch(text.strip()))
-
-
-def half_year_qualifier(text):
-    match = _TIME_ONLY_PART.fullmatch(text)
-    return bool(match and match["half"])
+    return bool(_NUMERIC_COMPARISON.search(text))
 
 
 _DATE_EDIT = (
@@ -694,16 +516,6 @@ def _month_bounds(year, first, last):
     return None
 
 
-def stated_year_parts(query, year):
-    """Use the reference year for quarter or half-year cues without a year."""
-    date_ends = {match.end() for match, _ in stated_years(query)}
-    return {
-        _year_part_bounds(year, part)
-        for part in _YEAR_PART.finditer(query)
-        if part.start() not in date_ends
-    }
-
-
 def stated_month_ranges(query):
     """Use the written year for an end month that shares the start year."""
     ranges = set()
@@ -721,17 +533,6 @@ def stated_month_ranges(query):
         if precision == "month" and start <= last:
             ranges.add((start, last))
     return ranges
-
-
-def stated_days(query):
-    """Yield explicit civil days and the literal wording that follows."""
-    for match, year in stated_years(query):
-        try:
-            start, _, precision = date_bounds(_civil_value(match, year))
-        except ValueError:
-            continue
-        if precision == "day":
-            yield start, query[match.end() :]
 
 
 def stated_civil_periods(query):
@@ -898,17 +699,6 @@ def _adjacent_date_modifier(query, match):
     )
 
 
-def references_period(text):
-    """Whether the clause refers to an identified period."""
-    return bool(
-        time_wording(text)
-        or re.search(_PERIOD_REFERENCE, text)
-        or re.search(
-            r"[這这那該该此](?:個|个|段)?(?:[年月日季]|期[間间])", text
-        )
-    )
-
-
 def modified_date_scope(query, matches):
     """Recognize temporal modifiers next to a date or in a scope clause."""
     scope = without_quantities(query)
@@ -945,25 +735,19 @@ def _exact_date_context(query, source, matches):
     )
 
 
-def _civil_calendar(query, unquoted, normalized, dates, matches, notices):
+def _civil_calendar(query, unquoted, dates, matches, notices):
     if len(matches) == 1 and any(
         _UNRESOLVED_ONE_YEAR.search(modifier[0])
         for modifier in _NONEXCLUSIVE_PERIOD.finditer(
             without_quantities(unquoted)
         )
     ):
-        return CalendarText(
-            query,
-            "ambiguous_time",
-            f"「{matches[0][0]}」應涵蓋哪一段期間？請提供起訖年份。",
-        )
+        return CalendarText("ambiguous_time")
     context = _exact_date_context(unquoted, query, matches)
     return CalendarText(
-        normalized,
         notices=tuple(notices[:4]),
         exact=dates[0] if context is not None else None,
         exact_context=context,
-        literal=len(matches) == 1 and matches[0].span() == (0, len(unquoted)),
     )
 
 
@@ -984,10 +768,3 @@ _SEASONS = {
     "冬": (12, 2),
     "winter": (12, 2),
 }
-
-
-def stated_coverage_dates(query):
-    text = without_quoted_titles(query)
-    for match, bounds in stated_date_literals(text):
-        if not catalog_date_clause(text[: match.start()], text[match.end() :]):
-            yield match, bounds

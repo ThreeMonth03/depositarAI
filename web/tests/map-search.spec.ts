@@ -145,7 +145,7 @@ test("commits a township and lets the area control replace it with its county", 
   await page.goto("/");
   await expect(input(page)).toBeEnabled();
   const township = page.waitForResponse("**/api/turn");
-  await query(page, "臺北市大安區的地圖土壤樣本");
+  await query(page, "只限臺北市大安區的地圖土壤樣本");
   expect(await (await township).json()).toMatchObject({
     result: {
       state: { place: "county:63000030" },

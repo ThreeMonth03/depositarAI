@@ -3,14 +3,10 @@ integration.
 """
 
 import asyncio
-import json
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from search.api.conversation.engine import ConversationEngine
-from search.api.conversation.planner_models import ModelTurnPlan
-from search.api.conversation.planner_schema import model_plan_schema
 from search.api.conversation.public_replies import MESSAGES
 from search.api.conversation.time import (
     RelativeTime,
@@ -19,10 +15,9 @@ from search.api.conversation.time import (
     resolve_relative,
 )
 from search.api.conversation.wire_types import SearchState, TurnRequest
-from search.api.conversation.worker import plan as worker_plan
 from search.api.retrieval.schemas import FormatCondition
 from search.api.shared.config import Settings
-from tests.support.dataset_fixtures import PLAN, ConversationFixture, include
+from tests.support.dataset_fixtures import PLAN, ConversationFixture
 
 CLOCK = {"reference_time": "2026-09-18T00:00:00Z", "timezone": "Asia/Taipei"}
 
@@ -259,13 +254,8 @@ class RelativeConversationTests(unittest.TestCase):
             )
         )
 
-    def use_relative(self, text="最近三年", **changes):
-        self.backend.plan = {
-            **PLAN,
-            "topic": "水質",
-            "time_op": "relative",
-            "relative_time": {**spec(text).model_dump(), **changes},
-        }
+    def use_topic(self, topic="水質"):
+        self.backend.plan = {**PLAN, "topic": topic}
 
     def test_unsupported_fiscal_period_searches_plainly_if_planner_fails(
         self,
@@ -273,8 +263,6 @@ class RelativeConversationTests(unittest.TestCase):
         self.backend.plan = {"error": "planner_incomplete"}
         previous = SearchState(topic="水質", formats=CSV_ONLY)
         for query in (
-            "上一年度（第一季）",
-            "上一年度與 2024 年第一季",
             "找本年度第二季與 2023 年的水質資料",
             "找民國112年與本年度 Q2 的水質資料",
         ):
@@ -291,18 +279,24 @@ class RelativeConversationTests(unittest.TestCase):
                 ]
                 self.assertEqual({}, payload["conditions"])
 
+    def test_a_fiscal_period_alone_keeps_the_search_if_planner_fails(self):
+        self.backend.plan = {"error": "planner_incomplete"}
+        previous = SearchState(topic="水質", formats=CSV_ONLY)
+        for query in ("上一年度（第一季）", "上一年度與 2024 年第一季"):
+            with self.subTest(query=query):
+                result = self.turn(query, state=previous)
+                self.assertEqual("ok", result.status)
+                kept = result.state.topic, result.state.formats
+                self.assertEqual((previous.topic, previous.formats), kept)
+                self.assertTrue(result.state.time or result.notices)
+
     def test_current_quarter_with_a_year_inside_a_title_reaches_retrieval(
         self,
     ):
         for title in ("《2023 年水質報告》", "〈民國112年水質報告〉"):
             with self.subTest(title=title):
                 self.backend.calls.clear()
-                self.backend.plan = {
-                    **PLAN,
-                    "topic": title,
-                    "time_op": "set",
-                    "time": {"start": "2026-04", "end": "2026-06"},
-                }
+                self.backend.plan = {**PLAN, "topic": title}
                 result = self.turn(f"找本年度第二季{title}的資料")
                 self.assertEqual("ok", result.status)
                 payload = next(
@@ -315,18 +309,12 @@ class RelativeConversationTests(unittest.TestCase):
                 )
 
     def test_resolve_then_format_followup_keeps_absolute_dates(self):
-        self.use_relative()
-        self.backend.plan["topic"] = "最近三年的水質"
+        self.use_topic("最近三年的水質")
         first = self.turn()
         self.assertEqual(first.status, "ok")
         self.assertEqual(first.state.topic, "水質")
         self.assertEqual(first.state.time.start, "2023-09-18")
-        self.backend.plan = {
-            **PLAN,
-            "action": "refine",
-            "topic": None,
-            "formats": include("CSV"),
-        }
+        self.backend.plan = {**PLAN, "kind": "refine", "topic": None}
         second = self.turn("只要CSV", state=first.state)
         self.assertEqual(second.state.time, first.state.time)
         self.assertEqual(second.state.formats, CSV_ONLY)
@@ -339,9 +327,7 @@ class RelativeConversationTests(unittest.TestCase):
             "海水溫度的關係，老師說要找近十年的資料，最好是政府或研究機構"
             "公開的，格式沒差但不要 PDF，謝謝！"
         )
-        self.use_relative("近十年")
-        self.backend.plan["topic"] = "台灣東部海岸 珊瑚白化 海水溫度"
-        self.backend.plan["formats"] = {"include": "keep", "exclude": ["PDF"]}
+        self.use_topic("台灣東部海岸 珊瑚白化 海水溫度")
         result = self.turn(query)
         self.assertEqual("ok", result.status, result.message)
         self.assertEqual(
@@ -354,9 +340,9 @@ class RelativeConversationTests(unittest.TestCase):
         )
         self.assertEqual(
             [
+                "未套用的條件：台灣東部。",
                 "未套用的條件：偏好政府或研究機構公開的。"
                 + MESSAGES["preference_unapplied"],
-                "未套用的條件：台灣東部。",
             ],
             result.notices,
         )
@@ -365,7 +351,7 @@ class RelativeConversationTests(unittest.TestCase):
         result = self.turn("找最近的氣象資料")
         self.assertEqual("ok", result.status)
         self.assertIsNone(result.state.time)
-        self.assertIn("搜尋期間", "".join(result.notices))
+        self.assertEqual(["未套用的條件：最近。"], result.notices)
 
     def test_english_narrative_keeps_explicit_years_and_format(self):
         query = (
@@ -373,13 +359,7 @@ class RelativeConversationTests(unittest.TestCase):
             "for 2017 through 2019, CSV files only."
         )
         time = {"start": "2017", "end": "2019"}
-        self.backend.plan = {
-            **PLAN,
-            "topic": "高雄 light rail ridership",
-            "time_op": "set",
-            "time": time,
-            "formats": include("CSV"),
-        }
+        self.backend.plan = {**PLAN, "topic": "高雄 light rail ridership"}
         result = self.turn(query)
         self.assertEqual("ok", result.status, result.message)
         self.assertEqual(time, result.state.time.model_dump())
@@ -392,16 +372,21 @@ class RelativeConversationTests(unittest.TestCase):
             retrieved["conditions"]["time"],
         )
 
-        for query in (
-            "Find recent 高雄 light rail ridership, CSV only.",
-            "We recently switched labs; find recently collected 高雄 data.",
-            "Find 高雄 ridership collected recently or from 2017 to 2019.",
+        for query, topic in (
+            (
+                "Find recent 高雄 light rail ridership, CSV only.",
+                "light rail ridership",
+            ),
+            (
+                "We recently moved; find recently collected ridership.",
+                "ridership",
+            ),
         ):
             with self.subTest(query=query):
-                self.backend.calls.clear()
+                self.use_topic(topic)
                 result = self.turn(query)
                 self.assertEqual("ok", result.status)
-                self.assertIn("搜尋期間", "".join(result.notices))
+                self.assertIn("recent", "".join(result.notices))
                 self.assertEqual(
                     None,
                     result.state.time,
@@ -409,46 +394,19 @@ class RelativeConversationTests(unittest.TestCase):
                 if "CSV" in query:
                     self.assertEqual(CSV_ONLY, result.state.formats)
 
-    def test_wrong_quantity_search_keeps_the_previous_interval(self):
-        phrase = "過去三年"
-        self.use_relative(phrase, value=2)
-        previous = SearchState(
-            topic="舊主題", time={"start": "2020", "end": "2020"}
-        )
-        result = self.turn(f"查{phrase}的水位讀數", state=previous)
+    def test_a_period_that_the_planner_doubts_gets_a_notice(self):
+        self.use_topic()
+        self.backend.plan["roles"] = {"最近三年": "unsure"}
+        result = self.turn()
         self.assertEqual("ok", result.status)
-        self.assertIsNotNone(result.search)
-        self.assertEqual(previous.time, result.state.time)
-        self.assertEqual([f"未套用的條件：{phrase}。"], result.notices)
-        (payload,) = [p for op, p, _ in self.backend.calls if op == "retrieve"]
-        self.assertEqual(
-            {"start": "2020-01-01", "end": "2020-12-31"},
-            payload["conditions"]["time"],
-        )
-
-    def test_bad_relative_plans_do_not_apply_a_period(self):
-        for operation, interval in (
-            ("set", {"start": "2024-09-18", "end": "2026-09-18"}),
-            ("keep", None),
-            ("clear", None),
-        ):
-            self.backend.plan = {
-                **PLAN,
-                "time_op": operation,
-                "time": interval,
-            }
-            result = self.turn()
-            self.assertEqual("ok", result.status)
-            self.assertIsNone(result.state.time)
-            self.assertIn("最近三年", "".join(result.notices))
+        self.assertIsNone(result.state.time)
+        self.assertIn("最近三年", "".join(result.notices))
 
     def test_explicit_removal_is_allowed(self):
         self.backend.plan = {
             **PLAN,
-            "action": "refine",
+            "kind": "refine",
             "topic": None,
-            "time_op": "clear",
-            "time_clear_text": "取消去年的時間限制",
         }
         result = self.turn(
             "取消去年的時間限制",
@@ -459,24 +417,18 @@ class RelativeConversationTests(unittest.TestCase):
         self.assertEqual(result.status, "ok")
         self.assertIsNone(result.state.time)
 
-    def test_relative_requires_latest_literal_not_stale_pending(self):
-        self.use_relative()
-        result = self.turn("找土地利用資料", pending="找最近三年水質資料")
-        self.assertEqual("ok", result.status)
-        self.assertIsNone(result.state.time)
-        self.assertIsNotNone(result.search)
-
-    def test_lunar_period_cannot_be_converted_by_relative_dsl(self):
-        self.use_relative("今年")
+    def test_a_lunar_period_is_no_civil_year(self):
+        self.use_topic("潮位")
         result = self.turn("今年農曆三月的潮位資料")
         self.assertEqual("ok", result.status)
         self.assertIsNone(result.state.time)
-        self.assertIn("未套用的條件", "".join(result.notices))
+        self.assertEqual([MESSAGES["lunar_time_unapplied"]], result.notices)
 
     def test_first_turn_without_clock_searches_without_relative_time(self):
         for text in ("去年", "上一年度", "下一年度"):
             with self.subTest(text=text):
                 self.backend.calls.clear()
+                self.use_topic()
                 result = asyncio.run(
                     self.engine.turn(
                         TurnRequest(query=f"找{text}水質資料"), "test"
@@ -490,8 +442,7 @@ class RelativeConversationTests(unittest.TestCase):
                 )
 
     def test_refine_relative_changes_only_time_and_clears_lunar(self):
-        self.use_relative()
-        self.backend.plan.update(action="refine", topic=None)
+        self.backend.plan = {"kind": "refine", "topic": None}
         previous = SearchState(
             topic="水質",
             formats=CSV_ONLY,
@@ -502,123 +453,3 @@ class RelativeConversationTests(unittest.TestCase):
         self.assertEqual(result.state.formats, CSV_ONLY)
         self.assertEqual(result.state.topic, "水質")
         self.assertIsNone(result.state.unapplied_time)
-
-
-class RelativeGenerationTests(unittest.TestCase):
-    def test_worker_keeps_the_current_fiscal_quarter_on_the_civil_path(self):
-        with (
-            patch("search.api.conversation.worker.ModelTransport"),
-            patch("search.api.conversation.worker.LocalPlanner") as model,
-        ):
-            model.return_value.generate.return_value = {
-                "status": "ok",
-                "visible_output": json.dumps(
-                    {
-                        "action": "new_search",
-                        "topic": "河川水質",
-                        "time": {"start": "2026-01", "end": "2026-03"},
-                        "formats": "keep",
-                        "reason": "none",
-                    }
-                ),
-            }
-            result = worker_plan({"query": "本年度第一季", "context": CLOCK})
-            self.assertEqual(result["time_op"], "set")
-            self.assertEqual(
-                model.return_value.generate.call_args.args[2],
-                model_plan_schema(allow_refine=False, state_fields=()),
-            )
-
-    def test_generation_quotes_only_exact_detected_spans(self):
-        for query, expected in (
-            ("找最近一年的河川水質資料", ["最近一年"]),
-            ("去年到今年的水質資料", ["去年", "今年"]),
-            ("找上一年度的河川水質資料", ["上一年度"]),
-            ("找今年度的河川水質資料", ["今年度"]),
-        ):
-            schema = model_plan_schema(
-                relative_only=True, relative_texts=relative_literals(query)
-            )
-            for branch in schema["$defs"]["RelativeTime"]["anyOf"]:
-                self.assertEqual(
-                    branch["properties"]["text"],
-                    {"type": "string", "enum": expected},
-                )
-                self.assertNotIn(
-                    "最近一年的", branch["properties"]["text"]["enum"]
-                )
-
-    def test_generation_allows_only_the_named_future_fiscal_year(self):
-        schema = model_plan_schema(
-            relative_only=True, relative_texts=("上一年度", "下一年度")
-        )
-        future = [
-            branch["properties"]
-            for branch in schema["$defs"]["RelativeTime"]["anyOf"]
-            if branch["properties"]["mode"]["enum"] == ["calendar"]
-            and branch["properties"]["value"]["maximum"] > 0
-        ]
-        self.assertEqual(len(future), 1)
-        self.assertEqual(future[0]["unit"]["enum"], ["year"])
-        self.assertEqual(future[0]["text"]["enum"], ["下一年度"])
-        self.assertEqual(future[0]["value"]["minimum"], 1)
-        self.assertEqual(future[0]["value"]["maximum"], 1)
-
-    def test_relative_grammar_cannot_emit_absolute_dates_or_silent_keep(self):
-        schema = model_plan_schema(relative_only=True)
-        for branch in schema["anyOf"]:
-            fields = branch["properties"]
-            if fields["action"]["enum"][0] in {"new_search", "refine"}:
-                self.assertEqual(
-                    fields["time"]["anyOf"],
-                    [
-                        {"$ref": "#/$defs/RelativeTime"},
-                        {"type": "string", "enum": ["clear"]},
-                    ],
-                )
-
-    def test_compiled_relative_cannot_apply_before_resolution(self):
-        value = ModelTurnPlan(
-            action="new_search",
-            topic="水質",
-            time=spec("最近三年"),
-            formats="keep",
-            reason="none",
-        ).compile()
-        self.assertEqual(value.time_op, "relative")
-        with self.assertRaises(ValueError):
-            value.apply(SearchState())
-
-    def test_worker_returns_typed_intent_not_a_model_computed_date(self):
-        with (
-            patch("search.api.conversation.worker.ModelTransport"),
-            patch("search.api.conversation.worker.LocalPlanner") as model,
-        ):
-            model.return_value.generate.return_value = {
-                "status": "ok",
-                "visible_output": json.dumps(
-                    {
-                        "action": "new_search",
-                        "topic": "水質",
-                        "time": spec("最近三年").model_dump(),
-                        "formats": "keep",
-                        "reason": "none",
-                    }
-                ),
-            }
-            result = worker_plan(
-                {"query": "找最近三年水質資料", "context": CLOCK}
-            )
-            self.assertEqual(result["relative_time"]["value"], 3)
-            self.assertIsNone(result["time"])
-            prompt, _, grammar = model.return_value.generate.call_args.args
-            self.assertIn("Never calculate or output absolute", prompt)
-            self.assertEqual(
-                grammar,
-                model_plan_schema(
-                    allow_refine=False,
-                    relative_only=True,
-                    relative_texts=("最近三年",),
-                    state_fields=(),
-                ),
-            )

@@ -38,7 +38,7 @@ def website_turn(monkeypatch, tmp_path):
             "Find northern Taiwan soil samples for 2024, CSV only.",
             "region:北部",
         ),
-        ("臺北市大安區的地圖土壤樣本", "county:63000030"),
+        ("臺北市大安區的地圖土壤樣本", f"prefer:{63000030}"),
     ],
 )
 def test_website_turn_applies_region_or_township(website_turn, query, area):
@@ -50,10 +50,4 @@ def test_website_turn_applies_region_or_township(website_turn, query, area):
 def test_website_turn_reports_unapplied_distance_with_place(website_turn):
     reply = website_turn("找澎湖方圓六公里的古蹟資料")
     assert reply["state"]["place"] == f"prefer:{10016}"
-    labels = [
-        label
-        for notice in reply["notice_details"]["notices"]
-        if notice["code"] == "conditions_omitted"
-        for label in notice["params"]["labels"]
-    ]
-    assert labels.count({"kind": "category", "value": "distance_filter"}) == 1
+    assert reply["notices"][0] == "未套用的條件：方圓六公里。"

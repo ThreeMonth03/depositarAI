@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+from pydantic import Field, model_validator
+
 from search.api.conversation.planner_models import TurnPlan
 from search.api.conversation.public_replies import MESSAGES
 from search.api.conversation.turn_replies import TurnResponse
@@ -16,6 +18,27 @@ SETTINGS = WebSettings(
     Path("/unused"),
     "a" * 40,
 )
+
+
+class BrowserTurnResponse(TurnResponse):
+    """A reply without the fields that the website keeps to itself."""
+
+    search_anyway: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+    @model_validator(mode="before")
+    @classmethod
+    def without_private_fields(cls, value):
+        private = {"plan", "catalog_record_id", "retrieval_text"}
+        if private & value.keys() or "rerank_scores" in (
+            value.get("search") or {}
+        ):
+            raise ValueError("private field in a browser reply")
+        return value
+
+    @model_validator(mode="after")
+    def search_has_its_plan(self):
+        # Replaces the API's rule, because the website removed the plan.
+        return self
 
 
 class FakeUpstream:

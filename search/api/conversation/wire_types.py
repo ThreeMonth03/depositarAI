@@ -21,7 +21,6 @@ from ..retrieval.schemas import (
 )
 from ..shared.dates import Interval
 from ..shared.schemas import StrictModel
-from .decisions import PlaceAnchor, ShownPeriod, ShownPlace
 
 
 class LunarTime(StrictModel):
@@ -42,6 +41,16 @@ MapArea = Annotated[
 
 
 PlaceSource = Literal["map", "text"]
+
+
+class PlaceAnchor(StrictModel):
+    """The place that an earlier turn measured its area from."""
+
+    key: str = Field(
+        max_length=128, pattern=r"^(?:near|county|prefer|radius|region):[^:]+$"
+    )
+    source: Literal["turn", "committed_area", "record"]
+    confidence: Literal["verified"] = "verified"
 
 
 PLACE_FIELDS = ("place", "place_anchor", "place_source")
@@ -80,15 +89,16 @@ class SearchState(StoredConditions):
             self.place_source == "map" and is_map_area(self.place)
         )
 
-    def with_place(
-        self, area, anchor=None, *, source: PlaceSource | None = "text"
-    ):
+    def updated(self, patch):
+        """Return a validated copy with the named fields replaced."""
+        return SearchState.model_validate({**self.model_dump(), **patch})
+
+    def with_place(self, area, *, source: PlaceSource | None = "text"):
         """Replace the area and its provenance together."""
-        return SearchState.model_validate(
+        return self.updated(
             {
-                **self.model_dump(),
                 "place": area,
-                "place_anchor": anchor,
+                "place_anchor": None,
                 "place_source": source if is_map_area(area) else None,
             }
         )
@@ -133,22 +143,16 @@ class EligibilityReply(StrictModel):
 
 class TurnRequest(StrictModel):
     query: str = Field(min_length=1, max_length=512)
-    # The BFF supplies the literal reply when it resolves a displayed choice.
-    submitted_query: str | None = Field(default=None, exclude=True)
     map_area: MapArea | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     state: SearchState = Field(default_factory=SearchState)
-    pending: str | None = Field(default=None, max_length=512)
     context: QueryContext | None = None
     top_k: int = Field(default=5, ge=1, le=20)
     previous_search: RetrievalText | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     previous_dataset_ids: list[DatasetId] = Field(
-        default_factory=list, max_length=20, exclude_if=lambda value: not value
-    )
-    relevant_dataset_ids: list[DatasetId] = Field(
         default_factory=list, max_length=20, exclude_if=lambda value: not value
     )
     focused_dataset_id: DatasetId | None = Field(
@@ -164,11 +168,11 @@ class TurnRequest(StrictModel):
 
     @model_validator(mode="after")
     def override_requires_initial_search(self):
-        if self.scope_override and (self.state.topic or self.pending):
+        if self.scope_override and self.state.topic:
             raise ValueError("scope override requires an initial search")
         return self
 
-    @field_validator("query", "submitted_query", "pending", "record_question")
+    @field_validator("query", "record_question")
     @classmethod
     def query_text(cls, value):
         return checked_query(value) if value is not None else None
@@ -178,53 +182,3 @@ class ShownRecord(StrictModel):
     rank: int = Field(ge=1, le=20)
     dataset_id: DatasetId
     title: str = Field(max_length=250)
-
-
-class PlanRequest(TurnRequest):
-    """A turn as the engine hands it to the planner.
-
-    value_question is the engine's closed cue reading, and retry_after the
-    reason to retry this turn's first plan; neither is client
-    input: the public API reads a TurnRequest, which forbids both fields.
-    The planner receives them as program notes, not as part of the
-    untrusted turn.
-    """
-
-    previous_search: None = Field(default=None, exclude=True)
-    previous_dataset_ids: list[DatasetId] = Field(
-        default_factory=list, max_length=0, exclude=True
-    )
-    scope_override: Literal[False] = Field(default=False, exclude=True)
-    relevant_dataset_ids: list[DatasetId] = Field(
-        default_factory=list, exclude=True
-    )
-    focused_dataset_id: None = Field(default=None, exclude=True)
-    shown_records: list[ShownRecord] = Field(
-        default_factory=list, max_length=20, exclude_if=lambda value: not value
-    )
-    focused_record_rank: int | None = Field(
-        default=None, ge=1, le=20, exclude_if=lambda value: value is None
-    )
-    shown_places: list[ShownPlace] = Field(
-        default_factory=list, max_length=20, exclude_if=lambda value: not value
-    )
-    shown_periods: list[ShownPeriod] = Field(
-        default_factory=list, max_length=20, exclude_if=lambda value: not value
-    )
-    # Read mentions from the user's wording when calendar preparation
-    # rewrites the query shown to the planner.
-    mention_query: str | None = Field(
-        default=None, max_length=512, exclude_if=lambda value: value is None
-    )
-    value_question: bool = False
-    retry_after: (
-        Literal[
-            "planner_incomplete",
-            "planner_invalid_output",
-            "planner_incomplete_topic",
-            "planner_initial_condition",
-            "planner_condition_evidence",
-            "planner_search_repair",
-        ]
-        | None
-    ) = None

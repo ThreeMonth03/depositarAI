@@ -16,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from search.api.conversation.turn_replies import TurnResponse
 from search.operations.deployment.public_entry import profile
 from tests.integration.public_entry.entry_fixture import (
     isolate_entry,
@@ -43,6 +44,10 @@ class FixtureTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="depositar-fixture-")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+
+    def test_backend_reply_matches_the_turn_contract(self):
+        reply = TurnResponse.model_validate(fixture.TURN_REPLY)
+        self.assertEqual("fixture", reply.state.topic)
 
     def test_runtime_materializes_the_retained_admission_assets(self):
         raw = {
@@ -158,7 +163,7 @@ class FixtureTests(unittest.TestCase):
                 {
                     "revision": "a" * 40,
                     "catalog_manifest_sha256": "b" * 64,
-                    "conversation_contract_version": 21,
+                    "conversation_contract_version": 22,
                 },
             ),
         )

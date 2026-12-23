@@ -188,12 +188,6 @@ class FormatEdit(StrictModel):
         return value if isinstance(value, str) else _unique(value)
 
 
-ConditionIncludeEdit = IncludeEdit
-
-
-ConditionFormatEdit = FormatEdit
-
-
 # A model may write ".CSV" or "csv"; the edit stores the canonical form.
 ExtensionText = Annotated[
     str,
@@ -252,20 +246,6 @@ class ExtensionEdit(StrictModel):
 
 class FormatConflict(ValueError):
     """One value would be both required and excluded."""
-
-
-def remove_excluded_inclusion(edit, current, values):
-    include = edit["include"]
-    if include == "keep" and current:
-        include = {"mode": current.mode, "values": current.include}
-    if isinstance(include, dict):
-        retained = [
-            value for value in include["values"] if value not in values
-        ]
-        if retained != include["values"]:
-            edit["include"] = (
-                {**include, "values": retained} if retained else ("clear")
-            )
 
 
 _Group = TypeVar(

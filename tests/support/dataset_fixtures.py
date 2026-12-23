@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 from types import SimpleNamespace
 from typing import ClassVar
 
@@ -21,14 +22,43 @@ from search.reranker.contract import (
 
 KEY = "1" * 64
 IDS = [f"00000000-0000-0000-0000-{index:012d}" for index in range(1, 8)]
-PLAN = {
-    "action": "new_search",
-    "topic": "氣候",
-    "time_op": "keep",
-    "time": None,
-    "formats": "keep",
-    "reason": "none",
-}
+PLAN = {"kind": "new_search", "topic": "氣候"}
+
+
+_USES = ("include", "also", "only", "exclude", "remove")
+
+
+def planner_reply(payload, plan):
+    """Write the planner's reply to one request.
+
+    A test names the roles that matter to it, by the phrase in the message.
+    Every other phrase gets the first role that uses it.
+    """
+    if "error" in plan:
+        return plan
+    schema = payload["reply_schema"]
+    # Both forms of a reply without conditions have the same other fields.
+    fields = schema.get("anyOf", [schema])[0]["properties"]
+    offered = {
+        key: [role for role in slot["enum"] if role != "unsure"]
+        for key, slot in fields["roles"]["properties"].items()
+    }
+    roles = {
+        key: next((role for role in (*_USES, *slot) if role in slot), "unsure")
+        for key, slot in offered.items()
+    }
+    numbers = {
+        condition["phrase"]: key
+        for key, condition in json.loads(payload["message"])[
+            "conditions"
+        ].items()
+    }
+    named = plan.get("roles", {})
+    roles |= {numbers.get(phrase, phrase): named[phrase] for phrase in named}
+    reply = {"topic": None, **plan, "roles": roles}
+    if "record" in fields:
+        reply.setdefault("record", None)
+    return {"reply": json.dumps(reply, ensure_ascii=False)}
 
 
 def ranked_with_digests(scores, prompt_sha256=PROMPT_SHA256):
@@ -36,14 +66,6 @@ def ranked_with_digests(scores, prompt_sha256=PROMPT_SHA256):
     return {
         **rank_scores(scores),
         "_reranker_digests": [MODEL_SHA256, prompt_sha256],
-    }
-
-
-def include(*values, mode="any", exclude="keep"):
-    """A planner format edit replacing the required group."""
-    return {
-        "include": {"mode": mode, "values": list(values)},
-        "exclude": exclude,
     }
 
 
@@ -260,7 +282,6 @@ class ConversationFixture:
     # Model operations answer a copy of the attribute a test sets.
     MODEL_REPLIES: ClassVar[dict[str, str]] = {
         "scope": "scope",
-        "conversation_plan": "plan",
         "conversation_translate": "translation",
         "conversation_overview": "overview",
         "conversation_catalog_answer": "catalog_answer",
@@ -274,18 +295,16 @@ class ConversationFixture:
             payload["topic"]
         ):
             return copy.deepcopy(self.english)
+        if operation == "conversation_plan":
+            if isinstance(self.plan, Exception):
+                raise self.plan
+            return planner_reply(payload, self.plan)
         if operation in self.MODEL_REPLIES:
             return copy.deepcopy(getattr(self, self.MODEL_REPLIES[operation]))
         if operation == "ready":
             return {"ready": True, "documents": 5, "reranker_ready": True}
         if operation == "retrieve":
-            if isinstance(self.retrieval, Exception):
-                raise self.retrieval
-            return (
-                copy.deepcopy(self.retrieval)
-                if self.retrieval is not None
-                else report(payload["query"], conditions=payload["conditions"])
-            )
+            return self.retrieve(payload)
         if operation == "condition_states":
             states = {
                 k: "unknown" if i == 0 else "match"
@@ -302,6 +321,13 @@ class ConversationFixture:
                 "order": list(range(len(payload["passages"]))),
             }
         raise AssertionError(operation)
+
+    def retrieve(self, payload):
+        if isinstance(self.retrieval, Exception):
+            raise self.retrieval
+        if self.retrieval is not None:
+            return copy.deepcopy(self.retrieval)
+        return report(payload["query"], conditions=payload["conditions"])
 
 
 class ConversationHTTPFixture:

@@ -32,7 +32,6 @@ from tests.support.dataset_fixtures import (
     ConversationFixture,
     ConversationHTTPFixture,
     condition_document,
-    include,
 )
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
 
@@ -57,7 +56,7 @@ class LandUseFixture(ScoredFixture):
     def __init__(self, settings):
         super().__init__()
         self.settings = settings
-        self.plan.update(topic="土地利用", formats=include("CSV"))
+        self.plan = {"kind": "new_search", "topic": "土地利用"}
         self.documents = (
             {
                 "dataset_id": IDS[0],

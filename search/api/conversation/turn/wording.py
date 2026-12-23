@@ -1,0 +1,690 @@
+"""Recognize condition wording that the other readers do not cover."""
+
+import re
+from collections.abc import Iterator
+from typing import Literal
+
+from ..calendar_masking import DATE_CLAUSE, without_titles
+from ..calendar_ranges import (
+    _MONTH_WORD,
+    _RANGE_CLAUSE_BREAK,
+    _RANGE_EXCLUSION_PREFIX,
+    _RANGE_EXCLUSION_SUFFIX,
+)
+from ..civil_dates import (
+    _RANGE_LINK,
+    _YEAR_PART,
+    _resolve_short_years,
+    stated_years,
+)
+from ..cues import _LATEST
+from ..file_edits import REPLACEMENT, format_word_values
+from ..file_grounding import (
+    _ARCHIVE_FORMAT,
+    _EXTENSION_WORD,
+    _FORMAT_SCOPE,
+    _KEEP_FILE_GROUP,
+    _PREVIOUS_GROUP,
+    _TIME_SCOPE,
+    FORMAT_WORD,
+    omitted_file_formats,
+)
+from ..places import _ADJACENT
+from ..time import _E, _N
+from .operands import Operand
+
+# 四季 alone means every season, not the fourth quarter.
+YEAR_PART = re.compile(rf"(?![\s一二三四])(?:{_YEAR_PART.pattern})", re.I)
+_MONTH_NUMBER = r"(?:1[0-2]|[1-9]|十[一二]?|[一二三四五六七八九])"
+THAT_YEAR = r"(?:同一?|那一?|[該该當当])年度?\s*的?\s*"
+OF_THAT_YEAR = r"\s+of\s+(?:that|the(?:\s+same)?)\s+year\b"
+# A part of a year that takes its year from the search in force.
+YEARLESS = re.compile(
+    rf"(?:{THAT_YEAR}|(?<![\d年]))"
+    rf"(?:(?P<first_month>{_MONTH_NUMBER})\s*(?P<link>[到至~～-])\s*)?"
+    rf"{_MONTH_NUMBER}\s*月"
+    rf"|(?:{THAT_YEAR})?{YEAR_PART.pattern}(?:{OF_THAT_YEAR})?"
+    rf"|(?!may\s+(?!to\b|through\b|until\b|of\b)\w){_MONTH_WORD}(?:{OF_THAT_YEAR})?"
+    rf"|(?:the\s+)?(?P<english_half>first|second)\s+half{OF_THAT_YEAR}",
+    re.I,
+)
+_WITHIN = r"\s*(?:以?[內内]|[間间]?以?[來来])"
+_NAMED_YEAR = r"(?:(?:last|this)\s+year|(?:19|20)\d\d)"
+_PAST = (
+    r"\b(?:past|last|previous|preceding|prior|trailing|within)\s+(?:the\s+)?"
+)
+_ROC_YEAR = re.compile(r"(?<![\d國国])(?<![國国]\s)1\d\d(?!\d)")
+_ROC_RANGE_START = re.compile(
+    rf"{_ROC_YEAR.pattern}(?:{_RANGE_LINK.pattern})$", re.I
+)
+# Each wording has a plain form that the shared readers know.
+_PLAIN_FORMS = tuple(
+    (re.compile(pattern, re.I), form)
+    for pattern, form in (
+        (
+            # 民國110年內 and 2015年內 name a year, not a duration.
+            rf"(?<![近去第每數数幾几多國国\d])(?<![國国]\s)(?P<this>[這这]\s*)?"
+            rf"(?!\d{{3}})(?P<number>{_N})\s*(?:[個个]\s*)?"
+            rf"(?P<unit>[年月週周天])(?(this)(?:{_WITHIN})?|{_WITHIN})",
+            r"近\g<number>\g<unit>",
+        ),
+        (rf"{_PAST}(?P<n>{_E})\s+yrs?\b", r"past \g<n> years"),
+        (r"\ba\s+year\s+ago\b", "1 year ago"),
+        (r"\b(?:the\s+)?year\s+before\s+last\b", "2 years ago"),
+        (r"\bcurrent\s+year\b", "this year"),
+        (
+            rf"{_PAST}(?P<n>{_E})\s+(?P<unit>year|month|week|day)s?\b",
+            r"past \g<n> \g<unit>s",
+        ),
+        (r"\bpast\s+(?P<unit>year|month)\b", r"past 1 \g<unit>"),
+        (r"\b(?:past|last)\s+decade\b", "past 10 years"),
+        ("大前年", "三年前"),
+        # 那2016年呢 opens with a particle; 那3年 is a duration.
+        (r"(?<!\w)那(?:[麼么])?(?=\s*[0-9]{3,4}\s*[年/-])", ","),
+        # After a written day, the week before it needs no clock.
+        (r"(?<![\d日號号])(?<![\d日號号]\s)前\s*[一1]\s*[週周]", "上週"),
+        (rf"(?<=[年度前])[\s的(]+(?={YEARLESS.pattern})", " "),
+        (
+            rf"\b(?P<year>{_NAMED_YEAR})\s+in\s+(?P<month>{_MONTH_WORD})",
+            r"\g<month> \g<year>",
+        ),
+        (
+            rf"(?P<month>{_MONTH_WORD})\s+of\s+(?={_NAMED_YEAR}\b)",
+            r"\g<month> ",
+        ),
+        (
+            r"(?P<last>\d(?:\s*[年月日號号])?)\s*"
+            r"(?:[至迄]今(?![天年月週周])|[到至]\s*(?:[現现]在|目前)"
+            r"|\b(?:to|until|till|through)\s+(?:now|(?:the\s+)?present)\b)",
+            r"\g<last>到今天",
+        ),
+        (
+            r"(?<!\d)(?P<ten>[12]\d\d)0(?:\s*年代|s\b)"
+            r"(?!\s*(?:[到至~–-]|(?:to|through|until)\b))",
+            r"\g<ten>0年到\g<ten>9年",
+        ),
+        # The calendar reads 為 2015 and 為2015年 as a year, but not 為2015.
+        (r"(?<=[是為为])[12]\d{3}(?!\s*[\d年/.-])", r"\g<0>年"),
+        (
+            # 2010-15 ends in 2015, but 2010-12 may name a month.
+            rf"(?<![\w-])(?P<first>(?P<century>(?P<old>19)|20)\d\d(?:\s*年)?"
+            rf"(?:{_RANGE_LINK.pattern}))(?P<last>(?(old)[3-9]|\d)\d)"
+            r"(?=\s*年|(?<=1[3-9]|[2-9]\d)(?![a-z\d%-]|\s*[月個个]))",
+            r"\g<first>\g<century>\g<last>",
+        ),
+    )
+)
+# A pointing word, an amount and a unit make a period, in any combination.
+_HAN = (
+    r"(?:\d{1,2}(?!\d)"
+    r"|[〇零一二三四五六七八九十百兩两幾几數数多好半餘余]{1,5})"
+)
+_UNIT = (
+    r"(?:年代|[學学]?年度?|[學学]?期(?![間间刊末望限待貨货])|季度?|月|[週周]"
+    r"|世[紀纪])"
+)
+_EN_UNIT = (
+    r"(?:years?|yrs?|quarters?|months?|weeks?|decades?|centur(?:y|ies)"
+    r"|spring|summer|autumn|winter)\b"
+)
+_EN_AMOUNT = (
+    rf"(?:(?:{_E}|an?|the|few|several|couple|of|half|dozen|calendar"
+    r"|fiscal|[a-z]+teen|[a-z]+ty|eleven|twelve)[\s-]+)"
+)
+PERIOD = re.compile(
+    r"(?:(?:最近|[過过]去|大前|(?<![提以之])前|[上下後后這这那本當当隔同去今明近]"
+    rf"|(?<![這这那本每上下第一\d])次)(?:\s*的)?\s*)+(?:{_HAN}\s*(?:[至到~-]\s*{_HAN}"
+    rf"\s*)?)?(?:[個个]\s*)?{_UNIT}(?![齡龄級级輕轻])[初底來来]?"
+    rf"|(?<![\d第])(?:\d{{3,4}}|{_HAN})\s*(?:[個个]\s*)?"
+    rf"(?:年代|世[紀纪]|{_UNIT}\s*(?:多|[以之]?[內内來来前後后間间])+)"
+    r"|(?<![\d年])年[初底]"
+    r"|\b(?:past|last|previous|preceding|prior|trailing|recent|next|following"
+    rf"|coming|this|current|within)[\s-]+{_EN_AMOUNT}{{0,4}}{_EN_UNIT}"
+    rf"|\b{_EN_AMOUNT}{{1,4}}{_EN_UNIT}\s+(?:ago|back|before|earlier|later)\b"
+    r"|\b\w+(?:st|nd|rd|th)[\s-]+centur(?:y|ies)\b|(?<!\w)['’]?\d{1,3}0s\b"
+    r"|(?<!\w)['’]\d\d\b",
+    re.I | re.A,
+)
+# 2020年前五年 is five years, not every year before 2020.
+COUNT_FROM_DATE = re.compile(
+    rf"\s*[以之]?[前後后]\s*(?:\d{{1,3}}|{_HAN})\s*(?:[個个]\s*)?[年月日天週周]"
+)
+# The shared readers take 兩三年 for 23 years.
+APPROXIMATE = re.compile(
+    r"[幾几數数多好餘余]|近[年月]|^recent\s+(?:years|months|weeks)|年代|世[紀纪]|\ds$|[至到~-](?!今|to\b|date)"
+    r"|(?<![一二三四五六七八九〇零])[一二三四五六七八九兩两]{2}\s*[個个]?\s*[年月週周]"
+)
+_START = (
+    r"(?P<start>起始|[開开]始|起[點点]|下限|"
+    r"(?<![-\w])(?:start|beginning|lower)\b)"
+)
+_END = r"(?:[結结]束|[終终][止點点]|上限|(?<![-\w])(?:end|upper)\b)"
+_BOUND_BEFORE = re.compile(
+    rf"(?:{_START}|{_END})(?:\s|年份?|日期?|[時时][間间]|[的改挪移延定]|"
+    r"[設设調调]整?|[成到至為为是在:=]|"
+    r"\b(?:date|year|bound(?:ary)?|it|should|be|is|to|in|at|on|as)\b)*$",
+    re.I,
+)
+_BOUND_AFTER = re.compile(
+    rf"\s*年?\s*(?:[當当]作?|[作做]?[為为]|\bas\b)?\s*(?:the\s+)?(?:new\s+)?"
+    rf"(?:{_START}|{_END})(?:\s*(?:date|year|日期?|年份?))?\s*"
+    r"(?=$|[,;.。!?])",
+    re.I,
+)
+_ADDED_BEFORE = re.compile(
+    r"(?:(?<![參参])加[上入]?|增加|補上|补上"
+    r"|(?<!不)[也還还](?:想|可以)?要?(?:看看|[看查找有])?"
+    r"|\b(?:add(?:ing)?|also|plus)(?:\s+(?:for|from|in|the|year|want|like|show|me|find|see|include)){0,3})\s*$",
+    re.I,
+)
+_ADDED_AFTER = re.compile(
+    r"\s*年?\s*的?\s*(?:也[要看查找]|\b(?:as\s+well|too)\b)", re.I
+)
+# An open end such as 2012+ or ~2012, around the date itself.
+OPEN_SYMBOL = re.compile(
+    r"(?:[<>≤≥~～〜→]\s*|(?<!\w)[–—-])\0"
+    r"|\0\s*年?\s*(?:[+~～〜→]|[–—-](?!\s+\w))(?!\s*\d)"
+)
+# Joins two dates such as 2015年底到2019年初.
+RANGE_LINK = re.compile(r"\s*(?:年\s*)?[初中底末]\s*[到至]\s*")
+# Leads from a date to an earlier one: 2018 往回看到 2012.
+BACK_LINK = re.compile(
+    r"\s*[^\d.;。；]{0,12}?(?:往[前回]|回[溯推]|倒推"
+    r"|\bback(?:wards?)?\s+(?:to|through|until)\b)[^\d.;。；]{0,8}",
+    re.I,
+)
+_TOOL = re.compile(
+    r"(?<![a-z0-9.])(?:(?P<excel>excel)(?:\s*的?\s*[試试]算表)?|powerpoint|spss"
+    r"|stata|matlab|arcgis|qgis|autocad|google\s+earth)(?![a-z0-9])",
+    re.I,
+)
+# Names for several counties that match no catalog region.
+INFORMAL_REGION = re.compile(
+    r"(?:北北基桃?|桃竹苗?|竹苗|中彰投苗?|[雲云]嘉南?|嘉南|南?高屏|宜花[東东]?"
+    r"|大[臺台]北|首都圈|[東东]北角|[東东西北]海岸|[恆恒]春半[島岛])"
+    r"(?!溪|大[圳橋桥學学]|[藥药縱纵])(?:地[區区]|平原|生活圈)?"
+    r"|\bgreater\s+taipei\b|\bmid(?:dle)?[-\s]+taiwan\b"
+    r"|\b(?:north|south|east|west|central|mid)(?:ern)?[-\s]+"
+    r"(?:region|area|part|side|coast|half|counties|cities)\b(?!\s+of\b)",
+    re.I,
+)
+
+_CANCEL = r"取消|清除|移除|解除|去掉|拿掉"
+_LIMIT = (
+    r"(?:限制|[條条]件|[範范][圍围]|[篩筛][選选]|要求|"
+    r"\b(?:limit(?:ation)?s?|restrictions?|filters?|conditions?|"
+    r"requirements?|preferences?|range)\b)"
+)
+_WHOLE = (
+    r"(?:全(?:[臺台][灣湾]?(?![語语])|[國国島岛])|\b(?:nation|island|country)-?wide\b"
+    r"|\b(?:all|whole|entire|across|throughout)\s+(?:(?:of|over|the)\s+)*"
+    r"(?:taiwan|country|island)\b)"
+)
+# 所有年份 lifts a limit by itself; 所有條件 needs 取消.
+_ALL_OF = (
+    rf"(?:所有|全部|\ball\b)(?=\s*(?:的\s*)?(?:{_TIME_SCOPE}|{_FORMAT_SCOPE}))"
+)
+_BOTH_SIDES = rf"不限制?|不拘|不[設设]限|[隨随][便意]|{_CANCEL}"
+_LIFT_BEFORE = (
+    rf"(?:{_BOTH_SIDES}|不[管論论分]|[無无][論论]|任[何意]|{_ALL_OF}|{_WHOLE}"
+    rf"|(?:[沒没]有|不[要用需]要?(?!\s*(?:{_CANCEL})))"
+    rf"(?=[^,;。]{{0,12}}{_LIMIT})"
+    r"|\b(?:clear|remove|drop|lift|reset|any|whatever|whichever|anytime"
+    r"|anywhere|no\s+particular|regardless\s+of|don['’]t\s+care)\b"
+    rf"|\b(?:no|without)\b(?=[\w\s/-]{{0,30}}{_LIMIT}))"
+)
+_LIFT_AFTER = (
+    rf"(?:都?\s*(?:{_BOTH_SIDES})|都(?:可以?|行|好)|皆可|[無无]所[謂谓]|[沒没]差|不重要|不[管論论]"
+    rf"|不[要用需必]要?\s*{_LIMIT}"
+    r"|\bdoes(?:n['’]t|\s+not)\s+matter\b)"
+)
+# An area noun belongs to the name before it: 宜蘭地區, 南部任何地區.
+# Then 不限 may keep the region or lift it, but 都可以 keeps it.
+_AFTER_NAME = re.compile(
+    r"(?:\s*(?:任[何意])?(?:地[區区]|[區区]域|[縣县]?市|(?:area|region)s?\b))?\s*"
+    rf"(?P<lift>(?!都[可行好]|皆){_LIFT_AFTER}(?!\w))?",
+    re.I,
+)
+_EVERY = (
+    rf"(?:(?:所有|全部|任何|一切|\b(?:all|any|every)\b)\s*的?\s*{_LIMIT}"
+    r"|\beverything\b)"
+)
+# 限制都取消 lifts every limit, but 格式限制都取消 lifts only one.
+_EACH = rf"(?:{_LIMIT}\s*(?:全部|全都|都)|\bno\s+{_LIMIT})"
+LimitField = Literal[
+    "time", "formats", "extensions", "place", "language", "all"
+]
+_NAMES: dict[LimitField, str] = {
+    "time": rf"(?:{_TIME_SCOPE}|什[麼么][時时][候间間]|哪一?年"
+    r"|\b(?:periods?|anytime)\b)",
+    "formats": _FORMAT_SCOPE,
+    "extensions": _EXTENSION_WORD,
+    "language": r"(?:[語语]言|\blanguages?\b)",
+    "place": rf"(?:{_WHOLE}|不限[範范][圍围]|(?<!\w)[範范][圍围](?=不限)"
+    r"|地[區区點点方]|[區区]域|[縣县]市|哪[裡里兒儿]"
+    r"|\b(?:areas?|regions?|locations?|places?|count(?:y|ies)|anywhere)\b)",
+    "all": _EVERY,
+}
+_LINK = (
+    r"(?:\s|[的了也請请和跟與与及、]|什[麼么]|各[種种]|所有|全部|"
+    r"\b(?:all|every|an?|the|and|or|please|on|about|by|is|are|fine|ok|okay|will"
+    r"|do|works?)\b)"
+)
+_NAME = "|".join([*_NAMES.values(), _EACH])
+_ITEM = rf"(?:{_NAME}|{_LIMIT}|{_LINK})"
+# 任何 and 什麼 govern what follows: 中部地區任何年份 keeps the place.
+_GOVERNS = rf"(?:什[麼么]|哪|任[何意]|{_ALL_OF}|\b(?:any|what|which))"
+_GOVERNED = rf"\s*+{_ITEM}?(?:(?!{_GOVERNS}){_ITEM})*+"
+_LIFT_RUN = re.compile(
+    rf"(?:{_LIFT_BEFORE}\s*)++{_GOVERNED}{_LIFT_AFTER}*+"
+    rf"(?!\d)(?=$|[^\w\s]|[^\x00-\x7f]|(?<=\s)(?:for|in|of|from|with|but|any)\b"
+    rf"|(?<![\x00-\x7f]))"
+    rf"|{_LINK}{{0,4}}(?:{_NAME}){_GOVERNED}{_LIFT_AFTER}++|{_WHOLE}",
+    re.I,
+)
+_EDGE = r"(?:\s|[的了和跟與与及、請请]|\b(?:the|and|or|please|on|is|are)\b)+"
+_EDGES = re.compile(rf"^{_EDGE}|{_EDGE}$", re.I)
+_REST = r"(?:其[他它餘余]|\b(?:else|other|rest)\b)"
+_RETAIN = (
+    r"(?:沿用|照[舊旧]|保留|維持|维持|不[變变]|原[樣样]|照之前"
+    r"|(?:之前|先前|上次|前次|原[本先])[^,。;]{0,30}(?:一[樣样]|相同|一致))"
+)
+_KEEP = (
+    rf"(?:{_RETAIN}|{_KEEP_FILE_GROUP}"
+    r"|一[樣样]|相同|同一[個个]?)"
+)
+_AND = r"(?:以及|[並并]且?|而且?)"
+_KEPT_RUN = re.compile(
+    rf"(?>{_KEEP}|{_PREVIOUS_GROUP}|{_REST}|{_ITEM}|{_AND}|都|皆|就好){{1,24}}"
+    rf"(?=\s*(?:$|[,;、。!?]|\.(?!\w)|{_AND})|(?<=\s)(?:but|for|with)\b)",
+    re.I,
+)
+_CANCELS = re.compile(rf"{_CANCEL}|\b(?:clear|remove|drop|lift)\b", re.I)
+# 不可以取消 keeps the limit, and 可不可以取消 asks to lift it.
+_MODAL = "[想要能可以應应該该必需用會会有是再把將将]"
+_NEGATED = re.compile(
+    rf"(?P<asked>{_MODAL})[不沒没](?P=asked){_MODAL}*\s*$"
+    rf"|(?P<not>[不別别勿未沒没]{_MODAL}{{0,3}}|\b(?:not|never|without)"
+    r"(?:\s+be)?|n['’]t)\s*$",
+    re.I,
+)
+_EVERY_LIMIT = re.compile(
+    r"(?<!\w)(?:其[他它餘余])?(?:全?都|全部)不限制?(?!\w)"
+)
+_LIFTED_VALUE = re.compile(
+    rf"(?:[請请]|please\b)?\s*(?:{_CANCEL}|\b(?:clear|remove|drop|lift)\b)"
+    rf"(?:\s|的|\bthe\b)*+(?:{_TIME_SCOPE})?(?:\s|的)*+{_LIMIT}?\s*",
+    re.I,
+)
+
+_ASKING = re.compile(
+    r"(?:[請请]|[幫帮](?:我|忙)|我[想要]*|想|要|[尋寻]?找|[搜查][尋寻詢询]?)*"
+)
+# Words that ask for a condition and name no subject. A message that has only
+# these beside its numbered conditions changes the search in force.
+_CONNECTING = re.compile(
+    r"(?:[\s\W]|那[麼么]?|呢|[嗎吗]|吧|[啊喔哦]|了|的|也|都|只|就(?:好|可以|行)?"
+    r"|即可|可以|而?且|不過|不过|但是?|如果|[還还]是|或者?|以及|[和與与及跟並并]"
+    r"|再|先|[另此]外|[請请麻]煩?|[幫帮]我|給我|给我|我(?=[想要])|想?要|想|需要"
+    r"|[有是](?:沒有|没有|什[麼么]|哪些)?|[會会]|能|[找查看](?:一下|看)?"
+    r"|搜[尋寻索]|查[詢询找]|[顯显]示|[列調调]出|[瀏浏][覽览]"
+    r"|[改換换變变](?:成|[為为]|用|找|查|看|到)?|加[上入]?|限[定於于制]*|[設设]定?"
+    r"|[縮缩](?:小|短)?|[擴扩]大|放[寬宽]|到|在|[從从]|自|於|于|把|用|以"
+    r"|[這这那]?(?:之)?(?:前|[後后]|[內内]|[間间]|外|[來来]|起|止|中|[裡里])"
+    r"|除了?|排除|略過|略过|[優优]先|不(?:要|用|需要|含|包括|包含)?|去掉|拿掉|取消"
+    r"|截至|截止|[為为]止|期[間间]|[時时][間间]|日期|年份|年度|[範范][圍围]"
+    r"|[條条]件|格式|[檔档]案?|(?:[副附]|延伸|[擴扩]展)[檔档]?名|[類类]型|[語语]言|版本?|地[區区點点方]"
+    r"|附近|[週周][邊边圍围]|[資资]料[集庫库]?|[數数][據据]|[結结]果|部分"
+    r"|\b(?:what|how|about|and|or|but|then|now|instead|also|too|as|well|again"
+    r"|only|just|please|thanks?|ok(?:ay)?|the|an?|any|some|all|those|these|that"
+    r"|this|ones?|it|them|i|i'm|we|me|my|you|your|can|could|would|do|does|have"
+    r"|is|are|be|there|should|must|want|need|like|prefer|get|give|show|find|see"
+    r"|search|look(?:ing)?|list|use|using|try|make|change|switch|set|limit(?:ed)?"
+    r"|restrict(?:ed)?|narrow|widen|extend|move|add|include|including|keep"
+    r"|exclude|excluding|skip|omit|except|without|no|not|remove|drop|don't|from|to|for|of"
+    r"|in|on|at|by|with|within|inside|since|after|before|until|till|up|during"
+    r"|between|through|near|around|close|onwards?|later|earlier|newer|older"
+    r"|data(?:sets?)?|files?|formats?|suffix(?:es)?|extensions?|types?|versions?|results?|records?"
+    r"|years?|dates?|periods?|times?|range|place|area|region|location"
+    r"|availab(?:le|ility)|published|cover(?:s|ing|age)?|dated|browse)\b)",
+    re.I,
+)
+_PUBLISHER = re.compile(
+    r"(?:由\s*)?[^\s,;。、的]{1,16}?(?:[局署部處处院所館馆]|中心|政府"
+    r"|公司|大[學学]|[協协學学]?[會会])所?(?:[發发][布佈]|提供|出版)"
+    r"|\b(?:published|released|issued|provided)\s+by\s+[^,;.]+?"
+    r"(?=\s+(?:since|from|in|after|before|on|about)\b|[,;.]|$)",
+    re.I,
+)
+# The catalog records these two languages; others only reach a notice.
+_LANGUAGE_CONDITION = re.compile(
+    r"(英文|英語|英语|中文|華語|华语|漢語|汉语|日文|日語|日语)(?:版本?)?的?\s*"
+    r"(?:資料集|资料集|資料|资料|數據|数据)"
+    r"|(?:語言|语言)(?:是|為|为|要|限|限定)?\s*(英文|英語|中文|華語|日文)"
+    r"|(?:以|用)(英文|英語|中文|日文)(?:撰寫|撰写|寫成|写成|書寫|描述|呈現)"
+    r"|\b(english|chinese|mandarin|japanese)(?:-language)?\s+"
+    r"(?:datasets?|data|metadata)\b"
+    r"|\b(?:datasets?|data)\s+(?:written\s+)?in\s+"
+    r"(english|chinese|mandarin|japanese)\b",
+    re.IGNORECASE,
+)
+_DATASET_LANGUAGE_PREFIX = re.compile(
+    r"^((?:請|请)?\s*(?:幫我|帮我)?\s*(?:查找|搜尋|搜索|找)\s*)"
+    r"(中文|英文)的\s*(?![或和及與与且、])(?=\S)"
+)
+_LANGUAGE_CODES = {
+    "zho": re.compile(r"中文|[華华漢汉][語语]|chinese|mandarin", re.I),
+    "eng": re.compile(r"英[文語语]|english", re.I),
+}
+# 取消格式排除 lifts one half of a file limit, which no role can say.
+_HALF = r"(?:排除|包含|\bexclu\w+|\binclu\w+|\brequired\b)"
+# 清除格式「PDF」 lifts one value.
+_PART_OF_LIMIT = re.compile(
+    rf"\s*(?:{_HALF}|[「『“\"]?\s*(?:{FORMAT_WORD.pattern}))", re.I
+)
+_UNKNOWN_LIMIT = re.compile(
+    rf"(?:{_CANCEL})[^\s,;。]{{1,12}}?{_LIMIT}"
+    rf"|\b(?:clear|remove|drop|lift)\s+(?:\w+\s+){{1,3}}?{_LIMIT}"
+    rf"|(?:{_CANCEL}|\b(?:clear|remove|drop|lift)\b)"
+    r"(?=[^,;。]{0,24}(?:格式|副[檔档]名|\b(?:formats?|extensions?)\b))"
+    rf"[^,;。]{{0,16}}?{_HALF}(?:\s*(?:的?格式|副[檔档]名|formats?|extensions?))?"
+    rf"|(?:{_CANCEL})[^\s,;。a-z]{{0,6}}{_HALF}(?=\s*(?:$|[,;。!?]))"
+    # 只保留實驗區東南角內的測點 names an area that no reader knows.
+    r"|只(?:保留|要|看|限)[^\s,;。]{2,20}?[內内](?=的|\s*(?:$|[,;。!?]))",
+    re.I,
+)
+
+
+def plain_forms(query):
+    """Yield spans such as 五年內 with a form that the shared readers know."""
+    # 民國九十九年 is a written year, not the end of 十九年內.
+    years = [match.span() for match, _ in stated_years(query)]
+    for pattern, form in _PLAIN_FORMS:
+        for match in pattern.finditer(query):
+            start, end = match.span()
+            if "number" not in form or not any(
+                start < last and first < end for first, last in years
+            ):
+                yield (start, end), match.expand(form)
+
+
+def era_forms(query, years):
+    """Yield each year such as 113年 that only the ROC calendar explains.
+
+    With fewer than three digits, 30年 is more often a duration.
+    """
+    inferred, _ = _resolve_short_years(
+        without_titles(query), (years[0], years[-1])
+    )
+    for start, _ in inferred:
+        if _ROC_YEAR.match(query, start):
+            if first := _ROC_RANGE_START.search(query[:start]):
+                yield (first.start(), first.start() + 1), "民國1"
+            yield (start, start + 1), "民國1"
+
+
+def bound_noun(before, after):
+    """Read which end of the period the wording names, if any."""
+    if match := _BOUND_BEFORE.search(before) or _BOUND_AFTER.match(after):
+        return "start" if match["start"] else "end"
+    return None
+
+
+def adds_period(before, after):
+    """Whether 也要 or "as well" asks for a second period."""
+    return bool(_ADDED_BEFORE.search(before) or _ADDED_AFTER.match(after))
+
+
+def lifts_value(clause):
+    """Whether the words around a value take that value away."""
+    return bool(_LIFTED_VALUE.fullmatch(clause.strip(" .!?。")))
+
+
+def tool_operands(query):
+    """Read programs and file types that the shared reader leaves out."""
+    for match in _TOOL.finditer(query):
+        values = format_word_values("excel") if match["excel"] else ()
+        yield Operand("formats", match.span(), match[0], values)
+    for name in omitted_file_formats(query):
+        named = re.search(re.escape(name), query, re.I)
+        if match := named or _ARCHIVE_FORMAT.search(query):
+            yield Operand("formats", match.span(), match[0], ())
+
+
+def lifted_fields(
+    query, places=()
+) -> Iterator[tuple[tuple[int, int], LimitField]]:
+    """Yield each span that lifts limits, with every field it names."""
+    # The words of a named place lift nothing: 南部地區不限年份 is any year.
+    for start, end in places:
+        after = _AFTER_NAME.match(query, end)
+        if after and after["lift"]:
+            yield after.span("lift"), "place"
+        end = after.end() if after else end
+        query = query[:start] + "," * (end - start) + query[end:]
+    for match in _EVERY_LIMIT.finditer(query):
+        yield match.span(), "all"
+    for run in _LIFT_RUN.finditer(query):
+        text = _EDGES.sub("", run[0])
+        start = query.index(text, run.start())
+        half = _PART_OF_LIMIT.match(query, run.end())
+        if not half and not _negated(query[:start]):
+            for field in _named_fields(text):
+                yield (start, start + len(text)), field
+
+
+def kept_fields(query) -> Iterator[tuple[tuple[int, int], LimitField]]:
+    """Yield each span that keeps limits in force: 年份照舊, 其他不變."""
+    for run in [*_KEPT_RUN.finditer(query), *_LIFT_RUN.finditer(query)]:
+        text = _EDGES.sub("", run[0])
+        start = query.index(text, run.start())
+        # 不取消格式限制 keeps a limit too.
+        command = _CANCELS.search(text) or re.search(_KEEP, text, re.I)
+        if not command or _negated(query[:start]) != bool(
+            _CANCELS.search(text)
+        ):
+            continue
+        # Without a name, the words must be a clause: 水質保留 keeps nothing.
+        before = query[: run.start()].rstrip()
+        named = _named_fields(text)
+        if (
+            named
+            or re.search(rf"{_REST}|{_LIMIT}", text, re.I)
+            or not before
+            or DATE_CLAUSE.match(before[-1])
+        ):
+            for field in named or ["all"]:
+                yield (start, start + len(text)), field
+
+
+def _negated(before):
+    match = _NEGATED.search(before)
+    return bool(match and match["not"])
+
+
+def _named_fields(text) -> list[LimitField]:
+    """Name each limit in a run; "no limits" alone names every one."""
+    named: list[LimitField] = [
+        field
+        for field, scope in _NAMES.items()
+        if re.search(scope, text, re.I)
+    ]
+    if not named and re.search(_EACH, text, re.I):
+        named.append("all")
+    return named
+
+
+def language_values(query):
+    """Yield each dataset language with the code that the catalog uses."""
+    prefix = _DATASET_LANGUAGE_PREFIX.match(query)
+    spans = [prefix.span(2)] if prefix else []
+    spans += (match.span() for match in _LANGUAGE_CONDITION.finditer(query))
+    for start, end in spans:
+        codes = tuple(
+            code
+            for code, name in _LANGUAGE_CODES.items()
+            if name.search(query, start, end)
+        )
+        yield (start, end), codes
+
+
+def latest_words(query):
+    """Find the words that ask for the newest data first."""
+    return (match.span() for match in _LATEST.finditer(query))
+
+
+# Near something that is no place name: 安平周邊, around that site's area.
+NEAR_OTHER = re.compile(
+    rf"(?<=\w)(?:{_ADJACENT})|\b(?:near|around)\s+(?=(?:the|that|this)\b)"
+    rf"\w+(?P<other>(?:\s+(?!(?:{_CONNECTING.pattern})(?!['’]))[\w'’-]+)+)",
+    re.I,
+)
+
+
+def is_connecting(text):
+    """Whether the text names no subject, as in 那…呢 or "only …, please"."""
+    return not _CONNECTING.sub("", text)
+
+
+_NOT = (
+    r"(?:n[’']t|\b(?:no[nt]?|nor|neither|never|nothing|none))\b"
+    r"(?!\s+(?:but|before|after|later|earlier)\b)"
+)
+# A word that turns a request around, unlike 找不到 or "not before".
+_NO = re.compile(
+    r"[不別别勿非免厭厌討讨](?![到出])|拒[絕绝]|避免|除了?|\bhate\b"
+    rf"|{_NOT}",
+    re.I,
+)
+ALL_OF_IT = r"一[概律]|通通|[統统]{2}|全部?|[皆均]|任何|所有"
+_FILLER = re.compile(rf"{ALL_OF_IT}|(?<![幫帮])我|[給给]我?|[為为]")
+_LEADING_REFUSAL = re.compile(
+    rf"{_RANGE_EXCLUSION_PREFIX.pattern}"
+    r"|(?:(?<!\w)|[請请再煩烦就也都])[別别](?![墅人的])|不(?:想|希望|打算)",
+    re.I,
+)
+_FOLLOWING_REFUSAL = re.compile(
+    rf"{_RANGE_EXCLUSION_SUFFIX.pattern}|[不免別别](?![錯错限拘])\w{{1,2}}\s*$",
+    re.I,
+)
+_REMOVES = (
+    rf"{_CANCEL}|移掉|[丟丢棄弃]掉?|[刪删][掉除]?"
+    r"|\b(?:remov|delet|drop|discard)\w*"
+)
+# To refuse a removal or a change is to keep the value: 不要拿掉 PDF.
+# But "don't change to PDF" and 別換成 PDF refuse the value.
+_KEEPS_OR_LOSES = re.compile(
+    rf"(?P<keeps>{_KEEP}|留[著着下])|{_REMOVES}"
+    r"|(?:[忘漏]|[能可][少缺]|[改變变動动換换]{1,2})[掉了]?(?![成為为用到])"
+    r"|[把將将]\s*[改換换變变]"
+    r"|\b(?:los|clear|chang|touch|forget|miss|cancel)\w*(?! to\b)"
+    r"|\bgiv\w+\s+up\b",
+    re.I,
+)
+_ONLY = r"[只僅仅限]|\b(?:only|just)\b"
+_ONE_REFUSAL = re.compile(
+    rf"{_LEADING_REFUSAL.pattern}|(?<!是)不是|{_NOT}|{_REMOVES}", re.I
+)
+# Beside these words, 不 does not reject the value itself: 有沒有 PDF,
+# 其他不要, 不是只要 PDF.
+_NO_REFUSAL = re.compile(
+    r"(\w)[不沒没]\1|其[他它餘余]"
+    rf"|\b(?:others?|else|rest|why|if|or|limit)\b|n[’']t\s+you\b|{_ONLY}",
+    re.I,
+)
+
+
+def same_clause(before, after):
+    """Return the words of the clause on both sides of a value."""
+    return (
+        _RANGE_CLAUSE_BREAK.split(before)[-1],
+        _RANGE_CLAUSE_BREAK.split(after, maxsplit=1)[0],
+    )
+
+
+def keeps_value(before, after):
+    """Whether the message asks not to lose or change the value."""
+    before, after = same_clause(before, after)
+    text, at = before + after, len(before)
+    alone = bool(re.search(rf"{_ONLY}|就[好行]", text, re.I))
+    moved = re.search(r"[把將将]\s*$", before)
+    for match in _KEEPS_OR_LOSES.finditer(text):
+        # 不要把 PDF 換掉 refuses the change, but 不要 PDF 換別的 does not.
+        first = 0 if moved or match.start() < at else at
+        found = _NEGATED.search(text, first, match.start())
+        refused = found if found and found["not"] else None
+        start = (refused or match).start()
+        between = text[match.end() : at] + text[at:start]
+        # 只保留 PDF ends the other formats.
+        kept = not (refused or alone) if match["keeps"] else refused
+        if kept and is_connecting(between):
+            return True
+    return False
+
+
+def count_refusals(before, after):
+    """Count the refusals around a value: two in "no need to drop PDF"."""
+    counted = [len(_ONE_REFUSAL.findall(side)) for side in (before, after)]
+    rest = _ONE_REFUSAL.sub(" ", after)
+    return sum(counted) + bool(_FOLLOWING_REFUSAL.search(rest))
+
+
+def refusal(before, after) -> Literal["", "exclude", "undecided"]:
+    """Say whether a refusal in the clause of a value rejects the value.
+
+    It does if only connecting words stand between, as in 不要給我 PDF or
+    PDF 我不要. In 不要匯出 PDF only the planner can tell.
+    """
+    before, after = same_clause(before, after)
+    found: Literal["", "undecided"] = ""
+    for side, words, nearest in (
+        (before, _LEADING_REFUSAL, -1),
+        (after, _FOLLOWING_REFUSAL, 0),
+    ):
+        if _NO_REFUSAL.search(side):
+            continue
+        parts = words.split(side)
+        gaps = {parts[nearest], _NO.sub("", side)} - {side}
+        if any(is_connecting(_FILLER.sub("", gap)) for gap in gaps):
+            return "exclude"
+        if parts[1:]:
+            found = "undecided"
+    return found
+
+
+_REPLACES = re.compile(
+    rf"(?:{REPLACEMENT}|改用|改?[換换])\s*$"
+    r"|\b(?:switch|change|convert|replace)\b[^,.;]*\b(?:to|with|by)\s+$",
+    re.I,
+)
+
+
+_THESE_ONLY = re.compile(
+    rf"{_ONLY}|[單单改換换代替]|就[好行]|即可|\b(?:instead|switch|swap"
+    r"|change|replace|convert|make (?:it|that))\b",
+    re.I,
+)
+
+
+def asks_for_these_only(text):
+    """Whether the words limit or replace the formats, as in 只要 CSV."""
+    return bool(_THESE_ONLY.search(text))
+
+
+def replaces_others(before):
+    """Whether 改成 or "switch to" leads to a value."""
+    return bool(_REPLACES.search(before))
+
+
+def publishers(query):
+    """Find publishers, which the committed state cannot hold yet."""
+    for match in _PUBLISHER.finditer(query):
+        named = _ASKING.sub("", match[0], count=1)
+        yield match.end() - len(named), match.end()
+
+
+def unknown_limits(query):
+    """Find lifted limits on something that no other reader knows."""
+    for match in _UNKNOWN_LIMIT.finditer(query):
+        if not _negated(query[: match.start()]):
+            yield match.span()

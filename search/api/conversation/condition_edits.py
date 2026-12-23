@@ -1,16 +1,14 @@
 """Validate structured condition edits and compile the requested changes."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
 from search.catalog.policy import CATALOG_FIELDS
-from search.planning.conditions import FormatName
 
 from ..retrieval.schemas import QueryContext, RetrievalText
 from ..shared.dates import Interval
 from ..shared.schemas import StrictModel
-from .calendar_ranges import range_text
 from .catalog_edits import (
     CatalogEdit,
     CatalogInclude,
@@ -18,16 +16,16 @@ from .catalog_edits import (
     _catalog_values,
 )
 from .file_edits import (
-    ConditionFormatEdit,
-    ConditionIncludeEdit,
     ExtensionEdit,
+    FormatEdit,
     FormatValues,
+    IncludeEdit,
     _unique,
 )
 from .planner_models import (
-    CatalogConditionPlan,
     CatalogGroup,
     ConditionGroup,
+    PlaceEdit,
     TurnPlan,
 )
 from .wire_types import MapArea, SearchState
@@ -56,7 +54,9 @@ def removable_conditions(state: SearchState) -> list[ConditionGroup]:
     return groups
 
 
-MIN_CONDITION_YEAR = 1900
+# A message can set the same years. An earlier number is often an age, as in
+# 千年神木.
+MIN_CONDITION_YEAR = 1700
 MAX_CONDITION_YEAR = 2100
 ConditionYear = Annotated[
     int, Field(ge=MIN_CONDITION_YEAR, le=MAX_CONDITION_YEAR)
@@ -89,7 +89,7 @@ class SetConditionTime(StrictModel):
         )
 
 
-class SetConditionInclude(ConditionIncludeEdit):
+class SetConditionInclude(IncludeEdit):
     group: Literal["formats_include"]
 
 
@@ -138,52 +138,20 @@ class SetCondition(StrictModel):
     value: ConditionValue
 
 
-class ConditionChoice(StrictModel):
-    """One explicitly stated time-and-format alternative."""
-
-    time: Interval
-    format: FormatName
-
-    @field_validator("time")
-    @classmethod
-    def bounded_time(cls, value):
-        if value.start is None or value.end is None:
-            raise ValueError("condition choice needs both time bounds")
-        return value
-
-    def label(self):
-        return (
-            f"只看 {range_text(self.time.start, self.time.end)} {self.format}"
-        )
-
-
-class ChooseCondition(StrictModel):
-    op: Literal["choose"]
-    choice: ConditionChoice
-
-
 class RepeatCondition(StrictModel):
     op: Literal["repeat"]
 
 
 ConditionEdit = Annotated[
-    RemoveCondition | SetCondition | ChooseCondition | RepeatCondition,
+    RemoveCondition | SetCondition | RepeatCondition,
     Field(discriminator="op"),
 ]
-
-
-def choose_formats(state, formats):
-    excluded = state.formats.exclude if state.formats else []
-    remaining = [item for item in excluded if item not in formats]
-    return ConditionFormatEdit(
-        include=ConditionIncludeEdit(mode="any", values=formats),
-        exclude=remaining or "clear",
-    )
 
 
 def _set_condition(plan, state, edit):
     value = edit.value
     if isinstance(value, SetMapArea):
+        plan["place"] = PlaceEdit(place=value.area, place_source="map")
         return
     if isinstance(value, SetConditionTime):
         plan["time_op"], plan["time"] = "set", value.interval()
@@ -207,7 +175,7 @@ def _set_condition(plan, state, edit):
     previous = getattr(state.formats, field, [])
     values = [*previous, *value.values] if edit.op == "add" else value.values
     change = (
-        ConditionIncludeEdit(
+        IncludeEdit(
             mode=state.formats.mode
             if previous and edit.op == "add"
             else value.mode,
@@ -216,9 +184,24 @@ def _set_condition(plan, state, edit):
         if isinstance(value, SetConditionInclude)
         else values
     )
-    plan["formats"] = ConditionFormatEdit(
+    plan["formats"] = FormatEdit(
         **{"include": "keep", "exclude": "keep", field: change}
     )
+
+
+def _remove_condition(plan, group):
+    if group == "time":
+        plan["time_op"] = "clear"
+    elif group == "place":
+        plan["place"] = PlaceEdit()
+    else:
+        field, side = group.rsplit("_", 1)
+        model = {"formats": FormatEdit, "extensions": ExtensionEdit}.get(
+            field, CatalogEdit
+        )
+        plan[field] = model(
+            **{"include": "keep", "exclude": "keep", side: "clear"}
+        )
 
 
 class ConditionEditRequest(StrictModel):
@@ -239,7 +222,7 @@ class ConditionEditRequest(StrictModel):
     @model_validator(mode="after")
     def applicable_edit(self):
         edit = self.edit
-        if isinstance(edit, (ChooseCondition, RepeatCondition)):
+        if isinstance(edit, RepeatCondition):
             self.plan().apply(self.state)
             return self
         group = (
@@ -255,41 +238,15 @@ class ConditionEditRequest(StrictModel):
         self.plan().apply(self.state)
         return self
 
-    def apply_area(self, state):
-        edit = self.edit
-        if isinstance(edit, SetCondition) and isinstance(
-            edit.value, SetMapArea
-        ):
-            return state.with_place(edit.value.area, source="map")
-        if isinstance(edit, RemoveCondition) and edit.group == "place":
-            return state.with_place(None)
-        return state
-
     def plan(self) -> TurnPlan:
         edit = self.edit
-        patch = {"time_op": "keep", "time": None, "formats": "keep"}
+        patch: dict[str, Any] = {
+            "time_op": "keep",
+            "time": None,
+            "formats": "keep",
+        }
         if isinstance(edit, SetCondition):
             _set_condition(patch, self.state, edit)
-        elif isinstance(edit, ChooseCondition):
-            patch.update(
-                time_op="set",
-                time=edit.choice.time,
-                formats=choose_formats(self.state, [edit.choice.format]),
-            )
         elif isinstance(edit, RemoveCondition):
-            if edit.group == "time":
-                patch["time_op"] = "clear"
-            elif edit.group != "place":
-                field, side = edit.group.rsplit("_", 1)
-                model = {
-                    "formats": ConditionFormatEdit,
-                    "extensions": ExtensionEdit,
-                }.get(field, CatalogEdit)
-                sides = {"include": "keep", "exclude": "keep", side: "clear"}
-                patch[field] = model(**sides)
-        plan_type = (
-            CatalogConditionPlan
-            if any(name in patch for name in CATALOG_FIELDS)
-            else TurnPlan
-        )
-        return plan_type(action="refine", topic=None, reason="none", **patch)
+            _remove_condition(patch, edit.group)
+        return TurnPlan(action="refine", topic=None, **patch)

@@ -1,0 +1,73 @@
+"""Ask the classifier whether a message is a search for public data."""
+
+from typing import Literal
+
+from pydantic import Field, model_validator
+
+from search.catalog.query import MAX_QUERY_CHARS
+
+from ..shared.backend import observe_stage
+from ..shared.schemas import StrictModel
+from . import cues
+
+SCOPE_TIMEOUT_S = 20
+# The classifier learns how a question about data is handled: it becomes a
+# search for datasets that may hold the answer.
+VALUE_FRAME = "找可能含有所需數據的公開資料集，不直接回答："
+LOOKUP_FRAME = "查找公開資料目錄中的資料："
+
+Decision = Literal["search", "unsafe", "out_of_scope"]
+
+
+class Verdict(StrictModel):
+    decision: Decision
+    # Catalog records that the message names by key.
+    exact_ids: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def only_a_search_names_records(self):
+        if self.exact_ids and self.decision != "search":
+            raise ValueError("a refused message names no record")
+        return self
+
+
+def framed_text(query, topic=""):
+    """Frame a message for the classifier without shortening it.
+
+    The topic in force tells what a follow-up refines.
+    """
+    prefix = VALUE_FRAME if cues.is_value_question(query) else ""
+    if cues.titled_lookup(query):
+        prefix += LOOKUP_FRAME
+    if topic:
+        prefix += f"找資料集：{topic}；本輪搜尋條件："
+    return prefix[: max(0, MAX_QUERY_CHARS - len(query))] + query
+
+
+async def classify(request, call) -> Verdict:
+    """Return the classifier's verdict, corrected for closed requests.
+
+    :raises ValueError: when the classifier's reply has another shape.
+    """
+    query, state = request.query, request.state
+    initial = not state.has_search
+    payload = {
+        "query": framed_text(query, state.topic),
+        "literal_query": query,
+        "initial_turn": initial,
+    }
+    with observe_stage("Check"):
+        verdict = Verdict.model_validate(
+            await call("scope", payload, SCOPE_TIMEOUT_S)
+        )
+    if verdict.decision == "unsafe":
+        return verdict
+    if state.topic and cues.requests_code(query):
+        return Verdict(decision="out_of_scope")
+    if verdict.decision == "out_of_scope" and (
+        request.scope_override
+        or cues.titled_lookup(query)
+        or (initial and cues.catalog_use_subject(query))
+    ):
+        return Verdict(decision="search")
+    return verdict

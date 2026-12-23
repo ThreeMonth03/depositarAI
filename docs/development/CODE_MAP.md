@@ -45,38 +45,52 @@ See the [browser HTTP contract](../SEARCH_WEBSITE.md#browser-http-contract).
 | Source | What to look for |
 | --- | --- |
 | [search/api/conversation/app.py](../../search/api/conversation/app.py) | The private turn and overview endpoints and their admission limits. |
-| [search/api/conversation/engine.py](../../search/api/conversation/engine.py) | `ConversationEngine` coordinates scope, direct edits, proposals, evidence checks, and clarification. |
+| [search/api/conversation/engine.py](../../search/api/conversation/engine.py) | `ConversationEngine` coordinates scope, direct edits, the planner's roles, and the reply. |
 | [search/api/conversation/commit.py](../../search/api/conversation/commit.py) | Committed search conditions and the retrieval request. |
 | [search/api/conversation/execute/search.py](../../search/api/conversation/execute/search.py) | Execution of a committed search through retrieval. |
 | [search/api/conversation/wire_types.py](../../search/api/conversation/wire_types.py) | Saved search state and incoming turn requests. |
-| [search/api/conversation/planner_models.py](../../search/api/conversation/planner_models.py) | Model proposals, validated plans, and plan application. |
-| [search/api/conversation/planner_schema.py](../../search/api/conversation/planner_schema.py) | Constrained JSON Schema supplied to the planner model. |
+| [search/api/conversation/planner_models.py](../../search/api/conversation/planner_models.py) | The executed edits of a turn, which traces replay. |
 | [search/api/conversation/file_edits.py](../../search/api/conversation/file_edits.py) | Typed file condition edits and their application to saved state. |
-| [search/api/conversation/file_grounding.py](../../search/api/conversation/file_grounding.py) | Literal format and extension evidence, file wording, and paired time and format choices. |
+| [search/api/conversation/file_grounding.py](../../search/api/conversation/file_grounding.py) | Literal format and extension evidence, and file wording. |
 | [search/api/conversation/catalog_edits.py](../../search/api/conversation/catalog_edits.py) | Exact catalog field edits shared by structured requests and plans. |
 | [search/api/conversation/condition_edits.py](../../search/api/conversation/condition_edits.py) | Structured condition edit requests, validation, and application. |
 | [search/api/conversation/turn_replies.py](../../search/api/conversation/turn_replies.py) | API and browser turn replies, including version resources. |
-| [search/api/conversation/choice_grounding.py](../../search/api/conversation/choice_grounding.py) | Recognition and resumption of literal clarification choices. |
 | [search/api/conversation/public_replies.py](../../search/api/conversation/public_replies.py) | Overview requests, replies, and citation limits, plus conversation notices. |
-| [search/api/conversation/calendar.py](../../search/api/conversation/calendar.py) | Calendar normalization, range corrections, and date replies. |
+| [search/api/conversation/calendar.py](../../search/api/conversation/calendar.py) | The date of a text, and the notice for a converted or reordered period. |
 | [search/api/conversation/calendar_eras.py](../../search/api/conversation/calendar_eras.py) | Year numerals, era tables, and Gregorian conversion. |
 | [search/api/conversation/civil_dates.py](../../search/api/conversation/civil_dates.py) | Civil date parsing, scope, and period endpoints, plus literal lunar wording. |
 | [search/api/conversation/calendar_ranges.py](../../search/api/conversation/calendar_ranges.py) | Month and season operand matching, range exclusions, and interval combination. |
 | [search/api/conversation/calendar_masking.py](../../search/api/conversation/calendar_masking.py) | Offset-preserving title and quantity masking. |
 | [search/api/conversation/calendar_cache.py](../../search/api/conversation/calendar_cache.py) | Lifecycle of the per-turn parser cache. |
 
-See the [conversation planning stages](CONVERSATION_PLANNING.md).
+The `turn` package reads the conditions of each message, asks the planner for
+their roles, and applies them.
+
+| Source | What to look for |
+| --- | --- |
+| [search/api/conversation/turn/mentions.py](../../search/api/conversation/turn/mentions.py) | `read_mentions` finds each written condition and its stored value. |
+| [search/api/conversation/turn/operands.py](../../search/api/conversation/turn/operands.py) | Written dates, formats and suffixes with their stored values. |
+| [search/api/conversation/turn/time_cues.py](../../search/api/conversation/turn/time_cues.py) | Open bounds, ranges and other wording around a period. |
+| [search/api/conversation/turn/file_polarity.py](../../search/api/conversation/turn/file_polarity.py) | Whether the wording wants, excludes or drops a format. |
+| [search/api/conversation/turn/wording.py](../../search/api/conversation/turn/wording.py) | Condition wording that the shared readers do not cover. |
+| [search/api/conversation/turn/roles.py](../../search/api/conversation/turn/roles.py) | The turn kinds, and the roles that one mention may take. |
+| [search/api/conversation/turn/ask.py](../../search/api/conversation/turn/ask.py) | The prompt, the constrained reply, and its reader. |
+| [search/api/conversation/turn/apply.py](../../search/api/conversation/turn/apply.py) | `apply_roles` commits roles and names every unused condition. |
+| [search/operations/evaluation/turn_roles.py](../../search/operations/evaluation/turn_roles.py) | Replay of recorded turns through this path, with rotated enums. |
+
+See [conversation planning](CONVERSATION_PLANNING.md).
 
 ### Conversation tests
 
 | Behavior | Test modules |
 | --- | --- |
-| Planner cues, schema, worker output and retry budgets | [Cues](../../tests/api/conversation/test_conversation_cues.py), [planner schema](../../tests/api/conversation/test_conversation_planner_schema.py), [planner](../../tests/api/conversation/test_conversation_planner.py) |
-| Condition validation, literal evidence and clarification | [Condition edits](../../tests/api/conversation/test_conversation_condition_edits.py), [file grounding](../../tests/api/conversation/test_conversation_file_grounding.py), [choices](../../tests/api/conversation/test_conversation_choices.py), [places](../../tests/api/conversation/test_conversation_places.py) |
-| Calendar parsing, follow-ups and committed coverage | [Calendar text](../../tests/api/conversation/test_conversation_calendar_text.py), [calendar turns](../../tests/api/conversation/test_conversation_calendar_turns.py), [calendar commit](../../tests/api/conversation/test_conversation_calendar_commit.py), [time turns](../../tests/api/conversation/test_conversation_time_turns.py) |
-| Search topics, catalog fields and session translation | [Topic turns](../../tests/api/conversation/test_conversation_topic_turns.py), [catalog](../../tests/api/conversation/test_conversation_catalog.py), [translation](../../tests/api/conversation/test_conversation_translation.py) |
+| Planner cues, worker output and time budgets | [Cues](../../tests/api/conversation/test_conversation_cues.py), [planner](../../tests/api/conversation/test_conversation_planner.py) |
+| Condition validation and literal evidence | [Condition edits](../../tests/api/conversation/test_conversation_condition_edits.py), [file grounding](../../tests/api/conversation/test_conversation_file_grounding.py), [places](../../tests/api/conversation/test_conversation_places.py) |
+| Calendar parsing, follow-ups and committed coverage | [Calendar text](../../tests/api/conversation/test_conversation_calendar_text.py), [time](../../tests/api/conversation/test_conversation_time.py) |
+| Mentions, roles and their application | [Mentions](../../tests/api/conversation/turn/test_mentions.py), [roles](../../tests/api/conversation/turn/test_apply.py) |
+| Search topics, catalog fields and session translation | [Catalog](../../tests/api/conversation/test_conversation_catalog.py), [translation](../../tests/api/conversation/test_conversation_translation.py) |
 | HTTP admission, public turn replies and overview handoff | [HTTP endpoints](../../tests/api/conversation/test_conversation_http_endpoints.py), [turn replies](../../tests/api/conversation/test_conversation_turn_replies.py), [overview handoff](../../tests/api/conversation/test_conversation_overview_handoff.py) |
-| Replay outcome validation and shared HTTP setup | [Replay](../../tests/api/conversation/test_conversation_replay.py), [test support](../../tests/support/conversation_http.py) |
+| Shared HTTP setup | [Test support](../../tests/support/conversation_http.py) |
 
 ## Retrieval
 

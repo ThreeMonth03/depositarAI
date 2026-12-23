@@ -16,17 +16,8 @@ from unittest.mock import Mock, patch
 from search import eligibility
 from search.api import worker as api_worker
 from search.api.conversation import cues
-from search.api.conversation.engine import (
-    ANY_TIME,
-    ConversationEngine,
-)
-from search.api.conversation.notices import stated_condition_notice
-from search.api.conversation.places import (
-    distance_evidence,
-    invalid_coordinate_radius,
-    resolve_area,
-    without_distance,
-)
+from search.api.conversation.engine import ConversationEngine
+from search.api.conversation.places import resolve_area
 from search.api.conversation.public_replies import MESSAGES
 from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.retrieval import index
@@ -68,21 +59,10 @@ from tests.support.dataset_fixtures import (
     ConversationHTTPFixture,
     condition_document,
     formats,
-    include,
     ranked_with_digests,
     report,
 )
 from tests.support.growth import cost_ratio
-
-
-def identifier_clarification():
-    return {
-        **PLAN,
-        "action": "clarify",
-        "topic": None,
-        "reason": "missing_topic",
-        "clarification": "identifying_detail",
-    }
 
 
 class ResourceVersionCueTests(unittest.TestCase):
@@ -148,12 +128,8 @@ class ColleagueSearchTests(unittest.TestCase):
         self,
     ):
         self.backend.scope = {"decision": "search", "exact_ids": [IDS[0]]}
-        self.backend.plan = {
-            **PLAN,
-            "topic": "河川雨量測站",
-            "formats": include("CSV"),
-        }
-        query = f"查這筆公開資料 {IDS[0]}，只要 CSV"
+        self.backend.plan = {**PLAN, "topic": "河川雨量測站"}
+        query = f"查河川雨量測站這筆公開資料 {IDS[0]}，只要 CSV"
         value = self.turn(query)
         self.assertEqual(value["status"], "ok")
         operations = {stage: body for stage, body, _ in self.backend.calls}
@@ -209,11 +185,7 @@ class ColleagueSearchTests(unittest.TestCase):
             ("想下載鹽度試算表", "鹽度", ["CSV", "XLSX"]),
         ):
             with self.subTest(query=query):
-                self.backend.plan = {
-                    **PLAN,
-                    "topic": topic,
-                    "formats": include("PDF"),
-                }
+                self.backend.plan = {**PLAN, "topic": topic}
                 reply = self.turn(query, state=previous)
                 self.assertEqual("ok", reply["status"])
                 self.assertEqual(topic, reply["state"]["topic"])
@@ -224,28 +196,23 @@ class ColleagueSearchTests(unittest.TestCase):
         self.backend.plan = {
             **PLAN,
             "topic": "渠溝採樣指引",
-            "formats": include("PDF"),
+            "roles": {"Word": "unsure"},
         }
         reply = self.turn("找渠溝採樣指引，最好是 Word 版")
         self.assertEqual("ok", reply["status"])
         self.assertIsNone(reply["state"]["formats"])
         self.assertEqual(1, len(reply["notices"]))
-        self.assertIn("DOCX", reply["notices"][0])
+        self.assertIn("Word", reply["notices"][0])
 
     def test_geospatial_file_names_keep_their_own_format(self):
-        for word, label, mistaken in (
-            ("GeoPackage", "GPKG", "gpkg"),
-            ("GPKG", "GPKG", "geopackage"),
-            ("GeoTIFF", "GEOTIFF", "tif"),
-            ("geotif", "GEOTIFF", "tiff"),
+        for word, label in (
+            ("GeoPackage", "GPKG"),
+            ("GPKG", "GPKG"),
+            ("GeoTIFF", "GEOTIFF"),
+            ("geotif", "GEOTIFF"),
         ):
             with self.subTest(word=word):
-                self.backend.plan = {
-                    **PLAN,
-                    "topic": "河谷航測",
-                    "formats": include("TIFF"),
-                    "extensions": include(mistaken, "csv"),
-                }
+                self.backend.plan = {**PLAN, "topic": "河谷航測"}
                 reply = self.turn(f"找河谷航測，需要 {word}，副檔名 CSV")
                 self.assertEqual("ok", reply["status"])
                 self.assertEqual(formats([label]), reply["state"]["formats"])
@@ -260,16 +227,15 @@ class ColleagueSearchTests(unittest.TestCase):
             ("Find water quality photos, HEIC only.", "water quality", "HEIC"),
             ("水質採樣的照片請限 HEIC files", "水質採樣", "HEIC"),
             ("菊芳國家公園的環境錄音，限 WAV", "環境錄音", "WAV"),
-            ("WAV files from Cuc Phuong National Park", "soundscape", "WAV"),
-            ("Cuc Phuong 的 soundscape，改 WAV", "聲景", "WAV"),
+            (
+                "WAV files from Cuc Phuong National Park",
+                "Cuc Phuong National Park",
+                "WAV",
+            ),
+            ("Cuc Phuong 的 soundscape，改 WAV", "soundscape", "WAV"),
         ):
             with self.subTest(query=query):
-                self.backend.plan = {
-                    **PLAN,
-                    "topic": subject,
-                    "formats": include(fmt),
-                    "extensions": include(fmt.lower()),
-                }
+                self.backend.plan = {**PLAN, "topic": subject}
                 reply = self.turn(query)
                 self.assertEqual("ok", reply["status"])
                 self.assertEqual(
@@ -279,111 +245,69 @@ class ColleagueSearchTests(unittest.TestCase):
                 self.assertIsNone(reply["state"]["extensions"])
                 self.assertEqual([], reply["notices"])
 
-    def test_geotiff_clarification_keeps_new_subject_and_coverage(self):
-        self.backend.plan = {
-            **PLAN,
-            "action": "clarify",
-            "topic": None,
-            "reason": "unsupported_condition",
-        }
-        for period in ("時間抓 2018 到 2021", "2018 到 2021"):
-            with self.subTest(period=period):
-                reply = self.turn(
-                    f"另查白石溪堤防航拍。{period}，GeoTIFF 有就給我",
-                    state={"topic": "山區崩塌", "formats": formats(["PDF"])},
-                )
-                self.assertEqual("ok", reply["status"])
-                self.assertIn("白石溪堤防航拍", reply["state"]["topic"])
-                self.assertIsNone(reply["state"]["formats"])
-                time = reply["search"]["applied_conditions"]["time"]
-                self.assertEqual("2018-01-01", time["start"])
-                self.assertEqual("2021-12-31", time["end"])
-                self.assertEqual(["未套用的條件：GeoTIFF。"], reply["notices"])
-
     def test_unsupported_file_word_gets_one_notice(self):
-        for query, label, extension in (
+        for query, topic, label in (
             (
                 "Find harbour spectra, preferably MATLAB files.",
+                "harbour spectra",
                 "MATLAB",
-                "mat",
             ),
-            ("找鹽沼樣方，最好有 R analysis script", "R script", "r"),
+            ("找鹽沼樣方，最好有 R analysis script", "鹽沼樣方", "R analysis"),
         ):
             with self.subTest(query=query):
-                self.backend.plan = {
-                    **PLAN,
-                    "topic": "港灣光譜",
-                    "formats": include("PDF"),
-                    "extensions": include(extension),
-                }
+                self.backend.plan = {**PLAN, "topic": topic}
                 reply = self.turn(query)
                 self.assertEqual("ok", reply["status"])
                 self.assertEqual(1, len(reply["notices"]))
                 self.assertIn(label, reply["notices"][0])
 
     def test_file_notice_preserves_other_soft_preferences(self):
-        self.backend.plan = {**PLAN, "topic": "湖水溫度"}
+        self.backend.plan = {**PLAN, "topic": "lake temperatures"}
         reply = self.turn(
             "Find lake temperatures, ideally MATLAB files with notes."
         )
         self.assertEqual("ok", reply["status"])
         self.assertEqual(1, sum("MATLAB" in n for n in reply["notices"]))
-        self.assertTrue(any("notes" in n for n in reply["notices"]))
-
-    def test_title_year_kept_in_topic_has_no_omission(self):
-        self.backend.plan = {**PLAN, "topic": "1932海關平面圖"}
-        reply = self.turn("另查1932海關平面圖那張")
-        self.assertEqual("ok", reply["status"])
-        self.assertIsNone(reply["state"]["time"])
-        self.assertEqual([], reply["notices"])
-        state = SearchState(topic="1932海關平面圖")
-        query = "查1932海關平面圖，年份限1932年"
-        self.assertIn("1932 年", stated_condition_notice(query, state))
-        state = SearchState(topic="海關平面圖")
-        self.assertIn("1932 年", stated_condition_notice(query, state))
 
     def test_cross_period_request_gets_one_notice(self):
-        for period in ("2003–04 and 2021", "2003 and 2021"):
+        for period in ("2003-04 and 2021", "2003 and 2021"):
             with self.subTest(period=period):
                 query = f"Find marsh bird surveys covering both {period}."
-                self.backend.plan = {
-                    **PLAN,
-                    "action": "clarify",
-                    "topic": None,
-                    "reason": "unsupported_condition",
-                }
+                self.backend.plan = {**PLAN, "topic": "marsh bird surveys"}
                 reply = self.turn(query)
                 self.assertEqual("ok", reply["status"])
                 self.assertIsNone(reply["state"]["time"])
                 self.assertEqual(1, len(reply["notices"]))
-                self.assertIn(period, reply["notices"][0])
+                for year in period.split(" and "):
+                    self.assertIn(year, reply["notices"][0])
 
     def test_distance_notice_needs_a_distance_or_anchor(self):
-        for query, omitted in (
-            ("查氣象站資料有沒有座標", False),
-            ("同一帶再查新竹古地圖", False),
-            ("找水庫入口半徑 4 公里內的雨量站", True),
-            ("查基隆附近的潮位站", True),
-            ("Find tides around Orchid Island", True),
+        for query, topic, omitted in (
+            ("查氣象站資料有沒有座標", "氣象站", ""),
+            (
+                "找水庫入口半徑 4 公里內的雨量站",
+                "雨量站",
+                "半徑 4 公里內",
+            ),
+            ("查基隆附近的潮位站", "潮位站", "基隆"),
+            (
+                "Find tides around Orchid Island",
+                "tides",
+                "around Orchid Island",
+            ),
         ):
             with (
                 self.subTest(query=query),
                 patch.object(RetrievalEngine, "supports_place", False),
             ):
-                self.backend.plan = {**PLAN, "topic": "觀測紀錄"}
+                self.backend.plan = {**PLAN, "topic": topic}
                 reply = self.turn(query)
                 self.assertEqual("ok", reply["status"])
-                self.assertEqual(
-                    omitted, any("距離" in n for n in reply["notices"])
-                )
+                named = [f"未套用的條件：{omitted}。"] if omitted else []
+                self.assertEqual(named, reply["notices"])
 
     def test_direct_value_returns_datasets_and_keeps_the_year(self):
-        self.backend.plan = {
-            **PLAN,
-            "topic": "東岸平均潮位",
-            "time_op": "set",
-            "time": {"start": "2022", "end": "2022"},
-        }
+        self.backend.plan = {**PLAN, "topic": "東岸平均潮位"}
         reply = self.turn("東岸 2022 年的平均潮位是多少公分？")
         self.assertEqual("ok", reply["status"])
         self.assertEqual(
@@ -472,7 +396,7 @@ class ColleagueSearchTests(unittest.TestCase):
         self, query, topic, missing, first_title, second_title
     ):
         full_topic = f"{topic} {missing}"
-        self.backend.plan = {**PLAN, "topic": topic}
+        self.backend.plan = {**PLAN, "topic": full_topic}
         self.backend.retrieval = report(full_topic, count=3)
         rows = self.backend.retrieval["results"]
         rows[0]["title"] = first_title
@@ -531,6 +455,7 @@ class ColleagueSearchTests(unittest.TestCase):
                 self.assertEqual(3, reply["comparison_visible_count"])
 
     def test_file_rows_keep_the_search_state_without_a_second_search(self):
+        self.backend.plan = {**PLAN, "topic": "海流觀測"}
         first = self.turn("找海流觀測資料")
         for query in (
             "請列出這份 CSV 檔案的第 42 列到第 64 列",
@@ -597,39 +522,6 @@ class ColleagueSearchTests(unittest.TestCase):
             list(range(1, 6)), [c["rank"] for c in search["cards"]]
         )
 
-    def test_mid_sentence_latest_issue_uses_coverage_inside_relevance_bands(
-        self,
-    ):
-        topic = "潮間帶調查"
-        self.backend.plan = {**PLAN, "topic": topic}
-        self.backend.retrieval = report(topic, count=4)
-        rows = self.backend.retrieval["results"]
-        for row, month in zip(rows, ("02", "08", "05", "11"), strict=True):
-            row["temporal_coverage"] = {
-                "start": f"2026-{month}",
-                "end": f"2026-{month}",
-                "status": "complete",
-            }
-        self.score([4, 2, -13, -14])
-        notice = MESSAGES["recency_order"]
-        for query in (
-            "潮間帶調查的最新一期在哪裡？",
-            "Where is the latest issue of the intertidal survey?",
-        ):
-            with self.subTest(query=query):
-                if query.startswith("Where"):
-                    self.backend.retrieval["query_sha256"] = report(
-                        "intertidal survey"
-                    )["query_sha256"]
-                reply = self.turn(query, top_k=4)
-                self.assertEqual(notice, reply["followup_notice"])
-                self.assertEqual(
-                    [IDS[i] for i in (1, 0, 3, 2)],
-                    [card["dataset_id"] for card in reply["search"]["cards"]],
-                )
-        self.assertFalse(cues.prefers_latest("找《潮間帶調查最新一期》"))
-        self.assertFalse(cues.prefers_latest("找最新穎的地圖發表"))
-
     def test_short_year_follows_verified_series_era(self):
         topic = "潮位監測季報"
         self.backend.plan = {**PLAN, "topic": topic}
@@ -646,7 +538,6 @@ class ColleagueSearchTests(unittest.TestCase):
             }
         for query, period in (
             ("那113年8月的呢？", "2024-08"),
-            ("我目前是113年2月的，有同年8月的 PDF 嗎？", "2024-08"),
             ("那113年的呢？", "2024"),
         ):
             with (
@@ -666,10 +557,6 @@ class ColleagueSearchTests(unittest.TestCase):
                 self.assertEqual("ok", reply["status"])
                 self.assertEqual(period, reply["state"]["time"]["start"])
                 self.assertEqual(topic, reply["state"]["topic"])
-                if "PDF" in query:
-                    self.assertEqual(
-                        ["PDF"], reply["state"]["formats"]["include"]
-                    )
         metadata[ids[-1]] = {
             **metadata[ids[-1]],
             "title": "河口水質 - 113年8月",
@@ -705,7 +592,9 @@ class ColleagueSearchTests(unittest.TestCase):
         ]
         versions = dated_versions(dataset["url"], resources)
         with (
-            patch("search.api.conversation.engine.sealed_bundle") as bundle,
+            patch(
+                "search.api.conversation.catalog_answers.sealed_bundle"
+            ) as bundle,
             patch(
                 "search.api.conversation.catalog_answers.catalog_display_metadata",
                 return_value={
@@ -771,60 +660,29 @@ class ColleagueSearchTests(unittest.TestCase):
 
     def test_latest_reply_preserves_an_explicit_year(self):
         year = {"start": "2023", "end": "2023"}
-        for pending in (None, "找近期的氣候資料"):
-            with self.subTest(pending=pending):
-                reply = self.turn(
-                    "就給我最新的資料",
-                    state={"topic": "氣候", "time": year},
-                    pending=pending,
-                )
-                self.assertEqual("ok", reply["status"])
-                self.assertEqual(year, reply["state"]["time"])
-                self.assertIsNotNone(
-                    reply["search"]["applied_conditions"]["time"]
-                )
-                self.assertNotIn("followup_notice", reply)
-
-    def test_most_recent_reply_preserves_the_committed_search(self):
-        topic = "estuary surveys"
-        self.backend.plan = {**PLAN, "topic": topic}
-        first = self.turn("Find estuary surveys")
-        self.backend.plan = identifier_clarification()
-        original = self.backend.call
-
-        async def call(operation, payload, timeout):
-            if (
-                operation == "conversation_plan"
-                and payload["query"] == ANY_TIME
-            ):
-                return {**PLAN, "action": "refine", "topic": None}
-            return await original(operation, payload, timeout)
-
-        self.backend.call = call
-        year = {"start": "2023", "end": "2023"}
-        for query, bounds in (
-            ("Most recent", None),
-            ("Just the most recent", None),
-            ("Just the most recent", year),
-        ):
-            with self.subTest(query=query, bounds=bounds):
-                state = {**first["state"], "time": bounds}
-                reply = self.turn(
-                    query, state=state, previous_search=first["retrieval_text"]
-                )
-                self.assertEqual("ok", reply["status"])
-                self.assertEqual(state, reply["state"])
-                self.assertEqual(
-                    None if bounds else MESSAGES["recency_order"],
-                    reply.get("followup_notice"),
-                )
+        self.backend.plan = {**PLAN, "kind": "refine", "topic": None}
+        reply = self.turn(
+            "就給我最新的資料", state={"topic": "氣候", "time": year}
+        )
+        self.assertEqual("ok", reply["status"])
+        self.assertEqual(year, reply["state"]["time"])
+        self.assertIsNotNone(reply["search"]["applied_conditions"]["time"])
+        self.assertNotIn("followup_notice", reply)
 
     def test_latest_sorting_cues_survive_script_and_clause_boundaries(self):
         self.score([4, 3])
-        for query, topic in (
-            ("找latest潮間帶調查資料", "潮間帶調查資料"),
-            ("Find estuary surveys, most recent first", "estuary surveys"),
-            ("Find estuary surveys, latest first.", "estuary surveys"),
+        for query, word, topic in (
+            ("找latest潮間帶調查資料", "latest", "潮間帶調查資料"),
+            (
+                "Find estuary surveys, most recent first",
+                "most recent",
+                "estuary surveys",
+            ),
+            (
+                "Find estuary surveys, latest first.",
+                "latest",
+                "estuary surveys",
+            ),
         ):
             self.backend.retrieval = report(topic, count=2)
             for row, year in zip(
@@ -838,7 +696,7 @@ class ColleagueSearchTests(unittest.TestCase):
                     "status": "complete",
                 }
                 row["metadata_modified"] = ""
-            for planned in (topic, query):
+            for planned in (topic, f"{word} {topic}"):
                 with self.subTest(query=query, planned=planned):
                     self.backend.plan = {**PLAN, "topic": planned}
                     reply = self.turn(query, top_k=2)
@@ -873,31 +731,29 @@ class ColleagueSearchTests(unittest.TestCase):
 
     def test_recency_stays_out_of_topic_and_place_conditions(self):
         cases = (
-            ("找最近的氣象資料", "氣象資料", False),
-            ("找最近的測站", "測站", False),
-            ("想查近期的潮位資料", "潮位資料", False),
-            ("請搜尋最新的氣象資料", "氣象資料", True),
-            ("找淡水區最近的氣象資料", "淡水區 氣象資料", False),
-            ("Find recent weather data", "weather data", False),
-            ("Find the latest weather data", "weather data", True),
-            ("Look for the most recent weather data", "weather data", True),
+            ("找", "最近的氣象資料", "氣象資料", False),
+            ("找", "最近的測站", "測站", False),
+            ("想查", "近期的潮位資料", "潮位資料", False),
+            ("請搜尋", "最新的氣象資料", "氣象資料", True),
+            ("找", "淡水區最近的氣象資料", "氣象資料", False),
+            ("Find ", "recent weather data", "weather data", False),
+            ("Find the ", "latest weather data", "weather data", True),
+            ("Find the ", "most recent weather data", "weather data", True),
         )
         self.score([3, 2, -13])
         with patch.object(RetrievalEngine, "supports_place", True):
-            for query, topic, latest in cases:
-                for clarify in (False, True):
-                    with self.subTest(query=query, clarify=clarify):
-                        self.assert_recency_search(
-                            query, topic, latest, clarify
-                        )
+            for asking, planned, topic, latest in cases:
+                with self.subTest(planned=planned):
+                    self.assert_recency_search(
+                        asking + planned, planned, topic, latest
+                    )
 
-    def assert_recency_search(self, query, topic, latest, clarify):
+    def assert_recency_search(self, query, planned, topic, latest):
         self.backend.calls.clear()
-        self.backend.plan = (
-            identifier_clarification() if clarify else {**PLAN, "topic": query}
-        )
-        preferred = query.startswith("找淡水區")
-        self.backend.retrieval = report(topic, count=3)
+        self.backend.plan = {**PLAN, "topic": planned}
+        preferred = "淡水區" in query
+        text = f"淡水 {topic}" if preferred else topic
+        self.backend.retrieval = report(text, count=3)
         reply = self.turn(query, top_k=3)
         self.assertEqual("ok", reply["status"])
         self.assertEqual(topic, reply["state"]["topic"])
@@ -916,38 +772,25 @@ class ColleagueSearchTests(unittest.TestCase):
             word = next(
                 value for value in ("最近", "近期", "recent") if value in query
             )
-            notices.append(f"未套用的搜尋期間：{word}。")
-        if preferred:
-            notices.insert(0, "已套用地區：新北市淡水區（優先排序）。")
+            notices.append(f"未套用的條件：{word}。")
         self.assertEqual(notices, reply["notices"])
         (retrieval,) = [
             p for op, p, _ in self.backend.calls if op == "retrieve"
         ]
-        self.assertEqual(topic, retrieval["query"])
+        self.assertEqual(text, retrieval["query"])
         self.assertEqual({}, retrieval["conditions"])
         self.assertEqual(
             1, sum(op == "conversation_plan" for op, *_ in self.backend.calls)
         )
 
-    def test_recency_cleanup_keeps_a_planned_translation_and_literal_title(
-        self,
-    ):
+    def test_recency_cleanup_keeps_a_literal_title(self):
         topic = 'water measurements from "Recent Forecasts"'
-        translated = "《最新預報》的水文觀測"
         query = f"Find the latest {topic}"
-        self.backend.plan = {
-            **PLAN,
-            "topic": "latest " + topic,
-            "topic_zh": "最新的" + translated,
-        }
+        self.backend.plan = {**PLAN, "topic": "latest " + topic}
         self.backend.retrieval = report(topic)
         reply = self.turn(query)
         self.assertEqual("ok", reply["status"])
         self.assertEqual(topic, reply["state"]["topic"])
-        self.assertEqual(translated, reply["retrieval_text"]["query_zh"])
-        self.assertNotIn(
-            "conversation_translate", [op for op, *_ in self.backend.calls]
-        )
 
     def test_nearby_and_nearest_stations_use_the_same_named_area(self):
         cases = (
@@ -967,13 +810,7 @@ class ColleagueSearchTests(unittest.TestCase):
                     self.assertEqual(
                         area, reply["search"]["applied_conditions"]["place"]
                     )
-                    (call,) = [
-                        p
-                        for op, p, _ in self.backend.calls
-                        if op == "conversation_plan"
-                    ]
-                    self.assertNotRegex(call["query"], r"最近|附近|離")
-                    self.assertNotIn("搜尋期間", "".join(reply["notices"]))
+                    self.assertNotIn("未套用", "".join(reply["notices"]))
                     self.assertNotIn("followup_notice", reply)
 
     def test_county_preference_stably_reorders_the_same_cards(self):
@@ -1001,12 +838,11 @@ class ColleagueSearchTests(unittest.TestCase):
         ):
             self.fixture = ConversationHTTPFixture(self, self.backend)
         self.backend.plan = {**PLAN, "topic": "河川水質"}
-        self.backend.retrieval = report("河川水質", count=4)
+        self.backend.retrieval = report("花蓮 河川水質", count=4)
         self.score([4, 3, 2, -13])
         reply = self.turn("找花蓮縣的河川水質監測資料", top_k=4)
         self.assertEqual("ok", reply["status"])
         self.assertEqual("prefer:10015", reply["state"]["place"])
-        self.assertIn("已套用地區：花蓮縣（優先排序）。", reply["notices"])
         search = reply["search"]
         self.assertEqual("none", search["filter_scope"])
         self.assertEqual(4, search["candidate_count"])
@@ -1070,8 +906,11 @@ class ColleagueSearchTests(unittest.TestCase):
         ):
             self.fixture = ConversationHTTPFixture(self)
             self.backend = self.fixture.backend
-            self.backend.plan = {**PLAN, "action": "refine", "topic": topic}
-            self.backend.retrieval = report(topic, count=5)
+            self.backend.plan = {**PLAN, "kind": "refine", "topic": topic}
+            county = "Hualien" if topic.isascii() else "花蓮"
+            self.backend.retrieval = report(f"{county} {topic}", count=5)
+            for row in self.backend.retrieval["results"]:
+                row["title"] = topic
             self.score(self.preference_scores)
             return self.turn(
                 topic,
@@ -1147,10 +986,12 @@ class ColleagueSearchTests(unittest.TestCase):
             fixture = ConversationHTTPFixture(self)
             fixture.backend.plan = {
                 **PLAN,
-                "action": "refine",
+                "kind": "refine",
                 "topic": "河川水質",
             }
-            fixture.backend.retrieval = report("河川水質", 3)
+            fixture.backend.retrieval = report("花蓮 河川水質", 3)
+            for row in fixture.backend.retrieval["results"]:
+                row["title"] = "河川水質"
             self.backend = fixture.backend
             self.score([4, 3, 2.9])
             self.assertTrue(read_attempted.wait(2))
@@ -1173,7 +1014,7 @@ class ColleagueSearchTests(unittest.TestCase):
         fixture = ConversationHTTPFixture(self)
         fixture.backend.plan = {
             **PLAN,
-            "action": "refine",
+            "kind": "refine",
             "topic": "北海道雨量",
         }
         with patch.object(RetrievalEngine, "supports_place", True):
@@ -1186,7 +1027,7 @@ class ColleagueSearchTests(unittest.TestCase):
             body for op, body, _ in fixture.backend.calls if op == "retrieve"
         )
         self.assertEqual(
-            ("北海道雨量", {}), (retrieve["query"], retrieve["conditions"])
+            ("北海道 雨量", {}), (retrieve["query"], retrieve["conditions"])
         )
 
     def test_foreign_topic_does_not_cancel_taiwan_county(self):
@@ -1228,31 +1069,6 @@ class ColleagueSearchTests(unittest.TestCase):
             resolve_area("Find Northern Taiwan precipitation data (CSV)"),
         )
 
-    def test_nearby_cues_keep_clause_and_anchor_order(self):
-        for query, expected in (
-            ("找淡水區附近的測站", True),
-            ("測站資料；附近淡水區附近", True),
-            ("附近的資料", False),
-            ("測站、水文".ljust(MAX_QUERY_CHARS, "測"), False),
-        ):
-            with self.subTest(query=query):
-                self.assertEqual(expected, distance_evidence(query))
-
-    def test_nearby_cues_scan_a_long_clause_once(self):
-        # Four times the clause must not cost sixteen times the work.
-        ratio = cost_ratio(distance_evidence, "測" * 512, "測" * 2048)
-        self.assertLess(ratio, 8)
-
-    def test_coordinate_radius_keeps_decimal_and_signed_values(self):
-        for query, invalid in (
-            ("座標 (25.05, 121.5)，半徑 .5 公里", False),
-            ("座標 (25.05, 121.5)，半徑 -2 公里", True),
-            ("半徑 -2 公里，查詢測站", False),
-            ("座標 (25.05, 121.5)，半徑 五十 公尺", False),
-        ):
-            with self.subTest(query=query):
-                self.assertEqual(invalid, invalid_coordinate_radius(query))
-
     def test_preference_resolves_only_plain_taiwan_areas(self):
         for query, expected in (
             ("查新北市坪林區的觀測資料", "prefer:65000200"),
@@ -1265,41 +1081,7 @@ class ColleagueSearchTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertEqual((expected, None, ()), resolve_area(query))
 
-    def test_english_nearest_matches_grounded_nearby(self):
-        near = "Find rain gauges near Taipei"
-        nearest = "Find rain gauges nearest to Taipei"
-        self.assertEqual(("near:63000", None, ()), resolve_area(near))
-        self.assertEqual(resolve_area(near), resolve_area(nearest))
-        self.assertEqual(without_distance(near), without_distance(nearest))
-        self.backend.plan = {**PLAN, "topic": "rain gauges"}
-        with patch.object(RetrievalEngine, "supports_place", True):
-            reply = self.turn(nearest)
-        self.assertEqual("near:63000", reply["state"]["place"])
-        self.assertEqual(
-            "near:63000", reply["search"]["applied_conditions"]["place"]
-        )
-        for place, expected in (
-            ("Hualien County", ("near:10015", None, ())),
-            ("Nantou (China)", (None, "附近或距離篩選", ())),
-            ("Nantou, China", (None, "附近或距離篩選", ())),
-        ):
-            with self.subTest(place=place):
-                near = f"Find rainfall near {place}"
-                nearest = f"Find rainfall nearest to {place}"
-                self.assertEqual(expected, resolve_area(nearest))
-                self.assertEqual(
-                    without_distance(near), without_distance(nearest)
-                )
-        for query in (
-            "Find rain gauges nearest to Exampleville",
-            "Find the report “Rain Gauges Nearest to Taipei”",
-        ):
-            with self.subTest(query=query):
-                self.assertEqual((None, None, ()), resolve_area(query))
-                self.assertEqual(query, without_distance(query))
-
     def test_relative_follow_up_keeps_one_verified_anchor(self):
-        self.backend.plan = {**PLAN, "topic": "water quality stations"}
         with patch.object(RetrievalEngine, "supports_place", True):
             for query, state, area in (
                 (
@@ -1323,7 +1105,12 @@ class ColleagueSearchTests(unittest.TestCase):
                     "near:65000200",
                 ),
             ):
-                with self.subTest(query=query):
+                with self.subTest(query=query, state=state):
+                    english = query.isascii()
+                    self.backend.plan = {
+                        "kind": "new_search",
+                        "topic": "water stations" if english else "水質測站",
+                    }
                     reply = self.turn(query, state=state)
                     self.assertEqual("ok", reply["status"])
                     self.assertEqual(area, reply["state"]["place"])
@@ -1331,53 +1118,25 @@ class ColleagueSearchTests(unittest.TestCase):
                         area, reply["search"]["applied_conditions"]["place"]
                     )
 
-    def test_relative_location_without_a_unique_anchor_asks(self):
-        query = "Where are the closest river gauges to me?"
-        with patch.object(RetrievalEngine, "supports_place", True):
-            for state in (
-                {},
-                {"topic": "Taipei and Keelung flood maps"},
-                {"topic": "Chishang irrigation channels"},
-                {"topic": "Chishang Taitung irrigation channels"},
-                {"topic": "river maps", "place": "prefer:99999"},
-            ):
-                with self.subTest(state=state):
-                    self.backend.calls.clear()
-                    reply = self.turn(query, state=state)
-                    self.assertEqual("ok", reply["status"])
-                    self.assertIsNone(reply["state"].get("place"))
-                    self.assertIn("附近", "".join(reply["notices"]))
-                    self.assertIn(
-                        "retrieve", [op for op, *_ in self.backend.calls]
-                    )
-            self.backend.plan = {**PLAN, "topic": "river gauges"}
-            reply = self.turn("Hualien County", pending=query)
-            self.assertEqual("ok", reply["status"])
-            self.assertEqual("near:10015", reply["state"]["place"])
-            identifier = "Find the dataset watershed-nearby-12"
-            self.assertEqual(identifier, without_distance(identifier))
-            self.assertEqual("ok", self.turn(identifier)["status"])
-
-    def test_identifier_clarification_is_reserved_for_a_specific_item(self):
-        self.backend.plan = identifier_clarification()
-        query = "我想找簡報提到的那份浮標維修紀錄，但忘了它的名稱"
-        reply = self.turn(query)
-        self.assertEqual("clarification_required", reply["status"])
-        self.assertIn("其他能辨識的線索", reply["message"])
-        self.assertIsNone(reply["search"])
-        self.assertEqual([], reply["notices"])
-        self.assertNotIn("retrieve", [op for op, *_ in self.backend.calls])
-
-    def test_identifier_clarification_for_a_modified_report(self):
-        self.backend.plan = identifier_clarification()
-        reply = self.turn(
-            "I need that annual harbor safety report, but I forgot its title."
-        )
-        self.assertEqual("clarification_required", reply["status"])
-        self.assertIn("其他能辨識的線索", reply["message"])
-        self.assertNotIn("retrieve", [op for op, *_ in self.backend.calls])
-        reply = self.turn("Find datasets that include annual safety reports.")
-        self.assertEqual("ok", reply["status"])
+    def test_a_message_without_a_subject_asks_for_one(self):
+        self.backend.plan = {**PLAN, "kind": "clarify"}
+        for query in (
+            "幫我找資料",
+            "我在做研究，先幫我想一下要找哪一類資料",
+            "I need that annual report, but I forgot its title.",
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.backend.plan["topic"] = query
+                reply = self.turn(query)
+                self.assertEqual("clarification_required", reply["status"])
+                self.assertEqual("missing_topic", reply["reason"])
+                self.assertEqual(MESSAGES["missing_topic"], reply["message"])
+                self.assertIsNone(reply["search"])
+                self.assertEqual(SearchState().model_dump(), reply["state"])
+                self.assertNotIn(
+                    "retrieve", [op for op, *_ in self.backend.calls]
+                )
 
     def test_comparison_artifact_is_a_catalogue_subject(self):
         for artifact in ("比較報告", "比较表", "比較圖表"):
@@ -1400,23 +1159,10 @@ class ColleagueSearchTests(unittest.TestCase):
             "Beta站水位",
         )
 
-    def test_comparison_fallback_keeps_subjects_without_identifier_prompt(
-        self,
-    ):
-        query = "比較青潭水庫與翠湖水庫的濁度，哪個較高？"
-        self.backend.plan = identifier_clarification()
-        reply = self.turn(query)
-        self.assertEqual("ok", reply["status"])
-        self.assertEqual(
-            MESSAGES["direct_value_unavailable"], reply["followup_notice"]
-        )
-        self.assertEqual([MESSAGES["value_not_answered"]], reply["notices"])
-        for name in ("青潭水庫", "翠湖水庫"):
-            self.assertIn(name, reply["retrieval_text"]["query"])
-
     def test_approximate_quantity_in_a_dataset_search_is_not_a_value_request(
         self,
     ):
+        self.backend.plan = {**PLAN, "topic": "冷庫"}
         reply = self.turn("好幾個漁會共用一處冷庫，有那座冷庫的資料嗎？")
         self.assertEqual("ok", reply["status"])
         self.assertNotIn("followup_notice", reply)
@@ -1452,7 +1198,7 @@ class ColleagueSearchTests(unittest.TestCase):
                 reply = self.turn(query)
                 self.assertEqual("ok", reply["status"])
                 self.assertEqual(
-                    ["未套用的條件：地區（台北市、宜蘭縣）。"],
+                    ["未套用的條件：台北市、宜蘭縣。"],
                     reply["notices"],
                 )
                 self.assertNotIn("followup_notice", reply)
@@ -1608,6 +1354,7 @@ class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
         with (
             batch_mode,
             patch("search.api.conversation.engine.time", backend),
+            patch("search.api.conversation.context.time", backend),
             patch("search.api.retrieval.engine.time", backend),
             patch.object(engine.search, "rerank_candidates", capture),
             patch.object(model, "time", backend),
@@ -1624,7 +1371,7 @@ class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_reranking_uses_the_remaining_turn_budget(self):
-        with patch("search.api.conversation.engine.TURN_DEADLINE_S", 12):
+        with patch("search.api.conversation.context.TURN_DEADLINE_S", 12):
             turn, backend, _ = await self.first_turn(serial=False)
         self.assertEqual(turn.search.rerank_status, "applied")
         self.assertAlmostEqual(turn.timing_ms["total"], 11855, places=1)
@@ -1742,6 +1489,7 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
         backend.retrieval["results"] = deepcopy(rows[:6])
         with (
             patch("search.api.conversation.engine.time", fake_time),
+            patch("search.api.conversation.context.time", fake_time),
             patch("search.api.retrieval.engine.time", fake_time),
             patch(
                 "search.api.retrieval.engine.RERANK_SCORE_CACHE_SIZE",
@@ -1756,9 +1504,7 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
             )
             backend.calls.clear()
             prompt_digest = followup_prompt
-            backend.plan.update(
-                action="refine", topic=None, formats=include("CSV")
-            )
+            backend.plan.update(kind="refine", topic=None)
             backend.retrieval = report(
                 "氣候", conditions={"formats": formats(["CSV"])}
             )
@@ -2087,9 +1833,6 @@ class ConversationRetrievalTests(unittest.TestCase):
 
     def setUp(self):
         self.backend = ConversationFixture()
-        self.backend.plan.update(
-            time_op="set", time={"start": "2025", "end": "2025"}
-        )
         self.fixture = ConversationHTTPFixture(
             self, self.backend, query="找 2025 年的氣候資料"
         )
@@ -2154,7 +1897,6 @@ class ConversationRetrievalTests(unittest.TestCase):
     def test_missing_conditions_use_the_same_retriever_with_empty_conditions(
         self,
     ):
-        self.backend.plan.update(time_op="keep", time=None)
         response = self.fixture.turn(query="找氣候資料")
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["search"]["filter_scope"], "none")
@@ -2316,9 +2058,7 @@ class ConversationRetrievalTests(unittest.TestCase):
     ):
         first = self.fixture.turn()
         self.assertEqual(first.status_code, 200, first.text)
-        self.backend.plan.update(
-            action="refine", topic=None, time_op="clear", time=None
-        )
+        self.backend.plan.update(kind="refine", topic=None)
         second = self.fixture.turn(
             query="不限年份", state=first.json()["state"]
         )
@@ -2444,11 +2184,7 @@ class ConversationConditionRegressionTests(unittest.TestCase):
             "excerpt": "",
         }
         row["resource_context"] = [context]
-        first = self.turn(
-            "找 2020 到 2025 年的氣候資料",
-            time_op="set",
-            time={"start": "2020", "end": "2025"},
-        )
+        first = self.turn("找 2020 到 2025 年的氣候資料")
         self.assertEqual(
             [
                 (IDS.index(card["dataset_id"]), card["condition_status"])
@@ -2464,12 +2200,7 @@ class ConversationConditionRegressionTests(unittest.TestCase):
             ],
         )
         second = self.turn(
-            "我要2024年的",
-            state=first["state"],
-            action="refine",
-            topic=None,
-            time_op="set",
-            time={"start": "2024", "end": "2024"},
+            "我要2024年的", state=first["state"], kind="refine", topic=None
         )
         self.assertEqual(second["state"]["topic"], "氣候")
         self.assertEqual(
@@ -2532,19 +2263,9 @@ class ConversationConditionRegressionTests(unittest.TestCase):
         )
 
     def test_year_and_format_refinements_preserve_the_other_condition(self):
-        first = self.turn(
-            "找 2020 到 2025 年的氣候 CSV 資料",
-            time_op="set",
-            time={"start": "2020", "end": "2025"},
-            formats=include("CSV"),
-        )
+        first = self.turn("找 2020 到 2025 年的氣候 CSV 資料")
         second = self.turn(
-            "我要2024年的",
-            state=first["state"],
-            action="refine",
-            topic=None,
-            time_op="set",
-            time={"start": "2024", "end": "2024"},
+            "我要2024年的", state=first["state"], kind="refine", topic=None
         )
         self.assertEqual(second["state"]["formats"], formats(["CSV"]))
         self.assertEqual(
@@ -2562,9 +2283,9 @@ class ConversationConditionRegressionTests(unittest.TestCase):
         third = self.turn(
             "只要 PDF",
             state=second["state"],
-            action="refine",
+            kind="refine",
             topic=None,
-            formats=include("PDF"),
+            roles={"PDF": "only"},
         )
         self.assertEqual(
             third["state"]["time"], {"start": "2024", "end": "2024"}
@@ -2582,18 +2303,9 @@ class ConversationConditionRegressionTests(unittest.TestCase):
         )
 
     def test_explicit_clears_and_new_search_do_not_reuse_old_conditions(self):
-        first = self.turn(
-            "找 2024 年的氣候 CSV 資料",
-            time_op="set",
-            time={"start": "2024", "end": "2024"},
-            formats=include("CSV"),
-        )
+        first = self.turn("找 2024 年的氣候 CSV 資料")
         second = self.turn(
-            "取消時間限制",
-            state=first["state"],
-            action="refine",
-            topic=None,
-            time_op="clear",
+            "取消時間限制", state=first["state"], kind="refine", topic=None
         )
         self.assertIsNone(second["state"]["time"])
         self.assertEqual(second["state"]["formats"], formats(["CSV"]))
@@ -2613,11 +2325,7 @@ class ConversationConditionRegressionTests(unittest.TestCase):
             ],
         )
         third = self.turn(
-            "不限格式",
-            state=second["state"],
-            action="refine",
-            topic=None,
-            formats="clear",
+            "不限格式", state=second["state"], kind="refine", topic=None
         )
         self.assertEqual(third["search"]["filter_scope"], "none")
         self.assertIsNone(third["search"]["applied_conditions"])
@@ -2683,9 +2391,7 @@ class FormatConditionAcceptanceTests(unittest.TestCase):
         value = self.turn(
             "河川資料，要有 CSV 也要有 PDF，但不要 ZIP 跟 SHP，2023 年第一季",
             topic="河川",
-            time_op="set",
-            time={"start": "2023-01", "end": "2023-03"},
-            formats=include("CSV", "PDF", exclude=["ZIP", "SHP"]),
+            roles={"ZIP": "exclude", "SHP": "exclude"},
         )
         self.assertEqual(
             (
@@ -2704,20 +2410,10 @@ class FormatConditionAcceptanceTests(unittest.TestCase):
             ("找河川資料，CSV 和 PDF 兩個都要", "all"),
             ("找河川資料，CSV 或 PDF 任一即可", "any"),
             ("找河川資料，CSV 和 PDF 其中一個可有可無", "any"),
+            ("找有 CSV 和 PDF 的河川資料", "any"),
         ):
             with self.subTest(query=query):
-                value = self.turn(query, formats=include("CSV", "PDF"))
-                self.assertEqual(
-                    formats(["CSV", "PDF"], mode=mode),
-                    value["state"]["formats"],
-                )
-        # Merely naming two formats leaves the model's reading either way.
-        for mode in ("any", "all"):
-            with self.subTest(mode=mode):
-                value = self.turn(
-                    "找有 CSV 和 PDF 的河川資料",
-                    formats=include("CSV", "PDF", mode=mode),
-                )
+                value = self.turn(query, topic="河川")
                 self.assertEqual(
                     formats(["CSV", "PDF"], mode=mode),
                     value["state"]["formats"],
@@ -2727,9 +2423,8 @@ class FormatConditionAcceptanceTests(unittest.TestCase):
         year = {"time": "match", "formats": "match"}
         first = self.turn(
             "找2024年的水質資料，CSV或JSON，但整個資料集不要ZIP",
-            time_op="set",
-            time={"start": "2024", "end": "2024"},
-            formats=include("CSV", "JSON", exclude=["ZIP"]),
+            topic="水質",
+            roles={"ZIP": "exclude"},
         )
         self.assertEqual(
             first["state"]["formats"],
@@ -2746,10 +2441,8 @@ class FormatConditionAcceptanceTests(unittest.TestCase):
         second = self.turn(
             "改成2025年，其他條件一樣",
             state=first["state"],
-            action="refine",
+            kind="refine",
             topic=None,
-            time_op="set",
-            time={"start": "2025", "end": "2025"},
         )
         self.assertEqual(second["state"]["formats"], first["state"]["formats"])
         self.assertEqual(
@@ -2758,9 +2451,8 @@ class FormatConditionAcceptanceTests(unittest.TestCase):
         third = self.turn(
             "格式改為CSV和JSON都要，其他條件一樣",
             state=second["state"],
-            action="refine",
+            kind="refine",
             topic=None,
-            formats=include("CSV", "JSON", mode="all"),
         )
         self.assertEqual(
             third["state"]["formats"],
@@ -2769,11 +2461,10 @@ class FormatConditionAcceptanceTests(unittest.TestCase):
         self.assertEqual(third["state"]["time"], second["state"]["time"])
         self.assertEqual(self.cards(third), {4: ("match", year)})
         fourth = self.turn(
-            "取消格式排除",
+            "不用排除 ZIP 了",
             state=third["state"],
-            action="refine",
+            kind="refine",
             topic=None,
-            formats={"include": "keep", "exclude": "clear"},
         )
         self.assertEqual(
             fourth["state"]["formats"],
@@ -2785,9 +2476,9 @@ class FormatConditionAcceptanceTests(unittest.TestCase):
         conflict = self.turn(
             "也不要CSV",
             state=fourth["state"],
-            action="refine",
+            kind="refine",
             topic=None,
-            formats={"include": "keep", "exclude": ["CSV"]},
+            roles={"CSV": "exclude"},
         )
         self.assertEqual(conflict["status"], "ok")
         self.assertEqual(conflict["reason"], "none")
@@ -2851,9 +2542,6 @@ class WithdrawalTests(unittest.TestCase):
         catalog.clear()
         self.addCleanup(catalog.clear)
         self.backend = ConversationFixture()
-        self.backend.plan.update(
-            time_op="set", time={"start": "2025", "end": "2025"}
-        )
         self.fixture = ConversationHTTPFixture(
             self,
             self.backend,

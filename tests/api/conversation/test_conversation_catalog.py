@@ -1,7 +1,6 @@
 """Preserve catalog fields and use preloaded catalog facets in a turn."""
 
 import asyncio
-import json
 from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -11,7 +10,6 @@ from search.api.retrieval.engine import RetrievalEngine
 from search.api.shared import catalog
 from search.api.shared.stages import STAGE_TRACE_HEADER
 from search.catalog.policy import CATALOG_FIELDS
-from tests.support.compare_conversation import _outcome_digest
 from tests.support.conversation_http import CLOCK, ConversationHTTPCase
 from tests.support.dataset_fixtures import IDS, KEY, PLAN
 from tests.support.dataset_fixtures import formats as format_state
@@ -88,72 +86,6 @@ class ConversationHTTPTests(ConversationHTTPCase):
         ]
         return snapshot
 
-    def test_catalog_text_with_conforming_model_replies_matches_main(self):
-        snapshots = []
-        # Legacy captures have no condition decisions. Compare the
-        # established compiler when there is no budget for recovery.
-        with (
-            patch("search.api.conversation.engine.MIN_RETRY_S", float("inf")),
-            self.mock_planner() as generate,
-        ):
-            for query in self.CATALOG_PHRASINGS:
-                with self.subTest(query=query):
-                    plan = {
-                        "action": "new_search",
-                        "topic": query,
-                        "time": "keep",
-                        "formats": "keep",
-                        "extensions": "keep",
-                        "reason": "none",
-                    }
-                    generate.return_value = {
-                        "status": "ok",
-                        "visible_output": json.dumps(plan),
-                    }
-                    snapshots.append(self.catalog_text_snapshot(query))
-
-        # The snapshots were captured on main using the same planner fixture.
-        self.assertEqual(
-            "5ae3b82740e7a83390cebac2723339696398cfe7502cb3946957e65972a1c3b8",
-            _outcome_digest(snapshots),
-        )
-
-    def test_worker_retries_invalid_catalog_model_replies_then_degrades(self):
-        query = "找衣物回收資料"
-        state = SearchState(topic="河口觀測").model_dump()
-        for extras in self.catalog_model_extras():
-            with self.subTest(extras=extras), self.mock_planner() as generate:
-                generate.return_value = {
-                    "status": "ok",
-                    "visible_output": json.dumps(
-                        {
-                            "action": "new_search",
-                            "topic": "衣物回收",
-                            "time": "keep",
-                            "formats": "keep",
-                            "reason": "none",
-                            **extras,
-                        }
-                    ),
-                }
-                result = self.catalog_text_snapshot(query, state=state)
-                self.assertEqual("degraded", result["status"])
-                self.assertEqual("plan_unavailable", result["reason"])
-                self.assertIsNone(result["plan"])
-                self.assertEqual(
-                    SearchState(topic=query).model_dump(), result["state"]
-                )
-                first, retry, retrieve = result["operations"]
-                self.assertEqual("conversation_plan", first[0])
-                self.assertEqual("conversation_plan", retry[0])
-                self.assertIsNone(first[1]["retry_after"])
-                self.assertEqual(
-                    "planner_invalid_output", retry[1]["retry_after"]
-                )
-                self.assertEqual("retrieve", retrieve[0])
-                self.assertEqual(query, retrieve[1]["query"])
-                self.assertEqual({}, retrieve[1]["conditions"])
-
     def test_conforming_refinement_keeps_existing_catalog_conditions(self):
         state = SearchState(
             topic="河口觀測",
@@ -161,21 +93,14 @@ class ConversationHTTPTests(ConversationHTTPCase):
             data_type=format_state(exclude=["文件"]),
             language=format_state(["中文"]),
         ).model_dump()
-        self.backend.plan = {
-            **PLAN,
-            "action": "refine",
-            "topic": None,
-        }
-        result = self.catalog_text_snapshot("只要法文資料", state=state)
+        self.backend.plan = {"kind": "refine", "topic": "河口鳥類"}
+        result = self.catalog_text_snapshot("河口鳥類", state=state)
         self.assertEqual("ok", result["status"])
-        self.assertEqual(state, result["state"])
+        self.assertEqual({**state, "topic": "河口鳥類"}, result["state"])
         self.assertTrue(set(CATALOG_FIELDS).isdisjoint(result["plan"]))
         operations = dict(result["operations"])
-        self.assertTrue(
-            set(CATALOG_FIELDS).isdisjoint(
-                operations["conversation_plan"]["state"]
-            )
-        )
+        # The planner sees no condition that a message cannot change.
+        self.assertNotIn("北岸台", str(operations["conversation_plan"]))
         self.assertEqual(
             {name: state[name] for name in CATALOG_FIELDS},
             operations["retrieve"]["conditions"],
@@ -185,9 +110,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         query = "《昭和六十五年的海岸踏查》書目在哪裡？"
         self.backend.plan = {
             **PLAN,
-            "action": "new_search",
             "topic": "昭和六十五年的海岸踏查",
-            "reason": "none",
         }
         self.backend.scope = {"decision": "out_of_scope"}
         value = self.send(query=query).json()

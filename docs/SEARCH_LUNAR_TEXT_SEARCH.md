@@ -28,14 +28,12 @@ lunar month.
 ```
 
 At most one of `time` and `unapplied_time` can be non-null. The lunar phrase
-is used for text and semantic retrieval only. It must be a verbatim span of
-up to 128 characters from the current or pending query. If the model returns
-a Gregorian interval for an explicitly lunar date, the engine rejects the
-plan and keeps the original state.
+is used for text and semantic retrieval only. It is a verbatim span of up to
+128 characters from the current query. The code never converts a lunar date
+to a Gregorian interval, and the model cannot return one.
 
-Scope and safety checks run first. When the topic is missing, the engine can
-still ask for clarification. Keep the lunar phrase out of the persistent
-topic so that a later Gregorian date can replace it cleanly.
+Scope and safety checks run first. The lunar phrase stays out of the
+persistent topic so that a later Gregorian date can replace it cleanly.
 
 Results may be empty or incomplete for the requested lunar period. The
 interface continues to show “僅文字搜尋” (Text search only) and the notice that

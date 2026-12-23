@@ -4,7 +4,6 @@ import re
 from collections.abc import Iterable
 from functools import lru_cache
 
-from .decisions import PlaceDecision
 from .territory_names import TERRITORY_NAMES
 
 EXPLICIT_UNKNOWN_PLACE = re.compile(
@@ -125,35 +124,22 @@ _LITERAL_NAME_PREFIX = re.compile(
 )
 
 
-# A place prefix can begin a feature's name rather than stand for its
-# administrative area. Longer or differently worded names use catalog
-# and quoted-title evidence. 溪流, 河川 and 山區 are generic words, but
-# 溪流域 is one river's basin.
+# A place can begin the name of a feature: 雲林溪流域 is one basin. 溪流, 河川
+# and 山區 are generic words.
 _FEATURE_SUFFIX = re.compile(
     r"河(?!川)|溪(?!流(?!域))|山(?![區区])|公[園园]|[車车測测]?站|"
     r"港|盆地|[縱纵]谷|(?:立)?[動动]物[園园]|捷[運运](?:路[網网])?|"
     r"(?:[監监][測测]|[觀观][測测])[網网]"
     r"|\s+(?:River|Creek|Mountain|Park|Station|Network)\b"
 )
-# A county can also qualify a named feature, as in <County><Name>溪 or
-# "<County> <Name> River". A Chinese name part has two or three
-# characters without a feature word. A generic word such as 野溪, 登山,
-# 高山, 淺山, 運河, 山區河流 or 溪流河口 names a kind of place, not one.
-_QUALIFIED_FEATURE = re.compile(
-    r"(?:(?![的之與与和及或在河溪山])[\u3400-\u9fff]){2,3}?"
-    r"(?<![野登爬高深淺浅運运火冰江大小上下])"
-    r"(?:河(?!川)|溪(?!流(?!域))|山(?![區区]))"
-    r"|\s+(?:[A-Z][a-z]+\s+){1,2}"
-    r"(?:River|Creek|Mountain|Park|Station|Network)\b"
-)
-_DIRECT_ENGLISH_FEATURE = re.compile(
+# "Yilan County river levels" are the levels of every river in the county.
+_ENGLISH_FEATURE = re.compile(
     r"\s+(?:harbou?r|basin|zoo|river|creek|metro(?: network)?|mrt)\b", re.I
 )
 _ADMINISTRATIVE_NAME = re.compile(
     r"[市縣县鄉乡鎮镇區区]$|\s+(?:city|county|district|township)$", re.I
 )
-# After a full administrative name these begin generic words, as in
-# <County>山崩 or <County>河道, not a feature named after the place.
+# After a full administrative name these begin generic words: 花蓮縣山崩.
 _GENERIC_START = re.compile(r"山[崩坡洪]|河[濱滨道岸床堤]")
 
 
@@ -177,17 +163,18 @@ def is_proper_name(text: str, span: tuple[int, int]) -> bool:
     )
 
 
-def names_feature(text: str, span: tuple[int, int], *, stale=False) -> bool:
+def names_feature(text: str, span: tuple[int, int]) -> bool:
+    """Whether the place begins the name of a river, a station or a park."""
+    start, end = span
     if is_proper_name(text, span):
         return True
-    start, end = span
-    administrative = _ADMINISTRATIVE_NAME.search(text, start, end)
-    if administrative and _GENERIC_START.match(text, end):
+    full = _ADMINISTRATIVE_NAME.search(text, start, end)
+    if full and _GENERIC_START.match(text, end):
         return False
     return bool(
         _FEATURE_SUFFIX.match(text, end)
-        or (not stale and _QUALIFIED_FEATURE.match(text, end))
-        or (not administrative and _DIRECT_ENGLISH_FEATURE.match(text, end))
+        or not full
+        and _ENGLISH_FEATURE.match(text, end)
     )
 
 
@@ -196,23 +183,6 @@ def mask_proper_names(text: str, places: re.Pattern[str]) -> str:
     return places.sub(
         lambda m: " " * len(m[0]) if is_proper_name(text, m.span()) else m[0],
         text,
-    )
-
-
-def guards_operand(
-    text: str, operand: str | None, places: re.Pattern[str]
-) -> bool:
-    """Check whether a planner operand points only to guarded words."""
-    if not operand or operand.casefold() not in text.casefold():
-        return False
-    names = {m[0].casefold() for m in places.finditer(operand)}
-    foreign = {m[0].casefold() for m in _FOREIGN_WORD.finditer(operand)}
-    masked = mask_proper_names(
-        mask_historical_places(text, places), places
-    ).casefold()
-    overseas_areas = {name.casefold() for name in foreign_areas(text)}
-    return bool(names or foreign) and not (
-        any(name in masked for name in names) or foreign & overseas_areas
     )
 
 
@@ -233,12 +203,6 @@ def _is_foreign_place(match: re.Match[str]) -> bool:
 def foreign_starts_at(text: str, start: int = 0) -> bool:
     match = _FOREIGN_WORD.match(text, start)
     return bool(match and _is_foreign_place(match))
-
-
-def without_foreign_places(text: str) -> str:
-    return _FOREIGN_WORD.sub(
-        lambda match: " " if _is_foreign_place(match) else match[0], text
-    )
 
 
 def unique_labels(labels: Iterable[str]) -> tuple[str, ...]:
@@ -269,41 +233,6 @@ _WAIVE_AREA = re.compile(
 )
 
 
-def waives_area(text: str) -> bool:
-    return bool(_WAIVE_AREA.search(text))
-
-
-def positive_area_mention(text: str, name: str) -> bool:
-    if waives_area(text):
-        return False
-    return any(
-        not _NEGATED_RESTRICTION.search(clause, 0, match.end())
-        for clause in _RESTRICTION_CLAUSE.split(text)
-        for match in re.finditer(re.escape(name), clause, re.I)
-    )
-
-
-def decided_area_role(
-    text: str, decision: PlaceDecision, key: str | None, distance: bool
-):
-    name = decision.text or ""
-    if decision.reference != "unresolved" and restricts_place(text, (name,)):
-        return "area"
-    if decision.role != "area" or positive_distance(
-        text, decision.reference, distance
-    ):
-        return decision.role
-    # A region or unique township can ground an area selected by the planner.
-    kind, _, code = (key or "").partition(":")
-    if (
-        decision.reference == "named"
-        and (kind == "region" or kind == "county" and len(code) == 8)
-        and positive_area_mention(text, name)
-    ):
-        return "area"
-    return "preference"
-
-
 def restricts_place(text: str, names: Iterable[str]) -> bool:
     """Match positive restriction wording adjacent to a stated place."""
     operand = "|".join(
@@ -321,11 +250,3 @@ def restricts_place(text: str, names: Iterable[str]) -> bool:
         for clause in _RESTRICTION_CLAUSE.split(text)
         for match in re.finditer(pattern, clause, re.I)
     )
-
-
-def positive_distance(text, reference, distance):
-    spatial_operand = distance or (
-        reference in {"previous", "record"}
-        and re.search(r"\b(?:near|around|within)\b|附近|周[邊边]", text, re.I)
-    )
-    return bool(spatial_operand and not _NEGATED_RESTRICTION.search(text))

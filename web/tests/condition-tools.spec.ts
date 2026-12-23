@@ -170,6 +170,17 @@ for (const { name, width, height } of languageViewports) {
   });
 }
 
+test("a typed language becomes a condition of the current search", async ({
+  page,
+}) => {
+  await firstSearch(page, "水質資料");
+  const reply = await followUp(page, "只要英文資料");
+  expect(reply.result.search?.applied_conditions?.language?.include).toEqual([
+    "eng",
+  ]);
+  await expect(byName(page, "修改條件：語言 英文（含推測）")).toBeVisible();
+});
+
 test("language exclusion names a different inferred language", async ({
   page,
 }) => {
@@ -669,62 +680,25 @@ test("the toolbar combines flat format groups with one ordered time interval", a
   ).toHaveCount(0);
 });
 
-for (const [year, format] of [
-  ["2023", "PDF"],
-  ["2024", "CSV"],
-]) {
-  test(`paired time and format can be applied in one turn for ${year} ${format}`, async ({
+test("years of a mixed period and format request are named as unapplied", async ({
+  page,
+}) => {
+  await firstSearch(page);
+  const combined = await followUp(
     page,
-  }) => {
-    await firstSearch(page);
-    const combined = await followUp(
-      page,
-      "同時查 2023 年的 PDF 和 2024 年的 CSV",
-    );
-    expect(combined.result.state.time).toEqual({ start: "2023", end: "2024" });
-    expectFormats(combined, ["PDF", "CSV"], []);
-    expect(combined.result.search?.cards.length).toBeGreaterThan(0);
-    await expect(
-      page.getByText(
-        /目前一次只能用一組條件.*PDF 或 CSV.*2023 年的 CSV.*2024 年的 PDF/,
-      ),
-    ).toBeVisible();
-    const latest = page.locator(".results").last();
-    await expect(latest.getByRole("button", { name: /^只看 20/ })).toHaveText([
-      "只看 2023 年 PDF",
-      "只看 2024 年 CSV",
-    ]);
-    if (year === "2023") await capture(page, "paired-options", latest);
-    const label = `只看 ${year} 年 ${format}`;
-    const button = latest.getByRole("button", { name: label });
-    const requests: unknown[] = [];
-    page.on("request", (request) => {
-      if (new URL(request.url()).pathname === "/api/turn")
-        requests.push(request.postDataJSON());
-    });
-    const selected = await turn(page, () => button.press("Enter"));
-    expect(selected.result.state.time).toEqual({ start: year, end: year });
-    expect(selected.result.search?.applied_conditions?.time).toMatchObject({
-      start: `${year}-01-01`,
-      end: `${year}-12-31`,
-    });
-    expectFormats(selected, [format], []);
-    expect(selected.condition_tools?.choices).toEqual([]);
-    expect(requests).toEqual([
-      expect.objectContaining({
-        version: combined.version,
-        edit: {
-          op: "choose",
-          id: combined.condition_tools?.choices?.find(
-            (choice) => choice.label === label,
-          )?.id,
-        },
-      }),
-    ]);
-  });
-}
+    "同時查 2023 年的 PDF 和 2024 年的 CSV",
+  );
+  expect(combined.result.state.time).toBeNull();
+  expectFormats(combined, ["PDF", "CSV"], []);
+  expect(combined.result.search?.cards.length).toBeGreaterThan(0);
+  const latest = page.locator(".results").last();
+  await expect(latest.locator(".condition-caption")).toHaveText(
+    "未套用：2023 年、2024 年",
+  );
+  await expect(latest.getByRole("button", { name: /^只看 20/ })).toHaveCount(0);
+});
 
-test("the excluded year warning stays visible with the searched range", async ({
+test("an excluded year is named beside the searched range", async ({
   page,
 }) => {
   await firstSearch(page);
@@ -746,7 +720,9 @@ test("the excluded year warning stays visible with the searched range", async ({
     end: "2010-12-31",
   });
   expectFormats(result, ["CSV", "JSON"], ["PDF"]);
-  await expect(page.getByText(/無法排除單一年份.*涵蓋 2009 年/)).toBeVisible();
+  await expect(
+    page.locator(".results").last().locator(".condition-caption"),
+  ).toHaveText("未套用：排除2009");
   await expect(byName(page, "修改條件：2000～2010 年")).toBeVisible();
   await expect(byName(page, "修改條件：CSV 或 JSON")).toBeVisible();
   await expect(byName(page, "修改條件：不含 PDF")).toBeVisible();
@@ -913,11 +889,6 @@ test("catalog filters show exact counts and combine with time and format", async
     { value: "科學資料", count: 0 },
   ]);
 
-  const typed = await followUp(page, "只要英文資料");
-  expect(typed.result.state.language).toBeUndefined();
-  expect(typed.result.search?.applied_conditions).toEqual(
-    dataType.result.search?.applied_conditions,
-  );
   await byName(page, "語言").click();
   await toolbar(page).getByRole("checkbox", { name: "英文 1 筆" }).check();
   const english = await apply(page);
@@ -1218,7 +1189,7 @@ test("dropped conditions appear beside editable filters before opening diagnosti
   await firstSearch(page, "氣候觀測");
   for (const [query, pattern] of [
     ["找氣候觀測，只要 CSV，檔案大小不得超過 9 MB", /未套用.*9 MB/],
-    ["找座標(24,120)半徑0公尺的氣候觀測，只要 CSV", /半徑超出範圍/],
+    ["找座標(24,120)半徑0公尺的氣候觀測，只要 CSV", /未套用.*半徑0公尺/],
   ] as const) {
     const reply = await followUp(page, query);
     expect(reply.result.status).toBe("ok");

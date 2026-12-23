@@ -1,272 +1,152 @@
-"""Plan against displayed records and resolve catalog follow-ups."""
+"""Answer a question about one of the displayed datasets."""
 
 import asyncio
 
 from search.catalog.errors import BundleError
 from search.eligibility import EligibilityError
+from search.planning.clock import normalize_context
 
-from ...shared.admission import Busy
-from .. import catalog_answers, cues, periods, propose
-from ..commit import PreparedTurn
-from ..decisions import PeriodSelection, PeriodSide
-from ..planner_models import CatalogTurnPlan, TurnPlan
+from .. import catalog_answers, cues, periods
+from ..context import TurnContext
+from ..planner_models import CatalogTurnPlan
+from ..public_replies import MESSAGES
 from ..translation import needs_translation
-from ..wire_types import PlanRequest
-from .resources import catalog_answer, catalog_reference
+from ..turn_replies import TurnResponse
+from ..wire_types import ShownRecord, TurnRequest
+
+ANSWER_TIMEOUT_S = 60
 
 
-async def plan_shown_record(settings, request, shown, admitted, call):
-    records = await asyncio.to_thread(
-        catalog_answers.shown_records, settings, request
+async def answer_record_question(
+    turn: TurnContext,
+    request: TurnRequest,
+    records: list[ShownRecord],
+    rank: int | None,
+) -> TurnResponse:
+    """Answer from the catalog, or ask which dataset the user means."""
+    record = _meant_record(request, records, rank)
+    turn.plan = CatalogTurnPlan(
+        action="ask_about_identified_record",
+        record_rank=record and record.rank,
+        continue_record_question=request.record_question is not None,
     )
-    focused = next(
-        (
-            row.rank
-            for row in records
-            if row.dataset_id == request.focused_dataset_id
-        ),
-        None,
-    )
-    planning = PlanRequest(
-        query=request.query,
-        state=request.state,
-        pending=request.pending,
-        context=request.context,
-        top_k=request.top_k,
-        shown_records=records,
-        focused_record_rank=focused,
-        record_question=request.record_question,
-        **shown,
-    )
-    started = asyncio.get_running_loop().time()
-    output = await propose.first(call, planning.model_dump())
-    if isinstance(output, dict) and output.get("action") in (
-        "ask_about_identified_record",
-        "needs_file_contents",
-    ):
-        output = propose.read(output, CatalogTurnPlan)
-    return (
-        output,
-        admitted,
-        planning,
-        asyncio.get_running_loop().time() - started,
-        False,
-    )
-
-
-def _needs_search_repair(output, admitted, planning):
-    if not admitted[1] or not planning.state.topic or planning.pending:
-        return False
-    if not isinstance(output, dict):
-        return False
-    query = planning.query
-    if (
-        planning.record_question
-        or periods.adjacent_request(query)
-        or periods.refers_to_shown(query, planning.shown_records)
-    ):
-        return False
-    action = output.get("action")
-    if action == "clarify":
-        return output.get("reason") in {
-            "missing_topic",
-            "unsupported_condition",
-        } and output.get("clarification") in (None, "identifying_detail")
-    rank = output.get("record_rank")
-    return action in {
-        "ask_about_identified_record",
-        "needs_file_contents",
-    } and not (
-        rank is not None
-        and all(row.rank != rank for row in planning.shown_records)
-        or cues.refers_to_known_item(query)
-        or cues.asks_file_contents(query)
-    )
-
-
-async def repair_search(preplanned, call, timeout):
-    output, admitted, planning, elapsed, _ = preplanned
-    if not _needs_search_repair(output, admitted, planning):
-        return preplanned
-    start = asyncio.get_running_loop().time()
-    payload = planning.model_dump(
-        exclude={
-            "shown_records",
-            "shown_places",
-            "shown_periods",
-            "focused_record_rank",
-            "record_question",
-        }
-    )
-    payload["retry_after"] = "planner_search_repair"
-    try:
-        candidate = await propose.retry(
-            call, payload, timeout, output, timed="conversation_search_repair"
-        )
-    except (Busy, TimeoutError):
-        candidate = output
-    candidate = propose.read(candidate)
-    if candidate.get("action") in {"new_search", "refine"} or (
-        candidate.get("action") == "reject"
-        and candidate.get("reason") == "unsafe"
-    ):
-        output = candidate
-    return (
-        output,
-        admitted,
-        planning,
-        elapsed + asyncio.get_running_loop().time() - start,
-        True,
-    )
-
-
-async def route_shown_record(
-    settings, request, preplanned, call, response, *, catalog_evidence
-):
-    output, _, planning, _, _ = preplanned
-    action = output.get("action") if isinstance(output, dict) else None
-    decision = (
-        CatalogTurnPlan.model_validate(output)
-        if action in {"ask_about_identified_record", "needs_file_contents"}
-        else None
-    )
-    question = (
-        f"{request.record_question}\n{request.query}"
-        if request.record_question
-        and decision
-        and decision.continue_record_question
-        else request.query
-    )
-    if (
-        (adjacent := periods.adjacent_request(question))
-        and action != "reject"
-        and _is_shown_period_request(question, planning, output, decision)
-    ):
-        record = periods.adjacent_record(
-            question,
-            planning.shown_records,
-            planning.focused_record_rank,
-            decision.record_rank if decision else None,
-            request.state.topic,
-        )
-        if record is not None:
-            return await _adjacent_record(
-                settings,
-                request,
-                record,
-                question,
-                adjacent,
-                response,
-                catalog_evidence,
-            )
-        if planning.shown_records:
-            return catalog_reference(
-                request,
-                CatalogTurnPlan(
-                    action="ask_about_identified_record", record_rank=None
-                ),
-                response,
-            )
-    if decision is not None:
-        return await catalog_answer(
-            settings, request, decision, planning.shown_records, call, response
-        )
-    return None
-
-
-async def _adjacent_record(
-    settings, request, record, question, adjacent, response, catalog_evidence
-):
-    decision = CatalogTurnPlan(
-        action="ask_about_identified_record", record_rank=record.rank
-    )
+    if record is None:
+        # The files of every dataset are out of reach, so do not ask which.
+        rows = cues.requests_file_rows(request.query)
+        if rows or cues.asks_file_contents(request.query):
+            return _unreadable_files(turn)
+        return _ask_which(turn)
+    question = request.query
+    if request.record_question:
+        question = f"{request.record_question}\n{question}"
     try:
         evidence = await asyncio.to_thread(
             catalog_answers.evidence,
-            settings,
+            turn.settings,
             record.dataset_id,
             question,
         )
-        metadata = await catalog_evidence(
-            settings, request.previous_dataset_ids
+        if evidence is None:
+            return _ask_which(turn)
+        answered = await _adjacent_answer(
+            turn, request, record, evidence, question
         )
     except (BundleError, EligibilityError, OSError):
-        evidence = None
-    if evidence is None or record.dataset_id not in metadata:
-        return catalog_reference(request, decision, response)
-    _, _, _, resources = evidence
-    offset, unit, comparison = adjacent
-    anchor, target, matching = periods.adjacent_period(
+        return _ask_which(turn)
+    if answered is None:
+        answered = await _model_answer(turn, evidence, question)
+    if not catalog_answers.still_eligible(turn.settings, record.dataset_id):
+        return _ask_which(turn)
+    status, text, links = answered
+    if status == "needs_file_contents":
+        return _unreadable_files(turn)
+    unclear = status == "ambiguous_file"
+    if unclear and len(records) > 1 and not request.focused_dataset_id:
+        return _ask_which(turn)
+    return turn.response(
+        "clarification_required" if unclear else "ok",
+        text,
+        reason="catalog_reference" if unclear else "catalog_metadata",
+        catalog_sources=links,
+        catalog_record_id=record.dataset_id,
+    )
+
+
+def _meant_record(request, records, rank):
+    """Take the record in focus when the message names none."""
+    for row in records:
+        if row.rank == rank:
+            return row
+    if rank is not None:
+        # The dataset was withdrawn after it was shown.
+        return None
+    if len(records) == 1 == len(request.previous_dataset_ids):
+        return records[0]
+    focus = request.focused_dataset_id
+    return next((row for row in records if row.dataset_id == focus), None)
+
+
+def _unreadable_files(turn):
+    return turn.response(
+        "rejected",
+        MESSAGES["file_contents_unavailable"],
+        reason="file_contents_unavailable",
+        catalog_sources=[],
+    )
+
+
+def _ask_which(turn):
+    return turn.response(
+        "clarification_required",
+        "Which displayed dataset do you mean? Please give its number or name."
+        if needs_translation(turn.request.query)
+        else "你指的是哪一筆已顯示的資料集？請提供卡片序號或名稱。",
+        reason="catalog_reference",
+        catalog_sources=[],
+    )
+
+
+async def _adjacent_answer(turn, request, record, evidence, question):
+    """Cite the files of 上一期 or the next year, when the dataset has them."""
+    adjacent = periods.adjacent_request(question)
+    if not adjacent or cues.requests_file_rows(question):
+        return None
+    shown = await catalog_answers.condition_metadata(
+        turn.settings, request.previous_dataset_ids
+    )
+    if record.dataset_id not in shown:
+        return None
+    resources = evidence[-1]
+    matching = periods.adjacent_resources(
         question,
         resources,
-        metadata[record.dataset_id],
-        metadata.values(),
-        offset,
-        unit,
+        shown[record.dataset_id],
+        shown.values(),
+        *adjacent,
     )
-    if not catalog_answers.still_eligible(settings, record.dataset_id):
-        return catalog_reference(request, decision, response)
-    english = needs_translation(question)
-    if matching:
-        text, links = catalog_answers.render_period_answer(
-            evidence, matching, english
+    if not matching:
+        return None
+    text, links = catalog_answers.render_period_answer(
+        evidence, matching, needs_translation(question)
+    )
+    return "answer", text, links
+
+
+async def _model_answer(turn, evidence, question):
+    _, _, offered, resources = evidence
+    clock = normalize_context(turn.clock)
+    output = {}
+    if offered:
+        output = await turn.call(
+            "conversation_catalog_answer",
+            catalog_answers.answer_payload(
+                question,
+                offered,
+                len(resources),
+                clock["reference_date"] if clock else None,
+            ),
+            ANSWER_TIMEOUT_S,
         )
-        return response(
-            "ok",
-            text,
-            reason="catalog_metadata",
-            plan=decision,
-            catalog_record_id=record.dataset_id,
-            catalog_sources=links,
-        )
-    if target is None:
-        return response(
-            "clarification_required",
-            "Which period should I search for?"
-            if english
-            else "你想查哪一段期間？",
-            reason="ambiguous_time",
-        )
-    return _adjacent_search(
-        record, anchor, target, offset, comparison, request, english
+    return catalog_answers.render_answer(
+        output, evidence, question, needs_translation(turn.request.query)
     )
-
-
-def _is_shown_period_request(question, planning, output, decision):
-    if cues.requests_file_rows(question):
-        return False
-    return (
-        decision is not None
-        or isinstance(output, dict)
-        and output.get("period_selection") is not None
-        or periods.refers_to_shown(question, planning.shown_records)
-    )
-
-
-def _adjacent_search(
-    record, anchor, target, offset, comparison, request, english
-):
-    side = PeriodSide(position=record.rank, offset=offset)
-    sides = (
-        [PeriodSide(position=record.rank, offset=0), side]
-        if comparison
-        else [side]
-    )
-    selection = PeriodSelection(text=request.query[:256], sides=sides)
-    plan = TurnPlan(
-        action="new_search",
-        topic=periods.period_topic(record.title, anchor),
-        time_op="set",
-        time=target,
-        formats="clear",
-        extensions="clear",
-        reason="none",
-        period_selection=selection,
-    )
-    notice = (
-        "The displayed dataset has no resource for that period. "
-        "Other datasets were searched."
-        if english
-        else "目前顯示的資料集沒有該期資源，已搜尋其他資料集。"
-    )
-    return PreparedTurn(plan=plan, notices=(notice,), switch_topic=True)

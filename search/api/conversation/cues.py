@@ -6,38 +6,18 @@ words and identify wording that needs a notice or a clarification.
 
 import re
 import unicodedata
-from dataclasses import dataclass
 
-from search.api.conversation.calendar import literal_interval
 from search.api.conversation.calendar_masking import (
     BOOK_TITLE,
-    stated_record_counts,
-    without_titles,
 )
 from search.api.conversation.calendar_masking import (
     QUOTED_TITLE as _TITLE_OR_QUOTE,
 )
 from search.api.conversation.calendar_ranges import english_month_text
-from search.api.conversation.choice_grounding import NUMBER_WORD
-from search.api.conversation.civil_dates import stated_years, time_wording
-from search.api.conversation.file_grounding import (
-    format_replacement,
-    stated_formats,
-)
-from search.api.conversation.time import (
-    durations,
-    relative_literals,
-    time_only,
-)
 from search.catalog.formats import EXTENSION_FORMATS
 from search.planning.conditions import CHINESE_REGIONS, FORMATS
 
-from .check import language_cues
-from .choice_grounding import keeps_switch_area as keeps_switch_area
-from .choice_grounding import keeps_switch_filters as keeps_switch_filters
-from .choice_grounding import replacement_subject
-from .choice_grounding import retains_conditions as retains_conditions
-from .choice_grounding import switch_operand as switch_operand
+from .calendar_eras import NUMBER_WORD, number
 from .place_names import foreign_areas
 
 # Question or operation wording only: a dataset request may name a statistic
@@ -123,7 +103,6 @@ _FILE_ROWS = re.compile(
     re.IGNORECASE,
 )
 
-_SCHOOL_GRADE = re.compile(rf"{NUMBER_WORD}\s*年\s*[級级]")
 
 # Chinese text has no word boundary, so an extension ends at the first
 # character that cannot continue it.
@@ -138,6 +117,18 @@ _SHOWN_RESULT = re.compile(
     r"(?:result|dataset|file|record|csv|json)s?\b"
     r"|\b(?:result|dataset|record)\s*(?:#|no\.)?\s*[1-9]\b"
     rf"|[\w-]+\.{_EXTENSION}",
+    re.IGNORECASE,
+)
+_RESULT = r"(?:result|dataset|record|card)\b"
+_ORDINALS = ("first", "second", "third", "fourth", "fifth")
+# The position of one dataset. 第一個檔案 is a file of a dataset instead.
+_RESULT_RANK = re.compile(
+    rf"第\s*(?P<han>{NUMBER_WORD})\s*"
+    r"(?:[筆笔張张]"
+    r"|[個个份項项]\s*(?:結果|结果|資料|资料|(?=[是的有呢在誰谁]|[^\w\s]|$)))"
+    rf"|\b(?P<word>{'|'.join(_ORDINALS)})\s+(?:one\b|{_RESULT})"
+    rf"|\b(?P<nth>\d{{1,2}})(?:st|nd|rd|th)\s+(?:one\b|{_RESULT})"
+    rf"|\b{_RESULT}\s*(?:#|no\.|number\b)?\s*(?P<number>\d{{1,2}})\b",
     re.IGNORECASE,
 )
 # Statistic or comparison wording: about one shown result, it asks about
@@ -240,7 +231,7 @@ _BETWEEN = re.compile(
 )
 # 排除X and 不要X的: up to the end of the clause or the first 的.
 _AFTER = re.compile(
-    r"(?:排除|扣除|剔除|去掉|不要|不含|不包括|不包含|不需要)\s*"
+    r"(?:排除|扣除|剔除|去掉|不要|不含|不包括|不包含|不需要)(?!\s*、)\s*"
     r"(?P<x>[^,.。;!?的]{1,24})"
 )
 # X以外: only a place right before the marker.
@@ -257,19 +248,10 @@ _ENGLISH_EXCLUSION = re.compile(
     r"|outside(?:\s+of)?|not\s+in)\s+(?P<x>[^,.;!?]{1,40})",
     re.IGNORECASE,
 )
-_PLACE_MODIFIER = re.compile(
-    r"^(?P<head>\s*(?:請\s*)?(?:(?:尋)?找|搜尋|查詢)?\s*)"
-    rf"(?:不是\s*(?:{_PLACE})\s*的|除了\s*(?:{_PLACE})\s*以外的?)\s*"
-)
-_PLACE_CLAUSE_PATTERN = (
-    r"(?:也|且|並且|但)?\s*(?:排除|不含|不要)\s*(?:{place})"
-    rf"|(?:except(?: for)?|exclude|excluding)\s+{_ENGLISH_PLACE.pattern}"
-)
-_PLACE_CLAUSE = re.compile(
-    _PLACE_CLAUSE_PATTERN.format(place=_PLACE), re.IGNORECASE
-)
-_PARENTHESIZED_PLACE_CLAUSE = re.compile(
-    _PLACE_CLAUSE_PATTERN.format(place=_KNOWN_PLACE), re.IGNORECASE
+_ENGLISH_NOT = re.compile(
+    rf"\bnot?\s+(?P<x>{_ENGLISH_PLACE.pattern}"
+    rf"(?:\s*(?:,|\b(?:and|n?or)\b)\s*(?:{_ENGLISH_PLACE.pattern}))*)",
+    re.IGNORECASE,
 )
 _DISTANCE_HAN = "零〇一二兩两三四五六七八九十百千"
 _DISTANCE_NUMBER = rf"[+−-]?\s*(?:\d*\.\d+|\d+|[{_DISTANCE_HAN}]+)"
@@ -285,8 +267,10 @@ _SPATIAL_WORDING = re.compile(
     rf"|{_DISTANCE_AMOUNT}\s*以?[內内])\s*的?"
     rf"|{_EN_NEARBY}"
     rf"|\bnear\s+(?={_ENGLISH_PLACE.pattern})"
-    r"|\b(?:within\s+|(?:a\s+)?radius\s+of\s+)[0-9]+(?:\.[0-9]+)?"
-    r"\s*(?:km|kilomet(?:er|re)s?|meters?)\b(?:\s+(?:of|from)\b)?"
+    r"|\b(?:within\s+|(?:a\s+)?radius\s+of\s+)"
+    r"(?:[0-9]+(?:\.[0-9]+)?|[a-z]+(?:\s+[a-z]+)?)"
+    r"\s*(?:km|kilomet(?:er|re)s?|met(?:er|re)s?|miles?)\b"
+    r"(?:\s+(?:of|from)\b)?"
     rf"|(?:以\s*)?(?:座[標标]|[經经]緯度|coordinates?)\s*[:=]?\s*"
     rf"(?:\({_COORDINATE_PAIR}\)|{_COORDINATE_PAIR})(?:\s*[為为]中心)?"
     rf"|\({_COORDINATE_PAIR}\)|\[{_COORDINATE_PAIR}\]"
@@ -312,15 +296,8 @@ _PLACE_EXCLUSIONS = tuple(
         (_BEFORE, _PLACE),
         (_NOT, _PLACE),
         (_ENGLISH_EXCLUSION, _ENGLISH_PLACE),
+        (_ENGLISH_NOT, _ENGLISH_PLACE),
     )
-)
-_PLACE_ALTERNATIVE = re.compile(r"或|還是|还是|\b(?:or|either)\b", re.I)
-# Exclusion wording left in a topic once its place is removed.
-_EXCLUSION_WORDS = re.compile(
-    r"除了|除去|除開|以外|之外|排除|扣除|剔除|去掉|不要|不含|不包括|不包含|不是|不在"
-    r"|\b(?:except(?:\s+for)?|excluding|other\s+than|apart\s+from"
-    r"|outside(?:\s+of)?|not\s+in)\b",
-    re.IGNORECASE,
 )
 _EDGE_FILLER = re.compile(r"^[\s的、,和與与及]+|[\s的、,和與与及]+$")
 
@@ -339,28 +316,12 @@ _CONDITION_WORDS = re.compile(
     re.IGNORECASE,
 )
 _CLAUSE = re.compile(r"[^,.;!?。]+")
-_TOPIC_JOIN = re.compile(r"\s*(?:以及|[和與与及、])\s*")
-_TOPIC_ALTERNATIVE = re.compile(r"或|還是|还是|跟|/")
-_NAMED_TOPIC = re.compile(
-    r"(?:研究)?主[題题]\s*(?:是|[為为]|:)\s*(.+?)(?:的(?:關係|关系))?"
-)
 _SEARCH_VERB = r"(?:找|搜尋|搜索|查詢|查询)"
 _RECENT_ZH = r"最近(?![鄰邻])|近期"
 _LATEST_ZH = r"最新(?![穎颖])"
-_RECENCY_ZH = rf"{_RECENT_ZH}|{_LATEST_ZH}"
 _LATEST_EN = r"latest|most\s+recent"
-_RECENCY_EN = r"latest|(?:most\s+)?recent(?:ly)?"
-_RECENCY = re.compile(rf"{_RECENCY_ZH}|(?a:\b(?:{_RECENCY_EN})\b)", re.I)
 _BARE_RECENCY = re.compile(rf"{_RECENT_ZH}|(?a:\brecent(?:ly)?\b)", re.I)
 _LATEST = re.compile(rf"{_LATEST_ZH}|(?a:\b(?:{_LATEST_EN})\b)", re.I)
-_LATEST_FIRST = re.compile(
-    rf"(?a:\b(?:{_LATEST_EN})\s+first\b)(?=[\s.!?。！？]*$)", re.I
-)
-_LATEST_ISSUE = re.compile(
-    rf"{_LATEST_ZH}\s*的?\s*(?:一[期輯辑刊]|[期輯辑刊])"
-    rf"|(?a:\b(?:{_LATEST_EN})\s+(?:issue|installment)\b)",
-    re.I,
-)
 _VERSION_WORD = r"(?:版(?:本)?|snapshot|version|release)"
 _HAS_VERSION_WORD = re.compile(_VERSION_WORD, re.I)
 _LATEST_VERSION = re.compile(
@@ -403,187 +364,7 @@ _VERSION_EXCLUSION = re.compile(
     r"(?=\s*(?:$|[,;.!?。]|的|版|\b(?:versions?|builds?|releases?)\b))",
     re.I,
 )
-_SEARCH_REQUEST_LEAD = r"^(?:(?:[請请]|[幫帮]我|(?:我)?想(?:要)?|要)\s*)*"
-_SEARCH_REQUEST_VERB = (
-    rf"(?:(?:找找|[尋寻]找|{_SEARCH_VERB}|查查?)\s*|"
-    r"(?:please\s+)?(?:find|search for|look for|show me|give me)\s+)"
-)
-_RECENCY_SEARCH_START = re.compile(
-    rf"{_SEARCH_REQUEST_LEAD}{_SEARCH_REQUEST_VERB}?(?:the\s+)?", re.I
-)
-_SEARCH_REQUEST = re.compile(_SEARCH_REQUEST_LEAD + _SEARCH_REQUEST_VERB, re.I)
-_DATA_TOPIC = re.compile(
-    rf"(?:(?:請|请|想)\s*)?{_SEARCH_VERB}\s*"
-    r"(.+?)(?:資料集|资料集|資料|资料|數據|数据)"
-)
-_FILE_WORDS = re.compile(
-    r"格式|副檔名|副档名|(?<![a-z0-9])\.?" + _EXTENSION, re.IGNORECASE
-)
-_FORMAT_FILLER = re.compile(
-    r"\s+|不限|只要|限定|不要|不含|排除|但|或|以及|[、與与和跟]"
-)
-_DEFERRED_LOOKUP = re.compile(
-    r"先.{0,12}(?:[選选][擇择]|[選选]一|[確确][認认].{0,12}哪)"
-    r"|等.{0,12}(?:[選选]好|[確确][認认]|[決决]定)"
-    r"|(?:還[沒没]|尚未).{0,8}(?:[選选]|[決决]定)"
-    r"|不[確确]定.{0,12}哪(?:[種种個个一份本筆笔項项])"
-    r"|(?:[編编][號号]|代[碼码]|型[號号]|版本).{0,8}"
-    r"(?:得|要|[須须]).{0,4}[確确][認认]"
-    r"|\b(?:before (?:you )?search(?:ing)?|after I (?:choose|decide)|"
-    r"let me (?:choose|decide)|not sure which)\b",
-    re.IGNORECASE,
-)
-_DOCUMENT_NOUN = (
-    r"(?:dataset|data set|file|record|report|table|entry|document)"
-)
-_ITEM_REFERENCE = r"(?:this|that|a (?:certain|specific)|the specific)"
-_KNOWN_ITEM = re.compile(
-    r"[這这那某]一?[筆笔份項项本](?=\s*[\u3400-\u9fff])"
-    r"|[這这那某](?:一)?[個个]\s*(?:[資资]料|[檔档]案|[報报][表告])"
-    rf"|\b{_ITEM_REFERENCE}\s+{_DOCUMENT_NOUN}\b"
-    rf"|\b{_ITEM_REFERENCE}\s+(?:[a-z][a-z'-]*\s+){{1,5}}{_DOCUMENT_NOUN}"
-    r"\s*[,;—]?\s+(?:(?:but|and)\s+)?i\s+"
-    r"(?:forgot|(?:can(?:not|['’]t)|don['’]t)\s+(?:remember|recall|know))"
-    r"\s+(?:its|the)\s+(?:official\s+)?(?:title|name|identifier|id)\b",
-    re.I,
-)
-_CREATIVE_REQUEST = re.compile(
-    r"(?:[幫帮]我|[請请])\s*(?:想(?:一|幾|几)?[個个]|"
-    r"[寫写](?:一|首|篇)|[設设][計计](?:一|[個个]))"
-)
-_OPEN_DIRECTION = re.compile(
-    r"(?:你|您)?\s*(?:可不可以|可以|[請请])?\s*先\s*"
-    r"(?:(?:[幫帮]我|[跟和]我一起)\s*)?"
-    r"(?:想(?:想|一下)?|建[議议]|[規规][劃划]|[討讨][論论])"
-    r"[^,;。!?]{0,20}?(?:哪[一幾几]?[種种類类些]|什[麼么]|怎[樣样]的)"
-    r"[^,;。!?]{0,14}?(?:[資资]料集?|[數数][據据])"
-    r"|\b(?:first\s+)?help me\s+(?:think(?: about)?|decide|choose|work out)"
-    r"\s+(?:which|what)\s+(?:kinds?|types?|categories)\s+of\s+"
-    r"(?:public\s+)?data(?:\s*sets?)?\b",
-    re.IGNORECASE,
-)
-_RESEARCH_INTRO = re.compile(
-    r"^(?:我(?:正?在|想要?|要)?(?:做)?(?:研究|探[討讨]|分析)"
-    r"|我(?:正?在|想)?[寫写](?:研究)?(?:[論论]文|[報报]告)"
-    r"|\b(?:i(?:['’]m| am)\s+"
-    r"(?:researching|studying|looking into|doing research)"
-    r"|my research (?:is )?(?:about|on))\b)",
-    re.IGNORECASE,
-)
-_CLUE_FILLER = re.compile(
-    rf"{_SEARCH_VERB}|(?:不(?:知道|清楚|記得)(?:資料集的?)?(?:正式|官方)?"
-    r"(?:名稱|名称|名字|全名))|[幫帮]我|[給给]我|我(?:想|要)|"
-    r"需要|想要|看看|[請请]|麻[煩烦]|謝謝|谢谢|提供|可不可以|可以|"
-    r"(?:這|这|那|某)(?:一)?[些個个筆笔份項项包本]|任[何意]|"
-    r"(?:資料|资料|數據|数据)(?:集|包)?|[資资]源|[檔档]案|"
-    r"公[開开]|[開开]放|不限|只要|不要|排除|格式|副[檔档]名|"
-    rf"{_RECENCY_ZH}|目前|其他|時間|时间|日期|年份|年度|"
-    r"之前|之後|之后|以前|以後|以后|"
-    r"[的了嗎吗呢吧就有是]"
-    r"|\b(?:please|find|search|look|for|show|give|help|me|i|want|some|"
-    r"the|that|this|any|a|an|public|data|datasets?|files?|format|thanks|"
-    r"you|in|as|on|with|from|to|until|since|before|after|year|month|"
-    rf"named|official|{_RECENCY_EN})\b",
-    re.IGNORECASE,
-)
-_SWITCH_CONDITION_SUFFIX = re.compile(r"\s*的?\s*(?:版本?|[資资]料(?:集)?)$")
-_SWITCH_REQUEST_END = re.compile(r"\s*(?:[嗎吗吧]|即可|就好)?[\s.!?。]*$")
-_VERSION_ONLY = re.compile(
-    rf"(?:(?:最新|[新舊旧]|較[新舊旧]|其他|別的|别的|另(?:一[個个]?)?"
-    rf"|上(?:一[個个]?)?)?\s*版本?|第\s*{NUMBER_WORD}\s*版本?"
-    r"|v\d+(?:\.\d+)*\s*(?:版本?)?|\d+(?:\.\d+)+\s*版本?"
-    r"|版本\s*v?\d+(?:\.\d+)*)",
-    re.IGNORECASE,
-)
-_CLUE_WORD = re.compile(r"[\u3400-\u9fff]{2,}|[a-z][a-z0-9_-]+", re.I)
-_TOPIC_UNCERTAINTY = re.compile(
-    r"""[《》〈〉「」『』“”‘’"'()\[\]]|除外|而非|而是|不想|不找|不查"""
-    r"|改找|改查|改搜|改成|改[為为]|換|换|算了|不要了|取消"
-    r"|前面|之前|先前|剛才|刚才|上次|原本|原先|一[樣样]"
-    r"|[韓韩法德俄泰越西葡義义](?:文|語|语)(?:版本?)?的?\s*"
-    r"(?:資料|资料|數據|数据)"
-)
-_MAX_TOPIC_TERM_CHARS = 5
-_HAN_TOPIC_TERM = re.compile(r"[\u3400-\u9fff]+")
-_TOPIC_PLACE = re.compile(_PLACE)
-_TOPIC_CONSTRAINT = re.compile(
-    r"[只僅仅限不免可能語语版檔档年月日近要找給给看須须]"
-    r"|登入|登[錄录]|註冊|注册|下載|下载|授[權权]|商用|商[業业]"
-    r"|公[開开]|[開开]放|[免付][費费]|最新|格式|排除|除了|以[前後后]"
-    r"|之[前後后]|附近|半[徑径]|方[圓圆]|公里|公尺"
-    r"|必[備备]須?|指定|提供|取得|包含|含有|查[詢询]|搜[尋索]|想要"
-)
-_RESEARCH_RELATIONSHIP = re.compile(
-    r"(?:(?:我的|我們的|我们的)?(?:論文|论文|研究|報告|报告)?主[題题]"
-    r"\s*(?:是|[為为]|:)\s*|(?:我)?(?:這次|这次|主要)?"
-    r"(?:想|正在|在)(?:研究|分析|探討|探讨))"
-    r"(.+?)(?:(?:之間|之间)的?|的)(?:關係|关系|關聯|关联)"
-)
-_RELATIONSHIP_JOIN = re.compile(_TOPIC_JOIN.pattern + r"|\s*跟\s*")
-_RESEARCH_PLACE_PREFIX = re.compile(
-    rf"^((?:{_KNOWN_PLACE})(?:[東东西南北中]部)?)"
-    r"(?:海岸|沿岸|沿海|山[區区]|港)?[的\s]*"
-)
-_RESEARCH_TARGET = re.compile(
-    r"^(?:但|不過|不过)?\s*(?:(?:(?:這|这|本)(?:一)?"
-    r"(?:[輪轮]|次|步|[階阶]段)|現在|现在)\s*)?(?:我(?:們|们)?\s*)?"
-    r"(?:(?:只)?(?:需要|缺|要[補补]|先[蒐搜收]集)|"
-    rf"(?:能|可)?(?:[幫帮]我)?(?:請|请|想|只|要|需|再|先)*{_SEARCH_VERB}"
-    r"|想[補补]|只(?:想)?(?:看|查|研究)|(?:只|僅|仅)?要)\s*(.+)$"
-)
-_RESEARCH_GENERIC_CONDITION = re.compile(
-    rf"(?:近|過去|过去|最近)\s*{NUMBER_WORD}\s*年"
-    r"|(?:市府|政府|研究機構|研究机构)(?:公開|公开|提供)"
-    r"|不(?:用|必|需|須|须)登入|免登入|(?:可|能)?(?:直接|公開|公开)?下[載载]"
-    r"|採?(?:開放授權|开放授权)"
-    r"|(?:公開|公开|英文|中文|原始|可取得|可使用|能取得)"
-    r"|有?(?:(?:逐|每)?(?:日|月|年|時|时)|小[時时])"
-    r"(?:平均|合計|合计|頻率|频率)"
-    r"|(?:資料集|资料集|資料|资料|數據|数据|格式|版本)"
-    r"|[\s、的且及和與与跟或嗎吗即可]"
-)
 
-# A reply waiving a pending time question: every clause is filler around a
-# waiver, so the reply cannot carry another condition or an instruction.
-# Each text splits into these tokens one way only; overlapping tokens would
-# make a failing match backtrack exponentially.
-_HEAD = (
-    r"(?:我|你|您|就|那|那麼|那么|請|请|麻煩|麻烦|幫我|帮我|給我|给我|找|"
-    r"反正|其實|其实|也|只要|just|please|giveme|showme)*"
-)
-_WAIVER = (
-    r"(?:不知道|不清楚|不確定|不确定)有?(?:哪些|什麼|什么|甚麼)?"
-    r"(?:年份|年|時間|时间|日期|期間|期间)?"
-    r"|隨便|随便|隨意|随意|都可以|都行|都好|皆可|沒差|没差|無所謂|无所谓|不在意"
-    r"|不重要|(?:沒|没)有?(?:特別|特别)?(?:限制|要求|偏好)"
-    r"|(?:不限制?|不用限制?|不設限|不设限)(?:時間|时间|年份|日期|期間|期间)?"
-    r"|(?:時間|时间|年份)(?:不限|都可以|隨便|随便)"
-    r"|(?:任何|所有|全部)(?:的?(?:時間|时间|年份|年|日期))?"
-    r"|最新|最近"
-    r"|i?don['’]?t(?:know|care|mind)|doesn['’]?tmatter|nopreference"
-    r"|any(?:time|years?|dates?)?|anything|whatever|all(?:years|time)"
-    r"|(?:the)?(?:latest|mostrecent)"
-)
-_TAIL = (
-    r"(?:的|資料集|资料集|資料|资料|數據|数据|一筆|那筆|那些|就好|就行|就可以|即可|"
-    r"好了|吧|啦|了|喔|哦|呀|啊|耶|欸|one|data|isfine|ok)*"
-)
-_WAIVER_CLAUSE = re.compile(
-    rf"(?:{_HEAD}(?:{_WAIVER}){_TAIL})+", re.IGNORECASE
-)
-# Bounds the closed grammar's backtracking; a waiver is a short reply.
-MAX_WAIVER_CHARS = 64
-
-_CLEAR_TIME = re.compile(
-    r"(?:請\s*|请\s*)?(?:取消|移除|清除|去掉|不限|不限制)\s*"
-    r"(?:涵[蓋盖])?(?:時間|时间|年份|日期|期間|期间)"
-    r"(?:\s*(?:範圍|范围|條件|条件|限制))?"
-    r"|(?:時間|时间|年份|日期|期間|期间)\s*(?:不限|不限制)"
-    r"|(?:please\s+)?(?:remove|clear|drop)\s+(?:the\s+)?"
-    r"(?:coverage(?:\s+(?:limit|range|filter|restriction))?"
-    r"|(?:time|date|year)\s+(?:limit|range|filter|restriction))",
-    re.IGNORECASE,
-)
 
 _TITLED_LOOKUP = re.compile(
     rf"^(?:請|请)?(?:幫我|帮我)?(?P<lookup>{_SEARCH_VERB}\s*|我要\s*|想找\s*)?"
@@ -593,19 +374,6 @@ _TITLED_LOOKUP = re.compile(
     r"[掃扫]描[檔档]|[圖图][層层]|[資资]料(?:集)?))?)"
     r"(?:\s*(?:在[哪那](?:[裡里]|兒|儿)?|在哪[兒儿]|有[嗎吗]|[嗎吗]))?$"
 )
-
-
-@dataclass(frozen=True)
-class Cues:
-    """Wording in one request that the search will not apply or answer."""
-
-    value_question: bool = False
-    # Asks about values inside one shown result or named file, which no
-    # search can answer; see _SHOWN_RESULT.
-    result_contents: bool = False
-    language: tuple[str, ...] = ()
-    places: tuple[str, ...] = ()
-    preference: tuple[str, ...] = ()
 
 
 def _normalized(text):
@@ -623,79 +391,6 @@ def without_distance(text):
     return "" if _DISTANCE_FILLER.fullmatch(remaining) else remaining
 
 
-def without_recency(topic, *, query=""):
-    """Remove recency and its duration from a topic, preserving titles."""
-    text = _normalized(topic)
-    if not _RECENCY.search(_without_quoted_text(text)):
-        return topic
-    marked = titled_lookup(query, title_only=True)
-    if marked and _normalized(marked[1:-1]) == text:
-        return topic
-    spans = [
-        re.escape(part) for part in durations(text) if _RECENCY.match(part)
-    ]
-    cue = "|".join(
-        (
-            *spans,
-            _LATEST_ISSUE.pattern,
-            _LATEST_FIRST.pattern,
-            _RECENCY.pattern,
-        )
-    )
-    pattern = re.compile(
-        rf"{_TITLE_OR_QUOTE.pattern}|(?P<recency>\s*(?:{cue})\s*的?\s*)",
-        re.I,
-    )
-    text = pattern.sub(lambda m: " " if m["recency"] else m[0], text)
-    text = _RECENCY_SEARCH_START.sub("", text.strip(), count=1)
-    return text.strip(" ,、;。.!?")
-
-
-def refers_to_known_item(query):
-    """Recognize a reference to a particular item the user already knows."""
-    return bool(_KNOWN_ITEM.search(_without_quoted_text(_normalized(query))))
-
-
-def place_replacement_target(text):
-    """Read the place in a bare request to change a committed area."""
-    text = text.rstrip(" .!?。！？")
-    if match := re.fullmatch(r"改(?:成|[為为])\s*(.+)", text):
-        domestic = re.fullmatch(_PLACE, match[1])
-    elif match := re.fullmatch(
-        r"(?:change|switch)\s+(?:it\s+)?to\s+(.+?)(?:\s+instead)?", text, re.I
-    ):
-        domestic = _ENGLISH_PLACE.fullmatch(match[1])
-    else:
-        return None
-    return (
-        match[1]
-        if domestic or stated_foreign_places(match[1]) == (match[1],)
-        else None
-    )
-
-
-def school_grade(query):
-    """A bare school grade can name a dataset's subject."""
-    text = _normalized(query).rstrip(" .!?。")
-    return text if _SCHOOL_GRADE.fullmatch(text) else None
-
-
-def waives_time(reply):
-    """Whether a whole reply says any time is fine, and nothing else."""
-    text = re.sub(r"\s+", "", _normalized(reply)).casefold()
-    if not text or len(text) > MAX_WAIVER_CHARS:
-        return False
-    clauses = [part for part in re.split(r"[,.。、;!?~～]+", text) if part]
-    return bool(clauses) and all(
-        _WAIVER_CLAUSE.fullmatch(clause) for clause in clauses
-    )
-
-
-def latest_reply(text):
-    """Recognize a closed reply asking for the newest data."""
-    return waives_time(text) and bool(_LATEST.search(text))
-
-
 def bare_recency_words(text):
     text = _LATEST.sub(" ", _without_quoted_text(text))
     return tuple(
@@ -707,17 +402,6 @@ def bare_recency(text):
     """Detect unquantified recency wording outside latest cues and titles."""
     return bool(
         _BARE_RECENCY.search(_LATEST.sub(" ", _without_quoted_text(text)))
-    )
-
-
-def prefers_latest(text):
-    """Recognize an explicit request to rank the newest data first."""
-    text = _without_quoted_text(_normalized(text)).strip()
-    return (
-        latest_reply(text)
-        or bool(_LATEST.match(_RECENCY_SEARCH_START.sub("", text, count=1)))
-        or bool(_LATEST_FIRST.search(text))
-        or bool(_LATEST_ISSUE.search(text))
     )
 
 
@@ -845,36 +529,6 @@ def requests_file_rows(text):
     )
 
 
-def clears_time(query):
-    """Recognize a whole request to remove the committed time filter."""
-    return bool(_CLEAR_TIME.fullmatch(query.rstrip(" .!?。")))
-
-
-def _time_cancellation(text):
-    if clears_time(text):
-        return True
-    for period in relative_literals(text):
-        head, _, tail = text.partition(period)
-        if tail.startswith("的") and clears_time(head + tail[1:]):
-            return True
-    return False
-
-
-def grounds_time_clear(query, evidence):
-    """Require an explicit cancellation in an unquoted clause of this turn."""
-    text = _without_quoted_text(query)
-    if not evidence or evidence not in text:
-        return False
-    evidence = evidence.rstrip(" .!?。")
-    if not _time_cancellation(evidence):
-        return False
-    clauses = re.split(r"[,;。!?]", text)
-    return any(
-        evidence in clause and _time_cancellation(clause.strip())
-        for clause in clauses
-    )
-
-
 def titled_lookup(query, *, title_only=False):
     """Recognize a complete catalogue lookup around a marked title."""
     match = _TITLED_LOOKUP.fullmatch(query.rstrip(" .!?。"))
@@ -883,15 +537,18 @@ def titled_lookup(query, *, title_only=False):
     return None
 
 
-def before_final_time_clear(query):
-    """Return the text before a final time cancellation, if present."""
-    clauses = re.split(r"[,;。!?]+", query.rstrip(" .!?。"))
-    last = re.sub(r"^(?:算了|還是|还是)\s*", "", clauses.pop().strip())
-    if not clears_time(last):
+def stated_rank(text):
+    """Return the position in 第二筆 or "the second result", if only one."""
+    try:
+        ranks = {
+            _ORDINALS.index(match["word"].casefold()) + 1
+            if match["word"]
+            else number(match["han"] or match["nth"] or match["number"])
+            for match in _RESULT_RANK.finditer(_without_quoted_text(text))
+        }
+    except ValueError:  # 第二十十筆 is no number.
         return None
-    if clauses and clauses[-1].strip() == "算了":
-        clauses.pop()
-    return ",".join(clauses).strip()
+    return ranks.pop() if len(ranks) == 1 else None
 
 
 def requests_code(text):
@@ -938,65 +595,9 @@ def stated_foreign_places(text: str) -> tuple[str, ...]:
     return foreign_areas(_without_quoted_text(text))
 
 
-def excluded_places(text):
-    """Places the text asks to exclude, in order of first appearance."""
-    text = _normalized(text)
-    found = []
-    for pattern, place in _PLACE_EXCLUSIONS:
-        for match in pattern.finditer(text):
-            if match["x"] is not None:
-                found.extend(re.findall(place, match["x"]))
-    return tuple(dict.fromkeys(found))
-
-
-def _place_clause_boundaries(query):
-    """Find complete outer groups and separators at depth zero."""
-    groups, separators = [], []
-    depth = 0
-    for match in re.finditer(r"[(),;]", query):
-        if match[0] == "(":
-            if depth == 0:
-                start = match.start()
-            depth += 1
-        elif match[0] == ")":
-            if depth == 0:
-                continue
-            depth -= 1
-            if depth == 0:
-                groups.append((start, match.end()))
-        elif depth == 0:
-            separators.append(match.start())
-    return groups, separators
-
-
-def without_independent_place_exclusion(query, places):
-    """Omit one standalone exclusion and keep the rest of the turn intact."""
-    if len(places) != 1:
-        return None
-    unquoted = _without_quoted_text(query)
-    if _PLACE_ALTERNATIVE.search(unquoted):
-        return None
-    stripped = _PLACE_MODIFIER.sub(r"\g<head>", query, count=1)
-    if stripped != query and stripped.strip():
-        return stripped.strip()
-    # Use the mask for boundaries and the original text for whole-clause
-    # matches so a candidate cannot absorb an adjacent title.
-    groups, separators = _place_clause_boundaries(unquoted)
-    for start, end in groups:
-        if _PARENTHESIZED_PLACE_CLAUSE.fullmatch(
-            query[start + 1 : end - 1].strip()
-        ):
-            stripped = (query[:start] + query[end:]).strip()
-            return stripped if stripped.strip(" ,;.!?。") else None
-    for start, end in zip(separators, [*separators[1:], len(query)]):
-        clause = query[start + 1 : end].strip(" .!?。")
-        if _PLACE_CLAUSE.fullmatch(clause):
-            return query[:start] + query[end:]
-    return None
-
-
-def _preferences(text):
+def preferences(text):
     """Name the soft preferences that are not treated as conditions."""
+    text = _normalized(text)
     found = []
     for clause in _CLAUSE.findall(text):
         match = _PREFERENCE.search(clause)
@@ -1008,331 +609,10 @@ def _preferences(text):
     return tuple(dict.fromkeys(found))
 
 
-def read(text):
-    """Read the cues of one user text."""
+def is_value_question(text):
+    """Whether a message asks for a value and not for datasets."""
     text = _normalized(text)
-    value_question = bool(
-        _VALUE_QUESTION.search(text) or comparison_entities(text)
-    )
-    return Cues(
-        value_question=value_question,
-        result_contents=bool(
-            _SHOWN_RESULT.search(text)
-            and (value_question or _STATISTIC.search(text))
-        ),
-        language=language_cues.condition_names(text),
-        places=excluded_places(text),
-        preference=_preferences(text),
-    )
-
-
-def _place_forms(place):
-    """An excluded place with and without its suffix, in 台 and 臺."""
-    base = re.sub(r"(?:市|縣|县|\s+(?:city|county))$", "", place, flags=re.I)
-    forms = {place, base} if len(base) >= 2 else {place}
-    forms |= {form.replace("台", "臺") for form in forms}
-    forms |= {form.replace("臺", "台") for form in forms}
-    return sorted(forms, key=len, reverse=True)
-
-
-def _without_place_names(text, places):
-    for place in places:
-        for form in _place_forms(place):
-            words = r"\s+".join(map(re.escape, form.split()))
-            text = re.sub(words, " ", text, flags=re.IGNORECASE)
-    return text
-
-
-def without_places(topic, places):
-    """Remove excluded places and their wording outside titles and quotes."""
-    if not places:
-        return topic
-    parts = _TITLE_OR_QUOTE.split(topic)
-    unquoted = parts[::2]
-    cleaned = [_without_place_names(part, places) for part in unquoted]
-    if cleaned == unquoted:
-        return topic
-    parts[::2] = [
-        re.sub(r"\s+", " ", _EXCLUSION_WORDS.sub(" ", part))
-        for part in cleaned
-    ]
-    return _EDGE_FILLER.sub("", "".join(parts))
-
-
-def _topic_suffix(clause):
-    """Recognize trailing conditions and generic requests for public data."""
-    if _FILE_WORDS.search(clause):
-        return not _FORMAT_FILLER.sub("", _FILE_WORDS.sub("", clause))
-    if _PREFERENCE.match(clause):
-        return not re.search(_SEARCH_VERB, clause)
-    if target := _DATA_TOPIC.fullmatch(clause):
-        return bool(
-            re.fullmatch(
-                rf"(?:近|過去|过去)\s*{NUMBER_WORD}\s*年\s*的?\s*(?:公開|公开)?",
-                target[1],
-            )
-        )
-    return bool(literal_interval(clause))
-
-
-def defers_search(query):
-    """Recognize a request to wait for the user's choice before searching."""
-    return bool(
-        re.search(
-            r"先[問问]我|等我.{0,8}[選选挑]|[讓让]我[選选]|等.{0,8}我再[補补]充"
-            r"|[選选]好.{0,4}再查"
-            r"|先.{0,8}挑[選选]|let me (?:choose|decide) before you search",
-            query,
-            re.I,
-        )
-    )
-
-
-def open_direction_subject(query):
-    """Return the topic before an open-ended request for a data direction."""
-    match = _OPEN_DIRECTION.search(query)
-    if match is None or _DEFERRED_LOOKUP.search(query):
-        return None
-    subject = query[: match.start()].strip(" ,;:.。")
-    if re.search(r"或|還是|还是|\bor\b", subject, re.IGNORECASE):
-        return None
-    return _RESEARCH_INTRO.sub("", subject, count=1).strip(" ,;:.。")
-
-
-def searchable_clue(query):
-    """Find a topic word beyond dates, file formats and search wording."""
-    if (
-        _DEFERRED_LOOKUP.search(query)
-        or _CREATIVE_REQUEST.search(query)
-        or time_only(query)
-    ):
-        return False
-    for match, _ in reversed(stated_years(without_titles(query))):
-        query = query[: match.start()] + " " + query[match.end() :]
-    for phrase in relative_literals(query):
-        query = query.replace(phrase, " ")
-    for count in stated_record_counts(query):
-        query = query.replace(count, " ")
-    text = _CLUE_FILLER.sub(" ", _FILE_WORDS.sub(" ", query))
-    return any(not stated_formats(word) for word in _CLUE_WORD.findall(text))
-
-
-def _condition_target(target):
-    target = _SWITCH_REQUEST_END.sub("", target).strip()
-    operand = _SWITCH_CONDITION_SUFFIX.sub("", target).rstrip()
-    if time_only(operand) or (
-        not _TITLE_OR_QUOTE.search(operand)
-        and format_replacement(f"改成 {operand}")
-    ):
-        return operand
-    return target if _VERSION_ONLY.fullmatch(target) else None
-
-
-def condition_switch_target(query):
-    """Return a whole switch operand that names a condition or version."""
-    if target := switch_operand(query):
-        return _condition_target(target)
-    return None
-
-
-def topic_switch_target(query, topic):
-    target = replacement_subject(query, topic)
-    if target:
-        rest = (target.replace(topic, "", 1) if topic else target).strip()
-        if _condition_target(rest) is None and searchable_clue(rest):
-            return target
-    return None
-
-
-def switches_topic(query, topic):
-    """Recognize explicit topic replacements without a carry-over request."""
-    return topic_switch_target(query, topic) is not None
-
-
-_REFINEMENT_SUBJECT = re.compile(
-    r"^(?:請\s*)?(?:只看|只查|(?:改)?聚焦(?:在|於)?|縮小(?:到|至)|"
-    r"(?:(?:please\s+)?(?:(?:in|within) (?:this|that|the) search[ ,]+)?"
-    r"(?:focus on|narrow (?:it |the search )?to|"
-    r"more specifically)\b))\s*[:,]?\s*(.+)",
-    re.I,
-)
-
-
-def refinement_subject(query):
-    if match := _REFINEMENT_SUBJECT.fullmatch(query):
-        subject = match[1].strip()
-        if searchable_clue(subject):
-            return subject
-    return None
-
-
-def search_request_object(clause):
-    """Return what a clause asks to find when it opens with a search verb."""
-    text = _normalized(clause).strip()
-    if match := _SEARCH_REQUEST.match(text):
-        return text[match.end() :]
-    return None
-
-
-def _subject_clause(query):
-    clauses = [part.strip() for part in re.split(r"[,;.。!?]", query)]
-    for index, clause in enumerate(clauses):
-        if target := _NAMED_TOPIC.fullmatch(clause) or (
-            _DATA_TOPIC.fullmatch(clause) if index == 0 else None
-        ):
-            if all(
-                not tail or _topic_suffix(tail)
-                for tail in clauses[index + 1 :]
-            ):
-                return target[1].strip()
-            return ""
-        if re.search(_SEARCH_VERB, clause):
-            return ""
-    return ""
-
-
-def _coordinated_terms(query):
-    phrase = _subject_clause(query)
-    if (
-        _TOPIC_ALTERNATIVE.search(phrase)
-        or _EXCLUSION_WORDS.search(phrase)
-        or _PREFERENCE.search(phrase)
-        or _FILE_WORDS.search(phrase)
-        or time_wording(phrase)
-        or relative_literals(phrase)
-    ):
-        return []
-    return _TOPIC_JOIN.split(phrase)
-
-
-def _short_subject(term):
-    return (
-        2 <= len(term) <= _MAX_TOPIC_TERM_CHARS
-        and _HAN_TOPIC_TERM.fullmatch(term)
-        and not term.endswith("的")
-        and not _TOPIC_CONSTRAINT.search(term)
-        and not language_cues.has_language_token(term)
-        and not _TOPIC_PLACE.search(term)
-        and not stated_formats(term)
-    )
-
-
-def complete_topic(query, topic):
-    """Append absent terms when the plan matches whole terms in order."""
-    query = _normalized(query)
-    # Inspect the full turn before any split can cut through a title or
-    # separate a condition from the words that establish its meaning.
-    if (
-        _TITLE_OR_QUOTE.search(query)
-        or _TOPIC_UNCERTAINTY.search(query)
-        or language_cues.has_language_condition(query)
-        or excluded_places(query)
-    ):
-        return topic
-
-    terms = _coordinated_terms(query)
-    if len(terms) < 2:
-        return topic
-    remaining = _topic_key(_TOPIC_JOIN.sub("", topic))
-    if not remaining:
-        return topic
-    missing = []
-    for term in terms:
-        key = _topic_key(term)
-        if key and remaining.startswith(key):
-            remaining = remaining[len(key) :]
-        elif not _short_subject(term):
-            return topic
-        else:
-            missing.append(term)
-    if remaining or not missing:
-        return topic
-    return " ".join((topic, *missing))
-
-
-def research_subjects(query, *, pending):
-    """Read the subjects and locations of the current research search."""
-    query = _normalized(query)
-    if (
-        pending
-        or _TOPIC_UNCERTAINTY.search(query)
-        or _TITLE_OR_QUOTE.search(query)
-        or excluded_places(query)
-    ):
-        return ()
-    clauses = [clause.strip() for clause in _CLAUSE.findall(query)]
-    relations = [
-        (index, match[1])
-        for index, clause in enumerate(clauses)
-        if (match := _RESEARCH_RELATIONSHIP.fullmatch(clause))
-    ]
-    if len(relations) != 1:
-        return ()
-    index, phrase = relations[0]
-    if (
-        _TOPIC_CONSTRAINT.search(phrase)
-        or language_cues.has_language_token(phrase)
-        or _FILE_WORDS.search(phrase)
-        or re.search(r"或|還是|还是|/", phrase)
-        or relative_literals(phrase)
-    ):
-        return ()
-    terms = _RELATIONSHIP_JOIN.split(phrase.strip())
-    if len(terms) < 2 or any(len(_topic_key(term)) < 2 for term in terms):
-        return ()
-    location_terms = tuple(
-        part for term in terms for part in _research_location_and_subject(term)
-    )
-    if any(
-        _narrows_research_search(clause, location_terms)
-        for clause in clauses[index + 1 :]
-    ):
-        return ()
-    return tuple(dict.fromkeys(location_terms))
-
-
-def _research_location_and_subject(term):
-    place = _RESEARCH_PLACE_PREFIX.match(term)
-    if place and len(_topic_key(term[place.end() :])) >= 2:
-        return place[1], term[place.end() :]
-    return (term,)
-
-
-def _narrows_research_search(clause, terms):
-    if not (target := _RESEARCH_TARGET.fullmatch(clause)):
-        return False
-    wanted = _PREFERENCE.split(target[1], maxsplit=1)[0]
-    wanted = _RESEARCH_GENERIC_CONDITION.sub("", wanted)
-    wanted = _FILE_WORDS.sub("", wanted)
-    if not wanted or _topic_suffix(target[1]) or literal_interval(wanted):
-        return False
-    subjects = (
-        tuple(t for t in terms if not _RESEARCH_PLACE_PREFIX.fullmatch(t))
-        or terms
-    )
-    return bool(missing_research_subjects(subjects, target[1]))
-
-
-def missing_research_subjects(terms, topic):
-    remaining = _topic_key(topic)
-    # A short subject contained in a longer one still needs its own span.
-    missing = set()
-    for term in sorted(
-        terms, key=lambda term: len(_topic_key(term)), reverse=True
-    ):
-        key = _topic_key(term)
-        if key in remaining:
-            remaining = remaining.replace(key, "\0", 1)
-        else:
-            missing.add(term)
-    return tuple(term for term in terms if term in missing)
-
-
-def complete_research_topic(topic, missing):
-    """Append only missing subjects that pass the short-term constraints."""
-    return " ".join(
-        (topic, *(term for term in missing if _short_subject(term)))
-    )
+    return bool(_VALUE_QUESTION.search(text) or comparison_entities(text))
 
 
 def _topic_key(text):
@@ -1352,58 +632,8 @@ _CATALOG_USE = re.compile(
     r"(?:report|poster|presentation|collage|exhibit|project)[.!?]?$",
     re.I,
 )
-_HISTORICAL_ERA = re.compile(
-    r"(?:日治|日據|荷治|清領|明鄭)(?:時期|時代)?"
-    r"|(?:清|明)(?:朝|代)|康熙|雍正|乾隆|嘉慶|道光|咸豐|同治|光緒|宣統"
-    r"|\b(?:qing|ming|edo|meiji|taish[oō]|victorian)(?:[- ]era| dynasty)?\b"
-    r"|\b(?:kangxi|yongzheng|qianlong|jiaqing|daoguang|xianfeng|tongzhi|"
-    r"guangxu|xuantong)\b",
-    re.I,
-)
-_STATION_UPDATE = re.compile(
-    r"^(?:只(?:查|看|找|要)|改(?:看|查|找|用|成))\s*"
-    r"(?P<station>[\u3400-\u9fff]{1,10}?站|[上下]游)"
-    r"(?=[\s,，、。]|\d|的\d|$)"
-)
-_EN_SUBJECT_SWITCH = re.compile(
-    r"^(?:(?:could|can|would) you |please )?(?:switch|change) to "
-    r"(?P<subject>[^,.?!]+)[,.?!]"
-    r"(?:\s*(?:i['’]m|i am) thinking of (?P<detail>[^,.?!]+)[,.?!])?",
-    re.I,
-)
-_EN_AREA_NAME = re.compile(
-    r"\b((?!Any )[A-Z][a-z]+(?: [A-Z][a-z]+)? (?:Island|County|City))\b"
-)
 
 
 def catalog_use_subject(query):
     match = _CATALOG_USE.fullmatch(_normalized(query))
     return (match["zh"] or match["en"]) if match else ""
-
-
-def historical_eras(query):
-    return tuple(dict.fromkeys(_HISTORICAL_ERA.findall(_normalized(query))))
-
-
-def updated_object(query, previous):
-    """Recover an explicitly changed object in a mixed condition edit."""
-    text = _normalized(query)
-    if match := _STATION_UPDATE.match(text):
-        station = match["station"]
-        old_station = (
-            r"[上下]游"
-            if station in {"上游", "下游"}
-            else (r"[\u3400-\u9fff]+?站")
-        )
-        return " ".join((re.sub(old_station, "", previous).strip(), station))
-    if match := _EN_SUBJECT_SWITCH.match(text):
-        subject = match["subject"]
-        if not searchable_clue(subject) or _condition_target(subject):
-            return None
-        area = _EN_AREA_NAME.search(previous)
-        return " ".join(
-            item
-            for item in (area[0] if area else "", subject, match["detail"])
-            if item
-        )
-    return None

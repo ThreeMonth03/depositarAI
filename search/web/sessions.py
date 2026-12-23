@@ -5,15 +5,10 @@ import secrets
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from itertools import count
 
 from pydantic import Field
 
-from search.api.conversation.condition_edits import (
-    ConditionChoice,
-    removable_conditions,
-)
-from search.api.conversation.planner_models import ClarificationOptions
+from search.api.conversation.condition_edits import removable_conditions
 from search.api.conversation.public_replies import OverviewRequest
 from search.api.conversation.wire_types import DatasetId, SearchState
 from search.api.retrieval.schemas import RetrievalText
@@ -66,9 +61,6 @@ class Session:
     # Only the private operator mode uses None. Public owners include kind.
     owner: str | None = None
     state: SearchState = field(default_factory=SearchState)
-    pending: str | None = None
-    pending_choice: ClarificationOptions | None = None
-    condition_choices: list[ConditionChoice] = field(default_factory=list)
     retrieval_text: RetrievalText | None = None
     has_previous_results: bool = False
     previous_dataset_ids: tuple[str, ...] = ()
@@ -265,18 +257,6 @@ class Sessions:
                 f"condition:{session.client}:{session.version}:{group}"
             )
             for group in removable_conditions(session.state)
-        }
-
-    def condition_choice_ids(self, session):
-        legacy_indexes = count()
-        prefix = f"{session.client}:{session.version}"
-        return {
-            self._digest(
-                f"condition-choice:{prefix}:{next(legacy_indexes)}"
-                if choice.format in ROLLBACK_FORMATS
-                else f"condition-choice-extra:{prefix}:{index}"
-            ): choice
-            for index, choice in enumerate(session.condition_choices)
         }
 
     def search_anyway_token(self, session, query):

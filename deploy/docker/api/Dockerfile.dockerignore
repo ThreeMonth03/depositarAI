@@ -5,9 +5,9 @@
 !search/*.py
 !search/api/*.py
 !search/api/conversation/*.py
-!search/api/conversation/check/*.py
 !search/api/conversation/execute/*.py
 !search/api/conversation/overview/*.py
+!search/api/conversation/turn/*.py
 !search/api/retrieval/*.py
 !search/api/shared/*.py
 !search/catalog/*.py

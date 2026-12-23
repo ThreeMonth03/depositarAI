@@ -7,22 +7,8 @@ from collections import Counter
 
 from rest_framework.response import Response
 
-from search.api.conversation.calendar import ordered_range
-from search.api.conversation.choice_grounding import (
-    displayed_choice_answer,
-    grounded_choice_source,
-    selected_option,
-    unresolved_reference,
-)
-from search.api.conversation.file_grounding import (
-    cross_field_alternatives,
-    format_parse_within_budget,
-)
 from search.api.conversation.notice_codes import notice_details
-from search.api.conversation.planner_models import (
-    CatalogTurnPlan,
-    ClarificationOptions,
-)
+from search.api.conversation.planner_models import CatalogTurnPlan
 from search.api.conversation.public_replies import (
     MAX_OVERVIEW_DATASETS,
     OverviewLanguage,
@@ -52,9 +38,7 @@ class WebsiteResponse(Response):
         super().__init__(data, status=status, headers=headers)
 
 
-def _commit(session, result, query, *, submitted_query=None):
-    # A resolved choice or follow-up may replace the query with the topic.
-    submitted_query = submitted_query or query
+def _commit(session, result, query):
     if _is_catalog_turn(result):
         _commit_catalog_turn(session, result, query)
         return
@@ -69,23 +53,8 @@ def _commit(session, result, query, *, submitted_query=None):
             or plan.topic is not None
         ):
             session.topic_generation = None
-        session.state, session.pending = result.state, None
-        session.pending_choice = None
+        session.state = result.state
         session.retrieval_text = result.retrieval_text
-        if result.status == "ok" and (
-            result.followup_notice
-            or unresolved_reference(query) == "option_reference"
-        ):
-            query = result.state.topic
-    elif result.status == "clarification_required":
-        _commit_question(session, result, query)
-    elif (
-        session.pending_choice
-        and unresolved_reference(query) != "option_reference"
-        and selected_option(query, session.pending_choice.options) is None
-    ):
-        session.pending_choice = None
-    session.condition_choices = result.condition_choices
     session.advance_turn()
     search = result.search
     if result.status in {"ok", "degraded"}:
@@ -100,7 +69,10 @@ def _commit(session, result, query, *, submitted_query=None):
             result.status == "ok" and search is not None and bool(search.cards)
         )
     if result.status == "ok" and search is not None and search.relevant_count:
-        session.overview = _overview_request(search, query, submitted_query)
+        # A notice already answers the follow-up, so the overview covers the
+        # subject that the search used.
+        followed = result.followup_notice and result.state.topic
+        session.overview = _overview_request(search, followed or query, query)
         session.overview_version = session.version
 
 
@@ -161,43 +133,6 @@ def _overview_request(search, query, submitted_query):
     )
 
 
-def _commit_question(session, result, query):
-    if not format_parse_within_budget(query):
-        return
-    if session.pending and not format_parse_within_budget(session.pending):
-        session.pending, session.pending_choice = None, None
-    if source := grounded_choice_source(result.plan, query, session.pending):
-        session.pending = source
-        session.pending_choice = result.plan.clarification
-        return
-    if session.pending_choice is not None:
-        if unresolved_reference(query) == "option_reference":
-            return
-        session.pending = None
-    detail = result.plan.clarification if result.plan else None
-    session.pending_choice = (
-        detail if isinstance(detail, ClarificationOptions) else None
-    )
-    if (
-        session.pending is None
-        or cross_field_alternatives(query)
-        or result.reason == "reversed_time"
-        and ordered_range(query)
-    ):
-        session.pending = query
-
-
-def _choice_reply(session, data):
-    query = data.get("query")
-    if query is None or session.pending_choice is None:
-        return
-    data["query"], data["pending"] = displayed_choice_answer(
-        query, session.pending, session.pending_choice.options, session.state
-    )
-    if data["query"] != query:
-        data["submitted_query"] = query
-
-
 def _upstream_problem(error, problem):
     """A 429 means the API did not admit the turn: the browser may wait."""
     if error.status == 429:
@@ -229,7 +164,6 @@ async def admitted_turn(
         except Exception:  # noqa: BLE001
             # Capture setup failure must allow the admitted turn to continue.
             trace.gap(session, "projection_invalid")
-        _choice_reply(session, data)
         trace_options = (
             {"capture_replay": True} if snapshot is not None else {}
         )
@@ -244,12 +178,7 @@ async def admitted_turn(
             reason = "result_unavailable"
             response = problem(503, "upstream_unavailable")
         else:
-            _commit(
-                session,
-                result,
-                data.get("query", turn.query),
-                submitted_query=turn.query,
-            )
+            _commit(session, result, turn.query)
             if not _is_catalog_turn(result):
                 _link_overview(session, snapshot)
             projected = result.model_dump(exclude=TRACE_ONLY)

@@ -336,10 +336,10 @@ defines. The BFF imports it, so both sides validate the same shape.
 | --- | --- | --- |
 | 8. Check the service API key | `BoundaryMiddleware` | `search/api/shared/middleware.py` |
 | 9. Validate and run the request | `Turn`, through `SlotSearch.post`, then `Turn.run` | `search/api/conversation/app.py` |
-| 10. Wait for a place in the fair queue, or fall back to a plain search | `ConversationEngine.turn`, then `_search_turn` and `_admit_turn` | [`search/api/conversation/engine.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/engine.py) |
-| 11. Read the text, check scope and plan | `_plan_and_execute`, `_prepare_turn` and `_plan` | `search/api/conversation/engine.py` |
-| 12. Ask the answer model for a plan | `_call` with `"conversation_plan"` | [`search/api/conversation/propose.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/propose.py) |
-| 13. Commit the checked conditions | `_commit_turn`, then `commit_search` | [`search/api/conversation/commit.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/commit.py) |
+| 10. Wait for a place in the fair queue, or fall back to a plain search | `ConversationEngine.turn`, then `_admit_turn` and `_run` | [`search/api/conversation/engine.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/engine.py) |
+| 11. Find and number the conditions in the message | `_planned`, then `read_mentions` | [`search/api/conversation/turn/mentions.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/turn/mentions.py) |
+| 12. Check the scope, then ask the answer model for a role per number | `classify`, then `_propose` with `planner_request` and `read_reply` | [`search/api/conversation/scope.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/scope.py), [`search/api/conversation/turn/ask.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/turn/ask.py) |
+| 13. Apply the roles to the saved conditions | `_commit`, then `apply_roles` | [`search/api/conversation/turn/apply.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/turn/apply.py) |
 | 14. Run the search | `execute_search` | [`search/api/conversation/execute/search.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/execute/search.py) |
 | 15. Retrieve, filter, rerank and build cards | `RetrievalEngine.search` | [`search/api/retrieval/engine.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/retrieval/engine.py) |
 | 16. Run keyword and vector search, then merge them with reciprocal rank fusion (RRF) | `retrieve` and `_reciprocal_rank_fusion` | [`search/api/retrieval/pipeline.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/retrieval/pipeline.py) |
@@ -364,9 +364,10 @@ where the work happens:
 | `retrieve` | `search` in [`search/api/retrieval/index.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/retrieval/index.py) | OpenSearch and the query embedding model |
 | `rerank` | `run` in `search/api/worker.py` | The reranker service |
 
-`engine.py` is several thousand lines long. Do not read it top to bottom.
 Start at `ConversationEngine.turn` and follow only the methods it calls. Open
-a helper function when a step needs it.
+a helper function when a step needs it. The
+[planning guide](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CONVERSATION_PLANNING.md)
+(in Chinese) explains steps 11 to 13 with an example.
 
 The overview takes a shorter path: `OverviewView` in the BFF, then
 `admitted_overview` in `search/web/turn.py`, then the `Overview` view and
