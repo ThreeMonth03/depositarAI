@@ -40,8 +40,8 @@ uv run --project dependencies --only-group checkout npm --prefix web run dev
 
 Open the address after `Listening on` and search for `找河川水質資料` (river water
 quality). For English, add `?lang=en` to the address and search for `river water
-quality monitoring`. The datasets are invented and there are only a few, so this shows how the pages work, not how well the
-search finds data. Ctrl+C stops it.
+quality monitoring`. The datasets are invented and there are only a few, so this shows
+how the pages work, not how well the search finds data. Ctrl+C stops it.
 
 ## How it works
 

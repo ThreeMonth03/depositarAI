@@ -98,7 +98,10 @@ blank line comes what a caller must know: units, errors, side effects, or the sh
 data. To describe single parameters, use `:param name:`, `:return:` and `:rtype:`.
 
 Keep the reason for a security check next to the check. Before two callers share one
-check, make sure that both trust the same input.
+check, make sure that both trust the same input. The shared check must still refuse
+everything that each of them refused before, with the same kind of error. What a caller does
+after a refusal, for example to get back to a safe state, must also still work. If the code
+doesn't show why something is refused, write the reason down.
 
 ## Documentation
 

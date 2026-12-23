@@ -17,4 +17,7 @@ If the plan changed on the way, say so. -->
 ## Results
 
 <!-- For each acceptance criterion: how did you check it, and what came out?
-Also say what you didn't check. No passwords, private addresses or real searches. -->
+Say which commit you checked, and check again if you change it afterwards.
+Also say what you didn't check. A green check is not a proof that the site works.
+Logs, receipts and raw results stay private. Write only what they show.
+No passwords, private addresses or real searches. -->
