@@ -8,7 +8,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/install-common.sh"
 usage='Usage: install-tool.sh TOOL DIRECTORY'
 tool=${1:?$usage}
 directory=${2:?$usage}
-tools='actionlint|buildx|gh|hadolint|helm|k3s-schemas|kubeconform|node|observability-fixtures|python|trivy'
+tools='actionlint|buildx|chromium|gh|hadolint|helm|k3s-schemas|kubeconform|node|observability-fixtures|python|trivy'
 if [[ ! "$tool" =~ ^($tools)$ ]]; then
   printf 'Unknown tool: %s. Use one of %s.\n' "$tool" "$tools" >&2
   exit 2
@@ -27,6 +27,13 @@ case "$tool" in
     download_verified "$buildx_url" "$buildx_sha256" "$scratch/docker-buildx"
     install -m 0755 -- "$scratch/docker-buildx" "$destination/"
     variables=''
+    ;;
+  chromium)
+    download_verified "$chromium_url" "$chromium_sha256" "$scratch/chromium.zip"
+    browser="$destination/chromium_headless_shell-$chromium_revision"
+    rm -rf -- "$browser"
+    unzip -q "$scratch/chromium.zip" -d "$browser"
+    variables="PLAYWRIGHT_BROWSERS_PATH=$destination"
     ;;
   node)
     download_verified "$node_url" "$node_sha256" "$scratch/archive"

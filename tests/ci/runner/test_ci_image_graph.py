@@ -1,7 +1,6 @@
 """Exercise the scheduler without Docker or timing-sensitive workloads."""
 
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
 from datetime import datetime
 from threading import Barrier, Event
 
@@ -81,9 +80,8 @@ def test_worker_budget_reuses_released_slot(tmp_path, monkeypatch):
 
     monkeypatch.setattr(ci_worker_budget, "sleep", wait_for_release)
     with ThreadPoolExecutor(max_workers=1) as pool:
-        with ExitStack() as holders:
-            for _ in range(2):
-                holders.enter_context(ci_worker_budget.worker_slot(tmp_path))
+        # A check with four workers gets the two slots that exist.
+        with ci_worker_budget.worker_slots(tmp_path, 4):
             pending = pool.submit(run)
             assert exhausted.wait(10)
             assert not pending.done()

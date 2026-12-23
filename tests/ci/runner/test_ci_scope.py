@@ -114,6 +114,9 @@ class GitFixture:
         (self.directory / source).rename(self.directory / target)
 
 
+WEBSITE_AND_SPECS = {"private-website", "private-website-browser"}
+
+
 class SpecialistChangedScopeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -130,10 +133,13 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             (["README.md", "docs/guide/architecture.md"], {"docs"}),
             (
                 ["web/src/App.tsx", "web/package-lock.json"],
-                {"private-website"},
+                WEBSITE_AND_SPECS,
             ),
-            (["scripts/ci/web/test-search-web.sh"], {"private-website"}),
-            ([".github/workflows/ci.yml"], {"docs", "private-website"}),
+            (["src/depositarai/catalog/query.py"], WEBSITE_AND_SPECS),
+            (["tests/ci/runner/test_ci_job.py"], {"private-website"}),
+            (["scripts/ci/runner/ci_job.py"], {"docs", *WEBSITE_AND_SPECS}),
+            ([".github/actions/ci-image-env/action.yml"], WEBSITE_AND_SPECS),
+            ([".github/workflows/ci.yml"], {"docs", *WEBSITE_AND_SPECS}),
         )
         for paths, expected in cases:
             with self.subTest(paths=paths):
@@ -142,13 +148,9 @@ class SpecialistChangedScopeTests(unittest.TestCase):
     def test_shared_and_unknown_paths_keep_the_website_gate(self):
         for paths in (
             [],
-            ["src/depositarai/catalog/query.py"],
-            ["src/depositarai/api/conversation/turn_replies.py"],
-            ["scripts/ci/runner/changed-scope.py"],
             ["tests/new_dependency.py"],
             [".dockerignore"],
             ["unknown/new_dependency.py"],
-            ["web/src/App.tsx", "unknown/new_dependency.py"],
         ):
             with self.subTest(paths=paths):
                 self.assertEqual(
@@ -261,7 +263,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                 "CI_HEAD_SHA": head,
             }
             self.assertEqual(
-                {"private-website"},
+                WEBSITE_AND_SPECS,
                 self.scope.changed_jobs(environment, cwd=directory),
             )
             (directory / "docs/guide").mkdir(parents=True)
@@ -316,21 +318,20 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                     {"private-website"}, self.scope.required_jobs([path])
                 )
         verified = frozenset({candidate})
-        website = {"private-website"}
         for paths, edits, expected in (
             ([candidate], verified, set()),
             ([candidate, "docs/guide/development.md"], verified, {"docs"}),
-            ([candidate, "web/src/App.tsx"], verified, website),
+            ([candidate, "web/src/App.tsx"], verified, WEBSITE_AND_SPECS),
             ([candidate], frozenset(), {"private-website"}),
             (
                 [candidate, "src/depositarai/catalog/query.py"],
                 verified,
-                {"private-website"},
+                WEBSITE_AND_SPECS,
             ),
             (
                 [candidate, "scripts/ci/runner/changed-scope.py"],
                 verified,
-                {"private-website"},
+                {"docs", *WEBSITE_AND_SPECS},
             ),
         ):
             with self.subTest(paths=paths, edits=edits):
@@ -443,9 +444,13 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         scenarios = (
             (set(), "pull_request", [("edit", candidate)]),
             (set(), "pull_request", [("edit", candidate, "docs/guide.md")]),
-            (website, "pull_request", [("edit", candidate, "web/App.tsx")]),
             (
-                website,
+                WEBSITE_AND_SPECS,
+                "pull_request",
+                [("edit", candidate, "web/App.tsx")],
+            ),
+            (
+                WEBSITE_AND_SPECS,
                 "pull_request",
                 [("edit", candidate, "src/depositarai/shared.py")],
             ),
@@ -516,16 +521,11 @@ class SpecialistChangedScopeTests(unittest.TestCase):
 
     def test_the_npm_cache_holds_only_downloads(self):
         jobs = yaml.safe_load(CI_WORKFLOW.read_text())["jobs"]
-        fixture, browser = (
-            [
-                step
-                for step in jobs[name]["steps"]
-                if "depositar-npm/_cacache" in str(step.get("with"))
-            ]
-            for name in ("private-website-fixture", "private-website-browser")
-        )
-        restore, save = fixture
-        self.assertEqual([restore], browser)
+        restore, save = fixture = [
+            step
+            for step in jobs["private-website-fixture"]["steps"]
+            if "depositar-npm/_cacache" in str(step.get("with"))
+        ]
         for step in fixture:
             self.assertEqual(
                 "${{ runner.temp }}/depositar-npm/_cacache",

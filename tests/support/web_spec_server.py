@@ -1,0 +1,115 @@
+"""Serve the built website and its fixture for browser specs.
+
+This process does the work of nginx, the website and the search API. It sends
+the response headers of the nginx configuration, so the browser enforces the
+same content security policy.
+"""
+
+import asyncio
+import mimetypes
+import re
+import socket
+import sys
+
+import uvicorn
+
+from depositarai.operations.shared.paths import repository_root
+from tests.support import web_fixture
+
+ROOT = repository_root()
+DIST = ROOT / "web/dist"
+NGINX = ROOT / "deploy/config/web-nginx/website-server.conf"
+BACKEND_PATHS = ("/api/", "/healthz", "/trace-policy.json")
+
+
+def nginx_headers():
+    """Read the headers that nginx adds to every reply."""
+    lines = re.findall(
+        r'^add_header (\S+) "(.+)" always;$', NGINX.read_text(), re.M
+    )
+    return [(name.lower().encode(), value.encode()) for name, value in lines]
+
+
+def with_headers(send, headers):
+    """Give each reply these headers instead of its own ones."""
+    replaced = {name for name, _ in headers}
+
+    async def send_with_headers(message):
+        if message["type"] == "http.response.start":
+            kept = [h for h in message["headers"] if h[0] not in replaced]
+            message["headers"] = kept + headers
+        await send(message)
+
+    return send_with_headers
+
+
+def static_reply(files, method, path):
+    """Return the status and the file for a request that the BFF never sees."""
+    if path not in files:
+        return 404, DIST / "404.html"
+    if method not in {"GET", "HEAD"}:
+        return 405, DIST / "404.html"
+    return 200, files[path]
+
+
+def site(backend):
+    """Answer like nginx: files from the build, and the BFF behind them."""
+    files = {
+        f"/{path.relative_to(DIST)}": path
+        for path in DIST.rglob("*")
+        if path.is_file()
+    }
+    files |= dict.fromkeys(("/", "/help", "/privacy"), DIST / "index.html")
+    fixed = nginx_headers()
+
+    async def app(scope, receive, send):
+        path = scope.get("path", "")
+        cache = b"no-store"
+        if path in files and path.startswith("/assets/"):
+            cache = b"public, max-age=31536000, immutable"
+        send = with_headers(send, [*fixed, (b"cache-control", cache)])
+        if scope["type"] == "lifespan" or path.startswith(BACKEND_PATHS):
+            await backend(scope, receive, send)
+            return
+        status, file = static_reply(files, scope["method"], path)
+        kind = mimetypes.guess_type(file)[0] or "application/octet-stream"
+        start = {
+            "type": "http.response.start",
+            "status": status,
+            "headers": [(b"content-type", kind.encode())],
+        }
+        await send(start)
+        await send({"type": "http.response.body", "body": file.read_bytes()})
+
+    return app
+
+
+async def main():
+    # Both ports stay open from here on, so no other program can take them.
+    listeners = [socket.create_server(("127.0.0.1", 0)) for _ in range(2)]
+    api, origin = (
+        f"http://127.0.0.1:{listener.getsockname()[1]}"
+        for listener in listeners
+    )
+    apps = [web_fixture.conversation(), site(web_fixture.website(origin, api))]
+    servers = [
+        uvicorn.Server(
+            uvicorn.Config(app, access_log=False, log_level="warning")
+        )
+        for app in apps
+    ]
+    tasks = [
+        asyncio.create_task(server.serve(sockets=[listener]))
+        for server, listener in zip(servers, listeners, strict=True)
+    ]
+    while not all(server.started for server in servers):
+        if any(task.done() for task in tasks):
+            return 1
+        await asyncio.sleep(0.05)
+    print(f"Listening on {origin}", flush=True)
+    await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

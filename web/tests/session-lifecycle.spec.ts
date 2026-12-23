@@ -46,13 +46,14 @@ async function submit(page: Page, query: string) {
 
 test("intranet HTTP supports search, follow-up and reset without secure-context APIs", async ({
   page,
+  baseURL,
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   // Serve the built app under an ordinary HTTP origin, without DNS or TLS setup.
   await page.route("http://intranet.test/**", async (route) => {
     const url = new URL(route.request().url());
-    url.host = "127.0.0.1:8080";
+    url.host = new URL(baseURL!).host;
     await route.fulfill({ response: await route.fetch({ url: url.href }) });
   });
 

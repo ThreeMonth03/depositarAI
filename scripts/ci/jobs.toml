@@ -3,6 +3,7 @@
 # scope defaults to the workflow's event/path selector. Matrix scopes expand
 # against the selected image inventory. needs lists checks that must pass first.
 # hosted explains checks that need services, platform actions or job data.
+# workers is the number of local worker slots that a check needs, if not one.
 # suites lists the test runs that must report their counts, as runner/suite.
 # A unittest suite is the dotted name of tests that run inside an image.
 
@@ -223,15 +224,28 @@ container = true
 needs = ["private-website-fixture"]
 scope = "website"
 
-[jobs.private-website-browser]
-suites = ["playwright/browser"]
+[jobs.private-website-nginx]
+suites = ["playwright/nginx", "playwright/complete-search"]
 workflow = "ci"
-job = "private-website-browser"
-step = "Real HTTP browser tests"
-command = "bash scripts/ci/web/test-search-web.sh private-website-browser"
+job = "private-website-suites"
+step = "Run the tests of this suite"
+command = "bash scripts/ci/web/test-search-web.sh private-website-nginx"
 container = true
 needs = ["private-website-fixture"]
 scope = "website"
+
+[jobs.private-website-browser]
+suites = ["playwright/search-slot", "playwright/browser"]
+environment = "ci-image"
+workflow = "ci"
+job = "private-website-browser"
+step = "Run the browser specs"
+command = "bash scripts/ci/web/web-spec.sh"
+container = false
+prepare = "web"
+scope = "browser"
+profile = "typecheck"
+workers = 4
 
 [jobs.inventory]
 workflow = "container-images"

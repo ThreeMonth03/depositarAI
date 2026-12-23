@@ -127,6 +127,7 @@ Each check is called a lane. These are the ones you will use most.
 | `lint` | Python, shell, Dockerfile, YAML, Lua and workflow lint, import rules, and size limits |
 | `python-types` | Python types |
 | `web-static` | Website format, lint, types and build |
+| `private-website-browser` | Browser specs of the website, when your changes can affect it |
 | `docs` | Handbook build, navigation and links |
 | `public-diff` | Private addresses and email addresses in the lines you added |
 | `duplication` | Copied code in the lines you added. It also lists similar functions |
@@ -328,7 +329,17 @@ registration, because the folder decides which job runs it:
 | `tests/integration/observability/` | `observability-producers` |
 | Every other folder in `tests/` | `core-host` |
 
-Browser tests live with their npm package under `web/`.
+Browser specs live in `web/tests/`. `make test` builds the website and runs the
+specs that you name in Chromium, or all of them with `TESTS=web/tests`. `SHOTS`
+names a folder for the pictures that they take:
+
+```sh
+make test TESTS=web/tests/privacy.spec.ts SHOTS=/tmp/shots
+```
+
+The specs use a small built-in server with the response headers of the nginx
+configuration. Only `gateway.spec.ts` and one complete search test nginx
+itself. They run with the built images in the `private-website-nginx` job.
 
 A test that starts containers also names its CI job with the `docker` marker.
 The folder no longer matters then, and only that job runs the test:

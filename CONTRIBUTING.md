@@ -204,9 +204,9 @@ the guidance and cite the HIG page and heading for each finding.
 
 In the PR's **Results**, give each finding's severity and decision, with the
 reason for any deferral. Use sanitized screenshots from the CI browser lane
-to show the affected screens. The lane builds its visual baseline from the PR
-base SHA and uploads the comparison screenshots for review. Keep the existing
-axe checks in `web/tests/accessibility.spec.ts`.
+to show the affected screens. To compare them with `main`, run
+`make test TESTS=web/tests/... SHOTS=...` in a worktree of each version. Keep the
+existing axe checks in `web/tests/accessibility.spec.ts`.
 
 [apple-design]: https://github.com/dickwu/apple-design-skill
 [design-skill-review]: https://github.com/ThreeMonth03/depositarAI/issues/1015#issuecomment-7853240408

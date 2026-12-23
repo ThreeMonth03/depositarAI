@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -16,6 +17,8 @@ from tempfile import TemporaryDirectory
 
 from scripts.ci.runner import ci_cache, ci_image, ci_image_dev
 
+WEB_SPEC = "scripts/ci/web/web-spec.sh"
+NGINX_SPEC = "web/tests/gateway.spec.ts"
 PYTEST = "python3 -B -m pytest -q -n auto --maxprocesses=4 --dist loadgroup"
 
 
@@ -26,9 +29,34 @@ def selected_command(target: str) -> tuple[str, list[str]]:
     tests = shlex.split(os.environ.get("TESTS", "")) or ["tests"]
     for test in tests:
         # The parallel workers would only report that no tests ran.
-        if not (ci_image.ROOT / test.split("::")[0]).exists():
+        if not (ci_image.ROOT / test.split(":")[0]).exists():
             raise ValueError(f"{test} does not exist")
-    return "typecheck", [*PYTEST.split(), *tests]
+        if test.startswith(NGINX_SPEC):
+            raise ValueError(
+                f"{NGINX_SPEC} tests nginx in the built images. Where Docker "
+                "is allowed, run CI_DEV_DOCKER=1 make ci-dev "
+                "LANES=private-website-nginx"
+            )
+    specs = [test for test in tests if test.startswith("web/tests")]
+    if not specs:
+        return "typecheck", [*PYTEST.split(), *tests]
+    if len(specs) < len(tests):
+        raise ValueError("run Python tests and browser specs separately")
+    if specs == ["web/tests"]:
+        return "typecheck", ["bash", WEB_SPEC]
+    names = [spec.removeprefix("web/") for spec in specs]
+    return "typecheck", ["bash", WEB_SPEC, *names]
+
+
+def copy_pictures(folder: Path) -> None:
+    """Keep the pictures of a run, because the next run deletes them."""
+    results = ci_image.ROOT / "web/test-results"
+    pictures = list(results.rglob("*.png"))
+    for picture in pictures:
+        copy = folder / picture.relative_to(results)
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(picture, copy)
+    print(f"Pictures: {len(pictures)} in {folder}")
 
 
 def local_image(image_tag: str) -> str:
@@ -55,7 +83,7 @@ def run(
             environment,
             scratch,
             image,
-            "working-tree",
+            "web-specs" if WEB_SPEC in command else "working-tree",
             command,
             temporary=temporary,
             profile=profile,
@@ -81,6 +109,8 @@ def main() -> int:
             ci_image.ROOT, ci_image.cache_dir(), image
         ) as environment:
             status = run(profile, command, environment, image)
+            if WEB_SPEC in command and (folder := os.environ.get("SHOTS")):
+                copy_pictures(Path(folder).resolve())
             ci_cache.evict(environment)
             return status
     except (OSError, ValueError, subprocess.SubprocessError) as error:

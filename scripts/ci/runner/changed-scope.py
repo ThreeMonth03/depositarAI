@@ -12,17 +12,21 @@ from pathlib import Path
 PATH_SCOPES = {
     "docs": (
         "docs/guide/**",
-        "scripts/ci/install/docs-env.sh",
         "dependencies/**",
-        "scripts/ci/install-os-packages.sh",
-        "scripts/ci/install/install-*.sh",
-        "scripts/ci/install/install_python_profile.py",
-        "scripts/ci/install/python-profiles.json",
-        "scripts/ci/install/tools.env",
-        "scripts/ci/install/github-env.sh",
         "mkdocs.yml",
-        "scripts/ci/jobs.toml",
+        "scripts/ci/**",
         ".github/workflows/ci.yml",
+    ),
+    # The website, and the parts of search that its fixture runs.
+    "private-website-browser": (
+        "web/**",
+        "src/depositarai/**",
+        "tests/support/**",
+        "deploy/config/web-nginx/website-server.conf",
+        "deploy/docker/ci/**",
+        "dependencies/**",
+        "scripts/ci/**",
+        ".github/**",
     ),
 }
 JOBS = frozenset({"private-website", *PATH_SCOPES})

@@ -33,7 +33,7 @@ from scripts.ci.runner.ci_image import (
 )
 from scripts.ci.runner.ci_image_graph import Lane, image_lane, run_graph
 from scripts.ci.runner.ci_test_counts import COUNTS_PREFIX
-from scripts.ci.runner.ci_worker_budget import worker_slot
+from scripts.ci.runner.ci_worker_budget import worker_slots
 
 RUNNER = Path("/opt/ci-runner")
 TEMP_ROOT = Path("/var/tmp")
@@ -351,7 +351,11 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
         log = directory / f"{name}.log"
         pytest_managed = f"pytest/{name}" in check.get("suites", ())
         worker_env = {"CI_WORKER_BUDGET": str(budget)}
-        reservation = nullcontext() if pytest_managed else worker_slot(budget)
+        reservation = (
+            nullcontext()
+            if pytest_managed
+            else worker_slots(budget, check.get("workers", 1))
+        )
         own_directory = lane_directory(scratch, name, check, report)
         with log.open("w") as output, reservation, own_directory as temporary:
             # Keep temporary test fixtures outside the home directory.

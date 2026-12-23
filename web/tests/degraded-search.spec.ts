@@ -1,8 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-const ORIGIN = { Origin: "http://127.0.0.1:8080" };
-
 async function ask(page: Page, query: string) {
   const composer = page.getByRole("textbox", { name: "搜尋或追問" });
   await composer.fill(query);
@@ -13,7 +11,9 @@ async function ask(page: Page, query: string) {
 test("a full queue shows one visible notice naming dropped conditions", async ({
   page,
   request,
+  baseURL,
 }) => {
+  const headers = { Origin: baseURL! };
   const overviews: string[] = [];
   page.on("request", (sent) => {
     if (new URL(sent.url()).pathname === "/api/overview")
@@ -33,13 +33,13 @@ test("a full queue shows one visible notice naming dropped conditions", async ({
 
   // The fixture holds the sole turn slot for six seconds for this query.
   const session = await request.post("/api/session", {
-    headers: ORIGIN,
+    headers,
     data: {},
   });
   expect(session.status()).toBe(200);
   const { token } = await session.json();
   const holder = request.post("/api/turn", {
-    headers: { ...ORIGIN, Authorization: `Bearer ${token}` },
+    headers: { ...headers, Authorization: `Bearer ${token}` },
     data: { query: "佔用名額", version: 0 },
     timeout: 20_000,
   });
