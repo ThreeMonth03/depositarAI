@@ -201,7 +201,16 @@ for (const [device, options] of Object.entries(devices)) {
   });
 }
 
-test("a closed group opens when the browser's text search finds it", async ({
+test("the open tab keeps a mark of its own in forced colors", async ({
+  page,
+}) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await page.goto("/privacy");
+  await expect(currentTab(page)).toHaveCSS("border-top-width", "3px");
+  await expect(tabs(page).nth(1)).toHaveCSS("border-top-width", "1px");
+});
+
+test("a text link opens the closed group that holds the text", async ({
   page,
 }) => {
   await page.goto("/privacy");
