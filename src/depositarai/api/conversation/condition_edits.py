@@ -4,31 +4,15 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from depositarai.catalog.policy import CATALOG_FIELDS
+from depositarai.catalog.choices import CatalogGroup
 from depositarai.planning.contract import checked_query
 
 from ..retrieval.schemas import QueryContext, RetrievalText
 from ..shared.dates import Interval
 from ..shared.schemas import StrictModel
-from .catalog_edits import (
-    CatalogEdit,
-    CatalogInclude,
-    CatalogValues,
-    _catalog_values,
-)
-from .file_edits import (
-    ExtensionEdit,
-    FormatEdit,
-    FormatValues,
-    IncludeEdit,
-    _unique,
-)
-from .planner_models import (
-    CatalogGroup,
-    ConditionGroup,
-    PlaceEdit,
-    TurnPlan,
-)
+from .catalog_edits import GROUP_EDITS, CatalogValues
+from .file_edits import FormatValues, IncludeEdit
+from .planner_models import ConditionGroup, PlaceEdit, TurnPlan
 from .wire_types import MapArea, SearchState
 
 
@@ -45,7 +29,7 @@ def removable_conditions(state: SearchState) -> list[ConditionGroup]:
         groups.append("time")
     if state.place:
         groups.append("place")
-    for name in ("formats", "extensions", *CATALOG_FIELDS):
+    for name in GROUP_EDITS:
         if condition := getattr(state, name):
             groups.extend(
                 f"{name}_{side}"
@@ -98,20 +82,10 @@ class SetConditionExclude(StrictModel):
     group: Literal["formats_exclude"]
     values: FormatValues
 
-    @field_validator("values")
-    @classmethod
-    def unique_exclusions(cls, value):
-        return _unique(value)
-
 
 class SetCatalogCondition(StrictModel):
     group: CatalogGroup
     values: CatalogValues
-
-    @field_validator("values")
-    @classmethod
-    def checked_values(cls, value):
-        return _catalog_values(value)
 
 
 class SetMapArea(StrictModel):
@@ -157,37 +131,21 @@ def _set_condition(plan, state, edit):
     if isinstance(value, SetConditionTime):
         plan["time_op"], plan["time"] = "set", value.interval()
         return
-    if isinstance(value, SetCatalogCondition):
-        name, side = value.group.rsplit("_", 1)
-        previous = getattr(getattr(state, name), side, [])
-        values = (
-            [*previous, *value.values] if edit.op == "add" else value.values
-        )
-        change = (
-            CatalogInclude(mode="any", values=values)
-            if side == "include"
-            else values
-        )
-        plan[name] = CatalogEdit(
-            **{"include": "keep", "exclude": "keep", side: change}
-        )
-        return
-    field = value.group.removeprefix("formats_")
-    previous = getattr(state.formats, field, [])
-    values = [*previous, *value.values] if edit.op == "add" else value.values
-    change = (
-        IncludeEdit(
-            mode=state.formats.mode
-            if previous and edit.op == "add"
-            else value.mode,
-            values=values,
-        )
-        if isinstance(value, SetConditionInclude)
-        else values
-    )
-    plan["formats"] = FormatEdit(
-        **{"include": "keep", "exclude": "keep", field: change}
-    )
+    name, side = value.group.rsplit("_", 1)
+    group = getattr(state, name)
+    previous = getattr(group, side, []) if edit.op == "add" else []
+    change: Any = [*previous, *value.values]
+    if side == "include":
+        # A value joins the group in force under the mode of that group.
+        mode = group.mode if previous else getattr(value, "mode", "any")
+        change = GROUP_EDITS[name][1](mode=mode, values=change)
+    _edit_side(plan, value.group, change)
+
+
+def _edit_side(plan, group, change):
+    name, side = group.rsplit("_", 1)
+    edit, _ = GROUP_EDITS[name]
+    plan[name] = edit(**{"include": "keep", "exclude": "keep", side: change})
 
 
 def _remove_condition(plan, group):
@@ -196,13 +154,7 @@ def _remove_condition(plan, group):
     elif group == "place":
         plan["place"] = PlaceEdit()
     else:
-        field, side = group.rsplit("_", 1)
-        model = {"formats": FormatEdit, "extensions": ExtensionEdit}.get(
-            field, CatalogEdit
-        )
-        plan[field] = model(
-            **{"include": "keep", "exclude": "keep", side: "clear"}
-        )
+        _edit_side(plan, group, "clear")
 
 
 class ConditionEditRequest(StrictModel):

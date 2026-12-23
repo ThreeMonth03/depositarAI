@@ -52,6 +52,7 @@ See the [browser HTTP contract](../SEARCH_WEBSITE.md#browser-http-contract).
 | [src/depositarai/api/conversation/file_edits.py](../../src/depositarai/api/conversation/file_edits.py) | Typed file condition edits and their application to saved state. |
 | [src/depositarai/api/conversation/file_grounding.py](../../src/depositarai/api/conversation/file_grounding.py) | Literal format and extension evidence, and file wording. |
 | [src/depositarai/api/conversation/catalog_edits.py](../../src/depositarai/api/conversation/catalog_edits.py) | Exact catalog field edits shared by structured requests and plans. |
+| [src/depositarai/catalog/choices.py](../../src/depositarai/catalog/choices.py) | The conditions that pick from the values of one catalog field: publisher, data type, and language. |
 | [src/depositarai/api/conversation/condition_edits.py](../../src/depositarai/api/conversation/condition_edits.py) | Structured condition edit requests, validation, and application. |
 | [src/depositarai/api/conversation/turn_replies.py](../../src/depositarai/api/conversation/turn_replies.py) | API and browser turn replies, including version resources. |
 | [src/depositarai/api/conversation/public_replies.py](../../src/depositarai/api/conversation/public_replies.py) | Overview requests, replies, and citation limits, plus conversation notices. |

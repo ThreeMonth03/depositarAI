@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 from itertools import batched, pairwise
 from typing import Literal, NamedTuple
 
+from depositarai.catalog.choices import CatalogField
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.planning.contract import checked_query
 from depositarai.planning.predicates import date_bounds
@@ -96,7 +97,7 @@ from .wording import (
 
 # "all" lifts every limit; "other" has no field in the committed state.
 Field = Literal[
-    "time", "formats", "extensions", "place", "language", "all", "other"
+    "time", "formats", "extensions", "place", CatalogField, "all", "other"
 ]
 # What the wording around a mention settles without the planner.
 Cue = Literal[

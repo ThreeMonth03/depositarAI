@@ -3,7 +3,7 @@
 from collections.abc import Iterable, Iterator
 from typing import Any
 
-from depositarai.catalog.policy import CATALOG_FIELDS
+from depositarai.catalog.choices import CATALOG_FIELDS
 
 from .wire_types import ConditionChanges, SearchState
 

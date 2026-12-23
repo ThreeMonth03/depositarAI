@@ -12,7 +12,7 @@ import {
   isPublicSessionStatus,
   isPublicTurnReply,
 } from "../generated/public-validators.mjs";
-import type { Session } from "./endpoints";
+import { catalogFields, type Session } from "./endpoints";
 import { ApiError, isAttemptCapacity, record } from "./errors";
 import { fetchApi } from "./http";
 
@@ -534,9 +534,7 @@ function validResult(result: TurnResult): boolean {
         [
           conditions?.formats,
           conditions?.extensions,
-          conditions?.publisher,
-          conditions?.data_type,
-          conditions?.language,
+          ...catalogFields.map((field) => conditions?.[field]),
         ].every(
           (group) => !group || group.include.length + group.exclude.length > 0,
         ),
@@ -544,12 +542,10 @@ function validResult(result: TurnResult): boolean {
     (search.relevant_count === null || search.relevant_count <= count) &&
     (comparison_visible_count === undefined ||
       comparison_visible_count <= count) &&
-    [
-      search.facets?.publisher,
-      search.facets?.data_type,
-      search.facets?.language,
-    ].every(
-      (options) => !options || options.every((option) => option.count <= count),
+    catalogFields.every(
+      (field) =>
+        search.facets?.[field]?.every((option) => option.count <= count) ??
+        true,
     )
   );
 }

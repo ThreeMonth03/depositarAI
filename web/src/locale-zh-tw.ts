@@ -1,3 +1,4 @@
+import choices from "./generated/choices";
 import type { NoticeCatalog } from "./search/notices";
 import { noticeLabels } from "./search/notices";
 type ResultSuffix = (count: number) => string;
@@ -229,20 +230,7 @@ const zhTW = {
   applyFilters: "套用",
   relaxHint: "放寬條件再試：",
   editQuery: "調整搜尋文字",
-  catalogNames: {
-    publisher: "發布者",
-    data_type: "資料類型",
-    language: "語言",
-  },
-  languageLabels: {
-    zho: "中文",
-    eng: "英文",
-    tgl: "他加祿語",
-    cmn: "華語",
-    nan: "閩南語",
-    nut: "儂語",
-    lha: "拉哈語",
-  },
+  ...choices.zh,
   adjustFilters: "調整搜尋條件",
   appliedFilters: "本輪搜尋條件",
   topicLabel: "主題：",

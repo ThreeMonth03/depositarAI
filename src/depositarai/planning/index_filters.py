@@ -6,7 +6,7 @@ Query compilation belongs to the retrieval layer.
 
 import re
 
-from depositarai.catalog.policy import CATALOG_FIELDS
+from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES
 
 from .predicates import FORMATS, project
 
@@ -21,8 +21,9 @@ BOOLEAN_FIELDS = (
     "end_known",
     "formats_complete",
     "extensions_complete",
-    "language_known",
-) + tuple("format_" + f for f in FORMATS)
+    *(c.name + "_known" for c in CHOICES if c.unknown_if_missing),
+    *("format_" + f for f in FORMATS),
+)
 # file_years_outside_coverage holds zero or more years.
 INTEGER_FIELDS = (
     "start_lo",
@@ -37,7 +38,7 @@ KEYWORD_FIELDS = (
     "end_precision",
     "extensions",
     *CATALOG_FIELDS,
-    "inferred_language",
+    *(c.derived for c in CHOICES if c.derived),
 )
 FIELDS = BOOLEAN_FIELDS + INTEGER_FIELDS + KEYWORD_FIELDS
 

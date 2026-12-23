@@ -1,10 +1,11 @@
-"""Export the browser response models without opening a website listener."""
+"""Export what the page takes from the website, without a listener."""
 
 import json
 
 from pydantic import BaseModel
 from pydantic.json_schema import JsonSchemaMode, models_json_schema
 
+from depositarai.catalog.choices import CHOICES, Text
 from depositarai.website_backend.public_reply import PUBLIC_RESPONSES
 
 
@@ -25,5 +26,25 @@ def browser_schema():
     }
 
 
+def choice_texts(locale):
+    """Name the choices and their values in one language of the page."""
+    return {
+        "catalogNames": {
+            choice.name: getattr(choice.label, locale) for choice in CHOICES
+        },
+        "valueLabels": {
+            choice.name: {
+                value: getattr(label, locale)
+                for value, label in choice.value_labels.items()
+            }
+            for choice in CHOICES
+        },
+    }
+
+
 if __name__ == "__main__":
-    print(json.dumps(browser_schema(), ensure_ascii=False, indent=2))
+    contract = {
+        "schema": browser_schema(),
+        "choices": {locale: choice_texts(locale) for locale in Text._fields},
+    }
+    print(json.dumps(contract, ensure_ascii=False, indent=2))

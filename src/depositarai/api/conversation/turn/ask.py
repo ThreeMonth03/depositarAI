@@ -9,6 +9,7 @@ from itertools import islice, pairwise
 from os.path import commonprefix
 from typing import Any
 
+from depositarai.catalog.choices import CHOICES
 from depositarai.planning.contract import checked_query
 from depositarai.planning.model import LocalPlanner
 from depositarai.serialization import strict_json
@@ -56,7 +57,9 @@ _FIELD_NAMES = {
     "formats": "file format",
     "extensions": "file suffix",
     "place": "place",
-    "language": "dataset language",
+    **{
+        choice.name: f"dataset {choice.label.en.lower()}" for choice in CHOICES
+    },
     "all": "every limit",
     "other": "other condition",
 }

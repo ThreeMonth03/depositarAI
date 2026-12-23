@@ -1,3 +1,4 @@
+import choices from "./generated/choices";
 import type { Messages } from "./locale-zh-tw";
 import type { NoticeCatalog } from "./search/notices";
 import { noticeLabels } from "./search/notices";
@@ -264,20 +265,7 @@ const en: Messages = {
   applyFilters: "Apply",
   relaxHint: "Try fewer filters:",
   editQuery: "Edit search",
-  catalogNames: {
-    publisher: "Publisher",
-    data_type: "Data type",
-    language: "Language",
-  },
-  languageLabels: {
-    zho: "Chinese",
-    eng: "English",
-    tgl: "Tagalog",
-    cmn: "Mandarin",
-    nan: "Southern Min",
-    nut: "Nung",
-    lha: "Laha",
-  },
+  ...choices.en,
   adjustFilters: "Edit search filters",
   appliedFilters: "Applied filters",
   topicLabel: "Topic: ",

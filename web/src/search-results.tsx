@@ -23,6 +23,7 @@ import {
   ConditionToolbar,
   languageLabel,
   RelaxConditions,
+  valueLabel,
 } from "./condition-tools";
 import { getMessages, localize, useMessages } from "./locale";
 import { areaLabel, isAreaPreference } from "./map-area";
@@ -288,8 +289,7 @@ function catalogChips(
         const m = getMessages();
         const name = m.catalogNames[field];
         const action = side === "include" ? name : m.excludeCatalog(name);
-        const labels =
-          field === "language" ? values.map(languageLabel) : values;
+        const labels = values.map((value) => valueLabel(field, value));
         return `${action} ${labels.join(m.orJoin)}`;
       };
       return [

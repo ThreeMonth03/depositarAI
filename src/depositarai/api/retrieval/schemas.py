@@ -10,13 +10,12 @@ from pydantic import (
     model_validator,
 )
 
+from depositarai.catalog.choices import CATALOG_FIELDS, CatalogField
 from depositarai.catalog.errors import UnsafeQueryError
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS
 from depositarai.catalog.policy import (
-    CATALOG_FIELDS,
     MAX_CATALOG_LABEL,
     MAX_FACET_OPTIONS,
-    CatalogField,
     InferredLanguage,
     catalog_label,
 )
@@ -44,7 +43,7 @@ from depositarai.planning.predicates import (
 )
 from depositarai.reranker.contract import RELEVANCE_FLOOR
 
-from ..shared.schemas import StrictModel
+from ..shared.schemas import OMITTED, StrictModel, with_choices
 from .metadata import (
     MAX_CARD_LANGUAGES,
     validate_card_presentation,
@@ -215,17 +214,8 @@ class CatalogCondition(StrictModel):
         return self
 
 
+@with_choices(CatalogCondition | None, OMITTED)
 class CatalogConditions(StrictModel):
-    publisher: CatalogCondition | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    data_type: CatalogCondition | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    language: CatalogCondition | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-
     @model_validator(mode="after")
     def bounded_catalog_groups(self):
         # Leave room for overview and turn metadata in the Redis reservation.

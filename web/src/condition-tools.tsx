@@ -15,10 +15,11 @@ import MapSearch from "./map-search";
 
 const languageNames = new Map<string, Intl.DisplayNames>();
 
-export function languageLabel(value: string): string {
-  const labels: Readonly<Partial<Record<string, string>>> =
-    getMessages().languageLabels;
+export function valueLabel(field: CatalogField, value: string): string {
+  const labels: Partial<Record<string, string>> =
+    getMessages().valueLabels[field];
   if (Object.hasOwn(labels, value)) return labels[value] ?? value;
+  if (field !== "language") return value;
   const locale = getLocale() === "zh-TW" ? "zh-Hant-TW" : "en";
   try {
     let display = languageNames.get(locale);
@@ -34,6 +35,8 @@ export function languageLabel(value: string): string {
     return value;
   }
 }
+
+export const languageLabel = (value: string) => valueLabel("language", value);
 
 // The API sums the compact JSON size of the three catalog groups.
 const MAX_CATALOG_CONDITION_BYTES = 3_500;
@@ -226,7 +229,7 @@ function ValueEditor({
   }, [exclude, field, mode, overBudget, side, values, onChange]);
 
   const checkbox = (value: string, count: number | null) => {
-    const label = field === "language" ? languageLabel(value) : value;
+    const label = field ? valueLabel(field, value) : value;
     return (
       <label key={value} title={label}>
         <input

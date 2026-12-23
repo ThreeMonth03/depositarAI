@@ -3,22 +3,15 @@
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
-from depositarai.catalog.policy import CATALOG_FIELDS
 from depositarai.planning.conditions import is_area_preference
 
 from ..shared.stages import Action, ConditionOutcome, record_planning
 from . import cues
 from . import notices as condition_notices
 from .calendar import reading_notices
-from .catalog_edits import CatalogEdit, CatalogInclude
+from .catalog_edits import GROUP_EDITS
 from .civil_dates import compares_quantities
 from .condition_edits import MAX_CONDITION_YEAR, MIN_CONDITION_YEAR
-from .file_edits import (
-    ExtensionEdit,
-    ExtensionInclude,
-    FormatEdit,
-    IncludeEdit,
-)
 from .file_grounding import split_clauses
 from .notice_codes import join_notices
 from .planner_models import PlaceEdit, SearchAction, TurnPlan
@@ -29,12 +22,6 @@ from .wire_types import PLACE_FIELDS, SearchState
 
 MAX_NOTICES = 4
 _YEARS = MIN_CONDITION_YEAR, MAX_CONDITION_YEAR
-# The fields that hold several values, with the parts of their edits.
-_GROUPS = {
-    "formats": (FormatEdit, IncludeEdit),
-    "extensions": (ExtensionEdit, ExtensionInclude),
-    **dict.fromkeys(CATALOG_FIELDS, (CatalogEdit, CatalogInclude)),
-}
 
 
 @dataclass(frozen=True)
@@ -58,7 +45,7 @@ def executed_plan(
     subject = (state.topic, state.browse) != (base.topic, base.browse)
     edits = {
         name: _group_edit(getattr(base, name), getattr(state, name), *kinds)
-        for name, kinds in _GROUPS.items()
+        for name, kinds in GROUP_EDITS.items()
     }
     place = PlaceEdit(**{name: getattr(state, name) for name in PLACE_FIELDS})
     moved = any(
@@ -170,7 +157,7 @@ def record_commit(
     """Trace what became of each condition."""
     outcomes = {
         field: [outcome]
-        for field in ("time", "place", *_GROUPS)
+        for field in ("time", "place", *GROUP_EDITS)
         if (outcome := _outcome(action, field, previous, state))
     }
     for field in dict.fromkeys(omitted):

@@ -3,7 +3,7 @@
 import re
 from typing import Annotated, Literal, TypeVar, overload
 
-from pydantic import Field, field_validator
+from pydantic import AfterValidator, Field
 
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS, literal_extension
 from depositarai.planning.conditions import (
@@ -152,6 +152,12 @@ def exclusion_pattern(operand):
     return re.compile(rf"(?:{join})?(?:{lists}|{forward}|{reverse})", re.I)
 
 
+def _unique(values):
+    if len(values) != len(set(values)):
+        raise ValueError("duplicate condition values")
+    return values
+
+
 FormatValues = Annotated[
     list[FormatName],
     Field(
@@ -159,13 +165,8 @@ FormatValues = Annotated[
         max_length=MAX_FORMAT_VALUES,
         json_schema_extra={"uniqueItems": True},
     ),
+    AfterValidator(_unique),
 ]
-
-
-def _unique(values):
-    if len(values) != len(set(values)):
-        raise ValueError("duplicate condition values")
-    return values
 
 
 class IncludeEdit(StrictModel):
@@ -174,22 +175,12 @@ class IncludeEdit(StrictModel):
     mode: Literal["any", "all"]
     values: FormatValues
 
-    @field_validator("values")
-    @classmethod
-    def unique_values(cls, value):
-        return _unique(value)
-
 
 class FormatEdit(StrictModel):
     """Edit each format group: keep it, clear it, or replace it whole."""
 
     include: Literal["keep", "clear"] | IncludeEdit
     exclude: Literal["keep", "clear"] | FormatValues
-
-    @field_validator("exclude")
-    @classmethod
-    def unique_exclusions(cls, value):
-        return value if isinstance(value, str) else _unique(value)
 
 
 # A model may write ".CSV" or "csv"; the edit stores the canonical form.
@@ -201,6 +192,13 @@ ExtensionText = Annotated[
     ),
 ]
 MAX_EXTENSION_VALUES = 4
+
+
+def _canonical_extensions(values):
+    # ".CSV" and "csv" are one literal value; keep it once, in order.
+    return list(dict.fromkeys(literal_extension(value) for value in values))
+
+
 ExtensionValues = Annotated[
     list[ExtensionText],
     Field(
@@ -208,12 +206,8 @@ ExtensionValues = Annotated[
         max_length=MAX_EXTENSION_VALUES,
         json_schema_extra={"uniqueItems": True},
     ),
+    AfterValidator(_canonical_extensions),
 ]
-
-
-def _canonical_extensions(values):
-    # ".CSV" and "csv" are one literal value; keep it once, in order.
-    return list(dict.fromkeys(literal_extension(value) for value in values))
 
 
 class ExtensionInclude(StrictModel):
@@ -222,24 +216,12 @@ class ExtensionInclude(StrictModel):
     mode: Literal["any", "all"]
     values: ExtensionValues
 
-    @field_validator("values")
-    @classmethod
-    def canonical_values(cls, value):
-        return _canonical_extensions(value)
-
 
 class ExtensionEdit(StrictModel):
     """Edit each literal-extension group: keep, clear or replace it whole."""
 
     include: Literal["keep", "clear"] | ExtensionInclude
     exclude: Literal["keep", "clear"] | ExtensionValues
-
-    @field_validator("exclude")
-    @classmethod
-    def canonical_exclusions(cls, value):
-        return (
-            value if isinstance(value, str) else _canonical_extensions(value)
-        )
 
     def values(self):
         """Every extension this edit writes into the state."""
