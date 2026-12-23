@@ -3,14 +3,12 @@
 import asyncio
 import tempfile
 import unittest
-from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
 from depositarai.api.conversation.app import create_app
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.wire_types import TurnRequest
-from depositarai.api.conversation.worker import plan as worker_plan
 from depositarai.api.retrieval.schemas import FormatCondition
 from depositarai.api.shared.config import Settings
 from depositarai.planning.conditions import validate_conditions
@@ -54,23 +52,6 @@ TIME_WAIVERS = (
 )
 
 
-class PlanSequence(ConversationFixture):
-    """Answer each planner call with the next listed output or error."""
-
-    def __init__(self, *outputs):
-        super().__init__()
-        self.outputs = list(outputs)
-
-    async def call(self, operation, payload, timeout):
-        if operation == "conversation_plan":
-            output = self.outputs.pop(0)
-            if isinstance(output, Exception):
-                self.calls.append((operation, payload, timeout))
-                raise output
-            self.plan = output
-        return await super().call(operation, payload, timeout)
-
-
 CSV_ONLY = FormatCondition(include=["CSV"])
 
 
@@ -102,26 +83,6 @@ class ConversationHTTPCase(unittest.TestCase):
             headers={"Authorization": "Bearer " + KEY},
             json={"query": "找氣候資料", "context": CLOCK, **kwargs},
         )
-
-    @contextmanager
-    def mock_planner(self):
-        """Answer through the worker, over a model that a test controls."""
-        call = self.backend.call
-
-        async def worker_backend(operation, payload, timeout):
-            if operation == "conversation_plan":
-                self.backend.calls.append((operation, payload, timeout))
-                return worker_plan(payload)
-            return await call(operation, payload, timeout)
-
-        with (
-            patch.object(self.backend, "call", worker_backend),
-            patch("depositarai.api.conversation.worker.ModelTransport"),
-            patch(
-                "depositarai.api.conversation.worker.LocalPlanner"
-            ) as planner,
-        ):
-            yield planner.return_value.generate
 
     def assert_retrieved_conditions(self, query, previous, topic, **expected):
         self.backend.calls.clear()
