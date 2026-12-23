@@ -31,6 +31,8 @@ const copy = {
   lunar_time_unapplied: "The lunar date filter wasn’t applied.",
   direct_value_unavailable: "I can’t answer or compare the values directly.",
   version_excluded: "I excluded the specified version",
+  version_unconfirmed: "The catalog doesn’t show which file is the version",
+  version_unlinked: "File version 2026-01-08: shore_v20260108.",
 } satisfies Record<Notice["code"], string>;
 
 function replyHasCode(result: PublicTurnResult, code: string) {

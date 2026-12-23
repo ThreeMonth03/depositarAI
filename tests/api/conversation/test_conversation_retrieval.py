@@ -656,8 +656,23 @@ class ColleagueSearchTests(unittest.TestCase):
             display.return_value[IDS[0]]["resources"] = resources
             missing = self.turn("沿岸植物清冊的最新版想拿 CSV 檔")
             self.assertNotIn("version_resource", missing)
-            self.assertIn("shore_v20260108", missing["followup_notice"])
-            self.assertIn("此目錄未提供檔案連結", missing["followup_notice"])
+            self.assertEqual(
+                {
+                    "code": "version_unlinked",
+                    "params": {
+                        "value": "shore_v20260108",
+                        "date": "2026-01-08",
+                    },
+                    "text": "檔案版本 2026-01-08 · shore_v20260108。"
+                    "此目錄未提供檔案連結。",
+                },
+                missing["notice_details"]["followup_notice"],
+            )
+            bundle.return_value.condition_metadata[IDS[0]] = {}
+            unknown = self.turn("沿岸植物清冊的最新版想拿 CSV 檔")
+            notice = unknown["notice_details"]["followup_notice"]
+            self.assertEqual("version_unconfirmed", notice["code"])
+            self.assertNotIn("version_resource", unknown)
             self.score([4, 3, -14])
             ambiguous = self.turn("沿岸植物清冊的最新版想拿 CSV 檔")
             self.assertNotIn("version_resource", ambiguous)

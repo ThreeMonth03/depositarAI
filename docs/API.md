@@ -94,7 +94,9 @@ The optional `state.place_source` tells an area on the map from a typed one.
 An edit can carry `previous_message`, which only “載入更多結果” (Load more
 results) uses. The private reply can have `ranking_query`. The website can ask
 the API for each card's publisher ID, which it uses to limit how many sources
-one publisher gives an AI overview. The ID never reaches the browser.
+one publisher gives an AI overview. The ID never reaches the browser. A name
+in a card's `missing_links` can be empty, and the page then says that the file
+is unnamed.
 
 The `/v1/turn` response size limit starts at 1 MiB, with an extra allowance
 for the UTF-8 JSON bytes of the cards' `language` fields. Search results
@@ -713,10 +715,10 @@ the manifest digest placeholder represents 64 hexadecimal characters.
 The private request also accepts optional `locale`, `submitted_query`, and
 `output_language`. Both language fields accept `zh-TW` and `en`. The BFF
 passes the interface locale. For a new search, `query` is the message. A
-follow-up such as “PDF only” can leave out what the search is about, so the
-BFF sends the `ranking_query` of the reply, or the topic, as `query` and the
-message as `submitted_query`. If a notice already answers the message, `query`
-is the topic. The model reads only `query`. Formats and years that
+follow-up such as “PDF only” can leave out what the search is about, and a
+notice can already answer the message. The BFF then sends the `ranking_query`
+of the reply, or the topic, as `query` and the message as `submitted_query`.
+The model reads only `query`. Formats and years that
 `submitted_query` names come first in the facts after a sentence. Without an
 explicit
 `output_language`, the API selects English for an English interface or a
@@ -730,6 +732,13 @@ check uses `submitted_query` when available and falls back to `query`.
   descriptions. A malformed request returns 422. If the manifest does
   not match or a dataset is missing from the catalog, return `unavailable`
   without calling the model.
+- `confirmed_sources` lists the datasets that meet all applied conditions, by
+  their position in `dataset_ids`. The API describes them first, and returns
+  no sentence unless it can describe one of them. The BFF leaves the field out
+  when the search had no conditions. It sends an empty list when none of the
+  datasets is confirmed, or when its session no longer has this information.
+  A place that the search only prefers isn't a condition: the model alone
+  judges whether a dataset is about it.
 - The answer model returns one entry per useful dataset: its number, one
   short explanation of what the dataset holds, and whether it matches the
   request (`yes`, `partly` or `no`).

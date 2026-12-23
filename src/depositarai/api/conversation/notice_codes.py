@@ -57,6 +57,10 @@ class Conversion(Value):
     inferred: bool
 
 
+class FileVersion(Value):
+    date: str
+
+
 class PlaceChoice(Value):
     options: list[str]
     count: int
@@ -74,6 +78,7 @@ FixedCode = Literal[
     "lunar_time_unapplied",
     "direct_value_unavailable",
     "version_excluded",
+    "version_unconfirmed",
 ]
 
 PublicNotice = (
@@ -90,6 +95,7 @@ PublicNotice = (
     | Coded[Literal["range_corrected"], Bounds]
     | Coded[Literal["calendar_converted"], Conversion]
     | Coded[Literal["ambiguous_place"], PlaceChoice]
+    | Coded[Literal["version_unlinked"], FileVersion]
     | TextNotice
 )
 

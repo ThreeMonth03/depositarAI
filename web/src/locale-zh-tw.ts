@@ -63,6 +63,10 @@ const notices: NoticeCatalog = {
     "未套用農曆日期篩選。若要限定期間，請輸入國曆日期或起訖範圍。",
   direct_value_unavailable: () => "我無法直接回答或比較數值。",
   version_excluded: () => "已排除可從目錄辨識的指定版本。",
+  version_unconfirmed: () =>
+    "無法從目錄確認哪個檔案是你要的版本，可開啟資料集查看檔案。",
+  version_unlinked: ({ value, date }) =>
+    `檔案版本 ${date} · ${value}。此目錄未提供檔案連結。`,
 };
 
 const zhTW = {
@@ -85,6 +89,7 @@ const zhTW = {
   weakerLabel: "可能相關",
   possibleMatches: "可能相關",
   missingFileLinks: "此目錄未提供檔案連結",
+  unnamedFile: "未命名檔案",
   download: "下載",
   conditionsUnknown: "本輪條件套用狀態未確認",
   lunarDate: "農曆日期",
@@ -291,7 +296,7 @@ const zhTW = {
   turnResultMissing:
     "本輪已完成，但原結果已無法取回。你可以繼續追問，或送出新問題以取得目前的搜尋結果。",
   overviewBusy: "AI 摘要目前忙碌。",
-  overviewUnavailable: "本輪暫無 AI 摘要。",
+  overviewUnavailable: "這次沒有 AI 摘要。",
   retryTrackingExhausted: "本輪的自動重試紀錄已滿。你可以手動重試這次搜尋。",
   verificationRetryLater: "無法完成瀏覽器驗證，請稍後再試。",
   searchOutOfSync: "搜尋已到期或狀態不同步，請開始新搜尋。",

@@ -141,7 +141,7 @@ test("the newest visible ready overview carries the single source note", async (
   await earlier.first().click();
 
   await ask(page, "颱風路徑 摘要失敗");
-  await expect(overview(page).last()).toContainText("本輪暫無 AI 摘要。");
+  await expect(overview(page).last()).toContainText("這次沒有 AI 摘要。");
   await earlier.first().click();
   await expect(overview(page).first().locator(".overview-note")).toBeVisible();
   await earlier.nth(1).click();
@@ -171,7 +171,7 @@ test("asks for no overview when nothing is clearly relevant", async ({
 test("a failed overview leaves the results usable", async ({ page }) => {
   await page.goto("/");
   await ask(page, "颱風路徑 摘要失敗");
-  await expect(overview(page)).toContainText("本輪暫無 AI 摘要。");
+  await expect(overview(page)).toContainText("這次沒有 AI 摘要。");
   await expect(
     overview(page).getByRole("button", { name: "再試一次" }),
   ).toHaveCount(0);
@@ -230,6 +230,8 @@ test("a public overview that stays busy can be retried by hand", async ({
   const panel = page.getByRole("region", { name: "AI summary" });
   await expect(panel).toContainText("AI summaries are busy.");
   expect(calls).toBe(4);
+  // A summary can still arrive, so its place stays.
+  expect((await panel.boundingBox())!.height).toBeGreaterThan(200);
   const retry = panel.getByRole("button", { name: "Try again" });
   await expect(retry).toHaveCSS("border-radius", "999px");
   for (const [device, viewport] of Object.entries({
@@ -338,6 +340,48 @@ for (const [locale, { path, panel, expand, texts }] of Object.entries(
       expect(
         await summary.evaluate((text) => text.scrollHeight - text.clientHeight),
       ).toBe(0);
+    });
+  }
+}
+
+for (const [path, panel, text] of [
+  ["/", "AI 摘要", "這次沒有 AI 摘要。"],
+  ["/?lang=en", "AI summary", "No AI summary for this search."],
+]) {
+  for (const width of [390, 1440]) {
+    test(`a search without a summary gives its place back on ${path} at ${width} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const arrival = Promise.withResolvers<void>();
+      await page.route("**/api/overview", async (route) => {
+        await arrival.promise;
+        const { version } = route.request().postDataJSON();
+        await route.fulfill({
+          json: { version, overview: { status: "none", sentences: [] } },
+        });
+      });
+      await page.goto(path);
+      await page.getByRole("textbox").first().fill("颱風路徑");
+      await page.keyboard.press("Enter");
+      const region = page.getByRole("region", { name: panel });
+      const status = region.locator(".overview-status");
+      await expect(status).toBeVisible();
+      const waiting = (await region.boundingBox())!;
+      arrival.resolve();
+
+      await expect(status).toHaveText(text);
+      const box = (await region.boundingBox())!;
+      const line = (await status.boundingBox())!;
+      expect(waiting.height).toBeGreaterThan(200);
+      expect(box.y).toBe(waiting.y);
+      // One line of text, and only the padding below it.
+      expect(line.height).toBeLessThan(30);
+      expect(box.y + box.height - line.y - line.height).toBeLessThan(24);
+      await region.screenshot({
+        path: `test-results/ui-preview/overview-none-${panel}-${width}.png`,
+        animations: "disabled",
+      });
     });
   }
 }

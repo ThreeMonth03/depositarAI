@@ -1311,7 +1311,6 @@ h1[tabindex="-1"]:focus,
   background: var(--tint);
 }
 
-/* The same preview slot serves loading, ready and unavailable states. */
 .overview-header {
   display: flex;
   align-items: center;
@@ -1332,13 +1331,14 @@ h1[tabindex="-1"]:focus,
 }
 
 /* The slot has room for the closed summary and its footer from the start, so
-   the results below stay in place when the overview arrives. */
+   the results below stay in place when the overview arrives. It gives the room
+   back when there is no summary. */
 .overview {
   --overview-lines: 4;
   --overview-footer: 2.6rem;
 }
 
-.overview-preview {
+.overview-preview[data-absent="false"] {
   min-block-size: calc(
     var(--overview-lines) * 1.85rem + var(--overview-footer)
   );

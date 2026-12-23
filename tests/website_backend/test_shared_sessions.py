@@ -59,9 +59,11 @@ from depositarai.website_backend.redis_sessions import (
     _encode,
     _encode_catalog,
     _encode_metadata,
+    _encode_overview_sources,
     _Record,
     _restore_catalog,
     _restore_metadata,
+    _restore_overview_sources,
     _TurnMetadata,
 )
 from depositarai.website_backend.session_limits import (
@@ -109,14 +111,40 @@ class SessionSchemaTests(unittest.TestCase):
         fingerprint = sha256(json.dumps(fields, sort_keys=True).encode())
         self.assertEqual(
             (
-                24,
-                "e8c6ea33c0237606ac270c9f17afee42"
-                "1a8b34aaf208786270169b86c877cd8d",
+                25,
+                "78b50009f56ea54fd71afcb945b6fbf2"
+                "4638fae8705f95f0ce8ce164ff5371f9",
             ),
             (CONVERSATION_CONTRACT_VERSION, fingerprint.hexdigest()),
             "Add an entry to CHANGES in transport/version.py. Review the "
             "changed fields and the rollback, then update this pair.",
         )
+
+    def test_a_lost_confirmation_confirms_no_dataset(self):
+        overview = OverviewRequest(
+            query="河川水質",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=["00000000-0000-4000-8000-000000000001"],
+        )
+        for sources in (None, [], [1]):
+            saved = Session(
+                1,
+                overview=overview.model_copy(
+                    update={"confirmed_sources": sources}
+                ),
+                overview_version=2,
+            )
+            kept = _encode_overview_sources(saved)
+            stale = _encode_overview_sources(
+                replace(saved, overview_version=1)
+            )
+            for raw, expected in ((kept, sources), (None, []), (stale, [])):
+                with self.subTest(sources=sources, raw=raw):
+                    session = Session(1, overview=overview, overview_version=2)
+                    _restore_overview_sources(session, raw)
+                    self.assertEqual(
+                        expected, session.overview.confirmed_sources
+                    )
 
     def test_the_size_limit_counts_bytes(self):
         store = RedisSessions("redis.invalid", "password")
@@ -1955,8 +1983,9 @@ return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
         self.assertIsNotNone(
             await self.store_a.redis.get(key + ":overview-sources")
         )
+        # The entry of the earlier turn says nothing about this one.
         async with self.store_b.overview(token, None, 2) as session:
-            self.assertEqual(legacy_request, session.overview)
+            self.assertEqual(request, session.overview)
 
     async def test_unknown_schema_and_store_failure_never_fall_back_to_ram(
         self,

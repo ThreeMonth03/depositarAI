@@ -351,6 +351,19 @@ class WebOverviewTests(unittest.TestCase):
                     request.get("submitted_query"),
                 )
 
+    def test_a_search_with_a_notice_keeps_the_place_that_it_prefers(self):
+        # The notice answers the message, so the summary is about the topic.
+        self.turn()
+        self.upstream.result = self.result.model_copy(
+            update={
+                "followup_notice": "本站不提供數值。",
+                "ranking_query": "臺北 雨量",
+            }
+        )
+        self.assertEqual(200, self.turn(1, "臺北的雨量是多少").status_code)
+        self.assertEqual(200, self.overview(2).status_code)
+        self.assertEqual("臺北 雨量", self.upstream.overviews[-1]["query"])
+
     def test_publisher_cap_keeps_confirmed_sources_and_browser_card_ranks(
         self,
     ):

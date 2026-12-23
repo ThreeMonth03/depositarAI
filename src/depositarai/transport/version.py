@@ -33,6 +33,8 @@ CHANGES = (
     "The reply can say which text ranked the datasets, and notices have only "
     "the codes, labels and explanations that a turn sends.",
     "An edit can carry the message that selected the previous results.",
+    "The notices about a file version have codes, and a file without a link "
+    "can have an empty name.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 

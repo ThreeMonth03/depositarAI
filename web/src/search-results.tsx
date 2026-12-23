@@ -770,6 +770,7 @@ function OverviewPanel({
   const [expanded, setExpanded] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
   const ready = overview.state === "ready";
+  const absent = overview.state === "failed" && !overview.retry;
 
   useEffect(() => {
     if (!ready || expanded) return undefined;
@@ -806,7 +807,12 @@ function OverviewPanel({
             ? localize(overview.message, m)
             : ""}
       </p>
-      <div id={bodyId} className="overview-preview" data-expanded={expanded}>
+      <div
+        id={bodyId}
+        className="overview-preview"
+        data-expanded={expanded}
+        data-absent={absent}
+      >
         {overview.state === "loading" && (
           <p className="overview-status">{m.overviewLoading}</p>
         )}
@@ -1058,7 +1064,7 @@ function ResultCard({
           <summary>{m.missingFileLinks}</summary>
           <ul>
             {missing_links.map((name, index) => (
-              <li key={index}>{name}</li>
+              <li key={index}>{name || m.unnamedFile}</li>
             ))}
           </ul>
         </details>

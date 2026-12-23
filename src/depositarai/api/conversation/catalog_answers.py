@@ -40,6 +40,7 @@ from ..retrieval.schemas import Conditions, ResourceLink
 from . import cues
 from .calendar import calendar_text
 from .file_grounding import stated_formats
+from .notice_codes import coded
 from .public_replies import MESSAGES
 from .time import (
     RelativeTime,
@@ -302,7 +303,10 @@ def version_file_available(settings, identifier, url):
 
 
 def unlinked_version_notice(version):
-    return f"檔案版本 {version.date} · {version.name}。{MISSING_LINK}。"
+    text = f"檔案版本 {version.date} · {version.name}。{MISSING_LINK}。"
+    return coded(
+        "version_unlinked", text, value=version.name, date=version.date
+    )
 
 
 def _relevance(row, terms):
@@ -860,7 +864,10 @@ async def version_answer(request, result, settings):
     metadata = await condition_metadata(settings, [identifier])
     versions = metadata.get(identifier, {}).get("dated_versions", ())
     version = _pick_version(versions, request, result.state, month)
-    notice = "目錄未能確認符合條件的檔案版本。"
+    notice = coded(
+        "version_unconfirmed",
+        "無法從目錄確認哪個檔案是你要的版本，可開啟資料集查看檔案。",
+    )
     if version:
         available = await asyncio.to_thread(
             version_file_available,

@@ -192,6 +192,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await first
           .getByText("The catalog has no links for these files")
           .click();
+        await expect(first.getByText("Unnamed file")).toBeVisible();
         await latest(page).getByText("About these results").click();
         await expect(
           latest(page).getByText(

@@ -67,7 +67,7 @@ export type Cards = string[];
 export type Status3 =
   "ok" | "rejected" | "clarification_required" | "unavailable" | "degraded";
 export type Message =
-  Coded | Coded1 | Coded2 | Coded3 | Coded4 | Coded5 | TextNotice;
+  Coded | Coded1 | Coded2 | Coded3 | Coded4 | Coded5 | Coded6 | TextNotice;
 export type Code1 =
   | "off_topic"
   | "unsafe"
@@ -79,7 +79,8 @@ export type Code1 =
   | "value_not_answered"
   | "lunar_time_unapplied"
   | "direct_value_unavailable"
-  | "version_excluded";
+  | "version_excluded"
+  | "version_unconfirmed";
 export type Text1 = string;
 export type Code2 =
   "conditions_omitted" | "place_exclusion_unapplied" | "conditions_cleared";
@@ -107,7 +108,11 @@ export type Value2 = string;
 export type Options = string[];
 export type Count = number;
 export type Text6 = string;
+export type Code7 = "version_unlinked";
+export type Value3 = string;
+export type Date1 = string;
 export type Text7 = string;
+export type Text8 = string;
 export type Mode1 = "any";
 /**
  * @maxItems 4
@@ -131,7 +136,7 @@ export type Include1 = string[];
  */
 export type Exclude1 = string[];
 export type Calendar = "lunar";
-export type Text8 = string;
+export type Text9 = string;
 export type Rank = number;
 export type DatasetId = string;
 export type Title = string;
@@ -150,7 +155,7 @@ export type Source = "metadata" | "title";
 export type CoverageCounties = string[];
 export type Source1 =
   "remarks" | "process_step" | "resource_description" | "archived_extract";
-export type Text9 = string;
+export type Text10 = string;
 /**
  * @maxItems 150
  */
@@ -207,7 +212,7 @@ export type Language1 = "match" | "unknown";
  * @maxItems 20
  */
 export type Cards1 = PublicCard[];
-export type Value3 = string;
+export type Value4 = string;
 export type Count1 = number;
 export type Publisher1 = PublicFacet[];
 export type DataType1 = PublicFacet[];
@@ -233,17 +238,17 @@ export type RelevantCount = number | null;
 export type DataVersion = string;
 export type Total = number;
 export type Notices = (
-  Coded | Coded1 | Coded2 | Coded3 | Coded4 | Coded5 | TextNotice
+  Coded | Coded1 | Coded2 | Coded3 | Coded4 | Coded5 | Coded6 | TextNotice
 )[];
 export type AppliedPlaceLabel = string;
 export type FollowupNotice =
-  Coded | Coded1 | Coded2 | Coded3 | Coded4 | Coded5 | TextNotice;
+  Coded | Coded1 | Coded2 | Coded3 | Coded4 | Coded5 | Coded6 | TextNotice;
 /**
  * @maxItems 8
  */
 export type CatalogSources = PublicResourceLink[];
 export type Name3 = string;
-export type Date1 = string;
+export type Date2 = string;
 export type Url4 = string;
 export type ComparisonVisibleCount = number;
 export type SearchAnyway = string;
@@ -270,7 +275,7 @@ export type MinYear = number;
 export type MaxYear = number;
 export type Version3 = number;
 export type Status5 = "ok" | "none";
-export type Text10 = string;
+export type Text11 = string;
 /**
  * @minItems 1
  * @maxItems 3
@@ -424,8 +429,17 @@ export interface PlaceChoice {
   options: Options;
   count: Count;
 }
+export interface Coded6 {
+  code: Code7;
+  params: FileVersion;
+  text?: Text7;
+}
+export interface FileVersion {
+  value: Value3;
+  date: Date1;
+}
 export interface TextNotice {
-  text: Text7;
+  text: Text8;
 }
 export interface PublicState {
   publisher?: CatalogGroup | null;
@@ -454,7 +468,7 @@ export interface ValueGroup {
 }
 export interface LunarText {
   calendar: Calendar;
-  text: Text8;
+  text: Text9;
 }
 export interface PublicSearch {
   cards: Cards1;
@@ -499,7 +513,7 @@ export interface PublicCardPresentation {
 }
 export interface PublicCardSummary {
   source: Source1;
-  text: Text9;
+  text: Text10;
 }
 export interface PublicResourceLink {
   name: Name;
@@ -537,7 +551,7 @@ export interface PublicFacets {
   language?: Language2;
 }
 export interface PublicFacet {
-  value: Value3;
+  value: Value4;
   count: Count1;
 }
 export interface PublicConditions {
@@ -567,7 +581,7 @@ export interface PublicTiming {
 }
 export interface PublicVersionResource {
   name: Name3;
-  date: Date1;
+  date: Date2;
   url: Url4;
 }
 export interface PublicContext {
@@ -607,7 +621,7 @@ export interface PublicOverview {
   sentences: Sentences;
 }
 export interface PublicOverviewSentence {
-  text: Text10;
+  text: Text11;
   sources: Sources;
 }
 export const PUBLIC_WARNINGS: Readonly<PublicSearch["warnings"]> = ["condition_filter_unavailable","unknown_condition_results_retained","file_browse_verification_unavailable","rerank_fallback","vector_recall_unavailable"];

@@ -81,6 +81,10 @@ const notices: NoticeCatalog = {
     "I can’t answer or compare the values directly.",
   version_excluded: () =>
     "I excluded the specified version where the catalog identified it.",
+  version_unconfirmed: () =>
+    "The catalog doesn’t show which file is the version you asked for. Open the dataset to check its files.",
+  version_unlinked: ({ value, date }) =>
+    `File version ${date}: ${value}. The catalog has no link to this file.`,
 };
 const en: Messages = {
   notices,
@@ -102,6 +106,7 @@ const en: Messages = {
   weakerLabel: "Possible match",
   possibleMatches: "Possible matches",
   missingFileLinks: "The catalog has no links for these files",
+  unnamedFile: "Unnamed file",
   download: "Download",
   conditionsUnknown: "We couldn’t confirm which filters were applied",
   lunarDate: "lunar date",
@@ -337,7 +342,7 @@ const en: Messages = {
   turnResultMissing:
     "The search finished, but its original results are unavailable. You can ask a follow-up or submit a new question for current results.",
   overviewBusy: "AI summaries are busy.",
-  overviewUnavailable: "An AI summary isn’t available for this search.",
+  overviewUnavailable: "No AI summary for this search.",
   retryTrackingExhausted:
     "Automatic retries have ended. You can try this search again.",
   verificationRetryLater:
