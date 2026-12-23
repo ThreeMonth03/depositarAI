@@ -169,20 +169,32 @@ class SecondOpinionTests(ConversationHTTPCase):
                 self.assertEqual(status, value["status"], value)
                 self.assertNotIn(second_opinion.OPERATION, self.operations())
 
-    def test_an_overruled_refusal_leads_to_a_search_or_nothing(self):
-        unused = {"roles": {"PDF": "unsure"}}
-        for decision, reason in REFUSALS:
-            for plan, expected in (
-                ({"kind": "unsafe"}, "unsafe"),
-                ({"kind": "clarify"}, reason),
-                # Without a subject the reply would only ask for one.
-                ({"kind": "new_search", **unused}, reason),
-            ):
-                with self.subTest(decision=decision, plan=plan):
-                    self.backend.plan = {"topic": None, **plan}
-                    value = self.refused_turn(decision, "把這封信轉成 PDF")
-                    self.assert_refused(value, expected)
-                    self.assertEqual(OVERRULED_CALLS, self.operations())
+    def test_an_overruled_refusal_leads_to_a_search_or_a_refusal(self):
+        state = {"topic": "潮位"}
+        for decision, _ in REFUSALS:
+            with self.subTest(decision=decision):
+                self.backend.plan = {"kind": "unsafe"}
+                value = self.refused_turn(
+                    decision, "為什麼漲潮時會塞車", state=state
+                )
+                self.assert_refused(value, "unsafe", state)
+                self.assertEqual(OVERRULED_CALLS, self.operations())
+                (_, question, _) = self.backend.calls[2]
+                refusal, search = question["reply_schema"]["anyOf"]
+                self.assertEqual(
+                    [["unsafe"], ["new_search", "refine"]],
+                    [
+                        option["properties"]["kind"]["enum"]
+                        for option in (refusal, search)
+                    ],
+                )
+
+    def test_a_search_without_a_subject_still_asks_for_one(self):
+        self.backend.plan = {**PLAN, "topic": None, "roles": {"PDF": "unsure"}}
+        value = self.refused_turn("unsafe", "需要一份 PDF，可以嗎")
+        self.assertEqual("missing_topic", value["reason"])
+        self.assertIn("PDF", "".join(value["notices"]))
+        self.assertIsNone(value["search"])
 
     def test_without_a_planner_an_overruled_refusal_stays(self):
         """A plain search of the text would skip the planner's own check."""

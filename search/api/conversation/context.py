@@ -9,6 +9,7 @@ from ..retrieval.engine import RetrievalEngine
 from ..shared.admission import ScoreSession
 from .condition_edits import ConditionEditRequest
 from .planner_models import CommittedPlan
+from .turn.roles import KINDS
 from .turn_replies import TurnResponse
 from .wire_types import TurnRequest
 
@@ -33,6 +34,8 @@ class TurnContext:
     # Names the step that failed, for the log.
     stage: str = "scope"
     exact_ids: Sequence[str] = ()
+    # What the scope step lets this message become.
+    kinds: Sequence[str] = KINDS
     # A failure after the commit still reports the plan.
     plan: CommittedPlan | None = None
     latest_first: bool = False

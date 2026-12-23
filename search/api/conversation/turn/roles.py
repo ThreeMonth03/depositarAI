@@ -10,6 +10,8 @@ from .mentions import Mention, numbered
 
 SEARCH_KINDS = ("new_search", "refine")
 KINDS = ("clarify", *SEARCH_KINDS, "record_question", "unsafe")
+# What a message may become that only the second opinion lets through.
+OVERRULED_KINDS = ("unsafe", *SEARCH_KINDS)
 
 _FILES = ("unsure", "include", "also", "only", "topic", "remove", "exclude")
 _TIME = ("unsure", "include", "from", "until", "topic", "remove", "exclude")

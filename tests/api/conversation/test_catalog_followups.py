@@ -394,7 +394,13 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
                     ("rejected", reason), (reply.status, reply.reason)
                 )
                 self.assertFalse(reply.catalog_sources)
-                self.assert_calls(*REFUSAL_CALLS, "conversation_plan")
+                self.assert_calls(
+                    *REFUSAL_CALLS, "conversation_plan", "conversation_plan"
+                )
+                kinds = self.backend.calls[2][1]["reply_schema"]["properties"]
+                self.assertEqual(
+                    ["unsafe", "new_search", "refine"], kinds["kind"]["enum"]
+                )
 
     async def test_answer_step_can_identify_a_file_contents_request(self):
         self.selection = selection(status="needs_file_contents")

@@ -51,7 +51,7 @@ from .turn.mentions import (
     only_conditions,
     read_mentions,
 )
-from .turn.roles import KINDS, SEARCH_KINDS, plain_roles
+from .turn.roles import OVERRULED_KINDS, SEARCH_KINDS, plain_roles
 from .turn_replies import TurnResponse
 
 LOGGER = logging.getLogger(__name__)
@@ -317,8 +317,8 @@ class ConversationEngine:
         with observe_stage("Read"):
             mentions = self._read(turn, state)
         edits_only = only_conditions(request.query, mentions)
-        refusal, allowed = await self._judge(turn, edits_only)
-        if not allowed:
+        refusal = await self._judge(turn, edits_only)
+        if not turn.kinds:
             return _rejected(turn, refusal)
         if (
             state.topic
@@ -344,32 +344,23 @@ class ConversationEngine:
             raise
         if reply.kind == "unsafe":
             return _rejected(turn, reply.kind)
-        if reply.kind not in allowed:
-            return _rejected(turn, refusal)
         if reply.kind == "record_question":
             # The planner may take another card than the one in 第二筆.
             rank = cues.stated_rank(request.query) or reply.record
             return await answer_record_question(turn, request, records, rank)
-        committed = self._commit(turn, state, mentions, reply)
-        if isinstance(committed, TurnResponse) and allowed == SEARCH_KINDS:
-            return _rejected(turn, refusal)
-        return committed
+        return self._commit(turn, state, mentions, reply)
 
     async def _judge(self, turn, edits_only):
-        """Return the refusal in force, if any, and what may still follow.
-
-        A message that only the second opinion lets through may become a
-        search and nothing else.
-        """
+        """Return the scope model's refusal and limit what may follow it."""
         verdict = await scope.classify(turn.request, turn.call)
         turn.exact_ids = verdict.exact_ids
         if verdict.decision == "search":
-            return None, KINDS
+            return None
         # A short follow-up such as 2016 年呢 can look out of scope.
-        if edits_only and verdict.decision == "out_of_scope":
-            return verdict.decision, KINDS
-        overruled = not verdict.final and await self._asks_for_data(turn)
-        return verdict.decision, SEARCH_KINDS if overruled else ()
+        if not (edits_only and verdict.decision == "out_of_scope"):
+            overruled = not verdict.final and await self._asks_for_data(turn)
+            turn.kinds = OVERRULED_KINDS if overruled else ()
+        return verdict.decision
 
     async def _asks_for_data(self, turn) -> bool:
         """Ask the planner model about a message that is to be refused."""
@@ -440,6 +431,7 @@ class ConversationEngine:
             mentions,
             titles,
             open_question=turn.request.record_question if records else None,
+            allowed=turn.kinds,
         )
         started = time.monotonic()
         for second_try in (False, True):
@@ -454,7 +446,12 @@ class ConversationEngine:
             )
             try:
                 reply = read_reply(
-                    output["reply"], query, state, mentions, titles
+                    output["reply"],
+                    query,
+                    state,
+                    mentions,
+                    titles,
+                    turn.kinds,
                 )
             except (ValueError, TypeError, KeyError):
                 continue

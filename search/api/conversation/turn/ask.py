@@ -3,7 +3,7 @@
 import json
 import re
 import unicodedata
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import islice, pairwise
 from os.path import commonprefix
@@ -224,6 +224,7 @@ def reply_schema(
     mentions: tuple[Mention, ...],
     shown: Titles,
     order: Order = tuple,
+    allowed: Sequence[str] = KINDS,
 ) -> dict[str, Any]:
     """Constrain the reply. The order hook rearranges every enum alike."""
 
@@ -239,7 +240,7 @@ def reply_schema(
 
     topic = {"type": "string", "minLength": 1, "maxLength": MAX_TOPIC_CHARS}
     needed = {"refine": state.has_search, "record_question": shown}
-    kinds = tuple(kind for kind in KINDS if needed.get(kind, True))
+    kinds = tuple(kind for kind in allowed if needed.get(kind, True))
     roles = {
         key: choice(allowed_roles(mention, state))
         for key, mention in _slots(mentions, state).items()
@@ -268,13 +269,15 @@ def read_reply(
     state: SearchState,
     mentions: tuple[Mention, ...],
     shown: Titles,
+    allowed: Sequence[str] = KINDS,
 ) -> Reply:
     """Read a reply that keeps to the schema and to the user's own subject.
 
     :raises ValueError: for every other reply. None of it may be used.
     """
     raw = strict_json(text.encode())
-    if not _matches(raw, reply_schema(state, mentions, shown)):
+    schema = reply_schema(state, mentions, shown, allowed=allowed)
+    if not _matches(raw, schema):
         raise ValueError("the reply does not match the schema")
     if raw["topic"] is not None:
         raw["topic"] = checked_query(raw["topic"])
@@ -428,10 +431,11 @@ def planner_request(
     shown: Titles,
     order: Order = tuple,
     open_question: str | None = None,
+    allowed: Sequence[str] = KINDS,
 ) -> PlannerRequest:
     return PlannerRequest(
         message=turn_message(query, state, mentions, shown, open_question),
-        reply_schema=reply_schema(state, mentions, shown, order),
+        reply_schema=reply_schema(state, mentions, shown, order, allowed),
         open_question=open_question is not None,
     )
 
