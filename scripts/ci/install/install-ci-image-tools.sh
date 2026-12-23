@@ -7,7 +7,7 @@ bash install-tool.sh node /opt/node
 bash install-test-engine.sh /usr/local/bin --cli-only
 bash install-tool.sh buildx /usr/local/lib/docker/cli-plugins
 bash install-compose.sh /usr/local/lib/docker/cli-plugins --plugin-dir
-for tool in actionlint hadolint helm kubeconform trivy; do
+for tool in actionlint hadolint helm kubeconform lychee trivy; do
   bash install-tool.sh "$tool" /usr/local/bin
 done
 bash install-gitleaks.sh /usr/local/bin

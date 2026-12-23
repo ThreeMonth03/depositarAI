@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import ast
 import json
-import re
 import subprocess
 import sys
 import unittest
 from pathlib import Path
-from urllib.parse import unquote
 
 from scripts.ci.images.source_imports import (
     dependencies,
@@ -192,22 +190,6 @@ def neutral_dependency(name):
     if name in NEUTRAL_PARENTS:
         return True
     return any(in_namespace(name, module) for module in NEUTRAL_MODULES)
-
-
-class CodeMapTests(unittest.TestCase):
-    def test_repository_links_point_to_existing_files(self):
-        page = ROOT / "docs/development/CODE_MAP.md"
-        targets = re.findall(
-            r"\]\((\.{1,2}/[^#)\s]+)(?:#[^)\s]*)?\)",
-            page.read_text(encoding="utf-8"),
-        )
-        self.assertTrue(targets, "The code map needs relative file links")
-        missing = [
-            target
-            for target in sorted(set(targets))
-            if not (page.parent / unquote(target)).is_file()
-        ]
-        self.assertEqual([], missing, f"Missing files linked from {page.name}")
 
 
 class ProductModuleBoundaryTests(unittest.TestCase):
