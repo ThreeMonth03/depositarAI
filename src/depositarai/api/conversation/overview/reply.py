@@ -10,7 +10,7 @@ from ..translation import needs_translation
 from .evidence import require_eligible
 
 # Keep request failures in the conversation engine log category.
-_COORDINATION_LOGGER = logging.getLogger("depositarai.api.conversation.engine")
+LOGGER = logging.getLogger(__name__)
 
 # One planner generation with a short prompt; well under the turn deadline.
 OVERVIEW_DEADLINE_S = 30
@@ -46,7 +46,7 @@ class OverviewEngine:
                     require_eligible(request.dataset_ids, self.settings)
             except (BackendFailure, KeyError, TypeError, ValueError) as error:
                 # Model output and adapter diagnostics stay private.
-                _COORDINATION_LOGGER.warning(
+                LOGGER.warning(
                     "overview_failed request_id=%s kind=%s",
                     request_id,
                     type(error).__name__,
