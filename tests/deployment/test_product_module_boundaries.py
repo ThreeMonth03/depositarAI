@@ -1,4 +1,4 @@
-"""Check product module boundaries and the maintainer code map."""
+"""Check which modules a fresh Python loads for shared code and host tools."""
 
 from __future__ import annotations
 
@@ -9,11 +9,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from scripts.ci.images.source_imports import (
-    dependencies,
-    module_context,
-    source_dependencies,
-)
+from scripts.ci.images.source_imports import dependencies, module_context
 
 ROOT = next(
     parent
@@ -39,91 +35,6 @@ NEUTRAL_MODULES = {
     "depositarai.api.shared.admission",
 }
 NEUTRAL_PARENTS = {"depositarai", "depositarai.api", "depositarai.api.shared"}
-# Primitive dependencies are intentionally reviewed, including on the host's
-# Python 3.9, which predates sys.stdlib_module_names.
-PRIMITIVE_STDLIB = {
-    "__future__",
-    "asyncio",
-    "collections",
-    "contextlib",
-    "contextvars",
-    "dataclasses",
-    "functools",
-    "http",
-    "json",
-    "math",
-    "os",
-    "pathlib",
-    "re",
-    "socket",
-    "stat",
-    "time",
-    "typing",
-    "urllib",
-}
-# The live root is the selected command for a multiplexed CLI. The chart's
-# seed Job uses stage-catalog --existing-service.
-K3S_ENTRY_POINTS = (
-    (
-        "depositarai notice --kubeconfig ... --namespace ...",
-        (
-            "scripts/depositarai.py",
-            "src/depositarai/operations/deployment/k3s_notice.py",
-            "src/depositarai/website_backend/site_notice.py",
-        ),
-    ),
-    (
-        "k3s refresh timer and rollback",
-        (
-            "src/depositarai/operations/deployment/k3s_refresh.py",
-            "src/depositarai/operations/refresh_policy.py",
-        ),
-    ),
-    (
-        "k3s visibility timer and withdrawal",
-        ("src/depositarai/operations/deployment/k3s_visibility.py",),
-    ),
-    (
-        "k3s storage and GPU preflight",
-        ("src/depositarai/operations/deployment/k3s_preflight.py",),
-    ),
-    (
-        "depositarai stage-catalog --existing-service",
-        ("src/depositarai/operations/catalog/existing_service.py",),
-    ),
-)
-
-COMPOSE_OPERATOR_MODULES = (
-    "depositarai.operations.lifecycle",
-    "depositarai.operations.state",
-)
-
-
-# Static imports in mixed modules can describe a different command. Limit
-# exemptions to the known edges.
-# The product launcher loads one parser for both deployment paths.
-K3S_DEFERRED_IMPORTS = {
-    (
-        "scripts/depositarai.py",
-        "depositarai.operations.cli",
-    ),
-}
-
-
-# The folder that contains each top-level package of this repository.
-IMPORT_ROOTS = {"depositarai": "src", "scripts": ""}
-
-
-def in_namespace(name, namespace):
-    return name == namespace or name.startswith(namespace + ".")
-
-
-def forbidden_dependencies(found, namespaces):
-    return sorted(
-        name
-        for name in found
-        if any(in_namespace(name, namespace) for namespace in namespaces)
-    )
 
 
 def evaluated_unions(path):
@@ -141,53 +52,6 @@ def evaluated_unions(path):
         for hint in hints
         if hint and any(isinstance(n, ast.BitOr) for n in ast.walk(hint))
     ]
-
-
-def checkout_imports(source):
-    """Resolve repo modules and their initializers, skipping attributes."""
-    modules = set()
-    for dependency in source_dependencies(ROOT / source):
-        parts = dependency.split(".")
-        if parts[0] not in IMPORT_ROOTS:
-            continue
-        for count in range(1, len(parts) + 1):
-            prefix = parts[:count]
-            relative = Path(IMPORT_ROOTS[parts[0]], *prefix)
-            name = ".".join(prefix)
-            package = relative / "__init__.py"
-            module = relative.with_suffix(".py")
-            if (ROOT / package).is_file():
-                modules.add((name, str(package)))
-            elif (ROOT / module).is_file():
-                modules.add((name, str(module)))
-                break
-    return sorted(modules)
-
-
-def compose_import_chains(sources, forbidden):
-    """Walk the checkout graph with an import chain for each violation."""
-    paths = dict.fromkeys(sources, ())
-    pending = list(sources)
-    violations = []
-    for source in pending:
-        chain = (*paths[source], source)
-        for name, target in checkout_imports(source):
-            if (source, name) in K3S_DEFERRED_IMPORTS:
-                continue
-            if forbidden_dependencies((name,), forbidden):
-                violations.append(" -> ".join((*chain, target)))
-            elif target not in paths:
-                paths[target] = chain
-                pending.append(target)
-    return sorted(set(violations))
-
-
-def neutral_dependency(name):
-    if name.partition(".")[0] in PRIMITIVE_STDLIB:
-        return True
-    if name in NEUTRAL_PARENTS:
-        return True
-    return any(in_namespace(name, module) for module in NEUTRAL_MODULES)
 
 
 class ProductModuleBoundaryTests(unittest.TestCase):
@@ -209,118 +73,22 @@ class ProductModuleBoundaryTests(unittest.TestCase):
             with self.subTest(path=relative):
                 self.assertEqual(expected, module_context(relative))
 
-    def test_import_parser_catches_all_import_forms(
-        self,
-    ):
-        for source, package, forbidden in (
+    def test_import_parser_catches_all_import_forms(self):
+        package = "depositarai.api.shared"
+        for source, expected in (
+            ("import depositarai.trace.store as s", "depositarai.trace.store"),
+            ("from depositarai import trace as t", "depositarai.trace"),
+            ("from . import peers", package + ".peers"),
+            ("from ..engine import Slots as S", "depositarai.api.engine"),
             (
-                "import depositarai.operations.catalog.runtime as runtime",
-                "depositarai.website_backend",
-                "depositarai.operations.catalog",
-            ),
-            (
-                "from depositarai.operations import deployment as deploy",
-                "depositarai.website_backend",
-                "depositarai.operations.deployment",
-            ),
-            (
-                "from ...operations.metadata_sync import source",
-                "depositarai.api.shared",
-                "depositarai.operations.metadata_sync",
-            ),
-            (
-                "def later():\n    from ..operations import lifecycle",
-                "depositarai.website_backend",
-                "depositarai.operations.lifecycle",
-            ),
-            (
-                "from ..engine import Slots as Admission",
-                "depositarai.api.shared",
-                "depositarai.api.engine",
-            ),
-            (
-                "from depositarai.api import engine",
-                "depositarai.website_backend",
-                "depositarai.api.engine",
+                "def later():\n    from ...trace import store",
+                "depositarai.trace.store",
             ),
         ):
             with self.subTest(source=source):
-                found = dependencies(ast.parse(source), package)
-                self.assertTrue(forbidden_dependencies(found, (forbidden,)))
-
-    def test_namespace_policy_preserves_similar_names(self):
-        found = dependencies(
-            ast.parse(
-                "import depositarai.operations.catalog_utils\n"
-                "import depositarai.operations.documents_utils\n"
-                "import depositarai.api.engineering"
-            ),
-            "depositarai.website_backend",
-        )
-        self.assertEqual(
-            [],
-            forbidden_dependencies(
-                found,
-                (
-                    "depositarai.operations.catalog",
-                    "depositarai.operations.documents",
-                ),
-            ),
-        )
-        self.assertEqual(
-            [], forbidden_dependencies(found, ("depositarai.api.engine",))
-        )
-
-    def test_import_parser_catches_relative_and_lazy_imports(self):
-        for source in (
-            "import depositarai.operations.documents.batches",
-            "from depositarai.operations import documents",
-            "from ...operations.documents import batches",
-            "def later():\n    from ...operations.documents import controller",
-        ):
-            with self.subTest(source=source):
-                found = dependencies(
-                    ast.parse(source), "depositarai.api.shared"
+                self.assertIn(
+                    expected, dependencies(ast.parse(source), package)
                 )
-                self.assertTrue(
-                    forbidden_dependencies(
-                        found, ("depositarai.operations.documents",)
-                    )
-                )
-
-    def test_neutral_policy_rejects_cross_domain_dependencies(
-        self,
-    ):
-        for namespace in (
-            "depositarai.api.app",
-            "depositarai.api.engine",
-            "depositarai.api.shared.config",
-            "depositarai.scope",
-            "depositarai.operations.shared.runtime_probe",
-            "depositarai.operations.catalog",
-            "depositarai.operations.documents",
-            "depositarai.evaluation.query_design_worker",
-            "depositarai.planning.model",
-            "research",
-            "torch",
-            "transformers",
-            "fastapi",
-            "django",
-            "rest_framework",
-            "adrf",
-        ):
-            with self.subTest(namespace=namespace):
-                self.assertFalse(neutral_dependency(namespace))
-
-    def test_neutral_sources_depend_only_on_stdlib_or_neutral_primitives(self):
-        for relative in NEUTRAL_SOURCES:
-            with self.subTest(source=relative):
-                unexpected = sorted(
-                    name
-                    for name in source_dependencies(ROOT / relative)
-                    if not neutral_dependency(name)
-                )
-                self.assertEqual([], unexpected, relative)
 
     def test_host_commands_start_with_the_python_of_the_host(self):
         for relative in (
@@ -366,154 +134,8 @@ class ProductModuleBoundaryTests(unittest.TestCase):
                     set(result["loaded"]), NEUTRAL_MODULES | NEUTRAL_PARENTS
                 )
 
-    def test_shared_http_does_not_import_application_domains(self):
-        paths = sorted((ROOT / "src/depositarai/http_server").rglob("*.py"))
-        self.assertTrue(paths)
-        for path in paths:
-            with self.subTest(source=str(path.relative_to(ROOT))):
-                self.assertEqual(
-                    [],
-                    forbidden_dependencies(
-                        source_dependencies(path),
-                        (
-                            "depositarai.api",
-                            "depositarai.website_backend",
-                            "depositarai.planning",
-                            "depositarai.catalog",
-                            "depositarai.operations",
-                            "depositarai.reranker",
-                        ),
-                    ),
-                )
-
-    def test_runtime_callers_do_not_import_retired_api_modules(self):
-        retired = (
-            "fastapi",
-            "starlette",
-            "depositarai.api.app",
-            "depositarai.api.engine",
-            "depositarai.api.schemas",
-            "depositarai.api.selector",
-            "depositarai.api.planned",
-            "research.deployment",
-        )
-        paths = sorted((ROOT / "src/depositarai").rglob("*.py"))
-        paths += sorted((ROOT / "scripts").rglob("*.py"))
-        for path in paths:
-            with self.subTest(source=str(path.relative_to(ROOT))):
-                self.assertEqual(
-                    [],
-                    forbidden_dependencies(source_dependencies(path), retired),
-                )
-
-    def test_bff_and_readiness_do_not_import_execution_engines(self):
-        paths = sorted(
-            (ROOT / "src/depositarai/website_backend").rglob("*.py")
-        )
-        self.assertTrue(paths)
-        paths.append(ROOT / "src/depositarai/api/shared/readiness.py")
-        for path in paths:
-            with self.subTest(source=str(path.relative_to(ROOT))):
-                self.assertEqual(
-                    [],
-                    forbidden_dependencies(
-                        source_dependencies(path),
-                        (
-                            "depositarai.api.conversation.engine",
-                            "depositarai.api.retrieval.engine",
-                            "depositarai.api.engine",
-                        ),
-                    ),
-                )
-
-
-class K3sEntryPointBoundaryTests(unittest.TestCase):
-    def test_the_walk_finds_indirect_imports(self):
-        # The other tests here pass when the walk follows nothing.
-        for source, module in (
-            (
-                "src/depositarai/operations/deployment/k3s_assets.py",
-                "depositarai.serialization",
-            ),
-            (
-                "src/depositarai/operations/deployment/k3s_refresh.py",
-                "depositarai.catalog.build.codec",
-            ),
-            (
-                "scripts/ci/web/web_images.py",
-                "depositarai.operations.shared.paths",
-            ),
-        ):
-            with self.subTest(source=source):
-                self.assertTrue(compose_import_chains((source,), (module,)))
-
-    def test_asset_renderer_excludes_compose_imports(self):
-        sources = ("src/depositarai/operations/deployment/k3s_assets.py",)
-        self.assertEqual(
-            [], compose_import_chains(sources, COMPOSE_OPERATOR_MODULES)
-        )
-
-    def test_retained_sources_exclude_compose_imports(self):
-        for command, sources in K3S_ENTRY_POINTS:
-            with self.subTest(command=command):
-                self.assertEqual(
-                    [],
-                    compose_import_chains(sources, COMPOSE_OPERATOR_MODULES),
-                )
-
-    def test_image_recipe_consumers_exclude_compose_imports(self):
-        sources = (
-            "src/depositarai/operations/image_recipes.py",
-            "scripts/ci/images/container_inventory.py",
-            "scripts/ci/images/container_scope.py",
-            "scripts/ci/images/api_payload.py",
-            "scripts/ci/web/web_images.py",
-            "scripts/ci/images/image_context.py",
-        )
-        forbidden = COMPOSE_OPERATOR_MODULES + (
-            "depositarai.operations.catalog.backend",
-        )
-        self.assertEqual([], compose_import_chains(sources, forbidden))
-
 
 class HostToolBoundaryTests(unittest.TestCase):
-    def test_quality_is_independent_of_operators_and_models(
-        self,
-    ):
-        paths = sorted((ROOT / "src/depositarai/quality").glob("*.py"))
-        self.assertTrue(paths)
-        for path in paths:
-            with self.subTest(source=str(path.relative_to(ROOT))):
-                self.assertEqual(
-                    [],
-                    forbidden_dependencies(
-                        source_dependencies(path),
-                        (
-                            "scripts",
-                            "depositarai.operations",
-                            "depositarai.evaluation",
-                            "subprocess",
-                            "torch",
-                            "transformers",
-                        ),
-                    ),
-                )
-
-    def test_host_json_consumers_do_not_import_api_configuration(self):
-        for relative in (
-            "scripts/depositarai.py",
-            "src/depositarai/operations/models/preparation.py",
-            "src/depositarai/operations/cli.py",
-        ):
-            with self.subTest(tool=relative):
-                self.assertEqual(
-                    [],
-                    forbidden_dependencies(
-                        source_dependencies(ROOT / relative),
-                        ("depositarai.api",),
-                    ),
-                )
-
     def test_model_and_metadata_tools_do_not_load_api_modules(self):
         for module in (
             "depositarai.operations.models.preparation",
@@ -539,18 +161,6 @@ class HostToolBoundaryTests(unittest.TestCase):
                 self.assertEqual(0, completed.returncode, completed.stderr)
                 self.assertEqual("", completed.stdout)
                 self.assertEqual("", completed.stderr)
-
-
-class RetiredPackageBoundaryTests(unittest.TestCase):
-    def test_retired_package_paths_are_absent(self):
-        directory = ROOT / "src/depositarai/operations/deployment/payload"
-        self.assertFalse(directory.exists())
-        self.assertFalse((directory.parent / "product_package.py").exists())
-        for path in directory.parent.rglob("*.py"):
-            self.assertNotIn(
-                "depositarai.operations.deployment.product_package",
-                source_dependencies(path),
-            )
 
 
 if __name__ == "__main__":

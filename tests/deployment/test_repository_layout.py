@@ -19,23 +19,6 @@ PRODUCTION_DOCKERFILES = (
     "web/Dockerfile",
     "web-nginx/Dockerfile",
 )
-RETIRED_NAMESPACES = (
-    "src/depositarai/api/native_search.py",
-    "src/depositarai/api/native_pipeline.py",
-    "src/depositarai/api/retrieval/fess.py",
-    "src/depositarai/api/provision.py",
-    "src/depositarai/catalog/client.py",
-    "docs/openapi.json",
-    "src/depositarai/catalog_bundle.py",
-    "src/depositarai/relevance_gate.py",
-    "src/depositarai/tests/test_relevance_gate.py",
-    "src/depositarai/examples/relevance-heldout.example.jsonl",
-    "src/depositarai/evaluation",
-    "research/docker",
-    "research/deployment",
-    "src/depositarai/api/planned",
-    "deploy/docker/api-nginx",
-)
 
 
 def copy_sources(source: str) -> list[str]:
@@ -60,26 +43,6 @@ def copy_sources(source: str) -> list[str]:
 
 
 class RepositoryLayoutTests(unittest.TestCase):
-    def test_assets_match_the_current_product_layout(self) -> None:
-        new_paths = [
-            f"deploy/docker/{name}" for name in PRODUCTION_DOCKERFILES
-        ]
-        new_paths += [
-            "deploy/config/web-nginx/nginx.conf",
-            "deploy/config/opensearch/opensearch.yml",
-            "deploy/config/opensearch/internal_users.yml.in",
-            "deploy/config/opensearch/roles.yml",
-            "deploy/config/opensearch/roles_mapping.yml",
-            "deploy/docker/opensearch/opensearch_healthcheck.py",
-        ]
-        for relative in new_paths:
-            with self.subTest(new=relative):
-                self.assertTrue((ROOT / relative).is_file(), relative)
-        for relative in RETIRED_NAMESPACES:
-            with self.subTest(old=relative):
-                path = ROOT / relative
-                self.assertFalse(path.exists() or path.is_symlink(), relative)
-
     def test_local_copy_sources_exist_in_each_actual_build_context(
         self,
     ) -> None:

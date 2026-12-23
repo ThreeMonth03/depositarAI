@@ -42,45 +42,24 @@ depositarai = ["site.json"]
 root_packages = ["depositarai", "scripts"]
 
 [[tool.importlinter.contracts]]
-id = "shared-http"
-name = "Shared HTTP support cannot depend on product domains"
-type = "forbidden"
-source_modules = ["depositarai.http_server"]
-forbidden_modules = [
-    "depositarai.api",
-    "depositarai.catalog",
-    "depositarai.operations",
-    "depositarai.planning",
-    "depositarai.quality",
-    "depositarai.reranker",
-    "depositarai.trace",
-    "depositarai.website_backend",
+id = "packages"
+name = "Each package imports only packages below it"
+type = "layers"
+containers = ["depositarai"]
+# A new package or module needs a place in this list. "|" keeps the names of
+# one layer apart.
+exhaustive = true
+layers = [
+    "operations",
+    "website_backend",
+    "trace",
+    "quality",
+    "api",
+    "planning | reranker | scope",
+    "catalog | eligibility | http_server",
+    "model_policy | pinned_directories | private_io | secrets | site | transport",
+    "private_files | serialization",
 ]
-
-[[tool.importlinter.contracts]]
-id = "runtime-operations"
-name = "Serving code cannot depend on operator code or the catalog builder"
-type = "forbidden"
-source_modules = [
-    "depositarai.api",
-    "depositarai.planning",
-    "depositarai.quality",
-    "depositarai.reranker",
-    "depositarai.trace",
-    "depositarai.transport",
-    "depositarai.website_backend",
-]
-forbidden_modules = [
-    "depositarai.catalog.build",
-    "depositarai.operations",
-]
-
-[[tool.importlinter.contracts]]
-id = "catalog-operations"
-name = "The catalog package cannot depend on operator code"
-type = "forbidden"
-source_modules = ["depositarai.catalog"]
-forbidden_modules = ["depositarai.operations"]
 
 [[tool.importlinter.contracts]]
 id = "api-layers"
@@ -90,10 +69,49 @@ containers = ["depositarai.api"]
 layers = ["conversation", "retrieval", "shared"]
 
 [[tool.importlinter.contracts]]
-id = "operations-scripts"
-name = "Operations cannot import runnable scripts"
+id = "operations-layers"
+name = "Operator domains depend on shared, and deployment on the domains"
+type = "layers"
+containers = ["depositarai.operations"]
+# ":" lets the names of one layer import each other.
+layers = [
+    "cli",
+    "deployment | evaluation",
+    "lifecycle",
+    "catalog : documents : metadata_sync : models",
+    "shared",
+]
+
+[[tool.importlinter.contracts]]
+id = "catalog-builder"
+name = "Serving code cannot depend on the catalog builder"
 type = "forbidden"
-source_modules = ["depositarai.operations"]
+source_modules = [
+    "depositarai.api",
+    "depositarai.planning",
+    "depositarai.quality",
+    "depositarai.reranker",
+    "depositarai.trace",
+    "depositarai.website_backend",
+]
+forbidden_modules = ["depositarai.catalog.build"]
+
+[[tool.importlinter.contracts]]
+id = "host-tools"
+name = "The Python of the host lacks the packages of the API"
+type = "forbidden"
+source_modules = [
+    "depositarai.operations.cli",
+    "depositarai.operations.models.preparation",
+]
+forbidden_modules = ["depositarai.api"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+id = "scripts"
+name = "The package cannot import runnable scripts"
+type = "forbidden"
+source_modules = ["depositarai"]
 forbidden_modules = ["scripts"]
 
 [tool.pytest.ini_options]
