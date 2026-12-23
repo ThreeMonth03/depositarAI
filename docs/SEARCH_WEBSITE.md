@@ -197,7 +197,9 @@ expire after 30 minutes regardless of follow-ups and allow up to 20 turns.
 Each BFF process can hold up to 1,000 sessions. With entry identity enabled,
 each owner can have two sessions. Anonymous access allows up to 20 sessions
 per source network. State holds search conditions such as topic, time, and
-formats. A BFF restart clears it.
+formats. The session also keeps the message of the last search, so that
+“載入更多結果” (Load more results) follows the same rules. A BFF restart clears
+both.
 The frontend keeps conversations and results in page memory alone.
 Refreshing the page starts a new search.
 
