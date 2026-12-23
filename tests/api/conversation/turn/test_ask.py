@@ -250,12 +250,13 @@ FROGS = SearchState.model_validate(
 )
 
 
-def replied(query, state=FROGS, shown=SHOWN, **reply):
+def replied(query, state=FROGS, shown=SHOWN, *, own_topic=False, **reply):
     """Read a reply whose roles are numbered in the order given."""
     if isinstance(roles := reply.get("roles"), list):
         reply["roles"] = {str(n): role for n, role in enumerate(roles, 1)}
     text = json.dumps(reply, ensure_ascii=False)
-    return read_reply(text, query, state, read_mentions(query), shown)
+    mentions = read_mentions(query)
+    return read_reply(text, query, state, mentions, shown, own_topic=own_topic)
 
 
 def test_reads_a_reply_that_answers_every_number():
@@ -330,6 +331,45 @@ def test_a_topic_comes_from_the_message_or_the_search(query, topic, sourced):
     else:
         with pytest.raises(ValueError, match="message"):
             replied(query, shown=shown, topic=topic, **reply)
+
+
+@pytest.mark.parametrize(
+    ("query", "kind", "roles", "topic"),
+    [
+        # 只要冬天的 names no subject, so the one in force stays.
+        ("只要冬天飛來的，CSV", "refine", ["only"], "朱鷺 只要冬天飛來的"),
+        (
+            "only the wintering ones",
+            "refine",
+            [],
+            "朱鷺 only the wintering ones",
+        ),
+        (
+            "想看冬天的水獺，CSV 或 ODS",
+            "new_search",
+            ["only"] * 2,
+            "想看冬天的水獺",
+        ),
+        # A phrase that is part of a name is no condition.
+        ("ODS lesson plans", "new_search", ["topic"], "ODS lesson plans"),
+        # A message with only conditions keeps the roles of the planner.
+        ("只要 CSV", "refine", ["only"], "朱鷺"),
+        # Without a word of its own, the message changes nothing.
+        ("再找找看", "refine", [], "朱鷺"),
+        ("再找找看", "new_search", [], None),
+    ],
+)
+def test_the_message_replaces_a_topic_from_a_title(query, kind, roles, topic):
+    shown = {1: "度冬族群同步普查", 2: "Annual Wintering Census"}
+    reply = {"kind": kind, "roles": roles, "record": None}
+    for title in shown.values():
+        with pytest.raises(ValueError, match="message"):
+            replied(query, IBIS, shown, topic=title, **reply)
+        read = replied(
+            query, IBIS, shown, own_topic=True, topic=title, **reply
+        )
+        assert (read.kind, read.topic) == (kind, topic)
+        assert [*read.roles.values()] == roles
 
 
 @pytest.mark.parametrize(

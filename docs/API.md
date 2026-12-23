@@ -282,7 +282,10 @@ field, but can pass its exclusion. Each list accepts up to four values.
 Set these three conditions through the typed edits below. Free-text search
 uses the usual text search and vocabulary rules. The planning worker
 rejects extra fields in a model response with `planner_invalid_output`.
-The API retries once if time permits. If the call fails or still yields no
+The API retries once if time permits. In a follow-up whose second reply has
+only an unusable topic, such as one copied from a shown title, the API keeps
+the rest of the reply. The topic then comes from the message, and after the
+committed topic in a refinement. If the call fails or still yields no
 usable plan, including an adapter proposal that violates the contract, the
 result depends on the committed state. With an earlier search, the API returns
 HTTP 503 `unavailable` and keeps that search and its conditions. In a first

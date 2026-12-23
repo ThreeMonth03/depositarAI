@@ -499,6 +499,9 @@ class ConversationEngine:
                     mentions,
                     titles,
                     turn.kinds,
+                    # The planner often repeats a topic from a title, so
+                    # without this every retry would end in the same error.
+                    own_topic=second_try and state.has_search,
                 )
             except (ValueError, TypeError, KeyError):
                 continue
