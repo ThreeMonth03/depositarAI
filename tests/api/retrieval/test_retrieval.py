@@ -57,7 +57,8 @@ from tests.support.dataset_fixtures import (
 )
 
 CSV = {"formats": {"include": ["CSV"]}}
-SESSION = ScoreSession("d" * 64, int(time.time() * 1000) + 600_000)
+# All tests share this session, so it must outlast a slow run of the suite.
+SESSION = ScoreSession("d" * 64, int(time.time() * 1000) + 24 * 3_600_000)
 
 
 class ConditionTieTests(unittest.TestCase):
