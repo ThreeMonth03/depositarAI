@@ -489,9 +489,10 @@ _FOLLOWUP_NOTICES = {
     "direct_value_unavailable",
     "version_excluded",
 }
+_YILAN = "10002"
 _CONDITIONS = {
     "topic": "noise",
-    "place": "county:10002",
+    "place": f"county:{_YILAN}",
     "formats": {"include": ["CSV"]},
     "extensions": {"include": ["csv"]},
     "publisher": {"include": ["Example Office"]},
