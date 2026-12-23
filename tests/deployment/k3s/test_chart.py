@@ -469,19 +469,37 @@ class AssetsTests(unittest.TestCase):
             redis_session_assets.START, data["sessionsSettings"]["start.sh"]
         )
 
-    def test_session_store_refuses_a_volume_without_its_log(self):
+    def test_session_store_starts_only_on_an_empty_volume_or_with_its_log(
+        self,
+    ):
+        check = redis_session_assets.START.split("password=", 1)[0]
         with tempfile.TemporaryDirectory() as data:
-            check = redis_session_assets.START.split("increment=", 1)[0]
-            command = ["/bin/sh", "-ec", check.replace("/data", data)]
-            self.assertNotEqual(
-                0, subprocess.run(command, check=False).returncode
-            )
-            log = Path(data) / redis_session_assets.AOF_DIR
-            log.mkdir()
-            (log / redis_session_assets.AOF_MANIFEST).write_text("fixture")
-            self.assertEqual(
-                0, subprocess.run(command, check=False).returncode
-            )
+            log = Path(data) / "appendonlydir"
+            unnamed = Path(data) / "\n"
+            for change, message, code in (
+                (lambda: None, "session_redis_empty_volume", 0),
+                (unnamed.touch, "session_redis_log_missing", 1),
+                (log.mkdir, "session_redis_log_missing", 1),
+                (
+                    lambda: (log / "appendonly.aof.manifest").write_text(
+                        "file appendonly.aof.1.incr.aof seq 1 type i\n"
+                    ),
+                    "",
+                    0,
+                ),
+            ):
+                change()
+                result = subprocess.run(
+                    ["/bin/sh", "-c", check.replace("/data", data)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                with self.subTest(message=message):
+                    self.assertEqual(code, result.returncode)
+                    self.assertEqual(
+                        message, "".join(result.stderr.splitlines()[-1:])
+                    )
 
     def test_native_assets_require_private_route_inputs(self):
         for networks, code in (

@@ -1,11 +1,16 @@
 #!/bin/sh
 set -eu
 umask 077
-# Provisioning seeds the first manifest. A restart must have one already.
+# Redis fills a new volume itself. A volume with files must have a log.
 manifest=/data/appendonlydir/appendonly.aof.manifest
-test -s "$manifest"
 increment='^file appendonly[.]aof[.][0-9]+[.]incr[.]aof seq [0-9]+ type i( |$)'
-grep -Eq "$increment" "$manifest"
+first=$(find /data -mindepth 1 -print -quit)
+if [ -z "$first" ]; then
+  echo 'session_redis_empty_volume' >&2
+elif ! grep -Eq "$increment" "$manifest"; then
+  echo 'session_redis_log_missing' >&2
+  exit 1
+fi
 password=$(cat /run/secrets/session_redis_password)
 case "$password" in *[!0-9a-f]* | '') exit 1 ;; *) ;; esac
 test "${#password}" -eq 64

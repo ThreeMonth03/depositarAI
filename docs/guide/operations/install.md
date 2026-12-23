@@ -165,26 +165,6 @@ to the folder of the volume `catalogStaging.workClaim`:
 sudo chmod 0700 "$WORK_DIR"
 ```
 
-The Redis of the running searches (`session-redis`) doesn't start on an empty folder. So
-create its first files once, as the account of the site. Set
-`SESSION_DIR` to the folder of the volume `data-sessions-session-redis-0`:
-
-```bash
-(
-  set -eu
-  umask 077
-  test -z "$(ls -A "$SESSION_DIR")"
-  mkdir "$SESSION_DIR/appendonlydir"
-  cd "$SESSION_DIR/appendonlydir"
-  : > appendonly.aof.1.incr.aof
-  echo 'file appendonly.aof.1.incr.aof seq 1 type i' > appendonly.aof.manifest
-)
-```
-
-**Do this only for a new volume.** If `session-redis` stops again and again on a running
-site, with exit code 1 and nothing in its log, it probably has the wrong volume. Look for
-the right one. With new files it would start, but all running searches would be lost.
-
 On a machine that you share with others,
 [check that nobody uses the disk or the cards](#check-a-shared-host) before you
 copy the models.
