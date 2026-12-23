@@ -284,7 +284,9 @@ uses the usual text search and vocabulary rules. The planning worker rejects
 extra fields in a model response with `planner_invalid_output`. The API
 retries once if time permits. If the first reply has only an unusable topic,
 such as one copied from a shown title, the second question gives the numbers
-of the shown datasets without their titles. In a follow-up, the API then uses
+of the shown datasets without their titles. A first reply of `unsafe` while
+datasets are shown gets the same second question, and the API refuses the
+message only if both replies do. In a follow-up, the API then uses
 the action and the roles of the second reply. The topic comes from the
 message, after the committed topic in a refinement. If the call fails or still
 yields no usable plan, including an adapter proposal that violates the

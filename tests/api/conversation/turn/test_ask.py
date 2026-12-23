@@ -370,6 +370,17 @@ def test_a_topic_comes_from_the_message_or_the_search(query, topic, sourced):
             replied(query, shown=shown, topic=topic, **reply)
 
 
+def test_a_shown_title_is_no_topic_for_a_similar_subject():
+    """Elsewhere, one new character can be a synonym: 鯨群, 鯨魚群."""
+    shown = {1: "藍鯨聲紋", 2: "鯨魚群的歌聲"}
+    reply = {"kind": "new_search", "roles": [], "record": None}
+    with pytest.raises(ForeignTopicError):
+        replied("找白鯨聲紋", IBIS, shown, topic="藍鯨聲紋", **reply)
+    for query, topic in (("找鯨群", "鯨魚群"), ("找藍鯨聲紋", "藍鯨聲紋")):
+        read = replied(query, IBIS, shown, topic=topic, **reply)
+        assert read.topic == topic
+
+
 @pytest.mark.parametrize(
     ("query", "kind", "roles", "topic"),
     [
@@ -394,6 +405,9 @@ def test_a_topic_comes_from_the_message_or_the_search(query, topic, sourced):
         # Without a word of its own, the message changes nothing.
         ("再找找看", "refine", [], "朱鷺"),
         ("再找找看", "new_search", [], None),
+        # A clause that says nothing without its condition goes too.
+        ("改找水獺，只要 CSV", "new_search", ["only"], "改找水獺"),
+        ("find otters, but only CSV", "new_search", ["only"], "find otters"),
     ],
 )
 def test_the_message_is_the_topic_after_one_from_a_title(

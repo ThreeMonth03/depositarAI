@@ -506,17 +506,19 @@ class ConversationEngine:
                     own_topic=own_topic,
                 )
             except ForeignTopicError:
-                # The title may have steered the rest of the reply too, so
-                # the second question only numbers the datasets. Its topic
-                # often lacks the old subject or the new words, so the
-                # message is the topic.
-                shown = dict.fromkeys(titles, "")
-                own_topic = state.has_search
-                continue
+                pass
             except (ValueError, TypeError, KeyError):
                 continue
-            record_planning("Propose", _ACTIONS[reply.kind])
-            return reply
+            else:
+                # Only the message can get itself refused, not a title.
+                if reply.kind != "unsafe" or not any(shown.values()):
+                    record_planning("Propose", _ACTIONS[reply.kind])
+                    return reply
+            # A title may have steered the whole reply, so the second question
+            # only numbers the datasets. Its topic often lacks the old subject
+            # or the new words, so the message is the topic.
+            shown = dict.fromkeys(titles, "")
+            own_topic = state.has_search
         raise PlanUnavailableError("unreadable reply")
 
     async def _ask(self, turn, question, timeout):

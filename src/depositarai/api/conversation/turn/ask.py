@@ -336,8 +336,9 @@ def read_reply(
     if raw["topic"] is not None:
         raw["topic"] = checked_query(raw["topic"])
         given = query, state.topic
+        titles = [_words(title) for title in shown.values()]
         if raw["kind"] in SEARCH_KINDS and not _taken_from(
-            _words(raw["topic"]), _words(*given), _words(*shown.values())
+            _words(raw["topic"]), _words(*given), titles
         ):
             raise ForeignTopicError("the topic is not in the message")
         if raw["kind"] in SEARCH_KINDS:
@@ -451,11 +452,14 @@ def _taken_from(topic, given, shown):
     Chinese and English.
     """
     new = _new(topic, given)
+    if new and topic in shown:
+        return False
     # The word "in" or a single Han character is in many titles.
     titles = [
         word
         for word in new
-        if word in shown and (len(word) > 3 or not word.isascii())
+        if any(word in title for title in shown)
+        and (len(word) > 3 or not word.isascii())
     ]
     copied = len(titles) > 1 or any(word.isascii() for word in titles)
     return not copied and 2 * len(new) <= len(topic)

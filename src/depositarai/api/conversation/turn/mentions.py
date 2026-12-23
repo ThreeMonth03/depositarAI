@@ -195,7 +195,10 @@ def own_words(query: str, conditions: Sequence[Mention]) -> str:
             parts.append(query[start:at])
             start = at + len(mention.text)
     parts.append(query[start:])
-    return " ".join(p.strip(" ,，.。") for p in parts if not is_connecting(p))
+    # Without PDF, the clause 只要 of 改找沙丘，只要 PDF says nothing.
+    clauses = [re.split(r"(?<=[,，;；])", part) for part in parts]
+    kept = ("".join(c for c in p if not is_connecting(c)) for p in clauses)
+    return " ".join(part.strip(" ,，;；.。") for part in kept if part)
 
 
 def numbered(mentions: Sequence[Mention]) -> dict[str, Mention]:
