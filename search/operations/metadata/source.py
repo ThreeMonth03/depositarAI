@@ -142,19 +142,9 @@ class _PageConnection(AbortableConnection, http.client.HTTPConnection):
         addresses = socket.getaddrinfo(
             self.host, self.port, type=socket.SOCK_STREAM
         )
-        error = OSError("CKAN has no usable address")
-        for family, kind, protocol, _, address in addresses:
-            timeout = _remaining(self.deadline)
-            channel = socket.socket(family, kind, protocol)
-            try:
-                channel.settimeout(timeout)
-                self._publish_channel(channel)
-                channel.connect(address)
-                return channel
-            except OSError as failure:
-                channel.close()
-                error = failure
-        raise error
+        return self._connect_first(
+            addresses, lambda: _remaining(self.deadline)
+        )
 
     def connect(self):
         raw = self._connect_tcp()

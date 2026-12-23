@@ -201,19 +201,9 @@ class _RegistryConnection(AbortableConnection, http.client.HTTPSConnection):
 
     def _connect_tcp(self):
         addresses = _registry_addresses(self.host, self.port, self.deadline)
-        error = OSError("registry has no usable address")
-        for family, kind, protocol, _, address in addresses:
-            timeout = min(SOCKET_TIMEOUT, _remaining(self.deadline))
-            channel = socket.socket(family, kind, protocol)
-            try:
-                channel.settimeout(timeout)
-                self._publish_channel(channel)
-                channel.connect(address)
-                return channel
-            except OSError as failure:
-                channel.close()
-                error = failure
-        raise error
+        return self._connect_first(
+            addresses, lambda: min(SOCKET_TIMEOUT, _remaining(self.deadline))
+        )
 
     def connect(self):
         with self._connect_tcp() as raw:

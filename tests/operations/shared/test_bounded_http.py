@@ -3,7 +3,7 @@ retention."""
 
 import socket
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from search.operations.shared.bounded_http import AbortableConnection
 
@@ -64,6 +64,65 @@ class AbortableConnectionTests(unittest.TestCase):
             connection.finish()
         channel.close.assert_called_once()
         self.assertIsNone(connection._active_channel)
+
+    def connect(self, connection, failures, timeout):
+        """Connect with one fake socket for each address."""
+        channels = [Mock() for _ in failures]
+        for channel, failure in zip(channels, failures):
+            channel.connect.side_effect = failure
+        addresses = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.1", port))
+            for port in range(len(failures))
+        ]
+        with patch.object(socket, "socket", side_effect=channels) as opened:
+            try:
+                result = connection._connect_first(addresses, timeout)
+            except OSError as error:
+                result = error
+        return result, channels, opened.call_count
+
+    def test_refused_address_is_closed_before_the_next_one_connects(self):
+        connection = Connection()
+        result, channels, opened = self.connect(
+            connection,
+            (ConnectionRefusedError(), None, None),
+            Mock(side_effect=(5, 3)),
+        )
+        self.assertIs(channels[1], result)
+        self.assertIs(channels[1], connection._active_channel)
+        self.assertEqual(2, opened)
+        channels[0].settimeout.assert_called_once_with(5)
+        channels[0].close.assert_called_once_with()
+        channels[1].settimeout.assert_called_once_with(3)
+        channels[1].connect.assert_called_once_with(("192.0.2.1", 1))
+        channels[1].close.assert_not_called()
+
+    def test_last_failure_is_raised_when_no_address_accepts(self):
+        failures = (ConnectionRefusedError("first"), TimeoutError("last"))
+        result, channels, _ = self.connect(Connection(), failures, lambda: 5)
+        self.assertIs(failures[1], result)
+        for channel in channels:
+            channel.close.assert_called_once_with()
+        self.assertIsInstance(
+            self.connect(Connection(), (), lambda: 5)[0], OSError
+        )
+
+    def test_expired_deadline_opens_no_further_socket(self):
+        expired = TimeoutError("deadline")
+        result, _, opened = self.connect(
+            Connection(),
+            (ConnectionRefusedError(), None),
+            Mock(side_effect=(5, expired)),
+        )
+        self.assertIs(expired, result)
+        self.assertEqual(1, opened)
+
+    def test_aborted_connection_never_connects(self):
+        connection = Connection()
+        connection.abort()
+        result, channels, _ = self.connect(connection, (None,), lambda: 5)
+        self.assertIsInstance(result, TimeoutError)
+        channels[0].connect.assert_not_called()
 
 
 if __name__ == "__main__":
