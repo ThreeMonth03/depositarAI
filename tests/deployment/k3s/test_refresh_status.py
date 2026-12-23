@@ -44,6 +44,10 @@ class Site:
 
         self.set_time(START + night * DAY + length)
         self.monkeypatch.setattr(k3s_refresh, "run", run)
+        # These results name no catalog that could be written.
+        self.monkeypatch.setattr(
+            k3s_refresh.k3s_refresh_export, "write", lambda *_: None
+        )
         return k3s_refresh.main([str(self.config), *options])
 
     def check(self, *, night=0, hour=22, minute=0):

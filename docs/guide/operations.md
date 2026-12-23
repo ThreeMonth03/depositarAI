@@ -2386,6 +2386,29 @@ visibility timer during rollback and keep the ConfigMap mounted.
 
 來源資料在 catalog 重建並切換後可供查詢。請參考 [k3s refresh 排程](#k3s-refresh-retention)。
 
+After a refresh with the result `refreshed` or `unchanged`, the catalog is also
+written to `catalog.sqlite` in the refresh root, for people who query it with
+their own tools or with the skill in `skills/ckan-catalog`. This comes last. If
+it fails, the log has `k3s_refresh_catalog_file_failed`, the older file stays,
+and the refresh still counts as successful. From 20:44 UTC on, it is skipped
+with `k3s_refresh_catalog_file_skipped`, because systemd would soon stop the
+refresh. It leaves out datasets that are on the withdrawal list, and writes no
+new file if it can't read that list.
+
+The file has what the site publishes, and what the refresh read from CSV and
+PDF files. Contact persons, e-mail addresses and the phone numbers that the
+command recognises are left out. Names in descriptions and documents stay,
+because authors are part of a record. Whoever wants a correction asks the
+publisher of the dataset. What changes or disappears at the source is changed
+or gone in the next night's file.
+
+The same command turns the saved records of any CKAN site into such a file,
+without contents of files:
+
+```sh
+PYTHONPATH=src python3.13 -m depositarai.catalog.export records.jsonl --site https://ckan.example.org
+```
+
 <a id="catalog-cpu-budget"></a>
 
 ## 線上推論與 catalog 批次的 CPU 預算

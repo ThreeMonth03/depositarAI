@@ -32,6 +32,7 @@ repository and invokes `main`.
 |---|---|
 | Refresh timer and `--rollback` | [k3s_refresh.py](deployment/k3s_refresh.py) as `depositarai k3s-refresh` |
 | Refresh record | [k3s_refresh_status.py](deployment/k3s_refresh_status.py) |
+| Catalog file for download, after a refresh | [k3s_refresh_export.py](deployment/k3s_refresh_export.py) |
 | Heartbeat timers on the host and the office VM | [scripts/operations/heartbeat.py](../../../scripts/operations/heartbeat.py) |
 | Visibility timer and manual withdrawal or restoration | [k3s_visibility.py](deployment/k3s_visibility.py) as `depositarai k3s-visibility` |
 | Model storage, workload ownership and GPU preflight | [k3s_preflight.py](deployment/k3s_preflight.py) |
