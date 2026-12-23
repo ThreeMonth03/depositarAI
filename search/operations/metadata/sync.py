@@ -325,11 +325,7 @@ def _observation(kind, snapshot_sha256, run_id, interval=(None, None)):
 
 
 def _timestamp(value):
-    if (
-        type(value) not in (int, float)
-        or not math.isfinite(value)
-        or value < 0
-    ):
+    if not source.is_timestamp(value):
         raise ObservationError(
             "invalid metadata operator timestamp", code="clock_invalid"
         )

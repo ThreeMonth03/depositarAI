@@ -54,14 +54,15 @@ class Reconciliation:
         self.confirmed = []
 
 
+def is_timestamp(value):
+    """A time is a finite number of seconds since 1970."""
+    return type(value) in (int, float) and math.isfinite(value) and value >= 0
+
+
 def operator_time():
     """Read a finite operator UTC timestamp, not a CKAN server timestamp."""
     value = time.time()
-    if (
-        type(value) not in (int, float)
-        or not math.isfinite(value)
-        or value < 0
-    ):
+    if not is_timestamp(value):
         raise MetadataSourceError(
             "invalid operator timestamp", code="clock_invalid"
         )
