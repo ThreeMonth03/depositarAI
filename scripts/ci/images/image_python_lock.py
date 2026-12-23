@@ -125,9 +125,8 @@ def reviewed_packages(image: str, row: dict) -> dict[str, str]:
 def lifecycle_entries(run, source):
     previous = run.previous_source(source.name).get("reviews", {})
     for image, review in source.reviews.items():
-        row = {**review, "issue": source.issue}
-        packages = reviewed_packages(image, row)
-        entry = run.accept(image, row, previous.get(image))
+        packages = reviewed_packages(image, review)
+        entry = run.accept(image, review, previous.get(image))
         yield replace(entry, count=len(packages))
 
 
@@ -145,7 +144,7 @@ def registered_packages(registry: Path, image: str) -> dict[str, str]:
     reviews = source["reviews"]
     if image not in reviews:
         return {}
-    row = {**reviews[image], "issue": source["issue"]}
+    row = reviews[image]
     packages = reviewed_packages(image, row)
     today = datetime.now(UTC).date()
     exception_registry.temporary(image, row, today, strict=True)

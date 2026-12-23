@@ -75,7 +75,6 @@ def write_registry(
                 "[[source]]",
                 f'name = "{name}"',
                 f'kind = "{kind}"',
-                "issue = 913",
                 f"[source.reviews.{image}]",
                 'packages = ["base-extra==1.0"]',
                 'owner = "ThreeMonth03"',

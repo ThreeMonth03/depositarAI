@@ -128,7 +128,6 @@ class DependencyVersionTests(unittest.TestCase):
             "python-version-forks",
             dependency_versions.PYTHON_LOCK,
             exception_registry.TEMPORARY,
-            913,
             reviews=reviews,
         )
 
@@ -143,7 +142,6 @@ class DependencyVersionTests(unittest.TestCase):
 
         reviews["example"] = {
             "versions": ["1.0", "2.0"],
-            "issue": 913,
             "owner": "fixture-reviewer",
             "reason": "One runtime still requires the older version.",
             "reviewed": "2026-12-18",
@@ -152,7 +150,7 @@ class DependencyVersionTests(unittest.TestCase):
         self.assertEqual(
             [
                 exception_registry.Entry(
-                    "example (1.0, 2.0)", 913, date(2027, 1, 17)
+                    "example (1.0, 2.0)", date(2027, 1, 17)
                 )
             ],
             entries(),
@@ -172,10 +170,9 @@ class DependencyVersionTests(unittest.TestCase):
                 "python-version-forks",
                 dependency_versions.PYTHON_LOCK,
                 exception_registry.TEMPORARY,
-                913,
             ),
             exception_registry.Source(
-                "npm-version-forks", ".", exception_registry.POLICY, 913
+                "npm-version-forks", ".", exception_registry.POLICY
             ),
         ]
         repo.read.side_effect = [

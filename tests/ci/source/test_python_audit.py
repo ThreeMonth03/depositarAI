@@ -18,7 +18,6 @@ FINDINGS = {(*PIN, ADVISORY): ({"CVE-2099-1234"}, {"1.1"})}
 
 def acceptance(**overrides):
     return {
-        "issue": 123,
         "owner": "repo-maintainer",
         "reason": "Version upgrade pending compatibility tests.",
         "reviewed": "2026-12-10",
@@ -68,13 +67,12 @@ class AcceptanceTests(unittest.TestCase):
             )
             self.assertFalse(python_audit.report_gate(FINDINGS, accepted, 1))
         self.assertIn("fixes: 1.1 | blocking", output.getvalue())
-        self.assertIn("accepted in #123", output.getvalue())
+        self.assertIn("accepted through 2026-12-24", output.getvalue())
 
     def test_invalid_lifecycle_records_block(self):
         cases = [
             (acceptance(expires="2026-12-17"), "expired"),
             (acceptance(expires="2027-01-10"), "within 30 days"),
-            (acceptance(issue=None), "tracking Issue"),
             (acceptance(owner=""), "owner"),
             (acceptance(reason=""), "reason"),
             (acceptance(packages=[]), "exact package and advisory"),
@@ -112,7 +110,7 @@ class AcceptanceTests(unittest.TestCase):
             report.write_text(json.dumps({"dependencies": [audited]}))
             for text, code, message in (
                 ("[]", 0, "Audited 1 pins."),
-                ('[{"issue": 1, "issue": 2}]', 1, "duplicate JSON key"),
+                ('[{"owner": "a", "owner": "b"}]', 1, "duplicate JSON key"),
             ):
                 accepted.write_text(text)
                 output = StringIO()

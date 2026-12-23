@@ -646,10 +646,10 @@ without installing the packages under audit. Installation on a cold cache
 and advisory lookups need network access. The gate reports every finding
 and blocks findings without an active acceptance in
 `scripts/ci/source/python-audit-allowlist.json`. Bind temporary acceptances to the
-exact package version and advisory. Record the owner, tracking Issue,
-reason, UTC review date and UTC expiry date within 30 days of review. CI
-fails on the expiry date. Renew only after recording a fresh review on the
-tracking Issue. Remove acceptances as soon as their findings clear.
+exact package version and advisory. Record the owner, the reason, the UTC
+review date and a UTC expiry date within 30 days of the review. CI fails on
+the expiry date. To renew an acceptance, review it again and write a new
+reason. Remove acceptances as soon as their findings clear.
 
 For a container base bump, review the release recipe and update its
 reviewed source hashes before test-site acceptance.

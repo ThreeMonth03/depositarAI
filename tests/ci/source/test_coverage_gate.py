@@ -69,7 +69,7 @@ def test_gate_rejects_include_without_matching_file(
 
 
 def test_review_only_excludes_its_file(monkeypatch, tmp_path):
-    entry = registry.Entry(f"42 {PATH}", 913, TODAY)
+    entry = registry.Entry(f"42 {PATH}", TODAY)
     monkeypatch.setattr(
         gate, "active_reviews", lambda *_: {PATH: (entry, "Live host only")}
     )
@@ -90,7 +90,7 @@ def test_review_only_excludes_its_file(monkeypatch, tmp_path):
     summary = StringIO()
     assert gate.gate(tmp_path, "base", "75", "42", TODAY, summary) == 1
     assert (
-        f"Coverage exception for `{PATH}` through {TODAY} (#913). "
+        f"Coverage exception for `{PATH}` through {TODAY}. "
         "Live host only" in summary.getvalue()
     )
     assert (
@@ -129,7 +129,6 @@ def test_review_binds_pr_path_blob_and_expiry(monkeypatch, tmp_path):
         "python-coverage",
         registry.REGISTRY,
         registry.TEMPORARY,
-        913,
         reviews={key: review},
     )
     monkeypatch.setattr(lifecycle, "load_sources", lambda _: [source])

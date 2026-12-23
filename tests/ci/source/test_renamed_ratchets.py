@@ -53,7 +53,7 @@ def test_exception_lifecycle_rejects_baseline_growth_after_rename(repo):
     suppress(new, 1)
     repo.commit()
     run = registry.Run(registry.Repository(repo.root), date.max, base)
-    source = registry.Source("eslint-bulk", location, registry.DEBT, 894)
+    source = registry.Source("eslint-bulk", location, registry.DEBT)
     (entry,) = lifecycle.baseline(run, source)
     assert entry.key == f"{new} no-console"
 

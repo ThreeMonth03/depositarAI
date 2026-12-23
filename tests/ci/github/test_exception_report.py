@@ -17,7 +17,7 @@ FIXTURES = Path(__file__).parents[1] / "fixtures"
 ISSUES = FIXTURES / "weekly_issue.json"
 
 
-def test_weekly_review_reports_due_and_closed_issues(tmp_path, monkeypatch):
+def test_weekly_review_reports_what_is_due(tmp_path, monkeypatch):
     files = {
         "scripts/ci/source/exception-registry.toml": (
             FIXTURES / "weekly_registry.toml"
@@ -39,11 +39,9 @@ def test_weekly_review_reports_due_and_closed_issues(tmp_path, monkeypatch):
     recorded = json.loads(ISSUES.read_text())
     published = []
 
-    def github(*args, payload=None):
-        if payload:
-            published.append((args, payload["body"]))
-            return {"number": 77}
-        return recorded["tracking"][args[0].rsplit("/", 1)[1]]
+    def github(*args, payload):
+        published.append((args, payload["body"]))
+        return {"number": 77}
 
     monkeypatch.setattr(
         exception_report, "github_pages", lambda _: recorded["issue_pages"]
@@ -52,13 +50,9 @@ def test_weekly_review_reports_due_and_closed_issues(tmp_path, monkeypatch):
     exception_report.publish(values, today, "o/r")
     ((args, body),) = published
     assert args == ("--method", "PATCH", "repos/o/r/issues/77")
-    due, _, closed = body.partition("## Closed tracking Issues")
-    assert "## Expired or due within 14 days" in due
-    assert "2026-12-31 · `python-version-forks` due (1.0, 2.0) (#11)" in due
-    assert "closed (1.0, 2.0)" not in due
-    assert "1 tracked entries in closed #10" in closed
-    assert "  - closed (1.0, 2.0)" in closed
-    assert "due (1.0, 2.0)" not in closed
+    assert "## Expired or due within 14 days" in body
+    assert "2026-12-31 · `python-version-forks` due (1.0, 2.0)" in body
+    assert "later (1.0, 2.0)" not in body
 
 
 def test_publish_finds_rolling_issue_on_second_page(monkeypatch, capsys):

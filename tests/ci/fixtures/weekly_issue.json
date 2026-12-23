@@ -2,16 +2,5 @@
   "issue_pages": [[
     {"number": 77, "state": "closed", "user": {"login": "github-actions[bot]"}, "body": "<!-- depositarai-exception-review -->\nLast week.\n\n<!-- exception-counts {\"layout\": 3} -->"},
     {"number": 78, "state": "open", "user": {"login": "fixture-reviewer"}, "body": "<!-- depositarai-exception-review -->\nUnrelated issue."}
-  ]],
-  "tracking": {
-    "10": {"number": 10, "state": "closed"},
-    "11": {"number": 11, "state": "open"},
-    "710": {"number": 710, "state": "closed"},
-    "714": {"number": 714, "state": "open"},
-    "838": {"number": 838, "state": "open"},
-    "894": {"number": 894, "state": "open"},
-    "910": {"number": 910, "state": "open"},
-    "913": {"number": 913, "state": "open"},
-    "956": {"number": 956, "state": "open"}
-  }
+  ]]
 }
