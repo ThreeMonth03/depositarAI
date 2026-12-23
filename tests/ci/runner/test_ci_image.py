@@ -14,6 +14,13 @@ import yaml
 from scripts.ci.runner import ci_image
 
 
+@pytest.fixture(autouse=True)
+def all_cpus(monkeypatch):
+    """Ignore the CPUs that the person who runs the tests chose."""
+    cpus = set(range(os.cpu_count() or 1))
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: cpus)
+
+
 def put(root: Path, relative: Path, text: str) -> None:
     path = root / relative
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -497,6 +504,47 @@ def test_disk_tmp_replaces_the_tmpfs(tmp_path):
     assert f"type=bind,src={tmp_path},dst=/tmp" in args
     assert not any(value.startswith("/tmp:") for value in args)
     assert "--read-only" in args
+
+
+@pytest.mark.parametrize(
+    ("chosen", "shown", "expected"),
+    [
+        pytest.param(range(8), "4-7\n4-7\n", [], id="no choice"),
+        pytest.param([4, 5], "4-7\n4-7\n", ["4,5"], id="inside the slice"),
+        pytest.param([3, 4], "4-7\n4-7\n", ["4"], id="partly inside"),
+        pytest.param([1, 6], "\n0-1 6\n", ["1,6"], id="idle slice"),
+        pytest.param([4, 5], "4-5\n0-5\n", ["4,5"], id="parent slice"),
+        pytest.param([0, 1], "\n\n", ["0,1"], id="no slice"),
+        pytest.param([0, 1], None, ["0,1"], id="no systemd"),
+    ],
+)
+def test_containers_stay_on_the_cpus_of_the_caller(
+    monkeypatch, chosen, shown, expected
+):
+    def systemctl(command, **_):
+        assert command[-1] == ci_image.CI_SLICE
+        if shown is None:
+            raise FileNotFoundError(command[0])
+        return subprocess.CompletedProcess(command, 0, shown)
+
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: set(chosen))
+    monkeypatch.setattr(os, "cpu_count", lambda: 8)
+    monkeypatch.setattr(ci_image.subprocess, "run", systemctl)
+    args = ci_image.docker_run("none")
+    found = [
+        after
+        for name, after in zip(args, args[1:], strict=False)
+        if name == "--cpuset-cpus"
+    ]
+    assert found == expected
+
+
+def test_a_run_stops_when_the_caller_chose_no_ci_cpu(monkeypatch):
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: {0, 1})
+    monkeypatch.setattr(os, "cpu_count", lambda: 8)
+    monkeypatch.setattr(ci_image, "slice_cpus", lambda: {4, 5, 6})
+    with pytest.raises(ValueError, match=r"CI on CPUs 4,5,6.* chose 0,1;"):
+        ci_image.docker_run("none")
 
 
 def test_default_cache_is_a_private_local_directory(tmp_path, monkeypatch):

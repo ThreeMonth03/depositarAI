@@ -32,6 +32,13 @@ ROOT = repository_root()
 CPUS = list(range(4, 12))
 
 
+@pytest.fixture(autouse=True)
+def all_cpus(monkeypatch):
+    """Ignore the CPUs that the person who runs the tests chose."""
+    cpus = set(range(os.cpu_count() or 1))
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: cpus)
+
+
 def git(checkout, *args):
     return ci_image_dev.git(checkout, *args)
 
@@ -477,7 +484,6 @@ def test_core_host_lane_uses_local_scratch(checkout):
     )
     assert f"--cgroup-parent={ci_image.CI_SLICE}" in args
     assert args[args.index("--label") + 1] == ci_image_dev.RUN_LABEL
-    assert "--cpuset-cpus" not in args
     assert f"type=bind,src={scratch},dst=/tmp" in args
     assert args[args.index("--network") + 1] == "none"
     # The variables that GitHub sets for every step. Tests detect a hosted run

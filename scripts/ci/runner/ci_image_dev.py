@@ -338,7 +338,7 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
     graph = lane_graph(checkout, local)
     budget = scratch / "workers"
     budget.mkdir(parents=True)
-    # The host's CI slice decides which CPUs the containers may use.
+    # The caller and the host's CI slice decide which CPUs a run may use.
     for index in range(max(1, len(selection["cpu_affinity"]))):
         (budget / str(index)).touch()
 

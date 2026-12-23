@@ -175,6 +175,19 @@ A host can limit CI with a systemd slice named `depositarai-ci.slice`. All
 runs use the CPUs that the slice allows. Each run keeps at most one check or
 test worker busy per CPU.
 
+To give one run fewer CPUs, start it on them. Its containers then stay there
+too. This works for `make test` and `make format` as well:
+
+```sh
+taskset -c 4-7 make ci-dev
+```
+
+If the slice allows none of these CPUs, the command stops and names the ones
+that you can choose. The build of the CI image follows only the slice. The
+containers that a check starts itself when you set
+[`CI_DEV_DOCKER`](#checks-that-need-docker) follow neither: they use Docker's
+default and can run on every CPU.
+
 Hosted CI runs every check when the coordinator marks the draft ready. That
 includes the checks that a local run leaves out: vulnerability scans, checks
 that need GitHub, and checks that need Docker.

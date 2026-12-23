@@ -1,7 +1,4 @@
-"""Keep scripts grouped and limit the amount of shell glue.
-
-A shell script that is longer on the merge base may keep its length.
-"""
+"""Keep scripts grouped and limit the amount of shell glue."""
 
 import os
 import re
@@ -11,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from depositarai.operations.shared.paths import repository_root
-from scripts.ci.source.duplication import renamed_paths
 
 ENTRY_POINT = "scripts/depositarai.py"
 SHELL_LIMIT = 100
@@ -66,16 +62,6 @@ def _tracked_scripts(root: Path) -> dict[str, bytes]:
     return tracked
 
 
-def _base_scripts(root: Path, base: str) -> dict[str, bytes]:
-    entries = _git(root, "ls-tree", "-rz", base, "--", "scripts/")
-    return {
-        os.fsdecode(path): metadata.split()[0]
-        for metadata, path in (
-            entry.split(b"\t", 1) for entry in entries.split(b"\0")[:-1]
-        )
-    }
-
-
 def _shell_lines(name: str, mode: bytes, source: bytes) -> int:
     """Count a shell script's lines, and report zero for other files."""
     if name.endswith(".sh"):
@@ -85,27 +71,18 @@ def _shell_lines(name: str, mode: bytes, source: bytes) -> int:
     return len(source.splitlines()) if is_shell else 0
 
 
-def _violations(root: Path, ref: str) -> list[str]:
+def _violations(root: Path) -> list[str]:
     root = root.resolve()
-    base = _git(root, "merge-base", "--", ref, "HEAD").decode().strip()
-    inherited = _base_scripts(root, base)
-    old_names = {new: old for old, new in renamed_paths(root, base).items()}
     failures = []
     for name, mode in sorted(_tracked_scripts(root).items()):
-        old = old_names.get(name, name)
         if name.count("/") == 1 and name != ENTRY_POINT:
             failures.append(f"{name} is a top-level file. {GUIDANCE}")
         path = root / name
         if path.resolve() != path or not path.is_file():
             continue
-        lines, limit = _shell_lines(name, mode, path.read_bytes()), SHELL_LIMIT
-        if lines > limit and old in inherited:
-            source = _git(root, "show", f"{base}:{old}")
-            limit = max(limit, _shell_lines(old, inherited[old], source))
-        if lines > limit:
-            failures.append(
-                f"{name} has {lines} lines (limit {limit}). {GUIDANCE}"
-            )
+        lines = _shell_lines(name, mode, path.read_bytes())
+        if lines > SHELL_LIMIT:
+            failures.append(f"{name} has {lines} lines. {GUIDANCE}")
     return failures
 
 
@@ -182,10 +159,7 @@ def test_an_uncalled_script_is_found_through_other_uncalled_scripts(
 
 
 def test_scripts_layout():
-    failures = _violations(
-        repository_root(),
-        os.environ.get("BASE_SHA") or "refs/remotes/origin/main",
-    )
+    failures = _violations(repository_root())
     assert not failures, "\n".join(failures)
 
 
@@ -199,16 +173,7 @@ def test_only_known_programs_change_the_import_path():
 @pytest.fixture
 def script_repo(tmp_path):
     _git(tmp_path, "init", "--quiet")
-    _git(tmp_path, "config", "user.name", "Fixture")
-    _git(tmp_path, "config", "user.email", "fixture@example.test")
-    _git(tmp_path, "config", "commit.gpgsign", "false")
-    _commit(tmp_path)
     return tmp_path
-
-
-def _commit(root, message="Fixture"):
-    _git(root, "commit", "--quiet", "--allow-empty", "-m", message)
-    return _git(root, "rev-parse", "HEAD").decode().strip()
 
 
 def _write(root, name, content, *, executable=False):
@@ -223,26 +188,14 @@ def test_only_the_entry_point_is_at_the_top_level(script_repo):
     added = "scripts/new helper.py"
     _write(script_repo, ENTRY_POINT, b"")
     _git(script_repo, "add", "--all")
-    base = _commit(script_repo)
     _write(script_repo, added, b"")
     _write(script_repo, "scripts/ci/untracked.sh", b":\n" * 101)
-    assert _violations(script_repo, base) == []
+    assert _violations(script_repo) == []
 
-    # A file that the merge base already has fails too.
     _git(script_repo, "add", "--", added)
-    base = _commit(script_repo)
-    assert _violations(script_repo, base) == [
+    assert _violations(script_repo) == [
         f"{added} is a top-level file. {GUIDANCE}"
     ]
-
-
-def test_a_missing_merge_base_fails(script_repo):
-    base = _commit(script_repo)
-    _git(script_repo, "checkout", "--quiet", "--orphan", "unrelated")
-    _commit(script_repo, "Unrelated history")
-    for ref in (base, "0" * 40, "origin/main"):
-        with pytest.raises(subprocess.CalledProcessError):
-            _violations(script_repo, ref)
 
 
 @pytest.mark.parametrize(
@@ -264,45 +217,6 @@ def test_nested_shell_script_limit(
     content = b"\n".join([first_line] + [b":"] * (lines - 1))
     _write(script_repo, name, content, executable=executable)
     _git(script_repo, "add", "--", name)
-    expected = [f"{name} has {lines} lines (limit 100). {GUIDANCE}"]
-    violations = _violations(script_repo, "HEAD")
+    expected = [f"{name} has {lines} lines. {GUIDANCE}"]
+    violations = _violations(script_repo)
     assert violations == (expected if rejected else [])
-
-
-def test_a_long_shell_script_can_only_shrink(script_repo):
-    name = "scripts/ci/legacy.sh"
-    other = "scripts/ci/other.sh"
-    path = _write(script_repo, name, b":\n" * 102)
-    _write(script_repo, other, b":\n" * 110)
-    _git(script_repo, "add", "--all")
-    base = _commit(script_repo)
-    assert _violations(script_repo, base) == []
-
-    path.write_bytes(b":\n" * 101)
-    assert _violations(script_repo, base) == []
-
-    # A script fails when it grows, even while another one shrinks.
-    path.write_bytes(b":\n" * 103)
-    _write(script_repo, other, b":\n" * 90)
-    assert _violations(script_repo, base) == [
-        f"{name} has 103 lines (limit 102). {GUIDANCE}"
-    ]
-
-
-def test_a_shell_allowance_follows_only_a_recognized_rename(script_repo):
-    content = b"".join(b": line %d\n" % index for index in range(102))
-    _write(script_repo, "scripts/ci/old.sh", content)
-    _git(script_repo, "add", "--all")
-    base = _commit(script_repo)
-    renamed = "scripts/ci/renamed.sh"
-    _git(script_repo, "mv", "scripts/ci/old.sh", renamed)
-    _commit(script_repo)
-    assert _violations(script_repo, base) == []
-
-    # Rewritten beyond Git's similarity threshold, the file is new.
-    _write(script_repo, renamed, b"true\n" * 102)
-    _git(script_repo, "add", "--all")
-    _commit(script_repo)
-    assert _violations(script_repo, base) == [
-        f"{renamed} has 102 lines (limit 100). {GUIDANCE}"
-    ]

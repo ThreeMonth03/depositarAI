@@ -11,6 +11,7 @@ printf 'CI_SUITE suite=%s\n' "$job"
 project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd "$project_dir"
 source scripts/ci/web/web-browser.sh
+source scripts/ci/web/web-build.sh
 source scripts/ci/web/web-sessions.sh
 ci_name="depositar-web-ci-$SRANDOM" # Containers can repeat a process ID.
 browser_fixture_started=0
@@ -60,41 +61,8 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-build_images() {
-  begin_phase python-images
-  IMAGE_TAG=ci python3 -B scripts/ci/images/registry.py bake api-tests --load
-  IMAGE_TAG=ci python3 -B scripts/ci/images/registry.py bake conversation-api --load
-  bash scripts/ci/images/runtime-imports.sh depositar-search-conversation:ci conversation
-  begin_phase npm
-  prepare_npm
-  local gid
-  gid=$(id -g)
-  docker run --rm --pull never --user "$UID:$gid" -e npm_config_cache=/tmp/npm \
-    --mount "type=bind,src=$npm_cache_dir,dst=/tmp/npm" \
-    --mount "type=bind,src=$project_dir/web,dst=/web" --workdir /web \
-    --mount "type=bind,src=$project_dir/scripts/ci/install/install-npm.sh,dst=/install-npm.sh,readonly" \
-    "$node_image" bash /install-npm.sh /web --prefer-offline
-  begin_phase web-image
-  SOURCE_REVISION="$(git rev-parse HEAD)"
-  export SOURCE_REVISION
-  IMAGE_TAG=ci python3 -B scripts/ci/images/registry.py bake web --load
-  IMAGE_TAG=ci python3 -B scripts/ci/images/registry.py bake web-nginx --load
-  bash scripts/ci/images/runtime-imports.sh depositar-search-web:ci web
-}
-prepare_npm() {
-  node_image="mirror.gcr.io/library/$(python3 -B -m depositarai.operations.dockerfile deploy/docker/web-nginx/Dockerfile node-base)"
-  npm_cache_dir="${CI_NPM_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/depositar-ai/npm}"
-  [[ "$npm_cache_dir" == /* && "$npm_cache_dir" != *,* && \
-    "$npm_cache_dir" != *$'\n'* && "$npm_cache_dir" != *$'\r'* ]] || {
-    echo 'Error: npm cache must be an absolute path without commas or line breaks' >&2
-    exit 1
-  }
-  mkdir -p -- "$npm_cache_dir"
-  python3 -B scripts/ci/images/registry.py pull "$node_image"
-}
-
 if [[ "$job" == private-website-fixture ]]; then
-  build_images
+  build_images "$project_dir"
   exit 0
 fi
 browser_image='mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe'

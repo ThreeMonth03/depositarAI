@@ -42,7 +42,7 @@ ROLE_MODULES = {
 }
 CI_GATES = {
     "scripts/ci/images/check-api-image.sh": (('"$image"', "conversation"),),
-    "scripts/ci/web/test-search-web.sh": (
+    "scripts/ci/web/web-build.sh": (
         ("depositar-search-conversation:ci", "conversation"),
         ("depositar-search-web:ci", "web"),
     ),
@@ -404,7 +404,12 @@ class RuntimeImportGateTests(unittest.TestCase):
                     )
                     after_gate = source[source.index(command) + len(command) :]
                     if role == "web":
-                        self.assertIn("run_browser_fixture ", after_gate)
+                        job = ROOT / "scripts/ci/web/test-search-web.sh"
+                        steps = job.read_text()
+                        self.assertLess(
+                            steps.index('build_images "'),
+                            steps.index('run_browser_fixture "'),
+                        )
                         browser = ROOT / "scripts/ci/web/web-browser.sh"
                         self.assertIn(
                             "dst=/app/depositarai,readonly",
