@@ -97,6 +97,10 @@ already. The first line is a full sentence that says what the function does. Aft
 blank line comes what a caller must know: units, errors, side effects, or the shape of the
 data. To describe single parameters, use `:param name:`, `:return:` and `:rtype:`.
 
+Code that supports an old format or an old name for a while says when it can go:
+`# Remove after 2027-01-31: open pages still use the old name.` Delete it with its tests on
+the first change after that date.
+
 Keep the reason for a security check next to the check. Before two callers share one
 check, make sure that both trust the same input. The shared check must still refuse
 everything that each of them refused before, with the same kind of error. What a caller does
