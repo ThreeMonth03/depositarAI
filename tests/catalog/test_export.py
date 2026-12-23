@@ -1,0 +1,328 @@
+"""Check the command that writes the catalog into one SQLite file."""
+
+import contextlib
+import gzip
+import json
+import re
+import sqlite3
+
+import pytest
+
+from depositarai.catalog import export
+from depositarai.operations.shared.paths import repository_root
+
+SKILL = repository_root() / "skills/ckan-catalog/SKILL.md"
+
+
+def package(number, **fields):
+    return {
+        "id": f"id-{number:04d}",
+        "name": f"dataset-{number}",
+        "title": f"Dataset {number}",
+        "notes": "",
+        "resources": [],
+        **fields,
+    }
+
+
+def write(tmp_path, *packages, contents=()):
+    source = tmp_path / "records.jsonl.gz"
+    with gzip.open(source, "wt", encoding="utf-8") as lines:
+        lines.writelines(json.dumps(item) + "\n" for item in packages)
+    output = tmp_path / "catalog.sqlite"
+    export.export(
+        export.read_records(source),
+        output,
+        "https://ckan.example.test/",
+        contents,
+    )
+    return output
+
+
+def rows(path, query):
+    with contextlib.closing(sqlite3.connect(path)) as database:
+        return database.execute(query).fetchall()
+
+
+def test_private_and_deleted_datasets_stay_out(tmp_path):
+    output = write(
+        tmp_path,
+        package(1),
+        package(2, private=True),
+        package(3, state="deleted"),
+        package(4, private=None),
+        package(5, state=None),
+    )
+
+    assert rows(output, "SELECT name FROM datasets") == [("dataset-1",)]
+    assert rows(output, "SELECT value FROM site WHERE key = 'datasets'") == [
+        (1,)
+    ]
+
+
+def test_only_active_files_and_their_contents_are_written(tmp_path):
+    states = {"a": {"state": "active"}, "b": {}, "c": {"state": "deleted"}}
+    states["d"] = {"state": None}
+    output = write(
+        tmp_path,
+        package(1, resources=[{"id": k, **v} for k, v in states.items()]),
+        contents=saved_contents(
+            tmp_path,
+            *(("id-0001", key, "PDF", [], f"Text {key}") for key in states),
+        ),
+    )
+
+    assert rows(output, "SELECT id FROM files") == [("a",), ("b",)]
+    assert rows(output, "SELECT text FROM file_contents") == [
+        ("Text a",),
+        ("Text b",),
+    ]
+
+
+ODD_VALUES = [None, {"en": "Water"}, ["x"], 7, 10**30, True, "\ud800"]
+
+
+@pytest.mark.parametrize("value", ODD_VALUES, ids=repr)
+def test_no_shape_of_a_field_stops_the_file(tmp_path, value):
+    fields = [
+        *("name", "title", "notes", "organization", "author", "license_id"),
+        *("start_time", "metadata_created", "tags", "extras", "resources"),
+    ]
+    file_fields = ["name", "description", "url", "format", "size"]
+    output = write(
+        tmp_path,
+        *(package(n, **{field: value}) for n, field in enumerate(fields)),
+        package(98, extras=[{"key": value, "value": value}]),
+        package(
+            99, resources=[{"id": "f", **dict.fromkeys(file_fields, value)}]
+        ),
+    )
+
+    [(count,)] = rows(output, "SELECT count(*) FROM datasets")
+    assert count == len(fields) + 2
+
+
+def test_a_text_that_is_no_string_is_written_as_json(tmp_path):
+    title = {"key": "title", "value": "From an extra"}
+    output = write(
+        tmp_path, package(1, notes={"zh": "水"}, title=None, extras=[title])
+    )
+
+    assert rows(output, "SELECT title, description FROM datasets") == [
+        ("From an extra", '{"zh": "水"}')
+    ]
+
+
+def test_every_query_of_the_skill_works(tmp_path):
+    output = write(
+        tmp_path,
+        package(
+            1,
+            title="地下水 wells",
+            start_time="2021",
+            organization={"title": "Water Office"},
+            resources=[
+                {"id": "a", "format": "CSV"},
+                {"id": "b", "format": "PDF"},
+            ],
+        ),
+        contents=saved_contents(
+            tmp_path, ("id-0001", "b", "PDF", [], "量測水溫 every hour")
+        ),
+    )
+    text = SKILL.read_text(encoding="utf-8")
+    queries = re.findall(r"```sql\n(.*?)```|`(SELECT [^`]*)`", text, re.S)
+
+    found = [rows(output, block or inline) for block, inline in queries]
+    assert len(found) == text.count("SELECT") == 6
+    assert all(found)
+    assert found[-1][0][-1] == "量測水溫 every hour"
+
+
+def test_a_failed_export_keeps_the_older_file(tmp_path):
+    older = tmp_path / "catalog.sqlite"
+    older.write_text("older file")
+    with pytest.raises(sqlite3.IntegrityError):
+        write(tmp_path, package(1), package(1))
+
+    assert older.read_text() == "older file"
+    assert not (tmp_path / "catalog.sqlite.part").exists()
+
+
+def test_contact_persons_and_addresses_stay_out(tmp_path):
+    address = "somebody@example.test"
+    output = write(
+        tmp_path,
+        package(
+            1,
+            author="Water Office",
+            contact_person="Some Body",
+            maintainer="Some Body",
+            author_email=address,
+            notes=f"Write to {address}, or to\uff1a{address}\u3002",
+            extras=[{"key": "contact_name", "value": "Some Body"}],
+            resources=[{"id": "f", "description": f"By {address}"}],
+        ),
+    )
+
+    content = output.read_bytes()
+    assert address.encode() not in content
+    assert b"Some Body" not in content
+    [(author, notes)] = rows(
+        output, "SELECT author, description FROM datasets"
+    )
+    assert author == "Water Office"
+    assert notes.count("[e-mail removed]") == 2
+
+
+@pytest.mark.parametrize(
+    "number",
+    [
+        "0912-345-678",
+        "0912345678",
+        "(02)2345-6789",
+        "02-23456789",
+        "+886-2-2345-6789",
+        "聯絡人:0912345678",
+        "電話：2345678",
+        "Tel: 02 2345 6789",
+    ],
+)
+def test_phone_numbers_are_replaced(number):
+    text = export.public_value(f"Ask {number}, or write")
+
+    assert "[phone number removed], or write" in text
+    assert "345" not in text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "環署綜字第 0910020491 號",
+        "0960-1127",
+        "2021-03-04T05:06:07.123456",
+        "+121.5654321, 25.0329694",
+        "https://ckan.example.test/files/0912345678.csv",
+        "https://ckan.example.test/report#0912345678",
+        "10.1234/report:0912345678",
+        "4f0c0a5e-0912-4345-8678-020912345678",
+        "0912345678901",
+    ],
+)
+def test_other_numbers_stay(text):
+    assert export.public_value(text) == text
+
+
+def saved_contents(tmp_path, *files):
+    """Write summaries as a catalog bundle keeps them."""
+    path = tmp_path / "contents.jsonl.gz"
+    with gzip.open(path, "wt", encoding="utf-8") as lines:
+        for dataset, file, kind, columns, text in files:
+            context = {"resource_id": file, "format": kind, "columns": columns}
+            item = {"context": context, "index_text": text}
+            row = {"dataset_id": dataset, "resources": [item]}
+            lines.write(json.dumps(row) + "\n")
+    return export.read_contents(path)
+
+
+def test_contents_stand_beside_the_file_they_come_from(tmp_path):
+    output = write(
+        tmp_path,
+        package(
+            1,
+            resources=[
+                {"id": "a", "name": "Stations"},
+                {"id": "b", "name": "Report"},
+                {"id": "c", "name": "Not read"},
+            ],
+        ),
+        contents=saved_contents(
+            tmp_path,
+            ("ID-0001", "A", "CSV", ["Site", "水溫"], "Site 水溫"),
+            ("id-0001", "b", "PDF", [], "Depth 10 cm. Tel: 02-2345-6789"),
+        ),
+    )
+
+    assert rows(output, "SELECT * FROM file_contents ORDER BY file_id") == [
+        ("id-0001", "a", "Stations", "CSV", '["Site", "水溫"]', None),
+        (
+            "id-0001",
+            "b",
+            "Report",
+            "PDF",
+            None,
+            "Depth 10 cm. Tel [phone number removed]",
+        ),
+    ]
+
+
+def test_what_the_site_withdraws_is_gone_from_the_next_file(tmp_path):
+    files = [{"id": "kept"}, {"id": "gone"}]
+    contents = [
+        ("id-0001", "kept", "PDF", [], "Kept text"),
+        ("id-0001", "gone", "PDF", [], "Withdrawn file"),
+        ("id-0002", "other", "PDF", [], "Withdrawn dataset"),
+    ]
+    before = write(
+        tmp_path,
+        package(1, resources=files),
+        package(2, resources=[{"id": "other"}]),
+        contents=saved_contents(tmp_path, *contents),
+    )
+    assert len(rows(before, "SELECT * FROM file_contents")) == 3
+
+    after = write(
+        tmp_path,
+        package(1, resources=files[:1]),
+        contents=saved_contents(tmp_path, *contents),
+    )
+
+    assert rows(after, "SELECT text FROM file_contents") == [("Kept text",)]
+    assert b"Withdrawn" not in after.read_bytes()
+    assert b"dataset-2" not in after.read_bytes()
+
+
+def test_fields_of_another_site_stay_beside_the_clean_columns(tmp_path):
+    output = write(
+        tmp_path,
+        package(
+            1,
+            start_time="2015-03",
+            end_time="0280",
+            update_cycle="monthly",
+            extras=[{"key": "river name", "value": "Tamsui"}],
+            tags=[{"name": "water", "display_name": "Water"}],
+            language=["zho"],
+            resources=[
+                {"id": "a", "format": "geotif", "size": 7},
+                {"id": "b"},
+            ],
+        ),
+        package(2),
+    )
+
+    assert rows(
+        output,
+        "SELECT start, start_year, end_year,"
+        " json_extract(raw, '$.update_cycle'),"
+        " json_extract(raw, '$.\"river name\"'), link FROM datasets LIMIT 1",
+    ) == [
+        (
+            "2015-03",
+            2015,
+            280,
+            "monthly",
+            "Tamsui",
+            "https://ckan.example.test/dataset/dataset-1",
+        )
+    ]
+    assert rows(output, "SELECT id, format, size FROM files") == [
+        ("a", "geotif", 7),
+        ("b", None, None),
+    ]
+    assert rows(output, "SELECT kind, value FROM labels ORDER BY 1") == [
+        ("language", "zho"),
+        ("tags", "Water"),
+    ]
+    use = dict(rows(output, "SELECT * FROM field_use"))
+    assert (use["river name"], use["title"]) == (1, 2)
