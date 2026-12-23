@@ -15,6 +15,8 @@ from ..public_replies import MESSAGES
 from ..turn_replies import TurnResponse
 from ..wire_types import TurnRequest
 
+FIRST_PAGE_CARDS = 10
+
 
 async def finish_reply(turn: TurnContext, reply: TurnResponse) -> TurnResponse:
     if isinstance(turn.request, TurnRequest):
@@ -110,12 +112,15 @@ async def _ordered(turn, reply):
 
 
 def _comparison_visible_count(query, search):
-    """Count the cards to show so that each compared name has one."""
+    """Count the cards to show so that each compared name has one.
+
+    Only the first page counts, so "Load more" opens no further cards.
+    """
     entities = cues.comparison_entities(query)
     if not entities or search.relevant_count is None:
         return None
     matched = set()
-    for index, card in enumerate(search.cards, 1):
+    for index, card in enumerate(search.cards[:FIRST_PAGE_CARDS], 1):
         matched.update(
             cues.matched_comparison_entities(
                 entities, card.title, allow_short_names=True

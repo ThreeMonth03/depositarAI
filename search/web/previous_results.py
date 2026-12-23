@@ -43,12 +43,18 @@ def restore_previous_results(session, raw):
 
 def encode_previous_results(session):
     if session.previous_dataset_ids:
-        return PreviousResults(
-            version=session.version,
-            successful=session.has_previous_results,
-            dataset_ids=session.previous_dataset_ids,
-            focused_dataset_id=session.focused_dataset_id,
-            record_question=session.record_question,
-            message=session.message,
-        ).model_dump_json()
-    return str(session.version) if session.has_previous_results else ""
+        return (
+            PreviousResults(
+                version=session.version,
+                successful=session.has_previous_results,
+                dataset_ids=session.previous_dataset_ids,
+                focused_dataset_id=session.focused_dataset_id,
+                record_question=session.record_question,
+                message=session.message,
+            )
+            .model_dump_json()
+            .encode()
+        )
+    return (
+        str(session.version).encode() if session.has_previous_results else b""
+    )

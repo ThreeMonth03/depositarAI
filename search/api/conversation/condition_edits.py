@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal
 from pydantic import Field, field_validator, model_validator
 
 from search.catalog.policy import CATALOG_FIELDS
+from search.planning.contract import checked_query
 
 from ..retrieval.schemas import QueryContext, RetrievalText
 from ..shared.dates import Interval
@@ -221,6 +222,11 @@ class ConditionEditRequest(StrictModel):
     )
     context: QueryContext | None = None
     top_k: int = Field(default=5, ge=1, le=20)
+
+    @field_validator("previous_message")
+    @classmethod
+    def message_text(cls, value):
+        return checked_query(value) if value is not None else None
 
     @property
     def query(self):

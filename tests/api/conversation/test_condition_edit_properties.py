@@ -1,5 +1,6 @@
 """Generated contracts for structured edits to a committed search."""
 
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -9,7 +10,7 @@ from search.api.conversation.condition_edits import (
     ConditionEditRequest,
     removable_conditions,
 )
-from search.api.conversation.wire_types import SearchState
+from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.retrieval.schemas import ExtensionCondition, FormatCondition
 from search.api.shared.dates import Interval
 from search.catalog.spatial import areas
@@ -221,3 +222,19 @@ def test_updating_time_and_reapplying_the_saved_bound_is_an_inverse(
     )
     assert updated == state.model_copy(update={"time": expected})
     assert apply_edit(updated, {"op": "update", "value": value}) == state
+
+
+def test_the_previous_message_is_read_like_a_typed_one():
+    def more(message):
+        return ConditionEditRequest(
+            state=SearchState(topic="Nova"),
+            edit={"op": "repeat"},
+            previous_message=message,
+        )
+
+    typed = " Ｎｏｖａ  5.0,\tnot ４.２ "
+    assert more(typed).message == "Nova 5.0, not 4.2"
+    assert more(typed).message == TurnRequest(query=typed).message
+    for invalid in ("  ", "Nova\u200b"):
+        with pytest.raises(ValueError, match="query"):
+            more(invalid)

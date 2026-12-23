@@ -456,6 +456,37 @@ class ColleagueSearchTests(unittest.TestCase):
                 reply = self.turn(query, top_k=3)
                 self.assertEqual(3, reply["comparison_visible_count"])
 
+    def test_a_comparison_opens_cards_of_the_first_page_only(self):
+        topic = "東灣港區 北灣港區"
+        self.backend.plan = {**PLAN, "topic": topic}
+        for rank, expected in ((10, 10), (11, None), (20, None)):
+            with self.subTest(rank=rank):
+                self.backend.retrieval = report(topic, count=20)
+                rows = self.backend.retrieval["results"]
+                rows[0]["title"] = "東灣港區"
+                rows[rank - 1]["title"] = "北灣港區"
+                self.score([3, *range(-10, -29, -1)])
+                query = "東灣港區和北灣港區誰較深？"
+                first = self.turn(query, top_k=10)
+                reply = self.fixture.client.post(
+                    "/v1/turn",
+                    headers=self.fixture.headers,
+                    json={
+                        "edit": {"op": "repeat"},
+                        "state": first["state"],
+                        "retrieval_text": first["retrieval_text"],
+                        "previous_message": query,
+                        "top_k": 20,
+                    },
+                )
+                self.assertEqual(200, reply.status_code, reply.text)
+                longer = reply.json()
+                self.assertEqual(20, len(longer["search"]["cards"]))
+                for listed in (first, longer):
+                    self.assertEqual(
+                        expected, listed.get("comparison_visible_count")
+                    )
+
     def test_file_rows_keep_the_search_state_without_a_second_search(self):
         self.backend.plan = {**PLAN, "topic": "海流觀測"}
         first = self.turn("找海流觀測資料")

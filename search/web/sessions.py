@@ -96,11 +96,13 @@ class Session:
     expires_at_ms: int = 0
     feedback: dict[str, FeedbackAction] = field(default_factory=dict)
 
-    def previous_search(self):
+    def previous_search(self, edit):
         """Return the texts that an edit of the results starts from."""
         return {
             "retrieval_text": self.retrieval_text,
-            "previous_message": self.message,
+            "previous_message": self.message
+            if edit["op"] == "repeat"
+            else None,
         }
 
     def clear_overview(self):
