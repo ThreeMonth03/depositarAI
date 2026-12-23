@@ -244,8 +244,9 @@ heartbeat 在 chart 之外，由各自的管理者維護。第一次建立 catal
   站台公告。以個別的 Secret 提供查詢憑證、TLS、session 和入口憑證。
   選定同一個執行 UID 與 GID，確認備妥的狀態與快取可由該身分存取。
   用 `deploy/k3s/chart/workloads.yaml` 核對檔名、物件種類與唯讀掛載。
-- 以 `depositarai.operations.deployment.k3s_assets.render` 讀取驗證過的獨立 native
-  entry profile。`public_origin` 使用 `https://depositarai.test`。須啟用 Anubis 並設定
+- 以 `depositarai.operations.deployment.public_entry.profile.load_public_entry_config`
+  讀取並驗證獨立的 native entry profile，再將結果傳入
+  `depositarai.operations.deployment.k3s_assets.render`。`public_origin` 使用 `https://depositarai.test`。須啟用 Anubis 並設定
   `native_gateway_subnet`、`trusted_proxy_cidrs`，省略
   `edge_tls_subnet`。帶入叢集 IPv4 DNS Service 位址及內部 CIDR。該函式產出
   entry、gateway、sessions 三組 ConfigMap 的 data，沿用現有入口的
