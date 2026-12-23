@@ -25,6 +25,8 @@ from .planner_models import PlaceEdit, SearchAction, TurnPlan
 from .public_replies import MESSAGES
 from .turn.apply import Applied
 from .turn.mentions import Mention
+from .turn.roles import holds
+from .turn.wording import asks_for_these_only
 from .wire_types import PLACE_FIELDS, SearchState
 
 MAX_NOTICES = 4
@@ -139,10 +141,8 @@ def turn_notices(
         notices.append(clear_all_notice(previous, state))
     elif kind == "new_search":
         notices.append(_ended_notice(previous, state))
-    elif kind == "refine" and any(
-        mention.field == "time" and mention.cue != "any" for mention in kept
-    ):
-        notices.append(_opened_end_notice(previous.time, state.time))
+    elif kind == "refine":
+        notices += _lost_notices(query, previous, state, mentions, kept)
     if state.unapplied_time and state.unapplied_time != (
         previous.unapplied_time
     ):
@@ -182,12 +182,14 @@ def clear_all_notice(previous: SearchState, state: SearchState) -> str:
     return coded("conditions_cleared", "目前沒有已套用的條件。", labels=[])
 
 
-def _ended_notice(previous, state):
+def _ended_notice(previous, state, fields=tuple(dict(_CONDITION_LABELS))):
     """Name the conditions that ended, and not those that the user kept."""
     ended = {
         field: label
         for field, label in _CONDITION_LABELS
-        if getattr(previous, field) and not getattr(state, field)
+        if field in fields
+        and getattr(previous, field)
+        and not getattr(state, field)
     }
     if not ended:
         return ""
@@ -196,6 +198,49 @@ def _ended_notice(previous, state):
         f"已清除的條件：{'、'.join(ended.values())}。",
         labels=[{"kind": "category", "value": field} for field in ended],
     )
+
+
+def _lost_notices(query, previous, state, mentions, kept):
+    """Name what a refinement ended although the message did not say so."""
+    if any(item.field == "time" and item.cue != "any" for item in kept):
+        yield _opened_end_notice(previous.time, state.time)
+    ends = [
+        item
+        for item in mentions
+        if item.cue in {"any", "exclude", "remove", "undecided"}
+    ]
+    if any(item.field == "all" for item in ends):
+        return
+    # Another period or place replaces the one in force by its name.
+    said = {item.field for item in mentions if not holds(previous, item)}
+    said.update(item.field for item in ends)
+    yield _ended_notice(previous, state, {"time", "place", "language"} - said)
+    if not asks_for_these_only(query):
+        yield _lost_files_notice(previous, state, ends)
+
+
+def _lost_files_notice(previous, state, ends):
+    """Name each file value that the search lost, apart from the given ones."""
+    lifted = {item.field for item in ends if not item.values}
+    named = {value for item in ends for value in item.values}
+    lost = [
+        value
+        for field in ("formats", "extensions")
+        if field not in lifted
+        for value in _included(previous, field)
+        if value not in named.union(_included(state, field))
+    ]
+    if not lost:
+        return ""
+    return coded(
+        "conditions_cleared",
+        f"已清除的條件：{'、'.join(lost)}。",
+        labels=list(condition_notices.omission_labels(lost)),
+    )
+
+
+def _included(state, field):
+    return getattr(getattr(state, field), "include", ())
 
 
 def _opened_end_notice(previous, period):
