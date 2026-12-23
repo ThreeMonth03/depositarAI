@@ -8,7 +8,7 @@ updates:
       # Match the Node runtime major. Update the declarations with the runtime.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
-      # ESLint's parser requires TypeScript below 6.1. Review by 2027-01-15 (#952).
+      # ESLint's parser requires TypeScript below 6.1. Review by 2027-01-22 (#952).
       - dependency-name: typescript
         versions: [">=6.1.0"]
     schedule:
