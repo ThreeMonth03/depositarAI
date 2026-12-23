@@ -1,5 +1,6 @@
 """Select the summary's datasets and project their catalog records."""
 
+from search.catalog.formats import canonical_format
 from search.eligibility import EligibilityError
 
 from ...shared.catalog import withdrawals
@@ -9,7 +10,7 @@ from .publisher_text import (
     without_contacts,
 )
 
-MAX_FILE_YEARS = 12
+MAX_TITLE_CHARS = 500
 
 
 def require_eligible(dataset_ids, settings):
@@ -41,15 +42,12 @@ def dataset_input(number, document, conditions):
     temporal = conditions["temporal"]
     return {
         "number": number,
-        "title": without_contacts(document["title"]),
+        "title": without_contacts(document["title"][:MAX_TITLE_CHARS]),
         "organization": clean_publisher_label(document["organization_title"]),
         "description": clean_publisher_text(document["notes"], 600),
         "coverage": {"start": temporal["start"], "end": temporal["end"]},
-        "file_years": list(conditions["file_years"])[:MAX_FILE_YEARS],
-        "formats": [
-            clean_publisher_label(label)
-            for label in document["resource_formats"][:12]
-        ],
+        "file_years": sorted(conditions["file_years"]),
+        "formats": _formats(document["resource_formats"]),
         "tags": [clean_publisher_label(tag) for tag in document["tags"][:12]],
         "resources": [
             {
@@ -64,3 +62,10 @@ def dataset_input(number, document, conditions):
             for resource in document["resource_context"][:3]
         ],
     }
+
+
+def _formats(labels):
+    """Return all known formats and the first of the other labels."""
+    known = dict.fromkeys(filter(None, map(canonical_format, labels)))
+    others = [label for label in labels if not canonical_format(label)]
+    return [*known, *map(clean_publisher_label, others[:12])]

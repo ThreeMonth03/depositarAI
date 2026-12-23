@@ -1,8 +1,9 @@
 """Write each summary sentence from catalog facts and the model's words.
 
 The model explains what a dataset holds. The code writes the title, period
-and formats from the catalog, so only the explanation needs a check: its
-source, language, contact details, markup, and its numbers and names.
+and formats from the catalog, so only the explanation needs a check: it is
+one sentence about its own record, in the right language, without contact
+details or markup, and the record has its numbers and names.
 """
 
 import calendar
@@ -11,9 +12,6 @@ import logging
 import re
 import unicodedata
 from collections import Counter
-from typing import Any, Literal
-
-from pydantic import BaseModel, ValidationError
 
 from search.catalog.formats import canonical_format
 
@@ -51,18 +49,20 @@ _NUMBER = re.compile(
     r"[〇零一二三四五六七八九十廿卅百千萬兩]+",
     re.IGNORECASE,
 )
-# A comma or semicolon, but not the comma in 1,250.
-_CLAUSE_END = re.compile(r"(?<!\d)[,，;；]|[,，;；](?!\d)|$")
+# A dot in a number or name, or after an initial, does not end a sentence.
+_SENTENCE_END = re.compile(r"[。!！?？;；]|(?<!\b[A-Z])\.(?![.A-Za-z0-9])")
+# A comma, but not the comma in 1,250.
+_CLAUSE_END = re.compile(r"(?<!\d)[,，]|[,，](?!\d)|$")
 # Where a phrase of an English clause starts.
 _PHRASE = re.compile(
-    r"(?:[,;]\s[a-z]+)?\s(?:across|along|around|at|by|for|from|in|near|of|on"
-    r"|to|with)\s|[,;(](?!\d)"
+    r"(?:,\s[a-z]+)?\s(?:across|along|around|at|by|for|from|in|near|of|on"
+    r"|to|with)\s|[,(](?!\d)"
 )
 # An opening bracket without its end reads like a mistake.
-_OPEN_BRACKET = re.compile(r"\s*(?<=.)[(（][^)）]*$")
+_OPEN_BRACKET = re.compile(r"(?<=.)[(（][^)）]*$")
 _YEAR = re.compile(r"(?<!\d)(?:1[5-9]|20)\d\d(?!\d)")
 _MARKUP = re.compile(
-    r"[<>`|#*@\[\]{}\\?]|\.\.|://|(?<![a-z0-9])[a-z0-9-]{2,}\.[a-z]{2,}",
+    r"[<>`|#*@\[\]{}\\]|\.\.|://|(?<![a-z0-9])[a-z0-9-]{2,}\.[a-z]{2,}",
     re.IGNORECASE | re.ASCII,
 )
 # Controls, bidirectional overrides, private use and unassigned characters.
@@ -72,16 +72,8 @@ _LATIN = re.compile(r"[A-Za-z\u00c0-\u024f\u1e00-\u1eff]+")
 _LONG_LATIN_WORD = re.compile(r"[^\W\d_]{4,}")
 # Inside a title, marks that look like the quotes around it.
 _TITLE_QUOTES = str.maketrans(
-    '“”„‟"＂″〝〞〟❝❞〈〉\u2329\u232a⟨⟩❬❭', "‘’‘‘''’‘’’‘’「」「」「」「」"
+    '“”„‟"〝〞〟❝❞〈〉⟨⟩❬❭', "‘’‘‘'‘’’‘’「」「」「」"
 )
-
-
-class _Draft(BaseModel, strict=True):
-    """One entry of the model's reply. Its source is checked separately."""
-
-    source: Any = None
-    contains: str
-    match: Literal["yes", "partly", "no"]
 
 
 def absent_words(request, dataset):
@@ -133,13 +125,13 @@ def checked_sentences(
     """
     checked = []
     used = set()
-    for draft in drafts:
-        reason = _entry_rejection(draft, len(datasets), used)
-        if reason is None:
-            used.add(draft["source"])
-            record = datasets[draft["source"] - 1]
-            text, reason = _checked(draft, record, request, english)
-            draft = draft | {"contains": text}
+    for draft in map(_entry, drafts):
+        source, reason = draft["source"], "invalid_sources"
+        if source in range(1, len(datasets) + 1) and source not in used:
+            used.add(source)
+            draft["contains"], reason = _checked(
+                draft["contains"], source, datasets, request, english
+            )
         checked.append((draft, reason))
     shown, closest = _select(checked, confirmed_sources)
     _record_verdicts(checked, shown)
@@ -163,59 +155,92 @@ def _select(checked, confirmed_sources):
 
     A draft with a reason has no text to show. Its dataset is only named.
     """
-    confirmed = confirmed_sources or ()
+
+    def is_confirmed(item):
+        return confirmed_sources is None or (
+            item[0]["source"] in confirmed_sources
+        )
 
     def rank(item):
         source, match = item[0]["source"], item[0]["match"]
         # The reranker decides between datasets with the same verdict.
-        return source not in confirmed, match == "no", match != "yes", source
+        return not is_confirmed(item), match != "yes", source
 
-    def matches(item):
-        return item[0]["match"] != "no" or (item[1] and not rank(item)[0])
-
-    invalid = ("invalid_sentence", "invalid_sources")
-    ranked = sorted((x for x in checked if x[1] not in invalid), key=rank)
-    closest = [x for x in ranked if not matches(x) and not x[1]][:1]
-    for shown in (list(filter(matches, ranked)), closest):
-        if shown and (confirmed_sources is None or not rank(shown[0])[0]):
+    listed = (x for x in checked if x[1] != "invalid_sources")
+    ranked = sorted(listed, key=rank)
+    matches = [x for x in ranked if x[0]["match"] != "no"]
+    closest = [x for x in ranked if x[0]["match"] == "no"][:1]
+    for shown in (matches, closest):
+        if shown and is_confirmed(shown[0]):
             return shown[:MAX_SENTENCES], shown is closest
     return [], False
 
 
-def _entry_rejection(draft, count, used):
-    try:
-        source = _Draft.model_validate(draft).source
-    except ValidationError:
-        return "invalid_sentence"
-    if type(source) is int and 1 <= source <= count and source not in used:
-        return None
-    return "invalid_sources"
+def _entry(draft):
+    """Read one entry of the reply. A missing text costs only the text."""
+    draft = draft if type(draft) is dict else {}
+    source, text = draft.get("source"), draft.get("contains")
+    match = draft.get("match")
+    return {
+        "source": source if type(source) is int else None,
+        "contains": text if type(text) is str else "",
+        "match": match if match in ("yes", "partly") else "no",
+    }
 
 
-def _checked(draft, record, request, english):
+def _checked(text, source, datasets, request, english):
     """Return the part of an explanation to show, and why there is none."""
+    record = datasets[source - 1]
     fields = _fields(record)
     if english and not (
         EXPLAINS_CHINESE_RECORDS_IN_ENGLISH or _is_english(" ".join(fields))
     ):
         return "", "wrong_language"
-    whole = _normal(draft["contains"])
-    text = _supported_part(draft["contains"], fields, request, english)
+    text = _first_sentence(text)
+    # The length comes first: the other checks are slow on a long text.
     if (
-        not 1 <= len(text) <= MAX_EXPLANATION_CHARS
-        or any(unicodedata.category(char) in _HIDDEN for char in whole)
-        or _MARKUP.search(whole)
-        or has_contact(whole)
-        or _is_dictated(text, " ".join(fields))
+        len(text) > MAX_EXPLANATION_CHARS
+        or any(unicodedata.category(char) in _HIDDEN for char in text)
+        or _MARKUP.search(text)
+        or has_contact(text)
+        or _names_another(text, record, datasets)
     ):
-        return text, "invalid_text"
+        return "", "invalid_text"
+    text = _supported_part(text, fields, _normal(request), english)
+    if not text or _is_dictated(text, " ".join(fields)):
+        return "", "invalid_text"
     in_language = _is_english(text) if english else _HAN.search(text)
     return text, None if in_language else "wrong_language"
 
 
+def _first_sentence(text):
+    """Return the first sentence of a text, in one form of characters."""
+    # Chinese punctuation keeps its width.
+    text = re.sub(r"[^，：（）]+", lambda part: _normal(part[0]), text)
+    line = next(iter(text.strip().splitlines()), "")
+    return " ".join(_SENTENCE_END.split(line, maxsplit=1)[0].split())
+
+
+def _names_another(text, record, datasets):
+    """Whether a text has the title of another listed dataset."""
+    text, own = _letters(text), _letters(record["title"])
+    # The record's own title can have the other one in it.
+    rest = text.replace(own, " ") if own else text
+    titles = (_letters(_short_title(other["title"])) for other in datasets)
+    # Ten letters or four Chinese characters. "Map" is an ordinary word.
+    return any(
+        len(title.encode()) >= 10 and title in (rest if title in own else text)
+        for title in titles
+    )
+
+
+def _letters(text):
+    return re.sub(r"[\W_]+", "", _normal(text).casefold())
+
+
 def _is_dictated(text, record):
     """Whether the record puts this text in quotes or after a colon."""
-    text = re.escape(_normal(text).strip(" .。"))
+    text = re.escape(_normal(text))
     return re.search(rf"[:「『\"“‘']\s*{text}", record, re.IGNORECASE)
 
 
@@ -242,7 +267,7 @@ def _supported_part(text, fields, request, english):
     details = _details(record)
     start = 0
     for end in _CLAUSE_END.finditer(text):
-        part = _normal(text[: end.start()])
+        part = text[: end.start()]
         if not (
             _details(part) <= details
             and all(name in record for name in _other_names(part, english))
@@ -311,8 +336,7 @@ def _record_verdicts(checked, shown):
     if (trace := current_trace.get()) is not None:
         trace.overview_input(checked)
         for draft, verdict in verdicts:
-            source = draft.get("source") if type(draft) is dict else None
-            trace.overview_candidate([source], verdict)
+            trace.overview_candidate([draft["source"]], verdict)
     removed = Counter(verdict for _, verdict in verdicts)
     del removed["kept"], removed["metadata_fallback"]
     event = {
@@ -346,10 +370,13 @@ def _with_title(title, text, closest, english):
     if english:
         name = f"“{title}”" if title else "this dataset"
         if closest:
-            return f"The closest match is {name}, which {text}"
+            which = f", which {text}" if text else ""
+            return f"The closest match is {name}{which}"
         return f"{name[0].upper()}{name[1:]} {text}".rstrip()
     name = f"〈{title}〉" if title else "這個資料集"
-    return f"最接近的是{name}，{text}" if closest else name + text
+    if closest:
+        return f"最接近的是{name}" + (f"，{text}" if text else "")
+    return name + text
 
 
 def _tail(facts, english):
@@ -359,8 +386,7 @@ def _tail(facts, english):
 
 
 def _explanation(text, title, english):
-    text = " ".join(text.replace("\u2011", "-").split())
-    text = _OPEN_BRACKET.sub("", text).rstrip(" .。,，;；")
+    text = _OPEN_BRACKET.sub("", text).rstrip(" ,，")
     if title and text.casefold().startswith(title.casefold() + " "):
         text = text[len(title) + 1 :]
     if english:
@@ -405,6 +431,8 @@ def _facts(dataset, request, english):
     if start or end:
         facts.append(_period(start, end, english))
     if years := _other_file_years(dataset, start, end, request):
+        if len(years) > 3:
+            years = [f"{years[0]} {'to' if english else '至'} {years[-1]}"]
         listed = separator.join(years)
         facts.append(
             f"file names say {listed}" if english else f"檔名標示 {listed} 年"
@@ -444,6 +472,9 @@ def _period(start, end, english):
         and (first[1], last[1]) != (1, 12)
     ):
         return _months(first, last, english)
+    if first != last and first[0] == last[0] and None in first + last:
+        ends = _moment(first, english), _moment(last, english)
+        return (" to " if english else "至 ").join(ends)
     years = "–".join(dict.fromkeys((str(first[0]), str(last[0]))))
     return years if english else f"{years} 年"
 

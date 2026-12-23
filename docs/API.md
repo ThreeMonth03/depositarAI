@@ -725,8 +725,9 @@ available and falls back to `query`.
   of the dataset. If the input is longer than 32 KiB, its longest texts are
   shortened until it fits.
 - The API writes everything else from the catalog record: the title, the
-  recorded period, years in file names when the period lacks them, and up to
-  three known formats, the requested ones first. A sentence reads
+  recorded period, years in file names when the period lacks them (more than
+  three as the first and the last), and up to three known formats, the
+  requested ones first. A sentence reads
   “〈title〉explanation（period，format）。” in Traditional Chinese and `“title”
   explanation (period, format).` in English. Titles longer than about 80
   columns are shortened. Quotation marks in a title are changed so that it
@@ -734,11 +735,15 @@ available and falls back to `query`.
   by “this dataset”. An invalid period is left out. If a sentence is longer
   than the limit of 400 characters, formats and file-name years are left out
   first.
+- An explanation is one sentence. What follows the first sentence end or line
+  break is left out.
 - An explanation is shown when it describes one of the listed datasets that
   no earlier entry describes; has at most 200 characters; has no contact
-  detail, link, domain, markup or hidden character; and is written in the
-  output language. It may repeat the record, but not a text that the record
-  puts in quotation marks or after a colon: a publisher could dictate it.
+  detail, link, domain, markup or hidden character; does not have the title
+  of another listed dataset, unless that title is shorter than ten letters or
+  four Chinese characters; and is written in the output language. It may
+  repeat the record, but not a text that the record puts in quotation marks
+  or after a colon: a publisher could dictate it.
 - An explanation ends before the first clause with a detail that the record
   lacks: a number, a file format, or a name in another script. Up to twenty,
   numbers in words equal digits: “three ferns” is in “三種蕨類”.
@@ -747,9 +752,10 @@ available and falls back to `query`.
   Beishi River basin”. The model often misspells or mistranslates Chinese
   names, so a place is named only as the publisher or the person wrote it.
   If fewer than three words are left, the explanation is not shown.
-- An entry that matches fully or partly is never left out because of its
-  explanation. Without one, the sentence is the title with its facts:
-  “〈title〉（period，format）。”
+- A listed dataset is never left out because its explanation is missing or
+  not shown. Without one, the sentence is the title with its facts:
+  “〈title〉（period，format）。” An entry without a valid verdict counts as
+  another subject.
 - These checks cannot tell whether a true number or name describes the right
   thing, and they do not compare the meaning of the explanation with the
   record.
@@ -794,9 +800,8 @@ kubectl --namespace "$SITE_NAMESPACE" logs "deployment/$api_deployment" \
 | --- | --- |
 | `sentence_limit` | More than three entries match. |
 | `no_match` | The dataset has another subject. |
-| `invalid_sentence` | The entry has a missing or unknown value. |
-| `invalid_sources` | The dataset is not in the list or is already described. |
-| `invalid_text` | The text is too long, has a contact detail, link, markup or hidden character, or no clause is left after the checks for numbers, names and formats. |
+| `invalid_sources` | The dataset is missing, not in the list or already described. |
+| `invalid_text` | The text is missing or too long, has a contact detail, link, markup, hidden character or the title of another listed dataset, or no clause is left after the checks for numbers, names and formats. |
 | `wrong_language` | The text is not in the output language. |
 
 [Voluntary search captures](development/SEARCH_TRACES.md) keep the reason for
@@ -804,7 +809,8 @@ each entry and the final citations. There, `no_confirmed_source` marks
 entries that were dropped because no shown dataset met all conditions, or
 because a dataset was withdrawn before the reply. `metadata_fallback` marks a
 dataset that is named without an explanation.
-Captures from earlier releases can have further `unsupported_*` codes.
+Captures from earlier releases can also have the codes `invalid_sentence` and
+`unsupported_*`.
 
 ## Rendering and data permissions
 

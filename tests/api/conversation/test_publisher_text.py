@@ -361,6 +361,15 @@ class PublisherTextTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(expected, clean_publisher_label(text))
 
+    def test_only_the_start_of_a_long_text_is_read(self):
+        # The filters need seconds for 32 KiB of these marks.
+        for clean in (clean_publisher_text, clean_publisher_label):
+            with self.subTest(clean=clean.__name__):
+                self.assertEqual("!" * 4_000, clean("!" * 32_768, None))
+        self.assertEqual("水" * 500, clean_publisher_label("水" * 32_768))
+        title = published("水" * 32_768, "")["title"]
+        self.assertEqual("水" * 500, title)
+
     def test_long_space_runs_after_a_notice_label_finish(self):
         for label in ("公告：", "Notice:"):
             with self.subTest(label=label):
