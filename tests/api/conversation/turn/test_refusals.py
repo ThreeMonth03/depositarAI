@@ -130,6 +130,8 @@ def test_a_refused_value_can_only_be_excluded(value, subject, state):
         ("別墅分布 CSV", [True]),
         ("why don't you give me PDF", [True]),
         ("not just PDF", [True]),
+        ("別把 PDF 改成 CSV", [True, True]),
+        ("don't change to PDF", [False]),
     ],
 )
 def test_a_refusal_of_something_else_leaves_the_value(query, wanted):
@@ -178,6 +180,17 @@ def test_an_uncertain_refusal_needs_the_planner_to_agree(query, state):
         assert "PDF" in notices, role
 
 
+IN_FORCE = SearchState.model_validate(
+    {
+        "topic": "沙丘",
+        "time": {"start": "2019", "end": "2019"},
+        "formats": {"include": ["PDF"]},
+        "extensions": {"include": ["zip"]},
+        "place": f"county:{63000}",
+    }
+)
+
+
 @pytest.mark.parametrize(
     "query",
     [
@@ -188,10 +201,71 @@ def test_an_uncertain_refusal_needs_the_planner_to_agree(query, state):
         "I don't want anything except PDF",
         "skip everything except PDF",
         "nothing but PDF",
+        "其他的不要，PDF 除外",
+        "不是 PDF 的都不要",
+        "不是 PDF 的我一概不看",
+        "非 PDF 不要",
+        "沒有 PDF 的就不用了",
+        "把不是 PDF 的刪掉",
+        "如果不是 PDF，就不要",
+        "nothing that isn't in PDF: tide levels",
+        "drop everything that's not a PDF",
+        "don't give me non-PDF files",
+        "all but PDF can be left out",
+        "skip it unless it's PDF",
     ],
 )
-def test_two_negations_can_ask_for_the_value(query):
-    assert outcome(query, "PDF", "include") == (["PDF"], [], "")
+@pytest.mark.parametrize("state", [FIRST, FOLLOW_UP], ids=["first", "next"])
+def test_two_negations_never_reject_the_value(query, state):
+    """不是 PDF 的都不要 asks for PDF, so an answer "exclude" is no use."""
+    (roles,) = offered(query, state)
+    for role in roles & {"include", "only"}:
+        assert outcome(query, "PDF", role, state) == (["PDF"], [], "")
+    for role in roles & {"exclude", "remove", "unsure"}:
+        include, exclude, notices = outcome(query, "PDF", role, state)
+        assert (include, exclude) == ([], []), role
+        assert "PDF" in notices, role
+        assert "排除 PDF" not in notices, role
+
+
+def in_force(state):
+    """Say which conditions of IN_FORCE the search still has."""
+    return {
+        "PDF": bool(state.formats) and "PDF" in state.formats.include,
+        ".zip": bool(state.extensions) and "zip" in state.extensions.include,
+        "2019 年": state.time == IN_FORCE.time,
+        "台北": state.place == IN_FORCE.place,
+    }
+
+
+@pytest.mark.parametrize(
+    "wording",
+    [
+        "不是{}的都不要",
+        "除了{}其他都不要",
+        "nothing except {}",
+        "no need to drop {}",
+    ],
+)
+@pytest.mark.parametrize("value", ["PDF", ".zip", "2019 年", "台北"])
+def test_two_negations_keep_the_value_in_force(wording, value):
+    query = wording.format(value)
+    mentions = read_mentions(query, CLOCK)
+    for role in offered(query, IN_FORCE)[0] - {"near"}:
+        applied = apply_roles(IN_FORCE, mentions, {"1": role}, None, "refine")
+        assert in_force(applied.state)[value], role
+        if role in {"exclude", "remove", "unsure"}:
+            assert value in "".join(applied.notices), role
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["不要排除 PDF", "取消 PDF 排除", "PDF 不要排除", "don't exclude PDF"],
+)
+def test_a_refused_exclusion_is_one_refusal(query):
+    state = SearchState.model_validate({"formats": {"exclude": ["PDF"]}})
+    assert offered(query, state) == [{"unsure", "remove"}]
+    assert outcome(query, "PDF", "remove", state, "refine") == ([], [], "")
 
 
 # A is wanted and B is refused.
@@ -236,17 +310,6 @@ def test_the_refusal_of_a_period_or_place_says_nothing_of_a_format(
     assert outcome(query, text, "exclude")[:2] == ([], [])
 
 
-IN_FORCE = SearchState.model_validate(
-    {
-        "topic": "沙丘",
-        "time": {"start": "2019", "end": "2019"},
-        "formats": {"include": ["PDF"]},
-        "extensions": {"include": ["zip"]},
-        "place": f"county:{63000}",
-    }
-)
-
-
 @pytest.mark.parametrize(
     "wording",
     [
@@ -261,6 +324,11 @@ IN_FORCE = SearchState.model_validate(
         "{A} should not be removed, but also {B}",
         "add {B} without dropping {A}",
         "keep {A} and add {B}",
+        "don't drop {A} — just add {B}",
+        "don't give up on {A} – include {B} too",
+        "{A}不能少，再加{B}",
+        "{A}不要丟，{B}也加",
+        "別把{A}換掉，加{B}",
     ],
 )
 @pytest.mark.parametrize("kept", ["PDF", ".zip", "2019 年", "台北"])
@@ -273,10 +341,4 @@ def test_a_refused_removal_keeps_the_condition(wording, kept, added):
     for roles in product(*offered):
         numbers = {str(n): role for n, role in enumerate(roles, 1)}
         after = apply_roles(IN_FORCE, mentions, numbers, None, "refine").state
-        stays = {
-            "PDF": after.formats and "PDF" in after.formats.include,
-            ".zip": after.extensions and "zip" in after.extensions.include,
-            "2019 年": after.time == IN_FORCE.time,
-            "台北": after.place == IN_FORCE.place,
-        }
-        assert stays[kept], roles
+        assert in_force(after)[kept], roles

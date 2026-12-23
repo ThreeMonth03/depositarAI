@@ -206,7 +206,10 @@ def _applied(state, slots, roles, kept, *, needs_topic=False):
     }
     notices, omitted, places = (), [], []
     for key, mention in left.items():
-        excluded = "exclude" in {mention.cue, roles.get(key)}
+        excluded = mention.cue != "refused_twice" and "exclude" in {
+            mention.cue,
+            roles.get(key),
+        }
         if mention.field == "place" and len(mention.values) > 1:
             codes = [value.partition(":")[2] for value in mention.values]
             notices = (*notices, ambiguous_place_notice(mention.text, codes))
@@ -381,6 +384,12 @@ def _accepted_role(mention, role, state):
     if mention.cue == "undecided":
         # The code sees a refusal, so a request would contradict it.
         accepted &= {"exclude", "remove", "topic"}
+    if mention.cue == "refused_twice":
+        # Two refusals reject no value, but can lift an exclusion.
+        condition = getattr(state, mention.field)
+        excluded = {*getattr(condition, "exclude", ())}
+        lifts = excluded.issuperset(mention.values)
+        accepted -= {"exclude"} if lifts else {"exclude", "remove"}
     written = {"whole": "only", "added": "also"}.get(mention.cue)
     if role in {"also", "only"} and written in accepted:
         return written
@@ -568,7 +577,10 @@ def _area_key(mention, role):
         kind = "near"
     elif role == "near" and kind != "radius":
         raise ValueError("only a town or county has neighbours")
-    elif kind == "county" and mention.cue != "only":
+    elif kind == "county" and mention.cue not in {
+        "only",
+        "refused_twice",
+    }:
         # An area filters results only when the wording restricts them.
         kind = "prefer"
     area = supported_anchor(f"{kind}:{code}")

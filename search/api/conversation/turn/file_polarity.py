@@ -17,7 +17,13 @@ from ..file_grounding import (
     file_evidence_text,
     split_clauses,
 )
-from .wording import ALL_OF_IT, keeps_value, refusal
+from .wording import (
+    ALL_OF_IT,
+    count_refusals,
+    keeps_value,
+    refusal,
+    same_clause,
+)
 
 _NEGATIVE = (
     r"\b(?:except(?:\s+for)?|other\s+than|rather\s+than|minus|without|"
@@ -80,8 +86,10 @@ _LIST = re.compile(
     r"|\bas\s+well\s+as\b)\s*)(?:(?:also|any|even)\b\s*)?",
     re.I,
 )
-_CONCESSIVE = re.compile(r"^\s*(?:[以之]?外)?[，,]?\s*(?:也|[還还])要")
-_OUTSIDE = re.compile(r"\s*[以之]外")
+_CONCESSIVE = re.compile(
+    r"^\s*(?:[以之]?外)?[，,]?\s*(?:[也還还](?![不別别])|[再加])"
+)
+_OUTSIDE = re.compile(r"\s*[以之]?外")
 _NEGATION = re.compile(_NEGATIVE, re.I)
 _EXCEPTION = re.compile(r"\s*(?:except|other\s+than|rather\s+than|除了)", re.I)
 _RESTRICTION = re.compile(
@@ -106,20 +114,33 @@ _DIRECT_END = re.compile(
     re.I,
 )
 _ALL_OF_THEM = re.compile(rf"\s*我?(?:都|{ALL_OF_IT})")
+# Words that take something away, whatever the subject of the search is.
+_REJECTS = (
+    r"[勿拒刪删濾滤剔掉]|\b(?:left|out|aside|rid|against|(?:exclud|skip|omit"
+    r"|ignor|avoid|drop|remov|delet|discard|leav|hid)\w*)\b"
+)
 # Any word that could reject a value, also where no rule above reads it.
 _REFUSAL = re.compile(
-    r"[不別别勿非無无沒没毋免拒棄弃刪删濾滤剔除排略跳避掉扣少外厭厌討讨]|n[’']t\b"
+    rf"{_REJECTS}"
+    r"|[不別别非無无沒没毋免棄弃除排略跳避扣少外厭厌討讨]|n[’']t\b"
     r"|\b(?:no[nrt]?|never|none|nothing|neither|without|except|minus|\w*less"
-    r"|left|out|outside|instead|rather|but|other|apart|aside|rid|against"
-    r"|(?:exclud|skip|omit|ignor|avoid|drop|remov|delet|discard|leav|hid"
-    r"|hat|stop|dislik|unwant)\w*)\b",
+    r"|outside|instead|rather|other|apart|(?:hat|stop|dislik|unwant)\w*)\b",
     re.I,
+)
+# Words that ask for all but the value, as in 不是 PDF 的都不要.
+_OTHER_THAN = (
+    r"(?:不是|非|(?<!有)[沒没][有附]|(?:n[’']t|\b(?:not|non|without))"
+    r"(?:\W+(?:an?|as|in|the))*)\W*$"
 )
 _EXCEPT = re.compile(
-    r"除了|\b除(?!外)|[以之]外|\b(?:(?:any|every|no)thing\s+but|except(?:ing)?"
-    r"|(?:other|rather)\s+than|(?:apart|aside)\s+from|besides)\b",
+    r"除了|\b除(?!外)|[以之除]外|\b(?:except(?:ing)?|(?:other|rather)\s+than"
+    r"|(?:apart|aside)\s+from|besides|unless)\b"
+    r"|(?:thing|\b(?:all|files?|formats?|types?))\s+but\b"
+    rf"|(?:\bif\b|[若如])(?=.*{_OTHER_THAN})",
     re.I,
 )
+_COMPLEMENT = re.compile(rf"{_EXCEPT.pattern}|{_OTHER_THAN}", re.I)
+_EXCLUSION = re.compile(r"排除|exclu\w+", re.I)
 _OPTIONAL = re.compile(
     r"(?:\bwhether\s+or\s+not|\bregardless\s+of(?:\s+whether)?|"
     r"\bno\s+matter\s+(?:if|whether)|不[論论管]|無論|无论)"
@@ -199,22 +220,61 @@ def file_polarity(before, after):
 
 def overriding_cue(
     before, after, *, is_last
-) -> Literal["", "keep", "unclear_refusal"]:
+) -> Literal["", "keep", "refused_twice", "unclear_refusal"]:
     """Read two negations, which together do not reject the value.
 
-    不要拿掉 PDF keeps PDF. 除了 PDF 其他都不要 asks for PDF only, but
-    除了 PDF，舊的也不要 does not, so the planner decides.
+    不要拿掉 PDF keeps PDF. 除了 PDF 其他都不要 asks for PDF only.
     """
     if keeps_value(before, after):
         return "keep"
     if _negated_complement(before, after):
         return ""
-    before, own = _own_words(before, after)
-    around = f"{before} x {after if is_last else own}"
-    twice = _EXCEPT.search(around) and _REFUSAL.search(
-        _EXCEPT.sub(" ", around)
-    )
-    return "unclear_refusal" if twice else ""
+    before, _ = _own_words(before, after)
+    lead, tail = _LEAD.search(before), _TAIL.match(after)
+    if any(cue and cue["withdraw"] for cue in (lead, tail)):
+        # 不要排除 PDF and 取消 PDF 排除 are one refusal of an exclusion.
+        before, after = _EXCLUSION.sub("", before), _EXCLUSION.sub("", after)
+    if lead and lead["withdraw"]:
+        # 取代 rejects the value, although it is no refusal elsewhere.
+        before = _LEAD.sub(" no ", before)
+    if not is_last:
+        # In 要 CSV 不要 PDF, the refusal belongs to the next value.
+        own, *rest = DATE_CLAUSE.split(after.rstrip(" ."))
+        after = own if rest else ""
+    if refused_twice(before, after):
+        return "refused_twice"
+    # 不是 PDF 也沒關係 and 除了 PDF 其他不限 have a word that may be one.
+    rest = _all_but(before, after)
+    return "unclear_refusal" if any(map(_REFUSAL.search, rest)) else ""
+
+
+def _phrase(before, after):
+    """Return the words around a value up to the next punctuation mark."""
+    return DATE_CLAUSE.split(before)[-1], DATE_CLAUSE.split(after)[0]
+
+
+def _all_but(before, after):
+    """Return the words around 除了 PDF or 不是 PDF, or nothing."""
+    phrase = _phrase(before, after)
+    rest = tuple(_COMPLEMENT.sub(" ", side) for side in phrase)
+    return () if rest == phrase else rest
+
+
+def refused_twice(before, after):
+    """Whether two refusals stand around a value, as in 不是 PDF 的都不要.
+
+    An exception can stand in another clause: 其他的不要，PDF 除外.
+    """
+    before = re.split(r"[()（）]", before)[-1]
+    after = re.split(r"[()（）]", after, maxsplit=1)[0]
+    rest = _all_but(before, after)
+    if not rest:
+        return count_refusals(*same_clause(before, after)) > 1
+    if any(re.search(_REJECTS, side, re.I) for side in rest):
+        return True
+    if any(map(_EXCEPT.search, _phrase(before, after))):
+        rest = [_EXCEPT.sub(" ", side) for side in (before, after)]
+    return count_refusals(*rest) > 0
 
 
 def _own_words(before, after):
@@ -237,7 +297,10 @@ def nearby_refusal(before, after, *, is_last):
         ends = is_last or DATE_CLAUSE.search(after.rstrip(" ."))
         if found := refusal(before, after if ends else ""):
             return found
-    doubt = any(map(_REFUSAL.search, _own_words(before, after)))
+    doubt = any(
+        _REFUSAL.search(words) or _EXCEPT.search(words)
+        for words in _own_words(before, after)
+    )
     return "unclear_refusal" if doubt else ""
 
 

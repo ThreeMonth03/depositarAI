@@ -51,6 +51,7 @@ from .file_polarity import (
     nearby_refusal,
     optional_members,
     overriding_cue,
+    refused_twice,
     refuses_run,
     separates_values,
     suffix_operation,
@@ -106,6 +107,8 @@ Cue = Literal[
     "start",
     "end",
     "unclear_bound",
+    # Two refusals stand around a value, so neither rejects it.
+    "refused_twice",
     # A word beside a file value may reject it, but no rule reads it.
     "unclear_refusal",
     # A refusal in the clause may be about it, so the planner must agree.
@@ -591,8 +594,11 @@ _OPEN_ENDS: dict[tuple[str, Cue], Cue] = {
 
 def _kept_or(cue, before, after) -> Cue:
     """In 不要拿掉台北, the refusal is about the removal."""
-    unsettled = {"", "exclude", "undecided", "remove", "unclear_bound"}
-    return "keep" if cue in unsettled and keeps_value(before, after) else cue
+    refused = {"exclude", "undecided", "remove"}
+    if cue in {"", "unclear_bound", *refused} and keeps_value(before, after):
+        return "keep"
+    twice = cue in refused and refused_twice(before, after)
+    return "refused_twice" if twice else cue
 
 
 def _time_cue(text, item, around, guard, singles) -> Cue:

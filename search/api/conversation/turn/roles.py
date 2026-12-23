@@ -43,6 +43,10 @@ _CUE_ROLES = {
 }
 
 
+# The planner must read these words, because the code does not.
+_UNREAD = {"unclear_bound", "refused_twice", "unclear_refusal", "undecided"}
+
+
 def allowed_roles(mention: Mention, state) -> tuple[str, ...]:
     """Return the roles that neither the wording nor the search rules out.
 
@@ -54,6 +58,7 @@ def allowed_roles(mention: Mention, state) -> tuple[str, ...]:
         ruled_out |= {"from", "until"}
     if mention.field in {"formats", "extensions"} and mention.cue not in {
         "exclude",
+        "refused_twice",
         "unclear_refusal",
         "undecided",
     }:
@@ -80,7 +85,7 @@ def plain_roles(mentions, state) -> dict[str, str]:
     roles = {}
     for key, mention in numbered(mentions).items():
         offered = {*allowed_roles(mention, state)} - {"unsure", "topic"}
-        if mention.cue in {"unclear_bound", "unclear_refusal", "undecided"}:
+        if mention.cue in _UNREAD:
             offered = set()
         elif "include" in offered:
             offered = {"include"}

@@ -546,11 +546,14 @@ def is_connecting(text):
     return not _CONNECTING.sub("", text)
 
 
+_NOT = (
+    r"(?:n[’']t|\b(?:no[nt]?|nor|neither|never|nothing|none))\b"
+    r"(?!\s+(?:but|before|after|later|earlier)\b)"
+)
 # A word that turns a request around, unlike 找不到 or "not before".
 _NO = re.compile(
-    r"[不別别勿非免厭厌討讨](?![到出])|拒[絕绝]|避免|除了?|n[’']t\b|\bhate\b"
-    r"|\b(?:not?|nor|neither|never|nothing|none)\b"
-    r"(?!\s+(?:but|before|after|later|earlier)\b)",
+    r"[不別别勿非免厭厌討讨](?![到出])|拒[絕绝]|避免|除了?|\bhate\b"
+    rf"|{_NOT}",
     re.I,
 )
 ALL_OF_IT = r"一[概律]|通通|[統统]{2}|全部?|[皆均]|任何|所有"
@@ -561,18 +564,27 @@ _LEADING_REFUSAL = re.compile(
     re.I,
 )
 _FOLLOWING_REFUSAL = re.compile(
-    rf"{_RANGE_EXCLUSION_SUFFIX.pattern}|[不免別别](?![錯错])\w{{1,2}}\s*$",
+    rf"{_RANGE_EXCLUSION_SUFFIX.pattern}|[不免別别](?![錯错限拘])\w{{1,2}}\s*$",
     re.I,
 )
+_REMOVES = (
+    rf"{_CANCEL}|移掉|[丟丢棄弃]掉?|[刪删][掉除]?"
+    r"|\b(?:remov|delet|drop|discard)\w*"
+)
 # To refuse a removal or a change is to keep the value: 不要拿掉 PDF.
+# But "don't change to PDF" and 別換成 PDF refuse the value.
 _KEEPS_OR_LOSES = re.compile(
-    rf"(?P<keeps>{_KEEP}|留[著着下])|{_CANCEL}|[移丟丢]掉|[刪删][掉除]?"
-    r"|(?:[忘漏]|[改變变動动換换]{1,2})[掉了]?(?![成為为用到])"
-    r"|\b(?:remov|delet|drop|discard|los|clear|chang|touch|forget|miss"
-    r"|cancel)\w*",
+    rf"(?P<keeps>{_KEEP}|留[著着下])|{_REMOVES}"
+    r"|(?:[忘漏]|[能可][少缺]|[改變变動动換换]{1,2})[掉了]?(?![成為为用到])"
+    r"|[把將将]\s*[改換换變变]"
+    r"|\b(?:los|clear|chang|touch|forget|miss|cancel)\w*(?! to\b)"
+    r"|\bgiv\w+\s+up\b",
     re.I,
 )
 _ONLY = r"[只僅仅限]|\b(?:only|just)\b"
+_ONE_REFUSAL = re.compile(
+    rf"{_LEADING_REFUSAL.pattern}|(?<!是)不是|{_NOT}|{_REMOVES}", re.I
+)
 # Beside these words, 不 does not reject the value itself: 有沒有 PDF,
 # 其他不要, 不是只要 PDF.
 _NO_REFUSAL = re.compile(
@@ -582,7 +594,7 @@ _NO_REFUSAL = re.compile(
 )
 
 
-def _clause(before, after):
+def same_clause(before, after):
     """Return the words of the clause on both sides of a value."""
     return (
         _RANGE_CLAUSE_BREAK.split(before)[-1],
@@ -592,19 +604,29 @@ def _clause(before, after):
 
 def keeps_value(before, after):
     """Whether the message asks not to lose or change the value."""
-    before, after = _clause(before, after)
+    before, after = same_clause(before, after)
     text, at = before + after, len(before)
-    if re.search(rf"{_ONLY}|就[好行]", text, re.I):
-        return False
+    alone = bool(re.search(rf"{_ONLY}|就[好行]", text, re.I))
+    moved = re.search(r"[把將将]\s*$", before)
     for match in _KEEPS_OR_LOSES.finditer(text):
-        found = _NEGATED.search(text, 0, match.start())
+        # 不要把 PDF 換掉 refuses the change, but 不要 PDF 換別的 does not.
+        first = 0 if moved or match.start() < at else at
+        found = _NEGATED.search(text, first, match.start())
         refused = found if found and found["not"] else None
         start = (refused or match).start()
         between = text[match.end() : at] + text[at:start]
-        kept = bool(match["keeps"]) != bool(refused)
+        # 只保留 PDF ends the other formats.
+        kept = not (refused or alone) if match["keeps"] else refused
         if kept and is_connecting(between):
             return True
     return False
+
+
+def count_refusals(before, after):
+    """Count the refusals around a value: two in "no need to drop PDF"."""
+    counted = [len(_ONE_REFUSAL.findall(side)) for side in (before, after)]
+    rest = _ONE_REFUSAL.sub(" ", after)
+    return sum(counted) + bool(_FOLLOWING_REFUSAL.search(rest))
 
 
 def refusal(before, after) -> Literal["", "exclude", "undecided"]:
@@ -613,7 +635,7 @@ def refusal(before, after) -> Literal["", "exclude", "undecided"]:
     It does if only connecting words stand between, as in 不要給我 PDF or
     PDF 我不要. In 不要匯出 PDF only the planner can tell.
     """
-    before, after = _clause(before, after)
+    before, after = same_clause(before, after)
     found: Literal["", "undecided"] = ""
     for side, words, nearest in (
         (before, _LEADING_REFUSAL, -1),
