@@ -10,6 +10,7 @@ import os
 import stat
 from pathlib import Path
 
+from search.operations.shared.pinned_directories import PinnedDirectories
 from search.private_files import is_private_directory
 
 
@@ -35,30 +36,13 @@ def check_directory(path, *, private=False):
     path = Path(path)
     if not path.is_absolute() or ".." in path.parts:
         raise NamespaceError("namespace_path_invalid")
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-    parent = os.open("/", flags)
-    try:
-        info = os.fstat(parent)
+    with PinnedDirectories(NamespaceError("namespace_changed")) as folders:
+        fd = folders.fds[0]
+        info = os.fstat(fd)
         _check_directory(info)
-        for component in path.parts[1:]:
-            child = os.open(component, flags, dir_fd=parent)
-            try:
-                info = os.fstat(child)
-                _check_directory(info)
-                named = os.stat(
-                    component, dir_fd=parent, follow_symlinks=False
-                )
-                if any(
-                    getattr(info, field) != getattr(named, field)
-                    for field in ("st_dev", "st_ino", "st_uid", "st_mode")
-                ):
-                    raise NamespaceError("namespace_changed")
-            except BaseException:
-                os.close(child)
-                raise
-            os.close(parent)
-            parent = child
+        for name in path.parts[1:]:
+            fd, info = folders.open(name, fd)
+            _check_directory(info)
+            folders.verify()
         if private and not is_private_directory(info):
             raise NamespaceError("namespace_private_directory_unsafe")
-    finally:
-        os.close(parent)

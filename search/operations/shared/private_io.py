@@ -17,9 +17,12 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from search.private_files import (
+    DIRECTORY,
+    directory_identity,
     identity,
     is_private_directory,
     is_private_file,
+    open_directory_path,
     unchanged,
 )
 from search.serialization import canonical_json as canonical
@@ -184,28 +187,6 @@ def write_file(parent_fd, name, encoded, *, replace=False, max_bytes):
             pass
 
 
-def open_directory_path(path):
-    """Open an existing directory without following any path component.
-
-    The caller is responsible for any directory ownership or mode policy.
-    """
-    path = Path(path)
-    if path.anchor != "/" or ".." in path.parts:
-        raise ValueError("private_io_directory_path_unsafe")
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    fd = os.open("/", flags)
-    try:
-        for component in path.parts[1:]:
-            child = os.open(component, flags, dir_fd=fd)
-            os.close(fd)
-            fd = child
-        result, fd = fd, None
-        return result
-    finally:
-        if fd is not None:
-            os.close(fd)
-
-
 def open_directory(path, *, mode=0o700, create=False):
     """Walk using stable directory descriptors, creating at most one leaf."""
     path = Path(path)
@@ -224,11 +205,7 @@ def open_directory(path, *, mode=0o700, create=False):
                 os.fsync(parent_fd)
             except FileExistsError:
                 pass
-            fd = os.open(
-                path.name,
-                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-                dir_fd=parent_fd,
-            )
+            fd = os.open(path.name, DIRECTORY, dir_fd=parent_fd)
         finally:
             os.close(parent_fd)
     else:
@@ -248,15 +225,12 @@ def open_child_directory(parent_fd, name, *, mode=0o700, create=False):
     if create:
         os.mkdir(name, mode=mode, dir_fd=parent_fd)
         os.fsync(parent_fd)
-    fd = os.open(
-        name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd
-    )
+    fd = os.open(name, DIRECTORY, dir_fd=parent_fd)
     try:
         actual = os.fstat(fd)
         named = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
-        if not is_private_directory(actual, mode) or any(
-            getattr(actual, field) != getattr(named, field)
-            for field in ("st_dev", "st_ino", "st_uid", "st_mode")
+        if not is_private_directory(actual, mode) or (
+            directory_identity(actual) != directory_identity(named)
         ):
             raise ValueError("private_io_directory_unsafe")
         result, fd = fd, None
@@ -271,10 +245,7 @@ def verify_directory(fd, path, *, mode=0o700):
     actual, named = os.fstat(fd), Path(path).lstat()
     if not is_private_directory(actual, mode):
         raise ValueError("private_io_directory_unsafe")
-    if any(
-        getattr(actual, field) != getattr(named, field)
-        for field in ("st_dev", "st_ino", "st_uid", "st_mode")
-    ):
+    if directory_identity(actual) != directory_identity(named):
         raise ValueError("private_io_directory_changed")
 
 

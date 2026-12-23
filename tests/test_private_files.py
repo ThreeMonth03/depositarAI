@@ -8,6 +8,7 @@ import pytest
 from search.private_files import (
     is_private_directory,
     is_private_file,
+    open_directory_path,
     unchanged,
 )
 
@@ -119,3 +120,30 @@ def test_a_swap_during_the_check_is_found(file, monkeypatch):
         patched.setattr(os, "fstat", fstat_then_swap)
         assert not unchanged(before, fd, file)
     os.close(fd)
+
+
+def test_a_folder_path_is_opened_part_by_part(tmp_path):
+    folder = tmp_path / "parent" / "folder"
+    folder.mkdir(parents=True)
+    fd = open_directory_path(folder)
+    assert os.path.samestat(os.fstat(fd), folder.stat())
+    os.close(fd)
+
+
+@pytest.mark.parametrize("name", ["parent", "folder"])
+def test_a_link_in_a_folder_path_is_not_followed(tmp_path, name):
+    folder = tmp_path / "parent" / "folder"
+    folder.mkdir(parents=True)
+    linked = folder if name == "folder" else folder.parent
+    linked.rename(tmp_path / "real")
+    linked.symlink_to(tmp_path / "real")
+    open_files = os.listdir("/proc/self/fd")
+    with pytest.raises(NotADirectoryError):
+        open_directory_path(folder)
+    assert os.listdir("/proc/self/fd") == open_files
+
+
+@pytest.mark.parametrize("path", ["folder", "/tmp/../tmp", "//tmp"])
+def test_an_unclear_folder_path_is_refused(path):
+    with pytest.raises(ValueError, match="unsafe"):
+        open_directory_path(path)

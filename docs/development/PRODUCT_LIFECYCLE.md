@@ -236,7 +236,7 @@ account.
 | `search/catalog/build/snapshot.py` | 定義來源 JSONL snapshot 的讀取與邊界。 |
 | `search/catalog/build/storage.py` | 定義私有 bundle 的讀寫與原子發佈。 |
 | `search/__init__.py` | 初始化 builder 與catalog builder 的根 package，並納入兩者的來源範圍。 |
-| `search/private_files.py` | 檢查私有檔案，以及讀取期間有沒有改變。 |
+| `search/private_files.py` | 檢查私有檔案和目錄、讀取期間有沒有改變，並且不跟隨連結開啟目錄。 |
 | `search/serialization.py` | 提供 catalog 邊界使用的嚴格 JSON 解碼。 |
 | `search/operations/__init__.py` | 初始化提供私有 IO 的父 package。 |
 | `search/operations/shared/__init__.py` | 初始化提供私有 IO 的 package。 |

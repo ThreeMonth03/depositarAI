@@ -8,7 +8,6 @@ import hashlib
 import os
 import stat
 import uuid
-from pathlib import Path
 from typing import (
     Any,
     Dict,
@@ -19,7 +18,13 @@ from typing import (
 )
 
 from search.catalog.codec import EmbeddingIdentity, gzip_embedding_field
-from search.private_files import is_private_directory, unchanged
+from search.private_files import (
+    DIRECTORY,
+    directory_identity,
+    is_private_directory,
+    open_directory_path,
+    unchanged,
+)
 
 from . import codec, policy
 
@@ -32,52 +37,25 @@ def _inode_identity(value: os.stat_result) -> Tuple[int, int]:
     return value.st_dev, value.st_ino
 
 
-def _directory_flags() -> int:
-    return (
-        os.O_RDONLY
-        | getattr(os, "O_DIRECTORY", 0)
-        | getattr(os, "O_CLOEXEC", 0)
-        | getattr(os, "O_NOFOLLOW", 0)
-    )
-
-
 def _open_directory_chain(path: str, description: str) -> int:
     """Open every absolute path component relative to its pinned parent fd."""
 
     if not os.path.isabs(path):
         raise policy.BundleError("%s must be absolute" % description)
     try:
-        descriptor = os.open(os.path.sep, _directory_flags())
-    except OSError as exc:
+        return open_directory_path(path)
+    except (OSError, ValueError) as exc:
         raise policy.BundleError(
-            "unable to open filesystem root safely"
+            "%s contains an unavailable or symlink directory component"
+            % description
         ) from exc
-    try:
-        for component in Path(path).parts[1:]:
-            try:
-                child = os.open(
-                    component,
-                    _directory_flags(),
-                    dir_fd=descriptor,
-                )
-            except OSError as exc:
-                raise policy.BundleError(
-                    "%s contains an unavailable or symlink directory component"
-                    % description
-                ) from exc
-            os.close(descriptor)
-            descriptor = child
-        return descriptor
-    except Exception:
-        os.close(descriptor)
-        raise
 
 
 def _open_child_directory(
     parent_fd: int, name: str, error_message: str
 ) -> int:
     try:
-        descriptor = os.open(name, _directory_flags(), dir_fd=parent_fd)
+        descriptor = os.open(name, DIRECTORY, dir_fd=parent_fd)
     except OSError as exc:
         raise policy.BundleError(error_message) from exc
     try:
@@ -86,11 +64,7 @@ def _open_child_directory(
             named = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
         except OSError:
             raise policy.BundleError(error_message) from None
-        if (
-            not stat.S_ISDIR(opened.st_mode)
-            or stat.S_ISLNK(named.st_mode)
-            or _inode_identity(opened) != _inode_identity(named)
-        ):
+        if directory_identity(opened) != directory_identity(named):
             raise policy.BundleError(error_message)
         return descriptor
     except Exception:

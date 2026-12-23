@@ -24,6 +24,7 @@ def main():
         "search.operations",
         "search.operations.shared",
         "search.operations.shared.namespace",
+        "search.operations.shared.pinned_directories",
         "search.private_files",
     }, sorted(loaded)
 

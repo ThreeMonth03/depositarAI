@@ -6,12 +6,12 @@ import copy
 import hashlib
 import os
 import re
-import stat
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from search.operations.shared import private_io
+from search.operations.shared.pinned_directories import PinnedDirectories
 from search.private_files import is_private_file
 from search.quality.contract import validate_cases
 from search.serialization import strict_json
@@ -44,61 +44,32 @@ def _path(value):
     return path
 
 
-def _directory_identity(info):
-    return (info.st_dev, info.st_ino, info.st_uid, info.st_mode)
-
-
-class _Directories:
+class _Directories(PinnedDirectories):
     """
     Pin every ancestor, including names, rather than only the last directory.
     """
 
     def __init__(self, path):
         self.path = _path(path)
-        self.fds, self.links = [], []
+        super().__init__(
+            SharedBatchCaptureError("shared_batch_capture_directory_changed")
+        )
         try:
-            fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-            self.fds.append(fd)
-            for component in self.path.parts[1:]:
-                child = os.open(
-                    component,
-                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-                    dir_fd=fd,
-                )
-                self.fds.append(child)
-                self.links.append(
-                    (
-                        fd,
-                        component,
-                        child,
-                        _directory_identity(os.fstat(child)),
-                    )
-                )
-                fd = child
-            self.fd = fd
+            self.fd = self.fds[0]
+            for name in self.path.parts[1:]:
+                self.fd, _ = self.open(name, self.fd)
             self.verify()
         except BaseException:
             self.close()
             raise
 
     def verify(self):
-        for parent, name, fd, expected in self.links:
-            named = os.stat(name, dir_fd=parent, follow_symlinks=False)
-            _require(
-                stat.S_ISDIR(named.st_mode)
-                and _directory_identity(named) == expected
-                and _directory_identity(os.fstat(fd)) == expected,
-                "directory_changed",
-            )
+        super().verify()
         private_io.verify_directory(self.fd, self.path)
 
     def close(self):
-        for fd in reversed(self.fds):
-            try:
-                os.close(fd)
-            except OSError:
-                pass
-        self.fds.clear()
+        with suppress(OSError):
+            super().close()
 
 
 def _exists(fd, name):

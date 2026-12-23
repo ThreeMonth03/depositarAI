@@ -2081,10 +2081,10 @@ k3s 站台不使用 Docker Compose。主機由管理者依[需要管理者的步
 產品 CLI 是 `scripts/depositarai.py`。它提供站台公告、索引憑證與資源摘要等命令，
 也負責離線的 metadata 同步。`sync` 讀取一份私有產品設定，執行前先備妥下列條件：
 
-- CLI 使用主機的 Python。請使用 Python 3.13，並以 `python3 --version` 確認下列
-  指令使用的版本。若預設 `python3` 是舊版，可將範例中的 `python3` 換成已驗證的直譯器
-  絕對路徑。Python 3.9 上的 `product_operation_failed` 搭配 `TypeError` 時，先確認
-  直譯器版本。隔離演練也須確認其實際執行檔及標準函式庫來自獨立的環境。
+- CLI 需要 Python 3.13 和幾個套件，主機內建的 `python3` 通常是較舊的版本。請先依
+  [開發指南](development.md#set-up-the-python-checkout)建立虛擬環境並啟用它。啟用後，
+  範例中的 `python3` 就是這個環境的 Python，套件也已裝好。
+- 隔離演練要確認實際的執行檔與標準函式庫都來自獨立的環境。
 - 使用已提交且沒有未提交修改的 checkout；整個準備流程使用同一版本與設定。
 
 從 `deploy/env/product.example.json` 複製設定到 Git 外，替換所有路徑與 GPU UUID，

@@ -395,7 +395,7 @@ class TraceStore:
                 )
                 if expired_only and manifest["expires_at"] > self.clock():
                     return False
-            identity = files._directory_identity(os.fstat(fd))
+            identity = private_io.directory_identity(os.fstat(fd))
         files.remove_session(root, identifier, owned, identity)
         return True
 
