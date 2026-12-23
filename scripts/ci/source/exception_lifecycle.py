@@ -298,8 +298,7 @@ def baseline(run: Run, source: Source) -> Iterator[Entry]:
         check_debt_target(repo, source.name, path, key)
         current[path, key] += count
         yield Entry(f"{path} {key}".strip(), source.issue, count=count)
-    # The lint lane compares the Dockerfile findings with the base.
-    if base and source.name != "dockerfile-style":
+    if base:
         previous = Counter()
         moved = renamed_paths(repo.root, base)
         old_names = {new: old for old, new in moved.items()}

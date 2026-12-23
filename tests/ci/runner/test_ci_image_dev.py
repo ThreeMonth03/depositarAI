@@ -787,6 +787,16 @@ def test_an_image_without_a_checked_signature_is_built_here(
     assert not any(command[0] == "docker" for command in commands)
 
 
+def test_a_refused_cache_stops_before_a_build(machine, tmp_path):
+    _, commands, published = machine
+    (tmp_path / "cache").mkdir()
+    (tmp_path / "cache").chmod(0o770)
+    with pytest.raises(ValueError, match="CI cache"):
+        ci_image_dev.dev_image(LOCAL_TAG)
+    published.assert_not_called()
+    assert commands == []
+
+
 def test_a_failed_installation_of_gh_leaves_nothing(machine, monkeypatch):
     _, _, published = machine
     working = ci_image_dev.subprocess.run

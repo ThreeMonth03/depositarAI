@@ -122,21 +122,6 @@ def check_fields(name: str, actual: object, expected: dict) -> None:
             raise ValueError(f"{name}: Bake {key} differs from the recipe")
 
 
-def check_opensearch(
-    source: str, stages: tuple[dockerfile.Stage, ...]
-) -> None:
-    defaults = [
-        instruction.arguments.partition("=")[2]
-        for instruction in dockerfile.instructions(source)
-        if instruction.command == "ARG"
-        and instruction.arguments.startswith("OPENSEARCH_BASE_IMAGE=")
-    ]
-    if len(defaults) != 1 or not PIN.fullmatch(defaults[0]):
-        raise ValueError("OpenSearch requires its pinned Dockerfile default")
-    if stages[-1].image != "${OPENSEARCH_BASE_IMAGE}":
-        raise ValueError("OpenSearch must use the Dockerfile ARG default")
-
-
 def check_stages(
     root: Path, name: str, recipe: image_recipes.BuildRecipe
 ) -> int:
@@ -156,8 +141,6 @@ def check_stages(
         raise ValueError(
             f"{name}: selected stage differs from the caller default"
         )
-    if name == "opensearch-search":
-        check_opensearch(source, stages)
     return selected[0].line
 
 

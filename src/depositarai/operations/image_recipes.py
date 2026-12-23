@@ -104,6 +104,8 @@ BUILD_RECIPES.update(
         "opensearch-search": BuildRecipe(
             "deploy/docker/opensearch/Dockerfile",
             "deploy/docker/opensearch",
+            target="opensearch-search",
+            base_stage="opensearch-base",
             inputs=(
                 "deploy/docker/opensearch/.dockerignore",
                 "deploy/docker/opensearch/opensearch_healthcheck.py",

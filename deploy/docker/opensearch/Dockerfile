@@ -1,5 +1,8 @@
-ARG OPENSEARCH_BASE_IMAGE=ghcr.io/codelibs/fess-opensearch:3.10.1@sha256:d8475fc8e0169c7a266ecd2c8602cee853d44d4f0576a310ae57bd0c453e8a6f
-FROM ${OPENSEARCH_BASE_IMAGE}
+# syntax=docker/dockerfile:1.18.0@sha256:dabfc0969b935b2080555ace70ee69a5261af8a8f1b4df97b9e7fbcf6722eddf
+# check=error=true
+
+FROM ghcr.io/codelibs/fess-opensearch:3.10.1@sha256:d8475fc8e0169c7a266ecd2c8602cee853d44d4f0576a310ae57bd0c453e8a6f AS opensearch-base
+FROM opensearch-base AS opensearch-search
 
 USER root
 # The pinned upstream base predates the Amazon Linux shadow-utils update.
@@ -24,6 +27,5 @@ RUN set -eu; \
     && chmod 0755 /usr/share/opensearch/plugins/opensearch-security/tools/hash.sh \
     && chmod -R a+rX /usr/share/opensearch/config
 
-# Compose overrides this with the invoking non-root host UID/GID. Keeping the
-# upstream OpenSearch UID as the image default makes direct runs non-root.
+# The upstream OpenSearch user. The chart sets its own.
 USER 1000:1000

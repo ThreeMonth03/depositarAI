@@ -460,13 +460,13 @@ def scratch_directory(report: dict, prefix: str = "ci-") -> Iterator[Path]:
             )
 
 
-def pinned_gh() -> Path:
+def pinned_gh(cache: Path) -> Path:
     """Return the folder of the pinned gh, and install it on first use."""
     pins = (ROOT / TOOLS).read_text()
     [version] = re.findall(r"(?m)^gh_version=(\S+)$", pins)
-    folder = cache_dir() / f"gh-{version}"
+    folder = cache / f"gh-{version}"
     if not (folder / "gh").exists():
-        folder.mkdir(parents=True, exist_ok=True)
+        folder.mkdir(mode=0o700, exist_ok=True)
         with TemporaryDirectory(dir=folder) as scratch:
             installer = str(ROOT / "scripts/ci/install/install-tool.sh")
             subprocess.run(
@@ -479,9 +479,9 @@ def pinned_gh() -> Path:
     return folder
 
 
-def pull_signed(image_tag: str) -> bool:
+def pull_signed(image_tag: str, cache: Path) -> bool:
     """Pull the image that main signed for a recipe, if there is one."""
-    os.environ["PATH"] = f"{pinned_gh()}:{os.environ['PATH']}"
+    os.environ["PATH"] = f"{pinned_gh(cache)}:{os.environ['PATH']}"
     digest = image_registry.published("ci", image_tag.split(":", 1)[1])
     if digest is None:
         return False
@@ -508,9 +508,11 @@ def dev_image(image_tag: str) -> str:
     """
     if identity := image_id(image_tag):
         return identity
+    # Outside the try: a build must not hide a refused cache.
+    cache = cache_dir()
     reason = "main has signed none for this recipe"
     try:
-        if pull_signed(image_tag):
+        if pull_signed(image_tag, cache):
             return require_image(image_tag)
     except (
         OSError,

@@ -50,10 +50,7 @@ environment = "ci-image"
 workflow = "ci"
 job = "lint"
 step = "Verify the catalog recipe version and sample"
-command = '''
-python3 -I -S -B scripts/ci/source/catalog_summary.py >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
-python3 -B -m scripts.ci.source.catalog_summary --check
-'''
+command = "python3 -B -m scripts.ci.source.catalog_recipe_check"
 container = false
 scope = "pull_request"
 

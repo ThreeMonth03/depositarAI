@@ -161,6 +161,9 @@ is enough. The GitHub CLI that checks the signature installs itself in the CI
 cache.
 
 Set `CI_IMAGE_CACHE` to keep the cache in another directory on a local disk.
+The folder must belong to you, and nobody else may write to it. A missing folder
+is created that way. If the run refuses your folder, rename it: the next run
+creates a new one and fills it again.
 Checks that do not need Docker run without network access.
 
 The receipt records the commit, the environment, the result of each lane, and
@@ -410,6 +413,8 @@ fallback, and text near the aggregate projection limit. It runs the builder
 and reader, OpenSearch projection and schema, chunking, embedding request
 encoding, and the writer with fixture vectors. Changes to OpenSearch build
 instructions, build context inputs, or analysis files require a version bump.
+So does a change to a data file of the build, such as the table of places,
+because the sample can't contain every row.
 Query-only behavior and editorial Python and Dockerfile edits can keep the
 current version.
 

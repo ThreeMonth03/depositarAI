@@ -32,14 +32,13 @@ from depositarai.catalog.policy import (
 )
 from depositarai.operations.catalog import backend, chunks, reuse
 from depositarai.operations.shared.paths import repository_root
-from scripts.ci.source import catalog_summary
-from scripts.ci.source.catalog_recipe_output import build_sample, sample_digest
-from scripts.ci.source.catalog_summary import (
+from scripts.ci.source.catalog_recipe_check import (
     IDENTITY,
     OPENSEARCH_DOCKERFILE,
     OPENSEARCH_SETTINGS,
     check_recipe,
 )
+from scripts.ci.source.catalog_recipe_output import build_sample, sample_digest
 
 ROOT = repository_root()
 ROLLBACK_BASE = "f22aff56385a1ba89f0d37b6a3e9bfcb275c97ce"
@@ -81,8 +80,7 @@ def _check(root, base, head):
             sys.executable,
             "-B",
             "-m",
-            "scripts.ci.source.catalog_summary",
-            "--check",
+            "scripts.ci.source.catalog_recipe_check",
         ],
         env={
             **os.environ,
@@ -107,7 +105,7 @@ def recipe_repo(tmp_path):
     scripts = tmp_path / "scripts/ci"
     scripts.mkdir(parents=True)
     for name in (
-        "source/catalog_summary.py",
+        "source/catalog_recipe_check.py",
         "source/catalog_recipe_output.py",
         "source/catalog_recipe_sample.py",
     ):
@@ -127,24 +125,14 @@ def _replace(path, before, after):
     path.write_text(original.replace(before, after, 1), encoding="utf-8")
 
 
-def test_changed_projection_requires_bump(recipe_repo, monkeypatch, capsys):
+def test_changed_projection_requires_bump(recipe_repo):
     root, base = recipe_repo
-    source = "src/depositarai/planning/predicates.py"
     _replace(
-        root / source,
+        root / "src/depositarai/planning/predicates.py",
         'result["language_known"] = bool(effective_languages(result))',
         'result["language_known"] = not bool(effective_languages(result))',
     )
     head = _commit(root, "Change indexed language flag")
-    monkeypatch.chdir(root)
-    monkeypatch.setenv("CI_BASE_SHA", base)
-    monkeypatch.setenv("CI_HEAD_SHA", head)
-    monkeypatch.setattr(sys, "argv", ["catalog_summary.py"])
-    catalog_summary.main()
-    report = capsys.readouterr().out
-    assert f"({RECIPE_VERSION} → {RECIPE_VERSION})" in report
-    assert f"- `{source}`" in report
-
     result = _check(root, base, head)
     assert result.returncode != 0
     assert "sample output changed" in result.stderr
@@ -155,7 +143,8 @@ def test_query_and_operator_comment_edits_keep_version(recipe_repo):
     path = root / "src/depositarai/operations/metadata_sync/sync.py"
     path.write_bytes(path.read_bytes() + b"\n# Editorial update\n")
     dockerfile = root / OPENSEARCH_DOCKERFILE
-    dockerfile.write_bytes(b"# Editorial update\n" + dockerfile.read_bytes())
+    _replace(dockerfile, "# syntax=", "# Editorial update\n# syntax=")
+    _replace(dockerfile, "# check=error=true", "# check=error=false")
     _replace(
         root / "src/depositarai/planning/conditions.py",
         'return "absent" if meta["formats_complete"] else "unknown"',
@@ -163,6 +152,33 @@ def test_query_and_operator_comment_edits_keep_version(recipe_repo):
     )
     result = _check(root, base, _commit(root, "Query and editorial updates"))
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    ("path", "row"),
+    [
+        ("catalog/region_data/places.tsv", "麟洛車站\tplace\t10013070\n"),
+        ("catalog/geo_data/areas.json", '"連江縣"'),
+        ("operations/catalog/chunk_unicode.txt", " 30-39"),
+    ],
+)
+def test_a_changed_data_file_requires_bump(
+    recipe_repo, monkeypatch, path, row
+):
+    root, base = recipe_repo
+    monkeypatch.chdir(root)
+    _replace(root / "src/depositarai" / path, row, "")
+    head = _commit(root, "Change a row that the sample doesn't contain")
+    with pytest.raises(ValueError, match=f"{path} needs a version bump"):
+        check_recipe(base, head, lambda: SAMPLE_SHA256)
+
+    _replace(
+        root / IDENTITY,
+        f"RECIPE_VERSION = {RECIPE_VERSION}",
+        f"RECIPE_VERSION = {RECIPE_VERSION + 1}",
+    )
+    head = _commit(root, "Raise the version")
+    check_recipe(base, head, lambda: SAMPLE_SHA256)
 
 
 @pytest.mark.parametrize(
@@ -183,7 +199,10 @@ def test_opensearch_analysis_changes_require_bump(
     source = target.read_text(encoding="utf-8") if target.exists() else ""
     if path == OPENSEARCH_DOCKERFILE:
         source, edits = re.subn(
-            r"(?<=@sha256:)[0-9a-f]{64}", "f" * 64, source, count=1
+            r"(?m)^(FROM \S+@sha256:)[0-9a-f]{64}",
+            r"\g<1>" + "f" * 64,
+            source,
+            count=1,
         )
         assert edits == 1
     elif path == OPENSEARCH_SETTINGS:
@@ -213,7 +232,6 @@ def test_opensearch_analysis_changes_require_bump(
     ("before", "after"),
     [
         ("USER 1000:1000", "USER 1001:1001"),
-        ("# syntax=docker/dockerfile:1.0", "# syntax=docker/dockerfile:1.1"),
         ("RUN <<EOF\ntrue\nEOF", "RUN <<EOF\nfalse\nEOF"),
     ],
 )

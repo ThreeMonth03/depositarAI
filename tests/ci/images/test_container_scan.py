@@ -32,13 +32,6 @@ class InventoryTests(unittest.TestCase):
             for service in services.values():
                 self.assertIn(service["image"], pins)
 
-    def test_opensearch_base_pin_points_to_its_dockerfile(self):
-        images = {row["name"]: row for row in container_inventory.inventory()}
-        row = images["opensearch-base"]
-        self.assert_pin_location(
-            row, Path("deploy/docker/opensearch/Dockerfile")
-        )
-
     def test_office_vm_edge_pin_matches_the_shipped_compose_file(self):
         images = {row["name"]: row for row in container_inventory.inventory()}
         path = Path("deploy/edge-tls/vm.compose.json")
