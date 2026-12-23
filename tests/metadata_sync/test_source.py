@@ -9,6 +9,7 @@ import ssl
 import threading
 import time
 import unittest
+from dataclasses import replace
 from email.message import Message
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from ssl import SSLCertVerificationError
@@ -1182,6 +1183,30 @@ class StabilityTests(unittest.TestCase):
         self.assertEqual([self.first, disputed], records)
         self.assertEqual([disputed["id"]], reconciliation.confirmed)
         self.assertEqual(1, checks[-1]["reconciled_ids"])
+
+    def test_with_a_filter_a_difference_repeats_the_download(self):
+        # The second record can have left the filter since the first scan.
+        pages = [
+            keyset_page([self.first, dataset(2)], None, source.PAGE_ROWS),
+            self.empty,
+            self.page,
+            self.empty,
+        ]
+        fetch_package = Mock(return_value=dataset(2))
+        filtered = replace(source.SITE, filter="organization:parks")
+        with (
+            patch.object(source, "SITE", filtered),
+            patch.object(source.time, "monotonic", return_value=0),
+            patch.object(
+                source,
+                "_paced_fetches",
+                return_value=(Mock(side_effect=pages), fetch_package),
+            ),
+            self.assertRaises(source.MetadataSourceError) as caught,
+        ):
+            source.stable_download(10)
+        self.assertIn(caught.exception.code, sync.CONSISTENCY_RETRY_CODES)
+        fetch_package.assert_not_called()
 
     def test_pacing_never_sleeps_or_fetches_past_deadline(self):
         with (

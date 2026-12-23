@@ -182,6 +182,41 @@ def test_deferred_import_of_an_absent_module_is_reported(
     )
 
 
+SITE_FILE = "src/depositarai/site.json"
+
+
+def test_every_image_that_reads_the_site_file_has_it():
+    readers = {
+        image
+        for image, files in PYTHON_IMAGES.items()
+        if "src/depositarai/site.py" in files
+    }
+    assert readers == {"conversation-api", "reranker", "web"}
+    assert all(SITE_FILE in PYTHON_IMAGES[image] for image in readers)
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (None, "No such file or directory"),
+        ("{", "SiteError: site file: "),
+        ("{}", "SiteError: site file: "),
+    ],
+)
+def test_an_image_without_a_good_site_file_does_not_start(
+    content: str | None, message: str, tmp_path: Path
+):
+    entry = _stage_image("conversation-api", tmp_path)
+    if content is None:
+        (tmp_path / SITE_FILE).unlink()
+    else:
+        (tmp_path / SITE_FILE).write_text(content)
+    result = _import_image(tmp_path, entry)
+    assert result.returncode != 0
+    assert message in result.stderr
+    assert "site.json" in result.stderr or content
+
+
 def test_web_import_reports_missing_module(tmp_path: Path):
     entry = _stage_image("web", tmp_path)
     (tmp_path / "src/depositarai/api/conversation/planner_models.py").unlink()

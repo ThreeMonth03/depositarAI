@@ -20,6 +20,7 @@ from depositarai.operations.state import (
     operation,
     sync_failure_name,
 )
+from depositarai.site import SITE
 
 ROOT = repository_root()
 
@@ -137,6 +138,8 @@ def sync_metadata(
             profile_baseline_bundle=profile_baseline_bundle,
             ttl_seconds=cache_ttl_seconds,
             fetch=fetch,
+            # With a filter, only another download can settle a difference.
+            retry_source=SITE.filter != "",
         )
         if revision(repo_root) != source_revision:
             raise ProductLifecycleError("product_invocation_source_changed")

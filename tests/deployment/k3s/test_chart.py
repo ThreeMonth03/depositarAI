@@ -1102,6 +1102,35 @@ class HelmTests(unittest.TestCase):
             0, helm("--set-string", "sourceRevision=main").returncode
         )
 
+    def test_a_site_file_reaches_every_container_that_reads_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "site.json"
+            # Helm must not read a brace in the file as a template.
+            path.write_text('{"name": {"en": "{{ .Values.x }}"}}\n')
+            given = path.read_text()
+            staging = ("-f", str(CPU_VALUES), "-f", str(STAGING_VALUES))
+            for options, readers in (
+                ((), {"conversation-api", "reranker", "web"}),
+                (staging, {"catalog-staging"}),
+            ):
+                for text in ("", given):
+                    setting = ("--set-file", f"site={path}") if text else ()
+                    result = helm(*options, *setting)
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    entry = {"name": "DEPOSITAR_SITE", "value": text}
+                    self.assertLessEqual(
+                        readers,
+                        {
+                            container["name"]
+                            for item in yaml.safe_load_all(result.stdout)
+                            if item["kind"] in {"Deployment", "Job"}
+                            for container in item["spec"]["template"]["spec"][
+                                "containers"
+                            ]
+                            if entry in container.get("env", [])
+                        },
+                    )
+
     def test_release_bindings_match_product_settings(self):
         pod, web = self.containers["web"]
         env = {item["name"]: item["value"] for item in web["env"]}

@@ -8,6 +8,8 @@ import re
 import unicodedata
 from urllib.parse import unquote, urlsplit
 
+from depositarai.site import SITE
+
 # Per-resource format evidence keeps each source separate: the CKAN-declared
 # text, literal file extensions from the URL path, a recognized web-page link,
 # and the format a pinned extractor read from the resource content.
@@ -115,7 +117,8 @@ _RESOLVER_HOSTS = frozenset(
     {"doi.org", "dx.doi.org", "hdl.handle.net", "web.archive.org"}
 )
 _EMBEDDED_URL = re.compile(r"://|/https?:")
-_LOCALE = r"(?:/[A-Za-z]{2}(?:_[A-Za-z]{2})?)?"
+_SITE = urlsplit(SITE.address)
+_LOCALE = re.escape(_SITE.path) + r"(?:/[A-Za-z]{2}(?:_[A-Za-z]{2})?)?"
 _UUID_PATH = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
 _UPLOAD_PATH = re.compile(
     _LOCALE + r"/dataset/[^/]+/resource/" + _UUID_PATH + r"/download/([^/]+)"
@@ -170,7 +173,7 @@ _LINK_RULES = (
     ("social_post", ("www.facebook.com", "facebook.com"), r"/.+"),
     (
         "dataset_page",
-        ("data.depositar.io",),
+        (_SITE.netloc,),
         _LOCALE + r"/dataset/[^/]+(?:/resource/" + _UUID_PATH + r")?/?",
     ),
     ("dataset_page", ("pid.depositar.io",), r"/ark:[0-9]+/[a-z0-9]+/?"),
@@ -262,7 +265,7 @@ def file_extensions(url):
         return None
     upload = (
         _UPLOAD_PATH.fullmatch(parts.path)
-        if parts.hostname == "data.depositar.io"
+        if parts.hostname == _SITE.netloc
         else None
     )
     segment = upload.group(1) if upload else parts.path.rsplit("/", 1)[-1]

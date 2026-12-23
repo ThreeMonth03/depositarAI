@@ -81,6 +81,7 @@ EXPECTED_BUILDER_SOURCES = {
     "src/depositarai/__init__.py",
     "src/depositarai/private_files.py",
     "src/depositarai/serialization.py",
+    "src/depositarai/site.py",
     "src/depositarai/catalog/__init__.py",
     "src/depositarai/catalog/codec.py",
     "src/depositarai/catalog/errors.py",
@@ -103,6 +104,7 @@ EXPECTED_BUILDER_SOURCES = {
     "src/depositarai/catalog/build/storage.py",
 }
 GAZETTEER = "src/depositarai/catalog/region_data/places.tsv"
+SITE_FILE = "src/depositarai/site.json"
 
 
 def _dataset(identifier=UUID_1, slug="dataset-one"):
@@ -1875,6 +1877,7 @@ class CatalogBundleTests(unittest.TestCase):
         source_root = repository_root()
         for name in EXPECTED_BUILDER_SOURCES | {
             GAZETTEER,
+            SITE_FILE,
             *spatial.TABLE_FILES,
         }:
             destination = root / name
@@ -1903,7 +1906,7 @@ class CatalogBundleTests(unittest.TestCase):
         hashes = {
             name: hashlib.sha256((root / name).read_bytes()).hexdigest()
             for name in EXPECTED_BUILDER_SOURCES
-            | {GAZETTEER, *spatial.TABLE_FILES}
+            | {GAZETTEER, SITE_FILE, *spatial.TABLE_FILES}
         }
         payload = json.dumps(
             hashes,
@@ -1917,12 +1920,14 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(expected + "\n", result.stdout)
         for name in sorted(
-            EXPECTED_BUILDER_SOURCES | {GAZETTEER, *spatial.TABLE_FILES}
+            EXPECTED_BUILDER_SOURCES
+            | {GAZETTEER, SITE_FILE, *spatial.TABLE_FILES}
         ):
             with self.subTest(source=name):
                 path = root / name
                 original = path.read_bytes()
-                path.write_bytes(original + b"\n# Changed recipe input.\n")
+                comment = b"" if name == SITE_FILE else b"# Changed input."
+                path.write_bytes(original + b"\n" + comment + b"\n")
                 try:
                     result = self.isolated_source_digest(root)
                     self.assertEqual(0, result.returncode, result.stderr)
@@ -2086,7 +2091,8 @@ class CatalogBundleTests(unittest.TestCase):
             graph, "depositarai.catalog.build.__main__"
         )
         self.assertEqual(
-            set(identity.SOURCE_FILES) - {GAZETTEER, *spatial.TABLE_FILES},
+            set(identity.SOURCE_FILES)
+            - {GAZETTEER, SITE_FILE, *spatial.TABLE_FILES},
             {sources[name] for name in closure},
         )
 

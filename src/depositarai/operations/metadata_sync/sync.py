@@ -68,11 +68,6 @@ ONLINE_CONSISTENCY = frozenset(
     {"two_matching_full_scans", "two_reconciled_full_scans"}
 )
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
-MARKER = {
-    "schema_version": 1,
-    "kind": "depositar-public-metadata-cache",
-    "endpoint": source.ENDPOINT,
-}
 FAILURE_DESCRIPTIONS = {
     "timeout": "Metadata download timed out or the sync budget expired.",
     "source_incomplete": "The source page was incomplete or oversized.",
@@ -135,11 +130,11 @@ def _admit_cache_layout(root_fd, folders):
             folders[name] = storage.private_directory(
                 root_fd, name, create=True
             )
-        storage.write_record(root_fd, "cache.json", MARKER)
+        storage.write_record(root_fd, "cache.json", storage.MARKER)
     else:
         if (
             type(marker) is not dict
-            or marker != MARKER
+            or marker != storage.MARKER
             or type(marker.get("schema_version")) is not int
         ):
             raise storage.SyncError("invalid public metadata cache marker")

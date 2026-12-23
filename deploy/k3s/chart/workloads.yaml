@@ -7,6 +7,7 @@ web:
   tmp: 64Mi
   env:
     SOURCE_REVISION: '{{ .Values.sourceRevision }}'
+    DEPOSITAR_SITE: '{{ .Values.site }}'
     WEB_ORIGIN: http://127.0.0.1:18083
     WEB_NATIVE_PUBLIC_ORIGIN: https://depositarai.test
     WEB_PROJECTED_NOTICE_ROOT: /run/site-notice
@@ -31,6 +32,7 @@ conversation-api:
   tmp: 64Mi
   env:
     SOURCE_REVISION: '{{ .Values.sourceRevision }}'
+    DEPOSITAR_SITE: '{{ .Values.site }}'
     SEARCH_API_RERANK_ENABLED: "1"
     SEARCH_API_RERANK_CANDIDATES: "20"
     SEARCH_API_MANIFEST_SHA256: '{{ .Values.identity.manifest }}'
@@ -104,6 +106,8 @@ reranker:
   port: 8001
   http: /healthz
   tmp: 512Mi
+  env:
+    DEPOSITAR_SITE: '{{ .Values.site }}'
   mounts:
     modelCache: {reranker: /model}
 filtered-embedding:

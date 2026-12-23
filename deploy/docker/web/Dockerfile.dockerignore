@@ -8,6 +8,8 @@
 # borrows only the modules it imports; list a new one here when it needs it.
 !src/depositarai/__init__.py
 !src/depositarai/serialization.py
+!src/depositarai/site.json
+!src/depositarai/site.py
 !src/depositarai/private_files.py
 !src/depositarai/secrets.py
 !src/depositarai/transport/__init__.py

@@ -7,6 +7,7 @@
       "type": "string",
       "pattern": "^(development|[0-9a-f]{40})$"
     },
+    "site": {"type": "string"},
     "images": {
       "type": "object",
       "propertyNames": {

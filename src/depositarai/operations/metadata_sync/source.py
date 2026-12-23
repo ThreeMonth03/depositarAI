@@ -21,8 +21,9 @@ from depositarai.catalog.build.codec import strict_json
 from depositarai.eligibility import DATASET_ID
 from depositarai.operations.shared.bounded_http import AbortableConnection
 from depositarai.serialization import compact_json as canonical
+from depositarai.site import SITE
 
-ENDPOINT = "https://data.depositar.io/api/3/action/package_search"
+ENDPOINT = SITE.address + "/api/3/action/package_search"
 MAX_PAGE_BYTES = 8 * 1024**2
 PAGE_ROWS = 500
 REQUEST_TIMEOUT_SECONDS = 60
@@ -233,9 +234,10 @@ def _page_request(after_id, rows):
         "sort": "id asc",
         "rows": rows,
     }
-    if after_id is not None:
-        # The previous page's validated CKAN UUID is a Solr range literal.
-        params["fq"] = f"id:{{{after_id} TO *]"
+    # The previous page's validated CKAN UUID is a Solr range literal.
+    after = after_id and f"id:{{{after_id} TO *]"
+    if conditions := [part for part in (SITE.filter, after) if part]:
+        params["fq"] = " AND ".join(conditions)
     return _action_request(ENDPOINT, params)
 
 
@@ -258,9 +260,8 @@ def fetch_page(after_id, rows, deadline):
 
 def _fetch_package(identifier, deadline):
     endpoint = ENDPOINT.rsplit("/", 1)[0] + "/package_show"
-    return _fetch_result(
-        _action_request(endpoint, {"id": identifier}), deadline
-    )
+    request = _action_request(endpoint, {"id": identifier})
+    return SITE.translate(_fetch_result(request, deadline))
 
 
 def _fetch_result(request, deadline):
@@ -338,7 +339,7 @@ def _page_items(page, rows):
         raise MetadataSourceError(
             "incomplete or oversized CKAN page", code="source_incomplete"
         )
-    return count, items
+    return count, [SITE.translate(item) for item in items]
 
 
 def _record_id(item):
@@ -572,7 +573,8 @@ def stable_download(deadline, fetch=None, *, reconciliation=None):
         def fetch_one(identifier):
             return fetch_package(identifier, deadline)
 
-        show = fetch_one
+        # A direct lookup can't tell whether a record passes the filter.
+        show = None if SITE.filter else fetch_one
 
     first_skipped, second_skipped = {}, {}
     first, first_check = collect(fetch, deadline, skipped=first_skipped)

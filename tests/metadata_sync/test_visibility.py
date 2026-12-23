@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 
 from depositarai.operations.metadata_sync import source, visibility
 
-ID = "00000000-0000-4000-8000-000000000001"
+ID = "00000000-0000-4000-8000-00000000000a"
 
 
 class Response:
@@ -101,6 +101,12 @@ class VisibilityTests(unittest.TestCase):
         public = {"id": ID, "private": False, "state": "active"}
         cases = (
             (Response({"success": True, "result": public}), visibility.PUBLIC),
+            (
+                Response(
+                    {"success": True, "result": {**public, "id": ID.upper()}}
+                ),
+                visibility.PUBLIC,
+            ),
             (failure(404), visibility.NOT_FOUND),
             (failure(403), visibility.PRIVATE),
             (

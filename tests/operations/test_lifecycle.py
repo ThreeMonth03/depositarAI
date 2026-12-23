@@ -7,12 +7,15 @@ import json
 import os
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
 from depositarai.operations import cli, lifecycle, state
+from depositarai.operations.metadata_sync.source import MetadataSourceError
 from depositarai.operations.shared import persistent_usage
 from depositarai.operations.state import locked_state
+from depositarai.site import SITE
 from tests.metadata_sync.fixtures import keyset_page
 
 REVISION = "a" * 40
@@ -82,6 +85,35 @@ class ProductLifecycleTests(unittest.TestCase):
             ],
         )
         self.assertFalse((self.state_root / "active.json").exists())
+
+    def test_only_a_site_with_a_filter_repeats_the_download(self):
+        first, second = dataset(), {**dataset(), "title": "Changed"}
+        for site, scans, expected in (
+            (SITE, [first, second], None),
+            (
+                replace(SITE, filter="organization:parks"),
+                [first, second, second, second],
+                1,
+            ),
+        ):
+            remaining = iter(scans)
+
+            def fetch(after_id, rows, _deadline):
+                if after_id is None:
+                    self.rows = [next(remaining)]
+                return keyset_page(self.rows, after_id, rows)
+
+            with (
+                self.subTest(filter=site.filter),
+                patch.object(lifecycle, "SITE", site),
+                patch.object(self, "fetch", fetch),
+                patch("time.sleep"),
+            ):
+                if expected is None:
+                    with self.assertRaises(MetadataSourceError):
+                        self.sync()
+                else:
+                    self.assertEqual(expected, self.sync()["retry_count"])
 
     def test_download_failure_keeps_previous_candidate(self):
         first = self.sync()

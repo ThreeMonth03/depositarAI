@@ -681,6 +681,7 @@ class CatalogSyncTests(unittest.TestCase):
         for values in (
             {**original, "endpoint": "http://127.0.0.1"},
             {**original, "schema_version": True},
+            {**original, "site": {"filter": "organization:parks"}},
         ):
             marker.write_bytes(source.canonical(values))
             with self.assertRaises(storage.SyncError):

@@ -14,12 +14,16 @@ from urllib.parse import urlsplit
 
 from depositarai.operations.documents import cache
 from depositarai.operations.shared.bounded_process import captured_pipes
+from depositarai.site import SITE
 
 MAX_FILE_BYTES = cache.MAX_FILE_BYTES
 MAX_HEADER_BYTES = 65536
 DEADLINE_SECONDS = 25
 CACHE_TTL_SECONDS = 24 * 60 * 60
 MAX_CAPTURE_BYTES = MAX_FILE_BYTES + MAX_HEADER_BYTES + 4096
+# curl resolves "..", and a server can decode "%2F". Either can lead to
+# another path than the one that was checked.
+_OTHER_PATH = re.compile(r"(?i)\\|%5c|%2f|/(\.|%2e){1,2}(/|$)")
 
 
 class SourceError(ValueError):
@@ -55,15 +59,17 @@ def _url_parts(url):
 def _source_url_bytes(url):
     """Admit one public source URL without changing its identity bytes."""
     parts, port, url_bytes = _url_parts(url)
+    site = urlsplit(SITE.address)
     if not (
         parts.scheme == "https"
-        and parts.hostname == "data.depositar.io"
+        and parts.hostname == site.netloc
         and port in (None, 443)
         and parts.username is None
         and parts.password is None
         and not parts.query
         and not parts.fragment
-        and parts.path.startswith("/")
+        and parts.path.startswith(site.path + "/")
+        and not _OTHER_PATH.search(parts.path)
     ):
         raise SourceError("document_source_url_unsupported")
     return url_bytes

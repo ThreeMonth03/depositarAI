@@ -17,7 +17,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-SITE = "https://data.depositar.io"
+from depositarai.site import SITE
+
 SCHEMA = """
 CREATE TABLE site (key TEXT PRIMARY KEY, value);
 CREATE TABLE datasets (
@@ -215,7 +216,7 @@ def file_row(dataset, item):
     )
 
 
-def export(records, output, site=SITE, contents=()):
+def export(records, output, site=SITE.address, contents=()):
     """Write the file, and replace an older one only on success.
 
     Contents of a file that the records don't have are left out.
@@ -238,6 +239,8 @@ def export(records, output, site=SITE, contents=()):
                 contents,
             )
             facts = {"address": site, "built": built, "datasets": count}
+            if site == SITE.address:
+                facts["name"] = SITE.name["en"]
             database.executemany(
                 "INSERT INTO field_use VALUES (?,?)", fields.items()
             )
@@ -256,7 +259,7 @@ def main():
         prog="python3 -m depositarai.catalog.export", description=__doc__
     )
     parser.add_argument("records", help="JSON Lines file, plain or .gz")
-    parser.add_argument("--site", default=SITE)
+    parser.add_argument("--site", default=SITE.address)
     parser.add_argument("--output", type=Path, default="catalog.sqlite")
     options = parser.parse_args()
     try:
