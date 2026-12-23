@@ -1664,35 +1664,10 @@ class ConsentedWebsiteTests(unittest.TestCase):
         accepted, _ = self.session(client, headers=public_headers())
         self.assertTrue(accepted["trace"]["enabled"])
 
-    def test_intranet_opt_in_requires_a_trace_directory(self):
-        settings = replace(
-            self.settings,
-            origin="http://192.168.10.20:18081",
-            access_mode="intranet-http",
-            trace_root=None,
-        )
-        client = self.start(settings=settings)
-        reply = client.post(
-            "/api/session",
-            json={"capture": True, "notice_version": NOTICE_VERSION},
-            headers={"Origin": settings.origin},
-        )
-        self.assertEqual(503, reply.status_code, reply.text)
-        self.assertEqual(
-            {"code": "capture_unavailable"}, reply.json()["error"]
-        )
-
-    def test_intranet_keeps_consent_when_its_writer_is_unavailable(self):
-        settings = replace(
-            self.settings,
-            origin="http://192.168.10.20:18081",
-            access_mode="intranet-http",
-        )
-        client = self.start(settings=settings)
+    def test_consent_stays_when_the_writer_is_unavailable(self):
+        client = self.start()
         with patch.object(self.sink, "status", side_effect=OSError):
-            value, headers = self.session(
-                client, headers={"Origin": settings.origin}
-            )
+            value, headers = self.session(client, headers=self.headers)
             trace = value["trace"]
             self.assertTrue(trace["enabled"])
             self.assertEqual("unavailable", trace["capture_status"])
@@ -1703,18 +1678,6 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assert_public_capture_off(
             "unavailable", store=self.sessions, contact=DELETION_CONTACT
         )
-
-    def test_public_origin_without_edge_cannot_capture_with_ram_store(self):
-        settings = replace(
-            self.settings,
-            origin="https://public.example.test",
-            access_mode="public",
-        )
-        client = self.start(settings=settings)
-        policy = client.get("/trace-policy.json").json()
-        self.assertFalse(policy["available"])
-        value, _ = self.session(client, headers={"Origin": settings.origin})
-        self.assertFalse(value["trace"]["enabled"])
 
     def test_public_capture_requires_deletion_contact(self):
         for contact in (None, "invalid@example.test?subject=injected"):

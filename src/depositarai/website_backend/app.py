@@ -311,14 +311,10 @@ class WebBoundary:
         native_public_origin = settings.native_public_origin
         self.app, self.origin, self.identity = app, origin, identity
         self.public_origin = native_public_origin
-        self.public_only = settings.access_mode == "public"
         self.private_identity = (
             identity if native_public_origin is None else EdgeIdentity()
         )
-        self.operator_available = (
-            settings.access_mode == "private"
-            and not self.private_identity.required
-        )
+        self.operator_available = not self.private_identity.required
         self.key_file = settings.key_file
         self.pseudonyms = SourcePseudonyms()
         self.audit = RequestAudit(
@@ -348,9 +344,7 @@ class WebBoundary:
                 return 400, "invalid_request"
             if headers.get(b"origin") not in {None, origin}:
                 return 403, "origin_denied"
-            scope.setdefault("state", {})["public_entry"] = (
-                self.public_only or identity.required
-            )
+            scope.setdefault("state", {})["public_entry"] = identity.required
         elif scope["path"].startswith("/api/"):
             if duplicate or scope.get("query_string"):
                 return 400, "invalid_request"
@@ -371,7 +365,7 @@ class WebBoundary:
             identify_source(self.pseudonyms, access.network)
             state = scope.setdefault("state", {})
             state["access"] = access
-            state["public_entry"] = self.public_only or identity.required
+            state["public_entry"] = identity.required
             state["owner"] = access.principal.owner
             state["edge_identity"] = identity
         return None
@@ -947,7 +941,7 @@ def _session_store(settings):
     password = settings.session_redis_password_file
     if host is None and password is None:
         return Sessions()
-    if not host or password is None or settings.access_mode != "private":
+    if not host or password is None:
         raise ValueError("invalid private session store configuration")
     from .redis_sessions import RedisSessions
 

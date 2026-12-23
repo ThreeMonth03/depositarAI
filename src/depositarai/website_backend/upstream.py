@@ -153,7 +153,6 @@ class WebSettings:
     revision: str = "development"
     edge_secret_file: Path | None = None
     upstream_ca_file: Path | None = None
-    access_mode: str = "private"
     trace_root: Path | None = None
     trace_limits: TraceLimits = field(default_factory=TraceLimits)
     session_redis_host: str | None = None
@@ -163,7 +162,7 @@ class WebSettings:
     projected_notice_root: Path | None = None
 
     def __post_init__(self):
-        validate_origin(self.origin, access_mode=self.access_mode)
+        validate_origin(self.origin)
         self._validate_native_public()
         if self.trace_root is not None and (
             not self.trace_root.is_absolute()
@@ -198,11 +197,11 @@ class WebSettings:
     def _validate_native_public(self):
         if self.native_public_origin is None:
             return
-        validate_origin(self.native_public_origin, access_mode="public")
+        public = validate_origin(self.native_public_origin)
         if (
-            self.edge_secret_file is None
+            public.scheme != "https"
+            or self.edge_secret_file is None
             or not self.edge_secret_file.is_absolute()
-            or self.access_mode != "private"
             or urlsplit(self.origin).hostname != "127.0.0.1"
         ):
             raise ValueError("invalid native public website settings")
@@ -225,7 +224,6 @@ class WebSettings:
             upstream_ca_file=Path(upstream_ca_file)
             if upstream_ca_file
             else None,
-            access_mode=os.environ.get("WEB_ACCESS_MODE", "private"),
             trace_root=(
                 Path(os.environ["WEB_TRACE_ROOT"])
                 if os.environ.get("WEB_TRACE_ROOT")

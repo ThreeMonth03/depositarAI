@@ -67,7 +67,7 @@ screenshots and the browser acceptance record.
 
 | Setting | Contract |
 |---|---|
-| `WEB_ORIGIN` | Exact origin without credentials, path, query, or fragment. Outer entries may use HTTPS. By default, HTTP accepts only `127.0.0.1`. Explicit `intranet-http` mode also accepts an approved RFC1918 IPv4 address and dedicated port. |
+| `WEB_ORIGIN` | Exact origin without credentials, path, query, or fragment. Outer entries may use HTTPS. HTTP accepts only `127.0.0.1`. |
 | `WEB_UPSTREAM` | Fixed private API origin without path, credentials, query, or fragment. HTTPS is required except for the exact Conversation API service origin on the private network. |
 | `WEB_UPSTREAM_CA_FILE` | Optional absolute CA file path inside the container, for HTTPS upstreams only. |
 | `/run/secrets/api_key` | BFF service key for `/v1/turn`, mounted read-only. Follow [private key file validation](../src/depositarai/secrets.py). Keep the key on the backend. |
