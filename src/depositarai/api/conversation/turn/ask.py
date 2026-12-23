@@ -173,6 +173,10 @@ class Reply:
     record: int | None = None
 
 
+class ForeignTopicError(ValueError):
+    """The topic comes from a shown title or from the planner itself."""
+
+
 Values = tuple[Any, ...]
 Order = Callable[[Values], Values]
 Titles = Mapping[int, str]
@@ -293,24 +297,25 @@ def read_reply(
 ) -> Reply:
     """Read a reply that keeps to the schema and to the user's own subject.
 
-    With own_topic, the message replaces a topic from anywhere else.
+    With own_topic, the topic is what the message says, not the planner.
 
+    :raises ForeignTopicError: when only the topic is from somewhere else.
     :raises ValueError: for every other reply. None of it may be used.
     """
     raw = strict_json(text.encode())
     schema = reply_schema(state, mentions, shown, allowed=allowed)
     if not _matches(raw, schema):
         raise ValueError("the reply does not match the schema")
+    if own_topic and raw["kind"] in SEARCH_KINDS:
+        raw["topic"] = _own_topic(raw, query, state.topic, mentions)
+        return Reply(**raw)
     if raw["topic"] is not None:
         raw["topic"] = checked_query(raw["topic"])
         given = query, state.topic
         if raw["kind"] in SEARCH_KINDS and not _taken_from(
             _words(raw["topic"]), _words(*given), _words(*shown.values())
         ):
-            if not own_topic:
-                raise ValueError("the topic is not in the message")
-            raw["topic"] = _own_topic(raw, query, state.topic, mentions)
-            return Reply(**raw)
+            raise ForeignTopicError("the topic is not in the message")
         if raw["kind"] in SEARCH_KINDS:
             raw["topic"] = _with_both_parts(raw["topic"], query, mentions)
         conditions = _words(*(mention.text for mention in mentions))

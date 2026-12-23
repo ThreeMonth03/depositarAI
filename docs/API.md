@@ -280,20 +280,21 @@ A dataset with a missing catalog field cannot match an inclusion for that
 field, but can pass its exclusion. Each list accepts up to four values.
 
 Set these three conditions through the typed edits below. Free-text search
-uses the usual text search and vocabulary rules. The planning worker
-rejects extra fields in a model response with `planner_invalid_output`.
-The API retries once if time permits. In a follow-up whose second reply has
-only an unusable topic, such as one copied from a shown title, the API keeps
-the rest of the reply. The topic then comes from the message, and after the
-committed topic in a refinement. If the call fails or still yields no
-usable plan, including an adapter proposal that violates the contract, the
-result depends on the committed state. With an earlier search, the API returns
-HTTP 503 `unavailable` and keeps that search and its conditions. In a first
-turn, it uses the original wording for plain CPU search if it can secure a
-slot within the remaining budget. On success it returns HTTP 200 `degraded`
-with `reason` set to `plan_unavailable` and commits the original wording as
-the topic. If it cannot get a slot or CPU search fails, it returns HTTP 503
-`unavailable`.
+uses the usual text search and vocabulary rules. The planning worker rejects
+extra fields in a model response with `planner_invalid_output`. The API
+retries once if time permits. If the first reply has only an unusable topic,
+such as one copied from a shown title, the second question gives the numbers
+of the shown datasets without their titles. In a follow-up, the API then uses
+the action and the roles of the second reply. The topic comes from the
+message, after the committed topic in a refinement. If the call fails or still
+yields no usable plan, including an adapter proposal that violates the
+contract, the result depends on the committed state. With an earlier search,
+the API returns HTTP 503 `unavailable` and keeps that search and its
+conditions. In a first turn, it uses the original wording for plain CPU search
+if it can secure a slot within the remaining budget. On success it returns
+HTTP 200 `degraded` with `reason` set to `plan_unavailable` and commits the
+original wording as the topic. If it cannot get a slot or CPU search fails, it
+returns HTTP 503 `unavailable`.
 
 The format allowlist's `TIFF` covers declared TIFF or TIF formats and their
 matching filenames. Literal extensions `.tiff` and `.tif` match separately.

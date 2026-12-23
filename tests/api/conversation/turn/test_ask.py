@@ -11,6 +11,7 @@ from depositarai.api.conversation.turn.ask import (
     OPEN_QUESTION,
     PROMPT,
     SECOND_TRY,
+    ForeignTopicError,
     Reply,
     generate,
     planner_request,
@@ -359,14 +360,17 @@ def test_a_topic_comes_from_the_message_or_the_search(query, topic, sourced):
         ("再找找看", "new_search", [], None),
     ],
 )
-def test_the_message_replaces_a_topic_from_a_title(query, kind, roles, topic):
-    shown = {1: "度冬族群同步普查", 2: "Annual Wintering Census"}
+def test_the_message_is_the_topic_after_one_from_a_title(
+    query, kind, roles, topic
+):
+    title = "度冬族群同步普查"
     reply = {"kind": kind, "roles": roles, "record": None}
-    for title in shown.values():
-        with pytest.raises(ValueError, match="message"):
-            replied(query, IBIS, shown, topic=title, **reply)
+    with pytest.raises(ForeignTopicError):
+        replied(query, IBIS, {1: title}, topic=title, **reply)
+    # Without titles, the planner may name only the old subject.
+    for planned in (title, IBIS.topic, query):
         read = replied(
-            query, IBIS, shown, own_topic=True, topic=title, **reply
+            query, IBIS, {1: title}, own_topic=True, topic=planned, **reply
         )
         assert (read.kind, read.topic) == (kind, topic)
         assert [*read.roles.values()] == roles

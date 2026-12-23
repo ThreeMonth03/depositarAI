@@ -45,7 +45,7 @@ from .execute.shown_record import answer_record_question
 from .public_replies import MESSAGES, UNAVAILABLE
 from .translation import TranslationReplyError, call_adapter, checked_forms
 from .turn.apply import Applied, apply_roles, without_area
-from .turn.ask import Reply, planner_request, read_reply
+from .turn.ask import ForeignTopicError, Reply, planner_request, read_reply
 from .turn.mentions import (
     MAX_MENTIONS,
     committed_year,
@@ -472,20 +472,23 @@ class ConversationEngine:
     async def _propose(self, turn, state, mentions, records) -> Reply:
         query = turn.request.query
         titles = {record.rank: record.title for record in records}
-        question = planner_request(
-            query,
-            state,
-            mentions,
-            titles,
-            open_question=turn.request.record_question if records else None,
-            allowed=turn.kinds,
-        )
+        shown, own_topic = titles, False
         started = time.monotonic()
         for second_try in (False, True):
             spent = time.monotonic() - started
             left = turn.deadline - time.monotonic() - PLAIN_RESERVE_S
             if second_try and left < max(MIN_RETRY_S, spent):
                 break
+            question = planner_request(
+                query,
+                state,
+                mentions,
+                shown,
+                open_question=turn.request.record_question
+                if records
+                else None,
+                allowed=turn.kinds,
+            )
             output = await self._ask(
                 turn,
                 question.model_copy(update={"second_try": second_try}),
@@ -499,10 +502,16 @@ class ConversationEngine:
                     mentions,
                     titles,
                     turn.kinds,
-                    # The planner often repeats a topic from a title, so
-                    # without this every retry would end in the same error.
-                    own_topic=second_try and state.has_search,
+                    own_topic=own_topic,
                 )
+            except ForeignTopicError:
+                # The title may have steered the rest of the reply too, so
+                # the second question only numbers the datasets. Its topic
+                # often lacks the old subject or the new words, so the
+                # message is the topic.
+                shown = dict.fromkeys(titles, "")
+                own_topic = state.has_search
+                continue
             except (ValueError, TypeError, KeyError):
                 continue
             record_planning("Propose", _ACTIONS[reply.kind])
