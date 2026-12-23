@@ -168,21 +168,14 @@ function extensions(value: unknown): { extensions?: FormatCondition | null } {
   return value === undefined ? {} : { extensions: formats(value) };
 }
 
-function catalogConditions(
-  source: Partial<Record<CatalogField, unknown>>,
-): Partial<Record<CatalogField, (FormatCondition & { mode: "any" }) | null>> {
-  const result: Partial<
-    Record<CatalogField, (FormatCondition & { mode: "any" }) | null>
-  > = {};
+function catalogConditions(source: Partial<Record<CatalogField, unknown>>) {
+  const result: Pick<SearchConditions, CatalogField> = {};
   for (const field of catalogFields) {
     if (source[field] === undefined) continue;
     const group = formats(source[field]);
-    if (group === null) {
-      result[field] = null;
-    } else {
-      if (group.mode !== "any") throw new ResultExportError("invalid_metadata");
-      result[field] = { ...group, mode: "any" };
-    }
+    if (group && group.mode !== "any")
+      throw new ResultExportError("invalid_metadata");
+    result[field] = group && { ...group, mode: "any" };
   }
   return result;
 }

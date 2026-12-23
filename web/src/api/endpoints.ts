@@ -1,3 +1,4 @@
+import choices from "../generated/choices";
 import type {
   PublicAccess as Access,
   PublicCard,
@@ -35,8 +36,10 @@ export type {
   PublicTurnResult as TurnResult,
 } from "../generated/public-types";
 
-export const catalogFields = ["publisher", "data_type", "language"] as const;
-export type CatalogField = (typeof catalogFields)[number];
+export type CatalogField = keyof typeof choices.en.catalogNames;
+export const catalogFields = Object.keys(
+  choices.en.catalogNames,
+) as CatalogField[];
 export type ConditionField =
   "time" | "place" | "formats" | "extensions" | CatalogField;
 
