@@ -28,4 +28,29 @@ for entry in "${framework_arguments[@]}"; do
   python3 -I -B -m vulture "${entry%%:*}" \
     --min-confidence 100 --ignore-names "${entry#*:}"
 done
+# A function that only tests call counts as used above. Look again without the
+# tests, for functions, classes and methods. Each name here has a caller that
+# Vulture can't see, or a reason to stay.
+called_by_name=(
+  "create_app"                                                                    # uvicorn --factory in the chart
+  "ApplicationMiddleware,handle_exception,post,process_exception,select_renderer" # Django and its REST framework
+  "AuditLogHandler,handleError"                                                   # logging
+  "do_GET,do_POST,handle_error,log_message,send_error"                            # http.server
+  "handle_data,handle_endtag,handle_startendtag,handle_starttag"                  # html.parser
+  "http_open,redirect_request"                                                    # urllib.request
+  "__getattr__"                                                                   # Python, for a missing name of a module
+  "publisher_shape"                                                               # where tests of the shape rules start
+  "load_public_entry_config,to_dict"                                              # the old entry profile, which #838 removes next
+)
+# Vulture ends with 3 if it finds anything, also what the filter drops.
+unused=$(
+  IFS=,
+  python3 -I -B -m vulture src scripts deploy/docker --min-confidence 60 \
+    --ignore-decorators "@*_validator" --ignore-names "${called_by_name[*]}" |
+    sed -nE '/: unused (class|function|method) /p'
+) || [[ $? == 3 ]]
+if [[ -n $unused ]]; then
+  printf '%s\n' "$unused"
+  exit 3
+fi
 echo "Python unused-code checks passed."

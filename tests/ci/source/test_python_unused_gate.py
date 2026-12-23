@@ -59,6 +59,7 @@ class PythonUnusedGateTests(unittest.TestCase):
             self.write(
                 relative, f"def framework_override({arguments}):\n    pass\n"
             )
+        self.write("src/depositarai/caller.py", "framework_override\n")
 
     def write(self, relative, source):
         path = self.root / relative
@@ -99,6 +100,13 @@ class PythonUnusedGateTests(unittest.TestCase):
                     "Python unused-code checks passed.", result.stdout
                 )
                 (self.root / relative).unlink()
+
+    def test_a_function_that_only_a_test_calls_is_rejected(self):
+        self.write("src/depositarai/new.py", "def left_over():\n    pass\n")
+        self.write("tests/test_new.py", "left_over()\n")
+        result = self.run_gate()
+        self.assertEqual(3, result.returncode, result.stdout + result.stderr)
+        self.assertIn("unused function 'left_over'", result.stdout)
 
     def test_waived_names_in_a_different_file_are_still_rejected(self):
         self.write(
