@@ -1,21 +1,17 @@
-"""Lint the repository's Dockerfiles and ratchet inherited findings."""
+"""Lint the repository's Dockerfiles."""
 
-import hashlib
 import json
 import os
 import re
 import sys
-from collections import Counter
 from pathlib import Path
 from subprocess import PIPE, run
 
 from depositarai.operations import dockerfile
 from depositarai.operations.shared.paths import repository_root
-from scripts.ci.source.exception_debt import debt_keys
 from scripts.ci.source.install_policy import git
 
 ROOT = repository_root()
-BASELINE = "scripts/ci/source/dockerfile-style-baseline.json"
 CONFIG = ".hadolint.yaml"
 DOCKER_ROOT = Path("deploy/docker")
 FRONTEND = "# syntax=docker/dockerfile:"
@@ -70,15 +66,13 @@ def final_user(source, rows):
     return user
 
 
-def _run_mount_findings(source, rows):
+def _run_mount_findings(source):
     try:
         dockerfile.check_run_mount_sources(source)
     except ValueError as exc:
-        runs = [row.arguments for row in rows if row.command == "RUN"]
         yield (
             "run-mount-source",
-            (str(exc), runs),
-            "Use valid RUN flags and declared mount stages",
+            f"Use valid RUN flags and declared mount stages ({exc})",
         )
 
 
@@ -86,31 +80,27 @@ def template_findings(source):
     lines = source.splitlines()
     syntax, check = (lines + ["", ""])[:2]
     if not SYNTAX.fullmatch(syntax) or check != "# check=error=true":
-        yield "frontend", (syntax, check), "Pin syntax and set error=true"
+        yield "frontend", "Pin syntax and set error=true"
     rows = tuple(dockerfile.instructions(source))
     for row in rows:
         if row.command == "RUN" and any(size > 5 for size in row.heredocs):
-            yield (
-                "run-heredoc",
-                row[1:],
-                f"Move RUN heredoc at line {row.number} into a file",
-            )
+            message = f"Move RUN heredoc at line {row.number} into a file"
+            yield "run-heredoc", message
     other_lines = "\n".join(
         line
         for line in lines
         if not SYNTAX.fullmatch(line) and not BASE_LINE.fullmatch(line)
     )
     for pin in PIN_LITERAL.finditer(other_lines):
-        yield "base-outside-from", pin[0], "Pin the base in literal FROM"
+        yield "base-outside-from", f"Pin the base in literal FROM: {pin[0]}"
     try:
         dockerfile.external_stages(source)
     except ValueError as exc:
-        bases = [row.arguments for row in rows if row.command == "FROM"]
-        yield "base-stage", (str(exc), bases), "Use valid digest-pinned stages"
-    yield from _run_mount_findings(source, rows)
+        yield "base-stage", f"Use valid digest-pinned stages ({exc})"
+    yield from _run_mount_findings(source)
     user = final_user(source, rows)
     if not FINAL_USER.fullmatch(user):
-        yield "final-user", user, "Set a numeric non-root final USER"
+        yield "final-user", "Set a numeric non-root final USER"
 
 
 def lint_findings(repo, source):
@@ -128,70 +118,26 @@ def lint_findings(repo, source):
             if not key.startswith("HADOLINT_")
         },
     )
-    lines = source.splitlines()
     for row in json.loads(result.stdout):
-        line = row["line"]
-        evidence = tuple(lines[line - 1 : line]) + (row["message"],)
-        yield row["code"], evidence, f"line {line}: {row['message']}"
+        yield row["code"], f"line {row['line']}: {row['message']}"
 
 
-def scan(repo, sources):
-    for path, source in sources:
-        for findings in (
-            lint_findings(repo, source),
-            template_findings(source),
-        ):
-            for rule, evidence, message in findings:
-                digest = hashlib.sha256(
-                    json.dumps(evidence).encode()
-                ).hexdigest()
-                yield (path.as_posix(), rule, digest), message
-
-
-def read_baseline(data):
-    return Counter(
-        {
-            (path, rule, digest): count
-            for path, key, count in debt_keys("dockerfile-style", data)
-            for rule, digest in (key.split(" "),)
-        }
-    )
-
-
-def inherited(repo, ref):
-    base = git(repo, "merge-base", "--", ref, "HEAD").strip()
-    return read_baseline(git(repo, "show", f"{base}:{BASELINE}").encode())
-
-
-def ratchet(findings, listed, previous):
-    observed = Counter()
-    for key, message in findings:
-        observed[key] += 1
-        path, rule, _ = key
-        if observed[key] > listed[key]:
-            yield f"{path}: {rule}: {message}"
-    for path, rule, _ in sorted(listed - observed):
-        yield f"{path}: remove stale {rule} finding from {BASELINE}"
-    for path, rule, _ in sorted(listed - previous):
-        yield f"{path}: {rule} grew shrink-only {BASELINE}"
-
-
-def check(repo, ref):
+def check(repo):
     paths = dockerfiles(repo)
     if not paths:
         return ["No tracked Dockerfiles found"]
     errors = list(coverage_errors(repo, paths))
     if errors:
         return errors
-    listed = read_baseline((repo / BASELINE).read_bytes())
-    sources = (
-        (path, (repo / path).read_text(encoding="utf-8")) for path in paths
-    )
-    return list(ratchet(scan(repo, sources), listed, inherited(repo, ref)))
+    for path in paths:
+        source = (repo / path).read_text(encoding="utf-8")
+        findings = (*lint_findings(repo, source), *template_findings(source))
+        errors += [f"{path}: {rule}: {message}" for rule, message in findings]
+    return errors
 
 
 if __name__ == "__main__":
-    errors = check(ROOT, os.getenv("BASE_SHA") or "refs/remotes/origin/main")
+    errors = check(ROOT)
     for error in errors:
         print(error, file=sys.stderr)
     raise SystemExit(int(bool(errors)))
