@@ -55,11 +55,6 @@ def real_path(path):
     return path
 
 
-def same_file(left, right):
-    """Compare retained file identities without including access time."""
-    return private_io.identity(left) == private_io.identity(right)
-
-
 def file_bytes(parent_fd, name, *, mode, limit):
     """Read a bounded private file using the cache's diagnostic contract."""
     try:

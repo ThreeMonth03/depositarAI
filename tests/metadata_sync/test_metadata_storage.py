@@ -381,7 +381,7 @@ class MetadataStorageTests(unittest.TestCase):
                     invoke()
                 self.assertIs(failure, caught.exception)
 
-    def test_real_paths_and_file_identity_keep_their_existing_contract(self):
+    def test_real_paths_keep_their_existing_contract(self):
         path = self.record(b"{}")
         self.assertEqual(path, storage.real_path(path))
         link = self.root / "symlink"
@@ -392,10 +392,6 @@ class MetadataStorageTests(unittest.TestCase):
                 self.assertRaises(storage.SyncError),
             ):
                 storage.real_path(unsafe)
-        before = path.stat()
-        self.assertTrue(storage.same_file(before, path.stat()))
-        path.chmod(0o400)
-        self.assertFalse(storage.same_file(before, path.stat()))
 
 
 if __name__ == "__main__":

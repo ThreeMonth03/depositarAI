@@ -275,7 +275,6 @@ class OpenSearchClient:
         context.check_hostname = True
         context.verify_mode = ssl.CERT_REQUIRED
         self._context = context
-        self._ca_pem = ca_pem
         self._admin_password = admin_password
         self._clock = clock
         self._started = clock()

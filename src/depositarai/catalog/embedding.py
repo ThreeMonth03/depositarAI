@@ -43,10 +43,6 @@ def catalog_manifest(compose):
     return compose.get(CATALOG_MANIFEST, MODEL_DIGEST)
 
 
-def api_environment(digest):
-    return {API_MANIFEST: digest} if digest == C1_MODEL_DIGEST else {}
-
-
 def document_text(title, content):
     return DOCUMENT_TEMPLATE.format(title=title or "none", content=content)
 

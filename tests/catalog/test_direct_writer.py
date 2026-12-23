@@ -589,7 +589,11 @@ class ContractTests(unittest.TestCase):
             )
         )
         client.embedding_transport = object()
-        for expected, mismatched in ((a, c1), (c1, a)):
+        c1_environment = {embedding.API_MANIFEST: c1["model_manifest_sha256"]}
+        for expected, mismatched, environment in (
+            (a, c1, {}),
+            (c1, a, c1_environment),
+        ):
             manifest = expected["model_manifest_sha256"]
             tags = {
                 "models": [
@@ -604,9 +608,7 @@ class ContractTests(unittest.TestCase):
             ):
                 writer.SlotEmbedding(lambda _path, _payload: tags, manifest)
             with (
-                patch.dict(
-                    os.environ, embedding.api_environment(manifest), clear=True
-                ),
+                patch.dict(os.environ, environment, clear=True),
                 patch.object(
                     client, "json_request", return_value=tags
                 ) as request,

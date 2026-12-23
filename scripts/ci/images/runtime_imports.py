@@ -47,14 +47,6 @@ def check_common_files(search_root):
         )
 
 
-def check_reranker_files(search_root):
-    for relative in ("api", "website_backend", "operations", "transport"):
-        path = search_root / relative
-        assert not (path.exists() or path.is_symlink()), (
-            "unrelated code in reranker image"
-        )
-
-
 def check_conversation_files(search_root):
     for relative in ("trace", "website_backend"):
         path = search_root / relative
