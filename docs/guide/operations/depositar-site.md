@@ -18,6 +18,10 @@ On a new machine, put them in place before k3s starts for the first time:
 | `depositaraipods.slice` | `/etc/systemd/system/` |
 | `phase2-slice.conf` | `/etc/systemd/system/k3s.service.d/` |
 
+If k3s runs already, every Pod must start again to get the new CPUs: drain the node, stop
+k3s, put the files in place, delete `/var/lib/kubelet/cpu_manager_state`, start k3s, and
+`uncordon` the node. The site is down while you do this.
+
 To check it, set `K3S_RUNTIME_ENDPOINT` to the socket of containerd,
 `K3S_RUNTIME_NAMESPACE` to `k8s.io`, and `K3S_POD_CGROUP` to the folder of the slice
 below `/sys/fs/cgroup`. The first line must show `16-31`, and the second command must
