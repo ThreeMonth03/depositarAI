@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from typing import Literal
 
 from ..calendar_masking import DATE_CLAUSE
 from ..file_edits import (
@@ -16,7 +17,7 @@ from ..file_grounding import (
     file_evidence_text,
     split_clauses,
 )
-from .wording import ALL_OF_IT, refusal
+from .wording import ALL_OF_IT, keeps_value, refusal
 
 _NEGATIVE = (
     r"\b(?:except(?:\s+for)?|other\s+than|rather\s+than|minus|without|"
@@ -70,7 +71,7 @@ _TAIL = re.compile(
     r"unnecessary|left\s+out|omitted|out)\b|(?:isn|aren)[’']t\s+(?:needed|"
     r"required|wanted|necessary)\b|(?:的\s*)?(?:[請请]\s*)?(?:先|就|也|都)?"
     r"(?:不[用要必選选]|不需要|除外|免用|排除|剔除)"
-    r"(?=\s*(?:[嗎吗呢吧]\s*)?(?:$|[,，、;；。.!?！？)）]))|"
+    r"(?=\s*(?:[嗎吗呢吧]\s*)?(?:$|\.(?!\w)|[,，、;；。!?！？)）]))|"
     r"[以之]外))",
     re.I,
 )
@@ -108,6 +109,11 @@ _REFUSAL = re.compile(
     r"|left|out|outside|instead|rather|but|other|apart|aside|rid|against"
     r"|(?:exclud|skip|omit|ignor|avoid|drop|remov|delet|discard|leav|hid"
     r"|hat|stop|dislik|unwant)\w*)\b",
+    re.I,
+)
+_EXCEPT = re.compile(
+    r"除了|\b除(?!外)|[以之]外|\b(?:(?:any|every|no)thing\s+but|except(?:ing)?"
+    r"|(?:other|rather)\s+than|(?:apart|aside)\s+from|besides)\b",
     re.I,
 )
 _OPTIONAL = re.compile(
@@ -187,26 +193,48 @@ def file_polarity(before, after):
     return "remove"
 
 
-def nearby_refusal(before, after, *, is_last):
-    """Say what a word of refusal beside a file value means for this value.
+def overriding_cue(
+    before, after, *, is_last
+) -> Literal["", "keep", "unclear_refusal"]:
+    """Read two negations, which together do not reject the value.
 
-    The words on each side end at another value. Those that settle the
-    polarity of that value say nothing about this one.
+    不要拿掉 PDF keeps PDF. 除了 PDF 其他都不要 asks for PDF only, but
+    除了 PDF，舊的也不要 does not, so the planner decides.
+    """
+    if keeps_value(before, after):
+        return "keep"
+    if _negated_complement(before, after):
+        return ""
+    before, own = _own_words(before, after)
+    around = f"{before} x {after if is_last else own}"
+    twice = _EXCEPT.search(around) and _REFUSAL.search(
+        _EXCEPT.sub(" ", around)
+    )
+    return "unclear_refusal" if twice else ""
+
+
+def _own_words(before, after):
+    """Drop the words that settle the polarity of the neighbouring values."""
+    if file_polarity("", before) or keeps_value("", before):
+        before = DATE_CLAUSE.split(before)[-1]
+    return before, "" if file_polarity(after, "") else after
+
+
+def nearby_refusal(before, after, *, is_last):
+    """Say what a refusal beside a file value means for this value.
+
+    The words on each side end at another value.
     """
     if _negated_complement(before, after):
         # 不要 ZIP 以外的 wants ZIP.
         return ""
-    if file_polarity("", before):
-        before = DATE_CLAUSE.split(before)[-1]
     if not _concessive_inclusion(_LEAD.search(before), after):
         # In 要 CSV 不要給我 PDF, the refusal belongs to the next value.
-        own = after if is_last or DATE_CLAUSE.search(after) else ""
-        if found := refusal(before, own):
+        ends = is_last or DATE_CLAUSE.search(after.rstrip(" ."))
+        if found := refusal(before, after if ends else ""):
             return found
-    if file_polarity(after, ""):
-        after = ""
-    refused = _REFUSAL.search(before) or _REFUSAL.search(after)
-    return "unclear_refusal" if refused else ""
+    doubt = any(map(_REFUSAL.search, _own_words(before, after)))
+    return "unclear_refusal" if doubt else ""
 
 
 def refuses_run(before, after, first, last):
@@ -216,7 +244,7 @@ def refuses_run(before, after, first, last):
     """
     if last == "exclude" and _ALL_OF_THEM.match(after):
         wanted = re.search(r"要|[給给]", [*split_clauses(before)][-1])
-        return "undecided" if wanted else "exclude"
+        return "unclear_refusal" if wanted else "exclude"
     if (first and _REFUSAL.search(before) and _DIRECT_END.match(after)) or (
         last and after.isascii() and _REFUSAL.search(after)
     ):

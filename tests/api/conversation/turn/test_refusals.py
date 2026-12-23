@@ -1,10 +1,16 @@
-"""Never take the refusal of a condition for a request for it."""
+"""Never take the refusal of a condition for a request for it.
+
+A refusal that surely means the value leaves the planner no other role. In
+every other case the wording and the planner must agree.
+"""
+
+from itertools import product
 
 import pytest
 
 from search.api.conversation.turn.apply import apply_roles
 from search.api.conversation.turn.mentions import read_mentions
-from search.api.conversation.turn.roles import ROLES, allowed_roles
+from search.api.conversation.turn.roles import allowed_roles
 from search.api.conversation.wire_types import SearchState
 
 CLOCK = {
@@ -21,11 +27,8 @@ REFUSALS = (
     "請不要給我{}",
     "別再給我{}了",
     "麻煩別給我{}",
-    "別拿{}給我",
-    "別放{}",
     "不想要{}",
     "我不想看到{}",
-    "不要出現{}",
     "我討厭{}",
     "拒絕{}",
     "跳過{}",
@@ -36,7 +39,6 @@ REFUSALS = (
     "{}請略過",
     "{}不用給我",
     "{}不行",
-    "{}的話就不必了",
     "don't give me {}",
     "please don't show me any {}",
     "I don't want {}",
@@ -130,28 +132,146 @@ def test_a_refusal_of_something_else_leaves_the_value(query, wanted):
     assert [bool({"include", "only"} & role) for role in roles] == wanted
 
 
+def outcome(query, text, role, state=FIRST, kind="new_search"):
+    """Give one condition a role and return the formats and the notices."""
+    mentions = read_mentions(query, CLOCK)
+    (number,) = [
+        str(index)
+        for index, item in enumerate(mentions, 1)
+        if item.text == text
+    ]
+    applied = apply_roles(state, mentions, {number: role}, "潮位", kind)
+    formats = applied.state.formats
+    return (
+        formats.include if formats else [],
+        formats.exclude if formats else [],
+        "".join(applied.notices),
+    )
+
+
 @pytest.mark.parametrize(
-    ("query", "text"),
+    "query",
     [
-        ("不要 2019 年的 PDF", "PDF"),
-        ("不要台北的 CSV", "CSV"),
-        ("PDF 水質報告不要", "PDF"),
-        ("不要匯出 PDF", "PDF"),
-        ("沒有 PDF 的資料", "PDF"),
-        ("CSV 台北不要", "CSV"),
-        ("要 CSV，PDF 都不要", "CSV"),
+        "不要匯出 PDF",
+        "PDF 水質報告不要",
+        "別拿 PDF 給我",
+        "別放 PDF",
+        "不要出現 PDF",
+        "PDF 的話就不必了",
+        "不要太舊的 PDF",
+        "I don't want scanned PDF",
     ],
 )
 @pytest.mark.parametrize("state", [FIRST, FOLLOW_UP], ids=["first", "next"])
-def test_an_unclear_refusal_applies_nothing_and_says_so(query, text, state):
+def test_an_uncertain_refusal_needs_the_planner_to_agree(query, state):
+    include, exclude, notices = outcome(query, "PDF", "exclude", state)
+    assert (include, exclude) == ([], ["PDF"])
+    assert "PDF" not in notices
+    for role in ("unsure", "include", "also", "only"):
+        include, exclude, notices = outcome(query, "PDF", role, state)
+        assert (include, exclude) == ([], []), role
+        assert "PDF" in notices, role
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "除了 PDF 其他都不要",
+        "PDF 以外的都不要",
+        "除 PDF 外都別給我",
+        "不要給我 PDF 以外的檔案",
+        "I don't want anything except PDF",
+        "skip everything except PDF",
+        "nothing but PDF",
+    ],
+)
+def test_two_negations_can_ask_for_the_value(query):
+    assert outcome(query, "PDF", "include") == (["PDF"], [], "")
+
+
+# A is wanted and B is refused.
+PAIRS = (
+    "{A}，不要{B}",
+    "不要{B}，{A}就好",
+    "要{A}，{B}不要",
+    "{A}可以，{B}不行",
+    "給我{A}，但不要{B}的",
+    "{B}的不看，{A}可以",
+    "{A}，{B}除外",
+    "{A} without {B}",
+    "{A}, but I don't want {B}",
+    "don't give me {B}, {A} is fine",
+    "{A} please, {B} not needed",
+)
+
+
+@pytest.mark.parametrize("wanted", ["PDF", ".zip", "2019 年", "台北"])
+@pytest.mark.parametrize("refused", ["CSV", ".rar", "2015 年", "高雄"])
+@pytest.mark.parametrize("pair", PAIRS)
+def test_a_refusal_belongs_to_one_of_two_conditions(pair, wanted, refused):
+    query = "找河川水位，" + pair.format(A=wanted, B=refused)
+    roles = {
+        mention.text: {*allowed_roles(mention, FIRST)}
+        for mention in read_mentions(query, CLOCK)
+    }
+    (given,) = [roles[text] for text in roles if wanted in text]
+    (left_out,) = [roles[text] for text in roles if refused in text]
+    assert "include" in given
+    assert left_out <= {"unsure", "exclude"}
+
+
+@pytest.mark.parametrize(
+    ("query", "text"),
+    [("不要 2019 年的 PDF", "PDF"), ("不要台北的 PDF", "PDF")],
+)
+def test_the_refusal_of_a_period_or_place_says_nothing_of_a_format(
+    query, text
+):
+    assert outcome(query, text, "include")[:2] == (["PDF"], [])
+    assert outcome(query, text, "exclude")[:2] == ([], [])
+
+
+IN_FORCE = SearchState.model_validate(
+    {
+        "topic": "沙丘",
+        "time": {"start": "2019", "end": "2019"},
+        "formats": {"include": ["PDF"]},
+        "extensions": {"include": ["zip"]},
+        "place": f"county:{63000}",
+    }
+)
+
+
+@pytest.mark.parametrize(
+    "wording",
+    [
+        "不要拿掉{A}，加上{B}",
+        "{A}別拿掉，也要{B}",
+        "不要把{A}拿掉，加{B}",
+        "別刪掉{A}，我還要{B}",
+        "{B}也要，但不要取消{A}",
+        "{A}不變，加{B}",
+        "保留{A}，再加{B}",
+        "don't remove {A}, add {B}",
+        "{A} should not be removed, but also {B}",
+        "add {B} without dropping {A}",
+        "keep {A} and add {B}",
+    ],
+)
+@pytest.mark.parametrize("kept", ["PDF", ".zip", "2019 年", "台北"])
+@pytest.mark.parametrize("added", ["CSV", ".rar", "2015 年", "高雄"])
+def test_a_refused_removal_keeps_the_condition(wording, kept, added):
+    """No answer of the planner ends a condition that the message keeps."""
+    query = wording.format(A=kept, B=added)
     mentions = read_mentions(query, CLOCK)
-    (index,) = [
-        index for index, item in enumerate(mentions) if item.text == text
-    ]
-    assert allowed_roles(mentions[index], state) == ("unsure",)
-    for role in ROLES[mentions[index].field]:
-        applied = apply_roles(
-            state, mentions, {str(index + 1): role}, "潮位", "new_search"
-        )
-        assert applied.state.formats is None
-        assert text in "".join(applied.notices)
+    offered = [allowed_roles(mention, IN_FORCE) for mention in mentions]
+    for roles in product(*offered):
+        numbers = {str(n): role for n, role in enumerate(roles, 1)}
+        after = apply_roles(IN_FORCE, mentions, numbers, None, "refine").state
+        stays = {
+            "PDF": after.formats and "PDF" in after.formats.include,
+            ".zip": after.extensions and "zip" in after.extensions.include,
+            "2019 年": after.time == IN_FORCE.time,
+            "台北": after.place == IN_FORCE.place,
+        }
+        assert stays[kept], roles

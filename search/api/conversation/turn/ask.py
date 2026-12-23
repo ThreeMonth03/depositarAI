@@ -17,7 +17,7 @@ from ...shared.schemas import StrictModel
 from ..notices import area_label, period_label
 from ..wire_types import SearchState
 from .mentions import MAX_MENTIONS, Mention, numbered
-from .roles import KINDS, SEARCH_KINDS, allowed_roles
+from .roles import KINDS, SEARCH_KINDS, allowed_roles, keeps
 from .wording import is_connecting
 
 MAX_TOPIC_CHARS = 256
@@ -174,7 +174,7 @@ def turn_message(
         "message": query,
         "conditions": {
             key: {"field": _FIELD_NAMES[mention.field], "phrase": mention.text}
-            for key, mention in _slots(mentions).items()
+            for key, mention in _slots(mentions, state).items()
         },
         "search": _search_in_force(state) if state.has_search else None,
         "shown": {
@@ -187,13 +187,13 @@ def turn_message(
     return json.dumps(given, ensure_ascii=False)
 
 
-def _slots(mentions):
+def _slots(mentions, state):
     """Number the mentions; the rest stay unused and reach a notice.
 
     A kept limit needs no role, because its wording settles it.
     """
     slots = numbered(mentions[:MAX_MENTIONS])
-    return {key: item for key, item in slots.items() if item.cue != "keep"}
+    return {key: item for key, item in slots.items() if not keeps(state, item)}
 
 
 def _search_in_force(state):
@@ -242,7 +242,7 @@ def reply_schema(
     kinds = tuple(kind for kind in KINDS if needed.get(kind, True))
     roles = {
         key: choice(allowed_roles(mention, state))
-        for key, mention in _slots(mentions).items()
+        for key, mention in _slots(mentions, state).items()
     }
     optional = {"anyOf": [{"type": "null"}, topic]}
     if mentions or shown:

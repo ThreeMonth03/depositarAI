@@ -40,7 +40,6 @@ _CUE_ROLES = {
     "lunar": {"topic", "exclude", "include"},
     "nearby": {"topic", "near", "include"},
     "beside": set(),
-    "undecided": set(),
 }
 
 
@@ -56,6 +55,7 @@ def allowed_roles(mention: Mention, state) -> tuple[str, ...]:
     if mention.field in {"formats", "extensions"} and mention.cue not in {
         "exclude",
         "unclear_refusal",
+        "undecided",
     }:
         ruled_out.add("exclude")
     if mention.field in {"formats", "extensions", "language"}:
@@ -80,12 +80,19 @@ def plain_roles(mentions, state) -> dict[str, str]:
     roles = {}
     for key, mention in numbered(mentions).items():
         offered = {*allowed_roles(mention, state)} - {"unsure", "topic"}
-        if mention.cue in {"unclear_bound", "unclear_refusal"}:
+        if mention.cue in {"unclear_bound", "unclear_refusal", "undecided"}:
             offered = set()
         elif "include" in offered:
             offered = {"include"}
         roles[key] = offered.pop() if len(offered) == 1 else "unsure"
     return roles
+
+
+def keeps(state, mention: Mention) -> bool:
+    """Whether the wording alone settles that a condition stays."""
+    return mention.cue == "keep" and (
+        not mention.values or holds(state, mention)
+    )
 
 
 def holds(state, mention: Mention) -> bool:

@@ -8,7 +8,7 @@ import dataclasses
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from itertools import pairwise
+from itertools import batched, pairwise
 from typing import Literal, NamedTuple
 
 from search.catalog.query import MAX_QUERY_CHARS
@@ -50,6 +50,7 @@ from .file_polarity import (
     file_polarity,
     nearby_refusal,
     optional_members,
+    overriding_cue,
     refuses_run,
     separates_values,
     suffix_operation,
@@ -78,6 +79,7 @@ from .wording import (
     bound_noun,
     era_forms,
     is_connecting,
+    keeps_value,
     kept_fields,
     language_values,
     latest_words,
@@ -106,9 +108,9 @@ Cue = Literal[
     "unclear_bound",
     # A word beside a file value may reject it, but no rule reads it.
     "unclear_refusal",
-    # A refusal in the clause could be about this value or another word.
+    # A refusal in the clause may be about it, so the planner must agree.
     "undecided",
-    # Asks for this period beside the one in force: 也要 2016.
+    # Asks for this value beside the one in force: 也要 2016.
     "added",
     # 改成 2016 replaces the whole period, not one end of it. 改成 CSV
     # replaces the format.
@@ -254,11 +256,13 @@ def _found(text, context):
     dates = [_with_year_part(text, m) for m in operands if m.field == "time"]
     kept = [_Found(*item, cue="keep") for item in kept_fields(unquoted)]
     times = _times(_without_files(text, files), dates, context)
+    places_named = _named_places(text, unquoted)
+    refused = [*times, *places_named]
     # 沿用原本的年份 names the period in force, and no year.
-    found = [*times, *_files(text, files)]
+    found = [*times, *_files(text, files, refused)]
     found = [item for item in found if item.values or _unread([item], kept)]
     found += _unread(_other_conditions(unquoted), found)
-    named = _unread(_named_places(text, unquoted), [*found, *kept])
+    named = _unread(places_named, [*found, *kept])
     lifted = lifted_fields(unquoted, [item.span for item in named])
     found += named
     for span, field in lifted:
@@ -268,7 +272,18 @@ def _found(text, context):
         else:
             found.append(_Found(span, field, cue="any"))
     found += kept
+    found = [_without_owned_doubt(text, item, found) for item in found]
     return found + _without_values(unknown_limits(unquoted), found, "other")
+
+
+def _without_owned_doubt(text, item, found):
+    """In 不要 CSV 的台北公廁, the refusal belongs to CSV and not to 台北."""
+    clause = "".join(_same_clause(text, item.span))
+    owned = item.cue == "undecided" and any(
+        other.cue == "exclude" and text[slice(*other.span)] in clause
+        for other in found
+    )
+    return item._replace(cue="") if owned else item
 
 
 def _other_conditions(text):
@@ -539,6 +554,7 @@ def _time(text, item, singles=0):
     around = _same_clause(text, item.span)
     guard = time_guard(text, item)
     cue = _time_cue(text, item, around, guard, singles)
+    cue = _kept_or(cue, *around)
     known = {int(value[:4]) in _YEARS for value in item.values} == {True}
     if cue == "exclude" and len({*item.values}) == 1:
         item = replace(item, span=_with_bound_words(text, item.span))
@@ -573,12 +589,20 @@ _OPEN_ENDS: dict[tuple[str, Cue], Cue] = {
 }
 
 
+def _kept_or(cue, before, after) -> Cue:
+    """In 不要拿掉台北, the refusal is about the removal."""
+    unsettled = {"", "exclude", "undecided", "remove", "unclear_bound"}
+    return "keep" if cue in unsettled and keeps_value(before, after) else cue
+
+
 def _time_cue(text, item, around, guard, singles) -> Cue:
     """Read the wording around one period; a range has both its bounds."""
     if lifts_value(" ".join(around)):
         return "remove"
     if guard in {"topic", "exclude"}:
         return "" if catalog_date_clause(*around) else guard
+    if refusal(*around):
+        return "undecided"
     added: Cue = "added" if adds_period(*around) else ""
     if guard == "ambiguous" or not singles:
         return added
@@ -601,7 +625,7 @@ def _may_be_bound(text, item, around, singles):
     )
 
 
-def _files(text, operands):
+def _files(text, operands, others):
     together = {
         "formats": required_together(text),
         "extensions": frozenset(_suffixes_together(text)),
@@ -612,43 +636,78 @@ def _files(text, operands):
     }
     lists = _lists(text, sorted(operands, key=lambda item: item.span))
     spans = [(items[0].span[0], items[-1].span[1]) for items in lists]
-    polarities: list[Cue | None] = [
-        file_polarity(text[:a], text[b:]) for a, b in spans
+    own = _without_refused(text, others, spans)
+    edges = [0, *(edge for span in spans for edge in span), len(text)]
+    gaps = [own[slice(*at)] for at in batched(edges, 2, strict=True)]
+    # The words of a value, and whether no other value follows them.
+    around = [
+        (*sides, index == len(spans))
+        for index, sides in enumerate(pairwise(gaps), 1)
     ]
-    refusals = _refusals(text, spans, polarities)
+    polarities: list[Cue | None] = [
+        overriding_cue(before, after, is_last=is_last)
+        or file_polarity(own[:start], own[end:])
+        for (before, after, is_last), (start, end) in zip(
+            around, spans, strict=True
+        )
+    ]
+    refusals = _refusals(gaps, around, polarities)
     end = 0
     for items, polarity, refused in zip(
         lists, polarities, refusals, strict=True
     ):
         for item in items:
             cue = polarity or _group_cue(item, groups) or refused
-            gap = text[end : item.span[0]]
-            # After another value, as in 把 PDF 換成 CSV, 換成 replaces only
-            # that one.
-            first = not end or bool(DATE_CLAUSE.search(gap))
-            if first and item.values and not cue and replaces_others(gap):
-                cue = "whole"
+            if item.values and cue in {None, "", "keep"}:
+                # In "add CSV without dropping PDF", only PDF is to stay.
+                cue = _direction(text, item, end, ends=cue != "keep") or cue
             end = item.span[1]
             yield _Found(item.span, item.field, item.values, cue)
 
 
-def _refusals(text, spans, polarities) -> list[Cue]:
+def _direction(text, item, end, *, ends) -> Cue:
+    """Say whether the value replaces the formats in force or joins them."""
+    before = text[end : item.span[0]]
+    # After another value, as in 把 PDF 換成 CSV, 換成 replaces only that one.
+    first = not end or DATE_CLAUSE.search(before)
+    if first and replaces_others(before):
+        return "whole"
+    after = _same_clause(text, item.span)[1] if ends else ""
+    return "added" if adds_period(before, after) else ""
+
+
+def _without_refused(text, others, spans):
+    """Blank each refused period or place with the refusal that it owns.
+
+    In "CSV, not from 2019" nothing rejects CSV. A list shares its refusal.
+    """
+    for item in others:
+        start, end = item.span
+        first = max((b for _, b in spans if b <= start), default=0)
+        last = min((a for a, _ in spans if a >= end), default=len(text))
+        gaps = text[first:start], text[end:last]
+        if item.cue != "exclude" or any(
+            continues_list(gap.strip(" 的")) for gap in gaps
+        ):
+            continue
+        start -= len(DATE_CLAUSE.split(gaps[0])[-1])
+        end += len(DATE_CLAUSE.split(gaps[1], maxsplit=1)[0])
+        text = text[:start] + " " * (end - start) + text[end:]
+    return text
+
+
+def _refusals(gaps, around, polarities) -> list[Cue]:
     """Say for each list whether a word near it rejects it or could do so.
 
     In "no CSV, PDF" only the planner can tell what the comma separates.
     """
-    edges = [0, *(edge for span in spans for edge in span), len(text)]
-    gaps = [
-        text[start:end]
-        for start, end in zip(edges[::2], edges[1::2], strict=True)
-    ]
     found: list[Cue] = [
-        nearby_refusal(*around, is_last=index == len(spans))
-        for index, around in enumerate(pairwise(gaps), 1)
+        nearby_refusal(before, after, is_last=is_last)
+        for before, after, is_last in around
     ]
     first = 0
     for last, gap in enumerate(gaps[1:]):
-        if last + 1 < len(spans) and separates_values(gap):
+        if last + 1 < len(polarities) and separates_values(gap):
             continue
         ends = [polarities[index] or found[index] for index in (first, last)]
         shared = refuses_run(gaps[first], gap, *ends)
@@ -710,6 +769,7 @@ def _places(text):
         nearby = kind == "near" and f"county:{around}" in keys
         end = _list_end(text, spans[name], sorted(spans.values()))
         cue = _place_cue(text, spans[name], end, nearby)
+        cue = _kept_or(cue, text[: spans[name][0]], text[end:])
         yield _Found(spans[name], "place", keys, cue)
     yield from _distances(text, named, area, omission)
 
@@ -728,12 +788,11 @@ def _place_cue(text, span, end, nearby) -> Cue:
     if lifts_value(" ".join(_same_clause(text, span))):
         return "remove"
     around = text[: span[0]], text[end:]
-    if (
-        _is_excluded(text, name)
-        or excludes_period("", around[1])
-        or refusal(*around) == "exclude"
-    ):
-        return "exclude"
+    rejected = refusal(*around)
+    if _is_excluded(text, name) or excludes_period("", around[1]):
+        rejected = "exclude"
+    if rejected:
+        return rejected
     if nearby:
         return "nearby"
     return "only" if places.restricts_place(text, (name,)) else ""

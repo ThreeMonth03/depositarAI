@@ -35,7 +35,7 @@ from .mentions import (
     numbered,
     read_mentions,
 )
-from .roles import SEARCH_KINDS, allowed_roles, holds
+from .roles import SEARCH_KINDS, allowed_roles, holds, keeps
 from .wording import YEARLESS
 
 _PREPOSITION = re.compile(r"\b(?:around|as|at|for|from|in|of)\s+$", re.I)
@@ -291,7 +291,7 @@ def _with_conditions(state, slots, settled):
             for key, role in settled.items()
             if slots[key].field == field and role not in _NAMED_ROLES
         }
-        chosen = _without_superseded(chosen)
+        chosen = _beside_kept(_without_superseded(chosen))
         edits = [edit for edit in chosen.values() if edit[1] != "keep"]
         if not edits:
             continue
@@ -321,6 +321,21 @@ def _without_superseded(chosen):
             }
         current[key] = mention, role
     return current
+
+
+def _keeps_file(mention, role):
+    """Whether one value of several stays, so the others can change."""
+    one = not mention.values or mention.field in _NOT_EXCLUDED
+    return role == "keep" and not one
+
+
+def _beside_kept(chosen):
+    """Add the new format when the message keeps another: 別刪 PDF，要 CSV."""
+    kept = any(_keeps_file(*edit) for edit in chosen.values())
+    return {
+        key: (item, "also" if kept and role == "only" else role)
+        for key, (item, role) in chosen.items()
+    }
 
 
 def _still_holds(state, mention, role):
@@ -360,15 +375,24 @@ _WRITTEN_ROLES = {
 }
 
 
+def _accepted_role(mention, role, state):
+    """Return the role that the planner and the wording agree about."""
+    accepted = {*allowed_roles(mention, state)} - {"unsure"}
+    if mention.cue == "undecided":
+        # The code sees a refusal, so a request would contradict it.
+        accepted &= {"exclude", "remove", "topic"}
+    written = {"whole": "only", "added": "also"}.get(mention.cue)
+    if role in {"also", "only"} and written in accepted:
+        return written
+    return role if role in accepted else None
+
+
 def _settled_role(mention, role, state):
     """Return a role that can be applied, completed by a written bound."""
-    if mention.cue == "keep":
+    if keeps(state, mention):
         return "keep"
-    if role == "also" and mention.cue == "whole":
-        role = "only"
-    if role not in {*allowed_roles(mention, state)} - {"unsure"}:
-        return None
-    if role == "topic" or mention.cue == "any":
+    role = _accepted_role(mention, role, state)
+    if role in {None, "topic"} or mention.cue == "any":
         return role
     if role == "exclude" and mention.field in _NOT_EXCLUDED:
         return "remove" if holds(state, mention) else None
@@ -467,7 +491,7 @@ def _check_limits(edits):
     格式照舊，也要 CSV adds a format. "Anywhere in Taipei" first lifts the
     limit and then sets a new one.
     """
-    roles = {role for _, role in edits}
+    roles = {role for item, role in edits if not _keeps_file(item, role)}
     if "keep" in roles and not roles <= {"keep", "also", "exclude"}:
         raise ValueError("the turn keeps a restriction and changes it")
     lifts = [

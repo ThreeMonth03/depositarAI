@@ -301,10 +301,11 @@ _KEPT_RUN = re.compile(
 )
 _CANCELS = re.compile(rf"{_CANCEL}|\b(?:clear|remove|drop|lift)\b", re.I)
 # 不可以取消 keeps the limit, and 可不可以取消 asks to lift it.
-_MODAL = "[想要能可以該该必需用會会有是把將将]"
+_MODAL = "[想要能可以應应該该必需用會会有是再把將将]"
 _NEGATED = re.compile(
     rf"(?P<asked>{_MODAL})[不沒没](?P=asked){_MODAL}*\s*$"
-    rf"|(?P<not>[不別别勿未沒没]{_MODAL}{{0,3}}|\b(?:not|never)|n['’]t)\s*$",
+    rf"|(?P<not>[不別别勿未沒没]{_MODAL}{{0,3}}|\b(?:not|never|without)"
+    r"(?:\s+be)?|n['’]t)\s*$",
     re.I,
 )
 _EVERY_LIMIT = re.compile(
@@ -547,62 +548,86 @@ def is_connecting(text):
 
 # A word that turns a request around, unlike 找不到 or "not before".
 _NO = re.compile(
-    r"[不別别勿非免厭厌討讨](?![到出])|拒[絕绝]|避免|除了|n[’']t\b|\bhate\b"
+    r"[不別别勿非免厭厌討讨](?![到出])|拒[絕绝]|避免|除了?|n[’']t\b|\bhate\b"
     r"|\b(?:not?|never|nothing|none)\b"
     r"(?!\s+(?:but|before|after|later|earlier)\b)",
     re.I,
 )
 ALL_OF_IT = r"一[概律]|通通|[統统]{2}|全部?|[皆均]"
-# Words that can stand between a refusal and its value: 別拿 PDF 給我.
-_FILLER = re.compile(
-    rf"{ALL_OF_IT}|(?<![幫帮])我|[給给]我?|[為为拿放行必]|提供|出[現现]"
-    r"|考[慮虑]|希望|打算|的[話话]|\bsend\b",
+_FILLER = re.compile(rf"{ALL_OF_IT}|(?<![幫帮])我|[給给]我?")
+_LEADING_REFUSAL = re.compile(
+    rf"{_RANGE_EXCLUSION_PREFIX.pattern}"
+    r"|(?:(?<!\w)|[請请再煩烦就也都])[別别](?![墅人的])|不(?:想|希望|打算)",
     re.I,
 )
-# 別放 PDF and PDF 不行 may be refusals. 別墅 is a house.
-_MAYBE_LEAD = re.compile(r"[別别](?![墅人])|(?:除|[沒没]有)\s*$")
-_MAYBE_TAIL = re.compile(r"(?:[不免別别](?![錯错])\w{1,2}|外)\s*$")
-# Beside these words, 不 does not reject the value: 有沒有 PDF, 其他不要,
-# 別忘了 PDF, PDF 不變, 不是只要 PDF.
+_FOLLOWING_REFUSAL = re.compile(
+    rf"{_RANGE_EXCLUSION_SUFFIX.pattern}|[不免別别](?![錯错])\w{{1,2}}\s*$",
+    re.I,
+)
+# To refuse a removal or a change is to keep the value: 不要拿掉 PDF.
+_KEEPS_OR_LOSES = re.compile(
+    rf"(?P<keeps>{_KEEP}|留[著着下])|{_CANCEL}|[移丟丢]掉|[刪删][掉除]?"
+    r"|(?:[忘漏]|[改變变動动換换]{1,2})[掉了]?(?![成為为用到])"
+    r"|\b(?:remov|delet|drop|discard|los|clear|chang|touch|forget|miss"
+    r"|cancel)\w*",
+    re.I,
+)
+_ONLY = r"[只僅仅限]|\b(?:only|just)\b"
+# Beside these words, 不 does not reject the value itself: 有沒有 PDF,
+# 其他不要, 不是只要 PDF.
 _NO_REFUSAL = re.compile(
-    r"(\w)[不沒没]\1|[不沒没]\w{1,3}的?[話话]|其[他它餘余]|[別别]的|[為为]什[麼么]|分[別别]"
-    r"|[忘漏刪删只僅仅限改變变換换]|[不別别][動动]"
-    r"|\b(?:others?|else|rest|forget|miss|remove|why|if|or|only|just|limit"
-    r"|restrict|change|touch)\b|n[’']t\s+you\b",
+    r"(\w)[不沒没]\1|其[他它餘余]"
+    rf"|\b(?:others?|else|rest|why|if|or|limit)\b|n[’']t\s+you\b|{_ONLY}",
     re.I,
 )
+
+
+def _clause(before, after):
+    """Return the words of the clause on both sides of a value."""
+    return (
+        _RANGE_CLAUSE_BREAK.split(before)[-1],
+        _RANGE_CLAUSE_BREAK.split(after, maxsplit=1)[0],
+    )
+
+
+def keeps_value(before, after):
+    """Whether the message asks not to lose or change the value."""
+    before, after = _clause(before, after)
+    text, at = before + after, len(before)
+    if re.search(rf"{_ONLY}|就[好行]", text, re.I):
+        return False
+    for match in _KEEPS_OR_LOSES.finditer(text):
+        found = _NEGATED.search(text, 0, match.start())
+        refused = found if found and found["not"] else None
+        start = (refused or match).start()
+        between = text[match.end() : at] + text[at:start]
+        kept = bool(match["keeps"]) != bool(refused)
+        if kept and is_connecting(between):
+            return True
+    return False
 
 
 def refusal(before, after) -> Literal["", "exclude", "undecided"]:
-    """Say whether a refusal in the clause of a value is about this value.
+    """Say whether a refusal in the clause of a value rejects the value.
 
-    It is if only connecting words stand between, as in 不要給我 PDF or
-    PDF 我不要. In 不要 2019 年的 PDF, it could be about something else.
+    It does if only connecting words stand between, as in 不要給我 PDF or
+    PDF 我不要. In 不要匯出 PDF only the planner can tell.
     """
-    before = _RANGE_CLAUSE_BREAK.split(before)[-1]
-    after = _RANGE_CLAUSE_BREAK.split(after, maxsplit=1)[0]
-    lead = [*_RANGE_EXCLUSION_PREFIX.finditer(before)][-1:]
-    tail = [*_RANGE_EXCLUSION_SUFFIX.finditer(after)]
-    found = {
-        _side_refusal(before, [before[m.end() :] for m in lead], _MAYBE_LEAD),
-        _side_refusal(after, [after[: m.start()] for m in tail], _MAYBE_TAIL),
-    }
-    if "exclude" in found:
-        return "exclude"
-    return "undecided" if "undecided" in found else ""
-
-
-def _side_refusal(side, gaps, maybe) -> Literal["", "exclude", "undecided"]:
-    """Read one side, where the gaps lie between a refusal and the value."""
-    if _NO_REFUSAL.search(side):
-        return ""
-    plain = _NO.sub("", side)
-    direct = gaps if plain == side else [*gaps, plain]
-    if any(is_connecting(_FILLER.sub("", gap)) for gap in direct):
-        return "exclude"
-    may = maybe.search(side)
-    doubt = gaps or may and is_connecting(side[: may.start()])
-    return "undecided" if doubt else ""
+    before, after = _clause(before, after)
+    found: Literal["", "undecided"] = ""
+    for side, words, nearest in (
+        (before, _LEADING_REFUSAL, -1),
+        (after, _FOLLOWING_REFUSAL, 0),
+    ):
+        if _NO_REFUSAL.search(side):
+            continue
+        parts = words.split(side)
+        gaps = {parts[nearest], _NO.sub("", side)} - {side}
+        if any(is_connecting(_FILLER.sub("", gap)) for gap in gaps):
+            return "exclude"
+        if parts[1:]:
+            found = "undecided"
+    return found
 
 
 _REPLACES = re.compile(
@@ -610,6 +635,18 @@ _REPLACES = re.compile(
     r"|\b(?:switch|change|convert|replace)\b[^,.;]*\b(?:to|with|by)\s+$",
     re.I,
 )
+
+
+_THESE_ONLY = re.compile(
+    rf"{_ONLY}|[單单改換换代替]|就[好行]|即可|\b(?:but|instead|rather"
+    r"|switch|swap|change|replace|convert|make)\b",
+    re.I,
+)
+
+
+def asks_for_these_only(text):
+    """Whether the words limit or replace the formats, as in 只要 CSV."""
+    return bool(_THESE_ONLY.search(text))
 
 
 def replaces_others(before):
