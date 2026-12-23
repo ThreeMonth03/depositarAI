@@ -11,6 +11,11 @@ MODE_OPEN_FILE = MODE_MOUNT + "/current/open"
 MAINTENANCE_CODE = "public_entry_maintenance"
 MAINTENANCE_MARKER = b'data-public-entry-mode="maintenance"'
 
+# Requests per second and burst of one address, for each public page and for
+# the files of all pages. One page takes about ten files at once.
+PAGE_LIMIT = {"rate": 3, "burst": 12}
+FILE_LIMIT = {"rate": 20, "burst": 120}
+
 QUOTA_DEFAULTS = {
     "quota_per_guest": 20,
     "quota_per_network": 60,

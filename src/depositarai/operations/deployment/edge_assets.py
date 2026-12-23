@@ -10,6 +10,10 @@ from depositarai.operations.deployment.public_entry.identity import (
     identity_lua,
     render_identity_policy,
 )
+from depositarai.operations.deployment.public_entry.policy import (
+    FILE_LIMIT,
+    PAGE_LIMIT,
+)
 from depositarai.operations.deployment.public_entry.quota import (
     lua_source,
     render_counter,
@@ -202,6 +206,15 @@ def _apisix_start(gateway_tls):
 REDIS_CONFIG = redis_disk.CONFIG
 
 
+def _request_limit(authenticated, versioned_assets):
+    # Every address of an IPv6 /48 is one place to the quota, so the
+    # guest-only API limits that place, not each address.
+    if authenticated:
+        return {**NETWORK_RATE, "key": "http_x_depositar_client_network"}
+    limit = FILE_LIMIT if versioned_assets else PAGE_LIMIT
+    return {**limit, "key": "remote_addr"}
+
+
 def render_policy_routes(
     quotas, *, public_origin, trusted_networks, website, gateway_tls
 ):
@@ -245,16 +258,7 @@ def render_policy_routes(
                 ],
             },
             "limit-req": {
-                "rate": 3,
-                "burst": 12,
-                "key": "remote_addr",
-                # Every address of an IPv6 /48 is one place to the quota, so
-                # the guest-only API limits that place, not each address.
-                **(
-                    {**NETWORK_RATE, "key": "http_x_depositar_client_network"}
-                    if authenticated
-                    else {}
-                ),
+                **_request_limit(authenticated, versioned_assets),
                 "nodelay": True,
                 "allow_degradation": False,
                 "rejected_code": 429,

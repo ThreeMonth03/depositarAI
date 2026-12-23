@@ -261,12 +261,12 @@ class RealAnubisIdentityTests(AnubisRuntimeFixture):
         config.write_text(
             config.read_text()
             .replace(
-                "    limit_req_zone $server_name",
+                "    limit_req_zone $server_name zone=entry_global",
                 "    map $http_x_fixture_saturated $fixture_site_key {\n"
                 '        default "";\n        1 site;\n    }\n'
                 "    limit_req_zone $fixture_site_key "
                 "zone=fixture_site:1m rate=1r/m;\n"
-                "    limit_req_zone $server_name",
+                "    limit_req_zone $server_name zone=entry_global",
             )
             .replace(
                 "        limit_req zone=entry_global",
@@ -1837,7 +1837,7 @@ class OfficeAbuseTests(OfficeAuditFixture):
             "        default $remote_addr;\n    }\n",
         )
         forwarded = "proxy_set_header X-Real-IP $proxy_protocol_addr;"
-        if source.count(forwarded) != 1:
+        if forwarded not in source:
             raise AssertionError("office fixture lost its forwarding rule")
         config.write_text(
             source.replace(

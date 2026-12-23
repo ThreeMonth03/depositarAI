@@ -16,7 +16,12 @@ from depositarai.operations.deployment import edge_tls_assets, tls
 from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import canonical_json, strict_json
 
-from .policy import MAINTENANCE_CODE, MAINTENANCE_MARKER, MODE_OPEN_FILE
+from .policy import (
+    FILE_LIMIT,
+    MAINTENANCE_CODE,
+    MAINTENANCE_MARKER,
+    MODE_OPEN_FILE,
+)
 from .quota import REDIS
 
 ASSET_ROOT = repository_root() / "deploy/config/public-entry/antibot"
@@ -123,6 +128,8 @@ def render_challenge_assets(
         "HOST": origin.hostname,
         "AUTHORITY": origin.netloc,
         "PORT": str(origin.port or 443),
+        "FILE_RATE": str(FILE_LIMIT["rate"]),
+        "FILE_BURST": str(FILE_LIMIT["burst"]),
         "TRUSTED_PROXIES": trusted,
         "AUDIT_PEER": f"        {audit_peer} 1;" if audit_peer else "",
         "ABUSE": (edge_tls_assets.ASSETS / "abuse.conf")

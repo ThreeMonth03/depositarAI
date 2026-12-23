@@ -234,6 +234,7 @@ class AntibotTests(unittest.TestCase):
         nginx = self.plan()["assets"]["antibot-nginx.conf"]
         self.assertIn("limit_conn connections_ip 12;", nginx)
         self.assertIn("limit_conn connections_global 16;", nginx)
+        self.assertIn("limit_conn file_connections 12;", nginx)
         self.assertIn("large_client_header_buffers 2 8k;", nginx)
         self.assertIn("proxy_read_timeout 130s;", nginx)
 

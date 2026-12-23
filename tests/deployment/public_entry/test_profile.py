@@ -1087,7 +1087,13 @@ class PublicEntryTests(unittest.TestCase):
         for identifier, route in routes.items():
             limit = route["plugins"]["limit-req"]
             with self.subTest(route=identifier):
-                if identifier.startswith("public-"):
+                if identifier == "public-assets":
+                    # Opening a page takes about ten fixed files at once.
+                    self.assertEqual(
+                        (limit["key"], limit["rate"], limit["burst"]),
+                        ("remote_addr", 20, 120),
+                    )
+                elif identifier.startswith("public-"):
                     self.assertEqual(
                         (limit["key"], limit["rate"], limit["burst"]),
                         ("remote_addr", 3, 12),

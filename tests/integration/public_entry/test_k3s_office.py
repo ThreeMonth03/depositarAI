@@ -1,6 +1,8 @@
 """Exercise the rendered k3s office hops with native nginx and njs."""
 
+import gzip
 import http.client
+import json
 import os
 import socket
 import ssl
@@ -28,6 +30,8 @@ ROOT = Path(__file__).resolve().parents[3]
 OFFICE_HOST = "office.example.test"
 ORIGIN_HOST = "origin.example.test"
 PUBLIC_ORIGIN = f"https://{OFFICE_HOST}"
+BROWSERS = 10
+PAGE = ["/", *(f"/assets/{number}.js" for number in range(9))]
 CLIENT_IP = "127.0.0.3"
 ORIGIN_POD_IP = "127.0.0.2"
 LOOPBACK = "127.0.0.1"
@@ -46,6 +50,7 @@ def reserve_ports():
 def local_config(directory, config, port):
     return (
         config.replace("/tmp/", f"{directory}/")
+        .replace("/dev/stdout", f"{directory}/access.log")
         .replace("listen 8443 ", f"listen {LOOPBACK}:{port} ")
         .replace("/run/edge-tls/", f"{directory}/")
         .replace("/run/secrets/local-tls/", f"{directory}/")
@@ -125,7 +130,18 @@ def render_edge(certs, edge_dir, edge_port, hop_port, gateway_port):
         ssl_certificate_key {material}/origin/server.key;
         ssl_client_certificate {material}/ca/vm.crt;
         ssl_verify_client on;
-        return 200 "$http_x_real_ip|$http_x_forwarded_for|$http_forwarded";
+        location / {{
+            return 200 "$http_x_real_ip|$http_x_forwarded_for|$http_forwarded";
+        }}
+        location /assets/ {{
+            gzip on;
+            gzip_min_length 1;
+            gzip_proxied any;
+            gzip_types *;
+            gzip_vary on;
+            add_header Cache-Control "public, max-age=31536000, immutable";
+            return 200 "$request_uri";
+        }}
     }}
 }}
 """
@@ -179,6 +195,64 @@ def send_request(connection, expected=200):
         body = response.read().decode()
         assert response.status == expected, (response.status, body)
         return body
+
+
+def http2_statuses(certs, port, browsers, paths):
+    """Return the status of each request, for each browser."""
+    client = subprocess.run(
+        [
+            "node",
+            str(Path(__file__).with_name("http2_client.mjs")),
+            PUBLIC_ORIGIN,
+            str(port),
+            CLIENT_IP,
+            str(certs / "ca/office.crt"),
+            str(browsers),
+            *paths,
+        ],
+        check=True,
+        stdout=subprocess.PIPE,
+        timeout=30,
+    )
+    return json.loads(client.stdout)
+
+
+def access_log(directory):
+    lines = (directory / "access.log").read_text().splitlines()
+    return [row for row in map(json.loads, lines) if "request_id" in row]
+
+
+def assert_many_browsers_open_the_page(certs, port):
+    statuses = http2_statuses(certs, port, BROWSERS, PAGE)
+    assert statuses == [[200] * len(PAGE)] * BROWSERS
+    rows = access_log(certs / "vm")
+    assert len({row["request_id"] for row in rows}) == BROWSERS * len(PAGE)
+    # The entry keeps the files, so the origin gets each of them only once.
+    pages = [r for r in access_log(certs / "origin") if r["route"] == "static"]
+    assert len(pages) == BROWSERS + len(PAGE) - 1
+
+
+def assert_cached_file_fits_each_client(connect):
+    # The entry keeps one compressed copy, and the first request stores it.
+    path = "/assets/encoded.js"
+    for encoding in ("gzip", "identity", "gzip"):
+        with closing(connect()) as connection:
+            headers = {"Host": OFFICE_HOST, "Accept-Encoding": encoding}
+            connection.request("GET", path, headers=headers)
+            response = connection.getresponse()
+            body = response.read()
+        compressed = encoding == "gzip"
+        assert response.getheader("Vary") == "Accept-Encoding"
+        assert response.getheader("Content-Encoding") == (
+            "gzip" if compressed else None
+        )
+        assert (gzip.decompress(body) if compressed else body) == path.encode()
+
+
+def assert_requests_at_a_time_are_limited(certs, port):
+    # Two connections are allowed, but not 64 requests at the same time.
+    first, second = http2_statuses(certs, port, 2, ["/healthz"] * 32)
+    assert {*first, *second} == {200, 429}
 
 
 def nginx_launcher(tmp_path, image):
@@ -238,6 +312,16 @@ def test_k3s_office_preserves_client_address(tmp_path):
     )
     context = ssl.create_default_context(cafile=str(certs / "ca/office.crt"))
     context.check_hostname = False
+
+    def connect():
+        return http.client.HTTPSConnection(
+            LOOPBACK,
+            vm_port,
+            context=context,
+            timeout=5,
+            source_address=(CLIENT_IP, 0),
+        )
+
     with ExitStack() as stack:
         for image, directory, config, port in (
             (NGINX_BASE, edge_dir, edge, edge_port),
@@ -252,18 +336,11 @@ def test_k3s_office_preserves_client_address(tmp_path):
                     port,
                 )
             )
-        assert (
-            send_request(
-                http.client.HTTPSConnection(
-                    LOOPBACK,
-                    vm_port,
-                    context=context,
-                    timeout=5,
-                    source_address=(CLIENT_IP, 0),
-                )
-            )
-            == f"{CLIENT_IP}||"
-        )
+        assert send_request(connect()) == f"{CLIENT_IP}||"
+        (vm_dir / "access.log").write_text("")
+        assert_many_browsers_open_the_page(certs, vm_port)
+        assert_cached_file_fits_each_client(connect)
+        assert_requests_at_a_time_are_limited(certs, vm_port)
         assert_hop_boundary(certs, edge_port, hop_port)
 
 

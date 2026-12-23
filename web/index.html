@@ -31,9 +31,78 @@
     <meta property="og:image:alt" content="depositar AI 標誌" />
     <meta name="twitter:card" content="summary_large_image" />
     <title>depositar AI</title>
+    <style>
+      /* The notice needs no other file. It appears if the page stays empty. */
+      .start-notice {
+        display: none;
+      }
+      #root:empty + .start-notice,
+      .start-unstyled .start-notice {
+        display: block;
+        visibility: hidden;
+        animation: start-notice 0s 15s forwards;
+        margin: 25vh auto 0;
+        padding: 1rem;
+        max-width: 34rem;
+        font:
+          1rem/1.65 system-ui,
+          sans-serif;
+        text-align: center;
+        text-wrap: balance;
+      }
+      @keyframes start-notice {
+        to {
+          visibility: visible;
+        }
+      }
+      /* page-start.ts sets these classes. */
+      .start-failed #root + .start-notice {
+        animation-delay: 0s;
+      }
+      .start-script:lang(en) .start-notice [lang="zh-TW"],
+      .start-script:lang(zh) .start-notice [lang="en"] {
+        display: none;
+      }
+      .start-notice a {
+        display: inline-block;
+        padding: 0.6rem 1.25rem;
+        border: 1px solid;
+        border-radius: 999px;
+        color: inherit;
+        text-decoration: none;
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <div class="start-notice" role="alert">
+      <div lang="zh-TW">
+        <p>頁面沒有完整載入，可能是同時連線的人太多。</p>
+        <a href="">重新載入</a>
+      </div>
+      <div lang="en">
+        <p>
+          The page didn't load completely. There may be too many visitors right
+          now.
+        </p>
+        <a href="">Reload</a>
+      </div>
+    </div>
+    <noscript>
+      <style>
+        .start-notice {
+          display: none !important;
+        }
+        noscript p {
+          margin: 1rem;
+        }
+      </style>
+      <p>這個網站需要 JavaScript，請在瀏覽器開啟後重新載入。</p>
+      <p lang="en">
+        This site needs JavaScript. Turn it on in your browser, then reload the
+        page.
+      </p>
+    </noscript>
     <script type="module" src="/src/bootstrap.ts"></script>
   </body>
 </html>

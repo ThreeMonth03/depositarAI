@@ -308,6 +308,10 @@ class EdgeTransportTests(unittest.TestCase):
                 b" zone=vm_http_rate:1m rate=30r/s;",
                 b"limit_req zone=vm_http_rate burst=90 nodelay;",
                 b"limit_req_status 429;",
+                b"http2 on;",
+                b"limit_conn vm_requests 16;",
+                b"limit_conn_status 429;",
+                b"443 max_conns=12;",
             ):
                 self.assertIn(directive, config)
 
