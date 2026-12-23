@@ -23,6 +23,7 @@ from depositarai.operations.deployment.k3s_refresh_record import (
     API,
     MAX_BYTES,
     STATE,
+    as_owner,
     read_record,
 )
 from depositarai.operations.deployment.k3s_release_commands import (
@@ -52,6 +53,7 @@ from depositarai.operations.deployment.k3s_release_verify import (
     RoutedVerification,
     _check_version,
 )
+from depositarai.operations.deployment.k3s_tls import read_bounded
 from depositarai.operations.shared import private_io, source_identity
 from depositarai.serialization import strict_json
 
@@ -695,21 +697,31 @@ def _binding_target(active):
 
 
 def _move_refresh_binding(root, fd, active, target):
-    # Helm and the routed API are already verified. On a journal error keep the
-    # timer paused so a retry can finish publishing the binding.
+    # Helm and the routed API are already verified. On any error keep the
+    # timer paused so a retry can finish publishing the binding. The account
+    # owns the record, so a damaged one must not hide that the site changed.
     try:
-        private_io.verify_directory(fd, root)
-        record = read_record(fd)
-        current = _active_record(record)
-        _require(
-            current == active, "refresh binding changed during Helm upgrade"
-        )
-        if current["revision"] != target:
-            current["revision"] = target
-            private_io.write_json(
-                fd, STATE, record, replace=True, max_bytes=MAX_BYTES
+        with as_owner(root):
+            private_io.verify_directory(fd, root)
+            record = read_record(fd)
+            current = _active_record(record)
+            _require(
+                current == active,
+                "refresh binding changed during Helm upgrade",
             )
-    except (OSError, ValueError) as error:
+            if current["revision"] != target:
+                current["revision"] = target
+                private_io.write_json(
+                    fd, STATE, record, replace=True, max_bytes=MAX_BYTES
+                )
+    except (
+        OSError,
+        ValueError,
+        AttributeError,
+        LookupError,
+        TypeError,
+        RuntimeError,
+    ) as error:
         raise ReleaseError(
             "Helm upgraded but refresh binding update failed"
         ) from error
@@ -719,14 +731,16 @@ def _apply_release(name, namespace, refresh_root, path, options):
     workloads = read_release_workloads(Path(path), namespace)
     fields = {}
     if refresh_root:
-        # The release runbook holds the refresh root flock through completion.
+        # The release script holds the refresh root flock through completion.
         root = Path(refresh_root)
-        fd = private_io.open_directory(root)
+        with as_owner(root):
+            fd = private_io.open_directory(root)
         try:
-            active = _active_record(read_record(fd))
+            with as_owner(root):
+                active = _active_record(read_record(fd))
             target = _binding_target(active)
             transaction = Release(
-                name, namespace, active["slot"], active["manifest"]
+                name, namespace, active["slot"], active["manifest"], root
             )
             revision = transaction.apply(workloads, options)
             _move_refresh_binding(root, fd, active, target)
@@ -748,7 +762,22 @@ def _print_receipt(**fields):
     print(json.dumps({"release_receipt": fields}))
 
 
-def _release_refresh_units(mode, *paths):
+def _check_refresh_units(refresh_root):
+    """Refuse a running refresh, and name the units that will change."""
+    with as_owner(refresh_root):
+        python, config = k3s_release_units.installed_refresh()
+        k3s_release_units.require_absolute_paths(
+            strict_json(read_bounded(config, MAX_BYTES))
+        )
+        k3s_release_units.require_stopped_refresh()
+        drift = k3s_release_units.unit_drift(
+            k3s_release_units.user_unit_directory(),
+            k3s_release_units.render_units(Path.cwd(), python, config),
+        )
+    print(json.dumps({"refresh_unit_drift": drift}))
+
+
+def _release_refresh_units(*paths):
     checkout = Path.cwd()
     if len(paths) < 2:
         paths = (*k3s_release_units.installed_refresh(), *paths)
@@ -756,12 +785,8 @@ def _release_refresh_units(mode, *paths):
     rendered = k3s_release_units.render_units(checkout, python, config)
     _require(python.is_file() and os.access(python, os.X_OK), "refresh Python")
     binding = strict_json(config.read_bytes())
+    k3s_release_units.require_absolute_paths(binding)
     directory = k3s_release_units.user_unit_directory()
-    if mode == "--check-refresh-units":
-        k3s_release_units.require_stopped_refresh()
-        drift = k3s_release_units.unit_drift(directory, rendered)
-        print(json.dumps({"refresh_unit_drift": drift}))
-        return
     revision = source_identity.require_clean_revision(checkout)
     active = _refresh_active(binding["root"], seed=binding["seed"])
     _require(active["revision"] == revision, "refresh binding revision")
@@ -779,8 +804,10 @@ def main():
     try:
         args = sys.argv[1:]
         mode = args[0] if args else ""
-        if mode in {"--check-refresh-units", "--refresh-units"}:
-            _release_refresh_units(*args)
+        if mode == "--check-refresh-units":
+            _check_refresh_units(*args[1:])
+        elif mode == "--refresh-units":
+            _release_refresh_units(*args[1:])
         else:
             name, namespace, refresh_root, path, *options = args
             _apply_release(name, namespace, refresh_root, path, options)

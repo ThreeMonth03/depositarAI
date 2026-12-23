@@ -64,6 +64,15 @@ def checkout(tmp_path):
     return tmp_path, commit(tmp_path)
 
 
+def test_the_base_is_the_branch_and_not_a_tag(checkout):
+    root, base = checkout
+    git(root, "update-ref", "refs/remotes/origin/main", base)
+    (root / "change").write_text("change\n")
+    head = commit(root)
+    git(root, "tag", "origin/main", head)
+    assert ci_image_dev.clean_revision(root, "")["base"] == base
+
+
 @pytest.mark.parametrize(
     ("path", "website", "scans", "extra"),
     [

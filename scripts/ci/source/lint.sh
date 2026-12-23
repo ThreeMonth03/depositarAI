@@ -4,7 +4,7 @@ set -euo pipefail
 
 python3 -B -m scripts.ci.source.tool_policy
 uv lock --check --project dependencies --no-python-downloads
-python3 -B -m scripts.ci.source.exception_lifecycle --dependency-versions --base "${BASE_SHA:-origin/main}"
+python3 -B -m scripts.ci.source.exception_lifecycle --dependency-versions --base "${BASE_SHA:-refs/remotes/origin/main}"
 CI_TEST_SUITE=office-smoke node --test \
   --test-reporter=spec --test-reporter-destination=stdout \
   --test-reporter=./scripts/ci/runner/node-test-proof.mjs --test-reporter-destination=stdout \

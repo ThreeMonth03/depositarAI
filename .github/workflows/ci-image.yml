@@ -15,8 +15,9 @@ on:
       environment_key:
         value: ${{ jobs.prepare-ci-image.outputs.environment_key }}
 
-# Each caller sets the permissions. Two callers publish the image, and a called
-# workflow can't ask for more access than a caller that only reads it.
+# Each caller sets the permissions. A pull request publishes its own image.
+# main-push.yml publishes and signs the one for main, and all other runs on main
+# wait for it.
 jobs:
   prepare-ci-image:
     runs-on: ubuntu-24.04
@@ -40,3 +41,11 @@ jobs:
           ALLOW_CI_IMAGE_PUSH: ${{ inputs.allow-publish }}
           WAIT_FOR_CI_IMAGE: ${{ inputs.wait-for-image }}
         run: bash scripts/ci/runner/ci-image.sh publish
+      - name: Sign the image that main built
+        if: steps.registry.outputs.new_digest != ''
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/threemonth03/depositarai-ci
+          subject-digest: ${{ steps.registry.outputs.new_digest }}
+          push-to-registry: true
+          create-storage-record: false

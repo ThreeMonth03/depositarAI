@@ -14,10 +14,11 @@ ROOT = repository_root()
 CI_IMAGE = "${{ needs.prepare-ci-image.outputs.image }}"
 CALL = re.compile(r'bash scripts/ci/ci\.sh ([a-z][a-z0-9-]*|"\$SUITE")')
 
-# Checkout, runtime setup, cache and artifact transfer.
+# Checkout, runtime setup, cache, artifact transfer and signatures.
 SETUP_ACTIONS = {
     "./.github/actions/checkout-tests",
     "./.github/actions/ci-image-env",
+    "actions/attest",
     "actions/cache/restore",
     "actions/cache/save",
     "actions/checkout",

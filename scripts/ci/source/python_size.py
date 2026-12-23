@@ -74,7 +74,8 @@ def python_paths(repo: Path, base: str | None = None) -> set[str]:
 
 def comparison_base(repo: Path, ref: str) -> str:
     """Find where HEAD left the base, and fail when they share no history."""
-    base = git(repo, "merge-base", "--", ref or "origin/main", "HEAD")
+    ref = ref or "refs/remotes/origin/main"
+    base = git(repo, "merge-base", "--", ref, "HEAD")
     return base.decode().strip()
 
 

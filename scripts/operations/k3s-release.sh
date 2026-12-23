@@ -4,8 +4,7 @@
 # Run it from the checkout root. The Helm options change the installed values.
 # docs/guide/operations.md explains the steps and what the release checks.
 set -euo pipefail
-umask 077 && export PYTHONPATH="$PWD/src"
-
+export PYTHONPATH="$PWD/src"
 stop() {
   printf '%s\n' "$1" >&2
   exit 1
@@ -41,11 +40,12 @@ arguments=("$@") pull_only=
 release=${1:?release name} namespace=${2:?namespace}
 refresh_root=${3?refresh root, or an empty string without a refresh}
 shift 3
-if [[ -n $refresh_root && -z ${CREDENTIALS_DIRECTORY-} ]]; then
+# The unit of the release has this folder, where only root can write.
+if [[ -n $refresh_root && -z ${STATE_DIRECTORY-} ]]; then
   user=$(id -u)
   [[ $user != 0 ]] || stop 'Start the release as yourself, not as root.'
-  exec python3 -B -m depositarai.operations.deployment.k3s_release_account \
-    "$refresh_root" "${arguments[@]}"
+  exec python3 -B -m depositarai.operations.deployment.k3s_release_start \
+    "${arguments[@]}"
 fi
 export KUBECONFIG=${KUBECONFIG:?} K3S_IMAGE_STORE=${K3S_IMAGE_STORE:?}
 scope=(--namespace "$namespace")
@@ -57,7 +57,7 @@ timer=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/depositarai-k3s-refresh.tim
   stop 'This host has a refresh timer. Pass its refresh root.'
 changes=$(git status --porcelain --untracked-files=normal)
 [[ -z $changes ]] || stop 'This checkout has local changes. Use a clean one.'
-git merge-base --is-ancestor HEAD origin/main ||
+git merge-base --is-ancestor HEAD refs/remotes/origin/main ||
   stop 'Check out a commit of origin/main first.'
 K3S_RELEASE_REVISION=$(git rev-parse HEAD)
 export K3S_RELEASE_REVISION
@@ -74,7 +74,7 @@ set -- --set-string "sourceRevision=$K3S_RELEASE_REVISION" \
 
 slot_check=()
 if [[ -z $pull_only && -n $refresh_root ]]; then
-  "${transaction[@]}" --check-refresh-units
+  "${transaction[@]}" --check-refresh-units "$refresh_root"
   K3S_INCUMBENT_REVISION=$(jq -r '.sourceRevision //
     error("Helm names no running commit")' "$work/installed.json")
   export K3S_INCUMBENT_REVISION K3S_INCUMBENT_CHART=$work/deploy/k3s/chart

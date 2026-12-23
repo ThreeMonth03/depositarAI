@@ -6,7 +6,6 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from depositarai.operations import image_registry
 from scripts.ci.images import container_inventory, registry
@@ -18,9 +17,12 @@ LOOKUPS_AFTER_PUSH = 10
 LOOKUP_PAUSE = 3
 
 
+def login():
+    return f"{os.environ['GITHUB_ACTOR']}:{os.environ['GITHUB_TOKEN']}"
+
+
 def published(name, recipe):
-    login = f"{os.environ['GITHUB_ACTOR']}:{os.environ['GITHUB_TOKEN']}"
-    return image_registry.published(name, recipe, login=login)
+    return image_registry.published(name, recipe, login=login())
 
 
 def select_missing(images):
@@ -59,30 +61,28 @@ def docker(*arguments, **options):
 
 
 def push(tag):
-    """Sign in for this push only, so that no other step can use the token."""
-    with TemporaryDirectory() as directory:
-        environment = {**os.environ, "DOCKER_CONFIG": directory}
-        user = ("--username", os.environ["GITHUB_ACTOR"], "--password-stdin")
-        token = os.environ["GITHUB_TOKEN"]
-        docker(
-            "login", *user, image_registry.HOST, input=token, env=environment
-        )
-        return registry.push_image(
-            tag, timeout=PUSH_TIMEOUT, environment=environment
-        )
+    """Sign in and push. The step that signs the image uses the same login."""
+    user = ("--username", os.environ["GITHUB_ACTOR"], "--password-stdin")
+    token = os.environ["GITHUB_TOKEN"]
+    docker("login", *user, image_registry.HOST, input=token)
+    return registry.push_image(tag, timeout=PUSH_TIMEOUT)
 
 
-def published_after_push(name, recipe):
+def digest_after_push(name, recipe):
     """Look up a new tag, which the registry can call unknown at first."""
+    package = image_registry.Package(name, login())
     for _ in range(LOOKUPS_AFTER_PUSH):
-        if digest := published(name, recipe):
-            return digest
+        if manifest := package.manifest(recipe):
+            return image_registry.digest_of(manifest)
         time.sleep(LOOKUP_PAUSE)
     raise ValueError(f"the registry doesn't show the pushed tag {recipe}")
 
 
 def publish(name, recipe):
-    """Push the scanned image unless the recipe already has one."""
+    """Push the scanned image unless main already published its recipe.
+
+    The digest goes to the workflow, which signs it in the next step.
+    """
     temporary = Path(os.environ["RUNNER_TEMP"])
     image = (temporary / "image.id").read_text().strip()
     report = json.loads((temporary / "scan" / f"{name}.json").read_bytes())
@@ -97,10 +97,12 @@ def publish(name, recipe):
         return status
     # Docker records the digests under which it pushed this exact image.
     digests = docker("image", "inspect", "--format", "{{.RepoDigests}}", image)
-    pushed = f"{repository}@{published_after_push(name, recipe)}"
-    if pushed not in digests.strip("[]").split():
+    digest = digest_after_push(name, recipe)
+    if f"{repository}@{digest}" not in digests.strip("[]").split():
         raise ValueError(f"the tag {recipe} is not the scanned image")
-    print(f"Published {pushed}")
+    with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+        print(f"digest={digest}", file=output)
+    print(f"Published {repository}@{digest}")
     return 0
 
 

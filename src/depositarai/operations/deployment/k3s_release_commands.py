@@ -52,6 +52,9 @@ def _run(
             check=True,
             timeout=timeout,
             env=env,
+            # Where root acts as the refresh account, give up root for good.
+            user=os.geteuid(),
+            group=os.getegid(),
         ).stdout
     except (OSError, subprocess.SubprocessError) as error:
         if log_stderr and (stderr := getattr(error, "stderr", None)):
@@ -94,12 +97,13 @@ def _status(release):
 class ReleaseCommands:
     """Hold one release's scope, commands and Service read-back."""
 
-    def __init__(self, name, namespace, slot, manifest=None):
+    def __init__(self, name, namespace, slot, manifest=None, root=None):
         self.name = name
         self.namespace = namespace
         self.scope = ("--namespace", namespace)
         self.slot = slot
         self.manifest = manifest
+        self.refresh_root = root
         self.routed = f"{API}-{slot}" if slot and slot != "seed" else None
         self.route = None
         self.resume = self.version_plan = None

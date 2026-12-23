@@ -416,11 +416,12 @@ def main(argv=None):
 
 def _active_refresh_slot(root):
     try:
-        fd = private_io.open_directory(root)
-        try:
-            state = k3s_refresh_record.read_record(fd)
-        finally:
-            os.close(fd)
+        with k3s_refresh_record.as_owner(root):
+            fd = private_io.open_directory(root)
+            try:
+                state = k3s_refresh_record.read_record(fd)
+            finally:
+                os.close(fd)
         if "pending" not in state:
             slot = state["active"]["slot"]
             if re.fullmatch(r"seed|[0-9a-f]{16}", slot):

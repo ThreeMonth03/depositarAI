@@ -183,7 +183,8 @@ def test_an_uncalled_script_is_found_through_other_uncalled_scripts(
 
 def test_scripts_layout():
     failures = _violations(
-        repository_root(), os.environ.get("BASE_SHA") or "origin/main"
+        repository_root(),
+        os.environ.get("BASE_SHA") or "refs/remotes/origin/main",
     )
     assert not failures, "\n".join(failures)
 

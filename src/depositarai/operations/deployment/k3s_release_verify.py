@@ -10,7 +10,11 @@ from pathlib import Path
 from socket import SHUT_RDWR
 from threading import Timer
 
-from depositarai.operations.deployment.k3s_refresh_record import API
+from depositarai.operations.deployment.k3s_refresh_record import (
+    API,
+    MAX_BYTES,
+    as_owner,
+)
 from depositarai.operations.deployment.k3s_release_commands import (
     ReleaseCommands,
     ReleaseError,
@@ -20,6 +24,7 @@ from depositarai.operations.deployment.k3s_release_commands import (
 from depositarai.operations.deployment.k3s_release_units import (
     installed_refresh,
 )
+from depositarai.operations.deployment.k3s_tls import read_bounded
 from depositarai.secrets import read_secret
 from depositarai.serialization import strict_json
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
@@ -83,7 +88,7 @@ class RoutedVerification(ReleaseCommands):
             time.sleep(min(0.5, wait))
 
     def read_versions(self, row):
-        key, expected = _version_plan(row, self.manifest)
+        key, expected = _version_plan(row, self.manifest, self.refresh_root)
         peer = str(IPv4Address(self.routed_service()["spec"]["clusterIP"]))
         # The incumbent's revision identifies answers from a draining Pod.
         try:
@@ -126,7 +131,7 @@ def _labels(selector):
     return ",".join(f"{key}={value}" for key, value in selector.items())
 
 
-def _version_plan(row, expected_manifest):
+def _version_plan(row, expected_manifest, refresh_root):
     revision = os.environ.get("K3S_RELEASE_REVISION", "")
     _require(re.fullmatch(r"[0-9a-f]{40}", revision), "routed API revision")
     [manifest] = [
@@ -140,9 +145,11 @@ def _version_plan(row, expected_manifest):
         "routed API manifest",
     )
     # The refresh reads the routed API with the same key.
-    _, config = installed_refresh()
-    key_file = strict_json(config.read_bytes())["api_key"]
-    return read_secret(Path(key_file)), {
+    with as_owner(refresh_root):
+        _, config = installed_refresh()
+        settings = strict_json(read_bounded(config, MAX_BYTES))
+        key = read_secret(Path(settings["api_key"]))
+    return key, {
         "revision": revision,
         "catalog_manifest_sha256": manifest,
         "conversation_contract_version": CONVERSATION_CONTRACT_VERSION,

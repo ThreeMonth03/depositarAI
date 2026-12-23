@@ -154,7 +154,7 @@ def _retry(operation, budget):  # noqa: RET503
         budget.sleep(delay)
 
 
-def _transfer(command, budget, environment):
+def _transfer(command, budget, environment=None):
     status, error = _docker(command, budget, environment=environment)
     sys.stderr.write(error)
     return status, error
@@ -189,15 +189,12 @@ def pull_images(images, *, docker_command=("docker",), environment=None):
     )
 
 
-def push_image(tag, *, timeout, environment=None):
+def push_image(tag, *, timeout):
     """Push a tagged image under the retry rules of a pull."""
     budget = _Budget(timeout)
     command = ["docker", "push", tag]
     return _bounded(
-        lambda: _retry(
-            lambda: _transfer(command, budget, environment), budget
-        ),
-        budget,
+        lambda: _retry(lambda: _transfer(command, budget), budget), budget
     )
 
 

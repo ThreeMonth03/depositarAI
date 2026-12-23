@@ -195,10 +195,11 @@ containers can stay too. `docker ps --all` lists them.
 
 ### What runs after a merge
 
-A push to `main` starts either a light run or a full run. A light run
-publishes the CI image, saves its environment, and scans the product images
-whose inputs changed. It skips the checks that already passed on the PR.
-CodeQL runs in both cases.
+A push to `main` starts either a light run or a full run. A light run scans the
+product images whose inputs changed. It skips the checks that already passed on
+the PR. In both cases, CodeQL runs, and the `Main push` workflow publishes the
+CI image and saves its environment. Every other run on `main` that needs a new
+CI image waits up to 14 minutes for that workflow.
 
 `scripts/ci/github/verify_main_tree.py` makes the choice from GitHub's own records.
 It selects a light run when all of these are true:

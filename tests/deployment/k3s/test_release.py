@@ -13,7 +13,7 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 from depositarai.operations.deployment import k3s_release as release
 from depositarai.operations.deployment import k3s_release_commands as commands
@@ -154,6 +154,7 @@ class FakeCommands:
         self.version = MagicMock()
         self.version.getresponse.side_effect = self.respond
         self.connect = MagicMock(return_value=self.version)
+        self.after_helm = MagicMock()
 
     def respond(self):
         answer = self.answers.pop(0) if self.answers else VERSION
@@ -295,6 +296,7 @@ class FakeCommands:
             revision, "failed" if failed else "deployed", NEW, self.applied
         )
         self.order.append("helm")
+        self.after_helm()
         self.helm_finished.set()
         return not failed
 
@@ -431,9 +433,13 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.root = Path(directory.name)
         self.unit_dir = self.root / "systemd/user"
         self.config = self.root / "refresh config.json"
-        seed = {"revision": REVISION}
-        binding = {"root": str(self.root), "seed": seed, "kubeconfig": "own"}
-        self.config.write_text(json.dumps(binding))
+        self.settings = {
+            "root": str(self.root),
+            "seed": {"revision": REVISION, "bundle_path": "/bundle"},
+            "kubeconfig": "/own",
+            "ca": "/ca.pem",
+        }
+        self.config.write_text(json.dumps(self.settings))
         self.embedding = OLD_EMBEDDING
         self.compared = self.root / "compared-embedding-digest"
         self.compared.write_text(OLD_EMBEDDING)
@@ -469,7 +475,9 @@ class RefreshUnitReleaseTests(unittest.TestCase):
 
     def run_units(self, mode="--refresh-units", *comparison, paths=None):
         out, err = StringIO(), StringIO()
-        if paths is None:
+        if mode == "--check-refresh-units":
+            paths = (str(self.root),)
+        elif paths is None:
             paths = (sys.executable, str(self.config))
         with (
             patch.object(
@@ -531,7 +539,7 @@ class RefreshUnitReleaseTests(unittest.TestCase):
     def systemctl(self, tool, scope, action, args, *, timeout, env_extra=None):
         self.assertEqual(20, timeout)
         if tool == "kubectl":
-            self.assertEqual(("--kubeconfig", "own"), scope[:2])
+            self.assertEqual(("--kubeconfig", "/own"), scope[:2])
             self.assertEqual(("deployment", "filtered-embedding"), args[:2])
             image = f"embedding@{self.embedding}"
             row = {"template": {"spec": {"containers": [{"image": image}]}}}
@@ -606,11 +614,11 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.assertTrue(self.active)
 
     def test_drift_installs_target_units_and_records_next_elapse(self):
+        command = f'{sys.executable} /previous/refresh.py "{self.config}" -s'
         service = (
-            b"[Service]\nWorkingDirectory=/previous\n"
-            b"ExecStart=/usr/bin/python3 /previous/refresh.py\n"
-            b"TimeoutStartSec=35min\n"
-        )
+            "[Service]\nWorkingDirectory=/previous\n"
+            f"ExecStart={command}\nTimeoutStartSec=35min\n"
+        ).encode()
         timer = b"[Timer]\nOnCalendar=*-*-* 20:10:00 UTC\n"
         self.write_installed(service, timer)
         code, out, err, ctl = self.run_units("--check-refresh-units")
@@ -640,7 +648,23 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.assert_systemctl(ctl)
         self.assert_receipt(out, "installed")
 
+    def test_the_units_need_absolute_paths_in_the_settings(self):
+        self.write_installed(*list(self.rendered.values())[:2])
+        seed = {**self.settings["seed"], "bundle_path": "~/bundle"}
+        for setting, change in (
+            ("ca", {"ca": "certificates/ca.pem"}),
+            ("seed.bundle_path", {"seed": seed}),
+        ):
+            self.config.write_text(json.dumps({**self.settings, **change}))
+            for mode in ("--check-refresh-units", "--refresh-units"):
+                with self.subTest(setting=setting, mode=mode):
+                    code, out, err, ctl = self.run_units(mode)
+                    self.assertEqual((1, []), (code, out))
+                    self.assertIn(f"need an absolute path: {setting})", err)
+                    ctl.assert_not_called()
+
     def test_a_release_waits_until_the_refresh_is_stopped(self):
+        self.write_installed(*list(self.rendered.values())[:2])
         for name, field, value in (
             (units.SERVICE, "ActiveState", "activating"),
             (units.TIMER, "ActiveState", "active"),
@@ -651,6 +675,13 @@ class RefreshUnitReleaseTests(unittest.TestCase):
                 code, out, err, _ = self.run_units("--check-refresh-units")
                 self.assertEqual((1, []), (code, out))
                 self.assertIn(f"disable --now {units.TIMER}", err)
+        # An answer in another format says nothing about the refresh.
+        for value in ("inactive\nActiveState=failed", "inactive\nOther=1"):
+            with self.subTest(value=value):
+                self.show_overrides = {units.TIMER: {"ActiveState": value}}
+                code, out, err, _ = self.run_units("--check-refresh-units")
+                self.assertEqual((1, []), (code, out))
+                self.assertIn("read-back mismatch", err)
         # A refresh that failed last night has ended too.
         self.show_overrides = {units.SERVICE: {"ActiveState": "failed"}}
         self.assertEqual(0, self.run_units("--check-refresh-units")[0])
@@ -827,6 +858,9 @@ class RefreshUnitReleaseTests(unittest.TestCase):
 
 
 class ReleaseTests(unittest.TestCase):
+    # A test can change the refresh record between Helm and the read-back.
+    after_helm = None
+
     def run_release(
         self,
         mode,
@@ -863,6 +897,8 @@ class ReleaseTests(unittest.TestCase):
             )
             journal.write_text(json.dumps(initial))
             journal.chmod(0o600)
+            if self.after_helm:
+                fake.after_helm.side_effect = lambda: self.after_helm(journal)
             settings = root / "settings.json"
             settings.write_text('{"api_key": "/example/key"}')
             chart = root / "incumbent"
@@ -916,20 +952,28 @@ class ReleaseTests(unittest.TestCase):
                 redirect_stderr(err),
             ):
                 code = release.main()
-                self.assertLessEqual(
-                    {call.args for call in key.call_args_list},
-                    {(Path("/example/key"),)},
+                # Each request to the API needs the key of the refresh.
+                requests = fake.version.request.call_args_list
+                self.assertEqual(
+                    [{"Authorization": "Bearer fixture-key"}] * len(requests),
+                    [request.kwargs["headers"] for request in requests],
                 )
-                fake.binding = json.loads(journal.read_text())
-                fake.binding_replaced = (
-                    os.fstat(old_journal.fileno()).st_ino
-                    != journal.stat().st_ino
+                self.assertEqual(
+                    [call(Path("/example/key"))] if requests else [],
+                    key.call_args_list,
                 )
+                if self.after_helm is None:
+                    fake.binding = json.loads(journal.read_text())
+                    fake.binding_replaced = (
+                        os.fstat(old_journal.fileno()).st_ino
+                        != journal.stat().st_ino
+                    )
         return fake, code, out.getvalue(), err.getvalue()
 
     def test_release_moves_binding_and_retry_keeps_the_same_file(self):
         fake, code, out, err = self.run_release("helm-first")
         self.assertEqual(0, code, err)
+        self.assertTrue(fake.version.request.called)
         self.assertTrue(fake.binding_replaced)
         self.assertEqual(
             {
@@ -997,13 +1041,15 @@ class ReleaseTests(unittest.TestCase):
                 self.assertFalse(fake.binding_replaced)
                 self.assertNotIn("release_receipt", out)
 
-    def test_unexpected_revision_or_pending_slot_blocks_release(self):
+    def test_unexpected_record_values_block_the_release(self):
         bad_revision = {
             "slot": SLOT,
             "manifest": MANIFEST,
             "revision": "e" * 40,
         }
+        bad_slot = {**bad_revision, "slot": "seed,images.web=other"}
         for binding, reason in (
+            ({"active": bad_slot}, "refresh journal active slot"),
             ({"active": bad_revision}, "incumbent refresh binding revision"),
             (
                 {
@@ -1023,6 +1069,51 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(1, code)
                 self.assertIn(reason, err)
                 self.assertEqual([], fake.calls)
+                self.assertEqual(binding, fake.binding)
+
+    def assert_reports_a_changed_site(self, after_helm):
+        with patch.object(self, "after_helm", after_helm):
+            fake, code, out, err = self.run_release("helm-first")
+        self.assertEqual(1, code)
+        self.assertEqual(7, fake.current["version"])
+        self.assertIn("Helm upgraded but refresh binding update failed", err)
+        self.assertNotIn("release_receipt", out)
+
+    def test_a_damaged_record_after_helm_doesn_t_hide_the_release(self):
+        nested = "[" * 20_000
+        for record in ("[]", "{}", '{"active": []}', '{"active', nested):
+            with self.subTest(record=record[:20]):
+                self.assert_reports_a_changed_site(
+                    lambda journal, record=record: journal.write_text(record)
+                )
+        self.assert_reports_a_changed_site(Path.unlink)
+
+    def test_a_lost_refresh_account_doesn_t_hide_the_release(self):
+        for error in (KeyError("no such user ID"), PermissionError("root")):
+            lost = patch.object(release, "as_owner", side_effect=error)
+            with self.subTest(error=error):
+                try:
+                    self.assert_reports_a_changed_site(
+                        lambda _journal, lost=lost: lost.start()
+                    )
+                finally:
+                    lost.stop()
+
+    def test_a_record_of_another_catalog_changes_nothing(self):
+        for manifest_sha256 in ("c" * 64, MANIFEST + "\n", None):
+            with self.subTest(manifest=manifest_sha256):
+                active = {
+                    "slot": SLOT,
+                    "manifest": manifest_sha256,
+                    "revision": BASELINE["revision"],
+                }
+                binding = {"active": active}
+                fake, code, _, err = self.run_release(
+                    "helm-first", binding=binding
+                )
+                self.assertEqual(1, code)
+                self.assertIn("routed API manifest", err)
+                self.assertEqual(6, fake.current["version"])
                 self.assertEqual(binding, fake.binding)
 
     def test_promotion_syncs_incumbent_values_before_upgrade(self):
@@ -1374,7 +1465,38 @@ class ReleaseTests(unittest.TestCase):
             ),
             self.assertRaisesRegex(commands.ReleaseError, "is not installed"),
         ):
-            verify._version_plan(row, MANIFEST)
+            verify._version_plan(row, MANIFEST, Path("/nonexistent"))
+
+    def test_the_api_key_and_its_settings_have_a_fixed_format(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        key, settings = root / "key", root / "settings.json"
+        unit = root / "systemd/user" / units.SERVICE
+        unit.parent.mkdir(parents=True)
+        unit.write_text(f"[Service]\nExecStart=python x {settings} --last\n")
+        environment = {
+            "K3S_RELEASE_REVISION": REVISION,
+            "XDG_CONFIG_HOME": str(root),
+        }
+
+        def read(secret, *, padding=""):
+            key.write_text(secret)
+            key.chmod(0o600)
+            settings.write_text(json.dumps({"api_key": str(key)}) + padding)
+            row = deployment(ROUTED, OLD, slot=SLOT)
+            return verify._version_plan(row, MANIFEST, root)[0]
+
+        with patch.dict(os.environ, environment):
+            self.assertEqual("f" * 64, read("f" * 64 + "\n"))
+            for secret in ("f" * 63 + "\n", "f" * 62 + "\r\n", "f" * 66):
+                with (
+                    self.subTest(secret=secret),
+                    self.assertRaises(ValueError),
+                ):
+                    read(secret)
+            with self.assertRaisesRegex(ValueError, "too_large"):
+                read("f" * 64, padding=" " * units.MAX_BYTES)
 
     def test_helm_finishes_first(self):
         fake, code, _, err = self.run_release("helm-first")

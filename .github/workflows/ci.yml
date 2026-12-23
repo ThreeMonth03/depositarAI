@@ -37,10 +37,9 @@ jobs:
       packages: write
     uses: ./.github/workflows/ci-image.yml # zizmor: ignore[self-repository]
     with:
-      wait-for-image: false
-      allow-publish: >-
-        ${{ ((github.event_name == 'schedule' || github.event_name == 'push') && github.ref == 'refs/heads/main') ||
-            (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+      # On main, main-push.yml builds and signs the image.
+      wait-for-image: ${{ github.ref == 'refs/heads/main' }}
+      allow-publish: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
 
   lint:
     needs: prepare-ci-image

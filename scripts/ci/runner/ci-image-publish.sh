@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.."
+export PYTHONPATH="$PWD/src"
 [[ ${IMAGE_KEY:?} =~ ^[0-9a-f]{64}$ ]]
 [[ ${GITHUB_REPOSITORY_OWNER:?} =~ ^[a-zA-Z0-9-]+$ ]]
 repository="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/depositarai-ci"
@@ -16,17 +17,26 @@ if ! printf '%s' "${GITHUB_TOKEN:?}" |
 fi
 unset GITHUB_TOKEN
 
-# A read-only workflow can start before CI publishes a new recipe's image.
-# The job stops after 15 minutes, and a build has taken 13.
-deadline=$((SECONDS + 840))
-publish=false
-while ! docker pull --platform linux/amd64 "$tag" >"$DOCKER_CONFIG/pull" 2>&1; do
-  if ! grep -Eqi 'manifest unknown|name unknown' "$DOCKER_CONFIG/pull" &&
+published_digest() { # Print nothing if the image is missing.
+  if [[ ${GITHUB_REF:?} == refs/heads/main ]]; then
+    # The checks of main run only in an image that main built and signed.
+    python3 -B -m depositarai.operations.image_registry ci "$IMAGE_KEY"
+  elif docker pull --platform linux/amd64 "$tag" >"$DOCKER_CONFIG/pull" 2>&1; then
+    awk '/^Digest: / { print $2 }' "$DOCKER_CONFIG/pull"
+  elif ! grep -Eqi 'manifest unknown|name unknown' "$DOCKER_CONFIG/pull" &&
     ! grep -Fq "$tag: not found" "$DOCKER_CONFIG/pull"; then
     printf 'Could not pull required CI image %s.\n' "$tag" >&2
     cat "$DOCKER_CONFIG/pull" >&2
-    exit 1
+    return 1
   fi
+}
+
+# A run on main can start before main-push.yml publishes a new recipe's image.
+# The job stops after 15 minutes, and a build has taken 13.
+deadline=$((SECONDS + 840))
+publish=false
+digest=$(published_digest)
+while [[ -z $digest ]]; do
   if [[ ${ALLOW_CI_IMAGE_PUSH:-false} == true ]]; then
     publish=true
     break
@@ -36,6 +46,7 @@ while ! docker pull --platform linux/amd64 "$tag" >"$DOCKER_CONFIG/pull" 2>&1; d
     exit 1
   fi
   sleep 15
+  digest=$(published_digest)
 done
 
 if [[ $publish == true ]]; then
@@ -46,10 +57,9 @@ if [[ $publish == true ]]; then
   docker buildx create --name depositarai-ci --driver docker-container \
     --driver-opt "image=$buildkit_image" --buildkitd-flags ''
   CI_IMAGE_TAG="$tag" docker buildx bake --builder depositarai-ci -f deploy/docker/bake.json \
+    --set "ci.labels.io.depositar.ai.recipe=$IMAGE_KEY" \
     --provenance=false --sbom=false --push --metadata-file "$DOCKER_CONFIG/build.json" ci
   digest=$(jq -er '.ci."containerimage.digest"' "$DOCKER_CONFIG/build.json")
-else
-  digest=$(awk '/^Digest: / { print $2 }' "$DOCKER_CONFIG/pull")
 fi
 
 if [[ ! $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
@@ -57,3 +67,8 @@ if [[ ! $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
   exit 1
 fi
 printf 'image=%s@%s\n' "$repository" "$digest" >> "${GITHUB_OUTPUT:?}"
+if [[ $publish == true && $GITHUB_REF == refs/heads/main ]]; then
+  # The next step signs this digest and reads the registry login from here.
+  install -D -m 0600 "$DOCKER_CONFIG/config.json" "$HOME/.docker/config.json"
+  printf 'new_digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+fi

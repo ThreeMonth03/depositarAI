@@ -54,6 +54,16 @@ def test_old_versions_keep_new_needed_and_untagged_ones():
     assert [row["id"] for row in old] == [4, 2, 0]
 
 
+def test_the_signature_of_an_image_stays_and_goes_with_it():
+    versions = [version(n, 18 - n, f"tag{n}") for n in range(8)]
+    signatures = [version(10 + n, 18 - n, f"sha256-{n}") for n in range(8)]
+    for row in versions:
+        row["name"] = f"sha256:{row['id']}"
+    old = old_images.old_versions([*signatures, *versions], {"tag1"}, NOW)
+    # Signatures don't count among the newest five.
+    assert [row["id"] for row in old] == [12, 2, 10, 0]
+
+
 def test_recipes_cover_each_commit_since_the_oldest_release(tmp_path):
     def git(*arguments):
         identity = ("-c", "user.name=a", "-c", "user.email=a@example.test")

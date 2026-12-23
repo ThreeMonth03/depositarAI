@@ -9,17 +9,22 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from depositarai.operations.deployment.k3s_refresh_record import NAMESPACE
+from depositarai.operations.deployment.k3s_refresh_record import (
+    MAX_BYTES,
+    NAMESPACE,
+)
 from depositarai.operations.deployment.k3s_release_commands import (
     ReleaseError,
     _require,
     _run,
 )
+from depositarai.operations.deployment.k3s_tls import read_bounded
 from depositarai.serialization import strict_json
 
 SERVICE = "depositarai-k3s-refresh.service"
 TIMER = "depositarai-k3s-refresh.timer"
 VISIBILITY = "depositarai-k3s-visibility.service"
+PATH_SETTINGS = ("root", "kubeconfig", "api_key", "admin_password", "ca")
 _SYSTEMD = "org.freedesktop.systemd1"
 UNIT_FIELDS = {
     "service": (
@@ -91,10 +96,24 @@ def installed_refresh():
     """Return the Python and the settings file of the installed service."""
     path = user_unit_directory() / SERVICE
     _require(path.is_file(), f"{SERVICE} is not installed")
-    unit = _properties(SERVICE, path.read_bytes())
+    unit = _properties(SERVICE, read_bounded(path, MAX_BYTES))
     command = unit["ExecStart"].replace("%%", "%").replace("$$", "$")
     python, *_, config, _ = shlex.split(command)
     return Path(python), Path(config)
+
+
+def require_absolute_paths(settings):
+    """Refuse a path that depends on the folder in which the units start."""
+    seed = settings["seed"]
+    paths = {name: settings.get(name, "/") for name in PATH_SETTINGS}
+    paths["seed.bundle_path"] = {**seed}.get("bundle_path", "/")
+    relative = [
+        name for name, path in paths.items() if not str(path).startswith("/")
+    ]
+    _require(
+        not relative,
+        f"the refresh settings need an absolute path: {', '.join(relative)}",
+    )
 
 
 def unit_drift(unit_dir, rendered):
@@ -102,7 +121,7 @@ def unit_drift(unit_dir, rendered):
     drift = {}
     for name, desired in rendered.items():
         try:
-            installed = (unit_dir / name).read_bytes()
+            installed = read_bounded(unit_dir / name, MAX_BYTES)
         except FileNotFoundError:
             installed = b""
         expected = _properties(name, desired)
@@ -142,7 +161,7 @@ def _systemd(tool, scope, action, args):
         timeout=20,
         env_extra={
             "XDG_RUNTIME_DIR": os.environ.get("XDG_RUNTIME_DIR")
-            or f"/run/user/{os.getuid()}",
+            or f"/run/user/{os.geteuid()}",
             "LC_ALL": "C",
         },
     )

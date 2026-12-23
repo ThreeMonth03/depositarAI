@@ -137,8 +137,8 @@ def preparation_step(step_id):
     )
 
 
-def test_only_listed_jobs_can_write_packages():
-    writers = set()
+def test_only_listed_jobs_can_write_packages_or_sign():
+    writers, signers = set(), set()
     for path in (ci_image.ROOT / ".github/workflows").glob("*.y*ml"):
         workflow = yaml.safe_load(path.read_text())
         for name, job in workflow["jobs"].items():
@@ -148,15 +148,19 @@ def test_only_listed_jobs_can_write_packages():
                 assert granted is None
                 continue
             assert isinstance(granted, dict), f"{path.name}: {name}"
-            if job.get("uses") == "./.github/workflows/ci-image.yml":
-                assert granted.keys() == {"contents", "packages"}, path.name
             if granted.get("packages") == "write":
                 writers.add((path.stem, name))
+            if {"id-token", "attestations"} & granted.keys():
+                signers.add((path.stem, name))
     assert writers == {
         ("ci", "prepare-ci-image"),
         ("container-images", "release-images"),
         ("main-push", "prepare-ci-image"),
         ("old-images", "old-images"),
+    }
+    assert signers == {
+        ("container-images", "release-images"),
+        ("main-push", "prepare-ci-image"),
     }
 
 
@@ -266,53 +270,147 @@ def test_container_jobs_name_runner_temp_only_in_single_line_values():
                 assert "\n" not in value.strip(), step.get("name")
 
 
-@pytest.mark.parametrize(
-    ("pull", "may_push", "expected"),
-    [
-        ("manifest unknown", "false", "is missing"),
-        ("registry unavailable: 503 Service Unavailable", "true", "503"),
-        ("Digest: sha256:invalid", "false", "valid CI image digest"),
-        ("Digest: sha256:" + "b" * 64, "false", None),
-    ],
-)
-def test_workflow_registry_step(tmp_path, pull, may_push, expected):
-    docker = tmp_path / "docker"
+DIGEST = "sha256:" + "b" * 64
+UNSIGNED = "sha256:" + "c" * 64
+MAIN = "refs/heads/main"
+PULL_REQUEST = "refs/pull/1/merge"
+
+
+@pytest.fixture
+def registry_step(tmp_path):
+    """Run the step with a stand-in for Docker and for each download."""
+    checkout, commands = tmp_path / "checkout", tmp_path / "bin"
+    commands.mkdir()
+    docker = commands / "docker"
     shutil.copyfile(
         Path(__file__).parents[1] / "fixtures/ci-registry.sh", docker
     )
     docker.chmod(0o755)
-    output = tmp_path / "outputs"
-    result = subprocess.run(
-        ["bash", "-ec", preparation_step("registry")],
-        env={
-            **os.environ,
-            "PATH": f"{tmp_path}:{os.environ['PATH']}",
-            "GITHUB_OUTPUT": str(output),
-            "GITHUB_REPOSITORY_OWNER": "Example",
-            "GITHUB_ACTOR": "example",
-            "GITHUB_TOKEN": "test-token",
-            "IMAGE_KEY": "a" * 64,
-            "ALLOW_CI_IMAGE_PUSH": may_push,
-            "FIXTURE_PULL": pull,
-        },
-        cwd=ci_image.ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=10,
+    for name in (
+        "scripts/ci/runner/ci-image.sh",
+        "scripts/ci/runner/ci-image-publish.sh",
+        "scripts/ci/install/tools.env",
+    ):
+        put(checkout, name, (ci_image.ROOT / name).read_text())
+    for name in (
+        "scripts/ci/install/install-tool.sh",
+        "scripts/ci/images/registry.py",
+    ):
+        put(checkout, name, "")
+    # Without these files, the installed package would win.
+    for name in (
+        "src/depositarai/__init__.py",
+        "src/depositarai/operations/__init__.py",
+    ):
+        put(checkout, name, "")
+    put(
+        checkout,
+        "src/depositarai/operations/image_registry.py",
+        "import os, sys\n"
+        "assert sys.argv[1:] == ['ci', 'a' * 64]\n"
+        "print(os.environ['SIGNED'] if os.path.exists('signed') else '')\n"
+        "sys.exit(os.environ['LOOKUP_ERROR'] or 0)",
     )
-    assert "unexpected Docker invocation" not in result.stderr
-    image = "ghcr.io/example/depositarai-ci"
-    if expected:
-        assert result.returncode == 1
-        assert expected in result.stderr
-        if expected == "is missing":
-            assert f"{image}:{'a' * 64}" in result.stderr
-        assert not output.exists()
-    else:
-        assert result.returncode == 0, result.stderr
-        digest = "sha256:" + "b" * 64
-        assert output.read_text() == f"image={image}@{digest}\n"
+    # The signature appears during the first pause.
+    sleep = commands / "sleep"
+    sleep.write_text("#!/bin/sh\ntouch signed\n")
+    sleep.chmod(0o755)
+
+    def step(ref, *, pull="", signed="", error="", may_push="false", **later):
+        if signed:
+            put(checkout, "signed", "")
+        output = tmp_path / "outputs"
+        result = subprocess.run(
+            ["bash", "-ec", preparation_step("registry")],
+            env={
+                **os.environ,
+                "PATH": f"{commands}:{os.environ['PATH']}",
+                "HOME": str(tmp_path / "home"),
+                "GITHUB_OUTPUT": str(output),
+                "GITHUB_REF": ref,
+                "GITHUB_REPOSITORY_OWNER": "Example",
+                "GITHUB_ACTOR": "example",
+                "GITHUB_TOKEN": "test-token",
+                "IMAGE_KEY": "a" * 64,
+                "ALLOW_CI_IMAGE_PUSH": may_push,
+                "FIXTURE_PULL": pull,
+                "FIXTURE_BUILT": DIGEST,
+                "SIGNED": signed,
+                "LOOKUP_ERROR": error,
+                **later,
+            },
+            cwd=checkout,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        assert "unexpected Docker invocation" not in result.stderr
+        return result, output
+
+    return step
+
+
+@pytest.mark.parametrize(
+    ("ref", "options", "expected"),
+    [
+        (PULL_REQUEST, {"pull": "manifest unknown"}, "is missing"),
+        (
+            PULL_REQUEST,
+            {"pull": "registry unavailable: 503", "may_push": "true"},
+            "503",
+        ),
+        (
+            PULL_REQUEST,
+            {"pull": "Digest: sha256:invalid"},
+            "valid CI image digest",
+        ),
+        # Main never falls back to an image that it didn't sign.
+        (MAIN, {"pull": f"Digest: {UNSIGNED}"}, "is missing"),
+        (MAIN, {"error": "timed out", "may_push": "true"}, "timed out"),
+    ],
+)
+def test_workflow_registry_step_refuses(registry_step, ref, options, expected):
+    result, output = registry_step(ref, **options)
+    assert result.returncode == 1
+    assert expected in result.stderr
+    if expected == "is missing":
+        assert f"ghcr.io/example/depositarai-ci:{'a' * 64}" in result.stderr
+    assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    ("ref", "options", "built"),
+    [
+        (PULL_REQUEST, {"pull": f"Digest: {DIGEST}"}, False),
+        (PULL_REQUEST, {"pull": "manifest unknown"}, True),
+        (MAIN, {"signed": DIGEST, "pull": f"Digest: {UNSIGNED}"}, False),
+        (MAIN, {"pull": f"Digest: {UNSIGNED}"}, True),
+    ],
+)
+def test_only_main_hands_on_a_new_image_to_be_signed(
+    registry_step, tmp_path, ref, options, built
+):
+    result, output = registry_step(ref, may_push="true", **options)
+    assert result.returncode == 0, result.stderr
+    expected = f"image=ghcr.io/example/depositarai-ci@{DIGEST}\n"
+    if signs := built and ref == MAIN:
+        expected += f"new_digest={DIGEST}\n"
+    assert output.read_text() == expected
+    # The signing step finds the registry login here.
+    assert (tmp_path / "home/.docker/config.json").exists() == signs
+
+
+def test_other_runs_on_main_wait_for_the_signature(registry_step):
+    result, output = registry_step(
+        MAIN,
+        pull=f"Digest: {UNSIGNED}",
+        SIGNED=DIGEST,
+        WAIT_FOR_CI_IMAGE="true",
+    )
+    assert result.returncode == 0, result.stderr
+    image = f"ghcr.io/example/depositarai-ci@{DIGEST}"
+    assert output.read_text() == f"image={image}\n"
 
 
 @pytest.mark.parametrize(

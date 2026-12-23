@@ -384,26 +384,40 @@ class WorkflowSyntaxTests(unittest.TestCase):
                     self.assertTrue(any(gate in name for name in names))
 
     def test_push_mode_callers_use_the_shared_verifier(self) -> None:
-        for name in FULL_PUSH_WORKFLOWS | {"container-images", "main-push"}:
-            job = "verify-main-tree" if name == "main-push" else "main-mode"
+        for name in FULL_PUSH_WORKFLOWS | {"container-images"}:
             with self.subTest(workflow=name):
-                caller = workflow_jobs(name)[job]
+                caller = workflow_jobs(name)["main-mode"]
                 self.assertEqual(
                     "./.github/workflows/verify-main-tree.yml", caller["uses"]
                 )
                 self.assertNotIn("with", caller)
 
-    def test_main_push_publishes_only_after_light_verification(self) -> None:
+    def test_one_workflow_always_publishes_the_ci_image_for_main(self) -> None:
         jobs = workflow_jobs("main-push")
-        self.assertEqual(
-            {"verify-main-tree", "prepare-ci-image", "save-ci-env"},
-            jobs.keys(),
-        )
-        self.assertEqual("verify-main-tree", jobs["prepare-ci-image"]["needs"])
-        self.assertIs(jobs["prepare-ci-image"]["with"]["allow-publish"], True)
+        self.assertEqual({"prepare-ci-image", "save-ci-env"}, jobs.keys())
+        publisher = jobs["prepare-ci-image"]
+        # No condition and no earlier job can skip the publication.
+        for key in ("if", "needs", "continue-on-error"):
+            self.assertNotIn(key, publisher)
+        self.assertIs(publisher["with"]["allow-publish"], True)
         source = (WORKFLOWS / "main-push.yml").read_text()
         self.assertIn("  cancel-in-progress: false\n", source)
-        self.assertNotIn("if", jobs["verify-main-tree"])
+        cache = jobs["save-ci-env"]
+        self.assertEqual("prepare-ci-image", cache["needs"])
+        self.assertIs(cache["steps"][-1]["with"]["save"], True)
+        # Pushes, nightly runs and manual runs wait for that image.
+        self.assertEqual(
+            {
+                "wait-for-image": "${{ github.ref == 'refs/heads/main' }}",
+                "allow-publish": (
+                    "${{ github.event_name == 'pull_request' && github.event."
+                    "pull_request.head.repo.full_name == github.repository }}"
+                ),
+            },
+            workflow_jobs("ci")["prepare-ci-image"]["with"],
+        )
+
+    def test_light_mode_needs_a_successful_verification(self) -> None:
         proof = workflow_jobs("verify-main-tree")["verify-main-tree"]
         step = next(
             step for step in proof["steps"] if step.get("id") == "verify"
@@ -419,14 +433,6 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertNotIn("if", proof)
         for gate in (proof, step):
             self.assertNotIn("continue-on-error", gate)
-        self.assertEqual(
-            "needs.verify-main-tree.outputs.mode == 'light'",
-            jobs["prepare-ci-image"]["if"],
-        )
-        self.assertNotIn("continue-on-error", jobs["prepare-ci-image"])
-        cache = jobs["save-ci-env"]
-        self.assertEqual("prepare-ci-image", cache["needs"])
-        self.assertIs(cache["steps"][-1]["with"]["save"], True)
 
     def test_main_mode_returns_full_without_verification_outside_main_pushes(
         self,
@@ -510,7 +516,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
             release["concurrency"],
         )
         self.assertEqual(scan["steps"], release["steps"])
-        *_, gate, publish = release["steps"]
+        *_, gate, publish, sign = release["steps"]
         self.assertEqual("bash scripts/ci/ci.sh scan-gate", gate["run"])
         self.assertEqual(
             "bash scripts/ci/ci.sh release-publish", publish["run"]
@@ -519,6 +525,18 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertEqual(
             "github.event_name == 'push' && matrix.recipe != ''",
             publish["if"],
+        )
+        self.assertEqual("steps.publish.outputs.digest != ''", sign["if"])
+        self.assertEqual(
+            {
+                "subject-name": (
+                    "ghcr.io/threemonth03/depositarai-${{ matrix.name }}"
+                ),
+                "subject-digest": "${{ steps.publish.outputs.digest }}",
+                "push-to-registry": True,
+                "create-storage-record": False,
+            },
+            sign["with"],
         )
         token = {
             step["run"].split()[-1]
@@ -811,7 +829,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
         )
         self.assertTrue(retain_skipped["with"]["path"].endswith(".sarif"))
 
-        retain, raw, gate, _ = jobs["scan"]["steps"][-4:]
+        retain, raw, gate, *_ = jobs["scan"]["steps"][-5:]
         self.assertTrue(
             retain["with"]["name"].startswith("container-sarif-image-")
         )
