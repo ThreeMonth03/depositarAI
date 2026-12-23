@@ -13,7 +13,7 @@ says otherwise. See [Development](development.md) for environment setup.
 | JavaScript packages | Keep two scopes, `web/package-lock.json` and `scripts/ci/source/jscpd/package-lock.json`, with their adjacent `package.json` files. For example, `jscpd` belongs in the detector scope. | `scripts/ci/install/install-npm.sh` uses `npm ci`, which checks the manifest against its lock. `tests/ci/source/test_dependency_versions.py` checks Dependabot coverage. The dependency-version check reports npm version splits for review. |
 | Standalone tools | Put each tool's version, download URL, and checksum in `scripts/ci/install/tools.env`. For example, `install-tool.sh hadolint` reads the Hadolint URL and SHA-256 through `install-common.sh`. | `scripts/ci/source/tool_policy.py` checks for duplicate tool versions and checksums in its CI source scope and for Python package names owned by the dependency project. `scripts/ci/install/install-common.sh` verifies the downloaded bytes. |
 | Base images | Put each external pin in a literal `FROM` with a tag, digest, and a name ending in `-base`. Later stages can refer to that name. For example, the browser CI runner reads `node-base` from `deploy/docker/web-nginx/Dockerfile` via `src/depositarai/operations/dockerfile.py`. | `tests/deployment/images/test_dockerfile_policy.py` checks the declarations, repeated references outside Dockerfiles, and registered exceptions. |
-| OS packages | Keep OS package versions in the distro lists under `scripts/ci/os-packages/`. For example, the API and web images share the Bookworm security floors. | `scripts/ci/source/pin_policy.py` validates the lists and rejects version literals at install sites. The hosted `scan` job checks the built images with Trivy. |
+| OS packages | Keep OS package versions in the distro lists under `scripts/ci/install/os-packages/`. For example, the API and web images share the Bookworm security floors. | `scripts/ci/source/pin_policy.py` validates the lists and rejects version literals at install sites. The hosted `scan` job checks the built images with Trivy. |
 | GitHub Actions | Put the full commit SHA on each external `uses:` entry. For example, the handbook workflow pins `actions/checkout` and puts the release version in a comment. | `tests/ci/source/test_github_pins.py` checks that SHA-pinned uses of the same action agree. The `lint` job audits workflow and action YAML with Zizmor. |
 
 `scripts/ci/install/tools.env` also owns the standard Python and Node runtime versions.
@@ -26,7 +26,7 @@ Ubuntu Python 3.12 for lint. The supported profile ranges are in
 
 ### OS package updates
 
-Use `scripts/ci/install-os-packages.sh` from each Dockerfile with a
+Use `scripts/ci/install/install-os-packages.sh` from each Dockerfile with a
 read-only bind mount of its distro list. Keep the installer and list in
 the build context inventory so both changes select the affected images
 for scanning.
@@ -92,7 +92,7 @@ Review frozen OpenSearch inputs under the catalog recipe rules tracked in
 | Python | Call `scripts/ci/install/install-python-profile.sh --profile NAME --python INTERPRETER --prefix PREFIX`. The CI image uses `--profile docs` for MkDocs. For the editable checkout itself, use `scripts/ci/install/install-checkout-tests.sh --editable` as shown in [Development](development.md#set-up-the-python-checkout). | `scripts/ci/install/install_python_profile.py` checks the interpreter range, exports the lock offline with the selected interpreter, installs with `--no-deps --require-hashes` and wheels by default, and verifies the installed versions. `tests/ci/install/test_install_python_profile.py` checks incompatible interpreters, altered hashes, and the handbook's locked build backend and jieba source build. |
 | npm | Run `bash scripts/ci/install/install-npm.sh web` or pass `scripts/ci/source/jscpd` for the detector. The installer accepts `--prefer-offline` to reuse downloads and disables package lifecycle scripts. | `tests/ci/runner/test_ci_scope.py` checks the install command and fixed flags. |
 | Standalone tools | Use `bash scripts/ci/install/install-tool.sh TOOL DIRECTORY`, for example `bash scripts/ci/install/install-tool.sh hadolint "$TOOLS_BIN"`, with a directory that the caller owns. uv, Compose, Gitleaks, Luacheck and the Docker engine have their own `install-*.sh`. All of them use the shared downloader, which verifies each file. | `tests/ci/install/test_install_common.py` exercises the shared helpers. `scripts/ci/install/install-common.sh` checks the artifact hash before installation. |
-| OS packages | Use `scripts/ci/install-os-packages.sh` with a distro list and a named profile. | `scripts/ci/source/install_policy.py` recognizes this installer as the owner of APT and APK install commands. |
+| OS packages | Use `scripts/ci/install/install-os-packages.sh` with a distro list and a named profile. | `scripts/ci/source/install_policy.py` recognizes this installer as the owner of APT and APK install commands. |
 
 `scripts/ci/source/tool_policy.py` runs `scripts/ci/source/install_policy.py` in the
 `lint` job. It rejects new direct install commands such as `pip install`,
@@ -172,7 +172,7 @@ merge.
 
 A published image keeps its operating-system packages, even when newer ones
 exist. When a scan finds a vulnerability that has a fix, raise the pin or the
-minimum version, for example in `scripts/ci/os-packages/`. That changes the
+minimum version, for example in `scripts/ci/install/os-packages/`. That changes the
 recipe, so CI builds and publishes a new image. The scheduled scan checks the
 published images of the current `main`, and builds only the images that the
 registry lacks. An older release that still runs isn't scanned again.

@@ -59,8 +59,8 @@
 !src/depositarai/trace/worker.py
 
 # Build inputs.
-!scripts/ci/install-os-packages.sh
-!scripts/ci/os-packages/bookworm.packages
+!scripts/ci/install/install-os-packages.sh
+!scripts/ci/install/os-packages/bookworm.packages
 !scripts/ci/install/install_python_profile.py
 !dependencies/pyproject.toml
 !dependencies/uv.lock

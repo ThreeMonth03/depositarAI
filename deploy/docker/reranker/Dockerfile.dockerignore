@@ -8,8 +8,8 @@
 !src/depositarai/reranker/*.py
 !src/depositarai/catalog/__init__.py
 !src/depositarai/catalog/resources.py
-!scripts/ci/install-os-packages.sh
-!scripts/ci/os-packages/noble.packages
+!scripts/ci/install/install-os-packages.sh
+!scripts/ci/install/os-packages/noble.packages
 
 # Test files stay out of every directory.
 **/test_*.py

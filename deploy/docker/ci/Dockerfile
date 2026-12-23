@@ -7,8 +7,8 @@ LABEL org.opencontainers.image.source="https://github.com/ThreeMonth03/depositar
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-RUN --mount=type=bind,source=scripts/ci/install-os-packages.sh,target=/tmp/install-os-packages.sh \
-    --mount=type=bind,source=scripts/ci/os-packages/noble.packages,target=/tmp/os-packages \
+RUN --mount=type=bind,source=scripts/ci/install/install-os-packages.sh,target=/tmp/install-os-packages.sh \
+    --mount=type=bind,source=scripts/ci/install/os-packages/noble.packages,target=/tmp/os-packages \
     sh /tmp/install-os-packages.sh /tmp/os-packages ci
 
 COPY scripts/ci/install/tools.env /tmp/ci-tools/tools.env

@@ -30,9 +30,9 @@ src/depositarai/catalog/geometry_budget.py
 # Build inputs.
 !dependencies/pyproject.toml
 !dependencies/uv.lock
-!scripts/ci/install-os-packages.sh
+!scripts/ci/install/install-os-packages.sh
 !scripts/ci/install/install_python_profile.py
-!scripts/ci/os-packages/bookworm.packages
+!scripts/ci/install/os-packages/bookworm.packages
 
 # Test files stay out of every directory.
 **/test_*.py
