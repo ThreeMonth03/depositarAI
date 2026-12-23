@@ -327,7 +327,7 @@ class SlotEmbedding:
             )
 
 
-def _writes(pending, donor, embed):
+def document_writes(pending, donor, embed):
     data, native, misses = [], [], []
     for fields, content in pending:
         hit = donor(fields["dataset_id"], content)
@@ -377,7 +377,8 @@ def _batch(client, index, data, donor, embed, intents):
             retry.append(previous["pending"])
 
     intended = retry + [
-        intents.intend(document) for document in _writes(pending, donor, embed)
+        intents.intend(document)
+        for document in document_writes(pending, donor, embed)
     ]
     _write(client, index, intended)
     written = [document["dataset_id"] for document in intended]

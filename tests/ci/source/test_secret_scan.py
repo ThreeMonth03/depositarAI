@@ -258,7 +258,7 @@ class SecretScanTests(unittest.TestCase):
     def test_same_path_line_in_new_commit_does_not_match_old_exception(self):
         entry = self.reviewed_entry()
         self.commit_policy({"schema_version": 1, "entries": [entry]})
-        fingerprints, _ = secret_scan._reviewed_entries(
+        fingerprints, _ = secret_scan.reviewed_entries(
             self.repo,
             self.revision,
             secret_scan._tree(self.repo, self.revision),
@@ -446,7 +446,7 @@ class SecretScanTests(unittest.TestCase):
                     self.assert_rejected(
                         code,
                         partial(
-                            secret_scan._reviewed_entries,
+                            secret_scan.reviewed_entries,
                             self.repo,
                             self.revision,
                             tree,
@@ -513,7 +513,7 @@ class SecretScanTests(unittest.TestCase):
             secret_scan, "_git", wraps=secret_scan._git
         ) as git:
             for _ in range(2):
-                fingerprints, digest = secret_scan._reviewed_entries(
+                fingerprints, digest = secret_scan.reviewed_entries(
                     self.repo, self.revision, tree
                 )
                 self.assertEqual(
@@ -534,7 +534,7 @@ class SecretScanTests(unittest.TestCase):
         ) as git:
             self.assert_rejected(
                 "source_review_fingerprint_invalid",
-                lambda: secret_scan._reviewed_entries(
+                lambda: secret_scan.reviewed_entries(
                     self.repo, self.revision, tree
                 ),
             )
@@ -580,7 +580,7 @@ class SecretScanTests(unittest.TestCase):
         ) as git:
             self.assert_rejected(
                 "source_review_position_unavailable",
-                lambda: secret_scan._reviewed_entries(
+                lambda: secret_scan.reviewed_entries(
                     self.repo, self.revision, tree
                 ),
             )

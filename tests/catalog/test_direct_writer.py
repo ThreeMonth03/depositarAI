@@ -509,7 +509,7 @@ class ContractTests(unittest.TestCase):
         )
         fields = {"dataset_id": "fixture", "title": "水質"}
         documents = list(
-            writer._writes(
+            writer.document_writes(
                 [(fields, ["原文\n\t x "])], lambda *_args: None, embed
             )
         )

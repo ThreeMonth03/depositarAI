@@ -18,10 +18,19 @@ exclude = ["**/__pycache__"]
 pythonVersion = "3.13"
 pythonPlatform = "Linux"
 typeCheckingMode = "standard"
+reportPrivateUsage = "error"
 strict = [
     "src/depositarai/operations/evaluation",
     "src/depositarai/operations/shared/container_logging.py",
     "src/depositarai/website_backend/session_limits.py",
+]
+# These folders still use private names of other modules.
+executionEnvironments = [
+    { root = "src/depositarai/api", extraPaths = ["src"], reportPrivateUsage = "none" },
+    { root = "src/depositarai/catalog", extraPaths = ["src"], reportPrivateUsage = "none" },
+    { root = "src/depositarai/operations", extraPaths = ["src"], reportPrivateUsage = "none" },
+    { root = "src/depositarai/planning", extraPaths = ["src"], reportPrivateUsage = "none" },
+    { root = "src/depositarai/trace", extraPaths = ["src"], reportPrivateUsage = "none" },
 ]
 
 [tool.setuptools]
