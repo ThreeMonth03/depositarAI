@@ -175,6 +175,56 @@ def mount(source: Path, target: Path, *, readonly: bool = False) -> list[str]:
     return ["--mount", options + (",readonly" if readonly else "")]
 
 
+def slice_cpus() -> set[int]:
+    """Read which CPUs the host reserves for CI. Empty means no limit."""
+    names = ("EffectiveCPUs", "AllowedCPUs")
+    options = [f"--property={name}" for name in names]
+    try:
+        shown = subprocess.run(
+            ["systemctl", "show", *options, "--value", CI_SLICE],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=False,
+            text=True,
+        ).stdout
+    except FileNotFoundError:
+        return set()
+    # An idle slice has no effective CPUs yet, only the configured ones.
+    limits = []
+    for line in shown.splitlines():
+        cpus: set[int] = set()
+        for part in re.split(r"[\s,]+", line.strip()):
+            if part:
+                first, _, last = part.partition("-")
+                cpus.update(range(int(first), int(last or first) + 1))
+        if cpus:
+            limits.append(cpus)
+    return set.intersection(*limits) if limits else set()
+
+
+def cpu_options() -> list[str]:
+    """Keep a container on the CPUs of the caller, as taskset sets them.
+
+    Linux ignores a choice that shares no CPU with the slice. The container
+    would then run on all CPUs of the slice, so stop instead.
+    """
+    chosen = os.sched_getaffinity(0)
+    if len(chosen) == os.cpu_count():
+        return []
+    reserved = slice_cpus()
+    usable = chosen & reserved if reserved else chosen
+    if not usable:
+        raise ValueError(
+            f"this host runs CI on CPUs {number_list(reserved)}, but you "
+            f"chose {number_list(chosen)}; choose some of the CI CPUs"
+        )
+    return ["--cpuset-cpus", number_list(usable)]
+
+
+def number_list(numbers: set[int]) -> str:
+    return ",".join(map(str, sorted(numbers)))
+
+
 def docker_run(
     network: str,
     *,
@@ -189,6 +239,7 @@ def docker_run(
         "docker",
         "run",
         f"--cgroup-parent={CI_SLICE}",
+        *cpu_options(),
         "--rm",
         "--init",
         "--pull",
