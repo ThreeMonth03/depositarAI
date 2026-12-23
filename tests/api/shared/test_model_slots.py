@@ -23,6 +23,7 @@ from search.transport.http import HTTPRequest, HTTPResponse
 
 ROLES = {
     "scope": "scope",
+    "conversation_second_opinion": "answer",
     "conversation_plan": "answer",
     "conversation_translate": "answer",
     "conversation_overview": "answer",

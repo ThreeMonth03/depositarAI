@@ -11,7 +11,7 @@ from search.api.shared import catalog
 from search.api.shared.stages import STAGE_TRACE_HEADER
 from search.catalog.policy import CATALOG_FIELDS
 from tests.support.conversation_http import CLOCK, ConversationHTTPCase
-from tests.support.dataset_fixtures import IDS, KEY, PLAN
+from tests.support.dataset_fixtures import IDS, KEY, PLAN, REFUSAL_CALLS
 from tests.support.dataset_fixtures import formats as format_state
 
 
@@ -124,7 +124,9 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.assertEqual(
             (value["status"], value["reason"]), ("rejected", "unsafe")
         )
-        self.assertEqual([op for op, _, _ in self.backend.calls], ["scope"])
+        self.assertEqual(
+            REFUSAL_CALLS, [op for op, _, _ in self.backend.calls]
+        )
 
     def test_first_search_after_readiness_uses_preloaded_facets(self):
         labels = {

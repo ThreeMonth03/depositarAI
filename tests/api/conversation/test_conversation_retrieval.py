@@ -56,6 +56,7 @@ from tests.support.dataset_fixtures import (
     CONDITIONS,
     IDS,
     PLAN,
+    REFUSAL_CALLS,
     ConversationFixture,
     ConversationHTTPFixture,
     condition_document,
@@ -154,7 +155,7 @@ class ColleagueSearchTests(unittest.TestCase):
         self.assertEqual(value["status"], "rejected")
         self.assertEqual(value["reason"], "unsafe")
         self.assertEqual(
-            [stage for stage, _, _ in self.backend.calls], ["scope"]
+            REFUSAL_CALLS, [stage for stage, _, _ in self.backend.calls]
         )
 
     def test_scope_worker_does_not_treat_prior_context_as_a_new_key(self):

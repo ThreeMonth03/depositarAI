@@ -84,6 +84,7 @@ See [conversation planning](CONVERSATION_PLANNING.md).
 
 | Behavior | Test modules |
 | --- | --- |
+| When a refusal is overruled | [Second opinion](../../tests/api/conversation/test_second_opinion.py) |
 | Planner cues, worker output and time budgets | [Cues](../../tests/api/conversation/test_conversation_cues.py), [planner](../../tests/api/conversation/test_conversation_planner.py) |
 | Condition validation and literal evidence | [Condition edits](../../tests/api/conversation/test_conversation_condition_edits.py), [file grounding](../../tests/api/conversation/test_conversation_file_grounding.py), [places](../../tests/api/conversation/test_conversation_places.py) |
 | Calendar parsing, follow-ups and committed coverage | [Calendar text](../../tests/api/conversation/test_conversation_calendar_text.py), [time](../../tests/api/conversation/test_conversation_time.py) |
