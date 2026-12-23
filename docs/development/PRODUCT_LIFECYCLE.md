@@ -80,14 +80,23 @@ review reasons。所有結果固定 `promotion_allowed=false`，不自動改寫 
 `evidence_run_id`；cache hit 的 run ID 更新後，仍會回讀並核對原始 receipt。
 
 線上掃描的 `source_count_checks` 記在本次 metadata result receipt。失敗時，
-failure receipt 保留最近一次有完整掃描的下載嘗試所取得的筆數證據，包含第二輪
-失敗時已完成的第一輪。每頁的 CKAN `count` 是 ID 篩選後的剩餘筆數。
+failure receipt 保留最近一次有掃描結果的下載嘗試所取得的筆數證據，包含第二輪
+失敗時已完成的第一輪。中途失敗的掃描若已略過紀錄，也列出當時的筆數。
+每頁的 CKAN `count` 是 ID 篩選後的剩餘筆數。
 把它加到該頁之前已收集的筆數，再減去整次掃描實得的筆數，即為有正負號的差異。
 收據以 `scanned_count`、`min_delta`、`max_delta`、`tolerance` 記錄每次掃描。
 非空頁回報的 `count` 少於該頁結果筆數時，立即以 `source_incomplete` 結束。
 兩輪都完整時才檢查筆數容差，容許差異為 5 筆或該輪掃描筆數的 0.5%（取較大值）。
 超出範圍，或兩次掃描的實得筆數不同且缺項無法查證，回報 `source_count_changed`。
 逐筆查證成功時，`source_consistency` 為 `two_reconciled_full_scans`。
+
+目錄讀不了的紀錄會略過，不進 catalog。收據以 `refused_records` 記錄筆數，
+`refused_record_ids` 列出前 20 筆的 ID，`refused_reasons` 列出每種原因的筆數。
+太大的紀錄也會略過，另記在 `oversized_records` 與 `oversized_record_ids`。
+兩次掃描略過的紀錄必須相同，否則回報 `source_content_changed`。略過的紀錄合計超過
+5 筆，而且超過該輪掃描筆數的 2% 時，以 `source_record_invalid` 結束。
+紀錄不公開（`private` 不是 `false`，或 `state` 不是 `active`）或缺少有效的 ID 時，
+也以這個代碼立即結束，不論紀錄大小；先前列出的同一個 ID 會從收據移除。
 
 | 欄位／觀測種類 | 時間語意 |
 |---|---|

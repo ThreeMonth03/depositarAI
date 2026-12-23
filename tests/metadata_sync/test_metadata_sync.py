@@ -69,6 +69,23 @@ class CatalogSyncTests(unittest.TestCase):
     def baseline(self, report):
         return Path(report["bundle_path"]), report["manifest_sha256"]
 
+    def test_a_refused_record_stands_in_the_receipt_and_not_in_the_catalog(
+        self,
+    ):
+        self.rows.append(dataset(3, language="eng"))
+        report = self.sync()
+        self.assertEqual(2, report["document_count"])
+        run = self.cache / "runs" / report["run_id"] / "result.json"
+        for check in json.loads(run.read_text())["source_count_checks"]:
+            self.assertEqual(
+                {
+                    "refused_records": 1,
+                    "refused_record_ids": [self.rows[2]["id"]],
+                    "refused_reasons": {"language must be an array": 1},
+                },
+                {k: v for k, v in check.items() if k.startswith("refused")},
+            )
+
     def test_first_sync_has_two_scans_and_a_sealed_cache_without_baseline(
         self,
     ):
@@ -378,6 +395,36 @@ class CatalogSyncTests(unittest.TestCase):
             ],
             receipt["source_count_checks"],
         )
+
+    def test_a_receipt_forgets_a_record_that_is_no_longer_public(self):
+        refused = [dataset(number, language="eng") for number in (3, 4)]
+        private = dataset(4, private=True)
+        # It can happen in the second scan, or in the first of a new attempt.
+        downloads = (
+            [[*self.rows, *refused], [*self.rows, private]],
+            [[*self.rows, *refused], self.rows, [*self.rows, private]],
+        )
+        for number, scans in enumerate(downloads, 1):
+            remaining = iter(scans)
+            rows = []
+
+            def fetch(after_id, count, deadline):
+                if after_id is None:
+                    rows[:] = next(remaining)
+                return keyset_page(rows, after_id, count)
+
+            with (
+                self.subTest(scans=len(scans)),
+                patch.object(syncer.time, "sleep"),
+                self.assertRaises(source.MetadataSourceError),
+            ):
+                syncer.sync(self.cache, fetch=fetch, retry_source=True)
+            receipts = list((self.cache / "runs").glob("*/failure.json"))
+            self.assertEqual(number, len(receipts))
+            text = max(receipts, key=lambda path: path.stat().st_mtime_ns)
+            check = json.loads(text.read_bytes())["source_count_checks"][0]
+            self.assertEqual(2, check["refused_records"])
+            self.assertEqual([refused[0]["id"]], check["refused_record_ids"])
 
     def test_alternating_counts_are_written_to_the_result_receipt(self):
         def fetch(after_id, rows, deadline):

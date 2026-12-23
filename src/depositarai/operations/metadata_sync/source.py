@@ -10,6 +10,7 @@ import ssl
 import time
 import urllib.parse
 import urllib.request
+from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import Future
 from threading import Thread
@@ -17,6 +18,7 @@ from threading import Thread
 from depositarai.catalog import metadata
 from depositarai.catalog.build import policy
 from depositarai.catalog.build.codec import strict_json
+from depositarai.eligibility import DATASET_ID
 from depositarai.operations.shared.bounded_http import AbortableConnection
 from depositarai.serialization import compact_json as canonical
 
@@ -27,6 +29,7 @@ REQUEST_TIMEOUT_SECONDS = 60
 # The Crawl-delay in the robots.txt of the site.
 REQUEST_INTERVAL_SECONDS = 10
 MAX_DISPUTED_IDS = 10
+OVERSIZED = "oversized"
 PROFILE_SOURCE_FIELDS = (
     "id",
     "url",
@@ -41,10 +44,18 @@ PROFILE_SOURCE_FIELDS = (
 class MetadataSourceError(ValueError):
     """Fixed operator diagnostics, never body-derived remote error messages."""
 
-    def __init__(self, message, *, code="source_invalid", count_checks=None):
+    def __init__(
+        self,
+        message,
+        *,
+        code="source_invalid",
+        count_checks=None,
+        identifier=None,
+    ):
         super().__init__(message)
         self.code = code
         self.count_checks = count_checks
+        self.identifier = identifier
 
 
 class Reconciliation:
@@ -330,26 +341,35 @@ def _page_items(page, rows):
     return count, items
 
 
-def _record_id(item, *, oversized):
-    if not isinstance(item, dict):
+def _record_id(item):
+    """Give the ID of a public record. Any other stops the download."""
+    record = item if isinstance(item, dict) else {}
+    identifier = str(record.get("id")).lower()
+    # CKAN shows an anonymous reader only public records. Another one means
+    # that something is wrong at the source.
+    if (
+        not DATASET_ID.fullmatch(identifier)
+        or record.get("private") is not False
+        or record.get("state") != "active"
+    ):
         raise MetadataSourceError(
-            "invalid CKAN record", code="source_record_invalid"
+            "invalid CKAN record",
+            code="source_record_invalid",
+            identifier=identifier,
         )
-    try:
-        if oversized:
-            identifier, _, _ = metadata.package_identity(item, {})
-        else:
-            identifier, _, _ = metadata.normalize_package(
-                item, {}, shape_codes=()
-            )
-    except policy.BundleError:
-        raise MetadataSourceError(
-            "invalid CKAN record", code="source_record_invalid"
-        ) from None
     return identifier
 
 
-def _append_page(records, items, seen, oversized_ids, previous_id, expanded):
+def _refusal(item, identifier):
+    """Say why the catalog can't take a record, without its contents."""
+    try:
+        metadata.normalize_package(item, {}, shape_codes=())
+    except policy.BundleError as error:
+        return str(error).replace(identifier, "<id>")
+    return None
+
+
+def _append_page(records, items, seen, skipped, previous_id, expanded):
     if len(seen) + len(items) > policy.MAX_ROWS:
         raise MetadataSourceError(
             "CKAN snapshot exceeds its row limit",
@@ -357,8 +377,9 @@ def _append_page(records, items, seen, oversized_ids, previous_id, expanded):
         )
     for item in items:
         line_bytes = len(canonical(item)) + 1
+        identifier = _record_id(item)
         oversized = line_bytes > policy.MAX_LINE_BYTES
-        identifier = _record_id(item, oversized=oversized)
+        reason = OVERSIZED if oversized else _refusal(item, identifier)
         raw_id = item["id"]
         if raw_id <= previous_id or identifier in seen:
             raise MetadataSourceError(
@@ -373,19 +394,39 @@ def _append_page(records, items, seen, oversized_ids, previous_id, expanded):
             )
         seen.add(identifier)
         previous_id = raw_id
-        if oversized:
-            oversized_ids.add(identifier)
+        if reason:
+            skipped[identifier] = reason
         else:
             records.append(item)
     return previous_id, expanded
 
 
-def collect(fetch, deadline, *, rows=PAGE_ROWS, oversized_ids=None):
-    if type(rows) is not int or not 1 <= rows <= PAGE_ROWS:
-        raise MetadataSourceError("page size exceeds its cap")
-    if oversized_ids is None:
-        oversized_ids = set()
-    records, seen, cursor, expanded = [], set(), "", 0
+def _skip_report(skipped, scanned):
+    """Count the skipped records, and list the first ones."""
+    report = {"scanned_count": scanned}
+    oversized = sorted(k for k, why in skipped.items() if why == OVERSIZED)
+    if oversized:
+        report["oversized_records"] = len(oversized)
+        report["oversized_record_ids"] = oversized[:20]
+    refused = sorted(skipped.keys() - oversized)
+    if refused:
+        report["refused_records"] = len(refused)
+        report["refused_record_ids"] = refused[:20]
+        report["refused_reasons"] = dict(Counter(map(skipped.get, refused)))
+    return report
+
+
+def forget(checks, identifier):
+    """Take the ID of a record that isn't public out of the checks."""
+    for check in checks or ():
+        for name in ("oversized_record_ids", "refused_record_ids"):
+            if identifier in check.get(name, ()):
+                check[name].remove(identifier)
+
+
+def _scan(fetch, deadline, rows, seen, skipped):
+    """Read all pages, and return the records and the range of the count."""
+    records, cursor, expanded = [], "", 0
     min_total, max_total = math.inf, 0
     while True:
         if time.monotonic() >= deadline:
@@ -404,23 +445,38 @@ def collect(fetch, deadline, *, rows=PAGE_ROWS, oversized_ids=None):
                 )
             break
         cursor, expanded = _append_page(
-            records, items, seen, oversized_ids, cursor, expanded
+            records, items, seen, skipped, cursor, expanded
         )
-    scanned = len(seen)
+    if len(skipped) > max(5, len(seen) // 50):
+        raise MetadataSourceError(
+            "too many invalid CKAN records", code="source_record_invalid"
+        )
     if not records:
         raise MetadataSourceError(
             "CKAN returned an empty snapshot", code="source_incomplete"
         )
-    check = {
-        "scanned_count": scanned,
-        "min_delta": min_total - scanned,
-        "max_delta": max_total - scanned,
+    return records, min_total, max_total
+
+
+def collect(fetch, deadline, *, rows=PAGE_ROWS, skipped=None):
+    if type(rows) is not int or not 1 <= rows <= PAGE_ROWS:
+        raise MetadataSourceError("page size exceeds its cap")
+    if skipped is None:
+        skipped = {}
+    seen: set[str] = set()
+    try:
+        records, lowest, highest = _scan(fetch, deadline, rows, seen, skipped)
+    except (ValueError, OSError, http.client.HTTPException) as error:
+        if skipped:
+            vars(error)["count_checks"] = [_skip_report(skipped, len(seen))]
+        raise
+    scanned = len(seen)
+    return records, {
+        **_skip_report(skipped, scanned),
+        "min_delta": lowest - scanned,
+        "max_delta": highest - scanned,
         "tolerance": max(5, scanned // 200),
     }
-    if oversized_ids:
-        check["oversized_records"] = len(oversized_ids)
-        check["oversized_record_ids"] = sorted(oversized_ids)[:20]
-    return records, check
 
 
 def _check_count(check, checks):
@@ -518,23 +574,20 @@ def stable_download(deadline, fetch=None, *, reconciliation=None):
 
         show = fetch_one
 
-    first_oversized, second_oversized = set(), set()
-    first, first_check = collect(
-        fetch, deadline, oversized_ids=first_oversized
-    )
+    first_skipped, second_skipped = {}, {}
+    first, first_check = collect(fetch, deadline, skipped=first_skipped)
     checks = [first_check]
     first_digest = records_digest(first)
     try:
-        second, second_check = collect(
-            fetch, deadline, oversized_ids=second_oversized
-        )
+        second, second_check = collect(fetch, deadline, skipped=second_skipped)
     except (ValueError, OSError, http.client.HTTPException) as error:
-        vars(error)["count_checks"] = checks
+        failed = getattr(error, "count_checks", None) or []
+        vars(error)["count_checks"] = checks + failed
         raise
     checks.append(second_check)
-    if first_oversized != second_oversized:
+    if first_skipped != second_skipped:
         raise MetadataSourceError(
-            "CKAN oversized record membership changed between scans",
+            "CKAN skipped records changed between scans",
             code="source_content_changed",
             count_checks=checks,
         )
