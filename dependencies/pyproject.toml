@@ -48,7 +48,7 @@ reranker = [
     # Spin 0.18 in the base caps Click below the Hub 2 minimum.
     "spin==0.19",
     "tokenizers==0.23.3",
-    "tqdm==4.70.1",
+    "tqdm==4.70.2",
     "transformers==5.27.1",
 ]
 
