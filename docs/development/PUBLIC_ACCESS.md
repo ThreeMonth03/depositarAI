@@ -137,7 +137,7 @@ Redis 的 key 只含額度種類、視窗編號、網站 bucket 與身分或網�
 
 | 邊界 | 現有容量與期限 |
 |---|---|
-| 外層 Nginx | 每 IP 20、全站 64 個並發連線；全站 100 requests/s，burst 100 |
+| 外層 Nginx | 每 IP 12、全站 16 個並發連線；全站 100 requests/s，burst 100。`/assets/` 的檔案另有額度，見[入口連線預算](../guide/operations.md#office-edge-connection-budget) |
 | HTTP server | Web／API 各一個 worker；`--limit-concurrency` 分別為 32／16，並非 AI 工作數 |
 | BFF turn | 不排隊；同一 app instance 最多 10 個開著的上游 turn，超過立即回 `429 busy` |
 | 私有 API | 一次一輪；最多 4 個 client 排隊、每個 client 與每個網段各一個位置、最多等 30 秒；收不下或逾時改做一般搜尋（計數），一般搜尋也滿、或同一網段已有一般搜尋在跑時才回 `429 busy` 與 `Retry-After`；未快取的 `/readyz` 排最前、最多等 4 秒，否則回 503。見[搜尋容量](SEARCH_CAPACITY.md) |

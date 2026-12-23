@@ -86,6 +86,11 @@ http {
     limit_req_zone $server_name zone=entry_global:1m rate=100r/s;
     limit_conn_zone $binary_remote_addr zone=connections_ip:1m;
     limit_conn_zone $server_name zone=connections_global:1m;
+    # The files of the page are fixed and need no model. They have limits of
+    # their own, so that opening pages takes nothing from the searches.
+    limit_req_zone $binary_remote_addr zone=files_ip:1m rate=@@FILE_RATE@@r/s;
+    limit_req_zone $server_name zone=files_global:1m rate=50r/s;
+    limit_conn_zone $server_name zone=file_connections:1m;
 
     map "$status:$uri:$upstream_http_cache_control:$upstream_http_set_cookie" $entry_cache_control {
         default "no-store";
@@ -256,6 +261,14 @@ http {
             if ($abuse_retry != 0) { return 418; }
             # Evaluate the selector in precontent, after HTTP admission.
             # A named location preserves the original URI, method and body.
+            root /;
+            try_files "" $entry_destination;
+        }
+        location /assets/ {
+            limit_req zone=files_ip burst=@@FILE_BURST@@ nodelay;
+            limit_req zone=files_global burst=@@FILE_BURST@@ nodelay;
+            # Leave connections of the BFF to private requests.
+            limit_conn file_connections 12;
             root /;
             try_files "" $entry_destination;
         }

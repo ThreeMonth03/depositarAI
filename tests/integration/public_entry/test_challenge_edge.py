@@ -75,6 +75,13 @@ def _replace(text, old, new):
     return text.replace(old, new)
 
 
+def _replace_in_location(text, name, old, new):
+    start = text.index(f"        location {name} {{\n")
+    finish = text.index("\n        }\n", start)
+    location = _replace(text[start:finish], old, new)
+    return text[:start] + location + text[finish:]
+
+
 def render_plan(**settings):
     """Render a disposable, isolated public-entry profile."""
     with tempfile.TemporaryDirectory(prefix="depositar-edge-") as directory:
@@ -144,13 +151,20 @@ def render_fixture():
             "js_set $audit_source abuse.source;\n",
             'map $request_id $audit_source { default ""; }\n',
         ),
-        ('try_files "" $entry_destination;', 'try_files "" $entry_route;'),
         ("        if ($entry_invalid_headers = 1) { return 400; }\n", ""),
         ("    resolver 127.0.0.11 valid=10s ipv6=off;\n", ""),
         ("http://public-entry:9080", "http://127.0.0.1:9080"),
         ("http://antibot:8923", "http://127.0.0.1:8923"),
     ):
         edge = _replace(edge, old, new)
+    # The pages and their files choose the next step in the same way.
+    for location in ("/", "/assets/"):
+        edge = _replace_in_location(
+            edge,
+            location,
+            'try_files "" $entry_destination;',
+            'try_files "" $entry_route;',
+        )
     edge = edge.replace(
         "/etc/nginx/antibot-errors.conf",
         "/source/deploy/config/public-entry/antibot/errors.conf",
