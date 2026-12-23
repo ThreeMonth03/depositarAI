@@ -732,6 +732,13 @@ check uses `submitted_query` when available and falls back to `query`.
   descriptions. A malformed request returns 422. If the manifest does
   not match or a dataset is missing from the catalog, return `unavailable`
   without calling the model.
+- `confirmed_sources` lists the datasets that meet all applied conditions, by
+  their position in `dataset_ids`. The API describes them first, and returns
+  no sentence unless it can describe one of them. The BFF leaves the field out
+  when the search had no conditions. It sends an empty list when none of the
+  datasets is confirmed, or when its session no longer has this information.
+  A place that the search only prefers isn't a condition: the model alone
+  judges whether a dataset is about it.
 - The answer model returns one entry per useful dataset: its number, one
   short explanation of what the dataset holds, and whether it matches the
   request (`yes`, `partly` or `no`).

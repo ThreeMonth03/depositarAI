@@ -431,20 +431,20 @@ def _legacy_state(state):
 
 
 def _encode_overview_sources(session):
-    overview = session.overview
-    if overview is None or overview.confirmed_sources is None:
+    if session.overview is None:
         return b""
     return canonical_json(
-        [session.overview_version, overview.confirmed_sources]
+        [session.overview_version, session.overview.confirmed_sources]
     )
 
 
 def _restore_overview_sources(session, raw):
     version, sources = strict_json(raw) if raw else (None, None)
-    if sources is not None and version == session.overview_version:
-        session.overview = OverviewRequest.model_validate(
-            {**session.overview.model_dump(), "confirmed_sources": sources}
-        )
+    if version != session.overview_version:
+        sources = []  # Without its entry, no dataset counts as confirmed.
+    session.overview = OverviewRequest.model_validate(
+        {**session.overview.model_dump(), "confirmed_sources": sources}
+    )
 
 
 def _encode(session, *, preserve_schema_4=False):
