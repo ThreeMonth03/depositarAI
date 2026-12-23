@@ -28,7 +28,7 @@ from depositarai.private_files import (
 from . import formats as format_contract
 from . import resources as resource_contract
 from . import spatial
-from .choices import CHOICES
+from .choices import CHOICES, group_by_values
 from .codec import (
     RecordedEmbeddingIdentity,
     _canonical_json,
@@ -1428,17 +1428,16 @@ class CatalogBundle:
     source_records_sha256: str = ""
 
     @cached_property
+    def ids_by_choice(self) -> dict[str, dict[tuple[str, ...], list[str]]]:
+        """The dataset IDs for each set of values that a choice reads."""
+        return group_by_values(self.condition_metadata)
+
+    @cached_property
     def condition_values(self) -> Mapping[str, frozenset[str]]:
         """Exact labels drawn from the same verified records as projection."""
+        groups = self.ids_by_choice.items()
         return MappingProxyType(
-            {
-                choice.name: frozenset(
-                    value
-                    for row in self.condition_metadata.values()
-                    for value in choice.values(row)
-                )
-                for choice in CHOICES
-            }
+            {name: frozenset().union(*values) for name, values in groups}
         )
 
     @property

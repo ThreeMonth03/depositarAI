@@ -5,6 +5,7 @@ import json
 import sys
 import tempfile
 import unittest
+from itertools import product
 from pathlib import Path
 from threading import Event
 from time import monotonic, sleep
@@ -320,7 +321,7 @@ class IndexBoundaryTests(unittest.TestCase):
         client.binding = {"index": "fess.20260917120000"}
         client.origin = "https://opensearch-search:9200"
         client.transport = object()
-        client.withdrawn = frozenset()
+        client.excluded = frozenset()
         with (
             patch.object(index, "read_secret", return_value="fixture"),
             patch.object(
@@ -789,7 +790,10 @@ class WithdrawnRecallTests(unittest.TestCase):
         client.binding = {"index": INDEX}
         client.origin = "https://opensearch-search:9200"
         client.transport = object()
-        client.withdrawn = frozenset(withdrawn)
+        client.excluded = frozenset(withdrawn)
+        client.by_id = {
+            row["dataset_id"]: row for row in self.bundle.documents
+        }
         return client
 
     def recall(self, client, branch):
@@ -804,14 +808,26 @@ class WithdrawnRecallTests(unittest.TestCase):
 
     def test_withdrawn_top_documents_leave_every_slot_to_eligible_ones(self):
         # The twenty best-ranked documents fill a whole request.
-        for name in (INDEX, catalog_index(self.bundle.bundle_id)):
-            client = self.client(self.ids[:20])
+        for name, count, branch in product(
+            (INDEX, catalog_index(self.bundle.bundle_id)),
+            (5, 20, 35),
+            ("lexical", "vector"),
+        ):
+            client = self.client(self.ids[:count])
             client.binding["index"] = name
-            for branch in ("lexical", "vector"):
-                with self.subTest(index=name, branch=branch):
-                    self.assertEqual(
-                        self.ids[20:], self.recall(client, branch)
-                    )
+            with self.subTest(index=name, count=count, branch=branch):
+                self.assertEqual(
+                    self.ids[count:][:20], self.recall(client, branch)
+                )
+
+    def test_the_index_gets_the_shorter_list_of_datasets(self):
+        for count, sent in ((0, None), (5, 5), (35, 5), (40, 0)):
+            client = self.client(self.ids[:count])
+            client.binding["index"] = catalog_index(self.bundle.bundle_id)
+            text = json.dumps(client.dataset_filter)
+            with self.subTest(count=count):
+                self.assertEqual(sent or 0, text.count("00000000-0000"))
+                self.assertEqual(count == 5, "must_not" in text)
 
     def area_client(self, unknown, inside):
         self.indexed = self.indexed[: unknown + inside]
@@ -1001,7 +1017,9 @@ class WithdrawnRecallTests(unittest.TestCase):
             {"dataset_id": identifier, "url": url}
             for identifier, url in zip(identifiers, urls, strict=True)
         ]
-        client = self.client(identifiers)
+        # A longer list is never sent: the search then names the rest.
+        excluded = identifiers[: len(identifiers) // 2]
+        client = self.client(excluded)
         client.binding = {"index": catalog_index(self.bundle.bundle_id)}
         origin = "https://index.example.test/_search"
         transport = Mock()
@@ -1022,21 +1040,15 @@ class WithdrawnRecallTests(unittest.TestCase):
                 client.retrieve("rain", {"place": key}, "vector", vector),
             )
         outer = request.call_args.args[0]["query"]["bool"]
-        expected = [{"ids": {"values": identifiers}}]
-        self.assertEqual(expected, outer["filter"][0]["bool"]["must_not"])
+        expected = {"bool": {"must_not": [{"ids": {"values": excluded}}]}}
         knn = outer["must"][0]["nested"]["query"]["knn"]
         inner = knn[index_filters.VECTOR_FIELD]["filter"]["bool"]
-        self.assertEqual(expected, inner["must_not"])
+        self.assertEqual(expected, inner["filter"][-1])
 
     def test_capped_circle_request_with_a_hundred_withdrawn_urls(self):
         client = self.client(range(100))
-        client.bundle.documents = [
-            {
-                "dataset_id": i,
-                "url": f"https://example.test/dataset/ranked-{i:04}",
-            }
-            for i in range(100)
-        ]
+        page = "https://example.test/dataset/ranked-"
+        client.by_id = {i: {"url": f"{page}{1000 + i}"} for i in range(200)}
         key = spatial.coordinate_area(121.5, 25.05, 500)
         self.assertEqual("radius:121.5000000,25.0500000,50.000000", key)
         client.area_filter = index.area_filter(key)
@@ -1047,8 +1059,11 @@ class WithdrawnRecallTests(unittest.TestCase):
                 "降雨", {"place": key}, "vector", [0.00123456789] * 768
             )
         body = mock.call_args.args[0]
-        terms = body["query"]["bool"]["filter"][0]["bool"]["must_not"]
-        self.assertEqual(100, len(terms[0]["terms"]["url"]))
+        [ranked] = body["query"]["bool"]["must"]
+        knn = ranked["nested"]["query"]["knn"][index_filters.VECTOR_FIELD]
+        [*_, left_out] = knn["filter"]["bool"]["filter"]
+        [named] = left_out["bool"]["must_not"]
+        self.assertEqual(100, len(named["terms"]["url"]))
         self.assertLessEqual(
             len(json.dumps(body, allow_nan=False).encode()), 50_000
         )

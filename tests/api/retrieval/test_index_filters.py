@@ -5,18 +5,22 @@ boundaries.
 import itertools
 import unittest
 from copy import deepcopy
+from uuid import UUID
 
 from depositarai.api.retrieval import query as compiler
+from depositarai.api.retrieval.index import IndexClient, outside_choices
+from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.index_name import catalog_index
 from depositarai.catalog.policy import (
     CATALOG_LABEL,
     CATALOG_SEARCH_ROLE,
     CATALOG_VIRTUAL_HOST,
 )
-from depositarai.eligibility import MAX_DATASETS
 from depositarai.planning import index_filters as index
 from depositarai.planning.conditions import (
     compile_filters,
     supplemental_formats,
+    validate_conditions,
 )
 from depositarai.planning.predicates import project
 from tests.support.dataset_fixtures import (
@@ -38,7 +42,7 @@ class IndexFilterTests(unittest.TestCase):
             "query": "river surveys",
             "conditions": conditions,
             "bundle_id": "a" * 64,
-            "withdrawn_urls": ["https://data.depositar.io/dataset/blocked"],
+            "dataset_filter": {"ids": {"values": ["allowed"]}},
         }
         lexical = compiler.retrieval_query(branch="lexical", **options)[
             "query"
@@ -185,10 +189,6 @@ class IndexFilterTests(unittest.TestCase):
                     )
 
     def test_catalog_filters_run_before_each_branch_limit(self):
-        fields = index.mapping()["properties"][index.FIELD]["properties"]
-        for field in ("publisher", "data_type", "language"):
-            self.assertEqual(fields[field], {"type": "keyword"})
-
         conditions = {
             "time": {"start": "2024", "end": "2024"},
             "formats": formats(["TIFF"]),
@@ -235,6 +235,17 @@ class IndexFilterTests(unittest.TestCase):
                 evidence_document(resource(upload("scan.tif"))), "a" * 64
             )["format_TIFF"]
         )
+        ids = [str(UUID(int=i, version=4)) for i in range(len(records))]
+        catalog = CatalogBundle(
+            "a" * 64, "b" * 64, (), {}, dict(zip(ids, records))
+        )
+        client = IndexClient.__new__(IndexClient)
+        client.excluded = outside_choices(
+            catalog, validate_conditions(conditions)
+        )
+        self.assertEqual({*ids[:3]}, client.excluded)
+        client.by_id = dict.fromkeys(ids)
+        client.binding = {"index": catalog_index("a" * 64)}
         for branch in ("lexical", "vector"):
             body = compiler.retrieval_query(
                 "maps",
@@ -243,18 +254,19 @@ class IndexFilterTests(unittest.TestCase):
                 branch=branch,
                 vector=[1.0] * 768,
                 top_k=2,
+                dataset_filter=client.dataset_filter,
             )
             query = body["query"]["bool"]
             filters = query["filter"][0]
             if branch == "vector":
                 vector_query = query["must"][0]["nested"]["query"]["knn"]
-                self.assertEqual(
-                    filters, vector_query[index.VECTOR_FIELD]["filter"]
-                )
+                filters = vector_query[index.VECTOR_FIELD]["filter"]
             found = [
                 i
                 for i, row in enumerate(records)
-                if evaluate(filters, self._flat_catalog_doc(row))
+                if evaluate(
+                    filters, self._flat_catalog_doc(row) | {"_id": ids[i]}
+                )
             ][: body["size"]]
             self.assertEqual([3, 5], found, branch)
 
@@ -444,47 +456,26 @@ class IndexFilterTests(unittest.TestCase):
                     nested["query"]["knn"][index.VECTOR_FIELD]["filter"], filt
                 )
 
-    def test_withdrawn_urls_are_excluded_in_every_filter_copy(self):
+    def test_both_branches_choose_among_the_same_datasets(self):
         urls = [f"https://data.depositar.io/dataset/d-{n}" for n in range(4)]
         args = ("水質", {"formats": formats(["CSV"])}, "a" * 64)
-        plain = compiler.retrieval_query(*args, branch="lexical")
-        self.assertNotIn("must_not", plain["query"]["bool"]["filter"][0])
+        clause = {"bool": {"must_not": [{"terms": {"url": urls[2:]}}]}}
         lexical = compiler.retrieval_query(
-            *args, branch="lexical", withdrawn_urls=urls[2:]
+            *args, branch="lexical", dataset_filter=clause
         )
         vector = compiler.retrieval_query(
-            *args, branch="vector", vector=[0.1] * 768, withdrawn_urls=urls[2:]
+            *args, branch="vector", vector=[0.1] * 768, dataset_filter=clause
         )
         nested = vector["query"]["bool"]["must"][0]["nested"]
-        copies = (
+        for filt in (
             lexical["query"]["bool"]["filter"][0],
-            vector["query"]["bool"]["filter"][0],
             nested["query"]["knn"][index.VECTOR_FIELD]["filter"],
-        )
-        for filt in copies:
+        ):
+            self.assertEqual(filt["bool"]["filter"][-1], clause)
             self.assertEqual(
-                filt["bool"]["must_not"],
-                [{"terms": {"url": urls[2:]}}],
-            )
-            self.assertEqual(
-                [
-                    evaluate(
-                        {"bool": {"must_not": filt["bool"]["must_not"]}},
-                        {"url": url},
-                    )
-                    for url in urls
-                ],
+                [evaluate(clause, {"url": url}) for url in urls],
                 [True, True, False, False],
             )
-        for invalid in (
-            [""],
-            [None],
-            ["https://data.depositar.io/dataset/d"] * (MAX_DATASETS + 1),
-        ):
-            with self.assertRaises(ValueError):
-                compiler.retrieval_query(
-                    *args, branch="lexical", withdrawn_urls=invalid
-                )
 
     def test_file_years_agree_in_both_prefilters_and_the_recheck(self):
         # Each branch's condition filter keeps exactly what the reference

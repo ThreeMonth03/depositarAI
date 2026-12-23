@@ -3,7 +3,6 @@ conditions into one OpenSearch query.
 """
 
 import math
-from copy import deepcopy
 
 from depositarai.catalog import spatial
 from depositarai.catalog.embedding import DIMENSIONS
@@ -13,7 +12,6 @@ from depositarai.catalog.policy import (
     CATALOG_VIRTUAL_HOST,
 )
 from depositarai.catalog.query import normalize_query
-from depositarai.eligibility import DATASET_ID, MAX_DATASETS
 from depositarai.planning.conditions import (
     compile_filters,
     validate_conditions,
@@ -80,6 +78,10 @@ def _translate(node):
 
 
 def condition_filter(conditions, *, format_urls=None):
+    """Leave out the datasets that the time or the files rule out.
+
+    The choices have no filter here. See index.outside_choices for them.
+    """
     validate_conditions(conditions)
     if "bbox" in conditions:
         raise ValueError("geographic index filtering not enabled")
@@ -118,24 +120,6 @@ def catalog_filter(bundle_id):
     }
 
 
-def withdrawn_filter(urls):
-    """Match the datasets with these catalog URLs, for exclusion.
-
-    Catalog verification proves ``url`` is an exact keyword holding each
-    sealed URL. Nothing proves that of ``dataset_id``, whose ``_id`` suffix
-    matches Fess's Indonesian text template. The withdrawal list's own size
-    limit keeps the terms within OpenSearch's ``index.max_terms_count``,
-    65,536 by default.
-    """
-    if (
-        type(urls) is not list
-        or not 1 <= len(urls) <= MAX_DATASETS
-        or any(type(url) is not str or not url for url in urls)
-    ):
-        raise ValueError("invalid withdrawn dataset URLs")
-    return {"terms": {"url": sorted(set(urls))}}
-
-
 def _ranked_query(branch, literal, vector, filt, exact_urls):
     if branch == "exact":
         ranked = {"terms": {"url": list(exact_urls)}}
@@ -170,7 +154,7 @@ def _ranked_query(branch, literal, vector, filt, exact_urls):
                         VECTOR_FIELD: {
                             "vector": list(vector),
                             "k": 100,
-                            "filter": deepcopy(filt),
+                            "filter": filt,
                         }
                     }
                 },
@@ -189,8 +173,7 @@ def retrieval_query(
     branch,
     top_k=20,
     vector=None,
-    withdrawn_urls=(),
-    withdrawn_ids=(),
+    dataset_filter=None,
     format_urls=None,
     area_filter=None,
     in_area_only=False,
@@ -201,8 +184,9 @@ def retrieval_query(
 
     The kNN copy is an efficient filter during candidate selection; the outer
     copy remains an independent enforcement boundary. BM25 weights here are
-    fixed settings shared by every product query. Withdrawn datasets are
-    excluded inside that filter, so they never take a candidate slot.
+    fixed settings shared by every product query. The dataset filter leaves
+    out withdrawn datasets and those outside a choice, so they never take a
+    candidate slot.
     """
     if type(top_k) is not int or not 1 <= top_k <= 20:
         raise ValueError("top_k outside 1..20")
@@ -233,27 +217,16 @@ def retrieval_query(
                 }
             }
         )
-    if withdrawn_urls:
-        filt["bool"]["must_not"] = [withdrawn_filter(list(withdrawn_urls))]
-    if withdrawn_ids:
-        # The direct writer uses the dataset UUID as the native document ID.
-        if (
-            withdrawn_urls
-            or len(withdrawn_ids) > MAX_DATASETS
-            or any(
-                type(key) is not str or not DATASET_ID.fullmatch(key)
-                for key in withdrawn_ids
-            )
-        ):
-            raise ValueError("invalid withdrawn dataset IDs")
-        filt["bool"]["must_not"] = [
-            {"ids": {"values": sorted(set(withdrawn_ids))}}
-        ]
-    ranked = _ranked_query(branch, literal, vector, filt, exact_urls)
+    chosen = filt
+    if dataset_filter is not None:
+        chosen = {"bool": {"filter": [filt, dataset_filter]}}
+    ranked = _ranked_query(branch, literal, vector, chosen, exact_urls)
+    # The kNN filter has the list, and a second copy costs time.
+    outer = filt if branch == "vector" else chosen
     return {
         "size": top_k,
         "timeout": "10s",
         "track_total_hits": True,
         "_source": ["dataset_id", "url", "title"],
-        "query": {"bool": {"filter": [filt], "must": [ranked]}},
+        "query": {"bool": {"filter": [outer], "must": [ranked]}},
     }

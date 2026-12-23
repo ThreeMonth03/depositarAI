@@ -9,12 +9,13 @@ import urllib.request
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from pathlib import Path
 
 from depositarai import eligibility
 from depositarai.api.shared.identifiers import MAX_PUBLIC_KEYS
 from depositarai.catalog import embedding, spatial
+from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.codec import _json_wire_copy
 from depositarai.catalog.errors import UnsafeQueryError
 from depositarai.catalog.index_name import (
@@ -34,7 +35,7 @@ from depositarai.planning.conditions import (
     supplemental_formats,
     validate_conditions,
 )
-from depositarai.planning.predicates import combine, project
+from depositarai.planning.predicates import choice_state, combine, project
 from depositarai.private_files import is_private_file
 from depositarai.secrets import read_secret
 from depositarai.serialization import strict_json
@@ -116,9 +117,9 @@ class IndexClient:
     map_area = False
     exact_urls = ()
 
-    def __init__(self, bundle, withdrawn):
+    def __init__(self, bundle, excluded):
         self.bundle = bundle
-        self.withdrawn = withdrawn
+        self.excluded = excluded
         self.binding = load_binding(Path("/run/index/binding.json"), bundle)
         # DNS must resolve to one private peer; the fixed CA AND TLS hostname
         # authenticate OpenSearch. No proxy, redirect or caller-chosen URL.
@@ -260,19 +261,28 @@ class IndexClient:
         # Leave time for required recall on the shared deadline.
         return min(_AREA_RECALL_WAIT_S, max(0, deadline.seconds_left() / 2))
 
+    @cached_property
+    def dataset_filter(self):
+        """Leave out the excluded datasets, or name the others if fewer."""
+        if not self.excluded:
+            return None
+        # Our own index names a document by its dataset. In an index of Fess,
+        # only the URL is sure to be an exact keyword.
+        direct = self.binding["index"].startswith(CATALOG_INDEX_PREFIX)
+        kept = self.by_id.keys() - self.excluded
+        left_out = self.by_id.keys() - kept
+        name_kept = len(kept) < len(left_out)
+        keys = sorted(kept if name_kept else left_out)
+        named = (
+            {"ids": {"values": keys}}
+            if direct
+            else {"terms": {"url": [self.by_id[key]["url"] for key in keys]}}
+        )
+        return named if name_kept else {"bool": {"must_not": [named]}}
+
     def _recall(
         self, query, conditions, branch, vector, *, in_area_only=False
     ):
-        direct = self.binding["index"].startswith(CATALOG_INDEX_PREFIX)
-        withdrawn = (
-            [
-                row["dataset_id" if direct else "url"]
-                for row in self.bundle.documents
-                if row["dataset_id"] in self.withdrawn
-            ]
-            if self.withdrawn
-            else []
-        )
         body = retrieval_query(
             query,
             conditions,
@@ -286,8 +296,7 @@ class IndexClient:
                 self.map_area and not in_area_only and branch != "exact"
             ),
             exact_urls=self.exact_urls,
-            withdrawn_ids=withdrawn if direct else (),
-            withdrawn_urls=() if direct else withdrawn,
+            dataset_filter=self.dataset_filter,
         )
         body["_source"] = [
             "dataset_id",
@@ -305,7 +314,7 @@ class IndexClient:
             self.bundle,
             self.binding["index"],
             conditions,
-            self.withdrawn,
+            self.excluded,
             area_ids=self.area_ids,
         )
         if in_area_only and any(key not in self.area_ids for key, _ in hits):
@@ -383,11 +392,11 @@ def complete_hits(response):
 
 
 def validate_hits(
-    response, bundle, index, conditions, withdrawn, *, area_ids=None
+    response, bundle, index, conditions, excluded, *, area_ids=None
 ):
     """Return ``(dataset ID, score)`` for hits that obey the sealed catalog.
 
-    The query excluded proven condition mismatches and withdrawn datasets,
+    The query left out proven condition mismatches and excluded datasets,
     so a hit that is either means the index ignored its filter. That fails
     the search rather than quietly returning fewer results.
     """
@@ -411,7 +420,7 @@ def validate_hits(
         if (
             hit["_index"] != index
             or identifier in seen
-            or identifier in withdrawn
+            or identifier in excluded
             or source.get("url") != document["url"]
             or source.get("depositar_document_sha256")
             != hashes[document["url"]]
@@ -493,6 +502,18 @@ def _supplemental_format_urls(settings):
     return result
 
 
+def outside_choices(bundle, query):
+    """Return the IDs of the datasets that a choice in the query rules out."""
+    return frozenset(
+        identifier
+        for choice in CHOICES
+        if choice.name in query
+        for values, ids in bundle.ids_by_choice[choice.name].items()
+        if choice_state(choice, values, query[choice.name]) == "outside"
+        for identifier in ids
+    )
+
+
 def _exact_urls(client, value):
     if type(value) is not list or len(value) > MAX_PUBLIC_KEYS:
         raise ValueError("invalid exact recall IDs")
@@ -500,7 +521,7 @@ def _exact_urls(client, value):
     if not ids <= client.by_id.keys():
         raise ValueError("exact recall IDs disagree with the sealed catalog")
     return tuple(
-        sorted(client.by_id[key]["url"] for key in ids - client.withdrawn)
+        sorted(client.by_id[key]["url"] for key in ids - client.excluded)
     )
 
 
@@ -641,7 +662,7 @@ def search(payload, settings):
     bundle = sealed_bundle(settings)
     _, include, exclude = checked.get("formats", (None, (), ()))
     added = set(ADDED_FORMATS).intersection((*include, *exclude))
-    client = IndexClient(bundle, withdrawn)
+    client = IndexClient(bundle, withdrawn | outside_choices(bundle, checked))
     if "exact_ids" in payload:
         client.exact_urls = _exact_urls(client, payload["exact_ids"])
     if place := checked.get("place"):

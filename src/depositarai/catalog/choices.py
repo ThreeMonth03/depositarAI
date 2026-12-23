@@ -1,8 +1,8 @@
 """Declare the conditions that pick from the values of one catalog field.
 
 The search, the website and the page read this table. A new condition needs
-its names in the two types and an entry in CHOICES. It also adds fields to the
-index, so the index needs a new VERSION.
+its names in the two types and an entry in CHOICES. The index stays the same,
+because a search leaves out the datasets that a choice rules out by their IDs.
 """
 
 from __future__ import annotations
@@ -69,3 +69,13 @@ CHOICES = (
     ),
 )
 CATALOG_FIELDS = tuple(choice.name for choice in CHOICES)
+
+
+def group_by_values(records):
+    """Return for each choice the record IDs under the values they have."""
+    groups = {choice.name: {} for choice in CHOICES}
+    for identifier, record in records.items():
+        for choice in CHOICES:
+            ids = groups[choice.name].setdefault(choice.values(record), [])
+            ids.append(identifier)
+    return groups
