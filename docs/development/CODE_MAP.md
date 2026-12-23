@@ -46,6 +46,7 @@ See the [browser HTTP contract](../SEARCH_WEBSITE.md#browser-http-contract).
 | --- | --- |
 | [search/api/conversation/app.py](../../search/api/conversation/app.py) | The private turn and overview endpoints and their admission limits. |
 | [search/api/conversation/engine.py](../../search/api/conversation/engine.py) | `ConversationEngine` coordinates scope, direct edits, the planner's roles, and the reply. |
+| [search/api/conversation/second_opinion.py](../../search/api/conversation/second_opinion.py) | The question to the planner model before a message is refused. |
 | [search/api/conversation/commit.py](../../search/api/conversation/commit.py) | Committed search conditions and the retrieval request. |
 | [search/api/conversation/execute/search.py](../../search/api/conversation/execute/search.py) | Execution of a committed search through retrieval. |
 | [search/api/conversation/wire_types.py](../../search/api/conversation/wire_types.py) | Saved search state and incoming turn requests. |

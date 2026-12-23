@@ -61,9 +61,11 @@ class SecondOpinionTests(ConversationHTTPCase):
         self.assertNotIn("retrieve", self.operations())
 
     def test_a_refused_request_for_data_becomes_a_search(self):
-        for query, topic, conditions in (
-            ("監獄收容人數統計，只要 CSV", "監獄收容人數", ["CSV"]),
-            ("poisoning cases by county, CSV", "poisoning cases", ["CSV"]),
+        for query, topic, written in (
+            ("臺灣堡圖", "臺灣堡圖", None),
+            ("為什麼梅雨季變短", "梅雨季", None),
+            ("監獄收容人數，只要 CSV", "監獄收容人數", ["CSV"]),
+            ("poisoning cases, CSV", "poisoning cases", ["CSV"]),
         ):
             for decision, _ in REFUSALS:
                 with self.subTest(query=query, decision=decision):
@@ -72,7 +74,8 @@ class SecondOpinionTests(ConversationHTTPCase):
                     self.assertEqual("ok", value["status"], value)
                     self.assertEqual(topic, value["state"]["topic"])
                     self.assertEqual(
-                        format_state(conditions), value["state"]["formats"]
+                        written and format_state(written),
+                        value["state"]["formats"],
                     )
                     self.assertEqual([], value["notices"])
                     self.assertEqual(
