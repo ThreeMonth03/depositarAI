@@ -661,7 +661,7 @@ _REPLACES = re.compile(
 
 _THESE_ONLY = re.compile(
     rf"{_ONLY}|[單单改換换代替]|就[好行]|即可|\b(?:instead|switch|swap"
-    r"|change|replace|convert)\b",
+    r"|change|replace|convert|make (?:it|that))\b",
     re.I,
 )
 

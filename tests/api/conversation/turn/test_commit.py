@@ -85,6 +85,7 @@ def test_the_cleared_conditions_leave_out_the_kept_ones(query, roles, ended):
         ("只要 CSV", ["only"], []),
         ("改成 CSV", ["only"], []),
         ("CSV instead", ["only"], []),
+        ("make that CSV", ["only"], []),
         ("不要 KML，要 CSV", ["exclude", "only"], []),
         ("格式不限", ["remove"], []),
         # Adding a format does not replace the others.
