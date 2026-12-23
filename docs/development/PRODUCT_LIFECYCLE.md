@@ -238,8 +238,8 @@ account.
 | `src/depositarai/__init__.py` | 初始化 builder 與catalog builder 的根 package，並納入兩者的來源範圍。 |
 | `src/depositarai/private_files.py` | 檢查私有檔案和目錄、讀取期間有沒有改變，並且不跟隨連結開啟目錄。 |
 | `src/depositarai/serialization.py` | 提供 catalog 邊界使用的嚴格 JSON 解碼。 |
-| `src/depositarai/operations/__init__.py` | 初始化提供私有 IO 的父 package。 |
-| `src/depositarai/operations/shared/__init__.py` | 初始化提供私有 IO 的 package。 |
+| `src/depositarai/operations/__init__.py` | 初始化維運工具的父 package。 |
+| `src/depositarai/operations/shared/__init__.py` | 初始化維運工具共用的 package。 |
 | `src/depositarai/catalog/__init__.py` | 初始化 builder 與catalog builder 共用的 catalog package。 |
 | `src/depositarai/catalog/errors.py` | 定義匯入與管理失敗的分類與可讀取診斷。 |
 | `src/depositarai/catalog/policy.py` | 定義 catalog wire 欄位、上限與端點規則。 |
@@ -247,7 +247,7 @@ account.
 | `src/depositarai/catalog/bundle.py` | 驗證 manifest、文件及封存 bundle 的身分。 |
 | `src/depositarai/catalog/formats.py` | 產生資源格式證據與投影使用的格式條件。 |
 | `src/depositarai/catalog/resources.py` | 定義公開資源 context 與 provenance。 |
-| `src/depositarai/operations/shared/private_io.py` | 提供投影與收據的 canonical JSON，以及嚴格的私有資料讀寫。 |
+| `src/depositarai/private_io.py` | 提供投影與收據的 canonical JSON，以及嚴格的私有資料讀寫。 |
 | `src/depositarai/operations/metadata_sync/source.py` | Decode the JSON input of the bootstrap Job strictly. |
 | `src/depositarai/operations/metadata_sync/storage.py` | Read, check and write the build's completion record. |
 | `src/depositarai/operations/catalog/backend.py` | 驗證掛載的來源版本，並為 k3s 建置載入 bundle。 |

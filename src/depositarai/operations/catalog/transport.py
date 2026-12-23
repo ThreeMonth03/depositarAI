@@ -25,13 +25,14 @@ import time
 from contextlib import closing, contextmanager
 from typing import cast
 
+from depositarai import private_io
 from depositarai.catalog.index_name import (
     DIRECT_INDEX,
     DIRECT_INDEX_ID,
     PHYSICAL_INDEX,
     QUERY_USER,
 )
-from depositarai.operations.shared import bounded_json, private_io
+from depositarai.operations.shared import bounded_json
 from depositarai.operations.shared.bounded_http import AbortableConnection
 from depositarai.serialization import strict_json
 
@@ -274,7 +275,6 @@ class OpenSearchClient:
         context.check_hostname = True
         context.verify_mode = ssl.CERT_REQUIRED
         self._context = context
-        self._ca_pem = ca_pem
         self._admin_password = admin_password
         self._clock = clock
         self._started = clock()

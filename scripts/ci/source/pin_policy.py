@@ -7,7 +7,7 @@ from pathlib import Path
 from scripts.ci.source import dependency_versions, install_policy
 
 TOOLS = "scripts/ci/install/tools.env"
-OS_PACKAGE_DIR = "scripts/ci/os-packages/"
+OS_PACKAGE_DIR = "scripts/ci/install/os-packages/"
 OS_PACKAGE_LISTS = {
     OS_PACKAGE_DIR + "alpine.packages": ("redis", "nginx"),
     OS_PACKAGE_DIR + "bookworm.packages": ("runtime",),

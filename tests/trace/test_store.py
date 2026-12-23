@@ -8,7 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from depositarai.operations.shared.private_io import canonical
+from depositarai.private_io import canonical
 from depositarai.trace.contract import CAPTURE_STATUSES, validate_event
 from depositarai.trace.limits import TraceLimits
 from depositarai.trace.store import TraceStore

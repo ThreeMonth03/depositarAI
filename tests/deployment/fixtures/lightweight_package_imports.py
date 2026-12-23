@@ -23,7 +23,7 @@ def main():
     assert set(packages) <= source_modules <= allowed, sorted(source_modules)
     assert "depositarai.operations.config" not in sys.modules
     assert "depositarai.transport.http" not in sys.modules
-    assert "depositarai.operations.shared.private_io" not in sys.modules
+    assert "depositarai.private_io" not in sys.modules
     heavy = {
         "fastapi",
         "django",

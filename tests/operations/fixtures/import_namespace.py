@@ -24,7 +24,7 @@ def main():
         "depositarai.operations",
         "depositarai.operations.shared",
         "depositarai.operations.shared.namespace",
-        "depositarai.operations.shared.pinned_directories",
+        "depositarai.pinned_directories",
         "depositarai.private_files",
     }, sorted(loaded)
 

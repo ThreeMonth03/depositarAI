@@ -7,7 +7,7 @@ import os
 import re
 from contextlib import ExitStack, contextmanager
 
-from depositarai.operations.shared import private_io
+from depositarai import private_io
 from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.serialization import strict_json
 

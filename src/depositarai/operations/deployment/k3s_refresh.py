@@ -14,6 +14,7 @@ from ipaddress import IPv4Address
 from pathlib import Path
 from uuid import uuid4
 
+from depositarai import private_io
 from depositarai.catalog.build.identity import RECIPE_VERSION
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.index_name import catalog_index, scoped_query_user
@@ -50,7 +51,7 @@ from depositarai.operations.deployment.k3s_release_verify import (
 )
 from depositarai.operations.metadata_sync import sync
 from depositarai.operations.metadata_sync.storage import CatalogTarget
-from depositarai.operations.shared import private_io, source_identity
+from depositarai.operations.shared import source_identity
 from depositarai.secrets import read_secret
 from depositarai.serialization import strict_json
 from depositarai.transport.http import HTTPRequest, UrllibTransport

@@ -34,13 +34,14 @@ from http.client import HTTPException, IncompleteRead
 from pathlib import Path
 from ssl import SSLCertVerificationError
 
+from depositarai import private_io
 from depositarai.catalog import metadata, spatial
 from depositarai.catalog.build import policy
 from depositarai.catalog.build import snapshot as snapshots
 from depositarai.catalog.build import storage as build_storage
 from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME, CatalogBundle
 from depositarai.operations.metadata_sync import source, storage
-from depositarai.operations.shared import paths, private_io
+from depositarai.operations.shared import paths
 
 MAX_RUNS = 128
 CONSISTENCY_RETRY_DELAYS = ((120, 150), (240, 270))
@@ -68,7 +69,6 @@ MAX_TTL_SECONDS = 7 * 86400
 ONLINE_CONSISTENCY = frozenset(
     {"two_matching_full_scans", "two_reconciled_full_scans"}
 )
-ROOT = paths.repository_root()
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 MARKER = {
     "schema_version": 1,
@@ -153,7 +153,7 @@ def _admit_cache_layout(root_fd, folders):
 def locked_cache(root):
     """Hold the metadata sync lock with the verified cache layout open."""
     root = storage.real_path(root)
-    if root in (Path("/"), Path.home(), ROOT):
+    if root in (Path("/"), Path.home(), paths.repository_root()):
         raise storage.SyncError("use a dedicated private cache directory")
     root_fd = private_io.open_directory(root)
     try:

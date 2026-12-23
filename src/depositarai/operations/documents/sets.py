@@ -9,10 +9,10 @@ import os
 import re
 from copy import deepcopy
 
+from depositarai import private_io
 from depositarai.catalog.policy import MAX_DOCUMENTS
 from depositarai.catalog.resources import MAX_RESOURCES
 from depositarai.operations.documents import controller
-from depositarai.operations.shared import private_io
 from depositarai.private_files import is_private_directory
 
 MAX_SELECTED = MAX_DOCUMENTS * MAX_RESOURCES

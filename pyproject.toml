@@ -58,13 +58,28 @@ forbidden_modules = [
 
 [[tool.importlinter.contracts]]
 id = "runtime-operations"
-name = "Serving code cannot depend on deployment orchestration or the operator CLI"
+name = "Serving code cannot depend on operator code or the catalog builder"
 type = "forbidden"
-source_modules = ["depositarai.api", "depositarai.website_backend"]
-forbidden_modules = [
-    "depositarai.operations.deployment",
-    "depositarai.operations.cli",
+source_modules = [
+    "depositarai.api",
+    "depositarai.planning",
+    "depositarai.quality",
+    "depositarai.reranker",
+    "depositarai.trace",
+    "depositarai.transport",
+    "depositarai.website_backend",
 ]
+forbidden_modules = [
+    "depositarai.catalog.build",
+    "depositarai.operations",
+]
+
+[[tool.importlinter.contracts]]
+id = "catalog-operations"
+name = "The catalog package cannot depend on operator code"
+type = "forbidden"
+source_modules = ["depositarai.catalog"]
+forbidden_modules = ["depositarai.operations"]
 
 [[tool.importlinter.contracts]]
 id = "api-layers"

@@ -14,11 +14,11 @@ from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 
+from depositarai import private_io
 from depositarai.catalog.build import builder
 from depositarai.catalog.bundle import MANIFEST_NAME, MAX_MANIFEST_BYTES
 from depositarai.catalog.codec import EmbeddingIdentity
 from depositarai.operations.metadata_sync import source
-from depositarai.operations.shared import private_io
 
 MAX_RECORD_BYTES = 4 * 1024**2
 
@@ -53,11 +53,6 @@ def real_path(path):
     if not path.is_absolute() or path.resolve() != path:
         raise SyncError("use an absolute real path without symlink components")
     return path
-
-
-def same_file(left, right):
-    """Compare retained file identities without including access time."""
-    return private_io.identity(left) == private_io.identity(right)
 
 
 def file_bytes(parent_fd, name, *, mode, limit):

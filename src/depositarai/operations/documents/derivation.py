@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
+from depositarai import private_io
 from depositarai.operations.documents import (
     batches,
     cache,
@@ -15,7 +16,6 @@ from depositarai.operations.documents import (
     extractor,
     source,
 )
-from depositarai.operations.shared import private_io
 from depositarai.operations.shared.paths import paths_overlap, repository_root
 from depositarai.operations.shared.source_identity import (
     require_clean_revision,

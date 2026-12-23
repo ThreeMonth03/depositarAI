@@ -8,7 +8,8 @@ import secrets
 import sys
 from ipaddress import ip_address
 
-from depositarai.operations.shared import private_io, tls
+from depositarai import private_io
+from depositarai.operations.shared import tls
 from depositarai.serialization import strict_json
 
 CA_CERT = "root-ca.pem"

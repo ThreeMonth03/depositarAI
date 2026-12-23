@@ -29,7 +29,7 @@ class OSPackagePolicyTests(unittest.TestCase):
         self.assertEqual(
             list(
                 install_policy.scan(
-                    "scripts/ci/install-os-packages.sh", command
+                    "scripts/ci/install/install-os-packages.sh", command
                 )
             ),
             [],

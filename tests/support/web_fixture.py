@@ -428,7 +428,13 @@ def conversation():
         **CATALOG_METADATA,
         **built.bundle.condition_metadata,
     }
-    catalog = CatalogBundle("a" * 64, "b" * 64, "c" * 64, (), {}, metadata)
+    catalog = CatalogBundle(
+        bundle_id="a" * 64,
+        manifest_sha256="b" * 64,
+        documents=(),
+        by_url={},
+        condition_metadata=metadata,
+    )
     browse = browse_bundle()
     rows = [result(i, 1.0) for i in range(1, 21)]
     titles = {row["dataset_id"]: row["title"] for row in rows}

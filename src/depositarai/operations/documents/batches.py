@@ -12,6 +12,7 @@ from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 
+from depositarai import private_io
 from depositarai.catalog import resources
 from depositarai.catalog.errors import BundleError
 from depositarai.operations.documents import (
@@ -21,7 +22,6 @@ from depositarai.operations.documents import (
     source,
 )
 from depositarai.operations.metadata_sync import storage
-from depositarai.operations.shared import private_io
 from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import strict_json
 

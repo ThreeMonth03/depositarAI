@@ -7,8 +7,9 @@ import uuid
 from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
 
+from depositarai import private_io
 from depositarai.operations.deployment.public_entry.policy import MODE_MOUNT
-from depositarai.operations.shared import persistent_usage, private_io
+from depositarai.operations.shared import persistent_usage
 from depositarai.serialization import strict_json
 
 MODES = ("normal", "tightened", "maintenance")

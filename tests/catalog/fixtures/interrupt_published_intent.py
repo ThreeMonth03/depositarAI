@@ -5,8 +5,8 @@ from pathlib import Path
 
 def main():
     sys.path.insert(0, sys.argv[2] + "/src")
+    from depositarai import private_io
     from depositarai.operations.catalog.writer import Intents
-    from depositarai.operations.shared import private_io
 
     link = os.link
 

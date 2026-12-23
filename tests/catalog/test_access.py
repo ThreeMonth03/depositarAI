@@ -11,9 +11,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from depositarai import private_io
 from depositarai.api.retrieval import index as index_client
 from depositarai.operations.catalog import access
-from depositarai.operations.shared import private_io
 from tests.catalog.test_projection import INDEX, make_bundle, shards
 
 

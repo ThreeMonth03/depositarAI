@@ -104,7 +104,7 @@ class ScopeTests(unittest.TestCase):
         }
         for distro, expected in cases.items():
             with self.subTest(distro=distro):
-                path = f"scripts/ci/os-packages/{distro}.packages"
+                path = f"scripts/ci/install/os-packages/{distro}.packages"
                 self.assertEqual(self.selected(path), expected)
 
     def test_base_pin_files_select_the_built_image_and_base(self):

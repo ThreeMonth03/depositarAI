@@ -14,6 +14,7 @@ import re
 import secrets
 from pathlib import Path
 
+from depositarai import private_io
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.index_name import (
     CATALOG_INDEX_PREFIX,
@@ -23,7 +24,6 @@ from depositarai.catalog.index_name import (
 from depositarai.catalog.policy import MAX_DOCUMENTS
 from depositarai.operations.catalog import projection
 from depositarai.operations.catalog.transport import OFF_INDEX
-from depositarai.operations.shared import private_io
 from depositarai.planning import index_filters as filters
 from depositarai.serialization import strict_json
 

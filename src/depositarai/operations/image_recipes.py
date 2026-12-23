@@ -45,8 +45,8 @@ def __getattr__(name):
     raise AttributeError(name)
 
 
-OS_INSTALLER = "scripts/ci/install-os-packages.sh"
-OS_PACKAGE_DIR = "scripts/ci/os-packages/"
+OS_INSTALLER = "scripts/ci/install/install-os-packages.sh"
+OS_PACKAGE_DIR = "scripts/ci/install/os-packages/"
 
 
 # Each Dockerfile's ignore file owns the image's file set. It admits whole

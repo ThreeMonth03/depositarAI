@@ -4,13 +4,13 @@ import os
 
 from pydantic import ValidationError
 
+from depositarai import private_io
 from depositarai.api.shared.stage_contract import (
     LegacyOverviewStage,
     OverviewStage,
     TurnStages,
 )
 from depositarai.api.shared.stages import PLANNING_STAGES, TURN_STAGES
-from depositarai.operations.shared import private_io
 from depositarai.serialization import strict_json
 
 from . import files

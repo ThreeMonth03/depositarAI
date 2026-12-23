@@ -20,7 +20,7 @@ The CLI also syncs metadata offline and keeps receipts of each run.
 | [office_edge_config.py](deployment/office_edge_config.py), [edge_tls_ssh.py](deployment/edge_tls_ssh.py) | Office HTTPS listener configuration and reverse transport |
 | [edge_tls_assets.py](deployment/edge_tls_assets.py) | Shared mTLS settings for the k3s origin and office VM listener |
 | [public_entry/profile.py](deployment/public_entry/profile.py) | Validated input for the k3s public ingress assets |
-| [shared/](shared/private_io.py) | Private IO, bounded HTTP/JSON, process-pipe capture, source identity and runtime probes |
+| [shared/](shared/bounded_json.py) | Bounded HTTP/JSON, process-pipe capture, source identity and runtime probes |
 
 The CLI loads a command's domain when dispatching it. Help and argument parsing
 do not import product configuration or deployment controllers. CLI tests

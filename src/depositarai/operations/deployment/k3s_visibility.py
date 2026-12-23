@@ -7,12 +7,11 @@ import sys
 import time
 from pathlib import Path
 
-from depositarai import eligibility
+from depositarai import eligibility, private_io
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.operations import withdrawals
 from depositarai.operations.deployment import k3s_refresh
 from depositarai.operations.metadata_sync import visibility
-from depositarai.operations.shared import private_io
 from depositarai.serialization import strict_json
 
 CHECK = "check-visibility"

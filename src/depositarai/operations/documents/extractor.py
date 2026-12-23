@@ -12,8 +12,8 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
+from depositarai import private_io
 from depositarai.operations import dockerfile, image_recipes
-from depositarai.operations.shared import private_io
 from depositarai.operations.shared.bounded_process import captured_pipes
 from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import strict_json

@@ -16,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from depositarai import private_io
 from depositarai.catalog.build.policy import BundleError
 from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME
 from depositarai.operations.documents import (
@@ -25,7 +26,6 @@ from depositarai.operations.documents import (
     sets,
 )
 from depositarai.operations.metadata_sync import storage, sync
-from depositarai.operations.shared import private_io
 from depositarai.operations.shared.paths import repository_root
 
 
@@ -381,7 +381,7 @@ class MetadataStorageTests(unittest.TestCase):
                     invoke()
                 self.assertIs(failure, caught.exception)
 
-    def test_real_paths_and_file_identity_keep_their_existing_contract(self):
+    def test_real_paths_keep_their_existing_contract(self):
         path = self.record(b"{}")
         self.assertEqual(path, storage.real_path(path))
         link = self.root / "symlink"
@@ -392,10 +392,6 @@ class MetadataStorageTests(unittest.TestCase):
                 self.assertRaises(storage.SyncError),
             ):
                 storage.real_path(unsafe)
-        before = path.stat()
-        self.assertTrue(storage.same_file(before, path.stat()))
-        path.chmod(0o400)
-        self.assertFalse(storage.same_file(before, path.stat()))
 
 
 if __name__ == "__main__":

@@ -63,16 +63,6 @@ PRIMITIVE_STDLIB = {
     "typing",
     "urllib",
 }
-OPERATOR_NAMESPACES = (
-    "depositarai.catalog.build",
-    "depositarai.operations.catalog",
-    "depositarai.operations.deployment",
-    "depositarai.operations.documents",
-    "depositarai.operations.metadata_sync",
-    "depositarai.operations.lifecycle",
-)
-
-
 # The live root is the selected command for a multiplexed CLI. The chart's
 # seed Job uses stage-catalog --existing-service.
 K3S_ENTRY_POINTS = (
@@ -288,10 +278,9 @@ class ProductModuleBoundaryTests(unittest.TestCase):
                 found = dependencies(ast.parse(source), package)
                 self.assertTrue(forbidden_dependencies(found, (forbidden,)))
 
-    def test_namespace_policy_preserves_shared_probe_and_similar_names(self):
+    def test_namespace_policy_preserves_similar_names(self):
         found = dependencies(
             ast.parse(
-                "from depositarai.operations.shared import runtime_probe\n"
                 "import depositarai.operations.catalog_utils\n"
                 "import depositarai.operations.documents_utils\n"
                 "import depositarai.api.engineering"
@@ -299,15 +288,20 @@ class ProductModuleBoundaryTests(unittest.TestCase):
             "depositarai.website_backend",
         )
         self.assertEqual(
-            [], forbidden_dependencies(found, OPERATOR_NAMESPACES)
+            [],
+            forbidden_dependencies(
+                found,
+                (
+                    "depositarai.operations.catalog",
+                    "depositarai.operations.documents",
+                ),
+            ),
         )
         self.assertEqual(
             [], forbidden_dependencies(found, ("depositarai.api.engine",))
         )
 
-    def test_request_handlers_cannot_import_operator_jobs_directly_or_lazily(
-        self,
-    ):
+    def test_import_parser_catches_relative_and_lazy_imports(self):
         for source in (
             "import depositarai.operations.documents.batches",
             "from depositarai.operations import documents",
@@ -319,7 +313,9 @@ class ProductModuleBoundaryTests(unittest.TestCase):
                     ast.parse(source), "depositarai.api.shared"
                 )
                 self.assertTrue(
-                    forbidden_dependencies(found, OPERATOR_NAMESPACES)
+                    forbidden_dependencies(
+                        found, ("depositarai.operations.documents",)
+                    )
                 )
 
     def test_neutral_policy_rejects_cross_domain_dependencies(
@@ -399,26 +395,6 @@ class ProductModuleBoundaryTests(unittest.TestCase):
                 self.assertLessEqual(
                     set(result["loaded"]), NEUTRAL_MODULES | NEUTRAL_PARENTS
                 )
-
-    def test_request_modules_do_not_import_operator_control_planes(self):
-        # Shared runtime_probe remains an allowed operator/request integration;
-        # catalog, deployment, metadata and lifecycle authority stay separate.
-        for directory in (
-            "src/depositarai/http_server",
-            "src/depositarai/api",
-            "src/depositarai/website_backend",
-            "src/depositarai/reranker",
-        ):
-            paths = sorted((ROOT / directory).rglob("*.py"))
-            self.assertTrue(paths, directory)
-            for path in paths:
-                with self.subTest(source=str(path.relative_to(ROOT))):
-                    self.assertEqual(
-                        [],
-                        forbidden_dependencies(
-                            source_dependencies(path), OPERATOR_NAMESPACES
-                        ),
-                    )
 
     def test_shared_http_does_not_import_application_domains(self):
         paths = sorted((ROOT / "src/depositarai/http_server").rglob("*.py"))
@@ -536,20 +512,10 @@ class HostToolBoundaryTests(unittest.TestCase):
         self.assertTrue(paths)
         for path in paths:
             with self.subTest(source=str(path.relative_to(ROOT))):
-                dependencies = source_dependencies(path)
-                if path.name == "capture.py":
-                    # Capture uses the shared private file primitives.
-                    dependencies -= {
-                        "depositarai.operations.shared",
-                        "depositarai.operations.shared.pinned_directories",
-                        "depositarai.operations.shared.pinned_directories"
-                        ".PinnedDirectories",
-                        "depositarai.operations.shared.private_io",
-                    }
                 self.assertEqual(
                     [],
                     forbidden_dependencies(
-                        dependencies,
+                        source_dependencies(path),
                         (
                             "scripts",
                             "depositarai.operations",

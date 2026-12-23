@@ -21,7 +21,7 @@ INSTALLERS = {
     "deploy/docker/extractor/install-jars.sh": {"download"},
     "scripts/ci/install/install-checkout-tests.sh": {"pip"},
     "scripts/ci/install/install-npm.sh": {"npm"},
-    "scripts/ci/install-os-packages.sh": {"apt", "apk"},
+    "scripts/ci/install/install-os-packages.sh": {"apt", "apk"},
     "scripts/ci/install/install_python_profile.py": {"pip"},
 }
 # Bind probes with generated arguments to their reviewed source. The antibot

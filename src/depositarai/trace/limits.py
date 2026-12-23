@@ -4,7 +4,7 @@ import hashlib
 import math
 from dataclasses import asdict, dataclass
 
-from depositarai.operations.shared.private_io import canonical
+from depositarai.private_io import canonical
 
 
 @dataclass(frozen=True)

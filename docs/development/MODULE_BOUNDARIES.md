@@ -21,6 +21,7 @@
 | 私有 peer 與模型 role／endpoint 政策 | `depositarai.api.shared.peers`、`model_transport` |
 | 有界 HTTP request／response／transport | `depositarai.transport.http` |
 | 純 JSON 解析、私有 service-key 檔案讀取 | `depositarai.serialization`、`depositarai.secrets` |
+| 私有檔案與目錄的檢查、讀寫、鎖定及原子發佈 | `depositarai.private_files`、`private_io`、`pinned_directories` |
 | 已建立 process 的雙 pipe 擷取與清理 | `depositarai.operations.shared.bounded_process` |
 | 離線案例載入及擷取 | `depositarai.quality.capture` |
 | 離線 metadata 正規化、封存及 builder CLI | `depositarai.catalog.build` 的明確子模組；入口為 `PYTHONPATH=src python3 -m depositarai.catalog.build` |
@@ -39,8 +40,8 @@ HTTP 介面直接匯入 `depositarai.transport.http`，配置直接匯入
 
 - 前端畫面 → `useSearchSession` → HTTP client。搜尋狀態由 `useSearchSession` 管理，
   畫面直接呈現 `SearchMessage`。
-- Browser → BFF → conversation → retrieval → workers／adapters。HTTP 請求不載入
-  deployment 或 catalog orchestration。
+- Browser → BFF → conversation → retrieval → workers／adapters。網站與 API 的程式不匯入
+  `depositarai.operations`；`pyproject.toml` 的 Import Linter 規則會檢查。
 - Retrieval 對 OpenSearch 執行相同條件的文字與向量查詢，再使用 RRF
   合併候選。索引寫入、清冊校驗與文件向量工作留在 catalog 準備流程。
 - CLI／lifecycle → operations domain → shared primitives。

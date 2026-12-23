@@ -15,7 +15,7 @@ from scripts.ci.source import public_text
 
 ROOT = repository_root()
 REDIS = "deploy/docker/redis/Dockerfile"
-INSTALLER = "scripts/ci/install-os-packages.sh"
+INSTALLER = "scripts/ci/install/install-os-packages.sh"
 LOCAL_DATA = re.compile(
     r"/(?:home|Users)/\w|/var/tmp/|BEGIN [A-Z ]*(?:CERTIFICATE|PRIVATE KEY)"
 )

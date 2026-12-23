@@ -1420,7 +1420,6 @@ def _validate_extent_totals(documents, manifest):
 class CatalogBundle:
     bundle_id: str
     manifest_sha256: str
-    documents_sha256: str
     documents: tuple[Mapping[str, Any], ...]
     by_url: Mapping[str, Mapping[str, Any]]
     condition_metadata: Mapping[str, Mapping[str, Any]]
@@ -1495,7 +1494,6 @@ class CatalogBundle:
         return cls(
             bundle_id=manifest["bundle_id"],
             manifest_sha256=expected_manifest_sha256,
-            documents_sha256=manifest["artifacts"][DOCUMENTS_NAME]["sha256"],
             documents=documents,
             by_url=MappingProxyType(by_url),
             condition_metadata=MappingProxyType(condition_metadata),

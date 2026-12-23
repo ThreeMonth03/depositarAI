@@ -6,7 +6,7 @@ import secrets
 import time
 from datetime import datetime, timezone
 
-from depositarai.operations.shared import private_io
+from depositarai import private_io
 from depositarai.secrets import read_secret
 from depositarai.trace.contract import (
     CAPTURE_STATUSES,

@@ -26,6 +26,7 @@ from pathlib import Path
 from threading import Thread, Timer
 from urllib.parse import urljoin, urlsplit
 
+from depositarai import private_io
 from depositarai.catalog import embedding
 from depositarai.model_policy import (
     PLANNER_MODEL,
@@ -35,7 +36,6 @@ from depositarai.model_policy import (
     SCOPE_WEIGHTS_DIGEST,
 )
 from depositarai.operations.models import model_source
-from depositarai.operations.shared import private_io
 from depositarai.operations.shared.bounded_http import AbortableConnection
 from depositarai.operations.shared.paths import repository_root
 from depositarai.private_files import identity, is_private_directory, unchanged

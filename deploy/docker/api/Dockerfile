@@ -11,8 +11,8 @@ COPY --from=uv-base /uv /uv
 
 FROM python:3.13.18-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 AS python-base
 # Apply the Bookworm security updates until the pinned Python base includes them.
-RUN --mount=type=bind,source=scripts/ci/install-os-packages.sh,target=/tmp/install-os-packages.sh \
-    --mount=type=bind,source=scripts/ci/os-packages/bookworm.packages,target=/tmp/os-packages \
+RUN --mount=type=bind,source=scripts/ci/install/install-os-packages.sh,target=/tmp/install-os-packages.sh \
+    --mount=type=bind,source=scripts/ci/install/os-packages/bookworm.packages,target=/tmp/os-packages \
     sh /tmp/install-os-packages.sh /tmp/os-packages runtime
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1

@@ -1,7 +1,7 @@
 **
 !scripts/
 !scripts/ci/
-!scripts/ci/install-os-packages.sh
+!scripts/ci/install/install-os-packages.sh
 !scripts/ci/install/install-*.sh
 !scripts/ci/install/tools.env
-!scripts/ci/os-packages/noble.packages
+!scripts/ci/install/os-packages/noble.packages

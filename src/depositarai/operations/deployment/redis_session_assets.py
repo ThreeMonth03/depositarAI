@@ -2,7 +2,8 @@
 
 import os
 
-from depositarai.operations.shared import private_io, redis_retention
+from depositarai import private_io
+from depositarai.operations.shared import redis_retention
 from depositarai.operations.shared.paths import repository_root
 from depositarai.website_backend.session_limits import (
     REDIS_MAX_MEMORY,

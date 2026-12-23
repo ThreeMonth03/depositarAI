@@ -4,7 +4,7 @@ import os
 import pwd
 from contextlib import contextmanager
 
-from depositarai.operations.shared import private_io
+from depositarai import private_io
 from depositarai.serialization import strict_json
 
 NAMESPACE = "depositarai-shadow"

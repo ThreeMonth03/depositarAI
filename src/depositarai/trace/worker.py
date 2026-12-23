@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 
-from depositarai.operations.shared.private_io import canonical
+from depositarai.private_io import canonical
 
 from .contract import UNAVAILABLE_TRACE, OverviewUpdate, validate_event
 from .limits import TraceLimits

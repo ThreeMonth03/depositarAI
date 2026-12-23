@@ -12,8 +12,8 @@ COPY --from=uv-base /uv /uv
 
 FROM pytorch/pytorch:2.14.1-cuda12.6-cudnn9-runtime@sha256:1262abc856a428933c0477b4be87079173a0b087b7691c47fcb396b7b5775c56 AS runtime-base
 # The CUDA 12.6 tag still ships the vulnerable Noble packages.
-RUN --mount=type=bind,source=scripts/ci/install-os-packages.sh,target=/tmp/install-os-packages.sh \
-    --mount=type=bind,source=scripts/ci/os-packages/noble.packages,target=/tmp/os-packages \
+RUN --mount=type=bind,source=scripts/ci/install/install-os-packages.sh,target=/tmp/install-os-packages.sh \
+    --mount=type=bind,source=scripts/ci/install/os-packages/noble.packages,target=/tmp/os-packages \
     sh /tmp/install-os-packages.sh /tmp/os-packages runtime
 
 FROM runtime-base

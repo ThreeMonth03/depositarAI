@@ -10,7 +10,7 @@ import subprocess
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
-from depositarai.operations.shared import private_io
+from depositarai import private_io
 
 CERT_LIMIT = 256 * 1024
 CERT_BEGIN = b"-----BEGIN CERTIFICATE-----"

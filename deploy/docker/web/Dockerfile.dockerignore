@@ -48,9 +48,7 @@
 !src/depositarai/planning/predicates.py
 !src/depositarai/reranker/__init__.py
 !src/depositarai/reranker/contract.py
-!src/depositarai/operations/__init__.py
-!src/depositarai/operations/shared/__init__.py
-!src/depositarai/operations/shared/private_io.py
+!src/depositarai/private_io.py
 !src/depositarai/trace/__init__.py
 !src/depositarai/trace/limits.py
 !src/depositarai/trace/contract.py
@@ -59,8 +57,8 @@
 !src/depositarai/trace/worker.py
 
 # Build inputs.
-!scripts/ci/install-os-packages.sh
-!scripts/ci/os-packages/bookworm.packages
+!scripts/ci/install/install-os-packages.sh
+!scripts/ci/install/os-packages/bookworm.packages
 !scripts/ci/install/install_python_profile.py
 !dependencies/pyproject.toml
 !dependencies/uv.lock

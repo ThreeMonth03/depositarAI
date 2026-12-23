@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 import pytest
 
-from depositarai.operations.shared import private_io as io
+from depositarai import private_io as io
 
 
 class PrivateIOTests(unittest.TestCase):

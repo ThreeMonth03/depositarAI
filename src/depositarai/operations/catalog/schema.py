@@ -2,9 +2,9 @@
 
 from copy import deepcopy
 
+from depositarai import private_io
 from depositarai.catalog import spatial
 from depositarai.catalog.embedding import DIMENSIONS
-from depositarai.operations.shared import private_io
 from depositarai.planning import index_filters as filters
 
 DICTIONARY = "dictionary/"

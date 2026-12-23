@@ -14,8 +14,8 @@ COPY . /ctx/
 
 FROM nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5 AS runtime-base
 # Patch the Alpine packages until the pinned nginx base includes the fix.
-RUN --mount=type=bind,source=scripts/ci/install-os-packages.sh,target=/tmp/install-os-packages.sh \
-    --mount=type=bind,source=scripts/ci/os-packages/alpine.packages,target=/tmp/os-packages \
+RUN --mount=type=bind,source=scripts/ci/install/install-os-packages.sh,target=/tmp/install-os-packages.sh \
+    --mount=type=bind,source=scripts/ci/install/os-packages/alpine.packages,target=/tmp/os-packages \
     sh /tmp/install-os-packages.sh /tmp/os-packages nginx
 
 FROM runtime-base
