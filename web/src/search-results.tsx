@@ -42,7 +42,7 @@ function timeBound(value: string | null, end: boolean): string | null {
   if (value?.length === 4) return `${value}-${end ? "12-31" : "01-01"}`;
   if (value?.length !== 7) return value;
   const [year, month] = value.split("-").map(Number);
-  return `${value}-${end ? lastDay(year, month) : "01"}`;
+  return `${value}-${end ? String(lastDay(year, month)) : "01"}`;
 }
 
 // Write an interval in the coarsest whole unit it covers: 2035-01-01 to
@@ -58,7 +58,7 @@ function wholeUnits(
   )
     return [s ? String(s[0]) : null, e ? String(e[0]) : null];
   const month = (parts: number[]) =>
-    `${parts[0]}-${String(parts[1]).padStart(2, "0")}`;
+    `${String(parts[0])}-${String(parts[1]).padStart(2, "0")}`;
   if (
     (!s || (s.length > 1 && (s[2] ?? 1) === 1)) &&
     (!e || (e.length > 1 && (e[2] ?? 31) >= lastDay(e[0], e[1])))
@@ -741,7 +741,8 @@ function ResourceLanding({
 
 // The catalog stores at most 320 Unicode code points of PDF text.
 function fileExcerpt(text: string) {
-  if ([...text].length !== 320 || /(?:…|\.\.\.)\s*$/.test(text)) return text;
+  if (Array.from(text).length !== 320 || /(?:…|\.\.\.)\s*$/.test(text))
+    return text;
   return text.replace(/(?<=\s)[a-zA-Z0-9]{1,32}$/, "").trimEnd() + "…";
 }
 
@@ -800,7 +801,7 @@ function ResourcePreview({
 }
 
 function cardAnchor(anchor: string, rank: number): string {
-  return `result-${anchor}-${rank}`;
+  return `result-${anchor}-${String(rank)}`;
 }
 
 // Model text is rendered as text; citations come only from checked sources.
@@ -826,13 +827,15 @@ function OverviewPanel({
   const absent = overview.state === "failed" && !overview.retry;
 
   useEffect(() => {
-    if (!ready || expanded) return undefined;
-    const shown = summary.current!;
+    const shown = summary.current;
+    if (!ready || expanded || !shown) return undefined;
     const observer = new ResizeObserver(() => {
       setOverflowing(shown.scrollHeight > shown.clientHeight);
     });
     observer.observe(shown);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+    };
   }, [expanded, ready]);
 
   return (
@@ -847,7 +850,9 @@ function OverviewPanel({
             className="text-button overview-toggle"
             aria-controls={bodyId}
             aria-expanded={expanded}
-            onClick={() => setExpanded(!expanded)}
+            onClick={() => {
+              setExpanded(!expanded);
+            }}
           >
             {expanded ? m.overviewCollapse : m.overviewExpand}
           </button>
@@ -874,9 +879,9 @@ function OverviewPanel({
             <p
               className="overview-text"
               ref={summary}
-              onFocus={({ target }) => {
+              onFocus={({ target, currentTarget }) => {
                 // A source link after the last shown line opens the summary.
-                const end = summary.current!.getBoundingClientRect().bottom;
+                const end = currentTarget.getBoundingClientRect().bottom;
                 if (target.getBoundingClientRect().top >= end)
                   setExpanded(true);
               }}
@@ -1081,7 +1086,9 @@ function ResultCard({
           aria-expanded={expanded}
           aria-controls={description}
           aria-label={m.descriptionAction(expanded, title || m.untitledDataset)}
-          onClick={() => setExpanded(!expanded)}
+          onClick={() => {
+            setExpanded(!expanded);
+          }}
         >
           {expanded ? m.collapseDescription : m.expandDescription}
         </button>
@@ -1174,7 +1181,9 @@ function MoreResults({
         className="more-results-toggle"
         aria-expanded={open}
         aria-controls={region}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          setOpen(!open);
+        }}
       >
         {m.showPossibleMatches(count)}{" "}
         <span aria-hidden="true">{open ? "▴" : "▾"}</span>
@@ -1255,7 +1264,9 @@ function ExportControls({
       link?.remove();
       if (url) {
         const used = url;
-        window.setTimeout(() => URL.revokeObjectURL(used), 0);
+        window.setTimeout(() => {
+          URL.revokeObjectURL(used);
+        }, 0);
       }
     }
   }
@@ -1293,7 +1304,9 @@ function ExportControls({
             type="button"
             aria-label={m.downloadFormat(format.toUpperCase())}
             disabled={!available}
-            onClick={() => download(format)}
+            onClick={() => {
+              download(format);
+            }}
           >
             {format.toUpperCase()}
           </button>
