@@ -5,6 +5,27 @@ export default defineConfig({
   plugins: [
     react(),
     {
+      // Build the start script as a file of its own and load it first.
+      name: "page-start",
+      apply: "build",
+      buildStart() {
+        const id = "src/page-start.ts";
+        this.emitFile({ type: "chunk", id, name: "page-start" });
+      },
+      transformIndexHtml: {
+        order: "post",
+        handler(_html, { bundle = {} }) {
+          return Object.values(bundle)
+            .filter(({ name }) => name === "page-start")
+            .map(({ fileName }) => ({
+              tag: "script",
+              attrs: { src: `/${fileName}` },
+              injectTo: "head-prepend" as const,
+            }));
+        },
+      },
+    },
+    {
       name: "preload-entry-css",
       apply: "build",
       transformIndexHtml: {

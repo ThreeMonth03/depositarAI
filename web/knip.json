@@ -1,6 +1,7 @@
 {
   "entry": [
     "src/main.tsx",
+    "src/page-start.ts",
     "acceptance/run-private-runtime.mjs",
     "acceptance/private-runtime.spec.ts",
     "playwright.private-runtime.config.ts",

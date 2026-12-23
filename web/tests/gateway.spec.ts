@@ -90,34 +90,39 @@ test("Nginx negotiates gzip for hashed JS and CSS behind a proxy", async ({
 }) => {
   const homepage = await request.get("/");
   const html = await homepage.text();
-  const assets = [
-    /src="([^"]+\.js)"/.exec(html)?.[1],
-    /href="([^"]+\.css)"/.exec(html)?.[1],
-  ];
+  const names = html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g);
+  const assets = new Set(Array.from(names, ([, name]) => name));
+  const compressedTypes = new Set<string>();
   for (const asset of assets) {
     expect(asset).toMatch(/^\/assets\/.+-[\w-]{8}\.(js|css)$/);
     const via = "1.1 fixture";
-    const compressed = await request.get(asset!, {
+    const compressed = await request.get(asset, {
       headers: { "Accept-Encoding": "gzip", Via: via },
     });
-    const identity = await request.get(asset!, {
+    const identity = await request.get(asset, {
       headers: { "Accept-Encoding": "identity", Via: via },
     });
     expect(compressed.status()).toBe(200);
     expect(identity.status()).toBe(200);
-    expect(compressed.headers()["content-encoding"]).toBe("gzip");
+    // Below 1 KiB, compression saves no packet, so the file comes as it is.
+    const isSmall = (await identity.body()).length < 1024;
+    expect(compressed.headers()["content-encoding"]).toBe(
+      isSmall ? undefined : "gzip",
+    );
     expect(identity.headers()["content-encoding"]).toBeUndefined();
     expect(await compressed.body()).toEqual(await identity.body());
+    if (!isSmall) compressedTypes.add(asset.split(".").pop()!);
     for (const response of [compressed, identity]) {
-      expect(response.headers().vary?.toLowerCase().split(/,\s*/)).toContain(
-        "accept-encoding",
-      );
+      if (!isSmall)
+        expect(response.headers().vary?.toLowerCase().split(/,\s*/)).toContain(
+          "accept-encoding",
+        );
       expectSecurityHeaders(
         response.headers(),
         "public, max-age=31536000, immutable",
       );
     }
-    const unchanged = await request.get(asset!, {
+    const unchanged = await request.get(asset, {
       headers: { "If-None-Match": identity.headers().etag },
     });
     expect(unchanged.status()).toBe(304);
@@ -126,6 +131,7 @@ test("Nginx negotiates gzip for hashed JS and CSS behind a proxy", async ({
       "public, max-age=31536000, immutable",
     );
   }
+  expect(compressedTypes).toEqual(new Set(["css", "js"]));
 });
 
 test("static files reject writes and unsupported methods", async ({
