@@ -127,11 +127,10 @@ cards. The second asks for the AI overview of those cards.
 2. The BFF waits in a short fair line, allowing one overview per turn, and
    calls `POST /v1/overview`.
 3. The answer model picks the cards that fit the request and explains in a few
-   words what each dataset holds. Most numbers are taken out of the metadata
-   that it reads, so that it does not repeat them.
-4. The API checks the explanation for contact details, links and formats, and
-   for numbers and names that the catalog record lacks. It does not check the
-   meaning. It then writes the sentence: the title, period and formats come
+   words what each dataset holds.
+4. The API checks the explanation for contact details and links, and for
+   numbers, formats and names that the catalog record lacks. It does not check
+   the meaning. It then writes the sentence: the title, period and formats come
    from the catalog, the explanation from the model. The reply has at most
    three sentences.
 

@@ -26,26 +26,12 @@ LOGGER = logging.getLogger("uvicorn.error.overview")
 
 MAX_SENTENCES = 3
 MAX_EXPLANATION_CHARS = 200
-# Names in another script that one explanation may copy from the record.
-MAX_NAMES = 2
-MAX_NAME_CHARS = 20
 MAX_FORMATS = 3
 # False: an English summary gives a Chinese record no explanation.
 EXPLAINS_CHINESE_RECORDS_IN_ENGLISH = True
 # About one line of the summary panel. The card shows the whole title.
 _TITLE_COLUMNS = 80
 
-# A Latin word, which may have digits as in PM2.5, COVID-19 or SM4BAT-FS.
-_WORD = r"(?<![A-Za-z0-9])(?<![A-Za-z0-9][.-])[A-Za-z](?:[.-]?[A-Za-z0-9])*"
-# A calendar date in Chinese, a number with its separators and unit as in
-# 1,000 or 5km, or a run of Chinese numerals as in 十七世紀.
-_NUMERAL = "[〇○零一二三四五六七八九十廿卅百千萬兩]"
-_NUMBER = re.compile(
-    rf"(?P<word>{_WORD})"
-    r"|(?P<date>(?:民國\s*\d+|(?<!\d)\d{4})\s*年"
-    r"(?:\s*\d+\s*月(?:\s*\d+\s*日)?)?)"
-    rf"|\d+(?:[.,:/]\d+|-?[A-Za-z0-9]+)*|{_NUMERAL}{{2,}}"
-)
 _NUMBER_NAMES = (
     "two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|"
     "fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty",
@@ -58,21 +44,13 @@ _NUMBER_WORDS = {
     for names in _NUMBER_NAMES
     for number, word in enumerate(names.split("|"), 2)
 }
-# A number in an explanation, in digits or words, with its sign and what it
-# counts. "One" and 一 are also articles, and 第三 is a name.
-_QUANTITY = re.compile(
-    r"(?P<number>(?:(?<![A-Za-z\d)])[-\u2212+±]\s*|\b(?:minus|plus)\s+|負|零下)?"
-    r"(?:(?<![A-Za-z])\.?\d+(?:[.,:/~–-]\d+)*"
-    rf"|\b(?:{_NUMBER_NAMES[0]}"
-    r"|(?:thir|for|fif|six|seven|eigh|nine)ty"
-    r"|(?:hundred|thousand|million|dozen)s?)\b"
-    rf"|(?<!第)(?<!{_NUMERAL})(?!一(?!{_NUMERAL})){_NUMERAL}+))"
-    r"(?=[\s-]*(?P<unit>[°%‰]?[A-Za-z]+\d*|[%‰]|[\u3400-\u9fff]{1,2})?)"
-    rf"|(?P<name>{_WORD})",
+# "One" and 一 are also articles.
+_NUMBER = re.compile(
+    rf"\d+(?:[.,]\d+)*|\b(?:{_NUMBER_NAMES[0]})\b"
+    r"|(?!一(?![〇零一二三四五六七八九十百千萬]))"
+    r"[〇零一二三四五六七八九十廿卅百千萬兩]+",
     re.IGNORECASE,
 )
-# The mark for a left-out number, as the model copies it.
-_MARK = re.compile(r"\[\s*\?\s*\]|\?")
 # A comma or semicolon, but not the comma in 1,250.
 _CLAUSE_END = re.compile(r"(?<!\d)[,，;；]|[,，;；](?!\d)|$")
 # Where a phrase of an English clause starts.
@@ -82,7 +60,6 @@ _PHRASE = re.compile(
 )
 # An opening bracket without its end reads like a mistake.
 _OPEN_BRACKET = re.compile(r"\s*(?<=.)[(（][^)）]*$")
-_NAME = re.compile(r"\w+(?:(?:[-·‧・]|\.(?=\d))\w+)*")
 _YEAR = re.compile(r"(?<!\d)(?:1[5-9]|20)\d\d(?!\d)")
 _MARKUP = re.compile(
     r"[<>`|#*@\[\]{}\\?]|\.\.|://|(?<![a-z0-9])[a-z0-9-]{2,}\.[a-z]{2,}",
@@ -105,26 +82,6 @@ class _Draft(BaseModel, strict=True):
     source: Any = None
     contains: str
     match: Literal["yes", "partly", "no"]
-
-
-def without_numbers(value, limit=None):
-    """Leave the numbers out of nested model input, and shorten long texts.
-
-    The model cannot copy a date, a count or a measured value that it never
-    reads. A mark takes the place of all but whole dates.
-    """
-    if isinstance(value, str):
-        return _NUMBER.sub(
-            lambda match: match["word"] or ("" if match["date"] else "[?]"),
-            _normal(value),
-        )[:limit]
-    if isinstance(value, list):
-        return [without_numbers(item, limit) for item in value]
-    if isinstance(value, dict):
-        return {
-            key: without_numbers(item, limit) for key, item in value.items()
-        }
-    return value
 
 
 def absent_words(request, dataset):
@@ -242,19 +199,24 @@ def _checked(draft, record, request, english):
         EXPLAINS_CHINESE_RECORDS_IN_ENGLISH or _is_english(" ".join(fields))
     ):
         return "", "wrong_language"
-    whole = _MARK.sub("", _normal(draft["contains"]))
+    whole = _normal(draft["contains"])
     text = _supported_part(draft["contains"], fields, request, english)
     if (
         not 1 <= len(text) <= MAX_EXPLANATION_CHARS
         or any(unicodedata.category(char) in _HIDDEN for char in whole)
         or _MARKUP.search(whole)
         or has_contact(whole)
-        # A record can dictate a text. The model's own words differ from it.
-        or _letters(text) in _letters(" ".join(fields))
+        or _is_dictated(text, " ".join(fields))
     ):
         return text, "invalid_text"
     in_language = _is_english(text) if english else _HAN.search(text)
     return text, None if in_language else "wrong_language"
+
+
+def _is_dictated(text, record):
+    """Whether the record puts this text in quotes or after a colon."""
+    text = re.escape(_normal(text).strip(" .。"))
+    return re.search(rf"[:「『\"“‘']\s*{text}", record, re.IGNORECASE)
 
 
 def _is_english(text):
@@ -273,71 +235,43 @@ def _fields(value):
 
 
 def _supported_part(text, fields, request, english):
-    """End a text before the first clause with a detail it may not state."""
+    """End a text before the first clause with a detail the record lacks."""
     if english:
         text = _before_own_names(text, [*fields, request])
-    listed = {item for field in fields for item in _quantities(field)}
-    # A unit differs across languages. There, a number that the model reads
-    # as a word counts beside any unit.
-    listed |= {
-        (number, None)
-        for number, unit in listed
-        if number in _NUMBER_WORDS.values()
-        and bool(_HAN.match(unit)) == english
-    }
+    record = "\n".join(fields)
+    details = _details(record)
     start = 0
     for end in _CLAUSE_END.finditer(text):
         part = _normal(text[: end.start()])
-        if (
-            "?" in part
-            or _names_format(part)
-            or any(
-                listed.isdisjoint({(number, unit), (number, None)})
-                for number, unit in _quantities(part)
-            )
-            or not _names_are_listed(part, fields, english)
+        if not (
+            _details(part) <= details
+            and all(name in record for name in _other_names(part, english))
         ):
             return text[:start]
         start = end.start()
     return text
 
 
-def _quantities(text):
-    """Yield each number with what it counts, and each name with a digit."""
-    for match in _QUANTITY.finditer(text):
-        if number := match["number"]:
-            number = "".join(number.split()).casefold()
-            unit = match["unit"] or ""
-            yield _NUMBER_WORDS.get(number, number), unit.casefold()
-        elif any(map(str.isdigit, match["name"])):
-            yield match["name"], ""
-
-
-def _names_format(text):
-    return "separated values" in text.casefold() or any(
-        canonical_format(word) or canonical_format(word.removesuffix("s"))
-        for word in re.findall(r"[A-Za-z0-9]+", text)
-    )
-
-
-def _names_are_listed(text, fields, english):
-    """Whether the names in another script are few, short and copied."""
-    # A number with its unit is no name.
-    text = _QUANTITY.sub(lambda match: match["name"] or "\n", text)
-    others = "".join(
-        "\n" if _own_character(char, english) else char for char in text
-    )
-    names = {
-        re.sub(r"^[\W_]+|[\W_]+$", "", part)
-        for part in others.split("\n")
-        if any(map(str.isalpha, part))
+def _details(text):
+    """Return the numbers and the file formats that a text names."""
+    numbers = {
+        _NUMBER_WORDS.get(number, number.replace(",", "").lstrip("0"))
+        for number in _NUMBER.findall(text.casefold())
     }
-    return len(names) <= MAX_NAMES and all(
-        len(name) <= MAX_NAME_CHARS
-        and _NAME.fullmatch(name)
-        and any(name in field for field in fields)
-        for name in names
-    )
+    words = re.findall(r"[A-Za-z0-9]+", text)
+    formats = {
+        canonical_format(word) or canonical_format(word.removesuffix("s"))
+        for word in words
+    }
+    return numbers | formats - {None}
+
+
+def _other_names(text, english):
+    """Return the words of a text in another script."""
+    return "".join(
+        char if char.isalpha() and not _own_character(char, english) else " "
+        for char in text
+    ).split()
 
 
 def _before_own_names(text, sources):
@@ -356,7 +290,7 @@ def _own_character(char, english):
     if english:
         return _LATIN.match(char)
     # Big5 has the characters of Traditional Chinese and no simplified form.
-    return char == "、" or _HAN.match(char) and char.encode("big5", "ignore")
+    return _HAN.match(char) and char.encode("big5", "ignore")
 
 
 def _verdicts(checked, shown):
@@ -388,11 +322,6 @@ def _record_verdicts(checked, shown):
         "removed_by_reason": removed,
     }
     LOGGER.info("%s", json.dumps(event, separators=(",", ":")))
-
-
-def _letters(text):
-    """A text without the spaces, punctuation and case it is written with."""
-    return "".join(filter(str.isalnum, _normal(text).casefold()))
 
 
 def sentence(dataset, explanation, request, *, english, closest=False):

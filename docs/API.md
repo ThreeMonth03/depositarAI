@@ -720,11 +720,10 @@ available and falls back to `query`.
   request (`yes`, `partly` or `no`).
 - The model reads the title, organization, description, tags, formats,
   resource names, columns and excerpts of each record. Contact details and
-  site notices are removed first, and so are numbers in digits and longer
-  Chinese numerals. Names such as PM2.5 or COVID-19 stay. Each record also
-  lists the words of the request that it lacks, so that the model does not
-  take them for contents of the dataset. If the input is longer than 32 KiB,
-  its longest texts are shortened until it fits.
+  site notices are removed first. Each record also lists the words of the
+  request that it lacks, so that the model does not take them for contents
+  of the dataset. If the input is longer than 32 KiB, its longest texts are
+  shortened until it fits.
 - The API writes everything else from the catalog record: the title, the
   recorded period, years in file names when the period lacks them, and up to
   three known formats, the requested ones first. A sentence reads
@@ -738,20 +737,11 @@ available and falls back to `query`.
 - An explanation is shown when it describes one of the listed datasets that
   no earlier entry describes; has at most 200 characters; has no contact
   detail, link, domain, markup or hidden character; and is written in the
-  output language. A text that stands in the record word for word is not
-  shown, because a publisher could have dictated it. Case, spacing and
-  punctuation make no difference.
-- An explanation ends before the first clause that has one of these:
-  - the mark of a left-out number;
-  - a number, in digits or words, that does not stand in one field of the
-    record with the same sign and the same next word. Up to twenty, words
-    equal digits, and beside a word of the other language the number alone
-    counts: “three ferns” is in “三種蕨類”;
-  - a name with a digit that the record lacks;
-  - a file format;
-  - a name in another script that the record lacks, that is longer than 20
-    characters or has a space or sentence mark, or a third such name. Two
-    names without a word between them count as one with a space.
+  output language. It may repeat the record, but not a text that the record
+  puts in quotation marks or after a colon: a publisher could dictate it.
+- An explanation ends before the first clause with a detail that the record
+  lacks: a number, a file format, or a name in another script. Up to twenty,
+  numbers in words equal digits: “three ferns” is in “三種蕨類”.
 - An English explanation also ends before the phrase with a capitalized word
   that neither the record nor the request has, for example before “in the
   Beishi River basin”. The model often misspells or mistranslates Chinese
@@ -806,7 +796,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "deployment/$api_deployment" \
 | `no_match` | The dataset has another subject. |
 | `invalid_sentence` | The entry has a missing or unknown value. |
 | `invalid_sources` | The dataset is not in the list or is already described. |
-| `invalid_text` | The text is too long or copied from the record, has a contact detail, link, markup or hidden character, or no clause is left after the checks for numbers, names and formats. |
+| `invalid_text` | The text is too long, has a contact detail, link, markup or hidden character, or no clause is left after the checks for numbers, names and formats. |
 | `wrong_language` | The text is not in the output language. |
 
 [Voluntary search captures](development/SEARCH_TRACES.md) keep the reason for
