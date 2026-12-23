@@ -14,7 +14,7 @@ if sudo test -e "$config"; then
   sudo cat "$config"
 else
   printf '{}\n'
-fi | jq --arg mirror "$mirror" '."registry-mirrors" = [$mirror]' >"$pending"
+fi | jq --arg mirror "$mirror" '."registry-mirrors" = [$mirror]' > "$pending"
 sudo dockerd --validate --config-file "$pending"
 sudo install -m 0600 -- "$pending" "$config"
 sudo systemctl reload docker.service

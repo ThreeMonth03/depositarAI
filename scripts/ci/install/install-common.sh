@@ -36,7 +36,9 @@ download_verified() {
     --tlsv1.2 --connect-timeout 10 --max-time 120 --retry 3 --retry-max-time 240 \
     --output "$output" --url "$url" || return
   printf '%s  %s\n' "$digest" "$output" | sha256sum --check --status ||
-    { printf 'Download failed SHA256 verification: %s\n' "$url" >&2; return 1; }
+    {
+      printf 'Download failed SHA256 verification: %s\n' "$url" >&2; return 1
+    }
 }
 
 extract_archive() {

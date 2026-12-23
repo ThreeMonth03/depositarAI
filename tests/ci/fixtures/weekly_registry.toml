@@ -2,17 +2,14 @@
 name = "python-version-forks"
 path = "dependencies/uv.lock"
 kind = "temporary risk acceptance"
-issue = 10
-[source.reviews.closed]
+[source.reviews.later]
 versions = ["1.0", "2.0"]
-issue = 10
 owner = "fixture-reviewer"
 reason = "Retain the older runtime until the fixture release."
 reviewed = "2026-12-17"
 expires = "2027-01-01"
 [source.reviews.due]
 versions = ["1.0", "2.0"]
-issue = 11
 owner = "fixture-reviewer"
 reason = "Retain the older runtime until the fixture release."
 reviewed = "2026-12-17"
@@ -22,5 +19,4 @@ expires = "2026-12-31"
 name = "npm-version-forks"
 path = "."
 kind = "confirmed policy exception"
-issue = 11
 reason = "Report npm version splits in the fixture checkout."

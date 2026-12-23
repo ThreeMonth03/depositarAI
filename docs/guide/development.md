@@ -264,8 +264,8 @@ those checks, so review changes to workflows and CI scripts closely.
 
 `make ci-dev` does not change your files. The commands in this section do.
 
-`make format` rewrites Python files with the pinned Ruff. Review the diff
-before you commit.
+`make format` rewrites Python files with Ruff and shell scripts with shfmt, in
+the pinned versions. Review the diff before you commit.
 
 For website files, install the web packages with Node 24. Then fix the files
 you changed, for example:
@@ -458,7 +458,7 @@ trigger CI. A newer run cancels an in-progress run for the same ref.
 | `container-images.yml` | Ready PRs, `main`, every six hours | Builds and scans the images, and publishes them from `main` |
 | `contribution.yml` | Ready PRs | Checks the PR description |
 | `main-push.yml` | `main` | Publishes the CI image and saves its environment |
-| `issue-reports.yml` | After a failure on `main`, and every Monday | Updates the Issues about failing checks and expiring exceptions |
+| `issue-reports.yml` | After a failure on `main`, every Monday, and by hand on `main` | Updates the Issues about failing checks and expiring exceptions |
 
 The other two files, `ci-image.yml` and `verify-main-tree.yml`, are steps that
 these workflows share.
@@ -646,10 +646,10 @@ without installing the packages under audit. Installation on a cold cache
 and advisory lookups need network access. The gate reports every finding
 and blocks findings without an active acceptance in
 `scripts/ci/source/python-audit-allowlist.json`. Bind temporary acceptances to the
-exact package version and advisory. Record the owner, tracking Issue,
-reason, UTC review date and UTC expiry date within 30 days of review. CI
-fails on the expiry date. Renew only after recording a fresh review on the
-tracking Issue. Remove acceptances as soon as their findings clear.
+exact package version and advisory. Record the owner, the reason, the UTC
+review date and a UTC expiry date within 30 days of the review. CI fails on
+the expiry date. To renew an acceptance, review it again and write a new
+reason. Remove acceptances as soon as their findings clear.
 
 For a container base bump, review the release recipe and update its
 reviewed source hashes before test-site acceptance.

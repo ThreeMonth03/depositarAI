@@ -4,7 +4,9 @@ set -euo pipefail
 # shellcheck source=scripts/ci/install/install-common.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/install-common.sh"
 
-fail() { echo "Gitleaks CI setup: $*" >&2; exit 1; }
+fail() {
+  echo "Gitleaks CI setup: $*" >&2; exit 1
+}
 
 prepare_download "$1"
 scanner_directory=$scratch
@@ -29,10 +31,10 @@ scanner_options=(--config "$scanner_config" --gitleaks-ignore-path "$scanner_ign
   --ignore-gitleaks-allow --redact=100 --no-banner --log-level error --timeout 20)
 positive_status=0
 timeout --signal=TERM --kill-after=5 30 "$scanner_binary" dir "${scanner_options[@]}" \
-  "$scanner_directory/positive.txt" >/dev/null 2>&1 || positive_status=$?
+  "$scanner_directory/positive.txt" > /dev/null 2>&1 || positive_status=$?
 [[ "$positive_status" == 1 ]] || fail 'synthetic positive control was not detected'
 if ! timeout --signal=TERM --kill-after=5 30 "$scanner_binary" dir "${scanner_options[@]}" \
-  "$scanner_directory/negative.txt" >/dev/null 2>&1; then
+  "$scanner_directory/negative.txt" > /dev/null 2>&1; then
   fail 'clean negative control was rejected'
 fi
 

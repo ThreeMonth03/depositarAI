@@ -3,7 +3,6 @@
 name = "ci-platform"
 path = "."
 kind = "temporary risk acceptance"
-issue = 913
 [source.reviews]
 codeql-default = { owner = "ThreeMonth03", reviewed = "2026-12-23", expires = "2027-01-22", reason = "GitHub runs CodeQL itself, outside our workflows. On December 23, the setup is on, with the extended rules for Python, JavaScript, TypeScript, Java and workflows." }
 dependency-review = { owner = "ThreeMonth03", reviewed = "2026-12-23", expires = "2027-01-22", reason = "Version 5.0.1, the newest one, still needs the dependency graph that GitHub makes for a pull request." }
@@ -13,37 +12,31 @@ publish = { owner = "ThreeMonth03", reviewed = "2026-12-23", expires = "2027-01-
 name = "container"
 path = "scripts/ci/images/container-allowlist.json"
 kind = "temporary risk acceptance"
-issue = 913
 
 [[source]]
 name = "charts"
 path = "scripts/ci/images/chart-config-allowlist.json"
 kind = "temporary risk acceptance"
-issue = 913
 
 [[source]]
 name = "gitleaks"
 path = ".github/security/gitleaks-reviewed.json"
 kind = "confirmed false positive"
-issue = 913
 
 [[source]]
 name = "public-text"
 path = ".github/security/public-text-reviewed.json"
 kind = "confirmed false positive"
-issue = 913
 
 [[source]]
 name = "eslint-bulk"
 path = "web/eslint-suppressions.json"
 kind = "debt baseline"
-issue = 913
 
 [[source]]
 name = "ruff"
 path = "ruff.toml"
 kind = "confirmed policy exception"
-issue = 913
 reason = "Each entry below explains one rule that does not suit some files."
 [source.reviews]
 "scripts/ci/install/install_python_profile.py PTH100" = "A change to this file rebuilds the reranker image. Fix it with the next change of that image."
@@ -57,19 +50,16 @@ reason = "Each entry below explains one rule that does not suit some files."
 name = "pytest-warnings"
 path = "pyproject.toml"
 kind = "temporary risk acceptance"
-issue = 913
 
 [[source]]
 name = "import-linter"
 path = "pyproject.toml"
 kind = "debt baseline"
-issue = 913
 
 [[source]]
 name = "noqa"
 path = "."
 kind = "confirmed policy exception"
-issue = 913
 [source.reviews]
 "src/depositarai/http_server/views.py F401 1e1987723d606d8637d263c58756dfd59862f1672e851c3645cfb06644c02250" = "Loading the application first initializes Django for the view imports."
 "tests/deployment/observability/test_chart.py S608 dc172f244dea748b0c783cfd455ec2924dda0f87f35a4dfe14bf6d93472dfcb0" = "The in-memory SQLite test interpolates only fixed fixture table names."
@@ -117,7 +107,6 @@ issue = 913
 name = "shellcheck"
 path = "."
 kind = "confirmed policy exception"
-issue = 913
 [source.reviews]
 "deploy/config/public-entry/quota-redis-disk.sh SC2312 715c01ab940fe30364c24eb7ce96716ac29a5adeb854d3b1e856f14395bde989" = "The live Redis starts with this text. Fix it with the next change of its start script."
 
@@ -125,7 +114,6 @@ issue = 913
 name = "eslint-disable"
 path = "."
 kind = "confirmed policy exception"
-issue = 913
 [source.reviews]
 "web/src/search/session.ts no-control-regex 12486bc9e48a6c016173d326f290507c5c763c8ba6c3743498aabc7e1827ce9a" = "Match the Python backend's handling of the four control separators."
 
@@ -133,15 +121,13 @@ issue = 913
 name = "dependabot-holds"
 path = ".github/dependabot.yml"
 kind = "temporary risk acceptance"
-issue = 952
 [source.reviews]
-"npm/typescript" = { issue = 952, owner = "ThreeMonth03", reviewed = "2026-12-23", expires = "2027-01-22", reason = "typescript-eslint 8.77.0 of December 21, the newest release, still supports only TypeScript below 6.1." }
+"npm/typescript" = { owner = "ThreeMonth03", reviewed = "2026-12-23", expires = "2027-01-22", reason = "typescript-eslint 8.77.0 of December 21, the newest release, still supports only TypeScript below 6.1. #952 tracks the update." }
 
 [[source]]
 name = "dependabot-policy"
 path = ".github/dependabot.yml"
 kind = "confirmed policy exception"
-issue = 913
 reason = "Maintain the extractor JDK on LTS releases with a reviewed manual upgrade."
 [source.reviews]
 "docker/eclipse-temurin" = "The extractor follows the supported LTS release line."
@@ -150,56 +136,49 @@ reason = "Maintain the extractor JDK on LTS releases with a reviewed manual upgr
 "docker/node" = "scripts/ci/install/tools.env owns the Node version; move it and every Dockerfile copy together."
 "docker/astral-sh/uv" = "scripts/ci/install/tools.env owns the uv version; move it and every Dockerfile copy together."
 "docker/ubuntu" = "scripts/ci/install/tools.env installs Docker packages built for this Ubuntu release; move them together."
-"docker/redis" = "Stay on 8.2, which Redis supports until 2030-09-01. Review by that date (#913). Versions from 8.6 write a file format that 8.2 can't read, so after an upgrade there is no way back with the sessions and quotas. This data lives for one day at most. A planned upgrade may therefore start with an empty volume. Then going back is possible too, at the cost of the open sessions."
+"docker/redis" = "Stay on 8.2, which Redis supports until 2030-09-01. Review by that date. Versions from 8.6 write a file format that 8.2 can't read, so after an upgrade there is no way back with the sessions and quotas. This data lives for one day at most. A planned upgrade may therefore start with an empty volume. Then going back is possible too, at the cost of the open sessions."
 "docker/nginx" = "The office VM runs the Debian build of the same nginx version; move both references together."
 
 [[source]]
 name = "dependabot-description"
 path = "scripts/ci/github/contribution.py"
 kind = "confirmed policy exception"
-issue = 913
 reason = "Dependabot regenerates its description. Verify identity, commits and labels instead."
 
 [[source]]
 name = "vulture"
 path = "scripts/ci/source/python-unused.sh"
 kind = "confirmed policy exception"
-issue = 838
 reason = "Standard library overrides must preserve the inherited keyword interface."
 
 [[source]]
 name = "yamllint-scope"
 path = ".yamllint.yml"
 kind = "confirmed policy exception"
-issue = 913
 reason = "Helm templates and the embedded Loki configuration are validated after rendering."
 
 [[source]]
 name = "eslint-scope"
 path = "web/eslint.config.js"
 kind = "confirmed policy exception"
-issue = 913
 reason = "The generated contract is checked using the schema exporter and its own tests."
 
 [[source]]
 name = "prettier-scope"
 path = "web/.prettierignore"
 kind = "confirmed policy exception"
-issue = 913
 reason = "Generated outputs use the formatting of the source generators."
 
 [[source]]
 name = "typescript-scope"
 path = "web/tsconfig.json"
 kind = "confirmed policy exception"
-issue = 913
 reason = "Check product code while relying on dependency maintainers for their declarations."
 
 [[source]]
 name = "knip-scope"
 path = "web/knip.json"
 kind = "confirmed policy exception"
-issue = 913
 reason = "Generated browser contract exports are validated by the schema generator."
 
 
@@ -207,13 +186,11 @@ reason = "Generated browser contract exports are validated by the schema generat
 name = "python-audit"
 path = "scripts/ci/source/python-audit-allowlist.json"
 kind = "temporary risk acceptance"
-issue = 913
 
 [[source]]
 name = "zizmor: ignore"
 path = "."
 kind = "temporary risk acceptance"
-issue = 913
 [source.review]
 owner = "ThreeMonth03"
 reviewed = "2026-12-23"
@@ -236,14 +213,12 @@ reason = "zizmor 1.33.1, the newest release, still reports each line. The checko
 name = "python-version-forks"
 path = "dependencies/uv.lock"
 kind = "temporary risk acceptance"
-issue = 913
 # Review an exact sorted version pair or set before keeping a fork.
 
 [[source]]
 name = "npm-version-forks"
 path = "."
 kind = "confirmed policy exception"
-issue = 913
 reason = "Report non-overlapping version ranges across both npm locks."
 [source.reviews]
 "@oxc-project/types" = { versions = ["0.162.0", "0.163.0"], reason = "Oxc Parser uses the 0.162 API and Rolldown pins 0.163." }
@@ -261,7 +236,6 @@ typescript = { versions = ["6.0.3", "7.0.2"], reason = "The ESLint parser requir
 name = "python-image-lock"
 path = "scripts/ci/images/image_python_lock.py"
 kind = "temporary risk acceptance"
-issue = 913
 [source.reviews.reranker]
 owner = "ThreeMonth03"
 reviewed = "2026-12-23"
@@ -360,13 +334,11 @@ packages = [
 name = "hadolint"
 path = ".hadolint.yaml"
 kind = "confirmed policy exception"
-issue = 913
 reason = "Base digests and dated snapshots govern apt reproducibility. Live repositories can drop previous package versions."
 
 [[source]]
 name = "python-coverage"
 path = "scripts/ci/source/exception-registry.toml"
 kind = "temporary risk acceptance"
-issue = 913
 # Review keys bind one PR number and source path to the exact Git blob.
 [source.reviews]

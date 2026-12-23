@@ -16,7 +16,7 @@ guard() { # Refuse to fill a disk from which the kubelet would delete images.
 }
 
 pull_images() {
-  jq -f deploy/k3s/image-pull.jq "$work/images.json" >"$work/pull.json"
+  jq -f deploy/k3s/image-pull.jq "$work/images.json" > "$work/pull.json"
   pod=(pod/image-pull "${scope[@]}")
   kubectl delete "${pod[@]}" --ignore-not-found --request-timeout=60s
   guard kubectl create "${scope[@]}" -f "$work/pull.json"
@@ -61,14 +61,14 @@ git merge-base --is-ancestor HEAD refs/remotes/origin/main ||
   stop 'Check out a commit of origin/main first.'
 K3S_RELEASE_REVISION=$(git rev-parse HEAD)
 export K3S_RELEASE_REVISION
-python3 -B -m depositarai.operations.image_registry >"$work/images.json"
-helm get values "$release" "${scope[@]}" -o json >"$work/installed.json" \
-  2>"$work/error" || grep -q 'release: not found' "$work/error" ||
-  stop "Helm can't read the installed values. $(<"$work/error")"
-[[ -s $work/installed.json ]] || echo '{}' >"$work/installed.json"
+python3 -B -m depositarai.operations.image_registry > "$work/images.json"
+helm get values "$release" "${scope[@]}" -o json > "$work/installed.json" \
+  2> "$work/error" || grep -q 'release: not found' "$work/error" ||
+  stop "Helm can't read the installed values. $(< "$work/error")"
+[[ -s $work/installed.json ]] || echo '{}' > "$work/installed.json"
 # The chart refuses names that it doesn't read, and older values contain some.
 jq '.images |= ((. // {}) | with_entries(select(.key == "office-origin")))' \
-  "$work/installed.json" >"$work/values.json"
+  "$work/installed.json" > "$work/values.json"
 set -- --set-string "sourceRevision=$K3S_RELEASE_REVISION" \
   -f "$work/values.json" "$@" -f "$work/images.json"
 
@@ -81,7 +81,7 @@ if [[ -z $pull_only && -n $refresh_root ]]; then
   git archive "$K3S_INCUMBENT_REVISION" deploy/k3s/chart | tar -x -C "$work"
   slot=$("${preflight[@]}" --active-refresh-slot "$refresh_root") ||
     stop "$slot"
-  slot=$(jq -er .slot <<<"$slot")
+  slot=$(jq -er .slot <<< "$slot")
   set -- "$@" --set-string "cutover.refreshSlot=$slot"
   slot_check=(--refresh-root "$refresh_root")
 fi
@@ -93,7 +93,7 @@ pull_images
 [[ -z $pull_only ]] || exit 0
 
 helm template "$release" deploy/k3s/chart "${scope[@]}" "$@" \
-  >"$work/release.yaml"
+  > "$work/release.yaml"
 "${preflight[@]}" --release-tls "$work/release.yaml" --kubeconfig "$KUBECONFIG" \
   "${scope[@]}" "${slot_check[@]}"
 guard "${transaction[@]}" "$release" "$namespace" "$refresh_root" \

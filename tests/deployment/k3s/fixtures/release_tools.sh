@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stand in for the programs that k3s-release.sh runs, and log each command.
 command="${0##*/} $*"
-printf '%s\n' "$command" >>"${COMMAND_LOG:?}"
+printf '%s\n' "$command" >> "${COMMAND_LOG:?}"
 case $command in
   'git status --porcelain --untracked-files=normal')
     printf '%s' "${LOCAL_CHANGES-}"
@@ -24,7 +24,7 @@ case $command in
     ;;
   *k3s_settings\ *)
     [[ $4 != --pull-only ]] || shift
-    echo '{}' >"$5/settings.json"
+    echo '{}' > "$5/settings.json"
     exit "${NO_POLICY:-0}"
     ;;
   *--check-refresh-units*) exit "${REFRESH_RUNS:-0}" ;;
@@ -37,11 +37,11 @@ case $command in
     [[ $5 == /images ]] || exit 2
     # The first guard starts the pull, and the second one starts the release.
     count=$(grep -c 'image-filesystem.py guard' "$COMMAND_LOG")
-    (( count != ${FULL_AT:-0} )) || exit 1
+    ((count != ${FULL_AT:-0})) || exit 1
     shift 5
     exec "$@"
     ;;
-  'kubectl create '*) cat "${!#}" >"$COMMAND_LOG.pod" ;;
+  'kubectl create '*) cat "${!#}" > "$COMMAND_LOG.pod" ;;
   'kubectl delete '*)
     [[ ! -e $COMMAND_LOG.pod ]] || exit "${CLEANUP_FAILS:-0}"
     ;;
@@ -61,7 +61,7 @@ case $command in
     ln -s "$REPOSITORY_ROOT/scripts/operations/k3s-release.sh" \
       "$checkout/scripts/operations"
     printf 'echo "install tools in %s" >>"%s"\n' "${LAUNCHED_IN:?}" "$COMMAND_LOG" \
-      >"$checkout/scripts/operations/k3s-release-tools.sh"
+      > "$checkout/scripts/operations/k3s-release-tools.sh"
     ;;
   'systemd-run '*' --uid='*)
     while [[ $1 != /bin/bash ]]; do

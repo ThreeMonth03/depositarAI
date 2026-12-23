@@ -36,27 +36,15 @@ def section(lines, heading, bullets):
     lines.extend(bullets or ["None."])
 
 
-def render(values, issue_states, previous, today):
+def render(values, previous, today):
     lines = [MARKER, f"Exception review for {today.isoformat()} (UTC)."]
     due = []
-    closed = []
     debt = {}
     for source, rows in values.values():
-        closed_rows = {}
         for row in rows:
-            reference = f"`{source.name}` {row.key} (#{row.issue})"
             if row.expires and row.expires <= today + timedelta(days=14):
-                due.append((row.expires, f"- {row.expires} · {reference}"))
-            if issue_states[row.issue] == "closed":
-                closed_rows.setdefault(row.issue, []).append(row)
-        for issue, affected in sorted(closed_rows.items()):
-            count = sum(row.count for row in affected)
-            closed.append(
-                f"- `{source.name}` · {count} tracked entries "
-                f"in closed #{issue}"
-            )
-            if any(row.expires for row in affected):
-                closed.extend(f"  - {row.key}" for row in affected)
+                entry = f"- {row.expires} · `{source.name}` {row.key}"
+                due.append((row.expires, entry))
         if source.kind == DEBT:
             debt[source.name] = sum(row.count for row in rows)
     section(
@@ -64,7 +52,6 @@ def render(values, issue_states, previous, today):
         "Expired or due within 14 days",
         [item for _, item in sorted(due)],
     )
-    section(lines, "Closed tracking Issues", closed)
     section(
         lines,
         "Debt baselines",
@@ -143,10 +130,6 @@ def issue_change(current, body):
     return "PATCH", f"/{current['number']}", {"body": body, "state": "open"}
 
 
-def tracking_issues(values):
-    return {row.issue for _, rows in values.values() for row in rows}
-
-
 def publish(values, today, repo):
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo, flags=re.ASCII):
         raise ValueError("Expected a GitHub repository in owner/name form")
@@ -156,11 +139,7 @@ def publish(values, today, repo):
     )
     current = rolling_issue(pages)
     previous = previous_counts(current["body"]) if current else {}
-    tracking = sorted(tracking_issues(values))
-    states = {
-        number: github(f"{endpoint}/{number}")["state"] for number in tracking
-    }
-    body = render(values, states, previous, today)
+    body = render(values, previous, today)
     method, suffix, payload = issue_change(current, body)
     result = github("--method", method, endpoint + suffix, payload=payload)
     print(f"Refreshed exception review Issue #{result['number']}")

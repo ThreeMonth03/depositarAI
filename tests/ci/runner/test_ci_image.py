@@ -468,6 +468,18 @@ def test_network_probe_mounts_have_no_nested_targets(monkeypatch, snapshot):
         assert targets.isdisjoint(target.parents)
 
 
+def test_mount_targets_inside_tmp_belong_to_the_caller(monkeypatch, tmp_path):
+    # The Git folder of a linked worktree is a mount of its own.
+    git = "/tmp/a/.git/worktrees/b\n/tmp/a/.git\n/tmp/a/b\n"
+    monkeypatch.setattr(subprocess, "check_output", lambda *_, **__: git)
+    paths = Path("/tmp/a/b"), Path("/environment"), tmp_path
+    temporary = tmp_path / "tmp"
+    ci_image.run_command(*paths, "image", "working-tree", ["true"], temporary)
+    # Docker would create them as root, and the clean-up would fail.
+    assert (temporary / "a/b").is_dir()
+    assert (temporary / "a/.git").is_dir()
+
+
 def test_provisioning_publishes_a_frozen_environment(tmp_path, monkeypatch):
     environment_inputs(tmp_path)
     monkeypatch.setattr(

@@ -25,7 +25,7 @@ PYTEST = "python3 -B -m pytest -q -n auto --maxprocesses=4 --dist loadgroup"
 def selected_command(target: str) -> tuple[str, list[str]]:
     """Return the Python environment that CI uses for it, and the command."""
     if target == "format":
-        return "lint", ["bash", "scripts/ci/source/python-lint.sh", "format"]
+        return "lint", ["bash", "scripts/ci/source/format.sh"]
     tests = shlex.split(os.environ.get("TESTS", "")) or ["tests"]
     for test in tests:
         # The parallel workers would only report that no tests ran.

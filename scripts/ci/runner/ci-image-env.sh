@@ -52,7 +52,7 @@ install_python() {
     --profile "$profile" --python "$interpreter" --prefix "$prefix/$name" \
     --export "$prefix/$name/requirements.txt"
   case "$name" in
-    lint|checkout|typecheck|coverage-report)
+    lint | checkout | typecheck | coverage-report)
       bash "$source_root/scripts/ci/install/install-checkout-tests.sh" \
         --editable "$bin/python" "$prefix/project"
       ;;
@@ -77,9 +77,9 @@ for entry in scripts/ci/source/jscpd web; do
   npm ls --prefix "$destination" --all --json > "$destination/packages.json"
 done
 
-bash "$source_root/scripts/ci/install/install-tool.sh" chromium "$prefix/browsers" >/dev/null
-bash "$source_root/scripts/ci/install/install-tool.sh" k3s-schemas "$schema_dir" >/dev/null
-bash "$source_root/scripts/ci/install/install-tool.sh" observability-fixtures "$fixture_bin" >/dev/null
+bash "$source_root/scripts/ci/install/install-tool.sh" chromium "$prefix/browsers" > /dev/null
+bash "$source_root/scripts/ci/install/install-tool.sh" k3s-schemas "$schema_dir" > /dev/null
+bash "$source_root/scripts/ci/install/install-tool.sh" observability-fixtures "$fixture_bin" > /dev/null
 cd "$prefix"
 python3 -I -B "$source_root/scripts/ci/runner/ci_image_inventory.py"
 register_fixtures

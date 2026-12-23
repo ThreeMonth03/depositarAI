@@ -54,7 +54,6 @@ class Source:
     name: str
     path: str
     kind: str
-    issue: int
     reason: str = ""
     reviews: dict = field(default_factory=dict)
     review: dict = field(default_factory=dict)
@@ -63,7 +62,6 @@ class Source:
 @dataclass(frozen=True)
 class Entry:
     key: str
-    issue: int
     expires: date | None = None
     count: int = 1
 
@@ -99,16 +97,11 @@ class Repository:
         return self.read(path).decode("utf-8", errors="surrogateescape")
 
 
-def issue_number(value: object) -> bool:
-    return type(value) is int and value > 0
-
-
 def reason(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
 def temporary(key: str, row: dict, today: date, *, strict: bool) -> Entry:
-    require(issue_number(row.get("issue")), "add a tracking Issue")
     require(reason(row.get("reason")), "add a reason")
     require(reason(row.get("owner")), "add an owner")
     exact(row["owner"])
@@ -130,7 +123,7 @@ def temporary(key: str, row: dict, today: date, *, strict: bool) -> Entry:
     )
     if strict:
         require(today <= expires, "expired acceptance; remove or review it")
-    return Entry(key, row["issue"], expires)
+    return Entry(key, expires)
 
 
 def check_renewal(row: dict, previous: dict) -> None:
@@ -177,20 +170,6 @@ class Run:
         for old in previous:
             check_renewal(row, old or {})
         return entry
-
-    def accept_group(
-        self, source: Source, index: int, row: dict, *previous: dict | None
-    ) -> Entry:
-        """Accept one group of a list. Every group names the list's Issue.
-
-        The weekly review reports that Issue when it is closed.
-        """
-        require(
-            row.get("issue") == source.issue,
-            f"group {index} needs #{source.issue}, the Issue of this list in "
-            f"{REGISTRY}",
-        )
-        return self.accept(f"group {index}", row, *previous)
 
 
 def discover(

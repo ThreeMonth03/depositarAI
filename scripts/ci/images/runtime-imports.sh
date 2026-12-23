@@ -14,7 +14,7 @@ if [[ -z "$image" || "$image" == -* ]]; then
   exit 64
 fi
 case "$role" in
-  conversation|web) ;;
+  conversation | web) ;;
   *)
     echo 'Error: unsupported runtime import role.' >&2
     exit 64

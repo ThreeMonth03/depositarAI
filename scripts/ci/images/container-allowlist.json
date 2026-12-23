@@ -1,7 +1,6 @@
 [
   {
     "images": ["observability-grafana"],
-    "issue": 913,
     "owner": "ThreeMonth03",
     "reviewed": "2026-12-23",
     "expires": "2027-01-22",
@@ -61,7 +60,6 @@
   },
   {
     "images": ["filtered-embedding", "scope-model"],
-    "issue": 913,
     "owner": "ThreeMonth03",
     "reviewed": "2026-12-23",
     "expires": "2027-01-22",
@@ -87,7 +85,6 @@
   },
   {
     "images": ["opensearch-search"],
-    "issue": 913,
     "owner": "ThreeMonth03",
     "reviewed": "2026-12-23",
     "expires": "2027-01-22",
@@ -168,7 +165,6 @@
   },
   {
     "images": ["public-entry"],
-    "issue": 913,
     "owner": "ThreeMonth03",
     "reviewed": "2026-12-23",
     "expires": "2027-01-22",
@@ -190,7 +186,6 @@
   },
   {
     "images": ["reranker-base"],
-    "issue": 913,
     "owner": "ThreeMonth03",
     "reviewed": "2026-12-23",
     "expires": "2027-01-22",
@@ -205,7 +200,6 @@
   },
   {
     "images": ["reranker", "reranker-base"],
-    "issue": 913,
     "owner": "ThreeMonth03",
     "reviewed": "2026-12-23",
     "expires": "2027-01-22",
@@ -613,7 +607,6 @@
   },
   {
     "images": ["antibot"],
-    "issue": 913,
     "owner": "ThreeMonth03",
     "reviewed": "2026-12-23",
     "expires": "2027-01-22",
@@ -628,7 +621,6 @@
   },
   {
     "images": ["gpu-device-plugin"],
-    "issue": 913,
     "owner": "ThreeMonth03",
     "reviewed": "2026-12-23",
     "expires": "2027-01-22",
@@ -674,7 +666,6 @@
   },
   {
     "images": ["observability-alloy"],
-    "issue": 913,
     "owner": "ThreeMonth03",
     "reviewed": "2026-12-23",
     "expires": "2027-01-22",
@@ -689,7 +680,6 @@
   },
   {
     "images": ["observability-loki"],
-    "issue": 913,
     "owner": "ThreeMonth03",
     "reviewed": "2026-12-23",
     "expires": "2027-01-22",
@@ -709,7 +699,6 @@
   },
   {
     "images": ["observability-prometheus"],
-    "issue": 913,
     "owner": "ThreeMonth03",
     "reviewed": "2026-12-23",
     "expires": "2027-01-22",
@@ -732,7 +721,6 @@
   },
   {
     "images": ["observability-python"],
-    "issue": 913,
     "owner": "ThreeMonth03",
     "reviewed": "2026-12-23",
     "expires": "2027-01-22",

@@ -8,7 +8,7 @@ if [[ -n "$status" ]]; then
   exit 2
 fi
 
-npm --prefix web ls --depth=0 eslint eslint-plugin-simple-import-sort prettier >/dev/null
+npm --prefix web ls --depth=0 eslint eslint-plugin-simple-import-sort prettier > /dev/null
 bash scripts/ci/source/python-lint.sh fix
 
 cd web

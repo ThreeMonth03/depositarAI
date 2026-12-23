@@ -103,8 +103,8 @@ def apply_reviews(summary, directory, base, report, reviews):
         if not report["src_stats"].get(path, {}).get("violation_lines"):
             raise ValueError(f"{path}: remove the unused coverage review")
         summary.write(
-            f"- Coverage exception for `{path}` through {entry.expires} "
-            f"(#{entry.issue}). {reason}\n"
+            f"- Coverage exception for `{path}` through {entry.expires}. "
+            f"{reason}\n"
         )
     status, gated = diff_report(
         directory, base, "gated.json", minimum=MINIMUM, excluded=tuple(reviews)

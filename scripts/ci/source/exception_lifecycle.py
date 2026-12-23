@@ -40,7 +40,6 @@ from scripts.ci.source.exception_registry import (
     Run,
     Source,
     discover,
-    issue_number,
     reason,
 )
 
@@ -158,7 +157,7 @@ def scanner_entries(run: Run, source: Source) -> Iterator[Entry]:
         seen.update(keys)
         require(len(seen) == total, "remove duplicate scanner entries")
         renewed = [old[key] for key in keys if key in old]
-        yield run.accept_group(source, index, row, *renewed)
+        yield run.accept(f"group {index}", row, *renewed)
 
 
 def audit_entries(run: Run, source: Source) -> Iterator[Entry]:
@@ -173,7 +172,7 @@ def audit_entries(run: Run, source: Source) -> Iterator[Entry]:
     seen = set()
     for index, row in enumerate(strict_json(run.repo.read(source.path)), 1):
         keys = list(python_audit.acceptance_keys(row["packages"]))
-        entry = run.accept_group(source, index, row, *map(previous.get, keys))
+        entry = run.accept(f"group {index}", row, *map(previous.get, keys))
         require(
             row["reviewed"] < row["expires"]
             and (
@@ -210,14 +209,13 @@ def platform_entries(run: Run, source: Source) -> Iterator[Entry]:
     for key, review in source.reviews.items():
         action = PLATFORM_ACTIONS.get(key, "")
         require(action in workflows, f"{key}: no workflow uses it; remove it")
-        row = {**review, "issue": source.issue}
-        yield run.accept(key, row, previous.get(key))
+        yield run.accept(key, review, previous.get(key))
 
 
 def zizmor_entries(run: Run, source: Source) -> Iterator[Entry]:
     review = run.accept(
         source.name,
-        {**source.review, "issue": source.issue},
+        source.review,
         run.previous_source(source.name).get("review"),
     )
     observed: Counter[str] = Counter()
@@ -241,7 +239,7 @@ def zizmor_entries(run: Run, source: Source) -> Iterator[Entry]:
         "review new or remove stale zizmor fingerprints",
     )
     for key, count in observed.items():
-        yield Entry(key, review.issue, review.expires, count)
+        yield Entry(key, review.expires, count)
 
 
 def public_text_entries(run: Run, source: Source) -> Iterator[Entry]:
@@ -266,7 +264,7 @@ def public_text_entries(run: Run, source: Source) -> Iterator[Entry]:
             (rule, digest) in cache[path],
             f"stale public-text review in {path}; remove its fingerprint",
         )
-        yield Entry(f"{path} {rule} {digest}", source.issue)
+        yield Entry(f"{path} {rule} {digest}")
 
 
 def gitleaks_entries(run: Run, source: Source) -> Iterator[Entry]:
@@ -286,7 +284,7 @@ def gitleaks_entries(run: Run, source: Source) -> Iterator[Entry]:
         ],
         "commit Gitleaks review edits so Git history can validate them",
     )
-    yield from (Entry(key, source.issue) for key in entries)
+    yield from map(Entry, entries)
 
 
 def baseline(run: Run, source: Source) -> Iterator[Entry]:
@@ -297,7 +295,7 @@ def baseline(run: Run, source: Source) -> Iterator[Entry]:
         require(type(count) is int and count > 0, "provide a positive count")
         check_debt_target(repo, source.name, path, key)
         current[path, key] += count
-        yield Entry(f"{path} {key}".strip(), source.issue, count=count)
+        yield Entry(f"{path} {key}".strip(), count=count)
     if base:
         previous = Counter()
         moved = renamed_paths(repo.root, base)
@@ -386,7 +384,7 @@ def inline_entries(run: Run, source: Source) -> Iterator[Entry]:
                 f"review fingerprint {key} and record a reason",
             )
             observed.add(key)
-            yield Entry(key, source.issue)
+            yield Entry(key)
     require(
         observed == source.reviews.keys(),
         "stale directive fingerprint; remove or review it",
@@ -431,8 +429,7 @@ def coverage_entries(run: Run, source: Source) -> Iterator[Entry]:
         run.repo.read(path)
         blob = run.repo.git("hash-object", "--", path).decode().strip()
         require(blob == review.get("blob"), "stale coverage source blob")
-        row = {"issue": source.issue, **review}
-        yield run.accept(key, row, previous.get(key))
+        yield run.accept(key, review, previous.get(key))
 
 
 def npm_fork_reason(
@@ -448,7 +445,7 @@ def npm_fork_entries(run: Run, source: Source) -> Iterator[Entry]:
     locks = map(run.repo.read, dependency_versions.NPM_LOCKS)
     for name, versions in dependency_versions.npm_forks(locks).items():
         if npm_fork_reason(source, name, versions):
-            yield Entry(f"{name} ({', '.join(versions)})", source.issue)
+            yield Entry(f"{name} ({', '.join(versions)})")
 
 
 def dependabot(run: Run, source: Source) -> Iterator[Entry]:
@@ -483,7 +480,7 @@ def dependabot(run: Run, source: Source) -> Iterator[Entry]:
                     reason(source.reviews.get(key)),
                     f"review the permanent Dependabot exception {key}",
                 )
-                yield Entry(key, source.issue)
+                yield Entry(key)
     require(observed == source.reviews.keys(), "stale Dependabot review")
 
 
@@ -535,7 +532,7 @@ def policy_entries(run: Run, source: Source) -> Iterator[Entry]:
             "vulture",
         }:
             verify_scope(run.repo, source.name, key)
-        yield Entry(key, source.issue)
+        yield Entry(key)
 
 
 def ruff_entries(run: Run, source: Source) -> Iterator[Entry]:
@@ -576,7 +573,7 @@ def ruff_entries(run: Run, source: Source) -> Iterator[Entry]:
             re.fullmatch(r"[A-Z]+[0-9]{3,4}", rule),
             f"provide an exact Ruff code for {path}",
         )
-        yield Entry(key, source.issue)
+        yield Entry(key)
 
 
 def validate_pytest_warning(key: str) -> None:
@@ -613,8 +610,7 @@ def pytest_warning_entries(run: Run, source: Source) -> Iterator[Entry]:
     previous = run.previous_source(source.name).get("reviews", {})
     for key in exceptions:
         validate_pytest_warning(key)
-        row = {"issue": source.issue, **source.reviews[key]}
-        yield run.accept(key, row, previous.get(key))
+        yield run.accept(key, source.reviews[key], previous.get(key))
 
 
 def verify_scope(repo: Repository, name: str, key: str) -> None:
@@ -686,10 +682,7 @@ def load_sources(repo: Repository) -> list[Source]:
             (row.kind == TEMPORARY) == (row.name in TIMED_SOURCES),
             f"{row.name}: wrong temporary acceptance classification",
         )
-        require(
-            row.kind in KINDS and issue_number(row.issue),
-            f"{row.name}: provide a valid kind and tracking Issue",
-        )
+        require(row.kind in KINDS, f"{row.name}: provide a valid kind")
         if row.name == "python-version-forks":
             require(
                 row.path == dependency_versions.PYTHON_LOCK,
@@ -746,10 +739,7 @@ def dependency_version_check(repo: Repository, base: str | None) -> int:
     else:
         print(f"Python multi-version packages: {len(entries)}")
         for entry in entries:
-            print(
-                f"  {entry.key} (Issue #{entry.issue}, "
-                f"expires {entry.expires})"
-            )
+            print(f"  {entry.key} (expires {entry.expires})")
     locks = map(repo.read, dependency_versions.NPM_LOCKS)
     versions = dependency_versions.npm_forks(locks)
     print(f"npm multi-version packages across both locks: {len(versions)}")
@@ -777,14 +767,7 @@ def main() -> int:
         Repository(ROOT), datetime.now(UTC).date(), base=args.base
     )
     for name, (source, rows) in values.items():
-        issues = sorted({source.issue, *(entry.issue for entry in rows)})
-        print(
-            name,
-            source.kind,
-            sum(row.count for row in rows),
-            ", ".join(f"#{issue}" for issue in issues),
-            sep="\t",
-        )
+        print(name, source.kind, sum(row.count for row in rows), sep="\t")
     for error in errors:
         print(error)
     return bool(errors)

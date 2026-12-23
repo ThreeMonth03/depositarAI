@@ -17,7 +17,7 @@ if [[ ${1:-} == dev ]]; then
     # Checking lane names reads the TOML job manifest.
     python=
     for candidate in python3 python3.14 python3.13 python3.12 python3.11; do
-      if "$candidate" -Ic 'import tomllib' 2>/dev/null; then
+      if "$candidate" -Ic 'import tomllib' 2> /dev/null; then
         python=$candidate
         break
       fi
@@ -39,7 +39,7 @@ if [[ ${1:-} == dev ]]; then
 
   if [[ ${CI_DEV_DOCKER:-} == 1 ]]; then
     # These checks share image names, so one run at a time locks the machine.
-    exec {docker_fd}</var/tmp
+    exec {docker_fd}< /var/tmp
     if ! flock --nonblock "$docker_fd"; then
       printf '%s\n' 'ci-dev: waiting for another run with CI_DEV_DOCKER=1' >&2
       flock "$docker_fd"
@@ -52,9 +52,9 @@ if [[ ${1:-} == dev ]]; then
     holders=()
     for ((slot = 1; slot <= slots; slot++)); do
       slot_file=$slot_dir/$slot.lock
-      exec {slot_fd}>>"$slot_file"
+      exec {slot_fd}>> "$slot_file"
       if flock --nonblock --conflict-exit-code 75 "$slot_fd"; then
-        printf 'pid=%s worktree=%q\n' "$$" "$runner_root" >"$slot_file"
+        printf 'pid=%s worktree=%q\n' "$$" "$runner_root" > "$slot_file"
         # The controller retains the descriptor across exec. Keep the lock file
         # in place so the kernel can release the same lock when the run exits.
         PYTHONPATH="$runner_root:$runner_root/src" exec "$python" -B "$runner_root/scripts/ci/runner/ci_image_dev.py" "$@"
@@ -65,7 +65,7 @@ if [[ ${1:-} == dev ]]; then
       if [[ $status != 75 ]]; then
         exit "$status"
       fi
-      IFS= read -r holder <"$slot_file" || holder='owner starting'
+      IFS= read -r holder < "$slot_file" || holder='owner starting'
       holders+=("slot $slot ($holder)")
     done
     if ((SECONDS >= next_report)); then

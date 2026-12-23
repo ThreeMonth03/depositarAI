@@ -6,7 +6,7 @@ run_browser_fixture() {
   gid=$(id -g)
   begin_phase browser-fixture
   browser_fixture_started=1
-  docker network create --internal "$ci_name" >/dev/null
+  docker network create --internal "$ci_name" > /dev/null
   local common=(--network "$ci_name" --read-only --cap-drop ALL --security-opt no-new-privileges
     --user "$UID:$gid" --memory 512m --pids-limit 96 --tmpfs "/tmp:rw,nosuid,nodev,size=32m,mode=1777")
   docker run -d --name "$ci_name-gpu" --network-alias conversation-api "${common[@]}" \
@@ -14,20 +14,20 @@ run_browser_fixture() {
     --mount "type=bind,src=$project_dir/tests,dst=/app/tests,readonly" \
     --mount "type=bind,src=$project_dir/src/depositarai,dst=/app/depositarai,readonly" \
     depositar-search-api:ci python -m uvicorn tests.support.web_fixture:conversation --factory \
-    --host 0.0.0.0 --port 8000 --no-access-log >/dev/null
+    --host 0.0.0.0 --port 8000 --no-access-log > /dev/null
   docker run -d --name "$ci_name-web" --network-alias web "${common[@]}" \
     -e DEPOSITAR_APP_EVENTS=0 \
     -e WEB_TRACE_ROOT=/tmp/trace-fixture -e WEB_TRACE_TTL_SECONDS=259200 \
     --mount "type=bind,src=$project_dir/tests,dst=/app/tests,readonly" \
     --mount "type=bind,src=$project_dir/src/depositarai,dst=/app/depositarai,readonly" \
     depositar-search-web:ci python -m uvicorn tests.support.web_fixture:website --factory \
-    --host 0.0.0.0 --port 8000 --no-access-log >/dev/null
+    --host 0.0.0.0 --port 8000 --no-access-log > /dev/null
   docker run -d --name "$ci_name-nginx" "${common[@]}" \
-    depositar-search-web-nginx:ci >/dev/null
+    depositar-search-web-nginx:ci > /dev/null
   local attempt
   for attempt in {1..20}; do
     if docker exec "$ci_name-nginx" wget -q -O /dev/null http://conversation-api:8000/healthz &&
-       docker exec "$ci_name-nginx" wget -q -O /dev/null http://127.0.0.1:8080/healthz; then
+      docker exec "$ci_name-nginx" wget -q -O /dev/null http://127.0.0.1:8080/healthz; then
       break
     fi
     if [[ "$attempt" == 20 ]]; then
@@ -52,7 +52,7 @@ remove_browser_containers() {
   local ci_name=$1
   if [[ "$browser_fixture_started" == 1 ]] &&
     ! { docker rm --force "$ci_name-gpu" "$ci_name-web" "$ci_name-nginx" &&
-      docker network rm --force "$ci_name"; } >/dev/null; then
+      docker network rm --force "$ci_name"; } > /dev/null; then
     ((status |= 1)) # The caller's cleanup exits with this value.
   fi
 }

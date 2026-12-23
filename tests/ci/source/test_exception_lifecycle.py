@@ -99,7 +99,6 @@ def test_extension_requires_fresh_review():
     [
         ({"expires": "2026-12-16", "reviewed": "2026-12-01"}, "expired"),
         ({"expires": "2027-01-17"}, "at most 30 days"),
-        ({"issue": None}, "tracking Issue"),
         ({"owner": ""}, "owner"),
         ({"reason": " "}, "reason"),
         ({"expires": ""}, "ISO date"),
@@ -107,7 +106,6 @@ def test_extension_requires_fresh_review():
 )
 def test_temporary_requires_current_review(change, error):
     acceptance = {
-        "issue": 10,
         "owner": "fixture-reviewer",
         "reason": "Await upstream fix",
         "reviewed": "2026-12-17",
@@ -115,9 +113,8 @@ def test_temporary_requires_current_review(change, error):
     }
     with pytest.raises(ValueError, match=error):
         registry.temporary("test", acceptance | change, TODAY, strict=True)
-    assert (
-        registry.temporary("test", acceptance, TODAY, strict=True).issue == 10
-    )
+    accepted = registry.temporary("test", acceptance, TODAY, strict=True)
+    assert accepted.expires == date(2027, 1, 16)
 
 
 @pytest.fixture
@@ -147,7 +144,6 @@ def test_ruff_exception_needs_a_reason_and_an_exact_scope(repo):
             "ruff",
             "ruff.toml",
             registry.POLICY,
-            913,
             reviews=dict.fromkeys(reviews, "Fixture reason."),
         )
         return list(lifecycle.ruff_entries(reading(repo), source))
@@ -155,7 +151,7 @@ def test_ruff_exception_needs_a_reason_and_an_exact_scope(repo):
     ignores = 'per-file-ignores = {{"{}" = ["{}"]}}'.format
     for path, rule in (("tests/fixture.py", "RUF024"), ("tests/**", "B023")):
         key = f"{path} {rule}"
-        assert check(ignores(path, rule), key) == [registry.Entry(key, 913)]
+        assert check(ignores(path, rule), key) == [registry.Entry(key)]
     for path, rule in (
         ("tests/**", "F821"),
         ("tests/**", "RUF024"),
@@ -206,7 +202,7 @@ def test_pytest_warning_filter_requires_matching_review(repo):
     add(repo, "pyproject.toml", config)
     run = reading(repo)
     source = registry.Source(
-        "pytest-warnings", "pyproject.toml", registry.TEMPORARY, 913
+        "pytest-warnings", "pyproject.toml", registry.TEMPORARY
     )
     with pytest.raises(ValueError, match="match pytest warning filters"):
         list(lifecycle.pytest_warning_entries(run, source))
@@ -253,13 +249,11 @@ def test_inline_exception_needs_a_review(repo, family, path, text, rule, line):
     run = registry.Run(tracked, TODAY, inline=lifecycle.directives(tracked))
     digest = lifecycle.public_text.line_digest(text.splitlines()[line])
     key = f"{path} {rule} {digest}"
-    source = registry.Source(family, ".", registry.POLICY, 913)
+    source = registry.Source(family, ".", registry.POLICY)
     with pytest.raises(ValueError, match="record a reason"):
         list(lifecycle.inline_entries(run, source))
     source.reviews[key] = "Fixture reason."
-    assert list(lifecycle.inline_entries(run, source)) == [
-        registry.Entry(key, 913)
-    ]
+    assert list(lifecycle.inline_entries(run, source)) == [registry.Entry(key)]
 
 
 def test_zizmor_review_tracks_matching_fingerprints_and_counts(repo):
@@ -273,7 +267,6 @@ def test_zizmor_review_tracks_matching_fingerprints_and_counts(repo):
         "zizmor: ignore",
         ".",
         registry.TEMPORARY,
-        10,
         reviews={key: 1},
         review={
             "owner": "fixture-reviewer",
@@ -285,7 +278,7 @@ def test_zizmor_review_tracks_matching_fingerprints_and_counts(repo):
     rows = lifecycle.directives(tracked)[source.name]
     run = registry.Run(tracked, TODAY, inline={source.name: rows})
     entries = list(lifecycle.zizmor_entries(run, source))
-    assert entries == [registry.Entry(key, 10, TODAY)]
+    assert entries == [registry.Entry(key, TODAY)]
     for changed in ([], rows * 2):
         run.inline[source.name] = changed
         with pytest.raises(ValueError, match="zizmor fingerprints"):
@@ -301,9 +294,8 @@ def test_python_audit_registry_rejects_stale_pins(repo):
         'source = {registry = "https://pypi.org/simple"}\n',
     )
     path = "scripts/ci/source/python-audit-allowlist.json"
-    source = registry.Source("python-audit", path, registry.TEMPORARY, 10)
+    source = registry.Source("python-audit", path, registry.TEMPORARY)
     row = {
-        "issue": 10,
         "owner": "fixture-reviewer",
         "reason": "Await upstream fix",
         "reviewed": "2026-12-17",
@@ -315,20 +307,19 @@ def test_python_audit_registry_rejects_stale_pins(repo):
     add(repo, path, json.dumps([row]))
     run = reading(repo)
     entries = list(lifecycle.audit_entries(run, source))
-    assert entries == [registry.Entry("group 1", 10, date(2027, 1, 16))]
+    assert entries == [registry.Entry("group 1", date(2027, 1, 16))]
     row["packages"][0]["version"] = "2.0"
     add(repo, path, json.dumps([row]))
     with pytest.raises(ValueError, match="stale Python audit pin"):
         list(lifecycle.audit_entries(run, source))
 
 
-def test_group_needs_the_issue_number_of_its_list(repo, monkeypatch):
+def test_a_list_refuses_a_repeated_key_or_finding(repo, monkeypatch):
     monkeypatch.setattr(lifecycle, "inventory", lambda _repo: {"fixture"})
     path = "scripts/ci/images/container-allowlist.json"
-    source = registry.Source("container", path, registry.TEMPORARY, 10)
+    source = registry.Source("container", path, registry.TEMPORARY)
     group = {
         "images": ["fixture"],
-        "issue": 10,
         "owner": "fixture-reviewer",
         "reason": "Await upstream fix",
         "reviewed": "2026-12-17",
@@ -343,22 +334,18 @@ def test_group_needs_the_issue_number_of_its_list(repo, monkeypatch):
         ],
     }
 
-    def entries(issue):
-        text = json.dumps([group]).replace('"issue": 10', issue)
+    def entries(text):
         add(repo, path, text)
         run = registry.Run(registry.Repository(repo), TODAY)
         return list(lifecycle.scanner_entries(run, source))
 
-    assert entries('"issue": 10') == [
-        registry.Entry("group 1", 10, date(2027, 1, 16))
-    ]
-    with pytest.raises(ValueError, match="group 1 needs #10"):
-        entries('"issue": 11')
+    text = json.dumps([group])
+    assert entries(text) == [registry.Entry("group 1", date(2027, 1, 16))]
     with pytest.raises(ValueError, match="duplicate JSON key"):
-        entries('"issue": 11, "issue": 10')
+        entries(text.replace('"owner":', '"owner": "other", "owner":'))
     group["packages"][0]["advisories"] *= 2
     with pytest.raises(ValueError, match="remove duplicate scanner entries"):
-        entries('"issue": 10')
+        entries(json.dumps([group]))
 
 
 def test_blanket_and_stale_targets_fail_closed():
@@ -395,9 +382,7 @@ def test_stale_public_text_review(repo):
             }
         ),
     )
-    source = registry.Source(
-        "public-text", baseline, registry.FALSE_POSITIVE, 10
-    )
+    source = registry.Source("public-text", baseline, registry.FALSE_POSITIVE)
     with pytest.raises(ValueError, match="stale public-text review"):
         list(lifecycle.public_text_entries(reading(repo), source))
 
@@ -411,29 +396,24 @@ def test_weekly_report_against_recorded_issue_responses():
     current = weekly.rolling_issue(fixture["issue_pages"])
     assert current["number"] == 77
     previous = weekly.previous_counts(current["body"])
-    states = {
-        int(key): val["state"] for key, val in fixture["tracking"].items()
-    }
-    pending = registry.Source("pending", ".", registry.TEMPORARY, 10)
-    layout = registry.Source("layout", ".", registry.DEBT, 11)
+    pending = registry.Source("pending", ".", registry.TEMPORARY)
+    layout = registry.Source("layout", ".", registry.DEBT)
     entries = (
-        registry.Entry("expires soon", 10, TODAY + timedelta(days=14)),
-        registry.Entry("later", 11, TODAY + timedelta(days=15)),
-        registry.Entry("expired", 10, TODAY - timedelta(days=1)),
+        registry.Entry("expires soon", TODAY + timedelta(days=14)),
+        registry.Entry("later", TODAY + timedelta(days=15)),
+        registry.Entry("expired", TODAY - timedelta(days=1)),
     )
     report = weekly.render(
         {
             "pending": (pending, entries),
-            "layout": (layout, (registry.Entry("fixture", 11),)),
+            "layout": (layout, (registry.Entry("fixture"),)),
         },
-        states,
         previous,
         TODAY,
     )
-    assert "expires soon (#10)" in report
-    assert "expired (#10)" in report
+    assert "`pending` expires soon" in report
+    assert "`pending` expired" in report
     assert "later" not in report
-    assert "2 tracked entries in closed #10" in report
     assert "`layout` · 1 (-2 since last report)" in report
     assert weekly.issue_change(None, report) == (
         "POST",

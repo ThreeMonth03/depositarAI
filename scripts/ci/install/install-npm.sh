@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ $# == 0 || $# -gt 2 || ( $# == 2 && $2 != --prefer-offline ) ]]; then
+if [[ $# == 0 || $# -gt 2 || ($# == 2 && $2 != --prefer-offline) ]]; then
   echo 'Usage: install-npm.sh PROJECT [--prefer-offline]' >&2
   exit 2
 fi

@@ -8,7 +8,7 @@ case ${0##*/} in
     printf '#!/bin/sh\nprintf "[]\\n"\n' > "$prefix/bin/python"
     chmod +x "$prefix/bin/python"
     ;;
-  install-checkout-tests.sh|install-npm.sh)
+  install-checkout-tests.sh | install-npm.sh)
     ;;
   install-tool.sh)
     mkdir -p "$2"

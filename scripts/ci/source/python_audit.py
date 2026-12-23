@@ -47,29 +47,20 @@ def audit_findings(report, expected):
     return findings
 
 
-def review_expiry(group, today):
-    issue = group.get("issue")
+def review_expiry(name, group, today):
     if (
-        type(issue) is not int
-        or issue < 1
-        or not re.fullmatch(r"[A-Za-z0-9-]+", group.get("owner", ""))
+        not re.fullmatch(r"[A-Za-z0-9-]+", group.get("owner", ""))
         or not group.get("reason", "").strip()
     ):
-        raise ValueError(
-            "Each acceptance needs a tracking Issue, owner and reason."
-        )
+        raise ValueError(f"{name} needs an owner and a reason.")
     reviewed = date.fromisoformat(group["reviewed"])
     expires = date.fromisoformat(group["expires"])
     if reviewed > today or not timedelta(0) < expires - reviewed <= timedelta(
         30
     ):
-        raise ValueError(
-            f"Issue #{issue} needs a review and expiry within 30 days."
-        )
+        raise ValueError(f"{name} needs a review and expiry within 30 days.")
     if expires <= today:
-        raise ValueError(
-            f"Issue #{issue} expired on {expires}. Fix or renew it."
-        )
+        raise ValueError(f"{name} expired on {expires}. Fix or renew it.")
     return expires
 
 
@@ -88,19 +79,17 @@ def acceptance_keys(packages):
 
 def active_acceptances(groups, findings, today):
     accepted = {}
-    for group in groups:
-        expires = review_expiry(group, today)
-        issue = group["issue"]
+    for index, group in enumerate(groups, 1):
+        name = f"Group {index}"
+        expires = review_expiry(name, group, today)
         for key in acceptance_keys(group["packages"]):
             if key not in findings:
-                raise ValueError(
-                    f"Remove stale acceptance {key} from #{issue}."
-                )
+                raise ValueError(f"Remove stale acceptance {key} from {name}.")
             if key in accepted:
                 raise ValueError(
-                    f"Remove duplicate acceptance {key} from #{issue}."
+                    f"Remove duplicate acceptance {key} from {name}."
                 )
-            accepted[key] = (issue, expires)
+            accepted[key] = expires
     return accepted
 
 
@@ -111,8 +100,7 @@ def report_gate(findings, accepted, pin_count):
         identifiers = ", ".join([advisory, *sorted(aliases - {advisory})])
         patched = ", ".join(sorted(fixes)) or "none listed"
         if key in accepted:
-            issue, expires = accepted[key]
-            status = f"accepted in #{issue} through {expires} (exclusive)"
+            status = f"accepted through {accepted[key]} (exclusive)"
         else:
             status = "blocking"
         print(

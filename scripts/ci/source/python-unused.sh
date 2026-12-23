@@ -17,7 +17,10 @@ excluded_files=()
 for entry in "${framework_arguments[@]}"; do
   excluded_files+=("$project_dir/${entry%%:*}")
 done
-excluded_paths="$(IFS=,; printf '%s' "${excluded_files[*]}")"
+excluded_paths="$(
+  IFS=,
+  printf '%s' "${excluded_files[*]}"
+)"
 
 python3 -I -B -m vulture src scripts tests deploy/docker \
   --min-confidence 100 --exclude "$excluded_paths"
