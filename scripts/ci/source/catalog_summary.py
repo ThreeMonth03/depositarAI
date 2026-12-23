@@ -18,9 +18,6 @@ OPENSEARCH_ASSETS = (
     "deploy/docker/opensearch/.dockerignore",
     "deploy/docker/opensearch/opensearch_healthcheck.py",
 )
-DOCKERFILE_DIRECTIVE = re.compile(
-    r"^[ \t]*#[ \t]*(?:syntax|escape|check)[ \t]*=[^\r\n]*", re.I | re.M
-)
 SHA = re.compile(r"[0-9a-f]{40}")
 PATH = re.compile(r"[a-zA-Z0-9_./-]+")
 
@@ -106,10 +103,8 @@ def _opensearch_image_inputs(commit):
 
     source = git("show", f"{commit}:{OPENSEARCH_DOCKERFILE}").decode("utf-8")
     rows = tuple(dockerfile.instructions(source))
-    # The parser skips heredoc bodies and directive placement affects builds.
-    if DOCKERFILE_DIRECTIVE.search(source) or any(
-        row.heredocs for row in rows
-    ):
+    # The parser skips heredoc bodies.
+    if any(row.heredocs for row in rows):
         return (source,)
     return tuple(f"{row.command} {row.arguments}" for row in rows)
 

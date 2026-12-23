@@ -53,9 +53,7 @@ for scanning.
 `.github/dependabot.yml` schedules monthly grouped updates for Python
 (`/dependencies`, using uv), both npm scopes, GitHub Actions, and Docker.
 `tests/deployment/images/test_dockerfile_policy.py` checks that the Docker
-entry lists every tracked Dockerfile directory. The frozen OpenSearch
-catalog recipe still uses an ARG for its base. The coverage test checks the
-directory list.
+entry lists every tracked Dockerfile directory.
 
 The Docker entry ignores version updates of `python`, `node`,
 `astral-sh/uv`, `ubuntu` and `nginx`, and major updates of
@@ -82,8 +80,8 @@ these copies alone. Move them by hand:
   one. Update the Chromium pin in `tools.env` and the Playwright image in
   `scripts/ci/web/test-search-web.sh` in the same PR.
 
-Review frozen OpenSearch inputs under the catalog recipe rules tracked in
-#910.
+A new OpenSearch base image also needs a new
+[catalog recipe version](development.md#run-tests-while-you-edit).
 
 ## Installers
 
@@ -199,20 +197,12 @@ The local and hosted `lint` lane runs the Dockerfile guard on all tracked
 Dockerfiles under `deploy/docker/` and requires Dockerfiles to live there.
 The guard checks the frontend, bases, runtime user and heredoc length, and
 runs Hadolint with `.hadolint.yaml`. That configuration keeps the reviewed
-`DL3008` apt-version waiver. The shrink-only baseline records the following
-findings. Remove an entry when its finding is fixed.
+`DL3008` apt-version waiver. No other exceptions exist.
 
 `lint` 在本機與 GitHub CI 執行 Dockerfile 檢查。所有受 Git 追蹤的 Dockerfile
 都須放在 `deploy/docker/` 下。檢查涵蓋 frontend、基底映像、執行使用者與
 heredoc 長度，並以 `.hadolint.yaml` 執行 Hadolint。該設定保留已審核的 apt
-版本豁免 `DL3008`。下列基準僅可縮減，修正一項就移除對應項目。
-
-| Rule | Remaining findings | 仍保留的項目 |
-| --- | --- | --- |
-| `frontend`, `base-outside-from`, `base-stage` | Frozen OpenSearch recipe uses an ARG for its base and lacks the pinned frontend and build check directives (#910). | 受凍結的 OpenSearch 配方透過 ARG 指定基底，且缺少已固定的 frontend 與建置檢查指令（#910）。 |
-
-The OpenSearch findings are fixed together with the next catalog recipe version,
-because this file is part of the recipe.
+版本豁免 `DL3008`，沒有其他例外。
 
 The conversation API, web, reranker and web-nginx images are sealed: their
 build context has only the files that CI expects. Each image's
@@ -239,7 +229,6 @@ check `COPY` and `ADD` sources against the image's files. For example, a
 tag or digest bump for the web image's `web-python-base` keeps its stage
 identity, while copying a missing file or changing the base repository
 fails. `tests/deployment/images/test_image_recipes.py` exercises those cases.
-The frozen catalog recipe inputs keep their separate byte pins.
 
 The Python image lock check compares distributions on the isolated import path
 of the interpreter used by the service or probe. Trivy inventories the whole

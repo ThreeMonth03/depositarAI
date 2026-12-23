@@ -110,7 +110,7 @@ class ScopeTests(unittest.TestCase):
     def test_base_pin_files_select_the_built_image_and_base(self):
         self.assertEqual(
             self.selected("deploy/docker/opensearch/Dockerfile"),
-            {"opensearch-search", "opensearch-base"},
+            {"opensearch-search"},
         )
         self.assertEqual(
             self.selected("deploy/docker/reranker/Dockerfile"),

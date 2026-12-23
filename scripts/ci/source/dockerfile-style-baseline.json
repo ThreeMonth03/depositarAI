@@ -1,5 +1,1 @@
-[
-  ["deploy/docker/opensearch/Dockerfile", "base-outside-from", "bd0fb1167909319656e691b62770811451aa954a1d2891167ebb651c3517943a", 1],
-  ["deploy/docker/opensearch/Dockerfile", "base-stage", "fbe7c5195f47984360b2c98ba98ff25ece0e5e6192c1b691a5d9591a37be692e", 1],
-  ["deploy/docker/opensearch/Dockerfile", "frontend", "b9db87dc9184c3bc740a5d71fb5bb0299a0d7593792ddeb481dd823ae1d4d533", 1]
-]
+[]

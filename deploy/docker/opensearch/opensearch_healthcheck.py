@@ -4,12 +4,11 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import ssl
 import sys
 import urllib.error
 import urllib.request
-
+from pathlib import Path
 
 CA_PATH = Path("/usr/share/opensearch/config/root-ca.pem")
 BASE_URL = "https://127.0.0.1:9200"
@@ -54,11 +53,10 @@ def main() -> int:
             parse_constant=_reject_constant,
             object_pairs_hook=_reject_duplicate_pairs,
         )
-        if not isinstance(payload, dict) or payload.get("status") != "UP":
-            return 1
-        return 0
     except (OSError, UnicodeError, ValueError, urllib.error.URLError):
         return 1
+    up = isinstance(payload, dict) and payload.get("status") == "UP"
+    return 0 if up else 1
 
 
 if __name__ == "__main__":

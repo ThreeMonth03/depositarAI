@@ -8,7 +8,7 @@ from depositarai.catalog.spatial import TABLE_FILES
 
 from . import codec, policy
 
-RECIPE_VERSION = 1
+RECIPE_VERSION = 2
 SAMPLE_SHA256 = (
     "cdd3df8db5bccf85528d7d76720d27e6fca345eabff3da525edb53a8207b69de"
 )

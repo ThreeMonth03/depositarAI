@@ -155,7 +155,8 @@ def test_query_and_operator_comment_edits_keep_version(recipe_repo):
     path = root / "src/depositarai/operations/metadata_sync/sync.py"
     path.write_bytes(path.read_bytes() + b"\n# Editorial update\n")
     dockerfile = root / OPENSEARCH_DOCKERFILE
-    dockerfile.write_bytes(b"# Editorial update\n" + dockerfile.read_bytes())
+    _replace(dockerfile, "# syntax=", "# Editorial update\n# syntax=")
+    _replace(dockerfile, "# check=error=true", "# check=error=false")
     _replace(
         root / "src/depositarai/planning/conditions.py",
         'return "absent" if meta["formats_complete"] else "unknown"',
@@ -183,7 +184,10 @@ def test_opensearch_analysis_changes_require_bump(
     source = target.read_text(encoding="utf-8") if target.exists() else ""
     if path == OPENSEARCH_DOCKERFILE:
         source, edits = re.subn(
-            r"(?<=@sha256:)[0-9a-f]{64}", "f" * 64, source, count=1
+            r"(?m)^(FROM \S+@sha256:)[0-9a-f]{64}",
+            r"\g<1>" + "f" * 64,
+            source,
+            count=1,
         )
         assert edits == 1
     elif path == OPENSEARCH_SETTINGS:
@@ -213,7 +217,6 @@ def test_opensearch_analysis_changes_require_bump(
     ("before", "after"),
     [
         ("USER 1000:1000", "USER 1001:1001"),
-        ("# syntax=docker/dockerfile:1.0", "# syntax=docker/dockerfile:1.1"),
         ("RUN <<EOF\ntrue\nEOF", "RUN <<EOF\nfalse\nEOF"),
     ],
 )

@@ -72,12 +72,6 @@ class BakePolicyTest(unittest.TestCase):
                     bake_policy.validate(self.document)
                 members.pop()
 
-    def test_override_opensearch_arg_fails(self):
-        target = self.document["target"]["opensearch-search"]
-        target["args"] = {"OPENSEARCH_BASE_IMAGE": "${OPENSEARCH_BASE_IMAGE}"}
-        with self.assertRaisesRegex(ValueError, "unexpected .* target fields"):
-            bake_policy.validate(self.document)
-
     def test_named_context_and_base_literal_fail(self):
         web = self.document["target"]["web"]
         base = "example.test/base:fixture@sha256:" + "a" * 64

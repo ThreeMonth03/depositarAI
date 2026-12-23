@@ -91,7 +91,7 @@ def completion():
 def test_failed_schedule_opens_issue(github, completion):
     github.jobs = [
         {
-            "name": "Trivy / opensearch-base",
+            "name": "Trivy / opensearch-search",
             "conclusion": "failure",
             "steps": [
                 {"name": "Later step", "conclusion": "failure", "number": 4},
@@ -111,7 +111,7 @@ def test_failed_schedule_opens_issue(github, completion):
     assert payload["labels"] == ["bug", "area:ci", "priority:P1"]
     body = payload["body"]
     assert all(value in body for value in (NAME, SHA, URL))
-    assert "Trivy / opensearch-base** · Scan packages" in body
+    assert "Trivy / opensearch-search** · Scan packages" in body
     assert "Later step" not in body and "Passing job" not in body
 
 

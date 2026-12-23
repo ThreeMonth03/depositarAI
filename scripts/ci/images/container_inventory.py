@@ -101,16 +101,6 @@ def inventory():
         pin: pinned(name, pin, CHART, "  image:")
         for name, pin in chart_pins(workloads).items()
     }
-    opensearch = image_recipes.BUILD_RECIPES["opensearch-search"]
-    # The OpenSearch ARG remains part of the byte-pinned catalog recipe (#910).
-    path = Path(opensearch.dockerfile)
-    prefix = "ARG OPENSEARCH_BASE_IMAGE="
-    (base,) = (
-        row.removeprefix(prefix)
-        for row in path.read_text().splitlines()
-        if row.startswith(prefix)
-    )
-    images[base] = pinned("opensearch-base", base, path, prefix)
     return [
         *builds.values(),
         *images.values(),

@@ -46,8 +46,6 @@ kind = "confirmed policy exception"
 issue = 913
 reason = "Each entry below explains one rule that does not suit some files."
 [source.reviews]
-"deploy/docker/opensearch/opensearch_healthcheck.py I001" = "A change to this file rebuilds the OpenSearch image. Sort the imports in the next catalog recipe update."
-"deploy/docker/opensearch/opensearch_healthcheck.py TRY300" = "A change to this file rebuilds the OpenSearch image. Fix it in the next catalog recipe update."
 "scripts/ci/install/install_python_profile.py PTH100" = "A change to this file rebuilds the reranker image. Fix it with the next change of that image."
 "src/depositarai/reranker/server.py N818" = "A change to this file rebuilds the reranker image. Fix it with the next change of that image."
 "src/depositarai/reranker/server.py TRY300" = "A change to this file rebuilds the reranker image. Fix it with the next change of that image."

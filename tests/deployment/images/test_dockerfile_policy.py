@@ -13,11 +13,9 @@ from scripts.ci.source import dockerfile_style
 
 ROOT = repository_root()
 
-FROZEN_DOCKERFILE = Path("deploy/docker/opensearch/Dockerfile")  # #910
-# Frozen catalog files (#910), independently pinned runtimes and historical
-# receipt references. Each limit bounds the matching literals in that file.
+# Independently pinned runtimes and historical receipt references. Each limit
+# bounds the matching literals in that file.
 PIN_EXCEPTIONS = {
-    FROZEN_DOCKERFILE: 1,
     Path("src/depositarai/catalog/embedding.py"): 1,
     Path("deploy/charts/observability/values.yaml"): 1,
     Path("deploy/edge-tls/vm.compose.json"): 1,
@@ -76,7 +74,7 @@ class DockerfilePolicyTests(unittest.TestCase):
         self.assertCountEqual(docker["directories"], expected)
 
     def test_pin_literals_outside_dockerfiles_are_registered(self):
-        files = set(dockerfile_style.dockerfiles(ROOT)) - {FROZEN_DOCKERFILE}
+        files = set(dockerfile_style.dockerfiles(ROOT))
         repositories = {
             _repository(match)
             for path in files

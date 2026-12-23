@@ -60,19 +60,6 @@
     ]
   },
   {
-    "images": ["opensearch-base"],
-    "issue": 913,
-    "owner": "ThreeMonth03",
-    "reviewed": "2026-12-23",
-    "expires": "2027-01-22",
-    "reason": "fess-opensearch 3.10.1 is the newest image, and it has not been rebuilt. Our search image installs the fixed shadow-utils, so this group covers only the base image.",
-    "packages": [
-      {"type": "amazon", "name": "shadow-utils", "version": "2:4.9-12.amzn2023.0.4", "advisories": [
-        "CVE-2026-150246"
-      ]}
-    ]
-  },
-  {
     "images": ["filtered-embedding", "scope-model"],
     "issue": 913,
     "owner": "ThreeMonth03",
@@ -99,7 +86,7 @@
     ]
   },
   {
-    "images": ["opensearch-base", "opensearch-search"],
+    "images": ["opensearch-search"],
     "issue": 913,
     "owner": "ThreeMonth03",
     "reviewed": "2026-12-23",
