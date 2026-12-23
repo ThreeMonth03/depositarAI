@@ -9,16 +9,16 @@ says otherwise. See [Development](development.md) for environment setup.
 
 | Layer | Rule and example | Enforcing check |
 | --- | --- | --- |
-| Python packages | Declare packages in the appropriate group in `dependencies/pyproject.toml`. Commit the resolved versions and artifact hashes in `dependencies/uv.lock`. The `docs` group declares MkDocs. | The `lint` job runs `uv lock --check --project dependencies --no-python-downloads` through `scripts/ci/source/lint.sh`. `scripts/ci/source/exception_lifecycle.py --dependency-versions` requires current reviews for Python version splits. |
-| JavaScript packages | Keep two scopes, `web/package-lock.json` and `scripts/ci/source/jscpd/package-lock.json`, with their adjacent `package.json` files. For example, `jscpd` belongs in the detector scope. | `scripts/ci/install/install-npm.sh` uses `npm ci`, which checks the manifest against its lock. `tests/ci/source/test_dependency_versions.py` checks Dependabot coverage. The dependency-version check reports npm version splits for review. |
-| Standalone tools | Put each tool's version, download URL, and checksum in `scripts/ci/install/tools.env`. For example, `install-tool.sh hadolint` reads the Hadolint URL and SHA-256 through `install-common.sh`. | `scripts/ci/source/tool_policy.py` checks for duplicate tool versions and checksums in its CI source scope and for Python package names owned by the dependency project. `scripts/ci/install/install-common.sh` verifies the downloaded bytes. |
-| Base images | Put each external pin in a literal `FROM` with a tag, digest, and a name ending in `-base`. Later stages can refer to that name. For example, the browser CI runner reads `node-base` from `deploy/docker/web-nginx/Dockerfile` via `src/depositarai/operations/dockerfile.py`. | `tests/deployment/images/test_dockerfile_policy.py` checks the declarations, repeated references outside Dockerfiles, and registered exceptions. |
-| OS packages | Keep OS package versions in the distro lists under `scripts/ci/install/os-packages/`. For example, the API and web images share the Bookworm security floors. | `scripts/ci/source/pin_policy.py` validates the lists and rejects version literals at install sites. The hosted `scan` job checks the built images with Trivy. |
-| GitHub Actions | Put the full commit SHA on each external `uses:` entry. For example, the handbook workflow pins `actions/checkout` and puts the release version in a comment. | `tests/ci/source/test_github_pins.py` checks that SHA-pinned uses of the same action agree. The `lint` job audits workflow and action YAML with Zizmor. |
+| Python packages | Declare packages in the appropriate group in `dependencies/pyproject.toml`. Commit the resolved versions and artifact hashes in `dependencies/uv.lock`. The `docs` group declares MkDocs. | The `lint` job runs `uv lock --check --project dependencies --no-python-downloads` through `scripts/ci/source/lint.sh`. `tests/ci/source/test_versions.py` checks that a package has one version. |
+| JavaScript packages | Keep two scopes, `web/package-lock.json` and `scripts/ci/source/jscpd/package-lock.json`, with their adjacent `package.json` files. For example, `jscpd` belongs in the detector scope. | `scripts/ci/install/install-npm.sh` uses `npm ci`, which checks the manifest against its lock. `tests/ci/source/test_versions.py` checks that Dependabot updates both scopes. |
+| Standalone tools | Put each tool's version, download URL, and checksum in `scripts/ci/install/tools.env`. For example, `install-tool.sh hadolint` reads the Hadolint URL and SHA-256 through `install-common.sh`. | `scripts/ci/install/install-common.sh` verifies the downloaded bytes. `tests/ci/source/test_versions.py` checks that no other CI file repeats a version or checksum. |
+| Base images | Put each external pin in a literal `FROM` with a tag, digest, and a name ending in `-base`. Later stages can refer to that name. For example, the browser CI runner reads `node-base` from `deploy/docker/web-nginx/Dockerfile` via `src/depositarai/operations/dockerfile.py`. | `tests/deployment/images/test_dockerfile_policy.py` checks each declaration and lists the few other files that repeat a pin. |
+| OS packages | Keep OS package versions in the distro lists under `scripts/ci/install/os-packages/`. For example, the API and web images share the Bookworm security floors. | `tests/ci/source/test_versions.py` checks the lists. The hook `versions-in-lists` rejects a version in an install command. The hosted `scan` job checks the built images with Trivy. |
+| GitHub Actions | Put the full commit SHA on each external `uses:` entry. For example, the handbook workflow pins `actions/checkout` and puts the release version in a comment. | Zizmor in the `lint` job rejects a version tag. `tests/ci/source/test_versions.py` checks that an action has the same SHA everywhere. |
 
 `scripts/ci/install/tools.env` also owns the standard Python and Node runtime versions.
 Hosted setup reads them with `scripts/ci/install/github-env.sh versions`.
-`scripts/ci/source/tool_policy.py` checks that literal Python, Node and uv base
+`tests/ci/source/test_versions.py` checks that the Python, Node and uv base
 tags match those versions. The reranker inherits Python 3.12 from its PyTorch
 base. The CI image uses Python 3.13 for checkout and handbook checks and its
 Ubuntu Python 3.12 for lint. The supported profile ranges are in
@@ -52,21 +52,17 @@ for scanning.
 
 `.github/dependabot.yml` schedules monthly grouped updates for Python
 (`/dependencies`, using uv), both npm scopes, GitHub Actions, and Docker.
-`tests/deployment/images/test_dockerfile_policy.py` checks that the Docker
-entry lists every tracked Dockerfile directory.
+`tests/ci/source/test_versions.py` checks that it lists every folder with pins.
 
 The Docker entry ignores version updates of `python`, `node`,
 `astral-sh/uv`, `ubuntu` and `nginx`, and major updates of
 `eclipse-temurin`. Dependabot cannot edit the files that own these versions,
-so its bumps would fail the checks below. Each ignore has a review in
-`scripts/ci/source/exception-registry.toml` that names the owning file, and
-`tests/ci/source/test_dependency_versions.py` checks that Dependabot leaves
-these copies alone. Move them by hand:
+so its bumps would fail the checks below. A comment next to each ignore gives
+the reason. Move these versions by hand:
 
 - **Python, Node or uv.** Update the `tools.env` pin and every affected
-  `FROM` in the same change. `scripts/ci/source/tool_policy.py` fails when a
-  Python, Node or uv base tag differs from `tools.env`. Digest refreshes of
-  the same tag stay automatic.
+  `FROM` in the same change. `test_versions.py` fails when they differ. Digest
+  refreshes of the same tag stay automatic.
 - **Ubuntu.** Review the Python download's Ubuntu target in `tools.env`
   together with the CI base and the apt snapshot.
 - **nginx.** Keep the tag and digest in the edge Compose files aligned with
@@ -76,8 +72,8 @@ these copies alone. Move them by hand:
 - **JDK.** Move it only between LTS releases.
 - **Chromium.** Dependabot updates `@playwright/test`, and each version of it
   runs one build of Chromium. The `private-website-browser` lane then fails
-  because that build is missing, and `test_dependency_versions.py` names the new
-  one. Update the Chromium pin in `tools.env` and the Playwright image in
+  because that build is missing, and `test_versions.py` names the new one.
+  Update the Chromium pin in `tools.env` and the Playwright image in
   `scripts/ci/web/test-search-web.sh` in the same PR.
 
 A new OpenSearch base image also needs a new
@@ -90,28 +86,24 @@ A new OpenSearch base image also needs a new
 | Python | Call `scripts/ci/install/install-python-profile.sh --profile NAME --python INTERPRETER --prefix PREFIX`. The CI image uses `--profile docs` for MkDocs. For the editable checkout itself, use `scripts/ci/install/install-checkout-tests.sh --editable` as shown in [Development](development.md#set-up-the-python-checkout). | `scripts/ci/install/install_python_profile.py` checks the interpreter range, exports the lock offline with the selected interpreter, installs with `--no-deps --require-hashes` and wheels by default, and verifies the installed versions. `tests/ci/install/test_install_python_profile.py` checks incompatible interpreters, altered hashes, and the handbook's locked build backend and jieba source build. |
 | npm | Run `bash scripts/ci/install/install-npm.sh web` or pass `scripts/ci/source/jscpd` for the detector. The installer accepts `--prefer-offline` to reuse downloads and disables package lifecycle scripts. | `tests/ci/runner/test_ci_scope.py` checks the install command and fixed flags. |
 | Standalone tools | Use `bash scripts/ci/install/install-tool.sh TOOL DIRECTORY`, for example `bash scripts/ci/install/install-tool.sh hadolint "$TOOLS_BIN"`, with a directory that the caller owns. uv, Compose, Gitleaks, Luacheck and the Docker engine have their own `install-*.sh`. All of them use the shared downloader, which verifies each file. | `tests/ci/install/test_install_common.py` exercises the shared helpers. `scripts/ci/install/install-common.sh` checks the artifact hash before installation. |
-| OS packages | Use `scripts/ci/install/install-os-packages.sh` with a distro list and a named profile. | `scripts/ci/source/install_policy.py` recognizes this installer as the owner of APT and APK install commands. |
+| OS packages | Use `scripts/ci/install/install-os-packages.sh` with a distro list and a named profile. | The hook `install-scripts` rejects a direct call of APT or APK. |
 
-`scripts/ci/source/tool_policy.py` runs `scripts/ci/source/install_policy.py` in the
-`lint` job. It rejects new direct install commands such as `pip install`,
-`npm ci`, `npm install`, `apt-get install`, and `apk add`, and direct
-downloads via `curl`, `wget`, or `gh release download`. It scans tracked
-shell, Makefiles, workflow commands, Python strings and argument lists,
-Dockerfile `RUN` instructions, Helm template actions, and shell examples in
-Markdown. The policy allows reviewed installers and probes with literal
-arguments and allowlisted options. A curl probe directs its transfer output
-to `/dev/null`. It may print headers with `--dump-header -` or use write-out
-for HTTP status, timing, and size fields. Wget requires a literal target,
-response discard or spider mode, and quiet mode or a log destination of
-`/dev/null`.
-Python argument lists must be passed directly to a call. The reviewed gateway
-and antibot probes bind their generated arguments to exact source regions.
-Standalone help and version commands are allowed.
+Four hooks in `.pre-commit-config.yaml` keep one way to install each tool. They
+find the usual forms, not every form:
 
-Operator JSON checks in Markdown shell examples use the restricted curl form
-below. It has literal time and size limits, an HTTPS URL and a CA file.
-Credentials go in a netrc file, or on standard input with
-`--netrc-file /dev/stdin`, and never on the command line. For a local
+- `install-scripts` rejects a direct install outside `scripts/ci/install/`, for
+  example with pip, npm or APT.
+- `piped-programs` rejects a download that goes straight into a shell.
+- `downloads` rejects other calls of `curl`, `wget` and `gh release download`.
+  A probe that writes the reply to `/dev/null` is fine. The few files that
+  download data and check it themselves are in the hook's list.
+- `versions-in-lists` rejects a version in an install command or a download URL.
+
+In a guide, a `curl` command that reads JSON has the form below. It has literal
+time and size limits, an HTTPS URL and a CA file. The hook `guide-requests`
+checks the most important options. Credentials go in a netrc file, or on
+standard input with `--netrc-file /dev/stdin`, and never on the command line.
+The hook `guide-secrets` rejects them there. For a local
 port-forward, add `--connect-to "$address"` after `--netrc-file`. For a JSON
 request body, add `--header 'Content-Type: application/json' --data-raw "$body"`
 before `--url`. End the pipeline with `jq -e`, a quoted filter and
@@ -126,12 +118,6 @@ curl --disable --fail --silent --show-error --max-time 10 --max-filesize 1048576
 The extractor verifies each JAR against its own lock. Shared tool-installer
 edits leave the extractor recipe identity unchanged.
 
-The `lint` job rejects every install or download command outside the shared
-installers, and every version literal outside its owner file. There is no list
-of exceptions. The document source download is not an install: the policy
-classifies it as a data fetch, matching its fixed curl arguments and the
-reviewed Python runner that validates the response and stores it in the
-document cache.
 The hosted handbook uses `scripts/ci/install/docs-env.sh` to install the locked
 `docs` profile.
 
@@ -193,16 +179,14 @@ Bake asks for access to its parent instead and the build stops.
 | Runtime user | Set a numeric non-root `USER` in the shipped stage or inherit it from an earlier stage. For example, the API ends with `USER 1000:1000`. | 在交付階段設定非 root 的數字 `USER`，或從先前階段繼承。例如 API 以 `USER 1000:1000` 結尾。 |
 | Labels | Keep the existing labels for the image's role. The API, web, web-nginx and reranker use `org.opencontainers.image.revision=$SOURCE_REVISION`. The CI image uses `org.opencontainers.image.source`. | 保留各映像角色現有的標籤。API、web、web-nginx 與 reranker 使用 `org.opencontainers.image.revision=$SOURCE_REVISION`。CI 映像使用 `org.opencontainers.image.source`。 |
 
-The local and hosted `lint` lane runs the Dockerfile guard on all tracked
-Dockerfiles under `deploy/docker/` and requires Dockerfiles to live there.
-The guard checks the frontend, bases, runtime user and heredoc length, and
-runs Hadolint with `.hadolint.yaml`. That configuration keeps the reviewed
-`DL3008` apt-version waiver. No other exceptions exist.
+The `lint` lane checks every tracked Dockerfile. Hooks in
+`.pre-commit-config.yaml` check the folder, the frontend, the runtime user and
+the length of heredocs. Hadolint checks the rest. Its configuration
+`.hadolint.yaml` keeps one reviewed exception, `DL3008` for apt versions.
 
-`lint` 在本機與 GitHub CI 執行 Dockerfile 檢查。所有受 Git 追蹤的 Dockerfile
-都須放在 `deploy/docker/` 下。檢查涵蓋 frontend、基底映像、執行使用者與
-heredoc 長度，並以 `.hadolint.yaml` 執行 Hadolint。該設定保留已審核的 apt
-版本豁免 `DL3008`，沒有其他例外。
+`lint` 會檢查所有受 Git 追蹤的 Dockerfile。`.pre-commit-config.yaml` 的 hook
+檢查檔案位置、frontend、執行使用者與 heredoc 長度，其餘由 Hadolint
+檢查。`.hadolint.yaml` 只保留一項已審核的例外，也就是 apt 版本的 `DL3008`。
 
 The conversation API, web, reranker and web-nginx images are sealed: their
 build context has only the files that CI expects. Each image's
@@ -296,10 +280,10 @@ Lua 5.4, Argparse, and LuaFileSystem packages beside the launcher.
 
 ### Lint coverage
 
-`tests/ci/source/test_lint_coverage.py` and `web/lint-gates.test.js` compare the
-tracked source files with the files that each linter checks. A new source file
-outside a linter's scope fails the shared lint job or `web-static`. A script
-needs the ending `.py`, `.sh` or `.bash`, because the linters skip other names.
+`web/lint-gates.test.js` compares the tracked website files with the files that
+ESLint and Prettier check. A script needs the ending `.py`, `.sh` or `.bash`,
+because the other linters look for these names. The hook `script-endings` checks
+that.
 
 ### Shell checks
 
@@ -324,14 +308,10 @@ Six optional checks of ShellCheck are on as well:
 
 Put a program longer than five lines in a file and call it from the
 entry point. For example, the `core-host` manifest job calls
-`scripts/ci/runner/run-pytest.sh`. `scripts/ci/source/programs_in_strings.py` runs in
-`embedded-programs`. It checks Python and shell snippets, shell heredocs,
-and composite-action steps at five lines, with a separate 15-line limit
-for workflow YAML. The manifest test still requires one line for shell
-check steps. Dockerfile `RUN` heredocs use the separate Dockerfile test.
-
-The check accepts no exceptions. `scripts/ci/source/programs-in-strings.md`
-describes what it detects.
+`scripts/ci/runner/run-pytest.sh`. The hook `programs-in-files` finds longer
+heredocs, workflow steps, and Python strings that hold a program. The hook
+`programs-in-commands` finds longer programs after `-c`. The manifest test still
+requires one line for shell check steps.
 
 ## Local and hosted CI
 
@@ -377,10 +357,9 @@ with the tools in the CI image, and reads the `env` of the hosted step from its
 workflow file. If a step uses a new `${{ ... }}` expression, a test fails until
 you add its local value to `scripts/ci/runner/ci_dev_containers.py`.
 
-The optional [pre-commit hooks](development.md#format-code) `ruff-check` and
-`ruff-format` in `.pre-commit-config.yaml` call `scripts/ci/source/python-lint.sh`,
-as the `lint` job does. They read only the changed Python files under
-`src/depositarai/`, `scripts/`, `tests/` and `deploy/`.
+The `lint` job runs the hooks in `.pre-commit-config.yaml` on every file. The
+optional [Git hook](development.md#format-code) runs the same hooks on the
+files of each commit.
 
 ### Python coverage collection
 
@@ -432,20 +411,14 @@ and lines omitted by coverage.py are outside this calculation. A PR with
 zero eligible lines passes. The PR summary and Cobertura artifact are
 available on coverage failures.
 
-When available CI fixtures cannot exercise the changed lines in a source file,
-record a temporary risk acceptance in the `python-coverage` reviews in
-`scripts/ci/source/exception-registry.toml`. Use a key of the form
-`"<PR number> <source path>"` and record the exact `blob` from
-`git hash-object <source path>`, the `owner`, `reason`, `reviewed` date, and
-`expires` date. The review can last up to 30 days.
-The gate still checks the remaining eligible lines and the summary states
-which files were excepted. Remove the entry once the coverage gap is resolved.
+There are no exceptions. If a test can't reach a line, move the logic to a
+place where it can.
 
 `make ci-dev` measures the unit, offline integration, contract, and
 offline runtime lanes alongside CPU-only checkout coverage. Its
 `python-coverage` receipt lane combines the five shards and runs the shared
-80% gate against the merge base with `origin/main`. Set `COVERAGE_PR` to the
-PR number when using a reviewed exception. The lane log records the percentage.
+80% gate against the merge base with `origin/main`. The lane log records the
+percentage.
 
 ### Python lint rules
 
@@ -453,35 +426,51 @@ PR number when using a reviewed exception. The lane log records the percentage.
 the pre-commit hooks all use it, and its rules apply to every tracked Python
 file. The comments at the top of its rule list say why some related rules are
 off. Tests have one exception for three rules that don't suit test doubles and
-scenarios. Every other exception names one file or one line. The reason for
-each exception is in `scripts/ci/source/exception-registry.toml`. To add a rule, fix
-what it finds in the whole tree in the same pull request.
+scenarios. Every other exception names one file or one line. To add a rule, fix what it finds in the whole tree in
+the same pull request.
 
 ### Python size checks
 
-The `lint` lane runs these checks. Use `make ci-dev LANES=lint` to run them
-locally. They compare your branch with the point where it left `origin/main`
-locally, with the PR base SHA for a pull request, and with the previous tip for
-a push to `main`. To reproduce a specific comparison, set `CI_DEV_BASE` to its
-commit.
+The `lint` lane limits the size of Python code:
 
-- Complexipy limits cognitive complexity to 15 per Python function.
-  Extract an independent decision into a helper or use guard clauses to
-  reduce nesting.
-- Production Python modules under `src/depositarai/`, `scripts/` and `deploy/`
-  have a 1,000-line ceiling. Move an independent responsibility to a
-  separate module when a file exceeds its ceiling.
-- New or expanded signatures have at most seven parameters
-  using Ruff's parameter-counting rules. Group related inputs or split
-  the operation.
+- Complexipy limits the cognitive complexity of a function to 15. Move an
+  independent decision into a helper or use guard clauses to reduce nesting.
+- A module outside `tests/` has at most 1,000 lines. Move an independent
+  responsibility to its own module.
+- Ruff allows seven parameters (`PLR0913`). Group related inputs or split the
+  function. A `noqa` doesn't help here. `ruff.toml` lists the files with older
+  functions above the limit. In these files, a function can have 13 parameters,
+  as many as the longest one today. Remove a file from the list when you have
+  split its last long function.
 
-The cognitive-complexity, module-length and signature checks compare the files
-that changed since the merge base, following Git renames. A function or module
-over its limit may keep or reduce its size. It fails if it grows, even when
-another one shrinks, and a new or renamed function over the limit fails. A
-missing merge base also fails. A clean checkout of `main` compared with itself
-has no changes to judge, so the checks print the number of files compared and
-pass.
+Some older functions and modules are above the first two limits. They may stay
+or get smaller, but the check fails when they grow. It compares your branch with
+the point where it left `origin/main`, and follows renames.
+
+### Exceptions
+
+Every exception needs a reason that a reader can find beside it. No tool may
+have a list of its own that nobody knows. The hooks at the end of
+`.pre-commit-config.yaml` and `tests/ci/source/test_exceptions.py` check this:
+
+- **Ruff, ESLint, ShellCheck.** Name the exact rule and write the reason in a
+  comment above or below. Ruff and ESLint fail when an exception is no longer
+  needed. Other inline exceptions, such as `type: ignore` or
+  `pragma: no cover`, are not allowed.
+- **zizmor and a held-back update in Dependabot.** Write the reason and
+  `Review by YYYY-MM-DD` in the line above, at most 30 days ahead. From that day
+  on, a test fails and lists every exception that needs a review. Then look
+  again, and remove the exception, or write a new date and a new reason. A few
+  updates stay behind for good, such as Python in the Dockerfiles. The test
+  lists their names, and they need only a reason.
+- **Security findings.** `scripts/ci/images/container-allowlist.json`,
+  `chart-config-allowlist.json` and `python-lock-allowlist.json` in the same
+  folder, and `scripts/ci/source/python-audit-allowlist.json` hold them. Each
+  entry names exact versions, an `owner`, the `reviewed` date, a `reason` and an
+  `expires` date within 30 days of the review. To renew an entry, review it
+  again and write a new reason. An entry that matches nothing fails, too.
+- **Old ESLint findings.** `web/eslint-suppressions.json` only gets shorter. An
+  entry can't move to another file, unless Git sees that the file was renamed.
 
 ## Adding something new
 
@@ -502,7 +491,9 @@ pass.
   recipe, `deploy/docker/bake.json` and the scan inventory if the image is
   shipped. Run `inventory` and the affected recipe tests. Check the
   corresponding hosted build and scan when the PR runs.
-- **CI check.** Put the program in a file and add an ID to
+- **CI check.** Use a setting of an existing tool, such as a Ruff rule or a
+  `pygrep` hook in `.pre-commit-config.yaml`. A new program needs two real
+  defects that it would have stopped. Name them in the PR. Then add an ID to
   `scripts/ci/jobs.toml`. Set scope, inputs, and any hosted dependency.
   Call the ID once per workflow check step and run the manifest test and
   the affected job.

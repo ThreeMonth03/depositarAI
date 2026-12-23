@@ -132,14 +132,13 @@ Each check is called a lane. These are the ones you will use most.
 
 | Lane | What it checks |
 | --- | --- |
-| `lint` | Python, shell, Dockerfile, YAML, Lua and workflow lint, import rules, size limits, and links in all Markdown files |
+| `lint` | Python, shell, Dockerfile, YAML, Lua and workflow lint, import rules, size limits, links in all Markdown files, and the hooks in `.pre-commit-config.yaml` |
 | `python-types` | Python types |
 | `web-static` | Website format, lint, types and build |
 | `private-website-browser` | Browser specs of the website, when your changes can affect it |
 | `docs` | Handbook build, navigation and links |
 | `public-diff` | Private addresses and email addresses in the lines you added |
 | `duplication` | Copied code in the lines you added. It also lists similar functions |
-| `embedded-programs` | Long programs inside strings, YAML and heredocs |
 | `core-host` | Python tests of the product, except the search API |
 | `core-host-api` | Python tests of the search API |
 | `core-host-contracts` | Python tests of the CI scripts |
@@ -293,18 +292,21 @@ Two more commands use the
 - `bash scripts/ci/source/regenerate-lint.sh` applies the safe Ruff, ESLint and
   Prettier fixes to the whole tree. Start it from a clean commit, with the web
   packages installed.
-- `pre-commit install` adds an optional Git hook. It runs Ruff on the Python
-  files in each commit. It finds simple mistakes early and does not replace
-  the `lint` lane.
+- `pre-commit install` adds an optional Git hook. It runs Ruff and the pattern
+  checks in `.pre-commit-config.yaml` on the files in each commit. It finds
+  simple mistakes early and does not replace the `lint` lane.
 
 The `python-types` lane checks `src/depositarai/`, `scripts/` and `deploy/` with
 Basedpyright. Any error fails, and so does a stored baseline, because it would
 hide errors. Tests aren't checked, because nearly all of their findings come from
 test doubles.
 
-The `duplication` lane fails when your branch adds copied code. For what it
-scans, see the
-[copy-paste guide](https://github.com/ThreeMonth03/depositarAI/blob/main/scripts/ci/source/jscpd/README.md).
+The `duplication` lane fails when your branch adds copied code: at least 8 lines
+and 50 tokens, or 16 lines and 100 tokens in tests.
+`scripts/ci/source/duplication.sh` names the folders, and `source.json` and
+`tests.json` in `scripts/ci/source/jscpd/` say which files count. If you edit
+the start or the end of an old copy, the lane counts it as a new one. Then share
+the code instead.
 
 If the lane finds no copied code, it lists functions that resemble a Python
 function that you added or changed. The list is in `duplication.log`, and on
@@ -467,7 +469,7 @@ trigger CI. A newer run cancels an in-progress run for the same ref.
 | `container-images.yml` | Ready PRs, `main`, every six hours | Builds and scans the images, and publishes them from `main` |
 | `contribution.yml` | Ready PRs | Checks the PR description |
 | `main-push.yml` | `main` | Publishes the CI image and saves its environment |
-| `issue-reports.yml` | After a failure on `main`, every Monday, and by hand on `main` | Updates the Issues about failing checks and expiring exceptions |
+| `issue-reports.yml` | After each run on `main` | Updates the Issue about failing checks |
 | `old-images.yml` | Every Monday, and by hand on `main` | Lists or deletes [image versions that nobody needs](operations/release.md#old-images-in-the-registry) |
 
 The other two files, `ci-image.yml` and `verify-main-tree.yml`, are steps that
@@ -475,12 +477,9 @@ these workflows share.
 
 On ready PRs, `scripts/ci/runner/changed-scope.py`
 can skip the website tests when the entire diff is limited to
-documentation under `docs/`, `README.md`, or content edits to these tests.
-
-- `tests/ci/source/test_python_lint_gate.py`
-- `tests/deployment/test_product_module_boundaries.py`
-
-The lint and core host gates cover these tests.
+documentation under `docs/`, `README.md`, or content edits to
+`tests/deployment/test_product_module_boundaries.py`. The core host gate covers
+that test.
 Before adding a path, check that the website runner, Dockerfiles, and
 production code do not reference it. Use the exact path. The required
 `private-website` check still reports a result when the website tests are
@@ -650,8 +649,8 @@ updates to Transformers, Tokenizers and Hugging Face Hub together.
 
 Use the shared npm installer for both Node lock scopes, and
 `scripts/ci/install/install-common.sh` for verified standalone tool downloads.
-The `lint` lane checks for direct install and download commands in tracked
-source and shell examples, and accepts none outside the shared installers.
+The `lint` lane rejects direct install and download commands outside the shared
+installers.
 
 Run the Python vulnerability gate locally with Python 3.13 on Linux x86-64:
 
