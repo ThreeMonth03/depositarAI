@@ -68,7 +68,7 @@ class TurnPlan(StrictModel):
     """
 
     action: SearchAction
-    topic: str | None = Field(max_length=512)
+    topic: str | None
     browse: bool = Field(default=False, exclude_if=lambda value: not value)
     time_op: Literal["keep", "set", "clear", "lunar"]
     time: Interval | None

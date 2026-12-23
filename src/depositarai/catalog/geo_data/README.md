@@ -90,8 +90,9 @@ The Taiwan layer uses the pinned township data above, merged into county and
 city boundaries. Simplified layers are for browsing. Search uses WGS84
 geometry in the index and the pinned township codes.
 
-Rebuild both website basemap artifacts offline with Python 3.13 and
-Shapely 2.1.2.
+Rebuild the basemap offline with Python 3.13 and Shapely 2.1.2. The page
+gets the area names from `web/src/generated/`, which CI compares with these
+tables.
 
 ```sh
 PYTHONPATH=src python -m scripts.data.build_search_basemap ne_110m_admin_0_countries.geojson

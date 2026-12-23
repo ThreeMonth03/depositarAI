@@ -8,6 +8,7 @@ from pydantic import Field
 
 from depositarai.api.conversation.wire_types import DatasetId
 from depositarai.api.shared.schemas import StrictModel
+from depositarai.catalog.query import MAX_QUERY_CHARS
 
 
 class PreviousResults(StrictModel):
@@ -18,10 +19,14 @@ class PreviousResults(StrictModel):
         default=None, exclude_if=lambda value: value is None
     )
     record_question: str | None = Field(
-        default=None, max_length=512, exclude_if=lambda value: value is None
+        default=None,
+        max_length=MAX_QUERY_CHARS,
+        exclude_if=lambda value: value is None,
     )
     message: str | None = Field(
-        default=None, max_length=512, exclude_if=lambda value: value is None
+        default=None,
+        max_length=MAX_QUERY_CHARS,
+        exclude_if=lambda value: value is None,
     )
 
 

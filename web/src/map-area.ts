@@ -1,4 +1,4 @@
-import areaData from "./assets/map-areas.json" with { type: "json" };
+import areaData from "./generated/map-areas.json" with { type: "json" };
 import { getMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 import { regionLabel } from "./search/notices";

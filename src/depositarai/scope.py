@@ -11,6 +11,7 @@ import urllib.parse
 from collections.abc import Mapping, Sequence
 from typing import Any, Callable, NotRequired, Optional, TypedDict, Union
 
+from depositarai.catalog.query import MAX_QUERY_BYTES, MAX_QUERY_CHARS
 from depositarai.model_policy import (
     MAX_REQUEST_BYTES,
     OLLAMA_BASE_URL,
@@ -27,12 +28,6 @@ from depositarai.transport.http import (
     HTTPTransport,
     UrllibTransport,
 )
-
-MAX_QUERY_CHARACTERS = 512
-
-
-MAX_QUERY_UTF8_BYTES = 2_048
-
 
 MAX_PROMPT_UTF8_BYTES = 64 * 1024
 
@@ -261,7 +256,7 @@ def _validate_response_headers(response: HTTPResponse) -> None:
 def _validate_query(value: Any) -> str:
     if type(value) is not str:
         raise OllamaInputError("query must be text")
-    if len(value) > MAX_QUERY_CHARACTERS:
+    if len(value) > MAX_QUERY_CHARS:
         raise OllamaInputError("query exceeds its size cap")
     normalized = unicodedata.normalize("NFKC", value)
     if not normalized.strip():
@@ -275,10 +270,7 @@ def _validate_query(value: Any) -> str:
         encoded = normalized.encode("utf-8", "strict")
     except UnicodeError:
         raise OllamaInputError("query is not valid Unicode") from None
-    if (
-        len(normalized) > MAX_QUERY_CHARACTERS
-        or len(encoded) > MAX_QUERY_UTF8_BYTES
-    ):
+    if len(normalized) > MAX_QUERY_CHARS or len(encoded) > MAX_QUERY_BYTES:
         raise OllamaInputError("query exceeds its size cap")
     return normalized
 

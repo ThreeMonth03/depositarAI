@@ -38,6 +38,7 @@ import {
   retryWhileBusy,
   sendTurn,
 } from "../api/turn";
+import limits from "../generated/limits";
 import type { LocalizedText } from "../locale";
 import { getLocale, localize } from "../locale";
 import { isMapArea } from "../map-area";
@@ -56,7 +57,7 @@ import {
 
 export const DEFAULT_RESULT_LIMIT = 10;
 const EXPANDED_RESULT_LIMIT = 20;
-export const MAX_QUERY_LENGTH = 512;
+export const MAX_QUERY_LENGTH = limits.queryLength;
 
 export function queryTooLong(text: string): boolean {
   // Match the BFF's code point limits before and after NFKC and space folding.

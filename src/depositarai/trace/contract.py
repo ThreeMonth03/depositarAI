@@ -26,6 +26,7 @@ from depositarai.api.shared.stage_contract import (
     TurnStages,
 )
 from depositarai.catalog.policy import InferredLanguage
+from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.reranker.contract import (
     ReplayCoverageError,
     check_replay_query_consent,
@@ -126,7 +127,7 @@ class Consent(StrictModel):
 
 
 class TraceInput(StrictModel):
-    query: str = Field(min_length=1, max_length=512)
+    query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
     top_k: int = Field(ge=1, le=20)
 
 

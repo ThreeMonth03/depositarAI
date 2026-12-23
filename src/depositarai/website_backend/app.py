@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from django.http import JsonResponse
 from django.urls import path
-from pydantic import Field, TypeAdapter, ValidationError, field_validator
+from pydantic import AfterValidator, Field, TypeAdapter, ValidationError
 from rest_framework.exceptions import MethodNotAllowed
 from rest_framework.response import Response
 
@@ -99,13 +99,8 @@ class TurnSettings(StrictModel):
 
 class UserTurn(TurnSettings):
     map_area: MapArea | None = None
-    query: str = Field(min_length=1, max_length=512)
+    query: Annotated[str, AfterValidator(checked_query)]
     search_anyway: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-
-    @field_validator("query")
-    @classmethod
-    def valid_query(cls, value):
-        return checked_query(value)
 
 
 class RemoveById(StrictModel):
