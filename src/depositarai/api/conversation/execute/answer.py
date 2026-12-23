@@ -84,6 +84,9 @@ async def _ordered(turn, reply):
             search, reply, turn.retrieval.preferred_area_matches
         )
         notices.extend(missing)
+    if followup and MESSAGES["search_unchanged"] in notices:
+        # The other notice already explains the message.
+        notices.remove(MESSAGES["search_unchanged"])
     search = catalog_answers.order_as_shown(search, turn.shown_ids)
     visible = _comparison_visible_count(query, search) if query else None
     return reply.model_copy(

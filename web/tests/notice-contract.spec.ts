@@ -16,6 +16,8 @@ const copy = {
   missing_topic: "What kind of dataset are you looking for?",
   conditions_omitted: "Not applied: CSV",
   place_exclusion_unapplied: "Not applied: exclude Taipei",
+  searched_as_text:
+    "“1999”, “Japan” were only searched as text, not used as filters.",
   range_corrected: "Changed the date range to 2020–2024.",
   calendar_converted: "Converted “109” to the Gregorian date 2020.",
   ambiguous_place: "Choose an area from the location menu.",
@@ -26,6 +28,7 @@ const copy = {
   no_preferred_area_match:
     "No result has confirmed coverage of the preferred area.",
   recency_order: "Within each relevance group, results are ordered",
+  search_unchanged: "This message didn’t change the search:",
   value_not_answered: "Relevant datasets may contain the values you need.",
   lunar_time_unapplied: "The lunar date filter wasn’t applied.",
   direct_value_unavailable: "I can’t answer or compare the values directly.",
@@ -142,29 +145,30 @@ test("the English turn renders every notice label in English", async ({
   baseURL,
   browser,
 }) => {
-  for (const [query, label] of [
-    ["Find coastal erosion in northern Canada", "Canada"],
-    ["Find noise measurements in CSV, but not 2020.", "exclude 2020"],
-  ]) {
+  for (const [query, place, label] of [
+    [
+      "Find coastal erosion in northern Canada",
+      ".result-notices .turn-notice",
+      "“Canada” was only searched as text, not used as a filter.",
+    ],
+    [
+      "Find noise measurements in CSV, but not 2020.",
+      ".condition-caption",
+      "exclude 2020",
+    ],
+  ] as const) {
     const page = await browser.newPage({ baseURL });
     try {
       await page.goto("/?lang=en");
       const response = await submit(page, query);
       expect(response.ok()).toBe(true);
-      const about = page
-        .getByText("About these results", { exact: true })
-        .last();
-      await about.click();
+      await expect(page.locator(place).last()).toContainText(label);
       const notices = page.locator(
-        ".condition-caption, .result-details .calendar-note",
+        ".result-notices .turn-notice, .condition-caption, .calendar-note",
       );
-      expect(await notices.count()).toBeGreaterThan(0);
       // Neither turn contains CJK user values or place names.
       for (const text of await notices.allTextContents())
         expect(text).not.toMatch(EAST_ASIAN);
-      await expect(page.locator(".condition-caption").last()).toContainText(
-        label,
-      );
     } finally {
       await page.close();
     }
@@ -206,8 +210,8 @@ test("a recovered refusal follows the UI locale", async ({ page }) => {
 
 test("Western Taiwan is rendered in the page language", async ({ page }) => {
   for (const [locale, query, text] of [
-    ["zh-TW", "Find kite launch counts in Western Taiwan", "未套用：西部"],
-    ["en", "找台湾西部的纸鸢放飞次数", "Not applied: Western Taiwan"],
+    ["zh-TW", "Find kite launch counts in Western Taiwan", "「西部」只當成"],
+    ["en", "找台湾西部的纸鸢放飞次数", "“Western Taiwan” was only searched"],
   ]) {
     await page.goto(`/?lang=${locale}`);
     const response = await submit(page, query);
@@ -216,11 +220,13 @@ test("Western Taiwan is rendered in the page language", async ({ page }) => {
     if (!isPublicTurnReply(reply)) throw new Error("Invalid public reply");
     expect(reply.result.notices).toContainEqual(
       expect.objectContaining({
-        code: "conditions_omitted",
+        code: "searched_as_text",
         params: { labels: [{ kind: "category", value: "region 西部" }] },
       }),
     );
-    await expect(page.locator(".condition-caption").last()).toHaveText(text);
+    await expect(
+      page.locator(".result-notices .turn-notice").last(),
+    ).toContainText(text);
   }
 });
 
@@ -228,8 +234,8 @@ test("an unsupported intercardinal region follows the page language", async ({
   page,
 }) => {
   for (const [locale, text] of [
-    ["zh-TW", "未套用：東北部"],
-    ["en", "Not applied: Northeastern Taiwan"],
+    ["zh-TW", "「東北部」只當成"],
+    ["en", "“Northeastern Taiwan” was only searched"],
   ]) {
     await page.goto(`/?lang=${locale}`);
     const response = await submit(
@@ -237,7 +243,9 @@ test("an unsupported intercardinal region follows the page language", async ({
       "Find kite launch counts in Northeastern Taiwan",
     );
     expect(response.ok()).toBe(true);
-    await expect(page.locator(".condition-caption").last()).toHaveText(text);
+    await expect(
+      page.locator(".result-notices .turn-notice").last(),
+    ).toContainText(text);
   }
 });
 

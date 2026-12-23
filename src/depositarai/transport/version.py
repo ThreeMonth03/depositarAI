@@ -43,6 +43,8 @@ CHANGES = (
     "says whether the refused message was judged.",
     "An edit can carry the datasets of the previous results, so that their "
     "cards stay in place.",
+    "A notice names the words that a turn only searched for as text. Another "
+    "says that a message left the search as it was.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 

@@ -63,6 +63,7 @@ from tests.support.dataset_fixtures import (
     formats,
     ranked_with_digests,
     report,
+    searched_as_text,
 )
 from tests.support.growth import cost_ratio
 
@@ -291,7 +292,7 @@ class ColleagueSearchTests(unittest.TestCase):
                 "雨量站",
                 "半徑 4 公里內",
             ),
-            ("查基隆附近的潮位站", "潮位站", "基隆"),
+            ("查基隆附近的潮位站", "潮位站", ""),
             (
                 "Find tides around Orchid Island",
                 "tides",
@@ -306,6 +307,7 @@ class ColleagueSearchTests(unittest.TestCase):
                 reply = self.turn(query)
                 self.assertEqual("ok", reply["status"])
                 named = [f"未套用的條件：{omitted}。"] if omitted else []
+                named += [searched_as_text("基隆")] if "基隆" in query else []
                 self.assertEqual(named, reply["notices"])
 
     def test_direct_value_returns_datasets_and_keeps_the_year(self):
@@ -1252,6 +1254,7 @@ class ColleagueSearchTests(unittest.TestCase):
             "找《最新消息》這份典藏資料",
         ):
             with self.subTest(query=query):
+                self.backend.plan = {**PLAN, "topic": query}
                 reply = self.turn(query, state={"topic": "氣候"})
                 self.assertEqual("ok", reply["status"])
                 self.assertEqual([], reply["notices"])
@@ -1272,7 +1275,7 @@ class ColleagueSearchTests(unittest.TestCase):
                 reply = self.turn(query)
                 self.assertEqual("ok", reply["status"])
                 self.assertEqual(
-                    ["未套用的條件：台北市、宜蘭縣。"],
+                    [searched_as_text("台北市", "宜蘭縣")],
                     reply["notices"],
                 )
                 self.assertNotIn("followup_notice", reply)

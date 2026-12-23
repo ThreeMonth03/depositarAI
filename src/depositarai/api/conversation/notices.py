@@ -154,6 +154,19 @@ def excluded_places_notice(names):
     )
 
 
+def searched_as_text_notice(words):
+    """Name the words that the search looks for but does not filter by."""
+    if not words:
+        return ""
+    words = list(dict.fromkeys(words))
+    return coded(
+        "searched_as_text",
+        "、".join(f"「{word}」" for word in words)
+        + "只當成搜尋文字，沒有當成篩選條件。要用來篩選，請用條件列。",
+        labels=list(omission_labels(words)),
+    )
+
+
 def ambiguous_place_notice(name, codes):
     """List the areas that share a name, because the user can pick one."""
     options = list(dict.fromkeys(map(spatial.area_name, codes)))

@@ -28,6 +28,7 @@ from .changes import conditions
 from .commit import (
     CommittedTurn,
     executed_plan,
+    pack_notices,
     record_commit,
     turn_notices,
 )
@@ -543,8 +544,7 @@ class ConversationEngine:
                 mention.field
                 if mention.field not in {"all", "other"}
                 else "unsupported"
-                for mention, place in zip(mentions, applied.placed.values())
-                if place in {"notice", "text"}
+                for mention in applied.named
             ]
             record_planning(
                 "Check",
@@ -559,7 +559,7 @@ class ConversationEngine:
         return CommittedTurn(
             plan,
             applied.state,
-            turn_notices(request.query, state, mentions, applied),
+            turn_notices(request.query, previous, mentions, applied),
             omitted,
             latest_first="order" in applied.placed.values(),
             translate=translate,
@@ -585,7 +585,7 @@ def _missing_topic(turn, applied: Applied):
         "clarification_required",
         MESSAGES["missing_topic"],
         reason="missing_topic",
-        notices=list(applied.notices),
+        notices=pack_notices(applied.notices),
     )
 
 

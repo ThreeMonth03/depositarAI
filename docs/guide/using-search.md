@@ -214,9 +214,10 @@ Counts on screen describe the displayed results.
 
 Taiwanese city, county, township, and district names can affect ranking.
 Taiwanese regions, nearby places, and coordinate-based radii can set an area.
-If the site cannot resolve a place, it searches for the place name as text and
-reports the unapplied area condition. For places outside Taiwan, search by
-name or draw an area on the map.
+If the site has no area for a place, it searches for the place name as text
+and says so above the results. For places outside Taiwan, search by name or
+draw an area on the map. A year or a format in a name, as in "the 1999 harbor
+survey", is also only searched as text. To filter by it, use the condition bar.
 
 A location exclusion such as "exclude Taipei City" appears under **Not
 applied**. The site searches the rest of the topic without the excluded
@@ -319,6 +320,7 @@ results in place.
 | **Verifying your browser…** | Verification starts in the same tab if there is no conversation. If it finishes and the access check passes within two minutes, the site submits the saved query once. On timeout or failure, it restores the query to the input box. |
 | Browser verification is needed again | The existing conversation, results, and omitted conditions remain visible. Choose **Verify again** to leave the page, then start a new search after verification. |
 | Browser verification failed | Enable cookies and JavaScript, then choose **Verify again**. If the site cannot save the draft, you can cancel. |
+| The message didn't change the search | The site kept the topic and the filters. Choose **New search** to look for something else, or rephrase the change. |
 | Search expired, fell out of sync, or lost its connection | Choose **New search** and enter your conditions again. |
 
 Search state lasts up to 30 minutes with a limit of 20 turns. Reloading the

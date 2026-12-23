@@ -17,6 +17,7 @@ from tests.support.dataset_fixtures import (
     IDS,
     PLAN,
     REFUSAL_CALLS,
+    searched_as_text,
 )
 from tests.support.dataset_fixtures import formats as format_state
 
@@ -161,7 +162,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 "臺南 地下水位",
                 {},
                 [
-                    "未套用的條件：臺南。",
+                    searched_as_text("臺南"),
                     "未套用的條件：偏好測站經緯度。"
                     + MESSAGES["preference_unapplied"],
                 ],
@@ -212,7 +213,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 ("想找北部（日本）的降雨", "日本北部降雨", "日本"),
                 ("找北部的日本降雨", "日本北部降雨", "日本"),
                 ("找北部的德國降雨資料", "德國北部降雨", "德國"),
-                ("找花蓮北部的雨量", "花蓮北部雨量", "花蓮、北部"),
+                ("找花蓮北部的雨量", "花蓮北部雨量", "花蓮 北部"),
                 ("查東京附近的河川水文", "東京河川水文", "東京"),
             ):
                 with self.subTest(query=query):
@@ -222,7 +223,8 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     self.assertEqual("ok", value["status"])
                     self.assertNotIn("place", value["state"])
                     self.assertEqual(
-                        [f"未套用的條件：{label}。"], value["notices"]
+                        [searched_as_text(*label.split())],
+                        value["notices"],
                     )
                     call = next(
                         p
@@ -434,34 +436,39 @@ class ConversationHTTPTests(ConversationHTTPCase):
         )
 
     def test_distance_wording_gets_a_notice_without_coverage_data(self):
-        for query, topic, omitted in (
-            ("尋找苗栗附近的蒸發量", "苗栗 蒸發量", "苗栗"),
-            ("嘉義鄰近的日照觀測", "嘉義 日照觀測", "嘉義"),
+        for query, topic, place, omitted in (
+            ("尋找苗栗附近的蒸發量", "苗栗 蒸發量", "苗栗", ""),
+            ("嘉義鄰近的日照觀測", "嘉義 日照觀測", "嘉義", ""),
             (
                 "新竹半徑 2.5 公里內的風速",
                 "新竹 風速",
-                "新竹、半徑 2.5 公里內",
+                "新竹",
+                "半徑 2.5 公里內",
             ),
             (
                 "彰化方圓三公里的淹水紀錄",
                 "彰化 淹水紀錄",
-                "彰化、方圓三公里",
+                "彰化",
+                "方圓三公里",
             ),
-            ("雲林十公里以內的濕度", "雲林 濕度", "雲林、十公里以內"),
-            ("Keelung nearby wave data", "Keelung wave", "Keelung"),
+            ("雲林十公里以內的濕度", "雲林 濕度", "雲林", "十公里以內"),
+            ("Keelung nearby wave data", "Keelung wave", "Keelung", ""),
             (
                 "tide gauges within 3.5 km of Penghu",
                 "Penghu tide gauges",
-                "within 3.5 km of、Penghu",
+                "Penghu",
+                "within 3.5 km of",
             ),
             (
                 "座標 (23.56, 120.81) 半徑 4 公里的潮位資料",
                 "潮位",
+                "",
                 "座標 (23.56, 120.81) 半徑 4 公里",
             ),
             (
                 "salinity within 2 km of lat 23.62, lon 119.53",
                 "salinity",
+                "",
                 "within 2 km of、lat 23.62、lon 119.53",
             ),
         ):
@@ -471,9 +478,9 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 value = self.send(query=query).json()
                 self.assertEqual("ok", value["status"])
                 self.assertTrue(value["search"]["cards"])
-                self.assertEqual(
-                    [f"未套用的條件：{omitted}。"], value["notices"]
-                )
+                named = [searched_as_text(place)] if place else []
+                named += [f"未套用的條件：{omitted}。"] if omitted else []
+                self.assertEqual(named, value["notices"])
                 calls = {op: p for op, p, _ in self.backend.calls}
                 self.assertEqual(topic, calls["retrieve"]["query"])
                 self.assertEqual({}, calls["retrieve"]["conditions"])
@@ -517,7 +524,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             first["search"]["applied_conditions"],
             second["search"]["applied_conditions"],
         )
-        self.assertEqual(["未套用的條件：基隆。"], second["notices"])
+        self.assertEqual([searched_as_text("基隆")], second["notices"])
 
     def test_distance_keeps_place_exclusion_date_and_format_handling(self):
         self.backend.plan = {**PLAN, "topic": "彰化 淹水圖 桃園"}
@@ -537,7 +544,8 @@ class ConversationHTTPTests(ConversationHTTPCase):
             retrieval["conditions"],
         )
         self.assertEqual(
-            ["未套用的條件：彰化。", excluded_place("桃園")], value["notices"]
+            [searched_as_text("彰化"), excluded_place("桃園")],
+            value["notices"],
         )
 
     def test_distance_does_not_override_scope_or_planner_safety(self):

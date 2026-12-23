@@ -3138,8 +3138,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			},
 			"message": {
 				"anyOf": [
-					{ "$ref": "#/$defs/Coded_Literal__off_topic____distress____unsafe____missing_topic____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded____version_unconfirmed____degraded____plan_unavailable___NoticeRecord_" },
-					{ "$ref": "#/$defs/Coded_Literal__conditions_omitted____place_exclusion_unapplied___Labels_" },
+					{ "$ref": "#/$defs/Coded_Literal__off_topic____distress____unsafe____missing_topic____search_unchanged____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded____version_unconfirmed____degraded____plan_unavailable___NoticeRecord_" },
+					{ "$ref": "#/$defs/Coded_Literal__conditions_omitted____place_exclusion_unapplied____searched_as_text___Labels_" },
 					{ "$ref": "#/$defs/Coded_Literal__range_corrected___Bounds_" },
 					{ "$ref": "#/$defs/Coded_Literal__calendar_converted___Conversion_" },
 					{ "$ref": "#/$defs/Coded_Literal__ambiguous_place___PlaceChoice_" },
@@ -3154,8 +3154,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			"timing_ms": { "$ref": "#/$defs/PublicTiming" },
 			"notices": {
 				"items": { "anyOf": [
-					{ "$ref": "#/$defs/Coded_Literal__off_topic____distress____unsafe____missing_topic____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded____version_unconfirmed____degraded____plan_unavailable___NoticeRecord_" },
-					{ "$ref": "#/$defs/Coded_Literal__conditions_omitted____place_exclusion_unapplied___Labels_" },
+					{ "$ref": "#/$defs/Coded_Literal__off_topic____distress____unsafe____missing_topic____search_unchanged____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded____version_unconfirmed____degraded____plan_unavailable___NoticeRecord_" },
+					{ "$ref": "#/$defs/Coded_Literal__conditions_omitted____place_exclusion_unapplied____searched_as_text___Labels_" },
 					{ "$ref": "#/$defs/Coded_Literal__range_corrected___Bounds_" },
 					{ "$ref": "#/$defs/Coded_Literal__calendar_converted___Conversion_" },
 					{ "$ref": "#/$defs/Coded_Literal__ambiguous_place___PlaceChoice_" },
@@ -3167,8 +3167,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			},
 			"followup_notice": {
 				"anyOf": [
-					{ "$ref": "#/$defs/Coded_Literal__off_topic____distress____unsafe____missing_topic____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded____version_unconfirmed____degraded____plan_unavailable___NoticeRecord_" },
-					{ "$ref": "#/$defs/Coded_Literal__conditions_omitted____place_exclusion_unapplied___Labels_" },
+					{ "$ref": "#/$defs/Coded_Literal__off_topic____distress____unsafe____missing_topic____search_unchanged____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded____version_unconfirmed____degraded____plan_unavailable___NoticeRecord_" },
+					{ "$ref": "#/$defs/Coded_Literal__conditions_omitted____place_exclusion_unapplied____searched_as_text___Labels_" },
 					{ "$ref": "#/$defs/Coded_Literal__range_corrected___Bounds_" },
 					{ "$ref": "#/$defs/Coded_Literal__calendar_converted___Conversion_" },
 					{ "$ref": "#/$defs/Coded_Literal__ambiguous_place___PlaceChoice_" },
@@ -3215,6 +3215,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					"distress",
 					"unsafe",
 					"missing_topic",
+					"search_unchanged",
 					"file_contents_unavailable",
 					"preference_unapplied",
 					"no_preferred_area_match",
@@ -3279,7 +3280,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						}];
 						return false;
 					}
-					if (!(data0 === "off_topic" || data0 === "distress" || data0 === "unsafe" || data0 === "missing_topic" || data0 === "file_contents_unavailable" || data0 === "preference_unapplied" || data0 === "no_preferred_area_match" || data0 === "recency_order" || data0 === "value_not_answered" || data0 === "lunar_time_unapplied" || data0 === "direct_value_unavailable" || data0 === "version_excluded" || data0 === "version_unconfirmed" || data0 === "degraded" || data0 === "plan_unavailable")) {
+					if (!(data0 === "off_topic" || data0 === "distress" || data0 === "unsafe" || data0 === "missing_topic" || data0 === "search_unchanged" || data0 === "file_contents_unavailable" || data0 === "preference_unapplied" || data0 === "no_preferred_area_match" || data0 === "recency_order" || data0 === "value_not_answered" || data0 === "lunar_time_unapplied" || data0 === "direct_value_unavailable" || data0 === "version_excluded" || data0 === "version_unconfirmed" || data0 === "degraded" || data0 === "plan_unavailable")) {
 						validate47.errors = [{
 							instancePath: instancePath + "/code",
 							schemaPath: "#/properties/code/enum",
@@ -3355,7 +3356,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"additionalProperties": false,
 		"properties": {
 			"code": {
-				"enum": ["conditions_omitted", "place_exclusion_unapplied"],
+				"enum": [
+					"conditions_omitted",
+					"place_exclusion_unapplied",
+					"searched_as_text"
+				],
 				"title": "Code",
 				"type": "string"
 			},
@@ -3621,7 +3626,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								}];
 								return false;
 							}
-							if (!(data0 === "conditions_omitted" || data0 === "place_exclusion_unapplied")) {
+							if (!(data0 === "conditions_omitted" || data0 === "place_exclusion_unapplied" || data0 === "searched_as_text")) {
 								validate49.errors = [{
 									instancePath: instancePath + "/code",
 									schemaPath: "#/properties/code/enum",

@@ -17,7 +17,11 @@ from depositarai.api.conversation.time import (
 from depositarai.api.conversation.wire_types import SearchState, TurnRequest
 from depositarai.api.retrieval.schemas import FormatCondition
 from depositarai.api.shared.config import Settings
-from tests.support.dataset_fixtures import PLAN, ConversationFixture
+from tests.support.dataset_fixtures import (
+    PLAN,
+    ConversationFixture,
+    searched_as_text,
+)
 
 CLOCK = {"reference_time": "2026-09-18T00:00:00Z", "timezone": "Asia/Taipei"}
 
@@ -339,7 +343,7 @@ class RelativeConversationTests(unittest.TestCase):
         )
         self.assertEqual(
             [
-                "未套用的條件：台灣東部。",
+                searched_as_text("台灣東部"),
                 "未套用的條件：偏好政府或研究機構公開的。"
                 + MESSAGES["preference_unapplied"],
             ],

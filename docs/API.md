@@ -393,6 +393,11 @@ Pass `state` back as the conditions for the next turn.
 The server produces up to four `notices` using standard names for dates and
 formats. Display them verbatim above the results. Conditions that were
 skipped appear individually under “未套用的條件” (Unapplied conditions).
+Conditions that stay in the topic, such as the year in “the 1999 harbor
+survey”, and places without a filter, such as Japan, are named with
+“只當成搜尋文字” (only searched as text). If a message says more than its
+conditions but changes neither the topic, the conditions nor the order, a
+notice says that the search is the same as before.
 A program reads every date, format and place from the message. The planner
 only chooses what each of them does, so no condition can have a value that
 the message does not contain. Accepted format wording includes “逗號分隔”

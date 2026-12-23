@@ -121,6 +121,10 @@ _MESSAGE_TEXT = {
     "place_exclusion_unapplied": "目前不支援排除地點，結果可能包含這些地點。",
     "preference_unapplied": "偏好未作為篩選條件，可在資料集頁面確認。",
     "no_preferred_area_match": "沒有結果可確認涵蓋優先指定的地區。",
+    "search_unchanged": (
+        "這次輸入沒有改變搜尋，主題和條件都和剛才一樣。"
+        "想找別的主題，請按「新搜尋」再輸入。"
+    ),
     "value_not_answered": (
         "相關資料集可能含有你要的數據，可開啟資料集頁面查閱原始數值。"
     ),

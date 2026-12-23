@@ -268,6 +268,23 @@ def test_a_refused_exclusion_is_one_refusal(query):
     assert outcome(query, "PDF", "remove", state, "refine") == ([], [], "")
 
 
+@pytest.mark.parametrize(
+    "words",
+    [
+        "{} is not required",
+        "{} isn’t necessary",
+        "{} files are unnecessary",
+        "{} files are not required, CSV is not necessary",
+    ],
+)
+def test_a_format_that_is_not_necessary_is_no_unwanted_file(words):
+    state = SearchState.model_validate({"formats": {"include": ["PDF"]}})
+    assert offered(words.format("PDF"), state)[0] == {"unsure", "remove"}
+    # A period has always been excluded this way.
+    period, *_ = read_mentions(words.format("2020"), CLOCK)
+    assert (period.text, period.cue) == ("2020", "exclude")
+
+
 # A is wanted and B is refused.
 PAIRS = (
     "{A}，不要{B}",
