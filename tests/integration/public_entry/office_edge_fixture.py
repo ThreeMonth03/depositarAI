@@ -23,13 +23,13 @@ from depositarai.operations.deployment import (
 )
 from depositarai.operations.shared.container_logging import logging_config
 from depositarai.operations.shared.paths import repository_root
-from tests.integration.public_entry.entry_fixture import office_vm_service
 from tests.integration.public_entry.office_edge_probe import (
     TLSConnection,
     assert_maintenance,
     assert_response_policy,
 )
 from tests.support import public_entry_compose
+from tests.support.public_entry_images import office_vm_service
 
 ORIGIN_NAME = "origin.example.test"
 DOWNLOAD_PATH = "/_fixture-download"

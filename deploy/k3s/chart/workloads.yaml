@@ -238,7 +238,7 @@ public-edge:
       public-edge.key: /run/secrets/local-tls/public-edge.key
     entryMode: /etc/depositar-public-entry-mode/current
 public-entry:
-  image: apache/apisix:3.21.0-debian@sha256:1741a8e1186e5c39ea10e6b4fb3e682534d1705efb8328195de5b41ad0657380
+  image: apache/apisix:3.21.0-ubuntu@sha256:398ded33cde36b60ca7f5dd58e8d8132b41afffaf7ac4bb72db8491fc316fe55
   cpu: "1"
   memory: 512Mi
   tmp: 16Mi

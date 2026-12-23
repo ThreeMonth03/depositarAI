@@ -1,10 +1,8 @@
 """Materialize the admission renderer's assets in a disposable test project."""
 
-import json
 import os
 from contextlib import ExitStack
 
-from depositarai.operations.deployment import edge_tls_assets
 from depositarai.operations.shared import private_io
 from tests.support import public_entry_modes as modes
 from tests.support.public_entry_antibot import INGRESS
@@ -51,9 +49,3 @@ def with_redis_acl_user(script, rule):
         raise AssertionError("fixture quota Redis ACL initialization changed")
     user = f"printf '{rule}\\n' \"$digest\" >> /tmp/users.acl\n"
     return script.replace(marker, user + marker)
-
-
-def office_vm_service():
-    """Read the listener and pinned Nginx image retained for the office VM."""
-    compose = edge_tls_assets.ASSETS / "vm.compose.json"
-    return json.loads(compose.read_bytes())["services"]["edge"]

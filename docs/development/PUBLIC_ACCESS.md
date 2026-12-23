@@ -331,8 +331,8 @@ cookie 的名稱、屬性與 24 小時期限，以及狀態查詢、建立 sessi
 重送竄改、逾期或從另一來源位址送來的通行證，必須回 `403 challenge_required`，且不能發出訪客 cookie。
 逾期案例只縮短測試容器的通行期限，直接重送原先有效的通行證。
 
-本機可先拉取 `APISIX_IMAGE`、`REDIS_BASE`、`NGINX_BASE`、`ANUBIS_IMAGE` 和測試模組的
-`PROBE_IMAGE` 所指定的映像，再以一般使用者執行同一模組：
+本機可先拉取 `APISIX_IMAGE`、`REDIS_BASE`、`NGINX_BASE`、`ANUBIS_IMAGE`、測試模組的
+`PROBE_IMAGE` 和 `deploy/edge-tls/vm.compose.json` 所指定的映像，再以一般使用者執行同一模組：
 
 ```sh
 python3 -B -m pytest tests/integration/public_entry/test_anubis_identity.py -m docker

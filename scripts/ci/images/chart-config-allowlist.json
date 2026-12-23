@@ -1,10 +1,10 @@
 [
   {
-    "issue": 710,
+    "issue": 913,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2027-01-10",
-    "reason": "The k3s pods run as non-root using the prepared deployment UID and GID. The operator sets ownership on the bound cache, private inputs, and persistent data. Renumbering requires a coordinated ownership migration and mount and runtime parity checks.",
+    "reviewed": "2026-12-23",
+    "expires": "2027-01-22",
+    "reason": "The k3s Pods run without root, with the UID and GID of the account that owns their cache, private inputs and data. A number above 10000 needs a move of that data to a new owner and a test of every mount.",
     "findings": [
       {
         "id": "KSV-0020",
@@ -199,11 +199,11 @@
     ]
   },
   {
-    "issue": 710,
+    "issue": 913,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2027-01-10",
-    "reason": "The eligibility writer is an explicitly named user. The namespaced Role grants get and patch on one pre-created ConfigMap, which is how the eligibility refresher publishes its report. The offline chart fixture checks the exact resource name and verbs.",
+    "reviewed": "2026-12-23",
+    "expires": "2027-01-22",
+    "reason": "The Role lets one named user read and patch the one ConfigMap that holds the eligibility report. The chart test checks the name, the verbs and the user.",
     "findings": [
       {
         "id": "KSV-0049",
@@ -213,11 +213,11 @@
     ]
   },
   {
-    "issue": 710,
+    "issue": 913,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-18",
-    "expires": "2027-01-10",
-    "reason": "The named refresh operator needs get and patch on the single pre-created notice ConfigMap to publish and withdraw announcements. The offline chart fixture checks the exact resource name, verbs and bound user.",
+    "reviewed": "2026-12-23",
+    "expires": "2027-01-22",
+    "reason": "The Role lets the refresh account read and patch the one ConfigMap that holds the maintenance notice. The chart test checks the name, the verbs and the user.",
     "findings": [
       {
         "id": "KSV-0049",
@@ -227,11 +227,11 @@
     ]
   },
   {
-    "issue": 710,
+    "issue": 913,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2027-01-10",
-    "reason": "These are the upstream APISIX and Anubis images selected by the deployment inventory. The reviewed digest and container are required for each exception. Review replacement pins along with routing and challenge parity.",
+    "reviewed": "2026-12-23",
+    "expires": "2027-01-22",
+    "reason": "APISIX and Anubis come from their own registries. Each exception names the container and the exact digest of the reviewed image. The image scan and the tests of the public entry check a new digest.",
     "findings": [
       {
         "id": "KSV-0125",
@@ -242,17 +242,17 @@
       {
         "id": "KSV-0125",
         "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
-        "image": "apache/apisix:3.21.0-debian@sha256:1741a8e1186e5c39ea10e6b4fb3e682534d1705efb8328195de5b41ad0657380",
+        "image": "apache/apisix:3.21.0-ubuntu@sha256:398ded33cde36b60ca7f5dd58e8d8132b41afffaf7ac4bb72db8491fc316fe55",
         "message": "Container public-entry in deployment public-edge (namespace: depositarai-shadow) uses an image from an untrusted registry."
       }
     ]
   },
   {
-    "issue": 710,
+    "issue": 913,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-19",
-    "expires": "2027-01-10",
-    "reason": "These upstream images are selected by the chart, including Alloy v1.23.0. Bind each exception to its rendered container and the publisher's reviewed digest.",
+    "reviewed": "2026-12-23",
+    "expires": "2027-01-22",
+    "reason": "The monitoring images come from their own registries. Each exception names the container and the exact digest of the reviewed image. The image scan checks a new digest.",
     "findings": [
       {
         "id": "KSV-0125",
@@ -269,31 +269,31 @@
       {
         "id": "KSV-0125",
         "profiles": ["obs-default"],
-        "image": "grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74",
+        "image": "grafana/alloy:v1.23.0-distroless@sha256:f32c54112419f9e6e101052b0e2b3f2ef12e2ccd072a7d54e3fe0cfdbb58c08a",
         "message": "Container alloy in deployment fixture-obs-alloy (namespace: depositarai-shadow) uses an image from an untrusted registry."
       },
       {
         "id": "KSV-0125",
         "profiles": ["obs-country", "obs-eligibility", "obs-product"],
-        "image": "grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74",
+        "image": "grafana/alloy:v1.23.0-distroless@sha256:f32c54112419f9e6e101052b0e2b3f2ef12e2ccd072a7d54e3fe0cfdbb58c08a",
         "message": "Container alloy in deployment fixture-obs-alloy (namespace: fixture-observability) uses an image from an untrusted registry."
       },
       {
         "id": "KSV-0125",
         "profiles": ["obs-metrics"],
-        "image": "grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2",
+        "image": "grafana/grafana:13.4.1-distroless@sha256:f7c88e29d25c4fa73c4fdce494830fa7141a7ade75d1afcb03df277590eddf4c",
         "message": "Container grafana in statefulset fixture-obs-grafana (namespace: depositarai-metrics) uses an image from an untrusted registry."
       },
       {
         "id": "KSV-0125",
         "profiles": ["obs-default"],
-        "image": "grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2",
+        "image": "grafana/grafana:13.4.1-distroless@sha256:f7c88e29d25c4fa73c4fdce494830fa7141a7ade75d1afcb03df277590eddf4c",
         "message": "Container grafana in statefulset fixture-obs-grafana (namespace: depositarai-shadow) uses an image from an untrusted registry."
       },
       {
         "id": "KSV-0125",
         "profiles": ["obs-country", "obs-eligibility", "obs-product"],
-        "image": "grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2",
+        "image": "grafana/grafana:13.4.1-distroless@sha256:f7c88e29d25c4fa73c4fdce494830fa7141a7ade75d1afcb03df277590eddf4c",
         "message": "Container grafana in statefulset fixture-obs-grafana (namespace: fixture-observability) uses an image from an untrusted registry."
       },
       {

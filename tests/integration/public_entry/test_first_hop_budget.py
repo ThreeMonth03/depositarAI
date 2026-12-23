@@ -20,7 +20,7 @@ from uuid import uuid4
 import pytest
 
 from depositarai.operations.deployment import edge_tls_assets as edge
-from tests.integration.public_entry.entry_fixture import office_vm_service
+from tests.support.public_entry_images import office_vm_service
 
 pytestmark = pytest.mark.docker(job="private-website-oss-gateway")
 

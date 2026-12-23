@@ -1,41 +1,61 @@
 [
   {
     "images": ["observability-grafana"],
-    "issue": 976,
-    "owner": "coordinator",
-    "reviewed": "2026-12-19",
-    "expires": "2027-01-18",
-    "reason": "The latest stable Grafana 13.4.0 Alpine image still carries the affected BusyBox packages. The published Ubuntu variant carries fixable HIGH glibc and shadow findings. Keep the Alpine variant pending an upstream rebuild.",
+    "issue": 913,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-23",
+    "expires": "2027-01-22",
+    "reason": "Grafana 13.4.1 of December 22 is the newest release, and its distroless build has the fewest findings. All of them are in the bundled data source plugins, which use Go 1.27.3 or 1.27.4 and x/net v0.62.0 or v0.63.0. The Tempo module is a snapshot of September 10, which is later than the releases with the Tempo fixes.",
     "packages": [
-      {"type": "alpine", "name": "busybox", "version": "1.37.0-r31", "advisories": ["CVE-2026-124747"]},
-      {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r31", "advisories": ["CVE-2026-124747"]},
-      {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r31", "advisories": ["CVE-2026-124747"]}
+      {"type": "gobinary", "name": "github.com/grafana/tempo", "version": "v1.5.1-0.20260910130453-bcfe9f230c1d", "advisories": [
+        "CVE-2026-21728", "CVE-2026-28377"
+      ]},
+      {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.62.0", "advisories": [
+        "CVE-2026-97044"
+      ]},
+      {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.63.0", "advisories": [
+        "CVE-2026-97044"
+      ]},
+      {"type": "gobinary", "name": "stdlib", "version": "v1.27.3", "advisories": [
+        "CVE-2026-97044", "CVE-2026-97048", "CVE-2026-97049",
+        "CVE-2026-97050", "CVE-2026-97053"
+      ]},
+      {"type": "gobinary", "name": "stdlib", "version": "v1.27.4", "advisories": [
+        "CVE-2026-97044", "CVE-2026-97048", "CVE-2026-97049",
+        "CVE-2026-97050", "CVE-2026-97053"
+      ]}
     ]
   },
   {
     "images": ["opensearch-base"],
-    "issue": 976,
-    "owner": "coordinator",
-    "reviewed": "2026-12-18",
-    "expires": "2027-01-01",
-    "reason": "The pinned Fess OpenSearch base still ships the affected shadow-utils release. The derived search image installs and checks the fixed release.",
+    "issue": 913,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-23",
+    "expires": "2027-01-22",
+    "reason": "fess-opensearch 3.10.1 is the newest image, and it has not been rebuilt. Our search image installs the fixed shadow-utils, so this group covers only the base image.",
     "packages": [
       {"type": "amazon", "name": "shadow-utils", "version": "2:4.9-12.amzn2023.0.4", "advisories": ["CVE-2026-150246"]}
     ]
   },
   {
-    "images": ["filtered-embedding"],
+    "images": ["filtered-embedding", "scope-model"],
     "issue": 913,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2027-01-16",
-    "reason": "Ollama 0.40.22 leaves the same two fixable findings. Keep the runtime that produced the catalog vectors until a patched runtime passes embedding parity for query vectors. Reassess in #913.",
+    "reviewed": "2026-12-23",
+    "expires": "2027-01-22",
+    "reason": "Ollama 0.40.25 of December 19 fixes all of these findings. Before the update, the GPU comparison must show that query vectors still match the stored catalog vectors and that the language model still gives equivalent answers.",
     "packages": [
       {"type": "ubuntu", "name": "libc-bin", "version": "2.39-0ubuntu8.12", "advisories": [
         "CVE-2026-136270"
       ]},
       {"type": "ubuntu", "name": "libc6", "version": "2.39-0ubuntu8.12", "advisories": [
         "CVE-2026-136270"
+      ]},
+      {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.63.0", "advisories": [
+        "CVE-2026-97044"
+      ]},
+      {"type": "gobinary", "name": "stdlib", "version": "v1.26.11", "advisories": [
+        "CVE-2026-97044", "CVE-2026-97048", "CVE-2026-97049", "CVE-2026-97053"
       ]}
     ]
   },
@@ -43,9 +63,9 @@
     "images": ["opensearch-base", "opensearch-search"],
     "issue": 913,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-19",
-    "expires": "2027-01-10",
-    "reason": "The published OpenSearch 3.10.1 image still carries these Amazon Linux packages. A patched base needs catalog, TLS and query parity in #913.",
+    "reviewed": "2026-12-23",
+    "expires": "2027-01-22",
+    "reason": "fess-opensearch 3.10.1 is the newest image, and it has not been rebuilt. Amazon Linux has fixed system packages, but the Java libraries need a new OpenSearch release. Before a changed search image goes live, its catalog, TLS and query results must match the current ones.",
     "packages": [
       {"type": "amazon", "name": "expat", "version": "2.8.3-1.amzn2023.0.1", "advisories": [
         "CVE-2026-102633", "CVE-2026-113351", "CVE-2026-115506",
@@ -103,6 +123,12 @@
       ]},
       {"type": "jar", "name": "org.jline:jline-builtins", "version": "3.21.0", "advisories": [
         "CVE-2026-77422", "CVE-2026-77423"
+      ]},
+      {"type": "amazon", "name": "python3", "version": "3.9.25-1.amzn2023.0.11", "advisories": [
+        "CVE-2026-15806", "CVE-2026-17084", "CVE-2026-18503", "CVE-2026-19672"
+      ]},
+      {"type": "amazon", "name": "python3-libs", "version": "3.9.25-1.amzn2023.0.11", "advisories": [
+        "CVE-2026-15806", "CVE-2026-17084", "CVE-2026-18503", "CVE-2026-19672"
       ]}
     ]
   },
@@ -110,67 +136,23 @@
     "images": ["public-entry"],
     "issue": 913,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2027-01-10",
-    "reason": "The published APISIX Debian image still carries these packages. The Ubuntu and Red Hat candidates add blockers and need entry parity in #913.",
+    "reviewed": "2026-12-23",
+    "expires": "2027-01-22",
+    "reason": "APISIX 3.21.0 of November 19 is the newest release. Its Ubuntu build has 4 findings, the Debian build has 18 and the Red Hat build has 37. The Ubuntu packages with the fixes are available, so the next APISIX image should include them.",
     "packages": [
-      {"type": "debian", "name": "bsdutils", "version": "1:2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "libblkid1", "version": "2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "libc-bin", "version": "2.36-9+deb12u14", "advisories": [
-        "CVE-2026-136270"
-      ]},
-      {"type": "debian", "name": "libc6", "version": "2.36-9+deb12u14", "advisories": [
-        "CVE-2026-136270"
-      ]},
-      {"type": "debian", "name": "libmount1", "version": "2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "libpam-modules", "version": "1.5.2-6+deb12u2", "advisories": [
-        "CVE-2025-6020"
-      ]},
-      {"type": "debian", "name": "libpam-modules-bin", "version": "1.5.2-6+deb12u2", "advisories": [
-        "CVE-2025-6020"
-      ]},
-      {"type": "debian", "name": "libpam-runtime", "version": "1.5.2-6+deb12u2", "advisories": [
-        "CVE-2025-6020"
-      ]},
-      {"type": "debian", "name": "libpam0g", "version": "1.5.2-6+deb12u2", "advisories": [
-        "CVE-2025-6020"
-      ]},
-      {"type": "debian", "name": "libsmartcols1", "version": "2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "libuuid1", "version": "2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "libzstd1", "version": "1.5.4+dfsg2-5", "advisories": [
-        "CVE-2026-124851"
-      ]},
-      {"type": "debian", "name": "mount", "version": "2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "util-linux", "version": "2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "util-linux-extra", "version": "2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "zlib1g", "version": "1:1.2.13.dfsg-1", "advisories": [
-        "CVE-2026-85091"
-      ]}
+      {"type": "ubuntu", "name": "libc-bin", "version": "2.39-0ubuntu8.12", "advisories": ["CVE-2026-136270"]},
+      {"type": "ubuntu", "name": "libc6", "version": "2.39-0ubuntu8.12", "advisories": ["CVE-2026-136270"]},
+      {"type": "ubuntu", "name": "login", "version": "1:4.13+dfsg1-4ubuntu3.2", "advisories": ["CVE-2026-150246"]},
+      {"type": "ubuntu", "name": "passwd", "version": "1:4.13+dfsg1-4ubuntu3.2", "advisories": ["CVE-2026-150246"]}
     ]
   },
   {
     "images": ["reranker-base"],
     "issue": 913,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-19",
-    "expires": "2027-01-10",
-    "reason": "The scan-only PyTorch runtime base keeps its own filelock. The shipped reranker installs the hash-locked filelock into its virtual environment, which the image lock verifier checks, so this exception covers only the base layer until the CUDA 12.6 review in #913 ends.",
+    "reviewed": "2026-12-23",
+    "expires": "2027-01-22",
+    "reason": "PyTorch 2.14.1 is the newest image with CUDA 12.6, and it has not been rebuilt. Our reranker image installs the locked filelock in its own environment, and the image lock check verifies it, so this group covers only the base image.",
     "packages": [
       {"type": "python-pkg", "name": "filelock", "version": "4.0.6", "advisories": [
         "CVE-2026-112940"
@@ -181,9 +163,9 @@
     "images": ["reranker", "reranker-base"],
     "issue": 913,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2027-01-10",
-    "reason": "Newer PyTorch runtime images use CUDA 13. The deployed Pascal cards need a patched CUDA 12.6 image with score and warmup parity in #913.",
+    "reviewed": "2026-12-23",
+    "expires": "2027-01-22",
+    "reason": "PyTorch 2.14.1 is the newest image with CUDA 12.6, and it has not been rebuilt. PyTorch 2.15.0 and 2.16.0 are published only with CUDA 13, which does not support the Pascal GPUs. A patched image needs the GPU comparison of scores and warm-up.",
     "packages": [
       {"type": "python-pkg", "name": "certifi", "version": "2026.6.17", "advisories": [
         "CVE-2026-144304"
@@ -487,44 +469,12 @@
     ]
   },
   {
-    "images": ["scope-model"],
-    "issue": 913,
-    "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2027-01-16",
-    "reason": "Ollama 0.40.22 still ships the affected Ubuntu packages. Reassess a patched inference image with Pascal and response parity checks in #913.",
-    "packages": [
-      {"type": "ubuntu", "name": "libc-bin", "version": "2.39-0ubuntu8.12", "advisories": [
-        "CVE-2026-136270"
-      ]},
-      {"type": "ubuntu", "name": "libc6", "version": "2.39-0ubuntu8.12", "advisories": [
-        "CVE-2026-136270"
-      ]}
-    ]
-  },
-  {
-    "images": ["public-entry"],
-    "issue": 913,
-    "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2027-01-10",
-    "reason": "Fixed Bookworm shadow packages are available. Applying them to APISIX requires a derived gateway image and routing, quota and mTLS parity in #913.",
-    "packages": [
-      {"type": "debian", "name": "login", "version": "1:4.13+dfsg1-1+deb12u2", "advisories": [
-        "CVE-2026-150246"
-      ]},
-      {"type": "debian", "name": "passwd", "version": "1:4.13+dfsg1-1+deb12u2", "advisories": [
-        "CVE-2026-150246"
-      ]}
-    ]
-  },
-  {
     "images": ["antibot"],
     "issue": 913,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2027-01-10",
-    "reason": "Anubis 1.29.0 and the published main image still contain the affected x/net version. A rebuild needs challenge and pass compatibility in #913.",
+    "reviewed": "2026-12-23",
+    "expires": "2027-01-22",
+    "reason": "Anubis 1.29.1 of December 20 and the image of its main branch still use x/net v0.62.0. The fix is in v0.64.0. Version 1.29.1 removes no finding, because the image of 1.29.0 already uses Go 1.27.5.",
     "packages": [
       {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.62.0", "advisories": [
         "CVE-2026-97044"
@@ -532,45 +482,12 @@
     ]
   },
   {
-    "images": ["filtered-embedding", "scope-model"],
-    "issue": 913,
-    "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2027-01-10",
-    "reason": "Ollama 0.40.23-rc2 still carries these Go findings. A patched runtime needs Pascal inference and stored-vector parity in #913.",
-    "packages": [
-      {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.63.0", "advisories": [
-        "CVE-2026-97044"
-      ]},
-      {"type": "gobinary", "name": "stdlib", "version": "v1.26.11", "advisories": [
-        "CVE-2026-97044", "CVE-2026-97048", "CVE-2026-97049", "CVE-2026-97053"
-      ]}
-    ]
-  },
-  {
-    "images": ["opensearch-base", "opensearch-search"],
-    "issue": 913,
-    "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2027-01-10",
-    "reason": "Amazon Linux has fixed these Python packages. The published OpenSearch image still uses the affected versions and a rebuilt base needs catalog and rollback checks in #913.",
-    "packages": [
-      {"type": "amazon", "name": "python3", "version": "3.9.25-1.amzn2023.0.11", "advisories": [
-        "CVE-2026-15806", "CVE-2026-17084", "CVE-2026-18503", "CVE-2026-19672"
-      ]},
-      {"type": "amazon", "name": "python3-libs", "version": "3.9.25-1.amzn2023.0.11", "advisories": [
-        "CVE-2026-15806", "CVE-2026-17084", "CVE-2026-18503", "CVE-2026-19672"
-      ]}
-    ]
-  }
-,
-  {
     "images": ["gpu-device-plugin"],
-    "issue": 710,
+    "issue": 913,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2027-01-10",
-    "reason": "The shipped NVIDIA plugin combines distro libraries with compiled Go binaries. The patched distro libraries and Go toolchain require a rebuilt plugin and verification of GPU resource discovery and GPU allocation on the supported k3s and Pascal configuration.",
+    "reviewed": "2026-12-23",
+    "expires": "2027-01-22",
+    "reason": "The NVIDIA device plugin v0.20.2 of November 17 is the newest release. A fix needs a new release, or our own build with a test of GPU discovery and allocation on k3s with the Pascal GPUs.",
     "packages": [
       {"type": "debian", "name": "libc6", "version": "2.41-12+deb13u4", "advisories": [
         "CVE-2026-136270"
@@ -599,95 +516,24 @@
   },
   {
     "images": ["observability-alloy"],
-    "issue": "#913",
+    "issue": 913,
     "owner": "ThreeMonth03",
-    "issue": 714,
-    "owner": "ThreeMonth03",
-    "reviewed": "2026-12-19",
-    "expires": "2027-01-18",
-    "reason": "The latest stable Alloy v1.23.0 image still ships Ubuntu shadow packages at 1:4.13+dfsg1-4ubuntu3.2. Review the next stable build for the fix in 1:4.13+dfsg1-4ubuntu3.4.",
-    "packages": [
-      {"type": "ubuntu", "name": "login", "version": "1:4.13+dfsg1-4ubuntu3.2", "advisories": ["CVE-2026-150246"]},
-      {"type": "ubuntu", "name": "passwd", "version": "1:4.13+dfsg1-4ubuntu3.2", "advisories": ["CVE-2026-150246"]}
-    ]
-  },
-  {
-    "images": ["observability-alloy"],
-    "issue": 714,
-    "owner": "ThreeMonth03",
-    "reviewed": "2026-12-19",
-    "expires": "2027-01-18",
-    "reason": "The latest stable Alloy v1.23.0 image clears the Go standard library and OpenTelemetry Collector findings. Its x/net v0.63.0 still needs the fixes in v0.64.0.",
+    "reviewed": "2026-12-23",
+    "expires": "2027-01-22",
+    "reason": "Alloy v1.23.0 of December 14 is the newest release. Its distroless build has none of the affected Ubuntu packages, but it still uses x/net v0.63.0. The fix is in v0.64.0.",
     "packages": [
       {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.63.0", "advisories": [
         "CVE-2026-97044"
-      ]}
-    ]
-  },
-  {
-    "images": ["observability-grafana"],
-    "issue": "#913",
-    "owner": "ThreeMonth03",
-    "issue": 714,
-    "owner": "ThreeMonth03",
-    "reviewed": "2026-12-19",
-    "expires": "2027-01-18",
-    "reason": "The latest stable Grafana 13.4.0 Alpine image still ships BusyBox 1.37.0-r31. The published Ubuntu variant carries fixable HIGH glibc and shadow findings. Review the next Alpine build for BusyBox 1.37.0-r33 or later.",
-    "packages": [
-      {"type": "alpine", "name": "busybox", "version": "1.37.0-r31", "advisories": ["CVE-2026-38754"]},
-      {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r31", "advisories": ["CVE-2026-38754"]},
-      {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r31", "advisories": ["CVE-2026-38754"]}
-    ]
-  },
-  {
-    "images": ["observability-grafana"],
-    "issue": 714,
-    "owner": "ThreeMonth03",
-    "reviewed": "2026-12-19",
-    "expires": "2027-01-18",
-    "reason": "The latest stable Grafana 13.4.0 Alpine image still reports fixable BusyBox, OpenSSL, Go and Tempo findings. The published Ubuntu variant shares the Go and Tempo findings and carries fixable HIGH glibc and shadow findings.",
-    "packages": [
-      {"type": "alpine", "name": "busybox", "version": "1.37.0-r31", "advisories": [
-        "CVE-2026-140044"
-      ]},
-      {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r31", "advisories": [
-        "CVE-2026-140044"
-      ]},
-      {"type": "alpine", "name": "libcrypto3", "version": "3.5.9-r0", "advisories": [
-        "CVE-2026-107494", "CVE-2026-124709"
-      ]},
-      {"type": "alpine", "name": "libssl3", "version": "3.5.9-r0", "advisories": [
-        "CVE-2026-107494", "CVE-2026-124709"
-      ]},
-      {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r31", "advisories": [
-        "CVE-2026-140044"
-      ]},
-      {"type": "gobinary", "name": "github.com/grafana/tempo", "version": "v1.5.1-0.20260910130453-bcfe9f230c1d", "advisories": [
-        "CVE-2026-21728", "CVE-2026-28377"
-      ]},
-      {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.62.0", "advisories": [
-        "CVE-2026-97044"
-      ]},
-      {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.63.0", "advisories": [
-        "CVE-2026-97044"
-      ]},
-      {"type": "gobinary", "name": "stdlib", "version": "v1.27.3", "advisories": [
-        "CVE-2026-97044", "CVE-2026-97048", "CVE-2026-97049",
-        "CVE-2026-97050", "CVE-2026-97053"
-      ]},
-      {"type": "gobinary", "name": "stdlib", "version": "v1.27.4", "advisories": [
-        "CVE-2026-97044", "CVE-2026-97048", "CVE-2026-97049",
-        "CVE-2026-97050", "CVE-2026-97053"
       ]}
     ]
   },
   {
     "images": ["observability-loki"],
-    "issue": 714,
+    "issue": 913,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-19",
-    "expires": "2027-01-18",
-    "reason": "The latest stable Loki 3.7.11 image still links Go 1.26.10 and x/net v0.62.0. The upstream Go and x/net fixes require a new Loki build.",
+    "reviewed": "2026-12-23",
+    "expires": "2027-01-22",
+    "reason": "Loki 3.7.11 is the newest stable release. The release candidate 4.0.0-rc.7 already has the fixed versions of Go and x/net.",
     "packages": [
       {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.62.0", "advisories": [
         "CVE-2026-97044"
@@ -700,11 +546,11 @@
   },
   {
     "images": ["observability-prometheus"],
-    "issue": 714,
+    "issue": 913,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-19",
-    "expires": "2027-01-18",
-    "reason": "The latest stable Prometheus v3.17.0 image still links Go 1.27.4 and x/net v0.63.0. The upstream Go and x/net fixes require a new Prometheus build.",
+    "reviewed": "2026-12-23",
+    "expires": "2027-01-22",
+    "reason": "Prometheus v3.17.0 of December 11 is the newest release. Its default and distroless builds both use Go 1.27.4 and x/net v0.63.0. The fixes are in Go 1.27.5 and x/net v0.64.0.",
     "packages": [
       {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.63.0", "advisories": [
         "CVE-2026-97044"
@@ -717,11 +563,11 @@
   },
   {
     "images": ["observability-python"],
-    "issue": 714,
+    "issue": 913,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-19",
-    "expires": "2027-01-18",
-    "reason": "The refreshed CPython 3.13.18-slim-bookworm digest clears the Debian findings. The current Bookworm and Trixie slim builds still carry the same five bundled Python package findings.",
+    "reviewed": "2026-12-23",
+    "expires": "2027-01-22",
+    "reason": "The image of December 19 is the newest build of Python 3.13.18. The findings are in pip 26.2.2, which bundles these packages. Our monitoring scripts never use pip. The Trixie build has the same findings.",
     "packages": [
       {"type": "python-pkg", "name": "msgpack", "version": "1.1.2", "advisories": [
         "CVE-2026-114613", "GHSA-6v7p-g79w-8964"
@@ -731,25 +577,6 @@
       ]},
       {"type": "python-pkg", "name": "urllib3", "version": "2.7.0", "advisories": [
         "CVE-2026-97687", "CVE-2026-97689"
-      ]}
-    ]
-  },
-  {
-    "images": ["office-vm-edge"],
-    "issue": 1019,
-    "owner": "ThreeMonth03",
-    "reviewed": "2026-12-21",
-    "expires": "2027-01-20",
-    "reason": "The pinned office VM listener runs nginx directly as a non-root user with a read-only root filesystem and all capabilities dropped. Review an upstream image with the fixed BusyBox packages in #1019.",
-    "packages": [
-      {"type": "alpine", "name": "busybox", "version": "1.37.0-r31", "advisories": [
-        "CVE-2026-124747", "CVE-2026-140044", "CVE-2026-38754"
-      ]},
-      {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r31", "advisories": [
-        "CVE-2026-124747", "CVE-2026-140044", "CVE-2026-38754"
-      ]},
-      {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r31", "advisories": [
-        "CVE-2026-124747", "CVE-2026-140044", "CVE-2026-38754"
       ]}
     ]
   }

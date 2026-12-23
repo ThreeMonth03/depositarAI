@@ -4,7 +4,7 @@
     "edge": {
       "image": "${NATIVE_TLS_IMAGE:?}",
       "entrypoint": ["/bin/sh", "-ec"],
-      "command": ["umask 077\nif ! cp /etc/nginx/native-tls/nginx.conf /tmp/nginx.conf || ! printf '%s  /tmp/nginx.conf\n' \"$$NATIVE_TLS_CONFIG_SHA256\" | sha256sum -cs; then\n  echo edge_tls_connection_budget_invalid >&2\n  exit 1\nfi\nexec /usr/sbin/nginx -c /tmp/nginx.conf -g 'daemon off;'"],
+      "command": ["umask 077\nif ! cp /etc/nginx/native-tls/nginx.conf /tmp/nginx.conf || ! printf '%s  /tmp/nginx.conf\n' \"$$NATIVE_TLS_CONFIG_SHA256\" | sha256sum -c >/dev/null 2>&1; then\n  echo edge_tls_connection_budget_invalid >&2\n  exit 1\nfi\nexec /usr/sbin/nginx -c /tmp/nginx.conf -g 'daemon off;'"],
       "network_mode": "host",
       "user": "${EDGE_TLS_UID:?}:${EDGE_TLS_GID:?}",
       "runtime": "runc",

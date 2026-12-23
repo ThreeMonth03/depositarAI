@@ -20,6 +20,7 @@ from depositarai.operations.deployment import (
     tls,
 )
 from depositarai.operations.image_recipes import NGINX_BASE
+from tests.support.public_entry_images import office_vm_service
 
 pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")
 
@@ -180,7 +181,7 @@ def send_request(connection, expected=200):
         return body
 
 
-def nginx_launcher(tmp_path):
+def nginx_launcher(tmp_path, image):
     return [
         "docker",
         "run",
@@ -193,7 +194,7 @@ def nginx_launcher(tmp_path):
         f"{tmp_path}:{tmp_path}",
         "--entrypoint",
         "nginx",
-        NGINX_BASE,
+        image,
     ]
 
 
@@ -218,7 +219,6 @@ def issue_certificates(certs):
 
 
 def test_k3s_office_preserves_client_address(tmp_path):
-    launcher = nginx_launcher(tmp_path)
     vm_port, origin_port, edge_port, hop_port, gateway_port = reserve_ports()
     certs = tmp_path / "tls"
     issue_certificates(certs)
@@ -239,14 +239,14 @@ def test_k3s_office_preserves_client_address(tmp_path):
     context = ssl.create_default_context(cafile=str(certs / "ca/office.crt"))
     context.check_hostname = False
     with ExitStack() as stack:
-        for directory, config, port in (
-            (edge_dir, edge, edge_port),
-            (certs / "origin", origin, origin_port),
-            (vm_dir, vm, vm_port),
+        for image, directory, config, port in (
+            (NGINX_BASE, edge_dir, edge, edge_port),
+            (NGINX_BASE, certs / "origin", origin, origin_port),
+            (office_vm_service()["image"], vm_dir, vm, vm_port),
         ):
             stack.enter_context(
                 running_proxy(
-                    launcher,
+                    nginx_launcher(tmp_path, image),
                     directory,
                     local_config(directory, config, port),
                     port,

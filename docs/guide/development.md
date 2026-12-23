@@ -568,7 +568,7 @@ build. Website tests and handbook edits alone do not rebuild the image.
 Changes to the scan workflow, scanner tools, scope rules, or exceptions
 trigger a full scan, as does an unavailable or untrusted diff.
 
-Full runs on `main`, scheduled runs, and manual runs scan all 14 images.
+Full runs on `main`, scheduled runs, and manual runs scan every image.
 Same-repository PRs upload empty SARIF entries for skipped categories using
 their existing category IDs, including the reranker shards. A full scan
 publishes its actual findings. See the

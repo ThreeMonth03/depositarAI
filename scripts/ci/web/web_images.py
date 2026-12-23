@@ -9,7 +9,11 @@ from depositarai.operations.image_recipes import (
     REDIS_BASE,
 )
 from scripts.ci.images.registry import pull_images
-from tests.support.public_entry_images import OLD_ANUBIS_IMAGE, PROBE_IMAGE
+from tests.support.public_entry_images import (
+    OLD_ANUBIS_IMAGE,
+    PROBE_IMAGE,
+    office_vm_service,
+)
 
 
 def pull_job_images(job):
@@ -19,6 +23,7 @@ def pull_job_images(job):
         NGINX_BASE,
         ANUBIS_IMAGE,
         PROBE_IMAGE,
+        office_vm_service()["image"],
     )
     if job == "private-website-oss-policy":
         images += (OLD_ANUBIS_IMAGE,)

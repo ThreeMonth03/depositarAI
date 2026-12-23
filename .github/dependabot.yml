@@ -67,9 +67,8 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
       - dependency-name: ubuntu
         update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
-      # deploy/edge-tls/vm.compose.json repeats the nginx base, and the image
-      # policy requires the two references, digest included, to match. A digest
-      # refresh therefore needs the edge copy updated by hand (#1019, #710).
+      # The office VM runs the Debian build of the same nginx version. Dependabot
+      # doesn't read deploy/edge-tls/vm.compose.json, so update both by hand.
       - dependency-name: nginx
         update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
     schedule:
