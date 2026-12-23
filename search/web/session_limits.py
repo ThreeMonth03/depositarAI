@@ -1,7 +1,8 @@
 """Shared admission and memory limits for the private session store."""
 
 SESSION_CAPACITY = 1000
-MAX_SESSION_STATE_BYTES = 16 * 1024
+# The longest texts in four-byte characters take about 17 KiB.
+MAX_SESSION_STATE_BYTES = 18 * 1024
 # Each attempt needs 32 hex digits and a separator in the Redis record.
 MAX_TURN_ATTEMPTS = 64
 STATE_SLOT_BYTES = 24 * 1024

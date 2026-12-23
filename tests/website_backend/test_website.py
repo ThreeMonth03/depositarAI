@@ -71,6 +71,7 @@ from tests.support.dataset_fixtures import (
     browse_bundle,
     condition_document,
     formats,
+    ranked_with_digests,
     report,
     result,
 )
@@ -732,6 +733,93 @@ class WebHTTPTests(unittest.TestCase):
         self.assert_edit_error(edit, "turn_limit", status=410, version=2)
         self.assertEqual(2, len(self.upstream.calls))
 
+    def rank_titles(self, backend, topic, scores):
+        """Find one dataset for each title and score it by its title."""
+        backend.plan = {"kind": "new_search", "topic": topic}
+        backend.retrieval = report(topic, count=len(scores))
+        for row, title in zip(
+            backend.retrieval["results"], scores, strict=True
+        ):
+            row["title"] = title
+        answer = backend.call
+
+        async def call(operation, payload, timeout):
+            if operation == "retrieve":
+                backend.retrieval["conditions"] = payload["conditions"]
+            if operation != "rerank":
+                return await answer(operation, payload, timeout)
+            titles = [
+                passage.splitlines()[0].removeprefix("Title: ")
+                for passage in payload["passages"]
+            ]
+            return ranked_with_digests([scores[title] for title in titles])
+
+        backend.call = call
+
+    def titles(self, response):
+        self.assertEqual(200, response.status_code, response.text)
+        cards = response.json()["result"]["search"]["cards"]
+        return [card["title"] for card in cards]
+
+    def test_more_results_leave_out_the_version_that_the_message_excludes(
+        self,
+    ):
+        backend = self.use_conversation_engine(rerank_enabled=True)
+        self.rank_titles(
+            backend,
+            "Nova documentation",
+            {
+                "Nova 4.2 documentation": 6.0,
+                "Nova 5.0 documentation": 5.0,
+                "Nova 5.0 tutorials": 4.0,
+                "Nova glossary": 3.0,
+            },
+        )
+        first = self.titles(
+            self.turn(
+                query="Find Nova 5.0 documentation, not 4.2 builds", top_k=2
+            )
+        )
+        self.assertEqual(
+            ["Nova 5.0 documentation", "Nova 5.0 tutorials"], first
+        )
+        for version in (1, 2):
+            more = self.titles(self.edit({"op": "repeat"}, version, top_k=20))
+            self.assertEqual([*first, "Nova glossary"], more)
+        # A click starts a new list, which only the conditions select.
+        years = {"group": "time", "start_year": 2020, "end_year": 2025}
+        for version, edit, more in (
+            (3, {"op": "add", "value": years}, {}),
+            (4, {"op": "repeat"}, {"top_k": 20}),
+        ):
+            listed = self.titles(self.edit(edit, version, **more))
+            self.assertIn("Nova 4.2 documentation", listed)
+
+    def test_more_results_keep_the_title_that_the_message_names_first(self):
+        backend = self.use_conversation_engine(rerank_enabled=True)
+        named = "青溪水溫逐時觀測紀錄"
+        self.rank_titles(
+            backend,
+            "青溪水溫",
+            {"青溪水溫年報": 6.0, named: 5.0, "青溪水溫圖集": 4.0},
+        )
+        first = self.titles(self.turn(query=f"找《{named}》", top_k=2))
+        self.assertEqual([named, "青溪水溫年報"], first)
+        more = self.titles(self.edit({"op": "repeat"}, top_k=20))
+        self.assertEqual([*first, "青溪水溫圖集"], more)
+
+    def test_a_browser_cannot_set_the_previous_message(self):
+        self.assertEqual(200, self.turn().status_code)
+        field = {"previous_message": "not 4.2 builds"}
+        for edit, extra in (
+            ({"op": "repeat"}, field),
+            ({"op": "repeat", **field}, {}),
+        ):
+            with self.subTest(edit=edit):
+                self.assert_edit_error(edit, "invalid_condition_edit", **extra)
+        self.assertEqual(422, self.turn(version=1, **field).status_code)
+        self.assertEqual(1, len(self.upstream.calls))
+
     def test_repeat_rejects_extra_fields_and_requires_a_committed_topic(self):
         edit = {"op": "repeat"}
         self.assert_edit_error(edit, "invalid_condition_edit", version=0)
@@ -1255,7 +1343,7 @@ class WebHTTPTests(unittest.TestCase):
         reply = self.reference_turn("找河川水質 PDF 資料", 2)
         self.assertEqual(["PDF"], reply.state.formats.include)
 
-    def use_conversation_engine(self):
+    def use_conversation_engine(self, **settings):
         clock = patch(
             "search.web.app.utc_now", return_value="2026-09-18T00:00:00Z"
         )
@@ -1263,7 +1351,13 @@ class WebHTTPTests(unittest.TestCase):
         self.addCleanup(clock.stop)
         backend = ConversationFixture()
         engine = ConversationEngine(
-            Settings("a" * 40, "b" * 64, Path("/catalog"), Path("/unused")),
+            Settings(
+                "a" * 40,
+                "b" * 64,
+                Path("/catalog"),
+                Path("/unused"),
+                **settings,
+            ),
             backend,
         )
 

@@ -29,7 +29,8 @@
 #     pairs. Its plan has only the edits that the API applied.
 # 23: the reply can say which text ranked the datasets, and notices have only
 #     the codes, labels and explanations that a turn sends.
-CONVERSATION_CONTRACT_VERSION = 23
+# 24: an edit can carry the message that selected the previous results.
+CONVERSATION_CONTRACT_VERSION = 24
 
 
 def verify_ready(value, documents):

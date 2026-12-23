@@ -83,6 +83,7 @@ async def _browse(turn, committed):
 
 async def _rank(turn, committed):
     request, state = turn.request, committed.state
+    message = request.message
     text = await _subject_text(request, committed)
     ranked = with_preferred_area(text, state.place)
     result = await turn.retrieval.search(
@@ -97,11 +98,9 @@ async def _rank(turn, committed):
         turn.session,
         capture_replay=turn.capture_replay,
         request_deadline=turn.deadline,
-        literal_query=request.query,
+        literal_query=message or request.query,
         exact_ids=turn.exact_ids,
-        exclude_version=cues.version_exclusion(request.query)
-        if isinstance(request, TurnRequest)
-        else None,
+        exclude_version=message and cues.version_exclusion(message),
     )
     result["context_used"] = normalize_context(turn.clock)
     replay = result.pop("rerank_replay", None)

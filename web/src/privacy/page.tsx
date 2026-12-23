@@ -298,7 +298,7 @@ const zhTW: PrivacyCopy = {
                 "搜尋條件和對話狀態",
                 "結果識別碼和最近一次回覆",
                 "用來管理對話的識別碼，以及你的同意狀態",
-                "追問個別資料集時，可能包括相關的提問文字",
+                "最近一次搜尋的提問文字；追問個別資料集時，也可能包括那次的提問文字",
               ],
             },
             {
@@ -646,7 +646,7 @@ const en: PrivacyCopy = {
                 "Search filters and the state of the conversation",
                 "Result IDs and the latest reply",
                 "IDs used to manage the session, and your consent status",
-                "For a follow-up about a specific dataset, possibly the related question text",
+                "The text of your latest search and, if you ask about a specific dataset, possibly that question too",
               ],
             },
             {

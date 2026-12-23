@@ -67,7 +67,7 @@ session sidecars carrying `place_source`, losing their saved area and extended
 conditions.
 
 The integer `conversation_contract_version` in `/v1/version` is currently
-`23` and identifies the current `TurnRequest` and `TurnResponse`. Version 11
+`24` and identifies the current `TurnRequest` and `TurnResponse`. Version 11
 added `degraded`. Version 12 added `source` to card `temporal_coverage`.
 Format, publisher, data type, and language use the `{mode, include, exclude}`
 groups below. Dataset cards must include `temporal_coverage`,
@@ -95,6 +95,8 @@ the committed state, and the displayed datasets.
 Contract 23 removes the notice codes, label categories and explanations that no
 turn sends any more. A question about the displayed datasets now has only its
 text. The private reply can have `ranking_query`.
+Contract 24 lets an edit carry `previous_message`, which only “載入更多結果”
+(Load more results) uses.
 
 The `/v1/turn` response size limit starts at 1 MiB, with an extra allowance
 for the UTF-8 JSON bytes of the cards' `language` fields. Search results
@@ -313,7 +315,11 @@ and catalog field value limits, and available years. The browser uses
 or add with `{"op":"add","value":{…}}`.
 “載入更多結果” (Load more results) uses `{"op":"repeat"}` and outer
 `top_k: 20`. It reuses the committed search text and all conditions, skips
-the planning model, and counts toward the search quota.
+the planning model, and counts toward the search quota. The BFF also sends
+the message that selected the displayed results, as `previous_message`. A
+version that the message excludes stays out, and a title that it names stays
+first. The browser can't set this field. An added, updated or removed
+condition starts a new list without the message.
 
 The BFF checks the requested turn against the session's current turn.
 A conflict returns HTTP 409 `session_changed`. When the edit includes an

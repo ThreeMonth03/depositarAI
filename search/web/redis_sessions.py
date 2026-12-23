@@ -17,7 +17,6 @@ from redis.exceptions import RedisError, ResponseError
 from search.api.conversation.public_replies import OverviewRequest
 from search.api.conversation.wire_types import (
     PLACE_FIELDS,
-    DatasetId,
     SearchState,
     StoredConditions,
 )
@@ -29,6 +28,10 @@ from search.api.shared.schemas import Feedback, StrictModel
 from search.catalog.policy import CATALOG_FIELDS
 from search.http.abuse import mark_event
 from search.serialization import canonical_json, strict_json
+from search.web.previous_results import (
+    encode_previous_results,
+    restore_previous_results,
+)
 from search.web.session_limits import (
     MAX_SESSION_STATE_BYTES,
     MAX_SNAPSHOT_BYTES,
@@ -299,45 +302,6 @@ class _Record(_RecordIdentity):
         ):
             data["schema_version"] = SCHEMA
         return data
-
-
-class _PreviousResults(StrictModel):
-    version: int
-    successful: bool
-    dataset_ids: tuple[DatasetId, ...] = Field(max_length=20)
-    focused_dataset_id: DatasetId | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    record_question: str | None = Field(
-        default=None, max_length=512, exclude_if=lambda value: value is None
-    )
-
-
-def _previous_results(session, raw):
-    if raw == str(session.version).encode():
-        session.has_previous_results = True
-    elif raw and raw.startswith(b"{"):
-        try:
-            previous = _PreviousResults.model_validate_json(raw)
-        except ValueError:
-            return
-        if previous.version == session.version:
-            session.has_previous_results = previous.successful
-            session.previous_dataset_ids = previous.dataset_ids
-            session.focused_dataset_id = previous.focused_dataset_id
-            session.record_question = previous.record_question
-
-
-def _encode_previous_results(session):
-    if session.previous_dataset_ids:
-        return _PreviousResults(
-            version=session.version,
-            successful=session.has_previous_results,
-            dataset_ids=session.previous_dataset_ids,
-            focused_dataset_id=session.focused_dataset_id,
-            record_question=session.record_question,
-        ).model_dump_json()
-    return str(session.version) if session.has_previous_results else ""
 
 
 class _TurnMetadata(StrictModel):
@@ -736,7 +700,7 @@ class RedisSessions(Sessions):
         raw, claim, metadata, attempts, extra, generation, previous = record
         session = self._owned(raw, owner)
         _restore_metadata(session, metadata)
-        _previous_results(session, previous)
+        restore_previous_results(session, previous)
         await self._load_catalog(key, raw, session, extra, generation)
         return raw, session, claim, attempts
 
@@ -918,7 +882,7 @@ class RedisSessions(Sessions):
             generation = generation if catalog_state else ""
             # Bind to the committed version so an older writer can advance
             # the session without either consuming or refreshing this proof.
-            previous = _encode_previous_results(value)
+            previous = encode_previous_results(value)
             overview_sources = _encode_overview_sources(value)
             if (
                 len(record)
@@ -1005,7 +969,7 @@ class RedisSessions(Sessions):
             sources = await self._call("GET", key + ":overview-sources")
             _restore_overview_sources(session, sources)
             previous = await self._call("GET", key + ":previous-results")
-            _previous_results(session, previous)
+            restore_previous_results(session, previous)
             if await self._update(key, raw, replace(session, overview=None)):
                 return session
         raise SessionError(409, "overview_unavailable")

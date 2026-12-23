@@ -181,7 +181,7 @@ def _upstream_turn(payload, session, sessions, context):
     edit = _condition_edit(payload.edit, sessions.condition_ids(session))
     try:
         return ConditionEditRequest.model_validate(
-            {"edit": edit, "retrieval_text": session.retrieval_text, **fields}
+            {"edit": edit, **session.previous_search(edit), **fields}
         )
     except ValidationError:
         raise SessionError(422, "invalid_condition_edit") from None

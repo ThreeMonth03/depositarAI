@@ -36,6 +36,11 @@ from search.secrets import read_secret
 from search.trace.contract import NOTICE_VERSION
 from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from search.web.app import UserTurn, _session_store, _upstream_turn, create_app
+from search.web.previous_results import (
+    PreviousResults,
+    encode_previous_results,
+    restore_previous_results,
+)
 from search.web.redis_sessions import (
     _READ_TURN,
     _UPDATE,
@@ -47,9 +52,6 @@ from search.web.redis_sessions import (
     _encode,
     _encode_catalog,
     _encode_metadata,
-    _encode_previous_results,
-    _previous_results,
-    _PreviousResults,
     _Record,
     _restore_catalog,
     _restore_metadata,
@@ -72,6 +74,11 @@ from tests.support.web_support import (
 )
 
 
+def redis_bytes(value):
+    """Encode a value as the Redis client sends it."""
+    return value.encode() if isinstance(value, str) else value
+
+
 class SessionSchemaTests(unittest.TestCase):
     def test_wire_and_session_field_changes_require_a_contract_version(self):
         models = (
@@ -80,7 +87,7 @@ class SessionSchemaTests(unittest.TestCase):
             TurnResponse,
             _Record,
             _CatalogState,
-            _PreviousResults,
+            PreviousResults,
             _TurnMetadata,
         )
         fields = {}
@@ -113,6 +120,10 @@ class SessionSchemaTests(unittest.TestCase):
                 "a4a40787fef915f08bb2d80ffe14bb15"
                 "e26f5fa49af5ad6aec84973dd8d62381"
             ),
+            24: (
+                "e8c6ea33c0237606ac270c9f17afee42"
+                "1a8b34aaf208786270169b86c877cd8d"
+            ),
         }
         fingerprint = sha256(json.dumps(fields, sort_keys=True).encode())
         self.assertEqual(
@@ -121,6 +132,34 @@ class SessionSchemaTests(unittest.TestCase):
             "Bump the conversation contract and review the changed fields "
             "and rollback.",
         )
+
+    def test_the_size_limit_counts_bytes(self):
+        store = RedisSessions("redis.invalid", "password")
+        session = Session(
+            1,
+            client="a" * 32,
+            version=1,
+            has_previous_results=True,
+            previous_dataset_ids=("00000000-0000-0000-0000-000000000001",),
+            message="水" * 512,
+        )
+
+        def save(limit):
+            with (
+                mock.patch.object(store, "_script") as script,
+                mock.patch(
+                    "search.web.redis_sessions.MAX_SESSION_STATE_BYTES", limit
+                ),
+            ):
+                asyncio.run(store._update("key", b"", session, "b" * 32))
+            _, _, _, record, _, *others = script.await_args.args
+            return sum(len(redis_bytes(part)) for part in (record, *others))
+
+        size = save(MAX_SESSION_STATE_BYTES)
+        self.assertGreater(size, 3 * 512)
+        self.assertEqual(size, save(size))
+        with self.assertRaisesRegex(ValueError, "exceeds its reserved size"):
+            save(size - 1)
 
     def test_focus_and_catalog_clarification_survive_the_session_round_trip(
         self,
@@ -134,14 +173,16 @@ class SessionSchemaTests(unittest.TestCase):
             previous_dataset_ids=(first, second),
             focused_dataset_id=second,
             record_question="這份檔案有多大？",
+            message="找河川水質，不要 PDF",
         )
         restored = Session(1, version=3)
-        _previous_results(restored, _encode_previous_results(saved).encode())
+        restore_previous_results(restored, encode_previous_results(saved))
         self.assertEqual(
             saved.previous_dataset_ids, restored.previous_dataset_ids
         )
         self.assertEqual(second, restored.focused_dataset_id)
         self.assertEqual(saved.record_question, restored.record_question)
+        self.assertEqual(saved.message, restored.message)
         self.assertTrue(restored.has_previous_results)
 
     def test_records_keep_the_schema_that_an_older_website_reads(self):
@@ -923,6 +964,29 @@ class SharedSessionsTests(SharedSessionsFixture):
         self.assertEqual(2, len(self.upstream_a.calls))
         self.assertEqual([], self.upstream_b.calls)
 
+    async def test_only_load_more_sends_the_message_across_bffs(self):
+        message = "河川水質 不要 PDF"
+        years = {"group": "time", "start_year": 2021, "end_year": 2024}
+        files = {"group": "formats_include", "mode": "any", "values": ["CSV"]}
+        for edit, needs_id, sent in (
+            ({"op": "repeat"}, False, message),
+            ({"op": "update", "value": years}, True, None),
+            ({"op": "remove"}, True, None),
+            ({"op": "add", "value": files}, False, None),
+        ):
+            with self.subTest(op=edit["op"]):
+                token = await self.start(self.a)
+                first = await self.turn(self.a, token, 0, message)
+                self.assertEqual(200, first.status_code, first.text)
+                if needs_id:
+                    ids = first.json()["condition_tools"]["ids"]
+                    edit["id"] = ids["time"]
+                reply = await self.edit(self.b, token, edit, "b" * 32)
+                self.assertEqual(200, reply.status_code, reply.text)
+                outgoing = self.upstream_b.calls[-1]
+                self.assertEqual(edit["op"], outgoing["edit"]["op"])
+                self.assertEqual(sent, outgoing.get("previous_message"))
+
     async def test_edit_reuses_committed_text_across_bffs_without_a_snapshot(
         self,
     ):
@@ -1422,8 +1486,8 @@ class SharedSessionsTests(SharedSessionsFixture):
         self.assertEqual((await self.turn(self.b, token, 1)).status_code, 200)
 
     async def test_maximum_width_fields_fit_the_state_budget(self):
-        from search.web.redis_sessions import _encode, _encode_metadata
-
+        token = await self.start(self.a)
+        key, redis = self.store_a._key(token), self.store_a.redis
         # Multibyte text, both condition groups and all overview IDs.
         word = "𠮷"
         extensions = [
@@ -1461,11 +1525,13 @@ class SharedSessionsTests(SharedSessionsFixture):
             overview_version=20,
             overview=OverviewRequest(
                 query=word * 512,
+                submitted_query=word * 511 + "別",
                 catalog_manifest_sha256="c" * 64,
                 dataset_ids=[
                     f"00000000-0000-4000-8000-{index:012x}"
                     for index in range(MAX_OVERVIEW_DATASETS)
                 ],
+                confirmed_sources=[1, 2, 3, 4, 5],
             ),
             last_attempt="a" * 32,
             snapshot_id="b" * 32,
@@ -1474,10 +1540,17 @@ class SharedSessionsTests(SharedSessionsFixture):
                 query_zh=word * 256,
                 query_en=["a" * 128, "b" * 128, "c" * 128],
             ),
+            previous_dataset_ids=tuple(
+                f"00000000-0000-4000-8000-{index:012x}" for index in range(20)
+            ),
+            # No record question: asking one clears the longer overview.
+            message=word * 512,
         )
-        self.assertLessEqual(
-            len(_encode(session)) + len(_encode_metadata(session)),
-            MAX_SESSION_STATE_BYTES,
+        claim = "b" * 32
+        await redis.set(key + ":turn", claim, ex=60)
+        raw = await redis.get(key)
+        self.assertEqual(
+            1, await self.store_a._update(key, raw, session, claim)
         )
 
     async def test_reconcile_never_reports_an_inflight_turn_as_uncommitted(

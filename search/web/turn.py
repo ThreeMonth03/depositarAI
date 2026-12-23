@@ -38,7 +38,8 @@ class WebsiteResponse(Response):
         super().__init__(data, status=status, headers=headers)
 
 
-def _commit(session, result, query):
+def _commit(session, result, turn):
+    query = turn.query
     if _is_catalog_turn(result):
         _commit_catalog_turn(session, result, query)
         return
@@ -55,6 +56,7 @@ def _commit(session, result, query):
             session.topic_generation = None
         session.state = result.state
         session.retrieval_text = result.retrieval_text
+        session.message = turn.message
     session.advance_turn()
     search = result.search
     if result.status in {"ok", "degraded"}:
@@ -191,7 +193,7 @@ async def admitted_turn(
             reason = "result_unavailable"
             response = problem(503, "upstream_unavailable")
         else:
-            _commit(session, result, turn.query)
+            _commit(session, result, turn)
             if not _is_catalog_turn(result):
                 _link_overview(session, snapshot)
             projected = result.model_dump(exclude=TRACE_ONLY)
