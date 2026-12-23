@@ -2,6 +2,7 @@
 
 import os
 import subprocess
+import sys
 from collections import Counter
 
 import pytest
@@ -26,6 +27,12 @@ DOCKER_JOBS = [
 IN_IMAGE = {name for kind, name, _ in SUITES if kind == "unittest"}
 PASSING = "def test_probe(): pass\n"
 DOCKER = "\n".join(("import pytest", "@pytest.mark.docker({})", PASSING))
+COMMIT = """\
+import subprocess
+def test_commit(tmp_path):
+    for step in ("init -q", "commit -q --allow-empty -m Fixture"):
+        subprocess.run(["git", *step.split()], cwd=tmp_path, check=True)
+"""
 # No file below is registered anywhere. A folder named build is no exception.
 FILES = {
     "tests/test_top.py": ("core-host", PASSING),
@@ -220,11 +227,34 @@ def test_every_job_uses_the_folder_that_it_creates(checkout, monkeypatch, job):
 def test_proof_counts_a_skip_during_collection(checkout, workers):
     source = f"""import pytest
 def pytest_generate_tests(metafunc):
-    if metafunc.cls:
-        pytest.skip("probe")
+    if metafunc.cls: pytest.skip("probe")
 {PASSING}class TestSkipped:
     def test_lost(self): pass
 """
     write_test(checkout, "tests/test_top.py", source)
     result = run(checkout, "core-host", workers=workers)
     assert "CI_TEST_PROOF pytest core-host 1 1 1\n" in result.stdout
+
+
+def test_a_test_never_changes_the_repository_of_a_git_hook(
+    checkout, tmp_path_factory
+):
+    other = tmp_path_factory.mktemp("other")
+    subprocess.run(["git", "init", "-q", other], check=True)
+    write_test(checkout, "tests/ci/test_commit.py", COMMIT)
+    environment = {
+        **os.environ,
+        **dict.fromkeys(("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"), "Fixture"),
+        **dict.fromkeys(("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"), "f@x"),
+        "GIT_DIR": f"{other}/.git",
+        "GIT_COMMON_DIR": f"{other}/.git",
+        "GIT_INDEX_FILE": f"{other}/.git/index",
+        "GIT_WORK_TREE": f"{other}",
+    }
+    command = [sys.executable, "-B", "-m", "pytest", "-q", "tests/ci"]
+    result = subprocess.run(
+        command, cwd=checkout, env=environment, check=False
+    )
+    count = ["git", "-C", other, "rev-list", "--all", "--count"]
+    assert subprocess.check_output(count).strip() == b"0"
+    assert result.returncode == 0
