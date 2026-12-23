@@ -12,7 +12,10 @@ import pytest
 from depositarai.operations import image_recipes, recipe_hash
 from depositarai.operations.documents import extractor
 from depositarai.operations.shared.paths import repository_root
-from scripts.ci.image_context import check_api_context, check_product_context
+from scripts.ci.images.image_context import (
+    check_api_context,
+    check_product_context,
+)
 
 ROOT = repository_root()
 DOCKER_FIXTURE = (
@@ -68,7 +71,7 @@ def test_context_scripts_without_site_packages(image: str, tmp_path: Path):
     stage_context(image, fixture)
     output = run_bake_script(
         tmp_path,
-        "scripts/ci/check-image-context.sh",
+        "scripts/ci/images/check-image-context.sh",
         image,
         str(tmp_path / "context"),
         CONTEXT_FIXTURE=str(fixture),
@@ -87,7 +90,7 @@ def test_scan_build_uses_its_own_tag_and_keeps_the_image_id(
         shutil.copytree(ROOT / folder, checkout / folder)
     run_bake_script(
         tmp_path,
-        "scripts/ci/build-scan-image.sh",
+        "scripts/ci/images/build-scan-image.sh",
         cwd=checkout,
         IMAGE_NAME="resource-extractor",
         IMAGE_ID=image_id,
@@ -104,7 +107,7 @@ def test_scan_build_uses_its_own_tag_and_keeps_the_image_id(
 def test_scan_build_records_the_recipe_in_the_image(tmp_path: Path):
     run_bake_script(
         tmp_path,
-        "scripts/ci/build-scan-image.sh",
+        "scripts/ci/images/build-scan-image.sh",
         IMAGE_NAME="session-redis",
         IMAGE_ID="sha256:" + "a" * 64,
         IMAGE_RECIPE="c" * 64,

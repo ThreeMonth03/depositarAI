@@ -1,0 +1,381 @@
+# Source IDs select readers in exception_lifecycle.py.
+[[source]]
+name = "ci-platform"
+path = "."
+kind = "temporary risk acceptance"
+issue = 975
+[source.reviews]
+codeql-default = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "GitHub manages CodeQL default setup outside repository workflows." }
+dependency-review = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Dependency Review uses the GitHub dependency graph for the pull request." }
+publish = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "SARIF publication requires GitHub code-scanning permissions." }
+
+[[source]]
+name = "container"
+path = "scripts/ci/images/container-allowlist.json"
+kind = "temporary risk acceptance"
+issue = 913
+
+[[source]]
+name = "charts"
+path = "scripts/ci/images/chart-config-allowlist.json"
+kind = "temporary risk acceptance"
+issue = 913
+
+[[source]]
+name = "gitleaks"
+path = ".github/security/gitleaks-reviewed.json"
+kind = "confirmed false positive"
+issue = 913
+
+[[source]]
+name = "public-text"
+path = ".github/security/public-text-reviewed.json"
+kind = "confirmed false positive"
+issue = 913
+
+[[source]]
+name = "eslint-bulk"
+path = "web/eslint-suppressions.json"
+kind = "debt baseline"
+issue = 894
+
+[[source]]
+name = "ruff"
+path = "ruff.toml"
+kind = "confirmed policy exception"
+issue = 913
+reason = "Each entry below explains one rule that does not suit some files."
+[source.reviews]
+"deploy/docker/opensearch/opensearch_healthcheck.py I001" = "A change to this file rebuilds the OpenSearch image. Sort the imports in the next catalog recipe update."
+"deploy/docker/opensearch/opensearch_healthcheck.py TRY300" = "A change to this file rebuilds the OpenSearch image. Fix it in the next catalog recipe update."
+"scripts/ci/install/install_python_profile.py PTH100" = "A change to this file rebuilds the reranker image. Fix it with the next change of that image."
+"src/depositarai/reranker/server.py N818" = "A change to this file rebuilds the reranker image. Fix it with the next change of that image."
+"src/depositarai/reranker/server.py TRY300" = "A change to this file rebuilds the reranker image. Fix it with the next change of that image."
+"tests/** ARG001" = "Test doubles keep the signature that their caller expects."
+"tests/** B023" = "Tests call these closures within the loop turn that creates them."
+"tests/** SIM117" = "Nested contexts show the order of the steps in a scenario."
+
+[[source]]
+name = "pytest-warnings"
+path = "pyproject.toml"
+kind = "temporary risk acceptance"
+issue = 913
+[source.reviews]
+'ignore:^This process \(pid=[0-9]+\) is multi-threaded, use of fork\(\) may lead to deadlocks in the child\.$:DeprecationWarning:^depositarai\.operations\.model_integrity$' = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "The model worker inherits callbacks and pinned lock descriptors. Keep bounded cleanup for blocked storage while moving these operations to a fresh worker process." }
+
+[[source]]
+name = "import-linter"
+path = "pyproject.toml"
+kind = "debt baseline"
+issue = 910
+
+[[source]]
+name = "noqa"
+path = "."
+kind = "confirmed policy exception"
+issue = 913
+[source.reviews]
+"src/depositarai/http_server/views.py F401 1e1987723d606d8637d263c58756dfd59862f1672e851c3645cfb06644c02250" = "Loading the application first initializes Django for the view imports."
+"tests/deployment/observability/test_chart.py S608 dc172f244dea748b0c783cfd455ec2924dda0f87f35a4dfe14bf6d93472dfcb0" = "The in-memory SQLite test interpolates only fixed fixture table names."
+"tests/deployment/observability/test_chart.py S608 1d1937f64b8783cfc7b53e6101714bd8556bdddd1634753ff92fcc4ad702489d" = "The in-memory SQLite test interpolates only fixed fixture table names."
+"src/depositarai/api/retrieval/engine.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "Facet labels are optional even if their background read fails."
+"src/depositarai/api/retrieval/engine.py BLE001 d20ec145e97d1a0d64ab79a4fdcf8e9eb677ff592019e48427168ab49462fc61" = "Relay every read failure to the awaiting request."
+"src/depositarai/api/retrieval/pipeline.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "Any optional vector failure falls back to keyword recall."
+"src/depositarai/api/shared/backend.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "The adapter returns a fixed error for any backend failure."
+"src/depositarai/api/worker.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "Readiness treats any reranker probe failure as degradation."
+"src/depositarai/http_server/abuse.py BLE001 1ac5b89098403148a33ba7f20ba4da7b6771cbfbdfecfe00acc71266a3b8bebf" = "Count audit sink failures without interrupting the request."
+"src/depositarai/http_server/abuse.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "A failed ASGI recovery is recorded as a cancelled request."
+"src/depositarai/http_server/abuse.py BLE001 d20ec145e97d1a0d64ab79a4fdcf8e9eb677ff592019e48427168ab49462fc61" = "The ASGI boundary recovers and audits application failures."
+"src/depositarai/http_server/app_events.py BLE001 1ac5b89098403148a33ba7f20ba4da7b6771cbfbdfecfe00acc71266a3b8bebf" = "Retry the drop report when the event sink fails."
+"src/depositarai/http_server/app_events.py BLE001 955c8cd08fb14e8bfb43c87910aa759b9234598d081ebc5dee389b03719e5087" = "Account for event failures and keep draining the queue."
+"src/depositarai/http_server/application.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "The ASGI lifespan reports all startup and shutdown failures."
+"src/depositarai/operations/deployment/k3s_refresh.py BLE001 482b6f054c54ea4a552b1f3e1833bef777a0c1ef2541d5ab952d20f0359d4368" = "The CLI reports unexpected failures with a fixed result schema."
+"src/depositarai/operations/models/preparation.py BLE001 d20ec145e97d1a0d64ab79a4fdcf8e9eb677ff592019e48427168ab49462fc61" = "Deliver resolver failures to the caller waiting on the future."
+"src/depositarai/operations/catalog/projection.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "Report every transport failure as one fixed error without upstream output."
+"src/depositarai/operations/metadata_sync/source.py BLE001 d20ec145e97d1a0d64ab79a4fdcf8e9eb677ff592019e48427168ab49462fc61" = "Deliver reader failures to the caller waiting on the future."
+"src/depositarai/quality/capture.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "Discard partial captures after any failure in the managed block."
+"src/depositarai/reranker/server.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "Return fixed HTTP status and body for unexpected model failures."
+"src/depositarai/scope.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "Sanitize injected clock and transport failures before returning to callers."
+"src/depositarai/transport/http.py BLE001 1ac5b89098403148a33ba7f20ba4da7b6771cbfbdfecfe00acc71266a3b8bebf" = "A failure to close the response must not hide its result."
+"src/depositarai/transport/http.py BLE001 d20ec145e97d1a0d64ab79a4fdcf8e9eb677ff592019e48427168ab49462fc61" = "Report every connection failure as one fixed error."
+"src/depositarai/website_backend/app.py BLE001 1ac5b89098403148a33ba7f20ba4da7b6771cbfbdfecfe00acc71266a3b8bebf" = "Trace cleanup must allow the remaining shutdown steps."
+"src/depositarai/website_backend/app.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "Any capture-session failure returns a fixed unavailable status."
+"src/depositarai/website_backend/app.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "An optional trace sink failure must allow app startup."
+"src/depositarai/website_backend/trace.py BLE001 1ac5b89098403148a33ba7f20ba4da7b6771cbfbdfecfe00acc71266a3b8bebf" = "Keep optional capture and deletion failures within tracing so search can finish."
+"src/depositarai/website_backend/trace.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "Keep optional capture and deletion failures within tracing so search can finish."
+"src/depositarai/website_backend/turn.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "Capture setup failure must allow the admitted turn to continue."
+"scripts/ci/images/registry.py RET503 4bf4bd72e41f1c22047cec007105684e42cfea97c08d2b2d767d9ecf002b43fe" = "The final retry uses a sentinel delay and always returns its status."
+"tests/api/conversation/test_conversation_boundary.py RET503 9dd4f2299e149a9e3611616a1474225b6cc634287c58bb6c6e2b09c3ee84cd25" = "After the request, the uncompleted future waits for cancellation."
+"tests/api/conversation/test_conversation_boundary.py RET503 5d72ade4f433aa3ec54352a18df2b83a201b291eb3108a0eaa0f968a7594910e" = "After the request, the uncompleted future waits for cancellation."
+"src/depositarai/transport/http.py SIM105 b57efcef4879b9fb98b1e58dd6acd354786eb85a42c660b89e11d5f273181c70" = "suppress(Exception) would hide this broad handler from BLE001."
+"src/depositarai/website_backend/app.py SIM105 a65f793f1dff5d6a0d115a79379f2739360cc1e1badb2fb32bd77add2c9369a1" = "suppress(Exception) would hide this broad handler from BLE001."
+"src/depositarai/website_backend/app.py SIM105 b57efcef4879b9fb98b1e58dd6acd354786eb85a42c660b89e11d5f273181c70" = "suppress(Exception) would hide this broad handler from BLE001."
+"src/depositarai/website_backend/trace.py SIM105 a65f793f1dff5d6a0d115a79379f2739360cc1e1badb2fb32bd77add2c9369a1" = "suppress(Exception) would hide this broad handler from BLE001."
+"src/depositarai/website_backend/trace.py SIM105 b57efcef4879b9fb98b1e58dd6acd354786eb85a42c660b89e11d5f273181c70" = "suppress(Exception) would hide this broad handler from BLE001."
+"src/depositarai/api/conversation/file_edits.py N818 84747202513d896f3b0dc7bdc3f62a0df1c6a2fca2cb02be3b690397be7c844c" = "A log event records this class name when an edit fails."
+"src/depositarai/api/shared/admission.py N818 1818eb8d412a8a5c0ed97ae73da8028de92714cf1a76296bb8d82a55fa29ad4a" = "Log events record this class name when no slot is free."
+"src/depositarai/api/shared/backend_contract.py N818 f70fbd03a44258d6c4ea4fcd10514660a3c0a553ec64651936e4badfc3ce64b1" = "Log events record this class name when a backend fails."
+
+[[source]]
+name = "shellcheck"
+path = "."
+kind = "confirmed policy exception"
+issue = 913
+[source.reviews]
+"deploy/config/public-entry/quota-redis-disk.sh SC2312 715c01ab940fe30364c24eb7ce96716ac29a5adeb854d3b1e856f14395bde989" = "The live Redis starts with this text. Fix it with the next change of its start script."
+
+[[source]]
+name = "eslint-disable"
+path = "."
+kind = "confirmed policy exception"
+issue = 913
+[source.reviews]
+"web/src/search/session.ts no-control-regex 12486bc9e48a6c016173d326f290507c5c763c8ba6c3743498aabc7e1827ce9a" = "Match the Python backend's handling of the four control separators."
+
+[[source]]
+name = "dependabot-holds"
+path = ".github/dependabot.yml"
+kind = "temporary risk acceptance"
+issue = 952
+[source.reviews]
+"npm/typescript" = { issue = 952, owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "The ESLint parser peer range ends below TypeScript 6.1." }
+
+[[source]]
+name = "dependabot-policy"
+path = ".github/dependabot.yml"
+kind = "confirmed policy exception"
+issue = 913
+reason = "Maintain the extractor JDK on LTS releases with a reviewed manual upgrade."
+[source.reviews]
+"docker/eclipse-temurin" = "The extractor follows the supported LTS release line."
+"npm/@types/node" = "Node declarations follow the deployed Node major."
+"docker/python" = "scripts/ci/install/tools.env owns the Python version; move it and every Dockerfile copy together."
+"docker/node" = "scripts/ci/install/tools.env owns the Node version; move it and every Dockerfile copy together."
+"docker/astral-sh/uv" = "scripts/ci/install/tools.env owns the uv version; move it and every Dockerfile copy together."
+"docker/ubuntu" = "scripts/ci/install/tools.env installs Docker packages built for this Ubuntu release; move them together."
+"docker/nginx" = "The office edge Compose file repeats the nginx base; move both references together."
+
+[[source]]
+name = "dependabot-description"
+path = "scripts/ci/github/contribution.py"
+kind = "confirmed policy exception"
+issue = 913
+reason = "Dependabot regenerates its description. Verify identity, commits and labels instead."
+
+[[source]]
+name = "vulture"
+path = "scripts/ci/source/python-unused.sh"
+kind = "confirmed policy exception"
+issue = 838
+reason = "Standard library overrides must preserve the inherited keyword interface."
+
+[[source]]
+name = "yamllint-scope"
+path = ".yamllint.yml"
+kind = "confirmed policy exception"
+issue = 913
+reason = "Helm templates and the embedded Loki configuration are validated after rendering."
+
+[[source]]
+name = "eslint-scope"
+path = "web/eslint.config.js"
+kind = "confirmed policy exception"
+issue = 913
+reason = "The generated contract is checked using the schema exporter and its own tests."
+
+[[source]]
+name = "prettier-scope"
+path = "web/.prettierignore"
+kind = "confirmed policy exception"
+issue = 913
+reason = "Generated outputs use the formatting of the source generators."
+
+[[source]]
+name = "typescript-scope"
+path = "web/tsconfig.json"
+kind = "confirmed policy exception"
+issue = 894
+reason = "Check product code while relying on dependency maintainers for their declarations."
+
+[[source]]
+name = "knip-scope"
+path = "web/knip.json"
+kind = "confirmed policy exception"
+issue = 913
+reason = "Generated browser contract exports are validated by the schema generator."
+
+
+[[source]]
+name = "python-audit"
+path = "scripts/ci/source/python-audit-allowlist.json"
+kind = "temporary risk acceptance"
+issue = 956
+
+[[source]]
+name = "zizmor: ignore"
+path = "."
+kind = "temporary risk acceptance"
+issue = 913
+[source.review]
+owner = "ThreeMonth03"
+reviewed = "2026-12-20"
+expires = "2027-01-17"
+reason = "The checkout action writes only a fixed runner-owned directory to GITHUB_PATH. Local actions and reusable workflows resolve at the caller's revision. The CI image expression resolves to a SHA-256 reference validated by the preparation job. The main alert checks out the default-branch SHA and consumes only GitHub metadata from completed main push or schedule runs."
+[source.reviews]
+".github/actions/checkout-tests/action.yml github-env 3348c183d9bcde45a90313eef5ee4eeeabcd0253a242d9ffe31b9d1523c96f3e" = 1
+".github/workflows/ci.yml self-repository 029d2b8b44faa4909a8f4c4f1137826f62a8d6880b9bb22dc02f992c8215efb1" = 1
+".github/workflows/ci.yml self-repository 7da7708a139615110b7ceb45355e3f5a6f9f6a6cc31908826db25761456c0798" = 1
+".github/workflows/ci.yml self-repository b7187cc3cba3a9938893edaa5dd4a37f7d83235359faca1092c2b48bf85504be" = 2
+".github/workflows/ci.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 1
+".github/workflows/ci.yml unpinned-images a80a1c2532f6288c4da3ee885c512057d37f080e2cb1b87023f0b218d8a7fcbe" = 1
+".github/workflows/container-images.yml self-repository 7da7708a139615110b7ceb45355e3f5a6f9f6a6cc31908826db25761456c0798" = 1
+".github/workflows/issue-reports.yml dangerous-triggers ed633a69b6e08644860a2f73f49e961deaab1fb997d148e399bd38c1e7b6bd57" = 1
+".github/workflows/main-push.yml self-repository 029d2b8b44faa4909a8f4c4f1137826f62a8d6880b9bb22dc02f992c8215efb1" = 1
+".github/workflows/main-push.yml self-repository 7da7708a139615110b7ceb45355e3f5a6f9f6a6cc31908826db25761456c0798" = 1
+".github/workflows/main-push.yml self-repository b7187cc3cba3a9938893edaa5dd4a37f7d83235359faca1092c2b48bf85504be" = 1
+".github/workflows/main-push.yml unpinned-images a80a1c2532f6288c4da3ee885c512057d37f080e2cb1b87023f0b218d8a7fcbe" = 1
+
+[[source]]
+name = "python-version-forks"
+path = "dependencies/uv.lock"
+kind = "temporary risk acceptance"
+issue = 913
+# Review an exact sorted version pair or set before keeping a fork.
+
+[[source]]
+name = "npm-version-forks"
+path = "."
+kind = "confirmed policy exception"
+issue = 913
+reason = "Report non-overlapping version ranges across both npm locks."
+[source.reviews]
+"@oxc-project/types" = { versions = ["0.162.0", "0.163.0"], reason = "Oxc Parser uses the 0.162 API and Rolldown pins 0.163." }
+ajv = { versions = ["6.15.0", "8.20.0"], reason = "ESLint requires AJV 6 and the web schema tools require AJV 8." }
+argparse = { versions = ["2.0.1", "3.0.4"], reason = "js-yaml 4 requires argparse 2 and js-yaml 5 requires argparse 3." }
+eslint-visitor-keys = { versions = ["3.4.3", "5.0.1"], reason = "ESLint utilities require 3 and both ESLint and TypeScript ESLint require 5." }
+hookified = { versions = ["1.15.1", "2.2.0"], reason = "The cacheable family requires 1 while qified requires 2." }
+ignore = { versions = ["5.3.2", "7.0.18"], reason = "ESLint requires 5 and the TypeScript ESLint plugin requires 7." }
+js-yaml = { versions = ["4.3.3", "5.6.0"], reason = "JSON Schema Ref Parser requires 4 and JSON Schema to TypeScript requires 5." }
+json-schema-traverse = { versions = ["0.4.1", "1.0.0"], reason = "AJV 6 requires the 0.4 API and AJV 8 requires the 1.0 API." }
+semver = { versions = ["6.3.2", "7.8.6"], reason = "Babel requires 6 and TypeScript ESTree requires 7." }
+typescript = { versions = ["6.0.3", "7.0.2"], reason = "The ESLint parser requires TypeScript below 6.1 while the production build uses the native TypeScript 7 alias." }
+
+[[source]]
+name = "python-image-lock"
+path = "scripts/ci/images/image_python_lock.py"
+kind = "temporary risk acceptance"
+issue = 913
+[source.reviews.reranker]
+owner = "ThreeMonth03"
+reviewed = "2026-12-19"
+expires = "2027-01-18"
+reason = "The digest-pinned PyTorch base supplies CUDA and its inherited Python stack. Track the exact distributions until the base is narrowed."
+packages = [
+  "asttokens==3.0.2",
+  "build==1.6.1",
+  "certifi==2026.7.22",
+  "charset-normalizer==3.5.1",
+  "cmake==4.4.3",
+  "cuda-bindings==12.9.7",
+  "cuda-pathfinder==1.6.0",
+  "cuda-toolkit==12.6.3",
+  "dnspython==2.8.0",
+  "executing==2.2.1",
+  "expecttest==0.3.0",
+  "hypothesis==6.168.3",
+  "ipython==9.17.1",
+  "ipython-pygments-lexers==1.1.1",
+  "jedi==0.20.0",
+  "jinja2==3.1.6",
+  "lintrunner==0.13.1",
+  "markupsafe==3.0.3",
+  "matplotlib-inline==0.2.2",
+  "mpmath==1.3.0",
+  "networkx==3.7",
+  "ninja==1.13.2",
+  "nvidia-cublas-cu12==12.6.4.1",
+  "nvidia-cuda-cupti-cu12==12.6.80",
+  "nvidia-cuda-nvrtc-cu12==12.6.85",
+  "nvidia-cuda-runtime-cu12==12.6.77",
+  "nvidia-cudnn-cu12==9.10.2.21",
+  "nvidia-cufft-cu12==11.3.0.4",
+  "nvidia-cufile-cu12==1.11.1.6",
+  "nvidia-curand-cu12==10.3.7.77",
+  "nvidia-cusolver-cu12==11.7.1.2",
+  "nvidia-cusparse-cu12==12.5.4.2",
+  "nvidia-cusparselt-cu12==0.7.1",
+  "nvidia-nccl-cu12==2.29.3",
+  "nvidia-nvjitlink-cu12==12.9.86",
+  "nvidia-nvshmem-cu12==3.4.5",
+  "nvidia-nvtx-cu12==12.6.77",
+  "optree==0.20.0",
+  "parso==0.8.7",
+  "pathspec==1.1.1",
+  "pexpect==4.9.0",
+  "pillow==12.3.0",
+  "pip==26.2.1",
+  "prompt-toolkit==3.0.53",
+  "psutil==7.2.2",
+  "ptyprocess==0.7.0",
+  "pure-eval==0.2.4",
+  "pyproject-hooks==1.3.3",
+  "python-etcd==0.4.5",
+  "requests==2.34.2",
+  "scikit-build-core==1.1.0",
+  "setuptools==81.0.0",
+  "six==1.17.0",
+  "sortedcontainers==2.4.0",
+  "stack-data==0.6.3",
+  "sympy==1.14.0",
+  "torch==2.14.1+cu126",
+  "torchaudio==2.11.0+cu126",
+  "torchelastic==0.2.2",
+  "torchvision==0.29.1+cu126",
+  "traitlets==5.16.1",
+  "triton==3.8.0",
+  "urllib3==2.8.0",
+  "uv==0.12.20",
+  "wcwidth==0.9.1",
+  "wheel==0.48.0",
+]
+
+[source.reviews.opensearch-search]
+owner = "ThreeMonth03"
+reviewed = "2026-12-19"
+expires = "2027-01-18"
+reason = "OpenSearch inherits the OS-owned GPG and RPM bindings from its pinned base."
+packages = [
+  "gpg==1.23.2",
+  "libcomps==0.1.20",
+  "rpm==4.16.1.3",
+]
+
+[source.reviews.observability-python]
+owner = "ThreeMonth03"
+reviewed = "2026-12-19"
+expires = "2027-01-18"
+reason = "The digest-pinned CPython image used by the observability chart ships pip."
+packages = [
+  "pip==26.2.2",
+]
+
+[[source]]
+name = "hadolint"
+path = ".hadolint.yaml"
+kind = "confirmed policy exception"
+issue = 1019
+reason = "Base digests and dated snapshots govern apt reproducibility. Live repositories can drop previous package versions."
+
+[[source]]
+name = "dockerfile-style"
+path = "scripts/ci/source/dockerfile-style-baseline.json"
+kind = "debt baseline"
+issue = 1019
+
+[[source]]
+name = "python-coverage"
+path = "scripts/ci/source/exception-registry.toml"
+kind = "temporary risk acceptance"
+issue = 913
+# Review keys bind one PR number and source path to the exact Git blob.
+[source.reviews]

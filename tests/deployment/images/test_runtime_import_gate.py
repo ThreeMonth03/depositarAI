@@ -15,10 +15,10 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from depositarai.operations.shared.paths import repository_root
-from scripts.ci import runtime_imports
+from scripts.ci.images import runtime_imports
 
 ROOT = repository_root()
-SCRIPT = ROOT / "scripts/ci/runtime-imports.sh"
+SCRIPT = ROOT / "scripts/ci/images/runtime-imports.sh"
 IMAGE = "depositar-runtime:unit-test"
 ROLE_MODULES = {
     "conversation": (
@@ -41,8 +41,8 @@ ROLE_MODULES = {
     ),
 }
 CI_GATES = {
-    "scripts/ci/check-api-image.sh": (('"$image"', "conversation"),),
-    "scripts/ci/test-search-web.sh": (
+    "scripts/ci/images/check-api-image.sh": (('"$image"', "conversation"),),
+    "scripts/ci/web/test-search-web.sh": (
         ("depositar-search-conversation:ci", "conversation"),
         ("depositar-search-web:ci", "web"),
     ),
@@ -383,7 +383,7 @@ class RuntimeImportGateTests(unittest.TestCase):
             for image, role in gates:
                 with self.subTest(script=relative, role=role):
                     command = (
-                        "bash scripts/ci/runtime-imports.sh "
+                        "bash scripts/ci/images/runtime-imports.sh "
                         + image
                         + " "
                         + shlex.quote(role)
@@ -405,7 +405,7 @@ class RuntimeImportGateTests(unittest.TestCase):
                     after_gate = source[source.index(command) + len(command) :]
                     if role == "web":
                         self.assertIn("run_browser_fixture ", after_gate)
-                        browser = ROOT / "scripts/ci/web-browser.sh"
+                        browser = ROOT / "scripts/ci/web/web-browser.sh"
                         self.assertIn(
                             "dst=/app/depositarai,readonly",
                             browser.read_text(),

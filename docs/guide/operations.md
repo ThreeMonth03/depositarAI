@@ -1189,10 +1189,10 @@ sudo -Hu "$(sudo stat -c %U "$REFRESH_ROOT")" bash
 cd "$(mktemp -d)"
 git clone --quiet --depth 1 https://github.com/ThreeMonth03/depositarAI.git .
 PYTHON=    # the Python of the refresh service
-bash scripts/ci/install-uv.sh "$PWD/uv"
-PATH="$PWD/uv:$PATH" bash scripts/ci/install-python-profile.sh \
+bash scripts/ci/install/install-uv.sh "$PWD/uv"
+PATH="$PWD/uv:$PATH" bash scripts/ci/install/install-python-profile.sh \
   --profile release --python "$PYTHON" --prefix ~/release-tools
-bash scripts/ci/install-tool.sh helm ~/release-tools/bin
+bash scripts/ci/install/install-tool.sh helm ~/release-tools/bin
 rm -rf -- "$PWD"
 exit
 ```
@@ -2466,9 +2466,9 @@ k3s 主機停機及回復依[站台回復與交接](#k3s-recovery)操作。
 Node.js、Playwright 和 Chromium。第一次準備工具時，在 checkout 根目錄執行：
 
 ```sh
-bash scripts/ci/install-tool.sh node "$HOME/.local/depositarai-node"
+bash scripts/ci/install/install-tool.sh node "$HOME/.local/depositarai-node"
 export PATH="$HOME/.local/depositarai-node/bin:$PATH"
-bash scripts/ci/install-npm.sh web
+bash scripts/ci/install/install-npm.sh web
 (cd web && npm exec -- playwright install chromium)
 ```
 

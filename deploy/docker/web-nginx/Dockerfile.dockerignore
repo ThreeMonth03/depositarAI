@@ -33,7 +33,7 @@ web/src/assets/search-logo.svg
 !deploy/config/web-nginx/*.conf
 !scripts/ci/install-os-packages.sh
 !scripts/ci/os-packages/alpine.packages
-!scripts/ci/install-npm.sh
+!scripts/ci/install/install-npm.sh
 
 # Test files stay out of every directory.
 **/*.spec.*

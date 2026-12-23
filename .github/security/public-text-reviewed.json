@@ -83,7 +83,7 @@
     }
   },
   "Intentional canaries and expected diagnostics exercise the public-text scanner.": {
-    "tests/ci/test_contribution.py": {
+    "tests/ci/github/test_contribution.py": {
       "email": [
         "02f83b7eb2607483713b9b6f6c2746b0da0a638b19b35f6243e24e4c098740cc",
         "09e309a8cb0fe246e6cc98bd9b9faf25d0602090ef50f11f5a750703086cbf99",
@@ -188,7 +188,7 @@
     }
   },
   "RFC address ranges define the scanner's IPv4 categories.": {
-    "scripts/ci/public_text.py": {
+    "scripts/ci/source/public_text.py": {
       "private_ipv4": [
         "3c671691ce438d916ee9827efb792e630ca439d01e3323a0729eafe3340894dc",
         "4427176f06f216776ed5a8c9d334cec10e5fd215a71eabfc4fc9a2cb5faddf16",
@@ -404,7 +404,7 @@
         "689a2fbdc4dc6970e1737a5fe494715c43577c7593d65d5cfaf57c25417e503f"
       ]
     },
-    "tests/ci/test_ci_scope.py": {
+    "tests/ci/runner/test_ci_scope.py": {
       "email": [
         "d739dfe427fbc4e0eb5b5f2e8a1a7d46ad6c380a59755d5335180a251de67131"
       ]
@@ -414,7 +414,7 @@
         "f72daadc76d95725cb098c19f55675804e76ed77531e90bf332eb5165bb6802d"
       ]
     },
-    "tests/ci/test_contribution.py": {
+    "tests/ci/github/test_contribution.py": {
       "email": [
         "35b1ea472afea9352b5aae92fdcda3ea8dcb2c0691c1540fe365b2be809f544c"
       ]
@@ -678,14 +678,14 @@
     }
   },
   "The browser CI health check calls the conversation API fixture on the per-job container network.": {
-    "scripts/ci/web-browser.sh": {
+    "scripts/ci/web/web-browser.sh": {
       "host_port": [
         "6c3ec6e9831d5808a5a24f826a51b1a7ac0e306f4428cb53069e245a9e3572f7"
       ]
     }
   },
   "The pinned NVIDIA cuRAND wheel version resembles a private IPv4 address.": {
-    "scripts/ci/exception-registry.toml": {
+    "scripts/ci/source/exception-registry.toml": {
       "private_ipv4": [
         "6a1bed6b874c3c0c7e842ec16202ea7deade9ab3ea708927c78e3154012a22bd"
       ]

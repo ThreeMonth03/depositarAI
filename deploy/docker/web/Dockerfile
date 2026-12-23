@@ -18,10 +18,10 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=from=context-inventory,source=/ctx/dependencies,target=/deps \
-    --mount=from=context-inventory,source=/ctx/scripts/ci/install_python_profile.py,target=/build/scripts/ci/install_python_profile.py \
+    --mount=from=context-inventory,source=/ctx/scripts/ci/install/install_python_profile.py,target=/build/scripts/ci/install/install_python_profile.py \
     uv export --quiet --no-cache --project /deps --frozen --no-python-downloads --only-group api -o /tmp/api.lock \
     && uv export --quiet --no-cache --project /deps --frozen --no-python-downloads --only-group api --only-group web -o /tmp/web.lock \
-    && python -I -B /build/scripts/ci/install_python_profile.py --install-export /tmp/web.lock
+    && python -I -B /build/scripts/ci/install/install_python_profile.py --install-export /tmp/web.lock
 # Package installation is complete. Omit pip and its bundled bootstrap wheel.
 RUN python -m pip uninstall -y pip && rm -rf /usr/local/lib/python3.13/ensurepip
 # The web entrypoint uses neither SQLite nor Python's curses extensions.

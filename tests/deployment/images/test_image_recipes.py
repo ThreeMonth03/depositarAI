@@ -5,7 +5,7 @@ import re
 import pytest
 
 from depositarai.operations import dockerfile, image_recipes
-from scripts.ci import runtime_imports
+from scripts.ci.images import runtime_imports
 
 WEB = image_recipes.RECIPES["web"]["dockerfile"]
 

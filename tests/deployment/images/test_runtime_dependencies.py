@@ -12,12 +12,12 @@ import tomllib
 from depositarai.operations import dockerfile as dockerfile_parser
 from depositarai.operations import image_recipes
 from depositarai.operations.shared.paths import repository_root
-from scripts.ci.image_context import api_import_files
+from scripts.ci.images.image_context import api_import_files
 
 ROOT = repository_root()
 API_DOCKERFILE = "deploy/docker/api/Dockerfile"
 RERANKER_DOCKERFILE = "deploy/docker/reranker/Dockerfile"
-PROFILE_INSTALLER = "scripts/ci/install_python_profile.py"
+PROFILE_INSTALLER = "scripts/ci/install/install_python_profile.py"
 LOCK_INPUTS = {"dependencies/pyproject.toml", "dependencies/uv.lock"}
 RUNTIME_DOCKERFILES = (
     API_DOCKERFILE,

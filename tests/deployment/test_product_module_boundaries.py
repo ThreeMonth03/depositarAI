@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from urllib.parse import unquote
 
-from scripts.ci.source_imports import (
+from scripts.ci.images.source_imports import (
     dependencies,
     module_context,
     source_dependencies,
@@ -493,11 +493,11 @@ class K3sEntryPointBoundaryTests(unittest.TestCase):
     def test_image_recipe_consumers_exclude_compose_imports(self):
         sources = (
             "src/depositarai/operations/image_recipes.py",
-            "scripts/ci/container_inventory.py",
-            "scripts/ci/container_scope.py",
-            "scripts/ci/api_payload.py",
-            "scripts/ci/web_images.py",
-            "scripts/ci/image_context.py",
+            "scripts/ci/images/container_inventory.py",
+            "scripts/ci/images/container_scope.py",
+            "scripts/ci/images/api_payload.py",
+            "scripts/ci/web/web_images.py",
+            "scripts/ci/images/image_context.py",
         )
         forbidden = COMPOSE_OPERATOR_MODULES + (
             "depositarai.operations.catalog.backend",

@@ -9,7 +9,7 @@ import yaml
 
 from depositarai.operations.dockerfile import Instruction, instructions
 from depositarai.operations.shared.paths import repository_root
-from scripts.ci import dockerfile_style
+from scripts.ci.source import dockerfile_style
 
 ROOT = repository_root()
 

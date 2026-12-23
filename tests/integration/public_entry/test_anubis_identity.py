@@ -37,7 +37,7 @@ from depositarai.website_backend.site_notice import (
     DELETION_CONTACT_FILE,
 )
 from depositarai.website_backend.site_notice import MOUNT as NOTICE_MOUNT
-from scripts.ci import web_sessions
+from scripts.ci.web import web_sessions
 from tests.integration.network_fixture import retry_networks
 from tests.integration.public_entry import native_listener_probe
 from tests.integration.public_entry import test_runtime as runtime_fixture

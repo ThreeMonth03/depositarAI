@@ -46,9 +46,9 @@ line-ending = "auto"
 docstring-code-format = false
 
 [lint.per-file-ignores]
-# scripts/ci/exception-registry.toml gives the reason for each exception.
+# scripts/ci/source/exception-registry.toml gives the reason for each exception.
 "deploy/docker/opensearch/opensearch_healthcheck.py" = ["I001", "TRY300"]
-"scripts/ci/install_python_profile.py" = ["PTH100"]
+"scripts/ci/install/install_python_profile.py" = ["PTH100"]
 "src/depositarai/reranker/server.py" = ["N818", "TRY300"]
 "tests/**" = ["ARG001", "B023", "SIM117"]
 

@@ -4,9 +4,9 @@ repos:
     hooks:
       - id: ruff-check
         name: Ruff lint
-        entry: bash scripts/ci/python-lint.sh ruff-check
+        entry: bash scripts/ci/source/python-lint.sh ruff-check
         language: system
       - id: ruff-format
         name: Ruff format check
-        entry: bash scripts/ci/python-lint.sh ruff-format
+        entry: bash scripts/ci/source/python-lint.sh ruff-format
         language: system

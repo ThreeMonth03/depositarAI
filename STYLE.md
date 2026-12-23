@@ -71,7 +71,7 @@ Ruff checks unused imports and locals with `F401` and `F841`, and unused
 function, class method and static method parameters with `ARG001`, `ARG003` and
 `ARG004`. Vulture rejects unused parameters and unreachable code at 100%
 confidence. For overrides and callbacks whose signatures the standard library
-requires, `scripts/ci/python-unused.sh` lists exceptions by filename and name.
+requires, `scripts/ci/source/python-unused.sh` lists exceptions by filename and name.
 Document the interface behind each new exception. Review lower-confidence
 findings before deleting code. Static references alone cannot establish whether
 a feature is still in use. Check entry points, dynamic loading, and deployment

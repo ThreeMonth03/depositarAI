@@ -55,7 +55,7 @@ upstream digests pinned in deployment configuration. Each scan job uploads
 the full Trivy JSON and sends results to GitHub Code Scanning as SARIF.
 
 Findings rated HIGH or CRITICAL block CI when a fix is available. The
-[exception list](../scripts/ci/container-allowlist.json) identifies the
+[exception list](../scripts/ci/images/container-allowlist.json) identifies the
 image, package type, installed version, and advisory ID. Each group shares
 a rationale and expires at the end of its listed UTC date. After upgrading,
 remove resolved exceptions and verify the new pinned digest.

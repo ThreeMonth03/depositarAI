@@ -1,7 +1,7 @@
 **
 !dependencies/pyproject.toml
 !dependencies/uv.lock
-!scripts/ci/install_python_profile.py
+!scripts/ci/install/install_python_profile.py
 # The build context and committed-source inventory.
 !src/depositarai/__init__.py
 !src/depositarai/serialization.py

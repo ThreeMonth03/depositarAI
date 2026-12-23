@@ -22,10 +22,10 @@ USER root
 # The isolated service venv shares that wheel directory and its CUDA .pth files.
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=from=context-inventory,source=/ctx/dependencies,target=/deps \
-    --mount=from=context-inventory,source=/ctx/scripts/ci/install_python_profile.py,target=/build/scripts/ci/install_python_profile.py \
+    --mount=from=context-inventory,source=/ctx/scripts/ci/install/install_python_profile.py,target=/build/scripts/ci/install/install_python_profile.py \
     uv export --quiet --no-cache --project /deps --frozen --no-python-downloads --only-group reranker \
     -o /tmp/reranker-requirements.lock \
-    && PIP_BREAK_SYSTEM_PACKAGES=1 /usr/bin/python3 -I -B /build/scripts/ci/install_python_profile.py \
+    && PIP_BREAK_SYSTEM_PACKAGES=1 /usr/bin/python3 -I -B /build/scripts/ci/install/install_python_profile.py \
         --install-export /tmp/reranker-requirements.lock \
     && /usr/bin/python3 -m venv --without-pip /opt/conda \
     && printf '%s\n' 'import site; site.addsitedir("/usr/local/lib/python3.12/dist-packages")' \

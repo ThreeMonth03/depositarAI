@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from depositarai.operations.shared.paths import repository_root
-from scripts.ci import fix_forward_rate as rate
+from scripts.ci.github import fix_forward_rate as rate
 
 FIXTURE = repository_root() / "tests/fixtures/fix-forward-search.json"
 

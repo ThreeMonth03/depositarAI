@@ -12,7 +12,7 @@ import pytest
 
 from depositarai.operations import dockerfile, image_recipes
 from depositarai.operations.shared.paths import repository_root
-from scripts.ci.source_imports import dependencies, module_context
+from scripts.ci.images.source_imports import dependencies, module_context
 
 ROOT = repository_root()
 # The website never calls the functions that import these modules.

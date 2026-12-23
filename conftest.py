@@ -1,6 +1,7 @@
 """Share test settings, check what a run selects and prove that it ran.
 
-A test's folder decides which CI job runs it: see scripts/ci/run-pytest.sh.
+A test's folder decides which CI job runs it.
+scripts/ci/runner/run-pytest.sh has the list.
 """
 
 import os
@@ -86,7 +87,7 @@ class PytestWorkerBudget:
 
 def pytest_configure(config):
     if directory := config.getoption("--ci-worker-budget"):
-        from scripts.ci.ci_worker_budget import worker_slot
+        from scripts.ci.runner.ci_worker_budget import worker_slot
 
         config.pluginmanager.register(
             PytestWorkerBudget(lambda: worker_slot(Path(directory)))

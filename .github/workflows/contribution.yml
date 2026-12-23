@@ -47,7 +47,7 @@ jobs:
           set -o pipefail
           gh api --paginate --jq '.' \
             "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$HEAD_SHA?per_page=100" \
-            | jq -sc -f scripts/ci/dependabot-commits.jq \
+            | jq -sc -f scripts/ci/github/dependabot-commits.jq \
             > "$RUNNER_TEMP/dependabot-commits.json"
       - name: Check the pull request metadata
         env:
