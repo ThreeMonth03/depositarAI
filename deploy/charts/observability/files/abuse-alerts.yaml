@@ -38,6 +38,7 @@ groups:
                   type: query
         annotations:
           summary: 'Public entry abuse signals for {{ $labels.rule }}'
+          runbook_url: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/alarms.md#public-entry-abuse-signal
       - uid: depositar-edge-burst
         title: Sustained public entry admission rejections
         condition: B
@@ -69,3 +70,4 @@ groups:
                   type: query
         annotations:
           summary: Sustained rate or connection rejections at the public edge
+          runbook_url: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/alarms.md#sustained-public-entry-admission-rejections

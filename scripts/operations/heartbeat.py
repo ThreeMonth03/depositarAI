@@ -18,6 +18,11 @@ from urllib.parse import urlsplit
 TIMEOUT = 10
 # systemd stops the run after two minutes, so both steps must fit in that.
 CHECK_SECONDS, REPORT_SECONDS = 60, 30
+# Healthchecks shows this link in the alarm.
+HELP = (
+    "https://github.com/ThreeMonth03/depositarAI/blob/main/"
+    "docs/guide/operations/alarms.md#checks-from-outside"
+)
 MAX_BYTES = 4 * 1024 * 1024
 PING_URL = re.compile(
     r"https://hc-ping\.com/"
@@ -125,8 +130,10 @@ def attempt(action, seconds):
 
 def report(code):
     """Send the result. Healthchecks answers OK only for a check it knows."""
-    url = ping_url() + ("" if code == "ok" else "/fail")
-    status, _, reply = fetch(url, "POST", json.dumps({"code": code}))
+    url, result = ping_url(), {"code": code}
+    if code != "ok":
+        url, result["help"] = url + "/fail", HELP
+    status, _, reply = fetch(url, "POST", json.dumps(result))
     return "delivered" if (status, reply) == (200, b"OK") else "rejected"
 
 

@@ -22,7 +22,8 @@ bash scripts/ci/source/lua-check.sh
 python3 -B -m scripts.ci.source.bake_policy
 zizmor --offline --collect=workflows,actions .github
 # Links between our own files, also where a page writes them as GitHub addresses.
-git ls-files '*.md' | lychee --offline --include-fragments --no-progress --files-from - \
+# Each alert links to its heading in the operations guide.
+git ls-files '*.md' '*alert*.yaml' | lychee --offline --include-fragments --no-progress --files-from - \
   --remap "https://github.com/ThreeMonth03/depositarAI/(?:blob|tree)/main/ file://$PWD/"
 
 # shellcheck source=scripts/ci/install/tools.env

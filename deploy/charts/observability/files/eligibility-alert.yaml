@@ -37,3 +37,4 @@ groups:
                   type: query
         annotations:
           summary: The routed API has no successful visibility check within three hours.
+          runbook_url: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/alarms.md#dataset-visibility-check-stale

@@ -24,6 +24,7 @@ groups:
           severity: warning
         annotations:
           summary: Inspect k3s image filesystem consumers and reclaim eligible scratch.
+          runbook_url: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/alarms.md#k3s-image-filesystem-at-75-percent
       - uid: depositar-image-filesystem-critical
         title: k3s image filesystem at 80 percent
         condition: A
@@ -43,3 +44,4 @@ groups:
           severity: critical
         annotations:
           summary: Pause image imports and Helm rollouts until usage drops below 80 percent.
+          runbook_url: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/alarms.md#k3s-image-filesystem-at-75-percent

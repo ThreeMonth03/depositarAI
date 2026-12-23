@@ -26,6 +26,7 @@ groups:
           severity: warning
         annotations:
           summary: Schedule renewal of the certificate identified by the alert labels.
+          runbook_url: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/alarms.md#product-certificate-expires-within-30-days
       - uid: depositar-certificate-expiry-critical
         title: Product certificate expires within 7 days
         condition: A
@@ -41,6 +42,7 @@ groups:
           severity: critical
         annotations:
           summary: Renew the certificate identified by the alert labels before it interrupts service.
+          runbook_url: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/alarms.md#product-certificate-expires-within-30-days
       - uid: depositar-search-workload-unready
         title: Search workload has unready or missing Pods
         condition: A
@@ -56,6 +58,7 @@ groups:
           severity: critical
         annotations:
           summary: Check OpenSearch or conversation API Pod readiness and the Kubernetes API read.
+          runbook_url: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/alarms.md#search-workload-has-unready-or-missing-pods
       - uid: depositar-search-edge-errors
         title: Half or more of edge turn responses are 5xx
         condition: A
@@ -74,3 +77,4 @@ groups:
           severity: critical
         annotations:
           summary: Check public entry failures and the search upstreams.
+          runbook_url: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/alarms.md#half-or-more-of-edge-turn-responses-are-5xx

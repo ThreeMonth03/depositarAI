@@ -41,8 +41,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         size = int(self.headers["Content-Length"])
-        code = json.loads(self.rfile.read(size))["code"]
-        self.server.pings.append((self.path, code))
+        report = json.loads(self.rfile.read(size))
+        self.server.pings.append((self.path, report["code"]))
+        self.server.help = report.get("help")
         self.answer(self.server.ping_status, "text/plain", self.server.reply)
 
     def answer(self, status, media_type, body):
@@ -144,6 +145,7 @@ def test_a_working_website_passes(server, run):
     result = run("website")
     assert (result.status, result.code) == (0, "ok")
     assert server.pings == [(f"/{PING_ID}", "ok")]
+    assert server.help is None
 
 
 @pytest.mark.parametrize(
@@ -181,6 +183,7 @@ def test_a_broken_website_is_reported_as_a_failure(
     assert (result.status, result.code) == (1, code)
     assert result.delivery == "delivered"
     assert server.pings == [(f"/{PING_ID}/fail", code)]
+    assert server.help == heartbeat.HELP
 
 
 def test_a_certificate_for_another_name_is_reported(server, run, monkeypatch):
