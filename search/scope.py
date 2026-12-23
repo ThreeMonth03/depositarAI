@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ipaddress
-import json
 import math
 import re
 import time
@@ -29,7 +28,7 @@ from search.model_policy import (
     SCOPE_NUM_CTX,
     SCOPE_NUM_PREDICT,
 )
-from search.serialization import strict_json
+from search.serialization import compact_json, strict_json
 from search.transport.http import (
     HTTPRequest,
     HTTPResponse,
@@ -214,13 +213,7 @@ def _strict_json(raw: Union[bytes, str]) -> Any:
 
 def _canonical_json(value: Any) -> bytes:
     try:
-        return json.dumps(
-            value,
-            ensure_ascii=False,
-            allow_nan=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
+        return compact_json(value)
     except (TypeError, ValueError, UnicodeError, RecursionError):
         raise OllamaInputError("request cannot be encoded safely") from None
 

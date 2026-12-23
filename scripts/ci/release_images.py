@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -13,6 +14,8 @@ from search.operations import image_registry
 COMMAND_TIMEOUT = 60
 # The reranker takes several minutes to compress and upload.
 PUSH_TIMEOUT = 1200
+LOOKUPS_AFTER_PUSH = 10
+LOOKUP_PAUSE = 3
 
 
 def published(name, recipe):
@@ -69,6 +72,15 @@ def push(tag):
         )
 
 
+def published_after_push(name, recipe):
+    """Look up a new tag, which the registry can call unknown at first."""
+    for _ in range(LOOKUPS_AFTER_PUSH):
+        if digest := published(name, recipe):
+            return digest
+        time.sleep(LOOKUP_PAUSE)
+    raise ValueError(f"the registry doesn't show the pushed tag {recipe}")
+
+
 def publish(name, recipe):
     """Push the scanned image unless the recipe already has one."""
     temporary = Path(os.environ["RUNNER_TEMP"])
@@ -85,7 +97,7 @@ def publish(name, recipe):
         return status
     # Docker records the digests under which it pushed this exact image.
     digests = docker("image", "inspect", "--format", "{{.RepoDigests}}", image)
-    pushed = f"{repository}@{published(name, recipe)}"
+    pushed = f"{repository}@{published_after_push(name, recipe)}"
     if pushed not in digests.strip("[]").split():
         raise ValueError(f"the tag {recipe} is not the scanned image")
     print(f"Published {pushed}")

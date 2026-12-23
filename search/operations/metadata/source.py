@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import http.client
-import json
 import math
 import socket
 import ssl
@@ -16,8 +15,10 @@ from concurrent.futures import Future
 from threading import Thread
 
 from search.catalog import metadata
-from search.catalog.build import codec, policy
+from search.catalog.build import policy
+from search.catalog.build.codec import strict_json
 from search.operations.shared.bounded_http import AbortableConnection
+from search.serialization import compact_json as canonical
 
 ENDPOINT = "https://data.depositar.io/api/3/action/package_search"
 MAX_PAGE_BYTES = 8 * 1024**2
@@ -53,40 +54,18 @@ class Reconciliation:
         self.confirmed = []
 
 
+def is_timestamp(value):
+    """A time is a finite number of seconds since 1970."""
+    return type(value) in (int, float) and math.isfinite(value) and value >= 0
+
+
 def operator_time():
     """Read a finite operator UTC timestamp, not a CKAN server timestamp."""
     value = time.time()
-    if (
-        type(value) not in (int, float)
-        or not math.isfinite(value)
-        or value < 0
-    ):
+    if not is_timestamp(value):
         raise MetadataSourceError(
             "invalid operator timestamp", code="clock_invalid"
         )
-    return value
-
-
-def canonical(value):
-    return json.dumps(
-        value,
-        sort_keys=True,
-        ensure_ascii=False,
-        separators=(",", ":"),
-        allow_nan=False,
-    ).encode("utf-8")
-
-
-def strict_json(raw):
-    codec.check_json_nesting(raw)
-    value = json.loads(
-        raw.decode("utf-8", "strict"),
-        object_pairs_hook=codec.unique_json_object,
-        parse_constant=codec.reject_json_constant,
-        parse_int=codec.parse_json_int,
-        parse_float=codec.parse_json_float,
-    )
-    codec.reject_surrogates(value)
     return value
 
 
@@ -164,19 +143,9 @@ class _PageConnection(AbortableConnection, http.client.HTTPConnection):
         addresses = socket.getaddrinfo(
             self.host, self.port, type=socket.SOCK_STREAM
         )
-        error = OSError("CKAN has no usable address")
-        for family, kind, protocol, _, address in addresses:
-            timeout = _remaining(self.deadline)
-            channel = socket.socket(family, kind, protocol)
-            try:
-                channel.settimeout(timeout)
-                self._publish_channel(channel)
-                channel.connect(address)
-                return channel
-            except OSError as failure:
-                channel.close()
-                error = failure
-        raise error
+        return self._connect_first(
+            addresses, lambda: _remaining(self.deadline)
+        )
 
     def connect(self):
         raw = self._connect_tcp()

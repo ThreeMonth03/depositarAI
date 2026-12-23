@@ -378,6 +378,24 @@ class ProductConfigTests(unittest.TestCase):
                 self.save()
                 self.load()
 
+    def test_config_must_be_strict_utf8_json(self):
+        for raw in (
+            b"{",
+            b'{"schema_version":1,"schema_version":1}',
+            b'{"gpus":{"planner":[],"planner":[]}}',
+            b'{"cache_ttl_seconds":NaN}',
+            b"\xef\xbb\xbf{}",
+            "{}".encode("utf-16"),
+        ):
+            self.path.write_bytes(raw)
+            with (
+                self.subTest(raw=raw),
+                self.assertRaisesRegex(
+                    ValueError, "^product_config_json_invalid$"
+                ),
+            ):
+                self.load()
+
     def test_value_errors_precede_gpu_and_root_admission(self):
         cases = (
             ({"extra": 1, "schema_version": True}, "product_config_fields"),

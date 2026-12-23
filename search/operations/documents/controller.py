@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from search.catalog.bundle import CatalogBundle
+from search.operations.metadata import storage
 from search.operations.metadata.source import strict_json
 from search.operations.shared import private_io
 from search.operations.shared.digests import canonical_json_sha256
@@ -63,6 +64,28 @@ def _external_root(path):
     ):
         raise ProfileError("document_state_path_invalid")
     return path
+
+
+def read_named_record(path, prefix, max_bytes):
+    """Read a private canonical record whose file name holds its digest."""
+    path = Path(path)
+    parent = _external_root(path.parent)
+    name = re.fullmatch(prefix + r"([0-9a-f]{64})\.json", path.name)
+    if name is None:
+        raise ValueError("record is not named after a digest")
+    descriptor = private_io.open_directory(parent)
+    try:
+        raw = private_io.read_file(
+            descriptor, path.name, mode=0o600, max_bytes=max_bytes
+        )
+        private_io.verify_directory(descriptor, parent)
+    finally:
+        os.close(descriptor)
+    value = strict_json(raw)
+    digest = hashlib.sha256(raw).hexdigest()
+    if digest != name[1] or private_io.canonical(value) != raw:
+        raise ValueError("record does not match its file name")
+    return digest, value
 
 
 def _selected_resources(
@@ -120,32 +143,27 @@ def _catalog_artifact(bundle_path, manifest_sha256, name):
     """Read an artifact of an already validated bundle with its manifest
     binding.
     """
+    changed = ProfileError("document_catalog_changed")
     descriptor = private_io.open_directory(bundle_path, mode=0o500)
     try:
-        manifest_bytes = private_io.read_file(
-            descriptor, "bundle-manifest.json", mode=0o400, max_bytes=64 * 1024
+        manifest = storage.read_manifest(
+            descriptor, bundle_path, manifest_sha256, changed, ValueError
         )
-        if hashlib.sha256(manifest_bytes).hexdigest() != manifest_sha256:
-            raise ProfileError("document_catalog_changed")
-        manifest = strict_json(manifest_bytes)
         artifact = manifest["artifacts"][name]
         raw = private_io.read_file(
-            descriptor,
-            name,
-            mode=0o400,
-            max_bytes=64 * 1024**2,
+            descriptor, name, mode=0o400, max_bytes=64 * 1024**2
         )
-        if (
-            hashlib.sha256(raw).hexdigest() != artifact["sha256"]
-            or len(raw) != artifact["bytes"]
-        ):
-            raise ProfileError("document_catalog_changed")
     finally:
         os.close(descriptor)
+    if (
+        hashlib.sha256(raw).hexdigest() != artifact["sha256"]
+        or len(raw) != artifact["bytes"]
+    ):
+        raise changed
     with gzip.GzipFile(fileobj=io.BytesIO(raw)) as stream:
         expanded = stream.read(artifact["expanded_bytes"] + 1)
     if len(expanded) != artifact["expanded_bytes"]:
-        raise ProfileError("document_catalog_changed")
+        raise changed
     return expanded
 
 

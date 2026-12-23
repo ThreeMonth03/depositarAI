@@ -507,6 +507,23 @@ class RegistryTests(unittest.TestCase):
                 release.set()
             self.assertTrue(resolved.wait(2))
 
+    def test_registry_connection_waits_for_the_deadline_but_30_s_at_most(self):
+        address = (2, 1, 6, "", ("192.0.2.1", 443))
+        for left, expected in ((100, 30), (5, 5)):
+            connection = models._RegistryConnection(models.REGISTRY, left)
+            clock = SimpleNamespace(monotonic=lambda: 0)
+            with (
+                self.subTest(left=left),
+                patch.object(models, "time", clock),
+                patch.object(
+                    models, "_registry_addresses", return_value=[address]
+                ),
+                patch.object(models.socket, "socket") as opened,
+            ):
+                channel = connection._connect_tcp()
+                self.assertIs(opened.return_value, channel)
+                channel.settimeout.assert_called_once_with(expected)
+
     @staticmethod
     def connection(status, location=None):
         response = MagicMock(status=status)

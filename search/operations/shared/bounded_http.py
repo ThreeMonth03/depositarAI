@@ -1,9 +1,9 @@
 """Socket lifetime shared by pinned operator HTTP and HTTPS connections.
 
-This mixin does not select an address, create a socket, authorize an endpoint,
-or implement deadlines. A caller-owned watchdog can interrupt the retained
-channel even when ``HTTPConnection.getresponse`` clears ``self.sock`` for a
-Connection: close response whose makefile is still reading.
+This mixin does not resolve or authorize an endpoint, or implement deadlines.
+A caller-owned watchdog can interrupt the retained channel even when
+``HTTPConnection.getresponse`` clears ``self.sock`` for a Connection: close
+response whose makefile is still reading.
 """
 
 from __future__ import annotations
@@ -28,6 +28,23 @@ class AbortableConnection(HTTPConnection):
         if self._aborted.is_set():
             self.abort()
             raise TimeoutError("operator_connection_aborted")
+
+    def _connect_first(self, addresses, timeout):
+        """Connect to the first address that accepts, within `timeout()`."""
+        error = OSError("no usable address")
+        for family, kind, protocol, _, address in addresses:
+            seconds = timeout()
+            channel = socket.socket(family, kind, protocol)
+            try:
+                channel.settimeout(seconds)
+                self._publish_channel(channel)
+                channel.connect(address)
+            except OSError as failure:
+                channel.close()
+                error = failure
+            else:
+                return channel
+        raise error
 
     def abort(self):
         self._aborted.set()

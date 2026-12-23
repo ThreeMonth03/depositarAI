@@ -1,6 +1,5 @@
 """Read bounded private operator configuration and validate its paths."""
 
-import json
 import os
 from pathlib import Path
 
@@ -10,17 +9,9 @@ from search.private_files import (
     is_private_file,
     unchanged,
 )
+from search.serialization import strict_json
 
 MAX_CONFIG_BYTES = 16 * 1024
-
-
-def _strict_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("product_config_duplicate_key")
-        result[key] = value
-    return result
 
 
 def reject_symlinks(path: Path) -> None:
@@ -67,7 +58,7 @@ def read_product_document(path):
     finally:
         os.close(fd)
     try:
-        value = json.loads(raw, object_pairs_hook=_strict_object)
-    except (UnicodeError, json.JSONDecodeError) as error:
+        value = strict_json(raw)
+    except ValueError as error:
         raise ValueError("product_config_json_invalid") from error
     return path, value

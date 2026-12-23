@@ -1,19 +1,11 @@
 """Adapt a sealed legacy trace prefix to the existing offline evaluator."""
 
 import copy
-from collections.abc import Mapping
 
+from search.catalog.codec import _json_wire_copy
 from search.quality.contract import validate_cases
 
 from .contract import validate_quality_event
-
-
-def _plain(value):
-    if isinstance(value, Mapping):
-        return {key: _plain(item) for key, item in value.items()}
-    if isinstance(value, (tuple, list)):
-        return [_plain(item) for item in value]
-    return value
 
 
 def _events(exported):
@@ -157,7 +149,7 @@ def capture(exported, plan, identifier, bundle):
             else []
         )
         metadata = {
-            key: _plain(bundle.condition_metadata[key])
+            key: _json_wire_copy(bundle.condition_metadata[key])
             for key in identifiers
             if key in bundle.condition_metadata
         }

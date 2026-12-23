@@ -10,23 +10,18 @@ from typing import (
     Tuple,
 )
 
+from search.serialization import compact_json, unique_object
+
 from . import policy
 
 
 def canonical_json(value: Any) -> bytes:
     try:
-        text = json.dumps(
-            value,
-            ensure_ascii=False,
-            allow_nan=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-    except (TypeError, ValueError, UnicodeError) as exc:
+        return compact_json(value)
+    except (TypeError, ValueError) as exc:
         raise policy.BundleError(
             "value cannot be encoded as canonical JSON"
         ) from exc
-    return text.encode("utf-8")
 
 
 def sha256_bytes(value: bytes) -> str:
@@ -96,14 +91,12 @@ def parse_json_float(value: str) -> float:
 
 
 def unique_json_object(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
-    result: Dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise policy.BundleError(
-                "duplicate JSON object key is not allowed"
-            )
-        result[key] = value
-    return result
+    try:
+        return unique_object(pairs)
+    except ValueError as exc:
+        raise policy.BundleError(
+            "duplicate JSON object key is not allowed"
+        ) from exc
 
 
 def reject_surrogates(value: Any) -> None:
@@ -122,3 +115,18 @@ def reject_surrogates(value: Any) -> None:
             pending.extend(current.values())
         elif isinstance(current, list):
             pending.extend(current)
+
+
+def strict_json(raw: bytes) -> Any:
+    """Decode one bounded metadata value."""
+
+    check_json_nesting(raw)
+    value = json.loads(
+        raw.decode("utf-8"),
+        object_pairs_hook=unique_json_object,
+        parse_constant=reject_json_constant,
+        parse_int=parse_json_int,
+        parse_float=parse_json_float,
+    )
+    reject_surrogates(value)
+    return value

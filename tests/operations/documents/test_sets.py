@@ -2,6 +2,7 @@
 caches."""
 
 import hashlib
+import json
 import os
 import tempfile
 import unittest
@@ -9,7 +10,7 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
-from search.operations.documents import sets
+from search.operations.documents import controller, sets
 from search.operations.shared import private_io
 
 
@@ -109,6 +110,70 @@ class DocumentSetTests(unittest.TestCase):
         os.link(path, link)
         with self.assertRaises(sets.ProfileSetError):
             sets.read(path)
+
+    def test_record_is_canonical_and_named_after_its_digest(self):
+        canonical = self.publish().read_bytes()
+        record = json.loads(canonical)
+        spaced = json.dumps(record, sort_keys=True).encode()
+        invalid = private_io.canonical({**record, "schema_version": 2})
+        for raw, name in (
+            (spaced, "profile-set-{}.json"),
+            (invalid, "profile-set-{}.json"),
+            (canonical, "{}.json"),
+            (canonical, "profile-set-" + "f" * 64 + ".json"),
+        ):
+            path = self.root / name.format(hashlib.sha256(raw).hexdigest())
+            path.write_bytes(raw)
+            path.chmod(0o600)
+            with (
+                self.subTest(name=name),
+                self.assertRaises(sets.ProfileSetError),
+            ):
+                sets.read(path)
+
+    def test_file_with_another_name_is_refused_without_reading_it(self):
+        digest = "f" * 64
+        for prefix, name in (
+            ("", "record.json"),
+            ("", f"profile-set-{digest}.json"),
+            ("", f"{digest.upper()}.json"),
+            ("profile-set-", f"{digest}.json"),
+            ("profile-set-", f"profile-set-{digest}.json\n"),
+        ):
+            with (
+                self.subTest(prefix=prefix, name=name),
+                patch.object(private_io, "open_directory") as opened,
+                self.assertRaisesRegex(ValueError, "not named"),
+            ):
+                controller.read_named_record(self.root / name, prefix, 1)
+            opened.assert_not_called()
+
+    def test_record_is_bounded_and_its_folder_stays_in_place(self):
+        path = self.publish()
+        limit = path.stat().st_size - 1
+        with (
+            patch.object(sets, "MAX_SET_BYTES", limit),
+            self.assertRaises(sets.ProfileSetError),
+        ):
+            sets.read(path)
+        moved = self.root.with_name(self.root.name + "-moved")
+        read = private_io.read_file
+
+        def read_and_replace(*arguments, **options):
+            raw = read(*arguments, **options)
+            self.root.rename(moved)
+            self.root.mkdir(mode=0o700)
+            return raw
+
+        with (
+            patch.object(private_io, "read_file", read_and_replace),
+            self.assertRaises(sets.ProfileSetError),
+        ):
+            sets.read(path)
+        self.root.rmdir()
+        moved.rename(self.root)
+        self.assertEqual(path, self.root / path.name)
+        sets.read(path)
 
     def test_outside_git_and_private_parent_are_required(self):
         path = self.publish()

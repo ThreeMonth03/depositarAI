@@ -8,32 +8,36 @@ It reads no configuration and performs no IO.
 import json
 
 
-def canonical_json(value):
-    """Encode the canonical UTF-8 representation used for digests."""
-    return (
-        json.dumps(
-            value,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-            allow_nan=False,
-        )
-        + "\n"
+def compact_json(value):
+    """Encode the canonical UTF-8 representation, without a line break."""
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
     ).encode("utf-8")
 
 
-def strict_json(raw: bytes):
-    def pairs(items):
-        value = {}
-        for key, item in items:
-            if key in value:
-                raise ValueError("duplicate JSON key")
-            value[key] = item
-        return value
+def canonical_json(value):
+    """Encode the canonical line that private records and digests use."""
+    return compact_json(value) + b"\n"
 
+
+def unique_object(pairs):
+    """Build a JSON object, unless a key repeats."""
+    value = dict(pairs)
+    if len(value) != len(pairs):
+        raise ValueError("duplicate JSON key")
+    return value
+
+
+def strict_json(raw: bytes):
     def invalid(_value):
         raise ValueError("invalid JSON number")
 
     return json.loads(
-        raw.decode("utf-8"), object_pairs_hook=pairs, parse_constant=invalid
+        raw.decode("utf-8"),
+        object_pairs_hook=unique_object,
+        parse_constant=invalid,
     )

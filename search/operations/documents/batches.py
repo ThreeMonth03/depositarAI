@@ -15,6 +15,7 @@ from pathlib import Path
 from search.catalog import resources
 from search.catalog.errors import BundleError
 from search.operations.documents import controller, extractor, sets, source
+from search.operations.metadata import storage
 from search.operations.shared import private_io
 from search.operations.shared.paths import repository_root
 from search.serialization import strict_json
@@ -128,17 +129,12 @@ def _selection_file(path):
     return values
 
 
-def _manifest(bundle_path, expected):
-    descriptor = private_io.open_directory(bundle_path, mode=0o500)
-    try:
-        raw = private_io.read_file(
-            descriptor, "bundle-manifest.json", mode=0o400, max_bytes=64 * 1024
-        )
-        if hashlib.sha256(raw).hexdigest() != expected:
-            raise BatchError("document_batch_plan_changed")
-        return strict_json(raw)
-    finally:
-        os.close(descriptor)
+def _source_sha256(bundle_path, manifest_sha256):
+    changed = BatchError("document_batch_plan_changed")
+    manifest = storage.bundle_manifest(
+        bundle_path, manifest_sha256, changed, ValueError
+    )
+    return manifest["artifacts"]["source.jsonl.gz"]["sha256"]
 
 
 def _entries(selected):
@@ -438,9 +434,7 @@ def prepare(
         {
             "schema_version": 1,
             "catalog_manifest_sha256": manifest_sha256,
-            "source_sha256": _manifest(bundle_path, manifest_sha256)[
-                "artifacts"
-            ]["source.jsonl.gz"]["sha256"],
+            "source_sha256": _source_sha256(bundle_path, manifest_sha256),
             "extractor_source_sha256": extractor.source_identity(
                 _source_root(source_root)
             ),
@@ -654,9 +648,7 @@ def run(
             raise BatchError("document_batch_plan_changed") from None
         if (
             _entries(selected) != plan["resources"]
-            or _manifest(bundle_path, plan["catalog_manifest_sha256"])[
-                "artifacts"
-            ]["source.jsonl.gz"]["sha256"]
+            or _source_sha256(bundle_path, plan["catalog_manifest_sha256"])
             != plan["source_sha256"]
         ):
             raise BatchError("document_batch_plan_changed")
