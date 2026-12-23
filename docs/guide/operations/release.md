@@ -329,6 +329,12 @@ content in its name, so a part restarts only after a real change:
 | `sessions-settings`: the Redis of the running searches | `session-redis` | |
 | `office-origin-settings`: the listener for the VM | `office-origin` | The site doesn't answer for a moment. |
 
+The ConfigMaps and Secrets that you made yourself keep their names. A release restarts
+`public-edge` and `office-origin` if one that they read was changed since the last release,
+even if only a label changed. The maintenance switch (`inputs.entryMode`) doesn't count,
+because the entry reads it while it runs. If its ConfigMap is missing, the release still
+stops.
+
 Two values that differ between sites must be there, or the release stops:
 
 - `entryPolicy`: the quotas, and `abuse_allowlist` and `observability_access` if you need
