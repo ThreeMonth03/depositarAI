@@ -6,7 +6,7 @@ const path = require("node:path");
 const { parseArgs } = require("node:util");
 
 const usage = [
-  "node scripts/operations/office-smoke.cjs (--config FILE | --entry URL)",
+  "node scripts/operations/office-smoke.cjs --entry URL",
   "  --output DIRECTORY [--temp-base DIRECTORY] QUERY [QUERY ...]",
 ].join("\n");
 const localFilesystems = new Set([
@@ -49,7 +49,6 @@ function parseOptions(args) {
     args,
     allowPositionals: true,
     options: {
-      config: { type: "string" },
       entry: { type: "string" },
       output: { type: "string" },
       "temp-base": { type: "string" },
@@ -57,11 +56,7 @@ function parseOptions(args) {
     },
   });
   if (values.help) return { help: true };
-  if (
-    (values.config === undefined) === (values.entry === undefined) ||
-    values.config === "" ||
-    !values.output
-  ) {
+  if (!values.entry || !values.output) {
     throw new Error("entry_or_output_missing");
   }
   if (
@@ -72,28 +67,11 @@ function parseOptions(args) {
     throw new Error("temp_base_or_queries_invalid");
   }
   return {
-    config: values.config,
-    entry: values.entry === undefined ? undefined : entryUrl(values.entry),
+    entry: entryUrl(values.entry),
     output: values.output,
     tempBase: values["temp-base"],
     queries: positionals,
   };
-}
-
-function configuredEntry(config) {
-  try {
-    const product = JSON.parse(fs.readFileSync(config, "utf8"));
-    const profilePath = product.native_public_entry;
-    if (!path.isAbsolute(profilePath)) throw new Error();
-    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
-    const entry = entryUrl(profile.public_origin);
-    if (entry.pathname !== "/" || entry.search) {
-      throw new Error();
-    }
-    return entry;
-  } catch {
-    throw new Error("native_public_entry_config_invalid");
-  }
 }
 
 function filesystem(target) {
@@ -345,7 +323,7 @@ async function run(options, output, summary) {
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
   for (const signal of signals) process.on(signal, interrupt);
   try {
-    const entry = options.entry ?? configuredEntry(options.config);
+    const entry = options.entry;
     const base = localTempBase(options.tempBase, process.env.XDG_RUNTIME_DIR);
     scratch = fs.mkdtempSync(path.join(base, "office-smoke-"));
     process.env.TMPDIR = scratch; // Playwright also creates temp files in Node.
@@ -425,8 +403,7 @@ async function main(args) {
     await run(options, output, summary);
   } catch (error) {
     summary.status = "harness_error";
-    const reasons =
-      /^(?:native_public_entry_config_invalid|temp_base_\w+|interrupted)$/;
+    const reasons = /^(?:temp_base_\w+|interrupted)$/;
     summary.reason = reasons.test(error.message)
       ? error.message
       : "harness_setup_failed";
@@ -458,7 +435,6 @@ if (require.main === module) {
 }
 
 module.exports = {
-  configuredEntry,
   exitCode,
   localTempBase,
   parseOptions,

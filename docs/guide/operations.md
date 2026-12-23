@@ -2523,16 +2523,15 @@ bash scripts/ci/install/install-npm.sh web
 (cd web && npm exec -- playwright install chromium)
 ```
 
-將 `product_config` 指向現役產品設定，`evidence_dir` 指向已存在、由操作帳號持有的
+將 `public_origin` 設為站台的 HTTPS 網址，`evidence_dir` 指向已存在、由操作帳號持有的
 私有目錄。在切換、回退或恢復轉送後，傳入預期可查到資料的查詢：
 
 ```sh
-node scripts/operations/office-smoke.cjs --config "$product_config" --output "$evidence_dir" \
+node scripts/operations/office-smoke.cjs --entry "$public_origin" --output "$evidence_dir" \
   '找臺灣河川水質監測資料' '找花蓮縣河川水質監測資料'
 ```
 
-腳本從產品設定的 `native_public_entry` 讀取 `public_origin`。也可用
-`--entry "$public_origin"` 直接指定入口。每筆查詢使用全新的瀏覽器設定檔，
+每筆查詢使用全新的瀏覽器設定檔，
 搜尋提交成功後，腳本會使用該次搜尋的 session token、版本和回答證明，向
 `POST /api/interactions` 送出無效動作 `smoke_route_probe`。探測須收到 BFF 的
 HTTP 422 `invalid_request`，此拒絕不會寫入應用程式事件或回饋統計。
