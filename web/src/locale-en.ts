@@ -124,7 +124,6 @@ const en: Messages = {
     "Location exclusions aren’t supported. Results may include these places.",
   filtersOmitted: (label: string) => `Not applied: ${label}`,
   dismissOmission: (label: string) => `Dismiss notice: ${label}`,
-  appliedAreaNotice: (label: string) => `Applied area: ${label}.`,
   keptConditions: (label: string) => `Still applied: ${label}`,
   conditionsAdded: (label: string) => `Added: ${label}. `,
   conditionsRemoved: (label: string) => `Removed: ${label}. `,
@@ -218,6 +217,7 @@ const en: Messages = {
   extensionLabel: (value: string) => `Extension ${value}`,
   radiusLabel: (lon: number, lat: number, km: number) =>
     `Within ${km} km of ${lon}, ${lat}`,
+  searchLimit: (radius: string) => `${radius} (the search limit)`,
   preferredPlace: (place: string) => `${place} (ranked first)`,
   timeOverlap: (label: string) => `Coverage overlaps ${label}`,
   excludeCatalog: (name: string) => `Exclude ${name.toLowerCase()}`,
@@ -634,6 +634,7 @@ const en: Messages = {
     `West and east longitudes can differ by up to ${degrees}°.`,
   mapBoxLatitudeSpan: (degrees) =>
     `South and north latitudes can differ by up to ${degrees}°.`,
+  township: (name, county) => `${name}, ${county}`,
   mapNearby: (name) => `${name} and nearby areas`,
   regionNorth: "Northern Taiwan",
   regionCentral: "Central Taiwan",

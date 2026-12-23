@@ -844,14 +844,13 @@ test("shows the applied area and the location gap on unconfirmed results", async
           time: null,
           formats: null,
         },
-        applied_place_label: "北部（臺北市、宜蘭縣）",
       },
     },
   });
   await page.goto("/");
   await ask(page, "area");
   await expect(
-    latest(page).getByText("已套用地區：北部（臺北市、宜蘭縣）。"),
+    latest(page).locator(".applied-item").getByText("北部"),
   ).toBeVisible();
   const unknown = latest(page)
     .locator(".result-card")

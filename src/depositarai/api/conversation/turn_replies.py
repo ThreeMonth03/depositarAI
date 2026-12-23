@@ -54,9 +54,6 @@ class TurnResponse(StrictModel):
     timing_ms: dict[str, float] = Field(default_factory=dict)
     revision: str
     notices: list[NoticeString] = Field(default_factory=list, max_length=4)
-    applied_place_label: str | None = Field(
-        default=None, max_length=512, exclude_if=lambda value: value is None
-    )
     followup_notice: NoticeString | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

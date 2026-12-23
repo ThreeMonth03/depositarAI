@@ -240,7 +240,6 @@ export type Total = number;
 export type Notices = (
   Coded | Coded1 | Coded2 | Coded3 | Coded4 | Coded5 | TextNotice
 )[];
-export type AppliedPlaceLabel = string;
 export type FollowupNotice =
   Coded | Coded1 | Coded2 | Coded3 | Coded4 | Coded5 | TextNotice;
 /**
@@ -370,7 +369,6 @@ export interface PublicTurnResult {
   search: PublicSearch | null;
   timing_ms: PublicTiming;
   notices?: Notices;
-  applied_place_label?: AppliedPlaceLabel;
   followup_notice?: FollowupNotice;
   catalog_sources?: CatalogSources;
   version_resource?: PublicVersionResource;

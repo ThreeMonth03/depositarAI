@@ -278,7 +278,6 @@ class PublicTurnResult(PublicModel):
     search: PublicSearch | None
     timing_ms: PublicTiming
     notices: list[PublicNotice] | MISSING = MISSING
-    applied_place_label: str | MISSING = MISSING
     followup_notice: PublicNotice | MISSING = MISSING
     catalog_sources: (
         Annotated[list[PublicResourceLink], Field(max_length=8)] | MISSING

@@ -37,7 +37,7 @@ CHANGES = (
     "can have an empty name.",
     "The reply to a follow-up says what it added, removed and kept. The "
     "notice conditions_cleared is gone, and the notices about a plain search "
-    "have no labels.",
+    "have no labels. The field applied_place_label is gone.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 

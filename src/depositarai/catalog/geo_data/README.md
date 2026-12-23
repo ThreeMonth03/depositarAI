@@ -57,7 +57,8 @@ Region, county, city, and nearby searches use sets of township-level
 codes. Nearby covers the place's own area and its neighbors. Coordinates
 in Taiwan with no radius use the containing area and its neighbors. If
 the specified radius is below 1 meter, ask the user to clarify. The
-maximum radius is 50 kilometers, displayed when the search applies it.
+maximum radius is 50 kilometers. The condition row says so when a search
+uses it.
 
 The catalog precomputes township-level areas that intersect publisher
 geometry or are within the simplification tolerance. Inferred locations

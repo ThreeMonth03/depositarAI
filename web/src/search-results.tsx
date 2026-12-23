@@ -24,7 +24,7 @@ import {
   languageLabel,
   RelaxConditions,
 } from "./condition-tools";
-import { getMessages, localize, useLocale, useMessages } from "./locale";
+import { getMessages, localize, useMessages } from "./locale";
 import { areaLabel, isAreaPreference } from "./map-area";
 import type { ResultExportSnapshot } from "./search/export";
 import { ResultExportError, serializeResultExport } from "./search/export";
@@ -458,7 +458,6 @@ function ResultNotices({
   unconfirmed: boolean;
 }) {
   const m = useMessages();
-  const locale = useLocale();
   const [dismissed, setDismissed] = useState(false);
   if (result.status === "degraded")
     return (
@@ -475,13 +474,6 @@ function ResultNotices({
     ),
   );
   const label = [...places].join(m.listSeparator);
-  const place = result.state.place ?? result.search?.applied_conditions?.place;
-  const localizedPlace =
-    locale === "en" && place ? placeConditionLabel(place) : undefined;
-  const appliedLabel = result.applied_place_label;
-  const area = appliedLabel
-    ? m.appliedAreaNotice(localizedPlace ?? appliedLabel)
-    : undefined;
   const standaloneNotice = (notice: TurnResult["message"]) =>
     ("code" in notice && CONDITION_NOTICE_CODES.has(notice.code)) ||
     (hasNoticeCode(notice, "calendar_converted") && notice.params.inferred);
@@ -489,7 +481,6 @@ function ResultNotices({
 
   return (
     <div className="result-notices">
-      {area && <p className="result-context">{area}</p>}
       {visibleNotices.map((notice, index) => (
         <p className="turn-notice" key={index}>
           {renderNotice(notice, m.notices)}

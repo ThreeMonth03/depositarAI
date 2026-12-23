@@ -92,7 +92,6 @@
       "search": "search",
       "timing_ms": { "total": true },
       "notices": [true],
-      "applied_place_label": true,
       "followup_notice": true,
       "catalog_sources": ["resourceLink"],
       "version_resource": { "name": true, "date": true, "url": true },

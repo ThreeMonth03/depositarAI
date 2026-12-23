@@ -105,7 +105,6 @@ const zhTW = {
   exclusionUnsupported: "目前不支援排除地點，結果可能包含這些地點。",
   filtersOmitted: (label: string) => `未套用：${label}`,
   dismissOmission: (label: string) => `清除未套用提示：${label}`,
-  appliedAreaNotice: (label: string) => `已套用地區：${label}。`,
   keptConditions: (label: string) => `目前保留：${label}`,
   conditionsAdded: (label: string) => `新增：${label}。`,
   conditionsRemoved: (label: string) => `移除：${label}。`,
@@ -182,6 +181,7 @@ const zhTW = {
   extensionLabel: (value: string) => `副檔名 ${value}`,
   radiusLabel: (lon: number, lat: number, km: number) =>
     `座標 ${lon}, ${lat} 周圍 ${km} 公里`,
+  searchLimit: (radius: string) => `${radius}（搜尋上限）`,
   preferredPlace: (place: string) => `${place}（優先排序）`,
   timeOverlap: (label: string, open: boolean) =>
     `資料涵蓋與 ${label}${open ? "的期間" : ""}重疊`,
@@ -564,6 +564,7 @@ const zhTW = {
     `西界經度到東界經度最多相差 ${degrees}°。`,
   mapBoxLatitudeSpan: (degrees: number) =>
     `南界緯度到北界緯度最多相差 ${degrees}°。`,
+  township: (name: string, county: string) => `${county}${name}`,
   mapNearby: (name: string) => `${name}及鄰近地區`,
   regionNorth: "北部",
   regionCentral: "中部",

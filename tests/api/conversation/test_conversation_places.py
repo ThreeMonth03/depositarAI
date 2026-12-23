@@ -254,11 +254,10 @@ class ConversationHTTPTests(ConversationHTTPCase):
             later = self.send(query="只要 CSV", state=value["state"]).json()
         self.assertEqual("ok", value["status"])
         self.assertEqual("region:北部", value["state"]["place"])
-        self.assertIn("宜蘭縣", later["applied_place_label"])
+        self.assertEqual("region:北部", later["state"]["place"])
         self.assertEqual(
             "region:北部", value["search"]["applied_conditions"]["place"]
         )
-        self.assertIn("宜蘭縣", value["applied_place_label"])
         states = [
             card["condition_parts"]["place"]
             for card in value["search"]["cards"]
@@ -410,7 +409,6 @@ class ConversationHTTPTests(ConversationHTTPCase):
             "radius:121.5000000,25.0500000,50.000000",
             value["search"]["applied_conditions"]["place"],
         )
-        self.assertIn("50 公里", value["applied_place_label"])
         self.assertEqual(
             ("radius:121.5000000,25.0500000,0.500000", None, ()),
             area_planning.resolve_area("座標 (25.05, 121.5) 半徑 +.5 公里"),

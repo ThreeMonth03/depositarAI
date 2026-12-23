@@ -2070,10 +2070,6 @@
           "title": "Notices",
           "type": "array"
         },
-        "applied_place_label": {
-          "title": "Applied Place Label",
-          "type": "string"
-        },
         "followup_notice": {
           "anyOf": [
             {
