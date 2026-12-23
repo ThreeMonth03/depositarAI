@@ -2,7 +2,7 @@
 # check=error=true
 
 # The pinned Redis image ships BusyBox from before the Alpine 3.22 fix.
-FROM redis:8.4.10-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45 AS redis-base
+FROM redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2 AS redis-base
 FROM redis-base AS session-redis
 RUN --mount=type=bind,source=scripts/ci/install-os-packages.sh,target=/tmp/install-os-packages.sh \
     --mount=type=bind,source=scripts/ci/os-packages/alpine.packages,target=/tmp/os-packages \
