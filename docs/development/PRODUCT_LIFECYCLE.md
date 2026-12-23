@@ -173,7 +173,7 @@ says how to raise it.
 |---|---|
 | metadata sync | 每日更新的時限見 [k3s refresh 指南](../guide/operations.md#k3s-refresh-retention)。 |
 | 私有模型暖機 | 共用 300 秒；scope 最多 120 秒、planner 最多 180 秒 |
-| conversation turn | 每個 API worker 預設同時一輪，整輪最多 120 秒。可用[併發設定](../guide/operations.md#ai-concurrency)調整執行位。 |
+| conversation turn | 每個 API worker 預設同時一輪，整輪最多 120 秒。可用[併發設定](SEARCH_CAPACITY.md#同時處理幾個搜尋)調整執行位。 |
 | backend readiness | 單次後端探測最多 25 秒，只快取成功結果 30 秒。多輪時使用獨立 readiness 請求位。 |
 | reranker 排序 | GPU 一次一個排序；請求最多等 2 秒才回 busy，API 在一輪排序共用的 8 秒期限內重問，見[兩個 release 共用 reranker](#兩個-release-共用-reranker) |
 
