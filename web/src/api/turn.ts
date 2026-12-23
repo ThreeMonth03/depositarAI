@@ -14,7 +14,7 @@ import {
 } from "../generated/public-validators.mjs";
 import { catalogFields, type Session } from "./endpoints";
 import { ApiError, isAttemptCapacity, record } from "./errors";
-import { fetchApi } from "./http";
+import { fetchApi, REQUEST_TIMEOUT_MS } from "./http";
 
 export type ConditionGroup = keyof PublicConditionIds;
 type CatalogGroup = Exclude<
@@ -231,7 +231,6 @@ function isSessionChanged(error: unknown): boolean {
 const SWITCH_RETRY_BUDGET_MS = 10_000;
 const SWITCH_RETRY_INITIAL_MS = 500;
 const SWITCH_RETRY_MAX_MS = 2_000;
-const TURN_TIMEOUT_MS = 135_000;
 const TURN_LOOKUP_TIMEOUT_MS = 10_000;
 export const MAX_LOOKUP_ATTEMPTS = 4;
 
@@ -382,7 +381,7 @@ export async function sendTurn(
         body,
         token,
         "POST",
-        TURN_TIMEOUT_MS,
+        REQUEST_TIMEOUT_MS,
         headers(attempt, protect),
         signal,
       ),

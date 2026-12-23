@@ -1,5 +1,8 @@
 import { ApiError, optionalTrace, record } from "./errors";
 
+// Longer than the proxies wait, so that their answer still arrives.
+export const REQUEST_TIMEOUT_MS = 135_000;
+
 function retryAfter(response: Response, error: unknown): number | undefined {
   const value = response.headers.get("Retry-After");
   if (value) {
@@ -82,7 +85,7 @@ export async function request<T>(
   body?: unknown,
   token?: string,
   method = "POST",
-  timeoutMs = 135_000,
+  timeoutMs = REQUEST_TIMEOUT_MS,
   signal?: AbortSignal,
 ): Promise<T> {
   const response = await fetchApi(

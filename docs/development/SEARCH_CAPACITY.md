@@ -98,7 +98,7 @@ AI 輪次、scope 與 answer 模型槽的設定和調整順序見[AI 搜尋併�
 | `SEARCH_WAITING` | `src/depositarai/api/shared/admission.py` | 位置數 × 一輪秒數應約等於等待上限，否則後段位置常會逾時。 |
 | `SEARCH_WAIT_SECONDS` | 同上 | 必須明顯小於 `TURN_DEADLINE_S`，保留足夠的執行時間。 |
 | `PLAIN_SEARCH_SLOTS` | 同上 | 一般搜尋同時執行的上限，用來限制 OpenSearch 與 CPU embedding 的負載。 |
-| `TURN_DEADLINE_S` | `src/depositarai/api/conversation/engine.py` | 從抵達 API 起算；要低於 BFF 的 125 秒上游期限。 |
+| `TURN_DEADLINE_S` | `src/depositarai/api/conversation/context.py` | 從抵達 API 起算；要低於 BFF 的 125 秒上游期限。各層期限的先後由 `tests/deployment/test_request_layers.py` 檢查。 |
 | `WAIT_SECONDS` | `src/depositarai/api/shared/readiness.py` | 加上 25 秒 backend 期限須小於 readiness 請求的 30 秒。 |
 | `UPSTREAM_TURNS` | `src/depositarai/website_backend/app.py` | 預設為 API 可接受數量的兩倍；與 readiness、摘要合計須低於 API 的 16 個連線。 |
 | `OVERVIEW_WAITING`、`OVERVIEW_WAIT_SECONDS` | `src/depositarai/website_backend/app.py` | 摘要隊伍的位置與等待上限；等待加 35 秒摘要期限須小於代理的 130 秒。 |

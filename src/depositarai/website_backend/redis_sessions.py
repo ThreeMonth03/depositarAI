@@ -59,7 +59,7 @@ TRACE_VISITORS = KEY_PREFIX + "trace-visitors"
 # The turn client caps upstream JSON at 1 MiB. Leave room for the BFF envelope
 # while also bounding allocations when replaying a compressed snapshot.
 MAX_SNAPSHOT_JSON_BYTES = 2 * 1024**2
-# Longer than the BFF's upstream turn deadline. An abandoned turn releases
+# Longer than the browser waits for a turn. An abandoned turn releases
 # its claim after this interval, and only the current claimant can commit.
 TURN_LEASE_SECONDS = 150
 CAS_ATTEMPTS = 4
