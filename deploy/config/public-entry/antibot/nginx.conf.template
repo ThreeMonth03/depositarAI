@@ -91,6 +91,11 @@ http {
     limit_req_zone $binary_remote_addr zone=files_ip:1m rate=@@FILE_RATE@@r/s;
     limit_req_zone $server_name zone=files_global:1m rate=50r/s;
     limit_conn_zone $server_name zone=file_connections:1m;
+    # The catalog file is large, so few visitors get it at the same time. Two
+    # more requests can follow at once, to look for changes or to start again.
+    limit_req_zone $binary_remote_addr zone=catalog_ip:1m rate=2r/m;
+    limit_conn_zone $binary_remote_addr zone=catalog_downloads_ip:1m;
+    limit_conn_zone $server_name zone=catalog_downloads:1m;
 
     map "$status:$uri:$upstream_http_cache_control:$upstream_http_set_cookie" $entry_cache_control {
         default "no-store";
@@ -104,6 +109,7 @@ http {
 
     map "$request_method:$uri" $entry_route {
         default @gateway;
+        ~^[^:]+:/catalog\.sqlite\.gz$ @catalog;
         ~^POST:/api/(?:session|turn|overview|interactions)$ @search;
         ~^[^:]+:/api/(?:turn|overview|interactions)$ @method_not_allowed;
         ~^[^:]+:/api/access$ @access;
@@ -272,6 +278,14 @@ http {
             root /;
             try_files "" $entry_destination;
         }
+        location = /catalog.sqlite.gz {
+            if ($abuse_retry != 0) { return 418; }
+            limit_req zone=catalog_ip burst=2 nodelay;
+            limit_conn catalog_downloads_ip 1;
+            limit_conn catalog_downloads 4;
+            root /;
+            try_files "" $entry_destination;
+        }
         location @maintenance_json {
             return 503 '{"error":{"code":"@@MAINTENANCE_CODE@@"}}';
         }
@@ -322,6 +336,11 @@ http {
             proxy_pass $gateway;
         }
         location @gateway { proxy_pass $gateway; }
+        location @catalog {
+            # A slow reader empties a full buffer in more than five seconds.
+            send_timeout 60s;
+            proxy_pass $gateway;
+        }
         location @challenge_required {
             return 403 '{"error":{"code":"challenge_required","verification_path":"/verify"}}';
         }
@@ -332,6 +351,7 @@ http {
         }
         location @rate_limited {
             set $entry_retry_after 5;
+            if ($uri = /catalog.sqlite.gz) { set $entry_retry_after 30; }
             return 429 '{"error":{"code":"rate_limited","retry_after_seconds":$entry_retry_after}}';
         }
         location @not_found { return 404 '{"error":{"code":"not_found"}}'; }

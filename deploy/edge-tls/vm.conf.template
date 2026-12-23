@@ -94,6 +94,13 @@ http {
             @PROXY@
             proxy_pass https://@ORIGIN@;
         }
+        location = /catalog.sqlite.gz {
+            if ($vm_maintenance_state != "") { return 418; }
+            @PROXY@
+            # A slow reader empties a full buffer in more than five seconds.
+            send_timeout 60s;
+            proxy_pass https://@ORIGIN@;
+        }
         location /assets/ {
             if ($vm_maintenance_state != "") { return 418; }
             @PROXY@

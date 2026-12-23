@@ -122,9 +122,13 @@ def render_fixture():
     start = edge.index("    # Decision policy SHA-256")
     finish = edge.index("    server_tokens off;", start)
     edge = edge[:start] + "    access_log /dev/stdout abuse;\n" + edge[finish:]
-    edge = _replace(
-        edge, "            if ($abuse_retry != 0) { return 418; }\n", ""
-    )
+    for location in ("/", "= /catalog.sqlite.gz"):
+        edge = _replace_in_location(
+            edge,
+            location,
+            "            if ($abuse_retry != 0) { return 418; }\n",
+            "",
+        )
     start = edge.index("        location @abuse_blocked {")
     finish = edge.index("        location @rate_limited {", start)
     edge = edge[:start] + edge[finish:]
@@ -158,7 +162,7 @@ def render_fixture():
     ):
         edge = _replace(edge, old, new)
     # The pages and their files choose the next step in the same way.
-    for location in ("/", "/assets/"):
+    for location in ("/", "/assets/", "= /catalog.sqlite.gz"):
         edge = _replace_in_location(
             edge,
             location,

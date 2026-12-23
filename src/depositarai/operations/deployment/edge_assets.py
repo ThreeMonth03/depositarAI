@@ -463,10 +463,18 @@ server {{
         proxy_read_timeout 130s;
         proxy_buffering off;
         proxy_pass http://127.0.0.1:9080;
+        location = /catalog.sqlite.gz {{
+            send_timeout 60s;
+            proxy_pass http://127.0.0.1:9080;
+        }}
     }}
 }}
 """
+    # APISIX has one location for all routes. It answers only the server above,
+    # which still ends a stalled answer after five seconds, except for the
+    # catalog file.
     nginx["http_server_location_configuration_snippet"] = f"""
+send_timeout 60s;
 proxy_ssl_certificate {mount}/public-entry.pem;
 proxy_ssl_certificate_key {mount}/public-entry.key;
 proxy_ssl_trusted_certificate {mount}/ca.pem;

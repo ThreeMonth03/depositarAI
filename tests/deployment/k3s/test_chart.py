@@ -456,6 +456,9 @@ class AssetsTests(unittest.TestCase):
         self.assertIn("proxy_ssl_verify on;", edge["antibot-nginx.conf"])
         self.assertIn("ssl_verify_client on;", edge["config.yaml"])
         self.assertIn("listen 127.0.0.1:9443 ssl;", edge["config.yaml"])
+        # The catalog file passes two servers here. Both wait for a slow
+        # visitor.
+        self.assertEqual(2, edge["config.yaml"].count("send_timeout 60s;"))
         gateway = data["gatewaySettings"]["active.conf"]
         bound = f"worker_shutdown_timeout {DRAIN_ALLOWANCE_SECONDS}s;\n"
         self.assertTrue(gateway.startswith(bound))

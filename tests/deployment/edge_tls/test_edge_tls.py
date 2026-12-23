@@ -310,6 +310,7 @@ class EdgeTransportTests(unittest.TestCase):
                 b"limit_req_status 429;",
                 b"http2 on;",
                 b"limit_conn vm_requests 16;",
+                b"location = /catalog.sqlite.gz {",
                 b"limit_conn_status 429;",
                 b"443 max_conns=12;",
             ):
