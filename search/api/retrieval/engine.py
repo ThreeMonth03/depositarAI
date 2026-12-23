@@ -7,7 +7,7 @@ import json
 import re
 import time
 import unicodedata
-from collections import Counter, OrderedDict
+from collections import Counter
 from concurrent.futures import Future
 from contextlib import nullcontext, suppress
 from datetime import date
@@ -61,6 +61,7 @@ from ..shared.backend_contract import (
     before_rerank_deadline,
 )
 from ..shared.catalog import withdrawals
+from ..shared.session_cache import SessionCache
 from ..shared.stages import current_trace, stage_status
 from .pins import _exact_title, _literal, _verified_conditions, exact_pin
 from .ranking import ordered_rows
@@ -75,7 +76,6 @@ _HAN = re.compile("[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 _OTHER = re.compile("[A-Za-z]+|[\u3040-\u30ff\uac00-\ud7af]")
 # Pauses before asking the shared reranker again after it answered busy.
 RERANK_BUSY_PAUSES_S = (0.25, 0.5, 1.0)
-RERANK_SCORE_CACHE_SIZE = 2048
 
 
 def _observe_conditions(result, found, retained):
@@ -534,9 +534,7 @@ class RetrievalEngine:
         )
         # Scores stay in this process. A release that changes how the API
         # ranks starts a new process, so it starts with an empty cache.
-        self.score_cache = OrderedDict()
-        self.score_revocations = OrderedDict()
-        self.score_revoked_until = 0
+        self.session_cache = SessionCache()
         self.reranker_scores = None
         self._facet_metadata = None
         self._facet_preload: asyncio.Task | None = None
@@ -714,52 +712,8 @@ class RetrievalEngine:
         ):
             raise EligibilityError("withdrawals changed during ranking")
 
-    def _score_session_active(self, session):
-        return (
-            session is not None
-            and session.seconds_left() > 0
-            and session.key not in self.score_revocations
-            and asyncio.get_running_loop().time() >= self.score_revoked_until
-        )
-
-    def forget_scores(self, session):
-        """Purge cached scores and fence any ranking already in flight."""
-        for key in list(self.score_cache):
-            if key[0] == session.key:
-                self.score_cache.pop(key)[1].cancel()
-        seconds = session.seconds_left()
-        if seconds <= 0 or session.key in self.score_revocations:
-            return
-        loop = asyncio.get_running_loop()
-        self.score_revocations[session.key] = loop.call_later(
-            seconds, self.score_revocations.pop, session.key, None
-        )
-        if len(self.score_revocations) > RERANK_SCORE_CACHE_SIZE:
-            # Preserve revoked keys' protection even under reset churn.
-            _, timer = self.score_revocations.popitem(last=False)
-            self.score_revoked_until = max(
-                self.score_revoked_until, timer.when()
-            )
-            timer.cancel()
-
-    def _remember_scores(self, session, learned):
-        if not learned or not self._score_session_active(session):
-            return
-        loop = asyncio.get_running_loop()
-        for key, score in learned.items():
-            previous = self.score_cache.pop(key, None)
-            if previous is not None:
-                previous[1].cancel()
-            timer = loop.call_later(
-                session.seconds_left(), self.score_cache.pop, key, None
-            )
-            self.score_cache[key] = score, timer
-        while len(self.score_cache) > RERANK_SCORE_CACHE_SIZE:
-            _, (_, timer) = self.score_cache.popitem(last=False)
-            timer.cancel()
-
     def _score_cache_identity(self, session):
-        if not self._score_session_active(session):
+        if not self.session_cache.accepts(session):
             return None
         return (
             session.key,
@@ -806,11 +760,9 @@ class RetrievalEngine:
         versions = set()
         if reuse and self.reranker_scores is True:
             for i, key in enumerate(keys):
-                hit = self.score_cache.get(key)
-                if hit is not None:
-                    scores[i], version = hit[0]
+                if (hit := self.session_cache.get("score", key)) is not None:
+                    scores[i], version = hit
                     versions.add(version)
-                    self.score_cache.move_to_end(key)
         return (
             scores,
             [i for i, score in enumerate(scores) if score is None],
@@ -900,7 +852,7 @@ class RetrievalEngine:
                     (time.monotonic() - clock) * 1000, 3
                 )
                 order, scores = merged_ranking(parts, len(found.rows))
-                self._remember_scores(session, learned)
+                self.session_cache.put("score", session, learned)
             if scores is not None:
                 # Host tools also import retrieval helpers without Pydantic.
                 from .schemas import relevance_cutoff

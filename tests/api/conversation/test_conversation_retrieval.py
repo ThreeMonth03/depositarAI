@@ -34,6 +34,7 @@ from search.api.shared.backend import (
     BackendTimeout,
 )
 from search.api.shared.config import Settings
+from search.api.shared.session_cache import SIZES
 from search.catalog.bundle import dated_versions
 from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.conditions import classify_parts
@@ -1491,11 +1492,7 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
             patch("search.api.conversation.engine.time", fake_time),
             patch("search.api.conversation.context.time", fake_time),
             patch("search.api.retrieval.engine.time", fake_time),
-            patch(
-                "search.api.retrieval.engine.RERANK_SCORE_CACHE_SIZE",
-                cache_size,
-                create=True,
-            ),
+            patch.dict(SIZES, score=cache_size),
         ):
             first = await engine.turn(
                 TurnRequest(query="找氣候資料", top_k=6),

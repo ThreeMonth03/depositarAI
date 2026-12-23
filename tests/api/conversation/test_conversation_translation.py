@@ -3,7 +3,9 @@
 import asyncio
 import json
 import unittest
+from contextlib import suppress
 from time import time as wall_time
+from types import SimpleNamespace
 from typing import ClassVar
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -20,8 +22,10 @@ from search.api.shared.admission import (
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,
     Busy,
+    ScoreSession,
 )
 from search.api.shared.backend import BackendFailure, BackendTimeout
+from search.api.shared.session_cache import SIZES
 from search.api.shared.stages import capture_stages
 from search.reranker.contract import rank_scores
 from tests.support.conversation_http import ConversationHTTPCase
@@ -481,7 +485,7 @@ class ChineseTopicTests(unittest.TestCase):
 
         self.backend.call = call
         translated = []
-        with patch("search.api.conversation.engine.TRANSLATION_CACHE_SIZE", 2):
+        with patch.dict(SIZES, translation=2):
             for topic in (
                 "coral reef",
                 "Coral  Reef",
@@ -502,12 +506,34 @@ class ChineseTopicTests(unittest.TestCase):
 
 def test_topic_translation_propagates_cancellation():
     engine = Mock()
-    engine.search._score_session_active.return_value = False
+    engine.search.session_cache.accepts.return_value = False
     call = AsyncMock(side_effect=asyncio.CancelledError)
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(
             ConversationEngine.topic_forms(engine, "reef", call, "r", None)
         )
+
+
+def test_a_late_translation_stays_out_when_its_purge_fails_halfway():
+    engine = ConversationEngine(SimpleNamespace(), Mock())
+    cache = engine.search.session_cache
+    session = ScoreSession("a", int(wall_time() * 1000) + 60_000)
+
+    async def translate(*_):
+        loop = asyncio.get_running_loop()
+        # A purge that needs a second timer doesn't get it.
+        timers = patch.object(
+            loop, "call_later", side_effect=[Mock(), MemoryError]
+        )
+        with timers, suppress(MemoryError):
+            cache.forget(session)
+        return {"topic_zh": "珊瑚礁"}
+
+    forms = asyncio.run(
+        engine.topic_forms("coral reef", translate, "r", session)
+    )
+    assert forms == ("珊瑚礁",)
+    assert not cache.kinds["translation"]
 
 
 class TranslationWorkerTests(unittest.TestCase):

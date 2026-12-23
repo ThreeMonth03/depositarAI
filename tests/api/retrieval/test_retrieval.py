@@ -35,6 +35,7 @@ from search.api.shared.backend import (
     LocalBackend,
 )
 from search.api.shared.config import Settings
+from search.api.shared.session_cache import SIZES
 from search.reranker.contract import (
     DEADLINE_HEADER,
     LOCK_WAIT_S,
@@ -1004,11 +1005,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_cached_scores_evict_the_least_recently_used(self):
         self.backend.rerank = rank_scores([0.0])
-        with patch(
-            "search.api.retrieval.engine.RERANK_SCORE_CACHE_SIZE",
-            2,
-            create=True,
-        ):
+        with patch.dict(SIZES, score=2):
             for query, session, expected in (
                 ("氣候", SESSION, [("氣候", 1)]),
                 (
@@ -1046,12 +1043,23 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         await self.engine.search(request, "test", expires)
         self.assertEqual(
             {SESSION.key, expires.key},
-            {key[0] for key in self.engine.score_cache},
+            {key[0] for key in self.engine.session_cache.kinds["score"]},
         )
         await asyncio.sleep(max(0, expires.seconds_left()) + 0.05)
         self.assertEqual(
-            {SESSION.key}, {key[0] for key in self.engine.score_cache}
+            {SESSION.key},
+            {key[0] for key in self.engine.session_cache.kinds["score"]},
         )
+
+    async def test_an_ended_session_reuses_no_score(self):
+        self.backend.retrieval = report("氣候", count=1)
+        self.backend.rerank = rank_scores([2.0])
+        await self.search()
+        self.backend.calls.clear()
+        with patch("search.api.shared.admission.time") as clock:
+            clock.time.return_value = SESSION.expires_at_ms / 1000
+            await self.search()
+        self.assertEqual([("氣候", 1)], self.rerank_calls())
 
     async def test_reset_prevents_a_late_ranking_from_repopulating_scores(
         self,
@@ -1059,19 +1067,19 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.backend.retrieval = report("氣候", count=1)
         self.backend.rerank = rank_scores([2.0])
         await self.search()
-        self.assertTrue(self.engine.score_cache)
+        self.assertTrue(self.engine.session_cache.kinds["score"])
         self.backend.retrieval["results"][0]["notes"] += " New description."
         original = self.backend.call
 
         async def call(operation, payload, timeout):
             if operation == "rerank":
-                self.engine.forget_scores(SESSION)
+                self.engine.session_cache.forget(SESSION)
             return await original(operation, payload, timeout)
 
         self.backend.call = call
         ranked = await self.search()
         self.assertEqual("applied", ranked["rerank_status"])
-        self.assertEqual({}, self.engine.score_cache)
+        self.assertFalse(self.engine.session_cache.kinds["score"])
 
     async def test_uncached_complete_ranking_has_the_full_eight_seconds(self):
         self.backend.retrieval = report("氣候", count=1)

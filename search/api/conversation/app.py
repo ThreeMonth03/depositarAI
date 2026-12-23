@@ -482,7 +482,7 @@ class SessionCache(PrivateView):
         if session is not None:
             engine = self.engine
             assert engine is not None
-            engine.forget_session_cache(session)
+            engine.search.session_cache.forget(session)
         return Response(status=204)
 
 
