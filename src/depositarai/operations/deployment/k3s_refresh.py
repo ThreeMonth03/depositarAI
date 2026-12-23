@@ -402,7 +402,7 @@ def stage(cluster, cfg, active, candidate, bundle, work):
     check(cluster.peer("opensearch-search") == peer)
     client = admin(cluster, cfg, peer)
     proof = access.provision_access(
-        client, context["bundle"], result["index"], work, scoped=True
+        client, context["bundle"], result["index"], work
     )
     password = read_secret(work / access.SECRET_NAME)
     status, _ = projection.request(

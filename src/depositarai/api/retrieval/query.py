@@ -38,15 +38,15 @@ def _unknown_area(key):
     return unknown
 
 
-# Each of them names one document.
-_KEYS = ("_id", "url")
+def one_of(identifiers):
+    """Match these datasets. The index names a document by its dataset."""
+    return {"ids": {"values": identifiers}}
 
 
-def one_of(field, values):
-    """Match the documents that have one of these values."""
-    if field == "_id":
-        return {"ids": {"values": values}}
-    return {"terms": {field: values}}
+def _one_of(name, values):
+    if name == "_id":
+        return one_of(values)
+    return {"terms": {FIELD + "." + name: values}}
 
 
 def _translate(node):
@@ -59,16 +59,16 @@ def _translate(node):
             return {"bool": {"should": children, "minimum_should_match": 1}}
         raise ValueError("unsupported internal boolean operation")
     name = node["field"].removeprefix("meta.")
-    if name not in FIELDS and name not in _KEYS:
+    if name not in FIELDS and name != "_id":
         raise ValueError("unsupported internal field")
-    field = name if name in _KEYS else FIELD + "." + name
+    field = FIELD + "." + name
     op, value = node["operator"], node["value"]
     if op == "==":
         return {"term": {field: value}}
     if op == "in":
-        return one_of(field, value)
+        return _one_of(name, value)
     if op == "not in":
-        return {"bool": {"must_not": [one_of(field, value)]}}
+        return {"bool": {"must_not": [_one_of(name, value)]}}
     if op == "not between":
         # One two-sided range matches when any single value lies in it.
         low, high = value
@@ -115,17 +115,12 @@ def catalog_filter(bundle_id):
     return {
         "bool": {
             "filter": [
-                # Fess's *_id dynamic template treats 'id' as Indonesian;
-                # the legacy source identifier is NOT an exact keyword field.
                 {"term": {FIELD + ".catalog": bundle_id}},
                 {"term": {"label": CATALOG_LABEL}},
                 {"term": {"virtual_host": CATALOG_VIRTUAL_HOST}},
                 {"term": {"role": CATALOG_SEARCH_ROLE}},
             ],
-            # Fess 15.8's configured/default denied-role prefix is 'D'. This
-            # adapter
-            # is limited to the single verified public catalog role, not users'
-            # general Fess role expressions.
+            # A role with the prefix "D" denies the access.
             "must_not": [{"term": {"role": "D" + CATALOG_SEARCH_ROLE}}],
         }
     }

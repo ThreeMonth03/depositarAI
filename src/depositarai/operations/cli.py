@@ -96,7 +96,6 @@ _CATALOG_PROJECTION_CODES = frozenset(
         "catalog_projection_partial_search",
         "catalog_projection_partial_shards",
         "catalog_projection_request_failed",
-        "catalog_projection_requires_one_index",
         "catalog_projection_response_invalid",
         "catalog_projection_transport_failed",
         "catalog_projection_vector_invalid",

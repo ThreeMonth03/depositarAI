@@ -1,1 +1,1 @@
-"""Sealed catalog data, bounded Fess search and operator-only admin."""
+"""Sealed catalog data and the rules to build and read it."""

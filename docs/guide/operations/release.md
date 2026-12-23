@@ -377,6 +377,44 @@ comparison, unless you have accepted the new one already.
 On a new site, you write this file yourself when you
 [turn on the refresh](nightly-refresh.md#write-down-the-image-of-the-vectors).
 
+<!-- Remove after 2027-03-31: every site that needs this step has done it. -->
+
+## Once: delete the search user of the first installation
+
+This is only for a site that was installed before December 25, 2026. Do it after its first
+release of a commit from that day or later. Today every index has a search user of its own.
+The installation used to make one with a fixed name. No index needs it any more, and nothing
+else deletes it.
+
+Set the names of [Prepare](#prepare), take the site lease, and set `REFRESH_CONFIG` to the
+[settings file of the refresh](nightly-refresh.md#check-it-without-running-it). This deletes
+the user and its role:
+
+```bash
+peer=$(kubectl --namespace "$SITE_NAMESPACE" get pod opensearch-search-0 \
+  --output 'jsonpath={.status.podIP}')
+as_refresh python3 -B - "$REFRESH_CONFIG" "$peer" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+from depositarai.operations.catalog.transport import OLD_USER_PATHS, OpenSearchClient
+from depositarai.secrets import read_secret
+
+settings = json.loads(Path(sys.argv[1]).read_text())
+client = OpenSearchClient(
+    sys.argv[2],
+    Path(settings["ca"]).read_bytes(),
+    read_secret(Path(settings["admin_password"])),
+)
+for path in OLD_USER_PATHS:
+    print(client.request("DELETE", path)[0])
+PY
+```
+
+It prints three numbers. 200 means deleted, and 404 means that there was nothing to delete.
+Then search on the site, and give back the lease.
+
 ## Restart one part
 
 Do [all steps before a repair](recovery.md#before-you-repair-something), with the lock on

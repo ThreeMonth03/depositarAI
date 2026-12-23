@@ -17,11 +17,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from depositarai.catalog.index_name import catalog_index, scoped_query_user
 from depositarai.operations.catalog import transport
 
-# The production catalog-staging probe imports fixtures from this module.
-
-INDEX = "fess.20261008000000"
+INDEX = catalog_index("a" * 64)
+QUERY_USER = scoped_query_user(INDEX)
 PEER = "172.30.0.2"
 PASSWORD = "a" * 64
 
@@ -102,16 +102,17 @@ class OperatorTransportTests(unittest.TestCase):
         self.assertEqual(
             (200, {"ok": True}),
             self.request(
-                username="depositar_filtered",
+                username=QUERY_USER,
                 password="b" * 64,
             ),
         )
         for kwargs in (
             {"username": "admin", "password": PASSWORD},
             {"username": "other", "password": PASSWORD},
-            {"username": "depositar_filtered"},
+            {"username": "depositar_filtered", "password": PASSWORD},
+            {"username": QUERY_USER},
             {"password": PASSWORD},
-            {"username": "depositar_filtered", "password": True},
+            {"username": QUERY_USER, "password": True},
         ):
             with (
                 self.subTest(kwargs=list(kwargs)),
@@ -133,7 +134,7 @@ class OperatorTransportTests(unittest.TestCase):
                 {"authorization_probe": True},
                 403,
             ),
-            ("POST", "/fess_user.user/_search", {"size": 0}, 403),
+            ("POST", transport.OFF_INDEX, {"size": 0}, 403),
             ("GET", transport.SECURITY + "internalusers", None, 403),
         ):
             with self.subTest(method=method, path=path):
@@ -147,7 +148,7 @@ class OperatorTransportTests(unittest.TestCase):
                         method,
                         path,
                         payload,
-                        username=transport.QUERY_USER,
+                        username=QUERY_USER,
                         password="b" * 64,
                     ),
                 )
@@ -155,30 +156,29 @@ class OperatorTransportTests(unittest.TestCase):
 
     def test_query_credentials_reject_operator_operations_before_connect(self):
         for method, path, payload, ndjson in (
-            ("GET", "/fess.search/_mapping", None, False),
             ("POST", "/" + INDEX + "/_bulk", "{}\n", True),
             ("POST", "/" + INDEX + "/_refresh", None, False),
             (
                 "GET",
-                transport.SECURITY + "roles/depositar_filtered",
+                transport.SECURITY + "roles/" + QUERY_USER,
                 None,
                 False,
             ),
             (
                 "PUT",
-                transport.SECURITY + "roles/depositar_filtered",
+                transport.SECURITY + "roles/" + QUERY_USER,
                 {"index_permissions": []},
                 False,
             ),
             (
                 "PUT",
-                transport.SECURITY + "internalusers/depositar_filtered",
+                transport.SECURITY + "internalusers/" + QUERY_USER,
                 {"password": "b" * 64},
                 False,
             ),
             (
                 "PUT",
-                transport.SECURITY + "rolesmapping/depositar_filtered",
+                transport.SECURITY + "rolesmapping/" + QUERY_USER,
                 {"users": []},
                 False,
             ),
@@ -193,7 +193,7 @@ class OperatorTransportTests(unittest.TestCase):
                     method,
                     path,
                     payload,
-                    username=transport.QUERY_USER,
+                    username=QUERY_USER,
                     password="b" * 64,
                     ndjson=ndjson,
                 )
@@ -202,7 +202,7 @@ class OperatorTransportTests(unittest.TestCase):
     def test_admin_credentials_cannot_issue_query_denial_probes(self):
         for method, path, payload in (
             ("GET", transport.SECURITY + "internalusers", None),
-            ("POST", "/fess_user.user/_search", {"size": 0}),
+            ("POST", transport.OFF_INDEX, {"size": 0}),
             (
                 "PUT",
                 "/" + INDEX + "/_doc/authorization-probe",
@@ -260,9 +260,22 @@ class OperatorTransportTests(unittest.TestCase):
                 self.client.request(method, path)
         self.factory.assert_not_called()
 
+    def test_the_user_of_an_old_installation_can_only_be_deleted(self):
+        for path in transport.OLD_USER_PATHS:
+            with self.subTest(path=path):
+                for method in ("GET", "PUT"):
+                    with self.assertRaisesRegex(
+                        ValueError, "operation_invalid"
+                    ):
+                        self.client.request(method, path)
+                self.response = Response()
+                self.assertEqual(
+                    (200, {"ok": True}), self.client.request("DELETE", path)
+                )
+
     def test_only_admin_can_delete_the_three_fixed_query_resources(self):
         for kind in ("rolesmapping", "internalusers", "roles"):
-            path = transport.SECURITY + kind + "/" + transport.QUERY_USER
+            path = transport.SECURITY + kind + "/" + QUERY_USER
             with self.subTest(kind=kind):
                 with self.assertRaisesRegex(
                     ValueError, "credentials_operation_invalid"
@@ -270,7 +283,7 @@ class OperatorTransportTests(unittest.TestCase):
                     self.client.request(
                         "DELETE",
                         path,
-                        username=transport.QUERY_USER,
+                        username=QUERY_USER,
                         password=PASSWORD,
                     )
                 with self.assertRaisesRegex(ValueError, "payload_invalid"):

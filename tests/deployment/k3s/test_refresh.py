@@ -407,23 +407,16 @@ class RefreshFixture(unittest.TestCase):
             method, path, payload, username, password, ndjson
         )
         if username is not None:
-            user = self.users[username]
-            return user.request(
-                method, path, payload, username=access.USER, password=password
+            return self.users[username].request(
+                method, path, payload, username=username, password=password
             )
         if path.startswith(access.SECURITY_PATH):
-            kind, username = path.rsplit("/", 2)[-2:]
-            index = "depositar-catalog." + username.removeprefix(
-                access.USER + "_"
-            )
+            username = path.rsplit("/", 1)[1]
+            index = "depositar-catalog." + username.rsplit("_", 1)[1]
             user = self.users.setdefault(
                 username, AccessClient(len(self.rows), index=index)
             )
-            resource = access.SECURITY_PATH + kind + "/" + access.USER
-            status, value = user.request(method, resource, payload)
-            if method == "GET" and status == 200:
-                value = {username: value[access.USER]}
-            return status, value
+            return user.request(method, path, payload)
         index = path.split("/")[1]
         if method == "DELETE":
             self.assertEqual("/" + index, path)

@@ -19,7 +19,6 @@ from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.codec import _json_wire_copy
 from depositarai.catalog.errors import UnsafeQueryError
 from depositarai.catalog.index_name import (
-    CATALOG_INDEX_PREFIX,
     scoped_query_user,
     valid_catalog_index,
 )
@@ -81,13 +80,16 @@ def load_binding(path, bundle):
         os.close(fd)
     if (
         type(value) is not dict
-        or set(value) - {"username"}
-        != {"index", "manifest_sha256", "bundle_id", "projection_schema"}
+        or set(value)
+        != {
+            "index",
+            "username",
+            "manifest_sha256",
+            "bundle_id",
+            "projection_schema",
+        }
         or not valid_catalog_index(value["index"], bundle.bundle_id)
-        or (
-            "username" in value
-            and value["username"] != scoped_query_user(value["index"])
-        )
+        or value["username"] != scoped_query_user(value["index"])
         or value["manifest_sha256"] != bundle.manifest_sha256
         or value["bundle_id"] != bundle.bundle_id
         or value["projection_schema"] != filters.VERSION
@@ -111,7 +113,7 @@ class EmbeddingTransport:
 
 
 class IndexClient:
-    format_keys: dict[str, tuple[str, list[str]]] | None = None
+    format_keys: dict[str, list[str]] | None = None
     area_ids: frozenset[str] | None = None
     area_filter: Mapping[str, object] | None = None
     map_area = False
@@ -177,11 +179,7 @@ class IndexClient:
     def _search(self, body):
         password = read_secret(Path("/run/secrets/index_query_password"))
         token = base64.b64encode(
-            (
-                self.binding.get("username", "depositar_filtered")
-                + ":"
-                + password
-            ).encode()
+            (self.binding["username"] + ":" + password).encode()
         ).decode()
         url = self.origin + "/" + self.binding["index"] + "/_search"
         return self.json_request(
@@ -269,18 +267,8 @@ class IndexClient:
         kept = self.by_id.keys() - self.excluded
         left_out = self.by_id.keys() - kept
         name_kept = len(kept) < len(left_out)
-        named = one_of(*self.keys_of(sorted(kept if name_kept else left_out)))
+        named = one_of(sorted(kept if name_kept else left_out))
         return named if name_kept else {"bool": {"must_not": [named]}}
-
-    def keys_of(self, identifiers):
-        """Return the field that names a document, with its values.
-
-        Our own index names a document by its dataset. In an index of Fess,
-        only the URL is sure to be an exact keyword.
-        """
-        if self.binding["index"].startswith(CATALOG_INDEX_PREFIX):
-            return "_id", identifiers
-        return "url", [self.by_id[key]["url"] for key in identifiers]
 
     def _recall(
         self, query, conditions, branch, vector, *, in_area_only=False
@@ -670,9 +658,7 @@ def search(payload, settings):
         client.area_ids = area_members(settings, place)
     if added:
         ids = _supplemental_format_ids(settings)
-        client.format_keys = {
-            name: client.keys_of(ids[name]) for name in added
-        }
+        client.format_keys = {name: ids[name] for name in added}
     from .pipeline import retrieve_with_embedding
 
     fused, branches, vector_fallback = retrieve_with_embedding(

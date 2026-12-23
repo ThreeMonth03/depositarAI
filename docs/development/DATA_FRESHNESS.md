@@ -117,8 +117,8 @@ overview handlers reopen the list on every request. Kubelet projection adds
 a delay before requests see a published update.
 
 - 文字與向量檢索都在 OpenSearch 查詢裡排除撤下的資料集，所以撤下的資料不占候選
-  名額：排在前面的撤下資料再多，候選仍由後面的公開資料補足。我們自己的索引用
-  資料集 ID 比對，Fess 的索引用 catalog 驗證過的精確 `url` 欄位比對。
+  名額：排在前面的撤下資料再多，候選仍由後面的公開資料補足。索引用資料集 ID
+  比對。
 - 索引若仍回傳撤下的資料，表示查詢沒有套用排除條件，這次檢索的結果就全部不用。
   文字檢索發生這種情形時，搜尋回 `unavailable`；向量檢索發生時，只用文字檢索的
   結果，並記錄退回關鍵字搜尋。

@@ -12,8 +12,6 @@ from time import monotonic, sleep
 from types import MappingProxyType, SimpleNamespace
 from unittest.mock import Mock, patch
 
-import pytest
-
 from depositarai import eligibility
 from depositarai.api.retrieval import index, pipeline
 from depositarai.api.retrieval.query import retrieval_query
@@ -23,7 +21,7 @@ from depositarai.api.shared.stages import capture_stages
 from depositarai.catalog import embedding, spatial
 from depositarai.catalog.build import builder
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.catalog.index_name import catalog_index
+from depositarai.catalog.index_name import catalog_index, scoped_query_user
 from depositarai.catalog.metadata import normalize_package
 from depositarai.catalog.policy import (
     CATALOG_LABEL,
@@ -48,7 +46,8 @@ from tests.support.language_fixture import language_bundle, language_report
 from tests.support.recall_fixture import retrieve
 from tests.support.sealed_catalog_fixture import evaluate
 
-INDEX = "fess.20260917120000"
+INDEX = catalog_index("a" * 64)
+BINDING = {"index": INDEX, "username": scoped_query_user(INDEX)}
 
 
 class IndexBoundaryTests(unittest.TestCase):
@@ -80,7 +79,7 @@ class IndexBoundaryTests(unittest.TestCase):
             "hits": {
                 "hits": [
                     {
-                        "_index": "fess.20260917120000",
+                        "_index": INDEX,
                         "_score": 1.0,
                         "_source": self.source,
                     }
@@ -90,7 +89,7 @@ class IndexBoundaryTests(unittest.TestCase):
 
     def check_hits(self, response):
         return index.validate_hits(
-            response, self.bundle, "fess.20260917120000", CONDITIONS, set()
+            response, self.bundle, INDEX, CONDITIONS, set()
         )
 
     def test_valid_native_hit_and_unknown_are_retained(self):
@@ -319,7 +318,7 @@ class IndexBoundaryTests(unittest.TestCase):
     ):
         client = index.IndexClient.__new__(index.IndexClient)
         client.bundle = self.bundle
-        client.binding = {"index": "fess.20260917120000"}
+        client.binding = BINDING
         client.origin = "https://opensearch-search:9200"
         client.transport = object()
         client.excluded = frozenset()
@@ -339,7 +338,7 @@ class IndexBoundaryTests(unittest.TestCase):
         self,
     ):
         for field, value in (
-            ("_index", "fess.other"),
+            ("_index", catalog_index("b" * 64)),
             ("_score", float("nan")),
         ):
             changed = copy.deepcopy(self.response)
@@ -421,7 +420,7 @@ class IndexBoundaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "binding"
             value = {
-                "index": "fess.20260917120000",
+                **BINDING,
                 "manifest_sha256": "b" * 64,
                 "bundle_id": "a" * 64,
                 "projection_schema": index_filters.VERSION,
@@ -429,10 +428,20 @@ class IndexBoundaryTests(unittest.TestCase):
             path.write_text(json.dumps(value))
             path.chmod(0o600)
             self.assertEqual(index.load_binding(path, self.bundle), value)
-            for physical in ("fess.search", "*", "fess.20260917120000/_bulk"):
-                path.write_text(json.dumps({**value, "index": physical}))
+            for change in (
+                {"index": "fess.20260917120000"},
+                {"index": "*"},
+                {"index": INDEX + "/_bulk"},
+                {"username": "depositar_filtered"},
+                {"username": None},
+            ):
+                path.write_text(json.dumps({**value, **change}))
                 with self.assertRaises(ValueError):
                     index.load_binding(path, self.bundle)
+            del value["username"]
+            path.write_text(json.dumps(value))
+            with self.assertRaises(ValueError):
+                index.load_binding(path, self.bundle)
             path.write_text("x" * 4097)
             with self.assertRaises(ValueError):
                 index.load_binding(path, self.bundle)
@@ -785,7 +794,7 @@ class WithdrawnRecallTests(unittest.TestCase):
     def client(self, withdrawn):
         client = index.IndexClient.__new__(index.IndexClient)
         client.bundle = self.bundle
-        client.binding = {"index": INDEX}
+        client.binding = BINDING
         client.origin = "https://opensearch-search:9200"
         client.transport = object()
         client.excluded = frozenset(withdrawn)
@@ -806,14 +815,9 @@ class WithdrawnRecallTests(unittest.TestCase):
 
     def test_withdrawn_top_documents_leave_every_slot_to_eligible_ones(self):
         # The twenty best-ranked documents fill a whole request.
-        for name, count, branch in product(
-            (INDEX, catalog_index(self.bundle.bundle_id)),
-            (5, 20, 35),
-            ("lexical", "vector"),
-        ):
+        for count, branch in product((5, 20, 35), ("lexical", "vector")):
             client = self.client(self.ids[:count])
-            client.binding["index"] = name
-            with self.subTest(index=name, count=count, branch=branch):
+            with self.subTest(count=count, branch=branch):
                 self.assertEqual(
                     self.ids[count:][:20], self.recall(client, branch)
                 )
@@ -821,7 +825,6 @@ class WithdrawnRecallTests(unittest.TestCase):
     def test_the_index_gets_the_shorter_list_of_datasets(self):
         for count, sent in ((0, None), (5, 5), (35, 5), (40, 0)):
             client = self.client(self.ids[:count])
-            client.binding["index"] = catalog_index(self.bundle.bundle_id)
             text = json.dumps(client.dataset_filter)
             with self.subTest(count=count):
                 self.assertEqual(sent or 0, text.count("00000000-0000"))
@@ -1018,7 +1021,6 @@ class WithdrawnRecallTests(unittest.TestCase):
         # A longer list is never sent: the search then names the rest.
         excluded = identifiers[: len(identifiers) // 2]
         client = self.client(excluded)
-        client.binding = {"index": catalog_index(self.bundle.bundle_id)}
         origin = "https://index.example.test/_search"
         transport = Mock()
         transport.send.return_value = HTTPResponse(
@@ -1042,29 +1044,6 @@ class WithdrawnRecallTests(unittest.TestCase):
         knn = outer["must"][0]["nested"]["query"]["knn"]
         inner = knn[index_filters.VECTOR_FIELD]["filter"]["bool"]
         self.assertEqual(expected, inner["filter"][-1])
-
-    def test_capped_circle_request_with_a_hundred_withdrawn_urls(self):
-        client = self.client(range(100))
-        page = "https://example.test/dataset/ranked-"
-        client.by_id = {i: {"url": f"{page}{1000 + i}"} for i in range(200)}
-        key = spatial.coordinate_area(121.5, 25.05, 500)
-        self.assertEqual("radius:121.5000000,25.0500000,50.000000", key)
-        client.area_filter = index.area_filter(key)
-        with patch.object(
-            client, "_search", return_value=self.response([])
-        ) as mock:
-            client.retrieve(
-                "降雨", {"place": key}, "vector", [0.00123456789] * 768
-            )
-        body = mock.call_args.args[0]
-        [ranked] = body["query"]["bool"]["must"]
-        knn = ranked["nested"]["query"]["knn"][index_filters.VECTOR_FIELD]
-        [*_, left_out] = knn["filter"]["bool"]["filter"]
-        [named] = left_out["bool"]["must_not"]
-        self.assertEqual(100, len(named["terms"]["url"]))
-        self.assertLessEqual(
-            len(json.dumps(body, allow_nan=False).encode()), 50_000
-        )
 
     def test_ids_outside_the_bundle_change_nothing(self):
         stranger = "00000000-0000-4000-8000-999999999999"
@@ -1430,8 +1409,7 @@ class IndexPipelineTests(unittest.TestCase):
         )
 
 
-@pytest.mark.parametrize("own", [True, False])
-def test_a_search_for_an_added_format_names_its_datasets(monkeypatch, own):
+def test_a_search_for_an_added_format_names_its_datasets(monkeypatch):
     rows = report("空拍", count=2)["results"]
     pictures, tables = (row["dataset_id"] for row in rows)
     bundle = SimpleNamespace(
@@ -1446,7 +1424,6 @@ def test_a_search_for_an_added_format_names_its_datasets(monkeypatch, own):
 
     class Client(index.IndexClient):
         def __init__(self, bundle, _excluded):
-            self.binding = {"index": catalog_index("a" * 64) if own else INDEX}
             self.by_id = {row["dataset_id"]: row for row in bundle.documents}
 
     def recall(client, *_):
@@ -1460,5 +1437,4 @@ def test_a_search_for_an_added_format_names_its_datasets(monkeypatch, own):
     payload = {"query": "空拍", "top_k": 5, "withdrawn": []}
     for wanted in ({}, {"formats": formats(["PNG"], exclude=["CSV"])}):
         index.search({**payload, "conditions": wanted}, settings)
-    named = ("_id", [pictures]) if own else ("url", [rows[0]["url"]])
-    assert sent == [None, {"PNG": named}]
+    assert sent == [None, {"PNG": [pictures]}]

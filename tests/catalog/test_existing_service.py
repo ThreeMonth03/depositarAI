@@ -577,7 +577,6 @@ class StagingTests(unittest.TestCase):
             )
             for wrong in (
                 "/_bulk",
-                "/fess.search/_mapping",
                 "/" + catalog_index("c" * 64),
             ):
                 with self.assertRaisesRegex(ValueError, "operation_invalid"):

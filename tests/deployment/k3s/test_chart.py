@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from depositarai.api.retrieval.index import load_binding
-from depositarai.catalog.index_name import catalog_index
+from depositarai.catalog.index_name import catalog_index, scoped_query_user
 from depositarai.model_policy import SCOPE_MODEL, SCOPE_MODEL_DIGEST
 from depositarai.operations.deployment import (
     k3s_assets,
@@ -2418,8 +2418,10 @@ class CutoverChartTests(unittest.TestCase):
         )
         (init,) = pod["initContainers"]
         bundle = SimpleNamespace(bundle_id="b" * 64, manifest_sha256="c" * 64)
+        index = catalog_index(bundle.bundle_id)
         binding = {
-            "index": catalog_index(bundle.bundle_id),
+            "index": index,
+            "username": scoped_query_user(index),
             "bundle_id": bundle.bundle_id,
             "manifest_sha256": bundle.manifest_sha256,
             "projection_schema": index_filters.VERSION,

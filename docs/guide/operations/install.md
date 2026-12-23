@@ -522,7 +522,7 @@ proof = access.provision_access(client, bundle, index, Path(root))
 status, result = client.request(
     "POST", f"/{index}/_search",
     {"size": 1, "_source": False, "query": {"ids": {"values": [known_id]}}},
-    username=access.USER,
+    username=proof["binding"]["username"],
     password=read_secret(Path(root) / access.SECRET_NAME),
 )
 if status != 200:

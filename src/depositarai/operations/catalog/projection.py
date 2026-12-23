@@ -15,15 +15,12 @@ from depositarai import private_io
 from depositarai.catalog import spatial
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.codec import _json_wire_copy
-from depositarai.catalog.index_name import (
-    CATALOG_INDEX_PREFIX,
-    valid_catalog_index,
-)
+from depositarai.catalog.index_name import valid_catalog_index
 from depositarai.catalog.policy import MAX_DOCUMENTS
 from depositarai.operations.catalog import chunks
 from depositarai.planning import index_filters as filters
 
-PAGE_SIZE = 50
+PAGE_SIZE = 8
 VECTOR_DIMENSION = chunks.DIMENSIONS
 # Fess 15.8 ChunkVectorHelper.DEFAULT_MAX_CHUNKS_PER_DOCUMENT; callers cannot
 # widen this recipe. The transport independently caps each response's bytes.
@@ -42,6 +39,9 @@ SOURCE_FIELDS = (
     spatial.INFERRED_COUNTY,
     filters.VECTOR_PATH,
     filters.FIELD,
+    "title",
+    "important_content",
+    "depositar_embedding_reused",
 )
 
 
@@ -112,16 +112,13 @@ def _condition_mapping(actual):
     return same_json(actual, filters.mapping()["properties"][filters.FIELD])
 
 
-def _mapping(client, index=None, *, max_url_length):
-    value = _ok(client, "GET", "/" + (index or "fess.search") + "/_mapping")
-    if len(value) != 1:
-        raise ProjectionError("catalog_projection_requires_one_index")
-    physical = require_index(next(iter(value)))
-    if index is not None and physical != index:
+def _check_mapping(client, index, *, max_url_length):
+    value = _ok(client, "GET", "/" + index + "/_mapping")
+    if set(value) != {index}:
         raise ProjectionError("catalog_projection_index_changed")
     properties = {}
     try:
-        properties = value[physical]["mappings"]["properties"]
+        properties = value[index]["mappings"]["properties"]
         container = properties[filters.VECTOR_PATH]
         vector = container["properties"]["vector"]
         valid = (
@@ -147,11 +144,8 @@ def _mapping(client, index=None, *, max_url_length):
         or not max_url_length <= ignore_above <= 2_147_483_647
     ):
         raise ProjectionError("catalog_projection_mapping_changed")
-    if filters.FIELD in properties and not _condition_mapping(
-        properties[filters.FIELD]
-    ):
+    if not _condition_mapping(properties.get(filters.FIELD)):
         raise ProjectionError("catalog_projection_mapping_changed")
-    return physical
 
 
 def complete_shards(value):
@@ -194,33 +188,23 @@ def _native_chunks(source, original_content):
     return native
 
 
-def page_size(index):
-    return 8 if index.startswith(CATALOG_INDEX_PREFIX) else PAGE_SIZE
-
-
 def _inventory_page(
     client, index, start, count, *, full_source=False, query=None
 ):
     """One complete, untimed page of the index in URL order."""
-    fields: list[str] = list(SOURCE_FIELDS)
-    if index.startswith(CATALOG_INDEX_PREFIX):
-        fields.extend(
-            ("title", "important_content", "depositar_embedding_reused")
-        )
-    size = page_size(index)
     response = _ok(
         client,
         "POST",
         "/" + index + "/_search",
         {
             "from": start,
-            "size": size,
+            "size": PAGE_SIZE,
             # Canonical, unique URLs retain their order across segment
             # merges.
             "sort": [{"url": "asc"}],
             "track_total_hits": True,
             "seq_no_primary_term": True,
-            "_source": True if full_source else fields,
+            "_source": True if full_source else list(SOURCE_FIELDS),
             "query": {"match_all": {}} if query is None else query,
         },
     )
@@ -236,22 +220,19 @@ def _inventory_page(
     if (
         not same_json(total, {"value": count, "relation": "eq"})
         or type(rows) is not list
-        or len(rows) != min(size, count - start)
+        or len(rows) != min(PAGE_SIZE, count - start)
     ):
         raise ProjectionError("catalog_projection_inventory_incomplete")
     return rows
 
 
-def _check_conditions(source, metadata, bundle_id, *, required):
+def _check_conditions(source, metadata, bundle_id):
     if source.get(spatial.INFERRED_COUNTY) != metadata.get("inferred_county"):
         raise ProjectionError("catalog_projection_county_changed")
-    expected = filters.metadata(metadata, bundle_id)
-    actual = source.get(filters.FIELD)
-    if (actual is not None and not same_json(actual, expected)) or (
-        required and actual is None
+    if not same_json(
+        source.get(filters.FIELD), filters.metadata(metadata, bundle_id)
     ):
         raise ProjectionError("catalog_projection_document_changed")
-    return expected, actual is not None
 
 
 def _inventory(client, bundle, index, *, capture=None, verify_payload=None):
@@ -261,11 +242,10 @@ def _inventory(client, bundle, index, *, capture=None, verify_payload=None):
         for url, _bundle, digest in bundle.expected_inventory_entries
     }
     count = len(expected)
-    found, native_ids = {}, set()
+    reused = {}
     vector_hashes, chunk_count = {}, 0
     previous_url = None
-    direct = index.startswith(CATALOG_INDEX_PREFIX)
-    for start in range(0, count, page_size(index)):
+    for start in range(0, count, PAGE_SIZE):
         rows = _inventory_page(
             client, index, start, count, full_source=verify_payload is not None
         )
@@ -273,18 +253,15 @@ def _inventory(client, bundle, index, *, capture=None, verify_payload=None):
             if type(row) is not dict or type(row.get("_source")) is not dict:
                 raise ProjectionError("catalog_projection_document_invalid")
             source = row["_source"]
-            identifier, native_id = source.get("dataset_id"), row.get("_id")
+            identifier = source.get("dataset_id")
             document = (
                 expected.get(identifier) if type(identifier) is str else None
             )
             if (
                 document is None
-                or identifier in found
+                or identifier in reused
                 or row.get("_index") != index
-                or type(native_id) is not str
-                or not 1 <= len(native_id) <= 1000
-                or any(character in native_id for character in "\x00\r\n")
-                or native_id in native_ids
+                or row.get("_id") != identifier
                 or type(row.get("_seq_no")) is not int
                 or row["_seq_no"] < 0
                 or type(row.get("_primary_term")) is not int
@@ -302,27 +279,20 @@ def _inventory(client, bundle, index, *, capture=None, verify_payload=None):
                 )
             ):
                 raise ProjectionError("catalog_projection_inventory_changed")
-            projection, has_conditions = _check_conditions(
+            _check_conditions(
                 source,
                 bundle.condition_metadata[identifier],
                 bundle.bundle_id,
-                required=direct,
             )
-            context = _json_wire_copy(document["resource_context"])
-            has_context = "resource_context" in source
-            if (
-                has_context
-                and not same_json(source["resource_context"], context)
-            ) or (not has_context and (direct or context)):
+            if not same_json(
+                source.get("resource_context"),
+                _json_wire_copy(document["resource_context"]),
+            ):
                 raise ProjectionError(
                     "catalog_projection_resource_context_changed"
                 )
             native = _native_chunks(source, document["content"])
-            reused = (
-                _direct_document(native_id, source, document)
-                if direct
-                else None
-            )
+            _check_document(source, document)
             if verify_payload is not None:
                 verify_payload(identifier, source)
             vectors = native[filters.VECTOR_PATH]
@@ -332,35 +302,24 @@ def _inventory(client, bundle, index, *, capture=None, verify_payload=None):
                 capture(
                     identifier, document["content"], native["content"], vectors
                 )
-            found[identifier] = {
-                "id": native_id,
-                "seq_no": row["_seq_no"],
-                "primary_term": row["_primary_term"],
-                "projected": has_conditions and has_context,
-                **({"reused": reused} if direct else {}),
-                "projection": projection,
-                "resource_context": context,
-            }
-            native_ids.add(native_id)
+            reused[identifier] = source["depositar_embedding_reused"]
             previous_url = document["url"]
-    if set(found) != set(expected):
+    if set(reused) != set(expected):
         raise ProjectionError("catalog_projection_inventory_incomplete")
     vector_digest = hashlib.sha256(
         private_io.canonical(sorted(vector_hashes.items()))
     ).hexdigest()
-    return found, chunk_count, vector_digest
+    return sum(reused.values()), chunk_count, vector_digest
 
 
-def _direct_document(native_id, source, document):
+def _check_document(source, document):
     if (
-        native_id != document["dataset_id"]
-        or source["content"] != chunks.split(document["content"])
+        source["content"] != chunks.split(document["content"])
         or source.get("title") != document["title"]
         or source.get("important_content") != document["important_content"]
         or type(source.get("depositar_embedding_reused")) is not bool
     ):
         raise ProjectionError("catalog_projection_document_changed")
-    return source["depositar_embedding_reused"]
 
 
 def _vector_report(bundle, index, count, vector_digest):
@@ -398,7 +357,7 @@ def complete_state_digest(bundle):
 def verify_vectors(
     client,
     bundle,
-    index=None,
+    index,
     *,
     capture=None,
     counters=None,
@@ -409,11 +368,9 @@ def verify_vectors(
 
     The caller independently binds this bounded client to the sealed catalog
     runtime and holds the operation lock. This proves the observed index, not
-    scheduler/token/helper cleanup or deployment authorization. A default alias
-    is resolved before and after paging; a supplied physical index must match
-    exactly. Existing projection fields, if present, remain strictly checked.
-    The complete partition digest uses the vector-pass algorithm, not a new
-    count-only encoding, so a host facade can compare the durable checkpoint.
+    scheduler/token/helper cleanup or deployment authorization. The complete
+    partition digest uses the vector-pass algorithm, not a new count-only
+    encoding, so a host facade can compare the durable checkpoint.
     A trusted capture sink receives each validated native payload while paging;
     it must defer publishing its manifest until the complete returned proof has
     been compared with the sealed query authority.
@@ -421,26 +378,24 @@ def verify_vectors(
     _bundle(bundle)
     if capture is not None and not callable(capture):
         raise ProjectionError("catalog_projection_capture_invalid")
-    if index is not None:
-        require_index(index)
+    require_index(index)
     max_url_length = max(len(row["url"]) for row in bundle.documents)
-    physical = _mapping(client, index, max_url_length=max_url_length)
-    rows, chunks, digest = _inventory(
+    _check_mapping(client, index, max_url_length=max_url_length)
+    reused, chunks, digest = _inventory(
         client,
         bundle,
-        physical,
+        index,
         capture=capture,
         verify_payload=verify_payload,
     )
     if counters is not None:
-        reused = sum(row["reused"] for row in rows.values())
         counters.update(
-            reused_documents=reused, computed_documents=len(rows) - reused
+            reused_documents=reused,
+            computed_documents=len(bundle.documents) - reused,
         )
-    if _mapping(client, index, max_url_length=max_url_length) != physical:
-        raise ProjectionError("catalog_projection_index_changed")
+    _check_mapping(client, index, max_url_length=max_url_length)
     return {
-        **_vector_report(bundle, physical, chunks, digest),
+        **_vector_report(bundle, index, chunks, digest),
         "acl_verified": True,
         "done_count": len(bundle.documents),
         "pending_count": 0,

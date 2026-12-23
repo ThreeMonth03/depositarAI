@@ -549,8 +549,7 @@ does not run or fails, keep the first 20 in fused order. Plain search
 
 `ranking` reports the RRF method or `nvidia-rerank` after a successful
 rerank. If the reranker fails, keep RRF order and report the fallback.
-Check `rerank_status` and warnings. Queries bypass Fess, which handles
-imports, inventory, and vector management.
+Check `rerank_status` and warnings.
 
 Reranker queueing, busy retries, and inference share one monotonic deadline.
 Inference uses a shared slot and micro-batches of up to four candidates.
