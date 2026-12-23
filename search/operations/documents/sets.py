@@ -8,12 +8,10 @@ import hashlib
 import os
 import re
 from copy import deepcopy
-from pathlib import Path
 
 from search.catalog.policy import MAX_DOCUMENTS
 from search.catalog.resources import MAX_RESOURCES
 from search.operations.documents import controller
-from search.operations.metadata.source import strict_json
 from search.operations.shared import private_io
 from search.private_files import is_private_directory
 
@@ -27,7 +25,6 @@ ERROR_CODES = frozenset(
     }
 )
 _FAILURE_CODE = re.compile(r"document_[a-z_]{1,80}\Z")
-_FILENAME = re.compile(r"profile-set-([0-9a-f]{64})\.json\Z")
 
 
 class ProfileSetError(ValueError):
@@ -151,24 +148,10 @@ def read(path):
     bytes.
     """
     try:
-        path = Path(path)
-        parent = controller._external_root(path.parent)
-        match = _FILENAME.fullmatch(path.name)
-        if match is None:
-            raise ProfileSetError("document_profile_set_invalid")
-        descriptor = private_io.open_directory(parent)
-        try:
-            raw = private_io.read_file(
-                descriptor, path.name, mode=0o600, max_bytes=MAX_SET_BYTES
-            )
-            private_io.verify_directory(descriptor, parent)
-        finally:
-            os.close(descriptor)
-        value = validate(strict_json(raw))
-        digest = hashlib.sha256(raw).hexdigest()
-        if digest != match[1] or private_io.canonical(value) != raw:
-            raise ProfileSetError("document_profile_set_invalid")
-        return value, digest
+        digest, value = controller.read_named_record(
+            path, "profile-set-", MAX_SET_BYTES
+        )
+        return validate(value), digest
     except ProfileSetError:
         raise
     except (OSError, ValueError, TypeError, RecursionError) as error:

@@ -353,6 +353,19 @@ class ResourceEnrichmentTests(unittest.TestCase):
                     deadline=deadline,
                 )
 
+    def test_profile_file_has_a_size_limit(self):
+        path = self.publish()
+        limit = path.stat().st_size
+        with patch.object(controller, "MAX_RECORD_BYTES", limit):
+            self.assertEqual(path.stem, enrichment._read_profile(path)[0])
+        with (
+            patch.object(controller, "MAX_RECORD_BYTES", limit - 1),
+            self.assertRaisesRegex(
+                enrichment.EnrichmentError, "profile_invalid"
+            ),
+        ):
+            enrichment._read_profile(path)
+
     def test_set_source_mismatch_precedes_snapshot_and_member_reads(self):
         references = self.many_profiles(1)
         path = self.publish_set(references, source_sha256="f" * 64)

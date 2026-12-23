@@ -66,6 +66,28 @@ def _external_root(path):
     return path
 
 
+def read_named_record(path, prefix, max_bytes):
+    """Read a private canonical record whose file name holds its digest."""
+    path = Path(path)
+    parent = _external_root(path.parent)
+    name = re.fullmatch(prefix + r"([0-9a-f]{64})\.json", path.name)
+    if name is None:
+        raise ValueError("record is not named after a digest")
+    descriptor = private_io.open_directory(parent)
+    try:
+        raw = private_io.read_file(
+            descriptor, path.name, mode=0o600, max_bytes=max_bytes
+        )
+        private_io.verify_directory(descriptor, parent)
+    finally:
+        os.close(descriptor)
+    value = strict_json(raw)
+    digest = hashlib.sha256(raw).hexdigest()
+    if digest != name[1] or private_io.canonical(value) != raw:
+        raise ValueError("record does not match its file name")
+    return digest, value
+
+
 def _selected_resources(
     bundle_path,
     manifest_sha256,

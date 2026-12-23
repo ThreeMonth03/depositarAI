@@ -7,7 +7,6 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import os
 import re
 import time
 from datetime import datetime
@@ -19,7 +18,6 @@ from search.catalog.build import policy as build_policy
 from search.catalog.bundle import RESOURCE_CONTEXT_NAME
 from search.operations.documents import controller, extractor, sets, source
 from search.operations.metadata import storage
-from search.operations.metadata.source import strict_json
 from search.operations.shared import private_io
 
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
@@ -52,27 +50,10 @@ class EnrichmentError(ValueError):
 
 
 def _read_profile(path):
-    path = Path(path)
     try:
-        parent = controller._external_root(path.parent)
-        if re.fullmatch(r"[0-9a-f]{64}\.json", path.name) is None:
-            raise ValueError("profile filename must be its SHA256")
-        descriptor = private_io.open_directory(parent)
-        try:
-            raw = private_io.read_file(
-                descriptor,
-                path.name,
-                mode=0o600,
-                max_bytes=controller.MAX_RECORD_BYTES,
-            )
-            private_io.verify_directory(descriptor, parent)
-        finally:
-            os.close(descriptor)
-        profile = strict_json(raw)
-        digest = hashlib.sha256(raw).hexdigest()
-        if path.stem != digest or private_io.canonical(profile) != raw:
-            raise ValueError("profile canonical digest mismatch")
-        return digest, profile
+        return controller.read_named_record(
+            path, "", controller.MAX_RECORD_BYTES
+        )
     except (OSError, ValueError, TypeError, RecursionError) as error:
         raise EnrichmentError("document_enrichment_profile_invalid") from error
 
