@@ -17,6 +17,7 @@ from io import BytesIO
 import tomllib
 import yaml
 
+from depositarai.serialization import strict_json
 from scripts.ci.images import chart_scan, container_scan, image_python_lock
 from scripts.ci.source import (
     dependency_versions,
@@ -95,13 +96,15 @@ def inventory(repo: Repository) -> set[str]:
     return {row["name"] for row in json.loads(images)}
 
 
-def package_group(group: dict, targets: set[str]) -> set:
+def package_group(group: dict, targets: set[str]) -> list:
     rows = group["packages"]
     require(group["images"] and rows, "provide image and package selectors")
     require(all(row["advisories"] for row in rows), "provide advisory IDs")
-    result = set(container_scan.exception_keys(group))
+    require(all(row.get("files", True) for row in rows), "provide files")
+    result = list(container_scan.exception_keys(group))
     for key in result:
-        for part in key:
+        # A system package has no file.
+        for part in key if key[-1] else key[:-1]:
             exact(part)
         require(
             key[0] in targets, "stale container image; remove its exception"
@@ -109,13 +112,13 @@ def package_group(group: dict, targets: set[str]) -> set:
     return result
 
 
-def chart_group(group: dict, targets: set[str]) -> set:
+def chart_group(group: dict, targets: set[str]) -> list:
     require(group["findings"], "provide chart findings")
     require(
         all(row["profiles"] for row in group["findings"]),
         "provide rendered chart profiles",
     )
-    result = set(chart_scan.exception_keys(group))
+    result = list(chart_scan.exception_keys(group))
     for profile, rule, message, image in result:
         exact(rule)
         require(
@@ -148,14 +151,13 @@ def scanner_entries(run: Run, source: Source) -> Iterator[Entry]:
         for key in native_keys(row)
     }
     seen = set()
-    for index, row in enumerate(json.loads(run.repo.read(source.path)), 1):
+    for index, row in enumerate(strict_json(run.repo.read(source.path)), 1):
         keys = keys_for(row, targets)
-        require(
-            not seen.intersection(keys), "remove duplicate scanner entries"
-        )
+        total = len(seen) + len(keys)
         seen.update(keys)
-        renewed = [old[key] for key in keys & old.keys()]
-        yield run.accept(f"group {index}", row, *renewed)
+        require(len(seen) == total, "remove duplicate scanner entries")
+        renewed = [old[key] for key in keys if key in old]
+        yield run.accept_group(source, index, row, *renewed)
 
 
 def audit_entries(run: Run, source: Source) -> Iterator[Entry]:
@@ -168,9 +170,9 @@ def audit_entries(run: Run, source: Source) -> Iterator[Entry]:
         for key in python_audit.acceptance_keys(row["packages"])
     }
     seen = set()
-    for index, row in enumerate(json.loads(run.repo.read(source.path)), 1):
+    for index, row in enumerate(strict_json(run.repo.read(source.path)), 1):
         keys = list(python_audit.acceptance_keys(row["packages"]))
-        entry = run.accept(f"group {index}", row, *map(previous.get, keys))
+        entry = run.accept_group(source, index, row, *map(previous.get, keys))
         require(
             row["reviewed"] < row["expires"]
             and (

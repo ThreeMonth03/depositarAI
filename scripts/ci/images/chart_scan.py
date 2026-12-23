@@ -6,6 +6,7 @@ from collections import Counter
 from datetime import UTC, date, datetime
 from pathlib import Path
 
+from depositarai.serialization import strict_json
 from scripts.ci.images.container_scan import has_exception
 
 ALLOWLIST = Path("scripts/ci/images/chart-config-allowlist.json")
@@ -26,7 +27,7 @@ def exception_keys(group):
 
 def exceptions(path):
     entries = {}
-    for group in json.loads(path.read_text()):
+    for group in strict_json(path.read_bytes()):
         expiry = date.fromisoformat(group["expires"])
         if (
             expiry.isoformat() != group["expires"]

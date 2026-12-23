@@ -99,7 +99,9 @@ class PolicyTests(unittest.TestCase):
             "ArtifactType": "container_image",
             "Results": [
                 {
+                    "Class": "os-pkgs",
                     "Type": "debian",
+                    "Target": "web (debian 12.15)",
                     "Vulnerabilities": [
                         base,
                         base.copy(),
@@ -114,7 +116,7 @@ class PolicyTests(unittest.TestCase):
                 }
             ],
         }
-        accepted = ("web", "debian", "lib", "1.0", "CVE-2099-1234")
+        accepted = ("web", "debian", "lib", "1.0", "CVE-2099-1234", "")
         expiry = date(2026, 12, 15)
         before = container_scan.evaluate(
             "web", report, {accepted: expiry}, expiry
@@ -134,6 +136,51 @@ class PolicyTests(unittest.TestCase):
         )
         self.assertEqual(len(other_image), 2)
 
+    def test_exception_covers_only_the_file_that_it_names(self):
+        finding = {
+            "PkgName": "stdlib",
+            "InstalledVersion": "v1.0",
+            "FixedVersion": "v1.1",
+            "VulnerabilityID": "CVE-2099-1234",
+            "Severity": "HIGH",
+        }
+        jar = {**finding, "PkgPath": "app/lib.jar"}
+        report = {
+            "SchemaVersion": 2,
+            "ArtifactType": "container_image",
+            "Results": [
+                {
+                    "Class": "lang-pkgs",
+                    "Type": kind,
+                    "Target": target,
+                    "Vulnerabilities": [row],
+                }
+                for kind, target, row in (
+                    ("gobinary", "bin/plugin", finding),
+                    ("gobinary", "bin/server", finding),
+                    ("jar", "Java", jar),
+                )
+            ],
+        }
+        package = {
+            "type": "gobinary",
+            "name": "stdlib",
+            "version": "v1.0",
+            "advisories": ["CVE-2099-1234"],
+        }
+        for files, blocked in (
+            ({"files": ["bin/plugin"]}, {"bin/server", "app/lib.jar"}),
+            ({}, {"bin/plugin", "bin/server", "app/lib.jar"}),
+        ):
+            with self.subTest(files=files):
+                group = {"images": ["web"], "packages": [{**package, **files}]}
+                keys = container_scan.exception_keys(group)
+                today = date(2026, 12, 15)
+                _, _, found = container_scan.evaluate(
+                    "web", report, dict.fromkeys(keys, today), today
+                )
+                self.assertEqual(blocked, {key[-1] for key in found})
+
     def test_sarif_policy_adds_critical_findings_without_a_fix(self):
         high = {
             "PkgName": "lib",
@@ -147,7 +194,12 @@ class PolicyTests(unittest.TestCase):
         medium = dict(high, Severity="MEDIUM", InstalledVersion="4.0")
         no_fix_high = dict(high, FixedVersion=None, InstalledVersion="5.0")
         vulnerabilities = [high, critical, unfixed, medium, no_fix_high]
-        result = {"Type": "debian", "Vulnerabilities": vulnerabilities}
+        result = {
+            "Class": "os-pkgs",
+            "Type": "debian",
+            "Target": "web (debian 12.15)",
+            "Vulnerabilities": vulnerabilities,
+        }
         report = {
             "SchemaVersion": 2,
             "ArtifactType": "container_image",
@@ -208,6 +260,13 @@ class PolicyTests(unittest.TestCase):
                 path.write_text(json.dumps(invalid))
                 with self.assertRaises(ValueError):
                     container_scan.exceptions(path)
+            path.write_text(
+                json.dumps([waiver]).replace(
+                    '"expires"', '"expires": "2099-01-01", "expires"'
+                )
+            )
+            with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
+                container_scan.exceptions(path)
 
     def test_sarif_rejects_an_unexpected_version_or_tool(self):
         with tempfile.TemporaryDirectory() as tmp:

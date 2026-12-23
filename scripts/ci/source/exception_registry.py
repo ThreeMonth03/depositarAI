@@ -183,6 +183,20 @@ class Run:
             check_renewal(row, old or {})
         return entry
 
+    def accept_group(
+        self, source: Source, index: int, row: dict, *previous: dict | None
+    ) -> Entry:
+        """Accept one group of a list. Every group names the list's Issue.
+
+        The weekly review reports that Issue when it is closed.
+        """
+        require(
+            row.get("issue") == source.issue,
+            f"group {index} needs #{source.issue}, the Issue of this list in "
+            f"{REGISTRY}",
+        )
+        return self.accept(f"group {index}", row, *previous)
+
 
 def discover(
     repo: Repository, sources: list[Source], inline: dict

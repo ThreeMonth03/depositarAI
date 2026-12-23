@@ -8,6 +8,8 @@ from pathlib import Path
 
 import tomllib
 
+from depositarai.serialization import strict_json
+
 
 def lock_pins(lock):
     pins = set()
@@ -131,7 +133,7 @@ def main(lock_path, report_path, allowlist_path):
         findings = audit_findings(
             json.loads(Path(report_path).read_text()), pins
         )
-        groups = json.loads(Path(allowlist_path).read_text())
+        groups = strict_json(Path(allowlist_path).read_bytes())
         accepted = active_acceptances(
             groups, findings, datetime.now(UTC).date()
         )

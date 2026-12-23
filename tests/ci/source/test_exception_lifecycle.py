@@ -322,6 +322,45 @@ def test_python_audit_registry_rejects_stale_pins(repo):
         list(lifecycle.audit_entries(run, source))
 
 
+def test_group_needs_the_issue_number_of_its_list(repo, monkeypatch):
+    monkeypatch.setattr(lifecycle, "inventory", lambda _repo: {"fixture"})
+    path = "scripts/ci/images/container-allowlist.json"
+    source = registry.Source("container", path, registry.TEMPORARY, 10)
+    group = {
+        "images": ["fixture"],
+        "issue": 10,
+        "owner": "fixture-reviewer",
+        "reason": "Await upstream fix",
+        "reviewed": "2026-12-17",
+        "expires": "2027-01-16",
+        "packages": [
+            {
+                "type": "alpine",
+                "name": "example",
+                "version": "1.0",
+                "advisories": ["CVE-2099-1234"],
+            }
+        ],
+    }
+
+    def entries(issue):
+        text = json.dumps([group]).replace('"issue": 10', issue)
+        add(repo, path, text)
+        run = registry.Run(registry.Repository(repo), TODAY)
+        return list(lifecycle.scanner_entries(run, source))
+
+    assert entries('"issue": 10') == [
+        registry.Entry("group 1", 10, date(2027, 1, 16))
+    ]
+    with pytest.raises(ValueError, match="group 1 needs #10"):
+        entries('"issue": 11')
+    with pytest.raises(ValueError, match="duplicate JSON key"):
+        entries('"issue": 11, "issue": 10')
+    group["packages"][0]["advisories"] *= 2
+    with pytest.raises(ValueError, match="remove duplicate scanner entries"):
+        entries('"issue": 10')
+
+
 def test_blanket_and_stale_targets_fail_closed():
     group = {
         "images": ["fixture"],
