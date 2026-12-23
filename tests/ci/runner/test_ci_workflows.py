@@ -855,7 +855,10 @@ class WorkflowSyntaxTests(unittest.TestCase):
     def test_each_issue_report_runs_only_for_its_event(self):
         source = (WORKFLOWS / "issue-reports.yml").read_text()
         workflow = yaml.load(source, yaml.BaseLoader)
-        self.assertEqual({"workflow_run", "schedule"}, workflow["on"].keys())
+        self.assertEqual(
+            {"workflow_run", "schedule", "workflow_dispatch"},
+            workflow["on"].keys(),
+        )
         self.assertEqual({}, yaml.safe_load(source)["permissions"])
         jobs = workflow["jobs"]
         for name, event, permissions in (
@@ -869,13 +872,19 @@ class WorkflowSyntaxTests(unittest.TestCase):
                 )
                 self.assertRegex(
                     " ".join(job["if"].split()),
-                    rf"^github\.event_name == '{event}'( && |$)",
+                    rf"^github\.event_name == '{event}'( && | \|\| \()",
                 )
                 checkout, report = job["steps"]
                 self.assertEqual("${{ github.sha }}", checkout["with"]["ref"])
                 self.assertEqual(
                     f"bash scripts/ci/ci.sh {name}", report["run"]
                 )
+        # A manual run could otherwise use a branch's code to write Issues.
+        self.assertRegex(
+            " ".join(jobs["exception-review"]["if"].split()),
+            r"\(github\.event_name == 'workflow_dispatch' && "
+            r"github\.ref == 'refs/heads/main'\)$",
+        )
 
     def test_literal_run_blocks_are_valid_bash(self) -> None:
         for path in sorted((ROOT / ".github/workflows").glob("*.yml")):

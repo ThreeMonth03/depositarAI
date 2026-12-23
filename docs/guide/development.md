@@ -458,7 +458,7 @@ trigger CI. A newer run cancels an in-progress run for the same ref.
 | `container-images.yml` | Ready PRs, `main`, every six hours | Builds and scans the images, and publishes them from `main` |
 | `contribution.yml` | Ready PRs | Checks the PR description |
 | `main-push.yml` | `main` | Publishes the CI image and saves its environment |
-| `issue-reports.yml` | After a failure on `main`, and every Monday | Updates the Issues about failing checks and expiring exceptions |
+| `issue-reports.yml` | After a failure on `main`, every Monday, and by hand on `main` | Updates the Issues about failing checks and expiring exceptions |
 
 The other two files, `ci-image.yml` and `verify-main-tree.yml`, are steps that
 these workflows share.
