@@ -10,18 +10,12 @@ from depositarai.planning.contract import checked_query
 from ..retrieval.schemas import QueryContext, RetrievalText
 from ..shared.dates import Interval
 from ..shared.schemas import StrictModel
-from .catalog_edits import (
-    CatalogEdit,
-    CatalogInclude,
-    CatalogValues,
-    _catalog_values,
-)
+from .catalog_edits import CatalogEdit, CatalogInclude, CatalogValues
 from .file_edits import (
     ExtensionEdit,
     FormatEdit,
     FormatValues,
     IncludeEdit,
-    _unique,
 )
 from .planner_models import (
     CatalogGroup,
@@ -98,20 +92,10 @@ class SetConditionExclude(StrictModel):
     group: Literal["formats_exclude"]
     values: FormatValues
 
-    @field_validator("values")
-    @classmethod
-    def unique_exclusions(cls, value):
-        return _unique(value)
-
 
 class SetCatalogCondition(StrictModel):
     group: CatalogGroup
     values: CatalogValues
-
-    @field_validator("values")
-    @classmethod
-    def checked_values(cls, value):
-        return _catalog_values(value)
 
 
 class SetMapArea(StrictModel):
