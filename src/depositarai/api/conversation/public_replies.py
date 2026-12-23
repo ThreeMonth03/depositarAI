@@ -137,6 +137,11 @@ _MESSAGE_TEXT = {
     ),
     "off_topic": "請描述你想找的公開資料集。",
     "unsafe": "無法處理這個要求。請描述你想找的公開資料集。",
+    # The website shows more numbers; see "helpLines" in its two locales.
+    "distress": (
+        "聽起來你現在很難受。你不必一個人撐著，"
+        "可以撥打 1925 安心專線，24 小時都有人願意聽你說。"
+    ),
 }
 
 

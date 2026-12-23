@@ -38,6 +38,18 @@ class WebsiteResponse(Response):
         super().__init__(data, status=status, headers=headers)
 
 
+def _settle(session, result, turn):
+    if result.reason == "distress":
+        # The next turn starts where this one did, and a lost reply can be
+        # asked for again.
+        session.upstream_busy = True
+        return
+    if result.private and session.capture_enabled:
+        # Later records would repeat what nobody judged.
+        session.trace_paused, session.capture_status = True, "unavailable"
+    _commit(session, result, turn)
+
+
 def _commit(session, result, turn):
     query = turn.query
     if _is_catalog_turn(result):
@@ -169,7 +181,7 @@ async def admitted_turn(
     score_session=None,
     event=None,
 ):
-    started, result, reason = time.monotonic(), None, "upstream_unavailable"
+    started, result = time.monotonic(), None
     snapshot, response = None, None
     try:
         data = turn.model_dump()
@@ -189,11 +201,10 @@ async def admitted_turn(
         if result.status == "degraded":
             mark_event("degraded")
         if result.status == "unavailable":
-            reason = "result_unavailable"
             response = problem(503, "upstream_unavailable")
         else:
-            _commit(session, result, turn)
-            if not _is_catalog_turn(result):
+            _settle(session, result, turn)
+            if not (_is_catalog_turn(result) or result.private):
                 _link_overview(session, snapshot)
             projected = result.model_dump(exclude=TRACE_ONLY)
             if not result.notice_details and (
@@ -211,13 +222,10 @@ async def admitted_turn(
     except UpstreamError as error:
         session.upstream_busy = error.status == 429
         response = _upstream_problem(error, problem)
-    except asyncio.CancelledError:
-        reason = "cancelled"
-        raise
     finally:
-        trace.finish(session, snapshot, result, started, reason)
+        trace.finish(session, snapshot, result, started)
     response.data["trace"] = trace.status(session)
-    return response, result.catalog_record_id if result is not None else None
+    return response, result
 
 
 def _link_overview(session, snapshot):

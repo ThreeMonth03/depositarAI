@@ -38,6 +38,9 @@ CHANGES = (
     "The reply to a follow-up says what it added, removed and kept. The "
     "notice conditions_cleared is gone, and the notices about a plain search "
     "have no labels. The field applied_place_label is gone.",
+    "A refusal can be for a person in distress. A reply can say that the "
+    "words of its message must not be stored, and a turn with scope_override "
+    "says whether the refused message was judged.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 

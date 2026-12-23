@@ -766,7 +766,9 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
         original_call = self.backend.call
 
         async def controlled(operation, payload, timeout):
-            self.started.append(operation)
+            # It starts together with "scope".
+            if operation != "conversation_second_opinion":
+                self.started.append(operation)
             if operation == self.hold:
                 self.entered.set()
                 try:

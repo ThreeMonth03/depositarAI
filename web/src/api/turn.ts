@@ -481,6 +481,12 @@ export async function sendTurn(
   }
 }
 
+export function inDistress(result?: TurnResult): boolean {
+  return (
+    !!result && "code" in result.message && result.message.code === "distress"
+  );
+}
+
 export function overviewSources(search: TurnResult["search"]): number {
   return search?.relevant_count ?? 0;
 }
@@ -501,7 +507,8 @@ export function decodeReply(value: unknown, session: Session): Reply {
   const { interaction, ...body } = value;
   if (
     !isPublicTurnReply(body) ||
-    body.version !== session.version + 1 ||
+    // The page goes on as if a message of distress had not been sent.
+    body.version !== session.version + (inDistress(body.result) ? 0 : 1) ||
     body.version > session.max_turns ||
     !validResult(body.result) ||
     !validTools(body.condition_tools)

@@ -23,6 +23,7 @@ function noticePeriod(value: string) {
 
 const notices: NoticeCatalog = {
   off_topic: () => "請描述你想找的公開資料集。",
+  distress: () => zhTW.distressMessage,
   unsafe: () => "無法處理這個要求。請描述你想找的公開資料集。",
   missing_topic: () => "想找哪一類資料集？例如河川水質或氣候觀測。",
   conditions_omitted: ({ labels, explanation }) =>
@@ -499,6 +500,23 @@ const zhTW = {
   stoppedWaiting: "已停止等待",
   describePublicDataset: "請描述你想找的公開資料集。",
   enterTopic: "輸入資料集主題",
+  distressMessage:
+    "聽起來你現在很難受。你不必一個人撐著，這些電話有人願意聽你說。",
+  // Checked on the official pages on 2026-12-23. Only 1925 is always free.
+  helpLines: [
+    { number: "1925", label: "安心專線，24 小時，免付費" },
+    { number: "1995", label: "生命線，大部分地區 24 小時" },
+    {
+      number: "1980",
+      label: "張老師，白天和大部分晚上",
+      hours: "服務時間",
+    },
+    { number: "119", label: "如果你現在有危險，請撥這支電話" },
+  ],
+  lookingForDatasets: "我是要找資料集",
+  helpElsewhere: "這些是臺灣的電話。如果你在其他地方，請撥打當地的緊急電話。",
+  helpNote:
+    "如果你或身邊的人需要聊聊，在臺灣可以打 1925 安心專線（24 小時，免付費）、1995 生命線或 1980 張老師。如果有立即危險，請撥 119。",
   restartKeepQuestion: "開始新搜尋並保留問題",
   retrySearch: "重試這次搜尋",
   areaFilter: "地區",

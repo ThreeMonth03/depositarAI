@@ -324,7 +324,8 @@ class PublicContext(PublicModel):
 
 
 class PublicTurnReply(PublicModel):
-    version: int = Field(ge=1, le=20)
+    # A reply to a person in distress keeps the version, which starts at 0.
+    version: int = Field(ge=0, le=20)
     interaction: PublicInteraction | None = None
     result: PublicTurnResult
     context_used: PublicContext

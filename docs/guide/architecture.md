@@ -98,10 +98,12 @@ cards. The second asks for the AI overview of those cards.
    the API runs a *plain search* instead: it searches the raw text with the
    index and the CPU embedding model only, and marks the reply as degraded.
    When even that has no room, the BFF returns `429` with a retry hint.
-7. The scope model checks that the text asks for datasets. When it would
-   refuse, the answer model reads the text as well, and only a request that
-   both refuse as off-topic or unsafe gets a short refusal. An off-topic first
-   turn also gets a one-click "search anyway" option.
+7. The scope model checks that the text asks for datasets. The answer model
+   reads the text at the same time. Only a request that both refuse as
+   off-topic or unsafe gets a short refusal. An off-topic first turn also gets
+   a one-click "search anyway" option. If the answer model finds that the
+   person writes about hurting themselves, the site shows a fixed text with
+   phone numbers for help instead of a search.
 8. The answer model proposes a plan in a fixed JSON format: a new search or a
    refinement, the topic, and any time, place or format conditions. The API
    checks the proposal against the text and the catalog. It drops a condition

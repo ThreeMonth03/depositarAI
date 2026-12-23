@@ -172,6 +172,7 @@ class AppEventTests(unittest.TestCase):
                     relevant_count=1,
                 ),
                 timing_ms={"total": 12.5},
+                private=False,
             )
         )
         for keep_raw in (False, True):

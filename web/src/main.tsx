@@ -11,6 +11,8 @@ import {
 import { createRoot } from "react-dom/client";
 import TextareaAutosize from "react-textarea-autosize";
 
+import { inDistress } from "./api/turn";
+import { HelpLines, HelpNote, helpPlace, helpText } from "./help-lines";
 import { localize, useMessages } from "./locale";
 import { hasNoticeCode, renderNotice } from "./search/notices";
 import {
@@ -281,6 +283,7 @@ function SearchApp() {
     }
   }, [canRestartStoppedTurn, isRunning, showHelp]);
 
+  const help = helpPlace(messages);
   let announcement = "";
   if (!isRunning && latest?.role === "assistant") {
     const search = latest.result?.search;
@@ -293,6 +296,8 @@ function SearchApp() {
       announcement = summary ? m.turnComplete(summary) : m.turnFound(label);
     } else if (latest.result?.status === "clarification_required") {
       announcement = m.turnConditionsUnapplied(latest.text);
+    } else if (inDistress(latest.result)) {
+      announcement = helpText(m);
     } else {
       announcement = m.turnNewReply;
     }
@@ -301,6 +306,8 @@ function SearchApp() {
       announcement =
         `${announcement} ${conditionChanges(latest.result)}`.trim();
   }
+  if (!isRunning && help?.isNew && (help.reply || notice))
+    announcement = `${m.helpNote} ${announcement}`;
   const showConditionAccess =
     verification?.condition && latestResultId && conditionTurn?.conditionTools;
   const siteNotice = accessInfo?.site_notice;
@@ -453,6 +460,7 @@ function SearchApp() {
                         ) : source.text ? (
                           <div className="message-label">{m.yourSearch}</div>
                         ) : null}
+                        {source === help?.reply && <HelpNote />}
                         {displayText && (
                           <p className="message-text">{displayText}</p>
                         )}
@@ -461,11 +469,15 @@ function SearchApp() {
                             {m.stoppedWaiting}
                           </p>
                         )}
-                        {source.result && (
-                          <TurnNotice
-                            result={source.result}
-                            hasEarlierResults={hasEarlierResults}
-                          />
+                        {inDistress(source.result) ? (
+                          <HelpLines />
+                        ) : (
+                          source.result && (
+                            <TurnNotice
+                              result={source.result}
+                              hasEarlierResults={hasEarlierResults}
+                            />
+                          )
                         )}
                         {(offTopic || override) && (
                           <div className="notice-actions">
@@ -488,7 +500,9 @@ function SearchApp() {
                                   void searchAnyway(previous.text, override)
                                 }
                               >
-                                {m.searchAnyway(shortQuery(previous.text))}
+                                {inDistress(source.result)
+                                  ? m.lookingForDatasets
+                                  : m.searchAnyway(shortQuery(previous.text))}
                               </button>
                             )}
                           </div>
@@ -579,6 +593,7 @@ function SearchApp() {
                 (verification.query || hasSession) && (
                   <div className="notice-actions">{resetButton}</div>
                 )}
+              {notice && help && !help.reply && <HelpNote />}
               {notice && (
                 <div className={`state-notice ${notice.tone}`} role="alert">
                   <p>{localize(notice.message, m)}</p>

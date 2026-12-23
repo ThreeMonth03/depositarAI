@@ -1346,18 +1346,69 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual(self.turn(client, headers).status_code, 503)
         self.upstream.status = "ok"
         self.assertEqual(self.turn(client, headers).status_code, 200)
+        # Nobody has judged the words of a turn that has no reply at all.
+        self.assertEqual([event["turn"] for event in self.sink.events], [1, 2])
         self.assertEqual(
-            [event["turn"] for event in self.sink.events], [1, 2, 3]
-        )
-        self.assertEqual(
-            [event["output"]["version"] for event in self.sink.events],
-            [0, 0, 1],
+            [event["output"]["version"] for event in self.sink.events], [0, 1]
         )
         self.assertEqual(self.sessions.get(value["token"]).version, 1)
-        self.assertFalse(self.sink.events[0]["capture"]["complete"])
         self.assertEqual(
-            self.sink.events[1]["capture"]["gaps"], ["result_unavailable"]
+            self.sink.events[0]["capture"]["gaps"], ["result_unavailable"]
         )
+
+    def test_a_private_message_leaves_no_trace(self):
+        client = self.start()
+        _, headers = self.session(client)
+        self.turn(client, headers, query="河川水質")
+        self.upstream.status, self.upstream.reason = "rejected", "distress"
+        self.upstream.private = True
+        reply = self.turn(client, headers, version=1, query="測試私人訊息")
+        self.assertEqual(200, reply.status_code)
+        self.assertNotIn("private", reply.json()["result"])
+        self.upstream.status, self.upstream.reason = "ok", "none"
+        self.upstream.private = False
+        self.turn(client, headers, version=1, query="地下水位")
+        self.assertEqual([1, 2], [event["turn"] for event in self.sink.events])
+        self.assertEqual([], self.sink.gaps)
+        # The evaluator compares these two numbers.
+        self.assertEqual(
+            [1, 2], [event["output"]["version"] for event in self.sink.events]
+        )
+        self.assertNotIn(
+            "測試私人訊息", json.dumps(self.sink.events, ensure_ascii=False)
+        )
+
+    def test_no_record_follows_a_search_that_nobody_judged(self):
+        client = self.start()
+        _, headers = self.session(client)
+        self.turn(client, headers, query="河川水質")
+        self.upstream.private = True
+        for status in ("ok", "degraded"):
+            self.upstream.status = status
+            version = 1 if status == "ok" else 2
+            reply = self.turn(
+                client, headers, version=version, query="測試私人訊息"
+            ).json()
+            self.assertEqual("unavailable", reply["trace"]["capture_status"])
+            # The visitor can still delete the earlier record.
+            self.assertTrue(reply["trace"]["enabled"])
+        self.upstream.status, self.upstream.private = "ok", False
+        self.turn(client, headers, version=3, query="只要 PDF")
+        self.assertEqual([1], [event["turn"] for event in self.sink.events])
+        self.assertEqual([], self.sink.gaps)
+
+    def test_a_record_that_failed_to_start_stops_with_its_search(self):
+        client = self.start()
+        _, headers = self.session(client)
+        self.upstream.private = True
+        with patch(
+            "depositarai.website_backend.trace.SearchTrace.begin",
+            side_effect=RuntimeError,
+        ):
+            self.turn(client, headers, query="測試私人訊息")
+        self.upstream.private = False
+        self.turn(client, headers, version=1, query="只要 PDF")
+        self.assertEqual([], self.sink.events)
 
     def test_clarification_and_rejection_keep_the_state(self):
         client = self.start()

@@ -272,6 +272,7 @@ const zhTW: PrivacyCopy = {
               items: [
                 "提問和條件中，符合電子郵件、電話或臺灣身分證字號格式的內容會遮蔽。",
                 "其他文字不會遮蔽，仍可能讓人認出你。",
+                "如果你提到想傷害自己，這份紀錄不會有這句話，也不會有搜尋對話的識別碼。網站無法判斷時，同樣不記錄這句話。",
                 "在測試站，搜尋和調整條件的紀錄只保存遮蔽後的版本。",
               ],
             },
@@ -340,6 +341,7 @@ const zhTW: PrivacyCopy = {
             {
               title: "不會另外寫進紀錄的資料",
               items: [
+                "提到想傷害自己的訊息，以及網站無法判斷的訊息。出現無法判斷的訊息之後，這段搜尋後面的提問可能也不會保存。",
                 "你的連線 IP 位址、Cookie、存取權杖（瀏覽器用來取用這段對話的憑證），以及模型沒有顯示出來的推理內容",
               ],
             },
@@ -619,6 +621,7 @@ const en: PrivacyCopy = {
               items: [
                 "Text in questions and filters that matches an email address, phone number or Taiwan national ID pattern is masked.",
                 "Other text is not masked and may still identify you.",
+                "If you write about hurting yourself, this record leaves out your words and the ID of your search session. If the site can’t tell, it leaves out your words too.",
                 "On the test site, records of searches and filter changes keep only the masked copy.",
               ],
             },
@@ -688,6 +691,7 @@ const en: PrivacyCopy = {
             {
               title: "Not added separately to the record",
               items: [
+                "Messages about hurting yourself, and messages that the site couldn’t check. After a message that it couldn’t check, your later questions in that search may not be saved either.",
                 "Your connection’s IP address, cookies, access tokens (the credentials your browser uses to reach its session) or the model’s hidden reasoning",
               ],
             },

@@ -26,7 +26,7 @@ KEY = "1" * 64
 IDS = [f"00000000-0000-0000-0000-{index:012d}" for index in range(1, 8)]
 PLAN = {"kind": "new_search", "topic": "氣候"}
 # The model calls of a message that both models refuse.
-REFUSAL_CALLS = ["scope", "conversation_second_opinion"]
+REFUSAL_CALLS = ["scope"]
 
 
 _USES = ("include", "also", "only", "exclude", "remove")
@@ -270,8 +270,10 @@ class ConversationFixture:
         self.calls = []
         self.plan = copy.deepcopy(PLAN)
         self.scope = {"decision": "search"}
-        # Agrees with every refusal of the scope model.
+        # Agrees with every refusal of the scope model. Every typed message
+        # asks for it at the same time as the scope, so it is listed apart.
         self.opinion = {"asks_for": "nothing"}
+        self.opinion_calls = []
         self.fail = None
         self.retrieval = None
         self.translation = {"topic_zh": None}
@@ -299,8 +301,13 @@ class ConversationFixture:
         "conversation_catalog_answer": "catalog_answer",
     }
 
+    def record(self, operation, *details):
+        early = operation == "conversation_second_opinion"
+        calls = self.opinion_calls if early else self.calls
+        calls.append((operation, *copy.deepcopy(details)))
+
     async def call(self, operation, payload, timeout):
-        self.calls.append((operation, copy.deepcopy(payload), timeout))
+        self.record(operation, payload, timeout)
         if operation == self.fail:
             raise BackendFailure("private error must not escape")
         if operation == "conversation_translate" and not needs_translation(

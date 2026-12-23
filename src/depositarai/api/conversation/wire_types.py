@@ -173,6 +173,8 @@ class TurnRequest(StrictModel):
     scope_override: bool = Field(
         default=False, exclude_if=lambda value: not value
     )
+    # The planner model judged the refused message: its words may be stored.
+    judged: bool = Field(default=False, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def override_requires_initial_search(self):

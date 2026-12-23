@@ -99,6 +99,10 @@ in a card's `missing_links` can be empty, and the page then says that the file
 is unnamed. The reply to a follow-up has
 [`changes`](#changes-of-the-conditions).
 
+A `rejected` turn can have the `reason` `distress`. The private reply can have
+`private`: the caller must then not store the words of the message. With
+`scope_override`, `judged` says that the first reply was not `private`.
+
 The `/v1/turn` response size limit starts at 1 MiB, with an extra allowance
 for the UTF-8 JSON bytes of the cards' `language` fields. Search results
 include `relevant_count` (see [result relevance](#result-relevance)), and the
@@ -486,7 +490,7 @@ years), that period applies.
 |---|---|
 | `ok` | Show `search.cards` and applied conditions. Zero cards can be a successful result. An answer about a shown dataset has no `search`: show `message` and `catalog_sources` instead. |
 | `clarification_required` | Show the question. The next turn is read like any other, with the returned conditions. |
-| `rejected` | Show the reason and retain the returned conditions. |
+| `rejected` | Show the reason and retain the returned conditions. `distress` means that the person may want to die or to hurt themselves: show where to get help. The website's `version` then stays the same, because the turn changes nothing. |
 | `unavailable` | The turn could not finish, HTTP 503. Leave committed state intact. |
 | `degraded` | The queue could not accept the turn (`reason` is `none`) or a first turn had no usable plan (`plan_unavailable`). Run plain search with the original text using only text and vector retrieval. `applied_conditions`, `relevant_count`, and `plan` are `null`. Returned `state` uses the original text as the new topic and clears prior conditions, which `changes` lists as removed. `message` directs the user to the condition bar. |
 
@@ -565,7 +569,8 @@ each. “CSV or PDF” turned into “CSV and PDF” is removed and added. When 
 `kept` has values, the message changed no condition. The website always shows
 these changes next to the condition bar, so a condition that was read wrongly
 is visible. `changes` is absent for a first question, when there is no
-condition before and after the message, and for an edit in the condition bar.
+condition before and after the message, for an edit in the condition bar, and
+when the `reason` is `distress`.
 When the first question gets a clarification, the next message counts as a
 first question too, because no search was in force before it. The condition
 bar shows the conditions that it applied.

@@ -54,6 +54,7 @@ class FakeUpstream:
         self.error = None
         self.status = "ok"
         self.reason = "none"
+        self.private = False
 
     async def eligible(self, _dataset_ids):
         return True
@@ -82,6 +83,7 @@ class FakeUpstream:
                 state=SearchState.model_validate(payload["state"]),
                 search=plain_search(),
                 revision="b" * 40,
+                private=self.private,
             )
         if self.status != "ok":
             # A reply that commits nothing keeps the request's state.
@@ -91,6 +93,7 @@ class FakeUpstream:
                 state=SearchState.model_validate(payload["state"]),
                 revision="b" * 40,
                 reason=self.reason,
+                private=self.private,
             )
         return TurnResponse(
             status=self.status,
@@ -99,6 +102,7 @@ class FakeUpstream:
             revision="b" * 40,
             reason=self.reason,
             plan=SEARCH_PLAN,
+            private=self.private,
         )
 
 
