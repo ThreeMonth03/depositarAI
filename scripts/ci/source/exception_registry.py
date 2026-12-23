@@ -156,13 +156,8 @@ class Run:
 
     def previous(self, path: str) -> bytes | None:
         """Read a file at the base commit, if there is one."""
-        # Before the rename, these lists were directly in scripts/ci/.
-        # Delete the second path in the first pull request after the rename.
-        moved = path.startswith("scripts/ci/")
-        old = (f"scripts/ci/{Path(path).name}",) if moved else ()
-        for name in (path, *old):
-            if self.base and self.repo.git("ls-tree", self.base, "--", name):
-                return self.repo.git("show", f"{self.base}:{name}")
+        if self.base and self.repo.git("ls-tree", self.base, "--", path):
+            return self.repo.git("show", f"{self.base}:{path}")
         return None
 
     def previous_source(self, name: str) -> dict:

@@ -160,11 +160,7 @@ def read_baseline(data):
 
 def inherited(repo, ref):
     base = git(repo, "merge-base", "--", ref, "HEAD").strip()
-    # Before the rename, the list was directly in scripts/ci/.
-    # Delete the second path in the first pull request after the rename.
-    paths = (BASELINE, f"scripts/ci/{Path(BASELINE).name}")
-    path = next(p for p in paths if git(repo, "ls-tree", base, "--", p))
-    return read_baseline(git(repo, "show", f"{base}:{path}"))
+    return read_baseline(git(repo, "show", f"{base}:{BASELINE}"))
 
 
 def ratchet(findings, listed, previous):
