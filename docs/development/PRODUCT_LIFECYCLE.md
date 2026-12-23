@@ -148,8 +148,8 @@ catalog, even if the source data is the same. An edit without a new number
 doesn't start a rebuild.
 
 For every pull request, CI builds a small sample catalog and compares it with
-the recorded digest. If the sample or the OpenSearch image changes, CI asks for
-a new number. The [development guide](../guide/development.md#run-tests-while-you-edit)
+the recorded digest. If the sample, the OpenSearch image or a data file of the
+build changes, CI asks for a new number. The [development guide](../guide/development.md#run-tests-while-you-edit)
 says how to raise it.
 
 ### 應用映像與推論

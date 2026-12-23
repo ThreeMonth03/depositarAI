@@ -413,6 +413,8 @@ fallback, and text near the aggregate projection limit. It runs the builder
 and reader, OpenSearch projection and schema, chunking, embedding request
 encoding, and the writer with fixture vectors. Changes to OpenSearch build
 instructions, build context inputs, or analysis files require a version bump.
+So does a change to a data file of the build, such as the table of places,
+because the sample can't contain every row.
 Query-only behavior and editorial Python and Dockerfile edits can keep the
 current version.
 

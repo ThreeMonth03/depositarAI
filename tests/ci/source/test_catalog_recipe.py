@@ -155,6 +155,33 @@ def test_query_and_operator_comment_edits_keep_version(recipe_repo):
 
 
 @pytest.mark.parametrize(
+    ("path", "row"),
+    [
+        ("catalog/region_data/places.tsv", "麟洛車站\tplace\t10013070\n"),
+        ("catalog/geo_data/areas.json", '"連江縣"'),
+        ("operations/catalog/chunk_unicode.txt", " 30-39"),
+    ],
+)
+def test_a_changed_data_file_requires_bump(
+    recipe_repo, monkeypatch, path, row
+):
+    root, base = recipe_repo
+    monkeypatch.chdir(root)
+    _replace(root / "src/depositarai" / path, row, "")
+    head = _commit(root, "Change a row that the sample doesn't contain")
+    with pytest.raises(ValueError, match=f"{path} needs a version bump"):
+        check_recipe(base, head, lambda: SAMPLE_SHA256)
+
+    _replace(
+        root / IDENTITY,
+        f"RECIPE_VERSION = {RECIPE_VERSION}",
+        f"RECIPE_VERSION = {RECIPE_VERSION + 1}",
+    )
+    head = _commit(root, "Raise the version")
+    check_recipe(base, head, lambda: SAMPLE_SHA256)
+
+
+@pytest.mark.parametrize(
     "path",
     [
         STOPWORDS,

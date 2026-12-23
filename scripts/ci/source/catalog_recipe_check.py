@@ -18,6 +18,14 @@ OPENSEARCH_ASSETS = (
     "deploy/docker/opensearch/.dockerignore",
     "deploy/docker/opensearch/opensearch_healthcheck.py",
 )
+# Every data file of the build, such as the tables of places and areas. The
+# sample catalog can't contain each of their rows.
+BUILD_DATA = (
+    "src/depositarai/catalog",
+    "src/depositarai/operations/catalog",
+    ":(exclude)*.py",
+    ":(exclude)*.md",
+)
 SHA = re.compile(r"[0-9a-f]{40}")
 
 
@@ -62,16 +70,13 @@ def _opensearch_image_inputs(commit):
     return tuple(f"{row.command} {row.arguments}" for row in rows)
 
 
+def _changed_files(base, head, *paths):
+    names = git("diff", "--name-only", "-z", base, head, "--", *paths)
+    return names.decode("utf-8").split("\0")[:-1]
+
+
 def _opensearch_changed(base, head):
-    analysis = git(
-        "diff",
-        "--name-only",
-        base,
-        head,
-        "--",
-        *OPENSEARCH_ASSETS,
-    )
-    return bool(analysis) or (
+    return bool(_changed_files(base, head, *OPENSEARCH_ASSETS)) or (
         _opensearch_image_inputs(base) != _opensearch_image_inputs(head)
     )
 
@@ -94,6 +99,11 @@ def check_recipe(base, head, sample_digest):
             raise ValueError(
                 "changing OpenSearch image inputs or analysis files needs "
                 "a version bump"
+            )
+        if changed := _changed_files(base, head, *BUILD_DATA):
+            raise ValueError(
+                f"changing {', '.join(changed)} needs a version bump, "
+                "because the catalog is built from it"
             )
     if sample_digest() != current[1]:
         raise ValueError(
