@@ -547,26 +547,48 @@ def test_a_run_stops_when_the_caller_chose_no_ci_cpu(monkeypatch):
         ci_image.docker_run("none")
 
 
-def test_default_cache_is_a_private_local_directory(tmp_path, monkeypatch):
-    monkeypatch.delenv("CI_IMAGE_CACHE", raising=False)
+@pytest.fixture(params=["default", "configured"])
+def cache(request, tmp_path, monkeypatch):
     monkeypatch.setattr(ci_image, "LOCAL_CACHE_ROOT", tmp_path)
-    cache = ci_image.cache_dir()
-    assert cache == tmp_path / f"depositarai-ci-cache-{os.getuid()}"
+    if request.param == "default":
+        monkeypatch.delenv("CI_IMAGE_CACHE", raising=False)
+        return tmp_path / f"depositarai-ci-cache-{os.getuid()}"
+    monkeypatch.setenv("CI_IMAGE_CACHE", str(tmp_path / "parent/chosen"))
+    (tmp_path / "parent").mkdir()
+    return tmp_path / "parent/chosen"
+
+
+def test_a_missing_cache_is_created_for_the_caller_only(cache):
+    assert ci_image.cache_dir() == cache
     assert stat.S_IMODE(cache.stat().st_mode) == 0o700
 
 
-@pytest.mark.parametrize("kind", ["symlink", "shared"])
-def test_default_cache_refuses_a_planted_directory(
-    tmp_path, monkeypatch, kind
+def test_a_cache_that_only_the_caller_can_write_to_is_used(cache):
+    cache.mkdir()
+    cache.chmod(0o755)
+    assert ci_image.cache_dir() == cache
+
+
+@pytest.mark.parametrize(
+    "kind", ["group", "world", "symlink", "dangling", "file", "owner"]
+)
+def test_a_cache_that_somebody_else_could_change_is_refused(
+    cache, tmp_path, monkeypatch, kind
 ):
-    monkeypatch.delenv("CI_IMAGE_CACHE", raising=False)
-    monkeypatch.setattr(ci_image, "LOCAL_CACHE_ROOT", tmp_path)
-    path = tmp_path / f"depositarai-ci-cache-{os.getuid()}"
+    target = tmp_path / "elsewhere"
+    if kind in {"symlink", "dangling"}:
+        cache.symlink_to(target)
     if kind == "symlink":
-        (tmp_path / "elsewhere").mkdir()
-        path.symlink_to(tmp_path / "elsewhere")
-    else:
-        path.mkdir()
-        path.chmod(0o777)
-    with pytest.raises(ValueError, match="private directory"):
+        target.mkdir(mode=0o700)
+    elif kind == "file":
+        cache.touch(mode=0o600)
+    elif kind != "dangling":
+        cache.mkdir()
+        cache.chmod({"group": 0o770, "world": 0o707}.get(kind, 0o700))
+    if kind == "owner":
+        account = os.getuid()
+        monkeypatch.setattr(os, "getuid", lambda: account + 1)
+    with pytest.raises(ValueError, match="CI cache .* rename it") as refused:
         ci_image.cache_dir()
+    assert str(tmp_path) in str(refused.value)
+    assert not list(target.glob("*"))

@@ -566,23 +566,25 @@ def run_command(
 
 
 def cache_dir() -> Path:
-    configured = os.environ.get("CI_IMAGE_CACHE")
-    if configured:
-        return Path(configured).resolve()
+    """Return the folder of the CI cache, which only the caller may change."""
     # Local disk, not the home directory: a networked home has a small quota,
     # and its NFSv4 ACLs make the lanes' permission-preserving copies fail.
-    path = LOCAL_CACHE_ROOT / f"depositarai-ci-cache-{os.getuid()}"
-    path.mkdir(mode=0o700, exist_ok=True)
+    default = LOCAL_CACHE_ROOT / f"depositarai-ci-cache-{os.getuid()}"
+    path = Path(os.environ.get("CI_IMAGE_CACHE") or default).absolute()
+    if not os.path.lexists(path):
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
     metadata = path.lstat()
     if (
         not stat.S_ISDIR(metadata.st_mode)
         or metadata.st_uid != os.getuid()
-        or metadata.st_mode & 0o077
+        or metadata.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
     ):
         raise ValueError(
-            f"{path} must be a private directory owned by this user"
+            f"the CI cache {path} must be a real folder that belongs to you "
+            "and that nobody else can write to; rename it, so that the next "
+            "run creates a new one, or set CI_IMAGE_CACHE to another folder"
         )
-    return path
+    return path.resolve()
 
 
 def main(argv: list[str]) -> int:

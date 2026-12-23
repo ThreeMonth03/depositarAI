@@ -161,6 +161,9 @@ is enough. The GitHub CLI that checks the signature installs itself in the CI
 cache.
 
 Set `CI_IMAGE_CACHE` to keep the cache in another directory on a local disk.
+The folder must belong to you, and nobody else may write to it. A missing folder
+is created that way. If the run refuses your folder, rename it: the next run
+creates a new one and fills it again.
 Checks that do not need Docker run without network access.
 
 The receipt records the commit, the environment, the result of each lane, and
