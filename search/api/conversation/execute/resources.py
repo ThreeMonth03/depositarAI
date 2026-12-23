@@ -7,16 +7,14 @@ from search.eligibility import EligibilityError
 
 from .. import catalog_answers
 from ..file_grounding import stated_formats
-from ..wire_types import TurnRequest
 
 
 async def link_resources(settings, request, search, state):
     """Link each card to its files in the one format that the turn names."""
-    if not (
-        isinstance(request, TurnRequest) and search.cards and state.formats
-    ):
+    message = request.message
+    if not (message and search.cards and state.formats):
         return search
-    named = stated_formats(request.query) & set(state.formats.include)
+    named = stated_formats(message) & set(state.formats.include)
     if len(named) != 1:
         return search
     try:
@@ -25,7 +23,7 @@ async def link_resources(settings, request, search, state):
             settings,
             search.cards,
             named.pop(),
-            request.query,
+            message,
         )
     except (BundleError, EligibilityError, OSError):
         return search

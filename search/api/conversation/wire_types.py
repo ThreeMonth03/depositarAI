@@ -172,6 +172,11 @@ class TurnRequest(StrictModel):
             raise ValueError("scope override requires an initial search")
         return self
 
+    @property
+    def message(self):
+        """The typed words that the rules for the results read."""
+        return self.query
+
     @field_validator("query", "record_question")
     @classmethod
     def query_text(cls, value):

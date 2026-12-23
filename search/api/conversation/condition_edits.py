@@ -212,12 +212,29 @@ class ConditionEditRequest(StrictModel):
     retrieval_text: RetrievalText | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    # The message that selected the results on the page.
+    previous_message: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=512,
+        exclude_if=lambda value: value is None,
+    )
     context: QueryContext | None = None
     top_k: int = Field(default=5, ge=1, le=20)
 
     @property
     def query(self):
         return self.state.topic
+
+    @property
+    def message(self):
+        """More of the same results follow the rules of the first ones.
+
+        Any other edit starts a new list, which only the conditions select.
+        """
+        if isinstance(self.edit, RepeatCondition):
+            return self.previous_message
+        return None
 
     @model_validator(mode="after")
     def applicable_edit(self):

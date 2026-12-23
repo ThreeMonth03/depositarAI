@@ -6,6 +6,7 @@ from unittest.mock import patch
 from search.api.conversation import places as area_planning
 from search.api.conversation.public_replies import MESSAGES
 from search.api.conversation.turn_replies import TurnResponse
+from search.api.conversation.wire_types import TurnRequest
 from search.api.retrieval.engine import RetrievalEngine
 from search.catalog.query import normalize_query
 from search.reranker.contract import rank_scores
@@ -346,7 +347,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     )
                     self.assertEqual(5, result.search.relevant_count)
                     session = Session(expires=0)
-                    _commit(session, result, query)
+                    _commit(session, result, TurnRequest(query=query))
                     self.assertEqual(
                         [card.dataset_id for card in result.search.cards],
                         session.overview.dataset_ids,

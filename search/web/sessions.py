@@ -66,6 +66,8 @@ class Session:
     previous_dataset_ids: tuple[str, ...] = ()
     focused_dataset_id: str | None = None
     record_question: str | None = None
+    # The message that selected the previous results.
+    message: str | None = None
     topic_generation: str | None = None
     version: int = 0
     busy: bool = False
@@ -93,6 +95,13 @@ class Session:
     network: str | None = None
     expires_at_ms: int = 0
     feedback: dict[str, FeedbackAction] = field(default_factory=dict)
+
+    def previous_search(self):
+        """Return the texts that an edit of the results starts from."""
+        return {
+            "retrieval_text": self.retrieval_text,
+            "previous_message": self.message,
+        }
 
     def clear_overview(self):
         self.overview = self.overview_version = self.overview_trace = None

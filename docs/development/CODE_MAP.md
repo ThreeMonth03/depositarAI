@@ -36,6 +36,7 @@ See [public entry and quotas](PUBLIC_ACCESS.md).
 | [search/web/app.py](../../search/web/app.py) | Django views for browser sessions, turns, and overviews. |
 | [search/web/turn.py](../../search/web/turn.py) | Turn admission and session commits. The saved search supplies the separate overview request. |
 | [search/web/redis_sessions.py](../../search/web/redis_sessions.py) | Versioned session storage. |
+| [search/web/previous_results.py](../../search/web/previous_results.py) | What the next turn needs to know about the displayed results. |
 | [search/web/upstream.py](../../search/web/upstream.py) | Private Conversation API client and response validation. |
 
 See the [browser HTTP contract](../SEARCH_WEBSITE.md#browser-http-contract).

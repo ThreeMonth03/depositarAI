@@ -75,8 +75,7 @@ async def _ordered(turn, reply):
     request, search = turn.request, reply.search
     notices, followup = list(reply.notices), reply.followup_notice
     visible = None
-    if isinstance(request, TurnRequest):
-        query = request.query
+    if query := request.message:
         if cues.version_exclusion(query):
             followup = coded(
                 "version_excluded", "已排除可從目錄辨識的指定版本。"

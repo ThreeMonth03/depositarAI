@@ -8,6 +8,7 @@ from search.api.conversation import engine
 from search.api.conversation.catalog_answers import (
     filename_version,
 )
+from search.api.conversation.condition_edits import ConditionEditRequest
 from search.api.conversation.engine import ConversationEngine
 from search.api.conversation.public_replies import MESSAGES
 from search.api.conversation.wire_types import TurnRequest
@@ -549,6 +550,14 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
             for link in card.matched_resources
         ]
         self.assertEqual(["測站點位"], [link.name for link in matched])
+        more = ConditionEditRequest(
+            edit={"op": "repeat"},
+            state=reply.state,
+            retrieval_text=reply.retrieval_text,
+            previous_message=request.query,
+        )
+        longer = await self.engine.turn(more, "test")
+        self.assertEqual(reply.search.cards, longer.search.cards)
         self.assertNotIn(
             "conversation_catalog_answer",
             [op for op, *_ in self.backend.calls],
@@ -562,11 +571,11 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
             version=1,
         )
         reply = await self.turn("Where are its images?", None, ids=IDS[:2])
-        _commit(session, reply, "Where are its images?")
+        _commit(session, reply, TurnRequest(query="Where are its images?"))
         self.assertEqual("Where are its images?", session.record_question)
         self.choose("鳥類圖板", "format")
         reply = await self.turn("第二筆", 2, ids=IDS[:2])
-        _commit(session, reply, "第二筆")
+        _commit(session, reply, TurnRequest(query="第二筆"))
         self.assertEqual(3, session.version)
         self.assertEqual(IDS[1], session.focused_dataset_id)
         self.assertIsNone(session.record_question)

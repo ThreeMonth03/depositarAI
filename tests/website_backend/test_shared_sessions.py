@@ -36,6 +36,11 @@ from search.secrets import read_secret
 from search.trace.contract import NOTICE_VERSION
 from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from search.web.app import UserTurn, _session_store, _upstream_turn, create_app
+from search.web.previous_results import (
+    PreviousResults,
+    encode_previous_results,
+    restore_previous_results,
+)
 from search.web.redis_sessions import (
     _READ_TURN,
     _UPDATE,
@@ -47,9 +52,6 @@ from search.web.redis_sessions import (
     _encode,
     _encode_catalog,
     _encode_metadata,
-    _encode_previous_results,
-    _previous_results,
-    _PreviousResults,
     _Record,
     _restore_catalog,
     _restore_metadata,
@@ -80,7 +82,7 @@ class SessionSchemaTests(unittest.TestCase):
             TurnResponse,
             _Record,
             _CatalogState,
-            _PreviousResults,
+            PreviousResults,
             _TurnMetadata,
         )
         fields = {}
@@ -113,6 +115,10 @@ class SessionSchemaTests(unittest.TestCase):
                 "a4a40787fef915f08bb2d80ffe14bb15"
                 "e26f5fa49af5ad6aec84973dd8d62381"
             ),
+            24: (
+                "e8c6ea33c0237606ac270c9f17afee42"
+                "1a8b34aaf208786270169b86c877cd8d"
+            ),
         }
         fingerprint = sha256(json.dumps(fields, sort_keys=True).encode())
         self.assertEqual(
@@ -134,14 +140,18 @@ class SessionSchemaTests(unittest.TestCase):
             previous_dataset_ids=(first, second),
             focused_dataset_id=second,
             record_question="這份檔案有多大？",
+            message="找河川水質，不要 PDF",
         )
         restored = Session(1, version=3)
-        _previous_results(restored, _encode_previous_results(saved).encode())
+        restore_previous_results(
+            restored, encode_previous_results(saved).encode()
+        )
         self.assertEqual(
             saved.previous_dataset_ids, restored.previous_dataset_ids
         )
         self.assertEqual(second, restored.focused_dataset_id)
         self.assertEqual(saved.record_question, restored.record_question)
+        self.assertEqual(saved.message, restored.message)
         self.assertTrue(restored.has_previous_results)
 
     def test_records_keep_the_schema_that_an_older_website_reads(self):
@@ -1474,9 +1484,16 @@ class SharedSessionsTests(SharedSessionsFixture):
                 query_zh=word * 256,
                 query_en=["a" * 128, "b" * 128, "c" * 128],
             ),
+            previous_dataset_ids=tuple(
+                f"00000000-0000-4000-8000-{index:012x}" for index in range(20)
+            ),
+            record_question=word * 512,
+            message=word * 512,
         )
         self.assertLessEqual(
-            len(_encode(session)) + len(_encode_metadata(session)),
+            len(_encode(session))
+            + len(_encode_metadata(session))
+            + len(encode_previous_results(session).encode()),
             MAX_SESSION_STATE_BYTES,
         )
 
