@@ -1,11 +1,31 @@
 # Contributing
 
+Thank you for looking at depositar AI. In short:
+
+- **A question or a bug**: open a [bug report](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml).
+  It has four fields. English and Chinese are both fine.
+- **A security problem**: use the [private form](SECURITY.md), not an Issue.
+- **A change**: open an Issue first and say what you would like to do. Small pull
+  requests are welcome. The maintainer reads each one personally, so it can take
+  some days.
+- **Before a pull request**: run `make format` and `make test TESTS=...` for the
+  part you changed. The [development guide](docs/guide/development.md) says what
+  you need for that.
+- **Licence**: there is none yet, and it is still open which one it will be.
+  Please keep that in mind before you put a lot of work into a change.
+
+The rest of this page is how the maintainer and the coding agents work. You don't
+need it for a first pull request.
+
+## How we plan work
+
 Use the [build style guide](docs/guide/build-style.md) when changing pins,
 installers, images, build commands, or CI checks.
 
 Use one Issue for an independently verifiable outcome. Keep small implementation
 steps as checkboxes; give separately owned outcomes a linked sub-issue.
-Use the same form for bugs, changes and sub-issues.
+Use the [work item form](.github/ISSUE_TEMPLATE/work.yml) for changes, sub-issues
+and bugs that we plan ourselves.
 
 ```mermaid
 flowchart LR
@@ -20,19 +40,13 @@ and implement; adding agents should not create competing plans for one outcome.
 
 ## Issues and sub-issues
 
-Agents use type, area, priority and status labels for maintainer-owned work.
-Do not apply newcomer, open-for-contribution or help-wanted labels. The maintainer
-handles third-party PRs; agents leave those submissions unchanged and do not
-review, label, comment on, execute or merge them, even when they reference an
-existing Issue.
-
-Every Issue needs motivation, a concrete example or bug reproduction, expected
+Every work item needs motivation, a concrete example or bug reproduction, expected
 behavior, scope and acceptance criteria. A sub-issue also links its parent.
 Prefer short code blocks, diffs, diagrams and sanitized screenshots to long prose.
 Use the visual that explains the behavior; screenshots are optional for CLI work.
 
-The [Issue form](.github/ISSUE_TEMPLATE/work.yml) supplies these fields. When using
-an API or CLI, keep the same headings and meaning.
+The form supplies these fields. When using an API or CLI, keep the same headings
+and meaning.
 
 An example of the required detail:
 

@@ -1,5 +1,5 @@
 name: Work item
-description: Report a bug, propose a change, or define a linked sub-issue.
+description: For planned work. It has seven fields, and all are required.
 body:
   - type: markdown
     attributes:
