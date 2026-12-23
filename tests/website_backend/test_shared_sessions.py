@@ -111,9 +111,9 @@ class SessionSchemaTests(unittest.TestCase):
         fingerprint = sha256(json.dumps(fields, sort_keys=True).encode())
         self.assertEqual(
             (
-                27,
-                "8ccd5154a76a2de20ffbd6693d945ce9"
-                "eadd494bc6b0f3a5431a2ca464f5aadb",
+                28,
+                "d7a92e80e403ff6261ef7d98ac47243b"
+                "9ca3f7f55ee02e6d8e469d62336d55e9",
             ),
             (CONVERSATION_CONTRACT_VERSION, fingerprint.hexdigest()),
             "Add an entry to CHANGES in transport/version.py. Review the "
@@ -978,7 +978,7 @@ class SharedSessionsTests(SharedSessionsFixture):
         self.assertEqual(2, len(self.upstream_a.calls))
         self.assertEqual([], self.upstream_b.calls)
 
-    async def test_only_load_more_sends_the_message_across_bffs(self):
+    async def test_only_load_more_sends_the_first_search_across_bffs(self):
         message = "河川水質 不要 PDF"
         years = {"group": "time", "start_year": 2021, "end_year": 2024}
         files = {"group": "formats_include", "mode": "any", "values": ["CSV"]}
@@ -1000,6 +1000,13 @@ class SharedSessionsTests(SharedSessionsFixture):
                 outgoing = self.upstream_b.calls[-1]
                 self.assertEqual(edit["op"], outgoing["edit"]["op"])
                 self.assertEqual(sent, outgoing.get("previous_message"))
+                shown = [
+                    card.dataset_id for card in self.upstream_a.results.cards
+                ]
+                self.assertEqual(
+                    shown if sent else None,
+                    outgoing.get("previous_dataset_ids"),
+                )
 
     async def test_edit_reuses_committed_text_across_bffs_without_a_snapshot(
         self,

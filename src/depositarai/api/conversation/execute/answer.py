@@ -29,9 +29,10 @@ async def finish_reply(turn: TurnContext, reply: TurnResponse) -> TurnResponse:
             pass
     if reply.status != "ok" or reply.search is None:
         return reply
-    # A list is already in its final order.
+    # A list without a subject stays in the order of its dates.
     if reply.search.ranking == "catalog-selection":
-        return reply
+        search = catalog_answers.order_as_shown(reply.search, turn.shown_ids)
+        return reply.model_copy(update={"search": search})
     return await _ordered(turn, reply)
 
 
@@ -60,7 +61,6 @@ def _with_file_notice(request, reply):
 async def _ordered(turn, reply):
     request, search = turn.request, reply.search
     notices, followup = list(reply.notices), reply.followup_notice
-    visible = None
     if query := request.message:
         if cues.version_exclusion(query):
             followup = coded(
@@ -79,12 +79,13 @@ async def _ordered(turn, reply):
         ):
             search = catalog_answers.order_by_recency(search)
             followup = MESSAGES["recency_order"]
-        visible = _comparison_visible_count(query, search)
     if is_area_preference(reply.state.place):
         search, missing = await catalog_answers.publish_area_preference(
             search, reply, turn.retrieval.preferred_area_matches
         )
         notices.extend(missing)
+    search = catalog_answers.order_as_shown(search, turn.shown_ids)
+    visible = _comparison_visible_count(query, search) if query else None
     return reply.model_copy(
         update={
             "search": search,

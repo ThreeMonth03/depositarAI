@@ -34,6 +34,7 @@ from .commit import (
 from .condition_edits import (
     ConditionEditRequest,
     InvalidCatalogConditionError,
+    RepeatCondition,
     SetCatalogCondition,
     SetCondition,
 )
@@ -296,6 +297,12 @@ class ConversationEngine:
             record_planning("Read", ["condition_row"])
         with observe_stage("Check"):
             await self._check_catalog_values(request.edit)
+        if isinstance(request.edit, RepeatCondition):
+            turn.shown_ids = request.previous_dataset_ids
+            # The ID that the visitor typed can be all that finds a card.
+            turn.exact_ids = await catalog_answers.looked_up(
+                self.settings, request.previous_message, turn.shown_ids
+            )
         previous = request.state
         state = request.plan().apply(previous)
         if state.place != previous.place:

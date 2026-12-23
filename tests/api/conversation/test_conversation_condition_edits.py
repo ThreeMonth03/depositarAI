@@ -578,6 +578,38 @@ class ConditionEditHTTPTests(unittest.TestCase):
                 self.assertEqual(422, self.edit(edit).status_code)
                 self.assertEqual([], self.api.backend.calls)
 
+    def test_the_shown_datasets_are_checked_before_retrieval(self):
+        for shown in (
+            None,
+            "",
+            IDS[0],
+            {IDS[0]: 1},
+            [None],
+            [1],
+            [IDS[0][:-1]],
+            [IDS[0] + "0"],
+            [IDS[0], "dataset-2"],
+            [f"00000000-0000-0000-0000-{n:012d}" for n in range(21)],
+        ):
+            for op in ({"op": "repeat"}, {"op": "remove", "group": "time"}):
+                with self.subTest(shown=shown, op=op):
+                    reply = self.edit(op, previous_dataset_ids=shown)
+                    self.assertEqual(422, reply.status_code)
+                    self.assertEqual([], self.api.backend.calls)
+
+    def test_only_load_more_keeps_the_shown_datasets_first(self):
+        def listed(edit, **fields):
+            reply = self.edit(edit, top_k=5, **fields).json()
+            return [card["dataset_id"] for card in reply["search"]["cards"]]
+
+        # The second one is there twice, and the last one isn't found.
+        shown = {"previous_dataset_ids": [IDS[2], IDS[1], IDS[1], IDS[6]]}
+        more, remove = {"op": "repeat"}, {"op": "remove", "group": "time"}
+        rest = [key for key in listed(more) if key not in IDS[1:3]]
+        self.assertEqual(3, len(rest))
+        self.assertEqual([IDS[2], IDS[1], *rest], listed(more, **shown))
+        self.assertEqual(listed(remove), listed(remove, **shown))
+
     def test_retrieval_failure_keeps_previous_state(self):
         self.api.backend.fail = "retrieve"
         response = self.edit({"op": "remove", "group": "time"})

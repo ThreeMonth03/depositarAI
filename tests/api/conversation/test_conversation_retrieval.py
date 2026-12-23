@@ -487,6 +487,30 @@ class ColleagueSearchTests(unittest.TestCase):
                         expected, listed.get("comparison_visible_count")
                     )
 
+    def test_a_comparison_counts_the_cards_in_the_order_on_the_page(self):
+        topic = "東灣港區 北灣港區"
+        self.backend.retrieval = report(topic, count=7)
+        rows = self.backend.retrieval["results"]
+        rows[0]["title"], rows[6]["title"] = "東灣港區", "北灣港區"
+        self.score([3, *range(-10, -16, -1)])
+        for shown, expected in (([], 7), ([IDS[0], IDS[4], IDS[6]], 3)):
+            with self.subTest(shown=shown):
+                reply = self.fixture.client.post(
+                    "/v1/turn",
+                    headers=self.fixture.headers,
+                    json={
+                        "edit": {"op": "repeat"},
+                        "state": SearchState(topic=topic).model_dump(),
+                        "previous_message": "東灣港區和北灣港區誰較深？",
+                        "previous_dataset_ids": shown,
+                        "top_k": 20,
+                    },
+                )
+                self.assertEqual(200, reply.status_code, reply.text)
+                self.assertEqual(
+                    expected, reply.json()["comparison_visible_count"]
+                )
+
     def test_file_rows_keep_the_search_state_without_a_second_search(self):
         self.backend.plan = {**PLAN, "topic": "海流觀測"}
         first = self.turn("找海流觀測資料")

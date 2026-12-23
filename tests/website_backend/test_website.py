@@ -836,16 +836,36 @@ class WebHTTPTests(unittest.TestCase):
         more = self.titles(self.edit({"op": "repeat"}, top_k=20))
         self.assertEqual([*first, "青溪水溫圖集"], more)
 
-    def test_a_browser_cannot_set_the_previous_message(self):
-        self.assertEqual(200, self.turn().status_code)
-        field = {"previous_message": "not 4.2 builds"}
-        for edit, extra in (
-            ({"op": "repeat"}, field),
-            ({"op": "repeat", **field}, {}),
+    def test_only_load_more_sends_the_shown_datasets(self):
+        self.use_conversation_engine()
+        first = self.turn(query="找氣候資料").json()["result"]["search"]
+        shown = [card["dataset_id"] for card in first["cards"]]
+        years = {"group": "time", "start_year": 2020, "end_year": 2025}
+        for version, edit, sent in (
+            (1, {"op": "repeat"}, shown),
+            (2, {"op": "add", "value": years}, None),
         ):
             with self.subTest(edit=edit):
-                self.assert_edit_error(edit, "invalid_condition_edit", **extra)
-        self.assertEqual(422, self.turn(version=1, **field).status_code)
+                self.assertEqual(200, self.edit(edit, version).status_code)
+                self.assertEqual(
+                    sent, self.upstream.calls[-1].get("previous_dataset_ids")
+                )
+
+    def test_a_browser_cannot_set_what_an_edit_starts_from(self):
+        self.assertEqual(200, self.turn().status_code)
+        for field in (
+            {"previous_message": "not 4.2 builds"},
+            {"previous_dataset_ids": [IDS[0]]},
+        ):
+            for edit, extra in (
+                ({"op": "repeat"}, field),
+                ({"op": "repeat", **field}, {}),
+            ):
+                with self.subTest(edit=edit, extra=extra):
+                    self.assert_edit_error(
+                        edit, "invalid_condition_edit", **extra
+                    )
+            self.assertEqual(422, self.turn(version=1, **field).status_code)
         self.assertEqual(1, len(self.upstream.calls))
 
     def test_repeat_rejects_extra_fields_and_requires_a_committed_topic(self):
