@@ -1,9 +1,8 @@
 # Deployment assets
 
-Deploy the reviewed release with the [k3s Helm chart](k3s/chart/) and pinned
-image and model digests. Follow the [Helm prerequisites](../docs/guide/operations.md#k3s-offline-prep)
-and keep the [site recovery record](../docs/guide/operations.md#k3s-recovery)
-with the release.
+The site is one Helm release. [Install the site](../docs/guide/operations/install.md)
+has the steps, and [Recovery](../docs/guide/operations/recovery.md#the-site-record)
+says what to write down.
 
 For office HTTPS, follow the
 [VM edge setup](../docs/guide/operations.md#office-edge-tls) to forward traffic
@@ -25,12 +24,19 @@ The [k3s chart](k3s/chart/) runs the site.
 | `web` (Django BFF) | [BFF Dockerfile](docker/web/Dockerfile) | [k3s chart](k3s/chart/) | [WebSettings](../src/depositarai/website_backend/upstream.py) |
 | `web-nginx` (static assets and proxy) | [Nginx Dockerfile](docker/web-nginx/Dockerfile) | [k3s chart](k3s/chart/) | [Nginx configuration](config/web-nginx/) |
 | Reranker | [Reranker Dockerfile](docker/reranker/Dockerfile) | [k3s workload](k3s/chart/workloads.yaml) | [Obtain the model files](../docs/MODEL_STORAGE_AND_RECOVERY.md#obtain-the-nvidia-reranker) |
-| Ollama model service | Pinned upstream image | [k3s workloads](k3s/chart/workloads.yaml), with [model manifests](models/ollama/) | [models/preparation.py](../src/depositarai/operations/models/preparation.py) downloads, copies and checks the model files |
-| OpenSearch | [OpenSearch Dockerfile](docker/opensearch/Dockerfile) | [k3s workloads](k3s/chart/workloads.yaml) and [OpenSearch configuration](config/opensearch/) | [Rebuild from empty storage](../docs/guide/operations.md#k3s-catalog-bootstrap) |
+| Ollama model services | [Ollama Dockerfile](docker/ollama/Dockerfile): `scope-model` for the scope and the answer model, `filtered-embedding` for the vectors | [k3s workloads](k3s/chart/workloads.yaml), with [model manifests](models/ollama/) | [models/preparation.py](../src/depositarai/operations/models/preparation.py) downloads, copies and checks the model files |
+| OpenSearch | [OpenSearch Dockerfile](docker/opensearch/Dockerfile) | [k3s workloads](k3s/chart/workloads.yaml) and [OpenSearch configuration](config/opensearch/) | [Build the catalog](../docs/guide/operations/install.md#build-the-catalog) |
 | Document extractor | [Extractor Dockerfile](docker/extractor/Dockerfile) | One-off container job with job arguments and [logging configuration](docker/extractor/log4j2.xml) | [documents/extractor.py](../src/depositarai/operations/documents/extractor.py) builds and runs extraction |
 | Website session Redis | [Redis Dockerfile](docker/redis/Dockerfile) | [k3s workloads](k3s/chart/workloads.yaml) | [Redis settings](config/session-redis/) |
 | Public edge (APISIX, Anubis, quota Redis) | [k3s workloads](k3s/chart/workloads.yaml) | [Example profile](env/public-entry.example.json) and [edge configuration](config/public-entry/) | [k3s asset renderer](../src/depositarai/operations/deployment/k3s_assets.py) |
 | Office HTTPS proxy | Pinned upstream image | [VM Compose](edge-tls/vm.compose.json) and [edge configuration](edge-tls/) | [office_edge_config.py](../src/depositarai/operations/deployment/office_edge_config.py) renders the VM listener and [k3s_assets.py](../src/depositarai/operations/deployment/k3s_assets.py) renders the k3s origin |
+
+To see how one of our images is built, with its Dockerfile, folder, build target and
+platform, give its name to this command:
+
+```sh
+PYTHONPATH=src python3 -B -m depositarai.operations.image_recipes scope-model
+```
 
 The API, website, databases, and model services have separate resources and
 credentials. All searches go through the Conversation API, which handles

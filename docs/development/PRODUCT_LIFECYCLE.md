@@ -1,7 +1,7 @@
 # 產品 CLI、選項與故障參考
 
-現役站台部署、重啟後驗證與故障回復請依
-[k3s 站台回復與交接](../guide/operations.md#k3s-recovery)操作。
+安裝站台見[安裝](../guide/operations/install.md)，站台出問題時見
+[復原](../guide/operations/recovery.md)。
 本文保留本機 CLI、選項、重用條件與故障碼參考。元件與網路責任見
 [私有 runtime](PRIVATE_RUNTIME.md)。
 

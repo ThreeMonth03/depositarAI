@@ -1,7 +1,7 @@
 # Model storage and recovery
 
-Keep models, the catalog, private configuration, and keys outside Git. See the
-[Helm prerequisites](guide/operations.md#k3s-offline-prep) for site inputs and
+Keep models, the catalog, private configuration, and keys outside Git. See
+[Install the site](guide/operations/install.md) for the inputs of a site and
 the [catalog cache reference](development/CATALOG_CACHE.md) for catalog reuse.
 
 ## Backup policy
@@ -23,15 +23,8 @@ speed, data volume, and certificate issuance affect the estimates below.
 
 ## Rebuild from scratch
 
-Clone the public repository and check out the recorded Git revision.
-Obtain the pinned models below, verify the release image digests, and prepare
-private inputs and local Retain volumes using the
-[Helm prerequisites](guide/operations.md#k3s-offline-prep). Use newly issued
-credentials when the old ones are unavailable, and prepare the
-[office TLS identities](guide/operations.md#office-edge-tls).
-
-Follow [empty-storage bootstrap](guide/operations.md#k3s-catalog-bootstrap)
-to rebuild the catalog from upstream metadata and bring up the site.
+Follow [Rebuild from empty storage](guide/operations/recovery.md#rebuild-from-empty-storage).
+The models come from the sources below, and passwords, keys and certificates are new.
 Bootstrap uses an isolated, donor-free Job, with the entrance closed and the
 refresh timer disabled. Validate the index and issue its read-only query
 binding before serving. Start sessions, quotas, and challenges from empty
@@ -70,7 +63,7 @@ in one pull request:
    [workloads.yaml](../deploy/k3s/chart/workloads.yaml). For the embedding, change
    the name there, and set `identity.embeddingManifest` in the values of the site.
 3. A new embedding needs a new index, because old and new vectors can't be
-   compared. Follow [the rebuild from empty storage](guide/operations.md#k3s-catalog-bootstrap).
+   compared. [Build the catalog](guide/operations/install.md#build-the-catalog) again.
 4. For the reranker, calibrate the
    [relevance cutoffs](API.md#result-relevance) again.
 5. Compare the search quality before and after. For a model that you trained,
@@ -182,8 +175,8 @@ python3 scripts/depositarai.py prepare-search-models fetch --model-set embedding
 ```
 
 Give a test release this directory as its `embedding` model folder, and set
-`identity.embeddingManifest` to the SHA-256 of the C1 manifest. See the
-[Helm inputs](guide/operations.md#k3s-helm-inputs).
+`identity.embeddingManifest` to the SHA-256 of the C1 manifest. See
+[Write the settings and secrets](guide/operations/install.md#write-the-settings-and-secrets).
 C1 and the original use the same model name, prompts,
 and 768-dimensional vectors. The catalog recipe distinguishes them by
 Ollama manifest SHA-256.
@@ -223,11 +216,11 @@ vector growth beyond the metadata-only estimates.
 ## Recover indexes
 
 For a retained compatible catalog, use
-[catalog promotion recovery](guide/operations.md#k3s-catalog-recovery).
+[catalog promotion recovery](guide/operations/recovery.md#finish-an-interrupted-refresh).
 If no compatible index survives, use
-[empty-storage bootstrap](guide/operations.md#k3s-catalog-bootstrap) on new
+[empty-storage bootstrap](guide/operations/install.md#build-the-catalog) on new
 storage. Verify the index and vectors, known-ID query, write block, and
 read-only query binding before connecting the API.
 
-Use the [site recovery procedure](guide/operations.md#k3s-recovery) for the
+Use the [site recovery procedure](guide/operations/recovery.md) for the
 private handoff record, Helm rollback and checks before reopening traffic.

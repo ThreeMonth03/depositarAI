@@ -20,6 +20,7 @@ from depositarai.secrets import read_secret
 
 ROOT = repository_root()
 HANDBOOK = ROOT / "docs/guide/operations.md"
+PAGES = HANDBOOK.with_suffix("")
 # Map any approved direct operator command's repository path to its rationale.
 # The release transaction's guarded restoration uses saved annotations.
 DIRECT_RESTART_ALLOWLIST: dict[str, str] = {}
@@ -93,9 +94,10 @@ def read_fixture(name):
     return (FIXTURES / name).read_text(encoding="utf-8")
 
 
-def handbook_commands(anchor, fence="```"):
-    section = HANDBOOK.read_text().split(f'id="{anchor}"', 1)[1]
-    return section.split(f"{fence}bash\n", 1)[1].split(fence, 1)[0]
+def handbook_commands(page, heading):
+    """Return the first commands under this heading of an operations page."""
+    _, section = (PAGES / page).read_text().split(f"# {heading}\n", 1)
+    return re.search(r"^ *```(?:ba)?sh\n(.*?)```$", section, re.M | re.S)[1]
 
 
 def run_at(now, shell):
@@ -126,7 +128,7 @@ class ApiKeyTests(unittest.TestCase):
 
     def create(self):
         return subprocess.run(
-            ["bash", "-c", handbook_commands("k3s-api-key", "~~~")],
+            ["bash", "-c", handbook_commands("install.md", "Create the API key")],
             cwd=ROOT,
             env={
                 **os.environ,
@@ -194,7 +196,13 @@ class RebuildInputTests(unittest.TestCase):
         ):
             (self.root / f"{kind}.json").write_text(json.dumps({"data": data}))
         return subprocess.run(
-            ["bash", "-c", handbook_commands("k3s-catalog-bootstrap", "~~~")],
+            [
+                "bash",
+                "-c",
+                handbook_commands(
+                    "install.md", "Fill in the settings of OpenSearch"
+                ),
+            ],
             cwd=ROOT,
             env={
                 **os.environ,
@@ -318,8 +326,9 @@ class RunbookTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        body = HANDBOOK.read_text().split('id="k3s-maintenance-window"', 1)[1]
-        cls.guard = body.split("```bash\n", 1)[1].split("```", 1)[0]
+        cls.guard = handbook_commands(
+            "recovery.md", "Check that the time is enough"
+        )
 
     def test_forward_mutation_obeys_the_window_and_total_budget(self):
         refresh = start_on(date(2026, 12, 15))
@@ -367,8 +376,7 @@ class RunbookTests(unittest.TestCase):
                 self.assertEqual("", result.stdout)
 
     def test_recovery_identity_reads_the_recorded_release_and_route(self):
-        section = HANDBOOK.read_text().split('id="k3s-serving-identity"', 1)[1]
-        recipe = section.split("```sh\n", 1)[1].split("```", 1)[0]
+        recipe = handbook_commands("recovery.md", "See what is running")
         stubs = """
 set -e
 HELM_RELEASE=fixture-release

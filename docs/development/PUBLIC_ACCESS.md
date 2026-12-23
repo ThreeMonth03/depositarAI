@@ -301,9 +301,10 @@ IPv6 取 /48，也就是一個機構或家庭通常分到的整段位址；IPv4-
 
 ## 部署與驗收
 
-依 [k3s 離線準備](../guide/operations.md#k3s-offline-prep) 產生入口設定，
-並依 [辦公室入口驗收](../guide/operations.md#office-entry-smoke) 核對 TLS、
-搜尋與配額。
+入口的設定由[發行指令](../guide/operations.md#k3s-entry-settings)產生，帳密和憑證見
+[安裝](../guide/operations/install.md#write-the-settings-and-secrets)。完成後做一次
+[辦公室入口驗收](../guide/operations.md#office-entry-smoke)。流量異常時的做法見
+[告警](../guide/operations/alarms.md#unusual-traffic)。
 
 ## 程式邊界與離線驗證
 

@@ -35,8 +35,7 @@ Create a Python environment only if you want one of these:
 - code completion and a debugger in your editor
 - console commands such as `depositarai --help`
 - the optional [Git hook](#format-code)
-- the product commands of the
-  [operations guide](operations.md#prepare-product-host)
+- the [commands for operators](operations/install.md#commands-of-this-repository)
 
 With Python 3.13, create a virtual environment outside the repository. Then
 run these commands from the repository root.
@@ -410,7 +409,7 @@ identity and requires that version when loading a candidate for staging. A
 version change stages a new slot even when the dataset diff is empty. Legacy
 bundles count as version 0.
 
-Refresh reuses a document's stored vectors only when the embedding model reference, the model digest and the hash of the document template and chunk settings all match, and the document's title and content are unchanged. A bundle written before this check has no recorded identity, so the first refresh treats it as the current identity and records it in the bundle it writes. Refresh stops before it retires any slot when the model or template differs from the active bundle, and it stops when more than 5% of documents need new vectors. The stored vectors stay in memory during the build, up to 4 GiB. Datasets whose title and text are unchanged but don't fit get new vectors, and `over_reuse_limit` in the refresh result counts them. An intended model or template change has no in-place path yet: it needs the [full rebuild from empty storage](operations.md#k3s-catalog-bootstrap), which also resets sessions.
+Refresh reuses a document's stored vectors only when the embedding model reference, the model digest and the hash of the document template and chunk settings all match, and the document's title and content are unchanged. A bundle written before this check has no recorded identity, so the first refresh treats it as the current identity and records it in the bundle it writes. Refresh stops before it retires any slot when the model or template differs from the active bundle, and it stops when more than 5% of documents need new vectors. The stored vectors stay in memory during the build, up to 4 GiB. Datasets whose title and text are unchanged but don't fit get new vectors, and `over_reuse_limit` in the refresh result counts them. An intended model or template change has no in-place path yet: it needs the [full rebuild from empty storage](operations/install.md#build-the-catalog), which also resets sessions.
 
 The previous release's API can read these bundles after a Helm rollback.
 Keep the sealed file and manifest shapes and the reader's source-derived

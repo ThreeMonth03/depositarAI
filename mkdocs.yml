@@ -5,7 +5,12 @@ docs_dir: docs/guide
 nav:
   - Home: index.md
   - Search Datasets: using-search.md
-  - k3s Deployment and Recovery: operations.md
+  - Operations:
+      - Overview: operations.md
+      - Install the Site: operations/install.md
+      - Alarms: operations/alarms.md
+      - Recovery: operations/recovery.md
+      - Certificates: operations/certificates.md
   - Architecture: architecture.md
   - 系統架構: architecture.zh-TW.md
   - Reading the Code: reading-the-code.md

@@ -16,7 +16,7 @@ Pages without a mark are in English.
 | Catalog reuse and metadata comparison | [Catalog cache](development/CATALOG_CACHE.md), [sync and candidate indexing](development/PRODUCT_LIFECYCLE.md#metadata-%E8%88%87%E5%80%99%E9%81%B8%E7%B4%A2%E5%BC%95) (中文) |
 | Data freshness, removals, and scheduled checks | [Data freshness and removals](development/DATA_FRESHNESS.md) (中文) |
 | Offline CSV and PDF extraction and caching | [Resource profiles](development/RESOURCE_PROFILES.md) (中文) |
-| Building the catalog and recovering from failures | [Nightly refresh](guide/operations.md#k3s-refresh-retention) (partly 中文), [rebuild from empty storage](guide/operations.md#k3s-catalog-bootstrap) (partly 中文) |
+| Building the catalog and recovering from failures | [Nightly refresh](guide/operations.md#k3s-refresh-retention) (partly 中文), [build the catalog](guide/operations/install.md#build-the-catalog), [recovery](guide/operations/recovery.md) |
 | Model and index storage | [Model storage and recovery](MODEL_STORAGE_AND_RECOVERY.md) |
 | Visitor verification and public ingress | [Public access](development/PUBLIC_ACCESS.md) (中文) |
 | Search capacity, queuing, and load testing | [Search capacity](development/SEARCH_CAPACITY.md) (中文) |
@@ -73,7 +73,7 @@ missing one. All objects are in the namespace of the site.
 | `cutover.office.*` | Address, port, VM and certificates of the [office entry](guide/operations.md#office-edge-tls) |
 | `trace.hostPath`, `trace.nodeHostname` | Only if visitors may [share their searches](development/SEARCH_TRACES.md) |
 
-`catalogStaging` is only for [building the index](guide/operations.md#k3s-catalog-bootstrap)
+`catalogStaging` is only for [building the index](guide/operations/install.md#build-the-catalog)
 on an empty volume.
 
 ### Variables of the search API

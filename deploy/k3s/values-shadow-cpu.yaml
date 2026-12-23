@@ -1,5 +1,5 @@
 # Build the index on an empty volume, without a website:
-# docs/guide/operations.md#k3s-recovery
+# docs/guide/operations/install.md#build-the-catalog
 catalogStaging:
   enabled: true
 storage:

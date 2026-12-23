@@ -147,7 +147,7 @@ Follow the [source expiry and retirement runbook](docs/guide/operations.md#sourc
 for existing size-rotated containers, trace directories, Redis stores and
 retained claims.
 
-Follow the [request ID lookup in the operations guide](docs/guide/operations.md#public-request-investigation)
+Follow the [request ID lookup in the operations guide](docs/guide/operations/alarms.md#follow-one-request)
 on the hosts that handled the affected request.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for public work items and

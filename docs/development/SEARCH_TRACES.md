@@ -144,7 +144,7 @@ state 提交語意不因擷取失敗而改變。資料不會靜默截斷後標�
 ## 私有維護命令
 
 在能讀取私有目錄的維護帳號下執行，並使用同一版本的程式碼。先完成
-[產品 CLI 的前置條件](../guide/operations.md#prepare-product-host)，下列指令才有
+[產品 CLI 的前置條件](../guide/operations/install.md#get-the-tools)，下列指令才有
 需要的 Python 版本與套件。
 新事件格式為 `trace_version: 7`，擷取使用 `search-trace-v3` 告知版本。
 BFF 以私有 HTTP request header 向已驗證的 API 要求階段與重播證據。

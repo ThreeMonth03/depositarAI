@@ -1,8 +1,16 @@
 # 部署與維護
 
-私有測試站跑在單一節點的 k3s 上，用 Helm 部署。本頁說明 k3s 站台與辦公室 VM
-入口的現行做法。舊的 Docker Compose 站台已經退役。主機上的 Docker 只用來在本機
-建置 CI 映像，以及執行離線的 catalog 與模型工具。
+私有測試站跑在單一節點的 k3s 上，用 Helm 部署。這份手冊正在分成幾頁。已經分出去的
+有四頁：
+
+| Page | What it is for |
+| --- | --- |
+| [Install the site](operations/install.md) | From an empty host to the first search |
+| [Alarms](operations/alarms.md) | What each alarm means, and what to do first |
+| [Recovery](operations/recovery.md) | Interrupted refresh, full storage, rebuild |
+| [Certificates](operations/certificates.md) | What expires when, and how to renew it |
+
+其他內容暫時還在這一頁。
 
 <a id="start-here"></a>
 
@@ -16,44 +24,8 @@
   驗證通過後才把搜尋流量切過去。這次切換稱為 **promotion**。
 - **站台 lease**：協調者持有的排他鎖，避免兩個人同時變更站台。
 
-服務異常時，先[核對現役狀態](#k3s-serving-identity)，再依情況選擇程序：
-
-| 情況 | 程序 |
-| --- | --- |
-| 新版本上線後出錯 | [回退相容的 Helm 版本](#k3s-release-rollback) |
-| refresh 失敗，或切到有問題的 catalog | [復原 catalog promotion](#k3s-catalog-recovery) |
-| The `depositar-k3s-refresh` check fails | [Nightly refresh alert](#refresh-alert) |
-| 主機重啟、交接或計畫維護 | [站台回復與交接](#k3s-recovery) |
-| 資料卷損毀，沒有可用的索引 | [從空儲存重建 k3s 站台](#k3s-catalog-bootstrap) |
-| 辦公室入口故障或要換憑證 | [憑證輪替與故障回復](#rotate-office-edge-tls) |
-| 產品 CLI 命令失敗 | [失敗時先看什麼](#diagnose-operation-failure) |
-
-每種回復都在維護狀態下進行：先讓辦公室入口顯示維護頁，停用 refresh 排程，
-再取得站台 lease。順序與驗收條件見[站台回復與交接](#k3s-recovery)。
-
-### 核對現役狀態
-
-部署前先核對現役版本、catalog 和辦公室入口。從操作帳號的核可 kubeconfig
-選取站台，將 `SITE_NAMESPACE` 與 `HELM_RELEASE` 設為交接紀錄中的 namespace
-和 release。
-
-<a id="k3s-serving-identity"></a>
-
-```sh
-helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
-kubectl --namespace "$SITE_NAMESPACE" get service conversation-api \
-  -o 'jsonpath={.spec.selector.depositarai-catalog-slot}{"\n"}'
-kubectl --namespace "$SITE_NAMESPACE" get endpointslices \
-  -l kubernetes.io/service-name=conversation-api
-```
-
-從具認證的私有入口讀取 `/v1/version` 和 `/readyz`，用實際 API revision、
-catalog manifest 與 Service endpoint 核對交接紀錄。用[辦公室入口驗收](#office-entry-smoke)
-核對 HTTPS 和搜尋，並確認[兩條外部心跳](#heartbeat-verify)的 `code` 都是 `ok`。
-從交接記錄的 Git revision 在 repository 根目錄執行後續指令。
-
-新站或新版本依 [Helm 與儲存前置條件](#k3s-offline-prep)準備映像、模型與站台
-私有輸入。
+服務異常時，先看[告警說明](operations/alarms.md)和[復原](operations/recovery.md)。
+新版本上線後出錯，就[回退到前一版](#k3s-release-rollback)。
 
 <a id="source-data-expiry"></a>
 
@@ -207,131 +179,7 @@ SQL
 Require a successful command and a zero count. Remove exported copies at
 cutover from the recorded destinations as well.
 
-<a id="k3s-offline-prep"></a>
-
-## k3s 測試站的離線準備
-
-用 Helm 產出站台 manifests，先以隔離 fixtures 核對。實機還原驗收、部署與入口
-切換由協調者在核可窗口安排，避開每日 **19:25–20:48 UTC** 的 refresh 排除時段。
-
-<a id="k3s-helm-inputs"></a>
-
-### Helm 與隔離資源
-
-`deploy/k3s/chart` 使用 `depositarai-shadow` namespace。Web、API 與推論
-使用 Deployment。OpenSearch 與建索引用的 CPU embedding 在同一個 Pod。
-入口保留 public-edge、Anubis、APISIX、web-nginx，以及各自保留狀態的額度與
-session Redis。StatefulSet 會保留本地 claims；管理者仍須設定 PV 保留策略，
-並確保 Docker 和 k3s 的實體儲存、寫入權責與備份分開。辦公室入口與既有
-heartbeat 在 chart 之外，由各自的管理者維護。第一次建立 catalog 時，依
-[從空儲存重建 k3s 站台](#k3s-catalog-bootstrap)的步驟建立索引。
-
-使用以下程序準備私人輸入：
-
-- 以獨立的本機 PVC 提供 model cache（`api`、`embedding`、`reranker` 三個
-  子目錄）、catalog bundle 及 OpenSearch 字典。以單一封存記錄對應目前的
-  catalog bundle、manifest、embedding digest、唯讀查詢 binding 與映像
-  digest。用 chart 與 release 收據核對所有映像 digest。
-  Pod 使用節點上 digest 相同的映像，沒有時才下載。資料與 GPU 的節點 label
-  指向同一個具有 model cache PVC 的節點。第一次啟動前，依 StatefulSet
-  名稱與 claim template 名稱預備並還原各資料 claim，確認 PV 可保留。
-- 以 ConfigMap 提供 OpenSearch 設定、唯讀 query binding、eligibility 與
-  站台公告。以個別的 Secret 提供查詢憑證、TLS、session 和入口憑證。
-  選定同一個執行 UID 與 GID，確認備妥的狀態與快取可由該身分存取。
-  用 `deploy/k3s/chart/workloads.yaml` 核對檔名、物件種類與唯讀掛載。
-- 以 `depositarai.operations.deployment.public_entry.profile.load_public_entry_config`
-  讀取並驗證獨立的 native entry profile，再將結果傳入
-  `depositarai.operations.deployment.k3s_assets.render`。`public_origin` 使用 `https://depositarai.test`。須啟用 Anubis 並設定
-  `native_gateway_subnet`、`trusted_proxy_cidrs`，省略
-  `edge_tls_subnet`。帶入叢集 IPv4 DNS Service 位址及內部 CIDR。該函式產出
-  entry、gateway、sessions 三組 ConfigMap 的 data，沿用現有入口的
-  mTLS、挑戰、額度與退款設定。入口 profile 的 trusted proxy 範圍需對應
-  受限的 Traefik 來源。以獨立的 entry mode ConfigMap 提供模式檔。
-  啟用 mode policy 時，該 ConfigMap 的 `open` key 對應既有模式檔，
-  缺少 key 時進入維護模式。以私有方式保存設定與憑證。
-- 先保留 `route.enabled=false`。開啟隔離入口前，確認 Traefik 的
-  `migration` entrypoint 只供驗收端使用，TLS Secret 綁定
-  `depositarai.test`，網路政策只允許指定 Traefik 到 public-edge。
-  驗證服務 DNS、Pod 流量限制、憑證與身分標頭，並保留既有 office upstream。
-  以實際 Pod 資訊核對裝置外掛分配的 GPU UUID，再驗證模型暖機與私有入口。
-
-先用支援 Kubernetes 1.36 的 Helm 與 repository 隨附的 values 離線渲染。
-此命令只輸出 manifests。
-準備私有 values 時，以 `deploy/k3s/chart/values.yaml` 為欄位依據，用
-實際輸入填妥 `placement`、`identity`、`images` 與 `inputs`，確認儲存規格後
-設 `prepared: true`。替換下方 `--values` 的路徑即可在本機渲染私有設定。
-
-```sh
-helm template shadow deploy/k3s/chart --namespace depositarai-shadow \
-  --kube-version 1.36.0 --values tests/deployment/k3s/values.yaml \
-  --set route.enabled=false
-```
-
-A push to `main` builds and scans each image whose recipe changed, and then
-publishes it to GitHub's container registry. The
-[release command](#k3s-release-transaction) looks up the published digests for
-the checked-out commit and fills in `images`. Only `images.office-origin` is
-yours to pin, so that an edge release doesn't restart the office listener. The
-chart refuses a name that no container reads.
-A weekly workflow lists or deletes the [old versions](#k3s-old-images). The table
-shows where some of these images are built.
-
-| `images` 欄位 | Dockerfile | Build target |
-| --- | --- | --- |
-| `scope-model`（scope 與 answer） | `deploy/docker/ollama/Dockerfile` | `scope-model` |
-| `filtered-embedding`（查詢與 catalog writer） | `deploy/docker/ollama/Dockerfile` | `filtered-embedding` |
-| `reranker` | `deploy/docker/reranker/Dockerfile` | 最終 stage |
-| `session-redis`（session 與 quota） | `deploy/docker/redis/Dockerfile` | `session-redis` |
-| `public-edge`, `office-origin` (independent digest pins) | `deploy/docker/web-nginx/Dockerfile` | `runtime-base` |
-| `web-nginx` | `deploy/docker/web-nginx/Dockerfile` | 最終 stage |
-
-建置前可依映像名稱查詢核可的 Dockerfile、context、target 與平台：
-
-```sh
-PYTHONPATH=src python3 -B -m depositarai.operations.image_recipes scope-model
-```
-
-After a release that changes the embedding image, the refresh timer stays off
-until you [compare the vectors](#k3s-embedding-comparison).
-
-<a id="k3s-image-filesystem"></a>
-
-### k3s 映像檔案系統空間
-
-kubelet 達到垃圾回收門檻時會移除未使用的映像，包含回退備用映像。先從節點
-的 k3s 設定確認現用 containerd 映像儲存目錄，以 `findmnt --target` 核對其掛載。
-映像與根目錄可位於不同的檔案系統。用相同目錄檢查可用空間與 inode，並分別
-檢視映像快取、舊 build／掃描／測試快取、冷模型下載、索引及 catalog volumes、
-CRI 日誌。將 `CHECK_ROOT` 設成該檔案系統上核可的盤點目錄，再用
-`du -x -h -d 1 -- "$CHECK_ROOT"` 逐層盤點。
-持續偏高時先暫停新 release，依下方規則處理可重建的 scratch，並核對回退所需映像。
-
-在映像檔案系統上選用一個管理者持有的空目錄，以
-`findmnt --target` 和 `stat -c %d` 核對它與映像儲存目錄同一掛載。
-建立指向該空目錄的靜態 local PV，保留 `Retain`、節點 affinity，並在
-觀測 namespace 預綁專用 Filesystem PVC。空目錄須允許收集身分讀取，
-且沒有子掛載。確認節點核心與容器執行環境支援 recursive read-only mount。
-將 claim 名稱填入私有 values 的 `imageFilesystem.claimName`。
-Prometheus 以 Pod loopback 抓取 `depositar_image_filesystem_used_percent`。
-同 Pod 的非 root 收集器以遞迴唯讀掛載該空目錄，只讀取檔案系統容量資訊。
-使用量以總 blocks 減去一般身分可用的 blocks 計算，包含保留空間。
-部署後在 Grafana 比對同節點的量測與下方預檢輸出，確認 75% warning、
-80% critical 及通知路由。若顯示 No Data，先檢查 PVC、sidecar 與 Prometheus
-的 scrape 狀態。
-
-#### 在匯入映像與執行 Helm 前檢查容量
-
-On the node that holds the images, set `K3S_IMAGE_STORE` to the verified
-containerd image-store directory. The [release command](#k3s-release-tools)
-measures the usage before it pulls images and before it runs Helm. It stops at
-80% or higher, or when it can't measure. Run the same check before you import
-any other image:
-
-```sh
-python3 -I -B deploy/charts/observability/files/image-filesystem.py check "$K3S_IMAGE_STORE"
-```
-
-#### Agent scratch 與封存
+## Agent scratch 與封存
 
 每次 agent 執行都在主機專用 scratch 區的帳號私有根目錄下建立一個父目錄，
 例如 `$SCRATCH_ROOT/run-unique-id`。只使用 `run-` 加上英數字開頭的 ID，
@@ -396,37 +244,6 @@ rsync -aHAXx -- "$RUN_DIR/" "$ARCHIVE_DIR/" &&
 全部檢查成功後才記錄封存位置與結果，由協調者重新核對來源與掛載，再移除
 原副本。任一步失敗時保留原副本，排除差異後重做驗證。
 
-<a id="k3s-retain-volumes"></a>
-
-### Pre-bound Retain volumes
-
-用 `deploy/k3s/shadow-volume.yaml.in` 為每個 claim 產生一對 PV/PVC。
-在範本填入 claim 名稱 `SHADOW_CLAIM`、容量 `SHADOW_CAPACITY`、不與其他 PV
-重名的 `SHADOW_PV`、已存在的本機目錄 `SHADOW_PATH` 及節點
-`SHADOW_NODE_HOSTNAME`。範本的兩個 namespace 欄位（PV 的 `claimRef` 與
-PVC 的 `metadata`）預設為 `depositarai-shadow`，兩處都要等於目標 release
-的 namespace。
-
-每對都使用空白 storage class、`Retain`、本機節點
-affinity 與雙向預綁。以 `findmnt`、`df`、`df -i` 及實際配額確認容量，
-並排除與現役掛載相交的路徑。
-
-<a id="k3s-recovery"></a>
-
-### 站台回復與交接
-
-交接記錄保存核可的 Git revision、Helm revision 和私有 values、映像與模型
-digest、Service selector、catalog 與查詢 binding、Redis 與 PV/PVC 身分、
-站台 lease 和 refresh 設定。部署前和每次回復後用
-[現役身分](#k3s-serving-identity)與實際路由核對。原始碼從公開的
-Git repository clone，再切換到紀錄中的 revision。模型來源、資料重建與保存範圍見
-[模型與復原](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md)。
-
-回復期間由辦公室入口管理者在[現役 VM 世代](#office-vm-start-gate)設定
-維護標記，經 HTTPS 確認回應後排空請求。停用 refresh timer，確認 service
-與 staging Job 已結束，再取得站台 lease 和同一 refresh root 的 writer 鎖。
-避開 refresh 窗口，完成驗證後才解除維護並恢復排程。
-
 <a id="k3s-release-rollback"></a>
 
 #### 回退相容的 Helm 版本
@@ -435,7 +252,7 @@ Git repository clone，再切換到紀錄中的 revision。模型來源、資料
 優先使用 [release 交易](#k3s-release-transaction)重新發行該版本。交易會將
 已提交的 refresh slot 帶入渲染，更新現役 slot 的 API 映像，並等待 Helm
 和 API 就緒。升級交易若回報 `release_rollback=ok`，核對下列還原結果後即可
-驗收入口。有 pending 或需回到另一個 catalog 時，先依[復原 catalog](#k3s-catalog-recovery)
+驗收入口。有 pending 或需回到另一個 catalog 時，先依[復原 catalog](operations/recovery.md#finish-an-interrupted-refresh)
 處理，再核對 API 版本與 catalog 相容。
 
 如果須人工回到 Helm 歷史中的 `GOOD_REVISION`，依本節的維護和鎖定條件操作。Helm 只保留
@@ -501,568 +318,9 @@ git show "$COMMIT:docs/guide/operations.md"
    `conversation-api-$ACTIVE_SLOT`，否則用 Helm 管理的 `conversation-api`。
    重新讀取 Deployment，核對映像等於 `GOOD_API_IMAGE`、`readyReplicas` 達到
    `spec.replicas`，並核對 Service selector、Deployment labels 及 EndpointSlices
-   仍指向預期 slot，Service 與 promoted Deployment 的 UID 仍相符。依[現役身分](#k3s-serving-identity)驗證具認證的 readiness、
-   API release、catalog manifest、辦公室 HTTPS 與瀏覽器搜尋，以及[兩條心跳](#heartbeat-verify)的 `code` 都是 `ok`。
+   仍指向預期 slot，Service 與 promoted Deployment 的 UID 仍相符。依[現役身分](operations/recovery.md#see-what-is-running)驗證具認證的 readiness、
+   API release、catalog manifest、辦公室 HTTPS 與瀏覽器搜尋，以及[兩條心跳](operations/alarms.md#read-both-checks)的 `code` 都是 `ok`。
    任一步失敗時維持入口維護和停排程。全部通過後解除維護、啟用單一 k3s refresh 排程。
-
-<a id="retire-catalog-slots"></a>
-<a id="k3s-catalog-recovery"></a>
-
-#### 復原 catalog promotion
-
-若 refresh 留下 `pending`，從相同 checkout 和私有 refresh 設定使用
-[refresh 的 rollback 程序](#k3s-refresh-retention)。保持 timer 停用和站台
-lease，將 refresh root 鎖交給 rollback 命令取得。確認原有 API endpoint、
-release、catalog manifest 和具認證的 readiness 後再繼續。
-
-若 promotion 已完成，依核可的前一代紀錄驗證相容的 bundle、唯讀 binding、
-查詢 ACL 和 claims，再以核可設定恢復前一代路由。重渲染 Helm 前比對
-`cutover.refreshSlot` 與實際 Service selector。若無可用的相容索引，走下節的
-空儲存重建。
-
-<a id="k3s-catalog-bootstrap"></a>
-
-### 從空儲存重建 k3s 站台
-
-1. 從 Git 取回核可的 release commit，依 [k3s 私人輸入](#k3s-helm-inputs)
-   建立設定、憑證與新卷。使用同一 commit 的 digest-pinned 映像及已驗證
-   manifest 的 pinned models。保持辦公室入口維護模式及 refresh timer 停用，
-   並由協調者持有站台 lease。確認 serving namespace 的 conversation API
-   Service 尚未建立。Bootstrap 使用 k3s 的預設 DNS 網域 `cluster.local`，
-   有路由 Service 或無法確認 DNS 時拒絕啟動。
-2. 從權威 metadata 來源重新同步並封存 bundle，重建範圍資料。準備空的
-   index 與 work 卷，依[預綁 Retain PV 流程](#k3s-retain-volumes)。
-   以[下節的來源與 bundle 指令](#k3s-bootstrap-rehearsal)
-   填入 digest、文件數、chunk 數及 known ID。準備 source、bundle、字典、
-   OpenSearch 設定與 Secret，另掛唯讀 model cache。
-   OpenSearch 用 Git 內的 `deploy/config/opensearch` 設定範本，以新 CA
-   簽發 `opensearch-search` 節點憑證（含同名 DNS SAN、`127.0.0.1` IP
-   SAN 和設定中的 node DN）。用新產生的 64 位十六進位 admin 密碼及
-   BCrypt cost 12 hash 填入 `internal_users.yml.in`，依 chart 的檔名
-   以新 ConfigMap 和 Secrets 提供。
-
-   For the dictionary volume, copy everything in
-   `deploy/config/opensearch/dictionary`. Before you start OpenSearch, run this
-   block in the approved checkout. It compares the files on the volume, the
-   OpenSearch settings and the admin account with that checkout. Set
-   `DICTIONARY_DIR` to the volume's folder and `STAGING_NAMESPACE` to the
-   release's namespace. Set `SETTINGS_CONFIGMAP` and `TLS_SECRET` to the names
-   in `inputs.catalogSettings` and `inputs.catalogTLS`.
-
-   ~~~bash
-   (
-     set -euo pipefail
-     templates=$PWD/deploy/config/opensearch
-     (cd "$DICTIONARY_DIR" &&
-       sha256sum --strict --check "$templates/dictionary/SHA256SUMS")
-     for file in opensearch.yml roles.yml roles_mapping.yml; do
-       kubectl -n "$STAGING_NAMESPACE" get configmap "$SETTINGS_CONFIGMAP" -o json |
-         jq -j --arg file "$file" '.data[$file]' | cmp - "$templates/$file"
-     done
-     kubectl -n "$STAGING_NAMESPACE" get secret "$TLS_SECRET" -o json |
-       jq -j '.data["internal_users.yml"] | @base64d' |
-       sed -E -e 's|__ADMIN_HASH__|not set|' \
-         -e 's|^  hash: "\$2[aby]\$12\$[./A-Za-z0-9]{53}"$|  hash: "__ADMIN_HASH__"|' |
-       cmp - "$templates/internal_users.yml.in"
-     echo "All files match."
-   )
-   ~~~
-
-   Continue only if the last line is `All files match.` The only line that may
-   differ is `hash` in `internal_users.yml`. It must be a BCrypt hash with
-   cost 12. A wrong dictionary file may cause no error later, but it changes
-   how text is split into words.
-
-   在新的 `depositarai-shadow` release 依序套用 `deploy/k3s/values-shadow-cpu.yaml`
-   和私有 values，最後加上
-   `--set catalogStaging.enabled=true,route.enabled=false,storage.index=32Gi`，
-   以免私有 values 改掉這三項。這時 chart 只建立 OpenSearch 和 staging Job。
-   保持 `allowRoutedBootstrap` 和 `useLiveEmbedding` 為 false。原 staging Job
-   以自己的 Ollama sidecar 使用 pinned embedding model 計算每個 chunk。以 Helm 安裝暫停的 Job，OpenSearch Ready、
-   目標 PVC 及 [TLS 與 admin 驗證](#k3s-bootstrap-admin)通過後才解除暫停。
-   接受 `vectors-complete`、正確的文件數與 chunk 數、全數 computed、known-ID
-   hit 和已讀回的 write block。
-   失敗或 checkpoint 時保留 work 和 index。要重跑時，刪除失敗的 Job，等它的
-   Pod 結束後，以同一組 source、bundle、work 與 index 卷重建暫停的 Job，
-   再照上述條件解除暫停。
-3. 使用[查詢權限程序](#k3s-query-binding)從同一收據發行 seed 的唯讀 binding
-   與 query credentials。保留 seed 的 index PVC 及已封存 bundle。
-
-   新的 session 卷要先放入空的 AOF，因為 `session-redis` 遇到沒有 AOF 的卷會拒絕
-   啟動。把 `SESSION_DIR` 設為 claim `data-sessions-session-redis-0` 的本機目錄，
-   以 `identity.uid` 的使用者執行：
-
-   ~~~bash
-   (
-     set -eu
-     umask 077
-     test -z "$(ls -A "$SESSION_DIR")"
-     mkdir "$SESSION_DIR/appendonlydir"
-     cd "$SESSION_DIR/appendonlydir"
-     : > appendonly.aof.1.incr.aof
-     echo 'file appendonly.aof.1.incr.aof seq 1 type i' > appendonly.aof.manifest
-   )
-   ~~~
-
-   只有從空儲存重建，或刻意換上新的 session 卷時，卷才應該是空的。其他時候
-   `session-redis` 若反覆以代碼 1 結束，日誌又沒有訊息，可能是掛錯卷或檔案遺失。
-   這時不要執行上面的指令，先找回原來的卷。否則 Redis 會從空的資料開始，
-   進行中的對話就接不回來。
-
-   用同一 Helm release 停用 staging，啟用正式 serving values，
-   設 `cutover.refreshSlot=seed`。驗證私有 API 版本、catalog manifest、
-   readiness、查詢及入口健康後，再由協調者恢復辦公室入口。依 #31 的
-   無備份決議，session、額度及挑戰狀態都從空卷開始，訪客需重新取得挑戰
-   通行與 session。
-4. 用這次收據填寫[初始 refresh 設定](#k3s-refresh-retention)，並使用新的
-   refresh root。操作帳號讀取設定中的 `bundle_path`，API 從 seed PVC 唯讀查詢。
-   核對已路由的 seed 後，在 seed `revision` 的 checkout 執行
-   [發行收尾指令](#k3s-release-transaction)安裝排程。此時還沒有 refresh 紀錄，
-   指令改用設定中 seed 的 `revision` 核對 checkout。第一次啟動 timer 前，先
-   [記錄現用的 embedding 映像](#k3s-embedding-comparison)。首次 refresh 以排程結果、
-   authenticated readiness 及目前路由核對。
-
-<a id="k3s-bootstrap-rehearsal"></a>
-
-#### 在獨立卷演練 bootstrap
-
-預設獨立 sidecar（3 CPU、8 GiB）在 300 份資料的演練中完成 2,209 個
-768 維向量，含批次開銷的 embedding 吞吐為每秒 0.477 個向量。以封存
-全量的 24,677 個向量外推，embedding 約需 **861 分鐘**，另留 30–60
-分鐘給同步、建索引和完整讀回。單次 Job 上限為 36,000 秒。全量復原
-須規劃 checkpoint，用同一 bundle、work 卷與 index 卷續跑，每次另留
-15 分鐘撤回。
-
-核可演練若共用現役 embedding，暫以每秒 1–2 個向量估算 embedding
-約需 206–412 分鐘，含其他階段預留 **480 分鐘**。演練記錄整批文件的
-實際吞吐及各階段時間。
-向量的 float32 原始大小約 72 MiB，還需計入 JSON、索引、segments
-與保留的 writer intents。以 **32 GiB index、2 GiB work、50,000
-可用 inode** 為演練配置，另外計算封存 bundle、Git archive 和字典的
-實際佔用。OpenSearch 加 writer 的 requests/limits 共 1.5 CPU、
-10 GiB RAM，共用現役 embedding，起始使用 2 個 embedding threads。
-空站復原若使用預設 sidecar，另需 3 CPU、8 GiB RAM。
-
-以下由協調者在核可窗口執行。提前在核可節點備妥空的專用源碼目錄
-`STAGING_SOURCE_DIR` 和 0700 `BOOTSTRAP_CACHE`。`BOOTSTRAP_RECORD` 為
-私人收據目錄。可使用已封存的現況來源 snapshot，或以下方實際 metadata
-sync 重建；如站台有核可的 profile，封存時按[同步程序](#first-catalog-sync)
-選取同一套 profile。程式從核可的 clean Git checkout 執行。
-將 `BOOTSTRAP_EMBEDDING_MANIFEST` 設成此次 staging 使用的
-`identity.embeddingManifest`，讓 bundle 記錄重建使用的模型。
-
-~~~bash
-set +x
-set -euo pipefail
-umask 077
-rev=$(git rev-parse HEAD)
-test -z "$(git status --porcelain)"
-git archive --output="$STAGING_SOURCE_DIR/.source.tar" "$rev"
-tar -xf "$STAGING_SOURCE_DIR/.source.tar" -C "$STAGING_SOURCE_DIR"
-archive=$(sha256sum "$STAGING_SOURCE_DIR/.source.tar" | cut -d' ' -f1)
-PYTHONPATH=src python3.13 -B - "$BOOTSTRAP_CACHE" "$rev" "$archive" "$BOOTSTRAP_EMBEDDING_MANIFEST" \
-  > "$BOOTSTRAP_RECORD/source.json" <<'PY'
-import json
-from pathlib import Path
-import sys
-
-from depositarai.catalog.build.identity import RECIPE_VERSION
-from depositarai.catalog.bundle import CatalogBundle
-from depositarai.catalog.embedding import CATALOG_MANIFEST
-from depositarai.operations.catalog.chunks import embedding_identity, split
-from depositarai.operations.metadata_sync.storage import CatalogTarget
-from depositarai.operations.metadata_sync.sync import sync
-
-cache, revision, archive, model_digest = sys.argv[1:]
-target = CatalogTarget(
-    Path(cache), RECIPE_VERSION, embedding_identity({CATALOG_MANIFEST: model_digest})
-)
-report = sync(target, force=True, retry_source=True)
-bundle = CatalogBundle.load(
-    Path(report["bundle_path"]), expected_manifest_sha256=report["manifest_sha256"]
-)
-print(json.dumps({
-    "bundle_path": report["bundle_path"],
-    "values": {
-        "identity": {"bundle": bundle.bundle_id, "manifest": bundle.manifest_sha256},
-        "catalogStaging": {
-            "sourceRevision": revision, "sourceArchiveSHA256": archive,
-            "documentCount": len(bundle.documents),
-            "vectorChunkCount": sum(len(split(row["content"])) for row in bundle.documents),
-            "knownID": bundle.documents[0]["dataset_id"],
-        },
-    },
-}))
-PY
-jq '.values' "$BOOTSTRAP_RECORD/source.json" > "$BOOTSTRAP_RECORD/catalog-values.json"
-~~~
-
-為 `REHEARSAL_NS=depositarai-bootstrap-drill` 準備私有
-`REHEARSAL_INPUTS` manifest，依[預綁 Retain PV 流程](#k3s-retain-volumes)
-使用該 namespace、唯一 PV 名稱及互不重疊的實體路徑。預綁
-`data-index-opensearch-search-0`、source、bundle、dictionary 和 work PVC，
-以及本次 OpenSearch 的設定、TLS 與 admin Secret。bundle PVC 的根目錄為
-`source.json` 所列的 `bundle_path`。`REHEARSAL_VALUES` 填入這些
-references、節點標籤、同版映像 digest 及 `identity.embeddingManifest`。
-核對新卷空間、inode、配額、UID/GID、現役健康與 CPU 預算。全程監看
-[現役探測與停止條件](#k3s-maintenance-window)，若延遲、錯誤率、磁碟或 CPU 越線，
-中斷以下命令並確認 Job 已停止及站台探測恢復。
-
-`SITE_LEASE` 指向協調者既有的排他站台 lease，
-`LIVE_REFRESH_ROOT` 指向現役 refresh JSON 的 `root`。以同一 Bash
-執行下段。它使用 live embedding 的短期 ingress 規則，保持現役 Service、
-GPU、部署和排程原位。第一次執行先停在已安裝的 suspended Job，
-查閱 `render.yaml` 並以演練的 namespace 和憑證完成
-[TLS 與 admin 驗證](#k3s-bootstrap-admin)後才啟動。實際 Job 運行需要完整窗口。
-下段會呼叫 `phase2_window`，先在同一個 Bash 執行
-[維護窗口](#k3s-maintenance-window)的函式定義。
-
-~~~bash
-(
-  set -euo pipefail
-  ns=depositarai-bootstrap-drill
-  live=depositarai-shadow
-  k() { kubectl --request-timeout=30s -n "$ns" "$@"; }
-  exec 8<"$SITE_LEASE" 9<"$LIVE_REFRESH_ROOT"
-  flock -xn 8
-  flock -xn 9
-  phase2_window 36500 120 900
-  kubectl create namespace "$ns"
-  k create -f "$REHEARSAL_INPUTS"
-  chart() {
-    local action=$1
-    shift
-    helm "$action" bootstrap deploy/k3s/chart -n "$ns" \
-      -f deploy/k3s/values-shadow-cpu.yaml -f "$REHEARSAL_VALUES" \
-      -f "$BOOTSTRAP_RECORD/catalog-values.json" \
-      --set catalogStaging.enabled=true,route.enabled=false,storage.index=32Gi \
-      --set catalogStaging.allowRoutedBootstrap=true,catalogStaging.useLiveEmbedding=true \
-      --set catalogStaging.embeddingCPU=2,catalogStaging.wallSeconds=36000 "$@"
-  }
-  chart template > "$BOOTSTRAP_RECORD/render.yaml"
-  PYTHONPATH=src python3 -B -m depositarai.operations.deployment.k3s_preflight \
-    --release-tls "$BOOTSTRAP_RECORD/render.yaml" \
-    --kubeconfig "${KUBECONFIG:?select the rehearsal kubeconfig}" --namespace "$ns" || exit 1
-  chart install
-  kubectl -n "$ns" rollout status statefulset/opensearch-search --timeout=5m
-  settings=$(k get job/catalog-staging -o json |
-    jq -er '.spec.template.spec.volumes[] | select(.name=="settings").configMap.name')
-  k get "configmap/$settings" -o json |
-    jq -er '.data["inputs.json"]' > "$BOOTSTRAP_RECORD/inputs.json"
-  expected=$(jq -er '.embedding.services["ollama-embedding"].image' \
-    "$BOOTSTRAP_RECORD/inputs.json")
-  actual=$(kubectl -n "$live" get deployment/filtered-embedding -o json |
-    jq -er '.spec.template.spec.containers[] | select(.name=="filtered-embedding").image')
-  test "$actual" = "$expected"
-  read -r -p 'Type ready after TLS, admin and live health checks pass: ' approval
-  test "$approval" = ready
-  phase2_window 36200 120 900
-  policy=bootstrap-drill-to-embedding
-  kubectl -n "$live" create -f - <<EOF
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: $policy
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/name: depositarai-shadow
-      app.kubernetes.io/component: filtered-embedding
-  policyTypes: [Ingress]
-  ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: $ns
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: depositarai-shadow
-              app.kubernetes.io/component: catalog-staging
-      ports: [{port: 11434, protocol: TCP}]
-EOF
-  cleanup() {
-    local status=0
-    kubectl --request-timeout=45s -n "$live" delete networkpolicy "$policy" \
-      --ignore-not-found || status=1
-    if ! k get job/catalog-staging -o json | jq -e '.status.completionTime' >/dev/null; then
-      k patch job/catalog-staging --type merge -p '{"spec":{"suspend":true}}' || status=1
-      kubectl -n "$ns" wait --for=delete pod -l job-name=catalog-staging \
-        --field-selector=status.phase!=Failed --timeout=120s \
-        || test -z "$(k get pods -l job-name=catalog-staging -o name \
-          --field-selector=status.phase!=Failed)" || status=1
-    fi
-    return "$status"
-  }
-  trap cleanup EXIT
-  trap 'exit 130' INT TERM
-  chart upgrade --set catalogStaging.suspend=false
-  deadline=$((SECONDS + 36200))
-  while (( SECONDS < deadline )); do
-    condition=$(k get job/catalog-staging -o json |
-      jq -r '.status.conditions[]? | select(.status=="True") | .type')
-    if grep -qx Complete <<< "$condition"; then break; fi
-    if grep -Exq 'Failed|FailureTarget' <<< "$condition"; then
-      k logs job/catalog-staging -c catalog-staging > "$BOOTSTRAP_RECORD/stage.json"
-      exit 1
-    fi
-    sleep 15
-  done
-  grep -qx Complete <<< "$condition"
-  k logs job/catalog-staging -c catalog-staging > "$BOOTSTRAP_RECORD/stage.json"
-  jq -e --slurpfile expected "$BOOTSTRAP_RECORD/inputs.json" '
-    .status == "vectors-complete" and .known_id_hit and .write_block and
-    .manifest_sha256 == $expected[0].manifest_sha256 and
-    .document_count == $expected[0].document_count and
-    .computed_documents == .document_count and .reused_documents == 0 and
-    .vector_chunk_count == $expected[0].vector_chunk_count
-  ' "$BOOTSTRAP_RECORD/stage.json"
-  cleanup
-  trap - EXIT
-)
-~~~
-
-結束後確認現役身分與探測結果，記錄階段時間、峰值和 Job 收據。
-保留隔離索引、work 卷及 render 作為驗收證據，維持演練 namespace
-無外部 route。
-
-<a id="k3s-bootstrap-admin"></a>
-
-#### Bootstrap TLS and administrator checks
-
-將 `STAGING_NAMESPACE` 設為 bootstrap 或演練 release 所在的 namespace，
-`STAGING_SECRET` 設為該 release 的 `catalogStaging.credentials`。TLS 與
-`admin` 角色檢查通過前，Job 保持暫停。
-
-在獨立終端把 shadow Service 暫時轉送到本機。CA 檔使用
-`SHADOW_CA_FILE`，與 Job 的 `root-ca.pem` 相同。
-
-~~~sh
-kubectl -n "$STAGING_NAMESPACE" port-forward --address 127.0.0.1 service/opensearch-search 19200:9200
-~~~
-
-~~~bash
-(
-  set +x
-  set -euo pipefail
-  password=$(kubectl -n "$STAGING_NAMESPACE" get secret "$STAGING_SECRET" \
-    -o go-template='{{index .data "opensearch_admin_password"}}' | base64 --decode)
-  [[ "$password" =~ ^[a-f0-9]{64}$ ]]
-  auth_host=opensearch-search
-  auth_address="$auth_host:9200:127.0.0.1:19200"
-  auth_url="https://$auth_host:9200/_plugins/_security/authinfo"
-  printf 'machine %s login admin password %s\n' "$auth_host" "$password" | \
-    curl --disable --fail --silent --show-error --max-time 10 --max-filesize 1048576 \
-    --noproxy '*' --proto '=https' --cacert "$SHADOW_CA_FILE" --netrc-file /dev/stdin \
-    --connect-to "$auth_address" --url "$auth_url" \
-    | jq -e '.user_name == "admin" and (.roles | index("all_access") != null)' >/dev/null
-)
-~~~
-
-只在驗證成功後結束 port-forward 並繼續。
-
-<a id="k3s-query-binding"></a>
-
-#### Read-only catalog query binding
-
-於 k3s 節點用現有 catalog-access provisioner。
-保持路由關閉，獨占 shadow catalog 操作，確認 staging 已完成、無並行 Job 或 writer。下列變數從同一次
-驗收取得。`STAGE_RESULT` 是 Job 的 JSON 結果，`STAGE_OS_UID` 是該次驗收的
-OpenSearch Pod UID，`KNOWN_ID`、`SEALED_BUNDLE`、`SHADOW_CA_FILE` 分別取自
-驗收輸入。`SHADOW_ADMIN_FILE` 使用已通過 staging authinfo 的 shadow admin
-密碼，`API_KEY_FILE` 是本次 BFF 與 API 共用的產品 API key。以本機 Pod IP
-連線，沿用固定 TLS 名稱 `opensearch-search` 及同一 CA。
-
-If the Secret that holds the site's API key already exists, don't create a new
-key; restore the existing one to `API_KEY_FILE`.
-
-<a id="k3s-api-key"></a>
-
-If the site has no API key yet, create one before you start. Use a directory that
-only you can open, and run this block from the same checkout as the commands
-below. It writes the key to a temporary file and checks it. Then it moves the key
-to `API_KEY_FILE`, but only if nothing has that name yet.
-
-~~~bash
-(
-  set -euo pipefail
-  new_key=$(mktemp "$API_KEY_FILE.new.XXXXXX")
-  trap 'rm -f -- "$new_key"' EXIT
-  openssl rand -hex -out "$new_key" 32
-  PYTHONPATH=src python3 -B -c 'import pathlib, sys; from depositarai.secrets import read_secret
-read_secret(pathlib.Path(sys.argv[1]))' "$new_key"
-  ln -T -- "$new_key" "$API_KEY_FILE"
-)
-~~~
-
-If the step is cut off, delete any leftover `.new.` file. Then run the block again
-if `API_KEY_FILE` doesn't exist.
-
-Keep this file. Release checks and catalog refreshes read the same key.
-
-`QUERY_ROOT` 使用絕對路徑且由操作帳號持有，目錄模式 0700。重跑保留同一目錄。
-指令從審核過的 staging source 執行，以下用 Bash 並停用 xtrace。
-
-~~~bash
-set +x
-set -euo pipefail
-umask 077
-ns=depositarai-shadow
-peer=$(kubectl -n "$ns" get pod opensearch-search-0 -o json |
-  jq -er --arg uid "$STAGE_OS_UID" '
-    select(.metadata.uid == $uid and .metadata.deletionTimestamp == null
-           and .status.phase == "Running") | .status.podIP')
-mkdir -p -m 0700 "$QUERY_ROOT"
-PYTHONPATH=src flock -n "$QUERY_ROOT/provision.lock" python3 -B - "$peer" "$STAGE_RESULT" \
-  "$SEALED_BUNDLE" "$SHADOW_CA_FILE" "$SHADOW_ADMIN_FILE" "$QUERY_ROOT" \
-  "$KNOWN_ID" "$API_KEY_FILE" <<'PY' | tee "$QUERY_ROOT/access-proof.json"
-import json
-from pathlib import Path
-import sys
-
-from depositarai.catalog.bundle import CatalogBundle
-from depositarai.catalog.index_name import catalog_index
-from depositarai.operations.catalog import access, projection
-from depositarai.operations.catalog.transport import OpenSearchClient
-from depositarai.secrets import read_secret
-
-peer, receipt, directory, ca, admin, root, known_id, api_key = sys.argv[1:]
-read_secret(Path(api_key))
-stage = json.loads(Path(receipt).read_text())
-bundle = CatalogBundle.load(
-    Path(directory), expected_manifest_sha256=stage["manifest_sha256"]
-)
-index = catalog_index(bundle.bundle_id)
-if not (
-    stage["status"] == "vectors-complete"
-    and stage["index"] == index
-    and stage["bundle_id"] == bundle.bundle_id
-    and stage["document_count"] == len(bundle.documents)
-    and stage["write_block"] is True
-    and stage["known_id_hit"] is True
-):
-    raise SystemExit("staging receipt mismatch")
-
-client = OpenSearchClient(peer, Path(ca).read_bytes(), read_secret(Path(admin)))
-proof = access.provision_access(client, bundle, index, Path(root))
-status, result = client.request(
-    "POST", f"/{index}/_search",
-    {"size": 1, "_source": False, "query": {"ids": {"values": [known_id]}}},
-    username=access.USER,
-    password=read_secret(Path(root) / access.SECRET_NAME),
-)
-if status != 200:
-    raise SystemExit("known-ID query failed")
-projection.require_complete_shards(result)
-[hit] = result["hits"]["hits"]
-if result["timed_out"] or (hit["_index"], hit["_id"]) != (index, known_id):
-    raise SystemExit("known-ID query mismatch")
-print(json.dumps(dict(proof, known_id_hit=True)))
-PY
-
-kubectl -n "$ns" create configmap "$QUERY_BINDING_CM" \
-  --from-file=binding.json="$QUERY_ROOT/binding.json"
-kubectl -n "$ns" create secret generic "$QUERY_CREDENTIALS_SECRET" \
-  --from-file=api_key="$API_KEY_FILE" \
-  --from-file=index_query_password="$QUERY_ROOT/index-query-password"
-~~~
-
-要求 receipt 通過正向查詢、錯誤憑證拒絕，以及寫入、mapping 寫入、
-其他索引與管理 API 的拒絕。既有 `depositar_filtered` 只允許該實體索引的
-search，由同名 role 和 mapping 綁定。若 provision 中斷，保留目錄與遠端身分，
-按既有 provisioner 的復原要求先核對，完成後才發布兩個查詢物件。把本次新名稱
-填入 `inputs.queryBinding` 與 `inputs.queryCredentials`。掛載 shadow CA
-與封存 bundle。init container 會以 workload UID 複製 loader 所需的檔案，
-更新這些輸入時使用新物件名稱觸發 rollout。以私有 `/v1/version` 核對 API
-回報的 commit 等於 values 的 `sourceRevision`。
-
-<a id="k3s-preflight"></a>
-
-### 在複製或停機前執行預檢
-
-在本機儲存節點，以受限目錄保存兩分鐘內的容量、配額與資源清單。每次資料
-複製、GPU 交接、停機或路由變更前，於相同的維運鎖與資源保留條件下重新
-盤點並執行。非零退出即中止該次操作，維持目前的路由與服務。
-
-```sh
-PYTHONPATH=src python3 -B -m depositarai.operations.deployment.k3s_preflight \
-  "$K3S_EVIDENCE" --private-refusal "$K3S_REFUSAL"
-```
-
-- 輸入是 mode 0600 JSON，證據與拒絕報告的父目錄使用 mode 0700。報告檔名
-  每次使用新名稱。標準輸出只有固定狀態、代碼及容量數字；受限的拒絕報告
-  列出相關的 workload、team、裝置與實際掛載來源。
-- 頂層 `version` 為 1。`gpus` 列出外掛在核可節點上可能分配的全部 GPU
-  UUID，`roots` 列出受保護的實體掛載根目錄，包含 model cache、候選資料及
-  寫入狀態。盤點時先解析 PVC、Docker volume、bind mount 與 host mount
-  的別名至同一實體來源。唯讀與 CPU-only 掛載仍要盤點。
-- `inventory` 需要 `kubernetes`、`docker`、`host` 三份觀測，每份含
-  `observed_at`（UTC epoch 秒）、`complete` 與 `workloads`。每個 workload
-  包含穩定的 `id`、名稱 `workload`、`team`、`gpu_uuids`、`mounts`。
-  清查所有 namespace 的現有及待分配 Pod、相關 PV/PVC 與實際裝置分配，
-  所有相關 Docker daemon 與容器，以及宿主行程、裝置持有者與 mount
-  namespaces。只有查完權限與覆蓋範圍後，才可將一份清單標成完整；
-  空清單表示已確認沒有持有者。GPU 或掛載範圍相交即拒絕。
-- `cache` 需要目標 `root` 的 `device` 和 `inode`（stat 的裝置號
-  及 inode 號）、`writer_uid`、`writer_gid`、其他位置保留的
-  `other_bytes`、`copies` 及 `quota`。每種新增副本的 `copies`
-  項目含 `bytes`、`inodes`、`count`。含同時存在的已發布、部分寫入、
-  轉存、備援及待回復副本，並估入磁碟區塊與目錄配置。CLI 會讀取本機
-  目標目前的用量、可用磁碟及可用 inode。
-- `quota` 需要 `observed_at` 和 `user`、`group`、`project` 三組
-  配額觀測。各組的 `bytes`、`inodes` 分別提供 `used`、`soft`、
-  `hard`；確認無限制才以 null 表示該上限。用實際檔案系統的 read-only
-  quota 查詢取得寫入身分及目標 project 的用量和上限，統一換算為 bytes
-  與 inode 數。拒絕超過 64 GiB 的快取峰值，也拒絕超過 95% 的維運上限。
-  超過 80% 時會告警。實際可用磁碟至少保留 1 GiB。
-- 這項預檢是讀取當下的資料。鎖定 catalog、模型搬移與入口操作，並確認其他管理者
-  同步保留目標資源。預檢通過後才可以依核可流程複製。清單不完整、過期、
-  掛載身分改變或有效配額未知時，維持拒絕。
-
-<a id="k3s-internal-tls"></a>
-
-### k3s 內部 TLS 與換證
-
-| 憑證來源 | 使用者與更新方式 |
-| --- | --- |
-| `inputs.catalogTLS` | OpenSearch 使用 `root-ca.pem`、`node.pem`、`node-key.pem`，並從同一 Secret 掛載 `internal_users.yml`。對話 API 與 catalog staging Job 使用 `root-ca.pem`。更新 `subPath` 檔案後須重建使用該掛載的 Pod。 |
-| refresh 私有設定的 `ca` | 排程從操作帳號持有的 0600 PEM 信任 OpenSearch。換根時同步更新這份檔案。 |
-| `inputs.gatewayTLS`、`inputs.entryTLS`、`cutover.office.tls` | API gateway、公開入口與辦公室 origin 掛載各自的葉憑證與信任根。依入口的 PKI 管理流程續期。 |
-| `route.tlsSecret` 與辦公室 VM 的憑證 | 分別由 Ingress controller 與 VM 上的入口使用，依各自的入口流程續期。 |
-
-索引 CA 使用 P-256，有效期 3,650 天。OpenSearch 使用 RSA 2048 葉憑證，
-有效期 365 天，同時用於 server 與 node client authentication。使用
-observability chart 的 `depositar-certificate-expiry-warning`（剩餘 30 天）
-與 `depositar-certificate-expiry-critical`（剩餘 7 天）告警。
-在 30 天告警時排定續期，預留 14 天的 release 與 refresh 拒絕門檻。
-CA 近效期時安排分階段換根，並將 CA 私鑰留在管理者核可的私有保管區。
-一般葉憑證續期可沿用足以覆蓋新葉憑證壽命的 CA。
-
-在乾淨且已核對 commit SHA 的 checkout 中執行。所有輸出目錄的父目錄由
-操作者持有，mode 為 0700。從現有節點憑證與設定核對 `INDEX_DNS`、
-`INDEX_LOOPBACK` 與既有的 OpenSearch DN 設定：
-
-```sh
-python3 scripts/depositarai.py index-tls create-ca "$NEW_CA"
-python3 scripts/depositarai.py index-tls issue-node "$NEW_CA" "$NEW_NODE" \
-  --dns-name "$INDEX_DNS" --loopback-ip "$INDEX_LOOPBACK"
-python3 scripts/depositarai.py index-tls bundle "$OLD_ROOT" "$NEW_CA/root-ca.pem" "$TRUST_BUNDLE"
-python3 scripts/depositarai.py index-tls expiry "$TRUST_BUNDLE"
-python3 scripts/depositarai.py index-tls expiry --secret-json "$PRIVATE_SECRET_JSON"
-```
-
-由協調者持有站台 lease，停用 refresh timer 並確認 writer 結束。先備份
-Secret、refresh CA 檔及 Pod UID。先將雙根 bundle 寫入 Secret 和 refresh
-CA，逐一滾動對話 API（包括保留的 standby），核對替代 Pod 的信任檔與現役
-路由。Helm-managed Deployment 依[下方 Helm 重啟流程](#k3s-helm-restart)操作。
-再以單次 Secret 更新安裝新根、葉憑證與 node key，保留
-`internal_users.yml`。OpenSearch 為單節點，安排重啟的短暫中斷，待 Pod
-Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為新根，
-滾動對話 API 移除舊根，再從辦公室入口驗證有搜尋結果，並執行下方 refresh
-唯讀預檢。兩項檢查通過後才恢復排程。使用 refresh service 的 CPython 3.13
-與 `PATH=/usr/local/bin:/usr/bin:/bin` 執行換證腳本，由 root 切換到 refresh
-帳號執行唯讀預檢時也使用相同的 PATH。
-舊 CA 仍有效時，先恢復雙根信任與 API 掛載，再復原舊葉憑證、
-重啟 OpenSearch 和驗證舊根，最後恢復原始信任。私有備份與索引資料均保留。
 
 <a id="k3s-release-transaction"></a>
 
@@ -1258,7 +516,7 @@ If one of them doesn't answer, the release stops before it changes the site.
 The running site doesn't need them.
 
 The kubeconfig is `/etc/rancher/k3s/k3s.yaml`. The disk check looks at
-`/var/lib/rancher/k3s`. If the [image filesystem](#k3s-image-filesystem) is
+`/var/lib/rancher/k3s`. If the [image filesystem](operations/recovery.md#the-disk-with-the-images) is
 somewhere else, export `K3S_IMAGE_STORE` with a directory on it.
 
 Earlier releases ran from `~/releases` and `~/release-tools` in the home of the
@@ -1334,9 +592,9 @@ If one of these checks fails, the site stays as it is:
 | The output names | What it means | What to do |
 | --- | --- | --- |
 | the timer, the service or the lock of the refresh | The refresh is on or still running. | Turn the timer off, wait until the service has ended, and start again. |
-| `k3s_release_refresh_slot_mismatch` | The refresh record, the chart and the `conversation-api` Service name different catalog slots, or a refresh was interrupted. | If the record has a `pending` slot, [recover it](#k3s-catalog-recovery) first. Otherwise find out which of them is wrong. |
+| `k3s_release_refresh_slot_mismatch` | The refresh record, the chart and the `conversation-api` Service name different catalog slots, or a refresh was interrupted. | If the record has a `pending` slot, [recover it](operations/recovery.md#finish-an-interrupted-refresh) first. Otherwise find out which of them is wrong. |
 | `"capacity_preflight": "refused"` | The node has no room. During the update an old and a new Pod run side by side for a short time, and all Pods must also fit afterwards. | Read `reasons`. For `cpu` and `memory`, compare what the release needs (`required_cpu_m`, `required_memory_mi`) with what is free. For `pending_pods`, find out why a Pod of the site doesn't start. `gpu_surge` and `gpu_capacity` mean that the release needs a GPU that another Pod uses. |
-| `k3s_certificate_preflight_blocked` | A certificate that the release mounts has 14 days or less left, or can't be read. With 30 days or less, there is only a warning. | [Renew it](#k3s-internal-tls). The output names the Secret, the key and the date, but never a secret value. |
+| `k3s_certificate_preflight_blocked` | A certificate that the release mounts has 14 days or less left, or can't be read. With 30 days or less, there is only a warning. | [Renew it](operations/certificates.md). The output names the Secret, the key and the date, but never a secret value. |
 
 `refresh_unit_drift` is only a report. It lists the refresh units that step 6
 replaces. A release has 35 minutes from the check of the free room, without the
@@ -1465,33 +723,6 @@ Verify readiness before restoring the timer. Helm records the nonce in the new
 revision and uses the preceding value on rollback. Carry the nonce forward in
 the approved values for subsequent releases to keep the same Pod template.
 
-<a id="k3s-admin-steps"></a>
-
-### 需要管理者的步驟
-
-1. 主機管理者安裝單節點 k3s `v1.36.7+k3s1`，k3s 設定須含
-   `disable: [servicelb, local-storage]`。既有叢集若仍有 local-path provisioner，
-   先盤點全部 PV／PVC 並確認沒有依賴，再於核准窗口停用。只用預綁
-   的 `Retain` PV，禁止動態佈建。確認 provisioner、其
-   ClusterRole 和預設的 local-path StorageClass 都已移除。
-2. 主機與叢集管理者配置 NVIDIA runtime、RuntimeClass 和 device plugin。
-3. 儲存管理者配置本地磁碟、配額、節點 affinity 與 PV 保留策略。為模型、
-   現役與待命 catalog、Redis、挑戰資料、收據和瀏覽器暫存保留空間。
-   在隔離磁碟或 claims 演練備份還原，核對 catalog、模型 digest、Redis AOF
-   與挑戰狀態，並保留私人驗收紀錄。
-4. 網路、PKI 與叢集管理者配置防火牆與專用監聽埠、Traefik、來源驗證及
-   憑證。驗證測試入口與 office upstream 獨立，限制 Anubis 原始日誌存取，
-   並確認主機與辦公室 heartbeat 的設定與驗收權責。
-5. 叢集管理者建立專用 namespace、Pod 安全限制、命名空間 RBAC、叢集
-   inventory 的唯讀權限和本機映像來源。核對網路政策會生效，並維護私有
-   的元件來源及 digest 清單。
-
-The `kube-system` namespace is an accepted egress exception for bundled k3s
-components, including CoreDNS upstream forwarding. Product and observability
-workloads have default-deny egress and may query only cluster CoreDNS for DNS.
-CoreDNS performs upstream resolution on their behalf. The policies still block
-direct connections from those workloads to the resolved external addresses.
-
 <a id="k3s-maintenance-window"></a>
 
 ### k3s maintenance window
@@ -1500,51 +731,10 @@ Bootstrap 與主機維護都遵守本節的時段與停止條件。每日 **19:2
 是現役 refresh 的排除時段，其餘時間依下方的現役探測、CPU 用量與 affinity
 檢查決定能否繼續。
 
-在 Bash 操作 shell 定義以下函式。每一項正向變更及 server dry-run 前，依序傳入
-操作、驗證及回復的秒數，再執行 `mutate`。手動操作前用相同三項預算執行
-`phase2_window`。預算涵蓋該次變更後的全部檢查和回復命令。範例的秒數是預留值，
-依封存大小、節點及探測速度增加預算。無法估計上限時延後。三項合計必須嚴格早於
-下一次 19:25 UTC，自 19:25 起至 20:48 前暫停正向變更。
+每一步之前，先用[這兩個函式](operations/recovery.md#check-that-the-time-is-enough)確認時間
+足夠。範例的秒數是預留值，依封存大小、節點及探測速度增加預算。無法估計上限時延後。
 操作或驗證用完各自預算、失敗或中斷時，停止後續步驟，確認當前狀態後立即直接執行
-該步回復命令。回復在任何時刻皆可執行。
-
-```bash
-set -euo pipefail
-export KUBECONFIG="$HOME/.kube/config"
-umask 077
-phase2_window() {
-  local now opens clock reserve=0 seconds
-  local day=86400 refresh_start=$((19 * 3600 + 25 * 60))
-  local refresh_end=$((20 * 3600 + 48 * 60))
-  if (( $# != 3 )); then
-    printf '%s\n' 'Provide rollout, verification and rollback seconds.' >&2
-    return 1
-  fi
-  for seconds in "$@"; do
-    if [[ ! $seconds =~ ^[1-9][0-9]{0,4}$ ]]; then
-      printf '%s\n' 'Each phase needs a positive budget in seconds.' >&2
-      return 1
-    fi
-    reserve=$((reserve + seconds))
-  done
-  now=$(date -u +%s) || return 1
-  opens=$(date -ud '2026-12-15 04:30 UTC' +%s) || return 1
-  clock=$((now % day))
-  if (( now < opens || (clock >= refresh_start && clock < refresh_end) )); then
-    printf '%s\n' 'The maintenance window is closed.' >&2
-    return 1
-  fi
-  if (( reserve >= (refresh_start - clock + day) % day )); then
-    printf '%s\n' 'Rollout, verification and rollback must finish before 19:25 UTC.' >&2
-    return 1
-  fi
-}
-mutate() {
-  phase2_window "${@:1:3}" || return 1
-  shift 3
-  "$@"
-}
-```
+該步回復命令。
 
 使用相同探測流量和樣本規則，每窗至少 20 筆 embedding 請求，失敗及逾時都
 納入分母。觀測不足、健康探測失敗、現役身分改變、延遲超過基線 125% 或
@@ -1851,21 +1041,11 @@ PYTHON
 #### Prepare the office listener
 
 `office-origin` takes the traffic of the office VM and passes it to `public-edge`.
-Both prove who they are with certificates of a CA that is only for this hop.
-Issue them before the precheck, and keep the CA and its key in the issuer
-directory.
+Both prove who they are with
+[their own certificates](operations/certificates.md#create-the-certificates-of-the-office-entry).
+Create them before the precheck.
 
-~~~bash
-PYTHONPATH=src python3 -m depositarai.operations.deployment.tls create-ca "$OFFICE_HOP_CA"
-PYTHONPATH=src python3 -m depositarai.operations.deployment.tls issue-office-hop \
-  "$OFFICE_HOP_CA" "$OFFICE_HOP_GENERATION"
-~~~
-
-Add the generation's `ca.pem` as `office-hop-ca.pem` to both TLS Secrets.
-Add `office-origin-hop.pem` and `office-origin-hop.key` to the Secret named
-by `cutover.office.tls`. Add `public-edge-hop.pem` and `public-edge-hop.key`
-to the Secret named by `inputs.entryTLS`. Keep the existing keys in both
-Secrets. The office origin verifies the edge's server certificate and the
+The office origin verifies the edge's server certificate and the
 edge requires the origin's client certificate on the dedicated TLS listener.
 Only that listener accepts the forwarded visitor address. NetworkPolicy
 scopes Pod ingress to the origin, while mTLS authenticates the hop including
@@ -1928,7 +1108,7 @@ scope 和 answer 的 Ollama `/api/tags` 都回 HTTP 200，再執行產品暖機�
 `GPU_WARMUP_SECONDS` 為核准的雙模型暖機時間，最多 300 秒。`EXPECTED_API_SHA`、
 `EXPECTED_MANIFEST`、`EXPECTED_DOCUMENTS` 取自映像和 catalog 收據。
 內外兩層 `timeout` 涵蓋整段檢查；逾時或失敗時停止，依
-[站台回復與交接](#k3s-recovery)回到已驗證的版本。
+[站台回復與交接](operations/recovery.md)回到已驗證的版本。
 
 ~~~bash
 timeout -k 2s "$((GPU_GATE_SECONDS + 2))s" \
@@ -2048,11 +1228,11 @@ and require its mount before starting the refresh service.
   kubectl --kubeconfig "$REFRESH_KUBECONFIG" auth can-i create secrets --all-namespaces
   ```
 
-  [憑證預檢](#k3s-internal-tls)沿用 refresh 的
+  [憑證預檢](operations/certificates.md)沿用 refresh 的
   CA 檔和索引連線。先驗收節點到兩個後端與 API 的私有路徑。
   同一 root 的 flock 涵蓋準備、等候及切換。維護者須停用 timer、確認 service
   結束並取得同一目錄鎖後才執行 Helm 或 staging。
-- Create the [refresh status directory](#refresh-alert) before the first run.
+- Create the [refresh status directory](operations/install.md#refresh-status-folder) before the first run.
 - 先設定[發行步驟](#k3s-release-transaction)中 Prepare 的名稱，並執行步驟 1 的
   `make release ARGS="--pull-only $SITE"`。它會建立 `as_refresh` 使用的
   checkout 和工具，不會更動站台。
@@ -2079,7 +1259,7 @@ and require its mount before starting the refresh service.
   維持暖機，直到下次清除。重複延後時，檢查
   journal 的 `stage` 及來源、建索引或冷啟耗時，再確認現役健康。
   One deferred night stays quiet. Two in a row raise the
-  [nightly refresh alert](#refresh-alert).
+  [nightly refresh alert](operations/alarms.md#depositar-k3s-refresh).
   The journal's `capacity` field records free CPU, memory and GPU and the
   candidate's requests. When the scheduler capacity read fails, refresh exits
   with status `scheduler_capacity_unavailable` and the exception class, before
@@ -2090,32 +1270,6 @@ and require its mount before starting the refresh service.
   原 API 若為零副本，先啟動並驗證它，再切回路由。
   清除 `pending` 前須確認 Service 只有原 API endpoint，且原 release、
   manifest 與具認證的 readiness 皆通過。
-
-<a id="prepare-product-host"></a>
-
-## 本機產品 CLI 的前置條件
-
-k3s 站台不使用 Docker Compose。主機由管理者依[需要管理者的步驟](#k3s-admin-steps)
-準備，站台輸入依 [Helm 與隔離資源](#k3s-helm-inputs)提供。
-
-產品 CLI 是 `scripts/depositarai.py`。它提供站台公告、索引憑證與資源摘要等命令，
-也負責離線的 metadata 同步。執行前先備妥下列條件：
-
-- CLI 需要 Python 3.13 和幾個套件，主機內建的 `python3` 通常是較舊的版本。請先依
-  [開發指南](development.md#set-up-the-python-checkout)建立虛擬環境並啟用它。啟用後，
-  範例中的 `python3` 就是這個環境的 Python，套件也已裝好。
-- 隔離演練要確認實際的執行檔與標準函式庫都來自獨立的環境。
-- 使用已提交且沒有未提交修改的 checkout；整個準備流程使用同一版本。
-
-`sync` 需要一個 Git 外的私有目錄，以 `--state-root` 指定。選項與目錄的限制見
-[`sync` 的選項與狀態目錄](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#sync-的選項與狀態目錄)。
-已核對的 metadata 快照可用 `sync --snapshot` 離線匯入。
-
-`sync` 不讀取模型。模型檔案的核對指令見
-[模型取得](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#obtain-models)。
-這個目錄可使用 NFS 等網路檔案系統。
-建議放在本機持久儲存，避免網路延遲或中斷拖慢操作，以及遇到檔案鎖定
-或收據寫入失敗。
 
 <a id="state-storage-trust"></a>
 
@@ -2129,57 +1283,7 @@ k3s 站台不使用 Docker Compose。主機由管理者依[需要管理者的步
 網路家目錄載入，因此每項部署操作都信任該儲存服務及其網路。只將部署控制狀態移至
 本機，仍會由同一網路家目錄載入程式與憑證。
 
-<a id="persistent-usage"></a>
-
-### 持久化用量
-
-To see how much space the data uses, run these commands as root on the k3s
-host. Set `data_path` to the local folder of the volume.
-
-```sh
-du -sh "$data_path"
-df -h "$data_path"
-```
-
-| Data | Limit | What happens when it is full |
-|---|---:|---|
-| Quota Redis: AOF, RDB and files left by a rewrite | 512 MiB to start and rewrite, 112 MiB for each file | Redis refuses to start if the old data and a rewrite don't fit. If it can't write the AOF, the quota check refuses new requests. |
-| Session Redis: AOF, RDB and rewrite files | 512 MiB (a guideline, nothing enforces it) | Check the automatic rewrite and the free disk space, and plan maintenance. |
-| Model cache | 64 GiB | The [preflight](#k3s-preflight) refuses a copy above 95% and warns above 80%. |
-| Receipts of `sync` in its `--state-root` folder | 16 MiB and 128 receipts | `sync` stops with `product_operation_failed` and the `error_type` `ValueError`. Other faults give the same output, so count the `op-*` files in that folder. |
-| Private search traces | 100 MiB | New traces stop. Search still works. |
-
-入口 Redis 維持同步 AOF 和自動重寫。重寫至少等到 AOF 合計 64 MiB，
-且相對上次重寫後增加 100%。啟動預算計入現有檔案、現役增量檔剩餘空間、
-重寫時並存的新 base 與增量檔，以及 manifest 和檔案系統的餘量。
-若重寫反覆失敗，舊增量檔可能持續累積。檢查 Redis 診斷，並依實際需要在專用
-檔案系統配置總量配額。
-
-估算正常流量時，以每天 1 萬筆配額內請求、每筆約 0.6 KiB AOF 寫入為例，
-每日新增約 5.9 MiB。若上次重寫後的 base 約 4 MiB，約 10 至 11 天會觸發
-下一次重寫。若重寫耗時 10 分鐘，平均流量約再新增 42 KiB，檔案並存時約
-需 68 MiB，加上 manifest 和檔案系統配置。用近期 AOF 增長量、重寫時間、
-base 大小及尖峰流量更新估算，並確認檔案系統有足夠可用空間。
-
-若舊檔超過啟動預算，安排維護並在隔離的私人儲存上重寫 Redis 備份副本。
-核對計數和到期時間，在入口停止時還原整組資料。
-保留可回復的副本在有獨立容量配額的私人備份。請勿移除使用中的 Redis segment。
-
 ## 站台資料的保存與接續
-
-<a id="first-private-activation"></a>
-<a id="first-build-from-source"></a>
-<a id="first-catalog-sync"></a>
-<a id="up-private"></a>
-<a id="release-upgrade-and-rollback"></a>
-<a id="office-vm-hot-switch"></a>
-<a id="failed-release-cleanup"></a>
-<a id="end-release-rollback"></a>
-<a id="recover-interrupted-release-stop"></a>
-
-### 站台交接與回復
-
-請依 [k3s 離線準備](#k3s-offline-prep)部署，並依[站台回復與交接](#k3s-recovery)保留可復原版本。
 
 ### 跨版本接續搜尋對話
 
@@ -2204,7 +1308,7 @@ Redis 無法確認本輪狀態時，也會保留對話；待服務恢復後按�
 提示「新搜尋」。同時有 1,000 個 session 時，新搜尋會提示連線已滿，既有
 session 可繼續追問。
 
-重啟後依[站台回復與交接](#k3s-recovery)核對工作負載及原 Redis claim。
+重啟後依[站台回復與交接](operations/recovery.md)核對工作負載及原 Redis claim。
 
 <a id="observability-retention"></a>
 
@@ -2540,31 +1644,6 @@ embedding 保留 30 秒。API 記錄 `model_completion_unconfirmed`、`role` 與
 人同時得到完整回答，需要更多 GPU，調高槽數沒有用。換硬體之後，依本節的程序重新量測
 再決定。
 
-<a id="private-website-access"></a>
-
-## 連線與試用
-
-私有 k3s 站台依[現役版本、catalog 和辦公室入口](#k3s-serving-identity)核對服務。
-
-遠端試用可從自己的電腦建立 SSH tunnel。將 `product_ssh` 設為 SSH 連線目標，
-`loopback_ipv4` 設為 IPv4 loopback 的數字位址。
-
-```sh
-ssh -N -L "$loopback_ipv4:18083:$loopback_ipv4:18083" "$product_ssh"
-```
-
-保持連線，再於自己的瀏覽器開啟同一網址。這是私有試用入口；提供公眾使用時，
-需另行配置 Anubis／APISIX 訪客入口、網域及 HTTPS。
-
-### Gateway 停機前後的 native 公開入口
-
-k3s 主機停機及回復依[站台回復與交接](#k3s-recovery)操作。
-
-<a id="rerender-native-public-entry"></a>
-
-依 [k3s 離線準備](#k3s-offline-prep) 重新產生入口設定，並依
-[站台回復與交接](#k3s-recovery) 套用及驗證。
-
 <a id="office-entry-smoke"></a>
 
 #### 辦公室入口瀏覽器驗收
@@ -2639,231 +1718,7 @@ python3 scripts/depositarai.py notice --kubeconfig "$kubeconfig" \
 `scheduled` 顯示「預定維護」，`degraded` 顯示「服務降級」。
 訊息限 120 字的純文字，含 HTML 或控制字元會回報 `site_notice_invalid_text`。
 使用 `show` 確認目前有效的公告，使用 `clear` 提前撤下。訪客會以自己的時區
-看到時間，並可在目前分頁關閉公告。實際停機時仍依[公開入口維護流程](#public-entry-modes)。
-
-<a id="public-entry-modes"></a>
-
-### 公開入口遇到異常流量
-
-Anubis 的 fast 挑戰對一般瀏覽器使用難度 4。非瀏覽器 User-Agent 或缺少 `Accept`、
-`Accept-Language` 任一標頭的請求使用難度 5。健康探測及公開網站檔案沿用既有入口路由。
-策略變更需重啟 Anubis 才會生效。依[重新產生入口流程](#rerender-native-public-entry)
-套用新封存並保留既有簽章金鑰。Anubis 重啟會清除記憶體中的未完成挑戰，訪客可
-重新取得挑戰。從固定難度切換至新策略時，訪客可能需要重新完成挑戰以更新通行證。
-
-入口會暫停有濫用證據的挑戰或通行證 10 分鐘。觸發條件包含同一挑戰多次提交錯誤的
-解答、同一張無效通行證反覆提交、持續打到個別訪客額度，以及多次收到
-`unsafe` 拒絕。一般挑戰重試、正常搜尋、站台限流與共用額度耗盡不會觸發封鎖。
-重複提問只會產生警示。同一出口的其他訪客仍可使用各自的通行證。缺少可區分憑證的
-流量仍受一般限流和挑戰約束；重新取得通行證後，訪客原有的 Redis 額度仍然有效。
-
-每次封鎖記錄一筆 `abuse_block_started`，包含規則、請求 ID、短期來源代碼及
-到期秒數。封鎖期間回傳 HTTP 429，`Retry-After` 與 JSON 使用相同的剩餘秒數。
-入口重啟會清除暫時封鎖。若應用程式事件停用，重複提問與 `unsafe` 判斷也停用。
-
-在私人入口設定的 `abuse_allowlist` 填入驗收及自有探測所用的來源 CIDR，以入口完成
-可信代理位址轉換後看到的來源為準。IPv4-mapped IPv6 位址請使用原生 IPv4 CIDR。
-免除暫時封鎖的來源仍需通過 Anubis、限流及訪客額度。健康端點可直接探測。
-入口對限流和封鎖紀錄維護計數與抽樣，避免流量湧入時淹沒輪替日誌。
-
-完整的 k3s 觀測設定會在 Grafana 載入觀測 chart 內的警示規則。
-資料來源 UID 是 `observability-access`，以 `job="public-edge"` 接收入口的
-決策記錄，按規則產生警示。請先在私有 Grafana 設定通知接收端。
-即使 `observability_access` 關閉，收集器仍會轉送以代碼記錄的重複查詢
-（`abuse_signal`）、封鎖決策及抽樣的 `rate_limit` 拒絕。
-`observability_access` 預設關閉。啟用後，入口會另外寫入來源位址與 User-Agent。
-只在資料保存政策核准、接收與存取限制就緒後啟用。
-
-Grafana 每分鐘合計上一分鐘的速率與連線拒絕樣本，每筆樣本計一次，不使用累計值
-推估總請求數。達到 12 筆並持續 2 分鐘才發出警示，讓短暫的實驗室尖峰有時間消退。
-限流、額度及封鎖回應共用每分鐘 120 筆的抽樣預算。此警示只向通知接收端送出事件。
-
-在準備入口前，維護者在私人入口設定核准正常與收緊兩組額度。正常組使用既有的
-頂層設定。收緊組在 `tightened_quotas` 內填寫 `quota_per_guest`、
-`quota_per_network`、`quota_global`、`session_limit`、`session_per_network`
-及 `session_global` 六個整數。每項至多等於正常組，至少一項較低。個人、網段及
-全站的比例限制與時間窗沿用原設定。依 [k3s 離線準備](#k3s-offline-prep)
-配置 entry mode ConfigMap。切換模式後，以 HTTPS 核對訪客額度與搜尋行為。
-維護時移除 ConfigMap 的 `open` key，確認首頁與 `/api/access` 回 HTTP 503，
-且 `/healthz` 仍可回報後端健康。
-
-<a id="public-request-investigation"></a>
-
-#### 用關聯 ID 追查公開請求
-
-1. 向使用者取得回應的 `X-Request-ID` 和約略的 UTC 時間。ID 是 32 位小寫十六進位字元。
-2. 辦公室流量先查 VM 邊緣，再到部署主機查 origin TLS 前端。其他流量從公開入口的
-   `public-edge` 開始。
-3. 依序查 `public-edge`（含 Anubis 挑戰與驗證結果）、`public-entry`（APISIX）、
-   native web gateway、對應版本的 BFF，以及私有 conversation API。下表列出各層在
-   k3s 的 Deployment 與容器名稱。
-4. 回滾期間，較早的 BFF 可能另發 ID。先以瀏覽器的 ID 查 native web gateway
-   的紀錄。若流量走舊式非 native frontend，查 APISIX 的紀錄。有 `upstream_request_id` 時，
-   以該值比對 BFF 與 API 的 `request_id`。欄位空白時沿用瀏覽器的 ID。
-
-| 層 | Deployment | 容器 |
-| --- | --- | --- |
-| origin TLS 前端 | `public-edge` | `office-origin` |
-| public edge | `public-edge` | `public-edge` |
-| Anubis | `public-edge` | `antibot` |
-| APISIX | `public-edge` | `public-entry` |
-| native web gateway | `web-nginx` | `web-nginx` |
-| BFF | `web` | `web` |
-| conversation API | 現役 API Deployment（`conversation-api` 或 `conversation-api-<slot>`） | `conversation-api` |
-
-將 `from_utc` 設為 RFC 3339 格式的 UTC 時間，例如 `2026-12-21T08:00:00Z`，
-再依上表傳入 Deployment 與容器名稱：
-
-```bash
-k3s_request_lines() {
-  kubectl --namespace "$SITE_NAMESPACE" logs "deployment/$1" --container "$2" \
-    --since-time "$from_utc" |
-    jq -Rc --arg id "$request_id" 'fromjson? | select(.request_id == $id)'
-}
-k3s_request_lines public-edge office-origin
-```
-
-`kubectl logs deployment/…` 只讀其中一個 Pod。滾動更新期間有多個 Pod 時，改用
-`pod/<名稱>`。它也只讀目前的日誌檔。較早輪替出去的檔案留在節點的
-`/var/log/pods` 下，需由主機管理者讀取。辦公室 VM 的
-`edge` 容器仍在 Docker 上，在 VM 用[啟動函式](#office-vm-start-gate)的 Compose
-命令取得容器 ID，設為 `edge_id`：
-
-```bash
-docker logs --since "$from_utc" --until "$to_utc" "$edge_id" 2>&1 |
-  jq -Rc --arg id "$request_id" 'fromjson? | select(.request_id == $id)'
-```
-
-從最後有紀錄的層比對事件、`status` 和 `duration_ms`。Anubis 用
-`challenge_passed`、`challenge_retry`、`challenge_rejected` 和 `challenge_error`
-區分 proof 結果。APISIX 用 `rate_limit` 和 `quota` 分別記錄限流和額度拒絕。
-`upstream_503` 表示收到了沒有應用程式 ID 的 503，應檢查對應的
-Uvicorn listener 容量。若是 native gateway 的 BFF 授權子請求遇到 503，使用者可能
-收到 502。若缺少某層紀錄，先確認該層
-的輪替時間與流量經過的路徑。紀錄欄位、Anubis 設定與存取限制見
-[安全規範](https://github.com/ThreeMonth03/depositarAI/blob/main/SECURITY.md#investigate-website-abuse)。
-
-<a id="first-native-public-entry"></a>
-
-### 測試站首次啟用公眾入口
-
-新站依 [k3s 離線準備](#k3s-offline-prep)部署，再依
-[私有 mTLS 驗證](#k3s-office-mtls-preflight)及[辦公室入口驗收](#office-entry-smoke)
-核對 TLS、搜尋及配額。
-
-<a id="native-first-hop-tls"></a>
-
-#### HTTPS 入口
-
-目前站台使用[辦公室 VM 入口](#office-edge-tls)。
-
-### 檢查入口憑證到期
-
-Run both checks. Each one reports an error when an expected file is missing.
-
-**On the office VM.** Set `EDGE_TLS_VM_DIR` to the certificate folder that the
-deployment uses. The folder must also have `office-ca.crt`, the certificate of
-the CA that signed the VM's server certificate. Replace it after a rotation.
-Never copy the CA's private key.
-
-```sh
-python3 scripts/depositarai.py edge-tls inventory-vm --vm-dir "$EDGE_TLS_VM_DIR"
-```
-
-It prints one row for each certificate, with the expiry time in UTC and the
-full days left. A bundle has one row for each certificate in it. `status` is
-`warning` when 21 days or less are left. It is `error` at 7 days or less, and
-when a file is missing or can't be read. The command exits with 1 if any row is
-an `error`.
-
-**In the cluster.** Run this on the operator host. Set `release` and
-`namespace` to the Helm release and the namespace of the site.
-
-```sh
-manifest=$(mktemp)
-helm get manifest "$release" --namespace "$namespace" > "$manifest" &&
-PYTHONPATH=src python3 -B -m depositarai.operations.deployment.k3s_preflight \
-  --release-tls "$manifest" --kubeconfig "$KUBECONFIG" --namespace "$namespace"
-rm -- "$manifest"
-```
-
-It checks every certificate that the installed release uses, including
-`vm-ca.crt`, `public-edge.pem`, `public-entry.pem` and `ca.pem`. `findings`
-lists each certificate with 30 days or less left. `status` is `blocked` at 14
-days or less, and when one of these files is missing or can't be read. Every
-[release](#k3s-release-transaction) runs the same check first. Between releases,
-Grafana warns at 30 and at 7 days about the Secrets in
-`productHealth.secretNames`.
-
-Certificates that need a private key also have a `key_status` and a `key_code`.
-The command looks at the key file's owner, mode and links. It doesn't open the
-key. The key must be in the same folder as its certificate and belong to the
-account that runs the command, with mode `0600` or stricter. It must be a
-regular file with no other hard links, and no folder in its path may be a
-symbolic link.
-
-| `key_code` | 處理方式 |
-| --- | --- |
-| `ok` | 中繼資料檢查通過。 |
-| `tls_key_missing` | 將該世代的配對私鑰還原到憑證旁，或依輪替流程準備完整的新世代。 |
-| `tls_key_unsafe_path` | 核對路徑各層及檔案類型。使用實際目錄及一般檔案存放配對私鑰。 |
-| `tls_key_wrong_owner` | 請維護者核對部署帳號，將檔案擁有者修正為該操作帳號。 |
-| `tls_key_unsafe_mode` | 確認檔案與世代正確後，用 `chmod 600` 收緊私鑰權限。 |
-| `tls_key_generation_mismatch` | 檔案有多個硬連結。從受保護的備份還原該世代專用的配對私鑰，或輪替完整世代。 |
-| `tls_key_inventory_missing`、`tls_key_inventory_invalid`、`tls_key_unreadable` | 核對現役世代的選擇紀錄及路徑，確認操作帳號可查詢該目錄與檔案的中繼資料。 |
-
-若 VM 路徑使用 `current` 選擇世代，盤點從其同層的 `generation-*` 實際目錄
-檢查憑證與私鑰。中繼資料能確認檔案位置、連結與權限，金鑰配對由正常的 TLS
-部署驗證確認。
-
-看到即將到期的警告時，安排維護時段，準備新的憑證與回退材料，依
-[辦公室入口憑證輪替](#rotate-office-edge-tls)更換。
-叢集內的 origin 憑證依 [k3s TLS 檢查](#k3s-internal-tls)盤點與輪替。
-完成後驗證 `/healthz`，並重新盤點到期時間。
-
-<a id="rotate-native-entry-tls"></a>
-
-### 輪替 native 入口憑證
-
-現役 k3s 入口管理者依[站台回復與交接](#k3s-recovery)安排維護和回退，
-並按 [私有 mTLS 驗證](#k3s-office-mtls-preflight)核對新材料。
-
-### 回退到純私有版本
-
-回復現役站台時先依[站台回復與交接](#k3s-recovery)保持入口維護，再依
-[k3s release 回退](#k3s-release-rollback)復原。
-
-<a id="verify-private-loopback"></a>
-
-### 驗證辦公室使用的私有 loopback
-
-After initial setup, cutover, or rollback, check the loopback health endpoint
-and home page from the gateway host.
-
-```sh
-(
-  set -e
-  status=$(curl --disable --fail --silent --show-error --max-time 5 --noproxy '*' \
-    --output /dev/null --write-out '%{http_code}' http://127.0.0.1:18083/healthz)
-  test "$status" = 200
-
-  python3 - <<'PYTHON'
-from contextlib import closing
-from http.client import HTTPConnection
-
-with closing(HTTPConnection("127.0.0.1", 18083, timeout=5)) as conn:
-    conn.request("GET", "/")
-    with conn.getresponse() as response:
-        if response.status != 200:
-            raise SystemExit("loopback home page request failed")
-        if b'<div id="root"></div>' not in response.read(1024**2):
-            raise SystemExit("loopback home page check failed")
-PYTHON
-)
-```
-
-需要從操作端診斷私有網站時，可用 SSH 轉送完成一次搜尋。辦公室網站透過
-[HTTPS 邊緣入口](#office-edge-tls)使用訪客身分與配額。
+看到時間，並可在目前分頁關閉公告。實際停機時仍依[公開入口維護流程](operations/alarms.md#close-or-limit-the-entry)。
 
 <a id="office-edge-tls"></a>
 
@@ -2891,18 +1746,8 @@ Anubis／APISIX 之前遭拒。Nginx 可在 TLS 層中斷連線，或先回 HTTP
 VM 的入口埠只綁私有介面並對核准的辦公室來源開放。
 正式網域、信任的憑證與網路規則由維護者安排。
 
-驗收可用短期測試 CA。設 `office_dns` 為入口設定 `public_origin` 的主機名稱，
-`origin_dns` 為另一個 DNS 名稱，`edge_certs` 為 Git 外尚未存在的私有目錄。
-
-```sh
-bash tests/support/generate-edge-tls-test-certs.sh "$edge_certs" "$office_dns" "$origin_dns"
-```
-
-主機操作帳號使用 `origin/`（伺服器憑證及私鑰、VM client CA 公憑證）。VM
-操作帳號使用 `vm/`（辦公室伺服器憑證及私鑰、VM 用戶端憑證及私鑰、origin CA
-公憑證、辦公室 CA 公憑證）。驗收客戶端信任 `probe/office-ca.crt`。透過核准的私密管道傳遞材料，
-目錄設 0700、檔案設 0600。各 CA 簽發私鑰留在簽發端，`probe/` 的其他測試
-材料也不傳給正式代理。正式輪替使用獨立 CA 及符合 SNI 的 DNS SAN。
+需要的檔案和產生方式見
+[憑證](operations/certificates.md#create-the-certificates-of-the-office-entry)。
 
 <a id="deploy-office-edge-origin"></a>
 
@@ -3030,7 +1875,7 @@ container ID、HTTPS 搜尋及配額。
 
 更換現役站台網址時保留已驗證的 VM 世代、主機 TLS Secret 與 Helm values。
 以符合新 DNS 的憑證和私有設定依[私有 mTLS 驗證](#k3s-office-mtls-preflight)
-驗收 mTLS、HTTPS、搜尋和配額。故障時依[站台回復與交接](#k3s-recovery)復原。
+驗收 mTLS、HTTPS、搜尋和配額。故障時依[站台回復與交接](operations/recovery.md)復原。
 
 <a id="office-edge-hsts"></a>
 
@@ -3342,238 +2187,3 @@ VM 憑證私鑰才能通過主機驗證。
 沿用 [VM 啟動及保存期限檢查](#office-vm-start-gate)。反向模式先核對 VM loopback
 轉送。切換或回退後依[辦公室入口驗收](#office-entry-smoke)驗證 HTTPS、搜尋與配額。
 
-<a id="rotate-office-edge-tls"></a>
-<a id="rollback-office-edge-tls"></a>
-
-#### 憑證輪替與故障回復
-
-將新憑證放在新目錄並保留原世代與 CA 信任，避免更新正在掛載的檔案。VM
-伺服器憑證可單獨重建 VM 代理。更換 VM 用戶端憑證時，先在 k3s origin
-部署同時接受新舊指紋的設定。若更換用戶端 CA，同時保留新舊 CA 公憑證。
-重建 VM 代理載入新材料，通過 mTLS 驗證後移除舊指紋與 CA。輪替 origin
-伺服器 CA 時，先在 VM 信任新舊 CA，再更新 k3s origin，驗證後移除舊 CA。
-
-每次換主機或 VM 代理，從停止舊代理起計時，最多用 60 秒讓同一 HTTPS origin 的
-`/healthz` 恢復 200。啟停命令失敗、TLS 驗證失敗或 60 秒到期仍未恢復時，立即回退。
-另外預留 60 秒恢復原世代並確認健康。超過復原時間時，停用站台轉送並依故障處理接手。
-輪替前先準備好新舊兩邊的完整設定、映像與憑證，並確認回退時舊憑證仍在有效期內。
-
-若需回退，依 [k3s release 回退](#k3s-release-rollback)復原主機來源，
-在 VM 使用上一個相容的世代目錄，並重新驗證 TLS、搜尋和來源配額。
-與換證無關的現役 release 或辦公室流量故障，依[站台回復與交接](#k3s-recovery)
-和 [release 回退](#k3s-release-rollback)復原。
-
-<a id="external-heartbeat"></a>
-
-## External monitoring
-
-Two checks on Healthchecks.io watch the site from outside the cluster:
-
-| Check | Runs on | What it reports |
-| --- | --- | --- |
-| `depositar-office-vm` | Office VM | Whether the website works through the [office HTTPS entry](#office-edge-tls): `/healthz`, the home page, and the scripts and styles on it. |
-| `depositar-k3s-refresh` | Site host | Whether the [nightly catalog refresh](#refresh-alert) did its job. |
-
-To know if the website is up, look at `depositar-office-vm`. The host doesn't
-check the website.
-
-Both machines run the same script, `scripts/operations/heartbeat.py`, from a
-systemd user timer every five minutes. A failed check is sent to the `/fail`
-address of its Ping URL. Healthchecks sends a notification when a check fails,
-when it hears nothing for too long, and when the check works again.
-
-<a id="heartbeat-verify"></a>
-
-### Read both checks
-
-Use this after a release, a rollback or a restart. Run it on both machines, as
-the account that owns the timer. On the VM, set `check` to `website`:
-
-```sh
-check=refresh
-systemctl --user start "depositarai-heartbeat@$check.service"
-journalctl --user -u "depositarai-heartbeat@$check.service" -n 5 -o cat
-```
-
-A good run prints this line, and `systemctl` exits with 0:
-
-```json
-{"check": "website", "code": "ok", "delivery": "delivered"}
-```
-
-Read `code` first. `delivered` only means that the report arrived, and a report
-of a failure arrives too. `systemctl` exits with an error if the check failed or
-if the report didn't arrive.
-
-| Result | What to do |
-| --- | --- |
-| `code` starts with `refresh_` | Follow [Nightly refresh alert](#refresh-alert). |
-| `health_failed`, `homepage_failed` or `asset_failed` | The website answered, but not with a working page. Follow [站台回復與交接](#k3s-recovery). |
-| `code` is `StalledError` | The check took longer than a minute. Look for a slow name lookup, network or website. |
-| `code` is `IncompleteRead` | A page was cut off, or it was larger than 4 MiB. |
-| `code` is `KeyError` or `AttributeError` | In the settings file, `HEARTBEAT_SITE` is missing or doesn't start with `https://`. |
-| `code` is another error name, such as `SSLCertVerificationError` | The VM couldn't read the website. Check the name lookup, the certificate, `HEARTBEAT_CA` and the VM's network. |
-| `delivery` is `rejected` | Healthchecks didn't accept the report. Check that the Ping URL still exists and that the check isn't over its rate limit. |
-| `delivery` is `FileNotFoundError`, `PermissionError` or `ValueError` | The file with the Ping URL is missing, other accounts can read it, or it holds something other than one Ping URL. |
-| `delivery` is another error name | The machine couldn't reach Healthchecks. Check its outgoing network. |
-| Healthchecks reports no signal | Check that the timer is on and that the machine is up. If both checks are silent, check the network too. |
-
-### Set it up
-
-1. In Healthchecks, create the checks `depositar-office-vm` and
-   `depositar-k3s-refresh`. Set the period to **5 minutes** and the grace time to
-   **10 minutes**, and check who gets the notifications.
-2. On both machines, log in as the account that will own the timer. Name the
-   check, create the folders, and let the timer run while nobody is logged in.
-   On the VM, set `check` to `website`:
-
-   ```sh
-   check=refresh
-   umask 077
-   mkdir -p ~/.config/depositarai ~/.config/systemd/user
-   loginctl enable-linger
-   ```
-
-3. In the same shell, write the Ping URL to its own file. Type the command, paste
-   the URL, press Enter and then Ctrl+D. The URL is a secret, because anyone who
-   has it can send false reports. Keep it out of the settings file, which systemd
-   can copy into its log.
-
-   ```sh
-   cat > ~/.config/depositarai/heartbeat-$check.url
-   ```
-
-   Both forms of Ping URL work: `https://hc-ping.com/<uuid>` and
-   `https://hc-ping.com/<ping-key>/<name>`.
-4. Write the settings file. On the host, `heartbeat-refresh.env` in the same
-   folder needs one line:
-
-   ```sh
-   HEARTBEAT_SCRIPT=/absolute/path/to/checkout/scripts/operations/heartbeat.py
-   ```
-
-   On the VM, copy `scripts/operations/heartbeat.py` from the same source version
-   to a private folder. The website check needs no other file from the checkout.
-   Then write `heartbeat-website.env`. Leave out `HEARTBEAT_CA` if the system
-   already trusts the website's certificate.
-
-   ```sh
-   HEARTBEAT_SCRIPT=/absolute/path/to/heartbeat.py
-   HEARTBEAT_SITE=<public_origin of the site, starting with https://>
-   HEARTBEAT_CA=/absolute/path/to/office-ca.crt
-   ```
-
-5. Copy `depositarai-heartbeat@.service` and `depositarai-heartbeat@.timer` from
-   `deploy/systemd` to `~/.config/systemd/user/`. Then turn on the timer:
-
-   ```sh
-   systemctl --user daemon-reload
-   systemctl --user enable --now "depositarai-heartbeat@$check.timer"
-   ```
-
-6. [Read both checks](#heartbeat-verify), and confirm in Healthchecks that both
-   signals arrived.
-
-To use another Ping URL, write the file again. The next run uses it. To update
-the script on the VM, copy the new file over the old one.
-
-To stop a check on purpose, pause it in Healthchecks first, then run
-`systemctl --user disable --now "depositarai-heartbeat@$check.timer"`.
-
-<a id="refresh-alert"></a>
-
-### Nightly refresh alert
-
-The `depositar-k3s-refresh` check in Healthchecks fails when the nightly
-catalog refresh has not done its job. The site is probably still up and serving
-the previous catalog. `depositar-office-vm` checks the website itself.
-
-Each scheduled refresh writes its result to
-`/var/lib/depositarai-refresh-status/last-run.json`. The host heartbeat reads
-that file on every run and reports to the refresh check.
-
-**Find the cause.** [Run the refresh check](#heartbeat-verify) on the host.
-`code` in its output is one of these:
-
-| Code | What it means | What to do |
-| --- | --- | --- |
-| `refresh_failed` | The last scheduled run failed, was paused for review, started outside 19:30–19:32 UTC, or found the refresh lock in use. | Read `reason` and `stage` in the log. If the timer fired at the wrong time, reinstall it. |
-| `refresh_overdue` | No scheduled run has finished in the last 26 hours. The timer is off or on the wrong schedule, or the run was killed. | Check the timer first, then look for a timeout in the log. |
-| `refresh_stale` | No refresh has succeeded in the last 50 hours. One deferred or skipped night is normal and stays quiet. This code means two in a row, or a status file with no recorded success. | Read `reason` and `stage` in the log for each night. `prepare_deadline` means the preparation ran out of time, `promotion_window_missed` means it was ready too late to switch, and `scheduler_capacity` means the node had no room for the new copy. |
-| `refresh_unavailable` | The status file is missing, unreadable or damaged. | Look for `k3s_refresh_status_write_failed` in the log. Check that the directory exists and belongs to the refresh account. |
-
-Check the file, the timer and the log as the refresh account:
-
-```sh
-cat /var/lib/depositarai-refresh-status/last-run.json
-systemctl --user list-timers --all depositarai-k3s-refresh.timer
-journalctl --user -u depositarai-k3s-refresh.service --since "3 days ago"
-```
-
-In the file, `last_success_at` is the end of the last run that worked.
-
-**Fix it.**
-
-1. If the timer is not listed, or its next run is not 19:30 UTC, reinstall it
-   with the [release finishing command](#k3s-release-transaction). That command
-   also checks the next run time.
-2. If a run left a `pending` slot, follow
-   [catalog promotion recovery](#k3s-catalog-recovery).
-3. Otherwise fix the cause shown in the log and wait for the next night. A
-   manual run does not clear the alert. It clears after the next good scheduled
-   run.
-
-Pause the check in Healthchecks before you keep the timer off overnight on
-purpose.
-
-**Set it up once.**
-
-1. An administrator creates the status directory with root access before the
-   release. `refresh_user` is the refresh account. The file holds no private
-   data, so other accounts may read it.
-
-   ```sh
-   install -d -m 0755 -o "$refresh_user" /var/lib/depositarai-refresh-status
-   ```
-
-2. The release operator deploys a release that writes the status file.
-3. The maintainer sets up the `refresh` timer, as described under
-   [external monitoring](#external-heartbeat).
-4. The check fails with `refresh_unavailable` until the first scheduled run
-   finishes. Use this to confirm that the alert reaches you, and that the
-   recovery message follows after that run.
-
-<a id="diagnose-operation-failure"></a>
-
-## 失敗時先看什麼
-
-1. Stop making changes. Keep the error output, the Git revision and the
-   `--state-root` folder.
-2. Check that the site itself is fine:
-
-   ```sh
-   cat /var/lib/depositarai-refresh-status/last-run.json
-   kubectl --namespace "$SITE_NAMESPACE" get pods
-   ```
-
-   The first command shows how the last nightly refresh ended. If it failed,
-   go to [Nightly refresh alert](#refresh-alert). In the second list, every pod
-   should be `Running` and ready, except those of finished Jobs. If one isn't,
-   go to [站台回復與交接](#k3s-recovery).
-3. Look up the `error_code` from the error output in the
-   [exit codes](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#退出碼與故障處理).
-
-If `sync` stops with `product_operation_recovery_required`, an earlier `sync`
-was interrupted. Its receipt is an `op-*.json` file in the `--state-root` folder
-with the status `started`. Don't edit or delete the receipt. Keep the folder, and
-run `sync` again with a new `--state-root`. The live site doesn't use this
-folder.
-
-容器或主機重新啟動後，依[站台回復與交接](#k3s-recovery)操作。從核准的
-kubeconfig 確認節點 Ready，核對工作負載就緒、Redis 與索引 claims 仍綁定原卷。
-依[現役身分](#k3s-serving-identity)讀回 Service selector、catalog 和具認證的
-readiness，確認辦公室搜尋正常、[兩條心跳](#heartbeat-verify)的 `code` 都是 `ok` 後才恢復排程。若有 pending，依
-[catalog promotion 復原](#k3s-catalog-recovery)處理。
-
-查詢參數時使用 `python3 scripts/depositarai.py --help` 或子命令的 `--help`。
-使用搜尋介面請看[搜尋使用說明](using-search.md)；調整程式與文件請看[開發與文件](development.md)。
