@@ -7,6 +7,7 @@ import runpy
 import subprocess
 import sys
 from email.message import Message
+from http.client import HTTPResponse
 from unittest.mock import Mock
 from urllib.error import HTTPError
 
@@ -37,6 +38,12 @@ def digest_of(data):
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
+class Answer(io.BytesIO):
+    """A complete answer has no bytes left to read."""
+
+    length = 0
+
+
 class FakeRegistry:
     """Answer the registry's HTTP requests and Docker's commands."""
 
@@ -62,21 +69,21 @@ class FakeRegistry:
             self.refuse(request, *refusal)
         if kind == "token":
             self.logins.append(request.get_header("Authorization"))
-            return io.BytesIO(b'{"token": "pull-token"}')
+            return Answer(b'{"token": "pull-token"}')
         assert request.get_header("Authorization") == "Bearer pull-token"
         name = "ghcr.io/" + path.split("/", 1)[1].split(f"/{kind}/")[0]
         reference = path.rsplit("/", 1)[1]
         if kind == "blobs":
             if reference not in self.blobs:
                 self.refuse(request, 404, [("BLOB_UNKNOWN", "blob unknown")])
-            return io.BytesIO(self.blobs[reference])
+            return Answer(self.blobs[reference])
         assert request.get_header("Accept").count("application/vnd.") == 4
         if f"{name}:{reference}" not in self.tags:
             self.refuse(request, *self.missing)
         if self.late_answers:
             self.late_answers -= 1
             self.refuse(request, *self.missing)
-        return io.BytesIO(self.tags[f"{name}:{reference}"])
+        return Answer(self.tags[f"{name}:{reference}"])
 
     def refuse(self, request, status, rows):
         body = rows if isinstance(rows, bytes) else error_body(rows)
@@ -322,6 +329,24 @@ def test_a_registry_that_does_not_answer_gets_one_line(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["image_registry.py"])
     with pytest.raises(SystemExit, match="published images: timed out"):
         runpy.run_path(image_registry.__file__, run_name="__main__")
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        b"200 OK\r\nContent-Length: 9\r\n\r\n{}",
+        b"200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\n{}",
+    ],
+    ids=["with a length", "in chunks"],
+)
+def test_a_truncated_answer_is_a_lost_connection(monkeypatch, answer):
+    stream = io.BytesIO(b"HTTP/1.1 " + answer)
+    response = HTTPResponse(Mock(makefile=lambda _mode: stream))
+    response.begin()
+    opened = Mock(return_value=response)
+    monkeypatch.setattr(image_registry, "urlopen", opened)
+    with pytest.raises(OSError, match="broken answer: IncompleteRead"):
+        image_registry.fetch("token")
 
 
 def test_an_existing_tag_is_not_written_again(fake):
