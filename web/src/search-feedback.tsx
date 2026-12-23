@@ -64,14 +64,22 @@ export function AnswerFeedback() {
   const feedback = useContext(FeedbackContext);
   if (!feedback) return null;
   const state = feedback.states.answer;
+  const status =
+    state?.status === "saved"
+      ? messages.feedbackThanks
+      : state?.status === "failed"
+        ? messages.feedbackRetry
+        : "";
 
   return (
     <div
       className="answer-feedback"
       role="group"
-      aria-label={messages.feedbackGroup}
+      aria-label={messages.feedbackQuestion}
     >
-      <span>{messages.feedbackQuestion}</span>
+      {/* The answer takes the place of the question, so the row stays. */}
+      <span role="status">{status}</span>
+      {!status && <span>{messages.feedbackQuestion}</span>}
       {(["helpful", "not_helpful"] as const).map((action) => (
         <button
           key={action}
@@ -87,13 +95,6 @@ export function AnswerFeedback() {
             : messages.feedbackNotHelpful}
         </button>
       ))}
-      <span role="status">
-        {state?.status === "saved"
-          ? messages.feedbackThanks
-          : state?.status === "failed"
-            ? messages.feedbackRetry
-            : ""}
-      </span>
     </div>
   );
 }

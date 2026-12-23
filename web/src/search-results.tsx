@@ -766,39 +766,21 @@ function OverviewPanel({
 }) {
   const m = useMessages();
   const bodyId = useId();
-  const preview = useRef<HTMLDivElement>(null);
-  const content = useRef<HTMLDivElement>(null);
-  const clip = useRef<HTMLDivElement>(null);
+  const summary = useRef<HTMLParagraphElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
   const ready = overview.state === "ready";
 
   useEffect(() => {
     if (!ready || expanded) return undefined;
-    const frame = preview.current!;
-    const body = content.current!;
-    const text = clip.current!;
+    const shown = summary.current!;
     const observer = new ResizeObserver(() => {
-      setOverflowing(
-        frame.scrollHeight > frame.clientHeight ||
-          text.scrollHeight > text.clientHeight,
-      );
+      setOverflowing(shown.scrollHeight > shown.clientHeight);
     });
-    observer.observe(frame);
-    observer.observe(body);
-    observer.observe(text);
-    observer.observe(text.firstElementChild!);
+    observer.observe(shown);
     return () => observer.disconnect();
   }, [expanded, ready]);
-  const clamped = ready && overflowing && !expanded;
 
-  const missingCoverage =
-    overview.state === "ready" &&
-    overview.sentences.some(({ sources }) =>
-      sources.some(
-        (rank) => cards[rank - 1]?.temporal_coverage.status === "absent",
-      ),
-    );
   return (
     <section className="overview" aria-label={m.overview}>
       <div className="overview-header">
@@ -824,93 +806,86 @@ function OverviewPanel({
             ? localize(overview.message, m)
             : ""}
       </p>
-      <div
-        id={bodyId}
-        ref={preview}
-        className="overview-preview"
-        data-expanded={expanded}
-        data-clamped={clamped}
-        role="group"
-        aria-label={m.overview}
-        tabIndex={clamped ? 0 : undefined}
-      >
-        <div className="overview-content" ref={content}>
-          {overview.state === "loading" && (
-            <p className="overview-status">{m.overviewLoading}</p>
-          )}
-          {overview.state === "ready" && (
-            <>
-              <div className="overview-clip" ref={clip}>
-                <p className="overview-text">
-                  {overview.sentences.map((sentence, index) => {
-                    const text = sentence.text.trimEnd();
-                    const ending = /\S\p{M}*\p{P}*$/u.exec(text)?.[0] ?? text;
-                    return (
-                      <Fragment key={index}>
-                        {text.slice(0, text.length - ending.length)}
-                        <span className="overview-citation-tail">
-                          {ending}
-                          <span className="overview-citations">
-                            {sentence.sources.map((rank) => (
-                              <a
-                                className="overview-cite"
-                                key={rank}
-                                href={`#${cardAnchor(anchor, rank)}`}
-                                aria-label={m.overviewSource(
-                                  rank,
-                                  cards[rank - 1]?.title ?? "",
-                                )}
-                                onClick={() => {
-                                  const target = document.getElementById(
-                                    cardAnchor(anchor, rank),
-                                  );
-                                  for (
-                                    let parent = target?.parentElement;
-                                    parent;
-                                    parent = parent.parentElement
-                                  ) {
-                                    if (parent instanceof HTMLDetailsElement)
-                                      parent.open = true;
-                                  }
-                                }}
-                              >
-                                {rank}
-                              </a>
-                            ))}
-                          </span>
-                        </span>{" "}
-                      </Fragment>
-                    );
-                  })}
-                </p>
-              </div>
-              {showNote && (
-                <p className="overview-note">
-                  {m.overviewNote}
-                  {missingCoverage && m.overviewCoverageNote}
-                </p>
-              )}
-              <AnswerFeedback />
-            </>
-          )}
-          {overview.state === "failed" && (
-            <p className="overview-status">
-              {localize(overview.message, m)}
-              {overview.retry && onRetry && (
-                <>
-                  {" "}
-                  <button
-                    className="overview-retry"
-                    type="button"
-                    onClick={onRetry}
-                  >
-                    {m.overviewRetry}
-                  </button>
-                </>
-              )}
+      <div id={bodyId} className="overview-preview" data-expanded={expanded}>
+        {overview.state === "loading" && (
+          <p className="overview-status">{m.overviewLoading}</p>
+        )}
+        {overview.state === "ready" && (
+          <>
+            <p
+              className="overview-text"
+              ref={summary}
+              onFocus={({ target }) => {
+                // A source link after the last shown line opens the summary.
+                const end = summary.current!.getBoundingClientRect().bottom;
+                if (target.getBoundingClientRect().top >= end)
+                  setExpanded(true);
+              }}
+            >
+              {overview.sentences.map((sentence, index) => {
+                const text = sentence.text.trimEnd();
+                const ending = /\S\p{M}*\p{P}*$/u.exec(text)?.[0] ?? text;
+                return (
+                  <Fragment key={index}>
+                    {text.slice(0, text.length - ending.length)}
+                    <span className="overview-citation-tail">
+                      {ending}
+                      <span className="overview-citations">
+                        {sentence.sources.map((rank) => (
+                          <a
+                            className="overview-cite"
+                            key={rank}
+                            href={`#${cardAnchor(anchor, rank)}`}
+                            aria-label={m.overviewSource(
+                              rank,
+                              cards[rank - 1]?.title ?? "",
+                            )}
+                            onClick={() => {
+                              const target = document.getElementById(
+                                cardAnchor(anchor, rank),
+                              );
+                              for (
+                                let parent = target?.parentElement;
+                                parent;
+                                parent = parent.parentElement
+                              ) {
+                                if (parent instanceof HTMLDetailsElement)
+                                  parent.open = true;
+                              }
+                            }}
+                          >
+                            {rank}
+                          </a>
+                        ))}
+                      </span>
+                    </span>{" "}
+                  </Fragment>
+                );
+              })}
             </p>
-          )}
-        </div>
+            <div className="overview-footer">
+              {showNote && <p className="overview-note">{m.overviewNote}</p>}
+              <AnswerFeedback />
+            </div>
+          </>
+        )}
+        {overview.state === "failed" && (
+          <p className="overview-status">
+            {localize(overview.message, m)}
+            {overview.retry && onRetry && (
+              <>
+                {" "}
+                <button
+                  className="overview-retry"
+                  type="button"
+                  onClick={onRetry}
+                >
+                  {m.overviewRetry}
+                </button>
+              </>
+            )}
+          </p>
+        )}
       </div>
     </section>
   );

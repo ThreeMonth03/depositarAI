@@ -51,7 +51,9 @@ for (const [size, viewport] of Object.entries({
     const answer = page.locator(".message.assistant").last();
     const card = answer.locator(".result-card").first();
     const overview = answer.getByRole("region", { name: "AI 摘要" });
-    const feedback = overview.getByRole("group", { name: "回答回饋" });
+    const feedback = overview.getByRole("group", {
+      name: "這次結果有幫助嗎？",
+    });
     const metadata = card.locator(".format-tags");
     const irrelevant = card.getByRole("button", {
       name: "回報不相關",
@@ -163,5 +165,5 @@ test("places answer feedback after the results when there is no overview", async
   await expect(results.getByRole("region", { name: "AI 摘要" })).toHaveCount(0);
   await expect(
     results.locator(".more-results .answer-feedback"),
-  ).toHaveAttribute("aria-label", "回答回饋");
+  ).toHaveAttribute("aria-label", "這次結果有幫助嗎？");
 });

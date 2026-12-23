@@ -207,11 +207,11 @@ for (const [device, viewport] of Object.entries(viewports)) {
         );
         await capture("weaker-matches");
         const feedback = latest(page).getByRole("group", {
-          name: "Answer feedback",
+          name: "Were these results helpful?",
         });
         await capture("feedback");
         await feedback
-          .getByRole("button", { name: "Helpful", exact: true })
+          .getByRole("button", { name: "Yes", exact: true })
           .press("Enter");
         await expect(feedback.getByRole("status")).toHaveText(
           "Thank you for your feedback",
