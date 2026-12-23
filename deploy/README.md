@@ -57,8 +57,22 @@ the full Trivy JSON and sends results to GitHub Code Scanning as SARIF.
 Findings rated HIGH or CRITICAL block CI when a fix is available. The
 [exception list](../scripts/ci/images/container-allowlist.json) identifies the
 image, package type, installed version, and advisory ID. Each group shares
-a rationale and expires at the end of its listed UTC date. After upgrading,
-remove resolved exceptions and verify the new pinned digest.
+a rationale and expires at the end of its listed UTC date, at most 30 days
+after its review. After upgrading, remove resolved exceptions and verify the
+new pinned digest.
+
+Before you renew a group, look up the newest release of the image and its
+other builds. The Ubuntu, Debian or distroless build of the same version often
+has fewer findings. Write in the reason which version you looked at.
+
+A finding in a program or a library needs `files`, the paths that the scan
+prints. The exception then covers only these files. System packages have none.
+
+All groups of a list name the same open Issue, which
+[exception-registry.toml](../scripts/ci/source/exception-registry.toml) also gives for
+the list. If you close it, name another Issue in both files. Every Monday, the
+exception review reports lists whose Issue is closed and groups that end
+within 14 days.
 
 ## Public website metadata
 

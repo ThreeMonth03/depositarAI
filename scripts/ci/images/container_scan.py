@@ -5,23 +5,29 @@ import hashlib
 import json
 from collections import Counter, defaultdict
 from datetime import UTC, date, datetime
+from itertools import product
 from pathlib import Path
+
+from depositarai.serialization import strict_json
 
 ALLOWLIST = Path("scripts/ci/images/container-allowlist.json")
 GATE_SEVERITIES = {"HIGH", "CRITICAL"}
 
 
 def exception_keys(group):
+    """Yield the same keys as finding_key. A system package has no file."""
     for row in group["packages"]:
-        for advisory in row["advisories"]:
-            for image in group["images"]:
-                yield image, row["type"], row["name"], row["version"], advisory
+        package = row["type"], row["name"], row["version"]
+        for image, advisory, file in product(
+            group["images"], row["advisories"], row.get("files", ("",))
+        ):
+            yield image, *package, advisory, file
 
 
 def exceptions(path):
-    """Read the reviewed image, package version and advisory exceptions."""
+    """Read the reviewed image, package, advisory and file exceptions."""
     entries = {}
-    for group in json.loads(path.read_text()):
+    for group in strict_json(path.read_bytes()):
         expiry = date.fromisoformat(group["expires"])
         if (
             expiry.isoformat() != group["expires"]
@@ -29,7 +35,10 @@ def exceptions(path):
         ):
             raise ValueError("An allowlist group needs an ISO date and reason")
         for key in exception_keys(group):
-            if not all(isinstance(part, str) and part.strip() for part in key):
+            *parts, file = key
+            if not isinstance(file, str) or not all(
+                isinstance(part, str) and part.strip() for part in parts
+            ):
                 raise ValueError("Allowlist entries need an exact finding key")
             if key in entries:
                 raise ValueError(f"Duplicate allowlist entry: {key}")
@@ -47,12 +56,15 @@ def image_results(report):
 
 
 def finding_key(image, result, finding):
+    """Name a finding, with the program or library file that contains it."""
+    file = finding.get("PkgPath") or result["Target"]
     return (
         image,
         result["Type"],
         finding["PkgName"],
         finding["InstalledVersion"],
         finding["VulnerabilityID"],
+        "" if result["Class"] == "os-pkgs" else file,
     )
 
 
@@ -116,13 +128,13 @@ def gate(image, path, today):
     stale = {key for key in allowlist if key[0] == image} - fixable
     if stale:
         print(f"- Stale container exception keys: {len(stale)}")
-        for _, kind, package, version, advisory in sorted(stale):
+        for _, kind, package, version, advisory, file in sorted(stale):
             print(
                 f"  - Remove the unused `{advisory}` exception "
-                f"for `{kind} {package} {version}`."
+                f"for `{kind} {package} {version}` {file}".rstrip()
             )
-    for _, kind, package, version, advisory in sorted(blocked):
-        print(f"  - `{advisory}` · `{package} {version}` ({kind})")
+    for _, kind, package, version, advisory, file in sorted(blocked):
+        print(f"  - `{advisory}` · `{package} {version}` ({kind}) {file}")
     return int(bool(blocked or stale))
 
 

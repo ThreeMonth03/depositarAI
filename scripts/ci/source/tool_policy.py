@@ -174,8 +174,10 @@ def observability_errors(source, pins):
     images = yaml.safe_load(source)["images"]
     for component, tool in OBSERVABILITY_VALIDATORS.items():
         image = images.get(component, "").split("@", 1)[0]
-        tag = image.rsplit("/", 1)[-1].partition(":")[2].removeprefix("v")
-        if tag != pins[f"{component}_version"]:
+        tag = image.rsplit("/", 1)[-1].partition(":")[2]
+        # The distroless build has the same program.
+        version = tag.removeprefix("v").removesuffix("-distroless")
+        if version != pins[f"{component}_version"]:
             yield (
                 f"{tool} version must match the chart's {component} image tag"
             )

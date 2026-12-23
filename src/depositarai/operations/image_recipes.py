@@ -16,8 +16,8 @@ from depositarai.operations import dockerfile
 PLATFORM = "linux/amd64"
 RECIPE_PATH = "src/depositarai/operations/image_recipes.py"
 APISIX_IMAGE = (
-    "apache/apisix:3.21.0-debian@sha256:"
-    "1741a8e1186e5c39ea10e6b4fb3e682534d1705efb8328195de5b41ad0657380"
+    "apache/apisix:3.21.0-ubuntu@sha256:"
+    "398ded33cde36b60ca7f5dd58e8d8132b41afffaf7ac4bb72db8491fc316fe55"
 )
 ANUBIS_IMAGE = (
     "ghcr.io/techarohq/anubis:v1.29.0@sha256:"

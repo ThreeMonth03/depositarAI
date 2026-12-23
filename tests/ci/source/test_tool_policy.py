@@ -123,6 +123,14 @@ class ToolPolicyTests(unittest.TestCase):
   prometheus: example.test/prometheus:v99.8.7
 """
         self.assertFalse(list(tool_policy.observability_errors(chart, pins)))
+        distroless = chart.replace("v99.8.7@", "v99.8.7-distroless@")
+        self.assertFalse(
+            list(tool_policy.observability_errors(distroless, pins))
+        )
+        candidate = chart.replace("v99.8.7@", "v99.8.7-rc.1@")
+        self.assertTrue(
+            list(tool_policy.observability_errors(candidate, pins))
+        )
         for component, tool in tool_policy.OBSERVABILITY_VALIDATORS.items():
             with self.subTest(component=component):
                 wrong = {**pins, f"{component}_version": "99.8.8"}

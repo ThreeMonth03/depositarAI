@@ -1,9 +1,12 @@
 """Fixtures for pip-audit coverage and temporary risk acceptance."""
 
+import json
+import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import date
 from io import StringIO
+from pathlib import Path
 
 from scripts.ci.source import python_audit
 
@@ -95,3 +98,29 @@ class AcceptanceTests(unittest.TestCase):
             with self.subTest(version=version):
                 with self.assertRaisesRegex(ValueError, "stale acceptance"):
                     python_audit.active_acceptances([row], FINDINGS, TODAY)
+
+    def test_program_refuses_a_repeated_key_in_the_list(self):
+        audited = {"name": "demo", "version": "1.0", "vulns": []}
+        with tempfile.TemporaryDirectory() as tmp:
+            lock, report, accepted = (
+                Path(tmp, name) for name in ("lock", "report", "accepted")
+            )
+            lock.write_text(
+                '[[package]]\nname = "demo"\nversion = "1.0"\n'
+                'source = { registry = "https://pypi.org/simple" }\n'
+            )
+            report.write_text(json.dumps({"dependencies": [audited]}))
+            for text, code, message in (
+                ("[]", 0, "Audited 1 pins."),
+                ('[{"issue": 1, "issue": 2}]', 1, "duplicate JSON key"),
+            ):
+                accepted.write_text(text)
+                output = StringIO()
+                with (
+                    self.subTest(text=text),
+                    redirect_stdout(output),
+                    redirect_stderr(output),
+                ):
+                    result = python_audit.main(lock, report, accepted)
+                    self.assertEqual(result, code)
+                    self.assertIn(message, output.getvalue())

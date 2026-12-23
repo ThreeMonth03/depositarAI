@@ -35,7 +35,7 @@ APISIX 採檔案設定的 standalone 模式，無需 etcd，停用 Admin API 與
 採用版本與映像 digest 固定在
 [profile.py](../../src/depositarai/operations/deployment/public_entry/profile.py)。
 
-Redis 使用固定的 8.4.2 映像，選用其 AGPLv3 開源授權；Redis 8 同時提供其他授權
+Redis 使用固定的 8.2 映像，選用其 AGPLv3 開源授權；Redis 8 同時提供其他授權
 選項，不能把每個 Redis 版本都當作同一授權。
 參考 [Redis 授權說明](https://redis.io/legal/licenses/)。
 
@@ -331,8 +331,8 @@ cookie 的名稱、屬性與 24 小時期限，以及狀態查詢、建立 sessi
 重送竄改、逾期或從另一來源位址送來的通行證，必須回 `403 challenge_required`，且不能發出訪客 cookie。
 逾期案例只縮短測試容器的通行期限，直接重送原先有效的通行證。
 
-本機可先拉取 `APISIX_IMAGE`、`REDIS_BASE`、`NGINX_BASE`、`ANUBIS_IMAGE` 和測試模組的
-`PROBE_IMAGE` 所指定的映像，再以一般使用者執行同一模組：
+本機可先拉取 `APISIX_IMAGE`、`REDIS_BASE`、`NGINX_BASE`、`ANUBIS_IMAGE`、測試模組的
+`PROBE_IMAGE` 和 `deploy/edge-tls/vm.compose.json` 所指定的映像，再以一般使用者執行同一模組：
 
 ```sh
 python3 -B -m pytest tests/integration/public_entry/test_anubis_identity.py -m docker

@@ -2,7 +2,7 @@
   "name": "depositar-office-edge",
   "services": {
     "edge": {
-      "image": "nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5",
+      "image": "nginx:1.30.9@sha256:3365b0811db5367912f2591c660ec6b4ec3795f3a9e02f675104d1bd25bbb652",
       "entrypoint": ["/usr/sbin/nginx"],
       "command": ["-c", "/run/edge-tls/nginx.conf", "-g", "daemon off;"],
       "user": "${EDGE_TLS_UID:?}:${EDGE_TLS_GID:?}",

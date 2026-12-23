@@ -153,7 +153,8 @@ reason = "Maintain the extractor JDK on LTS releases with a reviewed manual upgr
 "docker/node" = "scripts/ci/install/tools.env owns the Node version; move it and every Dockerfile copy together."
 "docker/astral-sh/uv" = "scripts/ci/install/tools.env owns the uv version; move it and every Dockerfile copy together."
 "docker/ubuntu" = "scripts/ci/install/tools.env installs Docker packages built for this Ubuntu release; move them together."
-"docker/nginx" = "The office edge Compose file repeats the nginx base; move both references together."
+"docker/redis" = "Stay on 8.2, which Redis supports until 2030-09-01. Review by that date (#1019). Versions from 8.6 write a file format that 8.2 can't read, so after an upgrade there is no way back with the sessions and quotas. This data lives for one day at most. A planned upgrade may therefore start with an empty volume. Then going back is possible too, at the cost of the open sessions."
+"docker/nginx" = "The office VM runs the Debian build of the same nginx version; move both references together."
 
 [[source]]
 name = "dependabot-description"

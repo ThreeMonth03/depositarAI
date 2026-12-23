@@ -12,6 +12,12 @@ OLD_ANUBIS_IMAGE = (
 )
 
 
+def office_vm_service():
+    """Read the listener and the pinned Nginx image of the office VM."""
+    compose = repository_root() / "deploy/edge-tls/vm.compose.json"
+    return json.loads(compose.read_bytes())["services"]["edge"]
+
+
 WEB_COMMAND = next(
     json.loads(line.removeprefix("CMD "))
     for line in (repository_root() / "deploy/docker/web/Dockerfile")
