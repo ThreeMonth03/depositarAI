@@ -102,7 +102,7 @@ AI 輪次、scope 與 answer 模型槽的設定和調整順序見[AI 搜尋併�
 | `WAIT_SECONDS` | `src/depositarai/api/shared/readiness.py` | 加上 25 秒 backend 期限須小於 readiness 請求的 30 秒。 |
 | `UPSTREAM_TURNS` | `src/depositarai/website_backend/app.py` | 預設為 API 可接受數量的兩倍；與 readiness、摘要合計須低於 API 的 16 個連線。 |
 | `OVERVIEW_WAITING`、`OVERVIEW_WAIT_SECONDS` | `src/depositarai/website_backend/app.py` | 摘要隊伍的位置與等待上限；等待加 35 秒摘要期限須小於代理的 130 秒。 |
-| `BUSY_RETRY_*` | `web/src/api.ts` | 搜尋與 AI 摘要在所有模式自動重試的次數、單次等待與總時間。 |
+| `BUSY_RETRY_*` | `web/src/api/turn.ts` | 搜尋與 AI 摘要在所有模式自動重試的次數、單次等待與總時間。 |
 
 增加 API worker 不會擴大同一條隊伍，而是另開一條互不知道的隊伍，並可能讓 GPU 同時處理
 多輪搜尋。請維持單 worker，使用產品設定調整容量。

@@ -160,7 +160,7 @@ manifest. Use the matching release record to look up the catalog snapshot and
 the API and BFF source revisions. Releases with the same key and catalog share
 a data version, so use timestamps and deployment records to tell them apart.
 After key rotation, match an older data version using the key in use at the
-time.
+time. Run this with `PYTHONPATH=src python3` in a checkout:
 
 ```python
 from pathlib import Path

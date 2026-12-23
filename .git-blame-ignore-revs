@@ -1,2 +1,4 @@
 # Apply Ruff and ESLint formatting (#930)
 f627e98e6249244a0dd4e53dffb6c1532c388979
+# Rename the package to src/depositarai and group the CI programs (#1229)
+36fdadc1281ea339361d1e6c0c348d92355df628

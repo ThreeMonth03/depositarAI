@@ -33,14 +33,6 @@ def git(*args):
     )
 
 
-def path_at(commit, path):
-    """Find a package file in a commit before or after the rename."""
-    # Delete this in the first pull request after the rename.
-    if git("ls-tree", "--name-only", commit, "--", path):
-        return path
-    return path.replace("src/depositarai/", "search/")
-
-
 def recipe_groups(raw):
     groups = {
         node.targets[0].id: ast.literal_eval(node.value)
@@ -65,7 +57,7 @@ def recipe_paths(raw):
 def changed_recipe_paths(base, head):
     if not SHA.fullmatch(base) or not SHA.fullmatch(head):
         raise ValueError("invalid CI commit")
-    paths = recipe_paths(git("show", f"{base}:{path_at(base, RECIPE)}"))
+    paths = recipe_paths(git("show", f"{base}:{RECIPE}"))
     paths.update(recipe_paths(git("show", f"{head}:{RECIPE}")))
     diff = git(
         "diff",
@@ -106,8 +98,7 @@ def version_record(raw):
 
 
 def _committed_record(commit):
-    path = path_at(commit, IDENTITY)
-    return version_record(git("show", f"{commit}:{path}"))
+    return version_record(git("show", f"{commit}:{IDENTITY}"))
 
 
 def _opensearch_image_inputs(commit):

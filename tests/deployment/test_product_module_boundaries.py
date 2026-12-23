@@ -134,6 +134,10 @@ K3S_DEFERRED_IMPORTS = {
 }
 
 
+# The folder that contains each top-level package of this repository.
+IMPORT_ROOTS = {"depositarai": "src", "scripts": ""}
+
+
 def in_namespace(name, namespace):
     return name == namespace or name.startswith(namespace + ".")
 
@@ -168,11 +172,11 @@ def checkout_imports(source):
     modules = set()
     for dependency in source_dependencies(ROOT / source):
         parts = dependency.split(".")
-        if parts[0] not in {"src", "scripts"}:
+        if parts[0] not in IMPORT_ROOTS:
             continue
         for count in range(1, len(parts) + 1):
             prefix = parts[:count]
-            relative = Path(*prefix)
+            relative = Path(IMPORT_ROOTS[parts[0]], *prefix)
             name = ".".join(prefix)
             package = relative / "__init__.py"
             module = relative.with_suffix(".py")
@@ -478,6 +482,25 @@ class ProductModuleBoundaryTests(unittest.TestCase):
 
 
 class K3sEntryPointBoundaryTests(unittest.TestCase):
+    def test_the_walk_finds_indirect_imports(self):
+        # The other tests here pass when the walk follows nothing.
+        for source, module in (
+            (
+                "src/depositarai/operations/deployment/k3s_assets.py",
+                "depositarai.serialization",
+            ),
+            (
+                "src/depositarai/operations/deployment/k3s_refresh.py",
+                "depositarai.catalog.build.codec",
+            ),
+            (
+                "scripts/ci/web/web_images.py",
+                "depositarai.operations.shared.paths",
+            ),
+        ):
+            with self.subTest(source=source):
+                self.assertTrue(compose_import_chains((source,), (module,)))
+
     def test_asset_renderer_excludes_compose_imports(self):
         sources = ("src/depositarai/operations/deployment/k3s_assets.py",)
         self.assertEqual(

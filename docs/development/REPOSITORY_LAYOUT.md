@@ -17,7 +17,7 @@ depositarAI/
 │   └── env/                   產品、入口及前端設定範本
 ├── web/
 │   ├── src/                   React 畫面、呈現元件及 HTTP client
-│   │   └── src/depositarai/            瀏覽器搜尋 session 與存取狀態
+│   │   └── search/            瀏覽器搜尋 session 與存取狀態
 │   └── tests/                 Browser 行為與 HTTP 互動測試
 ├── src/depositarai/
 │   ├── http_server/           Django／DRF 共用設定、ASGI 與 HTTP 支援
@@ -38,26 +38,18 @@ depositarAI/
 │   ├── private_files.py       檔案是否私有、讀取期間有沒有改變
 │   ├── secrets.py             私有 service-key 檔案驗證與讀取
 │   ├── reranker/              獨立重排服務
-│   ├── operations/
-│   │   ├── cli.py             產品命令參數、dispatch 與安全診斷
-│   │   ├── catalog/           索引、匯入、投影與向量
-│   │   ├── deployment/        映像、模型、release、gateway、入口與打包
-│   │   │   ├── images/        映像建置、產品 staging 與完成證據
-│   │   │   ├── candidate/     共用模型的 CPU 候選與獨立 catalog 權限
-│   │   │   │   └── batch/    有界多輪查詢、私有擷取與 session probes
-│   │   │   ├── frontend/      開發前端政策、trace 掛載與健康檢查
-│   │   │   ├── gateway/       路由準備、啟用及 probes
-│   │   │   ├── release/       CPU release 協調、runtime 與 probe
-│   │   │   └── public_entry/  訪客驗證、配額與入口生命週期
-│   │   ├── metadata_sync/     公開來源、同步、快取與收據
-│   │   └── shared/            私有 IO、有界 process 與 source identity
-│   └── tests/                 搜尋、API、BFF 及 planning 測試
+│   └── operations/
+│       ├── cli.py             產品命令參數、dispatch 與安全診斷
+│       ├── catalog/           索引、匯入、投影與向量
+│       ├── deployment/        映像、模型、release、gateway、入口與打包
+│       │   └── public_entry/  訪客驗證、配額與入口生命週期
+│       ├── metadata_sync/     公開來源、同步、快取與收據
+│       └── shared/            私有 IO、有界 process 與 source identity
 ├── scripts/                   產品 CLI、CI 程式、主機工具及資料建置工具
 │   ├── ci/                    可獨立執行的 CI helpers
 │   ├── data/                  產生地圖、地名與社群圖片的工具
 │   └── operations/            發行與主機上的排程工具
-├── tests/
-│   ├── unit/                  quality、operations、catalog、deployment 政策與失敗案例
+├── tests/                     測試；資料夾對應被測的套件或程式
 │   └── integration/           以隔離容器執行的真實 OSS 案例
 ├── .github/workflows/         CI、文件建置與原始碼打包
 └── docs/
@@ -66,7 +58,7 @@ depositarAI/
     └── REFERENCE.md           技術參考導覽
 ```
 
-各 domain 的短導覽見 [search](../../src/depositarai/README.md)、[API](../../src/depositarai/api/README.md)、
+各 domain 的短導覽見 [depositarai](../../src/depositarai/README.md)、[API](../../src/depositarai/api/README.md)、
 [catalog](../../src/depositarai/catalog/README.md)及 [operations](../../src/depositarai/operations/README.md)。
 產品 CLI、辦公室 HTTPS 與開發前端的入口見[部署資產](../../deploy/README.md)。各服務的
 映像配方、設定與維護入口見[部署元件對照表](../../deploy/README.md#deployment-components)。
@@ -77,7 +69,7 @@ depositarAI/
 |---|---|
 | 畫面與呈現元件 | `web/src/`；browser tests 放 `web/tests/` |
 | 瀏覽器搜尋 session、訊息與存取狀態 | `web/src/search/session.ts`；不依賴呈現套件 |
-| 瀏覽器 HTTP 型別、傳輸與錯誤分類 | `web/src/api.ts` |
+| 瀏覽器 HTTP 型別、傳輸與錯誤分類 | `web/src/api/http.ts`、`web/src/api/errors.ts` |
 | BFF session、caller identity 與私有 upstream client | `src/depositarai/website_backend/` |
 | 自願測試紀錄契約、私有保存與離線維護 | `src/depositarai/trace/`；BFF 接點留在 `src/depositarai/website_backend/` |
 | Django／DRF 設定、HTTP 生命週期與共用 view 支援 | `src/depositarai/http_server/`；不匯入搜尋或維運 domain |

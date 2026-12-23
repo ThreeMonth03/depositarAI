@@ -114,9 +114,7 @@ def is_source(path: Path) -> bool:
     if path.is_relative_to("deploy"):
         return path.suffix in SHELL_SUFFIXES
     return path.suffix in SOURCE_SUFFIXES and (
-        # Before the rename, the package was in search/.
-        # Delete this in the first pull request after the rename.
-        path.parts[0] in (*SOURCE_CODE_ROOTS, "search")
+        path.parts[0] in SOURCE_CODE_ROOTS
         or path.is_relative_to(WEB_SOURCE_ROOT)
     )
 

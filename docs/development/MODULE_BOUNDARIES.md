@@ -10,7 +10,7 @@
 |---|---|
 | 瀏覽器存取確認、搜尋 session、訊息與錯誤恢復 | `web/src/search/session.ts` 的 `useSearchSession` |
 | 搜尋畫面與對話訊息呈現 | `web/src/main.tsx`；結果與進度由各自元件呈現 |
-| 瀏覽器 HTTP 型別、傳輸與錯誤分類 | `web/src/api.ts` |
+| 瀏覽器 HTTP 型別、傳輸與錯誤分類 | `web/src/api/http.ts`、`web/src/api/errors.ts` |
 | 產品 CLI 參數、dispatch、診斷與退出碼 | `depositarai.operations.cli`；執行入口為 `scripts/depositarai.py` |
 | 對話與條件狀態 | `depositarai.api.conversation` |
 | 條件檢索、篩選與排序 | `depositarai.api.retrieval` |
