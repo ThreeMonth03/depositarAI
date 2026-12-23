@@ -1,5 +1,7 @@
 # Reading the code
 
+[中文版](reading-the-code.zh-TW.md)
+
 This guide is for developers who know Python and FastAPI but have not used
 Django, Django REST Framework (DRF) or ADRF. It maps familiar FastAPI ideas
 onto this codebase. It then walks from the smallest endpoint to a full search
@@ -369,8 +371,6 @@ The overview takes a shorter path: `OverviewView` in the BFF, then
 `OverviewEngine.overview` in the API. The model call and the sentences live
 in [`src/depositarai/api/conversation/overview/`](https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/api/conversation/overview).
 
-## Trace a request with a test
-
 ## Add an endpoint
 
 A new public endpoint, such as `/api/example`, needs a change in each of these
@@ -412,6 +412,8 @@ If it also needs the Conversation API, add the view and `path(...)` in
 `ROUTE_CLASSES` in
 [`middleware.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/middleware.py), and the call in
 [`upstream.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/upstream.py).
+
+## Trace a request with a test
 
 The tests build the real ASGI apps in-process and replace only the slow or
 external parts. `PublicReplyTests.setUp` in `tests/website_backend/test_website.py`

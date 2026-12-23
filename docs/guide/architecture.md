@@ -1,5 +1,7 @@
 # Architecture
 
+[中文版](architecture.zh-TW.md)
+
 depositar AI helps people find public datasets in the
 [depositar](https://data.depositar.io) catalog. A visitor describes the data
 they need in their own words. The site turns that description into search
@@ -154,8 +156,6 @@ describes both requests field by field.
 | Models | The scope model, the answer model, the reranker and the query embedding model. Each runs in its own container. |
 | OpenSearch | Holds the catalog index for keyword and vector search. |
 
-### Who holds which credentials
-
 ### Why a website server between the page and the API
 
 The page could call the Conversation API directly, but then every browser would
@@ -163,6 +163,8 @@ need its key, and anyone could read the key there. The website server keeps the
 key. It also remembers the search of each visitor, so the page can't send
 invented conditions, and it decides which fields of a reply may leave the site.
 The API in turn doesn't need to know anything about browsers.
+
+### Who holds which credentials
 
 | Holder | Credentials | Used to |
 | --- | --- | --- |
