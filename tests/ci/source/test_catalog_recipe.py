@@ -32,14 +32,13 @@ from depositarai.catalog.policy import (
 )
 from depositarai.operations.catalog import backend, chunks, reuse
 from depositarai.operations.shared.paths import repository_root
-from scripts.ci.source import catalog_summary
-from scripts.ci.source.catalog_recipe_output import build_sample, sample_digest
-from scripts.ci.source.catalog_summary import (
+from scripts.ci.source.catalog_recipe_check import (
     IDENTITY,
     OPENSEARCH_DOCKERFILE,
     OPENSEARCH_SETTINGS,
     check_recipe,
 )
+from scripts.ci.source.catalog_recipe_output import build_sample, sample_digest
 
 ROOT = repository_root()
 ROLLBACK_BASE = "f22aff56385a1ba89f0d37b6a3e9bfcb275c97ce"
@@ -81,8 +80,7 @@ def _check(root, base, head):
             sys.executable,
             "-B",
             "-m",
-            "scripts.ci.source.catalog_summary",
-            "--check",
+            "scripts.ci.source.catalog_recipe_check",
         ],
         env={
             **os.environ,
@@ -107,7 +105,7 @@ def recipe_repo(tmp_path):
     scripts = tmp_path / "scripts/ci"
     scripts.mkdir(parents=True)
     for name in (
-        "source/catalog_summary.py",
+        "source/catalog_recipe_check.py",
         "source/catalog_recipe_output.py",
         "source/catalog_recipe_sample.py",
     ):
@@ -127,24 +125,14 @@ def _replace(path, before, after):
     path.write_text(original.replace(before, after, 1), encoding="utf-8")
 
 
-def test_changed_projection_requires_bump(recipe_repo, monkeypatch, capsys):
+def test_changed_projection_requires_bump(recipe_repo):
     root, base = recipe_repo
-    source = "src/depositarai/planning/predicates.py"
     _replace(
-        root / source,
+        root / "src/depositarai/planning/predicates.py",
         'result["language_known"] = bool(effective_languages(result))',
         'result["language_known"] = not bool(effective_languages(result))',
     )
     head = _commit(root, "Change indexed language flag")
-    monkeypatch.chdir(root)
-    monkeypatch.setenv("CI_BASE_SHA", base)
-    monkeypatch.setenv("CI_HEAD_SHA", head)
-    monkeypatch.setattr(sys, "argv", ["catalog_summary.py"])
-    catalog_summary.main()
-    report = capsys.readouterr().out
-    assert f"({RECIPE_VERSION} → {RECIPE_VERSION})" in report
-    assert f"- `{source}`" in report
-
     result = _check(root, base, head)
     assert result.returncode != 0
     assert "sample output changed" in result.stderr

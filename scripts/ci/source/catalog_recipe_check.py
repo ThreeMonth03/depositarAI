@@ -1,13 +1,13 @@
-"""Report and check catalog recipe changes in pull requests."""
+"""Require a new catalog recipe version when the catalog would change."""
 
 import ast
 import os
 import re
 import subprocess
-import sys
 
-RECIPE = "src/depositarai/operations/catalog/backend.py"
-GROUPS = {"STAGED_FILES", "BUILD_FILES", "DATA_FILES"}
+from depositarai.operations import dockerfile
+from scripts.ci.source.catalog_recipe_output import sample_digest
+
 IDENTITY = "src/depositarai/catalog/build/identity.py"
 OPENSEARCH_DOCKERFILE = "deploy/docker/opensearch/Dockerfile"
 OPENSEARCH_SETTINGS = "deploy/config/opensearch/opensearch.yml"
@@ -19,7 +19,6 @@ OPENSEARCH_ASSETS = (
     "deploy/docker/opensearch/opensearch_healthcheck.py",
 )
 SHA = re.compile(r"[0-9a-f]{40}")
-PATH = re.compile(r"[a-zA-Z0-9_./-]+")
 
 
 def git(*args):
@@ -27,50 +26,6 @@ def git(*args):
         ["git", "--no-replace-objects", *args],
         stderr=subprocess.PIPE,
         timeout=10,
-    )
-
-
-def recipe_groups(raw):
-    groups = {
-        node.targets[0].id: ast.literal_eval(node.value)
-        for node in ast.parse(raw).body
-        if isinstance(node, ast.Assign)
-        and len(node.targets) == 1
-        and isinstance(node.targets[0], ast.Name)
-        and node.targets[0].id in GROUPS
-    }
-    if groups.keys() != GROUPS:
-        raise ValueError("catalog recipe groups are missing")
-    paths = {path for group in groups.values() for path in group}
-    if any(PATH.fullmatch(path) is None for path in paths):
-        raise ValueError("catalog recipe path is invalid")
-    return groups
-
-
-def recipe_paths(raw):
-    return set().union(*recipe_groups(raw).values())
-
-
-def changed_recipe_paths(base, head):
-    if not SHA.fullmatch(base) or not SHA.fullmatch(head):
-        raise ValueError("invalid CI commit")
-    paths = recipe_paths(git("show", f"{base}:{RECIPE}"))
-    paths.update(recipe_paths(git("show", f"{head}:{RECIPE}")))
-    diff = git(
-        "diff",
-        "--no-renames",
-        "--name-only",
-        "-z",
-        base,
-        head,
-        "--",
-        *sorted(paths),
-        *OPENSEARCH_ASSETS,
-    )
-    return sorted(
-        path
-        for path in diff.decode("utf-8").split("\0")
-        if PATH.fullmatch(path)
     )
 
 
@@ -99,8 +54,6 @@ def _committed_record(commit):
 
 
 def _opensearch_image_inputs(commit):
-    from depositarai.operations import dockerfile
-
     source = git("show", f"{commit}:{OPENSEARCH_DOCKERFILE}").decode("utf-8")
     rows = tuple(dockerfile.instructions(source))
     # The parser skips heredoc bodies.
@@ -153,23 +106,11 @@ def check_recipe(base, head, sample_digest):
 def main():
     base = os.environ.get("CI_BASE_SHA", "")
     head = os.environ.get("CI_HEAD_SHA", "")
-    if sys.argv[1:] == ["--check"]:
-        from scripts.ci.source.catalog_recipe_output import sample_digest
-
-        try:
-            version, digest = check_recipe(base, head, sample_digest)
-        except ValueError as exc:
-            raise SystemExit(str(exc)) from None
-        print(f"Catalog recipe {version} sample verified ({digest}).")
-        return
-    paths = changed_recipe_paths(base, head)
-    if paths:
-        print("### Catalog recipe changes\n")
-        previous, _ = _committed_record(base)
-        current, _ = _committed_record(head)
-        print(f"K3s catalog recipe version ({previous} → {current}).\n")
-        for path in paths:
-            print(f"- `{path}`")
+    try:
+        version, digest = check_recipe(base, head, sample_digest)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
+    print(f"Catalog recipe {version} sample verified ({digest}).")
 
 
 if __name__ == "__main__":

@@ -976,7 +976,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
         )
         self.assertNotEqual(0, result.returncode)
 
-    def test_pr_catalog_summary_reports_only_changed_recipe_inputs(self):
+    def test_the_catalog_recipe_check_compares_with_the_pr_base(self):
         (step,) = (
             step
             for step in workflow_job_steps("ci")["lint"]
@@ -987,91 +987,6 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertIn(
             "github.event.pull_request.base.sha", step["env"]["CI_BASE_SHA"]
         )
-        summary, _ = workflow_program(step["run"]).splitlines()
-        with tempfile.TemporaryDirectory(prefix="catalog-ci-summary-") as raw:
-            self.check_catalog_summary(Path(raw), summary)
-
-    def check_catalog_summary(self, root, command):
-        def git(*args):
-            return subprocess.check_output(
-                [
-                    "git",
-                    "-c",
-                    "user.name=Fixture",
-                    "-c",
-                    "user.email=fixture@example.test",
-                    *args,
-                ],
-                cwd=root,
-                text=True,
-                stderr=subprocess.PIPE,
-                timeout=10,
-            ).strip()
-
-        git("init", "--quiet", "-b", "main")
-        recipe = root / "src/depositarai/operations/catalog/backend.py"
-        recipe.parent.mkdir(parents=True)
-        recipe.write_text(
-            'STAGED_FILES = ("staged.sh",)\n'
-            'BUILD_FILES = ("Dockerfile",)\n'
-            'DATA_FILES = ("removed.py", "data.py")\n'
-        )
-        paths = ("staged.sh", "Dockerfile", "removed.py", "data.py", "app.py")
-        for path in paths:
-            (root / path).write_bytes(b"base\n")
-        identity = root / "src/depositarai/catalog/build/identity.py"
-        identity.parent.mkdir(parents=True)
-        record = f'RECIPE_VERSION = {{}}\nSAMPLE_SHA256 = "{"a" * 64}"\n'
-        identity.write_text(record.format(1))
-        git("add", ".")
-        git("commit", "--quiet", "-m", "Base")
-        base = git("rev-parse", "HEAD")
-        git("checkout", "--quiet", "-b", "fixture-pr")
-        recipe.write_text(
-            'STAGED_FILES = ("staged.sh",)\n'
-            'BUILD_FILES = ("Dockerfile",)\n'
-            'DATA_FILES = ("data.py",)\n'
-        )
-        (root / "removed.py").unlink()
-        identity.write_text(record.format(2))
-        dictionary = "deploy/config/opensearch/dictionary/en/new.txt"
-        (root / dictionary).parent.mkdir(parents=True)
-        (root / dictionary).touch()
-        for path in ("staged.sh", "Dockerfile", "app.py"):
-            (root / path).write_bytes(b"changed\n")
-        git("add", "-A")
-        git("commit", "--quiet", "-m", "PR recipe and app changes")
-        head = git("rev-parse", "HEAD")
-        script = Path("scripts/ci/source/catalog_summary.py")
-        (root / script).parent.mkdir(parents=True)
-        (root / script).write_bytes((ROOT / script).read_bytes())
-        summary = root / "job-summary.md"
-        values = dict(os.environ, CI_BASE_SHA=base, CI_HEAD_SHA=head)
-        values["GITHUB_STEP_SUMMARY"] = str(summary)
-
-        def run_summary():
-            summary.write_text("")
-            result = subprocess.run(
-                ["bash", "-c", command],
-                cwd=root,
-                env=values,
-                capture_output=True,
-                text=True,
-                timeout=10,
-                check=True,
-            )
-            self.assertEqual("", result.stdout)
-            self.assertEqual("", result.stderr)
-            return summary.read_text()
-
-        report = run_summary()
-        self.assertIn("K3s catalog recipe version (1 → 2).", report)
-        self.assertEqual(
-            ["Dockerfile", dictionary, "removed.py", "staged.sh"],
-            re.findall(r"(?m)^- `([^`]+)`$", report),
-        )
-        values["CI_BASE_SHA"] = head
-        self.assertEqual("", run_summary())
 
     def test_compose_jobs_share_the_pinned_installer(self) -> None:
         installer = (

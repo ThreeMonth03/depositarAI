@@ -140,102 +140,17 @@ The k3s refresh copies the vectors of unchanged datasets. See
 To undo a release, follow
 [k3s release rollback](../guide/operations.md#k3s-release-rollback).
 
-#### Catalog 配方輸入
+#### Catalog recipe version
 
-`src/depositarai/operations/catalog/backend.py` lists the files below in three groups.
-When a pull request changes one of them, the CI job summary names the file.
-Editing a listed file does not rebuild the live catalog. If the edit changes
-the catalog's contents, also raise `RECIPE_VERSION` in
-`src/depositarai/catalog/build/identity.py`. The next k3s refresh then builds a new
-catalog, even if the source data is the same.
+`RECIPE_VERSION` in `src/depositarai/catalog/build/identity.py` numbers the way
+the catalog is built. A new number makes the next k3s refresh build a new
+catalog, even if the source data is the same. An edit without a new number
+doesn't start a rebuild.
 
-##### `STAGED_FILES`
-
-The analyzer dictionaries, the embedding model check and the OpenSearch
-security settings.
-
-| 檔案 | 納入原因 |
-| --- | --- |
-| `deploy/config/opensearch/dictionary/mapping.txt` | 固定 analyzer 字典與其 SHA-256。 |
-| `deploy/config/opensearch/dictionary/synonym.txt` | 固定 analyzer 字典與其 SHA-256。 |
-| `deploy/config/opensearch/dictionary/en/stopwords.txt` | 固定 analyzer 字典與其 SHA-256。 |
-| `deploy/config/opensearch/dictionary/en/protwords.txt` | 固定 analyzer 字典與其 SHA-256。 |
-| `deploy/config/opensearch/dictionary/en/stemmer_override.txt` | 固定 analyzer 字典與其 SHA-256。 |
-| `deploy/config/opensearch/dictionary/ja/mapping.txt` | 固定 content 複製欄位的 MinHash 字元 mapping。 |
-| `deploy/config/opensearch/dictionary/SHA256SUMS` | 固定 analyzer 字典與其 SHA-256。 |
-| `src/depositarai/operations/models/model_source.py` | 驗證固定 embedding 模型的來源檔案。 |
-| `deploy/config/opensearch/opensearch.yml` | 定義 OpenSearch 節點、儲存與安全設定。 |
-| `deploy/config/opensearch/internal_users.yml.in` | 產生管理帳號的安全設定。 |
-| `deploy/config/opensearch/roles.yml` | 定義索引角色與動作權限。 |
-| `deploy/config/opensearch/roles_mapping.yml` | 綁定索引角色與服務身分。 |
-
-##### `BUILD_FILES`
-
-The files that build the OpenSearch image.
-
-| 檔案 | 納入原因 |
-| --- | --- |
-| `deploy/docker/opensearch/Dockerfile` | 定義 OpenSearch runtime 的建置方式。 |
-| `deploy/docker/opensearch/.dockerignore` | 限定 OpenSearch 建置 context。 |
-| `deploy/docker/opensearch/opensearch_healthcheck.py` | 定義 OpenSearch 啟動與可用性判定。 |
-
-##### `DATA_FILES`
-
-The code and data that shape the bundle, the index, the vectors and the query
-account.
-
-| 檔案 | 納入原因 |
-| --- | --- |
-| `src/depositarai/catalog/build/__init__.py` | 初始化離線 bundle builder package，並納入 builder 來源身分。 |
-| `src/depositarai/catalog/build/__main__.py` | 提供離線 builder 的 module 執行入口。 |
-| `src/depositarai/catalog/build/builder.py` | 組裝並發佈 bundle、manifest 與文件。 |
-| `src/depositarai/catalog/build/cli.py` | 將 builder 命令列參數轉為輸入與輸出設定。 |
-| `src/depositarai/catalog/build/codec.py` | 定義 bundle 的 JSON 編碼與資料驗證。 |
-| `src/depositarai/catalog/build/identity.py` | 計算 manifest 內的 builder 來源身分。 |
-| `src/depositarai/catalog/metadata.py` | 正規化 CKAN metadata，供 catalog 建置與載入驗證共用。 |
-| `src/depositarai/catalog/build/normalize.py` | 整理離線資源摘要與 Fess 文件。 |
-| `src/depositarai/catalog/regions.py` | 由標題或有地點提示的說明推定縣市及鄉鎮市區。 |
-| `src/depositarai/catalog/region_data/places.tsv` | 將官方地名和候選行政區綁定到 catalog 配方。 |
-| `src/depositarai/catalog/geo_data/boundaries-0.json.gz.b85` | 將地區範圍與詮釋資料中的幾何綁定到 catalog 配方。 |
-| `src/depositarai/catalog/geo_data/areas.json` | 固定縣市及鄉鎮市區名稱與鄰接關係。 |
-| `src/depositarai/catalog/geo_data/regions.json` | 將地區範圍與詮釋資料中的幾何綁定到 catalog 配方。 |
-| `src/depositarai/catalog/geometry_limits.py` | 限制發布者提供的幾何資料大小。 |
-| `src/depositarai/catalog/spatial.py` | 將地區範圍與詮釋資料中的幾何綁定到 catalog 配方。 |
-| `src/depositarai/catalog/build/policy.py` | 定義 builder 欄位、大小上限與驗證規則。 |
-| `src/depositarai/catalog/build/snapshot.py` | 定義來源 JSONL snapshot 的讀取與邊界。 |
-| `src/depositarai/catalog/build/storage.py` | 定義私有 bundle 的讀寫與原子發佈。 |
-| `src/depositarai/__init__.py` | 初始化 builder 與catalog builder 的根 package，並納入兩者的來源範圍。 |
-| `src/depositarai/private_files.py` | 檢查私有檔案和目錄、讀取期間有沒有改變，並且不跟隨連結開啟目錄。 |
-| `src/depositarai/serialization.py` | 提供 catalog 邊界使用的嚴格 JSON 解碼。 |
-| `src/depositarai/operations/__init__.py` | 初始化維運工具的父 package。 |
-| `src/depositarai/operations/shared/__init__.py` | 初始化維運工具共用的 package。 |
-| `src/depositarai/catalog/__init__.py` | 初始化 builder 與catalog builder 共用的 catalog package。 |
-| `src/depositarai/catalog/errors.py` | 定義匯入與管理失敗的分類與可讀取診斷。 |
-| `src/depositarai/catalog/policy.py` | 定義 catalog wire 欄位、上限與端點規則。 |
-| `src/depositarai/catalog/codec.py` | 定義 catalog 請求與回應的 JSON 及 wire value 邊界。 |
-| `src/depositarai/catalog/bundle.py` | 驗證 manifest、文件及封存 bundle 的身分。 |
-| `src/depositarai/catalog/formats.py` | 產生資源格式證據與投影使用的格式條件。 |
-| `src/depositarai/catalog/resources.py` | 定義公開資源 context 與 provenance。 |
-| `src/depositarai/private_io.py` | 提供投影與收據的 canonical JSON，以及嚴格的私有資料讀寫。 |
-| `src/depositarai/operations/metadata_sync/source.py` | Decode the JSON input of the bootstrap Job strictly. |
-| `src/depositarai/operations/metadata_sync/storage.py` | Read, check and write the build's completion record. |
-| `src/depositarai/operations/catalog/backend.py` | 驗證掛載的來源版本，並為 k3s 建置載入 bundle。 |
-| `src/depositarai/operations/catalog/vectors.py` | Build one index, check it, block writes and record its completion. |
-| `src/depositarai/operations/catalog/writer.py` | 寫入完整文件，重跑路徑逐筆核對既有文件。 |
-| `src/depositarai/operations/catalog/schema.py` | 建立文字 analyzer、欄位及巢狀向量 mapping。 |
-| `src/depositarai/operations/catalog/chunk_boundary.py` | 依固定 UTF-16 規則產生原生切片。 |
-| `src/depositarai/operations/catalog/chunk_unicode.txt` | 固定 Java Unicode 字元屬性。 |
-| `src/depositarai/operations/catalog/transport.py` | 限制索引讀寫請求、TLS 與回應邊界。 |
-| `src/depositarai/transport/http.py` | 提供有界的 embedding API 請求。 |
-| `src/depositarai/catalog/embedding.py` | 固定 catalog 向量與查詢共用的 embedding 模型身分。 |
-| `src/depositarai/catalog/index_name.py` | 驗證實體索引名稱與 bundle 的綁定。 |
-| `src/depositarai/operations/catalog/projection.py` | 定義寫入實體索引的欄位、mapping 與投影。 |
-| `src/depositarai/operations/catalog/chunks.py` | 定義 native chunk 格式、順序、維度與設定。 |
-| `src/depositarai/operations/catalog/connection.py` | Read the admin password and the CA certificate. |
-| `src/depositarai/operations/catalog/reuse.py` | Copy vectors for unchanged documents from the index in use. |
-| `src/depositarai/operations/catalog/access.py` | 建立並驗證實體索引的查詢帳號與 ACL。 |
-| `src/depositarai/planning/index_filters.py` | 定義投影進索引的時間與格式欄位。 |
-| `src/depositarai/planning/predicates.py` | 定義投影條件所用的 metadata 謂詞。 |
+For every pull request, CI builds a small sample catalog and compares it with
+the recorded digest. If the sample or the OpenSearch image changes, CI asks for
+a new number. The [development guide](../guide/development.md#run-tests-while-you-edit)
+says how to raise it.
 
 ### 應用映像與推論
 

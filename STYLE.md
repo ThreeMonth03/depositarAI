@@ -62,10 +62,8 @@ Every function under `src`, `scripts`, `tests`, and `deploy/docker` must
 pass the McCabe complexity limit of 10 (Ruff `C901`). The check includes new
 files automatically. Split complex functions by responsibility, for example
 by extracting an independent check or dispatching to small event handlers.
-The limit also applies to catalog recipe files (`DATA_FILES` in
-`src/depositarai/operations/catalog/backend.py`). Fix violations in the code without
-`noqa`, baselines, or broad exclusions. The `lint` lane reports C901
-violations with the other Ruff diagnostics.
+Fix violations in the code without `noqa`, baselines, or broad exclusions. The
+`lint` lane reports C901 violations with the other Ruff diagnostics.
 
 Ruff checks unused imports and locals with `F401` and `F841`, and unused
 function, class method and static method parameters with `ARG001`, `ARG003` and
