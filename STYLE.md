@@ -77,6 +77,13 @@ findings before deleting code. Static references alone cannot establish whether
 a feature is still in use. Check entry points, dynamic loading, and deployment
 inputs.
 
+## Shared rules
+
+Write a rule once if all its places must change together, even if there are
+only two. Keep code apart if it only looks alike. The shared version takes the
+strictest check of the versions that it replaces, and each caller keeps its own
+error type and message. Don't add an option that only one caller needs.
+
 ## Comments and docstrings
 
 Use names and structure to describe what the code does. Use comments for
