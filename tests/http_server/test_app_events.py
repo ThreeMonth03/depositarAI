@@ -3,7 +3,8 @@
 import json
 import os
 import unittest
-from contextlib import redirect_stdout
+from asyncio import CancelledError
+from contextlib import redirect_stdout, suppress
 from dataclasses import replace
 from io import StringIO
 from threading import Event
@@ -12,6 +13,7 @@ from unittest.mock import patch
 
 from depositarai.api.retrieval.schemas import CatalogCondition, Conditions
 from depositarai.api.shared.schemas import Feedback
+from depositarai.http_server import app_events
 from depositarai.http_server.abuse import (
     RequestAudit,
     adopt_authenticated_id,
@@ -136,6 +138,39 @@ class AppEventTests(unittest.TestCase):
         self.assertEqual(
             event.fields(False)["scope_outcome"], "catalog_metadata"
         )
+
+    def test_a_message_of_distress_is_neither_written_nor_counted(self):
+        result = SimpleNamespace(
+            status="rejected",
+            reason="distress",
+            plan=None,
+            search=None,
+            timing_ms={},
+            private=True,
+        )
+        for require_session in (False, True):
+            for error in (None, RuntimeError, CancelledError):
+                sink = AppEventSink("api")
+                with (
+                    self.subTest(website=require_session, error=error),
+                    patch.object(app_events, "mark_turn_signal") as signal,
+                    suppress(RuntimeError, CancelledError),
+                    observe_turn(
+                        sink,
+                        REQUEST_ID,
+                        QUESTION,
+                        session_id=SESSION_ID,
+                        require_session=require_session,
+                    ) as event,
+                ):
+                    event.returned(result)
+                    event.http_status = 200
+                    if error is not None:
+                        # The website names its own error after a failure.
+                        event.reason = "session_expired"
+                        raise error
+                self.assertTrue(sink.queue.empty())
+                signal.assert_not_called()
 
     def test_masked_patterns_and_plain_dates(self):
         cases = (

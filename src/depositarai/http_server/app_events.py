@@ -71,6 +71,8 @@ class TurnEvent:
     scope_override: bool = False
     # Set by a reply; without one, nobody has judged the question.
     private: bool = True
+    # False once a reply shows a person in distress, whatever happens next.
+    recorded: bool = True
     turn_version: int | None = None
     http_status: int | None = 500
     status: str = "error"
@@ -90,9 +92,8 @@ class TurnEvent:
     def returned(self, result):
         self.status, self.reason = result.status, result.reason
         self.private = result.private
-        if self.reason == "distress":
-            # Nor may it be linked to the other searches of that person.
-            self.session_id = None
+        # Even without its words, a request ID leads to the other searches.
+        self.recorded = result.reason != "distress"
         for name, verdict in getattr(result, "_verdicts", {}).items():
             setattr(self, name, verdict)
         if result.plan is not None:
@@ -224,12 +225,15 @@ def observe_turn(
         event.status, event.http_status = "cancelled", None
         raise
     finally:
-        if require_session and event.session_id and event.http_status == 200:
+        recorded = event.recorded and (
+            not require_session or event.session_id is not None
+        )
+        if recorded and require_session and event.http_status == 200:
             mark_turn_signal(
                 event.question,
                 unsafe=event.status == "rejected" and event.reason == "unsafe",
             )
-        if not require_session or event.session_id is not None:
+        if recorded:
             event.duration_ms = round((time.monotonic() - started) * 1000, 3)
             sink.submit(event)
 

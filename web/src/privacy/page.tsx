@@ -272,7 +272,7 @@ const zhTW: PrivacyCopy = {
               items: [
                 "提問和條件中，符合電子郵件、電話或臺灣身分證字號格式的內容會遮蔽。",
                 "其他文字不會遮蔽，仍可能讓人認出你。",
-                "如果你提到想傷害自己，這份紀錄不會有這句話，也不會有搜尋對話的識別碼。網站無法判斷時，同樣不記錄這句話。",
+                "網站判斷你提到想傷害自己時，不會留下這次提問的搜尋紀錄。判斷可能有誤。無法判斷時，紀錄不會有這句話。",
                 "在測試站，搜尋和調整條件的紀錄只保存遮蔽後的版本。",
               ],
             },
@@ -621,7 +621,7 @@ const en: PrivacyCopy = {
               items: [
                 "Text in questions and filters that matches an email address, phone number or Taiwan national ID pattern is masked.",
                 "Other text is not masked and may still identify you.",
-                "If you write about hurting yourself, this record leaves out your words and the ID of your search session. If the site can’t tell, it leaves out your words too.",
+                "When the site recognizes that you write about hurting yourself, it keeps no search record of that message. It can miss this. If it can’t tell, the record leaves out your words.",
                 "On the test site, records of searches and filter changes keep only the masked copy.",
               ],
             },
