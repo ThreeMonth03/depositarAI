@@ -52,6 +52,7 @@ POD_IP = "10.91.0.11"
 SEED_POD_IP = "192.0.2.12"
 REVISION = "1" * 40
 KEY = "a" * 64
+EMBEDDING_IMAGE = "ollama/ollama@sha256:" + "a" * 64
 EXTENT_A, EXTENT_B = [121, 25], [139.7, 35.6]
 CAPACITY = {
     "free_cpu_m": 7500,
@@ -287,7 +288,7 @@ class RefreshFixture(unittest.TestCase):
                 embedding.CATALOG_MANIFEST: embedding.MODEL_DIGEST,
                 "services": {
                     "ollama-embedding": {
-                        "image": embedding.IMAGE,
+                        "image": EMBEDDING_IMAGE,
                         "environment": {},
                     }
                 },
@@ -516,7 +517,7 @@ class RefreshFixture(unittest.TestCase):
                 "containers": [
                     {
                         "name": "api",
-                        "image": embedding.IMAGE,
+                        "image": EMBEDDING_IMAGE,
                         "env": [],
                         "volumeMounts": [
                             {
@@ -1169,7 +1170,7 @@ class RefreshTests(RefreshFixture):
     def test_an_embedding_image_without_a_digest_writes_nothing(self):
         self.set_window()
         with (
-            patch.object(embedding, "IMAGE", "ollama:latest"),
+            patch(f"{__name__}.EMBEDDING_IMAGE", "ollama:latest"),
             patch.object(refresh.vectors, "build") as build,
         ):
             code, report = self.run_cli()
