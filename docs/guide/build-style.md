@@ -158,11 +158,12 @@ with `actions/attest`. If the registry already has the recipe with a signature
 of the workflow on `main`, a push to `main` neither builds nor scans the image
 again. The images are public, so keep private data out of build inputs.
 
-A tag alone never counts. The scheduled scan, the release and the checks on
-`main` accept only an image with this signature, and
-`src/depositarai/operations/image_registry.py` looks it up for all of them. The CI image
-follows the same rule. A pull request that changes it builds and uses its own,
-and `main` builds it again after the merge.
+For the scheduled scan, the release and the checks on `main`, a tag alone doesn't
+count. They accept only an image with this signature, and
+`src/depositarai/operations/image_registry.py` looks it up for all of them. This includes
+the CI image in which the checks on `main` run. A pull request that changes the
+CI image builds and uses its own, and `main-push.yml` builds it again after the
+merge.
 
 A published image keeps its operating-system packages, even when newer ones
 exist. When a scan finds a vulnerability that has a fix, raise the pin or the

@@ -13,16 +13,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  verify-main-tree:
-    permissions: {actions: read, contents: read, pull-requests: read}
-    uses: ./.github/workflows/verify-main-tree.yml # zizmor: ignore[self-repository]
-
+  # Nothing else publishes a CI image for main. So this job doesn't depend on
+  # the choice between a light and a full run, which each workflow makes itself.
   prepare-ci-image:
-    if: needs.verify-main-tree.outputs.mode == 'light'
-    needs: verify-main-tree
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/ci-image.yml # zizmor: ignore[self-repository]
     with:
       allow-publish: true
