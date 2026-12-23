@@ -9,6 +9,7 @@ from ..retrieval.engine import RetrievalEngine
 from ..shared.admission import ScoreSession
 from .condition_edits import ConditionEditRequest
 from .planner_models import CommittedPlan
+from .turn.roles import KINDS
 from .turn_replies import TurnResponse
 from .wire_types import TurnRequest
 
@@ -33,6 +34,10 @@ class TurnContext:
     # Names the step that failed, for the log.
     stage: str = "scope"
     exact_ids: Sequence[str] = ()
+    # What the scope step lets this message become.
+    kinds: Sequence[str] = KINDS
+    # Who judged the message and how, for the event log.
+    verdicts: dict[str, str] = field(default_factory=dict)
     # A failure after the commit still reports the plan.
     plan: CommittedPlan | None = None
     latest_first: bool = False
@@ -59,13 +64,15 @@ class TurnContext:
     def response(self, status, message, **fields) -> TurnResponse:
         """Build a reply that keeps the committed state by default."""
         self.timing["total"] = _elapsed_ms(self.started)
-        return TurnResponse(
+        reply = TurnResponse(
             status=status,
             message=message,
             timing_ms=self.timing,
             revision=self.settings.revision,
             **{"state": self.request.state, "plan": self.plan, **fields},
         )
+        reply._verdicts = self.verdicts
+        return reply
 
 
 def _elapsed_ms(started):

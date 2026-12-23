@@ -3,7 +3,7 @@
 import json
 import re
 import unicodedata
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import islice, pairwise
 from os.path import commonprefix
@@ -17,7 +17,13 @@ from ...shared.schemas import StrictModel
 from ..notices import area_label, period_label
 from ..wire_types import SearchState
 from .mentions import MAX_MENTIONS, Mention, numbered
-from .roles import KINDS, SEARCH_KINDS, allowed_roles, keeps
+from .roles import (
+    KINDS,
+    OVERRULED_KINDS,
+    SEARCH_KINDS,
+    allowed_roles,
+    keeps,
+)
 from .wording import is_connecting
 
 MAX_TOPIC_CHARS = 256
@@ -141,6 +147,13 @@ The input also has open_question. It is what the user asked about one of the
 shown datasets before the program asked which dataset was meant. A message
 that only picks a dataset is a record_question about that dataset.
 """
+# Sent only when the scope model has refused the message.
+DOUBTED = """
+Another program would refuse this message. Use unsafe also when it asks for
+details about a private person, or how to hurt people or break the law. The
+bare name of a crime, an illness or a weapon is a subject like any other:
+such a message is a new_search, and so is a question about facts.
+"""
 # Sent once, after a reply that the program could not use.
 SECOND_TRY = """
 Your first reply to this message could not be used. Write one complete JSON
@@ -224,6 +237,7 @@ def reply_schema(
     mentions: tuple[Mention, ...],
     shown: Titles,
     order: Order = tuple,
+    allowed: Sequence[str] = KINDS,
 ) -> dict[str, Any]:
     """Constrain the reply. The order hook rearranges every enum alike."""
 
@@ -239,7 +253,7 @@ def reply_schema(
 
     topic = {"type": "string", "minLength": 1, "maxLength": MAX_TOPIC_CHARS}
     needed = {"refine": state.has_search, "record_question": shown}
-    kinds = tuple(kind for kind in KINDS if needed.get(kind, True))
+    kinds = tuple(kind for kind in allowed if needed.get(kind, True))
     roles = {
         key: choice(allowed_roles(mention, state))
         for key, mention in _slots(mentions, state).items()
@@ -268,13 +282,15 @@ def read_reply(
     state: SearchState,
     mentions: tuple[Mention, ...],
     shown: Titles,
+    allowed: Sequence[str] = KINDS,
 ) -> Reply:
     """Read a reply that keeps to the schema and to the user's own subject.
 
     :raises ValueError: for every other reply. None of it may be used.
     """
     raw = strict_json(text.encode())
-    if not _matches(raw, reply_schema(state, mentions, shown)):
+    schema = reply_schema(state, mentions, shown, allowed=allowed)
+    if not _matches(raw, schema):
         raise ValueError("the reply does not match the schema")
     if raw["topic"] is not None:
         raw["topic"] = checked_query(raw["topic"])
@@ -416,6 +432,7 @@ class PlannerRequest(StrictModel):
     message: str
     reply_schema: dict[str, Any]
     open_question: bool = False
+    doubted: bool = False
     # The model answers the same question in the same way, so a second try
     # tells it what was wrong with the first one.
     second_try: bool = False
@@ -428,17 +445,20 @@ def planner_request(
     shown: Titles,
     order: Order = tuple,
     open_question: str | None = None,
+    allowed: Sequence[str] = KINDS,
 ) -> PlannerRequest:
     return PlannerRequest(
         message=turn_message(query, state, mentions, shown, open_question),
-        reply_schema=reply_schema(state, mentions, shown, order),
+        reply_schema=reply_schema(state, mentions, shown, order, allowed),
         open_question=open_question is not None,
+        doubted=allowed == OVERRULED_KINDS,
     )
 
 
 def generate(planner: LocalPlanner, request: PlannerRequest) -> dict[str, Any]:
     """Return the planner's raw result for one turn."""
     notes = OPEN_QUESTION * request.open_question
+    notes += DOUBTED * request.doubted
     notes += SECOND_TRY * request.second_try
     return planner.generate(
         PROMPT + notes,

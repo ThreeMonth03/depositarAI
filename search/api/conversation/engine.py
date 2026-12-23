@@ -22,7 +22,7 @@ from ..shared.backend import BackendFailure, observe_stage
 from ..shared.catalog import sealed_bundle
 from ..shared.session_cache import is_running
 from ..shared.stages import Action, record_planning, stage_status
-from . import catalog_answers, cues, scope
+from . import catalog_answers, cues, scope, second_opinion
 from .calendar_cache import calendar_turn_cache
 from .commit import (
     CommittedTurn,
@@ -51,7 +51,7 @@ from .turn.mentions import (
     only_conditions,
     read_mentions,
 )
-from .turn.roles import SEARCH_KINDS, plain_roles
+from .turn.roles import OVERRULED_KINDS, SEARCH_KINDS, plain_roles
 from .turn_replies import TurnResponse
 
 LOGGER = logging.getLogger(__name__)
@@ -316,13 +316,10 @@ class ConversationEngine:
             state = state.with_place(request.map_area, source="map")
         with observe_stage("Read"):
             mentions = self._read(turn, state)
-        verdict = await scope.classify(request, turn.call)
-        turn.exact_ids = verdict.exact_ids
-        # A short follow-up such as 2016 年呢 can look out of scope.
         edits_only = only_conditions(request.query, mentions)
-        doubted = verdict.decision == "out_of_scope"
-        if verdict.decision == "unsafe" or doubted and not edits_only:
-            return _rejected(turn, verdict.decision)
+        refusal = await self._judge(turn, edits_only)
+        if not turn.kinds:
+            return _rejected(turn, refusal)
         if (
             state.topic
             and cues.requests_file_rows(request.query)
@@ -342,16 +339,50 @@ class ConversationEngine:
                 turn, state, mentions, records, edits_only
             )
         except PlanUnavailableError:
-            if doubted:
-                return _rejected(turn, verdict.decision)
+            if refusal:
+                return _rejected(turn, refusal)
             raise
+        if reply.kind == "unsafe":
+            return _rejected(turn, reply.kind)
         if reply.kind == "record_question":
             # The planner may take another card than the one in 第二筆.
             rank = cues.stated_rank(request.query) or reply.record
             return await answer_record_question(turn, request, records, rank)
-        if reply.kind == "unsafe":
-            return _rejected(turn, reply.kind)
         return self._commit(turn, state, mentions, reply)
+
+    async def _judge(self, turn, edits_only):
+        """Return the scope model's refusal and limit what may follow it."""
+        verdict = await scope.classify(turn.request, turn.call)
+        turn.exact_ids = verdict.exact_ids
+        turn.verdicts["scope_verdict"] = verdict.decision
+        if verdict.decision == "search":
+            return None
+        # A short follow-up such as 2016 年呢 can look out of scope.
+        if edits_only and verdict.decision == "out_of_scope":
+            return verdict.decision
+        opinion = "" if verdict.final else await self._second_opinion(turn)
+        turn.kinds = OVERRULED_KINDS if opinion == "data" else ()
+        # The user can search anyway for what is only off topic.
+        return "unsafe" if opinion == "forbidden" else verdict.decision
+
+    async def _second_opinion(self, turn) -> str:
+        """Ask the planner model about a message that is to be refused."""
+        turn.verdicts["second_opinion"] = "failed"
+        try:
+            with observe_stage("Check"):
+                opinion = await second_opinion.asks_for(
+                    turn.request, turn.call
+                )
+        except (BackendFailure, Busy, TimeoutError, ValueError) as error:
+            stage_status("Check", "failed")
+            LOGGER.warning(
+                "conversation_second_opinion_failed request_id=%s kind=%s",
+                turn.request_id,
+                type(error).__name__,
+            )
+            return ""
+        turn.verdicts["second_opinion"] = opinion
+        return opinion
 
     async def _reply(
         self, turn, state, mentions, records, edits_only
@@ -406,6 +437,7 @@ class ConversationEngine:
             mentions,
             titles,
             open_question=turn.request.record_question if records else None,
+            allowed=turn.kinds,
         )
         started = time.monotonic()
         for second_try in (False, True):
@@ -420,7 +452,12 @@ class ConversationEngine:
             )
             try:
                 reply = read_reply(
-                    output["reply"], query, state, mentions, titles
+                    output["reply"],
+                    query,
+                    state,
+                    mentions,
+                    titles,
+                    turn.kinds,
                 )
             except (ValueError, TypeError, KeyError):
                 continue

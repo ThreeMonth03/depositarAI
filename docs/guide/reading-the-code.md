@@ -338,7 +338,7 @@ defines. The BFF imports it, so both sides validate the same shape.
 | 9. Validate and run the request | `Turn`, through `SlotSearch.post`, then `Turn.run` | `search/api/conversation/app.py` |
 | 10. Wait for a place in the fair queue, or fall back to a plain search | `ConversationEngine.turn`, then `_admit_turn` and `_run` | [`search/api/conversation/engine.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/engine.py) |
 | 11. Find and number the conditions in the message | `_planned`, then `read_mentions` | [`search/api/conversation/turn/mentions.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/turn/mentions.py) |
-| 12. Check the scope, then ask the answer model for a role per number | `classify`, then `_propose` with `planner_request` and `read_reply` | [`search/api/conversation/scope.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/scope.py), [`search/api/conversation/turn/ask.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/turn/ask.py) |
+| 12. Check the scope, then ask the answer model for a role per number | `_judge` with `classify` and `asks_for`, then `_propose` with `planner_request` and `read_reply` | [`search/api/conversation/scope.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/scope.py), [`search/api/conversation/turn/ask.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/turn/ask.py) |
 | 13. Apply the roles to the saved conditions | `_commit`, then `apply_roles` | [`search/api/conversation/turn/apply.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/turn/apply.py) |
 | 14. Run the search | `execute_search` | [`search/api/conversation/execute/search.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/execute/search.py) |
 | 15. Retrieve, filter, rerank and build cards | `RetrievalEngine.search` | [`search/api/retrieval/engine.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/retrieval/engine.py) |
@@ -360,7 +360,7 @@ where the work happens:
 | Operation | Handled by | Calls |
 | --- | --- | --- |
 | `scope` | `run` in [`search/api/worker.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/worker.py) | The scope model |
-| `conversation_plan`, `conversation_translate`, `conversation_overview` | `ConversationBackend.dispatch` in [`search/api/conversation/worker.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/worker.py) | The answer model |
+| `conversation_second_opinion`, `conversation_plan`, `conversation_translate`, `conversation_overview` | `ConversationBackend.dispatch` in [`search/api/conversation/worker.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/worker.py) | The answer model |
 | `retrieve` | `search` in [`search/api/retrieval/index.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/retrieval/index.py) | OpenSearch and the query embedding model |
 | `rerank` | `run` in `search/api/worker.py` | The reranker service |
 

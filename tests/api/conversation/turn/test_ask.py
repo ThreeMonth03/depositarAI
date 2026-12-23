@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 from search.api.conversation.turn.ask import (
+    DOUBTED,
     OPEN_QUESTION,
     PROMPT,
     SECOND_TRY,
@@ -20,6 +21,7 @@ from search.api.conversation.turn.ask import (
 from search.api.conversation.turn.mentions import read_mentions
 from search.api.conversation.turn.roles import (
     KINDS,
+    OVERRULED_KINDS,
     ROLES,
     SEARCH_KINDS,
     allowed_roles,
@@ -451,6 +453,16 @@ def test_a_second_try_says_what_was_wrong():
     ((prompt, message, _), _) = planner.generate.call_args
     assert prompt == PROMPT + SECOND_TRY
     assert message == request.message
+
+
+@pytest.mark.parametrize("allowed", [KINDS, OVERRULED_KINDS])
+def test_only_a_doubted_message_gets_the_note_about_unsafe(allowed):
+    planner = Mock(spec_set=LocalPlanner)
+    request = planner_request("竊盜", SearchState(), (), {}, allowed=allowed)
+    generate(planner, request)
+    ((prompt, _, _), _) = planner.generate.call_args
+    note = DOUBTED if allowed == OVERRULED_KINDS else ""
+    assert prompt == PROMPT + note
 
 
 @pytest.mark.parametrize("question", [None, "第幾期有這個地區？"])

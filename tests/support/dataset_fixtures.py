@@ -25,6 +25,8 @@ from search.reranker.contract import (
 KEY = "1" * 64
 IDS = [f"00000000-0000-0000-0000-{index:012d}" for index in range(1, 8)]
 PLAN = {"kind": "new_search", "topic": "氣候"}
+# The model calls of a message that both models refuse.
+REFUSAL_CALLS = ["scope", "conversation_second_opinion"]
 
 
 _USES = ("include", "also", "only", "exclude", "remove")
@@ -268,6 +270,8 @@ class ConversationFixture:
         self.calls = []
         self.plan = copy.deepcopy(PLAN)
         self.scope = {"decision": "search"}
+        # Agrees with every refusal of the scope model.
+        self.opinion = {"asks_for": "nothing"}
         self.fail = None
         self.retrieval = None
         self.translation = {"topic_zh": None}
@@ -289,6 +293,7 @@ class ConversationFixture:
     # Model operations answer a copy of the attribute a test sets.
     MODEL_REPLIES: ClassVar[dict[str, str]] = {
         "scope": "scope",
+        "conversation_second_opinion": "opinion",
         "conversation_translate": "translation",
         "conversation_overview": "overview",
         "conversation_catalog_answer": "catalog_answer",

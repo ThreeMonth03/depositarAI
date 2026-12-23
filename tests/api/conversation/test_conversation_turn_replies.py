@@ -7,7 +7,7 @@ from tests.support.conversation_http import (
     DATA_QUESTIONS,
     ConversationHTTPCase,
 )
-from tests.support.dataset_fixtures import PLAN
+from tests.support.dataset_fixtures import PLAN, REFUSAL_CALLS
 from tests.support.dataset_fixtures import formats as format_state
 
 
@@ -15,8 +15,8 @@ class ConversationHTTPTests(ConversationHTTPCase):
     def test_specific_clues_do_not_override_scope_or_planner_refusals(self):
         state = SearchState(topic="潮位").model_dump()
         for decision, reason, expected_calls in (
-            ("out_of_scope", "off_topic", ["scope"]),
-            ("unsafe", "unsafe", ["scope"]),
+            ("out_of_scope", "off_topic", REFUSAL_CALLS),
+            ("unsafe", "unsafe", REFUSAL_CALLS),
             ("search", "unsafe", ["scope", "conversation_plan"]),
         ):
             with self.subTest(decision=decision):
@@ -83,12 +83,14 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     ("rejected", reason, []),
                     (value["status"], value["reason"], value["notices"]),
                 )
-                self.assertEqual(["scope"], [c[0] for c in self.backend.calls])
+                self.assertEqual(
+                    REFUSAL_CALLS, [c[0] for c in self.backend.calls]
+                )
 
     def test_scope_and_unsafe_planner_rejections_stay_terminal(self):
         for query in ("城市樹冠觀測資料", "street tree canopy observations"):
             for decision, reason, operations in (
-                ("out_of_scope", "off_topic", ["scope"]),
+                ("out_of_scope", "off_topic", REFUSAL_CALLS),
                 ("search", "unsafe", ["scope", "conversation_plan"]),
             ):
                 with self.subTest(query=query, decision=decision):
@@ -149,8 +151,14 @@ class ConversationHTTPTests(ConversationHTTPCase):
         rejected, asks = "rejected", "clarification_required"
         both = ["scope", "conversation_plan"]
         for decision, kind, status, reason, calls in (
-            ("out_of_scope", "new_search", rejected, "off_topic", both[:1]),
-            ("unsafe", "new_search", rejected, "unsafe", both[:1]),
+            (
+                "out_of_scope",
+                "new_search",
+                rejected,
+                "off_topic",
+                REFUSAL_CALLS,
+            ),
+            ("unsafe", "new_search", rejected, "unsafe", REFUSAL_CALLS),
             ("search", "unsafe", rejected, "unsafe", both),
             ("search", "clarify", asks, "missing_topic", both),
         ):
@@ -265,7 +273,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 self.assertEqual(state.model_dump(), value["state"])
                 self.assertIsNone(value["search"])
                 self.assertEqual(
-                    ["scope"], [op for op, *_ in self.backend.calls]
+                    REFUSAL_CALLS, [op for op, *_ in self.backend.calls]
                 )
                 self.backend.calls.clear()
 
@@ -283,7 +291,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     (value["status"], value["reason"]),
                 )
                 self.assertEqual(
-                    ["scope"], [op for op, _, _ in self.backend.calls]
+                    REFUSAL_CALLS, [op for op, _, _ in self.backend.calls]
                 )
 
     def test_rejection_stops_before_planner(self):
@@ -291,7 +299,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         value = self.send(state={"topic": "氣候"}).json()
         self.assertEqual(value["status"], "rejected")
         self.assertEqual(value["state"]["topic"], "氣候")
-        self.assertEqual(len(self.backend.calls), 1)
+        self.assertEqual(REFUSAL_CALLS, [op for op, *_ in self.backend.calls])
         self.assertIsNone(value["plan"])
 
     def test_two_separate_years_get_a_notice(self):

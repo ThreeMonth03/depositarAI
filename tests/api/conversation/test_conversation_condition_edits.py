@@ -9,6 +9,7 @@ from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import (
     IDS,
     PLAN,
+    REFUSAL_CALLS,
     ConversationHTTPFixture,
 )
 from tests.support.dataset_fixtures import formats as format_state
@@ -424,7 +425,9 @@ class ConversationHTTPTests(ConversationHTTPCase):
             ("rejected", "unsafe"), (value["status"], value["reason"])
         )
         self.assertEqual(state.model_dump(), value["state"])
-        self.assertEqual(["scope"], [op for op, _, _ in self.backend.calls])
+        self.assertEqual(
+            REFUSAL_CALLS, [op for op, _, _ in self.backend.calls]
+        )
 
     def test_explicit_format_replacement_and_addition_reach_retrieval(self):
         state = SearchState(

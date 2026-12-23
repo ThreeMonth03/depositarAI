@@ -7,7 +7,7 @@ from ..retrieval.worker import run as retrieval_run
 from ..shared.config import Settings
 from ..shared.model_transport import ModelTransport
 from ..shared.stages import record_model_call
-from . import catalog_answers, overview, translation
+from . import catalog_answers, overview, second_opinion, translation
 from .turn.ask import PlannerRequest, generate
 
 
@@ -25,6 +25,7 @@ def plan(payload):
 
 class ConversationBackend(RetrievalBackend):
     operations = RetrievalBackend.operations | {
+        "conversation_second_opinion",
         "conversation_plan",
         "conversation_translate",
         "conversation_overview",
@@ -38,6 +39,8 @@ class ConversationBackend(RetrievalBackend):
     def dispatch(self, operation, payload):
         if operation not in ConversationBackend.operations:
             raise ValueError("unsupported operation")
+        if operation == "conversation_second_opinion":
+            return second_opinion.generate(payload)
         if operation == "conversation_plan":
             return plan(payload)
         if operation == "conversation_translate":

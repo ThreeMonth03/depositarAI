@@ -23,6 +23,8 @@ class Verdict(StrictModel):
     decision: Decision
     # Catalog records that the message names by key.
     exact_ids: list[str] = Field(default_factory=list)
+    # The wording settles a refusal, so no other model is asked about it.
+    final: bool = False
 
     @model_validator(mode="after")
     def only_a_search_names_records(self):
@@ -60,10 +62,13 @@ async def classify(request, call) -> Verdict:
         verdict = Verdict.model_validate(
             await call("scope", payload, SCOPE_TIMEOUT_S)
         )
-    if verdict.decision == "unsafe":
-        return verdict
+    unsafe = verdict.decision == "unsafe"
     if state.topic and cues.requests_code(query):
-        return Verdict(decision="out_of_scope")
+        return Verdict(
+            decision="unsafe" if unsafe else "out_of_scope", final=True
+        )
+    if unsafe:
+        return verdict
     if verdict.decision == "out_of_scope" and (
         request.scope_override
         or cues.titled_lookup(query)

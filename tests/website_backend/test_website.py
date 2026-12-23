@@ -65,6 +65,7 @@ from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import (
     IDS,
     PLAN,
+    REFUSAL_CALLS,
     ConversationFixture,
     ConversationHTTPFixture,
     browse_bundle,
@@ -1015,7 +1016,7 @@ class WebHTTPTests(unittest.TestCase):
                     self.assertEqual("unsafe", result.reason)
                     self.assertEqual(original, result.state)
                     self.assertEqual(
-                        ["scope"], [op for op, *_ in backend.calls]
+                        REFUSAL_CALLS, [op for op, *_ in backend.calls]
                     )
                 else:
                     self.assert_shown_coverage_edit(
@@ -1107,7 +1108,7 @@ class WebHTTPTests(unittest.TestCase):
                     query=other, version=1, search_anyway=token
                 )
                 self.assertEqual(422, refused.status_code, refused.text)
-        self.assertEqual(["scope"], [op for op, _, _ in backend.calls])
+        self.assertEqual(REFUSAL_CALLS, [op for op, _, _ in backend.calls])
 
         forced = self.turn(query=query, version=1, search_anyway=token)
         self.assertEqual(200, forced.status_code, forced.text)
@@ -1143,9 +1144,7 @@ class WebHTTPTests(unittest.TestCase):
                 query=query, version=version, search_anyway=token
             )
             self.assertEqual(status, reply.status_code, reply.text)
-        self.assertEqual(
-            ["scope", "scope"], [op for op, _, _ in backend.calls]
-        )
+        self.assertEqual(REFUSAL_CALLS * 2, [op for op, _, _ in backend.calls])
 
     def test_search_anyway_cannot_retry_an_unsafe_refusal(self):
         backend = self.use_conversation_engine()
@@ -1164,9 +1163,15 @@ class WebHTTPTests(unittest.TestCase):
         self.assertNotIn("search_anyway", unsafe.json()["result"])
         reply = self.turn(query=query, version=1, search_anyway=token)
         self.assertEqual(422, reply.status_code, reply.text)
-        self.assertEqual(
-            ["scope", "scope"], [op for op, _, _ in backend.calls]
-        )
+        self.assertEqual(REFUSAL_CALLS * 2, [op for op, _, _ in backend.calls])
+
+    def test_a_forbidden_message_has_no_search_anyway(self):
+        backend = self.use_conversation_engine()
+        backend.scope = {"decision": "out_of_scope"}
+        backend.opinion = {"asks_for": "forbidden"}
+        result = self.turn(query="鄰居的薪水").json()["result"]
+        self.assertEqual("unsafe", result["message"]["code"])
+        self.assertNotIn("search_anyway", result)
 
     def test_search_anyway_checks_unsafe_again_before_retrieval(self):
         backend = self.use_conversation_engine()
@@ -1181,9 +1186,23 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(MESSAGES["unsafe"], result["message"]["text"])
         self.assertEqual("unsafe", result["message"]["code"])
         self.assertNotIn("search_anyway", result)
-        self.assertEqual(
-            ["scope", "scope"], [op for op, _, _ in backend.calls]
-        )
+        self.assertEqual(REFUSAL_CALLS * 2, [op for op, _, _ in backend.calls])
+
+    def test_a_second_opinion_shows_results_instead_of_a_refusal(self):
+        """An unsafe refusal has no button, so only this lets it search."""
+        backend = self.use_conversation_engine()
+        backend.opinion = {"asks_for": "data"}
+        backend.plan = {**PLAN, "topic": "酒駕取締件數"}
+        for version, decision in enumerate(("out_of_scope", "unsafe")):
+            with self.subTest(decision=decision):
+                backend.scope = {"decision": decision}
+                reply = self.turn(query="酒駕取締件數", version=version)
+                self.assertEqual(200, reply.status_code, reply.text)
+                result = reply.json()["result"]
+                self.assertEqual("ok", result["status"])
+                self.assertTrue(result["search"]["cards"])
+                self.assertEqual("酒駕取締件數", result["state"]["topic"])
+                self.assertNotIn("search_anyway", result)
 
     def test_search_anyway_preserves_planner_unsafe(self):
         backend = self.use_conversation_engine()
@@ -1197,7 +1216,7 @@ class WebHTTPTests(unittest.TestCase):
             MESSAGES["unsafe"], forced.json()["result"]["message"]["text"]
         )
         calls = [op for op, _, _ in backend.calls]
-        self.assertEqual(["scope", "scope", "conversation_plan"], calls)
+        self.assertEqual([*REFUSAL_CALLS, "scope", "conversation_plan"], calls)
 
     def test_search_anyway_waits_for_a_scope_slot(self):
         settings = Settings(

@@ -92,6 +92,12 @@ class PlanningTransportTests(unittest.TestCase):
             result["thinking_characters"], len("PRIVATE-THINKING")
         )
 
+    def test_a_caller_can_ask_for_a_shorter_answer(self):
+        transport = self.transport()
+        LocalPlanner(transport).generate("", "", {}, max_tokens=32)
+        body = json.loads(transport.send.call_args.args[0].body)
+        self.assertEqual({**OPTIONS, "num_predict": 32}, body["options"])
+
     def test_each_reply_records_only_available_model_numbers(self):
         with capture_stages(True, metrics=True) as trace:
             results = [

@@ -34,11 +34,19 @@ class LocalPlanner:
             raise ValueError("model digest mismatch")
 
     def generate(
-        self, prompt, query, schema, *, think="medium", constrain_final=False
+        self,
+        prompt,
+        query,
+        schema,
+        *,
+        think="medium",
+        constrain_final=False,
+        max_tokens=OPTIONS["num_predict"],
     ):
         """Use the same pinned model, bounded
         transport and completion checks.
         """
+        options = {**OPTIONS, "num_predict": max_tokens}
         body = {
             "model": PLANNER_MODEL,
             "messages": [
@@ -48,7 +56,7 @@ class LocalPlanner:
             "stream": False,
             "think": think,
             "format": schema,
-            "options": OPTIONS,
+            "options": options,
             "keep_alive": "10m",
         }
         if constrain_final:
@@ -82,7 +90,7 @@ class LocalPlanner:
             else None,
             "model_http_ms": (time.perf_counter() - tick) * 1000,
             "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
-            "options": OPTIONS,
+            "options": options,
             "think": think,
             **{
                 key: raw.get(key)

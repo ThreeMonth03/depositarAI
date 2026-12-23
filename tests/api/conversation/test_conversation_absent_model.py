@@ -20,7 +20,12 @@ from search.api.shared.backend import (
 from search.api.shared.config import Settings
 from search.catalog.query import normalize_query
 from search.planning.predicates import validate_conditions
-from tests.support.dataset_fixtures import PLAN, ConversationFixture, formats
+from tests.support.dataset_fixtures import (
+    PLAN,
+    REFUSAL_CALLS,
+    ConversationFixture,
+    formats,
+)
 
 TEXT_TRIGGERS = {
     "queue-full": None,
@@ -293,7 +298,7 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             ("rejected", "unsafe"), (result.status, result.reason)
         )
-        self.assertEqual(["scope"], [op for op, _, _ in calls])
+        self.assertEqual(REFUSAL_CALLS, [op for op, _, _ in calls])
 
     async def test_retrieval_failure_leaves_the_previous_state(self):
         request = TurnRequest(
