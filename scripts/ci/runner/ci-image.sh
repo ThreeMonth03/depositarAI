@@ -57,7 +57,7 @@ if [[ ${1:-} == dev ]]; then
         printf 'pid=%s worktree=%q\n' "$$" "$runner_root" >"$slot_file"
         # The controller retains the descriptor across exec. Keep the lock file
         # in place so the kernel can release the same lock when the run exits.
-        PYTHONPATH="$runner_root" exec "$python" -B "$runner_root/scripts/ci/runner/ci_image_dev.py" "$@"
+        PYTHONPATH="$runner_root:$runner_root/src" exec "$python" -B "$runner_root/scripts/ci/runner/ci_image_dev.py" "$@"
       else
         status=$?
       fi
@@ -78,7 +78,7 @@ if [[ ${1:-} == dev ]]; then
 fi
 if [[ ${1:-} == @(test|format) ]]; then
   cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.."
-  exec python3 -B -m scripts.ci.runner.ci_image_run "$@"
+  PYTHONPATH="$PWD/src" exec python3 -B -m scripts.ci.runner.ci_image_run "$@"
 fi
 if [[ ${1:-} == publish ]]; then
   shift

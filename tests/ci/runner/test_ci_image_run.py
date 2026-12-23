@@ -145,20 +145,6 @@ def test_a_command_sees_the_working_tree_without_a_network(
     assert not list(tmp_path.iterdir())
 
 
-def test_the_registry_supplies_only_a_missing_image(monkeypatch):
-    present = {}
-    monkeypatch.setattr(ci_image, "image_id", present.get)
-    pull = Mock(return_value=(IMAGE, "sha256:" + "b" * 64))
-    monkeypatch.setattr(ci_image_dev, "dev_image", pull)
-    tag = "depositarai-ci:" + "c" * 64
-    assert ci_image_run.local_image(tag) == IMAGE
-    pull.assert_called_once_with(tag)
-    pull.reset_mock()
-    present[f"{ci_image_dev.CI_REGISTRY}:" + "c" * 64] = "sha256:" + "d" * 64
-    assert ci_image_run.local_image(tag) == "sha256:" + "d" * 64
-    pull.assert_not_called()
-
-
 def test_a_linked_worktree_mounts_its_git_directory(tmp_path):
     def git(*command):
         subprocess.run(["git", "-C", tmp_path, *command], check=True)

@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -16,15 +17,18 @@ from tempfile import TemporaryDirectory, mkdtemp
 from threading import Event
 from time import monotonic
 
+from depositarai.operations import image_registry
 from scripts.ci.images.registry import PULL_TIMEOUT
 from scripts.ci.runner import ci_cache, ci_dev_containers
 from scripts.ci.runner.ci_image import (
-    IMAGE_ID,
     LOCKS,
     NETWORK_PROBE,
     ROOT,
+    TOOLS,
+    build,
     cache_dir,
     environment_key,
+    image_id,
     mount,
     provisioned_environment,
     require_image,
@@ -417,17 +421,15 @@ def write_receipt(directory: Path, report: dict) -> None:
     pending.replace(directory / "receipt.json")
 
 
-def receipt(
-    checkout: Path, revision: dict, event: str, digest: str | None
-) -> dict:
+def receipt(checkout: Path, revision: dict, event: str, identity: str) -> dict:
     """Record the source and environment shared by local and hosted checks."""
     return {
         **revision,
         "dirty": False,
         "partial": False,
         "event": event,
-        "image_digest": digest,
-        "image_digest_source": "registry" if digest else "unpublished",
+        "image_digest": identity,
+        "image_digest_source": "image ID",
         "image_tag": tag(ROOT),
         "environment_key": environment_key(checkout),
         "lock_digests": {
@@ -458,46 +460,77 @@ def scratch_directory(report: dict, prefix: str = "ci-") -> Iterator[Path]:
             )
 
 
-def dev_image(image_tag: str) -> tuple[str, str | None]:
-    """Use the published recipe when available and pin it before running CI."""
-    reference = f"{CI_REGISTRY}:{image_tag.split(':', 1)[1]}"
-    pull = subprocess.run(
-        ["docker", "pull", "--platform", "linux/amd64", reference],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=PULL_TIMEOUT,
-    )
-    if pull.returncode:
-        error = pull.stderr.strip()
-        if (
-            "manifest unknown" in error.lower()
-            or f"{reference}: not found" in error
-        ):
-            return require_image(image_tag), None
-        raise ValueError(f"could not pull CI image {reference}: {error}")
+def pinned_gh() -> Path:
+    """Return the folder of the pinned gh, and install it on first use."""
+    pins = (ROOT / TOOLS).read_text()
+    [version] = re.findall(r"(?m)^gh_version=(\S+)$", pins)
+    folder = cache_dir() / f"gh-{version}"
+    if not (folder / "gh").exists():
+        folder.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=folder) as scratch:
+            installer = str(ROOT / "scripts/ci/install/install-tool.sh")
+            subprocess.run(
+                ["bash", installer, "gh", scratch],
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            # Another run may install it too, and never sees half a program.
+            Path(scratch, "gh").replace(folder / "gh")
+    return folder
 
-    digests = [
-        line.removeprefix("Digest: ")
-        for line in pull.stdout.splitlines()
-        if line.startswith("Digest: ")
-    ]
-    if len(digests) != 1 or not IMAGE_ID.fullmatch(digests[0]):
-        raise ValueError(
-            "Docker did not return a valid CI image registry digest"
+
+def pull_signed(image_tag: str) -> bool:
+    """Pull the image that main signed for a recipe, if there is one."""
+    os.environ["PATH"] = f"{pinned_gh()}:{os.environ['PATH']}"
+    digest = image_registry.published("ci", image_tag.split(":", 1)[1])
+    if digest is None:
+        return False
+    reference = f"{CI_REGISTRY}@{digest}"
+    platform = ("--platform", "linux/amd64")
+    for command in (
+        ["docker", "pull", *platform, reference],
+        ["docker", "tag", reference, image_tag],
+    ):
+        subprocess.run(
+            command,
+            check=True,
+            stdout=subprocess.DEVNULL,
+            timeout=PULL_TIMEOUT,
         )
-    digest = digests[0]
-    return require_image(f"{CI_REGISTRY}@{digest}"), digest
+    return True
+
+
+def dev_image(image_tag: str) -> str:
+    """Return the image of a recipe that main signed or this machine built.
+
+    No other image gets this local name. So a machine that has the image
+    needs neither a check nor the network.
+    """
+    if identity := image_id(image_tag):
+        return identity
+    reason = "main has signed none for this recipe"
+    try:
+        if pull_signed(image_tag):
+            return require_image(image_tag)
+    except (
+        OSError,
+        ValueError,
+        image_registry.RegistryError,
+        subprocess.SubprocessError,
+    ) as error:
+        reason = f"the signed one can't be checked or pulled: {error}"
+    print(f"Building the CI image here: {reason}", file=sys.stderr, flush=True)
+    return build(image_tag)
 
 
 def run_dev(source: Path, base: str, event: str, lanes: str = "") -> int:
     started = monotonic()
     names = requested_lanes(source, lanes)
     revision = clean_revision(source, base)
-    identity, digest = dev_image(tag(ROOT))
+    identity = dev_image(tag(ROOT))
     directory = Path(mkdtemp(prefix="depositarai-ci-", dir=TEMP_ROOT))
     print(f"CI receipt: {directory / 'receipt.json'}", flush=True)
-    report = receipt(source, revision, event, digest)
+    report = receipt(source, revision, event, identity)
     if names:
         report.update(partial=True, selected_lanes=names)
     try:

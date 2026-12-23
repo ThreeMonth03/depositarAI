@@ -14,6 +14,7 @@ import subprocess
 import sys
 from base64 import b64encode
 from functools import cache
+from http.client import HTTPException, IncompleteRead
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
@@ -67,6 +68,15 @@ def fetch(path, **headers):
         # Blob downloads redirect to a host that must not get the token.
         request.add_unredirected_header(name, value)
     try:
+        return read_answer(request)
+    except HTTPException as error:
+        # Callers handle a broken answer like a lost connection.
+        message = f"{HOST} sent a broken answer: {error}"
+        raise ConnectionError(message) from error
+
+
+def read_answer(request):
+    try:
         with urlopen(request, timeout=REQUEST_TIMEOUT) as response:
             content = response.read(MAX_BYTES + 1)
     except HTTPError as error:
@@ -74,6 +84,9 @@ def fetch(path, **headers):
         raise RegistryError(error.code, body) from error
     if len(content) > MAX_BYTES:
         raise ValueError(f"{HOST} sent more than {MAX_BYTES} bytes")
+    if response.length:
+        # Python returns the short text and raises nothing in this case.
+        raise IncompleteRead(content, response.length)
     return content
 
 
