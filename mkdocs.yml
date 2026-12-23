@@ -16,6 +16,7 @@ nav:
       - Office Entry: operations/office-entry.md
       - Visitor Data: operations/visitor-data.md
       - Install the Site: operations/install.md
+      - Another CKAN Site: operations/another-ckan-site.md
       - Only on Our Own Machine: operations/depositar-site.md
   - Architecture: architecture.md
   - 系統架構: architecture.zh-TW.md

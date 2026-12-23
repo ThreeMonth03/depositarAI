@@ -13,6 +13,7 @@ short page in Chinese: [每天會用到的維運步驟](operations/daily.zh-TW.m
 | Announce planned work, or change the entry for visitors | [The office entry](operations/office-entry.md) |
 | Know what is kept about visitors, and delete it | [Visitor data](operations/visitor-data.md) |
 | Set up a new site | [Install the site](operations/install.md) |
+| Use the product with another CKAN site than depositar | [Another CKAN site](operations/another-ckan-site.md) |
 | Work on the machine of our own test site | [Only on our own machine](operations/depositar-site.md) |
 
 ## How the site is built

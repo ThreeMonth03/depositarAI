@@ -55,6 +55,9 @@ A failed night never stops the site. The catalog is only a day older.
 
 ## Turn it on for the first time
 
+**Not yet for another CKAN site than depositar.** The timers don't get its
+[site file](another-ckan-site.md), so both would ask depositar.
+
 The site must run already. Do these steps in this order:
 
 1. **The account.** This is the

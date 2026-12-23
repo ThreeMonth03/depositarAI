@@ -16,6 +16,10 @@ turns the description of every dataset into vectors on the CPU.
 6. [Start the site](#start-the-site)
 7. [Turn on what runs by itself](#turn-on-what-runs-by-itself)
 
+If the site should search another CKAN site than depositar, first read
+[Use another CKAN site](another-ckan-site.md). Such a site can't renew its catalog by
+itself yet.
+
 Use the same commit of `main` for all steps, in a checkout without local changes.
 Write down that commit, the names of the volumes and Secrets, and where the
 values file is. You need them for every [recovery](recovery.md#the-site-record).
