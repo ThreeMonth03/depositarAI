@@ -459,6 +459,23 @@ def _parse_abuse_settings(value, parsed):
     parsed["abuse_allowlist"] = tuple(networks)
 
 
+def validate_entry_policy(value):
+    """Validate the part of a profile that the k3s site keeps in Helm."""
+    quotas = {field.name for field in fields(EntryQuotas)}
+    allowed = quotas | {"abuse_allowlist", "observability_access"}
+    _require(type(value) is dict and value.keys() <= allowed, "fields")
+    parsed = {"abuse_allowlist": (), "observability_access": False, **value}
+    _parse_abuse_settings(value, parsed)
+    _validate_quota_limits(value)
+    _validate_quota_modes(value)
+    return {
+        "quotas": EntryQuotas(
+            **{name: parsed.pop(name) for name in quotas & value.keys()}
+        ),
+        **parsed,
+    }
+
+
 def native_gateway_network(raw):
     if type(raw) is not str:
         raise ValueError("native_gateway_subnet_invalid")

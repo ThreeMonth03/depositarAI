@@ -58,6 +58,11 @@ inputs:
   entryTLS: ""
   antibotStore: ""
   entryMode: ""
+# With an office entry, the release renders entrySettings, gatewaySettings,
+# sessionsSettings, antibotStore and cutover.office.settings from its commit,
+# and sets the names above. The policy takes the fields of a public-entry
+# profile: the quotas, abuse_allowlist and observability_access.
+entryPolicy: {}
 eligibility:
   writer: ""
   metricsNamespace: ""
@@ -96,6 +101,8 @@ cutover:
     bindAddress: ""
     bindPort: ""
     vmCIDR: ""
+    # SHA-256 of the VM's client certificate, or of the old and the new one.
+    clientFingerprints: []
     settings: ""
     tls: ""
 route:

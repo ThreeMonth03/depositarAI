@@ -1056,7 +1056,7 @@ first release on a host, read [what the host needs](#k3s-release-tools).
 | Who decides | What |
 | --- | --- |
 | The command | Whether the release may start: images that `main` signed, a commit on `main`, disk space, a stopped refresh, certificates, and room for the new Pods. Afterwards, whether the Pods are ready and the API serves the new commit with the right catalog. If not, it goes back by itself. |
-| **You, with your own eyes** | Whether the listed images are the ones that you expect to change (step 1), whether the models still answer the same (step 4), and whether a search through the office entry shows results (step 5). |
+| **You, with your own eyes** | Whether the listed images and settings are the ones that you expect to change (step 1), whether the models still answer the same (step 4), and whether a search through the office entry shows results (step 5). |
 
 **Prepare.** On the k3s node, use your own account and your own checkout, not a
 root shell. The commands ask `sudo` for what they need. Work in `tmux`, because
@@ -1088,10 +1088,11 @@ as_refresh() { # works only after step 1, which makes the checkout
 
 **1. Pull** the images. This changes nothing on the site, and the refresh timer
 can stay on. The command makes a checkout of your commit, installs the release
-tools if they changed, and lists the images that change. If one of them runs a
+tools if they changed, and lists the images and the lines of the
+[entry's settings](#k3s-entry-settings) that change. If one of the images runs a
 model, record the model's outputs for a fixed set of inputs now. For
 `filtered-embedding`, read [how to compare the vectors](#k3s-embedding-comparison)
-first. **Look:** does the list contain only images that you expect?
+first. **Look:** do the lists contain only what you expect?
 
 ```sh
 make release ARGS="--pull-only $SITE"
@@ -1408,6 +1409,43 @@ run the command again.
 ```sh
 as_refresh python3 -B -m depositarai.operations.deployment.k3s_release --refresh-units
 ```
+
+<a id="k3s-entry-settings"></a>
+
+**The settings of the entry.** A site with an office entry takes the settings of
+the public entry, the website gateway, both Redis stores, Anubis and the office
+listener from the commit of the release. The release stores them as ConfigMaps,
+and those of Anubis as a Secret, because they hold a password. Each name ends
+with a hash of the content, so a restart follows only from a real change:
+
+| Changed settings | Pods that restart once |
+| --- | --- |
+| `entry-settings`: quotas and limits, APISIX, the public entry | `public-edge` and `quota-redis` |
+| `antibot-store`: Anubis | `public-edge` and `quota-redis` |
+| `gateway-settings`: the website gateway | `web-nginx` |
+| `sessions-settings`: the Redis of the sessions | `session-redis` |
+| `office-origin-settings`: the office listener | `office-origin` |
+
+While `quota-redis` restarts, new searches are refused. While `office-origin`
+restarts, the office entry doesn't answer. The first release that renders the
+settings itself gives all five a new name, so all these Pods restart once.
+
+The objects stay, and a Helm rollback uses the earlier ones again. You can
+delete those that `helm history` no longer needs.
+
+What differs between sites is in the Helm values that the site keeps. The
+release stops if one of the two is missing or empty:
+
+- `entryPolicy` has the quotas, and if you need them `abuse_allowlist` and
+  `observability_access`. The names and limits are those of a
+  [profile](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/public_entry/profile.py).
+- `cutover.office.clientFingerprints` has the SHA-256 of the office VM's client
+  certificate, in lowercase and without colons. While you replace that
+  certificate, it has the old and the new one.
+
+To change one, give the release a file, for example with
+`ARGS="$SITE -f $NEW_VALUES"`. A list replaces the installed list, and in
+`entryPolicy` the fields that you leave out stay as they are.
 
 <a id="k3s-embedding-comparison"></a>
 
@@ -1897,11 +1935,9 @@ Only that listener accepts the forwarded visitor address. NetworkPolicy
 scopes Pod ingress to the origin, while mTLS authenticates the hop including
 traffic originating on the node.
 
-Render both ConfigMaps from the release source using the cluster's Pod CIDRs
-as `internal_cidrs`. Use new names for the rendered ConfigMaps and TLS
-Secrets so rollback can recover the incumbent configuration. If country
-collection is enabled, point `countryCollector.entrySettings` at the new
-edge settings. The release command adds a checksum of the UIDs and resource
+Use new names for the TLS Secrets so rollback can recover the incumbent
+configuration. The release [renders both ConfigMaps](#k3s-entry-settings) from
+its commit. The release command adds a checksum of the UIDs and resource
 versions of mounted ConfigMaps and Secrets to each Pod template before
 planning and Helm execution. A metadata-only update can also restart the
 Deployment that mounts the changed input.
@@ -1922,7 +1958,7 @@ without the office-enabled shared store.
 The first split release requires 2,350 mCPU of headroom, including the
 2,000 mCPU edge surge, 250 mCPU for the new origin and 100 mCPU reserve.
 Additional template changes add to this requirement. Keep the origin image
-and mounted inputs pinned across ordinary releases. The preflight and release
+and its TLS Secret pinned across ordinary releases. The preflight and release
 receipt report `office_origin_template_changed`. When true, plan a separate
 maintenance window for the exclusive listener replacement.
 

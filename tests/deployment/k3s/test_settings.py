@@ -1,0 +1,189 @@
+"""Render the settings of the site's entry for a release."""
+
+import json
+import shutil
+from base64 import b64encode
+
+import pytest
+
+from depositarai.operations.deployment import k3s_settings
+from depositarai.operations.shared.tls import openssl
+
+PASSWORD = "7" * 64
+VALUES = {
+    "inputs": {
+        "entryTLS": "entry-tls",
+        "entrySettings": "entry-old",
+        "antibotStore": "store-old",
+    },
+    "entryPolicy": {"quota_per_guest": 30, "quota_per_network": 60},
+    "countryCollector": {"namespace": "monitoring", "release": "metrics"},
+    "cutover": {
+        "publicOrigin": "https://office.example.test",
+        "office": {
+            "vmCIDR": "192.0.2.7/32",
+            "enabled": True,
+            "clientFingerprints": ["a" * 64],
+        },
+    },
+}
+
+
+@pytest.fixture
+def folder(tmp_path):
+    """Make the certificates, and the files of the release script."""
+    for name in ("public-edge", "public-entry"):
+        subject = ("-subj", f"/CN={name}", "-keyout", tmp_path / "key")
+        curve = ("-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1")
+        openssl(
+            "req",
+            "-x509",
+            "-nodes",
+            *curve,
+            *subject,
+            "-out",
+            tmp_path / f"{name}.pem",
+        )
+    images = {
+        "installed": {"web": "web:old", "office-origin": "own", "api": "a@1"},
+        "images": {"web": "web:new", "api": "a@1"},
+    }
+    for name, rows in images.items():
+        file = tmp_path / f"{name}.json"
+        file.write_text(json.dumps({"images": rows}))
+    return tmp_path
+
+
+@pytest.fixture
+def site(monkeypatch, folder):
+    """Return a function that renders, and a log of what it reads."""
+    texts = {
+        r"jsonpath={.data.public-edge\.pem}": "public-edge.pem",
+        r"jsonpath={.data.public-entry\.pem}": "public-entry.pem",
+    }
+    objects = {
+        "entry-old": {"abuse.js": "old line\n"},
+        "store-old": {"antibot-policy.yaml": b64encode(b"old").decode()},
+    }
+    reads, stored, empty = [], [], {}
+
+    def kubectl(tool, scope, action, arguments, *, timeout):
+        if action == "apply":
+            assert (tool, arguments[0]) == ("kubectl", "--server-side")
+            stored.append(json.loads(arguments[-1].read_text()))
+            return b"applied\n"
+        assert (tool, action) == ("kubectl", "get")
+        kind, *name, _, _, output = arguments
+        reads.append((kind, *name, output))
+        if output == empty.get("output"):
+            return b""
+        if output in texts:
+            return b64encode((folder / texts[output]).read_bytes())
+        if output.startswith("jsonpath={.data.antibot"):
+            return b64encode(PASSWORD.encode())
+        if kind == "service":
+            return b"192.0.2.10"
+        if kind == "nodes":
+            return b"198.51.100.0/24"
+        data = objects.get(name[0])
+        return json.dumps({"data": data}).encode() if data else b""
+
+    monkeypatch.setattr(k3s_settings, "_run", kubectl)
+
+    def render(capsys, *options, missing=None, **changes):
+        empty["output"] = missing
+        stored.clear()
+        values = VALUES | changes
+        monkeypatch.setattr(k3s_settings, "merged_values", lambda *_: values)
+        k3s_settings.main(*options, "site", folder)
+        values = json.loads((folder / "settings.json").read_text())
+        rows = [row for objects in stored for row in objects["items"]]
+        items = {row["metadata"]["name"]: row for row in rows}
+        return items, values, capsys.readouterr().out
+
+    return render, reads
+
+
+def test_a_release_names_the_settings_after_their_content(site, capsys):
+    render, reads = site
+    items, values, _ = render(capsys)
+    entry = values["inputs"]["entrySettings"]
+    office = values["cutover"]["office"]["settings"]
+    assert values["countryCollector"] == {"entrySettings": entry}
+    assert {*values["inputs"].values(), office} == set(items)
+    assert all(item["immutable"] for item in items.values())
+    nginx = items[entry]["data"]["antibot-nginx.conf"]
+    assert "metrics-obs-country.monitoring.svc" in nginx
+    assert "set_real_ip_from 198.51.100.0/24;" in nginx
+    assert "192.0.2.7/32" in items[office]["data"]["nginx.conf"]
+    assert render(capsys)[1] == values
+    # A new quota changes only the settings of the public entry.
+    changed = render(capsys, entryPolicy={"quota_per_guest": 40})[1]
+    assert changed["inputs"].pop("entrySettings") != entry
+    values["inputs"].pop("entrySettings")
+    del changed["countryCollector"], values["countryCollector"]
+    assert changed == values
+    # No private key leaves the cluster.
+    assert not any(".key" in read[-1] for read in reads)
+    assert ("secret", "entry-tls", "json") not in reads
+
+
+def test_the_changes_are_shown_without_the_password(site, capsys):
+    items, values, shown = site[0](capsys)
+    assert "\n-old line\n" in shown
+    assert "- web: web:old\n+ web: web:new\nSettings that" in shown
+    assert "antibot-store: antibot-policy.yaml\n" in shown
+    assert PASSWORD not in shown
+    store = items[values["inputs"]["antibotStore"]]
+    assert store["kind"] == "Secret"
+    encoded = b64encode(PASSWORD.encode()).decode()
+    assert store["data"]["antibot-redis-password"] == encoded
+    # Before a release, the same list appears, and the cluster stays as it is.
+    assert site[0](capsys, "--pull-only") == (
+        {},
+        values,
+        shown.removesuffix("applied\n"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("policy", "message"),
+    [
+        ({}, "set entryPolicy and"),
+        ({"quota_per_visitor": 1}, "public_entry_fields"),
+        ({"quota_per_guest": 500}, "public_entry_network_limits_invalid"),
+        ({"abuse_allowlist": ["0.0.0.0/0"]}, "public_entry_abuse_allowlist"),
+    ],
+)
+def test_a_wrong_policy_stops_the_release(site, capsys, policy, message):
+    with pytest.raises(ValueError, match=message):
+        site[0](capsys, entryPolicy=policy)
+
+
+def test_a_missing_value_stops_the_release_and_is_named(site, capsys):
+    office = VALUES["cutover"]["office"] | {"clientFingerprints": []}
+    with pytest.raises(ValueError, match="clientFingerprints"):
+        site[0](capsys, cutover=VALUES["cutover"] | {"office": office})
+    for output, message in (
+        (r"jsonpath={.data.public-edge\.pem}", "entry-tls has no public-edge"),
+        ("jsonpath={.spec.clusterIP}", "kube-dns has no IPv4 address"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            site[0](capsys, missing=output)
+
+
+@pytest.mark.skipif(not shutil.which("helm"), reason="needs Helm")
+def test_helm_merges_the_options(tmp_path):
+    installed = tmp_path / "installed.json"
+    installed.write_text(
+        '{"entryPolicy": {"quota_global": 1400, "session_limit": 60}}'
+    )
+    (tmp_path / "images.json").write_text("{}")
+    options = ("-f", installed, "--set", "entryPolicy.quota_global=900")
+    assert k3s_settings.merged_values("site", options) == {
+        "entryPolicy": {"quota_global": 900, "session_limit": 60}
+    }
+    # Without an office entry, the site keeps the names that it has.
+    k3s_settings.main("site", tmp_path, *options)
+    assert (tmp_path / "settings.json").read_text() == "{}"
+    assert not (tmp_path / "objects.json").exists()
