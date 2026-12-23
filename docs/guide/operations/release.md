@@ -11,6 +11,7 @@ It takes about ten minutes, and visitors see the maintenance page while it runs.
 | Find out why it doesn't start | [Why a release refuses to start](#why-a-release-refuses-to-start) |
 | Go on after your connection broke | [If your shell was closed](#if-your-shell-was-closed) |
 | Change a setting | [Change a setting](#change-a-setting) |
+| Remove an old setting | [Remove a value that the chart no longer has](#remove-a-value-that-the-chart-no-longer-has) |
 | Restart one part | [Restart one part](#restart-one-part) |
 | Release for the first time on a host | [What the host needs](#what-the-host-needs) |
 
@@ -301,6 +302,7 @@ If one of these checks fails, the site stays as it is:
 | `"capacity_preflight": "refused"` | There is no room on the node. For a short time, an old and a new Pod run side by side. | Read `reasons`. For `cpu` and `memory`, compare `required_cpu_m` and `required_memory_mi` with what is free. For `pending_pods`, find out why a Pod of the site doesn't start. With `gpu_surge` or `gpu_capacity`, the release needs a GPU that another Pod uses. |
 | `k3s_certificate_preflight_blocked` | A certificate ends within 14 days, or can't be read. Within 30 days, there is only a warning. | [Renew it](certificates.md). The output names the Secret, the key and the date. |
 | an image without a signature | `main` didn't build this image. | Run `Container image security` again for that push to `main`. It builds and signs what is missing. |
+| `additional properties '…' not allowed` | The stored values of the site have a name that the new chart doesn't know. | [Remove it](#remove-a-value-that-the-chart-no-longer-has). |
 | a setting whose path isn't absolute | The units start in another folder after each release. | Write the full path into the settings of the refresh. |
 
 `refresh_unit_drift` is only a message: step 6 will replace these units.
@@ -351,6 +353,44 @@ Two values that differ between sites must be there, or the release stops:
 
 You can delete old ConfigMaps and Secrets of this kind when no revision in `helm history`
 needs them.
+
+## Remove a value that the chart no longer has
+
+A release passes the values that Helm stored for the site to the new chart. So it isn't
+enough to delete an old name from your own file or to set it to `null`. `helm upgrade`
+keeps the stored values too, with `--reuse-values` or if you give it no new ones.
+
+Prepare as in [Restart one part](#restart-one-part), with the same reasons to stop and the
+same variables. Put the old names into `del`. This changes nothing yet:
+
+```bash
+values=$(mktemp) manifest=$(mktemp)
+helm get values "$RELEASE" --namespace "$NAMESPACE" --output json |
+  jq 'del(.cpuOnly, .inputs.fixtureCatalog)' >"$values"
+helm template "$RELEASE" "$INCUMBENT_CHART" --namespace "$NAMESPACE" \
+  --values "$values" >"$manifest"
+helm get manifest "$RELEASE" --namespace "$NAMESPACE" |
+  diff --ignore-blank-lines - "$manifest"
+kubectl diff --namespace "$NAMESPACE" -f "$manifest"
+echo "kubectl diff: $?"
+```
+
+| What you see | What it means | What to do |
+| --- | --- | --- |
+| Only `kubectl diff: 0` | Helm and the cluster already have what the remaining values make. No Pod will restart. | Go on. |
+| Lines above, and `kubectl diff: 0` | The old name still had an effect, or the chart isn't the installed one. | Stop, and find out which. |
+| `kubectl diff: 1` | Somebody changed the site by hand. `-` is what runs now, and `+` is what the upgrade would put back. That could restart Pods. | Stop. Undo the change, or put it into the site's values with a release. |
+| A higher number | `kubectl` couldn't compare. | Stop, and read its message. |
+
+Now store the remaining values:
+
+```bash
+helm upgrade "$RELEASE" "$INCUMBENT_CHART" --namespace "$NAMESPACE" \
+  --reset-values --values "$values" \
+  --atomic --wait --timeout 5m --history-max 10
+```
+
+Then [finish as after a repair](recovery.md#when-you-are-done).
 
 ## After a change of the embedding image
 

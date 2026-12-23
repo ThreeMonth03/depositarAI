@@ -1,8 +1,118 @@
 {
   "$schema": "https://json-schema.org/draft-07/schema#",
   "type": "object",
+  "additionalProperties": false,
   "required": ["aiConcurrency"],
   "properties": {
+    "prepared": {},
+    "sourceLogExpiryReady": {},
+    "rawQuestionEvents": {},
+    "restartNonce": {},
+    "inputChecksums": {},
+    "countryCollector": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "namespace": {}, "release": {}, "entrySettings": {}
+      }
+    },
+    "placement": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dataNodeLabel": {}, "gpuNodeLabel": {}, "gpuRuntimeClass": {}
+      }
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "uid": {}, "gid": {}, "bundle": {}, "manifest": {},
+        "embeddingManifest": {}
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "modelCache": {}, "catalogBundle": {}, "catalogSettings": {},
+        "catalogDictionary": {}, "catalogDownload": {}, "catalogTLS": {},
+        "queryBinding": {}, "queryCredentials": {}, "eligibility": {},
+        "notice": {}, "sessionsSettings": {}, "sessionsCredentials": {},
+        "gatewaySettings": {}, "gatewayTLS": {}, "entrySettings": {},
+        "entryCredentials": {}, "entryTLS": {}, "antibotStore": {},
+        "entryMode": {}
+      }
+    },
+    "entryPolicy": {},
+    "eligibility": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "writer": {}, "metricsNamespace": {}, "metricsRelease": {}
+      }
+    },
+    "notice": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "writer": {}
+      }
+    },
+    "trace": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {}, "expiryReady": {}, "hostPath": {}, "nodeHostname": {},
+        "directory": {}
+      }
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "className": {}, "index": {}, "sessions": {}, "quota": {}
+      }
+    },
+    "cutover": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {},
+        "publicOrigin": {},
+        "nodeName": {},
+        "gpuEnabled": {},
+        "redisEnabled": {},
+        "refreshSlot": {},
+        "office": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "precheck": {}, "enabled": {}, "bindAddress": {}, "bindPort": {},
+            "vmCIDR": {}, "clientFingerprints": {}, "settings": {}, "tls": {}
+          }
+        }
+      }
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {}, "tlsSecret": {}, "traefikNamespace": {},
+        "traefikPodLabel": {}
+      }
+    },
+    "catalogStaging": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {}, "suspend": {}, "allowRoutedBootstrap": {},
+        "useLiveEmbedding": {}, "uid": {}, "gid": {}, "sourceRevision": {},
+        "sourceArchiveSHA256": {}, "documentCount": {}, "vectorChunkCount": {},
+        "knownID": {}, "embeddingCPU": {}, "wallSeconds": {},
+        "sourceClaim": {}, "workClaim": {}, "credentials": {}
+      }
+    },
     "sourceRevision": {
       "type": "string",
       "pattern": "^(development|[0-9a-f]{40})$"
