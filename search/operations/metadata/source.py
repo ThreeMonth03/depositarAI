@@ -188,7 +188,7 @@ def _read_page(request, deadline):
                 body = _request_body(connection, request, deadline)
             finally:
                 connection.finish()
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001
             result.set_exception(error)
         else:
             result.set_result(body)

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+: "${IMAGE_NAME:?}" "${RUNNER_TEMP:?}"
 options=()
 if [[ "$IMAGE_NAME" == resource-extractor ]]; then
   jar_cache="$RUNNER_TEMP/extractor-jar-cache"

@@ -38,13 +38,10 @@ if [[ "$action" == ruff-* ]]; then
   lint_paths=(--force-exclude -- "$@")
 fi
 if [[ "$action" == fix || "$action" == format ]]; then
-  recipe_paths=$(python3 -I -S -B scripts/ci/catalog_summary.py --paths)
-  write_options=(--config "extend-exclude = $recipe_paths")
   if [[ "$action" == fix ]]; then
-    run_ruff check "${write_options[@]}" \
-      --fix-only --no-unsafe-fixes "${lint_paths[@]}"
+    run_ruff check --fix-only --no-unsafe-fixes "${lint_paths[@]}"
   fi
-  run_ruff format "${write_options[@]}" "${lint_paths[@]}"
+  run_ruff format "${lint_paths[@]}"
   if [[ "$action" == fix ]]; then
     run_ruff check "${lint_paths[@]}"
   fi

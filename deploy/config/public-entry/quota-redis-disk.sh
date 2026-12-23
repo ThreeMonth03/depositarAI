@@ -1,4 +1,4 @@
-# shellcheck shell=dash
+# shellcheck shell=dash disable=SC2312
 
 quota_disk_full() {
     echo 'quota_redis_disk_capacity' >&2

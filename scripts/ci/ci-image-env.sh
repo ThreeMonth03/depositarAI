@@ -14,7 +14,8 @@ if [[ "$source_root" == "${GITHUB_WORKSPACE:-}" ]]; then
   # its shared mounts, and Git may have separate ownership for its metadata.
   if [[ ! -O "$source_root" ]]; then
     [[ -d "$source_root" && ! -L "$source_root" ]]
-    chown --no-dereference -- "$(id -u)" "$source_root"
+    owner=$(id -u)
+    chown --no-dereference -- "$owner" "$source_root"
   fi
 fi
 

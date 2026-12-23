@@ -57,7 +57,7 @@ def request(client, method, path, payload=None, **kwargs):
     exceptions."""
     try:
         response = client.request(method, path, payload, **kwargs)
-    except Exception:
+    except Exception:  # noqa: BLE001
         raise ProjectionError("catalog_projection_transport_failed") from None
     if (
         type(response) is not tuple

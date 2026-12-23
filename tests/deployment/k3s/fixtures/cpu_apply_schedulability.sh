@@ -23,7 +23,7 @@ systemctl() { printf 'systemctl %s\n' "$1"; }
 read_value=$2
 read_status=$3
 cat() {
-  if [[ $1 == "$CPU_STATE/unschedulable" ]]; then
+  if [[ $1 == "${CPU_STATE:?}/unschedulable" ]]; then
     printf '%s\n' 'injected schedulability read' >&2
     printf '%s\n' "$read_value"
     return "$read_status"

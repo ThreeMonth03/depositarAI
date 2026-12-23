@@ -31,7 +31,8 @@ if [[ ${1:-} == dev ]]; then
   # Share the slots across worktrees on this host, including with a networked home.
   slot_dir=${CI_DEV_SLOT_DIR:-"/var/tmp/depositarai-ci-slots-$UID"}
   (umask 077 && mkdir -p -- "$slot_dir")
-  if [[ -L $slot_dir || ! -O $slot_dir || $(stat -c '%a' -- "$slot_dir") != 700 ]]; then
+  slot_mode=$(stat -c '%a' -- "$slot_dir")
+  if [[ -L $slot_dir || ! -O $slot_dir || $slot_mode != 700 ]]; then
     printf '%s\n' 'ci-dev: slot directory must be private and account-owned' >&2
     exit 2
   fi

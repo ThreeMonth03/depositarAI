@@ -20,7 +20,8 @@ sudo install -m 0600 -- "$pending" "$config"
 sudo systemctl reload docker.service
 
 for attempt in 1 2 3 4 5; do
-  if [[ "$(docker -H unix:///var/run/docker.sock info --format '{{json .RegistryConfig.Mirrors}}')" == "[\"$mirror/\"]" ]]; then
+  if mirrors=$(docker -H unix:///var/run/docker.sock info --format '{{json .RegistryConfig.Mirrors}}') &&
+    [[ "$mirrors" == "[\"$mirror/\"]" ]]; then
     printf 'Docker Hub pull mirror: %s\n' "$mirror" >&2
     exit 0
   fi

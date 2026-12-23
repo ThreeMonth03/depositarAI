@@ -12,7 +12,7 @@ current_deadline: ContextVar["CallDeadline | None"] = ContextVar(
 rerank_deadline = ContextVar("rerank_deadline", default=None)
 
 
-class BackendFailure(RuntimeError):
+class BackendFailure(RuntimeError):  # noqa: N818
     pass
 
 

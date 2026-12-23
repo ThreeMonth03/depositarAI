@@ -2,12 +2,13 @@
 # Run the website session tests in the built image against a real Redis.
 
 session_unittest() {
-  local project_dir=$1 class=$2
+  local project_dir=$1 class=$2 gid
+  gid=$(id -g)
   shift 2
   "${session_engine[@]}" run --pull never --rm --name "$session_project-test" --network "${session_project}_private" \
     --read-only --cap-drop ALL --security-opt no-new-privileges \
     --tmpfs "/tmp:rw,nosuid,nodev,noexec,size=1m,mode=1777" \
-    --user "$(id -u):$(id -g)" -e NVIDIA_VISIBLE_DEVICES=void \
+    --user "$UID:$gid" -e NVIDIA_VISIBLE_DEVICES=void \
     -e DEPOSITAR_TEST_SESSION_REDIS_HOST=session-redis \
     -e DEPOSITAR_TEST_SESSION_REDIS_PASSWORD_FILE=/run/secrets/session_redis_password \
     --mount "type=bind,src=$session_fixture/sessions/password,dst=/run/secrets/session_redis_password,readonly" \

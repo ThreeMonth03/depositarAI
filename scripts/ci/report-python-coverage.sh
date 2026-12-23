@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -e
+: "${BASE_SHA:?}" "${RUNNER_TEMP:?}"
 
 [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
 git cat-file -e "$BASE_SHA^{commit}"
@@ -13,8 +14,9 @@ else
 fi
 tested_head=$(git rev-parse HEAD)
 [[ "$tested_head" == "$head" ]]
+tested_source=$(git rev-parse HEAD 'HEAD^{tree}')
 for shard in "${shards[@]}"; do
-  diff -q "$shard/source" <(git rev-parse HEAD 'HEAD^{tree}')
+  diff -q "$shard/source" - <<< "$tested_source"
   compgen -G "$shard/coverage.*" >/dev/null
 done
 

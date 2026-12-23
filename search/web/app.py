@@ -762,7 +762,7 @@ def _lifecycle(stores, sink, limits, events):
                 for sessions in stores:
                     sessions.reap()
 
-        try:
+        try:  # noqa: SIM105
             sink.start()
         except Exception:  # noqa: BLE001
             # An optional trace sink failure must allow app startup.
@@ -776,7 +776,7 @@ def _lifecycle(stores, sink, limits, events):
             await asyncio.gather(task, return_exceptions=True)
             for sessions in stores:
                 await sessions.close()
-            try:
+            try:  # noqa: SIM105
                 sink.close(limits.shutdown_seconds)
             except Exception:  # noqa: BLE001
                 # Trace cleanup must allow the remaining shutdown steps.

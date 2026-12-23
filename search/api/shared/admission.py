@@ -55,7 +55,7 @@ class ScoreSession:
         return self.expires_at_ms / 1000 - time.time()
 
 
-class Busy(RuntimeError):
+class Busy(RuntimeError):  # noqa: N818
     """The request cannot claim capacity within the admission bounds."""
 
     def __init__(self, message="service busy", retry_after=2):

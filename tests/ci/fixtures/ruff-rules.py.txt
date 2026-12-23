@@ -1,0 +1,68 @@
+import os
+import subprocess
+from pathlib import Path
+from typing import Iterator, List, Optional
+
+names: List[str] = []
+words = "one two three four".split()
+shell = os.system("true")
+folder = os.path.join("a", "b")
+piped = subprocess.run(
+    ["true"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False
+)
+
+
+class Refused(Exception):
+    pass
+
+
+class Example:
+    @classmethod
+    def create(klass):
+        return klass()
+
+    def describe(instance):
+        return type(instance).__name__
+
+
+def entries(unused) -> Iterator[Optional[str]]:
+    ValueError("never raised")
+    yield None
+
+
+def callbacks(values):
+    return [lambda: value for value in values]
+
+
+def cleaned(values):
+    result = []
+    for value in values:
+        result.append(value.strip())
+    return result
+
+
+def nested(first, second):
+    with first:
+        with second:
+            return True
+
+
+async def read(path):
+    with open(path) as stream:
+        return stream.read(), Path(path).read_text()
+
+
+def checked(path, values):
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+    if values:
+        if path:
+            values.clear()
+    try:
+        path = os.path.abspath(path)
+        values.append(path)
+        return path
+    except TypeError:
+        return None

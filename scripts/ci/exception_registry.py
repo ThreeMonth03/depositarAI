@@ -32,7 +32,7 @@ SUPPRESSION_FIELD = re.compile(
     r"suppressions?|extend-unsafe-fixes)\s*[:=]"
 )
 CONFIG_SECTIONS = {
-    "ruff.toml": {"ruff", "ruff-recipe-imports", "ruff-temporary"},
+    "ruff.toml": {"ruff"},
     "pyproject.toml": {
         "import-linter",
         "pytest-warnings",

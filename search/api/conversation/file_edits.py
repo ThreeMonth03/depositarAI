@@ -244,7 +244,7 @@ class ExtensionEdit(StrictModel):
         return [*include, *exclude]
 
 
-class FormatConflict(ValueError):
+class FormatConflict(ValueError):  # noqa: N818
     """One value would be both required and excluded."""
 
 

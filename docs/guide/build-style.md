@@ -300,22 +300,24 @@ Lua 5.4, Argparse, and LuaFileSystem packages beside the launcher.
 
 `tests/ci/test_lint_coverage.py` and `web/lint-gates.test.js` compare the
 tracked source files with the files that each linter checks. A new source file
-outside a linter's scope fails the shared lint job or `web-static`.
+outside a linter's scope fails the shared lint job or `web-static`. A script
+needs the ending `.py`, `.sh` or `.bash`, because the linters skip other names.
 
 ### Shell checks
 
-The shared lint job checks every tracked `.sh` and `.bash` file. Two optional
-checks apply to the whole tree. `add-default-case` requires a `*)` branch in
-each `case`. `require-double-brackets` requires `[[ ]]` in Bash files.
+The shared lint job runs ShellCheck on every tracked `.sh` and `.bash` file.
+Six optional checks are on as well:
 
-The shared lint job runs these optional ShellCheck checks on changed
-shell files. Reviewdog blocks diagnostics on added lines, using the same
-base and diff filter as the Ruff import check.
-
-- `check-unassigned-uppercase` catches misspelled or uninitialized environment variable references.
-- `avoid-nullary-conditions` makes string tests explicit and catches missing comparisons.
-- `check-set-e-suppressed` exposes function and substitution contexts where Bash suppresses errexit.
-- `check-extra-masked-returns` catches failed commands whose status is hidden by an enclosing command.
+- `add-default-case` requires a `*)` branch in each `case`.
+- `avoid-nullary-conditions` requires an explicit test, such as `[[ -n "$value" ]]`.
+- `check-extra-masked-returns` finds a command whose failure nobody sees, such
+  as `[[ "$(command)" == value ]]`. Put the result in a variable first.
+- `check-set-e-suppressed` finds functions that keep running after an error
+  because their caller tests the result.
+- `check-unassigned-uppercase` finds environment variables that the script
+  never sets. If the CI runner sets them, start the script with
+  `: "${RUNNER_TEMP:?}"`. It then stops with a clear message when one is missing.
+- `require-double-brackets` requires `[[ ]]` in Bash files.
 
 ### Programs belong in files
 
@@ -453,7 +455,17 @@ that change the blob, use fresh offline and Docker shard evidence to review
 and update the exact line declarations. The hosted gate measures every
 eligible line from its combined coverage.
 
-### Python size and changed-line checks
+### Python lint rules
+
+`ruff.toml` is the only Ruff configuration. The `lint` lane, `make format` and
+the pre-commit hooks all use it, and its rules apply to every tracked Python
+file. The comments at the top of its rule list say why some related rules are
+off. Tests have one exception for three rules that don't suit test doubles and
+scenarios. Every other exception names one file or one line. The reason for
+each exception is in `scripts/ci/exception-registry.toml`. To add a rule, fix
+what it finds in the whole tree in the same pull request.
+
+### Python size checks
 
 The `lint` lane runs these checks. Use `make ci-dev LANES=lint` to run them
 locally. They compare your branch with the point where it left `origin/main`
@@ -470,24 +482,6 @@ commit.
 - Ruff `PLR0913` limits new or expanded signatures to seven parameters
   using Ruff's parameter-counting rules. Group related inputs or split
   the operation.
-- Ruff `ARG003` and `ARG004` check unused class and static method parameters
-  across the tree.
-- Ruff checks for exception logging without an active exception
-  (`LOG004`, `LOG014`) across the tree.
-- Ruff catches logging `extra` keys that collide with reserved record
-  fields (`G101`) across the tree.
-- Ruff catches strings formatted before gettext can look up their
-  translation (`INT001`, `INT002`, `INT003`) across the tree.
-- Reviewdog checks Ruff diagnostics on added or edited lines for
-  `ARG001`, `B023` (loop-variable capture), `N804`/`N805`/`N818` (method
-  receiver and exception names), `PERF401` (list-building loops), `PTH`,
-  `S605` (starting a process with a shell), and selected `ASYNC`, `PLW`,
-  `SIM`, `TRY` and `UP` rules. The async checks catch missing awaits,
-  ineffective timeouts and calls that block the event loop. Pyupgrade
-  uses the Python 3.9 default and per-file targets in `ruff.toml` and
-  preserves annotations that need runtime typing on Python 3.9. The
-  selection and rule exclusions live in
-  `scripts/ci/ruff-changed.toml`.
 
 The cognitive-complexity, module-length and signature checks compare the files
 that changed since the merge base, following Git renames. A function or module
