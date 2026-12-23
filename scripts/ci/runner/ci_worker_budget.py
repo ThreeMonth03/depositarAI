@@ -2,7 +2,7 @@
 
 import fcntl
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from time import sleep
 
@@ -20,3 +20,15 @@ def worker_slot(directory: Path) -> Iterator[None]:
                 yield
                 return
         sleep(0.02)
+
+
+@contextmanager
+def worker_slots(directory: Path, count: int) -> Iterator[None]:
+    """Hold several slots, or all of them if there are fewer.
+
+    Only one check may need more than one. Two could wait for each other.
+    """
+    with ExitStack() as held:
+        for _ in range(min(count, len(list(directory.iterdir())))):
+            held.enter_context(worker_slot(directory))
+        yield

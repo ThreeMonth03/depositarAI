@@ -28,7 +28,8 @@ verification and quotas.
 
 From the repository root, run
 `make test TESTS=tests/website_backend` to check the website backend and its
-configuration without containers. The `private-website-*` CI jobs run
+configuration, and `make test TESTS=web/tests` to check the pages in a browser.
+The other `private-website-*` CI jobs test the built images with
 `scripts/ci/web/test-search-web.sh`, which needs Docker. Use the reviewed
 [k3s deployment](guide/operations.md#k3s-offline-prep) for a site.
 

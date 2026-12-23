@@ -7,7 +7,7 @@ import unittest
 from contextlib import redirect_stdout
 from datetime import date
 from io import StringIO
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from unittest.mock import Mock, patch
 
 import yaml
@@ -106,6 +106,20 @@ class DependabotCoverageTests(unittest.TestCase):
 
 
 class DependencyVersionTests(unittest.TestCase):
+    def test_chromium_is_the_build_of_the_installed_playwright(self):
+        # With only a new revision, the old archive would pass as the new one.
+        packages = Path(os.environ["CI_ENV"], "npm/web/node_modules")
+        listed = (packages / "playwright-core/browsers.json").read_text()
+        (chromium,) = (
+            browser
+            for browser in json.loads(listed)["browsers"]
+            if browser["name"] == "chromium-headless-shell"
+        )
+        tools = repository_root() / "scripts/ci/install/tools.env"
+        pins = tools.read_text().splitlines()
+        self.assertIn(f"chromium_version={chromium['browserVersion']}", pins)
+        self.assertIn(f"chromium_revision={chromium['revision']}", pins)
+
     def test_python_fork_requires_exact_unexpired_registration(self):
         repo = Mock(spec=exception_registry.Repository)
         repo.text.return_value = python_lock("1.0", "2.0")

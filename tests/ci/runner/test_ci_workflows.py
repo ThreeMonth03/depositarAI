@@ -682,7 +682,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
                     in {
                         ("pull_request", "true", "success", "success"),
                         ("push", "true", "success", "success"),
-                        ("pull_request", "false", "skipped", "skipped"),
+                        ("pull_request", "false", "skipped", "success"),
                     },
                     accepts(
                         job,
@@ -1200,7 +1200,6 @@ class RegistryMirrorWorkflowTests(unittest.TestCase):
         for job in (
             "private-website-fixture",
             "private-website-suites",
-            "private-website-browser",
         ):
             with self.subTest(job=job):
                 # The engine package replaces the mirror configuration.
@@ -1247,27 +1246,24 @@ class CiWorkflowTests(unittest.TestCase):
             "${{ steps.scope.outputs.run }}",
             jobs["private-website-fixture"]["outputs"]["affected"],
         )
-        for name in ("private-website-suites", "private-website-browser"):
-            with self.subTest(job=name):
-                self.assertEqual(
-                    f"{fixture}.affected == 'true'", jobs[name]["if"]
-                )
-                steps = jobs[name]["steps"]
-                (download,) = (
-                    index
-                    for index, step in enumerate(steps)
-                    if "download-artifact" in step.get("uses", "")
-                )
-                self.assertEqual(
-                    f"${{{{ {fixture}.image_artifact }}}}",
-                    steps[download]["with"]["name"],
-                )
-                (check,) = (
-                    index
-                    for index, step in enumerate(steps)
-                    if "CI_WEB_FIXTURE_ATTEMPT" in step.get("env", {})
-                )
-                self.assertLess(download, check)
+        suites = jobs["private-website-suites"]
+        self.assertEqual(f"{fixture}.affected == 'true'", suites["if"])
+        steps = suites["steps"]
+        (download,) = (
+            index
+            for index, step in enumerate(steps)
+            if "download-artifact" in step.get("uses", "")
+        )
+        self.assertEqual(
+            f"${{{{ {fixture}.image_artifact }}}}",
+            steps[download]["with"]["name"],
+        )
+        (check,) = (
+            index
+            for index, step in enumerate(steps)
+            if "CI_WEB_FIXTURE_ATTEMPT" in step.get("env", {})
+        )
+        self.assertLess(download, check)
 
 
 if __name__ == "__main__":

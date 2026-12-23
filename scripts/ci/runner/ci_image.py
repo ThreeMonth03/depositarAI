@@ -442,6 +442,8 @@ def provisioned_environment(
             return
 
 
+# These commands find the npm packages of the environment in the checkout.
+NPM_PROJECTS = {"duplication": "scripts/ci/source/jscpd", "web-specs": "web"}
 PYTHON_GROUPS = {
     "docs": "docs",
     "lint": "lint",
@@ -477,12 +479,11 @@ def run_command(
         script = ROOT / "scripts/ci/runner/ci_image_probe.py"
         # Mount setup can create a root-owned target in a host-backed parent.
         args += mount(script, Path(NETWORK_PROBE_TARGET), readonly=True)
-    if lane == "duplication":
-        modules = checkout / "scripts/ci/source/jscpd/node_modules"
+    if project := NPM_PROJECTS.get(lane):
+        modules = checkout / project / "node_modules"
         modules.mkdir(exist_ok=True)
-        args += mount(
-            destination / "npm/jscpd/node_modules", modules, readonly=True
-        )
+        locked = destination / "npm" / modules.parent.name / "node_modules"
+        args += mount(locked, modules, readonly=True)
     group = profile or PYTHON_GROUPS.get(lane, "checkout")
     environment = {
         # Tools such as Prettier change their output for CI. GITHUB_ACTIONS

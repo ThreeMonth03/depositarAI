@@ -364,10 +364,11 @@ test("waiting shows actual elapsed time, not fabricated stream stages", async ({
 test("search artwork is bundled locally and loads under the existing CSP", async ({
   page,
   request,
+  baseURL,
 }) => {
   const externalRequests: string[] = [];
   page.on("request", (entry) => {
-    if (new URL(entry.url()).origin !== "http://127.0.0.1:8080")
+    if (new URL(entry.url()).origin !== baseURL)
       externalRequests.push(entry.url());
   });
   await page.goto("/");

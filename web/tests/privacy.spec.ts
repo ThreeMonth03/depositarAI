@@ -6,7 +6,6 @@ import type { Retention } from "../src/privacy/policy";
 import { retention } from "../src/privacy/policy";
 import { anonymousAccess } from "./access-fixture";
 import { expectEnglish, switchToChinese } from "./english-fixture";
-import { serveBaseline } from "./visual-baseline";
 
 test("Search, Help and Privacy share the selected language", async ({
   page,
@@ -112,54 +111,43 @@ for (const [locale, copy] of Object.entries(languages)) {
 
 for (const [device, viewport] of Object.entries(sizes)) {
   for (const [locale, copy] of Object.entries(languages)) {
-    for (const phase of ["before", "after"] as const) {
-      const baseline = process.env.DEPOSITAR_VISUAL_BASE_DIST;
-      if (phase === "before" && !baseline) continue;
-      test(`header and privacy screenshots ${phase} on ${device} in ${locale}`, async ({
-        page,
-        baseURL,
-      }) => {
-        await page.setViewportSize(viewport);
-        await page.emulateMedia({
-          colorScheme: "light",
-          reducedMotion: "reduce",
-        });
-        if (phase === "before" && baseline)
-          await serveBaseline(page, baseURL!, baseline, [
-            "/",
-            "/help",
-            "/privacy",
-          ]);
-        const capture = async (view: string) => {
-          await page.evaluate(() => document.fonts.ready);
-          await page.screenshot({
-            path: `test-results/ui-preview/header-privacy-${phase}-${device}-${locale}-${view}.png`,
-            animations: "disabled",
-          });
-        };
-        await page.goto(`/?lang=${locale}`);
-        const trigger = page.locator(".trace-choice > summary");
-        await expect(trigger).toBeVisible();
-        await capture("search-closed");
-        await trigger.press("Enter");
-        await expect(page.locator(".header-panel")).toBeVisible();
-        await capture("search-open");
-        await page.goto(`/help?lang=${locale}`);
-        const title = page.getByRole("heading", { level: 1 });
-        await expect(title).toBeFocused();
-        await capture("help-top");
-        await page.goto(`/help?lang=${locale}#limits`);
-        await expect(page.locator("h2#limits")).toBeVisible();
-        await capture("help-limits");
-        await page.goto(`/privacy?lang=${locale}`);
-        await expect(title).toBeVisible();
-        await capture("privacy-top");
-        await page.evaluate(() =>
-          window.scrollTo(0, document.documentElement.scrollHeight),
-        );
-        await capture("footer");
+    test(`header and privacy screenshots on ${device} in ${locale}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({
+        colorScheme: "light",
+        reducedMotion: "reduce",
       });
-    }
+      const capture = async (view: string) => {
+        await page.evaluate(() => document.fonts.ready);
+        await page.screenshot({
+          path: `test-results/ui-preview/header-privacy-${device}-${locale}-${view}.png`,
+          animations: "disabled",
+        });
+      };
+      await page.goto(`/?lang=${locale}`);
+      const trigger = page.locator(".trace-choice > summary");
+      await expect(trigger).toBeVisible();
+      await capture("search-closed");
+      await trigger.press("Enter");
+      await expect(page.locator(".header-panel")).toBeVisible();
+      await capture("search-open");
+      await page.goto(`/help?lang=${locale}`);
+      const title = page.getByRole("heading", { level: 1 });
+      await expect(title).toBeFocused();
+      await capture("help-top");
+      await page.goto(`/help?lang=${locale}#limits`);
+      await expect(page.locator("h2#limits")).toBeVisible();
+      await capture("help-limits");
+      await page.goto(`/privacy?lang=${locale}`);
+      await expect(title).toBeVisible();
+      await capture("privacy-top");
+      await page.evaluate(() =>
+        window.scrollTo(0, document.documentElement.scrollHeight),
+      );
+      await capture("footer");
+    });
 
     test(`shared header, footer and privacy name match on ${device} in ${locale}`, async ({
       page,

@@ -109,8 +109,8 @@ def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
         local["core-host"]["command"]
         == "bash scripts/ci/runner/run-pytest.sh core-host"
     )
-    browser = outcomes["private-website-browser"]
-    assert (browser["result"] == "hosted") is website
+    assert ("private-website-browser" in local) is website
+    assert (outcomes["private-website-nginx"]["result"] == "hosted") is website
     assert {
         name
         for name, row in outcomes.items()
@@ -155,8 +155,8 @@ def scope_paths():
         ("pull_request", "docs/guide/new.md", "true"),
         ("push", "README.md", "false"),
         ("push", "docs/guide/new.md", "true"),
-        ("push", "scripts/ci/install/nested/install-new.sh", "false"),
-        ("push", "scripts/ci/install/install-new.sh", "true"),
+        ("push", "scripts/new.sh", "false"),
+        ("push", "scripts/ci/install/nested/install-new.sh", "true"),
     ],
 )
 def test_docs_scope_step(checkout, scope_paths, event, path, expected):
@@ -225,7 +225,7 @@ def test_nightly_selects_full_inventory_without_source_changes(checkout):
         assert outcomes[f"scan-{name}"]["result"] == "hosted"
         if "dockerfile" in image:
             assert outcomes[f"scan-build-{name}"]["result"] == "hosted"
-    assert outcomes["private-website-browser"]["result"] == "hosted"
+    assert outcomes["private-website-nginx"]["result"] == "hosted"
     assert outcomes["python-audit"]["result"] == "hosted"
     assert outcomes["verify-main-tree"]["result"] == "skipped"
     assert {"lint", "core-host", "observability-offline"} <= local.keys()
@@ -240,7 +240,7 @@ def test_divergent_main_push_selects_full_graph(checkout, monkeypatch):
     assert {"lint", "core-host", "observability-offline"} <= local.keys()
     assert outcomes["verify-main-tree"]["result"] == "hosted"
     assert outcomes["python-audit"]["result"] == "hosted"
-    assert outcomes["private-website-browser"]["result"] == "hosted"
+    assert outcomes["private-website-nginx"]["result"] == "hosted"
     for image in ci_image_scope.container_inventory.inventory():
         assert outcomes[f"scan-{image['name']}"]["result"] == "hosted"
 
@@ -265,7 +265,7 @@ def test_ready_and_push_keep_affected_container_lanes(
     for name in ("scan-build-web-nginx", "scan-web-nginx"):
         assert outcomes[name]["result"] == "hosted"
     assert ("scan-web" in outcomes) is False
-    for name in ("private-website-browser", "core-api"):
+    for name in ("private-website-nginx", "core-api"):
         assert outcomes[name]["result"] == ("hosted" if ready else "skipped")
         assert name not in local
     assert ("duplication" in local) is ready
@@ -505,9 +505,9 @@ def test_dev_dispatch_preserves_container_and_slot_settings(
     }
     monkeypatch.setattr(ci_image_dev, "select", lambda *_: selection)
     run = Mock(return_value=subprocess.CompletedProcess([], 0))
-    slot = Mock(wraps=ci_image_dev.worker_slot)
+    slot = Mock(wraps=ci_image_dev.worker_slots)
     monkeypatch.setattr(ci_image_dev, "subprocess", Mock(run=run))
-    monkeypatch.setattr(ci_image_dev, "worker_slot", slot)
+    monkeypatch.setattr(ci_image_dev, "worker_slots", slot)
     report = dict.fromkeys(("base", "commit", "tree", "event"), "fixture")
     report["selected_lanes"] = requested
     assert (

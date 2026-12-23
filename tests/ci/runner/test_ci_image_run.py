@@ -55,6 +55,52 @@ def test_make_test_runs_the_named_tests(monkeypatch, variable, tests):
     assert command[command.index("loadgroup") + 1 :] == tests
 
 
+@pytest.mark.parametrize(
+    ("tests", "names"),
+    [
+        ("web/tests", []),
+        (
+            "web/tests/search.spec.ts web/tests/privacy.spec.ts",
+            ["tests/search.spec.ts", "tests/privacy.spec.ts"],
+        ),
+    ],
+)
+def test_make_test_runs_browser_specs_like_their_job(
+    monkeypatch, tests, names
+):
+    monkeypatch.setenv("TESTS", tests)
+    profile, command = ci_image_run.selected_command("test")
+    job = ci_job.manifest(ROOT)["private-website-browser"]
+    assert profile == job["profile"]
+    assert command == [*job["command"].split(), *names]
+
+
+@pytest.mark.parametrize(
+    ("tests", "message"),
+    [
+        ("web/tests/search.spec.ts tests/http_server", "separately"),
+        ("web/tests/nothing.spec.ts", "does not exist"),
+        ("web/tests/gateway.spec.ts", "LANES=private-website-nginx"),
+    ],
+)
+def test_make_test_refuses_specs_that_it_cannot_run(
+    monkeypatch, tests, message
+):
+    monkeypatch.setenv("TESTS", tests)
+    with pytest.raises(ValueError, match=message):
+        ci_image_run.selected_command("test")
+
+
+def test_pictures_are_copied_with_their_folders(tmp_path, monkeypatch):
+    monkeypatch.setattr(ci_image, "ROOT", tmp_path)
+    picture = tmp_path / "web/test-results/ui-preview/home.png"
+    picture.parent.mkdir(parents=True)
+    picture.write_bytes(b"picture")
+    ci_image_run.copy_pictures(tmp_path / "shots")
+    copy = tmp_path / "shots/ui-preview/home.png"
+    assert copy.read_bytes() == b"picture"
+
+
 def test_make_test_names_a_missing_file(monkeypatch, capsys):
     monkeypatch.setenv(
         "TESTS", "tests/http_server tests/http_server/test_nothing.py"

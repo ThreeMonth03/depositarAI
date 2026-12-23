@@ -47,8 +47,6 @@ def test_every_hosted_variable_has_a_local_value(checks, tmp_path):
             checks[name], temp, REVISION
         )
         assert not any("${{" in value for value in values[name].values()), name
-    browser = values["private-website-browser"]
-    assert browser["CI_WEB_VISUAL_BASE"] == REVISION["base"]
     assert values["scan-build-web"]["IMAGE_NAME"] == "web"
     assert values["scan-build-web"]["IMAGE_PIN"] == ""
 

@@ -6,8 +6,10 @@ import asyncio
 import json
 import os
 import re
+import tempfile
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from depositarai.api.conversation.app import create_app as gpu_app
@@ -41,7 +43,7 @@ from tests.support.language_fixture import (
 
 
 def key():
-    path = Path("/tmp/test-api-key")
+    path = Path(tempfile.gettempdir()) / "test-api-key"
     path.write_text(KEY + "\n")
     path.chmod(0o600)
     return path
@@ -594,7 +596,8 @@ def _notice_fixture_result(reply, code, value):
     )
 
 
-def website():
+def website(origin=None, api=None):
+    """Create the BFF. The spec server passes the two addresses it uses."""
     from depositarai.website_backend.app import create_app as website_app
     from depositarai.website_backend.upstream import WebSettings
 
@@ -607,5 +610,13 @@ def website():
         },
     ):
         settings = WebSettings.from_environment()
-    settings = replace(settings, key_file=key())
-    return website_app(settings, upstream=NoticeFixtureUpstream(settings))
+    settings = replace(
+        settings, key_file=key(), origin=origin or settings.origin
+    )
+    upstream = NoticeFixtureUpstream(settings)
+    if api:
+        # The settings accept HTTP only for the name inside the cluster.
+        upstream.settings = SimpleNamespace(
+            upstream=api, key_file=settings.key_file
+        )
+    return website_app(settings, upstream=upstream)

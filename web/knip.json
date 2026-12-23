@@ -3,7 +3,8 @@
     "src/main.tsx",
     "acceptance/run-private-runtime.mjs",
     "acceptance/private-runtime.spec.ts",
-    "playwright.private-runtime.config.ts"
+    "playwright.private-runtime.config.ts",
+    "tests/*.spec.ts"
   ],
   "ignore": ["src/generated/**"]
 }

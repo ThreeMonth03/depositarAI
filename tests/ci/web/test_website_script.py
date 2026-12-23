@@ -19,7 +19,7 @@ WEB_SCRIPT_TIMEOUT = 90 if "COVERAGE_PROCESS_CONFIG" in os.environ else 20
 WEB_MARKER_TIMEOUT = WEB_SCRIPT_TIMEOUT // 3
 FIXTURE = "private-website-fixture"
 COMMON = "private-website-oss-policy-common"
-BROWSER = "private-website-browser"
+BROWSER = "private-website-nginx"
 # This job pulls the browser image while it prepares its other images.
 POLICY = "private-website-oss-policy"
 PUBLIC_ENTRY_JOBS = (
@@ -381,7 +381,6 @@ class WebsiteScriptTests(unittest.TestCase):
         self.assertEqual(
             1, sum("background-pull" in args for _, args in calls)
         )
-        self.assertIn("DEPOSITAR_TEST_TRACE_RUNTIME=1", calls[browser][1])
         servers = docker_calls(calls, "run", "-d")
         self.assertEqual(3, len(servers))
         self.assertIn("WEB_TRACE_ROOT=/tmp/trace-fixture", servers[1])

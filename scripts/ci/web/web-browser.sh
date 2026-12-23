@@ -2,8 +2,7 @@
 # Sourced by test-search-web.sh to share phase timing and cleanup state.
 
 run_browser_fixture() {
-  local ci_name=$1 project_dir=$2 browser_image=$3
-  local node_image=$4 npm_cache_dir=$5 gid
+  local ci_name=$1 project_dir=$2 browser_image=$3 gid
   gid=$(id -g)
   begin_phase browser-fixture
   browser_fixture_started=1
@@ -41,46 +40,12 @@ run_browser_fixture() {
   done
   begin_phase browser-image-wait
   wait_for_browser_image
-  local visual_baseline=()
-  if [[ -n "${CI_WEB_VISUAL_BASE:-}" ]]; then
-    begin_phase browser-visual-base
-    [[ "$CI_WEB_VISUAL_BASE" =~ ^[0-9a-f]{40}$ ]]
-    browser_baseline="$(mktemp -d)"
-    git archive --output="$browser_baseline/web.tar" "$CI_WEB_VISUAL_BASE" web
-    tar -xf "$browser_baseline/web.tar" -C "$browser_baseline"
-    docker run --rm --pull never --user "$UID:$gid" \
-      -e NVIDIA_VISIBLE_DEVICES=void -e npm_config_cache=/tmp/npm \
-      --mount "type=bind,src=$npm_cache_dir,dst=/tmp/npm" \
-      --mount "type=bind,src=$browser_baseline/web,dst=/web" --workdir /web \
-      --mount "type=bind,src=$project_dir/scripts/ci/install/install-npm.sh,dst=/install-npm.sh,readonly" \
-      "$node_image" bash -ec 'bash /install-npm.sh /web --prefer-offline && npm run build'
-    visual_baseline=(
-      --mount "type=bind,src=$browser_baseline/web/dist,dst=/visual-base,readonly"
-      -e DEPOSITAR_VISUAL_BASE_DIST=/visual-base
-    )
-    if [[ ! -f "$browser_baseline/web/src/generated/public-schema.json" ]]; then
-      visual_baseline+=(-e DEPOSITAR_VISUAL_BASE_LEGACY_REPLY=1)
-    fi
-  fi
   begin_phase browser
-  local browser_cpus=2 browser_pids=256
-  local browser_command=(npm test) browser_mount=()
-  if [[ "${CI_WEB_BROWSER_WORKERS:-}" == 4 ]]; then
-    browser_cpus=4
-    browser_pids=512
-    local browser_script=/browser-test-with-metrics.sh
-    browser_mount=(--mount "type=bind,src=$project_dir/scripts/ci/web/browser-test-with-metrics.sh,dst=$browser_script,readonly")
-    browser_command=(bash "$browser_script")
-  fi
   docker run --rm --pull never --network "container:$ci_name-nginx" --ipc=private --shm-size=256m \
     --cap-drop ALL --security-opt no-new-privileges --user "$UID:$gid" \
-    --cpus "$browser_cpus" --memory 2g --pids-limit "$browser_pids" -e HOME=/tmp/browser-home \
-    -e DEPOSITAR_TEST_TRACE_RUNTIME=1 -e NVIDIA_VISIBLE_DEVICES=void \
-    -e CI_WEB_BROWSER_WORKERS \
-    "${visual_baseline[@]}" "${browser_mount[@]}" \
+    --cpus 2 --memory 2g --pids-limit 256 -e HOME=/tmp/browser-home -e NVIDIA_VISIBLE_DEVICES=void \
     --mount "type=bind,src=$project_dir/web,dst=/web" --workdir /web \
-    "$browser_image" "${browser_command[@]}"
-  python3 -I -B scripts/ci/web/playwright-summary.py
+    "$browser_image" npm test
 }
 
 remove_browser_containers() {

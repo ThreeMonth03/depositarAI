@@ -3,8 +3,8 @@
 # the images that every other job tests, so run it first.
 set -euo pipefail
 job=${1:-}
-if [[ $# != 1 || $job != private-website-@(fixture|browser|oss-*) ]]; then
-  echo 'Usage: test-search-web.sh private-website-{fixture|browser|oss-policy-common|...}' >&2
+if [[ $# != 1 || $job != private-website-@(fixture|nginx|oss-*) ]]; then
+  echo 'Usage: test-search-web.sh private-website-{fixture|nginx|oss-policy-common|...}' >&2
   exit 64
 fi
 printf 'CI_SUITE suite=%s\n' "$job"
@@ -15,7 +15,6 @@ source scripts/ci/web/web-sessions.sh
 ci_name="depositar-web-ci-$SRANDOM" # Containers can repeat a process ID.
 browser_fixture_started=0
 browser_pull_pid=''
-browser_baseline=''
 session_fixture=''
 session_engine=()
 store_compose=()
@@ -52,9 +51,6 @@ cleanup() {
     else
       rm -rf -- "$session_fixture"
     fi
-  fi
-  if [[ -n "$browser_baseline" ]]; then
-    rm -rf -- "$browser_baseline"
   fi
   printf 'CI_PHASE phase=%s seconds=%s exit=%s\n' "$phase_name" "$((SECONDS - phase_started))" "$status"
   printf 'CI_TOTAL seconds=%s exit=%s\n' "$((SECONDS - ci_started))" "$status"
@@ -102,7 +98,7 @@ if [[ "$job" == private-website-fixture ]]; then
   exit 0
 fi
 browser_image='mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe'
-if [[ "$job" == @(private-website-browser|private-website-oss-policy) ]]; then
+if [[ "$job" == @(private-website-nginx|private-website-oss-policy) ]]; then
   # Start the bounded image check and download while the other steps run.
   python3 -B scripts/ci/images/registry.py background-pull "$browser_image" &
   browser_pull_pid=$!
@@ -110,9 +106,8 @@ fi
 if [[ -n "${CI_WEB_FIXTURE_ATTEMPT:-}" ]]; then
   bash scripts/ci/web/web-fixture.sh load "$job"
 fi
-if [[ "$job" == private-website-browser ]]; then
-  if [[ -n "${CI_WEB_VISUAL_BASE:-}" ]]; then prepare_npm; fi
-  run_browser_fixture "$ci_name" "$project_dir" "$browser_image" "${node_image:-}" "${npm_cache_dir:-}"
+if [[ "$job" == private-website-nginx ]]; then
+  run_browser_fixture "$ci_name" "$project_dir" "$browser_image"
   exit 0
 fi
 if [[ "$job" == private-website-oss-policy-common ]]; then

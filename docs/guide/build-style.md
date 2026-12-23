@@ -76,6 +76,11 @@ these copies alone. Move them by hand:
   `tests/ci/images/test_container_scan.py` checks that the full
   Compose image references appear in the scan inventory.
 - **JDK.** Move it only between LTS releases.
+- **Chromium.** Dependabot updates `@playwright/test`, and each version of it
+  runs one build of Chromium. The `private-website-browser` lane then fails
+  because that build is missing, and `test_dependency_versions.py` names the new
+  one. Update the Chromium pin in `tools.env` and the Playwright image in
+  `scripts/ci/web/test-search-web.sh` in the same PR.
 
 Review frozen OpenSearch inputs under the catalog recipe rules tracked in
 #910.

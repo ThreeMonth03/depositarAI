@@ -195,10 +195,11 @@ test("gateway API routes stay distinct from frontend files", async ({
 
 test("website ingress rejects the direct BFF diagnostics route", async ({
   request,
+  baseURL,
 }) => {
   const response = await request.post("/_depositar_operator/api/session", {
     data: {},
-    headers: { Origin: "http://127.0.0.1:8080" },
+    headers: { Origin: baseURL! },
   });
   expect(response.status()).toBe(404);
   expect(await response.text()).not.toMatch(/revision|token/);
