@@ -26,6 +26,8 @@ Create a Python environment only if you want one of these:
 - console commands such as `depositarai --help` and
   `check-search-quality --help`
 - the optional [Git hook](#format-code)
+- the product commands of the
+  [operations guide](operations.md#prepare-product-host)
 
 With Python 3.13, create a virtual environment outside the repository. Then
 run these commands from the repository root.
