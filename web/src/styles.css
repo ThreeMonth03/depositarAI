@@ -1642,6 +1642,22 @@ h1[tabindex="-1"]:focus,
   }
 }
 
+@media (max-width: 28rem) {
+  /* Next to three other controls, the record status needs a row of its own. */
+  .header-actions:has(.trace-choice):has(.reset) {
+    flex-wrap: wrap;
+  }
+
+  .header-actions:has(.reset) .trace-choice {
+    width: 100%;
+  }
+
+  .header-actions:has(.reset) .trace-choice > summary {
+    width: fit-content;
+    margin-inline-start: auto;
+  }
+}
+
 @media (max-width: 36rem) {
   .home .site-notice-slot {
     min-height: clamp(var(--space-8), 11.5dvh, 14rem);

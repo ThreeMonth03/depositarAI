@@ -742,3 +742,64 @@ for (const action of ["withdraw", "reset", "restore"] as const)
       release();
     }
   });
+
+for (const locale of ["zh-TW", "en"])
+  for (const width of [320, 390, 430, 460])
+    test(`header controls fit a ${width} px screen in ${locale}`, async ({
+      page,
+    }) => {
+      await installAPI(page);
+      await page.setViewportSize({ width, height: 700 });
+      await page.goto(`/?lang=${locale}`);
+      const header = page.getByRole("banner");
+      const help = header.getByRole("link", {
+        name: locale === "en" ? "Help" : "使用說明",
+        exact: true,
+      });
+      const sharing = header.locator(".trace-choice > summary");
+      const checkControls = async () => {
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBe(width);
+        const controls = [
+          ...(await header.locator(".header-actions > :is(a, button)").all()),
+          sharing,
+        ];
+        const boxes = [];
+        for (const control of controls) {
+          await expect(control).toBeInViewport({ ratio: 1 });
+          expect(
+            await control.evaluate(
+              (element) => element.scrollWidth <= element.clientWidth,
+            ),
+          ).toBe(true);
+          boxes.push((await control.boundingBox())!);
+        }
+        for (const box of boxes) expect(box.height).toBeLessThanOrEqual(46);
+        for (const [index, a] of boxes.entries())
+          for (const b of boxes.slice(index + 1))
+            expect(
+              a.x + a.width <= b.x ||
+                b.x + b.width <= a.x ||
+                a.y + a.height <= b.y ||
+                b.y + b.height <= a.y,
+            ).toBe(true);
+      };
+
+      await expect(help).toBeVisible();
+      await checkControls();
+      await sharing.click();
+      await page.getByRole("checkbox").check();
+      await page.keyboard.press("Escape");
+      await page.locator("textarea[name=input]").fill("氣候資料");
+      await page.locator("textarea[name=input]").press("Enter");
+      await expect(header.locator(".reset")).toBeVisible();
+      await expect(sharing).toBeVisible();
+      await checkControls();
+      await sharing.click();
+      const panel = header.locator(".header-panel");
+      await expect(panel).toBeInViewport({ ratio: 1 });
+      await page.screenshot({
+        path: `test-results/ui-preview/header-sharing-${width}-${locale}.png`,
+      });
+    });
