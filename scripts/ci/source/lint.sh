@@ -28,7 +28,6 @@ fixtures=tests/deployment
 k3s=(helm lint --strict deploy/k3s/chart --namespace depositarai-shadow
   --kube-version "$k3s_schema_version" -f "$fixtures/k3s/values.yaml")
 "${k3s[@]}"
-"${k3s[@]}" -f deploy/k3s/values-shadow-cpu.yaml
 "${k3s[@]}" -f deploy/k3s/values-shadow-cpu.yaml -f "$fixtures/k3s/values-staging.yaml"
 observability=(helm lint --strict deploy/charts/observability)
 "${observability[@]}" --namespace depositarai-shadow --kube-version 1.34.0 \

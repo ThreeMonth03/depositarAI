@@ -19,10 +19,8 @@ from depositarai.operations.deployment.public_entry.policy import (
     EntryQuotas,
     normalize_trusted_proxies,
 )
-from depositarai.operations.shared.paths import repository_root
 
 ORIGIN = "https://depositarai.test"
-CPU_ORIGIN = f"{ORIGIN}:30443"
 LOOPBACK = "127.0.0.1"
 OFFICE_EDGE_PORT = 9444
 OFFICE_EDGE_SERVICE = "public-edge.depositarai-shadow.svc.cluster.local"
@@ -152,21 +150,6 @@ def _office_listener(nginx, networks):
     return nginx.removesuffix("}\n") + listener + body
 
 
-def _fixture_session_start():
-    template = (
-        repository_root()
-        / "deploy/config/session-redis/fixture-bootstrap.sh.template"
-    ).read_text(encoding="utf-8")
-    bootstrap = (
-        template.replace("@AOF@", redis_session_assets.AOF_DIR)
-        .replace("@MANIFEST@", redis_session_assets.AOF_MANIFEST)
-        .replace("@INITIAL_LOG@", redis_session_assets.AOF_INITIAL_LOG)
-    )
-    return redis_session_assets.START.replace(
-        "umask 077\n", "umask 077\n" + bootstrap, 1
-    )
-
-
 def render(
     config: K3sEntryPolicy | K3sEntryPolicySource,
     *,
@@ -183,10 +166,7 @@ def render(
         else config.to_k3s_policy()
     )
     if (
-        (
-            office_peer is None
-            and policy.public_origin not in (ORIGIN, CPU_ORIGIN)
-        )
+        (office_peer is None and policy.public_origin != ORIGIN)
         or (office_peer is None and not policy.trusted_proxy_cidrs)
         or (office_peer is None and client_fingerprints is not None)
         or not internal_cidrs
@@ -196,8 +176,6 @@ def render(
     networks = tuple(str(ip_network(cidr)) for cidr in internal_cidrs)
     office = {}
     if office_peer is not None:
-        if policy.public_origin == CPU_ORIGIN:
-            raise ValueError("k3s_office_requires_product_profile")
         origin = edge_tls_assets.render_origin(
             policy.public_origin,
             office_peer,
@@ -223,19 +201,15 @@ def render(
         entry["antibot-nginx.conf"] = enable_country_observations(
             entry["antibot-nginx.conf"], country_collector
         )
-    cpu = policy.public_origin == CPU_ORIGIN
     gateway = edge_assets.render_cluster_gateway(
-        tls.certificate_serial(policy.tls_directory / "public-entry.pem"),
-        cpu_fixture=cpu,
+        tls.certificate_serial(policy.tls_directory / "public-entry.pem")
     )
     return {
         **office,
         "entrySettings": entry,
         "gatewaySettings": {"active.conf": gateway},
         "sessionsSettings": {
-            "start.sh": _fixture_session_start()
-            if cpu
-            else redis_session_assets.START,
+            "start.sh": redis_session_assets.START,
             "redis.conf": redis_session_assets.CONFIG,
         },
     }

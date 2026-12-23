@@ -1,7 +1,7 @@
 {{- $ports := dict "public-edge" 8080 "web-nginx" 8081 "web" 8000
   "conversation-api" 8000 "session-redis" 6379 "quota-redis" 6379
   "scope-model" 11434 "answer-model" 11434 "reranker" 8001
-  "filtered-embedding" 11434 "opensearch-search" 9200 "fixture-search" 8000 }}
+  "filtered-embedding" 11434 "opensearch-search" 9200 }}
 {{- $peers := dict "public-edge" (list "web-nginx" "quota-redis")
   "web-nginx" (list "web") "web" (list "conversation-api" "session-redis")
   "conversation-api" (list "scope-model" "answer-model" "reranker"
@@ -10,15 +10,8 @@
 {{- $_ := set $peers "office-origin" (list "public-edge") }}
 {{- $_ := set $ports "public-edge" 9444 }}
 {{- end }}
-{{- if .Values.cpuOnly }}
-{{- $_ := unset $peers "conversation-api" }}
-{{- $_ := set $peers "web" (list "session-redis" "fixture-search") }}
-{{- end }}
-{{- if .Values.indexOnly }}
-{{- $peers = dict }}
 {{- if .Values.catalogStaging.enabled }}
-{{- $_ := set $peers "catalog-staging" (list "opensearch-search") }}
-{{- end }}
+{{- $peers = dict "catalog-staging" (list "opensearch-search") }}
 {{- end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -64,7 +57,7 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              {{- include "shadow.selector" (ternary "opensearch-search" $target (eq $target "fixture-search")) | nindent 14 }}
+              {{- include "shadow.selector" $target | nindent 14 }}
       ports:
         - port: {{ get $ports $target }}
     {{- end }}
@@ -88,7 +81,7 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      {{- include "shadow.selector" (ternary "opensearch-search" $target (eq $target "fixture-search")) | nindent 6 }}
+      {{- include "shadow.selector" $target | nindent 6 }}
   policyTypes: [Ingress]
   ingress:
     - from:

@@ -1,6 +1,4 @@
 prepared: false
-cpuOnly: false
-indexOnly: false
 # Set only after verifying the scheduled node-side source log cleanup.
 sourceLogExpiryReady: false
 rawQuestionEvents: false
@@ -46,8 +44,6 @@ inputs:
   # Without it, the website answers 404 for that file.
   catalogDownload: ""
   catalogTLS: ""
-  fixtureCatalog: ""
-  fixtureCredentials: ""
   queryBinding: ""
   queryCredentials: ""
   eligibility: ""
@@ -114,7 +110,7 @@ route:
   traefikNamespace: kube-system
   traefikPodLabel: traefik
 
-# Real-catalog staging is opt-in and the one-off Job starts suspended.
+# Build the index on an empty volume, without a website. The Job starts suspended.
 catalogStaging:
   enabled: false
   suspend: true

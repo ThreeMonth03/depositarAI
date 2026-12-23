@@ -25,11 +25,9 @@ observability() {
     "$@" > "$output/$profile.yaml"
 }
 
-cpu=deploy/k3s/values-shadow-cpu.yaml
 k3s k3s-full
-k3s k3s-cpu -f "$cpu"
-k3s k3s-index -f "$cpu" --set indexOnly=true
-k3s k3s-staging -f "$cpu" -f tests/deployment/k3s/values-staging.yaml
+k3s k3s-staging -f deploy/k3s/values-shadow-cpu.yaml \
+  -f tests/deployment/k3s/values-staging.yaml
 cutover_args=(
   --set-string storage.className=
   --set "route.enabled=false,cutover.enabled=true,cutover.nodeName=fixture"

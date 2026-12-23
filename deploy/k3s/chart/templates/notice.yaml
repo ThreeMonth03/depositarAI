@@ -1,4 +1,4 @@
-{{- if and .Values.notice.writer (not .Values.indexOnly) }}
+{{- if and .Values.notice.writer (not .Values.catalogStaging.enabled) }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata: {name: notice-writer, namespace: {{ .Release.Namespace | quote }}}

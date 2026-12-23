@@ -114,9 +114,7 @@ def _chart_profile(workloads, values):
     # The chart shares workload contracts across its shadow and cutover modes.
     # Answer and reranking select their identities in the product runtime.
     stage = values["catalogStaging"]
-    if values["cpuOnly"]:
-        if not stage["enabled"]:
-            return []
+    if stage["enabled"]:
         workload = (
             "filtered-embedding"
             if stage["useLiveEmbedding"]
@@ -145,12 +143,6 @@ def workloads():
     [
         pytest.param([], {}, id="gpu-shadow"),
         pytest.param([], {"cutover": {"enabled": True}}, id="cutover"),
-        pytest.param([K3S / "values-shadow-cpu.yaml"], {}, id="cpu-shadow"),
-        pytest.param(
-            [K3S / "values-shadow-cpu.yaml"],
-            {"indexOnly": True},
-            id="cpu-index",
-        ),
         pytest.param(
             [
                 K3S / "values-shadow-cpu.yaml",

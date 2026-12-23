@@ -1,6 +1,4 @@
-indexOnly: true
 catalogStaging:
-  enabled: true
   sourceRevision: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   sourceArchiveSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   documentCount: 8
