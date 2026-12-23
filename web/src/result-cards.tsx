@@ -117,6 +117,7 @@ function ResourcePreview({
           <summary>{m.csvExcerpt}</summary>
           <div
             className="resource-columns"
+            // The columns scroll sideways, so the keyboard must be able to reach them.
             // eslint-disable-next-line jsx-a11y-x/no-noninteractive-tabindex
             tabIndex={0}
             aria-label={m.csvExcerptLabel}
@@ -186,6 +187,8 @@ function AreaCoverage({ counties }: { counties?: string[] }) {
   return <DatasetChip label={short} name={m.coverageArea(full)} />;
 }
 
+// This function is older than the limit. Its ceiling in web/eslint.config.js
+// keeps it from growing.
 // eslint-disable-next-line complexity
 export function ResultCard({
   card,

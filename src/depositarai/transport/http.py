@@ -80,6 +80,7 @@ class UrllibTransport:
             return self._opener.open(raw_request, timeout=timeout)
         except urllib.error.HTTPError as error:
             return error
+        # Every connection failure becomes one fixed error.
         except Exception as error:  # noqa: BLE001
             reason = (
                 error.reason
@@ -171,4 +172,5 @@ class UrllibTransport:
             try:  # noqa: SIM105
                 response.close()
             except Exception:  # noqa: BLE001
+                # A failure to close the response must not hide its result.
                 pass

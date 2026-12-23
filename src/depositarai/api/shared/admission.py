@@ -55,6 +55,7 @@ class ScoreSession:
         return self.expires_at_ms / 1000 - time.time()
 
 
+# Log events record this class name.
 class Busy(RuntimeError):  # noqa: N818
     """The request cannot claim capacity within the admission bounds."""
 

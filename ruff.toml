@@ -15,6 +15,9 @@ target-version = "py39"
 # a TypeError would escape them.
 # UP031, UP034: percent formatting and extra parentheses can be deliberate.
 # UP040, UP042, UP046, UP047: the rewrite can change behavior.
+# Where a line switches off PLR0913, the function is older than the limit.
+# Where a line switches off SIM105, suppress(Exception) would hide a broad
+# handler from BLE001.
 select = [
     "E4", "E7", "E9", "F", "E501", "B", "C90", "PIE",
     "A001", "A004",
@@ -25,7 +28,7 @@ select = [
     "ASYNC222", "ASYNC230", "ASYNC240", "ASYNC250", "ASYNC251",
     "LOG004", "LOG014", "G101", "INT001", "INT002", "INT003",
     "N804", "N805", "N818", "PERF401",
-    "PLW0120", "PLW0127", "PLW0128", "PLW0129", "PLW0133", "PLW0177",
+    "PLR0913", "PLW0120", "PLW0127", "PLW0128", "PLW0129", "PLW0133", "PLW0177",
     "PLW0211", "PLW0245", "PLW0406", "PLW0602", "PLW0604", "PLW0642",
     "PLW0711", "PLW1501", "PLW1507", "PLW1508", "PLW1509", "PLW2101",
     "PTH1", "PTH201", "PTH202", "PTH203", "PTH204", "PTH205", "PTH206",
@@ -39,6 +42,9 @@ select = [
 [lint.mccabe]
 max-complexity = 10
 
+[lint.pylint]
+max-args = 7
+
 [format]
 quote-style = "double"
 indent-style = "space"
@@ -47,9 +53,12 @@ line-ending = "auto"
 docstring-code-format = false
 
 [lint.per-file-ignores]
-# scripts/ci/source/exception-registry.toml gives the reason for each exception.
+# A change to the first two files rebuilds the reranker image. Fix them with
+# the next change of that image.
 "scripts/ci/install/install_python_profile.py" = ["PTH100"]
 "src/depositarai/reranker/server.py" = ["N818", "TRY300"]
+# Test doubles keep the signature of their caller, tests call a closure in the
+# loop turn that creates it, and nested contexts show the order of the steps.
 "tests/**" = ["ARG001", "B023", "SIM117"]
 
 [lint.pyupgrade]

@@ -8,7 +8,8 @@ updates:
       # Match the Node runtime major. Update the declarations with the runtime.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
-      # ESLint's parser requires TypeScript below 6.1. Review by 2027-01-22 (#952).
+      # typescript-eslint 8.77.0, the newest release, supports only TypeScript
+      # below 6.1. Review by 2027-01-22 (#952).
       - dependency-name: typescript
         versions: [">=6.1.0"]
     schedule:
@@ -55,20 +56,24 @@ updates:
       # Move the JDK only between LTS releases, by hand (#897 review).
       - dependency-name: eclipse-temurin
         update-types: ["version-update:semver-major"]
-      # scripts/ci/install/tools.env owns these versions and tool_policy.py requires
-      # every Dockerfile copy to match it. Dependabot cannot edit tools.env, so
-      # its version bumps always fail; move tools.env and the copies together.
+      # scripts/ci/install/tools.env owns these versions, and test_versions.py
+      # requires every Dockerfile to match it. Dependabot cannot edit tools.env,
+      # so its version bumps always fail. Move all copies together, by hand.
       # Digest refreshes of the same tag stay automatic.
       - dependency-name: python
         update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      # The same as for Python.
       - dependency-name: node
         update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      # The same as for Python.
       - dependency-name: astral-sh/uv
         update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      # tools.env also names Docker packages for this Ubuntu release.
       - dependency-name: ubuntu
         update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
-      # Stay on the long-term line 8.2. A newer Redis writes files that 8.2 can't
-      # read. The exception registry says what an upgrade needs.
+      # Redis supports 8.2 until 2030-09-01. Versions from 8.6 write files that 8.2
+      # can't read, so there is no way back with the sessions and quotas. They
+      # live for one day at most, so an upgrade may start with an empty volume.
       - dependency-name: redis
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       # The office VM runs the Debian build of the same nginx version. Dependabot

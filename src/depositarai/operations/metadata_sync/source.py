@@ -202,6 +202,7 @@ def _read_page(request, deadline):
             finally:
                 connection.finish()
         except Exception as error:  # noqa: BLE001
+            # The caller waits for this result and must see every failure.
             result.set_exception(error)
         else:
             result.set_result(body)
