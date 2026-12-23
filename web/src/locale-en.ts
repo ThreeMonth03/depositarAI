@@ -342,7 +342,7 @@ const en: Messages = {
   turnResultMissing:
     "The search finished, but its original results are unavailable. You can ask a follow-up or submit a new question for current results.",
   overviewBusy: "AI summaries are busy.",
-  overviewUnavailable: "An AI summary isn’t available for this search.",
+  overviewUnavailable: "No AI summary for this search.",
   retryTrackingExhausted:
     "Automatic retries have ended. You can try this search again.",
   verificationRetryLater:
