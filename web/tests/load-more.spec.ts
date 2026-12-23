@@ -2,7 +2,6 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { fixture, reply, results, sampleCards } from "./english-fixture";
-import { serveBaseline } from "./visual-baseline";
 
 const labels = {
   "zh-TW": {
@@ -70,61 +69,51 @@ for (const { name, count, relevant, visible } of [
   });
 }
 
-const baseline = process.env.DEPOSITAR_VISUAL_BASE_DIST;
 for (const locale of ["zh-TW", "en"] as const) {
   for (const [device, viewport] of Object.entries({
     desktop: { width: 1440, height: 900 },
     mobile: { width: 390, height: 844 },
   })) {
     for (const colorScheme of ["light", "dark"] as const) {
-      for (const phase of baseline ? ["before", "after"] : ["after"]) {
-        test(`load more ${phase}: ${locale} ${device} ${colorScheme}`, async ({
-          page,
-          baseURL,
-        }) => {
-          await page.setViewportSize(viewport);
-          await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-          if (phase === "before")
-            await serveBaseline(page, baseURL!, baseline!);
+      test(`load more: ${locale} ${device} ${colorScheme}`, async ({
+        page,
+      }) => {
+        await page.setViewportSize(viewport);
+        await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
 
-          for (const relevant of [8, 10]) {
-            const searchResults = await showResults(page, locale, 10, relevant);
-            const disclosure = searchResults.getByRole("button", {
-              name: labels[locale].disclosure,
+        for (const relevant of [8, 10]) {
+          const searchResults = await showResults(page, locale, 10, relevant);
+          const disclosure = searchResults.getByRole("button", {
+            name: labels[locale].disclosure,
+            exact: true,
+          });
+          await expect(disclosure).toHaveAttribute("aria-expanded", "false");
+
+          if (relevant === 8) {
+            await expect(
+              searchResults.locator(".show-more-results"),
+            ).toHaveCount(0);
+          } else {
+            const load = searchResults.getByRole("button", {
+              name: labels[locale].load,
               exact: true,
             });
-            await expect(disclosure).toHaveAttribute("aria-expanded", "false");
-
-            if (phase === "after") {
-              if (relevant === 8) {
-                await expect(
-                  searchResults.locator(".show-more-results"),
-                ).toHaveCount(0);
-              } else {
-                const load = searchResults.getByRole("button", {
-                  name: labels[locale].load,
-                  exact: true,
-                });
-                await expect(load).toBeEnabled();
-                await expect(
-                  searchResults.locator(".more-results + .show-more-results"),
-                ).toHaveText(labels[locale].load);
-              }
-            }
-
-            await page.evaluate(() =>
-              document.fonts.ready.then(() => undefined),
-            );
-            await disclosure.evaluate((button) =>
-              button.scrollIntoView({ block: "center" }),
-            );
-            await page.screenshot({
-              path: `test-results/ui-preview/load-more-${phase}-${locale}-${device}-${colorScheme}-${relevant}-relevant.png`,
-              animations: "disabled",
-            });
+            await expect(load).toBeEnabled();
+            await expect(
+              searchResults.locator(".more-results + .show-more-results"),
+            ).toHaveText(labels[locale].load);
           }
-        });
-      }
+
+          await page.evaluate(() => document.fonts.ready.then(() => undefined));
+          await disclosure.evaluate((button) =>
+            button.scrollIntoView({ block: "center" }),
+          );
+          await page.screenshot({
+            path: `test-results/ui-preview/load-more-${locale}-${device}-${colorScheme}-${relevant}-relevant.png`,
+            animations: "disabled",
+          });
+        }
+      });
     }
   }
 }

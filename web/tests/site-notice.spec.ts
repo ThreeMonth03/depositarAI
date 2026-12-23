@@ -5,7 +5,6 @@ import { expect, test } from "@playwright/test";
 import type { SiteNotice } from "../src/api/endpoints";
 import { anonymousAccess } from "./access-fixture";
 import { fixture, reply, search } from "./english-fixture";
-import { serveBaseline } from "./visual-baseline";
 
 const notice: SiteNotice = {
   start: "2030-01-15T13:00:00Z",
@@ -20,7 +19,6 @@ const englishNotice: SiteNotice = {
   end: "2030-01-16T14:00:00Z",
   text: "Dataset previews will be unavailable during maintenance. You can still search and open records from the results page.",
 };
-const baseline = process.env.DEPOSITAR_VISUAL_BASE_DIST;
 
 test.use({ timezoneId: "Asia/Taipei" });
 
@@ -149,7 +147,7 @@ for (const [locale, labels] of Object.entries({
           expect((await new AxeBuilder({ page }).analyze()).violations).toEqual(
             [],
           );
-          await capture(page, `after-${name}`);
+          await capture(page, name);
 
           if (viewport.width === 390) {
             expect(withNoticeTop).toBeLessThan(viewport.height / 2);
@@ -187,22 +185,6 @@ for (const [locale, labels] of Object.entries({
             await expect(page.getByRole("textbox")).toBeFocused();
           }
         });
-
-        if (baseline) {
-          test(`${name} before comparison`, async ({ page, baseURL }) => {
-            await page.setViewportSize(viewport);
-            await page.emulateMedia({ colorScheme });
-            await page.clock.setFixedTime(now);
-            await serveBaseline(page, baseURL!, baseline);
-            await page.route("**/api/access", (route) =>
-              route.fulfill({
-                json: { ...anonymousAccess, site_notice: labels.notice },
-              }),
-            );
-            await loadHome(page);
-            await capture(page, `before-${name}`);
-          });
-        }
       }
     }
   });
@@ -237,7 +219,7 @@ test.describe("results with a notice", () => {
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(banner).toBeInViewport({ ratio: 1 });
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-    await capture(page, "after-site-notice-390-dark-en-results");
+    await capture(page, "site-notice-390-dark-en-results");
   });
 });
 

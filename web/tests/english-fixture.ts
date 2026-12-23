@@ -13,7 +13,6 @@ import type {
   PublicSession,
 } from "../src/generated/public-types";
 import { privateAccess } from "./access-fixture";
-import { turnFixture } from "./visual-baseline";
 
 const datasetTitle = "河川水質監測紀錄";
 export const switchToChinese = "Switch to Chinese, 中文";
@@ -301,7 +300,7 @@ export async function reply(
       cards: (result.search?.cards ?? []).map(() => "a".repeat(32)),
     },
   };
-  await turnFixture(route, body);
+  await route.fulfill({ json: body });
 }
 
 export function response(

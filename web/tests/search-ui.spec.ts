@@ -6,7 +6,6 @@ import { expect, test } from "@playwright/test";
 
 import type { Overview, Reply } from "../src/api/endpoints";
 import { privateAccess } from "./access-fixture";
-import { serveBaseline, turnFixture } from "./visual-baseline";
 
 const viewports = {
   desktop: { width: 1440, height: 900 },
@@ -31,7 +30,6 @@ const citationSentences = [
   { text: "各年度均附欄位說明。", sources: [2] },
 ];
 const output = "test-results/ui-preview";
-const baseline = process.env.DEPOSITAR_VISUAL_BASE_DIST;
 const textbox = (page: Page) =>
   page.getByRole("textbox", { name: "搜尋或追問" });
 const overview = (page: Page) => page.getByRole("region", { name: "AI 摘要" });
@@ -88,7 +86,9 @@ async function syntheticResults(route: Route, query: string) {
       { code: "preference_unapplied", params: {} },
     ];
   }
-  await turnFixture(route, reply, response);
+  const headers = response.headers();
+  delete headers["content-length"];
+  await route.fulfill({ response, headers, json: reply });
 }
 
 async function previewFixture(
@@ -547,7 +547,7 @@ async function verifyHeader(page: Page, hasConversation = false) {
   await expect(brand).toHaveCSS("outline-width", "2px");
 }
 
-async function captureHeaderPanel(page: Page, prefix: string, width?: number) {
+async function captureHeaderPanel(page: Page, prefix: string, width: number) {
   await page.route("**/api/access", (route) =>
     route.fulfill({
       json: {
@@ -563,35 +563,29 @@ async function captureHeaderPanel(page: Page, prefix: string, width?: number) {
   await page.goto("/");
   const toggle = page.locator(".trace-choice > summary");
   const panel = page.locator(".header-panel");
-  if (width === undefined) {
-    await expect(textbox(page)).toBeEnabled();
-    if (!(await toggle.isVisible())) return;
-  }
   await toggle.press("Enter");
-  if (width !== undefined) {
-    await expect(panel.getByRole("checkbox")).toBeVisible();
-    const ink = await page
-      .locator("body")
-      .evaluate((element) => getComputedStyle(element).color);
-    await expect(toggle).toHaveCSS("color", ink);
-    const accent = await toggle.evaluate((element) => {
-      const swatch = document.createElement("span");
-      swatch.style.color = "var(--accent)";
-      element.append(swatch);
-      const color = getComputedStyle(swatch).color;
-      swatch.remove();
-      return color;
-    });
-    await expect(toggle).toHaveCSS("border-top-color", accent);
-    const language = page
-      .getByRole("banner")
-      .getByRole("button", { name: "English" });
-    const box = (await language.boundingBox())!;
-    await expect(toggle).toHaveCSS("height", `${box.height}px`);
-    expect((await toggle.boundingBox())!.y).toBe(box.y);
-    await expect(panel.locator("p").first()).toHaveCSS("color", ink);
-    await verifyLayout(page, width);
-  }
+  await expect(panel.getByRole("checkbox")).toBeVisible();
+  const ink = await page
+    .locator("body")
+    .evaluate((element) => getComputedStyle(element).color);
+  await expect(toggle).toHaveCSS("color", ink);
+  const accent = await toggle.evaluate((element) => {
+    const swatch = document.createElement("span");
+    swatch.style.color = "var(--accent)";
+    element.append(swatch);
+    const color = getComputedStyle(swatch).color;
+    swatch.remove();
+    return color;
+  });
+  await expect(toggle).toHaveCSS("border-top-color", accent);
+  const language = page
+    .getByRole("banner")
+    .getByRole("button", { name: "English" });
+  const box = (await language.boundingBox())!;
+  await expect(toggle).toHaveCSS("height", `${box.height}px`);
+  expect((await toggle.boundingBox())!.y).toBe(box.y);
+  await expect(panel.locator("p").first()).toHaveCSS("color", ink);
+  await verifyLayout(page, width);
   await toggle.blur();
   await capture(page, prefix, "header-panel");
 }
@@ -803,7 +797,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         );
         await expect(textbox(page)).toBeDisabled();
         await verifyLayout(page, viewport.width);
-        await capture(page, `after-${device}-${scheme}`, "reconnecting");
+        await capture(page, `${device}-${scheme}`, "reconnecting");
       } finally {
         resume();
       }
@@ -827,7 +821,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(page.locator(".trace-choice")).toHaveCount(0);
       const logoPath = await verifyHomeBrand(page, viewport.height);
       await verifyHeader(page);
-      const prefix = `after-${device}-${scheme}`;
+      const prefix = `${device}-${scheme}`;
       await verifyLayout(page, viewport.width);
       await verifyGlowContrast(page);
       await capture(page, prefix, "home");
@@ -1080,7 +1074,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       expect(await clipped()).toBe(true);
       await verifyCitationLines(page);
       await page.mouse.move(0, 0);
-      const prefix = `after-${device}-${scheme}`;
+      const prefix = `${device}-${scheme}`;
       await capture(page, prefix, "description-collapsed");
 
       await heading.getByRole("link").focus();
@@ -1153,39 +1147,8 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await verifyLayout(page, viewport.width);
       await about.blur();
       if (scheme === "light")
-        await capture(page, `after-${device}-light`, "result-details");
+        await capture(page, `${device}-light`, "result-details");
     });
-    if (baseline) {
-      test(`search UI before comparison: ${device} ${scheme}`, async ({
-        page,
-        baseURL,
-      }) => {
-        await page.setViewportSize(viewport);
-        await page.emulateMedia({
-          colorScheme: scheme,
-          reducedMotion: "reduce",
-        });
-        await serveBaseline(page, baseURL!, baseline);
-        await previewFixture(page);
-        await page.goto("/");
-        await expect(textbox(page)).toBeEnabled();
-        const prefix = `before-${device}-${scheme}`;
-        await capture(page, prefix, "home");
-        await search(page, "颱風路徑");
-        await expect(page.getByRole("heading", { name: title })).toBeVisible();
-        await capture(page, prefix, "results");
-        await captureBrandHeader(page, prefix, "results");
-        const help = page.getByRole("banner").getByRole("link", {
-          // The base of a pull request can still have the former name.
-          name: /^(使用)?說明$/,
-        });
-        if (await help.isVisible()) {
-          await help.click();
-          await captureBrandHeader(page, prefix, "help");
-        }
-        await captureHeaderPanel(page, prefix);
-      });
-    }
   }
 }
 
