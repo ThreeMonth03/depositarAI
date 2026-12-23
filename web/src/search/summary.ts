@@ -1,5 +1,6 @@
 import type { Card, TurnResult } from "../api/endpoints";
 import { catalogFields } from "../api/endpoints";
+import type { ConditionEdit } from "../api/turn";
 import { getMessages } from "../locale";
 import { isMapArea } from "../map-area";
 
@@ -111,4 +112,15 @@ function groupDuplicates(
     }
   });
   return groups;
+}
+
+/** Keep the line about the last message when "load more" repeats its search. */
+export function withShownChanges(
+  result: TurnResult,
+  messages: { result?: TurnResult }[],
+  edit?: ConditionEdit,
+): TurnResult {
+  if (edit?.op !== "repeat") return result;
+  const shown = messages.filter((message) => message.result?.search).at(-1);
+  return { changes: shown?.result?.changes, ...result };
 }

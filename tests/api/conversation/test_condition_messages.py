@@ -197,8 +197,10 @@ class ConditionMessageTests(ConversationHTTPCase):
                     self.assertEqual("ok", status)
                     self.assertEqual(topic, value["state"]["topic"])
                     self.assertIsNone(value["state"]["time"])
+                    ended = SearchState.model_validate(SEARCH)
                     self.assertEqual(
-                        ["已清除的條件：時間、檔案格式。"], value["notices"]
+                        ended.updated({"topic": ""}).model_dump(),
+                        value["changes"]["removed"],
                     )
 
     def test_a_refused_format_is_never_asked_for(self):

@@ -24,10 +24,10 @@ from ..shared.session_cache import is_running
 from ..shared.stages import Action, record_planning, stage_status
 from . import catalog_answers, cues, scope, second_opinion
 from .calendar_cache import calendar_turn_cache
+from .changes import conditions
 from .commit import (
     CommittedTurn,
     executed_plan,
-    plain_search,
     record_commit,
     turn_notices,
 )
@@ -53,6 +53,7 @@ from .turn.mentions import (
 )
 from .turn.roles import OVERRULED_KINDS, SEARCH_KINDS, plain_roles
 from .turn_replies import TurnResponse
+from .wire_types import SearchState
 
 LOGGER = logging.getLogger(__name__)
 # One planner generation; well under the turn deadline.
@@ -237,6 +238,7 @@ class ConversationEngine:
         """Search for the literal text on the CPU, without conditions."""
         turn.stage = "plain_search"
         text, previous = turn.request.query, turn.request.state
+        state = SearchState(topic=text)
         result = await self.search.plain_search(
             RetrievalRequest(query=text, top_k=turn.request.top_k),
             turn.request_id,
@@ -251,11 +253,11 @@ class ConversationEngine:
             )
             return turn.response("unavailable", UNAVAILABLE)
         with observe_stage("Commit"):
-            state, message, dropped = plain_search(text, previous, reason)
+            dropped = [field for field, *_ in conditions(previous)]
             record_commit(Action.NEW_SEARCH, previous, state, dropped)
         return turn.response(
             "degraded",
-            message,
+            MESSAGES["degraded" if reason == "none" else reason],
             state=state,
             search=search,
             reason=reason,
@@ -509,7 +511,7 @@ class ConversationEngine:
         return CommittedTurn(
             plan,
             applied.state,
-            turn_notices(request.query, state, mentions, applied, reply.kind),
+            turn_notices(request.query, state, mentions, applied),
             omitted,
             latest_first="order" in applied.placed.values(),
             translate=translate,

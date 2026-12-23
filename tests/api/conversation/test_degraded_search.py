@@ -120,8 +120,9 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([], result.notices)
         self.assertIn("這則訊息中的條件未套用", result.message)
         self.assertIn("請使用條件列", result.message)
-        if request.state.time or request.state.formats:
-            self.assertIn("上一輪的時間、檔案格式沒有沿用。", result.message)
+        if request.state.topic:
+            ended = request.state.updated({"topic": ""})
+            self.assertEqual(ended, result.changes.removed)
         search = result.search
         self.assertEqual(search.status, "ok")
         self.assertEqual(search.rerank_status, "not_run")
@@ -178,7 +179,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         async with engine.slots.claim("a" * 64):
             result = await engine.turn(request, "fresh", "b" * 64)
         self.assert_plain(result, request)
-        self.assertNotIn("上一輪", result.message)
+        self.assertIsNone(result.changes)
 
     async def test_a_wait_that_times_out_searches_plainly(self):
         engine, request = self.engine(wait_seconds=0.02), self.request()

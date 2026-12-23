@@ -18,7 +18,7 @@ from ..retrieval.schemas import (
 from ..shared.schemas import StrictModel
 from .notice_codes import NoticeDetails, NoticeString
 from .planner_models import CatalogTurnPlan, CommittedPlan
-from .wire_types import DatasetId, SearchState
+from .wire_types import ConditionChanges, DatasetId, SearchState
 
 
 class VersionResource(StrictModel):
@@ -42,6 +42,10 @@ class TurnResponse(StrictModel):
     ]
     message: NoticeString
     state: SearchState
+    # What the message did to the conditions, unless it was a first question.
+    changes: ConditionChanges | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     search: RetrievalResponse | None = None
     reason: str = "none"
     notice_details: NoticeDetails | None = Field(

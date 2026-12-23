@@ -8,7 +8,7 @@ async function ask(page: Page, query: string) {
   await expect(composer).toBeEnabled({ timeout: 15_000 });
 }
 
-test("a full queue shows one visible notice naming dropped conditions", async ({
+test("a full queue shows one visible notice and names the dropped conditions", async ({
   page,
   request,
   baseURL,
@@ -60,8 +60,10 @@ test("a full queue shows one visible notice naming dropped conditions", async ({
   await expect(notice).toBeVisible();
   await expect(notice).toHaveText(result.message.text);
   await expect(notice).toContainText("這則訊息中的條件未套用");
-  await expect(notice).toContainText("上一輪的時間、檔案格式沒有沿用");
   await expect(notice).toContainText("請使用條件列");
+  await expect(latest.locator(".condition-changes")).toHaveText(
+    "移除：2024 年、CSV。",
+  );
   await expect(
     latest.locator(".place-exclusion-notice, .diagnostics[open]"),
   ).toHaveCount(0);

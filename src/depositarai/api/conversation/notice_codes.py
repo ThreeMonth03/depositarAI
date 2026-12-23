@@ -79,19 +79,13 @@ FixedCode = Literal[
     "direct_value_unavailable",
     "version_excluded",
     "version_unconfirmed",
+    "degraded",
+    "plan_unavailable",
 ]
 
 PublicNotice = (
     Coded[FixedCode, NoticeRecord]
-    | Coded[
-        Literal[
-            "conditions_omitted",
-            "place_exclusion_unapplied",
-            "conditions_cleared",
-        ],
-        Labels,
-    ]
-    | Coded[Literal["degraded", "plan_unavailable"], Labels]
+    | Coded[Literal["conditions_omitted", "place_exclusion_unapplied"], Labels]
     | Coded[Literal["range_corrected"], Bounds]
     | Coded[Literal["calendar_converted"], Conversion]
     | Coded[Literal["ambiguous_place"], PlaceChoice]

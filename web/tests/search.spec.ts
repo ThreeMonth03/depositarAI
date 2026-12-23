@@ -169,7 +169,7 @@ test("keeps an unsafe refusal without a search action", async ({ page }) => {
   });
 });
 
-test("shows cleared conditions and removes their chips from the new result", async ({
+test("names the removed conditions and removes their chips from the new result", async ({
   page,
 }) => {
   await page.goto("/");
@@ -184,7 +184,7 @@ test("shows cleared conditions and removes their chips from the new result", asy
 
   await ask(page, "取消所有條件，看全部氣候資料");
   await expect(
-    latest(page).getByText("已清除的條件：時間、檔案格式。"),
+    latest(page).getByText("移除：2018 年、CSV。", { exact: true }),
   ).toBeVisible();
   await expect(applied(page)).toHaveCount(0);
 });

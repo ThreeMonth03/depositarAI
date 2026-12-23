@@ -15,8 +15,6 @@ const copy = {
   missing_topic: "What kind of dataset are you looking for?",
   conditions_omitted: "Not applied: CSV",
   place_exclusion_unapplied: "Not applied: exclude Taipei",
-  conditions_cleared:
-    "Cleared filters: area, date range, file format, file extension, publisher, data type, language.",
   range_corrected: "Changed the date range to 2020–2024.",
   calendar_converted: "Converted “109” to the Gregorian date 2020.",
   ambiguous_place: "Choose an area from the location menu.",

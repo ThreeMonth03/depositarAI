@@ -659,18 +659,6 @@ _REPLACES = re.compile(
 )
 
 
-_THESE_ONLY = re.compile(
-    rf"{_ONLY}|[單单改換换代替]|就[好行]|即可|\b(?:instead|switch|swap"
-    r"|change|replace|convert|make (?:it|that))\b",
-    re.I,
-)
-
-
-def asks_for_these_only(text):
-    """Whether the words limit or replace the formats, as in 只要 CSV."""
-    return bool(_THESE_ONLY.search(text))
-
-
 def replaces_others(before):
     """Whether 改成 or "switch to" leads to a value."""
     return bool(_REPLACES.search(before))

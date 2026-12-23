@@ -43,28 +43,16 @@ const notices: NoticeCatalog = {
     `Filters not applied: ${noticeLabels(labels, en).join(", ")}.` +
     (explanation ? " This filter isn’t supported." : ""),
   place_exclusion_unapplied: () => en.exclusionUnsupported,
-  conditions_cleared: ({ labels }) =>
-    labels.length
-      ? `Cleared filters: ${noticeLabels(labels, en).join(", ")}.`
-      : "There are no applied filters.",
   range_corrected: ({ start, end }) =>
     `Changed the date range to ${start === end ? start : `${start}–${end}`}.`,
   calendar_converted: ({ value, date }) =>
     `Converted “${value}” to the Gregorian date ${date}.`,
   ambiguous_place: ({ value, options }) =>
     `“${value || "This area"}” can mean ${options.join(", ")}. Choose an area from the location menu.`,
-  degraded: ({ labels }) =>
-    "Search is busy. I searched using your original words without new filters or an AI summary." +
-    (labels.length
-      ? ` Filters from the previous search weren’t kept: ${noticeLabels(labels, en).join(", ")}.`
-      : "") +
-    " Use the filter bar to apply filters.",
-  plan_unavailable: ({ labels }) =>
-    "I searched using your original words without new filters or an AI summary." +
-    (labels.length
-      ? ` Filters from the previous search weren’t kept: ${noticeLabels(labels, en).join(", ")}.`
-      : "") +
-    " Use the filter bar to apply filters.",
+  degraded: () =>
+    "Search is busy. I searched using your original words without new filters or an AI summary. Use the filter bar to apply filters.",
+  plan_unavailable: () =>
+    "I searched using your original words without new filters or an AI summary. Use the filter bar to apply filters.",
   file_contents_unavailable: () =>
     "I can’t read or calculate values from the files. Open the dataset to view the original files.",
   preference_unapplied: () =>
@@ -115,13 +103,6 @@ const en: Messages = {
     spreadsheet_format: "spreadsheets",
     editable_format: "editable documents",
     place: "area",
-    time: "date range",
-    unapplied_time: "lunar date",
-    formats: "file format",
-    extensions: "file extension",
-    publisher: "publisher",
-    data_type: "data type",
-    language: "language",
     壓縮檔: "archive files",
     中文: "Chinese",
     英文: "English",
@@ -145,6 +126,13 @@ const en: Messages = {
   dismissOmission: (label: string) => `Dismiss notice: ${label}`,
   appliedAreaNotice: (label: string) => `Applied area: ${label}.`,
   keptConditions: (label: string) => `Still applied: ${label}`,
+  conditionsAdded: (label: string) => `Added: ${label}. `,
+  conditionsRemoved: (label: string) => `Removed: ${label}. `,
+  conditionsKept: (label: string) => `Kept: ${label}. `,
+  conditionsUnchanged: (label: string) => `Filters unchanged: ${label}`,
+  andMore: (label: string, count: number) =>
+    `${label}, and ${String(count)} more`,
+  searchedAsText: (text: string) => `${text} (searched as text)`,
   lunarQuery: (text: string) => `Lunar date searched as text: ${text}`,
   noConditionEvidence: (count: number) =>
     count === 1

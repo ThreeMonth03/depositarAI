@@ -111,9 +111,9 @@ class SessionSchemaTests(unittest.TestCase):
         fingerprint = sha256(json.dumps(fields, sort_keys=True).encode())
         self.assertEqual(
             (
-                25,
-                "78b50009f56ea54fd71afcb945b6fbf2"
-                "4638fae8705f95f0ce8ce164ff5371f9",
+                26,
+                "9d5cfcbf72dcbb5412931bef1be860e8"
+                "ad40d5674bce1121ef0bb0ba33de30e2",
             ),
             (CONVERSATION_CONTRACT_VERSION, fingerprint.hexdigest()),
             "Add an entry to CHANGES in transport/version.py. Review the "

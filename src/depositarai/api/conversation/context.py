@@ -7,6 +7,7 @@ from typing import Any
 
 from ..retrieval.engine import RetrievalEngine
 from ..shared.admission import ScoreSession
+from .changes import condition_changes
 from .condition_edits import ConditionEditRequest
 from .planner_models import CommittedPlan
 from .turn.roles import KINDS
@@ -64,12 +65,17 @@ class TurnContext:
     def response(self, status, message, **fields) -> TurnResponse:
         """Build a reply that keeps the committed state by default."""
         self.timing["total"] = _elapsed_ms(self.started)
+        before = self.request.state
+        fields = {"state": before, "plan": self.plan, **fields}
+        if isinstance(self.request, TurnRequest):
+            # An edit in the condition row needs no words about it.
+            fields["changes"] = condition_changes(before, fields["state"])
         reply = TurnResponse(
             status=status,
             message=message,
             timing_ms=self.timing,
             revision=self.settings.revision,
-            **{"state": self.request.state, "plan": self.plan, **fields},
+            **fields,
         )
         reply._verdicts = self.verdicts
         return reply

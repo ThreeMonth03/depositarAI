@@ -26,6 +26,7 @@ import httpx
 
 from depositarai import eligibility
 from depositarai.api.conversation.app import create_app as create_api
+from depositarai.api.conversation.changes import condition_changes
 from depositarai.api.conversation.condition_edits import ConditionEditRequest
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.public_replies import (
@@ -293,6 +294,25 @@ class PublicReplyTests(unittest.TestCase):
         self.assertEqual(
             ["eng", "nld"], public["search"]["cards"][1]["language"]
         )
+
+    def test_the_changes_of_a_follow_up_reach_the_browser(self):
+        self.assert_public_turn(self.post_turn())
+        stored = self.store.get(self.token).last_turn.result
+        self.assertNotIn("changes", stored)
+        before = {"topic": "氣候", "formats": formats(["PDF"])}
+        after = {"topic": "氣候", "formats": formats(["CSV"])}
+        changes = condition_changes(
+            SearchState.model_validate(before),
+            SearchState.model_validate(after),
+        )
+        stored["changes"] = changes.model_dump()
+        response = self.client.get("/api/session", headers=self.headers)
+        public = response.json()["result"]["changes"]
+        self.assertEqual(["added", "removed", "kept"], list(public))
+        self.assertEqual(formats(["CSV"]), public["added"]["formats"])
+        self.assertEqual(formats(["PDF"]), public["removed"]["formats"])
+        self.assertIsNone(public["kept"]["formats"])
+        self.assertNotIn("topic", public["added"])
 
     def test_missing_data_version_does_not_expose_private_identity(self):
         self.key_file.unlink()

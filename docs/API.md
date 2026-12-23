@@ -96,7 +96,8 @@ results) uses. The private reply can have `ranking_query`. The website can ask
 the API for each card's publisher ID, which it uses to limit how many sources
 one publisher gives an AI overview. The ID never reaches the browser. A name
 in a card's `missing_links` can be empty, and the page then says that the file
-is unnamed.
+is unnamed. The reply to a follow-up has
+[`changes`](#changes-of-the-conditions).
 
 The `/v1/turn` response size limit starts at 1 MiB, with an extra allowance
 for the UTF-8 JSON bytes of the cards' `language` fields. Search results
@@ -470,8 +471,7 @@ exclusion was not applied.
 An upper coverage limit such as “資料涵蓋截至 2018 年底” (data coverage
 through the end of 2018) uses the explicit start if supplied, then the
 committed start in a refinement. If the committed period starts later than
-the new end, the start becomes open and a notice says so. The end date is
-inclusive.
+the new end, the start becomes open. The end date is inclusive.
 
 A turn applies one flat set of conditions. “2023 年的 PDF 或 2024 年的 CSV”
 (PDFs for 2023 or CSVs for 2024) pairs each period with a format, which one
@@ -488,7 +488,7 @@ years), that period applies.
 | `clarification_required` | Show the question. The next turn is read like any other, with the returned conditions. |
 | `rejected` | Show the reason and retain the returned conditions. |
 | `unavailable` | The turn could not finish, HTTP 503. Leave committed state intact. |
-| `degraded` | The queue could not accept the turn (`reason` is `none`) or a first turn had no usable plan (`plan_unavailable`). Run plain search with the original text using only text and vector retrieval. `applied_conditions`, `relevant_count`, and `plan` are `null`. Returned `state` uses the original text as the new topic and clears prior conditions. The website displays `message` verbatim to list the dropped fields and direct the user to the condition bar. |
+| `degraded` | The queue could not accept the turn (`reason` is `none`) or a first turn had no usable plan (`plan_unavailable`). Run plain search with the original text using only text and vector retrieval. `applied_conditions`, `relevant_count`, and `plan` are `null`. Returned `state` uses the original text as the new topic and clears prior conditions, which `changes` lists as removed. `message` directs the user to the condition bar. |
 
 For incomplete or malformed planner output, the API can ask once more in the
 same turn, with a fixed note about what a usable reply needs. Validate the
@@ -545,6 +545,30 @@ hangs, the watchdog terminates the process and the container restart
 policy recovers it. Other requests keep their own candidates and scores.
 When the current turn can still return a result, a reranker timeout is
 reported as `rerank_timeout`.
+
+### Changes of the conditions
+
+The reply to a follow-up message has `changes`, which compares the conditions
+before and after it value by value:
+
+```json
+{
+  "added": {"formats": {"mode": "any", "include": ["CSV"], "exclude": []}},
+  "removed": {"formats": {"mode": "any", "include": ["PDF"], "exclude": []}},
+  "kept": {"time": {"start": "2015", "end": "2020"}}
+}
+```
+
+Each part has the fields of `state`, always with an empty `topic`. The example
+leaves out empty fields. A period, an area and a lunar date are one value
+each. “CSV or PDF” turned into “CSV and PDF” is removed and added. When only
+`kept` has values, the message changed no condition. The website always shows
+these changes next to the condition bar, so a condition that was read wrongly
+is visible. `changes` is absent for a first question, when there is no
+condition before and after the message, and for an edit in the condition bar.
+When the first question gets a clarification, the next message counts as a
+first question too, because no search was in force before it. The condition
+bar shows the conditions that it applied.
 
 ### Result relevance
 

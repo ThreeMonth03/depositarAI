@@ -74,13 +74,22 @@ class LunarText(PublicModel):
     text: str
 
 
-class PublicState(CatalogGroups):
-    topic: str
+class PublicConditionSet(CatalogGroups):
     place: Place | MISSING = MISSING
     time: DateRange | None
     formats: ValueGroup | None
     extensions: ValueGroup | None = None
     unapplied_time: LunarText | None = None
+
+
+class PublicState(PublicConditionSet):
+    topic: str
+
+
+class PublicConditionChanges(PublicModel):
+    added: PublicConditionSet
+    removed: PublicConditionSet
+    kept: PublicConditionSet
 
 
 class PublicConditions(CatalogGroups):
@@ -265,6 +274,7 @@ class PublicTurnResult(PublicModel):
     ]
     message: PublicNotice
     state: PublicState
+    changes: PublicConditionChanges | MISSING = MISSING
     search: PublicSearch | None
     timing_ms: PublicTiming
     notices: list[PublicNotice] | MISSING = MISSING

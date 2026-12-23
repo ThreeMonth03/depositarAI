@@ -117,14 +117,13 @@
       "title": "Coded",
       "type": "object"
     },
-    "Coded_Literal__conditions_omitted____place_exclusion_unapplied____conditions_cleared___Labels_": {
+    "Coded_Literal__conditions_omitted____place_exclusion_unapplied___Labels_": {
       "additionalProperties": false,
       "properties": {
         "code": {
           "enum": [
             "conditions_omitted",
-            "place_exclusion_unapplied",
-            "conditions_cleared"
+            "place_exclusion_unapplied"
           ],
           "title": "Code",
           "type": "string"
@@ -144,33 +143,7 @@
       "title": "Coded",
       "type": "object"
     },
-    "Coded_Literal__degraded____plan_unavailable___Labels_": {
-      "additionalProperties": false,
-      "properties": {
-        "code": {
-          "enum": [
-            "degraded",
-            "plan_unavailable"
-          ],
-          "title": "Code",
-          "type": "string"
-        },
-        "params": {
-          "$ref": "#/$defs/Labels"
-        },
-        "text": {
-          "title": "Text",
-          "type": "string"
-        }
-      },
-      "required": [
-        "code",
-        "params"
-      ],
-      "title": "Coded",
-      "type": "object"
-    },
-    "Coded_Literal__off_topic____unsafe____missing_topic____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded____version_unconfirmed___NoticeRecord_": {
+    "Coded_Literal__off_topic____unsafe____missing_topic____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded____version_unconfirmed____degraded____plan_unavailable___NoticeRecord_": {
       "additionalProperties": false,
       "properties": {
         "code": {
@@ -186,7 +159,9 @@
             "lunar_time_unapplied",
             "direct_value_unavailable",
             "version_excluded",
-            "version_unconfirmed"
+            "version_unconfirmed",
+            "degraded",
+            "plan_unavailable"
           ],
           "title": "Code",
           "type": "string"
@@ -820,6 +795,27 @@
       "title": "PublicCommittedTurn",
       "type": "object"
     },
+    "PublicConditionChanges": {
+      "additionalProperties": false,
+      "properties": {
+        "added": {
+          "$ref": "#/$defs/PublicConditionSet"
+        },
+        "removed": {
+          "$ref": "#/$defs/PublicConditionSet"
+        },
+        "kept": {
+          "$ref": "#/$defs/PublicConditionSet"
+        }
+      },
+      "required": [
+        "added",
+        "removed",
+        "kept"
+      ],
+      "title": "PublicConditionChanges",
+      "type": "object"
+    },
     "PublicConditionCounts": {
       "additionalProperties": false,
       "properties": {
@@ -981,6 +977,97 @@
         }
       },
       "title": "PublicConditionParts",
+      "type": "object"
+    },
+    "PublicConditionSet": {
+      "additionalProperties": false,
+      "properties": {
+        "publisher": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "data_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "language": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "place": {
+          "pattern": "^(?:region:(?:北部|中部|南部|東部|離島)|(?:near|prefer):[0-9]{5}(?:[0-9]{3})?|county:[0-9]{8}|radius:[0-9]{1,3}\\.[0-9]{7},[0-9]{1,2}\\.[0-9]{7},[0-9]{1,3}\\.[0-9]{6}|(?:county:[0-9]{5}(?:[0-9]{3})?|bbox:-?[0-9]{1,3}\\.[0-9]{7}(?:,-?[0-9]{1,3}\\.[0-9]{7}){3}))$",
+          "title": "Place",
+          "type": "string"
+        },
+        "time": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateRange"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "formats": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValueGroup"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "extensions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValueGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "unapplied_time": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LunarText"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "time",
+        "formats"
+      ],
+      "title": "PublicConditionSet",
       "type": "object"
     },
     "PublicConditionTools": {
@@ -1666,10 +1753,6 @@
           ],
           "default": null
         },
-        "topic": {
-          "title": "Topic",
-          "type": "string"
-        },
         "place": {
           "pattern": "^(?:region:(?:北部|中部|南部|東部|離島)|(?:near|prefer):[0-9]{5}(?:[0-9]{3})?|county:[0-9]{8}|radius:[0-9]{1,3}\\.[0-9]{7},[0-9]{1,2}\\.[0-9]{7},[0-9]{1,3}\\.[0-9]{6}|(?:county:[0-9]{5}(?:[0-9]{3})?|bbox:-?[0-9]{1,3}\\.[0-9]{7}(?:,-?[0-9]{1,3}\\.[0-9]{7}){3}))$",
           "title": "Place",
@@ -1716,12 +1799,16 @@
             }
           ],
           "default": null
+        },
+        "topic": {
+          "title": "Topic",
+          "type": "string"
         }
       },
       "required": [
-        "topic",
         "time",
-        "formats"
+        "formats",
+        "topic"
       ],
       "title": "PublicState",
       "type": "object"
@@ -1912,13 +1999,10 @@
         "message": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____missing_topic____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded____version_unconfirmed___NoticeRecord_"
+              "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____missing_topic____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded____version_unconfirmed____degraded____plan_unavailable___NoticeRecord_"
             },
             {
-              "$ref": "#/$defs/Coded_Literal__conditions_omitted____place_exclusion_unapplied____conditions_cleared___Labels_"
-            },
-            {
-              "$ref": "#/$defs/Coded_Literal__degraded____plan_unavailable___Labels_"
+              "$ref": "#/$defs/Coded_Literal__conditions_omitted____place_exclusion_unapplied___Labels_"
             },
             {
               "$ref": "#/$defs/Coded_Literal__range_corrected___Bounds_"
@@ -1941,6 +2025,9 @@
         "state": {
           "$ref": "#/$defs/PublicState"
         },
+        "changes": {
+          "$ref": "#/$defs/PublicConditionChanges"
+        },
         "search": {
           "anyOf": [
             {
@@ -1958,13 +2045,10 @@
           "items": {
             "anyOf": [
               {
-                "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____missing_topic____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded____version_unconfirmed___NoticeRecord_"
+                "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____missing_topic____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded____version_unconfirmed____degraded____plan_unavailable___NoticeRecord_"
               },
               {
-                "$ref": "#/$defs/Coded_Literal__conditions_omitted____place_exclusion_unapplied____conditions_cleared___Labels_"
-              },
-              {
-                "$ref": "#/$defs/Coded_Literal__degraded____plan_unavailable___Labels_"
+                "$ref": "#/$defs/Coded_Literal__conditions_omitted____place_exclusion_unapplied___Labels_"
               },
               {
                 "$ref": "#/$defs/Coded_Literal__range_corrected___Bounds_"
@@ -1993,13 +2077,10 @@
         "followup_notice": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____missing_topic____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded____version_unconfirmed___NoticeRecord_"
+              "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____missing_topic____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded____version_unconfirmed____degraded____plan_unavailable___NoticeRecord_"
             },
             {
-              "$ref": "#/$defs/Coded_Literal__conditions_omitted____place_exclusion_unapplied____conditions_cleared___Labels_"
-            },
-            {
-              "$ref": "#/$defs/Coded_Literal__degraded____plan_unavailable___Labels_"
+              "$ref": "#/$defs/Coded_Literal__conditions_omitted____place_exclusion_unapplied___Labels_"
             },
             {
               "$ref": "#/$defs/Coded_Literal__range_corrected___Bounds_"

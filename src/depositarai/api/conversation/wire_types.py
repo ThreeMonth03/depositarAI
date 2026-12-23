@@ -126,6 +126,14 @@ class SearchState(StoredConditions):
         return checked_query(value) if value else value
 
 
+class ConditionChanges(StrictModel):
+    """What a message did to the conditions, as states without a topic."""
+
+    added: SearchState
+    removed: SearchState
+    kept: SearchState
+
+
 DatasetId = Annotated[
     str, Field(pattern=r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
 ]

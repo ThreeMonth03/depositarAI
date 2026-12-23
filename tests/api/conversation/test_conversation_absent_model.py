@@ -123,16 +123,16 @@ def sweep_cases():
         )
 
 
-PRIOR_NAMES = {
-    "time": "時間",
-    "unapplied_time": "農曆日期",
-    "formats": "檔案格式",
-    "extensions": "副檔名",
-    "publisher": "發布者",
-    "data_type": "資料類型",
-    "language": "語言",
-    "place": "地區",
-}
+PRIOR_FIELDS = (
+    "time",
+    "unapplied_time",
+    "formats",
+    "extensions",
+    "publisher",
+    "data_type",
+    "language",
+    "place",
+)
 
 
 def generated_variants():
@@ -268,9 +268,12 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIsNone(result.followup_notice)
                     self.assertIn("這則訊息中的條件未套用", result.message)
                     self.assertIn("請使用條件列", result.message)
-                    for field, name in PRIOR_NAMES.items():
-                        if getattr(request.state, field):
-                            self.assertIn(name, result.message)
+                    for field in PRIOR_FIELDS:
+                        self.assertEqual(
+                            getattr(request.state, field),
+                            result.changes
+                            and getattr(result.changes.removed, field),
+                        )
 
     async def test_a_failed_planner_leaves_the_earlier_search(self):
         for key, request in filter(keeps_the_search, all_cases()):

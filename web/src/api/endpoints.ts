@@ -17,6 +17,7 @@ export type {
   CaptureStatus,
   PublicCard as Card,
   PublicFacets as CatalogFacets,
+  PublicConditionSet as ConditionSet,
   PublicConditionTools as ConditionTools,
   ValueGroup as ExtensionCondition,
   ValueGroup as FormatCondition,

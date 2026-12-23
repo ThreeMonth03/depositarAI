@@ -401,11 +401,10 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 self.assertEqual(
                     SearchState(topic=topic).model_dump(), value["state"]
                 )
+                self.assertEqual([], value["notices"])
                 self.assertEqual(
-                    [
-                        "已清除的條件：時間、檔案格式、副檔名、發布者、資料類型、語言。"
-                    ],
-                    value["notices"],
+                    {**state.model_dump(), "topic": ""},
+                    value["changes"]["removed"],
                 )
                 (retrieval,) = [
                     payload
