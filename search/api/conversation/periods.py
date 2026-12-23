@@ -12,6 +12,7 @@ from search.planning.predicates import combine, date_bounds
 
 from ..retrieval.engine import executable_conditions, public_conditions
 from ..retrieval.index import area_members, condition_parts
+from ..retrieval.pins import catalog_time
 from ..retrieval.results import catalog_card
 from ..retrieval.schemas import ConditionCounts, Conditions, RetrievalResponse
 from ..shared.catalog import sealed_bundle, withdrawals
@@ -20,6 +21,8 @@ from . import catalog_answers
 from .calendar_eras import series_title_period
 from .civil_dates import stated_civil_periods
 from .time import month_shift
+
+_OLDEST = datetime.min.replace(tzinfo=timezone.utc)
 
 
 def _period(metadata):
@@ -318,17 +321,6 @@ def _series_key(metadata, period):
     return metadata["publisher"], prefix, suffix
 
 
-def _updated_at(row):
-    try:
-        stamp = datetime.fromisoformat(row["metadata_modified"])
-        if stamp.tzinfo is None:
-            stamp = stamp.replace(tzinfo=timezone.utc)
-    except ValueError:
-        return datetime.min.replace(tzinfo=timezone.utc)
-    else:
-        return stamp
-
-
 class BrowseAreaUnavailableError(ValueError):
     """The catalog is readable but browse area membership is unavailable."""
 
@@ -365,7 +357,10 @@ def browse_search(settings, request, state, request_id, context):
     newest = nlargest(
         request.top_k,
         candidates,
-        key=lambda row: (_updated_at(row), row["dataset_id"]),
+        key=lambda row: (
+            catalog_time(row["metadata_modified"]) or _OLDEST,
+            row["dataset_id"],
+        ),
     )
     return selected_search(
         settings,

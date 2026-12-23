@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
 from pydantic import ValidationError
 
 from search.api import worker
@@ -19,6 +20,7 @@ from search.api.retrieval.engine import (
     rank_when_free,
     ranking_calls,
 )
+from search.api.retrieval.pins import catalog_time
 from search.api.retrieval.ranking import ordered_rows
 from search.api.retrieval.schemas import (
     Conditions,
@@ -1633,3 +1635,19 @@ def test_the_worker_checks_an_area_by_its_members():
     assert reply["states"] == dict(
         zip(IDS[:3], ("outside", "match", "outside"))
     )
+
+
+@pytest.mark.parametrize(
+    ("written", "read"),
+    [
+        ("2020-01-02T03:04:05", "2020-01-02T03:04:05+00:00"),
+        ("2020-01-02T03:04:05Z", "2020-01-02T03:04:05+00:00"),
+        ("2020-01-02T03:04:05+08:00", "2020-01-02T03:04:05+08:00"),
+        ("2020-01-02", "2020-01-02T00:00:00+00:00"),
+        ("2020-13-02", None),
+        ("", None),
+    ],
+)
+def test_a_catalog_time_without_a_zone_is_utc(written, read):
+    stamp = catalog_time(written)
+    assert (stamp and stamp.isoformat()) == read
