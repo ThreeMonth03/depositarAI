@@ -5,8 +5,8 @@ import io
 import json
 import runpy
 import subprocess
+import sys
 from email.message import Message
-from pathlib import Path
 from unittest.mock import Mock
 from urllib.error import HTTPError
 
@@ -20,11 +20,21 @@ IMAGE = "sha256:" + "b" * 64
 REPOSITORY = "ghcr.io/threemonth03/depositarai-web"
 TAG = f"{REPOSITORY}:{RECIPE}"
 MISSING = (404, [("MANIFEST_UNKNOWN", "manifest unknown")])
+# What GitHub writes into the certificate of a signature.
+MAIN = {
+    "repository": "ThreeMonth03/depositarAI",
+    "workflow": "container-images.yml",
+    "ref": "refs/heads/main",
+}
 
 
 def error_body(rows):
     fields = [{"code": code, "message": message} for code, message in rows]
     return json.dumps({"errors": fields}).encode()
+
+
+def digest_of(data):
+    return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
 class FakeRegistry:
@@ -38,6 +48,9 @@ class FakeRegistry:
         self.pushed = None
         self.changes = []
         self.logins = []
+        self.blobs = {}
+        self.key_server = True
+        self.during_check = lambda: None
 
     def open(self, request, *, timeout):
         assert timeout
@@ -54,10 +67,9 @@ class FakeRegistry:
         name = "ghcr.io/" + path.split("/", 1)[1].split(f"/{kind}/")[0]
         reference = path.rsplit("/", 1)[1]
         if kind == "blobs":
-            labels = json.loads(reference.split(":", 1)[1])
-            return io.BytesIO(
-                json.dumps({"config": {"Labels": labels}}).encode()
-            )
+            if reference not in self.blobs:
+                self.refuse(request, 404, [("BLOB_UNKNOWN", "blob unknown")])
+            return io.BytesIO(self.blobs[reference])
         assert request.get_header("Accept").count("application/vnd.") == 4
         if f"{name}:{reference}" not in self.tags:
             self.refuse(request, *self.missing)
@@ -72,19 +84,87 @@ class FakeRegistry:
             request.full_url, status, "refused", Message(), io.BytesIO(body)
         )
 
-    def store(self, tag, recipe=RECIPE):
-        # The digest carries the labels, so that the blob needs no lookup.
-        labels = json.dumps({recipe_hash.LABEL: recipe} if recipe else None)
-        manifest = {"config": {"digest": "sha256:" + labels.replace("/", "")}}
+    def store(self, tag, recipe=RECIPE, **signer):
+        """Store an image that main signed, or that another signer signed."""
+        digest = self.store_unsigned(tag, recipe)
+        self.sign(tag, digest, {**MAIN, **signer})
+        return digest
+
+    def store_unsigned(self, tag, recipe=RECIPE):
+        labels = {recipe_hash.LABEL: recipe} if recipe else None
+        config = self.store_blob({"config": {"Labels": labels}})
+        manifest = {"config": {"digest": config}}
         self.tags[tag] = json.dumps(manifest).encode()
-        return "sha256:" + hashlib.sha256(self.tags[tag]).hexdigest()
+        return digest_of(self.tags[tag])
+
+    def store_blob(self, document):
+        blob = json.dumps(document).encode()
+        self.blobs[digest_of(blob)] = blob
+        return digest_of(blob)
+
+    def sign(self, tag, digest, *signers):
+        """Store statements as actions/attest does with push-to-registry."""
+        rows = [{"artifactType": "application/vnd.another.statement"}]
+        for signer in signers:
+            bundle = self.store_blob({"digest": digest, **signer})
+            rows.append(self.entry(tag, {"layers": [{"digest": bundle}]}))
+        self.list_signatures(tag, digest, {"manifests": rows})
+
+    def entry(self, tag, statement):
+        """Store a statement, and return its entry in the list."""
+        content = json.dumps(statement).encode()
+        digest = digest_of(content)
+        self.tags[f"{tag.rpartition(':')[0]}:{digest}"] = content
+        return {"digest": digest, "artifactType": image_registry.BUNDLE}
+
+    def list_signatures(self, tag, digest, index):
+        name = tag.rpartition(":")[0]
+        content = json.dumps(index).encode()
+        self.tags[f"{name}:{digest.replace(':', '-')}"] = content
+
+    def gh(self, action, *arguments, **_):
+        """Compare the signers with the policy, as gh does."""
+        if action == "trusted-root":
+            if not self.key_server:
+                raise subprocess.CalledProcessError(1, "gh")
+            return subprocess.CompletedProcess("gh", 0, b"root")
+        assert action == "verify"
+        self.during_check()
+        image, *options = arguments
+        assert options[::2][:2] == ["--bundle", "--custom-trusted-root"]
+        assert options[3].read_bytes() == b"root"
+        assert options[-1] == "--deny-self-hosted-runners"
+        policy = dict(option.split("=", 1) for option in options[4:-1])
+        accepted = {
+            "digest": digest_of(image.read_bytes()),
+            "repository": policy["--repo"],
+            "ref": policy["--source-ref"],
+        }
+        # Like gh, fail on a file with anything other than a signed statement.
+        signer = json.loads(options[1].read_text())
+        if not isinstance(signer, dict) or signer.keys() - {"workflow"} != (
+            accepted.keys()
+        ):
+            return subprocess.CompletedProcess("gh", 1)
+        path = f"{signer['repository']}/.github/workflows/"
+        identity = f"{path}{signer.pop('workflow')}@{signer['ref']}"
+        valid = signer == accepted and (
+            policy["--cert-identity"] == f"https://github.com/{identity}"
+        )
+        return subprocess.CompletedProcess("gh", 0 if valid else 1)
+
+    def run(self, command, **options):
+        assert options.get("timeout")
+        if command[:2] == ("gh", "attestation"):
+            return self.gh(*command[2:], **options)
+        return self.docker(command, **options)
 
     def docker(self, command, **options):
         if command[1] == "login":
             assert command[-1] == "ghcr.io"
             assert options["input"] == "job-token"
             assert "job-token" not in command
-            self.changes.append(("login", options["env"]["DOCKER_CONFIG"]))
+            self.changes.append("login")
         elif command[1] == "tag":
             self.changes.append(tuple(command[1:]))
         else:
@@ -94,13 +174,11 @@ class FakeRegistry:
             return subprocess.CompletedProcess(command, 0, output, "")
         return subprocess.CompletedProcess(command, 0, "", "")
 
-    def push(self, tag, *, timeout, environment):
+    def push(self, tag, *, timeout):
         assert timeout
-        login = self.changes.pop()
-        assert login == ("login", environment["DOCKER_CONFIG"])
-        assert Path(environment["DOCKER_CONFIG"]).is_dir()
+        assert self.changes.pop() == "login"
         self.changes.append(("push", tag))
-        digest = self.store(tag)
+        digest = self.store_unsigned(tag)
         self.pushed = self.pushed or digest
         return 0
 
@@ -109,13 +187,15 @@ class FakeRegistry:
 def fake(monkeypatch, tmp_path):
     registry = FakeRegistry()
     monkeypatch.setattr(image_registry, "urlopen", registry.open)
-    monkeypatch.setattr(release_images.subprocess, "run", registry.docker)
+    monkeypatch.setattr(release_images.subprocess, "run", registry.run)
     monkeypatch.setattr(release_images.registry, "push_image", registry.push)
     monkeypatch.setattr(release_images, "LOOKUP_PAUSE", 0)
     monkeypatch.setenv("GITHUB_ACTOR", "actor")
     monkeypatch.setenv("GITHUB_TOKEN", "job-token")
     monkeypatch.setenv("GITHUB_REPOSITORY_OWNER", "Owner")
     monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
+    image_registry.trusted_root.cache_clear()
     (tmp_path / "scan").mkdir()
     (tmp_path / "image.id").write_text(IMAGE + "\n")
     report = tmp_path / "scan/web.json"
@@ -123,9 +203,82 @@ def fake(monkeypatch, tmp_path):
     return registry
 
 
-def test_the_scanned_image_is_pushed_under_its_recipe(fake):
+def test_the_scanned_image_is_pushed_and_its_digest_goes_to_the_signature(
+    fake, tmp_path
+):
     assert release_images.publish("web", RECIPE) == 0
     assert fake.changes == [("tag", IMAGE, TAG), ("push", TAG)]
+    output = (tmp_path / "output").read_text()
+    assert output == f"digest={fake.pushed}\n"
+    # The next step signs. Until then, nobody accepts the image.
+    assert image_registry.published("web", RECIPE) is None
+    fake.sign(TAG, fake.pushed, MAIN)
+    assert image_registry.published("web", RECIPE) == fake.pushed
+
+
+REFUSED = [
+    {"workflow": "ci-image.yml"},
+    {"workflow": "container-images.yml@refs/heads/main/ci.yml"},
+    {"ref": "refs/pull/1/merge"},
+    {"ref": "refs/heads/main-2"},
+    {"repository": "ThreeMonth03/another"},
+    {"repository": "another/depositarAI"},
+    {"digest": "sha256:" + "f" * 64},
+]
+
+
+@pytest.mark.parametrize("signer", REFUSED, ids=str)
+def test_an_image_with_another_signature_counts_as_missing(
+    fake, signer, capsys
+):
+    digest = fake.store(TAG, **signer)
+    assert image_registry.published("web", RECIPE) is None
+    assert f"didn't sign {digest}" in capsys.readouterr().err
+    # One valid signature among others is enough.
+    fake.sign(TAG, digest, {**MAIN, **signer}, MAIN)
+    assert image_registry.published("web", RECIPE) == digest
+
+
+def test_main_replaces_an_image_without_a_signature(fake, monkeypatch):
+    fake.store_unsigned(TAG)
+    monkeypatch.setattr(
+        recipe_hash, "published_recipes", lambda: {"web": RECIPE}
+    )
+    with pytest.raises(ValueError, match="has not published web for"):
+        image_registry.release_images()
+    assert release_images.publish("web", RECIPE) == 0
+    assert fake.changes == [("tag", IMAGE, TAG), ("push", TAG)]
+
+
+def test_the_ci_image_has_a_workflow_of_its_own(fake):
+    tag = f"ghcr.io/threemonth03/depositarai-ci:{RECIPE}"
+    fake.store(tag)
+    assert image_registry.published("ci", RECIPE) is None
+    digest = fake.store(tag, workflow="ci-image.yml")
+    assert image_registry.published("ci", RECIPE) == digest
+
+
+def test_a_tag_that_moves_after_the_check_doesn_t_change_the_release(
+    fake, monkeypatch
+):
+    monkeypatch.setattr(
+        recipe_hash, "published_recipes", lambda: {"web": RECIPE}
+    )
+    signed = fake.store(TAG)
+    fake.during_check = lambda: fake.store_unsigned(TAG, "c" * 64)
+    release = image_registry.release_images()
+    assert digest_of(fake.tags[TAG]) != signed
+    assert release == {"web": f"{TAG}@{signed}"}
+    with pytest.raises(ValueError, match="has not published web for"):
+        image_registry.release_images()
+
+
+def test_an_unreachable_key_server_is_not_a_missing_signature(fake):
+    fake.store(TAG)
+    fake.key_server = False
+    with pytest.raises(subprocess.CalledProcessError):
+        release_images.publish("web", RECIPE)
+    assert fake.changes == []
 
 
 def test_a_new_tag_can_appear_in_the_registry_later(fake):
@@ -166,7 +319,8 @@ def test_a_release_names_the_published_image_of_every_recipe(
 def test_a_registry_that_does_not_answer_gets_one_line(monkeypatch):
     silent = Mock(side_effect=TimeoutError("timed out"))
     monkeypatch.setattr("urllib.request.urlopen", silent)
-    with pytest.raises(SystemExit, match="of this release: timed out"):
+    monkeypatch.setattr(sys, "argv", ["image_registry.py"])
+    with pytest.raises(SystemExit, match="published images: timed out"):
         runpy.run_path(image_registry.__file__, run_name="__main__")
 
 
@@ -178,9 +332,84 @@ def test_an_existing_tag_is_not_written_again(fake):
 
 
 @pytest.mark.parametrize("recorded", ["d" * 64, None])
-def test_a_tag_with_another_recipe_stops_the_run(fake, recorded):
+def test_main_replaces_an_image_of_another_recipe(fake, recorded, capsys):
     fake.store(TAG, recorded)
-    with pytest.raises(ValueError, match="another recipe"):
+    assert image_registry.published("web", RECIPE) is None
+    assert "another recipe" in capsys.readouterr().err
+    assert release_images.publish("web", RECIPE) == 0
+    assert fake.changes == [("tag", IMAGE, TAG), ("push", TAG)]
+
+
+def test_a_configuration_with_another_digest_is_not_read(fake):
+    fake.store(TAG)
+    config = json.loads(fake.tags[TAG])["config"]["digest"]
+    fake.blobs[config] += b" "
+    with pytest.raises(ValueError, match=f"other content for {config}"):
+        image_registry.published("web", RECIPE)
+
+
+BUNDLE = {"artifactType": image_registry.BUNDLE}
+
+
+@pytest.mark.parametrize(
+    "index",
+    [
+        [],
+        {},
+        {"manifests": None},
+        {"manifests": 1},
+        *(
+            {"manifests": [row]}
+            for row in (
+                "text",
+                None,
+                BUNDLE,
+                {**BUNDLE, "digest": None},
+                {**BUNDLE, "digest": RECIPE},
+                {**BUNDLE, "digest": "sha256:" + "e" * 64},
+            )
+        ),
+    ],
+    ids=str,
+)
+def test_a_list_that_is_malformed_counts_as_no_signature(fake, index):
+    fake.list_signatures(TAG, fake.store_unsigned(TAG), index)
+    assert image_registry.published("web", RECIPE) is None
+    assert release_images.publish("web", RECIPE) == 0
+    assert fake.changes == [("tag", IMAGE, TAG), ("push", TAG)]
+
+
+def test_a_malformed_entry_doesn_t_hide_a_valid_signature(fake, monkeypatch):
+    monkeypatch.setattr(image_registry, "MAX_BYTES", 50_000)
+    digest = fake.store(TAG)
+    name = f"{TAG.rpartition(':')[0]}:{digest.replace(':', '-')}"
+    [*_, signed] = json.loads(fake.tags[name])["manifests"]
+    blob = fake.store_blob({"another": "document"})
+    large = fake.store_blob("x" * 50_000)
+    nested = "[" * 20_000 + "]" * 20_000
+    fake.blobs[digest_of(nested.encode())] = nested.encode()
+    rows = [
+        fake.entry(TAG, statement)
+        for statement in (
+            [],
+            {"layers": []},
+            {"layers": [{"digest": blob}] * 2},
+            {"layers": [{"digest": blob}]},
+            {"layers": [{"digest": large}]},
+            {"layers": [{"digest": "sha256:" + "e" * 64}]},
+            {"layers": [{"digest": digest_of(nested.encode())}]},
+        )
+    ]
+    fake.list_signatures(TAG, digest, {"manifests": rows})
+    assert image_registry.published("web", RECIPE) is None
+    fake.list_signatures(TAG, digest, {"manifests": [*rows, signed]})
+    assert image_registry.published("web", RECIPE) == digest
+
+
+def test_a_registry_error_is_not_a_missing_signature(fake):
+    fake.store(TAG)
+    fake.refusals["blobs"] = (500, b"try again")
+    with pytest.raises(image_registry.RegistryError, match="500"):
         release_images.publish("web", RECIPE)
     assert fake.changes == []
 
@@ -225,18 +454,14 @@ def test_no_other_answer_counts_as_missing(fake, answer):
     assert fake.changes == []
 
 
-def test_a_tag_without_a_single_image_is_not_missing(fake):
-    fake.tags[TAG] = b'{"manifests": []}'
-    with pytest.raises(KeyError, match="config"):
-        release_images.publish("web", RECIPE)
-    assert fake.changes == []
-
-
-@pytest.mark.parametrize("kind", ["token", "blobs"])
-def test_only_the_manifest_request_can_find_a_tag_missing(fake, kind):
+@pytest.mark.parametrize("part", ["token", "configuration"])
+def test_only_the_manifest_request_can_find_a_tag_missing(fake, part):
     fake.store(TAG)
-    fake.refusals[kind] = MISSING
-    with pytest.raises(image_registry.RegistryError, match="manifest unknown"):
+    if part == "token":
+        fake.refusals[part] = MISSING
+    else:
+        del fake.blobs[json.loads(fake.tags[TAG])["config"]["digest"]]
+    with pytest.raises(image_registry.RegistryError, match="unknown"):
         release_images.publish("web", RECIPE)
     assert fake.changes == []
 

@@ -510,7 +510,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
             release["concurrency"],
         )
         self.assertEqual(scan["steps"], release["steps"])
-        *_, gate, publish = release["steps"]
+        *_, gate, publish, sign = release["steps"]
         self.assertEqual("bash scripts/ci/ci.sh scan-gate", gate["run"])
         self.assertEqual(
             "bash scripts/ci/ci.sh release-publish", publish["run"]
@@ -519,6 +519,18 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertEqual(
             "github.event_name == 'push' && matrix.recipe != ''",
             publish["if"],
+        )
+        self.assertEqual("steps.publish.outputs.digest != ''", sign["if"])
+        self.assertEqual(
+            {
+                "subject-name": (
+                    "ghcr.io/threemonth03/depositarai-${{ matrix.name }}"
+                ),
+                "subject-digest": "${{ steps.publish.outputs.digest }}",
+                "push-to-registry": True,
+                "create-storage-record": False,
+            },
+            sign["with"],
         )
         token = {
             step["run"].split()[-1]
@@ -811,7 +823,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
         )
         self.assertTrue(retain_skipped["with"]["path"].endswith(".sarif"))
 
-        retain, raw, gate, _ = jobs["scan"]["steps"][-4:]
+        retain, raw, gate, *_ = jobs["scan"]["steps"][-5:]
         self.assertTrue(
             retain["with"]["name"].startswith("container-sarif-image-")
         )

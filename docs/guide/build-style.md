@@ -153,16 +153,23 @@ A push to `main` publishes the images that k3s runs and we build to GitHub's
 container registry, as `depositarai-IMAGE:RECIPE`. The recipe is a hash of the
 image's Dockerfile, ignore file, inputs and Bake target, computed by
 `src/depositarai/operations/recipe_hash.py`. CI scans each new image and pushes that
-same image only if the scan gate passes. If the registry already has the
-recipe, a push to `main` neither builds nor scans the image again. The images
-are public, so keep private data out of build inputs.
+same image only if the scan gate passes. Then the workflow signs the digest
+with `actions/attest`. If the registry already has the recipe with a signature
+of the workflow on `main`, a push to `main` neither builds nor scans the image
+again. The images are public, so keep private data out of build inputs.
+
+A tag alone never counts. The scheduled scan, the release and the checks on
+`main` accept only an image with this signature, and
+`src/depositarai/operations/image_registry.py` looks it up for all of them. The CI image
+follows the same rule. A pull request that changes it builds and uses its own,
+and `main` builds it again after the merge.
 
 A published image keeps its operating-system packages, even when newer ones
 exist. When a scan finds a vulnerability that has a fix, raise the pin or the
 minimum version, for example in `scripts/ci/os-packages/`. That changes the
 recipe, so CI builds and publishes a new image. The scheduled scan checks the
-published images of the current `main`, and builds only the images that aren't
-in the registry. An older release that still runs isn't scanned again.
+published images of the current `main`, and builds only the images that the
+registry lacks. An older release that still runs isn't scanned again.
 
 The recipe leaves out the value of `SOURCE_REVISION`. The revision label
 therefore names the commit that built the image, not the latest commit.

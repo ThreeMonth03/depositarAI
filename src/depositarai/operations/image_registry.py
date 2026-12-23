@@ -1,12 +1,21 @@
-"""Find our published images in GitHub's container registry.
+"""Find the images that main published in GitHub's container registry.
 
-As a command, print the chart values that release the checked-out commit.
+A tag and a label don't tell who built an image. So we accept an image only
+if the workflow on main has signed its digest.
+
+As a command, print the chart values that release the checked-out commit, or
+the digest of one image: image_registry.py NAME RECIPE
 """
 
 import hashlib
 import json
+import re
+import subprocess
 import sys
 from base64 import b64encode
+from functools import cache
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -32,6 +41,15 @@ UNKNOWN = {
     ("NAME_UNKNOWN", "repository name not known to registry"),
 }
 REQUEST_TIMEOUT = 60
+# Manifests, configurations and signatures are much smaller.
+MAX_BYTES = 8 << 20
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+# What reading a JSON document of another author can raise.
+UNREADABLE = (KeyError, TypeError, ValueError, RecursionError)
+# A release trusts this repository, whatever its environment says.
+REPOSITORY = "ThreeMonth03/depositarAI"
+MAIN = "refs/heads/main"
+BUNDLE = "application/vnd.dev.sigstore.bundle.v0.3+json"
 
 
 class RegistryError(Exception):
@@ -50,15 +68,17 @@ def fetch(path, **headers):
         request.add_unredirected_header(name, value)
     try:
         with urlopen(request, timeout=REQUEST_TIMEOUT) as response:
-            return response.read()
+            content = response.read(MAX_BYTES + 1)
     except HTTPError as error:
         body = error.read(1000).decode(errors="replace")
         raise RegistryError(error.code, body) from error
+    if len(content) > MAX_BYTES:
+        raise ValueError(f"{HOST} sent more than {MAX_BYTES} bytes")
+    return content
 
 
 def package(name):
-    # A release trusts this account, whatever its environment says.
-    return f"threemonth03/depositarai-{name}"
+    return f"{REPOSITORY.lower()}-{name}"
 
 
 def says_unknown(error):
@@ -71,34 +91,138 @@ def says_unknown(error):
     return error.status == 404 and bool(answers) and answers <= UNKNOWN
 
 
-def published(name, recipe, *, login=None):
-    """Return the digest under a recipe's tag, or None for an unknown tag."""
-    print(f"Looking up {package(name)}:{recipe}", file=sys.stderr, flush=True)
-    headers = {}
-    if login:
-        basic = b64encode(login.encode()).decode()
-        headers["Authorization"] = f"Basic {basic}"
-    scope = f"repository:{package(name)}:pull"
-    query = urlencode({"service": HOST, "scope": scope})
-    token = json.loads(fetch(f"token?{query}", **headers))["token"]
-    bearer = f"Bearer {token}"
-    base = f"v2/{package(name)}"
-    try:
-        manifest = fetch(
-            f"{base}/manifests/{recipe}",
-            Authorization=bearer,
+class Package:
+    """Read one of our packages with one token."""
+
+    def __init__(self, name, login=None):
+        headers = {}
+        if login:
+            basic = b64encode(login.encode()).decode()
+            headers["Authorization"] = f"Basic {basic}"
+        self.path = f"v2/{package(name)}"
+        scope = f"repository:{package(name)}:pull"
+        query = urlencode({"service": HOST, "scope": scope})
+        self.token = json.loads(fetch(f"token?{query}", **headers))["token"]
+
+    def get(self, kind, reference):
+        return fetch(
+            f"{self.path}/{kind}/{reference}",
+            Authorization=f"Bearer {self.token}",
             Accept=MANIFEST_TYPES,
         )
-    except RegistryError as error:
-        if says_unknown(error):
+
+    def manifest(self, tag):
+        """Return the manifest under a tag, or None for an unknown tag."""
+        try:
+            return self.get("manifests", tag)
+        except RegistryError as error:
+            if says_unknown(error):
+                return None
+            raise
+
+    def content(self, kind, digest):
+        """Read what another document names, and check that it is the same."""
+        if not DIGEST.fullmatch(digest):
+            raise ValueError("not a digest")
+        content = self.get(kind, digest)
+        if digest_of(content) != digest:
+            raise ValueError(f"{HOST} sent other content for {digest}")
+        return content
+
+    def attestation(self, row):
+        """Read one entry of the list, or return None if we can't."""
+        try:
+            if row["artifactType"] != BUNDLE:
+                return None
+            statement = json.loads(self.content("manifests", row["digest"]))
+            [layer] = statement["layers"]
+            return json.loads(self.content("blobs", layer["digest"]))
+        except UNREADABLE:
             return None
-        raise
+        except RegistryError as error:
+            if error.status == 404:
+                return None
+            raise
+
+    def attestations(self, manifest):
+        """Return the statements about an image that may have a signature.
+
+        An entry that we can't read is no signature, and it hides no other.
+        """
+        try:
+            # GitHub's registry has no referrers API, only its fallback tag.
+            index = self.manifest(digest_of(manifest).replace(":", "-"))
+            rows = [*json.loads(index)["manifests"]] if index else []
+        except UNREADABLE:
+            rows = []
+        return filter(None, map(self.attestation, rows))
+
+
+def digest_of(manifest):
+    return "sha256:" + hashlib.sha256(manifest).hexdigest()
+
+
+@cache
+def trusted_root():
+    """Fetch the keys behind the signatures once, and fail without them.
+
+    So an unreachable key server never looks like a missing signature.
+    """
+    command = ("gh", "attestation", "trusted-root")
+    result = subprocess.run(
+        command, check=True, stdout=subprocess.PIPE, timeout=REQUEST_TIMEOUT
+    )
+    return result.stdout
+
+
+def built_by_main(name, manifest, attestation):
+    """Check offline that main's workflow signed exactly these bytes."""
+    workflow = "ci-image.yml" if name == "ci" else "container-images.yml"
+    path = f"{REPOSITORY}/.github/workflows/{workflow}@{MAIN}"
+    policy = (
+        f"--repo={REPOSITORY}",
+        f"--cert-identity=https://github.com/{path}",
+        f"--source-ref={MAIN}",
+        "--deny-self-hosted-runners",
+    )
+    with TemporaryDirectory() as directory:
+        image, bundle, root = (
+            Path(directory) / file
+            for file in ("manifest", "bundle.jsonl", "root.jsonl")
+        )
+        image.write_bytes(manifest)
+        bundle.write_text(json.dumps(attestation))
+        root.write_bytes(trusted_root())
+        command = ("gh", "attestation", "verify", image, "--bundle", bundle)
+        result = subprocess.run(
+            (*command, "--custom-trusted-root", root, *policy),
+            check=False,
+            stdout=subprocess.DEVNULL,
+            timeout=REQUEST_TIMEOUT,
+        )
+    return result.returncode == 0
+
+
+def published(name, recipe, *, login=None):
+    """Return the digest that main published for a recipe, or None."""
+    print(f"Looking up {package(name)}:{recipe}", file=sys.stderr, flush=True)
+    registry = Package(name, login)
+    if (manifest := registry.manifest(recipe)) is None:
+        return None
+    digest = digest_of(manifest)
+    if not any(
+        built_by_main(name, manifest, attestation)
+        for attestation in registry.attestations(manifest)
+    ):
+        print(f"The workflow on main didn't sign {digest}", file=sys.stderr)
+        return None
     config = json.loads(manifest)["config"]["digest"]
-    image = json.loads(fetch(f"{base}/blobs/{config}", Authorization=bearer))
+    image = json.loads(registry.content("blobs", config))
     labels = image["config"].get("Labels") or {}
     if labels.get(recipe_hash.LABEL) != recipe:
-        raise ValueError(f"the image tagged {recipe} has another recipe")
-    return "sha256:" + hashlib.sha256(manifest).hexdigest()
+        print(f"{digest} is the image of another recipe", file=sys.stderr)
+        return None
+    return digest
 
 
 def reference(name, recipe, digest):
@@ -121,8 +245,20 @@ def release_images():
     return images
 
 
+def main(*image):
+    if image:
+        print(published(*image) or "")
+    else:
+        print(json.dumps({"images": release_images()}, indent=2))
+
+
 if __name__ == "__main__":
     try:
-        print(json.dumps({"images": release_images()}, indent=2))
-    except (OSError, RegistryError, ValueError) as error:
-        sys.exit(f"Can't find the images of this release: {error}")
+        main(*sys.argv[1:])
+    except (
+        OSError,
+        RegistryError,
+        subprocess.SubprocessError,
+        ValueError,
+    ) as error:
+        sys.exit(f"Can't find the published images: {error}")

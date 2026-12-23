@@ -83,17 +83,35 @@ def recipes_since(releases, root=ROOT):
     return recipes
 
 
+def tags_of(version):
+    return version["metadata"]["container"]["tags"]
+
+
 def old_versions(versions, needed, now):
     """Leave out new versions, needed tags and versions without a tag.
 
     A site can run an image that lost its tag to a second build of its recipe.
+    The signature of an image has its own tag, and goes only with the image.
     """
-    versions = sorted(versions, key=itemgetter("created_at"), reverse=True)
-    for version in versions[KEEP_NEWEST:]:
-        tags = version["metadata"]["container"]["tags"]
+    signatures = {
+        tag: version
+        for version in versions
+        for tag in tags_of(version)
+        if tag.startswith("sha256-")
+    }
+    images = [
+        version
+        for version in versions
+        if signatures.keys().isdisjoint(tags_of(version))
+    ]
+    images.sort(key=itemgetter("created_at"), reverse=True)
+    for version in images[KEEP_NEWEST:]:
+        tags = tags_of(version)
         created = datetime.fromisoformat(version["created_at"])
         young = created > now - KEEP_YOUNG
         if tags and needed.isdisjoint(tags) and not young:
+            if signature := signatures.get(version["name"].replace(":", "-")):
+                yield signature
             yield version
 
 
