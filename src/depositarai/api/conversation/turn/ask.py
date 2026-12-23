@@ -221,7 +221,10 @@ def _search_in_force(state):
         "file format": _file_label(state.formats),
         "file suffix": _file_label(state.extensions),
         "place": state.place and area_label(state.place),
-        "dataset language": _file_label(state.language),
+        **{
+            _FIELD_NAMES[choice.name]: _file_label(getattr(state, choice.name))
+            for choice in CHOICES
+        },
     }
     return {name: value for name, value in search.items() if value}
 
