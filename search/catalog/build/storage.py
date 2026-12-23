@@ -1,5 +1,6 @@
 """Private file descriptors, bounded writes and atomic bundle publication."""
 
+import contextlib
 import ctypes
 import errno
 import fcntl
@@ -8,14 +9,9 @@ import hashlib
 import os
 import stat
 import uuid
-from typing import (
-    Any,
-    Dict,
-    Mapping,
-    Optional,
-    Sequence,
-    Tuple,
-)
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any, Optional
 
 from search.catalog.codec import EmbeddingIdentity, gzip_embedding_field
 from search.private_files import (
@@ -30,17 +26,17 @@ from . import codec, policy
 
 
 def _absolute_without_resolving(path: os.PathLike) -> str:
-    return os.path.abspath(os.fsdecode(os.fspath(path)))
+    return os.path.normpath(Path(os.fsdecode(path)).absolute())
 
 
-def _inode_identity(value: os.stat_result) -> Tuple[int, int]:
+def _inode_identity(value: os.stat_result) -> tuple[int, int]:
     return value.st_dev, value.st_ino
 
 
 def _open_directory_chain(path: str, description: str) -> int:
     """Open every absolute path component relative to its pinned parent fd."""
 
-    if not os.path.isabs(path):
+    if not Path(path).is_absolute():
         raise policy.BundleError("%s must be absolute" % description)
     try:
         return open_directory_path(path)
@@ -66,13 +62,14 @@ def _open_child_directory(
             raise policy.BundleError(error_message) from None
         if directory_identity(opened) != directory_identity(named):
             raise policy.BundleError(error_message)
-        return descriptor
     except Exception:
         os.close(descriptor)
         raise
+    else:
+        return descriptor
 
 
-def _safe_source_fd(path: str) -> Tuple[int, os.stat_result]:
+def _safe_source_fd(path: str) -> tuple[int, os.stat_result]:
     parent_path, name = os.path.split(path)
     if not name:
         raise policy.BundleError("source must name a regular file")
@@ -112,10 +109,10 @@ def _safe_source_fd(path: str) -> Tuple[int, os.stat_result]:
             raise policy.BundleError(
                 "source exceeds the compressed-size limit"
             )
-        return descriptor, opened
     except Exception:
         os.close(descriptor)
         raise
+    return descriptor, opened
 
 
 def _open_output_root(path: str) -> int:
@@ -134,10 +131,11 @@ def _open_output_root(path: str) -> int:
             raise policy.BundleError(
                 "output root permissions must be exactly 0700"
             )
-        return descriptor
     except Exception:
         os.close(descriptor)
         raise
+    else:
+        return descriptor
 
 
 def _open_lock(root_fd: int) -> int:
@@ -174,13 +172,14 @@ def _open_lock(root_fd: int) -> int:
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise policy.BundleError("another bundle build is active") from exc
-        return descriptor
     except Exception:
         os.close(descriptor)
         raise
+    else:
+        return descriptor
 
 
-def _make_staging_directory(root_fd: int) -> Tuple[str, int]:
+def _make_staging_directory(root_fd: int) -> tuple[str, int]:
     for _attempt in range(128):
         name = ".catalog-bundle-%s" % uuid.uuid4().hex
         try:
@@ -196,13 +195,12 @@ def _make_staging_directory(root_fd: int) -> Tuple[str, int]:
             if not is_private_directory(os.fstat(descriptor)):
                 os.close(descriptor)
                 raise policy.BundleError("new staging directory is unsafe")
-            return name, descriptor
         except Exception:
-            try:
+            with contextlib.suppress(OSError):
                 os.rmdir(name, dir_fd=root_fd)
-            except OSError:
-                pass
             raise
+        else:
+            return name, descriptor
     raise policy.BundleError("unable to reserve a unique staging directory")
 
 
@@ -274,7 +272,7 @@ def _write_plain(directory_fd: int, name: str, value: bytes) -> None:
 
 def _hash_file(
     directory_fd: int, name: str, expected_mode: int = 0o400
-) -> Tuple[str, int]:
+) -> tuple[str, int]:
     flags = (
         os.O_RDONLY
         | getattr(os, "O_CLOEXEC", 0)
@@ -320,7 +318,7 @@ def _artifact_description(
     records: int,
     schema_version: int,
     expanded_bytes: int,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     digest, size = _hash_file(directory_fd, name)
     if size > policy.MAX_ARTIFACT_COMPRESSED_BYTES:
         raise policy.BundleError("artifact exceeds its compressed-size limit")
@@ -373,10 +371,8 @@ def _cleanup_directory_entry(
     """Remove only the known contents of the exact held directory inode."""
 
     for artifact_name in policy.ARTIFACT_NAMES + (policy.MANIFEST_NAME,):
-        try:
+        with contextlib.suppress(FileNotFoundError):
             os.unlink(artifact_name, dir_fd=directory_fd)
-        except FileNotFoundError:
-            pass
     try:
         named = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
         opened = os.fstat(directory_fd)

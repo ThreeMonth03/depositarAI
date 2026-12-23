@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+: "${RUNNER_TEMP:?}" "${GITHUB_OUTPUT:?}" "${IMAGE_NAME:?}" "${IMAGE_PLATFORM:?}"
+: "${IMAGE_PIN?}" # An image that CI builds has no pin.
 trivy="$RUNNER_TEMP/trivy"
 report="$RUNNER_TEMP/scan/$IMAGE_NAME"
 scan_date=$(date -u +%F)

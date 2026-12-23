@@ -11,6 +11,7 @@ if (($# < 1)); then
   echo 'usage: run-as-ci-user.sh [OUTPUT_DIR...] SCRIPT' >&2
   exit 2
 fi
+: "${RUNNER_TEMP:?}" "${GITHUB_WORKSPACE:?}"
 for name in "${@:1:$#-1}"; do
   case $name in
     '' | /* | *..*)

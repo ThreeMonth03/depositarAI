@@ -44,7 +44,6 @@ class OverviewEngine:
                 )
                 if reply.sentences:
                     require_eligible(request.dataset_ids, self.settings)
-                return reply
             except (BackendFailure, KeyError, TypeError, ValueError) as error:
                 # Model output and adapter diagnostics stay private.
                 _COORDINATION_LOGGER.warning(
@@ -60,6 +59,8 @@ class OverviewEngine:
                         "total": round((time.monotonic() - start) * 1000, 3)
                     },
                 )
+            else:
+                return reply
 
 
 def _worker_payload(request):

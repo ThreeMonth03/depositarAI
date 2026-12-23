@@ -55,9 +55,10 @@ _COMPARISON_CUE = re.compile(
     rf"{_COMPARISON_WORDS}|{_VALUE_QUESTION.pattern}", re.I
 )
 _COMPARISON_CATEGORIES = (
-    "水庫 水库 測站 测站 大學 大学 國小 国小 公園 公园 "
-    "河 溪 湖 縣 县 市 鄉 乡 鎮 镇 區 区 站 港"
-).split()
+    *("水庫", "水库", "測站", "测站", "大學", "大学"),
+    *("國小", "国小", "公園", "公园", "河", "溪", "湖"),
+    *("縣", "县", "市", "鄉", "乡", "鎮", "镇", "區", "区", "站", "港"),
+)
 _COMPARISON_SUFFIX = "|".join(_COMPARISON_CATEGORIES)
 _COMPARISON_NAME = (
     r"(?:(?:(?!的)[\u3400-\u9fff]){2,12}?"

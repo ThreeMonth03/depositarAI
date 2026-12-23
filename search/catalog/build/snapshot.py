@@ -5,12 +5,7 @@ from __future__ import annotations
 import gzip
 import json
 import os
-from typing import (
-    Any,
-    BinaryIO,
-    Dict,
-    List,
-)
+from typing import Any, BinaryIO
 
 from search.private_files import identity
 
@@ -32,7 +27,7 @@ def _check_line_admission(
         raise policy.BundleError("blank JSON Lines records are not allowed")
 
 
-def _decode_record(line: bytes, line_number: int) -> Dict[str, Any]:
+def _decode_record(line: bytes, line_number: int) -> dict[str, Any]:
     """Decode one admitted line into a strict JSON object."""
 
     try:
@@ -53,7 +48,7 @@ def _decode_record(line: bytes, line_number: int) -> Dict[str, Any]:
 
 
 def _read_records(stream: BinaryIO | gzip.GzipFile) -> list[dict[str, Any]]:
-    records: List[Dict[str, Any]] = []
+    records: list[dict[str, Any]] = []
     expanded = 0
     line_number = 0
     while True:
@@ -68,7 +63,7 @@ def _read_records(stream: BinaryIO | gzip.GzipFile) -> list[dict[str, Any]]:
             raise policy.BundleError("source exceeds the row limit")
 
 
-def load_source(path: str) -> List[Dict[str, Any]]:
+def load_source(path: str) -> list[dict[str, Any]]:
     descriptor, initial = storage._safe_source_fd(path)
     raw = os.fdopen(descriptor, "rb", closefd=True)
     stream: BinaryIO | gzip.GzipFile

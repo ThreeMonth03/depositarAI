@@ -58,8 +58,8 @@ def dockerfile_debt_keys(value: list) -> Iterator[tuple[str, str, int]]:
 
 def debt_keys(name: str, data: bytes) -> Iterator[tuple[str, str, int]]:
     """Read the native baseline as path, identity and multiplicity."""
-    if name in {"ruff", "import-linter"}:
-        yield from toml_debt_keys(name, tomllib.loads(data.decode()))
+    if name == "import-linter":
+        yield from import_debt_keys(tomllib.loads(data.decode()))
         return
     value = json.loads(data)
     if name == "dockerfile-style":
@@ -72,29 +72,10 @@ def debt_keys(name: str, data: bytes) -> Iterator[tuple[str, str, int]]:
             yield target, key, count["count"]
 
 
-def toml_debt_keys(name: str, value: dict) -> Iterator[tuple[str, str, int]]:
-    if name == "ruff":
-        lint = value["lint"]
-        require(
-            set(lint)
-            <= {"select", "ignore", "mccabe", "per-file-ignores", "isort"},
-            "register new Ruff exclusion fields",
-        )
-        # Import-root names change sort order but suppress nothing.
-        require(
-            set(lint.get("isort", {})) <= {"known-first-party"},
-            "register new Ruff exclusion fields",
-        )
-        for rule in lint.get("ignore", []):
-            require(
-                re.fullmatch(r"[A-Z]+[0-9]{3,4}", rule),
-                "blanket or empty Ruff rule",
-            )
-            yield "", rule, 1
-    elif name == "import-linter":
-        for contract in value["tool"]["importlinter"]["contracts"]:
-            for edge in contract.get("ignore_imports", []):
-                caller, callee = edge.split(" -> ")
-                exact(caller)
-                exact(callee)
-                yield caller.replace(".", "/") + ".py", callee, 1
+def import_debt_keys(value: dict) -> Iterator[tuple[str, str, int]]:
+    for contract in value["tool"]["importlinter"]["contracts"]:
+        for edge in contract.get("ignore_imports", []):
+            caller, callee = edge.split(" -> ")
+            exact(caller)
+            exact(callee)
+            yield caller.replace(".", "/") + ".py", callee, 1

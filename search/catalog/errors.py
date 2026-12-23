@@ -13,5 +13,5 @@ class BundleError(CatalogError):
     pass
 
 
-class UnsafeQuery(CatalogError):
+class UnsafeQueryError(CatalogError):
     pass

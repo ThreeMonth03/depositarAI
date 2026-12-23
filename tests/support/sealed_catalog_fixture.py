@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import os
 import tempfile
 from operator import ge, gt, le, lt
 from pathlib import Path
@@ -96,7 +95,7 @@ class SealedCatalogFixture:
                 for row in records
             )
         )
-        os.chmod(source, 0o600)
+        source.chmod(0o600)
         output = base / "bundles"
         output.mkdir(mode=0o700)
         result = builder.build_bundle(source, output)
@@ -110,8 +109,8 @@ class SealedCatalogFixture:
         )
 
     def close(self):
-        os.chmod(self.path, 0o700)
+        self.path.chmod(0o700)
         for child in self.path.iterdir():
             if not child.is_symlink():
-                os.chmod(child, 0o600)
+                child.chmod(0o600)
         self.temporary.cleanup()

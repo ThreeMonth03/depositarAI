@@ -8,12 +8,12 @@ automatic retries must not rotate it or overwrite an existing remote identity.
 
 from __future__ import annotations
 
+import contextlib
 import os
-from pathlib import Path
 import re
 import secrets
+from pathlib import Path
 
-from search.serialization import strict_json
 from search.catalog.bundle import CatalogBundle
 from search.catalog.index_name import (
     CATALOG_INDEX_PREFIX,
@@ -25,7 +25,7 @@ from search.operations.catalog import projection
 from search.operations.catalog.transport import OFF_INDEX
 from search.operations.shared import private_io
 from search.planning import index_filters as filters
-
+from search.serialization import strict_json
 
 USER = QUERY_USER
 SECRET_NAME = "index-query-password"
@@ -86,12 +86,10 @@ def _local(fd, root, expected, *, require_complete):
     private_io.verify_directory(fd, root)
     values = {}
     for name, limit in ((SECRET_NAME, 65), (BINDING_NAME, MAX_BINDING_BYTES)):
-        try:
+        with contextlib.suppress(FileNotFoundError):
             values[name] = private_io.read_file(
                 fd, name, mode=0o600, max_bytes=limit
             )
-        except FileNotFoundError:
-            pass
     if not values and not require_complete:
         return None
     if set(values) != {SECRET_NAME, BINDING_NAME}:

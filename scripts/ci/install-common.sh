@@ -6,8 +6,10 @@ if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
 fi
 
 prepare_destination() {
-  local requested=${1:?Expected a destination directory}
-  [[ "$(uname -s)" == Linux && "$(uname -m)" == x86_64 ]]
+  local requested=${1:?Expected a destination directory} system machine
+  system=$(uname -s)
+  machine=$(uname -m)
+  [[ "$system" == Linux && "$machine" == x86_64 ]]
   [[ "$requested" != / && "$requested" != *$'\n'* && "$requested" != *$'\r'* ]]
   mkdir -p -- "$requested"
   destination="$(cd -- "$requested" && pwd -P)"

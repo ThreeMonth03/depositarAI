@@ -40,15 +40,10 @@ before editing and make style improvements in focused batches.
   checks incrementally.
 
 Python lint uses Ruff and Vulture, pinned in `dependencies/uv.lock`.
-`ruff.toml` enables `E4`, `E7`, `E9`, `F`, `E501`, and flake8-bugbear (`B`).
-The [changed-line gate](docs/guide/build-style.md#python-size-and-changed-line-checks)
-checks `B023` for closures that capture loop variables. Propose new rules
-separately and explain their benefit.
-
-`search/catalog/formats.py` reads `parts.port` to validate a URL port. Ruff
-ignores `B018` in that file. The next catalog recipe change should replace
-that expression with an explicit check, preserve the `ValueError` behavior,
-and remove the exception.
+The rules in `ruff.toml` apply to every tracked Python file. See
+[Python lint rules](docs/guide/build-style.md#python-lint-rules) for the
+exceptions and for how to add a rule. Propose new rules separately and explain
+their benefit.
 
 Commit your work, then check it in the container image that CI uses:
 
@@ -72,14 +67,14 @@ The limit also applies to catalog recipe files (`DATA_FILES` in
 `noqa`, baselines, or broad exclusions. The `lint` lane reports C901
 violations with the other Ruff diagnostics.
 
-Ruff checks unused imports and locals with `F401` and `F841`, and unused class
-and static method parameters with `ARG003` and `ARG004`. Vulture rejects
-unused parameters and unreachable code at 100% confidence. For overrides and
-callbacks whose signatures the standard library requires,
-`scripts/ci/python-unused.sh` lists exceptions by filename and name. Document
-the interface behind each new exception. Review lower-confidence findings
-before deleting code. Static references alone cannot establish whether a
-feature is still in use. Check entry points, dynamic loading, and deployment
+Ruff checks unused imports and locals with `F401` and `F841`, and unused
+function, class method and static method parameters with `ARG001`, `ARG003` and
+`ARG004`. Vulture rejects unused parameters and unreachable code at 100%
+confidence. For overrides and callbacks whose signatures the standard library
+requires, `scripts/ci/python-unused.sh` lists exceptions by filename and name.
+Document the interface behind each new exception. Review lower-confidence
+findings before deleting code. Static references alone cannot establish whether
+a feature is still in use. Check entry points, dynamic loading, and deployment
 inputs.
 
 ## Comments and docstrings

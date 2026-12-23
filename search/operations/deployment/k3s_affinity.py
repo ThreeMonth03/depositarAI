@@ -123,9 +123,12 @@ def shim_descendants(proc, socket, namespace):
         except FileNotFoundError:
             continue  # A process disappeared before it could be inventoried.
         children[parent].append(int(process.name))
-        if name.startswith("containerd-shim") and state not in {"Z", "X"}:
-            if runtime_shim(process, socket, namespace):
-                shims.append(int(process.name))
+        if (
+            name.startswith("containerd-shim")
+            and state not in {"Z", "X"}
+            and runtime_shim(process, socket, namespace)
+        ):
+            shims.append(int(process.name))
 
     if not shims:
         raise ValueError("no shim matches the active runtime")

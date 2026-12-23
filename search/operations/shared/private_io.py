@@ -13,7 +13,7 @@ import fcntl
 import os
 import re
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from search.private_files import (
@@ -150,10 +150,8 @@ def write_file(parent_fd, name, encoded, *, replace=False, max_bytes):
     ):
         raise ValueError("private_io_record_size_invalid")
     if replace:
-        try:
+        with suppress(FileNotFoundError):
             read_file(parent_fd, name, mode=0o600, max_bytes=max_bytes)
-        except FileNotFoundError:
-            pass
     temporary = ".record-" + uuid.uuid4().hex
     fd = os.open(
         temporary,
@@ -181,10 +179,8 @@ def write_file(parent_fd, name, encoded, *, replace=False, max_bytes):
             os.unlink(temporary, dir_fd=parent_fd)
         os.fsync(parent_fd)
     finally:
-        try:
+        with suppress(FileNotFoundError):
             os.unlink(temporary, dir_fd=parent_fd)
-        except FileNotFoundError:
-            pass
 
 
 def open_directory(path, *, mode=0o700, create=False):

@@ -15,7 +15,8 @@ download_verified "$gitleaks_url" "$gitleaks_sha256" "$scratch/archive"
 extract_archive gitleaks
 [[ -f "$scanner_binary" && ! -L "$scanner_binary" ]] || fail 'release has no regular scanner binary'
 chmod 700 "$scanner_binary"
-[[ "$(timeout --signal=TERM --kill-after=5 20 "$scanner_binary" version)" == "$gitleaks_version" ]] || fail 'downloaded CLI reports an unexpected version'
+reported=$(timeout --signal=TERM --kill-after=5 20 "$scanner_binary" version) || fail 'downloaded CLI does not report its version'
+[[ "$reported" == "$gitleaks_version" ]] || fail 'downloaded CLI reports an unexpected version'
 
 # Do not inherit a caller's permissive scanner configuration or ignore file.
 unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML

@@ -63,14 +63,14 @@ def unhandled_error(metadata):
 
     reads = []
 
-    class Unhandled(RuntimeError):
+    class UnhandledError(RuntimeError):
         @property
         def __class__(self):
             reads.append("class")
             if metadata == "raising":
                 raise AssertionError("private-class-fixture")
             return {
-                "ordinary": Unhandled,
+                "ordinary": UnhandledError,
                 "standard": ValueError,
                 "catalog": CatalogError,
             }[metadata]
@@ -78,7 +78,7 @@ def unhandled_error(metadata):
     config.load_config = lambda *args, **kwargs: object()
 
     def fail(*args, **kwargs):
-        raise Unhandled("private-error-fixture")
+        raise UnhandledError("private-error-fixture")
 
     lifecycle.sync_metadata = fail
     with (
@@ -87,7 +87,7 @@ def unhandled_error(metadata):
     ):
         try:
             cli.main(["--config", "/unused/product.json", "sync"])
-        except Unhandled:
+        except UnhandledError:
             raised = True
         else:
             raised = False
@@ -111,10 +111,10 @@ def foreign_error(metadata):
         def __eq__(self, other):
             raise AssertionError("private-metadata-fixture")
 
-    class Foreign(ValueError):
+    class ForeignError(ValueError):
         pass
 
-    Foreign.__module__ = {
+    ForeignError.__module__ = {
         "hostile": Metadata("search.operations.catalog.policy"),
         "list": ["search.operations.catalog.policy"],
         "none": None,
@@ -123,7 +123,7 @@ def foreign_error(metadata):
     config.load_config = lambda *args, **kwargs: object()
 
     def fail(*args, **kwargs):
-        raise Foreign("catalog_vector_inputs_changed")
+        raise ForeignError("catalog_vector_inputs_changed")
 
     lifecycle.sync_metadata = fail
     with (

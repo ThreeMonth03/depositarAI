@@ -914,9 +914,10 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
         while time.monotonic() < deadline:
             try:
                 self.assertTrue(self.office.published_health(self.public_port))
-                return
             except ConnectionRefusedError:
                 time.sleep(0.1)
+            else:
+                return
         self.fail("VM HTTPS listener did not start")
 
     def test_forwarded_mtls_reaches_apisix_and_fails_closed(self):

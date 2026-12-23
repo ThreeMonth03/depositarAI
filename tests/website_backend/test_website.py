@@ -3969,8 +3969,7 @@ class PrivateUpstreamTLSTests(unittest.TestCase):
                 ["openssl", *args],
                 cwd=cls.root,
                 stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                capture_output=True,
                 check=True,
                 timeout=15,
             )

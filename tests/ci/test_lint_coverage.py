@@ -16,7 +16,9 @@ from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 RUFF = "ruff check --config ruff.toml --show-files"
-YAMLLINT = "yamllint --list-files -c .yamllint.yml"
+YAMLLINT = "yamllint --list-files -c .yamllint.yml --"
+PYTHON = ("*.py", "*.pyi", "*.pyw", "*.ipynb")
+SHELL = ("*.sh", "*.bash", "*.dash", "*.ksh", "*.zsh")
 
 
 def lines(*command, **env):
@@ -27,7 +29,21 @@ def lines(*command, **env):
 
 
 def tracked(*patterns):
-    return lines("git", "ls-files", "--", *patterns)
+    # Without -z, Git quotes names that have characters outside ASCII.
+    command = ("git", "ls-files", "-z", "--", *patterns)
+    output = subprocess.check_output(command, cwd=ROOT)
+    return {os.fsdecode(name) for name in output.split(b"\0") if name}
+
+
+def started_by(interpreter):
+    """List tracked files whose first line names an interpreter."""
+    first = re.compile(rb"#!.*\b" + interpreter + rb"\b")
+    found = set()
+    for name in tracked():
+        with (ROOT / name).open("rb") as source:
+            if first.match(source.readline(128)):
+                found.add(name)
+    return found
 
 
 def gate(path, pattern):
@@ -52,12 +68,13 @@ class LintCoverageTests(unittest.TestCase):
 
     def test_python(self):
         roots = gate("scripts/ci/python-lint.sh", r"^lint_paths=\((.+)\)$")
-        self.check(tracked("*.py"), lines(*RUFF.split(), *roots.split()))
+        checked = lines(*RUFF.split(), *roots.split())
+        self.check(tracked(*PYTHON) | started_by(rb"python[0-9.]*"), checked)
 
     def test_shell(self):
-        command = ("bash", "scripts/ci/static-check.sh", "shell-tree")
+        command = ("bash", "scripts/ci/static-check.sh", "shell")
         checked = passed_to("shellcheck", *command)
-        self.check(tracked("*.sh", "*.bash"), checked)
+        self.check(tracked(*SHELL) | started_by(rb"[a-z]*sh"), checked)
 
     def test_lua(self):
         command = ("bash", "scripts/ci/static-check.sh", "lua")

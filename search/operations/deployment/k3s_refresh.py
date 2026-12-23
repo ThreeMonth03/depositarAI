@@ -887,7 +887,7 @@ def check_refresh_tls(cluster, cfg):
     )
     report = k3s_certificates.inspect_refresh(ca_pem, client.peer_certificates)
     if report["status"] == "blocked":
-        raise k3s_certificates.CertificateRefusal(report)
+        raise k3s_certificates.CertificateRefusalError(report)
     return client, report
 
 
@@ -965,7 +965,7 @@ def main(argv=None):
         else:
             result = run(config, rollback=args.rollback, progress=progress)
     except (
-        k3s_certificates.CertificateRefusal,
+        k3s_certificates.CertificateRefusalError,
         k3s_capacity.SchedulerCapacityError,
     ) as error:
         result = error.report

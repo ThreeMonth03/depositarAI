@@ -509,7 +509,7 @@ directories and job logs in [Dependency graph → Dependabot](https://github.com
 | `deploy/docker/*/Dockerfile` | Base tags and digests in literal `FROM` lines | Dependabot (`docker`) covers every Dockerfile directory. |
 | `deploy/k3s/chart/workloads.yaml`, `deploy/k3s/gpu/device-plugin.yaml`, `deploy/charts/observability/values.yaml` and edge Compose JSON | Upstream image tags and SHA-256 digests. Built product image digests are supplied with the release. | Update matching pins together in the monthly review. |
 | `dependencies/pyproject.toml`, `dependencies/uv.lock` | Exact Python package versions and SHA-256 artifact hashes. Groups bind each consumer to its interpreter and platform, including the reranker base and the handbook's hashed jieba source exception. | Dependabot (`uv`). Keep hash-checked installs. |
-| `scripts/ci/install-*.sh` and inline CI downloads | Compose, Gitleaks, Hadolint, actionlint, reviewdog, Docker Engine/CLI, containerd, Trivy, Helm and uv versions with SHA-256 checksums. CI also pins runner images by digest. | Review monthly. Change the version and matching upstream checksum or digest together. |
+| `scripts/ci/install-*.sh` and inline CI downloads | Compose, Gitleaks, Hadolint, actionlint, Docker Engine/CLI, containerd, Trivy, Helm and uv versions with SHA-256 checksums. CI also pins runner images by digest. | Review monthly. Change the version and matching upstream checksum or digest together. |
 
 Use one literal base declaration per Dockerfile, such as
 `FROM example.test/image:1.0@sha256:<digest> AS example-base`, and refer to

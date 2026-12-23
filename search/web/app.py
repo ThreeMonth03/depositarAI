@@ -762,7 +762,7 @@ def _lifecycle(stores, sink, limits, events):
                 for sessions in stores:
                     sessions.reap()
 
-        try:
+        try:  # noqa: SIM105
             sink.start()
         except Exception:  # noqa: BLE001
             # An optional trace sink failure must allow app startup.
@@ -776,7 +776,7 @@ def _lifecycle(stores, sink, limits, events):
             await asyncio.gather(task, return_exceptions=True)
             for sessions in stores:
                 await sessions.close()
-            try:
+            try:  # noqa: SIM105
                 sink.close(limits.shutdown_seconds)
             except Exception:  # noqa: BLE001
                 # Trace cleanup must allow the remaining shutdown steps.
@@ -868,7 +868,6 @@ async def _capture_session(sessions, captured, access: AccessIdentity, trace):
         admitted = await sessions.claim_trace_slot(network)
         if not admitted:
             return None, "visitor_limit"
-        return (token, session), None
     except SessionError as error:
         if error.code == "session_store_unavailable":
             raise
@@ -879,6 +878,7 @@ async def _capture_session(sessions, captured, access: AccessIdentity, trace):
             # The provisional token was never returned and has no turns.
             trace.release_reservation(session)
             captured.delete(token, owner)
+    return (token, session), None
 
 
 def _session_open_error(request, error, trace, capture_limit):

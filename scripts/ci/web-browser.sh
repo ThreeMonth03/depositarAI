@@ -3,12 +3,13 @@
 
 run_browser_fixture() {
   local ci_name=$1 project_dir=$2 browser_image=$3
-  local node_image=$4 npm_cache_dir=$5
+  local node_image=$4 npm_cache_dir=$5 gid
+  gid=$(id -g)
   begin_phase browser-fixture
   browser_fixture_started=1
   docker network create --internal "$ci_name" >/dev/null
   local common=(--network "$ci_name" --read-only --cap-drop ALL --security-opt no-new-privileges
-    --user "$(id -u):$(id -g)" --memory 512m --pids-limit 96 --tmpfs "/tmp:rw,nosuid,nodev,size=32m,mode=1777")
+    --user "$UID:$gid" --memory 512m --pids-limit 96 --tmpfs "/tmp:rw,nosuid,nodev,size=32m,mode=1777")
   docker run -d --name "$ci_name-gpu" --network-alias conversation-api "${common[@]}" \
     -e DEPOSITAR_APP_EVENTS=0 \
     --mount "type=bind,src=$project_dir/tests,dst=/app/tests,readonly" \
@@ -45,8 +46,9 @@ run_browser_fixture() {
     begin_phase browser-visual-base
     [[ "$CI_WEB_VISUAL_BASE" =~ ^[0-9a-f]{40}$ ]]
     browser_baseline="$(mktemp -d)"
-    git archive "$CI_WEB_VISUAL_BASE" web | tar -x -C "$browser_baseline"
-    docker run --rm --pull never --user "$(id -u):$(id -g)" \
+    git archive --output="$browser_baseline/web.tar" "$CI_WEB_VISUAL_BASE" web
+    tar -xf "$browser_baseline/web.tar" -C "$browser_baseline"
+    docker run --rm --pull never --user "$UID:$gid" \
       -e NVIDIA_VISIBLE_DEVICES=void -e npm_config_cache=/tmp/npm \
       --mount "type=bind,src=$npm_cache_dir,dst=/tmp/npm" \
       --mount "type=bind,src=$browser_baseline/web,dst=/web" --workdir /web \
@@ -71,7 +73,7 @@ run_browser_fixture() {
     browser_command=(bash "$browser_script")
   fi
   docker run --rm --pull never --network "container:$ci_name-nginx" --ipc=private --shm-size=256m \
-    --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+    --cap-drop ALL --security-opt no-new-privileges --user "$UID:$gid" \
     --cpus "$browser_cpus" --memory 2g --pids-limit "$browser_pids" -e HOME=/tmp/browser-home \
     -e DEPOSITAR_TEST_TRACE_RUNTIME=1 -e NVIDIA_VISIBLE_DEVICES=void \
     -e CI_WEB_BROWSER_WORKERS \

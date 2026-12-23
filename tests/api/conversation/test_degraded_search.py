@@ -38,6 +38,13 @@ STATE = {
 }
 
 
+def withdraw(root, dataset_ids):
+    record = {"evidence": "private", "observed_at": "2026-12-05T12:00:00Z"}
+    (root / eligibility.FILE_NAME).write_bytes(
+        eligibility.encode(1, dict.fromkeys(dataset_ids, record))
+    )
+
+
 class CPUOnly(ConversationFixture):
     """A backend that fails the test when any GPU model is called."""
 
@@ -190,18 +197,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(catalog.clear)
         self.backend = RecallIndex(30)
         withdrawn = [row["dataset_id"] for row in self.backend.rows[:20]]
-        Path(root.name, eligibility.FILE_NAME).write_bytes(
-            eligibility.encode(
-                1,
-                {
-                    key: {
-                        "evidence": "private",
-                        "observed_at": "2026-12-05T12:00:00Z",
-                    }
-                    for key in withdrawn
-                },
-            )
-        )
+        withdraw(Path(root.name), withdrawn)
         engine = ConversationEngine(
             settings(eligibility_root=Path(root.name)),
             self.backend,

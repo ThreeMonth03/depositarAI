@@ -20,7 +20,6 @@ from search.operations.catalog import chunks
 from search.operations.shared import private_io
 from search.planning import index_filters as filters
 
-
 PAGE_SIZE = 50
 VECTOR_DIMENSION = chunks.DIMENSIONS
 # Fess 15.8 ChunkVectorHelper.DEFAULT_MAX_CHUNKS_PER_DOCUMENT; callers cannot
@@ -58,7 +57,7 @@ def request(client, method, path, payload=None, **kwargs):
     exceptions."""
     try:
         response = client.request(method, path, payload, **kwargs)
-    except Exception:
+    except Exception:  # noqa: BLE001
         raise ProjectionError("catalog_projection_transport_failed") from None
     if (
         type(response) is not tuple

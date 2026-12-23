@@ -8,7 +8,6 @@ import re
 import unicodedata
 from urllib.parse import unquote, urlsplit
 
-
 # Per-resource format evidence keeps each source separate: the CKAN-declared
 # text, literal file extensions from the URL path, a recognized web-page link,
 # and the format a pinned extractor read from the resource content.

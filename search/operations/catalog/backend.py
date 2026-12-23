@@ -11,7 +11,7 @@ from search.operations.metadata import storage
 from search.operations.shared import source_identity
 
 # CI reads these three lists. It reports a change to one of these files as a
-# catalog recipe change, and the formatter leaves the files alone.
+# catalog recipe change.
 STAGED_FILES = (
     "deploy/config/opensearch/dictionary/mapping.txt",
     "deploy/config/opensearch/dictionary/synonym.txt",

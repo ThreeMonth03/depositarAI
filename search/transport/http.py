@@ -80,7 +80,7 @@ class UrllibTransport:
             return self._opener.open(raw_request, timeout=timeout)
         except urllib.error.HTTPError as error:
             return error
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001
             reason = (
                 error.reason
                 if isinstance(error, urllib.error.URLError)
@@ -168,7 +168,7 @@ class UrllibTransport:
         except socket.timeout:
             raise TimeoutError("Ollama transport deadline expired") from None
         finally:
-            try:
+            try:  # noqa: SIM105
                 response.close()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass

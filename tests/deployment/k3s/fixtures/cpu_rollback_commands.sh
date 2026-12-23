@@ -7,16 +7,14 @@ export K3S_NODE=fixture
 export K3S_CONFIG=$CPU_STATE/config.yaml
 export K3S_DROPIN_DIR=$CPU_STATE/dropin
 fault=$2
-cpu_has() { test -f "$CPU_STATE/$1.done"; }
-fail_on() {
-  if [[ $1 == "$fault" ]]; then
-    printf 'injected failure: %s\n' "$1" >&2
-    return 1
-  fi
-}
+report_fault() { printf 'injected failure: %s\n' "$fault" >&2; }
 undo_file() {
   local target=${!#}
-  fail_on "$1:${target##*/}" && command "$@"
+  if [[ "$1:${target##*/}" == "$fault" ]]; then
+    report_fault
+    return 1
+  fi
+  command "$@"
 }
 cp() { undo_file cp "$@"; }
 mv() { undo_file mv "$@"; }
@@ -27,7 +25,13 @@ rm() {
   for arg; do
     case "$arg" in
       -*) options+=("$arg") ;;
-      *) undo_file rm "${options[@]}" "$arg" || status=1 ;;
+      *)
+        if [[ "rm:${arg##*/}" == "$fault" ]]; then
+          report_fault
+          status=1
+        else
+          command rm "${options[@]}" "$arg" || status=1
+        fi ;;
     esac
   done
   return "$status"
@@ -43,10 +47,13 @@ systemctl() {
       fi
       return ;;
     daemon-reload)
-      if cpu_has stop; then action=reload-k3s; else action=reload-slice; fi ;;
+      if test -f "$CPU_STATE/stop.done"; then action=reload-k3s; else action=reload-slice; fi ;;
     *) ;;
   esac
-  fail_on "$action" || return
+  if [[ "$action" == "$fault" ]]; then
+    report_fault
+    return 1
+  fi
   case "$action" in
     'stop depositaraipods.slice')
       test -f "$SYSTEM_UNIT_DIR/$2" || return
@@ -66,7 +73,10 @@ systemctl() {
   printf '%s\n' "$*"
 }
 kubectl() {
-  fail_on "$*" || return
+  if [[ "$*" == "$fault" ]]; then
+    report_fault
+    return 1
+  fi
   case "$1" in
     cordon) printf '%s\n' true > "$CPU_STATE/current-unschedulable" ;;
     uncordon) printf '%s\n' false > "$CPU_STATE/current-unschedulable" ;;

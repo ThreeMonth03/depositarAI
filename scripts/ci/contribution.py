@@ -434,12 +434,14 @@ def _dependabot_label_issues(labels):
     issues = []
     if "dependencies" not in names:
         issues.append("pr_dependabot_dependencies_label_missing")
-    for prefix in ("area", "priority"):
+    issues.extend(
+        f"pr_dependabot_{prefix}_label_missing"
+        for prefix in ("area", "priority")
         if not any(
             name.startswith(prefix + ":") and name.split(":", 1)[1].strip()
             for name in names
-        ):
-            issues.append(f"pr_dependabot_{prefix}_label_missing")
+        )
+    )
     return issues
 
 

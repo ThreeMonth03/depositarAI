@@ -81,28 +81,24 @@ def test_ruff_suppressions_still_match():
     )
 
 
-def test_globally_ignored_ruff_rules_still_match():
-    config = registry.ROOT / "ruff.toml"
-    ignored = tomllib.loads(config.read_text())["lint"].get("ignore", [])
-    if ignored:
+def test_ruff_file_exceptions_still_match():
+    config = tomllib.loads((registry.ROOT / "ruff.toml").read_text())
+    for path, rules in config["lint"]["per-file-ignores"].items():
         result = subprocess.run(
             [
                 "ruff",
                 "check",
+                "--no-cache",
                 "--config",
                 "ruff.toml",
                 "--config",
-                "lint.ignore = []",
-                "--no-cache",
-                "--exit-zero",
+                "lint.per-file-ignores = {}",
                 "--select",
-                ",".join(ignored),
+                ",".join(rules),
                 "--output-format",
                 "json",
-                "search",
-                "scripts",
-                "tests",
-                "deploy/docker",
+                "--exit-zero",
+                path.removesuffix("/**"),
             ],
             cwd=registry.ROOT,
             check=True,
@@ -110,7 +106,7 @@ def test_globally_ignored_ruff_rules_still_match():
             timeout=30,
         )
         observed = {row["code"] for row in json.loads(result.stdout)}
-        assert not set(ignored) - observed, "Remove unused global Ruff ignores"
+        assert observed == set(rules), f"Remove unused exceptions for {path}"
 
 
 def test_extension_requires_fresh_review():
@@ -166,49 +162,51 @@ def add(repo, name, text):
     subprocess.run(["git", "add", "--", name], cwd=repo, check=True)
 
 
-def test_temporary_ruff_ignore_requires_exact_current_review(repo):
-    path = "tests/fixture.py"
-    add(repo, path, "state = {}\n")
-    config = '[lint.per-file-ignores]\n"tests/fixture.py" = ["RUF024"]\n'
-    add(repo, "ruff.toml", config)
-    tracked = registry.Repository(repo)
-    key = f"{path} RUF024"
-    review = {
-        "owner": "fixture-reviewer",
-        "reviewed": "2026-12-17",
-        "expires": "2027-01-15",
-        "reason": "Retirement stack owns this file.",
-    }
-    source = registry.Source(
-        "ruff-temporary",
-        "ruff.toml",
-        registry.TEMPORARY,
-        710,
-        reviews={key: review},
-    )
-    assert list(
-        lifecycle.ruff_temporary_entries(tracked, source, TODAY, True, None)
-    ) == [registry.Entry(key, 710, date(2027, 1, 15))]
-    with pytest.raises(ValueError, match="expired acceptance"):
-        list(
-            lifecycle.ruff_temporary_entries(
-                tracked, source, date(2027, 1, 16), True, None
-            )
+def test_ruff_exception_needs_a_reason_and_an_exact_scope(repo):
+    for path in ("tests/fixture.py", "conftest.py", "tests/[ab].py"):
+        add(repo, path, "state = {}\n")
+
+    def check(lint, *reviews, top=""):
+        add(repo, "ruff.toml", f"{top}\n[lint]\n{lint}\n")
+        source = registry.Source(
+            "ruff",
+            "ruff.toml",
+            registry.POLICY,
+            913,
+            reviews=dict.fromkeys(reviews, "Fixture reason."),
         )
-    add(repo, "ruff.toml", config.replace("RUF024", "RUF"))
-    with pytest.raises(ValueError, match="exact Ruff code"):
-        list(
-            lifecycle.ruff_temporary_entries(
-                tracked, source, TODAY, True, None
-            )
-        )
-    add(repo, "ruff.toml", config.replace('"RUF024"', '"RUF012"'))
-    with pytest.raises(ValueError, match="review Ruff per-file ignores"):
-        list(
-            lifecycle.ruff_temporary_entries(
-                tracked, source, TODAY, True, None
-            )
-        )
+        return list(lifecycle.ruff_entries(registry.Repository(repo), source))
+
+    ignores = 'per-file-ignores = {{"{}" = ["{}"]}}'.format
+    for path, rule in (("tests/fixture.py", "RUF024"), ("tests/**", "B023")):
+        key = f"{path} {rule}"
+        assert check(ignores(path, rule), key) == [registry.Entry(key, 913)]
+    for path, rule in (
+        ("tests/**", "F821"),
+        ("tests/**", "RUF024"),
+        ("search/**", "B023"),
+        # These patterns also match other files.
+        ("conftest.py", "RUF024"),
+        ("tests/[ab].py", "RUF024"),
+    ):
+        with pytest.raises(ValueError, match="name one tracked file"):
+            check(ignores(path, rule), f"{path} {rule}")
+    for top in (
+        'extend-exclude = ["search"]',
+        '[format]\nexclude = ["search"]',
+    ):
+        with pytest.raises(ValueError, match="check every file"):
+            check("per-file-ignores = {}", top=top)
+    fixture = "tests/fixture.py"
+    for lint, reviews, message in (
+        (ignores(fixture, "RUF024"), (), "give a reason"),
+        ("per-file-ignores = {}", (f"{fixture} RUF024",), "give a reason"),
+        (ignores(fixture, "RUF"), (f"{fixture} RUF",), "exact Ruff code"),
+        ('ignore = ["E501"]', (), "select exact Ruff rules"),
+        ("isort = {force-sort-within-sections = true}", (), "select exact"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            check(lint, *reviews)
 
 
 @pytest.mark.parametrize(
@@ -253,12 +251,48 @@ def test_pytest_warning_filter_requires_matching_review(repo):
 
 def test_discover_unknown_file_and_inline_family(repo):
     add(repo, "scripts/ci/example-allowlist.json", "[]")
-    add(repo, "script.sh", "# shellcheck disable=SC2086\n")
+    add(repo, "script.sh", "# shellcheck shell=dash disable=SC2086\n")
     tracked = registry.Repository(repo)
     errors = registry.discover(tracked, [], lifecycle.directives(tracked))
     assert len(errors) == 2
-    assert any("shellcheck disable" in error for error in errors)
+    assert any("shellcheck" in error for error in errors)
     assert any("example-allowlist.json" in error for error in errors)
+
+
+@pytest.mark.parametrize(
+    ("family", "path", "text", "rule", "line"),
+    [
+        ("noqa", "tests/a.pyi", "import os  # noqa: F401\n", "F401", 0),
+        ("noqa", "tests/a.pyw", "import os  # noqa: F401\n", "F401", 0),
+        (
+            "shellcheck",
+            "a.sh",
+            "# shellcheck shell=dash disable=SC2086\n\nls $1\n",
+            "SC2086",
+            0,
+        ),
+        (
+            "shellcheck",
+            "b.sh",
+            "# shellcheck disable=SC2086\nls $1\n",
+            "SC2086",
+            1,
+        ),
+    ],
+)
+def test_inline_exception_needs_a_review(repo, family, path, text, rule, line):
+    add(repo, path, text)
+    tracked = registry.Repository(repo)
+    rows = lifecycle.directives(tracked)[family]
+    digest = lifecycle.public_text.line_digest(text.splitlines()[line])
+    key = f"{path} {rule} {digest}"
+    source = registry.Source(family, ".", registry.POLICY, 913)
+    with pytest.raises(ValueError, match="record a reason"):
+        list(lifecycle.inline_entries(tracked, source, rows))
+    source.reviews[key] = "Fixture reason."
+    assert list(lifecycle.inline_entries(tracked, source, rows)) == [
+        registry.Entry(key, 913)
+    ]
 
 
 def test_zizmor_review_tracks_matching_fingerprints_and_counts(repo):
@@ -395,20 +429,3 @@ def test_weekly_report_against_recorded_issue_responses():
         "/77",
         {"body": report, "state": "open"},
     )
-
-
-@pytest.mark.parametrize(
-    ("lint", "accepted"),
-    [
-        ({"isort": {"known-first-party": ["search"]}}, True),
-        ({"isort": {"force-sort-within-sections": True}}, False),
-        ({"extend-ignore": ["E501"]}, False),
-    ],
-)
-def test_ruff_import_roots_are_not_exclusions(lint, accepted):
-    value = {"lint": {"select": ["I"], **lint}}
-    if accepted:
-        assert list(exception_debt.toml_debt_keys("ruff", value)) == []
-    else:
-        with pytest.raises(Exception, match="register new Ruff exclusion"):
-            list(exception_debt.toml_debt_keys("ruff", value))

@@ -806,7 +806,7 @@ class RefreshTests(RefreshFixture):
             "findings": [{"source": "ca", "code": "certificate_refused"}],
         }
         self.tls_check.side_effect = (
-            refresh.k3s_certificates.CertificateRefusal(report)
+            refresh.k3s_certificates.CertificateRefusalError(report)
         )
         self.assertEqual(
             (1, {**report, "idle_api": "skipped"}), self.run_cli()

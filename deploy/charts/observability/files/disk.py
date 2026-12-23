@@ -21,7 +21,7 @@ def usage(path, quota):
 
 
 def verify_database(path, expected):
-    with open(path, "rb") as stream:
+    with path.open("rb") as stream:
         actual = hashlib.file_digest(stream, "sha256").hexdigest()
     if actual != expected:
         raise ValueError("country database digest mismatch")

@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+: "${CALLS:?}"
 
 if [[ "$1" == version ]]; then
   printf 'version\n' >> "$CALLS"

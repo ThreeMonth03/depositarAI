@@ -55,12 +55,11 @@ class RelativeTime(StrictModel):
 
 
 _N = r"(?:[0-9]{1,4}|[零〇一二三四五六七八九十百千兩两]{1,7})"
-_EN_NUMBERS = dict(
-    zip(
-        "one two three four five six seven eight nine ten".split(),
-        range(1, 11),
-    )
+_EN_WORDS = (
+    *("one", "two", "three", "four", "five"),
+    *("six", "seven", "eight", "nine", "ten"),
 )
+_EN_NUMBERS = {word: value for value, word in enumerate(_EN_WORDS, start=1)}
 _E = r"(?:[0-9]{1,4}|one|two|three|four|five|six|seven|eight|nine|ten)"
 _ROLLING = re.compile(
     rf"(?:最近|近期|過去|过去|(?<!附)近)\s*(?P<zh>{_N})\s*(?:個|个)?\s*(?P<zu>年|月|週|周|天|日)"

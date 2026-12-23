@@ -568,18 +568,25 @@ class OperatorTransportTests(unittest.TestCase):
         self.assertEqual(1, self.response.close_count)
 
     def test_parser_finishing_after_watchdog_cannot_return_success(self):
-        expired = threading.Event()
-        self.connection.abort.side_effect = expired.set
+        # The clock stands still, so only the watchdog can end this request.
         client = transport.OpenSearchClient(
-            PEER, b"synthetic CA", PASSWORD, budget_seconds=0.05
+            PEER, b"synthetic CA", PASSWORD, clock=lambda: 0, budget_seconds=5
         )
 
-        def delayed_parse(_data):
-            self.assertTrue(expired.wait(1))
+        def parse_until_watchdog_fires(_data):
+            watchdog.return_value.start.assert_called_once_with()
+            seconds, expire = watchdog.call_args.args
+            self.assertEqual(5, seconds)
+            expire()
             return {"ok": True}
 
         with (
-            patch.object(transport, "strict_json", side_effect=delayed_parse),
+            patch.object(transport.threading, "Timer") as watchdog,
+            patch.object(
+                transport,
+                "strict_json",
+                side_effect=parse_until_watchdog_fires,
+            ),
             self.assertRaisesRegex(
                 transport.TransportError, "catalog_transport_request_failed$"
             ),
@@ -621,6 +628,25 @@ class OperatorTransportTests(unittest.TestCase):
             PEER, b"CA", PASSWORD, clock=ticks.__next__
         )
         with self.assertRaisesRegex(ValueError, "request_failed"):
+            client.request("POST", "/" + INDEX + "/_search", {})
+        self.connection.finish.assert_called_once()
+
+    def test_total_budget_includes_parsing(self):
+        tick = [0]
+        client = transport.OpenSearchClient(
+            PEER, b"CA", PASSWORD, clock=lambda: tick[0]
+        )
+
+        def parse_until_budget_ends(_data):
+            tick[0] = 600
+            return {"ok": True}
+
+        with (
+            patch.object(
+                transport, "strict_json", side_effect=parse_until_budget_ends
+            ),
+            self.assertRaisesRegex(ValueError, "request_failed"),
+        ):
             client.request("POST", "/" + INDEX + "/_search", {})
         self.connection.finish.assert_called_once()
 
@@ -785,10 +811,10 @@ class RealTLSContracts(unittest.TestCase):
         with patch.object(
             self.server.RequestHandlerClass, "do_POST", slow_response
         ):
+            started = time.monotonic()
             client = transport.OpenSearchClient(
                 PEER, self.ca, PASSWORD, budget_seconds=1
             )
-            started = time.monotonic()
             try:
                 with self.assertRaisesRegex(
                     transport.TransportError,

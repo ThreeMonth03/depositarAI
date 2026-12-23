@@ -289,8 +289,7 @@ def private_plans(test):
         path.write_text(f"{n:064x}\n")
         path.chmod(0o600)
         raw[key] = str(path)
-    config = profile.validate_public_entry_config(raw)
-    return config
+    return profile.validate_public_entry_config(raw)
 
 
 def cluster_policy():

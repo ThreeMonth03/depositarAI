@@ -1,15 +1,9 @@
 """Build and atomically publish an immutable public metadata bundle."""
 
 import os
-from typing import (
-    Any,
-    Dict,
-    List,
-    Mapping,
-    Optional,
-    Sequence,
-    Tuple,
-)
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any, Optional
 
 from search.catalog import metadata
 from search.catalog import policy as catalog_policy
@@ -24,7 +18,7 @@ def _make_manifest(
     resource_count: int,
     counters: Mapping[str, Any],
     recipe_version: Optional[int],
-) -> Tuple[Dict[str, Any], bytes, str]:
+) -> tuple[dict[str, Any], bytes, str]:
     ids_payload = b"".join(
         identifier.encode("ascii") + b"\n" for identifier in dataset_ids
     )
@@ -33,7 +27,7 @@ def _make_manifest(
         if recipe_version is None
         else catalog_policy.recipe_source_identity(recipe_version)
     )
-    core: Dict[str, Any] = {
+    core: dict[str, Any] = {
         "schema_version": 1,
         "bundle_format": "depositar-public-metadata-v3",
         "artifacts": dict(artifacts),
@@ -68,15 +62,15 @@ def _normalize_records(
     selected_context = (
         {} if resource_context is None else dict(resource_context)
     )
-    counters: Dict[str, Any] = {}
-    normalized: List[
-        Tuple[
+    counters: dict[str, Any] = {}
+    normalized: list[
+        tuple[
             str,
             str,
-            Dict[str, Any],
-            Dict[str, Any],
-            Dict[str, Any],
-            Dict[str, Any],
+            dict[str, Any],
+            dict[str, Any],
+            dict[str, Any],
+            dict[str, Any],
         ]
     ] = []
     seen_ids = set()
@@ -134,7 +128,7 @@ def build_bundle(
     resource_context_is_sealed: bool = False,
     recipe_version: Optional[int] = None,
     embedding_identity: Optional[EmbeddingIdentity] = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Validate *input_path* and atomically publish a deterministic bundle.
 
     Callers may supply already normalized profiles from a verified bundle.
@@ -191,7 +185,7 @@ def build_bundle(
             (policy.ARTIFACT_NAMES[2], fess_rows, 1, None),
             (policy.ARTIFACT_NAMES[3], context_rows, 1, None),
         )
-        artifacts: Dict[str, Dict[str, Any]] = {}
+        artifacts: dict[str, dict[str, Any]] = {}
         for name, rows, schema_version, recorded in artifact_rows:
             expanded_bytes = storage.write_gzip_jsonl(
                 staging_descriptor, name, rows, embedding_identity=recorded
@@ -218,7 +212,6 @@ def build_bundle(
         storage._verify_existing(staging_descriptor, manifest_bytes, artifacts)
 
         destination_name = "sha256-%s" % bundle_digest
-        destination = os.path.join(root, destination_name)
         try:
             storage._publish_directory(
                 root_descriptor,
@@ -251,7 +244,7 @@ def build_bundle(
         return {
             "bundle_id": manifest["bundle_id"],
             "manifest_sha256": codec.sha256_bytes(manifest_bytes),
-            "bundle_path": destination,
+            "bundle_path": str(Path(root, destination_name)),
             "created": created,
             "dataset_count": len(dataset_ids),
             "resource_count": resource_count,

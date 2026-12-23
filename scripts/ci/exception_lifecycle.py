@@ -18,7 +18,6 @@ import tomllib
 import yaml
 
 from scripts.ci import (
-    catalog_summary,
     chart_scan,
     container_scan,
     dependency_versions,
@@ -54,13 +53,33 @@ from scripts.ci.exception_registry import (
     temporary,
 )
 
+# The rules that a directory of tests may skip. Every other Ruff exception
+# names one file.
+TEST_ONLY_RULES = {"ARG001", "B023", "SIM117"}
+RUFF_FIELDS = {
+    "line-length",
+    "indent-width",
+    "target-version",
+    "lint",
+    "format",
+}
 WILDCARD = re.compile(r"[*?\[\]{}|]")
 INLINE = re.compile(
     r"^(noqa|ruff:\s*noqa|flake8:\s*noqa|eslint-disable(?:-(?:next-)?line)?|"
     r"type:\s*ignore|pyright:\s*ignore|@ts-(?:ignore|expect-error)|"
-    r"zizmor:\s*ignore|shellcheck\s+disable|hadolint\s+ignore|"
+    r"zizmor:\s*ignore|shellcheck\s+(?:\S+\s+)*disable|hadolint\s+ignore|"
     r"yamllint\s+disable(?:-line)?|nosec|pragma:\s*no cover)\b(.*)"
 )
+# An inline exception lists exact rules, and nothing follows them.
+INLINE_RULES = {
+    "noqa": r"noqa:\s*([A-Z]+[0-9]{3,4}(?:,\s*[A-Z]+[0-9]{3,4})*)",
+    "eslint-disable": (
+        r"eslint-disable-(?:next-)?line\s+([@\w/-]+(?:,\s*[@\w/-]+)*)"
+    ),
+    "shellcheck": (
+        r"shellcheck (?:shell=\w+ )?disable=(SC[0-9]{4}(?:,SC[0-9]{4})*)"
+    ),
+}
 CHART_PROFILES = re.compile(r"^(?:k3s|observability) ([a-z0-9-]+)\b", re.M)
 TIMED_SOURCES = {
     "ci-platform",
@@ -72,7 +91,6 @@ TIMED_SOURCES = {
     image_python_lock.SOURCE,
     "python-version-forks",
     "pytest-warnings",
-    "ruff-temporary",
     "zizmor: ignore",
 }
 
@@ -361,7 +379,7 @@ def imports(text: str) -> Iterator[str]:
 
 
 def comments(repo: Repository, path: str) -> Iterator[tuple[int, str]]:
-    if path.endswith(".py"):
+    if path.endswith((".py", ".pyi", ".pyw")):
         for token in tokenize.tokenize(BytesIO(repo.read(path)).readline):
             if token.type == tokenize.COMMENT:
                 yield token.start[0], token.string[1:].strip()
@@ -393,6 +411,8 @@ def directives(repo: Repository) -> dict[str, list[tuple[str, int, str]]]:
                 family = match[1]
                 if family.startswith("eslint-disable"):
                     family = "eslint-disable"
+                elif family.startswith("shellcheck"):
+                    family = "shellcheck"
                 found.setdefault(family, []).append((path, line, match[0]))
     return found
 
@@ -400,23 +420,12 @@ def directives(repo: Repository) -> dict[str, list[tuple[str, int, str]]]:
 def inline_entries(repo: Repository, source: Source, rows) -> Iterator[Entry]:
     observed = set()
     for path, line, text in rows:
-        match = (
-            re.fullmatch(
-                r"noqa:\s*([A-Z]+[0-9]{3,4}(?:,\s*[A-Z]+[0-9]{3,4})*)",
-                text,
-            )
-            if source.name == "noqa"
-            else re.fullmatch(
-                r"eslint-disable-(?:next-)?line\s+([@\w/-]+(?:,\s*[@\w/-]+)*)",
-                text,
-            )
-        )
+        match = re.fullmatch(INLINE_RULES[source.name], text)
         if match is None:
             raise ValueError(f"blanket or empty directive at {path}:{line}")
         lines = repo.text(path).splitlines()
-        target = (
-            line if text.startswith("eslint-disable-next-line") else line - 1
-        )
+        covers_next = ("eslint-disable-next-line", "shellcheck disable")
+        target = line if text.startswith(covers_next) else line - 1
         require(
             target < len(lines) and lines[target].strip(),
             f"stale directive at {path}:{line}; remove it",
@@ -597,8 +606,8 @@ def scope_keys(name: str, text: str) -> list[str]:
 
 
 def policy_entries(repo: Repository, source: Source) -> Iterator[Entry]:
-    if source.name == "ruff-recipe-imports":
-        yield from ruff_recipe_entries(repo, source)
+    if source.name == "ruff":
+        yield from ruff_entries(repo, source)
         return
     text = repo.text(source.path)
     keys = scope_keys(source.name, text)
@@ -617,59 +626,41 @@ def policy_entries(repo: Repository, source: Source) -> Iterator[Entry]:
         yield Entry(key, source.issue)
 
 
-def ruff_file_ignores(
-    repo: Repository, path: str
-) -> Iterator[tuple[str, str]]:
-    lint = tomllib.loads(repo.text(path))["lint"]
-    for target, rules in lint.get("per-file-ignores", {}).items():
-        exact(target)
-        require(
-            "/" in target and target in repo.paths,
-            f"Ruff ignore must name an exact tracked path: {target}",
-        )
-        require(
-            rules and len(rules) == len(set(rules)),
-            f"provide distinct Ruff rules for {target}",
-        )
-        for rule in rules:
-            require(
-                re.fullmatch(r"[A-Z]+[0-9]{3,4}", rule),
-                f"provide an exact Ruff code for {target}",
-            )
-            yield target, rule
-
-
-def ruff_recipe_entries(repo: Repository, source: Source) -> Iterator[Entry]:
-    recipes = catalog_summary.recipe_paths(repo.read(catalog_summary.RECIPE))
-    for path, rule in ruff_file_ignores(repo, source.path):
-        if rule == "I001":
-            require(
-                path in recipes, "Ruff I001 ignores require a catalog recipe"
-            )
-            yield Entry(f"{path} {rule}", source.issue)
-
-
-def ruff_temporary_entries(
-    repo: Repository,
-    source: Source,
-    today: date,
-    strict: bool,
-    base: str | None,
-) -> Iterator[Entry]:
-    configured = {
+def ruff_entries(repo: Repository, source: Source) -> Iterator[Entry]:
+    """Read the reviewed exceptions of one policy for the whole tree."""
+    config = tomllib.loads(repo.text(source.path))
+    lint = config["lint"]
+    require(
+        config.keys() <= RUFF_FIELDS
+        and "exclude" not in config.get("format", {})
+        and lint.keys()
+        <= {"select", "mccabe", "per-file-ignores", "isort", "pyupgrade"}
+        and lint.get("isort", {}).keys() <= {"known-first-party"},
+        "select exact Ruff rules and check every file",
+    )
+    keys = {
         f"{path} {rule}"
-        for path, rule in ruff_file_ignores(repo, source.path)
-        if rule != "I001"
+        for path, rules in lint["per-file-ignores"].items()
+        for rule in rules
     }
-    missing = configured - source.reviews.keys()
-    stale = source.reviews.keys() - configured
-    require(not missing, f"review Ruff per-file ignores: {sorted(missing)}")
-    require(not stale, f"remove stale Ruff reviews: {sorted(stale)}")
-    previous = previous_reviews(repo, base, source.name)
-    for key in sorted(configured):
-        row = {"issue": source.issue, **source.reviews[key]}
-        yield temporary(key, row, today, strict=strict)
-        check_renewal(row, previous.get(key, {}))
+    require(
+        keys == source.reviews.keys()
+        and all(map(reason, source.reviews.values())),
+        "give a reason for each Ruff per-file exception, and only for those",
+    )
+    for key in sorted(keys):
+        path, rule = key.split(" ")
+        # A name without a folder would match files in every folder.
+        require(
+            (path in repo.paths and "/" in path and not WILDCARD.search(path))
+            or (path == "tests/**" and rule in TEST_ONLY_RULES),
+            f"name one tracked file for {rule} instead of {path}",
+        )
+        require(
+            re.fullmatch(r"[A-Z]+[0-9]{3,4}", rule),
+            f"provide an exact Ruff code for {path}",
+        )
+        yield Entry(key, source.issue)
 
 
 def validate_pytest_warning(key: str) -> None:
@@ -753,7 +744,6 @@ def entries_for(
         "container": scanner_entries,
         "charts": scanner_entries,
         "python-coverage": coverage_entries,
-        "ruff-temporary": ruff_temporary_entries,
         "pytest-warnings": pytest_warning_entries,
         image_python_lock.SOURCE: image_python_lock.lifecycle_entries,
     }.get(name)
@@ -766,7 +756,7 @@ def entries_for(
         return zizmor_entries(repo, source, inline.get(name, []), review)
     if name in {"dependabot-holds", "dependabot-policy"}:
         return dependabot(repo, source, today, strict, base)
-    if name in {"noqa", "eslint-disable"}:
+    if name in INLINE_RULES:
         return inline_entries(repo, source, inline.get(name, []))
     if name == "public-text":
         return public_text_entries(repo, source)
@@ -782,7 +772,7 @@ def entries_for(
             "hadolint",
             "knip-scope",
             "prettier-scope",
-            "ruff-recipe-imports",
+            "ruff",
             "typescript-scope",
             "vulture",
             "yamllint-scope",
@@ -819,7 +809,7 @@ def load_sources(repo: Repository) -> list[Source]:
                 row.path == dependency_versions.PYTHON_LOCK,
                 "use the repository Python dependency lock",
             )
-        if row.kind == POLICY and row.name not in {"noqa", "eslint-disable"}:
+        if row.kind == POLICY and row.name not in INLINE_RULES:
             require(reason(row.reason), f"{row.name}: add a policy reason")
         if row.path != ".":
             repo.read(row.path)

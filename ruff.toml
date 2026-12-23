@@ -5,16 +5,35 @@ indent-width = 4
 target-version = "py39"
 
 [lint]
+# These related rules stay off:
+# ARG002, ARG005: overrides and callbacks keep the signature of their caller.
+# PLW0108, PLW0603, PLW1510, PLW1641, PLW2901: the flagged code is valid here.
+# PTH208: Path.iterdir cannot list an open directory descriptor.
+# S606, S607: programs replace their process and use the configured PATH.
+# TRY003, TRY301: one handler turns validation and IO errors into one result.
+# TRY004 (6 findings): callers catch ValueError for every invalid input, so
+# a TypeError would escape them.
+# UP031, UP034: percent formatting and extra parentheses can be deliberate.
+# UP040, UP042, UP046, UP047: the rewrite can change behavior.
 select = [
     "E4", "E7", "E9", "F", "E501", "B", "C90", "PIE",
-    "I", "UP012", "SIM300", "RUF100", "C4", "RET", "ARG003", "ARG004",
+    "I", "RUF100", "C4", "RET", "ARG001", "ARG003", "ARG004",
     "BLE", "DTZ", "PLE", "PGH004", "RUF006", "RUF008", "RUF012", "RUF024",
-    "S102", "S113", "S307", "S602", "S604", "S608",
-    "PLW0120", "PLW0642", "PLW1508", "PLW1509",
+    "S102", "S113", "S307", "S602", "S604", "S605", "S608",
+    "ASYNC100", "ASYNC105", "ASYNC210", "ASYNC212", "ASYNC220", "ASYNC221",
+    "ASYNC222", "ASYNC230", "ASYNC240", "ASYNC250", "ASYNC251",
     "LOG004", "LOG014", "G101", "INT001", "INT002", "INT003",
+    "N804", "N805", "N818", "PERF401",
+    "PLW0120", "PLW0127", "PLW0128", "PLW0129", "PLW0133", "PLW0177",
+    "PLW0211", "PLW0245", "PLW0406", "PLW0602", "PLW0604", "PLW0642",
+    "PLW0711", "PLW1501", "PLW1507", "PLW1508", "PLW1509", "PLW2101",
+    "PTH1", "PTH201", "PTH202", "PTH203", "PTH204", "PTH205", "PTH206",
+    "PTH207", "PTH21",
+    "SIM",
+    "TRY002", "TRY201", "TRY203", "TRY300", "TRY400", "TRY401",
+    "UP00", "UP01", "UP02", "UP030", "UP032", "UP033", "UP035", "UP036",
+    "UP037", "UP039", "UP041", "UP043", "UP044", "UP045", "UP049", "UP050",
 ]
-# The changed-line gate checks loop-variable captures (B023).
-ignore = ["B023"]
 
 [lint.mccabe]
 max-complexity = 10
@@ -27,38 +46,15 @@ line-ending = "auto"
 docstring-code-format = false
 
 [lint.per-file-ignores]
-# These files are catalog recipe inputs (search/operations/catalog/backend.py).
-# The changed-line import check still covers these blocks.
-"deploy/docker/opensearch/opensearch_healthcheck.py" = ["I001"]
-"search/catalog/build/builder.py" = ["I001"]
-"search/catalog/build/cli.py" = ["I001"]
-"search/catalog/build/identity.py" = ["I001"]
-"search/catalog/build/normalize.py" = ["I001"]
-"search/catalog/build/policy.py" = ["I001"]
-"search/catalog/build/snapshot.py" = ["I001"]
-"search/catalog/build/storage.py" = ["I001"]
-"search/catalog/bundle.py" = ["I001"]
-"search/catalog/embedding.py" = ["I001"]
-"search/catalog/formats.py" = ["I001"]
-"search/catalog/index_name.py" = ["I001"]
-"search/catalog/policy.py" = ["I001"]
-"search/catalog/regions.py" = ["I001"]
-"search/catalog/resources.py" = ["I001"]
-"search/catalog/spatial.py" = ["I001"]
-"search/operations/catalog/access.py" = ["I001"]
-"search/operations/catalog/chunk_boundary.py" = ["I001"]
-"search/operations/catalog/chunks.py" = ["I001"]
-"search/operations/catalog/projection.py" = ["I001", "BLE001"]
-"search/operations/catalog/schema.py" = ["I001"]
-"search/operations/metadata/source.py" = ["BLE001"]
-"search/operations/metadata/storage.py" = ["I001"]
-"search/operations/shared/private_io.py" = ["I001"]
-"search/planning/index_filters.py" = ["I001"]
-"search/planning/predicates.py" = ["I001"]
-"search/transport/http.py" = ["I001", "BLE001"]
+# scripts/ci/exception-registry.toml gives the reason for each exception.
+"deploy/docker/opensearch/opensearch_healthcheck.py" = ["I001", "TRY300"]
+"scripts/ci/install_python_profile.py" = ["PTH100"]
+"search/reranker/server.py" = ["N818", "TRY300"]
+"tests/**" = ["ARG001", "B023", "SIM117"]
 
-# Temporary file/rule exceptions are reviewed in the CI exception registry.
-"tests/deployment/k3s/test_chart.py" = ["RET504"]
+[lint.pyupgrade]
+# Deferred annotations can still be evaluated at runtime on Python 3.9.
+keep-runtime-typing = true
 
 [lint.isort]
 # Lint lanes that run inside product images lack some packages, so name

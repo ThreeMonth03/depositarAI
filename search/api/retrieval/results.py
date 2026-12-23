@@ -5,8 +5,9 @@ from __future__ import annotations
 import hashlib
 import math
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Mapping, Optional, Tuple
+from typing import Any, Optional
 
 from search.catalog import spatial
 from search.catalog.codec import _json_wire_copy
@@ -149,9 +150,10 @@ def _copy_catalog_context(row):
             context["presentation"] = validate_card_presentation(
                 row["presentation"]
             )
-        return context
     except ValueError:
         raise ResultError("invalid catalog context") from None
+    else:
+        return context
 
 
 def _inferred_language(row):
@@ -335,7 +337,7 @@ def catalog_card(document, metadata, rank):
 class ValidatedSearch:
     """Validated catalog rows and their canonical query identity."""
 
-    rows: Tuple[Mapping[str, Any], ...]
+    rows: tuple[Mapping[str, Any], ...]
     query_sha256: str
     vector_fallback: bool = False
 
@@ -348,7 +350,7 @@ class ValidatedSearch:
         conditions: dict[str, Any],
         manifest_sha256: str,
         maximum: int = TOP_K,
-    ) -> "ValidatedSearch":
+    ) -> ValidatedSearch:
         digest = hashlib.sha256(
             normalize_query(query).encode("utf-8")
         ).hexdigest()

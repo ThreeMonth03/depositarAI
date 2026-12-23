@@ -1,12 +1,10 @@
 """Report and check catalog recipe changes in pull requests."""
 
 import ast
-import json
 import os
 import re
 import subprocess
 import sys
-from pathlib import Path
 
 RECIPE = "search/operations/catalog/backend.py"
 GROUPS = {"STAGED_FILES", "BUILD_FILES", "DATA_FILES"}
@@ -166,9 +164,6 @@ def check_recipe(base, head, sample_digest):
 def main():
     base = os.environ.get("CI_BASE_SHA", "")
     head = os.environ.get("CI_HEAD_SHA", "")
-    if sys.argv[1:] == ["--paths"]:
-        print(json.dumps(sorted(recipe_paths(Path(RECIPE).read_bytes()))))
-        return
     if sys.argv[1:] == ["--check"]:
         from scripts.ci.catalog_recipe_output import sample_digest
 

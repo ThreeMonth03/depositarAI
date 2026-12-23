@@ -15,10 +15,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Mapping
 
 from search.serialization import strict_json
 
@@ -147,7 +147,7 @@ class Reader:
 
     def current(self) -> Withdrawals:
         try:
-            with open(self.root / FILE_NAME, "rb") as handle:
+            with (self.root / FILE_NAME).open("rb") as handle:
                 raw = handle.read(MAX_BYTES + 1)
         except FileNotFoundError:
             raise EligibilityError("eligibility_unavailable") from None

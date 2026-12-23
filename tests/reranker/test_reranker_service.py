@@ -272,7 +272,7 @@ class ModelIdentityTests(unittest.TestCase):
                     path.write_bytes(content)
 
 
-class CUDAOutOfMemory(RuntimeError):
+class CUDAOutOfMemoryError(RuntimeError):
     """Stand-in for the CUDA exception with no PyTorch import."""
 
 
@@ -281,7 +281,7 @@ def cpu_ranker():
     ranker._batch_times = {}
     ranker._request_rejected_since = None
     ranker.torch = SimpleNamespace(
-        cuda=SimpleNamespace(OutOfMemoryError=CUDAOutOfMemory)
+        cuda=SimpleNamespace(OutOfMemoryError=CUDAOutOfMemoryError)
     )
     ranker._score_batch = Mock(
         side_effect=lambda _query, docs, _deadline: [
@@ -705,7 +705,7 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
                     if overrun:
                         clock += contract.INFERENCE_BUDGET_S / 3
                     if documents == ["4", "5", "6", "7"]:
-                        raise CUDAOutOfMemory("fixture allocation failed")
+                        raise CUDAOutOfMemoryError("fixture allocation failed")
                     return [float(document) for document in documents]
 
                 self.ranker._score_batch.side_effect = score

@@ -13,7 +13,7 @@ if (( $# )); then
   exit 2
 fi
 
-prefix="$RUNNER_TEMP/depositar-tests"
+prefix="${RUNNER_TEMP:?}/depositar-tests"
 test_bin="$prefix/bin"
 python3 -m venv "$prefix"
 bash scripts/ci/install-uv.sh "$test_bin"

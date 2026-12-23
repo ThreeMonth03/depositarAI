@@ -47,15 +47,15 @@ PR_FIELDS = (
 )
 
 
-class Conflict(ValueError):
+class ConflictError(ValueError):
     """The rebase requires manual conflict resolution."""
 
 
-class ChecksFailed(ValueError):
+class ChecksFailedError(ValueError):
     """A required hosted check failed."""
 
 
-class MainRed(ValueError):
+class MainRedError(ValueError):
     """A required workflow on main failed."""
 
 
@@ -164,7 +164,7 @@ def require_green_main(info):
         if run and run["conclusion"] in main_workflows.FAILED:
             failed.append(run["html_url"])
     if failed:
-        raise MainRed(failed)
+        raise MainRedError(failed)
 
 
 def fetch_main():
@@ -245,7 +245,7 @@ def rebase(checkout, base):
         )
     except subprocess.CalledProcessError as exc:
         if git("diff", "--name-only", "--diff-filter=U", cwd=checkout):
-            raise Conflict("rebase conflict with main") from exc
+            raise ConflictError("rebase conflict with main") from exc
         raise
     return git("rev-parse", "HEAD", cwd=checkout)
 
@@ -401,7 +401,7 @@ def wait_checks(number, info, previous, required):
                 row["status"] == "completed"
                 and row["conclusion"] not in PASSING
             ):
-                raise ChecksFailed(
+                raise ChecksFailedError(
                     f"{name}: {row['conclusion']} {row['html_url']}"
                 )
         if (
@@ -522,11 +522,11 @@ def batch(approvals):
             result.update(
                 merge(number, approved_head, required_checks(), result)
             )
-        except ChecksFailed as exc:
+        except ChecksFailedError as exc:
             result.update(code=1, error=detail(exc))
-        except Conflict as exc:
+        except ConflictError as exc:
             result.update(code=3, error=detail(exc))
-        except MainRed as exc:
+        except MainRedError as exc:
             result.update(code=5, error="main_red", runs=exc.args[0])
         except ERRORS as exc:
             result.update(code=2, error=detail(exc))

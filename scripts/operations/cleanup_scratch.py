@@ -72,7 +72,7 @@ def open_root(path: Path) -> int:
 
 def filesystem(fd: int) -> Filesystem:
     # st_dev alone would let a bind mount of the same filesystem through.
-    with open(f"/proc/self/fdinfo/{fd}", encoding="ascii") as stream:
+    with Path(f"/proc/self/fdinfo/{fd}").open(encoding="ascii") as stream:
         for line in stream:
             if line.startswith("mnt_id:"):
                 return os.fstat(fd).st_dev, line.split()[1]

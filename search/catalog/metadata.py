@@ -5,8 +5,9 @@ import math
 import re
 import unicodedata
 import uuid
+from collections.abc import Mapping, MutableMapping
 from html.parser import HTMLParser
-from typing import Any, Dict, List, Mapping, MutableMapping, Optional, Tuple
+from typing import Any, Optional
 
 from . import regions, resources
 from .policy import INFERRED_CONDITION_ROWS, InferredLanguage, derived_coverage
@@ -94,18 +95,18 @@ class _TextExtractor(HTMLParser):
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.parts: List[str] = []
-        self._suppressed: List[str] = []
+        self.parts: list[str] = []
+        self._suppressed: list[str] = []
 
     def handle_starttag(
-        self, tag: str, attrs: List[Tuple[str, Optional[str]]]
+        self, tag: str, attrs: list[tuple[str, Optional[str]]]
     ) -> None:
         normalized = tag.casefold()
         if normalized in self._SUPPRESSED:
             self._suppressed.append(normalized)
 
     def handle_startendtag(
-        self, tag: str, attrs: List[Tuple[str, Optional[str]]]
+        self, tag: str, attrs: list[tuple[str, Optional[str]]]
     ) -> None:
         return
 
@@ -147,7 +148,7 @@ def _increment(
 
 def _clean_unicode(extracted: str, counters: MutableMapping[str, Any]) -> str:
     """Remove controls and normalize whitespace in extracted text."""
-    clean_chars: List[str] = []
+    clean_chars: list[str] = []
     control_count = 0
     bidi_count = 0
     for character in unicodedata.normalize("NFKC", extracted):
@@ -243,11 +244,27 @@ def _unique_names(
     return sorted(unique.values(), key=lambda name: (name.casefold(), name))
 
 
+def _item_name(item: Any, list_name: str) -> Any:
+    if isinstance(item, str):
+        return item
+    if isinstance(item, dict):
+        return (
+            item.get("display_name")
+            or item.get("title")
+            or item.get("name")
+            or ""
+        )
+    raise MetadataError("%s items must be strings or objects" % list_name)
+
+
 def _clean_string_list(
     value: Any,
     list_name: str,
     counters: MutableMapping[str, Any],
-) -> List[str]:
+    *,
+    named: bool = False,
+) -> list[str]:
+    """Clean a list of strings, or of objects with a name if ``named``."""
     if value is None:
         return []
     if not isinstance(value, list):
@@ -256,49 +273,15 @@ def _clean_string_list(
         raise MetadataError("%s exceeds its item limit" % list_name)
     items = [
         _clean_text(
-            item, "list_item", counters, "%s item" % list_name, required=True
+            _item_name(item, list_name) if named else item,
+            "list_item",
+            counters,
+            "%s item" % list_name,
+            required=True,
         )
         for item in value
     ]
     return _unique_names(items, counters, "duplicate_list_items_removed")
-
-
-def _clean_named_list(
-    value: Any,
-    list_name: str,
-    counters: MutableMapping[str, Any],
-) -> List[str]:
-    if value is None:
-        return []
-    if not isinstance(value, list):
-        raise MetadataError("%s must be an array" % list_name)
-    if len(value) > ARRAY_LIMITS[list_name]:
-        raise MetadataError("%s exceeds its item limit" % list_name)
-    result: List[str] = []
-    for item in value:
-        if isinstance(item, str):
-            candidate = item
-        elif isinstance(item, dict):
-            candidate = (
-                item.get("display_name")
-                or item.get("title")
-                or item.get("name")
-                or ""
-            )
-        else:
-            raise MetadataError(
-                "%s items must be strings or objects" % list_name
-            )
-        result.append(
-            _clean_text(
-                candidate,
-                "list_item",
-                counters,
-                "%s item" % list_name,
-                required=True,
-            )
-        )
-    return _unique_names(result, counters, "duplicate_list_items_removed")
 
 
 def _parse_size(value: Any) -> Optional[float]:
@@ -335,7 +318,7 @@ def _parse_coordinate(value: Any) -> float:
     return 0.0 if parsed == 0 else parsed
 
 
-def _normalize_bbox(package: Mapping[str, Any]) -> Dict[str, Any]:
+def _normalize_bbox(package: Mapping[str, Any]) -> dict[str, Any]:
     names = ("x_min", "y_min", "x_max", "y_max")
     raw = [package.get(name) for name in names]
     present = [item not in (None, "") for item in raw]
@@ -348,7 +331,7 @@ def _normalize_bbox(package: Mapping[str, Any]) -> Dict[str, Any]:
             "y_max": None,
         }
     if not all(present):
-        coordinates: List[Optional[float]] = []
+        coordinates: list[Optional[float]] = []
         try:
             coordinates = [
                 _parse_coordinate(item) if flag else None
@@ -393,7 +376,7 @@ def _normalize_bbox(package: Mapping[str, Any]) -> Dict[str, Any]:
 
 def _normalize_temporal(
     package: Mapping[str, Any], counters: MutableMapping[str, Any]
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     start = _clean_text(
         package.get("start_time"), "date", counters, "start_time"
     )
@@ -419,7 +402,7 @@ def _normalize_resource(
     resource: Any,
     counters: MutableMapping[str, Any],
     dataset_id: str,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     if not isinstance(resource, dict):
         raise MetadataError(
             "resources for %s must contain objects" % dataset_id
@@ -475,7 +458,7 @@ def _normalize_resource(
 
 def package_identity(
     package: Any, counters: MutableMapping[str, Any]
-) -> Tuple[str, str, str]:
+) -> tuple[str, str, str]:
     """Validate public admission and derive the dataset identity."""
     if not isinstance(package, dict):
         raise MetadataError("each JSON Lines record must be an object")
@@ -530,8 +513,11 @@ _LANGUAGE_ORDINAL = re.compile(r"第\s*\d+\s*[号號巻卷]")
 _WORDS = re.compile(r"[a-z]+", re.I | re.ASCII)
 # Distinct function words give stronger evidence than names or loanwords.
 _ENGLISH_WORDS = frozenset(
-    "the and of to in for with from by as is are was were has have "
-    "this these those which each that their they its between".split()
+    (
+        *("the", "and", "of", "to", "in", "for", "with", "from", "by", "as"),
+        *("is", "are", "was", "were", "has", "have", "this", "these"),
+        *("those", "which", "each", "that", "their", "they", "its", "between"),
+    )
 )
 
 
@@ -561,9 +547,12 @@ def _infer_language(
     # can indicate bilingual metadata even when it is a small share overall.
     if han + latin + chinese != len(letters):
         return None
-    if han >= 8 and han * 100 >= len(letters) * 85:
-        if not (_english(title) or _english(description)):
-            return "zho"
+    if (
+        han >= 8
+        and han * 100 >= len(letters) * 85
+        and not (_english(title) or _english(description))
+    ):
+        return "zho"
     if latin and latin == len(letters) and _english(text):
         return "eng"
     return None
@@ -629,7 +618,7 @@ def normalize_package(
     shape_codes=None,
     verified_spatial=None,
     geometry_fallback_ids=None,
-) -> Tuple[str, str, Dict[str, Any]]:
+) -> tuple[str, str, dict[str, Any]]:
     dataset_id, slug, dataset_url = package_identity(package, counters)
 
     resources_raw = package.get("resources")
@@ -706,8 +695,12 @@ def normalize_package(
             package.get("maintainer"), "person", counters, "maintainer"
         ),
         "organization": organization,
-        "tags": _clean_named_list(package.get("tags"), "tags", counters),
-        "groups": _clean_named_list(package.get("groups"), "groups", counters),
+        "tags": _clean_string_list(
+            package.get("tags"), "tags", counters, named=True
+        ),
+        "groups": _clean_string_list(
+            package.get("groups"), "groups", counters, named=True
+        ),
         "keywords": _clean_string_list(
             package.get("keywords"), "keywords", counters
         ),

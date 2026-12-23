@@ -3,7 +3,8 @@
 import hashlib
 import re
 import unicodedata
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from search.api.shared.catalog_limits import DISPLAY_STRING_LIMITS

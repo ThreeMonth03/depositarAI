@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Exercise the hosted provisioning command and apply the runner's PATH updates.
 set -euo pipefail
+: "${GITHUB_ENV:?}" "${GITHUB_PATH:?}" "${GITHUB_WORKSPACE:?}" "${RUNNER_TEMP:?}" "${CI_ENV:?}"
 mkdir -p "$(dirname -- "$GITHUB_ENV")"
 : > "$GITHUB_ENV"
 : > "$GITHUB_PATH"
@@ -28,7 +29,8 @@ if [[ "$#" -gt 0 ]]; then
     git rev-parse --git-dir >/dev/null
 fi
 test -s "$CI_ENV/inventory.json"
-test "$(readlink /opt/ci-runtime/source)" = "$GITHUB_WORKSPACE"
+source_link=$(readlink /opt/ci-runtime/source)
+test "$source_link" = "$GITHUB_WORKSPACE"
 if grep -q '^PATH=' "$GITHUB_ENV"; then
     echo 'CI provisioning must register directories through GITHUB_PATH' >&2
     exit 1
@@ -44,7 +46,8 @@ done < "$GITHUB_PATH"
 for tool in git python3 npm; do
     command -v "$tool" >/dev/null
 done
-test "$(command -v promtool)" = "$fixture_bin/promtool"
+promtool=$(command -v promtool)
+test "$promtool" = "$fixture_bin/promtool"
 if [[ "$#" -gt 0 && "${ENV_CACHE_HIT?}" = true ]]; then
     bash scripts/ci/ci.sh secret-scan
 fi

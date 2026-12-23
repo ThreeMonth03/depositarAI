@@ -1,5 +1,6 @@
 """Importing bounded capture provides a helper without starting operator IO."""
 
+import contextlib
 import os
 import signal
 import subprocess
@@ -74,10 +75,8 @@ class BoundedProcessCleanupTests(unittest.TestCase):
 
     @staticmethod
     def cleanup_process(process):
-        try:
+        with contextlib.suppress(ProcessLookupError):
             os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
         if process.poll() is None:
             process.wait(timeout=5)
         process.stdout.close()

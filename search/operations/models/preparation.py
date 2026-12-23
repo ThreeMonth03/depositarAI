@@ -21,6 +21,7 @@ import stat
 import time
 from concurrent.futures import Future
 from contextlib import contextmanager, suppress
+from operator import methodcaller
 from pathlib import Path
 from threading import Thread, Timer
 from urllib.parse import urljoin, urlsplit
@@ -376,11 +377,12 @@ def _fetch_blob(root, relative, model, item, open_blob):
                 ),
                 deadline=deadline,
             )
-            return
         except BlobTransportError:
             if attempt == FETCH_ATTEMPTS:
                 raise
             time.sleep(min(attempt, _remaining(deadline)))
+        else:
+            return
 
 
 def _stage_local_blob(root, name, item, source):
@@ -462,7 +464,7 @@ def fetch(destination, *, source=None, open_blob=_registry_blob):
             else:
                 _fetch_blob(root, name, blob_models[name], record, open_blob)
         for name, (raw, record) in manifests.items():
-            _stage_file(root, name, record, lambda output: output.write(raw))
+            _stage_file(root, name, record, methodcaller("write", raw))
     manifest_records = {
         name: record for name, (_, record) in manifests.items()
     }

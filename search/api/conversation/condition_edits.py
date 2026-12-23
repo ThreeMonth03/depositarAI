@@ -31,7 +31,7 @@ from .planner_models import (
 from .wire_types import MapArea, SearchState
 
 
-class InvalidCatalogCondition(ValueError):
+class InvalidCatalogConditionError(ValueError):
     """A submitted value does not exist in the catalog."""
 
 

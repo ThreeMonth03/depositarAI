@@ -1,5 +1,6 @@
 """Read model storage that may hang, without waiting for a stuck read."""
 
+import contextlib
 import json
 import os
 import select
@@ -34,10 +35,8 @@ def _worker(action, write_fd):
 
 
 def _retire_worker(pid):
-    try:
+    with contextlib.suppress(ProcessLookupError):
         os.kill(pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
     if not os.waitpid(pid, os.WNOHANG)[0]:
         # Hard-mounted NFS can hold a killed task in the kernel. Never join
         # that task on the caller's return path.

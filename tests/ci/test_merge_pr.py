@@ -694,7 +694,9 @@ def test_wait_checks_uses_passing_ready_rerun(fake):
     fake.info["isDraft"] = False
     fake.pr_run_overrides = {1: ready, 2: skipped}
     fake.checks = [fake.check(1, "cancelled"), fake.check(2, "skipped")]
-    with pytest.raises(merge_pr.ChecksFailed, match="validate: cancelled"):
+    with pytest.raises(
+        merge_pr.ChecksFailedError, match="validate: cancelled"
+    ):
         merge_pr.wait_checks(42, fake.info, set(), {"validate": None})
 
     ready.update(run_attempt=2, conclusion="success")
@@ -730,7 +732,7 @@ def test_wait_checks_ignores_a_successful_run_without_required_jobs(fake):
 
     later.update(status="completed", conclusion="failure")
     fake.checks.append(fake.check(2, "failure") | {"id": 3})
-    with pytest.raises(merge_pr.ChecksFailed, match="validate: failure"):
+    with pytest.raises(merge_pr.ChecksFailedError, match="validate: failure"):
         merge_pr.wait_checks(42, fake.info, set(), {"validate": None})
 
 

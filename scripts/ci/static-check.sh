@@ -11,34 +11,15 @@ base_commit() {
   fi
 }
 
-review_added() {
-  reviewdog -f=rdjson -filter-mode=added -fail-level=any -reporter=local -diff="$1"
-}
-
 case "${1:?Select a static check}" in
-  imports)
-    base=$(base_commit)
-    ruff check --config ruff.toml --config 'lint.per-file-ignores = {}' \
-      --no-cache --select I --exit-zero --output-format rdjson \
-      search scripts tests deploy |
-      review_added "git diff --no-ext-diff --no-color $base HEAD --"
-    ;;
-  ruff-changed)
-    base=$(base_commit)
-    ruff check --config scripts/ci/ruff-changed.toml --no-cache \
-      --output-format rdjson --exit-zero -- search scripts tests deploy |
-      review_added "git diff -U0 --no-ext-diff --no-textconv --no-color $base --"
-    ;;
   yaml) bash "$(dirname -- "${BASH_SOURCE[0]}")/yaml-check.sh" ;;
   lua) bash "$(dirname -- "${BASH_SOURCE[0]}")/lua-check.sh" ;;
-  shell-tree)
-    git ls-files -z -- '*.sh' '*.bash' |
-      xargs -0 -r shellcheck --enable=add-default-case,require-double-brackets \
-        --external-sources --source-path=SCRIPTDIR --source-path=.
-    ;;
   shell)
-    base=$(base_commit)
-    bash scripts/ci/shellcheck-changed.sh "$base"
+    git ls-files -z -- '*.sh' '*.bash' |
+      xargs -0 -r shellcheck \
+        --enable=add-default-case,avoid-nullary-conditions,check-extra-masked-returns \
+        --enable=check-set-e-suppressed,check-unassigned-uppercase,require-double-brackets \
+        --external-sources --source-path=SCRIPTDIR --source-path=. --
     ;;
   type-baseline)
     if [[ -e .basedpyright/baseline.json ]] || grep -q baselineFile pyproject.toml; then

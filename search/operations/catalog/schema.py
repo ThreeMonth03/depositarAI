@@ -2,11 +2,10 @@
 
 from copy import deepcopy
 
-from search.catalog.embedding import DIMENSIONS
 from search.catalog import spatial
+from search.catalog.embedding import DIMENSIONS
 from search.operations.shared import private_io
 from search.planning import index_filters as filters
-
 
 DICTIONARY = "dictionary/"
 TEXT = {

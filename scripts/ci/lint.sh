@@ -14,9 +14,6 @@ python3 -B -m scripts.ci.python_size cognitive-complexity
 python3 -B -m scripts.ci.python_size module-length
 python3 -B -m scripts.ci.python_signatures
 lint-imports --no-cache
-bash scripts/ci/static-check.sh imports
-bash scripts/ci/static-check.sh ruff-changed
-bash scripts/ci/static-check.sh shell-tree
 bash scripts/ci/static-check.sh shell
 python3 -B -m scripts.ci.dockerfile_style
 actionlint -color=false

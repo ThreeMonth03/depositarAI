@@ -20,8 +20,8 @@ from hypothesis.configuration import set_hypothesis_home_dir
 # It also disables the per-example wall-clock deadline: CI shares loaded hosts,
 # and a slow first example (cold caches) is not a defect. Tests that need a
 # time bound should assert it explicitly.
-os.environ["HYPOTHESIS_STORAGE_DIRECTORY"] = os.path.join(
-    tempfile.gettempdir(), f"depositarai-hypothesis-{os.getuid()}"
+os.environ["HYPOTHESIS_STORAGE_DIRECTORY"] = str(
+    Path(tempfile.gettempdir(), f"depositarai-hypothesis-{os.getuid()}")
 )
 settings.register_profile("repository", database=None, deadline=None)
 settings.load_profile("repository")

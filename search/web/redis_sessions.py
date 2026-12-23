@@ -4,7 +4,7 @@ import hashlib
 import hmac
 import secrets
 import zlib
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import replace
 from typing import Annotated
 
@@ -708,7 +708,8 @@ class RedisSessions(Sessions):
             return
         mark_event("rollback_conditions_omitted")
         # A concurrent turn may have committed a valid replacement.
-        try:
+        # The legacy state is already usable if optional cleanup fails.
+        with suppress(SessionError):
             await self._script(
                 _DISCARD_CATALOG,
                 [key, key + ":catalog", key + ":catalog-generation"],
@@ -716,9 +717,6 @@ class RedisSessions(Sessions):
                 extra,
                 generation or b"",
             )
-        except SessionError:
-            # The legacy state is already usable if optional cleanup fails.
-            pass
 
     async def _load_turn(self, key, owner):
         record = await self._script(

@@ -287,7 +287,7 @@ class SearchTrace:
         session.capture_status = "unavailable"
         if not session.capture_enabled:
             return
-        try:
+        try:  # noqa: SIM105
             self.sink.note_gap(
                 session.test_session_id,
                 session.trace_epoch,
@@ -354,7 +354,7 @@ class SearchTrace:
             )
         except Exception:  # noqa: BLE001
             # Any overview trace failure must preserve the overview response.
-            try:
+            try:  # noqa: SIM105
                 self.sink.note_gap(
                     session.test_session_id, epoch, turn, "projection_invalid"
                 )

@@ -9,14 +9,10 @@ the complete snapshot, and atomically publishes a content-addressed directory.
 
 import argparse
 import sys
-from typing import (
-    Optional,
-    Sequence,
-)
+from collections.abc import Sequence
+from typing import Optional
 
-from . import builder
-from . import codec
-from . import policy
+from . import builder, codec, policy
 
 
 def parser() -> argparse.ArgumentParser:

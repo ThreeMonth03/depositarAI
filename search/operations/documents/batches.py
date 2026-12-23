@@ -72,11 +72,12 @@ def _read(parent, name, maximum):
         value = strict_json(raw)
         if private_io.canonical(value) != raw:
             raise ValueError
-        return value
     except FileNotFoundError:
         raise
     except (OSError, ValueError, TypeError, RecursionError, UnicodeError):
         raise BatchError("document_batch_state_invalid") from None
+    else:
+        return value
 
 
 @contextmanager

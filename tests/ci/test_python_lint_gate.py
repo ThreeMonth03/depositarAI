@@ -41,7 +41,6 @@ class PythonLintGateTests(unittest.TestCase):
             "dependencies/pyproject.toml",
             "dependencies/uv.lock",
             "scripts/ci/python-unused.sh",
-            "scripts/ci/catalog_summary.py",
         ):
             destination = self.root / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -74,11 +73,7 @@ class PythonLintGateTests(unittest.TestCase):
         self.write("search/operations/shared/bounded_process.py", "")
         self.write("search/operations/catalog/policy.py", "")
         self.write("search/operations/catalog/transport.py", "")
-        self.write(
-            "search/operations/catalog/backend.py",
-            "STAGED_FILES = ()\nBUILD_FILES = ()\n"
-            'DATA_FILES = ("search/catalog/bundle.py",)\n',
-        )
+        self.write("search/operations/catalog/backend.py", "")
         self.write("tests/catalog/test_backend.py", "")
         self.write("search/catalog/session.py", "")
         self.write("search/catalog/build/builder.py", "")
@@ -293,7 +288,8 @@ class PythonLintGateTests(unittest.TestCase):
             ("import os\n", "F401"),
             ("value=1\n", "would be reformatted"),
             (
-                "def component(unread_probe):\n    return 1\n",
+                "class Example:\n    def run(self, unread_probe):\n"
+                "        return 1\n",
                 "unused variable 'unread_probe'",
             ),
         )
@@ -308,7 +304,6 @@ class PythonLintGateTests(unittest.TestCase):
 
     def test_format_is_an_explicit_source_mutation(self):
         self.write("search/example.py", "value=1\n")
-        self.write("search/catalog/bundle.py", "pinned=1\n")
         before = self.snapshot()
         result = self.run_command(*FORMAT)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
