@@ -7,8 +7,8 @@ with the release.
 
 For office HTTPS, follow the
 [VM edge setup](../docs/guide/operations.md#office-edge-tls) to forward traffic
-to the product host. For frontend development, run the
-[website tests](../docs/SEARCH_WEBSITE.md#website-tests).
+to the product host. To work on the pages, open the website
+[with example data](../README.md#look-at-it-in-five-minutes).
 
 ## Deployment components
 

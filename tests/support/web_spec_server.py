@@ -1,4 +1,4 @@
-"""Serve the built website and its fixture for browser specs.
+"""Serve the built website with example data, for browser specs and by hand.
 
 This process does the work of nginx, the website and the search API. It sends
 the response headers of the nginx configuration, so the browser enforces the

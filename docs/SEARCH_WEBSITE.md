@@ -16,7 +16,7 @@ See the [browser HTTP contract](#browser-http-contract) for request bodies.
 | Use | Entry point and prerequisites |
 |---|---|
 | Private trial of the full product | Follow the [k3s operations guide](guide/operations.md#k3s-offline-prep) to prepare the host, models, catalog, and office route. |
-| Frontend development | Run the [website tests](#website-tests). |
+| Frontend development | Open the website [with example data](../README.md#look-at-it-in-five-minutes), and run the [website tests](#website-tests). |
 | Office HTTPS | The [VM edge](guide/operations.md#office-edge-tls) connects to the public entry on the host and follows the active release. |
 
 The [k3s operations guide](guide/operations.md#k3s-recovery) covers recovery

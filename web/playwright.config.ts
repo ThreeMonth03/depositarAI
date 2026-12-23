@@ -33,8 +33,7 @@ export default defineConfig({
   // into WEB_SPEC_ORIGIN before a test starts.
   webServer: startsServer
     ? {
-        command: "python3 -B -m tests.support.web_spec_server",
-        cwd: "..",
+        command: "npm run dev",
         wait: { stdout: /Listening on (?<web_spec_origin>\S+)/ },
       }
     : undefined,

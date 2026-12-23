@@ -6,8 +6,8 @@ Conversational search for public datasets in the depositar catalog.
 
 ## Screenshots
 
-The screenshots show the default Traditional Chinese interface. Add
-`?lang=en` to the address to switch to English.
+The screenshots show the Traditional Chinese interface, which is the default.
+There is an English one too.
 
 ![Home page with the dataset search box and example searches](docs/assets/readme/home.png)
 
@@ -21,6 +21,27 @@ The screenshots show the default Traditional Chinese interface. Add
 - Filter by area using a city or county, a rectangle on the map, or coordinates.
 - Use the interface in Traditional Chinese (zh-TW, the default) or English (`?lang=en`).
 - Browser verification and search quotas protect the service from abuse.
+
+## Look at it in five minutes
+
+You can open the website on your own machine with example data. It needs no
+model, GPU, Docker or Kubernetes, only Linux on x86-64, Git,
+[Node.js 24](https://nodejs.org/en/download) and
+[uv](https://docs.astral.sh/uv/getting-started/installation/), which also gets
+the right Python.
+
+```sh
+git clone https://github.com/ThreeMonth03/depositarAI.git
+cd depositarAI
+bash scripts/ci/install/install-npm.sh web
+npm --prefix web run build
+uv run --project dependencies --only-group checkout npm --prefix web run dev
+```
+
+Open the address after `Listening on` and search for `找河川水質資料` (river water
+quality). For English, add `?lang=en` to the address and search for `river water
+quality monitoring`. The datasets are invented and there are only a few, so this shows how the pages work, not how well the
+search finds data. Ctrl+C stops it.
 
 ## How it works
 

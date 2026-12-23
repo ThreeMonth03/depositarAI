@@ -12,11 +12,21 @@ To run tests and checks and to format code, you need:
 - Linux x86-64, and an account other than root that can use Docker.
 - Git, GNU Make, and Python 3.9 or newer as `python3`.
 
-There is nothing else to install. `make test`, `make format` and `make ci-dev`
-run in the container image that CI uses, with the Python and npm packages from
+These are enough for `make test`, `make format` and `make ci-dev`. They run in the
+container image that CI uses, with the Python and npm packages from
 the lock files. The first call takes a few minutes, because it downloads the
 image and the packages. They go into a private cache under `/var/tmp`. After a
 lock file changes, the next call prepares a new environment by itself.
+
+Two things need more on your machine: [the page in your browser](#look-at-a-page)
+needs Node.js 24 and uv, and [fixing website files](#format-code) needs Node.js 24.
+
+### Look at a page
+
+The README has [three commands](https://github.com/ThreeMonth03/depositarAI#look-at-it-in-five-minutes)
+that open the website with example data. The browser tests start the same server.
+It serves the last build, so after a change stop it, run
+`npm --prefix web run build`, and start it again.
 
 ### Set up the Python checkout
 
