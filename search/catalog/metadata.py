@@ -233,6 +233,16 @@ def _clean_text(
     return cleaned
 
 
+def _unique_names(
+    names: list[str], counters: MutableMapping[str, Any], counter: str
+) -> list[str]:
+    """Sort names, keeping one of those that differ only in case."""
+    unique = {name.casefold(): name for name in names}
+    if len(unique) != len(names):
+        _increment(counters, counter, len(names) - len(unique))
+    return sorted(unique.values(), key=lambda name: (name.casefold(), name))
+
+
 def _clean_string_list(
     value: Any,
     list_name: str,
@@ -250,12 +260,7 @@ def _clean_string_list(
         )
         for item in value
     ]
-    unique = {item.casefold(): item for item in items}
-    if len(unique) != len(items):
-        _increment(
-            counters, "duplicate_list_items_removed", len(items) - len(unique)
-        )
-    return sorted(unique.values(), key=lambda item: (item.casefold(), item))
+    return _unique_names(items, counters, "duplicate_list_items_removed")
 
 
 def _clean_named_list(
@@ -293,12 +298,7 @@ def _clean_named_list(
                 required=True,
             )
         )
-    unique = {item.casefold(): item for item in result}
-    if len(unique) != len(result):
-        _increment(
-            counters, "duplicate_list_items_removed", len(result) - len(unique)
-        )
-    return sorted(unique.values(), key=lambda item: (item.casefold(), item))
+    return _unique_names(result, counters, "duplicate_list_items_removed")
 
 
 def _parse_size(value: Any) -> Optional[float]:

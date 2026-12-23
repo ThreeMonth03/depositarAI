@@ -19,6 +19,7 @@ from search.catalog.metadata import (
     _WHITESPACE_RE,
     _clean_text,
     _increment,
+    _unique_names,
     join_cjk_file_text,
 )
 from search.catalog.policy import inferred_region_text
@@ -396,15 +397,10 @@ def fess_document(
             _redacted_fess_text(value, "list_item", counters)
             for value in values
         ]
-        unique = {value.casefold(): value for value in redacted}
-        if len(unique) != len(redacted):
-            _increment(
-                counters,
-                "fess_duplicate_list_items_removed_after_redaction",
-                len(redacted) - len(unique),
-            )
-        return sorted(
-            unique.values(), key=lambda item: (item.casefold(), item)
+        return _unique_names(
+            redacted,
+            counters,
+            "fess_duplicate_list_items_removed_after_redaction",
         )
 
     document = {

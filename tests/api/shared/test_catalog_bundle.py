@@ -1154,6 +1154,23 @@ class CatalogBundleTests(unittest.TestCase):
             for placeholder in ("DATA", "82", "資料"):
                 self.assertNotIn(placeholder, text)
 
+    def test_names_that_differ_only_in_case_count_once(self):
+        package = _dataset()
+        emails = ["a@example.org", "b@example.org"]
+        package["tags"] = ["water", "Rain", *emails, "Straße", "STRASSE"]
+        package["tags"].append({"name": "WATER"})
+        counters: dict[str, int] = {}
+        _, _, corpus = catalog_metadata.normalize_package(package, counters)
+        self.assertEqual([*emails, "Rain", "STRASSE", "WATER"], corpus["tags"])
+        self.assertEqual(2, counters["duplicate_list_items_removed"])
+        document = normalize.fess_document(corpus, counters)
+        self.assertEqual(
+            ["[email removed]", "Rain", "STRASSE", "WATER"], document["tags"]
+        )
+        self.assertEqual(
+            1, counters["fess_duplicate_list_items_removed_after_redaction"]
+        )
+
     def test_suppressed_html_cannot_be_reopened_by_a_mismatched_close_tag(
         self,
     ):
