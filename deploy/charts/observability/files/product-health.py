@@ -259,7 +259,7 @@ class MetricsHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(samples)
 
-    def log_message(self, *_):
+    def log_message(self, format, *args):
         # Never log API payloads, certificate bodies or request headers.
         return
 

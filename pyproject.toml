@@ -13,11 +13,13 @@ requires-python = ">=3.12"
 depositarai = "search.operations.cli:main"
 
 [tool.basedpyright]
-include = ["search", "scripts"]
+include = ["search", "scripts", "deploy"]
 exclude = ["**/__pycache__"]
 pythonVersion = "3.13"
 pythonPlatform = "Linux"
 typeCheckingMode = "basic"
+reportFunctionMemberAccess = true
+reportOverlappingOverload = true
 strict = [
     "search/operations/evaluation",
     "search/operations/shared/container_logging.py",

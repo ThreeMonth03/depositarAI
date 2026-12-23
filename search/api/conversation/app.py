@@ -2,7 +2,11 @@
 
 import asyncio
 import re
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import (
+    AbstractContextManager,
+    asynccontextmanager,
+    nullcontext,
+)
 from typing import ClassVar
 
 from django.http import HttpResponse, JsonResponse
@@ -17,6 +21,7 @@ from search.http.app_events import (
     EVENT_SESSION_HEADER,
     EVENT_SESSION_PATTERN,
     ModelExchangeEvent,
+    TurnEvent,
     configured_events,
     observe_turn,
 )
@@ -188,11 +193,11 @@ def admission_keys(request):
 class PrivateView(APIView):
     """Keep expected framework errors within the private contract."""
 
-    def handle_exception(self, error):
-        if not isinstance(error, APIException):
-            raise error
+    def handle_exception(self, exc):
+        if not isinstance(exc, APIException):
+            raise exc
         return error_response(
-            error.status_code, self.request.scope["state"]["request_id"]
+            exc.status_code, self.request.scope["state"]["request_id"]
         )
 
 
@@ -359,7 +364,9 @@ class SlotSearch(PrivateView):
                 request, payload, request_id, keys, event
             )
 
-    def observe(self, _request, _payload, _request_id):
+    def observe(
+        self, request, payload, request_id
+    ) -> AbstractContextManager[TurnEvent | None]:
         return nullcontext()
 
     async def execute(self, request, payload, request_id, keys, event):

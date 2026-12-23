@@ -920,7 +920,7 @@ def _validate_region_projection(corpus, document):
 def _validate_extent(source, corpus, verify_membership):
     if "extent" not in corpus and "spatial_issues" not in corpus:
         return None
-    extent = corpus.get("extent")
+    extent, issues = corpus.get("extent"), None
     regions = corpus.get("inferred_regions", ())
     # Only retained publisher geometry can reuse authenticated memberships.
     try:

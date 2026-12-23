@@ -43,7 +43,7 @@ class PythonUnusedGateTests(unittest.TestCase):
                 "req, fp, code, msg, newurl"
             ),
             "search/reranker/server.py": "message, explain",
-            "search/transport/http.py": "message, new_url",
+            "search/transport/http.py": "req, msg, newurl",
             "tests/operations/shared/test_runtime_helpers.py": (
                 "exc_type, exc, traceback"
             ),
@@ -96,7 +96,7 @@ class PythonUnusedGateTests(unittest.TestCase):
     def test_waived_names_in_a_different_file_are_still_rejected(self):
         self.write(
             "search/new_component.py",
-            "def component(fp, message, new_url, req, code, msg, newurl, "
+            "def component(fp, message, req, code, msg, newurl, "
             "explain, exc_type, exc, traceback):\n"
             "    pass\n",
         )
@@ -105,7 +105,6 @@ class PythonUnusedGateTests(unittest.TestCase):
         for name in (
             "fp",
             "message",
-            "new_url",
             "req",
             "code",
             "msg",
@@ -131,7 +130,7 @@ class PythonUnusedGateTests(unittest.TestCase):
         self.assertIn(
             "unused variable 'unexpected_unused_probe'", result.stdout
         )
-        self.assertNotIn("unused variable 'new_url'", result.stdout)
+        self.assertNotIn("unused variable 'newurl'", result.stdout)
 
     def test_framework_files_still_reject_unreachable_code(self):
         self.write(

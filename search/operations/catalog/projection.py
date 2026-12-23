@@ -116,6 +116,7 @@ def _mapping(client, index=None, *, max_url_length):
     physical = require_index(next(iter(value)))
     if index is not None and physical != index:
         raise ProjectionError("catalog_projection_index_changed")
+    properties = {}
     try:
         properties = value[physical]["mappings"]["properties"]
         container = properties[filters.VECTOR_PATH]

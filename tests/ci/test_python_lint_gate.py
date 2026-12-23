@@ -52,7 +52,7 @@ class PythonLintGateTests(unittest.TestCase):
                 "req, fp, code, msg, newurl"
             ),
             "search/reranker/server.py": "message, explain",
-            "search/transport/http.py": "message, new_url",
+            "search/transport/http.py": "req, msg, newurl",
             "tests/operations/shared/test_runtime_helpers.py": (
                 "exc_type, exc, traceback"
             ),
