@@ -304,7 +304,7 @@ def read_reply(
         if raw["kind"] in SEARCH_KINDS and not _taken_from(
             _words(raw["topic"]), _words(*given), _words(*shown.values())
         ):
-            if not own_topic or (mentions and not own_words(query, mentions)):
+            if not own_topic:
                 raise ValueError("the topic is not in the message")
             raw["topic"] = _own_topic(raw, query, state.topic, mentions)
             return Reply(**raw)

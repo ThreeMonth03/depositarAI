@@ -208,6 +208,26 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     "2018", value["changes"]["added"]["time"]["start"]
                 )
 
+    def test_a_title_as_the_topic_does_not_lose_the_conditions(self):
+        title = "度冬族群同步普查"
+        shown = [ShownRecord(rank=1, dataset_id=IDS[0], title=title)]
+        state = SearchState(topic="水鳥", formats=format_state(["PDF"]))
+        for kind in ("refine", "new_search"):
+            with (
+                self.subTest(kind=kind),
+                patch(SHOWN_RECORDS, return_value=shown),
+            ):
+                self.backend.plan = {
+                    "kind": kind,
+                    "topic": title,
+                    "roles": {"CSV": "only"},
+                }
+                reply = self.send(query="只要 CSV", state=state.model_dump())
+                value = reply.json()
+                self.assertEqual("ok", value["status"])
+                self.assertEqual("水鳥", value["state"]["topic"])
+                self.assertEqual(["CSV"], value["state"]["formats"]["include"])
+
     def test_a_reply_outside_the_schema_still_ends_a_follow_up(self):
         state = SearchState(topic="水鳥", formats=format_state(["CSV"]))
         self.backend.plan = {"kind": "refine", "topic": "火山", "place": "x"}

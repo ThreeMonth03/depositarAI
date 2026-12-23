@@ -352,6 +352,8 @@ def test_a_topic_comes_from_the_message_or_the_search(query, topic, sourced):
         ),
         # A phrase that is part of a name is no condition.
         ("ODS lesson plans", "new_search", ["topic"], "ODS lesson plans"),
+        # A message with only conditions keeps the roles of the planner.
+        ("只要 CSV", "refine", ["only"], "朱鷺"),
         # Without a word of its own, the message changes nothing.
         ("再找找看", "refine", [], "朱鷺"),
         ("再找找看", "new_search", [], None),
@@ -368,12 +370,6 @@ def test_the_message_replaces_a_topic_from_a_title(query, kind, roles, topic):
         )
         assert (read.kind, read.topic) == (kind, topic)
         assert [*read.roles.values()] == roles
-
-
-def test_a_message_with_only_conditions_needs_no_other_topic():
-    reply = {"kind": "refine", "roles": ["only"], "record": None}
-    with pytest.raises(ValueError, match="message"):
-        replied("只要 CSV", own_topic=True, topic="水獺目擊紀錄", **reply)
 
 
 @pytest.mark.parametrize(
