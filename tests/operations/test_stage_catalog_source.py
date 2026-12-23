@@ -77,7 +77,7 @@ def test_an_edited_source_stops_before_the_writer(job):
 
     with (
         patch.object(vectors, "build") as build,
-        pytest.raises(errors.RuntimeError, match="source_mismatch"),
+        pytest.raises(errors.CatalogBuildError, match="source_mismatch"),
     ):
         existing_service.stage(
             repo_root=job[0], existing_service=job[1], wall_seconds=60

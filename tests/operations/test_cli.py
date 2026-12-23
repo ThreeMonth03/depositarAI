@@ -197,8 +197,8 @@ class CatalogDiagnosticTests(unittest.TestCase):
         for owner, name, listed in (
             (
                 "depositarai.operations.catalog.errors",
-                "RuntimeError",
-                cli._CATALOG_RUNTIME_CODES | DIRECT_WRITE_CODES,
+                "CatalogBuildError",
+                cli._CATALOG_BUILD_CODES | DIRECT_WRITE_CODES,
             ),
             (
                 "depositarai.operations.catalog.access",
@@ -225,22 +225,22 @@ class CatalogDiagnosticTests(unittest.TestCase):
                 "schema_version": 1,
                 "status": "failed",
                 "code": "product_operation_failed",
-                "error_type": "RuntimeError",
+                "error_type": "CatalogBuildError",
                 "active_changed": False,
                 "error_code": "catalog_vector_inputs_changed",
             },
             self.run_error(
                 "sync",
-                errors.RuntimeError("catalog_vector_inputs_changed"),
+                errors.CatalogBuildError("catalog_vector_inputs_changed"),
             ),
         )
         # This one also needs a valid diagnostic record; tested elsewhere.
         for code in sorted(
-            (cli._CATALOG_RUNTIME_CODES | errors.DIRECT_WRITE_CODES)
+            (cli._CATALOG_BUILD_CODES | errors.DIRECT_WRITE_CODES)
             - {"catalog_admin_diagnostic_failed"}
         ):
             with self.subTest(code=code):
-                report = self.run_error("sync", errors.RuntimeError(code))
+                report = self.run_error("sync", errors.CatalogBuildError(code))
                 self.assertEqual(code, report["error_code"])
 
 
@@ -771,7 +771,7 @@ class OperatorErrorOwnerTests(unittest.TestCase):
         )
 
         return (
-            (errors.RuntimeError, "catalog_vector_inputs_changed", None),
+            (errors.CatalogBuildError, "catalog_vector_inputs_changed", None),
             (access.AccessError, "catalog_access_binding_invalid", None),
             (
                 projection.ProjectionError,
@@ -897,7 +897,7 @@ class OperatorErrorOwnerTests(unittest.TestCase):
             HostileOwner("depositarai.operations.catalog.errors"),
         ):
             foreign = type(
-                "RuntimeError", (ValueError,), {"__module__": owner}
+                "CatalogBuildError", (ValueError,), {"__module__": owner}
             )
             error = foreign("catalog_vector_inputs_changed")
             with (

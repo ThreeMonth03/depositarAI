@@ -25,7 +25,7 @@ from depositarai.operations.catalog import (
     writer,
 )
 from depositarai.operations.catalog.errors import (
-    RuntimeError as CatalogRuntimeError,
+    CatalogBuildError,
 )
 from depositarai.operations.catalog.transport import OFF_INDEX, _operation
 from depositarai.operations.shared.paths import repository_root
@@ -216,7 +216,7 @@ class WriterTests(unittest.TestCase):
             "compose": {},
         }
         with self.assertRaisesRegex(
-            CatalogRuntimeError, "catalog_vector_inputs_changed"
+            CatalogBuildError, "catalog_vector_inputs_changed"
         ):
             vectors._donor(
                 context, None, None, None, deadline=0, bootstrap=True
@@ -438,13 +438,13 @@ class ContractTests(unittest.TestCase):
         client = Mock()
         client.request.return_value = (200, {"docs": []})
         with self.assertRaisesRegex(
-            CatalogRuntimeError, "^catalog_direct_mget_count_mismatch$"
+            CatalogBuildError, "^catalog_direct_mget_count_mismatch$"
         ):
             list(writer._existing(client, "index", ["id"]))
 
         client.request.return_value = (200, {"errors": False, "items": []})
         with self.assertRaisesRegex(
-            CatalogRuntimeError, "^catalog_direct_bulk_response_invalid$"
+            CatalogBuildError, "^catalog_direct_bulk_response_invalid$"
         ):
             writer._bulk(client, "index", ["id"], b"")
 

@@ -680,7 +680,7 @@ class ProductLifecycleTests(unittest.TestCase):
     ):
         from depositarai.operations.catalog.access import AccessError
         from depositarai.operations.catalog.errors import (
-            RuntimeError as CatalogRuntimeError,
+            CatalogBuildError,
         )
         from depositarai.operations.catalog.projection import ProjectionError
 
@@ -698,7 +698,7 @@ class ProductLifecycleTests(unittest.TestCase):
                 "catalog_projection_resource_context_changed",
             ),
             *(
-                (CatalogRuntimeError(code), code)
+                (CatalogBuildError(code), code)
                 for code in (
                     "catalog_vector_inputs_changed",
                     "catalog_direct_index_schema_mismatch",
@@ -744,7 +744,7 @@ class ProductLifecycleTests(unittest.TestCase):
     ):
         from depositarai.operations.catalog.access import AccessError
         from depositarai.operations.catalog.errors import (
-            RuntimeError as CatalogRuntimeError,
+            CatalogBuildError,
         )
         from depositarai.operations.catalog.projection import ProjectionError
 
@@ -754,7 +754,7 @@ class ProductLifecycleTests(unittest.TestCase):
         class ProjectionSubclassError(ProjectionError):
             pass
 
-        class CatalogRuntimeSubclassError(CatalogRuntimeError):
+        class CatalogBuildSubclassError(CatalogBuildError):
             pass
 
         class PrivateDiagnostic:
@@ -769,7 +769,7 @@ class ProductLifecycleTests(unittest.TestCase):
                 raise AssertionError("nonliteral string must not be rendered")
 
         spoofed_access_error = type("AccessError", (ValueError,), {})
-        spoofed_runtime_error = type("RuntimeError", (ValueError,), {})
+        spoofed_build_error = type("CatalogBuildError", (ValueError,), {})
         errors = (
             ValueError("catalog_access_permissions_changed"),
             spoofed_access_error("catalog_access_permissions_changed"),
@@ -789,19 +789,17 @@ class ProductLifecycleTests(unittest.TestCase):
                 DiagnosticString("catalog_projection_mapping_changed")
             ),
             ValueError("catalog_vector_inputs_changed"),
-            spoofed_runtime_error("catalog_vector_inputs_changed"),
-            CatalogRuntimeSubclassError("catalog_vector_inputs_changed"),
-            CatalogRuntimeError(
-                "catalog_admin_private-response-not-for-output"
-            ),
-            CatalogRuntimeError(
+            spoofed_build_error("catalog_vector_inputs_changed"),
+            CatalogBuildSubclassError("catalog_vector_inputs_changed"),
+            CatalogBuildError("catalog_admin_private-response-not-for-output"),
+            CatalogBuildError(
                 "catalog_vector_inputs_changed", "private-value"
             ),
-            CatalogRuntimeError(
+            CatalogBuildError(
                 DiagnosticString("catalog_vector_inputs_changed")
             ),
-            CatalogRuntimeError(PrivateDiagnostic()),
-            CatalogRuntimeError(),
+            CatalogBuildError(PrivateDiagnostic()),
+            CatalogBuildError(),
         )
         for position, error in enumerate(errors):
             with self.subTest(position=position):

@@ -44,7 +44,7 @@ MODULES = {
 # Only exact operator-owned exception classes and fixed literals may add a
 # diagnostic. Error owners are loaded only when their failure is encountered.
 
-_CATALOG_RUNTIME_CODES = frozenset(
+_CATALOG_BUILD_CODES = frozenset(
     {
         "catalog_shadow_baseline_mismatch",
         "catalog_shadow_bootstrap_options_invalid",
@@ -107,12 +107,12 @@ _CATALOG_PROJECTION_CODES = frozenset(
 
 def _catalog_error_policy(owner):
     if owner == "depositarai.operations.catalog.errors":
-        from depositarai.operations.catalog.errors import DIRECT_WRITE_CODES
         from depositarai.operations.catalog.errors import (
-            RuntimeError as CatalogRuntimeError,
+            DIRECT_WRITE_CODES,
+            CatalogBuildError,
         )
 
-        return CatalogRuntimeError, _CATALOG_RUNTIME_CODES | DIRECT_WRITE_CODES
+        return CatalogBuildError, _CATALOG_BUILD_CODES | DIRECT_WRITE_CODES
     if owner == "depositarai.operations.catalog.access":
         from depositarai.operations.catalog.access import AccessError
 

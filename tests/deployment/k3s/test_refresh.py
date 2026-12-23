@@ -1190,7 +1190,7 @@ class RefreshTests(RefreshFixture):
                 "status": "failed",
                 "reason": "k3s_refresh_blocked",
                 "stage": "stage_candidate",
-                "exception": "RuntimeError",
+                "exception": "CatalogBuildError",
                 "idle_api": "ok",
                 "capacity": CAPACITY,
             },
@@ -1866,7 +1866,7 @@ class LegacyRecipeRefreshTests(RefreshFixture):
         self.rows[0]["title"] = "Revised first title"
         self.rows[1]["notes"] = "Revised second dataset notes"
         with self.assertRaisesRegex(
-            catalog_errors.RuntimeError, "catalog_shadow_cache_miss_limit"
+            catalog_errors.CatalogBuildError, "catalog_shadow_cache_miss_limit"
         ):
             self.run_window()
 
@@ -1878,7 +1878,7 @@ class LegacyRecipeRefreshTests(RefreshFixture):
     def assert_reuse_refused(self):
         self.extent(EXTENT_A)
         with self.assertRaisesRegex(
-            catalog_errors.RuntimeError,
+            catalog_errors.CatalogBuildError,
             "catalog_vector_reuse_evidence_invalid",
         ):
             self.run_window()

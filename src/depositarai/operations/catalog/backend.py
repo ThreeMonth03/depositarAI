@@ -33,5 +33,5 @@ def prepare(*, repo_root, existing_service):
     if not source_identity.verify_archive_revision(
         repo_root, service["revision"], service["source_archive_sha256"]
     ):
-        raise errors.RuntimeError("catalog_shadow_source_mismatch")
+        raise errors.CatalogBuildError("catalog_shadow_source_mismatch")
     return service_context(service)
