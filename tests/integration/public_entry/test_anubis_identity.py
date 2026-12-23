@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from depositarai import private_io
 from depositarai.operations.config import native_gateway_network
 from depositarai.operations.deployment import (
     edge_tls_assets,
@@ -30,7 +31,6 @@ from depositarai.operations.deployment.public_entry.profile import (
     validate_public_entry_config,
 )
 from depositarai.operations.image_recipes import ANUBIS_IMAGE, NGINX_BASE
-from depositarai.operations.shared import private_io
 from depositarai.website_backend.origin import OPERATOR_PREFIX
 from depositarai.website_backend.site_notice import (
     ALLOWANCE_KEY_FILE,

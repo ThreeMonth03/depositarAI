@@ -12,6 +12,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from depositarai import private_io
 from depositarai.catalog import metadata, resources
 from depositarai.catalog.build import normalize, snapshot
 from depositarai.catalog.build import policy as build_policy
@@ -23,7 +24,6 @@ from depositarai.operations.documents import (
     source,
 )
 from depositarai.operations.metadata_sync import storage
-from depositarai.operations.shared import private_io
 
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _FILE_TIMESTAMP = re.compile(

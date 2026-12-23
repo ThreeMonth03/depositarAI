@@ -7,7 +7,7 @@ import stat
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from depositarai.operations.shared import private_io
+from depositarai import private_io
 from depositarai.operations.shared import tls as pem_tls
 
 _VM_GENERATION = re.compile(r"generation-[0-9a-f]{32}")

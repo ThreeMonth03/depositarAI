@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import hashlib
 
+from depositarai import private_io
 from depositarai.catalog import embedding
 from depositarai.catalog.build.policy import STRING_LIMITS
 from depositarai.catalog.codec import EmbeddingIdentity
 from depositarai.catalog.embedding import DIMENSIONS as DIMENSIONS
 from depositarai.catalog.embedding import valid_vector
 from depositarai.operations.catalog import chunk_boundary
-from depositarai.operations.shared import private_io
 
 MAX_CONTENT_CHARACTERS = STRING_LIMITS["fess_content"]
 PROFILE = {

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import os
 
+from depositarai import private_io
 from depositarai.operations.catalog.policy import RuntimeError as RuntimeError
 from depositarai.operations.metadata_sync import storage
-from depositarai.operations.shared import private_io
 from depositarai.operations.shared.digests import canonical_json_sha256
 
 

@@ -36,7 +36,7 @@ ROLE_MODULES = {
         "depositarai.website_backend.sessions",
         "depositarai.website_backend.upstream",
         "depositarai.trace.worker",
-        "depositarai.operations.shared.private_io",
+        "depositarai.private_io",
         "depositarai.secrets",
     ),
 }

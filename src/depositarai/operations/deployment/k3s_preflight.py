@@ -9,13 +9,14 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from depositarai import private_io
 from depositarai.operations.deployment import (
     k3s_certificates,
     k3s_refresh_record,
     k3s_tls,
 )
 from depositarai.operations.deployment.k3s_affinity import check_affinity
-from depositarai.operations.shared import persistent_usage, private_io
+from depositarai.operations.shared import persistent_usage
 from depositarai.operations.shared.gpu_identity import GPU_UUID
 from depositarai.operations.shared.paths import paths_overlap
 from depositarai.private_files import is_private_directory, is_private_file

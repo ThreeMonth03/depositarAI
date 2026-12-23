@@ -9,12 +9,12 @@ import uuid
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
+from depositarai import private_io
 from depositarai.operations.config import ProductConfig
 from depositarai.operations.shared import (
     namespace,
     native_traces,
     persistent_usage,
-    private_io,
 )
 from depositarai.serialization import strict_json
 

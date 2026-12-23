@@ -10,11 +10,11 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
+from depositarai import private_io
 from depositarai.catalog.build import builder
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.codec import _json_wire_copy
 from depositarai.operations.catalog import projection
-from depositarai.operations.shared import private_io
 from depositarai.planning import index_filters as filters
 from depositarai.planning.conditions import classify_parts
 from depositarai.planning.predicates import combine, project

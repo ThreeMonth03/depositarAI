@@ -13,6 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
+from depositarai import private_io
 from depositarai.catalog import metadata
 from depositarai.catalog.build import identity, normalize
 from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME, CatalogBundle
@@ -22,7 +23,6 @@ from depositarai.operations.catalog import chunks
 from depositarai.operations.documents import controller, enrichment, sets
 from depositarai.operations.metadata_sync import sync as metadata_sync
 from depositarai.operations.metadata_sync.storage import CatalogTarget
-from depositarai.operations.shared import private_io
 from tests.metadata_sync.fixtures import keyset_page
 from tests.support.product_config import product
 

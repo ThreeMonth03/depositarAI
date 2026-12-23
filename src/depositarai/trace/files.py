@@ -5,7 +5,7 @@ import re
 from contextlib import contextmanager
 from pathlib import Path
 
-from depositarai.operations.shared import private_io
+from depositarai import private_io
 from depositarai.private_files import is_private_file
 from depositarai.serialization import strict_json
 

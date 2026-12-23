@@ -9,7 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from depositarai.operations.shared import private_io
+from depositarai import private_io
 from depositarai.trace.limits import TraceLimits
 from depositarai.trace.worker import TraceSink
 

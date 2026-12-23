@@ -63,7 +63,7 @@ DATA_FILES = (
     "src/depositarai/catalog/formats.py",
     "src/depositarai/catalog/metadata.py",
     "src/depositarai/catalog/resources.py",
-    "src/depositarai/operations/shared/private_io.py",
+    "src/depositarai/private_io.py",
     "src/depositarai/operations/metadata_sync/source.py",
     "src/depositarai/operations/metadata_sync/storage.py",
     "src/depositarai/operations/catalog/backend.py",

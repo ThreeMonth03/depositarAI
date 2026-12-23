@@ -6,7 +6,7 @@ import time
 import uuid
 from pathlib import Path
 
-from depositarai.operations.shared import private_io
+from depositarai import private_io
 from depositarai.serialization import strict_json
 
 from . import files

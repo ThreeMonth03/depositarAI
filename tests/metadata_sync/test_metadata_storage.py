@@ -16,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from depositarai import private_io
 from depositarai.catalog.build.policy import BundleError
 from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME
 from depositarai.operations.documents import (
@@ -25,7 +26,6 @@ from depositarai.operations.documents import (
     sets,
 )
 from depositarai.operations.metadata_sync import storage, sync
-from depositarai.operations.shared import private_io
 from depositarai.operations.shared.paths import repository_root
 
 

@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from depositarai.operations.documents import cache, source
-from depositarai.operations.shared.private_io import canonical
+from depositarai.private_io import canonical
 
 
 class DocumentCacheTests(unittest.TestCase):

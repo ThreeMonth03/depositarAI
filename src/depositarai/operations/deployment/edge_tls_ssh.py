@@ -4,11 +4,11 @@ import os
 import re
 from shlex import join
 
+from depositarai import private_io
 from depositarai.operations.deployment.edge_tls_assets import (
     LOOPBACK,
     port_number,
 )
-from depositarai.operations.shared import private_io
 from depositarai.serialization import strict_json
 
 SSH = "/usr/bin/ssh"

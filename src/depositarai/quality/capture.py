@@ -10,8 +10,8 @@ import uuid
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
-from depositarai.operations.shared import private_io
-from depositarai.operations.shared.pinned_directories import PinnedDirectories
+from depositarai import private_io
+from depositarai.pinned_directories import PinnedDirectories
 from depositarai.private_files import is_private_file
 from depositarai.quality.contract import validate_cases
 from depositarai.serialization import strict_json

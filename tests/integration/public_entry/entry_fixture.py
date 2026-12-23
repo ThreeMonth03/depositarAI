@@ -3,7 +3,7 @@
 import os
 from contextlib import ExitStack
 
-from depositarai.operations.shared import private_io
+from depositarai import private_io
 from tests.support import public_entry_modes as modes
 from tests.support.public_entry_antibot import INGRESS
 from tests.support.public_entry_compose import render_public_entry

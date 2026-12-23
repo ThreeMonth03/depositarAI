@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from depositarai import private_io
 from depositarai.catalog import embedding
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.index_name import catalog_index
 from depositarai.operations.catalog import chunks, projection, schema
 from depositarai.operations.catalog.policy import RuntimeError
-from depositarai.operations.shared import private_io
 from depositarai.serialization import strict_json
 
 # 3,699 datasets needed 262 MiB in December 2026.

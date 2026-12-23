@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from depositarai import private_io
 from depositarai.api.retrieval.index import load_binding
 from depositarai.catalog import embedding
 from depositarai.catalog.build import identity
@@ -36,7 +37,6 @@ from depositarai.operations.catalog import policy as catalog_policy
 from depositarai.operations.deployment import k3s_preflight
 from depositarai.operations.deployment import k3s_refresh as refresh
 from depositarai.operations.metadata_sync import storage, sync
-from depositarai.operations.shared import private_io
 from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import canonical_json
 from depositarai.transport.http import HTTPResponse, UrllibTransport

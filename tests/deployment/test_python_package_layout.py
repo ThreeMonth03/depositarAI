@@ -59,7 +59,7 @@ MODULE_MOVES = {
         "src/depositarai/operations/metadata_sync/sync.py"
     ),
     "src/depositarai/operations/private_io.py": (
-        "src/depositarai/operations/shared/private_io.py"
+        "src/depositarai/private_io.py"
     ),
     "src/depositarai/operations/source_identity.py": (
         "src/depositarai/operations/shared/source_identity.py"

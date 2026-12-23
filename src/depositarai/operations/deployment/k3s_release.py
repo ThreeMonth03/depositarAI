@@ -9,6 +9,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from depositarai import private_io
 from depositarai.operations.deployment import k3s_release_units
 from depositarai.operations.deployment.k3s_capacity import (
     evaluate_capacity,
@@ -54,7 +55,7 @@ from depositarai.operations.deployment.k3s_release_verify import (
     _check_version,
 )
 from depositarai.operations.deployment.k3s_tls import read_bounded
-from depositarai.operations.shared import private_io, source_identity
+from depositarai.operations.shared import source_identity
 from depositarai.serialization import strict_json
 
 CHART = "deploy/k3s/chart"

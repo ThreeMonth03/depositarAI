@@ -14,11 +14,11 @@ from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 
+from depositarai import private_io
 from depositarai.catalog.build import builder
 from depositarai.catalog.bundle import MANIFEST_NAME, MAX_MANIFEST_BYTES
 from depositarai.catalog.codec import EmbeddingIdentity
 from depositarai.operations.metadata_sync import source
-from depositarai.operations.shared import private_io
 
 MAX_RECORD_BYTES = 4 * 1024**2
 

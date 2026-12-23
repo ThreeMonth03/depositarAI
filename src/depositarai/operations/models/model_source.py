@@ -12,7 +12,7 @@ import stat
 from contextlib import contextmanager
 from pathlib import Path
 
-from depositarai.operations.shared.pinned_directories import PinnedDirectories
+from depositarai.pinned_directories import PinnedDirectories
 from depositarai.private_files import directory_identity, is_private_directory
 
 

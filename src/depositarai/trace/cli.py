@@ -4,9 +4,9 @@ import argparse
 import json
 from pathlib import Path
 
+from depositarai import private_io
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import BundleError
-from depositarai.operations.shared import private_io
 from depositarai.quality.capture import capture_run, load_cases
 from depositarai.quality.evaluator import evaluate
 from depositarai.serialization import strict_json

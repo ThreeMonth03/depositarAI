@@ -13,10 +13,10 @@ import re
 from contextlib import contextmanager
 from pathlib import Path
 
+from depositarai import private_io
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.operations.metadata_sync import storage
 from depositarai.operations.metadata_sync.source import strict_json
-from depositarai.operations.shared import private_io
 from depositarai.operations.shared.digests import canonical_json_sha256
 
 MAX_RESOURCES = 20

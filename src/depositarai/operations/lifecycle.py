@@ -6,11 +6,11 @@ import os
 import re
 from pathlib import Path
 
+from depositarai import private_io
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.operations.config import ProductConfig
 from depositarai.operations.lifecycle_errors import ProductLifecycleError
 from depositarai.operations.metadata_sync import sync as catalog_sync
-from depositarai.operations.shared import private_io
 from depositarai.operations.shared.paths import repository_root
 from depositarai.operations.shared.source_identity import (
     require_clean_revision,

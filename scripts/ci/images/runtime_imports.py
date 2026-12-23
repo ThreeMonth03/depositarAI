@@ -22,7 +22,7 @@ ROLES = {
         "depositarai.website_backend.sessions",
         "depositarai.website_backend.upstream",
         "depositarai.trace.worker",
-        "depositarai.operations.shared.private_io",
+        "depositarai.private_io",
         "depositarai.secrets",
     ),
 }
@@ -85,23 +85,12 @@ def check_web_files(search_root):
         "api/retrieval/results.py",
         "api/conversation/app.py",
         "api/conversation/worker.py",
+        "operations",
     ):
         path = search_root / relative
         assert not (path.exists() or path.is_symlink()), (
             "unrelated code in web image"
         )
-    allowed_private_io = {
-        "__init__.py",
-        "shared",
-        "shared/__init__.py",
-        "shared/private_io.py",
-    }
-    for path in (search_root / "operations").rglob("*"):
-        assert not path.is_symlink(), "linked operator code in web image"
-        assert (
-            path.relative_to(search_root / "operations").as_posix()
-            in allowed_private_io
-        ), "unrelated operator code in web image"
     allowed_traces = {
         "__init__.py",
         "limits.py",

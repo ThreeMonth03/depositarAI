@@ -3,6 +3,7 @@
 import socket
 import time
 
+from depositarai import private_io
 from depositarai.catalog.index_name import catalog_index
 from depositarai.operations.catalog import (
     chunks,
@@ -15,7 +16,6 @@ from depositarai.operations.catalog import (
 )
 from depositarai.operations.catalog.policy import RuntimeError
 from depositarai.operations.catalog.transport import HOST, OpenSearchClient
-from depositarai.operations.shared import private_io
 
 MIN_BUILD_SECONDS = 2400
 COMPLETION = "catalog-build.json"

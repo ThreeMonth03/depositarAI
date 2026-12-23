@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 
+from depositarai import private_io
 from depositarai.catalog import spatial
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.codec import _json_wire_copy
@@ -20,7 +21,6 @@ from depositarai.catalog.index_name import (
 )
 from depositarai.catalog.policy import MAX_DOCUMENTS
 from depositarai.operations.catalog import chunks
-from depositarai.operations.shared import private_io
 from depositarai.planning import index_filters as filters
 
 PAGE_SIZE = 50
