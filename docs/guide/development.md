@@ -183,9 +183,10 @@ taskset -c 4-7 make ci-dev
 ```
 
 If the slice allows none of these CPUs, the command stops and names the ones
-that you can choose. Two things follow only the slice: the build of the CI
-image, and the containers that a check starts itself when you set
-[`CI_DEV_DOCKER`](#checks-that-need-docker).
+that you can choose. The build of the CI image follows only the slice. The
+containers that a check starts itself when you set
+[`CI_DEV_DOCKER`](#checks-that-need-docker) follow neither: they use Docker's
+default and can run on every CPU.
 
 Hosted CI runs every check when the coordinator marks the draft ready. That
 includes the checks that a local run leaves out: vulnerability scans, checks
