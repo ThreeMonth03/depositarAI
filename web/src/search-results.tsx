@@ -29,8 +29,8 @@ import { getMessages, localize, useMessages } from "./locale";
 import { areaLabel, isAreaPreference } from "./map-area";
 import type { ResultExportSnapshot } from "./search/export";
 import { ResultExportError, serializeResultExport } from "./search/export";
+import type { OverviewView } from "./search/messages";
 import { hasNoticeCode, noticeLabels, renderNotice } from "./search/notices";
-import type { OverviewView } from "./search/session";
 import { conditionsApplied, resultSections } from "./search/summary";
 import { AnswerFeedback, CardFeedback } from "./search-feedback";
 

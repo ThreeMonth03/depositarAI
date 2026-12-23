@@ -8,12 +8,9 @@ import {
 
 import type {
   Access,
-  ConditionTools,
-  OverviewSentence,
   ReportInteraction,
   Session,
   TraceStatus,
-  TurnResult,
 } from "../api/endpoints";
 import { reportInteraction, requestAccess } from "../api/endpoints";
 import {
@@ -24,7 +21,7 @@ import {
   maintenanceMessage,
 } from "../api/errors";
 import { request } from "../api/http";
-import type { ConditionEdit, TurnSubmission, TurnWait } from "../api/turn";
+import type { ConditionEdit, TurnReconciliation, TurnWait } from "../api/turn";
 import {
   BUSY_RETRY_ATTEMPTS,
   busyRetryAfter,
@@ -32,18 +29,26 @@ import {
   decodeReply,
   decodeSession,
   decodeTraceReply,
-  MAX_LOOKUP_ATTEMPTS,
-  newTurnAttempt,
   overviewSources,
   retryWhileBusy,
   sendTurn,
 } from "../api/turn";
 import limits from "../generated/limits";
+import type { PublicTurnReply as Reply } from "../generated/public-types";
 import type { LocalizedText } from "../locale";
 import { getLocale, localize } from "../locale";
-import { isMapArea } from "../map-area";
+import type { Attempt, NewAttempt, RetryQuery } from "./attempt";
+import {
+  isRecordingDeclined,
+  isRefusedAsWritten,
+  newAttempt,
+  newSubmission,
+  retryOf,
+  traceOf,
+} from "./attempt";
 import type { ResultExportSnapshot } from "./export";
 import { createResultExport } from "./export";
+import type { OverviewView, SearchMessage } from "./messages";
 import { withShownChanges } from "./summary";
 import {
   canAutomaticallyVerify,
@@ -55,8 +60,6 @@ import {
   takeVerificationText,
 } from "./verification";
 
-export const DEFAULT_RESULT_LIMIT = 10;
-const EXPANDED_RESULT_LIMIT = 20;
 export const MAX_QUERY_LENGTH = limits.queryLength;
 
 export function queryTooLong(text: string): boolean {
@@ -71,35 +74,7 @@ export function queryTooLong(text: string): boolean {
   return [...normalized].length > MAX_QUERY_LENGTH;
 }
 
-export type OverviewView =
-  | { state: "loading" }
-  | { state: "ready"; sentences: OverviewSentence[] }
-  | { state: "failed"; message: LocalizedText; retry: boolean };
-
-export type SearchMessage = {
-  id: string;
-  role: "user" | "assistant";
-  text: string;
-  localizedText?: LocalizedText;
-  result?: TurnResult;
-  expandedResults?: boolean;
-  requestedTopK?: number;
-  conditionTools?: ConditionTools | null;
-  exportSnapshot?: ResultExportSnapshot | null;
-  overview?: OverviewView;
-  reportInteraction?: ReportInteraction;
-  stopped?: boolean;
-};
-
 type OverviewTarget = { session: Session; version: number; cited: number };
-type RetryQuery = {
-  text: string;
-  topK: number;
-  edit?: ConditionEdit;
-  submission?: TurnSubmission;
-  recoveryAttempts?: readonly string[];
-  freshSession?: boolean;
-};
 type Verification = {
   phase: "automatic" | "required" | "storage-unavailable" | "leaving";
   interrupted: boolean;
@@ -182,7 +157,9 @@ export function useSearchSession(showHelp: boolean) {
     setAccess("checking");
     setAccessAttempt((value) => value + 1);
   }, []);
-  const clearSessionForAccess = useEffectEvent(() => clearSession());
+  const clearSessionForAccess = useEffectEvent(() => {
+    clearSession();
+  });
   const verifyAccess = useEffectEvent(() => {
     requireVerification(messages.length > 0);
   });
@@ -240,7 +217,9 @@ export function useSearchSession(showHelp: boolean) {
       recheckAccess();
     };
     window.addEventListener("pageshow", restored);
-    return () => window.removeEventListener("pageshow", restored);
+    return () => {
+      window.removeEventListener("pageshow", restored);
+    };
   }, [recheckAccess]);
 
   useEffect(() => {
@@ -558,6 +537,18 @@ export function useSearchSession(showHelp: boolean) {
     });
   }
 
+  function canSubmit(text: string, needsSession: boolean) {
+    return !(
+      !text ||
+      (needsSession && session.current === null) ||
+      [busy, resetting, traceBusy].some((ref) => ref.current) ||
+      captureBlocked ||
+      mustReset ||
+      verification?.phase === "leaving" ||
+      access !== "ready"
+    );
+  }
+
   async function submit(
     query: LocalizedText,
     retry?: RetryQuery,
@@ -566,322 +557,21 @@ export function useSearchSession(showHelp: boolean) {
     searchAnyway?: string,
   ) {
     const text = localize(query);
-    if (
-      !text ||
-      ((edit !== undefined || searchAnyway !== undefined) &&
-        session.current === null) ||
-      busy.current ||
-      resetting.current ||
-      traceBusy.current ||
-      captureBlocked ||
-      mustReset ||
-      verification?.phase === "leaving" ||
-      access !== "ready"
-    )
+    if (!canSubmit(text, edit !== undefined || searchAnyway !== undefined))
       return undefined;
     if (queryTooLong(text)) {
       setRetryQuery(null);
       setError((m) => m.queryLength(MAX_QUERY_LENGTH));
       return undefined;
     }
-    busy.current = true;
-    setRunning(true);
-    setNotice(null);
-    setRetryQuery(null);
-    setDraft(null);
-    maintenanceDraft.current = null;
-    setVerification(null);
-    const attemptId =
-      edit?.op === "repeat" || (retry && !retry.freshSession)
-        ? null
-        : String(++nextMessageId.current);
-    const controller = new AbortController();
-    const { signal } = controller;
-    const pending = {
-      controller,
-      id: attemptId,
-      draft: edit ? undefined : { text },
-      sent: false,
-    };
-    pendingTurn.current = pending;
-    if (attemptId) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: attemptId,
-          role: "user",
-          text,
-          ...(typeof query === "function" && { localizedText: query }),
-        },
-      ]);
-    }
-    const ownerGeneration = generation.current;
-    // A newer attempt invalidates status responses from an earlier turn.
-    const turnTraceGeneration = ++traceGeneration.current;
-    const committedArea = [...messages]
-      .reverse()
-      .find((message) => message.result)?.result?.state.place;
-    const mapSearch =
-      isMapArea(committedArea) ||
-      (edit && "value" in edit && edit.value.group === "place");
-    const requestedTopK =
-      retry?.topK ??
-      (edit?.op === "repeat" || mapSearch
-        ? EXPANDED_RESULT_LIMIT
-        : DEFAULT_RESULT_LIMIT);
-    const recoveryAttempts = retry?.recoveryAttempts ?? [];
-    let current = session.current;
-    let submission = retry?.submission;
+    const attempt = beginAttempt(
+      query,
+      newAttempt(text, messages, { retry, edit, replay, searchAnyway }),
+    );
     try {
-      if (!current) {
-        current = decodeSession(
-          await request<unknown>(
-            "/api/session",
-            captureChoice
-              ? {
-                  capture: true,
-                  notice_version:
-                    accessInfo?.trace_policy?.notice_version ??
-                    "search-trace-v2",
-                }
-              : {},
-            undefined,
-            undefined,
-            undefined,
-            signal,
-          ),
-        );
-        if (signal.aborted || generation.current !== ownerGeneration)
-          return undefined;
-        session.current = current;
-        setHasSession(true);
-        setTrace(current.trace ?? null);
-        if (captureChoice && !current.trace?.enabled) {
-          const status = current.trace?.capture_status;
-          if (status === "visitor_limit") {
-            setNotice({ message: (m) => m.traceVisitorLimit, tone: "info" });
-          } else if (status === "session_limit" || status === "unavailable") {
-            setNotice({ message: (m) => m.traceNotStarted, tone: "info" });
-          } else {
-            throw new Error("capture_not_confirmed");
-          }
-          setCaptureChoice(false);
-        }
-        if (!captureChoice && current.trace?.enabled)
-          throw new Error("unexpected_capture");
-        expiry.current = setTimeout(() => {
-          const held = maintenanceDraft.current;
-          const retained = stoppedDraft.current;
-          clearSession();
-          if (held) {
-            maintenanceDraft.current = held;
-            setDraft(held.text);
-            setRetryQuery(held);
-            return;
-          }
-          if (retained) {
-            setDraft(retained.text);
-            setMustReset(false);
-            setNotice({
-              message: (m) => m.previousSearchExpired,
-              tone: "info",
-            });
-            return;
-          }
-          setMustReset(true);
-          setError((m) => m.sessionExpired);
-        }, current.expires_in * 1000);
-      }
-      const active = current;
-      submission = {
-        ...(submission ?? {
-          ...(edit
-            ? { edit }
-            : {
-                query: text,
-                search_anyway: searchAnyway,
-              }),
-          top_k: requestedTopK,
-          timezone,
-          version: active.version,
-        }),
-        attempt:
-          previousAccess.current?.mode === "private" ? newTurnAttempt() : null,
-      };
-      pending.sent = true;
-      const sent = await sendTurn(
-        submission,
-        active.token,
-        () =>
-          !signal.aborted &&
-          generation.current === ownerGeneration &&
-          session.current === active,
-        setWaiting,
-        recoveryAttempts,
-        replay ? 0 : undefined,
-        signal,
-      );
-      if (
-        sent === null ||
-        signal.aborted ||
-        generation.current !== ownerGeneration ||
-        session.current !== current
-      )
-        return undefined;
-      if ("uncommitted" in sent) {
-        applyTurnTrace(current, sent.trace, turnTraceGeneration);
-        setRetryQuery({
-          text,
-          topK: requestedTopK,
-          edit,
-          submission,
-          recoveryAttempts: sent.recoveryAttempt
-            ? [
-                ...recoveryAttempts.filter((id) => id !== sent.recoveryAttempt),
-                sent.recoveryAttempt,
-              ].slice(1 - MAX_LOOKUP_ATTEMPTS)
-            : recoveryAttempts,
-        });
-        setRetryAt(null);
-        setError((m) => m.turnUnavailable);
-        return undefined;
-      }
-      if ("committedVersion" in sent) {
-        if (sent.committedVersion > current.max_turns)
-          throw new Error("invalid_committed_version");
-        current.version = sent.committedVersion;
-        activeExport.current = null;
-        const id = String(++nextMessageId.current);
-        setMessages((prev) => [
-          ...prev,
-          {
-            id,
-            role: "assistant",
-            text: "",
-            localizedText: (m) => m.turnResultMissing,
-          },
-        ]);
-        checkTurnLimit(current);
-        return undefined;
-      }
-      const reply = decodeReply(sent.reply, current);
-      const proofs = reply.interaction;
-      const exportSnapshot = createResultExport(
-        reply,
-        submission.top_k,
-        new Date().toISOString(),
-      );
-      activeExport.current = exportSnapshot;
-      current.version = reply.version;
-      applyTurnTrace(current, reply.trace, turnTraceGeneration);
-      setClock(
-        `${reply.context_used.reference_date} · ${reply.context_used.timezone}`,
-      );
-      const id = String(++nextMessageId.current);
-      const cited =
-        reply.result.status === "ok" ? overviewSources(reply.result.search) : 0;
-      setMessages((prev) => [
-        ...prev,
-        {
-          id,
-          role: "assistant",
-          text: reply.result.search ? "" : (reply.result.message.text ?? ""),
-          result: withShownChanges(reply.result, prev, edit),
-          reportInteraction: proofs
-            ? (action) => {
-                if (session.current !== active)
-                  return Promise.reject(new Error("interaction_session_ended"));
-                return reportInteraction(
-                  action,
-                  active.token,
-                  reply.version,
-                  proofs,
-                );
-              }
-            : undefined,
-          expandedResults:
-            edit?.op === "repeat" && reply.result.status === "ok",
-          requestedTopK,
-          conditionTools: reply.condition_tools,
-          exportSnapshot,
-          ...(cited ? { overview: { state: "loading" as const } } : {}),
-        },
-      ]);
-      if (cited) {
-        overviewTargets.current.set(id, {
-          session: current,
-          version: reply.version,
-          cited,
-        });
-        void loadOverview(id);
-      }
-      checkTurnLimit(current);
+      await deliver(attempt);
     } catch (err) {
-      // Expiry invalidates failed replies as well as successful ones.
-      if (
-        signal.aborted ||
-        generation.current !== ownerGeneration ||
-        session.current !== current
-      )
-        return undefined;
-      const cause = err instanceof Error ? err.cause : undefined;
-      const traceSource = err instanceof ApiError ? err : cause;
-      if (current && traceSource instanceof ApiError)
-        applyTurnTrace(current, traceSource.trace, turnTraceGeneration);
-      if (isVerificationRequired(err) && accessInfo?.mode === "anonymous") {
-        const conversation = messages.length > (retry ? 1 : 0);
-        if (!conversation)
-          setMessages((prev) =>
-            prev.filter((message) =>
-              retry ? message.role !== "user" : message.id !== attemptId,
-            ),
-          );
-        requireVerification(
-          conversation,
-          edit ? undefined : text,
-          !!edit,
-          !replay,
-        );
-        return false;
-      }
-      const failure = classifySearchError(err, previousAccess.current);
-      const maintenance = isPublicEntryMaintenance(err);
-      if (maintenance && !edit) {
-        maintenanceDraft.current = {
-          text,
-          topK: requestedTopK,
-          freshSession: true,
-        };
-        setDraft(text);
-      }
-      if (failure.recovery === "reset") setMustReset(true);
-      else if (!(
-        err instanceof ApiError &&
-        ["invalid_condition_edit", "invalid_search_anyway"].includes(err.code)
-      ))
-        setRetryQuery({
-          text,
-          topK: requestedTopK,
-          edit,
-          submission,
-          recoveryAttempts,
-        });
-      const wait = busyRetryAfter(err);
-      setRetryAt(wait === null ? null : Date.now() + wait * 1000);
-      if (err instanceof ApiError && err.status === 410) recheckAccess();
-      const recordingDeclined =
-        !current &&
-        err instanceof ApiError &&
-        !!err.trace &&
-        !err.trace.enabled &&
-        err.trace.capture_status !== "disabled";
-      if (recordingDeclined) setCaptureChoice(false);
-      setNotice({
-        message: recordingDeclined
-          ? (m) => `${localize(failure.message, m)} ${m.traceDidNotStart}`
-          : failure.message,
-        tone: maintenance ? "info" : "error",
-      });
+      return applyFailure(attempt, err);
     } finally {
       pendingTurn.current = null;
       busy.current = false;
@@ -889,6 +579,290 @@ export function useSearchSession(showHelp: boolean) {
       setRunning(false);
     }
     return undefined;
+  }
+
+  /** The session can end during each await, so check it before each step. */
+  async function deliver(attempt: Attempt) {
+    let current = attempt.session;
+    if (!current) {
+      current = decodeSession(await requestSession(attempt.signal));
+      if (isStale(attempt)) return;
+      startSession(attempt, current);
+    }
+    const sent = await sendAttempt(attempt, current);
+    if (sent === null || isStale(attempt)) return;
+    applySent(attempt, current, sent);
+  }
+
+  /** Show the message, and note what makes this attempt the newest one. */
+  function beginAttempt(query: LocalizedText, message: NewAttempt): Attempt {
+    const { text, edit, retry } = message;
+    busy.current = true;
+    setRunning(true);
+    setNotice(null);
+    setRetryQuery(null);
+    setDraft(null);
+    maintenanceDraft.current = null;
+    setVerification(null);
+    const id =
+      edit?.op === "repeat" || (retry && !retry.freshSession)
+        ? null
+        : String(++nextMessageId.current);
+    const controller = new AbortController();
+    pendingTurn.current = {
+      controller,
+      id,
+      draft: edit ? undefined : { text },
+      sent: false,
+    };
+    if (id) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id,
+          role: "user",
+          text,
+          ...(typeof query === "function" && { localizedText: query }),
+        },
+      ]);
+    }
+    return {
+      ...message,
+      id,
+      signal: controller.signal,
+      generation: generation.current,
+      // A newer attempt invalidates status responses from an earlier turn.
+      traceGeneration: ++traceGeneration.current,
+      session: session.current,
+    };
+  }
+
+  function isStale(attempt: Attempt) {
+    return (
+      attempt.signal.aborted ||
+      generation.current !== attempt.generation ||
+      session.current !== attempt.session
+    );
+  }
+
+  function requestSession(signal: AbortSignal) {
+    return request<unknown>(
+      "/api/session",
+      captureChoice
+        ? {
+            capture: true,
+            notice_version:
+              accessInfo?.trace_policy?.notice_version ?? "search-trace-v2",
+          }
+        : {},
+      undefined,
+      undefined,
+      undefined,
+      signal,
+    );
+  }
+
+  function startSession(attempt: Attempt, opened: Session) {
+    attempt.session = opened;
+    session.current = opened;
+    setHasSession(true);
+    setTrace(opened.trace ?? null);
+    checkCapture(opened.trace);
+    expiry.current = setTimeout(expireSession, opened.expires_in * 1000);
+  }
+
+  function checkCapture(status: TraceStatus | undefined) {
+    const enabled = !!status?.enabled;
+    if (enabled && !captureChoice) throw new Error("unexpected_capture");
+    if (enabled || !captureChoice) return;
+    const refusal = status?.capture_status;
+    if (refusal === "visitor_limit") {
+      setNotice({ message: (m) => m.traceVisitorLimit, tone: "info" });
+    } else if (refusal === "session_limit" || refusal === "unavailable") {
+      setNotice({ message: (m) => m.traceNotStarted, tone: "info" });
+    } else {
+      throw new Error("capture_not_confirmed");
+    }
+    setCaptureChoice(false);
+  }
+
+  function expireSession() {
+    const held = maintenanceDraft.current;
+    const retained = stoppedDraft.current;
+    clearSession();
+    if (held) {
+      maintenanceDraft.current = held;
+      setDraft(held.text);
+      setRetryQuery(held);
+      return;
+    }
+    if (retained) {
+      setDraft(retained.text);
+      setMustReset(false);
+      setNotice({
+        message: (m) => m.previousSearchExpired,
+        tone: "info",
+      });
+      return;
+    }
+    setMustReset(true);
+    setError((m) => m.sessionExpired);
+  }
+
+  function sendAttempt(attempt: Attempt, current: Session) {
+    attempt.submission = newSubmission(
+      attempt,
+      current.version,
+      timezone,
+      previousAccess.current?.mode === "private",
+    );
+    if (pendingTurn.current) pendingTurn.current.sent = true;
+    return sendTurn(
+      attempt.submission,
+      current.token,
+      () => !isStale(attempt),
+      setWaiting,
+      attempt.recoveryAttempts,
+      attempt.replay ? 0 : undefined,
+      attempt.signal,
+    );
+  }
+
+  function applySent(
+    attempt: Attempt,
+    current: Session,
+    sent: TurnReconciliation,
+  ) {
+    if ("uncommitted" in sent) {
+      applyTurnTrace(current, sent.trace, attempt.traceGeneration);
+      setRetryQuery(retryOf(attempt, sent.recoveryAttempt));
+      setRetryAt(null);
+      setError((m) => m.turnUnavailable);
+      return;
+    }
+    if ("committedVersion" in sent) {
+      if (sent.committedVersion > current.max_turns)
+        throw new Error("invalid_committed_version");
+      current.version = sent.committedVersion;
+      activeExport.current = null;
+      const id = String(++nextMessageId.current);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id,
+          role: "assistant",
+          text: "",
+          localizedText: (m) => m.turnResultMissing,
+        },
+      ]);
+    } else applyReply(attempt, current, decodeReply(sent.reply, current));
+    checkTurnLimit(current);
+  }
+
+  function applyReply(attempt: Attempt, current: Session, reply: Reply) {
+    const { edit } = attempt;
+    const exportSnapshot = createResultExport(
+      reply,
+      attempt.submission?.top_k ?? attempt.topK,
+      new Date().toISOString(),
+    );
+    activeExport.current = exportSnapshot;
+    current.version = reply.version;
+    applyTurnTrace(current, reply.trace, attempt.traceGeneration);
+    setClock(
+      `${reply.context_used.reference_date} · ${reply.context_used.timezone}`,
+    );
+    const id = String(++nextMessageId.current);
+    const cited =
+      reply.result.status === "ok" ? overviewSources(reply.result.search) : 0;
+    setMessages((prev) => [
+      ...prev,
+      {
+        id,
+        role: "assistant",
+        text: reply.result.search ? "" : (reply.result.message.text ?? ""),
+        result: withShownChanges(reply.result, prev, edit),
+        reportInteraction: interactionReport(current, reply),
+        expandedResults: edit?.op === "repeat" && reply.result.status === "ok",
+        requestedTopK: attempt.topK,
+        conditionTools: reply.condition_tools,
+        exportSnapshot,
+        ...(cited ? { overview: { state: "loading" as const } } : {}),
+      },
+    ]);
+    if (cited) {
+      overviewTargets.current.set(id, {
+        session: current,
+        version: reply.version,
+        cited,
+      });
+      void loadOverview(id);
+    }
+  }
+
+  function interactionReport(
+    current: Session,
+    { version, interaction }: Reply,
+  ): ReportInteraction | undefined {
+    if (!interaction) return undefined;
+    return (action) =>
+      session.current === current
+        ? reportInteraction(action, current.token, version, interaction)
+        : Promise.reject(new Error("interaction_session_ended"));
+  }
+
+  /** Say what went wrong. Return false when only the browser check is due. */
+  function applyFailure(attempt: Attempt, err: unknown) {
+    // Expiry invalidates failed replies as well as successful ones.
+    if (isStale(attempt)) return undefined;
+    const current = attempt.session;
+    if (current) applyTurnTrace(current, traceOf(err), attempt.traceGeneration);
+    if (isVerificationRequired(err) && accessInfo?.mode === "anonymous") {
+      holdForVerification(attempt);
+      return false;
+    }
+    const { recovery, message } = classifySearchError(
+      err,
+      previousAccess.current,
+    );
+    offerRecovery(attempt, err, recovery);
+    const declined = !current && isRecordingDeclined(err);
+    if (declined) setCaptureChoice(false);
+    setNotice({
+      message: declined
+        ? (m) => `${localize(message, m)} ${m.traceDidNotStart}`
+        : message,
+      tone: isPublicEntryMaintenance(err) ? "info" : "error",
+    });
+    return undefined;
+  }
+
+  function offerRecovery(
+    attempt: Attempt,
+    err: unknown,
+    recovery: "reset" | "retry",
+  ) {
+    if (isPublicEntryMaintenance(err) && !attempt.edit) {
+      const { text, topK } = attempt;
+      maintenanceDraft.current = { text, topK, freshSession: true };
+      setDraft(text);
+    }
+    if (recovery === "reset") setMustReset(true);
+    else if (!isRefusedAsWritten(err)) setRetryQuery(retryOf(attempt));
+    const wait = busyRetryAfter(err);
+    setRetryAt(wait === null ? null : Date.now() + wait * 1000);
+    if (err instanceof ApiError && err.status === 410) recheckAccess();
+  }
+
+  function holdForVerification({ id, text, edit, retry, replay }: Attempt) {
+    const conversation = messages.length > (retry ? 1 : 0);
+    if (!conversation)
+      setMessages((prev) =>
+        prev.filter((message) =>
+          retry ? message.role !== "user" : message.id !== id,
+        ),
+      );
+    requireVerification(conversation, edit ? undefined : text, !!edit, !replay);
   }
 
   function setOverview(id: string, overview: OverviewView) {

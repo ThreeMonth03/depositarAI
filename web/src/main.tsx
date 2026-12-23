@@ -14,9 +14,9 @@ import TextareaAutosize from "react-textarea-autosize";
 import { inDistress } from "./api/turn";
 import { HelpLines, HelpNote, helpPlace, helpText } from "./help-lines";
 import { localize, useMessages } from "./locale";
+import { DEFAULT_RESULT_LIMIT } from "./search/attempt";
 import { hasNoticeCode, renderNotice } from "./search/notices";
 import {
-  DEFAULT_RESULT_LIMIT,
   MAX_QUERY_LENGTH,
   queryTooLong,
   useSearchSession,
