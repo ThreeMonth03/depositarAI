@@ -363,46 +363,46 @@ class ComposedSentenceTests(unittest.TestCase):
         self.assertEqual("〈珊瑚礁魚類〉收錄魚類相片。", item["text"])
 
     def test_one_lead_says_that_a_match_may_be_partial(self):
-        for matches, chinese, english in (
-            ("yes yes", "", ""),
+        for matches, sources, chinese, english in (
+            ("yes yes", [1, 2], "", ""),
             (
                 "partly no",
+                [1],
                 "這筆資料可能只符合部分需求：",
                 "This may only partly match your request: ",
             ),
             (
                 "partly partly",
+                [1, 2],
                 "以下資料可能只符合部分需求：",
                 "These may only partly match your request: ",
             ),
-            ("yes partly partly", "另外可參考：", "Also related: "),
-            ("partly yes partly", "另外可參考：", "Also related: "),
+            ("yes partly partly", [1, 2, 3], "另外可參考：", "Also related: "),
+            ("partly yes partly", [2, 1, 3], "另外可參考：", "Also related: "),
         ):
-            for is_english, lead, words in (
-                (False, chinese, "收錄水溫"),
-                (True, english, "covers streams"),
-            ):
-                with self.subTest(matches=matches, english=is_english):
-                    matches_ = matches.split()
-                    items = shown(
-                        *(
-                            draft(source, words, match)
-                            for source, match in enumerate(matches_, 1)
-                        ),
-                        english=is_english,
-                    )
-                    first = matches_.count("yes") if lead else -1
-                    quote = "“" if is_english else "〈"
-                    self.assertEqual(
-                        [
-                            (lead if place == first else "") + quote
-                            for place in range(len(items))
-                        ],
-                        [
-                            item["text"].partition(quote)[0] + quote
-                            for item in items
-                        ],
-                    )
+            with self.subTest(matches=matches):
+                # The lead stands before the first partial match only.
+                leads = [""] * len(sources)
+                leads[matches.count("yes") if chinese else 0] = chinese
+                self.assertEqual(
+                    (sources, leads),
+                    self.leads(matches, "收錄水溫", "〈", english=False),
+                )
+                leads = [lead and english for lead in leads]
+                self.assertEqual(
+                    (sources, leads),
+                    self.leads(matches, "covers streams", "“", english=True),
+                )
+
+    def leads(self, matches, explanation, quote, *, english):
+        """The sources in shown order, and the text before each title."""
+        drafts = [
+            draft(source, explanation, match)
+            for source, match in enumerate(matches.split(), 1)
+        ]
+        items = shown(*drafts, english=english)
+        sources = [source for item in items for source in item["sources"]]
+        return sources, [item["text"].partition(quote)[0] for item in items]
 
     def test_the_verdict_and_then_the_search_order_decide(self):
         for verdicts, sources in (
@@ -432,6 +432,40 @@ class ExplanationCheckTests(unittest.TestCase):
             decisions = [row["decision"] for row in trace.overview]
             named = [] if verdict == "kept" else ["metadata_fallback"]
             self.assertEqual([*named, verdict], decisions)
+
+    def test_the_phrases_of_the_code_are_not_repeated(self):
+        for english, explanations in (
+            (
+                True,
+                (
+                    "covers streams, also related: temperature",
+                    "This may only partly match your request: streams",
+                    "covers streams, these may only partly match your "
+                    "request: streams",
+                    "covers streams, the closest match is this one",
+                ),
+            ),
+            (
+                False,
+                (
+                    "收錄水溫，另外可參考：溪流",
+                    "收錄水溫，另外可參考:溪流",
+                    "這筆資料可能只符合部分需求：收錄水溫",
+                    "以下資料可能只符合部分需求：收錄水溫",
+                    "收錄水溫，最接近的是溪流",
+                ),
+            ),
+        ):
+            for explanation in explanations:
+                self.assert_verdict(
+                    explanation, "invalid_text", english=english
+                )
+        # Only the first sentence of an explanation is shown.
+        for explanation in (
+            "covers streams, also related to temperature",
+            "covers streams. Also related: temperature",
+        ):
+            self.assert_verdict(explanation, "kept", english=True)
 
     def assert_part(self, explanation, expected, record, *, english):
         """Check how much of an explanation of a record is shown."""

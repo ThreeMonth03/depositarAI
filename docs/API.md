@@ -757,7 +757,8 @@ check uses `submitted_query` when available and falls back to `query`.
 - An explanation is shown when it describes one of the listed datasets that
   no earlier entry describes; has at most 200 characters; has no contact
   detail, link, domain, markup or hidden character; does not have the title
-  of another listed dataset; and is written in the output language. It may
+  of another listed dataset or a phrase that starts the API's own sentences,
+  such as “Also related:”; and is written in the output language. It may
   repeat the record, but not a text that the record dictates.
 - An explanation ends before the first clause with a detail that the record
   lacks: a number, a file format, or a name in another script. Up to twenty,
@@ -773,16 +774,18 @@ check uses `submitted_query` when available and falls back to `query`.
 - These checks cannot tell whether a true number or name describes the right
   thing, and they do not compare the meaning of the explanation with the
   record.
-- The text of one record can influence which of the first five results the
-  overview names, so it can keep other fitting datasets out of the overview.
+- The overview has up to five candidates. The limit per publisher can take
+  one from below the fifth card. The text of one record can influence which
+  candidates the overview names, so it can keep fitting datasets out of it.
   In our tests it did not change what the overview says about another
   dataset, and the list of results below stays complete and in the same
   order. We tested nine changes against this: each one helped too little,
   made ordinary overviews worse or made them slower, so we keep the present
   design.
 - Entries that match come before entries that match partly, and entries with
-  another subject are left out. Entries with the same verdict keep the order
-  of the search results.
+  another subject are left out. Among entries with the same verdict, those
+  that meet the applied conditions come first, and then the order of the
+  search results decides.
 - One lead stands before the first partial match, because the title and the
   facts look the same for both. After a full match it is “另外可參考：” or
   “Also related: ”. Without one it is “這筆資料可能只符合部分需求：” or “This

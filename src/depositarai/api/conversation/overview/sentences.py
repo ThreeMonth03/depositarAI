@@ -103,6 +103,7 @@ _CHINESE = {
     "also": "另外可參考：",
     "end": "。",
 }
+_LEADS = ("closest", "partly", "all_partly", "also")
 
 
 def absent_words(request, dataset):
@@ -257,6 +258,7 @@ def _checked(text, source, datasets, request, english):
         or _MARKUP.search(text)
         or has_contact(text)
         or _names_another(text, record, datasets)
+        or _has_lead(text, english)
     ):
         return "", "invalid_text"
     text = _supported_part(text, fields, _normal(request), english)
@@ -284,6 +286,15 @@ def _names_another(text, record, datasets):
     return any(
         len(title.encode()) >= 10 and title in (rest if title in own else text)
         for title in titles
+    )
+
+
+def _has_lead(text, english):
+    """Whether a text has a phrase that only the code writes."""
+    words = _ENGLISH if english else _CHINESE
+    text = _normal(text).casefold()
+    return any(
+        _normal(words[lead]).strip().casefold() in text for lead in _LEADS
     )
 
 

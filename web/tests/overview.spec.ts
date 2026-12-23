@@ -320,7 +320,7 @@ for (const [locale, { path, panel, expand, texts }] of Object.entries(
         };
       });
       expect(lines.cut).toBe(0);
-      expect(lines.shown).toBeGreaterThanOrEqual(3);
+      expect(lines.shown).toBe(width === 390 ? 5 : 4);
 
       // A screen reader gets the whole text, with the lead first.
       const read = await region.ariaSnapshot();
