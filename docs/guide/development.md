@@ -71,9 +71,9 @@ then trace how the serving catalog is built and refreshed.
 `scripts/depositarai.py` is the product CLI entry point.
 `depositarai.operations.cli` owns argument parsing, dispatch, diagnostics, and
 exit codes. CLI tests import that module directly. Command-specific domains
-load after dispatch. `--help` can run without loading product configuration
-or deployment controllers. Keep configuration, data preparation, and
-deployment policy in their respective operations domains.
+load after dispatch. `--help` can run without loading deployment controllers.
+Keep data preparation and deployment policy in their respective operations
+domains.
 
 Run the metadata builder with `PYTHONPATH=src python3 -m depositarai.catalog.build` to create
 archived data from an existing snapshot. Separate modules own normalization,

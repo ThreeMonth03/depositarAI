@@ -48,6 +48,6 @@ the current schema fails closed, rather than falling back to unknown. See the
 Existing state also needs a deliberate handoff. TTL cache verifies its sealed
 bundle, and `sync` automatically uses the previous staged metadata as
 the diff baseline. That baseline is validated before either download or offline
-build. An incompatible baseline therefore stops `sync` even with `--snapshot` or
-`--force`. The CLI has no option to reset or migrate the baseline. Keep the old
-state, and run `sync` with a new `state_root`.
+build. An incompatible baseline therefore stops `sync` even with
+`--snapshot`. The CLI has no option to reset or migrate the baseline. Keep the
+old state, and run `sync` with a new `--state-root`.

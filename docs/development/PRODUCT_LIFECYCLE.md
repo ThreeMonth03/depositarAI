@@ -1,59 +1,28 @@
-# 產品 CLI、設定與故障參考
+# 產品 CLI、選項與故障參考
 
 現役站台部署、重啟後驗證與故障回復請依
 [k3s 站台回復與交接](../guide/operations.md#k3s-recovery)操作。
-本文保留本機 CLI、設定、重用條件與故障碼參考。元件與網路責任見
+本文保留本機 CLI、選項、重用條件與故障碼參考。元件與網路責任見
 [私有 runtime](PRIVATE_RUNTIME.md)。舊 Compose 指令與流程使用
 [原始版本的產品手冊](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/development/PRODUCT_LIFECYCLE.md)。其中的指令以該原始 checkout 為準。
 
-## 配置與 GPU 分工
+## `sync` 的選項與狀態目錄
 
-唯一範本：[product.example.json](../../deploy/env/product.example.json)。
-複製到 Git 外的私有位置，替換所有路徑與 UUID；不要將真實設定或憑證放入 Git。
+`sync` 不讀設定檔，只使用下列兩個選項：
 
-| 欄位 | 契約 |
+| 選項 | 說明 |
 |---|---|
-| `schema_version` | 固定為整數 `2` |
-| `catalog_storage` | 必填且固定為 `"docker-volume"` |
-| `state_root` | 專用產品 state、metadata cache 及操作收據 |
-| `api_model_root` | 已備妥的 Ollama scope／planner 模型快取 |
-| `embedding_model_root` | 已備妥的 EmbeddingGemma 2 模型快取 |
-| `reranker_model_root` | 已備妥的 reranker 模型與配置 |
-| `gpus.scope` | 一個實體 GPU UUID，供用途／輸入分類 |
-| `gpus.planner` | 恰有兩個實體 GPU UUID 的陣列，供搜尋條件解析 |
-| `gpus.reranker` | 一個實體 GPU UUID，供候選重排 |
-| `cache_ttl_seconds` | 必填整數 `0`–`3600`；填 `0` 關閉 TTL 重用，不是排程間隔 |
+| `--state-root` | 必填。專用的私有目錄，存放 metadata cache、候選與操作收據。使用不含 `..` 的絕對路徑，路徑中不能有 symlink，也不能與 repository 重疊。目錄須由操作帳號擁有，權限為 `0700`。目錄不存在時會建立最後一層，上層目錄須先存在，權限也須為 `0700`。不能直接使用家目錄，也不能使用放有其他檔案的目錄。 |
+| `--cache-ttl-seconds` | 選填，預設 `0`，每次都重新下載。設為正整數時，會重用在這段秒數內完成的下載，最長七天。這不是排程間隔。 |
 
-JSON 拒絕重複鍵、未知欄位與以字串代替數字。除上述基本配置外，支援下列選項。
+站台不讀取這個目錄。每次都使用同一個目錄，`sync` 才能與前一次的結果比較。
+不要搬移目錄，也不要修改收據來接管舊資料。
 
-| 選項 | 契約 |
-|---|---|
-| `model_digests`、`model_volume` | 選用完整模型摘要。使用 volume 時，由 `model_volume` 取代三個模型根目錄，並必須提供 `model_digests`。k3s 站台不讀取這兩欄。 |
-| `session_project` | 同一 daemon 上的 session Redis 專案名，預設 `depositar-search-sessions`。見[第二套產品](../guide/operations.md#second-product-state)。 |
-| `native_public_entry` | 公眾入口設定檔的路徑。使用 native 公開入口時，產品與入口命令指向同一份設定。 |
-| `trace_directory` | 舊站台的私有搜尋紀錄目錄。仍可保留在設定檔，但 k3s 不讀取。站台的設定見[搜尋測試紀錄](SEARCH_TRACES.md#配置私有輸出)。 |
-| `ai_concurrency` | API 與 Ollama 併發。預設全部為 1。欄位、範圍與切換方式見[AI 搜尋併發](../guide/operations.md#ai-concurrency)。 |
-四個 GPU UUID 必須互不重疊；容器內的 GPU 編號不能替代 UUID。
-設定不會替操作者取得 GPU 獨占權，啟動前仍須確認其他工作的 ownership。
-
-設定檔上限為 16 KiB，須為操作帳號擁有、權限 `0600`、link count 為 1 的 regular file；
-拒絕 symlink、FIFO 與讀取期間的檔案替換。載入設定不建立目錄、不產生 key、不改寫 env。
-
-所有 root 使用不含 `..` 的絕對路徑，彼此不能相等或互相包含，也不能與 repository
-重疊、指向 `/`、home 根目錄或 symlink。既有 `state_root` 須由操作帳號擁有且為
-`0700`；若尚未存在，只允許最後一層缺少，其父目錄也須由操作帳號擁有且為 `0700`。
-載入設定只檢查模型目錄的路徑，不讀取其內容。模型檔案的核對方式見
-[模型取得](../MODEL_STORAGE_AND_RECOVERY.md#obtain-models)。
-
-### Local state
-
-`state_root` holds metadata and receipts. The k3s site doesn't use it. Keep the
-same `state_root` for later commands. Don't move the directory or edit a
-receipt to take over old data.
+舊版本把 `state_root` 寫在產品設定檔中。現在把同一個路徑交給 `--state-root`，
+就能繼續使用該目錄，設定檔可以刪除。
 
 ## 現在可用的入口
 
-將 `product_config` 設為私有設定檔路徑。`sync` 以 `--config` 指定它。
 請使用 [k3s 操作指南](../guide/operations.md#k3s-offline-prep)核對部署狀態。
 
 ### metadata 與候選索引
@@ -68,9 +37,7 @@ receipt to take over old data.
 從固定公開來源匿名下載，依 CKAN ID 遞增且排除上一頁最後一筆，直到取得
 `count=0` 的空頁。空頁回報仍有剩餘資料時，該次下載以 `source_page_missing` 失敗。
 兩次獨立掃描都找到的資料須完全一致。最多 10 筆只出現在一輪的資料可逐筆查證，
-每秒最多兩個請求。
-`--force` 略過設定的 TTL，
-不略過下載、資料或 digest 檢查。每日自動更新見[每日更新 catalog](#每日更新-catalog)。
+每秒最多兩個請求。每日自動更新見[每日更新 catalog](#每日更新-catalog)。
 
 明確選取的 CSV 欄名／PDF 有界節錄，可用 `--profile-set` 或重複的 `--profile-file`
 封入同一份候選 catalog。
@@ -88,7 +55,7 @@ receipt to take over old data.
 將 `baseline_bundle` 指向已核對的封存 bundle。
 
 ```sh
-python3 scripts/depositarai.py --config "$product_config" sync \
+python3 scripts/depositarai.py sync --state-root "$state_root" \
   --baseline-bundle "$baseline_bundle" \
   --baseline-manifest-sha256 EXPECTED_BASELINE_MANIFEST_SHA256
 ```
@@ -98,8 +65,8 @@ python3 scripts/depositarai.py --config "$product_config" sync \
 為準；改名或網址改變仍是同一筆資料的修改。
 
 基準會在下載、TTL cache 或離線建置之前校驗。Builder 來源改變時，既有 staged
-基準可能不再符合當前 reader；`--force` 只跳過 TTL，`--snapshot` 只選擇輸入，
-兩者都不會跳過基準校驗。CLI 沒有略過自動基準或遷移舊基準的選項，須保留原 state
+基準可能不再符合當前 reader；`--snapshot` 只選擇輸入，不會跳過基準校驗。
+CLI 沒有略過自動基準或遷移舊基準的選項，須保留原 state
 並安排明確的部署交接；詳見 [metadata 配方變更](CATALOG_CACHE.md#when-metadata-generation-sources-change)。
 
 | `diff.status` | 判讀 |
@@ -342,7 +309,7 @@ CLI 成功結果以 JSON 寫入 stdout；被捕捉的操作錯誤以安全摘要
 錯誤摘要可附固定的 `error_code` 與受允許的診斷欄位。秘密、catalog 文字
 和上游例外訊息都留在輸出之外，其他錯誤使用 `product_operation_failed`。
 舊 Compose gateway 與 release 的故障碼見[原始版本的退出碼說明](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/development/PRODUCT_LIFECYCLE.md#退出碼與故障處理)。
-參數／缺少設定等 argparse 錯誤使用一般 CLI 用法訊息，不是操作結果 JSON。
+參數錯誤或缺少必填選項時，argparse 使用一般 CLI 用法訊息，不是操作結果 JSON。
 
 | 退出碼／狀態 | 下一步 |
 |---|---|
@@ -350,7 +317,7 @@ CLI 成功結果以 JSON 寫入 stdout；被捕捉的操作錯誤以安全摘要
 | `2` 且 `status=checkpoint` | 向量預算正常停止；確認同一來源／資料與乾淨 checkpoint，再續跑 |
 | `2` 且只有 CLI 用法訊息 | 修正參數；不可當成向量 checkpoint |
 | `1`、`blocked` | 修正列出的條件，再執行檢查 |
-| `1`、`failed` | 停止後續操作，保留 stderr 與 `state_root`，先查明原因 |
+| `1`、`failed` | 停止後續操作，保留 stderr 與狀態目錄，先查明原因 |
 | `1`、`anomaly` | k3s visibility 的 `check-visibility` 發現過多缺漏，未改撤下清單；先確認來源狀態 |
 
 ### 故障診斷與人工停用

@@ -36,7 +36,6 @@ from depositarai.operations.deployment.public_entry.antibot import (
 from depositarai.operations.shared.paths import repository_root
 from depositarai.planning import index_filters
 from depositarai.secrets import read_secret
-from depositarai.transport.concurrency import AIConcurrency
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 from depositarai.website_backend import site_notice
 from depositarai.website_backend.origin import validate_origin
@@ -2302,7 +2301,7 @@ class CutoverChartTests(unittest.TestCase):
                 "cutover.gpuEnabled=true,cutover.refreshSlot=seed",
                 *(
                     arg
-                    for key, value in capacity.plan().items()
+                    for key, value in capacity.items()
                     for arg in ("--set", f"aiConcurrency.{key}={value}")
                 ),
             )
@@ -2313,15 +2312,19 @@ class CutoverChartTests(unittest.TestCase):
                 if obj is not None
             }
 
-        default = render(AIConcurrency())
+        default = render({})
         two_runners = {"OLLAMA_NUM_PARALLEL": "2"}
         for capacity, expected in (
             (
-                AIConcurrency(max_inflight_turns=2),
+                {"max_inflight_turns": 2},
                 {"conversation-api": {"SEARCH_API_TURN_SLOTS": "2"}},
             ),
             (
-                AIConcurrency(2, answer_slots=2, answer_ollama_parallel=2),
+                {
+                    "max_inflight_turns": 2,
+                    "answer_slots": 2,
+                    "answer_ollama_parallel": 2,
+                },
                 {
                     "conversation-api": {
                         "SEARCH_API_TURN_SLOTS": "2",
@@ -2331,7 +2334,13 @@ class CutoverChartTests(unittest.TestCase):
                 },
             ),
             (
-                AIConcurrency(4, 2, 2, 2, 2),
+                {
+                    "max_inflight_turns": 4,
+                    "scope_slots": 2,
+                    "answer_slots": 2,
+                    "scope_ollama_parallel": 2,
+                    "answer_ollama_parallel": 2,
+                },
                 {
                     "conversation-api": {
                         "SEARCH_API_TURN_SLOTS": "4",

@@ -93,7 +93,9 @@ def render_antibot_assets(config):
     proxy_sources = config.trusted_proxy_cidrs
     audit_peer = None
     if subnet := getattr(config, "edge_tls_subnet", None):
-        from depositarai.operations.config import native_gateway_network
+        from depositarai.operations.deployment.public_entry.profile import (
+            native_gateway_network,
+        )
 
         audit_peer = f"{native_gateway_network(subnet)[2]}/32"
         proxy_sources = (audit_peer,)

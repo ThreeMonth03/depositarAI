@@ -8,8 +8,8 @@ from pathlib import Path
 
 from depositarai import private_io
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.operations.config import ProductConfig
 from depositarai.operations.lifecycle_errors import ProductLifecycleError
+from depositarai.operations.metadata_sync import options
 from depositarai.operations.metadata_sync import sync as catalog_sync
 from depositarai.operations.shared.paths import repository_root
 from depositarai.operations.shared.source_identity import (
@@ -68,13 +68,13 @@ def _candidate(store):
 
 
 def sync_metadata(
-    config: ProductConfig,
+    state_root,
     *,
+    cache_ttl_seconds=0,
     snapshot=None,
     profile_files=(),
     profile_set=None,
     profile_baseline_bundle=None,
-    force=False,
     baseline=None,
     repo_root=ROOT,
     fetch=None,
@@ -85,6 +85,11 @@ def sync_metadata(
     deployment. Every invocation returns the real bundle/manifest and source
     commit.
     """
+    # A wrong option must not create the folder or use up a receipt.
+    options.check_ttl(cache_ttl_seconds)
+    options.check_profile_selection(
+        profile_files, profile_set, profile_baseline_bundle
+    )
     source_revision = revision(repo_root)
     publishing = False
     report = None
@@ -107,12 +112,12 @@ def sync_metadata(
         )
 
     with (
-        locked_state(config, create=True) as store,
+        locked_state(state_root, create=True) as store,
         operation(
             store, source_revision, record_failure=record_failure
         ) as outcome,
     ):
-        cache = config.state_root / "cache"
+        cache = store.root / "cache"
         os.close(private_io.open_directory(cache, create=True))
         comparison = "provided" if baseline is not None else "none"
         if baseline is None:
@@ -130,8 +135,7 @@ def sync_metadata(
             profile_files=profile_files,
             profile_set=profile_set,
             profile_baseline_bundle=profile_baseline_bundle,
-            ttl_seconds=config.cache_ttl_seconds,
-            force=force,
+            ttl_seconds=cache_ttl_seconds,
             fetch=fetch,
         )
         if revision(repo_root) != source_revision:

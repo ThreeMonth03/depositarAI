@@ -1,1 +1,1 @@
-"""Private product configuration, lifecycle and model readiness tests."""
+"""Operator command, sync state and readiness tests."""

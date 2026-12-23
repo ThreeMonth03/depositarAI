@@ -2,24 +2,18 @@
 
 import tempfile
 import unittest
-from dataclasses import replace
 from pathlib import Path
 
 from depositarai.operations import refresh_policy
 from depositarai.operations.metadata_sync import sync
-from depositarai.operations.state import locked_state
 from tests.metadata_sync.fixtures import keyset_page
 from tests.operations.test_lifecycle import dataset
-from tests.support.product_config import product
 
 
 class RefreshTests(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.config = replace(product(), state_root=root / "product")
-        with locked_state(self.config, create=True):
-            pass
-        self.cache = self.config.state_root / "cache"
+        self.cache = root / "cache"
         self.cache.mkdir(mode=0o700)
 
     def sync(self, rows, *, baseline=None):

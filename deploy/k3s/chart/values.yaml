@@ -13,7 +13,7 @@ countryCollector:
   namespace: ""
   release: ""
   entrySettings: ""
-# Match the AI concurrency contract in the product configuration.
+# How many searches and model calls run at the same time.
 aiConcurrency:
   max_inflight_turns: 1
   scope_slots: 1

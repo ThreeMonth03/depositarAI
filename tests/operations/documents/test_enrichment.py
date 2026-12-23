@@ -9,7 +9,6 @@ import shutil
 import tempfile
 import unittest
 from copy import deepcopy
-from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,13 +17,11 @@ from depositarai.catalog import metadata
 from depositarai.catalog.build import identity, normalize
 from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME, CatalogBundle
 from depositarai.catalog.errors import BundleError
-from depositarai.operations import state
 from depositarai.operations.catalog import chunks
 from depositarai.operations.documents import controller, enrichment, sets
 from depositarai.operations.metadata_sync import sync as metadata_sync
 from depositarai.operations.metadata_sync.storage import CatalogTarget
 from tests.metadata_sync.fixtures import keyset_page
-from tests.support.product_config import product
 
 DATASET = "00000000-0000-4000-8000-000000000001"
 RESOURCE = "11111111-1111-4111-8111-111111111111"
@@ -35,10 +32,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
-        self.config = replace(product(), state_root=self.root / "product")
-        with state.locked_state(self.config, create=True):
-            pass
-        self.cache = self.config.state_root / "cache"
+        self.cache = self.root / "cache"
         self.cache.mkdir(mode=0o700)
         self.profiles = self.root / "profiles"
         self.profiles.mkdir(mode=0o700)

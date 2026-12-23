@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import uuid
@@ -10,10 +9,9 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from depositarai import private_io
-from depositarai.operations.config import ProductConfig
 from depositarai.operations.shared import (
     namespace,
-    native_traces,
+    paths,
     persistent_usage,
 )
 from depositarai.serialization import strict_json
@@ -22,13 +20,23 @@ MAX_BYTES = 1024 * 1024
 MAX_OPERATIONS = 128
 CATALOG_RETIREMENT = "catalog-retirement.json"
 RETIRED_BINDING_MARKERS = ("binding-owner.json", "binding-reservation.json")
-CONFIGURATION_MISMATCH = "product_state_configuration_mismatch"
+# Older versions marked their folder with this file. They had more commands,
+# so such a folder can hold files that this version does not know.
+OLD_MARKER = "product.json"
+OWN_NAMES = frozenset(
+    {
+        "operations.lock",
+        "cache",
+        "candidate.json",
+        CATALOG_RETIREMENT,
+        *RETIRED_BINDING_MARKERS,
+    }
+)
 RECOVERY_REQUIRED = "product_operation_recovery_required"
 LEGACY_DUAL_HOST_STATE = "legacy_dual_host_state"
 OPERATION_BUSY = "product_operation_busy"
 ERROR_CODES = frozenset(
     {
-        CONFIGURATION_MISMATCH,
         RECOVERY_REQUIRED,
         LEGACY_DUAL_HOST_STATE,
         OPERATION_BUSY,
@@ -89,47 +97,6 @@ class StateStore:
         )
 
 
-def _marker(config):
-    identity = _identity(config)
-    if config.model_digests is not None:
-        identity["model_digests"] = config.model_digests.to_dict()
-    return _marker_record(
-        1 if config.model_digests is None else 2,
-        hashlib.sha256(private_io.canonical(identity)).hexdigest(),
-    )
-
-
-def _marker_record(version, digest):
-    return {
-        "schema_version": version,
-        "kind": "depositar-ai-product",
-        "configuration_sha256": digest,
-    }
-
-
-def _identity(config):
-    identity = config.to_dict()
-    # Freshness and release-specific website policies can change independently
-    # of GPU and storage ownership.
-    identity.pop("cache_ttl_seconds")
-    identity.pop("native_public_entry", None)
-    identity.pop(native_traces.FIELD, None)
-    if config.model_digests is not None:
-        for role in config.model_roots():
-            del identity[f"{role}_model_root"]
-        identity.pop("model_volume", None)
-        del identity["model_digests"]
-    return identity
-
-
-def _matches_marker(actual, expected):
-    return (
-        type(actual) is dict
-        and type(actual.get("schema_version")) is int
-        and actual == expected
-    )
-
-
 def sync_failure_name(operation_id):
     return f"sync-failure-{operation_id}.json"
 
@@ -152,22 +119,6 @@ def operation_receipts(store):
             raise ValueError("product_operation_receipt_invalid")
         values.append(value)
     return values
-
-
-def _admit_marker(store, config, *, create):
-    """Verify or initialize the marker using the retained state directory."""
-    expected = _marker(config)
-    try:
-        marker = store.read("product.json")
-    except FileNotFoundError:
-        if not create or set(os.listdir(store.fd)) != {"operations.lock"}:
-            raise ValueError("product_state_unmarked_nonempty") from None
-        marker = None
-    else:
-        if not _matches_marker(marker, expected):
-            raise ProductStateError(CONFIGURATION_MISMATCH)
-    if marker is None:
-        store.write("product.json", expected)
 
 
 def unmanaged_state_names(store):
@@ -235,8 +186,27 @@ def _open_lock(root_fd, *, create):
     return fd
 
 
+def _refuse_foreign_files(root_fd):
+    names = set(os.listdir(root_fd))
+    if OLD_MARKER not in names and any(
+        name not in OWN_NAMES
+        and not persistent_usage.operation_receipt_entry(name)
+        for name in names
+    ):
+        raise ValueError("product_state_unmarked_nonempty")
+
+
 @contextmanager
-def _locked_store(root, *, create):
+def locked_state(root, *, create=False):
+    """Open a private folder outside the checkout for one operation."""
+    root = Path(root)
+    if root == Path.home() or paths.paths_overlap(
+        root, paths.repository_root()
+    ):
+        raise ValueError("product_path_not_dedicated")
+    if create and not root.exists():
+        # Only create the folder below another private folder.
+        os.close(private_io.open_directory(root.parent))
     root_fd = private_io.open_directory(root, create=create)
     try:
         with private_io.hold_lock(
@@ -247,17 +217,10 @@ def _locked_store(root, *, create):
             unsafe=ValueError("product_state_file_unsafe"),
             changed=ValueError("product_state_lock_changed"),
         ):
+            _refuse_foreign_files(root_fd)
             yield StateStore(root, root_fd)
     finally:
         os.close(root_fd)
-
-
-@contextmanager
-def locked_state(config: ProductConfig, *, create=False):
-    """Reject incompatible state and concurrent operations."""
-    with _locked_store(config.state_root, create=create) as store:
-        _admit_marker(store, config, create=create)
-        yield store
 
 
 @contextmanager

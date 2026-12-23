@@ -9,7 +9,6 @@ The CLI also syncs metadata offline and keeps receipts of each run.
 | Source | Responsibility |
 |---|---|
 | [cli.py](cli.py) | Argument parsing, command dispatch, safe diagnostics and exit codes |
-| [config.py](config.py) | Validate operator configuration |
 | [state.py](state.py), [lifecycle.py](lifecycle.py) | The `sync` command: private state, lock, receipts and metadata candidate |
 | [refresh_policy.py](refresh_policy.py) | Refresh change limits, diff review and busy receipts shared by both runtimes |
 | [metadata_sync/](metadata_sync/sync.py) | Public source acquisition, bounded sync and metadata cache |
@@ -23,7 +22,7 @@ The CLI also syncs metadata offline and keeps receipts of each run.
 | [shared/](shared/bounded_json.py) | Bounded HTTP/JSON, process-pipe capture, source identity and runtime probes |
 
 The CLI loads a command's domain when dispatching it. Help and argument parsing
-do not import product configuration or deployment controllers. CLI tests
+do not import deployment controllers. CLI tests
 import `depositarai.operations.cli` directly; the launcher only locates the
 repository and invokes `main`.
 
@@ -74,10 +73,10 @@ Metadata receipt IO belongs to storage; product-state schemas retain their
 own domain. Use these owners directly when updating callers,
 rather than adding aliases for retired paths or test patches.
 
-The package initializer contains documentation only. Import configuration from
-`depositarai.operations.config` and other domains explicitly, for example
+The package initializer contains documentation only. Import each domain
+explicitly, for example
 `from depositarai.operations.deployment.public_entry import profile`. Importing the
-package does not load host configuration or start services.
+package does not start services.
 Keep security checks at their actual trust boundaries rather than merging
 similar-looking catalog, gateway and public-entry validators.
 

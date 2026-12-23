@@ -2140,30 +2140,22 @@ k3s 站台不使用 Docker Compose。主機由管理者依[需要管理者的步
 準備，站台輸入依 [Helm 與隔離資源](#k3s-helm-inputs)提供。
 
 產品 CLI 是 `scripts/depositarai.py`。它提供站台公告、索引憑證與資源摘要等命令，
-也負責離線的 metadata 同步。`sync` 讀取一份私有產品設定，執行前先備妥下列條件：
+也負責離線的 metadata 同步。執行前先備妥下列條件：
 
 - CLI 需要 Python 3.13 和幾個套件，主機內建的 `python3` 通常是較舊的版本。請先依
   [開發指南](development.md#set-up-the-python-checkout)建立虛擬環境並啟用它。啟用後，
   範例中的 `python3` 就是這個環境的 Python，套件也已裝好。
 - 隔離演練要確認實際的執行檔與標準函式庫都來自獨立的環境。
-- 使用已提交且沒有未提交修改的 checkout；整個準備流程使用同一版本與設定。
+- 使用已提交且沒有未提交修改的 checkout；整個準備流程使用同一版本。
 
-從 `deploy/env/product.example.json` 複製設定到 Git 外，替換所有路徑與 GPU UUID，
-設定檔設為 0600。範本的路徑與 UUID 都要替換，不能直接當成可用設定。欄位、擁有者
-與路徑限制見[產品設定參考](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#配置與-gpu-分工)。
-後文的 `product_config` 指這份設定檔的路徑。
-
-<a id="second-product-state"></a>
-
-在第一次執行會寫入 state 的命令前，先確定 GPU UUID、`session_project` 等設定，
-例如先核對配置再執行 `sync`。改動已初始化 state 的設定可能收到
-`product_state_configuration_mismatch`。需要變更時，保留原設定及收據，改用新的私有
-`state_root`。已核對的 metadata 快照可用 `sync --snapshot` 離線匯入。
+`sync` 需要一個 Git 外的私有目錄，以 `--state-root` 指定。選項與目錄的限制見
+[`sync` 的選項與狀態目錄](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#sync-的選項與狀態目錄)。
+已核對的 metadata 快照可用 `sync --snapshot` 離線匯入。
 
 `sync` 不讀取模型。模型檔案的核對指令見
 [模型取得](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#obtain-models)。
-`state_root` 可使用 NFS 等網路檔案系統。
-建議將 state 放在本機持久儲存，避免網路延遲或中斷拖慢操作，以及遇到檔案鎖定
+這個目錄可使用 NFS 等網路檔案系統。
+建議放在本機持久儲存，避免網路延遲或中斷拖慢操作，以及遇到檔案鎖定
 或收據寫入失敗。
 
 <a id="state-storage-trust"></a>
@@ -2195,7 +2187,7 @@ df -h "$data_path"
 | Quota Redis: AOF, RDB and files left by a rewrite | 512 MiB to start and rewrite, 112 MiB for each file | Redis refuses to start if the old data and a rewrite don't fit. If it can't write the AOF, the quota check refuses new requests. |
 | Session Redis: AOF, RDB and rewrite files | 512 MiB (a guideline, nothing enforces it) | Check the automatic rewrite and the free disk space, and plan maintenance. |
 | Model cache | 64 GiB | The [preflight](#k3s-preflight) refuses a copy above 95% and warns above 80%. |
-| Receipts of `sync` in `state_root` | 16 MiB and 128 receipts | `sync` stops with `product_operation_failed` and the `error_type` `ValueError`. Other faults give the same output, so count the `op-*` files in `state_root`. |
+| Receipts of `sync` in its `--state-root` folder | 16 MiB and 128 receipts | `sync` stops with `product_operation_failed` and the `error_type` `ValueError`. Other faults give the same output, so count the `op-*` files in that folder. |
 | Private search traces | 100 MiB | New traces stop. Search still works. |
 
 入口 Redis 維持同步 AOF 和自動重寫。重寫至少等到 AOF 合計 64 MiB，
@@ -2300,8 +2292,6 @@ Retain PV/PVC 只供 web Pod 使用，紀錄檔是 `0600`。若節點名稱與
 以 UID 持有的 `0600` 模式唯讀掛載。更換 Secret 後需重新建立 web Pod。
 每個經驗證的來源網段每 24 小時可開啟一段紀錄。
 
-k3s 只讀取上述 Helm 的 `trace.directory`，不使用產品設定的 `trace_directory`。
-
 <a id="k3s-trace-retention"></a>
 
 #### k3s 搜尋紀錄保存檢查
@@ -2337,8 +2327,8 @@ The nightly refresh copies the vectors of datasets that didn't change. See
 for what it checks.
 
 Metadata builder 或資料配方變更時，需要新 catalog、重新匯入及建立向量。
-既有 state 的 metadata 基準若無法通過當前來源校驗，`--snapshot` 或 `--force`
-也不會繞過它；先保留原始快照、收據與服務，安排隔離資料準備及部署交接。
+既有 state 的 metadata 基準若無法通過當前來源校驗，`--snapshot` 也不會繞過它；
+先保留原始快照、收據與服務，安排隔離資料準備及部署交接。
 目前命令不會自動遷移這種基準，也不會更新或回退現役 catalog。
 
 已完成的資源摘要可在原計畫與抽取身分不變時沿用。
@@ -3474,10 +3464,6 @@ as it is, so keep that checkout until step 4.
    was made for the heartbeat. In Healthchecks, delete `depositar-host` if it
    still exists.
 
-The product settings no longer accept a `heartbeat` entry. If a file used by
-`sync` still has one, remove it. If `sync` then reports
-`product_state_configuration_mismatch`, give it a new, empty `state_root`.
-
 <a id="refresh-alert"></a>
 
 ### Nightly refresh alert
@@ -3545,8 +3531,8 @@ purpose.
 
 ## 失敗時先看什麼
 
-1. Stop making changes. Keep the error output, the Git revision, the private
-   configuration and the `state_root` folder.
+1. Stop making changes. Keep the error output, the Git revision and the
+   `--state-root` folder.
 2. Check that the site itself is fine:
 
    ```sh
@@ -3562,10 +3548,10 @@ purpose.
    [exit codes](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#退出碼與故障處理).
 
 If `sync` stops with `product_operation_recovery_required`, an earlier `sync`
-was interrupted. Its receipt is an `op-*.json` file in `state_root` with the
-status `started`. Don't edit or delete the receipt. Keep the folder, set
-`state_root` in a copy of the configuration to a new folder, and run `sync`
-again. The live site doesn't use this folder.
+was interrupted. Its receipt is an `op-*.json` file in the `--state-root` folder
+with the status `started`. Don't edit or delete the receipt. Keep the folder, and
+run `sync` again with a new `--state-root`. The live site doesn't use this
+folder.
 
 容器或主機重新啟動後，依[站台回復與交接](#k3s-recovery)操作。從核准的
 kubeconfig 確認節點 Ready，核對工作負載就緒、Redis 與索引 claims 仍綁定原卷。

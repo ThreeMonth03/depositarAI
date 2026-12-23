@@ -52,7 +52,7 @@ class FailureReportTests(unittest.TestCase):
             redirect_stdout(output),
             redirect_stderr(errors),
         ):
-            result = cli.main(["--config", "/unused/product.json", command])
+            result = cli.main([command, "--state-root", "/unused"])
         self.assertEqual(1, result)
         self.assertEqual("", output.getvalue())
         return json.loads(errors.getvalue())

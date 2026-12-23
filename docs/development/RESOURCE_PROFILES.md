@@ -52,7 +52,7 @@ UID／GID，以讀取其擁有的私有素材；不使用 `sudo` 執行。
 
 先完成[產品 CLI 的前置條件](../guide/operations.md#prepare-product-host)，再執行
 下列指令。以下路徑與 SHA256 換成自己的封存資料。`state-root` 使用 Git 外的專用私有目錄，
-其父目錄須先存在。所有子命令都不使用產品 `--config`。
+其父目錄須先存在。
 
 ```sh
 catalog_bundle="$private_dir/catalog/sha256-BUNDLE_ID"
@@ -218,7 +218,7 @@ origin 的 receipts、profiles 及素材不變；target 不複製原檔、取得
 ```sh
 profile_set="$private_dir/resource-batches/profile-set-PROFILE_SET_SHA256.json"
 
-python3 scripts/depositarai.py --config "$private_dir/product.json" sync \
+python3 scripts/depositarai.py sync --state-root "$private_dir/sync-state" \
   --snapshot "$private_dir/frozen-snapshot.jsonl.gz" \
   --profile-set "$profile_set"
 ```
@@ -234,7 +234,7 @@ profile-set 可匯入超過 20 份摘要，整份集合最多 30,000 項；匯�
 bundle，可明確提供原始 bundle：
 
 ```sh
-python3 scripts/depositarai.py --config "$private_dir/product.json" sync \
+python3 scripts/depositarai.py sync --state-root "$private_dir/sync-state" \
   --snapshot "$private_dir/frozen-snapshot.jsonl.gz" \
   --profile-set "$profile_set" \
   --profile-baseline-bundle "$private_dir/captured-metadata/sha256-BUNDLE_ID"

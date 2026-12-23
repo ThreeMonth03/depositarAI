@@ -17,9 +17,7 @@ assets and proxies website API calls. [`src/depositarai/website_backend/`](../sr
 the Django BFF. Its `web` workload manages the website API and search
 sessions.
 
-The [k3s chart](k3s/chart/) runs the site. The commands that sync metadata and
-build a catalog read their settings from a product.json file. Start from the
-[example](env/product.example.json).
+The [k3s chart](k3s/chart/) runs the site.
 
 | Component | Image recipe | Workload and configuration | Operator code |
 |---|---|---|---|

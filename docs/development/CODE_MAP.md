@@ -123,6 +123,7 @@ See the [AI overview API](../API.md#ai-overview).
 | Source | What to look for |
 | --- | --- |
 | [src/depositarai/operations/metadata_sync/source.py](../../src/depositarai/operations/metadata_sync/source.py) | Paged CKAN metadata fetch and reconciliation. |
+| [src/depositarai/operations/metadata_sync/options.py](../../src/depositarai/operations/metadata_sync/options.py) | Checks of the sync options, before anything is written. |
 | [src/depositarai/operations/metadata_sync/sync.py](../../src/depositarai/operations/metadata_sync/sync.py) | Snapshot staging, bundle construction, and change detection. |
 | [src/depositarai/catalog/build/builder.py](../../src/depositarai/catalog/build/builder.py) | Normalized catalog records, searchable documents, and the bundle manifest. |
 | [src/depositarai/operations/catalog/vectors.py](../../src/depositarai/operations/catalog/vectors.py) | Index build and acceptance checks for the completed, write-blocked index. |

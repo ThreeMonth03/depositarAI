@@ -33,8 +33,7 @@
 
 跨 domain 使用明確的 module import。`__init__.py` 保持輕量，不在 import 時讀
 key、操作 Docker、啟動模型或載入 HTTP app。所有 package initializer 只放文件；
-HTTP 介面直接匯入 `depositarai.transport.http`，配置直接匯入
-`depositarai.operations.config`，其餘直接匯入所屬子模組。
+HTTP 介面直接匯入 `depositarai.transport.http`，其餘直接匯入所屬子模組。
 
 ## 依賴方向
 
@@ -45,8 +44,7 @@ HTTP 介面直接匯入 `depositarai.transport.http`，配置直接匯入
 - Retrieval 對 OpenSearch 執行相同條件的文字與向量查詢，再使用 RRF
   合併候選。索引寫入、清冊校驗與文件向量工作留在 catalog 準備流程。
 - CLI／lifecycle → operations domain → shared primitives。
-- CLI 在選定命令後載入對應 domain；help／參數解析不載入產品配置或部署
-  控制器。測試直接匯入 `depositarai.operations.cli`。
+- CLI 在選定命令後載入對應 domain；help／參數解析不載入部署控制器。測試直接匯入 `depositarai.operations.cli`。
 - Planning、transport、serialization 與 key reader 不依賴 app factory、operator
   lifecycle。診斷 peer probe 不為了解析位址而載入 worker dispatcher。
 - Metadata sync → `depositarai.catalog.build` 的正規化、snapshot 與 builder owners；

@@ -10,7 +10,6 @@ from math import gcd
 from pathlib import Path
 from urllib.parse import SplitResult, urlsplit
 
-from depositarai.operations.config import native_gateway_network
 from depositarai.operations.deployment import edge_tls_assets, tls
 from depositarai.operations.shared.paths import repository_root
 from depositarai.private_files import (
@@ -79,13 +78,6 @@ RETIRED_FIELDS = frozenset(
         "quota_guest_pool",
         "quota_user_pool",
         "quota_pool_window_seconds",
-    }
-)
-OPERATOR_CODES = frozenset(
-    {
-        "public_entry_oidc_retired",
-        "public_entry_access_mode_retired",
-        "public_entry_staging_capacity",
     }
 )
 LIMIT_BOUNDS = {
@@ -173,12 +165,6 @@ class PublicEntryConfig:
             ),
             abuse_allowlist=self.abuse_allowlist or (),
             observability_access=bool(self.observability_access),
-        )
-
-    def input_paths(self, config_file):
-        """Return the private configuration, state and material paths."""
-        return (Path(os.path.normpath(config_file)),) + tuple(
-            path for path in vars(self).values() if isinstance(path, Path)
         )
 
     def to_dict(self):
@@ -486,6 +472,17 @@ def _parse_abuse_settings(value, parsed):
         networks.append(str(network))
     _require(len(set(networks)) == len(networks), "abuse_allowlist")
     parsed["abuse_allowlist"] = tuple(networks)
+
+
+def native_gateway_network(raw):
+    if type(raw) is not str:
+        raise ValueError("native_gateway_subnet_invalid")
+    network = ipaddress.IPv4Network(raw)
+    if network.prefixlen != 29 or not any(
+        network.subnet_of(private) for private in PRIVATE_IPV4
+    ):
+        raise ValueError("native_gateway_subnet_invalid")
+    return network
 
 
 def _native_config(value, parsed, repo_root):

@@ -40,7 +40,7 @@ from depositarai.catalog.build import policy
 from depositarai.catalog.build import snapshot as snapshots
 from depositarai.catalog.build import storage as build_storage
 from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME, CatalogBundle
-from depositarai.operations.metadata_sync import source, storage
+from depositarai.operations.metadata_sync import options, source, storage
 from depositarai.operations.shared import paths
 
 MAX_RUNS = 128
@@ -65,7 +65,6 @@ RETRYABLE_CODES = CONSISTENCY_RETRY_CODES | frozenset(
         "source_connection_failed",
     }
 )
-MAX_TTL_SECONDS = 7 * 86400
 ONLINE_CONSISTENCY = frozenset(
     {"two_matching_full_scans", "two_reconciled_full_scans"}
 )
@@ -1005,38 +1004,6 @@ def _build_with_profiles(
     return enriched, catalog, report
 
 
-def _validate_profile_selection(
-    profile_files,
-    profile_set,
-    profile_baseline_bundle,
-    carry_profiles,
-    require_unchanged_profiles,
-    baseline,
-):
-    if (
-        not isinstance(profile_files, (list, tuple))
-        or len(profile_files) > 20
-        or profile_set is not None
-        and not isinstance(profile_set, (str, Path))
-        or profile_files
-        and profile_set is not None
-        or profile_baseline_bundle is not None
-        and (
-            not isinstance(profile_baseline_bundle, (str, Path))
-            or profile_set is None
-        )
-        or type(carry_profiles) is not bool
-        or type(require_unchanged_profiles) is not bool
-        or require_unchanged_profiles
-        and not carry_profiles
-        or carry_profiles
-        and (baseline is None or profile_files or profile_set is not None)
-    ):
-        raise storage.SyncError(
-            "TTL, force or profile selection is outside its bounded policy"
-        )
-
-
 def _select_candidate(
     target,
     root_fd,
@@ -1174,14 +1141,10 @@ def sync(
 
     Pass a baseline as (sealed_bundle_path, manifest_sha256).
     """
-    if (
-        type(ttl_seconds) not in (int, float)
-        or not math.isfinite(ttl_seconds)
-        or not 0 <= ttl_seconds <= MAX_TTL_SECONDS
-        or type(force) is not bool
-    ):
-        raise storage.SyncError("TTL or force is outside its bounded policy")
-    _validate_profile_selection(
+    options.check_ttl(ttl_seconds)
+    if type(force) is not bool:
+        raise storage.SyncError("force is outside its bounded policy")
+    options.check_profile_selection(
         profile_files,
         profile_set,
         profile_baseline_bundle,

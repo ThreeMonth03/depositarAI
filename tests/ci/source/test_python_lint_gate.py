@@ -67,7 +67,6 @@ class PythonLintGateTests(unittest.TestCase):
         self.write("src/depositarai/api/worker.py", "")
         self.write("src/depositarai/scope.py", "")
         self.write("src/depositarai/operations/cli.py", "")
-        self.write("src/depositarai/operations/config.py", "")
         self.write("src/depositarai/operations/state.py", "")
         self.write("src/depositarai/operations/shared/runtime_probe.py", "")
         self.write("src/depositarai/operations/shared/bounded_process.py", "")

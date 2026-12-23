@@ -73,7 +73,6 @@ K3S_ENTRY_POINTS = (
             "src/depositarai/operations/deployment/k3s_notice.py",
             "src/depositarai/website_backend/site_notice.py",
         ),
-        ("depositarai.operations.config",),
     ),
     (
         "k3s refresh timer and rollback",
@@ -81,22 +80,18 @@ K3S_ENTRY_POINTS = (
             "src/depositarai/operations/deployment/k3s_refresh.py",
             "src/depositarai/operations/refresh_policy.py",
         ),
-        (),
     ),
     (
         "k3s visibility timer and withdrawal",
         ("src/depositarai/operations/deployment/k3s_visibility.py",),
-        (),
     ),
     (
         "k3s storage and GPU preflight",
         ("src/depositarai/operations/deployment/k3s_preflight.py",),
-        (),
     ),
     (
         "depositarai stage-catalog --existing-service",
         ("src/depositarai/operations/catalog/existing_service.py",),
-        (),
     ),
 )
 
@@ -110,13 +105,8 @@ COMPOSE_OPERATOR_MODULES = (
 
 # Static imports in mixed modules can describe a different command. Limit
 # exemptions to the known edges.
-# Config validation loads the legacy renderer only for a native-entry config.
 # The product launcher loads one parser for both deployment paths.
 K3S_DEFERRED_IMPORTS = {
-    (
-        "src/depositarai/operations/config.py",
-        "depositarai.operations.deployment.public_entry.profile",
-    ),
     (
         "scripts/depositarai.py",
         "depositarai.operations.cli",
@@ -484,10 +474,12 @@ class K3sEntryPointBoundaryTests(unittest.TestCase):
         )
 
     def test_retained_sources_exclude_compose_imports(self):
-        for command, sources, extra_forbidden in K3S_ENTRY_POINTS:
+        for command, sources in K3S_ENTRY_POINTS:
             with self.subTest(command=command):
-                forbidden = (*COMPOSE_OPERATOR_MODULES, *extra_forbidden)
-                self.assertEqual([], compose_import_chains(sources, forbidden))
+                self.assertEqual(
+                    [],
+                    compose_import_chains(sources, COMPOSE_OPERATOR_MODULES),
+                )
 
     def test_image_recipe_consumers_exclude_compose_imports(self):
         sources = (

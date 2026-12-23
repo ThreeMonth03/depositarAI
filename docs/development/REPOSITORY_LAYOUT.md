@@ -92,8 +92,7 @@ depositarAI/
 ## Import 與封裝
 
 使用現行模組的明確 import，搬移時同步更新呼叫端並刪除舊路徑，不新增轉接包或
-`sys.path` 猜測。Catalog 與 operations initializer 只放文件；配置直接匯入
-`depositarai.operations.config`。其他既有小型靜態介面也不載入 app、讀 key、
+`sys.path` 猜測。Catalog 與 operations initializer 只放文件。其他既有小型靜態介面也不載入 app、讀 key、
 啟動 Docker 或初始化模型。
 
 App、operator 與 tests 的封裝邊界見 [共用模組](MODULE_BOUNDARIES.md)。

@@ -289,7 +289,6 @@ class K3sNoticeTests(unittest.TestCase):
             ["notice", "--kubeconfig", fixture_config, "show"],
             ["notice", "--namespace", "fixture", "show"],
             [*self.target[:-1], "", "show"],
-            ["--config", "compose.json", *self.target, "show"],
         ):
             with self.subTest(options=options), redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as failure:
