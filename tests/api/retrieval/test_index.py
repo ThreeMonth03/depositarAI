@@ -58,17 +58,16 @@ class IndexBoundaryTests(unittest.TestCase):
             "label": ["catalog"],
             "virtual_host": ["catalog"],
             "resource_context": [],
+            "depositar_document_sha256": "c" * 64,
         }
         self.bundle = SimpleNamespace(
             documents=[self.doc],
             bundle_id="a" * 64,
             manifest_sha256="b" * 64,
-            expected_inventory_entries=[(self.doc["url"], "a" * 64, "c" * 64)],
             condition_metadata={IDS[0]: condition_document("2025", "2025")},
         )
         self.source = {
             **self.doc,
-            "depositar_document_sha256": "c" * 64,
             index_filters.FIELD: index_filters.metadata(
                 self.bundle.condition_metadata[IDS[0]], "a" * 64
             ),
@@ -718,6 +717,7 @@ class WithdrawnRecallTests(unittest.TestCase):
                     "label": [CATALOG_LABEL],
                     "virtual_host": [CATALOG_VIRTUAL_HOST],
                     "resource_context": [],
+                    "depositar_document_sha256": "c" * 64,
                 }
             )
             metadata[identifier] = condition_document("2025", "2025")
@@ -728,7 +728,6 @@ class WithdrawnRecallTests(unittest.TestCase):
             }
             source = {
                 **documents[-1],
-                "depositar_document_sha256": "c" * 64,
                 index_filters.FIELD: projected,
             }
             flat = {
@@ -744,9 +743,6 @@ class WithdrawnRecallTests(unittest.TestCase):
             documents=documents,
             bundle_id="a" * 64,
             manifest_sha256="b" * 64,
-            expected_inventory_entries=[
-                (row["url"], "a" * 64, "c" * 64) for row in documents
-            ],
             condition_metadata=metadata,
         )
         self.ids = [row["dataset_id"] for row in documents]

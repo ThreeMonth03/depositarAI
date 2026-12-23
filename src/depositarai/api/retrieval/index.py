@@ -404,9 +404,6 @@ def validate_hits(
     if type(hits) is not list or len(hits) > 20:
         raise ValueError("invalid index hits")
     by_id = {r["dataset_id"]: r for r in bundle.documents}
-    hashes = {
-        url: digest for url, _, digest in bundle.expected_inventory_entries
-    }
     seen, result = set(), []
     for hit in hits:
         source = hit["_source"]
@@ -423,7 +420,7 @@ def validate_hits(
             or identifier in excluded
             or source.get("url") != document["url"]
             or source.get("depositar_document_sha256")
-            != hashes[document["url"]]
+            != document["depositar_document_sha256"]
             or context != _json_wire_copy(document["resource_context"])
             or source.get(filters.FIELD) != expected
             or any(
