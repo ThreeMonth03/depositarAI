@@ -119,7 +119,7 @@ class CaptureTests(unittest.TestCase):
         self,
     ):
         for status, reason in (
-            ("clarification_required", "ambiguous_time"),
+            ("clarification_required", "catalog_reference"),
             ("clarification_required", "missing_topic"),
             ("rejected", "unsafe"),
             ("rejected", "off_topic"),
@@ -145,7 +145,7 @@ class CaptureTests(unittest.TestCase):
     def test_malformed_outcomes_and_topic_changes_use_shared_validator(self):
         invalid = (
             {"status": "clarification_required"},
-            {"status": "rejected", "reason": "ambiguous_time"},
+            {"status": "rejected", "reason": "missing_topic"},
             {"status": "ok", "reason": "unsafe"},
             {"status": "refused", "reason": "unsafe"},
             {"reason": "private-malformed-reason"},

@@ -1058,7 +1058,7 @@ class SharedSessionsTests(SharedSessionsFixture):
         self.assertEqual(state["formats"]["include"], ["CSV"])
 
         self.upstream_a.status = "clarification_required"
-        self.upstream_a.reason = "location_not_supported"
+        self.upstream_a.reason = "missing_topic"
         clarify = await self.turn(self.a, token, 2, "附近")
         self.assertEqual(clarify.status_code, 200, clarify.text)
         self.assertEqual(self.upstream_a.calls[-1]["state"], state)

@@ -231,7 +231,7 @@
       "id": "missing-topic-then-complete-query",
       "turns": [
         {
-          "query": "2024年CSV",
+          "query": "幫我找資料",
           "expected": {
             "time": null,
             "formats": null,
@@ -280,8 +280,8 @@
             "time": null,
             "formats": null,
             "retain_topic": true,
-            "status": "clarification_required",
-            "reason": "invalid_date"
+            "status": "ok",
+            "reason": "none"
           }
         },
         {
@@ -300,7 +300,7 @@
       ]
     },
     {
-      "id": "unsupported-location-preserves-state",
+      "id": "unsupported-distance-keeps-year",
       "turns": [
         {
           "query": "找2024年的氣候資料",
@@ -323,9 +323,9 @@
               "end": "2024"
             },
             "formats": null,
-            "retain_topic": true,
-            "status": "clarification_required",
-            "reason": "location_not_supported"
+            "retain_topic": false,
+            "status": "ok",
+            "reason": "none"
           }
         }
       ]
@@ -394,7 +394,7 @@
       ]
     },
     {
-      "id": "clarification-survives-rejection",
+      "id": "unapplied-recency-then-rejection",
       "turns": [
         {
           "query": "找氣候資料",
@@ -412,8 +412,8 @@
             "time": null,
             "formats": null,
             "retain_topic": true,
-            "status": "clarification_required",
-            "reason": "ambiguous_time"
+            "status": "ok",
+            "reason": "none"
           }
         },
         {

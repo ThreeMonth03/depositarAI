@@ -32,6 +32,20 @@ class VersionResource(StrictModel):
         return checked_resource_url(value, "invalid version resource URL")
 
 
+# Why a reply has no search, or a limited one.
+Reason = Literal[
+    "none",
+    "off_topic",
+    "unsafe",
+    "distress",
+    "missing_topic",
+    "file_contents_unavailable",
+    "plan_unavailable",
+    "catalog_metadata",
+    "catalog_reference",
+]
+
+
 class TurnResponse(StrictModel):
     _stage_trace: dict | None = PrivateAttr(default=None)
     _verdicts: dict[str, str] = PrivateAttr(default_factory=dict)
@@ -47,7 +61,7 @@ class TurnResponse(StrictModel):
         default=None, exclude_if=lambda value: value is None
     )
     search: RetrievalResponse | None = None
-    reason: str = "none"
+    reason: Reason = "none"
     # Nobody may store the words of this message: see TurnContext.private.
     private: bool = Field(default=False, exclude_if=lambda value: not value)
     notice_details: NoticeDetails | None = Field(
