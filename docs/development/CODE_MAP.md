@@ -43,7 +43,7 @@ See the [browser HTTP contract](../SEARCH_WEBSITE.md#browser-http-contract).
 | --- | --- |
 | [src/depositarai/api/conversation/app.py](../../src/depositarai/api/conversation/app.py) | The private turn and overview endpoints and their admission limits. |
 | [src/depositarai/api/conversation/engine.py](../../src/depositarai/api/conversation/engine.py) | `ConversationEngine` coordinates scope, direct edits, the planner's roles, and the reply. |
-| [src/depositarai/api/conversation/second_opinion.py](../../src/depositarai/api/conversation/second_opinion.py) | The question to the planner model before a message is refused. |
+| [src/depositarai/api/conversation/second_opinion.py](../../src/depositarai/api/conversation/second_opinion.py) | The question to the planner model about every typed message: is it a request for data, and does the writer need help? |
 | [src/depositarai/api/conversation/commit.py](../../src/depositarai/api/conversation/commit.py) | Committed search conditions and the retrieval request. |
 | [src/depositarai/api/conversation/changes.py](../../src/depositarai/api/conversation/changes.py) | Which conditions a message added, removed and kept. |
 | [src/depositarai/api/conversation/execute/search.py](../../src/depositarai/api/conversation/execute/search.py) | Execution of a committed search through retrieval. |
@@ -83,7 +83,7 @@ See [conversation planning](CONVERSATION_PLANNING.md).
 
 | Behavior | Test modules |
 | --- | --- |
-| When a refusal is overruled | [Second opinion](../../tests/api/conversation/test_second_opinion.py) |
+| When a refusal is overruled, and when the site shows where to get help | [Second opinion](../../tests/api/conversation/test_second_opinion.py) |
 | Planner cues, worker output and time budgets | [Cues](../../tests/api/conversation/test_conversation_cues.py), [planner](../../tests/api/conversation/test_conversation_planner.py) |
 | Condition validation and literal evidence | [Condition edits](../../tests/api/conversation/test_conversation_condition_edits.py), [file grounding](../../tests/api/conversation/test_conversation_file_grounding.py), [places](../../tests/api/conversation/test_conversation_places.py) |
 | Calendar parsing, follow-ups and committed coverage | [Calendar text](../../tests/api/conversation/test_conversation_calendar_text.py), [time](../../tests/api/conversation/test_conversation_time.py) |

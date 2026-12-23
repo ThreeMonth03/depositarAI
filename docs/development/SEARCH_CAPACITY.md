@@ -112,8 +112,8 @@ AI 輪次、scope 與 answer 模型槽的設定和調整順序見[AI 搜尋併�
 API 的 `timing_ms` 先以 `queue` 記錄入列到開始執行的等待時間，`total` 為取得名額後
 到產生回覆的時間。進入模型流程的回合依序通過 `scope`、`conversation_plan`，確認主題後才視需要
 執行 `conversation_translate`。這兩項與 AI 摘要共用 answer 槽，預設同時執行一項。
-`scope` 要婉拒時，會先用 answer 槽執行 `conversation_second_opinion`，最多等 10 秒。
-被婉拒的句子因此多一次簡短的模型呼叫，但仍少於一次搜尋。訪客額度、請求限速和
+每一句輸入的文字也用 answer 槽執行 `conversation_second_opinion`，與 `scope` 同時開始，
+通常約 0.4 秒，最多等 10 秒。它與 `scope` 使用不同的 GPU，所以大部分時間會重疊。訪客額度、請求限速和
 搜尋隊伍都在 `scope` 之前檢查，所以大量送出離題的句子，不會比一般搜尋占用更多資源。
 檢索用最終主題及已驗證的跨語言詞召回候選（`search_retrieve`）。同一批查詢文字的
 CPU embedding 可與 OpenSearch 關鍵詞檢索重疊。每個 API process 只為一個檢索使用額外

@@ -48,6 +48,8 @@ class TurnResponse(StrictModel):
     )
     search: RetrievalResponse | None = None
     reason: str = "none"
+    # Nobody may store the words of this message: see TurnContext.private.
+    private: bool = Field(default=False, exclude_if=lambda value: not value)
     notice_details: NoticeDetails | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -120,6 +122,7 @@ OVERVIEW_PUBLISHER_HEADER = "X-Depositar-Overview-Publishers"
 
 # Private response fields the website removes before replying to the browser.
 TRACE_ONLY = {
+    "private": True,
     "plan": True,
     "catalog_record_id": True,
     "search": {

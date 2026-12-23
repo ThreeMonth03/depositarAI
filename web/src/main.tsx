@@ -11,6 +11,8 @@ import {
 import { createRoot } from "react-dom/client";
 import TextareaAutosize from "react-textarea-autosize";
 
+import { inDistress } from "./api/turn";
+import { HelpLines, helpText } from "./help-lines";
 import { localize, useMessages } from "./locale";
 import { hasNoticeCode, renderNotice } from "./search/notices";
 import {
@@ -293,6 +295,8 @@ function SearchApp() {
       announcement = summary ? m.turnComplete(summary) : m.turnFound(label);
     } else if (latest.result?.status === "clarification_required") {
       announcement = m.turnConditionsUnapplied(latest.text);
+    } else if (inDistress(latest.result)) {
+      announcement = helpText(m);
     } else {
       announcement = m.turnNewReply;
     }
@@ -461,11 +465,15 @@ function SearchApp() {
                             {m.stoppedWaiting}
                           </p>
                         )}
-                        {source.result && (
-                          <TurnNotice
-                            result={source.result}
-                            hasEarlierResults={hasEarlierResults}
-                          />
+                        {inDistress(source.result) ? (
+                          <HelpLines />
+                        ) : (
+                          source.result && (
+                            <TurnNotice
+                              result={source.result}
+                              hasEarlierResults={hasEarlierResults}
+                            />
+                          )
                         )}
                         {(offTopic || override) && (
                           <div className="notice-actions">
@@ -488,7 +496,9 @@ function SearchApp() {
                                   void searchAnyway(previous.text, override)
                                 }
                               >
-                                {m.searchAnyway(shortQuery(previous.text))}
+                                {inDistress(source.result)
+                                  ? m.lookingForDatasets
+                                  : m.searchAnyway(shortQuery(previous.text))}
                               </button>
                             )}
                           </div>
@@ -563,7 +573,7 @@ function SearchApp() {
                               }
                             />
                           ) : (
-                            <AnswerFeedback />
+                            !inDistress(source.result) && <AnswerFeedback />
                           )}
                         </FeedbackProvider>
                       </div>

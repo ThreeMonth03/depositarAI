@@ -81,6 +81,8 @@ class Session:
     # Only the worker holding the turn uses this upstream admission outcome.
     upstream_busy: bool = False
     capture_enabled: bool = False
+    # The search in force repeats words that no record may keep.
+    trace_paused: bool = False
     consented_at: str | None = None
     test_session_id: str | None = None
     trace_epoch: int = 0
@@ -277,11 +279,21 @@ class Sessions:
             for group in removable_conditions(session.state)
         }
 
-    def search_anyway_token(self, session, query):
+    def search_anyway_token(self, session, query, *, judged):
         """Bind a first-turn refusal to its session, version and query."""
         return self._digest(
-            f"search-anyway:{session.client}:{session.version}:{query}"
+            f"search-anyway:{judged}:{session.client}:{session.version}:{query}"
         )
+
+    def was_judged(self, session, payload):
+        """Tell whether the refused message of a token was judged."""
+        for judged in (True, False):
+            token = self.search_anyway_token(
+                session, payload.query, judged=judged
+            )
+            if hmac.compare_digest(payload.search_anyway, token):
+                return judged
+        raise SessionError(422, "invalid_search_anyway")
 
     def network_key(self, network):
         """Return the API's opaque key for an entrance network, or None."""

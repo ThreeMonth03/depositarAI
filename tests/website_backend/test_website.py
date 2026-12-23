@@ -3,6 +3,7 @@ deadlines.
 """
 
 import asyncio
+import copy
 import json
 import os
 import ssl
@@ -1244,6 +1245,57 @@ class WebHTTPTests(unittest.TestCase):
             ),
         )
         self.assertNotIn("search_anyway", result)
+
+    def test_search_anyway_keeps_the_first_decision_about_storing(self):
+        for asks_for, decision in (
+            ("distress", "search"),
+            ("maybe", "out_of_scope"),
+            ("nothing", "out_of_scope"),
+        ):
+            with self.subTest(asks_for=asks_for):
+                self.setUp()
+                backend = self.use_conversation_engine()
+                backend.scope = {"decision": decision}
+                backend.opinion = {"asks_for": asks_for}
+                backend.plan = {**PLAN, "topic": "潮位觀測"}
+                first = self.turn(query="潮位觀測").json()
+                backend.scope = {"decision": "unsafe"}
+                backend.opinion = {"asks_for": "data"}
+                forced = self.turn(
+                    query="潮位觀測",
+                    version=first["version"],
+                    search_anyway=first["result"]["search_anyway"],
+                )
+                self.assertEqual("ok", forced.json()["result"]["status"])
+                # The API then stores the words only if this is true.
+                self.assertEqual(
+                    asks_for == "nothing",
+                    self.upstream.calls[-1].get("judged", False),
+                )
+
+    def test_a_search_goes_on_after_a_message_of_distress(self):
+        backend = self.use_conversation_engine()
+        backend.plan = {**PLAN, "topic": "潮位"}
+        self.assertEqual(1, self.turn(query="潮位").json()["version"])
+        session = self.store.get(self.token)
+        session.record_question = "這份檔案有多大？"
+        session.overview, session.overview_version = "summary", 1
+        before = copy.deepcopy(vars(session))
+        self.assertTrue(before["has_previous_results"])
+        backend.opinion = {"asks_for": "distress"}
+        self.headers["X-Search-Turn"] = "1:" + "c" * 32
+        reply = self.turn(query="測試訊息", version=1).json()
+        self.assertEqual("distress", reply["result"]["message"]["code"])
+        self.assertEqual(1, reply["version"])
+        after = vars(self.store.get(self.token))
+        moving = {"expires", "last_seen", "busy", "upstream_busy"}
+        self.assertEqual(
+            {k: v for k, v in before.items() if k not in moving},
+            {k: v for k, v in after.items() if k not in moving},
+        )
+        # The page can ask again for a reply that got lost.
+        lost = self.client.get("/api/session", headers=self.headers)
+        self.assertEqual("not_admitted", lost.headers["X-Search-Turn-Status"])
 
     def test_search_anyway_rejects_a_stale_refusal(self):
         backend = self.use_conversation_engine()

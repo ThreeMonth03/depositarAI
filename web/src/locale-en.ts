@@ -35,6 +35,7 @@ function noticePeriod(value: string) {
 
 const notices: NoticeCatalog = {
   off_topic: () => en.describePublicDataset,
+  distress: () => en.distressMessage,
   unsafe: () =>
     "I can’t process that request. Describe the public dataset you want to find.",
   missing_topic: () =>
@@ -563,6 +564,24 @@ const en: Messages = {
   stoppedWaiting: "Stopped waiting",
   describePublicDataset: "Tell us what public dataset you’re looking for.",
   enterTopic: "Enter a dataset topic",
+  distressMessage:
+    "It sounds like things are very hard right now. You don’t have to face this alone. People at these numbers are there to listen.",
+  helpLines: [
+    {
+      number: "1925",
+      label: "Ministry of Health and Welfare, day and night, free",
+    },
+    { number: "1995", label: "Lifeline, day and night in most places" },
+    {
+      number: "1980",
+      label: "Teacher Chang, daytime and most evenings",
+      hours: "opening hours",
+    },
+    { number: "119", label: "If you’re in danger right now" },
+  ],
+  lookingForDatasets: "I was looking for datasets",
+  helpElsewhere:
+    "These numbers work in Taiwan. If you’re somewhere else, please call your local emergency number.",
   restartKeepQuestion: "Start a new search and keep your question",
   retrySearch: "Try this search again",
   areaFilter: "Area",

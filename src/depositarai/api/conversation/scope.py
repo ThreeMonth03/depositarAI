@@ -23,7 +23,7 @@ class Verdict(StrictModel):
     decision: Decision
     # Catalog records that the message names by key.
     exact_ids: list[str] = Field(default_factory=list)
-    # The wording settles a refusal, so no other model is asked about it.
+    # The wording settles a refusal, so no other model can overrule it.
     final: bool = False
 
     @model_validator(mode="after")

@@ -4,7 +4,6 @@ import asyncio
 import json
 import re
 from contextlib import asynccontextmanager, nullcontext
-from hmac import compare_digest
 from typing import Annotated, ClassVar, Literal
 from urllib.parse import urlsplit
 
@@ -169,15 +168,12 @@ def _upstream_turn(payload, session, sessions, context):
         "top_k": payload.top_k,
     }
     if isinstance(payload, UserTurn):
-        if payload.search_anyway is not None and not compare_digest(
-            payload.search_anyway,
-            sessions.search_anyway_token(session, payload.query),
-        ):
-            raise SessionError(422, "invalid_search_anyway")
+        anyway = payload.search_anyway is not None
         return TurnRequest(
             query=payload.query,
             map_area=payload.map_area,
-            scope_override=payload.search_anyway is not None,
+            scope_override=anyway,
+            judged=anyway and sessions.was_judged(session, payload),
             previous_search=session.retrieval_text
             if session.has_previous_results
             else None,
@@ -565,7 +561,7 @@ def _record_turn(
     attempt,
     revision,
     payload,
-    catalog_record_id,
+    upstream_result,
     *,
     operator,
 ):
@@ -576,20 +572,22 @@ def _record_turn(
         isinstance(payload, UserTurn)
         and payload.version == 0
         and result["status"] == "rejected"
-        and result["reason"] == "off_topic"
+        and result["reason"] in {"off_topic", "distress"}
     ):
         result["search_anyway"] = sessions.search_anyway_token(
-            session, payload.query
+            session, payload.query, judged=not upstream_result.private
         )
     _turn_metadata(response, session, sessions, revision, operator=operator)
     response.data["interaction"] = interaction_proofs(session, result)
+    if session.version == payload.version:
+        return  # Nothing was committed.
     session.last_attempt = attempt[1] if attempt is not None else None
     session.last_turn = (
         CommittedTurn(
             revision=revision,
             result=result,
             context_used=response.data["context_used"],
-            catalog_record_id=catalog_record_id,
+            catalog_record_id=upstream_result.catalog_record_id,
         )
         if attempt is not None
         else None
@@ -653,7 +651,7 @@ async def _turn(
                     event.scope_override = getattr(
                         turn, "scope_override", False
                     )
-                response, catalog_record_id = await admitted_turn(
+                response, upstream_result = await admitted_turn(
                     turn,
                     session,
                     upstream,
@@ -671,7 +669,7 @@ async def _turn(
                     attempt,
                     revision,
                     payload,
-                    catalog_record_id,
+                    upstream_result,
                     operator=request.scope["state"].get("operator", False),
                 )
             return response

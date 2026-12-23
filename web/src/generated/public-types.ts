@@ -70,6 +70,7 @@ export type Message =
   Coded | Coded1 | Coded2 | Coded3 | Coded4 | Coded5 | TextNotice;
 export type Code1 =
   | "off_topic"
+  | "distress"
   | "unsafe"
   | "missing_topic"
   | "file_contents_unavailable"

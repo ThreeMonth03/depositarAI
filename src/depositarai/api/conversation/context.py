@@ -39,6 +39,9 @@ class TurnContext:
     kinds: Sequence[str] = KINDS
     # Who judged the message and how, for the event log.
     verdicts: dict[str, str] = field(default_factory=dict)
+    # The logs and the optional search records may keep the words of a message
+    # only after the planner model has judged that its writer needs no help.
+    private: bool = True
     # A failure after the commit still reports the plan.
     plan: CommittedPlan | None = None
     latest_first: bool = False
@@ -67,14 +70,17 @@ class TurnContext:
         self.timing["total"] = _elapsed_ms(self.started)
         before = self.request.state
         fields = {"state": before, "plan": self.plan, **fields}
-        if isinstance(self.request, TurnRequest):
-            # An edit in the condition row needs no words about it.
+        distress = fields.get("reason") == "distress"
+        if isinstance(self.request, TurnRequest) and not distress:
+            # An edit in the condition row needs no words about it, and a
+            # person in distress needs other ones.
             fields["changes"] = condition_changes(before, fields["state"])
         reply = TurnResponse(
             status=status,
             message=message,
             timing_ms=self.timing,
             revision=self.settings.revision,
+            private=self.private,
             **fields,
         )
         reply._verdicts = self.verdicts

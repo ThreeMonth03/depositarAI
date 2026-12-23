@@ -69,6 +69,8 @@ class TurnEvent:
     session_id: str | None
     question: str | None
     scope_override: bool = False
+    # Set by a reply; without one, nobody has judged the question.
+    private: bool = True
     turn_version: int | None = None
     http_status: int | None = 500
     status: str = "error"
@@ -87,6 +89,10 @@ class TurnEvent:
 
     def returned(self, result):
         self.status, self.reason = result.status, result.reason
+        self.private = result.private
+        if self.reason == "distress":
+            # Nor may it be linked to the other searches of that person.
+            self.session_id = None
         for name, verdict in getattr(result, "_verdicts", {}).items():
             setattr(self, name, verdict)
         if result.plan is not None:
@@ -112,7 +118,9 @@ class TurnEvent:
             if self.question is None
             else "text",
             "question_analysis": (
-                redact(self.question) if self.question is not None else None
+                None
+                if self.question is None or self.private
+                else redact(self.question)
             ),
             "scope_override": self.scope_override,
             "scope_verdict": self.scope_verdict,
@@ -125,7 +133,7 @@ class TurnEvent:
             "plan_reason": self.plan_reason,
             "applied_conditions": (
                 _analysis(conditions.model_dump(mode="json"))
-                if conditions is not None
+                if conditions is not None and not self.private
                 else None
             ),
             "dataset_ids": self.dataset_ids,
@@ -134,7 +142,7 @@ class TurnEvent:
             "duration_ms": self.duration_ms,
         }
         if keep_raw:
-            value["question_raw"] = self.question
+            value["question_raw"] = None if self.private else self.question
         return value
 
     def scope_outcome(self):

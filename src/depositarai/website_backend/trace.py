@@ -60,7 +60,7 @@ def utc_now():
 
 
 def _search_projection(result):
-    if result is None or result.search is None:
+    if result.search is None:
         return None
     value = result.search.model_dump(include=SEARCH_FIELDS)
     value["rerank_replay"] = result.search._rerank_replay
@@ -72,17 +72,7 @@ def _search_projection(result):
     return value
 
 
-def _output(session, result, reason):
-    if result is None:
-        return {
-            "version": session.version,
-            "status": "unavailable",
-            "reason": reason,
-            "message": "",
-            "state": session.state.model_dump(),
-            "notices": [],
-            "search": None,
-        }
+def _output(session, result):
     value = result.model_dump(
         include={"status", "reason", "message", "state", "notices"}
     )
@@ -266,7 +256,7 @@ class SearchTrace:
         return self.status(session)
 
     def begin(self, session, data):
-        if not session.capture_enabled:
+        if not session.capture_enabled or session.trace_paused:
             return None
         session.trace_attempt += 1
         return {
@@ -301,8 +291,13 @@ class SearchTrace:
             # A failed gap write must allow the search to finish.
             pass
 
-    def finish(self, session, snapshot, result, started, reason):
+    def finish(self, session, snapshot, result, started):
         if snapshot is None:
+            return
+        if result is None or result.private:
+            # The record goes on as if this message had not been sent. A turn
+            # without a reply was not judged either.
+            session.trace_attempt -= 1
             return
         if not session.capture_enabled or (
             snapshot["epoch"] != session.trace_epoch
@@ -310,7 +305,7 @@ class SearchTrace:
             return
         try:
             event = validate_event(
-                self._event(session, snapshot, result, started, reason)
+                self._event(session, snapshot, result, started)
             )
         except Exception:  # noqa: BLE001
             # Record projection failure without interrupting the search.
@@ -326,7 +321,7 @@ class SearchTrace:
             self.gap(session, "unavailable")
 
     def finish_overview(self, session, link, request, result):
-        if link is None or not session.capture_enabled:
+        if link is None or not session.capture_enabled or session.trace_paused:
             return
         turn, epoch, request_id = link
         if epoch != session.trace_epoch:
@@ -366,32 +361,33 @@ class SearchTrace:
                 pass
             session.capture_status = "unavailable"
 
-    def _event(self, session, snapshot, result, started, reason):
-        output = _output(session, result, reason)
+    def _event(self, session, snapshot, result, started):
+        output = _output(session, result)
         search = output["search"]
-        stages = result._stage_trace if result is not None else None
+        stages = result._stage_trace
         missing = _unavailable_stages(stages)
         timing = {"bff_total": max(0.0, (time.monotonic() - started) * 1000)}
-        if result is not None and "total" in result.timing_ms:
+        if "total" in result.timing_ms:
             timing["backend_total"] = result.timing_ms["total"]
         else:
             missing.append("backend_timing")
-        plan = result.plan if result is not None else None
+        plan = result.plan
         if plan is None:
             missing.append("executed_plan")
-        if result is None or result.search is None:
+        if result.search is None:
             missing.append("catalog_identity")
         elif result.search.rerank_scores is None:
             missing.append("reranker_scores")
         if search is None or search["rerank_replay"] is None:
             missing.append("reranker_replay")
         bff_revision = source_revision(self.settings.revision)
-        backend_revision = source_revision(result.revision) if result else None
+        backend_revision = source_revision(result.revision)
         if bff_revision is None:
             missing.append("bff_identity")
         if backend_revision is None:
             missing.append("backend_identity")
-        gaps = [] if output["status"] != "unavailable" else [reason]
+        unavailable = output["status"] == "unavailable"
+        gaps = ["result_unavailable"] if unavailable else []
         return {
             **snapshot,
             "upstream_request_id": search["request_id"] if search else None,

@@ -68,6 +68,7 @@ class PlaceChoice(Value):
 
 FixedCode = Literal[
     "off_topic",
+    "distress",
     "unsafe",
     "missing_topic",
     "file_contents_unavailable",

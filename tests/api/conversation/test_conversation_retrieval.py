@@ -1359,6 +1359,7 @@ class TimedRankingBackend(ConversationFixture):
         if operation != "rerank":
             self.clock += {
                 "scope": 1.4,
+                "conversation_second_opinion": 0,
                 "conversation_plan": 3.8,
                 "conversation_translate": 3.0,
                 "retrieve": 1.7,
@@ -1494,6 +1495,7 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
         fake_time = SimpleNamespace(monotonic=lambda: clock[0])
         delays = {
             "scope": 1.3,
+            "conversation_second_opinion": 0,
             "conversation_plan": 3.9,
             "conversation_translate": 2.9,
             "retrieve": 1.5,

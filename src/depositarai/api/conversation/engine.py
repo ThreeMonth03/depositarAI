@@ -290,6 +290,7 @@ class ConversationEngine:
 
     async def _edited(self, turn):
         """Commit one edit from the condition row."""
+        turn.private = False
         request = turn.request
         with observe_stage("Read"):
             record_planning("Read", ["condition_row"])
@@ -356,30 +357,55 @@ class ConversationEngine:
         return self._commit(turn, state, mentions, reply)
 
     async def _judge(self, turn, edits_only):
-        """Return the scope model's refusal and limit what may follow it."""
-        verdict = await scope.classify(turn.request, turn.call)
+        """Return the refusal of a message and limit what may follow it."""
+        if turn.request.scope_override:
+            # The judgment of the refused message goes on for "search anyway".
+            turn.private = not turn.request.judged
+            opinion = None
+            verdict = await scope.classify(turn.request, turn.call)
+        else:
+            opinion, verdict = await self._ask_both(turn)
+        if verdict is None:
+            turn.kinds = ()
+            return opinion
         turn.exact_ids = verdict.exact_ids
-        turn.verdicts["scope_verdict"] = verdict.decision
-        if verdict.decision == "search":
+        turn.verdicts["scope_verdict"] = refusal = verdict.decision
+        if refusal == "search":
             return None
         # A short follow-up such as 2016 年呢 can look out of scope.
-        if edits_only and verdict.decision == "out_of_scope":
-            return verdict.decision
-        opinion = "" if verdict.final else await self._second_opinion(turn)
-        turn.kinds = OVERRULED_KINDS if opinion == "data" else ()
+        if edits_only and refusal == "out_of_scope":
+            return refusal
+        turn.kinds = ()
+        if opinion is None:
+            opinion = await self._second_opinion(turn)
+        if opinion == "distress":
+            return opinion
+        if verdict.final:
+            return refusal
+        if opinion == "data":
+            turn.kinds = OVERRULED_KINDS
+        elif not opinion:
+            stage_status("Check", "failed")
         # The user can search anyway for what is only off topic.
-        return "unsafe" if opinion == "forbidden" else verdict.decision
+        return "unsafe" if opinion == "forbidden" else refusal
+
+    async def _ask_both(self, turn):
+        """Ask both models at once. Distress needs no verdict on the scope."""
+        scoped = asyncio.ensure_future(scope.classify(turn.request, turn.call))
+        # Read an unused failure, which asyncio would report.
+        scoped.add_done_callback(lambda t: t.cancelled() or t.exception())
+        try:
+            opinion = await self._second_opinion(turn)
+            return opinion, None if opinion == "distress" else await scoped
+        finally:
+            scoped.cancel()
 
     async def _second_opinion(self, turn) -> str:
-        """Ask the planner model about a message that is to be refused."""
+        """Ask the planner model about a message; no answer gives ""."""
         turn.verdicts["second_opinion"] = "failed"
         try:
-            with observe_stage("Check"):
-                opinion = await second_opinion.asks_for(
-                    turn.request, turn.call
-                )
+            opinion = await second_opinion.asks_for(turn.request, turn.call)
         except (BackendFailure, Busy, TimeoutError, ValueError) as error:
-            stage_status("Check", "failed")
             LOGGER.warning(
                 "conversation_second_opinion_failed request_id=%s kind=%s",
                 turn.request_id,
@@ -387,6 +413,9 @@ class ConversationEngine:
             )
             return ""
         turn.verdicts["second_opinion"] = opinion
+        # A second answer cannot allow what the first one did not.
+        kept = turn.request.scope_override and turn.private
+        turn.private = kept or opinion == "distress"
         return opinion
 
     async def _reply(
@@ -525,7 +554,7 @@ def _without_area(mention):
 
 
 def _rejected(turn, decision):
-    reason = "unsafe" if decision == "unsafe" else "off_topic"
+    reason = decision if decision in {"unsafe", "distress"} else "off_topic"
     record_planning("Check", {"action": Action.REJECT, "fields": []})
     return turn.response("rejected", MESSAGES[reason], reason=reason)
 
