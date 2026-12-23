@@ -2654,6 +2654,14 @@ class CutoverChartTests(unittest.TestCase):
             unchanged = deepcopy(base)
             self.assertEqual(options, release.pin_input_checksums(unchanged))
             self.assertEqual(original, unchanged)
+            switch = ("configmap", "test-entry-mode")
+            self.assertIn(switch, references)
+            versions[switch] = ""
+            with self.assertRaisesRegex(
+                k3s_release.ReleaseError, "missing mounted input identity"
+            ):
+                release.pin_input_checksums(deepcopy(base))
+            versions.clear()
             for reference in references:
                 with self.subTest(reference=reference):
                     changed = deepcopy(base)
@@ -2665,12 +2673,12 @@ class CutoverChartTests(unittest.TestCase):
                         for name in changed
                         if changed[name] != original[name]
                     }
-                    self.assertEqual(
-                        {"office-origin"}
-                        if reference[1] in {"office", "office-tls"}
-                        else {"public-edge"},
-                        changed_names,
-                    )
+                    consumer = {
+                        "office": {"office-origin"},
+                        "office-tls": {"office-origin"},
+                        "test-entry-mode": set(),
+                    }.get(reference[1], {"public-edge"})
+                    self.assertEqual(consumer, changed_names)
             secret_outputs = {
                 args[3:]
                 for args, _ in kube.call_args_list

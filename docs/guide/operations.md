@@ -1876,7 +1876,9 @@ configuration. The release [renders both ConfigMaps](#k3s-entry-settings) from
 its commit. The release command adds a checksum of the UIDs and resource
 versions of mounted ConfigMaps and Secrets to each Pod template before
 planning and Helm execution. A metadata-only update can also restart the
-Deployment that mounts the changed input.
+Deployment that mounts the changed input. The maintenance switch
+(`inputs.entryMode`) must exist, but its version doesn't count, because the
+entry reads it while it runs.
 Set `images.office-origin` to the approved listener digest.
 
 For the office-enabled release, create a versioned Secret named by
