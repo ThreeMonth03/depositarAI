@@ -75,7 +75,7 @@ load after dispatch. `--help` can run without loading product configuration
 or deployment controllers. Keep configuration, data preparation, and
 deployment policy in their respective operations domains.
 
-Run the metadata builder with `python3 -m depositarai.catalog.build` to create
+Run the metadata builder with `PYTHONPATH=src python3 -m depositarai.catalog.build` to create
 archived data from an existing snapshot. Separate modules own normalization,
 snapshot I/O, output publication, and source identity. Keep downloads, TTL
 caching, and diff reports in `src/depositarai/operations/metadata_sync/`, and the archive
@@ -386,7 +386,7 @@ Query-only behavior and editorial Python and Dockerfile edits can keep the
 current version.
 
 For an intentional recipe change, increment `RECIPE_VERSION` and run
-`python3 -B -m scripts.ci.source.catalog_recipe_output` to compute the new digest.
+`PYTHONPATH=src python3 -B -m scripts.ci.source.catalog_recipe_output` to compute the new digest.
 Review the output change before replacing `SAMPLE_SHA256`. Verify full-bundle
 parity or describe intended differences in the PR.
 

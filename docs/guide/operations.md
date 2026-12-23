@@ -444,6 +444,19 @@ Git repository clone，再切換到紀錄中的 revision。模型來源、資料
 
 如果須人工回到 Helm 歷史中的 `GOOD_REVISION`，依本節的維護和鎖定條件操作。
 
+<a id="k3s-older-checkout"></a>
+
+**在較舊的 checkout 執行指令。** 先把 `COMMIT` 設為那個版本，再依它自己的指南操作：
+
+```sh
+git show "$COMMIT:docs/guide/operations.md"
+```
+
+本頁的 `as_refresh` 和模組名稱只配合這個版本。
+[#1229](https://github.com/ThreeMonth03/depositarAI/pull/1229) 之前套件叫 `search`，
+所以那時的收尾指令是 `python3 -B -m search.operations.deployment.k3s_release --refresh-units`。
+`as_refresh` 使用的資料夾也可能不同，因此要從同一份指南取得它的定義。
+
 1. 以 `helm history`、`helm get values --revision` 及 `helm get manifest --revision`
    核對目標。確認模型、catalog、索引與 Redis claims 相容。把目標 values 中
    `images.conversation-api` 的 digest-pinned 映像和交接紀錄比對後設為
@@ -627,7 +640,7 @@ test -z "$(git status --porcelain)"
 git archive --output="$STAGING_SOURCE_DIR/.source.tar" "$rev"
 tar -xf "$STAGING_SOURCE_DIR/.source.tar" -C "$STAGING_SOURCE_DIR"
 archive=$(sha256sum "$STAGING_SOURCE_DIR/.source.tar" | cut -d' ' -f1)
-python3.13 -B - "$BOOTSTRAP_CACHE" "$rev" "$archive" "$BOOTSTRAP_EMBEDDING_MANIFEST" \
+PYTHONPATH=src python3.13 -B - "$BOOTSTRAP_CACHE" "$rev" "$archive" "$BOOTSTRAP_EMBEDDING_MANIFEST" \
   > "$BOOTSTRAP_RECORD/source.json" <<'PY'
 import json
 from pathlib import Path
@@ -856,7 +869,7 @@ to `API_KEY_FILE`, but only if nothing has that name yet.
   new_key=$(mktemp "$API_KEY_FILE.new.XXXXXX")
   trap 'rm -f -- "$new_key"' EXIT
   openssl rand -hex -out "$new_key" 32
-  python3 -B -c 'import pathlib, sys; from depositarai.secrets import read_secret
+  PYTHONPATH=src python3 -B -c 'import pathlib, sys; from depositarai.secrets import read_secret
 read_secret(pathlib.Path(sys.argv[1]))' "$new_key"
   ln -T -- "$new_key" "$API_KEY_FILE"
 )
@@ -880,7 +893,7 @@ peer=$(kubectl -n "$ns" get pod opensearch-search-0 -o json |
     select(.metadata.uid == $uid and .metadata.deletionTimestamp == null
            and .status.phase == "Running") | .status.podIP')
 mkdir -p -m 0700 "$QUERY_ROOT"
-flock -n "$QUERY_ROOT/provision.lock" python3 -B - "$peer" "$STAGE_RESULT" \
+PYTHONPATH=src flock -n "$QUERY_ROOT/provision.lock" python3 -B - "$peer" "$STAGE_RESULT" \
   "$SEALED_BUNDLE" "$SHADOW_CA_FILE" "$SHADOW_ADMIN_FILE" "$QUERY_ROOT" \
   "$KNOWN_ID" "$API_KEY_FILE" <<'PY' | tee "$QUERY_ROOT/access-proof.json"
 import json
@@ -1381,7 +1394,7 @@ seed 的 `revision`。確認連得上 user manager 後，才替換內容不同�
 收據記錄 revision 與下次觸發時間。載入的設定不符時，timer 維持停用；下次觸發
 不是接下來的 19:30 UTC 時，指令會再停用 timer。兩種情況都回報失敗，不輸出
 收據。修正原因後重跑同一指令。若 Helm 已回復，先驗證原紀錄與路由，再從現役
-版本的 checkout 執行同一指令，恢復原排程。
+版本的 checkout 執行同一指令，恢復原排程。該版本較舊時，[照它自己的指南](#k3s-older-checkout)執行。
 
 The command installs and checks the visibility service and its timer in the same
 way. If that timer is enabled, it stops during the change and starts again after
@@ -1425,7 +1438,7 @@ kubectl --namespace "$SITE_NAMESPACE" get deployment filtered-embedding --output
 
 如果 Helm 升級已成功但紀錄更新失敗，保持排程停用及 lease，核對現役
 路由與紀錄，再重跑同一發行交易。若在成功收尾後以 `helm rollback` 人工回退，
-先取得 refresh root 的目錄鎖並核對路由，再依發行前的紀錄還原 `.active.revision`，再執行現役 checkout 的收尾指令。
+先取得 refresh root 的目錄鎖並核對路由，再依發行前的紀錄還原 `.active.revision`，再執行現役 checkout 的收尾指令（[較舊的 checkout](#k3s-older-checkout)）。
 若該 checkout 尚無收尾指令，依其 unit 核對並安裝 service 和 timer。重新載入
 user manager，確認 `FragmentPath`、`DropInPaths`、`ExecStart`、`WorkingDirectory`、
 `TimeoutStartUSec` 及 calendar 與現役 checkout 相符，再啟用 timer 並核對下次觸發時間。
