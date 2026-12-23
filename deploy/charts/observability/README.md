@@ -104,11 +104,9 @@ is empty.
   Set it after source-log expiry and access controls pass the operations
   checklist.
 - For aggregate-only country collection, set `collectCountry=true` on this
-  release. Render the entry settings with `country_collector` set to
-  `<observability-release>-obs-country.<observability-namespace>.svc`, then
-  set `countryCollector.entrySettings` to the resulting ConfigMap,
-  `countryCollector.namespace` to the observability namespace, and
-  `countryCollector.release` to the observability release. The
+  release. In the product chart, set `countryCollector.namespace` to the
+  observability namespace and `countryCollector.release` to the observability
+  release. The next product release renders the entry settings for it. The
   namespace-scoped UDP channel carries only a sampled public address or a
   marker for a private source. Alloy resolves each observation in memory,
   increments the country counter and discards the input. The country panel

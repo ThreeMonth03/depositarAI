@@ -86,9 +86,9 @@ if [[ -z $pull_only && -n $refresh_root ]]; then
   slot_check=(--refresh-root "$refresh_root")
 fi
 
-echo 'Images that change (< installed, > new):'
-jq -S '.images // {} | del(.["office-origin"])' "$work/installed.json" |
-  diff - <(jq -S .images "$work/images.json" || true) || true
+python3 -B -m depositarai.operations.deployment.k3s_settings \
+  ${pull_only:+--pull-only} "$namespace" "$work" "$@"
+set -- "$@" -f "$work/settings.json"
 pull_images
 [[ -z $pull_only ]] || exit 0
 

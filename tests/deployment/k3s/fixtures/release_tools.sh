@@ -22,6 +22,11 @@ case $command in
       "${INSTALLED:?}" '"web": "web@sha256:old"' '"antibot": "old@sha256:pin"' \
       '"reranker": "reranker@sha256:same"' '"office-origin": "own@sha256:pin"'
     ;;
+  *k3s_settings\ *)
+    [[ $4 != --pull-only ]] || shift
+    echo '{}' >"$5/settings.json"
+    exit "${NO_POLICY:-0}"
+    ;;
   *--check-refresh-units*) exit "${REFRESH_RUNS:-0}" ;;
   *--active-refresh-slot*)
     echo '{"slot": "0123456789abcdef"}'

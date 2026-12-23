@@ -91,6 +91,7 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
         f"k3s_release --check-refresh-units {tmp_path}/refresh",
         f"git archive {INSTALLED} deploy/k3s/chart",
         f"--active-refresh-slot {tmp_path}/refresh",
+        "k3s_settings site ",
         "kubectl delete pod/image-pull --namespace site",
         "image-filesystem.py guard /images kubectl create",
         "kubectl create --namespace site",
@@ -105,17 +106,15 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
     assert len(commands) == len(order)
     for command, text in zip(commands, order, strict=True):
         assert text in command
-    # Helm uses the last file, and the last --set option.
+    # Helm uses the last file, and the last --set option. So the new names of
+    # the settings win over the installed ones.
+    assert commands[-2].endswith("/settings.json")
     assert f"--set-string sourceRevision={REVISION} -f " in commands[-2]
     assert "values.json -f private.yaml -f " in commands[-2]
     values = json.loads((tmp_path / "commands.log.values").read_text())
     assert values["images"] == {"office-origin": "own@sha256:pin"}
-    assert commands[-2].endswith(f"images.json --set-string {SLOT}")
-    assert [line for line in result.stdout.splitlines() if "web" in line] == [
-        '<   "web": "web@sha256:old"',
-        '>   "web": "web@sha256:new"',
-    ]
-    assert f"\n{REVISION} after {INSTALLED}\n/kubeconfig\n" in result.stdout
+    assert f"images.json --set-string {SLOT} -f " in commands[-2]
+    assert f"{REVISION} after {INSTALLED}\n/kubeconfig\n" in result.stdout
 
 
 @pytest.fixture
@@ -193,6 +192,7 @@ def test_the_pod_only_downloads_the_published_images(run, tmp_path):
     assert "kubectl wait" in commands[-2]
     assert "kubectl delete pod/image-pull" in commands[-1]
     assert not any("k3s_release" in line for line in commands)
+    assert any("k3s_settings --pull-only site " in line for line in commands)
     pod = json.loads((tmp_path / "commands.log.pod").read_text())
     assert [
         (item["name"], item["image"], item["command"])
@@ -207,7 +207,6 @@ def test_a_site_without_refresh_needs_no_slot(run):
     result, commands = run(root="", NO_VALUES="release: not found")
     assert result.returncode == 0, result.stderr
     assert not any("-refresh" in line for line in commands)
-    assert '>   "reranker": "reranker@sha256:same",' in result.stdout
 
 
 def test_a_host_with_a_refresh_timer_needs_the_refresh_root(run, tmp_path):
@@ -228,6 +227,7 @@ def test_a_host_with_a_refresh_timer_needs_the_refresh_root(run, tmp_path):
         ({"NOT_PUBLISHED": "1"}, "image_registry"),
         ({"REFRESH_RUNS": "1"}, "--check-refresh-units"),
         ({"PENDING": "1"}, "--active-refresh-slot"),
+        ({"NO_POLICY": "1"}, "k3s_settings site"),
         ({"FULL_AT": "1"}, "kubectl delete pod/image-pull"),
         ({"PULL_FAILS": "1"}, "kubectl delete pod/image-pull"),
         ({"EXPIRED": "1"}, "kubectl delete pod/image-pull"),
