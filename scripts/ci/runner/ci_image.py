@@ -320,6 +320,18 @@ def checkout_mount(
     return args
 
 
+def make_targets(args: list[str], temporary: Path) -> None:
+    """Create the targets of mounts inside /tmp, such as a checkout there.
+
+    Docker would create them as root, and then the caller can't delete them.
+    """
+    for arg in args:
+        target = Path(arg.partition(",dst=")[2].removesuffix(",readonly"))
+        if Path("/tmp") in target.parents:
+            folder = temporary / target.relative_to("/tmp")
+            folder.mkdir(parents=True, exist_ok=True)
+
+
 def environment_key(checkout: Path) -> str:
     """Key the lock environment by its source inputs and CI image recipe."""
     key = files_digest(checkout, ENVIRONMENT_INPUTS)
@@ -532,6 +544,8 @@ def run_command(
         modules.mkdir(exist_ok=True)
         locked = destination / "npm" / modules.parent.name / "node_modules"
         args += mount(locked, modules, readonly=True)
+    if temporary:
+        make_targets(args, temporary)
     group = profile or PYTHON_GROUPS.get(lane, "checkout")
     environment = {
         # Tools such as Prettier change their output for CI. GITHUB_ACTIONS
