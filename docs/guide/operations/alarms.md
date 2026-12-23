@@ -11,8 +11,8 @@ Two systems send alarms. Look for the name of yours:
 | Grafana | [Product certificate expires within 30 days](#product-certificate-expires-within-30-days), or 7 days | Not yet |
 | Grafana | [k3s image filesystem at 75 percent](#k3s-image-filesystem-at-75-percent), or 80 percent | Not yet |
 | Grafana | [Dataset visibility check stale](#dataset-visibility-check-stale) | No. But a dataset that was made private may still be found. |
-| Grafana | [Public entry abuse signal](#public-entry-abuse-signal) | Only the visitor who is blocked |
-| Grafana | [Sustained public entry admission rejections](#sustained-public-entry-admission-rejections) | Some visitors have to wait. |
+| Grafana | [Public entry abuse signal](#public-entry-abuse-signal) | Only a visitor who is blocked, if the entry blocked one |
+| Grafana | [Sustained public entry admission rejections](#sustained-public-entry-admission-rejections) | Some requests were refused. These visitors must try again. |
 
 If a Grafana message says `NoData` or `Error`, the measurement itself is missing.
 Then you don't know whether the site is well. Look at the site first, and then at
@@ -149,8 +149,10 @@ and the alarm stays, the monitoring can't read their state.
 
 ### Half or more of edge turn responses are 5xx
 
-For two minutes, at least half of all searches ended with an error of the server.
-With few visitors, two failed searches can be enough.
+For two minutes, at least half of the answers to searches had a status of 500 or more, an
+error of the server. With few visitors, two such answers can be enough. A search can also
+fail in another way, for example with a message inside a normal answer. This alarm doesn't
+see that.
 
 1. Search for something yourself. If it fails, note the `X-Request-ID` of the answer
    and [follow it](#follow-one-request).
@@ -162,9 +164,10 @@ With few visitors, two failed searches can be enough.
 ### Product certificate expires within 30 days
 
 This heading is also for the critical alarm at 7 days. The labels name the Secret
-or the address, and the certificate.
-[Renew it](certificates.md#renew-a-certificate) in the next two weeks. With 14 days or less
-left, neither a release nor the nightly refresh starts.
+or the address, and the certificate. After the first alarm,
+[renew it](certificates.md#renew-a-certificate) in the next two weeks, because with 14 days
+or less left, neither a release nor the nightly refresh starts. After the critical alarm,
+renew it today.
 
 ### k3s image filesystem at 75 percent
 
@@ -195,8 +198,8 @@ If you know a dataset that must not appear, [withdraw it by hand](nightly-refres
 
 ### Public entry abuse signal
 
-The entry saw a pattern that a person doesn't make. It has already dealt with it. The
-label `rule` says which one:
+The entry saw a pattern that a person usually doesn't make. Not every pattern leads to a
+block. The label `rule` says which one it was:
 
 | `rule` | What the visitor did | What the entry did |
 | --- | --- | --- |
@@ -219,9 +222,9 @@ count for them.
 
 ### Sustained public entry admission rejections
 
-For two minutes, the entry turned away at least 12 requests per minute, because they
-came too fast or because there were too many connections. A class that opens the
-site at the same time can do that, and then it ends by itself.
+For two minutes, the entry refused at least 12 requests per minute, because they came too
+fast or because there were too many connections. They don't wait in a line. A class that
+opens the site at the same time can do that, and then it ends by itself.
 
 The number is a sample, not the total. In Grafana, the dashboard **Defenses by
 layer** shows which limit was reached. If one source causes it and doesn't stop,
@@ -267,7 +270,7 @@ parts in this order. The last part that knows the request is where it ended.
 
 | Part | Deployment | Container |
 | --- | --- | --- |
-| Listener for the office VM | `public-edge` | `office-origin` |
+| Listener for the office VM | `office-origin` | `office-origin` |
 | Entry | `public-edge` | `public-edge` |
 | Browser check (Anubis) | `public-edge` | `antibot` |
 | Quotas (APISIX) | `public-edge` | `public-entry` |
@@ -281,7 +284,7 @@ k3s_request_lines() {
     --since-time "$from_utc" |
     jq -Rc --arg id "$request_id" 'fromjson? | select(.request_id == $id)'
 }
-k3s_request_lines public-edge office-origin
+k3s_request_lines office-origin office-origin
 ```
 
 The command reads one Pod and only its newest log file. If a Deployment has several

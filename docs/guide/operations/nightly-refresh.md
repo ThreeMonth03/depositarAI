@@ -34,7 +34,7 @@ journalctl --user -u depositarai-k3s-refresh.service --since "3 days ago"
 | `unchanged` | Nothing changed that matters for the search. | Nothing |
 | `deferred` | There wasn't enough time or room for the new slot. The old one stays. | Nothing after one night. After two, read `reason`: `prepare_deadline` and `promotion_window_missed` are about time, and `scheduler_capacity` is about CPU, memory or GPUs. |
 | `paused` | The refresh stopped so that you can look. The old slot stays. | See the next table. |
-| `failed` | Something broke. The old slot stays. | Read `stage` and `exception`. If the record has a `pending` slot, [finish the refresh](recovery.md#finish-an-interrupted-refresh). |
+| `failed` | Something broke, it started outside its time (`outside_start_window`), or another program held the lock. The old slot stays. | Read `stage` and `exception`. If the record has a `pending` slot, [finish the refresh](recovery.md#finish-an-interrupted-refresh). |
 | `skipped` | It has run today already, or somebody started it by hand at another time. | Nothing |
 
 It pauses if something looks wrong at the source:
@@ -57,9 +57,9 @@ A failed night never stops the site. The catalog is only a day older.
 
 The site must run already. Do these steps in this order:
 
-1. **The account.** Take an ordinary account of the host with lingering, so that its
-   timers run without a login. It must have the same UID as the search API in the
-   cluster (`identity.uid`).
+1. **The account.** This is the
+   [account of the site](install.md#prepare-the-host), whose UID is in `identity.uid`. Do
+   everything on this page as this account, if the step says nothing else.
 2. **Two folders.** One is the refresh root, for the record and the settings, with
    mode 0700. In it, `cache` is the folder of a volume of its own, because the search
    API reads the catalogs from there. Give `cache` a limit on the disk: a quota, or a
@@ -72,9 +72,11 @@ The site must run already. Do these steps in this order:
    - create and delete Deployments, ConfigMaps and Secrets
    - change the number of Pods of a Deployment, and the Service `conversation-api`
 
-   It must also see how much room the node has. For this, add
-   `--set-string "refresh.capacityReader=$REFRESH_USER"` to a release, with the name of
-   the user. Then check it. The answers must be `yes`, `yes` and `no`:
+   It must also see how much room the node has, and change the list of withdrawn datasets.
+   The chart gives it these rights. Write the name of the user into
+   `refresh.capacityReader` and `eligibility.writer` in the values of the site. If they
+   weren't there yet, release now, with an empty place for the refresh root. Then check it.
+   The answers must be `yes`, `yes` and `no`:
 
    ```bash
    kubectl --kubeconfig "$REFRESH_KUBECONFIG" auth can-i list nodes
@@ -89,16 +91,38 @@ The site must run already. Do these steps in this order:
    | `root` | The refresh root |
    | `cache_claim` | The claim whose volume is `cache` |
    | `kubeconfig`, `api_key`, `admin_password`, `ca` | Paths of files: the kubeconfig, the [API key](install.md#create-the-api-key), the administrator's password of the index, and its CA |
-   | `embedding` | The part `embedding` from the settings that built the index |
+   | `embedding` | The part `embedding` of `inputs.json`, which you saved when you [built the catalog](install.md#install-the-job) |
    | `seed` | The first catalog: `bundle_id`, `manifest`, `vectors_sha256` and `documents` from the result of [the build](install.md#build-the-catalog), `bundle_path` for its folder, and `revision` for the commit of the running API |
 
    All paths are absolute.
-5. **The image of the vectors.** [Write down which one made them](release.md#after-a-change-of-the-embedding-image).
-6. **The first release with a refresh.** Do
-   [a release](release.md), now with the refresh root. Its last step installs both
-   timers and prints when the refresh runs next. This must be 19:30 UTC.
-7. **The hourly check.** Set `eligibility.writer` to the user from step 3, and
-   [prepare the list](#prepare-the-list).
+5. **The image of the vectors.** Write the digest of the running image into
+   `compared-embedding-digest`. It must be the one that built the index. `KUBECONFIG` is
+   the file from step 3:
+
+   ```sh
+   kubectl --namespace "$SITE_NAMESPACE" get deployment filtered-embedding --output json |
+     jq -r '.spec.template.spec.containers[0].image | split("@")[1]' \
+     >"$REFRESH_ROOT/compared-embedding-digest"
+   ```
+
+6. **The check.** [Check the refresh without running it](#check-it-without-running-it).
+   **Stop if** it fails. A refresh would fail for the same reason.
+7. **The timer.** With your own account, do [Prepare](release.md#prepare) and
+   [step 1](release.md#1-see-what-would-change) of a release, for the commit that runs. This
+   makes the checkout for the service and changes nothing on the site. Then install the
+   units and turn on the timer. `REFRESH_CONFIG` is the settings file from step 4:
+
+   ```sh
+   as_refresh python3 -B -m depositarai.operations.deployment.k3s_release --refresh-units \
+     /var/lib/depositarai-release/tools/bin/python3 "$REFRESH_CONFIG"
+   ```
+
+   It prints when the refresh runs next. This must be 19:30 UTC.
+8. **The hourly check.** [Prepare the list](#prepare-the-list).
+
+**Don't release before the first night is over.** The first run writes the record that a
+release with a refresh needs. Without the record, the release refuses to start. From then on,
+every release names the refresh root.
 
 Look at the result after each of the first two nights.
 
@@ -141,6 +165,15 @@ The list is the key `withdrawn.json` in the ConfigMap `inputs.eligibility`. All 
 APIs read the same one. In a new ConfigMap, write what
 `depositarai.eligibility.encode(0, {})` returns. Never replace an existing list with an
 empty one, because withdrawn datasets would come back.
+
+The refresh account must be able to change this one ConfigMap, and no other. `list_name` is
+its name. The answers must be `yes` and `no`:
+
+```sh
+kubectl --kubeconfig "$REFRESH_KUBECONFIG" --namespace depositarai-shadow \
+  auth can-i patch "configmap/$list_name"
+kubectl --kubeconfig "$REFRESH_KUBECONFIG" --namespace depositarai-shadow auth can-i patch configmaps
+```
 
 Then start `depositarai-k3s-visibility.service` once as the refresh account. If it
 works, turn on its timer. For the alarm, turn on `scrapeEligibility` in the monitoring,
@@ -186,16 +219,14 @@ search text from the metadata. Then [build the catalog](install.md#build-the-cat
 again beside the running site, and
 [practise it first](recovery.md#practise-a-rebuild).
 
-## Clean the cache every three months
+## Look at the size of the cache
 
-`cache/runs` gets a new folder every night, and nothing deletes them. **At 128 folders,
-every refresh fails** with the stage `sync_source` and the exception `SyncError`. So
-count them once a month, and look at the size of `cache` too.
-
-Before it's too late, turn the timer off and wait until the service has ended. Then move
-the oldest folders of `cache/runs` to another disk. Two must stay, even if they are old:
-those that `cache/latest.json` names as `run_id` and `evidence_run_id`. Then turn the
-timer on again.
+Once a month, look at the size of `cache`. The refresh deletes the records of old runs
+itself, but not the catalogs in `cache/bundles` and `cache/snapshots`. If the disk gets full,
+turn the timer off and wait until the service has ended. Then move old catalogs to another
+disk. These must stay: the catalogs that the record names as `active` and `previous`, the
+one of the `seed` in the settings, and what `cache/latest.json` names. Then turn the timer
+on again.
 
 The volume of the index needs room for three catalogs: the first one, the one in use,
 and the new one.

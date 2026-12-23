@@ -76,6 +76,8 @@ folder of the running proxy:
 echo unknown >"$EDGE_TLS_VM_DIR/maintenance"
 ```
 
+Open the public address. You must see the page now.
+
 ### 3. Release
 
 ```sh
@@ -111,9 +113,9 @@ on, and prints when the refresh runs next:
 as_refresh python3 -B -m depositarai.operations.deployment.k3s_release --refresh-units
 ```
 
-If something doesn't fit, it stops and leaves the timer of the refresh off. Fix the cause
-and run it again. The first time on a host, add the paths of the Python and of the
-settings file of the refresh to the command, in this order.
+If something doesn't fit, it stops and leaves the timer of the refresh off, and sometimes
+the hourly one too. Fix the cause and run it again. Then both start. For the first time on
+a host, see [Turn it on for the first time](nightly-refresh.md#turn-it-on-for-the-first-time).
 
 If visitors can [share searches](visitor-data.md#let-visitors-share-a-search), the timer
 that deletes these belongs to another account. Give it the new version yourself:
@@ -187,27 +189,46 @@ git show "$COMMIT:docs/guide/operations.md"
 
 ### Go back by hand
 
-This is only for when the release command itself doesn't work. Show the page, turn the
-timer off and take the lease, if you haven't yet. Helm keeps the last ten revisions, and
-each release and each way back counts as one.
+This is only for when the release command itself doesn't work. Helm keeps the last ten
+revisions, and each release and each way back counts as one.
 
-1. **Choose the revision.** `helm history` lists them, and `helm get values --revision`
-   and `helm get manifest --revision` show what is in them. Set `GOOD_REVISION` to its
-   number and `GOOD_API_IMAGE` to its `images.conversation-api`. It must fit the models,
-   the index and the volumes of today.
-2. **Compare the slot.** This prints the slot that the searches use:
+1. **Prepare.** Do [all steps before a repair](recovery.md#before-you-repair-something):
+   the page is on, no search runs any more, the timer is off, and you have the lease and
+   the lock on the refresh root. Keep the lock until step 6.
+2. **Choose the revision.** `helm history` lists them. Set `GOOD_REVISION` to its number,
+   and look at what is in it and at what runs now:
 
    ```sh
+   helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --revision "$GOOD_REVISION"
+   helm get manifest "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --revision "$GOOD_REVISION"
+   kubectl --namespace "$SITE_NAMESPACE" get service conversation-api -o yaml
    as_refresh python3 -B -m depositarai.operations.deployment.k3s_preflight --active-refresh-slot "$REFRESH_ROOT"
    ```
 
-   The Service `conversation-api` in that revision must name the same slot, and so must
-   the running one. If not, don't go on. Release the older commit, or
+   Set `GOOD_API_IMAGE` to `images.conversation-api` in the values, `GOOD_COMMIT` to
+   `sourceRevision`, and `ACTIVE_SLOT` to the slot that the last command prints.
+
+   **Stop if** one of these is true:
+
+   - The Service `conversation-api` has another selector in that revision than now.
+     Compare all its lines, not only the slot.
+   - Its `depositarai-catalog-slot` isn't `ACTIVE_SLOT`, or the last command prints no
+     slot.
+   - The API container in that revision has another image than `GOOD_API_IMAGE`.
+   - The models, the index or the volumes of Redis don't fit that revision any more.
+
+   Then release the older commit, or
    [repair the refresh](recovery.md#finish-an-interrupted-refresh) first.
 3. **Put the search API back,** if the slot isn't `seed`. Helm doesn't know this
-   Deployment, because the refresh made it. Set `ACTIVE_SLOT` to the slot, and look for
-   the revision with `GOOD_API_IMAGE`. If there is more than one, take the one whose
-   commit is `sourceRevision` in the values of that Helm revision:
+   Deployment, because the refresh made it. Write down the two UIDs, and look for the
+   revision with `GOOD_API_IMAGE`. If there is more than one, take the one whose commit is
+   `GOOD_COMMIT`:
+
+   ```sh
+   kubectl --namespace "$SITE_NAMESPACE" get service/conversation-api \
+     "deployment/conversation-api-${ACTIVE_SLOT:?}" \
+     -o custom-columns=NAME:.metadata.name,UID:.metadata.uid
+   ```
 
    ```sh
    kubectl --namespace "$SITE_NAMESPACE" get replicasets \
@@ -217,8 +238,8 @@ each release and each way back counts as one.
        | {$revision, image, commit: ((.env[] | select(.name == "SOURCE_REVISION").value) // null)}'
    ```
 
-   If none fits, for example because the refresh made a new slot since then, don't go on.
-   Otherwise:
+   **Stop if** none fits, for example because the refresh made a new slot since then, or
+   if the Pods of this Deployment don't have all labels of the selector. Otherwise:
 
    ```sh
    kubectl --namespace "$SITE_NAMESPACE" rollout undo \
@@ -231,13 +252,35 @@ each release and each way back counts as one.
    helm rollback "$HELM_RELEASE" "$GOOD_REVISION" --namespace "$SITE_NAMESPACE" --wait --timeout 10m
    ```
 
-5. **Check.** Wait with `kubectl rollout status` for `conversation-api-$ACTIVE_SLOT`, or
-   for `conversation-api` if the slot is `seed`. It must run `GOOD_API_IMAGE`. Then look
-   at [what is running](recovery.md#see-what-is-running), take the page off, search, and
-   [read both checks](alarms.md#read-both-checks).
-6. **Correct the record of the refresh.** It still names the newer commit. Hold the lock
-   on the refresh root, and write the older commit into `.active.revision`. Then do step 6
-   of the release from a checkout of that commit.
+   The newest line of `helm history` must say `deployed`, and `helm get values` must show
+   `GOOD_COMMIT` as `sourceRevision`. If you had restarted a part with
+   `kubectl rollout restart`, check that its Pods still have the note `restartedAt`.
+5. **Check the search API.** Wait with `kubectl rollout status` for
+   `conversation-api-$ACTIVE_SLOT`, or for `conversation-api` if the slot is `seed`. It
+   must run `GOOD_API_IMAGE`, and `readyReplicas` must be as large as `spec.replicas`. The
+   two UIDs must be the same as before.
+6. **Correct the record of the refresh.** It still names the newer commit. This keeps a
+   copy and writes the older one:
+
+   ```sh
+   as_refresh bash -euc '
+     umask 077
+     cp -p -- "$1/refresh.json" "$1/refresh.before"
+     jq --arg commit "$2" ".active.revision = \$commit" "$1/refresh.before" >"$1/refresh.new"
+     mv -- "$1/refresh.new" "$1/refresh.json"' _ "$REFRESH_ROOT" "$GOOD_COMMIT"
+   ```
+
+   Then let go of the lock.
+7. **Check the route** with
+   [the check of the refresh](nightly-refresh.md#check-it-without-running-it). It passes
+   only if the Service leads to exactly one ready API, with this commit and the right
+   catalog.
+8. Take the page off, search, and [read both checks](alarms.md#read-both-checks).
+9. Do [step 6 of the release](#6-finish) with `COMMIT` set to that commit. If its checkout
+   is gone, [step 1](#1-see-what-would-change) makes it again. This turns the timer on. Give
+   back the lease.
+
+**If one of the checks fails, show the page again, and leave the timer off.**
 
 Don't delete the volumes of Redis on the way back. Redis 8.2 and 8.4 read the same files.
 Redis 8.6 writes a new format. If an older one then stops with
@@ -249,7 +292,7 @@ If one of these checks fails, the site stays as it is:
 
 | The output names | What it means | What to do |
 | --- | --- | --- |
-| the timer, the service or the lock of the refresh | The refresh is on or still runs. | Turn the timer off, wait until the service has ended, and start again. |
+| the timer, the service or the lock of the refresh | The refresh is on or still runs. Or the hourly check for withdrawn datasets has the lock. It starts at five past and can take 21 minutes. | Turn the timer off, wait until the services have ended, and start again. |
 | `k3s_release_refresh_slot_mismatch` | The record of the refresh, the chart and the Service `conversation-api` name different slots, or a refresh was cut off. | If the record has a `pending` slot, [finish the refresh](recovery.md#finish-an-interrupted-refresh). Otherwise find out which of them is wrong. |
 | `"capacity_preflight": "refused"` | There is no room on the node. For a short time, an old and a new Pod run side by side. | Read `reasons`. For `cpu` and `memory`, compare `required_cpu_m` and `required_memory_mi` with what is free. For `pending_pods`, find out why a Pod of the site doesn't start. With `gpu_surge` or `gpu_capacity`, the release needs a GPU that another Pod uses. |
 | `k3s_certificate_preflight_blocked` | A certificate ends within 14 days, or can't be read. Within 30 days, there is only a warning. | [Renew it](certificates.md). The output names the Secret, the key and the date. |
@@ -321,7 +364,7 @@ The command only checks that the file names both digests. Whether the vectors ar
 you must see yourself. If they differ, go back to the image from before. This needs no
 comparison, unless you have accepted the new one already.
 
-On a new site, write down the running image yourself:
+On a new site, write down the running image yourself, as the refresh account:
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" get deployment filtered-embedding --output json |
@@ -331,10 +374,15 @@ kubectl --namespace "$SITE_NAMESPACE" get deployment filtered-embedding --output
 
 ## Restart one part
 
-Show the page, turn the timer off, take the lease, and hold the lock on the refresh root
-with `flock`. The last release must be `deployed`, and its slot must be the one that the
-searches use. If not, do a release instead. The node also needs room for a second Pod of
-this part.
+Do [all steps before a repair](recovery.md#before-you-repair-something), with the lock on
+the refresh root.
+
+**Stop if** one of these is true, and do a release instead:
+
+- The newest line of `helm history` doesn't say `deployed`.
+- `cutover.refreshSlot` in its values, the slot in the record of the refresh and the slot
+  that the Service `conversation-api` names aren't all the same.
+- The node has no room for a second Pod of this part.
 
 Set `RELEASE` and `NAMESPACE` to those of the site, `INCUMBENT_CHART` to the path of the
 chart that is installed, and `DEPLOYMENT` to the part, for example `web`:
@@ -347,8 +395,9 @@ helm upgrade "$RELEASE" "$INCUMBENT_CHART" --namespace "$NAMESPACE" \
   kubectl --namespace "$NAMESPACE" rollout status "deployment/$DEPLOYMENT" --timeout=5m
 ```
 
-Then search, and turn the timer on again. Keep the new `restartNonce` in your values.
-Without it, the next release restarts the part once more.
+When the last command says that the part is ready, let go of the lock, take the page off,
+search, and turn the timer on. Keep the new `restartNonce` in your values. Without it, the
+next release restarts the part once more.
 
 ## What the host needs
 

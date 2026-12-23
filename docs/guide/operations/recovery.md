@@ -19,16 +19,49 @@ your case:
 If visitors still get good results, there is no hurry. Do these steps in this order
 before you change anything:
 
-1. Show the maintenance page on the office VM, and look at it through the public
-   address. [This is the command](release.md#2-show-the-maintenance-page).
-2. Stop the timer of the nightly refresh, and wait until its service has ended. No
-   build of a catalog may run either.
-3. Take the site lease, so that nobody else changes the site at the same time.
+1. Set the names of [Prepare](release.md#prepare), with the commit that the site runs
+   now.
+2. Show [the maintenance page](release.md#2-show-the-maintenance-page) on the office
+   VM. Open the public address, and go on only when you see the page there.
+3. Wait two and a half minutes. A search that has already started can take two
+   minutes, and it should still end well.
+4. Turn off the timer of the nightly refresh. Wait until the second command prints
+   `inactive` or `failed`, and until the list has no Job `catalog-staging` that still
+   runs:
 
-When you are done, go back in the other order: check the site, take the page off,
-search through the entry, turn on the timer, and give back the lease.
+   ```sh
+   as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
+   as_refresh systemctl --user is-active depositarai-k3s-refresh.service
+   kubectl --namespace "$SITE_NAMESPACE" get jobs
+   ```
+
+5. Take the site lease, so that nobody else changes the site at the same time.
+6. <a id="hold-the-lock"></a>Hold the lock on the refresh root in a second window. It
+   stays yours until you press Ctrl+C:
+
+   ```sh
+   sudo flock --exclusive --nonblock "$REFRESH_ROOT" sleep infinity
+   ```
+
+   If this ends at once, somebody else has the lock. Most often it is the hourly check
+   for withdrawn datasets. It starts at five past every hour and can take 21 minutes.
+   Wait for it, and never delete a file to get around it.
+
+   A release and every `k3s-refresh` or `k3s-visibility` command take this lock
+   themselves. Let go of it just before you run one of them.
 
 Stay away from 19:25–20:48 UTC, when the refresh works.
+
+When you are done, go back in the other order:
+
+1. Let go of the lock, and [check the route](nightly-refresh.md#check-it-without-running-it).
+   The command passes only if the searches go to the right catalog, exactly one API
+   answers them, and that API is ready.
+2. Take the page off. Search through the public address, and
+   [read both checks](alarms.md#read-both-checks). They must say `ok`.
+3. Turn the timer on, and give back the lease.
+
+**If one of these checks fails, show the page again, and leave the timer off.**
 
 ### See what is running
 
@@ -43,8 +76,10 @@ kubectl --namespace "$SITE_NAMESPACE" get endpointslices \
 ```
 
 The first command lists the releases of the site, the second one names the slot of
-the catalog, and the third one shows whether an API behind it is ready. The API
-itself names its commit and its catalog under `/v1/version`.
+the catalog, and the third one shows whether an API behind it is ready.
+[The check of the refresh](nightly-refresh.md#check-it-without-running-it) goes
+further. It asks the API with its key which commit and catalog it has, and whether it
+is ready.
 
 ### The site record
 
@@ -70,9 +105,9 @@ The refresh builds a new copy of the catalog, called a slot, and then moves the
 searches to it. If it stops between the two, its record keeps the new slot as
 `pending`. Then the next refresh doesn't start, and a release refuses.
 
-[Prepare the repair](#before-you-repair-something). Then run this as the refresh
-account, in the checkout that its service uses. `REFRESH_CONFIG` is the settings
-file of the refresh:
+[Prepare the repair](#before-you-repair-something), but don't hold the lock: this
+command takes it. Run it as the refresh account, in the checkout that its service uses.
+`REFRESH_CONFIG` is the settings file of the refresh:
 
 ```sh
 python3.13 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --rollback
@@ -96,13 +131,15 @@ don't need to:
 
 If the site can't stay like this, the slot of the day before still exists until the
 next refresh. Going back is work by hand, so
-[prepare the repair](#before-you-repair-something) and hold the lock on the folder of
-the refresh. Check that the old bundle, its index, its read-only user and its API
-are all there. Then the selector of the Service, the record of the refresh and
+[prepare the repair](#before-you-repair-something).
+
+**Stop if** one of these is missing: the old bundle, its index, its claim, its
+read-only user with the rights for that index, or its API. Then
+[rebuild](#rebuild-from-empty-storage) instead.
+
+Afterwards, the selector of the Service, the record of the refresh and
 `cutover.refreshSlot` in the Helm values must all name that slot. If one of them
 differs, the next release refuses.
-
-If no good index is left, [rebuild](#rebuild-from-empty-storage).
 
 ## After a restart of the machine
 
@@ -113,8 +150,11 @@ read into the GPUs again. Then check:
 2. The claims of the index and of both Redis stores are bound to the same volumes
    as before.
 3. [The version and the catalog](#see-what-is-running) are those of
-   the site record.
-4. A search through the office entry shows results, and
+   the site record, and the
+   [check of the refresh](nightly-refresh.md#check-it-without-running-it) passes.
+4. The [timers that delete old data](visitor-data.md#set-up-the-deletion) are on. If the
+   machine was off for long, run their services now.
+5. A search through the office entry shows results, and
    [both checks from outside](alarms.md#read-both-checks) say `ok`.
 
 Only then turn on the timer of the refresh, if you had stopped it. If the machine
@@ -268,9 +308,23 @@ mutate() {
    `identity.embeddingManifest`.
 4. Set `SITE_LEASE` to the lock file of the site, and `LIVE_REFRESH_ROOT` to the
    folder of the live refresh. Nobody else may hold one of the two locks.
-5. Run the block. It installs the Job and then waits for you. In a second terminal,
-   [check the certificate and the administrator](install.md#install-the-job) with the
-   names of the practice. Then type `ready`.
+5. Run the block. It installs the Job and then waits for you. Read `render.yaml`: every
+   object must be in the namespace of the practice, and none may be a route. In a second
+   terminal,
+   [check the certificate and the administrator](install.md#check-the-certificate-and-the-administrator)
+   with the names of the practice.
+
+**Stop with Ctrl+C if** that check fails, or if one of these is true later. Search the live
+site for the same things at least 20 times before you start, and again and again while the
+Job runs:
+
+- one search in a hundred fails, or one percentage point more than before
+- a search takes 25 percent or 250 ms longer than before
+- the site runs another version than before
+- a disk or the free CPUs come near their limit
+- you can't measure one of these
+
+If the check is good, type `ready`:
 
 ```bash
 (
@@ -376,9 +430,13 @@ EOF
 )
 ```
 
-Watch the live site meanwhile. If searches fail or get clearly slower, press Ctrl+C.
-The block then stops the Job and removes the rule that let it use the live embedding
-model. Check that both have happened.
+The block holds both locks until it ends. So the hourly check for withdrawn datasets can't
+run, and after three hours
+[its alarm](alarms.md#dataset-visibility-check-stale) comes. That is normal here.
 
-At the end, write down how long each part took. The practice index and its volumes
+When it ends, also after Ctrl+C, the block stops the Job and removes the rule that let it use
+the live embedding model. Check that both have happened, that the site runs the same version
+as before, and that a search is as fast as before.
+
+Then write down how long each part took. The practice index and its volumes
 stay until you delete the namespace and the folders.

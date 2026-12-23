@@ -28,14 +28,16 @@ the audit log of OpenSearch off.
 
 ## Set up the deletion
 
-Do all of these before you turn on `rawQuestionEvents` (questions in full), network
-addresses or shared searches. If one of them doesn't work, leave these off.
+Do all of these before the first visitor comes, and again when you move the site or start
+a new office VM. Until all of them work, keep the site closed: leave the maintenance page on,
+let nothing collect logs except for the test in step 4, and leave `rawQuestionEvents`
+(questions in full), network addresses and shared searches off. Use only searches of your own.
 
-1. **Logs of the Pods.** Give the k3s configuration the two values from
-   [`phase2.yaml`](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/k3s/host/phase2.yaml),
-   `container-log-max-size=10Mi` and `container-log-max-files=3`, and restart k3s. Old
-   files stay when a Pod is replaced, so install `depositarai-k3s-expiry.service`
-   and its timer from `deploy/systemd` as well. When both work, set
+**If one check fails, all of this stays closed.** Repair it first.
+
+1. **Logs of the Pods.** The two values for k3s and the timer
+   `depositarai-k3s-expiry.timer` are part of
+   [Prepare the host](install.md#prepare-the-host). When you have tried both, set
    `sourceLogExpiryReady=true`. The chart doesn't accept full questions without it.
 2. **Logs of the office VM.** Set `container_ids` to the container of the proxy. The
    last line must be `true`. [The start of the VM](office-entry.md#set-up-the-vm) checks
@@ -49,16 +51,35 @@ addresses or shared searches. If one of them doesn't work, leave these off.
    ```
 
 3. **Both Redis stores.** There is nothing to install. Once an hour, Redis writes a new
-   file without the old data. If that fails for two hours, the Pod isn't ready any more.
-   Repair it before you go on. Delete old copies of these files yourself, for example
-   from a move.
-4. **Monitoring.** Look at the three periods in the values of the monitoring chart before
-   you install it. Send in a test event, and check a day later that Loki has removed what
-   is too old: the log of its compactor says so.
+   file without the old data. If this hasn't worked for two hours, the Pod isn't ready any
+   more. So wait two hours after the start, and look:
+
+   ```sh
+   kubectl --namespace "$SITE_NAMESPACE" get pods session-redis-0 quota-redis-0
+   kubectl --namespace "$SITE_NAMESPACE" exec session-redis-0 -- ls -l /data/appendonlydir
+   kubectl --namespace "$SITE_NAMESPACE" exec quota-redis-0 -- ls -l /data/appendonlydir
+   ```
+
+   Both Pods must be ready, and no file may be older than two hours. If not, repair it at
+   once, or [delete the data](#take-a-part-away-for-good). Also delete old copies of these
+   files yourself, such as `dump.rdb` or a copy from a move.
+4. **Monitoring.** Try the deletion once with a short period: install the monitoring chart
+   with `qa.retentionDays=1` and `access.retentionDays=1`, and make a test event. Two
+   days later, Loki must not find it any more, and the log of its compactor must say that it
+   deletes. The counts in Prometheus must still be there. Then set the real periods.
 5. **Shared searches,** if visitors may share them. See the next section.
 
-After a restart of the machine, look at the timers again. If the site was off for a
-long time, let them run once before visitors come back.
+Look at each timer after its first run and after every restart of the machine. It must be
+turned on, active, and have a next time:
+
+```sh
+systemctl is-enabled depositarai-k3s-expiry.timer
+systemctl list-timers depositarai-k3s-expiry.timer
+```
+
+**After a time offline,** first run what deletes old data, and only then let visitors in or
+start to collect again. Start `depositarai-k3s-expiry.service`, and the service of the shared
+searches if there is one. Wait until both Redis Pods are ready.
 
 ## Let visitors share a search
 
@@ -75,17 +96,21 @@ for seven days, to find out what went wrong in it.
    command, because it would then be in the history of your shell.
 3. Install `depositarai-trace-expiry.service.example` and its timer from
    `deploy/systemd`, under the user of the website server. `--root` is the folder
-   `records`. If it is a unit of the system, set `User=` and `Group=`.
+   `records`. If it is a unit of the system, set `User=` and `Group=`. If not, the account
+   needs lingering. Check the timer as in [Set up the deletion](#set-up-the-deletion).
 4. Try it while the sharing is still off: put one made-up record that has ended and one
    that hasn't into the folder, and start the service. Only the first one may go. Then
-   delete the other one too.
+   delete the other one too. **Stop if** the wrong one goes, or none.
 5. [Release](release.md#the-steps) with `trace.expiryReady=true` and
-   `trace.enabled=true`. Only the website server and the volume may change. Share a
-   search yourself, and look for it in the folder.
+   `trace.enabled=true`. In step 1 of the release, only the website server and the volume
+   may change. Afterwards the claim must be `Bound` to your volume. Share a
+   search yourself, and look for it in the folder. The file must have the mode 0600 and
+   belong to the user of the website server.
 
 If the log says `trace_prune_skipped`, the timer couldn't read a record. Look at the
-folder in the same hour, and delete the record when its time is over. When you turn the
-sharing off again, leave the timer on until the folder is empty.
+folder in the same hour, and delete the record when its time is over. If you can't tell when
+that is, delete it at once. When you turn the sharing off again, or go back to an older
+version, leave the timer on until the folder is empty.
 
 What visitors see, how they take back a record, and the limits are in
 [shared searches](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SEARCH_TRACES.md).
@@ -95,20 +120,28 @@ What visitors see, how they take back a record, and the limits are in
 If a part is no longer used, its data must go too. Deleting a Pod or a Helm release isn't
 enough:
 
-1. Write down the names of its containers, claims and volumes. Then stop it.
-2. Delete its claim with `kubectl -n "$namespace" delete pvc "$claim"`. For volumes with
-   `Retain`, also delete the volume and the folder on the disk.
-3. Look for copies: exports, dumps, screenshots and old folders of the office VM.
-4. Leave the timers on until the logs and records of this part are gone.
+1. Write down the names of its containers, claims and volumes, which volume belongs to which
+   claim, and the reclaim policy of each volume. Then stop it. Nothing that still runs may
+   use these volumes.
+2. Delete each claim right after that, with `kubectl -n "$namespace" delete pvc "$claim"`.
+   With the policy `Retain`, also delete the volume and the folder on the disk. Look at
+   the disk: the folder must be gone. For Loki, there are claims of its own for the questions
+   and for the network addresses.
+3. For an office VM, remove the container and check that its log files are gone.
+4. Look for copies: exports, dumps, screenshots and old folders of the office VM.
+5. Leave the timers on until the logs and records of this part are gone.
 
-If you only stop a part for a while, its data still ends on time. Let the timers run, or
-delete the data.
+If you only stop a part for a while, its data must still go on time. The timers delete logs
+and shared searches also while the site is off. A Redis that doesn't run deletes nothing:
+start it again in time, or delete its data.
 
 ### Grafana
 
-Grafana can keep the searches that its users type, and copies of dashboards. Turn off the
-history of queries and both kinds of snapshots. If a volume from before is used again,
-stop Grafana, set `grafana_db` to its database, and empty these tables:
+Grafana can keep the searches that its users type, and copies of dashboards. The chart turns
+both off. If a volume from before is used again, let the new Grafana start once with the
+settings of the chart, so that the database gets its present form, but let nobody log in
+yet. Then stop Grafana, check that this is the right claim, set `grafana_db` to its
+database, and empty these tables:
 
 ```bash
 test -f "$grafana_db" && sqlite3 -batch -bail "$grafana_db" <<'SQL'
@@ -125,7 +158,7 @@ SELECT (SELECT count(*) FROM query_history_details)
 SQL
 ```
 
-The command must succeed and print `0`.
+**Open Grafana only if** the command succeeds and prints `0`. Delete exported copies too.
 
 ## Conversations during a release or restart
 

@@ -101,7 +101,8 @@ of `root-ca.pem`, which belongs to its account and has mode 0600.
 ## Create the certificates inside the site
 
 `create-ca` makes the CA in a new folder. `issue-native` makes all certificates in
-another new one:
+another new one. The folder around them must have mode 0700, or the commands refuse to
+write:
 
 ```sh
 PYTHONPATH=src python3 -m depositarai.operations.deployment.tls create-ca "$SITE_CA"
@@ -147,10 +148,12 @@ The host accepts only the client certificates whose SHA-256 is in
 `cutover.office.clientFingerprints`. Copy the files in a way that nobody else can
 read, with mode 0700 for folders and 0600 for files.
 
-For a trial, this script makes a whole set with its own CAs. **They end after one
-day.** Never use them for a site that should keep running. `office_dns` is the host
-name in `public_origin`, `origin_dns` is another name, and `edge_certs` is a new
-folder outside the repository:
+To try the VM and its settings on a machine of your own, this script makes a whole set with
+its own CAs. **They end after one day, and a release refuses them.** So you can't use them
+for the site, and not for the
+[check of the listener](office-entry.md#check-the-listener-without-visitors) either.
+`office_dns` is the host name in `public_origin`, `origin_dns` is another name, and
+`edge_certs` is a new folder outside the repository:
 
 ```sh
 bash tests/support/generate-edge-tls-test-certs.sh "$edge_certs" "$office_dns" "$origin_dns"
@@ -166,8 +169,10 @@ These rules hold for all of them:
 - Make the new files in a new folder, and keep the old ones until the new ones
   work. Make a new Secret with a new name too, so that a Helm rollback finds the
   old one. Only the Secret of the index keeps its name.
-- Show the maintenance page and stop the timer of the refresh first, as for a
-  [release](release.md#the-steps).
+- First do [all steps before a repair](recovery.md#before-you-repair-something). If you
+  use a release for the change, its own steps are enough.
+- A running Pod never sees a new file, because the files are mounted one by one. So
+  every part that uses a changed Secret must get a new Pod.
 - If the CA stays, only the side with the certificate changes. If the CA changes,
   first let the other side trust both CAs, then change the certificate, and then
   remove the old CA.
@@ -179,28 +184,35 @@ These rules hold for all of them:
 If the CA is still valid for more than a year, the new certificate can come from
 the same CA. Put it into the Secret of `inputs.catalogTLS`, keep
 `internal_users.yml` as it is, and delete the Pod `opensearch-search-0`. Kubernetes
-starts it again with the new files. Nothing else changes.
+starts it again with the new files. When it is ready,
+[check the refresh without running it](nightly-refresh.md#check-it-without-running-it).
+This looks at the certificate that the index really sends. Nothing else changes.
 
 To replace the CA too:
 
-1. Save a copy of the Secret and of the refresh's `ca` file.
+1. Save a copy of the Secret and of the refresh's `ca` file, and write down the UID of
+   the Pod `opensearch-search-0`.
 2. Join the old and the new `root-ca.pem` with `index-tls bundle`. Put the result
    into the Secret as `root-ca.pem`, and into the `ca` file.
-3. Restart the search API, because a running Pod keeps the old file. For
+3. Restart the search APIs, one after the other. For
    `conversation-api`, use [the restart with Helm](release.md#restart-one-part).
    The Deployments `conversation-api-<slot>` don't belong to Helm. Delete their
-   Pods, and Kubernetes starts new ones. Check that the new Pods have both CAs.
-4. Put the new `node.pem` and `node-key.pem` into the Secret, and delete the Pod
-   `opensearch-search-0`. The search stops until it is ready again.
-5. Put only the new `root-ca.pem` into the Secret and into the `ca` file, and restart
-   the search API again.
-6. Search through the entry, and
-   [check the refresh without running it](release.md#after-a-change-of-the-embedding-image).
-   Turn the timer on only if both work.
+   Pods, and Kubernetes starts new ones. Check that the new Pods have both CAs, and that
+   the searches [still go to the same slot](recovery.md#see-what-is-running).
+4. Put the new `node.pem` and `node-key.pem` into the Secret with one change, and delete
+   the Pod `opensearch-search-0`. The search stops until it is ready again. Its UID must be
+   a new one. Then [check its certificate](install.md#check-the-certificate-and-the-administrator)
+   with the new `root-ca.pem` alone.
+5. Put only the new `root-ca.pem` into the Secret and into the `ca` file. Delete the Pod
+   `opensearch-search-0` once more, and restart the search APIs again. **OpenSearch too
+   keeps trusting the old CA until it gets a new Pod.**
+6. [Check the refresh without running it](nightly-refresh.md#check-it-without-running-it),
+   take the page off, and search through the entry. Turn the timer on only if both work.
 
 To go back while the old CA is still valid, do it in the other order: trust both
-CAs, put back the old certificate, restart OpenSearch, and then trust only the old
-CA. The index itself never changes.
+CAs, put back the old certificate, restart OpenSearch, check it with the old CA, and then
+trust only the old CA. Every change of the Secret again needs new Pods. The index itself
+never changes, and the copies from step 1 stay until all is well.
 
 ### Renew the certificates inside the site
 
@@ -229,7 +241,8 @@ two listeners can't have the same port.
 
 [Start the VM's proxy](office-entry.md#set-up-the-vm) with the new folder,
 and count the time from the stop of the old one. If `/healthz` doesn't answer with
-200 through the office address after 60 seconds, go back to the old folder. That
-takes another 60 seconds at most. So check before you start that the old
-certificate is still valid, and that the images and settings of both sides are
-ready.
+200 through the office address after 60 seconds, or if a command or the certificate
+fails, go back to the old folder at once. That takes another 60 seconds at most. If the
+site still doesn't answer then, stop the proxy, and go on with [Recovery](recovery.md).
+So check before you start that the old certificate is still valid, and that the images
+and settings of both sides are ready.

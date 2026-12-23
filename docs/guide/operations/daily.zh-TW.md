@@ -35,20 +35,22 @@ kubectl --namespace "$SITE_NAMESPACE" get pods
 
 ## 今晚的更新有沒有成功？
 
-每天台灣時間凌晨 3:30 開始，4:40 左右換上新資料，4:48 以前一定結束。這段時間不要發行，
-也不要動主機。
+每天台灣時間凌晨 3:30 開始，4:40 左右換上新資料，4:48 以前一定結束。**3:25 到 4:48 不要
+發行，也不要動主機。**
 
-看 `/var/lib/depositarai-refresh-status/last-run.json` 裡的 `status`：
+看 `/var/lib/depositarai-refresh-status/last-run.json` 裡的 `status`。`ended_at` 是結束的
+時間，也要看，才知道這是不是昨晚的結果：
 
 | 結果 | 意思 | 要做什麼 |
 | --- | --- | --- |
 | `refreshed` | 換上新的資料了 | 不用做 |
 | `unchanged` | 來源沒有會影響搜尋的變動 | 不用做 |
-| `deferred` | 來不及，今晚不換，網站繼續用舊資料 | 一晚沒關係，連續兩晚才要查 |
+| `deferred` | 時間不夠，或主機騰不出資源，所以今晚不換，網站繼續用舊資料 | 一晚沒關係，連續兩晚才要查 |
 | `paused` | 一次變動太多，或向量模型換過了，所以停下來等你看 | 看是來源真的大改，還是資料抓壞了 |
-| `failed` | 出錯了，網站繼續用舊資料 | 看紀錄裡的 `stage` 和 `reason` |
+| `failed` | 出錯了，或沒在該開始的時間開始。網站繼續用舊資料 | 看紀錄，找出停在哪一步 |
 
-紀錄用這個指令看，要用負責更新的帳號執行：
+`refreshed` 和 `unchanged` 都算成功。這個檔案不寫原因，原因在紀錄裡：`stage` 是停在哪一步，
+`reason` 或 `exception` 是為什麼。紀錄用這個指令看，要用負責更新的帳號執行：
 
 ```sh
 journalctl --user -u depositarai-k3s-refresh.service --since "3 days ago"
@@ -75,6 +77,8 @@ journalctl --user -u depositarai-k3s-refresh.service --since "3 days ago"
    ```sh
    echo unknown >"$EDGE_TLS_VM_DIR/maintenance"
    ```
+
+   用瀏覽器打開網站，看到維護頁了才往下做。
 
 4. **停掉更新的排程，然後發行。** 最後看到 `release_receipt` 就是成功：
 
@@ -117,13 +121,13 @@ journalctl --user -u depositarai-k3s-refresh.service --since "3 days ago"
 | --- | --- | --- |
 | [`depositar-office-vm`](alarms.md#depositar-office-vm) | 從辦公室打不開網站 | 急 |
 | [Search workload has unready…](alarms.md#search-workload-has-unready-or-missing-pods) | 搜尋的程式沒有就緒。剛重開機時，幾分鐘內會自己好。 | 急 |
-| [Half or more of edge turn responses…](alarms.md#half-or-more-of-edge-turn-responses-are-5xx) | 一半以上的搜尋出錯 | 急 |
-| [`depositar-k3s-refresh`](alarms.md#depositar-k3s-refresh) | 更新失敗，或連續兩晚沒換新資料 | 隔天處理 |
+| [Half or more of edge turn responses…](alarms.md#half-or-more-of-edge-turn-responses-are-5xx) | 搜尋的回應有一半以上是伺服器錯誤（5xx）。用別種方式失敗的搜尋不算在內。 | 急 |
+| [`depositar-k3s-refresh`](alarms.md#depositar-k3s-refresh) | 昨晚的更新失敗、停下來等你看、太晚或根本沒跑，或是連續兩晚沒有成功 | 隔天處理 |
 | [Dataset visibility check stale](alarms.md#dataset-visibility-check-stale) | 三小時沒檢查到哪些資料集已經下架 | 當天處理 |
-| [Product certificate expires…](alarms.md#product-certificate-expires-within-30-days) | 憑證快過期。剩 14 天時就不能發行和更新了。 | 兩週內 |
-| [k3s image filesystem…](alarms.md#k3s-image-filesystem-at-75-percent) | 放映像的磁碟快滿了。到 80% 就先不要發行。 | 這幾天 |
-| [Public entry abuse signal](alarms.md#public-entry-abuse-signal) | 有人用不正常的方式搜尋，入口已經擋掉 | 通常不用做 |
-| [Sustained public entry…](alarms.md#sustained-public-entry-admission-rejections) | 同時來的請求太多，有些人要等 | 看是不是真的訪客 |
+| [Product certificate expires…](alarms.md#product-certificate-expires-within-30-days) | 憑證快過期。剩 14 天時就不能發行，每晚的更新也會停。 | 剩 30 天的信：兩週內。剩 7 天的信：今天 |
+| [k3s image filesystem…](alarms.md#k3s-image-filesystem-at-75-percent) | 放映像的磁碟快滿了。到 80% 就不能再匯入映像，也不要發行。 | 75% 的信：這幾天。80% 的信：今天 |
+| [Public entry abuse signal](alarms.md#public-entry-abuse-signal) | 有人用不正常的方式搜尋。這只是通知，不一定有擋人，要看信裡的 `rule`。 | 通常不用做 |
+| [Sustained public entry…](alarms.md#sustained-public-entry-admission-rejections) | 請求來得太快或太多，入口拒絕了一部分。被拒絕的人要自己再試一次。 | 看是不是真的訪客 |
 
 動手修之前，先開維護頁、停更新的排程、拿站台鎖。順序和理由見
 [Before you repair something](recovery.md#before-you-repair-something)。

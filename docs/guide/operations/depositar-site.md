@@ -18,10 +18,6 @@ On a new machine, put them in place before k3s starts for the first time:
 | `depositaraipods.slice` | `/etc/systemd/system/` |
 | `phase2-slice.conf` | `/etc/systemd/system/k3s.service.d/` |
 
-If k3s runs already, every Pod must start again to get the new CPUs: drain the node, stop
-k3s, put the files in place, delete `/var/lib/kubelet/cpu_manager_state`, start k3s, and
-`uncordon` the node. The site is down while you do this.
-
 To check it, set `K3S_RUNTIME_ENDPOINT` to the socket of containerd,
 `K3S_RUNTIME_NAMESPACE` to `k8s.io`, and `K3S_POD_CGROUP` to the folder of the slice
 below `/sys/fs/cgroup`. The first line must show `16-31`, and the second command must
@@ -49,89 +45,8 @@ is true:
 
 If you can't say how long a step and its undoing take, don't start it. The commands in
 [Check that the time is enough](recovery.md#check-that-the-time-is-enough) stop a step
-that doesn't fit.
-
-## Check the models on the GPUs
-
-After work on the GPUs or on k3s, first compare the cards. The scope model has one, the
-answer model two and the reranker one. No other program may use them. Then run this. It
-makes both language models answer, asks the search API for its version and state, and
-lets the reranker sort one text:
-
-```bash
-timeout -k 2s "$((GPU_GATE_SECONDS + 2))s" \
-  kubectl -n depositarai-shadow exec -i deployment/conversation-api -- \
-  timeout -k 2s "${GPU_GATE_SECONDS}s" python -B - "$GPU_WARMUP_SECONDS" \
-  "$EXPECTED_API_SHA" "$EXPECTED_MANIFEST" "$EXPECTED_DOCUMENTS" <<'PY'
-import json
-from pathlib import Path
-import sys
-import time
-from urllib.request import build_opener, ProxyHandler, Request
-
-from depositarai.api.shared.peers import service_address
-from depositarai.model_policy import OLLAMA_BASE_URL
-from depositarai.operations.shared.runtime_probe import ProbeTransport, probe_models
-from depositarai.reranker.contract import validate_order
-from depositarai.secrets import read_secret
-from depositarai.transport.http import HTTPRequest
-
-budget, revision, manifest, documents = sys.argv[1:]
-deadline = time.monotonic() + 45
-pending = {"scope", "planner"}
-tags = HTTPRequest("GET", OLLAMA_BASE_URL + "/api/tags", ())
-while pending:
-    for role in tuple(pending):
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise SystemExit("Ollama /api/tags readiness timed out")
-        try:
-            reply = ProbeTransport(role).send(
-                tags, timeout=min(2, remaining), max_bytes=128 * 1024
-            )
-        except OSError:
-            continue
-        if reply.status == 200:
-            pending.remove(role)
-    if pending:
-        time.sleep(1)
-
-warm = probe_models(budget_seconds=int(budget), parallel=True)
-print(json.dumps(warm, sort_keys=True))
-if warm["status"] != "ready":
-    raise SystemExit("scope or answer warmup failed")
-
-opener = build_opener(ProxyHandler({}))
-headers = {"Authorization": "Bearer " + read_secret(Path("/run/secrets/api_key"))}
-
-def request(url, timeout, *, headers=None, body=None):
-    with opener.open(Request(url, data=body, headers=headers or {}), timeout=timeout) as reply:
-        return json.loads(reply.read(16384))
-
-api = "http://127.0.0.1:8000"
-version = request(api + "/v1/version", 5, headers=headers)
-if (version["revision"], version["catalog_manifest_sha256"]) != (revision, manifest):
-    raise SystemExit("API commit or catalog identity mismatch")
-ready = request(api + "/readyz", 30, headers=headers)
-if ready != {"ready": True, "documents": int(documents), "reranker_ready": True}:
-    raise SystemExit("catalog, embedding or reranker readiness failed")
-reranker = service_address("reranker", 8001)
-body = json.dumps({"query": "Taipei", "passages": ["Taipei is in Taiwan."]}).encode()
-validate_order(request(reranker + "/rerank", 10, body=body,
-                       headers={"Content-Type": "application/json"}), 1)
-print("private API and reranker ready")
-PY
-```
-
-| Name | What it is |
-| --- | --- |
-| `GPU_GATE_SECONDS` | The time for everything together |
-| `GPU_WARMUP_SECONDS` | The time in which both models must load, at most 300 |
-| `EXPECTED_API_SHA` | The commit of the running release |
-| `EXPECTED_MANIFEST`, `EXPECTED_DOCUMENTS` | The catalog and its number of datasets |
-
-The last line must be `private API and reranker ready`. If not, look at the Pods of the
-models, or [go back](release.md#go-back).
+that doesn't fit. After work on the GPUs or on k3s,
+[check the models](install.md#check-the-models-on-the-gpus).
 
 ## Where the programs of the operator come from
 

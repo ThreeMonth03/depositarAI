@@ -50,10 +50,22 @@ values of the site:
 | `clientFingerprints` | The SHA-256 of the VM's client certificate |
 | `tls` | The Secret with the certificates |
 
-Also set `images.office-origin` to the digest of the `public-edge` image. The release
-doesn't change this image by itself. Only one listener can hold the port, so the
-entry is down for a moment whenever the listener gets a new Pod. The receipt of a
-release says so in `office_origin_template_changed`.
+With a [tunnel](#use-a-tunnel), `bindAddress` is the loopback address and `bindPort` the
+`k3s_origin_port`. The requests then come from the host itself, so `vmCIDR` is the
+address of the host in the network of the Pods: `ip -4 address show cni0`.
+
+This prints the fingerprint of a certificate:
+
+```sh
+openssl x509 -in "$client_certificate" -outform DER | sha256sum
+```
+
+Also set `images.office-origin` to the full name of the `public-edge` image with its digest,
+as `images.json` from [the installation](install.md#install-the-job) has it. The release
+[checks no signature for it](release.md#what-the-host-needs) and never changes it by itself.
+
+Only one listener can hold the port, so the entry is down for a moment whenever the listener
+gets a new Pod. The receipt of a release says so in `office_origin_template_changed`.
 
 When you change a certificate, make a new Secret with a new name. Then a rollback
 still finds the old one.
@@ -64,74 +76,109 @@ Do this before the first visitor comes in, as long as the nightly refresh is off
 a running site, every change goes through a
 [release](release.md#the-steps).
 
-The check needs its own ConfigMap and Secret, with test certificates:
+This release starts the whole site, but only the host itself can reach the listener. You
+need test certificates from a CA of your own. They must be valid for more than 14 days,
+or the release refuses them:
 
-- a ConfigMap with the `officeOriginSettings` that `k3s_assets.render` returns. Give
-  the function `office_peer="127.0.0.1"` and the fingerprint of the test client.
-- a Secret with `server.crt`, `server.key` and `vm-ca.crt`
-- a second client certificate from the same CA that the host doesn't know
+- a server certificate for the host name of the site, as `server.crt` and `server.key`
+- a client certificate, and a second one that the host doesn't know. Both come from the CA
+  in `vm-ca.crt`.
 
-Write their names and the image into `OFFICE_PRECHECK_VALUES`, as
-`cutover.office.settings`, `cutover.office.tls` and `images.office-origin`.
-`CUTOVER_VALUES` is the file with all values of the site. Set `KUBECONFIG` and
-`K3S_IMAGE_STORE` as for a release:
+1. Make a Secret for the test. It has `server.crt`, `server.key` and `vm-ca.crt`, and the
+   three files [from the listener to the entry](certificates.md#create-the-certificates-of-the-office-entry):
+   `office-hop-ca.pem`, `office-origin-hop.pem` and `office-origin-hop.key`. The Secret
+   `inputs.entryTLS` must already have its own three files for this connection.
+2. Write these values into a file, `OFFICE_PRECHECK_VALUES`. Only the test client is
+   allowed, and only from the host itself:
 
-```bash
-bash scripts/operations/k3s-release.sh shadow depositarai-shadow "" \
-  -f "$CUTOVER_VALUES" -f "$OFFICE_PRECHECK_VALUES" \
-  --set cutover.office.precheck=true,cutover.office.enabled=false || exit 1
-kubectl -n depositarai-shadow port-forward --address 127.0.0.1 \
-  deployment/office-origin 18443:8443
-```
+   ```yaml
+   cutover:
+     office:
+       vmCIDR: 127.0.0.1/32
+       clientFingerprints: [<SHA-256 of the test client certificate>]
+       tls: <name of the test Secret>
+   images:
+     office-origin: <the full name of the public-edge image, with its digest>
+   ```
 
-In a second terminal, set `PUBLIC_ORIGIN` to the address of the site and the other
-names to the test files. This program tries the known client, a wrong host name, the
-unknown client and no client at all. It prints nothing if all is well:
+3. Write the settings of the entry. A release does this only when
+   `cutover.office.enabled` is true, and here it is still false. `CUTOVER_VALUES` is the
+   file with all values of the site, the `SITE_VALUES` of the installation. The command
+   stores the settings in the cluster, and their names in `settings.json`:
 
-```bash
-python3 - "$PUBLIC_ORIGIN" "$TEST_SERVER_CA" \
-  "$TEST_CLIENT_CRT" "$TEST_CLIENT_KEY" "$UNENROLLED_CRT" "$UNENROLLED_KEY" <<'PYTHON'
-import socket
-import ssl
-import sys
-from contextlib import closing
-from http.client import HTTPSConnection
-from urllib.parse import urlsplit
+   ```sh
+   PRECHECK_DIR=$(mktemp -d)
+   echo '{}' | tee "$PRECHECK_DIR/installed.json" > "$PRECHECK_DIR/images.json"
+   PYTHONPATH=src python3 -B -m depositarai.operations.deployment.k3s_settings \
+     depositarai-shadow "$PRECHECK_DIR" -f "$CUTOVER_VALUES" -f "$OFFICE_PRECHECK_VALUES" \
+     --set cutover.office.enabled=true
+   ```
 
-origin, ca, client_cert, client_key, unregistered_cert, unregistered_key = sys.argv[1:]
-authority = urlsplit(origin)
-request_id = "89abcdef0123456789abcdef01234567"
+4. Release, and open a way to the listener. Set `KUBECONFIG` and `K3S_IMAGE_STORE` as for
+   a release:
 
-def office_probe(host, cert=None, key=None, *, check_request_id=False):
-    context = ssl.create_default_context(cafile=ca)
-    if cert:
-        context.load_cert_chain(cert, key)
-    with socket.create_connection(("127.0.0.1", 18443), timeout=10) as peer:
-        with closing(HTTPSConnection(authority.hostname, context=context)) as conn:
-            conn.sock = context.wrap_socket(peer, server_hostname=authority.hostname)
-            conn.request("GET", "/_edge_healthz", headers={
-                "Host": host, "X-Request-ID": request_id,
-            })
-            with conn.getresponse() as response:
-                if check_request_id and response.getheader("X-Request-ID") != request_id:
-                    raise SystemExit("request ID mismatch")
-                return response.status
+   ```bash
+   bash scripts/operations/k3s-release.sh shadow depositarai-shadow "" \
+     -f "$CUTOVER_VALUES" -f "$OFFICE_PRECHECK_VALUES" -f "$PRECHECK_DIR/settings.json" \
+     --set cutover.office.precheck=true,cutover.office.enabled=false || exit 1
+   kubectl -n depositarai-shadow port-forward --address 127.0.0.1 \
+     deployment/office-origin 18443:8443
+   ```
 
-if office_probe(authority.netloc, client_cert, client_key, check_request_id=True) != 200:
-    raise SystemExit("registered certificate rejected")
-if office_probe("invalid.example.test", client_cert, client_key) != 421:
-    raise SystemExit("unexpected authority result")
-if office_probe(authority.netloc, unregistered_cert, unregistered_key) != 403:
-    raise SystemExit("unexpected unregistered certificate result")
-try:
-    no_client = office_probe(authority.netloc)
-except ssl.SSLError:
-    pass
-else:
-    if 200 <= no_client < 400:
-        raise SystemExit("request without a certificate accepted")
-PYTHON
-```
+5. In a second terminal, set `PUBLIC_ORIGIN` to the address of the site and the other
+   names to the test files. This program tries the known client, a wrong host name, the
+   unknown client and no client at all:
+
+   ```bash
+   python3 - "$PUBLIC_ORIGIN" "$TEST_SERVER_CA" \
+     "$TEST_CLIENT_CRT" "$TEST_CLIENT_KEY" "$UNENROLLED_CRT" "$UNENROLLED_KEY" \
+     <<'PYTHON' && echo "All four answers are right."
+   import socket
+   import ssl
+   import sys
+   from contextlib import closing
+   from http.client import HTTPSConnection
+   from urllib.parse import urlsplit
+
+   origin, ca, client_cert, client_key, unregistered_cert, unregistered_key = sys.argv[1:]
+   authority = urlsplit(origin)
+   request_id = "89abcdef0123456789abcdef01234567"
+
+   def office_probe(host, cert=None, key=None, *, check_request_id=False):
+       context = ssl.create_default_context(cafile=ca)
+       if cert:
+           context.load_cert_chain(cert, key)
+       with socket.create_connection(("127.0.0.1", 18443), timeout=10) as peer:
+           with closing(HTTPSConnection(authority.hostname, context=context)) as conn:
+               conn.sock = context.wrap_socket(peer, server_hostname=authority.hostname)
+               conn.request("GET", "/_edge_healthz", headers={
+                   "Host": host, "X-Request-ID": request_id,
+               })
+               with conn.getresponse() as response:
+                   if check_request_id and response.getheader("X-Request-ID") != request_id:
+                       raise SystemExit("request ID mismatch")
+                   return response.status
+
+   if office_probe(authority.netloc, client_cert, client_key, check_request_id=True) != 200:
+       raise SystemExit("registered certificate rejected")
+   if office_probe("invalid.example.test", client_cert, client_key) != 421:
+       raise SystemExit("unexpected authority result")
+   if office_probe(authority.netloc, unregistered_cert, unregistered_key) != 403:
+       raise SystemExit("unexpected unregistered certificate result")
+   try:
+       no_client = office_probe(authority.netloc)
+   except ssl.SSLError:
+       pass
+   else:
+       if 200 <= no_client < 400:
+           raise SystemExit("request without a certificate accepted")
+   PYTHON
+   ```
+
+**Stop if** the last line isn't `All four answers are right.` Then the listener could let
+in somebody else, or nobody. Turn on `cutover.office.enabled` only after it. The next
+release needs your real values again, with `precheck: false`, `enabled: true`, the real
+address and fingerprint of the VM, and the real Secret.
 
 ## Set up the VM
 
@@ -184,14 +231,20 @@ office_vm_start_with_retention() (
 )
 ```
 
-If another proxy runs already, show the maintenance page there and check that it
-really shows. This prints `2` when it does. Stop the old proxy only then:
+If another proxy runs already, visitors must see its maintenance page before you stop it.
+Each proxy reads the page only from its own folder. So set `running_vm_dir` to the folder
+of the proxy that runs now, not to the new one. In the second command, write the address of
+your site and the path of `office_ca`:
 
 ```sh
-echo unknown > "$EDGE_TLS_VM_DIR/maintenance"
-curl --cacert "$office_ca" --silent --show-error --output /dev/null --dump-header - "$public_origin/" |
+echo unknown > "$running_vm_dir/maintenance"
+curl --cacert office-ca.crt --silent --show-error --output /dev/null --dump-header - https://search.example.org/ |
   grep -Eic '^HTTP/[0-9.]+ 503|^X-DepositAR-Maintenance: planned'
 ```
+
+**Stop if** this doesn't print `2`. Then delete the file `maintenance`, so that visitors can
+search again, and find out why. If it prints `2`, stop the old proxy with its own Compose
+file and its own `EDGE_TLS_VM_DIR`. Keep its folder, because it is the way back.
 
 Then make the Nginx settings and start:
 
@@ -211,15 +264,29 @@ office_vm_direct_compose pull &&
 office_vm_start_with_retention office_vm_direct_compose
 ```
 
-At last, check the whole way:
+At last, check the whole way, again with your own address and path. It must print nothing:
 
 ```sh
-curl --cacert "$office_ca" --fail --silent --show-error -o /dev/null "$public_origin/healthz"
+curl --cacert office-ca.crt --fail --silent --show-error -o /dev/null https://search.example.org/healthz
 ```
 
 [Search through the entry](#search-through-the-entry), ask a second question, and
 start a new search. Look at the cookies in the browser: each one must be `Secure`.
-Then try it from a network that isn't on the list. It must get no answer.
+Then try the site from a computer in each network on the list, and from one that isn't on
+it. The last one must get no answer. If it gets one, a router in front of the VM hides the
+real addresses. Stop the proxy, and talk to whoever runs the network.
+
+The quotas count each network for itself. To see this, search from one network, run the
+command on the host, search from another network at once, and run it again. The number must
+be one higher. If it isn't, all visitors share one quota, and the cause is the same router:
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" exec quota-redis-0 -- \
+  sh -c 'cat /data/appendonlydir/*.incr.aof' | grep -ao 'network:[^:]*' | sort -u | wc -l
+```
+
+If a new proxy doesn't answer after 60 seconds,
+[go back to the old folder](certificates.md#renew-the-certificates-of-the-office-entry).
 
 ## Use a tunnel
 
@@ -346,7 +413,8 @@ need an administrator on the VM.
 
 6. **Install the service on the host.** Its checkout must stay where it is, also when
    you release from another one. The account needs lingering, so that the service runs
-   without a login:
+   without a login. `systemctl --user show-environment` shows the `PATH` of the service. A
+   Python that works with this checkout must be in it:
 
    ```sh
    service_dir="$HOME/.local/share/depositar-edge-tls"
@@ -360,7 +428,8 @@ need an administrator on the VM.
    Change the link and the unit together. An older checkout may not have the command
    that the unit runs.
 
-7. **Switch.** Show the maintenance page on the old proxy and check it, as in
+7. **Switch.** On the host, `ss -ltn` must show the port of the listener on the loopback
+   address only. Show the maintenance page on the old proxy and check it, as in
    [Set up the VM](#set-up-the-vm). Stop the old proxy: for a direct connection, that is
    `EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose stop edge`. Then start the
    tunnel on the host:
@@ -370,8 +439,8 @@ need an administrator on the VM.
    ```
 
    On the VM, `ss -ltn` must show the port of the tunnel on the loopback address only.
-   If it shows another address, stop the service at once and look at the SSH settings.
-   Then start the VM:
+   **Stop if** it shows another address: turn the service off at once and look at the SSH
+   settings. Otherwise start the VM:
 
    ```bash
    EDGE_TLS_VM_DIR="$reverse_vm_dir" office_vm_start_with_retention office_vm_compose
@@ -388,10 +457,12 @@ session by itself after half a minute at most. For the log, run
 
 ### Change between tunnel and direct connection
 
-Keep the folders of both. Show the maintenance page and check it, stop the proxy, and
-start the other folder with its own function: `office_vm_direct_compose` or
-`office_vm_compose`. The tunnel must be up before the VM needs it. Then
-[search through the entry](#search-through-the-entry).
+Keep the folders of both. The listener on the host must fit the new way: its address, its
+port and `vmCIDR`. If you also change the list of networks, do that first, on the proxy
+that still runs, and check it from each network. Then show the maintenance page and check
+it, stop the proxy, and start the other folder with its own function:
+`office_vm_direct_compose` or `office_vm_compose`. The tunnel must be up before the VM
+needs it. Then [search through the entry](#search-through-the-entry).
 
 ## Search through the entry
 
@@ -466,54 +537,69 @@ fit together. The notice doesn't stop any search. To close the site, use the
 
 ## Change the settings of the VM
 
-All settings of the VM are in `nginx.conf` in its folder. Don't edit it by hand. Make it
-again with the command of [Set up the VM](#set-up-the-vm), write it to a new file in the
-same folder, and let the running Nginx check it:
+All settings of the VM are in `nginx.conf` in its folder. The container sees this folder as
+`/run/edge-tls`. Don't edit the file by hand. Set and export the names as in
+[Set up the VM](#set-up-the-vm), with `EDGE_TLS_VM_DIR` as the folder of the running proxy.
+With a tunnel, add `-f deploy/edge-tls/vm.ssh-reverse.compose.yaml` to each Compose command.
 
-```sh
-docker compose -f deploy/edge-tls/vm.compose.json exec -T edge nginx -t -c "$new_settings"
-```
+1. Save the file that works. It is your way back:
 
-`new_settings` is the path of the new file inside the container. If the check passes,
-put the file in the place of `nginx.conf`. This loads it without a break and then looks
-at the answer of the site. `edge_nginx_config` is the path of `nginx.conf` inside the
-container. With a tunnel, add `-f deploy/edge-tls/vm.ssh-reverse.compose.yaml` to each
-Compose command:
+   ```sh
+   cp -p -- "$EDGE_TLS_VM_DIR/nginx.conf" "$EDGE_TLS_VM_DIR/nginx.conf.before"
+   ```
 
-```sh
-docker compose -f deploy/edge-tls/vm.compose.json exec -T edge \
-  nginx -t -c "$edge_nginx_config" &&
-docker compose -f deploy/edge-tls/vm.compose.json exec -T edge \
-  nginx -s reload -c "$edge_nginx_config" &&
-python3 - "$public_origin" "$office_ca" <<'PYTHON'
-import ssl
-import sys
-from contextlib import closing
-from http.client import HTTPSConnection
-from urllib.parse import urlsplit
+2. Make the new one with the `render-vm` command of [Set up the VM](#set-up-the-vm), but
+   write it to `nginx.conf.new` in the same folder. Let the running Nginx check it, and
+   put it in place only if it passes:
 
-origin = urlsplit(sys.argv[1])
-context = ssl.create_default_context(cafile=sys.argv[2])
-with closing(HTTPSConnection(origin.hostname, origin.port, context=context, timeout=10)) as conn:
-    conn.request("GET", "/healthz", headers={"Host": origin.netloc})
-    with conn.getresponse() as response:
-        if response.status != 200:
-            raise SystemExit("HTTPS health check failed")
-        if response.headers.get_all("Strict-Transport-Security") != ["max-age=86400"]:
-            raise SystemExit("HSTS header mismatch")
-PYTHON
-```
+   ```sh
+   docker compose -f deploy/edge-tls/vm.compose.json exec -T edge \
+     nginx -t -c /run/edge-tls/nginx.conf.new &&
+     mv -- "$EDGE_TLS_VM_DIR/nginx.conf.new" "$EDGE_TLS_VM_DIR/nginx.conf"
+   ```
 
-If something is wrong, put the old file back and load it the same way.
+3. Load it. Set `edge_nginx_config` to `/run/edge-tls/nginx.conf`. This loads the file
+   without a break, and then looks at the answer of the site:
+
+   ```sh
+   docker compose -f deploy/edge-tls/vm.compose.json exec -T edge \
+     nginx -t -c "$edge_nginx_config" &&
+   docker compose -f deploy/edge-tls/vm.compose.json exec -T edge \
+     nginx -s reload -c "$edge_nginx_config" &&
+   python3 - "$public_origin" "$office_ca" <<'PYTHON'
+   import ssl
+   import sys
+   from contextlib import closing
+   from http.client import HTTPSConnection
+   from urllib.parse import urlsplit
+
+   origin = urlsplit(sys.argv[1])
+   context = ssl.create_default_context(cafile=sys.argv[2])
+   with closing(HTTPSConnection(origin.hostname, origin.port, context=context, timeout=10)) as conn:
+       conn.request("GET", "/healthz", headers={"Host": origin.netloc})
+       with conn.getresponse() as response:
+           if response.status != 200:
+               raise SystemExit("HTTPS health check failed")
+           if response.headers.get_all("Strict-Transport-Security") != ["max-age=86400"]:
+               raise SystemExit("HSTS header mismatch")
+   PYTHON
+   ```
+
+4. If something is wrong, put the old file back, and do step 3 again:
+
+   ```sh
+   cp -p -- "$EDGE_TLS_VM_DIR/nginx.conf.before" "$EDGE_TLS_VM_DIR/nginx.conf"
+   ```
 
 - **Another network.** Keep an SSH connection to the VM open while you change the list,
   so that you can go back. Then try the site from a computer in each network.
 - **Another address of the site.** Don't change the running folder. Make new
   certificates, a new folder and new values, and set up the entry again beside the old
   one.
-- **HTTPS only (HSTS).** The VM tells browsers to use only HTTPS for one day. Use
-  `--no-hsts` only for a test name. A browser that has seen the message keeps to it for
-  that day, so the certificate must stay valid when you go back.
+- **HTTPS only (HSTS).** The VM tells browsers to use only HTTPS for one day. So before the
+  first visitor comes, browsers must trust the certificate, and you must have tried once to
+  renew it. Use `--no-hsts` only for a test name. A browser that has seen the message keeps
+  to it for that day, so the certificate must stay valid when you go back.
 
 ## Errors that the entry makes itself
 

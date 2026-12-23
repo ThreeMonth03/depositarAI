@@ -20,6 +20,20 @@ Use the same commit of `main` for all steps, in a checkout without local changes
 Write down that commit, the names of the volumes and Secrets, and where the
 values file is. You need them for every [recovery](recovery.md#the-site-record).
 
+Set these names in every shell that you use. `kubectl` and `helm` don't work without the
+first one. k3s writes such a file to `/etc/rancher/k3s/k3s.yaml`, and only root can read
+it:
+
+```sh
+export KUBECONFIG=         # an administrator's kubeconfig
+export K3S_IMAGE_STORE=    # a folder on the disk with the images of k3s
+HELM_RELEASE=shadow
+SITE_NAMESPACE=depositarai-shadow
+STAGING_NAMESPACE=$SITE_NAMESPACE
+SITE_VALUES=               # your file with the settings
+site_account=              # the account of the site, see below
+```
+
 ## Prepare the host
 
 **k3s.** Install k3s `v1.36.7+k3s1` with one node, and turn two of its parts off
@@ -28,18 +42,40 @@ that you create yourself. If the cluster already exists, list its volumes first
 and check that none of them needs the local-path provisioner. Then remove that
 provisioner, its ClusterRole and the StorageClass `local-path`.
 
+**Namespaces and node labels.** Create the namespaces `depositarai-shadow` for the site
+and `depositarai-gpu-plugin` for the part that hands out the GPUs. The chart accepts no
+other name for the first one. Give the node the label `depositarai-data` with a value of
+your choice, and write the same value into `placement.dataNodeLabel` later.
+
+**The account of the site.** Take an ordinary account of the host. The Pods run with its
+UID and GID, so write these into `identity.uid` and `identity.gid` later. The volumes
+belong to it, and it runs the [nightly refresh](nightly-refresh.md). Let its timers run
+without a login:
+
+```sh
+loginctl enable-linger "$site_account"
+```
+
+<a id="refresh-status-folder"></a>
+
+**Folder for the result of the refresh.** Everybody may read it, because it holds only a
+status and two times:
+
+```sh
+install -d -m 0755 -o "$site_account" /var/lib/depositarai-refresh-status
+```
+
 **Logs.** Add `container-log-max-size=10Mi` and `container-log-max-files=3` to
 `kubelet-arg` in the settings of k3s, and restart it. The node must be Ready
 again, and the kubelet's `configz` must show `containerLogMaxSize=10Mi` and
-`containerLogMaxFiles=3`. Then install `depositarai-k3s-expiry.service` and its
+`containerLogMaxFiles=3`. Try it once: let a Pod in a namespace for tests write more than
+30 MiB, and look into `/var/log/pods`. There may be three files at most. Then delete the
+Pod, and install `depositarai-k3s-expiry.service` and its
 timer from `deploy/systemd` as system units. They delete rotated log files after
 a day.
 
-**GPUs.** Install the NVIDIA driver and the NVIDIA container runtime. Then apply
-the four files in
-[`deploy/k3s/gpu/`](https://github.com/ThreeMonth03/depositarAI/tree/main/deploy/k3s/gpu):
-the rule about which Pods may use a GPU, the RuntimeClass, the network rule, and
-the plug-in that hands out the cards. The plug-in needs:
+**GPUs.** Install the NVIDIA driver and the NVIDIA container runtime. Then prepare what
+the plug-in needs. It hands the cards out to the Pods:
 
 - the UUIDs of the four cards, separated by commas, under the key `uuid` in the
   ConfigMap `depositarai-gpu-handoff` of the namespace `depositarai-gpu-plugin`
@@ -47,9 +83,15 @@ the plug-in that hands out the cards. The plug-in needs:
   `depositarai-gpu-product=approved`
 - its own image on the node, because it never downloads it
 
-If others use the machine too, first check that no program holds the cards.
+If others use the machine too, check that no program holds the cards.
 `nvidia-smi` shows only programs that compute, so also look for open files with
-`lsof` or `fuser` on the `/dev/nvidia*` devices.
+`lsof` or `fuser` on the `/dev/nvidia*` devices, as root. **Stop if** one card is in use, or
+if you can't see the programs of all users.
+
+Then apply the four files in
+[`deploy/k3s/gpu/`](https://github.com/ThreeMonth03/depositarAI/tree/main/deploy/k3s/gpu):
+the rule about which Pods may use a GPU, the RuntimeClass, the network rule, and
+the plug-in.
 
 **Network.** Only the machine with the [office entry](office-entry.md)
 may reach the port of the site. The namespaces of the site and of the monitoring
@@ -57,20 +99,6 @@ allow no connections to the outside. They can only ask the DNS server of the
 cluster, which passes questions on. That is why `kube-system` may reach the
 outside. Check that the rules work: a Pod in the namespace of the site must not
 reach an outside address.
-
-**Namespace and node label.** Create the namespace `depositarai-shadow`. The chart
-accepts no other name. Give the node the label `depositarai-data` with a value of
-your choice, and write the same value into `placement.dataNodeLabel` later.
-
-<a id="refresh-status-folder"></a>
-
-**Folder for the result of the refresh.** Create it for the account that will run
-the [nightly refresh](nightly-refresh.md). Everybody may read
-it, because it holds only a status and two times:
-
-```sh
-install -d -m 0755 -o "$refresh_user" /var/lib/depositarai-refresh-status
-```
 
 ## Get the tools
 
@@ -118,8 +146,15 @@ text in the values. Kubernetes doesn't check the size of a
 folder. So check the free space, the free inodes and the quota of the disk
 yourself, and never use a folder inside that of another volume.
 
+The Pods run with the UID of the account of the site. So every folder of a volume, and
+everything that you copy into it, must belong to this account:
+
+```sh
+sudo chown -R "$site_account:" "$volume_folder"
+```
+
 The Redis of the running searches (`session-redis`) doesn't start on an empty folder. So
-create its first files once, as the account with the UID in `identity.uid`. Set
+create its first files once, as the account of the site. Set
 `SESSION_DIR` to the folder of the volume `data-sessions-session-redis-0`:
 
 ```bash
@@ -171,11 +206,16 @@ Every password and key is 64 random characters from `0` to `9` and `a` to `f`,
 without a line break. Make a new one for each, and don't put it in a command, a
 log or Git. The settings of the entry, of the website gateway and of both Redis
 stores are missing here on purpose:
-[the release writes them](release.md#change-a-setting).
+[the release writes them](release.md#change-a-setting). It does so only for a site with an
+office entry, and this page builds no other kind.
 
-Two settings keep a mistake from reaching the live site: `route.enabled=false` on
-a site with an office entry, and `images`, where you fill in only
-`office-origin`. The release looks up all other images.
+Set `route.enabled` to `false`. Of `images`, fill in only `office-origin`. The release looks
+up all others.
+
+Three values name users of Kubernetes: `refresh.capacityReader`, `eligibility.writer` and
+`notice.writer`. All three are the user of the
+[nightly refresh](nightly-refresh.md#turn-it-on-for-the-first-time). Fill them in now, so that
+you don't need another release for them.
 
 ### Create the API key
 
@@ -215,15 +255,16 @@ helm template shadow deploy/k3s/chart --namespace depositarai-shadow \
 
 The catalog is a copy of the metadata of all public datasets, and a search index
 with their vectors. A Job in the cluster builds the index. It computes all vectors
-on the CPU, so it doesn't need the GPUs. No site may run in the namespace yet.
+on the CPU, so it doesn't need the GPUs. No site may run in the namespace yet: the Job
+refuses to start if the Service `conversation-api` exists.
 
 ### Copy the metadata
 
 This downloads the metadata, seals it, and writes down the numbers that the Job
-checks later. Create three empty folders that only you can open:
+checks later. You need three empty folders that you can write to, with mode 0700:
 
 - `STAGING_SOURCE_DIR` for the code. It is the folder of the volume
-  `catalogStaging.sourceClaim`.
+  `catalogStaging.sourceClaim`, and it belongs to you until the next step.
 - `BOOTSTRAP_CACHE` for the download
 - `BOOTSTRAP_RECORD` for the results
 
@@ -276,9 +317,15 @@ PY
 jq '.values' "$BOOTSTRAP_RECORD/source.json" > "$BOOTSTRAP_RECORD/catalog-values.json"
 ```
 
-`source.json` names the folder `bundle_path`. Copy it to the volume of
-`inputs.catalogBundle`, so that its files are at the top of the volume.
-`catalog-values.json` has the values for the next steps.
+`catalog-values.json` has the values for the next steps. The Job can read neither the code
+nor the catalog yet, because only you can. So copy the catalog to the volume of
+`inputs.catalogBundle`, whose folder is `BUNDLE_DIR`, and give both to the account of the
+site:
+
+```sh
+sudo cp -a -- "$(jq -r .bundle_path "$BOOTSTRAP_RECORD/source.json")/." "$BUNDLE_DIR/"
+sudo chown -R "$site_account:" "$STAGING_SOURCE_DIR" "$BUNDLE_DIR"
+```
 
 ### Fill in the settings of OpenSearch
 
@@ -323,22 +370,38 @@ Look up the images of your commit. The command checks that `main` signed them:
 PYTHONPATH=src python3 -B -m depositarai.operations.image_registry > "$BOOTSTRAP_RECORD/images.json"
 ```
 
-Install the chart `deploy/k3s/chart` with `deploy/k3s/values-shadow-cpu.yaml`, your
-values, `catalog-values.json` and `images.json`, in this order. Then the chart makes only
-OpenSearch and the Job. Add these settings at the end of the command, so that your values
-can't change them:
+This installs only OpenSearch and the Job, and the Job doesn't start yet. The settings at
+the end come last, so that your values can't change them:
 
-- `--set catalogStaging.enabled=true,route.enabled=false,storage.index=32Gi`
-- `--set catalogStaging.wallSeconds=`: how long one run may take. The default is 7200, and
-  36000 (ten hours) is the most. With three CPU cores the build does about 1,700
-  vectors in an hour, so a full catalog needs more than one run.
+```sh
+staging() {
+  helm "$1" "$HELM_RELEASE" deploy/k3s/chart --namespace "$SITE_NAMESPACE" \
+    -f deploy/k3s/values-shadow-cpu.yaml -f "$SITE_VALUES" \
+    -f "$BOOTSTRAP_RECORD/catalog-values.json" -f "$BOOTSTRAP_RECORD/images.json" \
+    --set catalogStaging.enabled=true,route.enabled=false,storage.index=32Gi \
+    --set catalogStaging.wallSeconds=36000,catalogStaging.suspend="$2"
+}
+staging install true
+```
 
+`wallSeconds` is how long one run may take. Ten hours is the most. With three CPU cores
+the build does about 1,700 vectors in an hour, so a full catalog needs more than one run.
 `allowRoutedBootstrap` and `useLiveEmbedding` stay `false`. They are for
 [practising next to a live site](recovery.md#practise-a-rebuild).
 
-The Job doesn't start yet. Wait until OpenSearch is ready and all claims are
-bound. Then check the certificate and the administrator. In one terminal, open a
-way to OpenSearch:
+Save the settings of the Job. You need them to accept its result, and later for the
+[nightly refresh](nightly-refresh.md#turn-it-on-for-the-first-time):
+
+```sh
+settings=$(kubectl -n "$STAGING_NAMESPACE" get job/catalog-staging -o json |
+  jq -er '.spec.template.spec.volumes[] | select(.name=="settings").configMap.name')
+kubectl -n "$STAGING_NAMESPACE" get "configmap/$settings" -o json |
+  jq -er '.data["inputs.json"]' > "$BOOTSTRAP_RECORD/inputs.json"
+```
+
+### Check the certificate and the administrator
+
+In one terminal, open a way to OpenSearch:
 
 ```sh
 kubectl -n "$STAGING_NAMESPACE" port-forward --address 127.0.0.1 service/opensearch-search 19200:9200
@@ -362,24 +425,45 @@ and `SHADOW_CA_FILE` to the `root-ca.pem` that the Job uses:
     --noproxy '*' --proto '=https' --cacert "$SHADOW_CA_FILE" --netrc-file /dev/stdin \
     --connect-to "$auth_address" --url "$auth_url" \
     | jq -e '.user_name == "admin" and (.roles | index("all_access") != null)' >/dev/null
-)
+) && echo "The administrator can log in."
 ```
 
-It prints nothing if all is well. End the first command, and start the Job by
-setting `catalogStaging.suspend=false` with Helm.
+### Start the Job
 
-When the Job has ended, save its result:
+**Stop if** one of these is true:
+
+- The Pod `opensearch-search-0` isn't ready.
+- `kubectl -n "$STAGING_NAMESPACE" get pvc` shows a claim that isn't `Bound`, or one that is
+  bound to a volume that isn't meant for it.
+- The last check didn't print `The administrator can log in.` It is silent when it fails.
+
+Otherwise end the first command, and start the Job:
+
+```sh
+staging upgrade false
+```
+
+When the Job has ended, save its result, and compare it with the settings:
 
 ```sh
 kubectl -n "$STAGING_NAMESPACE" logs job/catalog-staging -c catalog-staging \
   > "$BOOTSTRAP_RECORD/stage.json"
+jq -e --slurpfile expected "$BOOTSTRAP_RECORD/inputs.json" '
+  .status == "vectors-complete" and .known_id_hit and .write_block and
+  .manifest_sha256 == $expected[0].manifest_sha256 and
+  .document_count == $expected[0].document_count and
+  .computed_documents == .document_count and .reused_documents == 0 and
+  .vector_chunk_count == $expected[0].vector_chunk_count
+' "$BOOTSTRAP_RECORD/stage.json"
 ```
 
-All is well if the result says `vectors-complete`, with the same numbers of datasets
-and pieces of text as in `catalog-values.json`, and if `known_id_hit` and
-`write_block` are true. If the Job stops earlier, keep the volumes, because the
-finished vectors are on them. Delete the Job, wait until its Pod is gone, and
-install the same Job again. It goes on where it stopped.
+**Go on only if this prints `true`.** Then every dataset is in the index, all vectors were
+computed, and nobody can write to the index any more.
+
+If it prints `false`, or if the Job stopped earlier, keep the volumes. The finished vectors
+are on them. Delete the Job, wait until its Pod is gone, and run
+`staging upgrade true`. Check the certificate and the administrator again, and start the
+Job. It goes on where it stopped.
 
 ### Create the read-only user
 
@@ -472,26 +556,17 @@ the two objects.
 ## Start the site
 
 1. In your values file, set `catalogStaging.enabled` to `false`. Only the build needed
-   it. Turn on `cutover.enabled`,
-   `cutover.gpuEnabled` and `cutover.redisEnabled`, and set
+   it. Copy `identity.bundle` and `identity.manifest` from `catalog-values.json`. Turn on
+   `cutover.enabled`, `cutover.gpuEnabled` and `cutover.redisEnabled`, and set
    `cutover.refreshSlot=seed`, `cutover.publicOrigin` and `cutover.nodeName`. Keep
    the claim of the index.
-2. If you want the office entry, [prepare it](office-entry.md)
-   now. [Check the connection](office-entry.md#check-the-listener-without-visitors) before
-   you turn on `cutover.office.enabled`.
-3. Release. There is no refresh yet, so its place in the command is empty:
-
-   ```sh
-   export KUBECONFIG=         # an administrator's kubeconfig
-   export K3S_IMAGE_STORE=    # a folder on the disk with the images of k3s
-   bash scripts/operations/k3s-release.sh "$HELM_RELEASE" "$SITE_NAMESPACE" "" -f "$SITE_VALUES"
-   ```
-
-   It checks the images, the certificates, the disk and the free CPU and memory
+2. [Prepare the office entry](office-entry.md), up to the values of the listener. Then
+   [start the site without visitors](office-entry.md#check-the-listener-without-visitors).
+   This is the first release. It
+   checks the images, the certificates, the disk and the free CPU and memory
    before it changes anything. See
    [why a release refuses to start](release.md#why-a-release-refuses-to-start).
-4. Look at the site. It works without the office entry too, but only on the host
-   itself and only under this address. Open a way to it, and keep the command
+3. Look at the site from the host. Open a way to it, and keep the command
    running:
 
    ```sh
@@ -499,8 +574,7 @@ the two objects.
      deployment/web-nginx 18083:8080
    ```
 
-   In another terminal, check the health and the home page. This prints nothing if
-   all is well:
+   In another terminal, check the health and the home page:
 
    ```sh
    (
@@ -521,8 +595,20 @@ the two objects.
            if b'<div id="root"></div>' not in response.read(1024**2):
                raise SystemExit("loopback home page check failed")
    PYTHON
-   )
+   ) && echo "The site answers."
    ```
+
+4. [Check the models on the GPUs](#check-the-models-on-the-gpus).
+5. **Stop if** one of these checks doesn't end as it should. Otherwise open the listener for
+   the office VM: set `cutover.office.enabled` to `true` in your values, and release again.
+   There is no refresh yet, so its place in the command is empty:
+
+   ```sh
+   bash scripts/operations/k3s-release.sh "$HELM_RELEASE" "$SITE_NAMESPACE" "" -f "$SITE_VALUES"
+   ```
+
+6. [Set up the VM](office-entry.md#set-up-the-vm), and
+   [search through the entry](office-entry.md#search-through-the-entry).
 
 To see the site in the browser of your own computer, set `product_ssh` to the SSH
 name of the host and `loopback_ipv4` to the loopback address in numbers. Then open
@@ -532,10 +618,92 @@ name of the host and `loopback_ipv4` to the loopback address in numbers. Then op
 ssh -N -L "$loopback_ipv4:18083:$loopback_ipv4:18083" "$product_ssh"
 ```
 
+### Check the models on the GPUs
+
+Do this after the first release, and after work on the GPUs or on k3s. First compare the
+cards. The scope model has one, the answer model two and the reranker one. No other
+program may use them. Then run this. It makes both language models answer, asks the search
+API for its version and state, and lets the reranker sort one text. After the first night,
+the searches may go to a slot. Then write `deployment/conversation-api-<slot>` instead:
+
+```bash
+timeout -k 2s "$((GPU_GATE_SECONDS + 2))s" \
+  kubectl -n depositarai-shadow exec -i deployment/conversation-api -- \
+  timeout -k 2s "${GPU_GATE_SECONDS}s" python -B - "$GPU_WARMUP_SECONDS" \
+  "$EXPECTED_API_SHA" "$EXPECTED_MANIFEST" "$EXPECTED_DOCUMENTS" <<'PY'
+import json
+from pathlib import Path
+import sys
+import time
+from urllib.request import build_opener, ProxyHandler, Request
+
+from depositarai.api.shared.peers import service_address
+from depositarai.model_policy import OLLAMA_BASE_URL
+from depositarai.operations.shared.runtime_probe import ProbeTransport, probe_models
+from depositarai.reranker.contract import validate_order
+from depositarai.secrets import read_secret
+from depositarai.transport.http import HTTPRequest
+
+budget, revision, manifest, documents = sys.argv[1:]
+deadline = time.monotonic() + 45
+pending = {"scope", "planner"}
+tags = HTTPRequest("GET", OLLAMA_BASE_URL + "/api/tags", ())
+while pending:
+    for role in tuple(pending):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise SystemExit("Ollama /api/tags readiness timed out")
+        try:
+            reply = ProbeTransport(role).send(
+                tags, timeout=min(2, remaining), max_bytes=128 * 1024
+            )
+        except OSError:
+            continue
+        if reply.status == 200:
+            pending.remove(role)
+    if pending:
+        time.sleep(1)
+
+warm = probe_models(budget_seconds=int(budget), parallel=True)
+print(json.dumps(warm, sort_keys=True))
+if warm["status"] != "ready":
+    raise SystemExit("scope or answer warmup failed")
+
+opener = build_opener(ProxyHandler({}))
+headers = {"Authorization": "Bearer " + read_secret(Path("/run/secrets/api_key"))}
+
+def request(url, timeout, *, headers=None, body=None):
+    with opener.open(Request(url, data=body, headers=headers or {}), timeout=timeout) as reply:
+        return json.loads(reply.read(16384))
+
+api = "http://127.0.0.1:8000"
+version = request(api + "/v1/version", 5, headers=headers)
+if (version["revision"], version["catalog_manifest_sha256"]) != (revision, manifest):
+    raise SystemExit("API commit or catalog identity mismatch")
+ready = request(api + "/readyz", 30, headers=headers)
+if ready != {"ready": True, "documents": int(documents), "reranker_ready": True}:
+    raise SystemExit("catalog, embedding or reranker readiness failed")
+reranker = service_address("reranker", 8001)
+body = json.dumps({"query": "Taipei", "passages": ["Taipei is in Taiwan."]}).encode()
+validate_order(request(reranker + "/rerank", 10, body=body,
+                       headers={"Content-Type": "application/json"}), 1)
+print("private API and reranker ready")
+PY
+```
+
+| Name | What it is |
+| --- | --- |
+| `GPU_GATE_SECONDS` | The time for everything together |
+| `GPU_WARMUP_SECONDS` | The time in which both models must load, at most 300 |
+| `EXPECTED_API_SHA` | The commit of the running release |
+| `EXPECTED_MANIFEST`, `EXPECTED_DOCUMENTS` | The catalog and its number of datasets |
+
+**Go on only if** the last line is `private API and reranker ready`. If not, look at the
+Pods of the models, or [go back](release.md#go-back).
+
 ## Turn on what runs by itself
 
-1. [The nightly refresh](nightly-refresh.md#turn-it-on-for-the-first-time). Before its first
-   run, [write down which image made the vectors](release.md#after-a-change-of-the-embedding-image).
+1. [The nightly refresh](nightly-refresh.md#turn-it-on-for-the-first-time)
 2. [The hourly check for datasets that are no longer public](nightly-refresh.md#withdraw-a-dataset)
 3. [The monitoring](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md)
    with its [alarms](alarms.md), and
