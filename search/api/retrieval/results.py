@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-import urllib.parse
 from dataclasses import dataclass
 from typing import Any, Mapping, Optional, Tuple
 
@@ -13,7 +12,10 @@ from search.catalog import spatial
 from search.catalog.codec import _json_wire_copy
 from search.catalog.policy import INFERRED_LANGUAGES
 from search.catalog.query import MAX_TOP_K, normalize_query
-from search.catalog.resources import validate_resource_context
+from search.catalog.resources import (
+    is_dataset_url,
+    validate_resource_context,
+)
 
 from .metadata import (
     bounded_text,
@@ -131,35 +133,6 @@ def _positive_score(value: Any) -> bool:
     return math.isfinite(converted) and converted > 0
 
 
-def _canonical_dataset_url(value: Any, slug: Any) -> bool:
-    if (
-        not bounded_text(value, 4_096)
-        or not bounded_text(slug, 256)
-        or not slug
-        or slug in (".", "..")
-        or "@" in slug
-    ):
-        return False
-    try:
-        parsed = urllib.parse.urlsplit(value)
-        port = parsed.port
-        canonical_path = "/dataset/" + urllib.parse.quote(slug, safe="")
-    except (TypeError, ValueError, UnicodeError):
-        return False
-    return (
-        parsed.scheme == "https"
-        and parsed.netloc == "data.depositar.io"
-        and parsed.hostname == "data.depositar.io"
-        and port is None
-        and parsed.username is None
-        and parsed.password is None
-        and not parsed.query
-        and not parsed.fragment
-        and parsed.path == canonical_path
-        and value == "https://data.depositar.io" + canonical_path
-    )
-
-
 def _copy_catalog_context(row):
     try:
         context = {
@@ -201,7 +174,7 @@ def validate_result(row: Any) -> dict[str, Any]:
     if (
         type(row.get("dataset_id")) is not str
         or _DATASET_ID_RE.fullmatch(row["dataset_id"]) is None
-        or not _canonical_dataset_url(row.get("url"), row.get("name"))
+        or not is_dataset_url(row.get("url"), row.get("name"))
         or not _exact_int(row.get("resource_count"), 0, 100_000)
         or not _positive_score(row.get("rank_fusion_score"))
     ):

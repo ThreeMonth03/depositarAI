@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from search.operations.models import model_source
+from search.private_files import DIRECTORY
 
 
 class _TrackedCloses:
@@ -155,7 +156,7 @@ class SearchModelSourceTests(unittest.TestCase):
             with self.assertRaises(OSError) as raised:
                 with model_source.open_source_root(self.source) as root:
                     root.relative_parent(self.relative)
-                    expected = list(reversed(root.descriptors))
+                    expected = list(reversed(root.fds))
             self.assertIs(raised.exception, error)
             self.assertEqual(
                 trace.remaining(), [], "root left an owned descriptor open"
@@ -177,7 +178,7 @@ class SearchModelSourceTests(unittest.TestCase):
                                 self.source
                             ) as root:
                                 root.relative_parent(self.relative)
-                                expected = list(reversed(root.descriptors))
+                                expected = list(reversed(root.fds))
                                 if body_fails:
                                     raise body
                         self.assertIs(raised.exception, errors[-1])
@@ -209,7 +210,7 @@ class SearchModelSourceTests(unittest.TestCase):
                                 private=True,
                                 create=create,
                             )
-                            expected = list(reversed(root.descriptors))
+                            expected = list(reversed(root.fds))
                     self.assertIs(raised.exception, error)
                     self.assertEqual(trace.remaining(), [])
                     self.assertEqual(trace.attempts, expected)
@@ -289,6 +290,85 @@ class SearchModelSourceTests(unittest.TestCase):
                 folder.rmdir()
                 saved.rename(folder)
 
+    def test_a_folder_that_is_replaced_after_the_first_look_is_rejected(self):
+        (self.source / "existing").mkdir(mode=0o700)
+        for name, create in (("existing", False), ("new", True)):
+            with (
+                self.subTest(folder=name),
+                self.shared_metadata(),
+                model_source.open_source_root(self.source) as root,
+            ):
+                saved = self.root / name
+                simulated_stat = os.stat
+
+                def stat_then_replace(
+                    path,
+                    *args,
+                    simulated_stat=simulated_stat,
+                    saved=saved,
+                    **options,
+                ):
+                    info = simulated_stat(path, *args, **options)
+                    if path == saved.name and not saved.exists():
+                        (self.source / path).rename(saved)
+                        (self.source / path).mkdir(mode=0o700)
+                    return info
+
+                with (
+                    patch.object(os, "stat", stat_then_replace),
+                    self.assertRaisesRegex(
+                        model_source.ModelSourceError, "directory_changed"
+                    ),
+                ):
+                    root.relative_parent(
+                        f"{name}/file", private=create, create=create
+                    )
+                self.assertTrue(saved.exists())
+
+    def test_a_folder_that_is_replaced_after_it_opened_is_not_returned(self):
+        folder = self.source / "blobs"
+        real_open = os.open
+
+        def open_then_replace(name, *args, **options):
+            descriptor = real_open(name, *args, **options)
+            if name == folder.name:
+                folder.rename(self.root / folder.name)
+                folder.mkdir(mode=0o700)
+            return descriptor
+
+        with (
+            self.shared_metadata(),
+            self.assertRaisesRegex(
+                model_source.ModelSourceError, "directory_changed"
+            ),
+            model_source.open_source_root(self.source) as root,
+            patch.object(os, "open", open_then_replace),
+        ):
+            root.relative_parent(self.relative)
+            self.fail("the replaced folder was returned")
+
+    def test_a_changed_folder_is_reported_before_its_unsafe_mode(self):
+        real_open = os.open
+        for folder in (self.root, self.source, self.source / "blobs"):
+
+            def open_then_loosen(name, *args, folder=folder, **options):
+                descriptor = real_open(name, *args, **options)
+                if name == folder.name:
+                    folder.chmod(0o777)
+                return descriptor
+
+            with (
+                self.subTest(folder=folder.name),
+                self.shared_metadata(),
+                patch.object(os, "open", open_then_loosen),
+                self.assertRaisesRegex(
+                    model_source.ModelSourceError, "directory_changed"
+                ),
+                model_source.open_source_root(self.source) as root,
+            ):
+                root.relative_parent(self.relative)
+            folder.chmod(0o700)
+
     def test_source_and_relative_paths_cannot_follow_links_or_escape(self):
         alias = self.root / "source-alias"
         alias.symlink_to(self.source, target_is_directory=True)
@@ -302,8 +382,11 @@ class SearchModelSourceTests(unittest.TestCase):
                 ):
                     self.read(relative=relative)
 
-    def test_raw_path_types_and_nul_are_fixed_validation_errors(self):
-        for root in (True, b"/invalid", "/invalid\x00path"):
+    def test_an_unclear_root_path_has_one_fixed_error(self):
+        for root in (
+            *(True, b"/invalid", "/invalid\x00path"),
+            *("relative", "/", "/tmp/../tmp"),
+        ):
             with self.subTest(root=root):
                 with self.assertRaisesRegex(
                     model_source.ModelSourceError, "root_path_invalid"
@@ -456,14 +539,14 @@ class SearchModelSourceTests(unittest.TestCase):
             def open_child(name, flags, *args, **kwargs):
                 nonlocal child
                 fd = real_open(name, flags, *args, **kwargs)
-                if name == "nested" and flags == model_source.DIRECTORY_FLAGS:
+                if name == "nested" and flags == DIRECTORY:
                     child = fd
                 return fd
 
             def fail_child(fd):
                 nonlocal failed
                 if fd == child and not failed:
-                    self.assertIn(fd, root.descriptors)
+                    self.assertIn(fd, root.fds)
                     failed = True
                     raise error
                 return real_fstat(fd)
@@ -477,11 +560,10 @@ class SearchModelSourceTests(unittest.TestCase):
             self.assertIs(raised.exception, error)
             self.assertTrue(failed)
             self.assertNotIn("nested", root.directory_fds)
-            self.assertFalse(any(row[2] == child for row in root.records))
             self.assertEqual(
                 stat.S_IMODE((root.root / "nested").stat().st_mode), 0o700
             )
-            owned = tuple(root.descriptors)
+            owned = tuple(root.fds)
         for fd in owned:
             with self.subTest(fd=fd), self.assertRaises(OSError) as raised:
                 real_fstat(fd)

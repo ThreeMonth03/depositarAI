@@ -5,8 +5,7 @@ Shared by the catalog, retrieval, the reranker contract and public cards.
 
 import re
 import unicodedata
-from urllib.parse import quote, unquote, urlsplit
-
+from urllib.parse import quote, unquote
 
 MAX_RESOURCES = 3
 MAX_COLUMNS = 32
@@ -16,6 +15,8 @@ MAX_EXCERPT_CHARS = 320
 MAX_RESOURCE_NAME_CHARS = 160
 MAX_INDEX_TEXT_CHARS = 8192
 MAX_URL_CHARS = 2048
+MAX_SLUG_CHARS = 256
+DATASET_URL_PREFIX = "https://data.depositar.io/dataset/"
 
 _UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\Z")
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
@@ -67,28 +68,27 @@ def _sha256(value):
     return value
 
 
+def canonical_dataset_url(slug):
+    """Return the only public link that a dataset with this name has."""
+    if _text(slug, MAX_SLUG_CHARS, required=True) in {".", ".."}:
+        raise ValueError("invalid dataset name")
+    return DATASET_URL_PREFIX + quote(slug, safe="")
+
+
+def is_dataset_url(value, slug):
+    """Tell whether a link is exactly the one of the dataset."""
+    try:
+        return type(value) is str and value == canonical_dataset_url(slug)
+    except ValueError:
+        return False
+
+
 def resource_url(dataset_url, resource_id):
     """Return the canonical public CKAN landing URL, never a download URL."""
     _uuid(resource_id)
     _text(dataset_url, MAX_URL_CHARS, required=True)
-    parsed = urlsplit(dataset_url)
-    prefix = "/dataset/"
-    slug = parsed.path[len(prefix) :] if parsed.path.startswith(prefix) else ""
-    try:
-        decoded = unquote(slug, errors="strict")
-    except UnicodeError as error:
-        raise ValueError("invalid dataset landing URL") from error
-    if (
-        parsed.scheme != "https"
-        or parsed.netloc != "data.depositar.io"
-        or parsed.query
-        or parsed.fragment
-        or not slug
-        or "/" in slug
-        or decoded in {".", ".."}
-        or quote(decoded, safe="") != slug
-        or not dataset_url.isascii()
-    ):
+    slug = unquote(dataset_url.removeprefix(DATASET_URL_PREFIX))
+    if not is_dataset_url(dataset_url, slug):
         raise ValueError("invalid dataset landing URL")
     result = dataset_url + "/resource/" + resource_id
     if len(result) > MAX_URL_CHARS:

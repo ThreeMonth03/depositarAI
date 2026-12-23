@@ -4180,9 +4180,12 @@ class TransportTests(unittest.TestCase):
         prefix = "https://data.depositar.io/dataset/"
         slug_chars = 2048 - len(prefix) - len("/resource/") - 36
         wide = "\U0001f30d"
+        # Escaped characters fill the link with a name of valid length.
+        escaped = quote(wide)
+        count, rest = divmod(slug_chars - 2, len(escaped))
         cards = []
         for index in range(1, 21):
-            dataset_url = prefix + "a" * (slug_chars - 2) + f"{index:02d}"
+            dataset_url = f"{prefix}{escaped * count}{'a' * rest}{index:02d}"
             resources = []
             for resource_index in range(1, 4):
                 identifier = (

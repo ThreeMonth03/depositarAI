@@ -9,6 +9,9 @@ from __future__ import annotations
 import os
 import stat
 from collections.abc import Collection
+from pathlib import Path
+
+DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 
 
 def is_private_file(
@@ -32,17 +35,18 @@ def is_private_directory(info: os.stat_result, mode: int = 0o700) -> bool:
     )
 
 
+def directory_identity(info: os.stat_result) -> tuple[int, ...]:
+    """Return what stays the same in a folder while its entries change."""
+    return info.st_dev, info.st_ino, info.st_uid, info.st_gid, info.st_mode
+
+
 def identity(info: os.stat_result) -> tuple[int, ...]:
     """Return what stays the same while nobody changes a file.
 
     The access time is missing, because reading can update it.
     """
     return (
-        info.st_dev,
-        info.st_ino,
-        info.st_uid,
-        info.st_gid,
-        info.st_mode,
+        *directory_identity(info),
         info.st_nlink,
         info.st_size,
         info.st_mtime_ns,
@@ -66,3 +70,18 @@ def unchanged(
         return False
     named = os.stat(path, dir_fd=dir_fd, follow_symlinks=False)
     return identity(before) == identity(named)
+
+
+def open_directory_path(path: str | os.PathLike[str]) -> int:
+    """Open a folder without following a link in any part of its path."""
+    path = Path(path)
+    if path.anchor != "/" or ".." in path.parts:
+        raise ValueError("private_io_directory_path_unsafe")
+    fd = os.open("/", DIRECTORY)
+    for name in path.parts[1:]:
+        parent = fd
+        try:
+            fd = os.open(name, DIRECTORY, dir_fd=parent)
+        finally:
+            os.close(parent)
+    return fd

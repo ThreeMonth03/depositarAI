@@ -570,6 +570,9 @@ class HostToolBoundaryTests(unittest.TestCase):
                     # Capture uses the shared private file primitives.
                     dependencies -= {
                         "search.operations.shared",
+                        "search.operations.shared.pinned_directories",
+                        "search.operations.shared.pinned_directories"
+                        ".PinnedDirectories",
                         "search.operations.shared.private_io",
                     }
                 self.assertEqual(

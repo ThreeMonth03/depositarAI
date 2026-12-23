@@ -2,8 +2,7 @@
 
 import json
 
-from search.catalog.metadata import DATASET_URL_PREFIX
-from search.catalog.resources import resource_url
+from search.catalog.resources import canonical_dataset_url, resource_url
 
 _CSV = ("CSV", "csv", "text/csv")
 _PDF = ("PDF", "pdf", "application/pdf")
@@ -42,7 +41,7 @@ def _dataset(number, *formats, **metadata):
 
 
 def _profile(row, kind, text):
-    dataset_url = DATASET_URL_PREFIX + row["name"]
+    dataset_url = canonical_dataset_url(row["name"])
     resource_id = row["resources"][0]["id"]
     return {
         "context": {

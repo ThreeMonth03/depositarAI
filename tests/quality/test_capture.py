@@ -72,6 +72,19 @@ class CaptureTests(unittest.TestCase):
         )
         return caught.exception
 
+    def test_every_folder_above_the_output_must_stay_the_same(self):
+        parent = self.root / "above" / "parent"
+        parent.parent.mkdir()
+        parent.mkdir(mode=0o700)
+        folders = capture._Directories(parent)
+        self.addCleanup(folders.close)
+        folders.verify()
+        moved = self.root / "moved"
+        parent.parent.rename(moved)
+        parent.parent.mkdir()
+        (moved / "parent").rename(parent)
+        self.assertIn("directory_changed", str(self.rejected(folders.verify)))
+
     def fail_capture(self, mutation):
         with self.assertRaises(capture.SharedBatchCaptureError):
             with capture.capture_run(self.destination) as sink:
@@ -375,6 +388,14 @@ class CaptureTests(unittest.TestCase):
             with capture.capture_run(self.destination):
                 self.fail("unsafe parent")
         self.root.chmod(0o700)
+        for path in ("relative", "/", self.root / ".." / self.root.name):
+            with (
+                self.subTest(path=path),
+                self.assertRaisesRegex(
+                    capture.SharedBatchCaptureError, "path_invalid"
+                ),
+            ):
+                capture._Directories(path)
         alias = self.root / "alias"
         alias.symlink_to(self.root, target_is_directory=True)
         with self.assertRaises(capture.SharedBatchCaptureError):

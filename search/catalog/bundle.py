@@ -10,9 +10,6 @@ import os
 import re
 import stat
 import unicodedata
-import urllib.error
-import urllib.parse
-import urllib.request
 from dataclasses import dataclass
 from datetime import date
 from functools import cached_property
@@ -477,37 +474,6 @@ def _secure_gzip_lines(
         os.close(descriptor)
 
 
-def _validate_dataset_url(value: Any, slug: Any) -> str:
-    if not isinstance(value, str) or not isinstance(slug, str):
-        raise BundleError("catalog document URL or slug is malformed")
-    slug = _safe_text(slug, "name", 256)
-    if not slug:
-        raise BundleError("catalog dataset slug is empty")
-    try:
-        parsed = urllib.parse.urlsplit(value)
-        port = parsed.port
-    except ValueError:
-        raise BundleError("catalog document URL is malformed") from None
-    canonical_path = "/dataset/" + urllib.parse.quote(slug, safe="")
-    if (
-        parsed.scheme != "https"
-        or parsed.netloc != "data.depositar.io"
-        or parsed.hostname != "data.depositar.io"
-        or port is not None
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.query
-        or parsed.fragment
-        or parsed.path != canonical_path
-        or value != "https://data.depositar.io" + canonical_path
-    ):
-        raise BundleError(
-            "catalog document URL is outside "
-            "the canonical Depositar dataset origin"
-        )
-    return value
-
-
 def _safe_text(value: Any, field: str, maximum: int) -> str:
     if not isinstance(value, str) or len(value) > maximum or "\x00" in value:
         raise BundleError("catalog document text field is invalid")
@@ -546,7 +512,11 @@ def _validated_document(value: Any) -> Dict[str, Any]:
         raise BundleError("catalog dataset identifier is malformed")
     result = dict(value)
     result["name"] = _safe_text(result["name"], "name", 256)
-    result["url"] = _validate_dataset_url(result["url"], result["name"])
+    if not resource_contract.is_dataset_url(result["url"], result["name"]):
+        raise BundleError(
+            "catalog document URL is outside "
+            "the canonical Depositar dataset origin"
+        )
     for field, maximum in (
         ("title", 512),
         ("notes", 32_768),
