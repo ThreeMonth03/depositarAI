@@ -22,18 +22,20 @@ def canonical_json(value):
     ).encode("utf-8")
 
 
-def strict_json(raw: bytes):
-    def pairs(items):
-        value = {}
-        for key, item in items:
-            if key in value:
-                raise ValueError("duplicate JSON key")
-            value[key] = item
-        return value
+def unique_object(pairs):
+    """Build a JSON object, unless a key repeats."""
+    value = dict(pairs)
+    if len(value) != len(pairs):
+        raise ValueError("duplicate JSON key")
+    return value
 
+
+def strict_json(raw: bytes):
     def invalid(_value):
         raise ValueError("invalid JSON number")
 
     return json.loads(
-        raw.decode("utf-8"), object_pairs_hook=pairs, parse_constant=invalid
+        raw.decode("utf-8"),
+        object_pairs_hook=unique_object,
+        parse_constant=invalid,
     )

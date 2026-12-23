@@ -35,23 +35,12 @@ def _check_line_admission(
 def _decode_record(line: bytes, line_number: int) -> Dict[str, Any]:
     """Decode one admitted line into a strict JSON object."""
 
-    codec.check_json_nesting(line)
     try:
-        text = line.decode("utf-8", errors="strict")
+        value = codec.strict_json(line)
     except UnicodeDecodeError as exc:
         raise policy.BundleError(
             "source line %d is not strict UTF-8" % line_number
         ) from exc
-    try:
-        value = json.loads(
-            text,
-            parse_constant=codec.reject_json_constant,
-            parse_int=codec.parse_json_int,
-            parse_float=codec.parse_json_float,
-            object_pairs_hook=codec.unique_json_object,
-        )
-    except policy.BundleError:
-        raise
     except (json.JSONDecodeError, RecursionError) as exc:
         raise policy.BundleError(
             "source line %d is not strict JSON" % line_number
@@ -60,7 +49,6 @@ def _decode_record(line: bytes, line_number: int) -> Dict[str, Any]:
         raise policy.BundleError(
             "source line %d must contain a JSON object" % line_number
         )
-    codec.reject_surrogates(value)
     return value
 
 

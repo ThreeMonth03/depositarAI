@@ -16,7 +16,8 @@ from concurrent.futures import Future
 from threading import Thread
 
 from search.catalog import metadata
-from search.catalog.build import codec, policy
+from search.catalog.build import policy
+from search.catalog.build.codec import strict_json
 from search.operations.shared.bounded_http import AbortableConnection
 
 ENDPOINT = "https://data.depositar.io/api/3/action/package_search"
@@ -75,19 +76,6 @@ def canonical(value):
         separators=(",", ":"),
         allow_nan=False,
     ).encode("utf-8")
-
-
-def strict_json(raw):
-    codec.check_json_nesting(raw)
-    value = json.loads(
-        raw.decode("utf-8", "strict"),
-        object_pairs_hook=codec.unique_json_object,
-        parse_constant=codec.reject_json_constant,
-        parse_int=codec.parse_json_int,
-        parse_float=codec.parse_json_float,
-    )
-    codec.reject_surrogates(value)
-    return value
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):

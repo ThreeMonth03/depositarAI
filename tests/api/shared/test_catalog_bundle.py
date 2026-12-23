@@ -2287,6 +2287,12 @@ class CatalogBundleTests(unittest.TestCase):
         ):
             builder.build_bundle(duplicate, self.output)
 
+        broken = self.base / "broken.jsonl"
+        broken.write_bytes(b'{"id":}\n')
+        broken.chmod(0o600)
+        with self.assertRaisesRegex(policy.BundleError, "not strict JSON"):
+            builder.build_bundle(broken, self.output)
+
     def test_rejects_surrogates_and_nonfinite_numeric_results(self):
         template = (
             '{"id":"%s","name":"safe","title":%s,"private":false,'
