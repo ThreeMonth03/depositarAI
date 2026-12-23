@@ -126,11 +126,14 @@ cards. The second asks for the AI overview of those cards.
    number and a language. It cannot choose which datasets to summarize.
 2. The BFF waits in a short fair line, allowing one overview per turn, and
    calls `POST /v1/overview`.
-3. The answer model drafts sentences that cite the cards by number.
-4. The API checks every sentence against the cited cards' catalog metadata,
-   including numbers, formats and coverage periods. It drops sentences it
-   cannot confirm and can fill a spare place with a sentence built from the
-   metadata itself. The reply has at most three sentences.
+3. The answer model picks the cards that fit the request and explains in a few
+   words what each dataset holds.
+4. The API keeps one sentence of the explanation. It checks it for contact
+   details, links and titles of other listed datasets, and for numbers,
+   formats and names that the catalog record lacks. It does not check the
+   meaning. It then writes the sentence: the title, period and formats come
+   from the catalog, the explanation from the model. The reply has at most
+   three sentences.
 
 The [Conversation API reference](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/API.md)
 describes both requests field by field.

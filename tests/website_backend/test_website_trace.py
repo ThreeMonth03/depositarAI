@@ -21,7 +21,8 @@ import uvicorn
 
 from search.api.conversation.app import create_app as create_api
 from search.api.conversation.engine import ConversationEngine
-from search.api.conversation.overview import checked_sentences
+from search.api.conversation.overview.evidence import dataset_input
+from search.api.conversation.overview.sentences import checked_sentences
 from search.api.conversation.planner_models import TurnPlan
 from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.retrieval.schemas import CALIBRATED_RELEVANCE_FLOOR
@@ -33,6 +34,7 @@ from search.api.shared.stages import (
     capture_stages,
     measure_model_call,
 )
+from search.eligibility import EligibilityError
 from search.reranker.contract import (
     MODEL_ID,
     MODEL_REVISION,
@@ -66,6 +68,7 @@ from tests.support.dataset_fixtures import (
     report,
     result,
 )
+from tests.support.overview_fixtures import conditions, document, draft
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
 from tests.website_backend.test_website_identity import BOB, public_headers
 
@@ -344,34 +347,21 @@ class StageBackend(LargeReplayBackend):
         if self.overview_unavailable:
             return {"status": "unavailable", "sentences": [], "model_ms": 0.0}
         sentences = checked_sentences(
-            {
-                "sentences": [
-                    {"text": "資料集包含 CSV 檔案。", "sources": [1, 1]},
-                    {"text": "河川流量資料提供 CSV。", "sources": [2]},
-                    {
-                        "text": "聯繫 "
-                        + " ".join(PRIVATE_DRAFT_VALUES)
-                        + "。",
-                        "sources": [0, 7, 2025550147],
-                    },
-                ]
-            },
             [
-                {
-                    "number": 1,
-                    "title": "資料集包含 CSV 檔案",
-                    "formats": ["CSV"],
-                    "coverage": {"start": None, "end": None},
-                },
-                {
-                    "number": 2,
-                    "title": "Débits des rivières",
-                    "formats": ["CSV"],
-                    "coverage": {"start": None, "end": None},
-                },
+                draft(1, "收錄逐日的氣溫"),
+                draft(2, "聯繫 " + " ".join(PRIVATE_DRAFT_VALUES), "no"),
+                draft(2025550147, "收錄逐日的氣溫"),
             ],
-            fill_from_metadata=True,
-            load_dataset_languages=lambda: {2: ("fr",)},
+            [
+                dataset_input(
+                    number,
+                    document(str(number), title="氣溫觀測"),
+                    conditions(None, None),
+                )
+                for number in (1, 2)
+            ],
+            payload["query"],
+            english=False,
         )
         return {
             "status": "ok" if sentences else "none",
@@ -1057,11 +1047,10 @@ class ConsentedWebsiteTests(unittest.TestCase):
             self.assertEqual(plain_overview, traced_overview)
             self.assertEqual(
                 [
-                    {"text": "資料集包含 CSV 檔案。", "sources": [1]},
                     {
-                        "text": "法文資料集〈Débits des rivières〉提供 CSV。",
-                        "sources": [2],
-                    },
+                        "text": "〈氣溫觀測〉收錄逐日的氣溫（CSV）。",
+                        "sources": [1],
+                    }
                 ],
                 traced_overview["overview"]["sentences"],
             )
@@ -1126,31 +1115,15 @@ class ConsentedWebsiteTests(unittest.TestCase):
         )
         self.assertEqual(3, overview["input_count"])
         self.assertEqual(
-            [True, True, False, False, False], overview["dataset_cited"]
-        )
-        first, second, invalid, fallback = overview["candidates"]
-        self.assertEqual("kept", first["decision"])
-        self.assertEqual([1, 1], first["sources"])
-        self.assertEqual(
-            {
-                "sources": [2],
-                "decision": "unsupported_content",
-            },
-            second,
+            [True, False, False, False, False], overview["dataset_cited"]
         )
         self.assertEqual(
-            {
-                "sources": [None, None, None],
-                "decision": "invalid_sources",
-            },
-            invalid,
-        )
-        self.assertEqual(
-            {
-                "sources": [2],
-                "decision": "metadata_fallback",
-            },
-            fallback,
+            [
+                {"sources": [1], "decision": "kept"},
+                {"sources": [2], "decision": "invalid_text"},
+                {"sources": [None], "decision": "invalid_sources"},
+            ],
+            overview["candidates"],
         )
 
     def test_unrequested_stages_are_rejected_on_turn_and_overview(self):
@@ -1200,6 +1173,31 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 "events"
             ][0]
             self.assertEqual("unmeasured", event["overview"]["status"])
+
+    def test_a_withdrawal_after_the_checks_keeps_a_consistent_trace(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            client, bridge, store = self._stage_website(Path(temporary))
+            with (
+                patch("search.web.upstream.httpx.AsyncClient", bridge.client),
+                patch(
+                    "search.api.conversation.overview.reply.require_eligible",
+                    side_effect=EligibilityError("withdrawn"),
+                ),
+            ):
+                session, headers = self.session(client)
+                self.assertEqual(200, self.turn(client, headers).status_code)
+                outcome = client.post(
+                    "/api/overview", json={"version": 1}, headers=headers
+                )
+                self.assertEqual(503, outcome.status_code)
+            client.close()
+            identifier = session["trace"]["test_session_id"]
+            stage = store.export(identifier)["events"][0]["overview"]
+            self.assertEqual("unavailable", stage["reason"])
+            self.assertEqual([False] * 5, stage["dataset_cited"])
+            self.assertEqual(
+                "no_confirmed_source", stage["candidates"][0]["decision"]
+            )
 
     def test_overview_retry_cannot_replace_a_newer_turn_with_the_same_cards(
         self,

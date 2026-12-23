@@ -13,6 +13,7 @@ import httpx
 
 from search.api.conversation import overview
 from search.api.conversation.app import create_app as create_api
+from search.api.conversation.commit import executed_plan
 from search.api.conversation.public_replies import (
     OverviewRequest,
     OverviewResponse,
@@ -33,6 +34,7 @@ from tests.support.dataset_fixtures import (
     ConversationHTTPFixture,
     condition_document,
 )
+from tests.support.overview_fixtures import draft
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
 
 
@@ -80,13 +82,9 @@ class LandUseFixture(ScoredFixture):
             "model_http_ms": 1.0,
             "visible_output": json.dumps(
                 {
-                    "sentences": [
-                        {
-                            "text": self.title
-                            + " 包含 CSV 檔，記錄 25 個池塘的"
-                            "土地利用類別與景觀指標。",
-                            "sources": [1],
-                        }
+                    "datasets": [
+                        draft(2, "提供 JPEG 檔，見 https://example.test"),
+                        draft(1, "收錄池塘周圍的土地利用類別與景觀指標"),
                     ]
                 }
             ),
@@ -134,7 +132,7 @@ class LandUseFixture(ScoredFixture):
 
 
 class OverviewRoundTripTests(unittest.TestCase):
-    def test_rejected_land_use_draft_falls_back_to_confirmed_csv_card(self):
+    def test_land_use_summary_states_the_confirmed_record(self):
         with tempfile.TemporaryDirectory() as temporary:
             key = Path(temporary) / "key"
             key.write_text(KEY + "\n")
@@ -180,10 +178,9 @@ class OverviewRoundTripTests(unittest.TestCase):
                             "sealed_bundle",
                             return_value=backend.bundle,
                         ),
-                        patch.object(
-                            overview, "catalog_languages", return_value={}
-                        ),
-                        self.assertLogs(overview.LOGGER, level="INFO") as logs,
+                        self.assertLogs(
+                            "uvicorn.error.overview", level="INFO"
+                        ) as logs,
                     ):
                         reply = client.post(
                             "/api/overview",
@@ -192,18 +189,20 @@ class OverviewRoundTripTests(unittest.TestCase):
                         )
         self.assertEqual(200, reply.status_code, reply.text)
         validation = json.loads(logs.records[0].getMessage())
-        self.assertEqual(
-            {"unsupported_content": 1}, validation["removed_by_reason"]
-        )
-        title = backend.title.removesuffix(" (2026)")
+        self.assertEqual({"invalid_text": 1}, validation["removed_by_reason"])
         self.assertEqual(
             {
                 "status": "ok",
                 "sentences": [
                     {
-                        "text": f"資料集〈{title}〉提供 CSV、TXT、XLSX、ZIP。",
+                        "text": "〈Water quality and multi-scale landscape "
+                        "metrics of 25 ponds in Taoyuan, Taiwan…〉收錄池塘周圍"
+                        "的土地利用類別與景觀指標（2026 年 1 月至 10 月，"
+                        "CSV、TXT、XLSX）。",
                         "sources": [1],
-                    }
+                    },
+                    # A match keeps its place without its explanation.
+                    {"text": "〈土地用分區〉（JPEG、RAR）。", "sources": [2]},
                 ],
             },
             reply.json()["overview"],
@@ -305,6 +304,33 @@ class WebOverviewTests(unittest.TestCase):
         self.assertEqual("overview_unavailable", again.json()["error"]["code"])
         self.assertEqual(1, len(self.upstream.overviews))
         self.assertEqual(1, self.store.get(self.token).version)
+
+    def test_a_follow_up_that_changes_nothing_is_summarized_by_its_topic(self):
+        self.turn()
+        first = self.result
+        plan = executed_plan(first.state, first.state, "refine")
+        csv = first.state.updated(
+            {"formats": {"include": ["CSV"], "exclude": []}}
+        )
+        for version, (message, update, sent) in enumerate(
+            (
+                ("類似第一筆的", {"plan": plan}, first.state.topic),
+                # The message says what the person wants.
+                ("只要 CSV", {"plan": plan, "state": csv}, "只要 CSV"),
+                ("再找氣候資料", {"state": csv}, "再找氣候資料"),
+            ),
+            1,
+        ):
+            with self.subTest(message=message):
+                self.upstream.result = first.model_copy(update=update)
+                self.turn(version, message)
+                self.assertEqual(200, self.overview(version + 1).status_code)
+                request = self.upstream.overviews[-1]
+                self.assertEqual(sent, request["query"])
+                self.assertEqual(
+                    message if sent != message else None,
+                    request.get("submitted_query"),
+                )
 
     def test_publisher_cap_keeps_confirmed_sources_and_browser_card_ranks(
         self,

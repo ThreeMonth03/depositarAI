@@ -43,6 +43,7 @@ def _commit(session, result, query):
         _commit_catalog_turn(session, result, query)
         return
     session.record_question = None
+    previous = session.state
     if result.status == "ok" or (
         result.status == "degraded" and result.retrieval_text is not None
     ):
@@ -69,11 +70,26 @@ def _commit(session, result, query):
             result.status == "ok" and search is not None and bool(search.cards)
         )
     if result.status == "ok" and search is not None and search.relevant_count:
-        # A notice already answers the follow-up, so the overview covers the
-        # subject that the search used.
-        followed = result.followup_notice and result.state.topic
-        session.overview = _overview_request(search, followed or query, query)
+        subject = _overview_subject(result, previous, query)
+        session.overview = _overview_request(search, subject, query)
         session.overview_version = session.version
+
+
+def _overview_subject(result, previous, query):
+    """Return the message, or the topic that the search used.
+
+    Some follow-ups are already answered by a notice. Others, such as "more
+    like the first one", change nothing in the search and name no subject.
+    """
+    plan = result.plan
+    unchanged = (
+        plan is not None
+        and plan.action == "refine"
+        and result.state == previous
+    )
+    if result.followup_notice or unchanged:
+        return result.state.topic or query
+    return query
 
 
 def _is_catalog_turn(result):

@@ -112,10 +112,10 @@ See [conversation planning](CONVERSATION_PLANNING.md).
 
 | Source | What to look for |
 | --- | --- |
-| [search/api/conversation/overview/__init__.py](../../search/api/conversation/overview/__init__.py) | `generate` selects evidence and asks the answer model for a draft. |
-| [search/api/conversation/overview/evidence.py](../../search/api/conversation/overview/evidence.py) | Catalog evidence selected from the returned cards. |
-| [search/api/conversation/overview/sentences.py](../../search/api/conversation/overview/sentences.py) | Sentence and citation checks against that evidence. |
-| [search/api/conversation/overview/reply.py](../../search/api/conversation/overview/reply.py) | Overview admission, metadata fallback, and reply assembly. |
+| [search/api/conversation/overview/__init__.py](../../search/api/conversation/overview/__init__.py) | `generate` asks the answer model which datasets fit and what they hold. |
+| [search/api/conversation/overview/evidence.py](../../search/api/conversation/overview/evidence.py) | The catalog records of the returned cards. |
+| [search/api/conversation/overview/sentences.py](../../search/api/conversation/overview/sentences.py) | The check of each explanation, and the sentence written with catalog facts. |
+| [search/api/conversation/overview/reply.py](../../search/api/conversation/overview/reply.py) | Overview admission and reply assembly. |
 
 See the [AI overview API](../API.md#ai-overview).
 

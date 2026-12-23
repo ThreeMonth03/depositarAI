@@ -27,6 +27,9 @@ _WEB_CONTACT = re.compile(
     re.IGNORECASE,
 )
 _TRAILING_PUNCTUATION = ".,!?;:"
+# The model reads at most 600 characters. The filters are slow on long texts.
+_MAX_SOURCE_CHARS = 4000
+_MAX_LABEL_CHARS = 500
 
 _DASH = r"\-‐‑‒–—"
 _PHONE_LABEL = (
@@ -91,7 +94,7 @@ _NOTICE_LABEL = re.compile(
 # File names, columns and tags often start with these words as ordinary terms.
 _FIELD_NOTICE = re.compile(
     r"^[\W_]*"
-    rf"(?:{_HAN_LABEL}|{_ENGLISH_LABEL})(?:{_NOTICE_CLOSE}|[*_\s])*[:!]",
+    rf"(?:{_HAN_LABEL}|{_ENGLISH_LABEL})(?:{_NOTICE_CLOSE}|[*_\s])*[:!–—―]",
     re.IGNORECASE,
 )
 _HEADING_TAIL = re.compile(
@@ -200,12 +203,13 @@ def _without_notices(text):
 
 def clean_publisher_text(text, limit=None):
     """Remove contacts and labelled notices from publisher evidence."""
-    retained = " ".join(_without_notices(text))
+    retained = " ".join(_without_notices(text[:_MAX_SOURCE_CHARS]))
     return without_contacts(" ".join(retained.split())[:limit])
 
 
-def clean_publisher_label(text, limit=None):
-    """Clean a short field: a file name, column, tag, format or publisher."""
+def clean_publisher_label(text, limit=_MAX_LABEL_CHARS):
+    """Clean a short field: a file name, column, tag, title or publisher."""
+    text = text[:_MAX_SOURCE_CHARS]
     if _SENTENCE_END.search(text):
         return clean_publisher_text(text, limit)
     if _FIELD_NOTICE.match(_notice_line(text)):

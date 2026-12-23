@@ -47,13 +47,15 @@ BM25 和向量各保存每個查詢說法的原生候選與分數，用說法序
 其中整數 1 至 5 原樣保留，其餘值以 null 表示。每輪最多保留 12 筆候選及備援紀錄，
 `input_count` 是模型候選總數。判讀時依輸入順序找資料集的引用序號，再查看對應候選。
 
-- `invalid_sources` 表示模型提報的引用不合法，包括超出該輪候選數的序號。
-- `unsupported_content` 表示有字面依據的比例不足。`unsupported_fragment` 表示
-  整句字面依據比例達標，但連續缺少依據的片段過長。其他原因見
-  [摘要驗證計數](../API.md#test-site-overview-validation-counts)。
-- `kept` 是保留的模型句。以 `metadata_fallback` 標記的項目只記錄備援引用，
-  可用這兩種判定的筆數計算可見摘要中備援句的比例。
-- `all_removed` 表示模型草稿全數遭拒。若備援補出摘要，階段狀態為 `executed`，
+- `kept` 是保留下來的說明，`no_match` 表示模型判斷主題不符，`invalid_sources`
+  表示序號不在該輪資料集內或已經用過。其他原因見
+  [摘要驗證計數](../API.md#overview-validation-counts)。
+- `metadata_fallback` 表示說明未通過檢查，摘要只列出該資料集的標題、期間與格式，
+  並與其他說明並列。
+- `no_confirmed_source` 表示沒有列出符合所有條件的資料集，或資料集在回覆前遭撤下，
+  因此不顯示該筆說明。
+- 較早版本的紀錄另有 `invalid_sentence` 與 `unsupported_*` 等判定碼，仍可匯出與重播。
+- `all_removed` 表示模型草稿全數遭拒。若仍列出標題，階段狀態為 `executed`，
   重播表會依最終摘要狀態判斷是否有階段失敗。
 
 不擷取 Cookie、token、認證 header、IP、秘密配置、其他連線資訊或模型隱藏推理。

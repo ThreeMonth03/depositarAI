@@ -86,13 +86,6 @@ def read_facet_metadata(settings):
     ).condition_metadata
 
 
-def _declared_languages(row):
-    languages = row["language"]
-    if not isinstance(languages, list):
-        return ()
-    return tuple(code for code in languages if isinstance(code, str))
-
-
 def _verified_rows(path, manifest_sha256, path_name):
     """Read metadata rows bound to the same verified manifest."""
     manifest = _read_manifest(path, manifest_sha256)
@@ -111,17 +104,6 @@ def _verified_rows(path, manifest_sha256, path_name):
 
 def _verified_corpus(path, manifest_sha256):
     return _verified_rows(path, manifest_sha256, "corpus.v2.jsonl.gz")
-
-
-@lru_cache(maxsize=1)
-def catalog_languages(path, manifest_sha256):
-    """Read the declared languages from an already validated bundle."""
-    return MappingProxyType(
-        {
-            row["dataset_id"]: _declared_languages(row)
-            for row in _verified_corpus(path, manifest_sha256)
-        }
-    )
 
 
 def _resource_identity(resource):
@@ -237,7 +219,6 @@ def clear():
     """Forget the verified copy; tests use this between fixture catalogs."""
     with _bundle_lock:
         _cached.clear()
-        catalog_languages.cache_clear()
     catalog_display_metadata.cache_clear()
     with _public_key_lock:
         _public_keys.cache_clear()

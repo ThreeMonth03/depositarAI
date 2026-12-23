@@ -306,7 +306,7 @@ class StageTrace:
     def suppress_overview(self):
         # Preserve the verdicts for drafts that failed sentence validation.
         for row in self.overview:
-            if row["decision"] == "kept":
+            if row["decision"] in {"kept", "metadata_fallback"}:
                 row["decision"] = "no_confirmed_source"
         if self.overview_reason == "validated":
             self.overview_reason = "all_removed"
@@ -348,6 +348,8 @@ class StageTrace:
     def overview_data(self, ids, status, timing=None):
         reason = self.overview_reason
         if status == "unavailable":
+            # A dataset can be withdrawn after its sentence was accepted.
+            self.suppress_overview()
             reason = (
                 "invalid_output"
                 if reason == "invalid_output"

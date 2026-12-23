@@ -688,10 +688,10 @@ version conflicts, expiry, and ownership. The private API is sessionless.
 
 ## AI overview
 
-`POST /v1/overview` uses one to three sentences to describe what the
-relevant datasets from a search turn contain. Every sentence cites its
-sources. The overview summarizes catalog metadata and does not answer the
-underlying question.
+`POST /v1/overview` tells a person in one to three sentences which of the
+relevant datasets from a search turn fit the request and what they hold.
+Every sentence describes one dataset and cites it. The overview describes
+the catalog metadata and does not answer the underlying question.
 
 In the request below, the query means “Green Island water quality” and
 the manifest digest placeholder represents 64 hexadecimal characters.
@@ -700,14 +700,17 @@ the manifest digest placeholder represents 64 hexadecimal characters.
 {"query":"綠島水質","catalog_manifest_sha256":"<64 位 hex>","dataset_ids":["<uuid>","<uuid>"]}
 ```
 
-The private request also accepts optional `locale`, `submitted_query`,
-and `output_language`. Both language fields accept `zh-TW` and `en`. The
-BFF can pass the interface locale and the original wording of a resolved
-follow-up as `submitted_query`. Without an explicit `output_language`, the
-API selects English for an English interface or a request that passes the
-same language test used for catalog replies. Otherwise it uses the supplied
-locale when present. The request language check uses `submitted_query` when
-available and falls back to `query`.
+The private request also accepts optional `locale`, `submitted_query`, and
+`output_language`. Both language fields accept `zh-TW` and `en`. The BFF
+passes the interface locale. `query` is the message, with two exceptions in
+which the BFF sends the topic of the search and the message as
+`submitted_query`: a notice already answers the follow-up, or the follow-up
+changes nothing in the search, such as “more like the first one”. The model
+could not judge a dataset by those words. Without an explicit
+`output_language`, the API selects English for an English interface or a
+request that passes the same language test used for catalog replies.
+Otherwise it uses the supplied locale when present. The request language
+check uses `submitted_query` when available and falls back to `query`.
 
 - `dataset_ids` contains the first `relevant_count` cards, up to five
   without duplicates, in card order. The API reads metadata only from
@@ -715,131 +718,60 @@ available and falls back to `query`.
   descriptions. A malformed request returns 422. If the manifest does
   not match or a dataset is missing from the catalog, return `unavailable`
   without calling the model.
-- The output schema requires at least one sentence because the requested
-  datasets have already qualified as relevant.
-- If fewer than three sentences remain after validation, the API can add
-  fallback sentences in candidate order from datasets that have no citation
-  yet. Use the original catalog title and known formats, and validate them
-  under the same rules as model sentences. Titles may include text, spaces,
-  and limited punctuation such as hyphens, parentheses, commas, colons,
-  periods, and quotation marks. Skip fallbacks with no known formats,
-  titles that appear to contain contact details or credentials, or a failed
-  validation.
-- Treat model output as untrusted. Each sentence must cite one to three
-  input datasets. Drop a sentence with a newline, URL, Markdown, HTML, or
-  a numbered label like “資料集 N” (Dataset N). Strip model-added citation
-  markers such as `[1]` and `(1)`. Discard the whole sentence if a number
-  does not occur in its cited metadata. Match multi-character Chinese
-  numerals by value in both the sentence and metadata, as in “一九七七”
-  (1977) and “四十八” (48). Han characters outside the 5,401 common Big5
-  characters, including rare characters and simplified characters not in
-  Big5, must also occur in the cited metadata. This catches title
-  characters replaced with similar-looking rare characters.
-- Return the validated text in `text` and render it verbatim. Sentences
-  are limited to 400 characters, including spaces and title quotes. The
-  Traditional Chinese prompt asks for under 80 characters, and the English
-  prompt for at most 200. English prose may include verbatim quoted
-  excerpts from cited dataset titles. Citation
-  numbers come only from `sources`. After model citation markers are
-  removed, preserve the width of fullwidth punctuation, such as `，`
-  (fullwidth comma), and normalize other characters to NFKC. For example,
-  `ＣＳＶ` becomes `CSV`, and `④` becomes `4`. Validation reads the same
-  text and treats fullwidth punctuation as its narrow equivalent, so
-  fullwidth URLs and numbers are checked too. Discard sentences with
-  remaining citation-like markers such as `⑵` becoming `(2)`, control or
-  format characters such as bidi overrides or zero-width characters, or
-  NFKC changes beyond punctuation width. This prevents unvalidated text
-  or numbers from appearing in the overview.
-- Ground each sentence in the cited input metadata, which includes titles,
-  organizations, descriptions, coverage, years in filenames, formats, tags,
-  resource names, column names, and excerpts. Before matching, remove numbers (including
-  Chinese numerals), format names, and units such as “公里” (kilometers)
-  and “毫米” (millimeters). Also remove descriptive wording, for example
-  “的” (of or possessive marker), “與” (and), “提供” (provides), “涵蓋”
-  (covers), “記錄” (records), and field terms such as “資訊” (information),
-  “項目” (items), “日期” (date), “地點” (location), and “數值” (numeric value).
-  For the remaining units, Unicode words must occur in metadata and Han
-  characters must form adjacent two-character fragments found in the
-  metadata. Discard a sentence if less than 80% of its units are supported
-  or if four or more consecutive units are unsupported. The check is
-  deterministic, case-insensitive, treats “台” and “臺” as equivalent forms
-  of the same character (*tái*), and ignores the English plural suffix
-  `s`. A sentence with no content units still has to pass the other checks.
-  Literal matching may reject paraphrases and translations. For example,
-  “溶解氧” (dissolved oxygen) can fail if the metadata only contains
-  `dissolvedOxygen`. Inaccurate statements in metadata can pass, and a
-  long sentence can retain one or two unsupported terms. English prose
-  still needs supporting metadata even when a cited title is quoted verbatim.
-- Drop sentences addressed to the reader or model. Examples of rejected
-  wording are “你” (you), “您” (you, polite), “請” (please), “忽略” (ignore),
-  “無視” (disregard), “務必” (be sure to), and `you`, `your`, `please`,
-  `ignore`, or `disregard`. Exceptions include “申請” (apply), “邀請”
-  (invite), “聲請” (petition), “聘請” (hire), “請求” (request), “請願”
-  (petition), and “請假” (request leave). Metadata sentences with the same
-  addressed wording provide no evidence for their terms or numbers.
-  Split them at periods, question marks, exclamation marks, semicolons,
-  or newlines.
-- A known format named in the sentence must occur in the format list of
-  at least one cited dataset. Matching includes extensions and fixed
-  aliases and ignores case and character width. Examples include JPG and
-  JPEG, CSV and “逗號分隔值” (comma-separated values), PDF and “可攜式文件格式”
-  (Portable Document Format), and URL and “網址” (web address). CKAN format
-  labels may include generic words such as “檔案” (file) or `file`. A
-  parenthetical qualifier must be a single known encoding or an explicit
-  container format. `csv (utf-8)` supports CSV and `Shapefile (ZIP)` supports
-  the outer ZIP. Labels with negation or conversion notes such as
-  `CSV (not supported)` or `CSV (converted to Parquet)` provide no format
-  evidence. URL or “網址” (web address) requires format evidence when used
-  as a format name, as in “網址格式” (URL format), “CSV、網址” (CSV and URL),
-  or an explicit denial of that format. In “可由網址下載” (download from a
-  URL), the URL wording follows ordinary content checks.
-- Drop a sentence when the same clause contains a format name or “格式”
-  (format) and exclusivity or negation such as “只” (only), “僅” (only),
-  “唯一” (sole), “沒有” (does not have), “不含” (excludes), “不提供” (does not
-  provide), or `only`, `no`, `not`, or `without`. Split clauses on commas,
-  semicolons, or sentence-ending punctuation. “無” (no) counts only before a
-  format name, alphanumeric characters, “其他” (other), “任何” (any), “格式”
-  (format), or “法” (way, as in cannot). Terms such as “無人機” (drone)
-  and “無脊椎” (invertebrate) are unaffected.
-- Metadata start and end dates do not establish annual observations or
-  ongoing updates. Drop explicit claims such as “至今” (through today),
-  “迄今” (to date), “持續” (ongoing), “每年” (every year), “連續觀測”
-  (continuous observations), `ongoing`, `continuous`, or `annually`.
-  Open-ended starts such as “自 X 年起” (starting in year X),
-  “X 年以來” (since year X), or “since X” require readable start and end
-  coverage in every citation. From the first coverage year, the filename
-  years must show no visible gaps or years beyond the end of coverage.
-  The prompt treats `coverage.end` of `null` as an unrecorded end date.
-- Each input also includes `file_years`, up to 12 resource filename years
-  in ascending order. See [data freshness](development/DATA_FRESHNESS.md#%E8%BA%AB%E5%88%86%E8%88%87%E5%88%86%E9%A1%9E).
-  A bounded Gregorian range must be supported by one citation, using
-  coverage endpoints or an explicit range in that dataset's title or
-  description. Check each endpoint at the claimed year, month, or day
-  precision. For example, day-level coverage can support July 2020 through
-  June 2021. Year-level coverage cannot support those months. A claim
-  limited to years can also use filenames that cover every year in the
-  range. An explicit coverage range can be restated even when filenames
-  have gaps or represent report publication years. With only scattered
-  years such as 2007, 2008, 2023, 2024, and 2025, a sentence can describe
-  files for 2007–2008 and 2023–2025. A single range of 2007–2025 fails.
-  Range detection recognizes CE years 1800–2199, common numeric separators,
-  and Chinese year, month, and day expressions such as
-  “2023 年 3 月 20 日至 26 日” (March 20–26, 2023). Other numbers and terms
-  still require literal grounding.
-- Check the endpoint precision and source of each range first. A range
-  supported by declared coverage or an explicit title or description
-  range passes the filename-year check directly. Other years can pass
-  through explicit numbers in declared coverage, titles (including ROC
-  years already converted by the catalog), descriptions, or excerpts.
-  Years supported only by filenames are allowed only in clauses about
-  files or filenames. When checking other year claims, ignore resource
-  names and clauses about files. The filename-year check interprets
-  “2025Q1” as 2025.
-- Discard sentences that draw comparative conclusions, such as “比較好”
-  (better), “優於” (outperforms), or “better than”, or report a numeric
-  statistic such as “平均雨量為 2500 毫米” (average rainfall is 2500 mm),
-  even when the number occurs in a citation. For a numeric, comparison,
-  or calculation `query`, discard all numbers other than dates.
+- The answer model returns one entry per useful dataset: its number, one
+  short explanation of what the dataset holds, and whether it matches the
+  request (`yes`, `partly` or `no`).
+- The model reads the title, organization, description, tags, formats,
+  resource names, columns and excerpts of each record. Contact details and
+  site notices are removed first. Each record also lists the words of the
+  request that it lacks, so that the model does not take them for contents
+  of the dataset. If the input is longer than 32 KiB, its longest texts are
+  shortened until it fits.
+- The API writes everything else from the catalog record: the title, the
+  recorded period, years in file names when the period lacks them (more than
+  three as the first and the last), and up to three known formats, the
+  requested ones first. A sentence reads
+  “〈title〉explanation（period，format）。” in Traditional Chinese and `“title”
+  explanation (period, format).` in English. Titles longer than about 80
+  columns are shortened. Quotation marks in a title are changed so that it
+  cannot end its own quotes, and a title that is a site notice is replaced
+  by “this dataset”. An invalid period is left out. If a sentence is longer
+  than the limit of 400 characters, formats and file-name years are left out
+  first.
+- An explanation is one sentence. What follows the first sentence end or line
+  break is left out.
+- An explanation is shown when it describes one of the listed datasets that
+  no earlier entry describes; has at most 200 characters; has no contact
+  detail, link, domain, markup or hidden character; does not have the title
+  of another listed dataset; and is written in the output language. It may
+  repeat the record, but not a text that the record dictates.
+- An explanation ends before the first clause with a detail that the record
+  lacks: a number, a file format, or a name in another script. Up to twenty,
+  numbers in words equal digits: “three ferns” is in “三種蕨類”.
+- An English explanation also ends before the phrase with a capitalized word
+  that neither the record nor the request has, for example before “in the
+  Beishi River basin”. The model often misspells or mistranslates Chinese
+  names, so a place is named only as the publisher or the person wrote it.
+  If fewer than three words are left, the explanation is not shown.
+- A listed dataset is never left out because its explanation is missing or
+  not shown. Without one, the sentence is the title with its facts:
+  “〈title〉（period，format）。”
+- These checks cannot tell whether a true number or name describes the right
+  thing, and they do not compare the meaning of the explanation with the
+  record.
+- Entries that match come before entries that match partly, and entries with
+  another subject are left out. Entries with the same verdict keep the order
+  of the search results.
+- If no entry matches, or none of the matches meets the applied conditions,
+  the text describes only the closest dataset. If the verdict of that entry
+  is `no`, the text adds that this dataset does not seem to fit: “The closest
+  match is “title”, but it doesn’t seem to fit your request exactly. It
+  explanation (period, format).” or
+  “最接近的是〈title〉，但看起來不完全符合你的需求。這筆資料explanation
+  （period，format）。” A missing or unknown verdict adds nothing. The text
+  never says that no result matches, because the model can overlook a match.
+- If conditions were applied, datasets that meet all of them come first, and
+  the overview is empty if the reply has no entry for any of them.
 - Response `status` is `ok` with at least one sentence in `sentences`,
   `none` when no sentence passes (HTTP 200), or `unavailable` on model
   failure, timeout, or missing requested datasets (HTTP 503).
@@ -849,13 +781,19 @@ available and falls back to `query`.
   slots. An overview cannot cause the next search to return 429. Both
   queue at the model server. The overview deadline is 30 seconds.
 
-### Test-site overview validation counts
+### Overview validation counts
 
-On the test site, set `api_deployment` to the active API Deployment
-(`conversation-api` or `conversation-api-<slot>`) and `SITE_NAMESPACE` to the
-namespace of the site. Test one query at a time. Set `start_utc` to the UTC
-time immediately before the overview request, in RFC 3339 format. Read the
-server log right after the reply.
+For each checked model reply, the `conversation-api` container writes one
+INFO line with the event `overview_validation`. `input_sentences` counts the
+model's entries and `kept_sentences` counts the explanations that are shown.
+`removed_by_reason` counts the other entries by reason. A missing or
+unreadable model reply writes no line. The line has only fixed names and
+counts, without text, queries or identifiers.
+
+To read the counts of one query, set `start_utc` to the UTC time before the
+request, in RFC 3339 format, `api_deployment` to the active API Deployment
+(`conversation-api` or `conversation-api-<slot>`), and `SITE_NAMESPACE` to
+the namespace of the site:
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs "deployment/$api_deployment" \
@@ -863,41 +801,21 @@ kubectl --namespace "$SITE_NAMESPACE" logs "deployment/$api_deployment" \
   | sed -n 's/^[^{]*\({"event":"overview_validation",.*\)$/\1/p'
 ```
 
-Each completed validation of a model draft emits one INFO event.
-`input_sentences` counts model array items and `kept_sentences` counts draft
-sentences that passed. Subtract the latter from the former for the removed
-count. `removed_by_reason` counts the first rejection reason per sentence
-and reports only nonzero counts. An empty overview with status `none` still
-emits an event. A missing model response or one that cannot be parsed as a
-valid array produces no count event. The public response format stays the
-same.
-
-If the overview has room, the service adds up to two fallback sentences
-in the selected language from uncited datasets in candidate order after
-the model sentences. It reads explicit catalog language tags only when
-it can add a fallback, recognizes full language codes, and validates the
-sentence with its localized language label. If the dataset language is
-absent, unknown, or unreadable, it uses “資料集” (dataset) in zh-TW or
-“Dataset” in English. [Voluntary search captures](development/SEARCH_TRACES.md)
-retain sentence decisions, fallback sources, and final citations.
-
 | Code | Reason |
 | --- | --- |
-| `sentence_limit` | Candidate exceeds the three-sentence limit. |
-| `invalid_sentence` | Invalid item structure, text type, or citations. |
-| `unsafe_normalization` | Normalization changes validated content, or citation-like markers or hidden characters remain. |
-| `invalid_text` | Invalid length, sentence ending, plain-text format, or numbered dataset label. |
-| `addressed_text` | Addresses the reader or model. |
-| `answers_request` | Answers the question, makes a comparison, or gives a disallowed numeric value. |
-| `unsupported_time` | Lacks the required evidence for dates, continuity, or filename years. |
-| `unsupported_number` | Lacks evidence for a general numeric value. |
-| `unsupported_character` | Lacks evidence for a rare character. |
-| `unsupported_format` | Lacks format evidence, or uses exclusive or negative format wording. |
-| `unsupported_content` | Too little literal support or too long a run of unsupported content. |
+| `sentence_limit` | More than three entries match. |
+| `no_match` | The dataset has another subject. |
+| `invalid_sources` | The dataset is missing, not in the list or already described. |
+| `invalid_text` | The text is missing or too long, has a contact detail, link, markup, hidden character or the title of another listed dataset, or no clause is left after the checks for numbers, names and formats. |
+| `wrong_language` | The text is not in the output language. |
 
-Events contain only fixed names, reason codes, and counts. They omit
-sentences, queries, card data, citations, and identifiers. If several
-events fall in the window, repeat the test while no other overviews run.
+[Voluntary search captures](development/SEARCH_TRACES.md) keep the reason for
+each entry and the final citations. There, `no_confirmed_source` marks
+entries that were dropped because no shown dataset met all conditions, or
+because a dataset was withdrawn before the reply. `metadata_fallback` marks a
+dataset that is named without an explanation.
+Captures from earlier releases can also have the codes `invalid_sentence` and
+`unsupported_*`.
 
 ## Rendering and data permissions
 

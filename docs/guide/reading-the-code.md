@@ -371,7 +371,7 @@ a helper function when a step needs it. The
 
 The overview takes a shorter path: `OverviewView` in the BFF, then
 `admitted_overview` in `search/web/turn.py`, then the `Overview` view and
-`OverviewEngine.overview` in the API. The model call and sentence checks live
+`OverviewEngine.overview` in the API. The model call and the sentences live
 in [`search/api/conversation/overview/`](https://github.com/ThreeMonth03/depositarAI/tree/main/search/api/conversation/overview).
 
 ## Trace a request with a test
