@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import {
   Fragment,
   useCallback,
@@ -16,6 +16,8 @@ import type { PageGroup } from "./tabbed-page";
 import { followHere, TabbedPage, tabSteps } from "./tabbed-page";
 
 const helpPath = "/help";
+const skillAddress =
+  "https://github.com/ThreeMonth03/depositarAI/blob/main/skills/ckan-catalog/SKILL.md";
 const movedChapters: Record<string, string> = {
   "#privacy": "/privacy",
   "#test-records": "/privacy#test-records",
@@ -123,7 +125,7 @@ export function SearchHelp({
   returnToSearch: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const m = useMessages();
-  const { usage, conditions, limits } = m.helpChapters;
+  const { usage, conditions, limits, catalog } = m.helpChapters;
   return (
     <TabbedPage
       title={m.help}
@@ -132,16 +134,25 @@ export function SearchHelp({
         chapter("usage", usage),
         chapter("conditions", conditions, clock && m.helpClock(clock)),
         chapter("limits", limits, guestAllowance(access, m)),
+        chapter(
+          "catalog",
+          catalog,
+          <>
+            <a href="/catalog.sqlite.gz">{m.catalogFile}</a>
+            <br />
+            <a href={skillAddress}>{m.catalogSkill}</a>
+          </>,
+        ),
       ]}
     />
   );
 }
 
-/** Show the topics of a chapter, and below the last one a line about now. */
+/** Show the topics of a chapter, and below them what is not fixed text. */
 function chapter(
   id: string,
   { label, topics }: Messages["helpChapters"]["usage"],
-  now?: string | null,
+  end?: ReactNode,
 ): PageGroup {
   const content = (
     <>
@@ -153,7 +164,7 @@ function chapter(
           ))}
         </Fragment>
       ))}
-      {now && <p>{now}</p>}
+      {end && <p>{end}</p>}
     </>
   );
   return { label, sections: [{ id, heading: label, content }] };

@@ -49,8 +49,11 @@ class GatewaySwitchFixture:
         self.aliases = dict(zip(fixture.revisions, ("fixture-a", "fixture-b")))
         self.root = fixture.compose_file.parent / "gateway"
         self.routes = self.root / "routes"
+        self.downloads = self.root / "download"
         self.root.mkdir(mode=0o700)
         self.routes.mkdir(mode=0o700)
+        self.downloads.mkdir(mode=0o700)
+        (self.downloads / "catalog.sqlite.gz").write_bytes(os.urandom(1 << 21))
         directory = fixture.profile.native_gateway_tls
         native = {
             "subnet": subnet,
@@ -122,6 +125,7 @@ class GatewaySwitchFixture:
             ],
             "volumes": [
                 _mount(self.routes, ROUTE_ROOT),
+                _mount(self.downloads, "/download"),
                 *[
                     _mount(directory / name, f"{tls.MOUNT_ROOT}/{name}")
                     for name in tls.generation_files("native-gateway")

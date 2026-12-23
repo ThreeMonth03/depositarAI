@@ -2423,13 +2423,30 @@ visibility timer during rollback and keep the ConfigMap mounted.
 來源資料在 catalog 重建並切換後可供查詢。請參考 [k3s refresh 排程](#k3s-refresh-retention)。
 
 After a refresh with the result `refreshed` or `unchanged`, the catalog is also
-written to `catalog.sqlite` in the refresh root, for people who query it with
-their own tools or with the skill in `skills/ckan-catalog`. This comes last. If
-it fails, the log has `k3s_refresh_catalog_file_failed`, the older file stays,
-and the refresh still counts as successful. From 20:44 UTC on, it is skipped
-with `k3s_refresh_catalog_file_skipped`, because systemd would soon stop the
-refresh. It leaves out datasets that are on the withdrawal list, and writes no
-new file if it can't read that list.
+written to `cache/download/catalog.sqlite.gz` in the refresh root. The website
+offers it as `/catalog.sqlite.gz`, for people who query it with their own tools
+or with the skill in `skills/ckan-catalog`. The file leaves out datasets that
+are on the withdrawal list. When that list changes, the visibility command
+deletes the file before it stores the new list, and then writes a new file.
+
+Writing it comes last, so the refresh still counts as successful if it fails.
+The log then has `k3s_refresh_catalog_file_failed`. With `TimeoutError`, it was
+20:44 UTC or later, and systemd would soon have stopped the refresh. After a
+failure there is no file, and the address answers 404.
+
+`cache/download/made-from` records the catalog and the withdrawal list that the
+file was made from. The hourly visibility check compares this with the present
+state, and writes the file again if it is missing or doesn't fit. If the check
+can't read the present state, it deletes the file.
+
+`web-nginx` mounts only the folder `cache/download`, because the rest of the
+cache names contact persons. Set the volume once, in `ARGS` of a
+[release](#k3s-release-transaction). `CACHE_CLAIM` is the `cache_claim` of the
+refresh settings. The release creates the folder.
+
+```sh
+make release ARGS="$SITE --set-string inputs.catalogDownload=$CACHE_CLAIM"
+```
 
 The file has what the site publishes, and what the refresh read from CSV and
 PDF files. Contact persons, e-mail addresses and the phone numbers that the

@@ -321,6 +321,7 @@ def render_policy_routes(
     route("public-robots", "/robots.txt", ["GET", "HEAD"])
     route("public-security", "/.well-known/security.txt", ["GET", "HEAD"])
     route("public-social-preview", "/social-preview.png", ["GET", "HEAD"])
+    route("public-catalog", "/catalog.sqlite.gz", ["GET", "HEAD"])
     route("public-health", "/healthz", ["GET"])
     route("access", "/api/access", ["GET"], api=True, authenticated=True)
     route(
@@ -514,7 +515,9 @@ def render_apisix_config(
                 "proxy_temp_path /tmp/proxy;\n"
                 "fastcgi_temp_path /tmp/fastcgi;\n"
                 "uwsgi_temp_path /tmp/uwsgi;\n"
-                "scgi_temp_path /tmp/scgi;" + APISIX_AUDIT_HTTP
+                "scgi_temp_path /tmp/scgi;\n"
+                # A large answer for a slow visitor would fill /tmp.
+                "proxy_max_temp_file_size 0;" + APISIX_AUDIT_HTTP
             ),
             "http_server_configuration_snippet": APISIX_AUDIT_SERVER,
             "envs": [
