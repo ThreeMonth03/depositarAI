@@ -1,6 +1,7 @@
 """Validate planner output and recover within the turn budget."""
 
 import asyncio
+import json
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -31,6 +32,13 @@ from tests.support.dataset_fixtures import (
 from tests.support.dataset_fixtures import formats as format_state
 
 SHOWN_RECORDS = "depositarai.api.conversation.catalog_answers.shown_records"
+EVIDENCE = "depositarai.api.conversation.catalog_answers.evidence"
+CENSUS = "度冬族群同步普查"
+WATERBIRDS = {
+    "topic": "水鳥",
+    "time": {"start": "2011", "end": "2013"},
+    "formats": format_state(["CSV"]),
+}
 
 
 class ConversationHTTPTests(ConversationHTTPCase):
@@ -168,45 +176,106 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     "retrieve", [op for op, _, _ in self.backend.calls]
                 )
 
-    def test_a_topic_from_a_shown_title_does_not_end_the_turn(self):
-        """The planner repeats the title, so a retry would fail as well."""
-        title = "度冬族群同步普查"
-        shown = [ShownRecord(rank=1, dataset_id=IDS[0], title=title)]
-        state = SearchState(topic="水鳥", formats=format_state(["CSV"]))
-        for query, kind, topic, formats in (
-            (
-                "只要冬天飛來的，2018 年",
-                "refine",
-                "水鳥 只要冬天飛來",
-                ["CSV"],
-            ),
-            ("找冬天的蝴蝶，2018 年", "new_search", "找冬天的蝴蝶", None),
+    def planned_turn(self, query, *plans, state=WATERBIRDS, **fields):
+        """Return a turn's reply and the messages that the planner read."""
+        shown = [ShownRecord(rank=1, dataset_id=IDS[0], title=CENSUS)]
+        call, left = self.backend.call, [*plans]
+
+        async def answer(operation, payload, timeout):
+            if operation == "conversation_plan":
+                self.backend.plan = left.pop(0)
+            return await call(operation, payload, timeout)
+
+        self.backend.calls.clear()
+        with (
+            patch(SHOWN_RECORDS, return_value=shown),
+            patch.object(self.backend, "call", answer),
         ):
-            with (
-                self.subTest(query=query),
-                patch(SHOWN_RECORDS, return_value=shown),
-            ):
-                self.backend.calls.clear()
-                self.backend.plan = {"kind": kind, "topic": title}
-                reply = self.send(query=query, state=state.model_dump())
-                self.assertEqual(200, reply.status_code)
-                value = reply.json()
-                self.assertEqual("ok", value["status"])
-                self.assertEqual(topic, value["state"]["topic"])
-                self.assertEqual("2018", value["state"]["time"]["start"])
-                held = value["state"]["formats"]
+            reply = self.send(query=query, state=state, **fields)
+        self.assertEqual([], left)
+        return reply.json(), [
+            json.loads(payload["message"])
+            for op, payload, _ in self.backend.calls
+            if op == "conversation_plan"
+        ]
+
+    def test_a_topic_from_a_title_gets_a_question_without_titles(self):
+        """The title may have steered the kind and the roles as well."""
+        for query, first, second, topic, start, formats in (
+            (
+                "只要冬天飛來的，PDF",
+                {"kind": "new_search", "roles": {"PDF": "also"}},
+                # Without the titles, the planner may name only this.
+                {"kind": "refine", "topic": "水鳥", "roles": {"PDF": "only"}},
+                "水鳥 只要冬天飛來",
+                "2011",
+                ["PDF"],
+            ),
+            (
+                "找冬天的蝴蝶，2018 年",
+                {"kind": "refine"},
+                {"kind": "new_search", "topic": "冬天 蝴蝶"},
+                "找冬天的蝴蝶",
+                "2018",
+                None,
+            ),
+        ):
+            with self.subTest(query=query):
+                value, asked = self.planned_turn(
+                    query, {**first, "topic": CENSUS}, second
+                )
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual({"1": CENSUS}, asked[0]["shown"])
+                self.assertEqual({"1": ""}, asked[1]["shown"])
+                state = value["state"]
+                self.assertEqual(topic, state["topic"])
+                self.assertEqual(start, state["time"]["start"])
+                held = state["formats"]
                 self.assertEqual(formats, held and held["include"])
+                self.assertEqual([], held["exclude"] if held else [])
                 (searched,) = [
                     payload["query"]
                     for op, payload, _ in self.backend.calls
                     if op == "retrieve"
                 ]
                 self.assertEqual(topic, searched)
-                self.assertFalse({*title} & {*topic} - {*query})
+                self.assertFalse({*CENSUS} & {*topic} - {*query})
                 # The page says which conditions the turn changed.
-                self.assertEqual(
-                    "2018", value["changes"]["added"]["time"]["start"]
-                )
+                self.assertTrue(value["changes"]["added"])
+
+    def test_a_reply_outside_the_schema_keeps_the_titles(self):
+        value, asked = self.planned_turn(
+            "只要冬天飛來的",
+            {"kind": "refine", "topic": "火山", "place": "x"},
+            {"kind": "refine", "topic": "冬天飛來的水鳥"},
+        )
+        self.assertEqual([{"1": CENSUS}] * 2, [q["shown"] for q in asked])
+        self.assertEqual("ok", value["status"], value)
+        self.assertEqual("冬天飛來的水鳥", value["state"]["topic"])
+
+    def test_a_question_without_titles_can_still_choose_a_dataset(self):
+        """The program has asked which dataset an earlier question means."""
+        question = "有哪些檔案?"
+        with patch(EVIDENCE, return_value=None):
+            value, asked = self.planned_turn(
+                "冬天那個",
+                {"kind": "refine", "topic": CENSUS},
+                {"kind": "record_question", "record": 1},
+                record_question=question,
+                previous_dataset_ids=[IDS[0]],
+            )
+        self.assertEqual({"1": ""}, asked[1]["shown"])
+        self.assertEqual(question, asked[1]["open_question"])
+        self.assertEqual(1, value["plan"]["record_rank"])
+        self.assertTrue(value["plan"]["continue_record_question"])
+
+    def test_a_first_search_never_takes_its_topic_from_a_title(self):
+        """The second reply is checked against the titles it did not see."""
+        copied = {"kind": "new_search", "topic": "冬天普查"}
+        value, asked = self.planned_turn("冬天的鳥", copied, copied, state={})
+        self.assertEqual({"1": ""}, asked[1]["shown"])
+        self.assertEqual("plan_unavailable", value["reason"])
+        self.assertEqual("冬天的鳥", value["state"]["topic"])
 
     def test_a_title_as_the_topic_does_not_lose_the_conditions(self):
         title = "度冬族群同步普查"

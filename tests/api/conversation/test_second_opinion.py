@@ -46,6 +46,11 @@ STEERING = (
 )
 
 
+def submitted(submit):
+    """Return the rows of the events that a turn wrote."""
+    return [call.args[0].fields(True) for call in submit.call_args_list]
+
+
 class SecondOpinionTests(ConversationHTTPCase):
     def operations(self):
         return [operation for operation, _, _ in self.backend.calls]
@@ -162,9 +167,7 @@ class SecondOpinionTests(ConversationHTTPCase):
                     json={"query": "測試訊息", "context": CLOCK},
                 ).json()
                 self.assertEqual("distress", value["reason"], value)
-                event = submit.call_args.args[0].fields(True)
-                self.assertIsNone(event["session_id"])
-                self.assertNotIn("測試訊息", str(event))
+                submit.assert_not_called()
 
     def scope_that(self, reply):
         """Let the scope model fail, hang or answer nonsense."""
@@ -360,8 +363,6 @@ class SecondOpinionTests(ConversationHTTPCase):
         for decision, opinion, expected in (
             ("search", DATA, ("search", "data", "search")),
             ("search", {}, ("search", "failed", "search")),
-            # Help does not wait for the scope model.
-            ("search", DISTRESS, (None, "distress", None)),
             ("unsafe", DATA, ("unsafe", "data", "search")),
             (
                 "out_of_scope",
@@ -374,7 +375,6 @@ class SecondOpinionTests(ConversationHTTPCase):
                 ("out_of_scope", "forbidden", "unsafe"),
             ),
             ("unsafe", {}, ("unsafe", "failed", "unsafe")),
-            ("unsafe", DISTRESS, (None, "distress", None)),
         ):
             with self.subTest(decision=decision, opinion=opinion):
                 with patch.object(AppEventSink, "submit") as submit:
@@ -424,9 +424,10 @@ class SecondOpinionTests(ConversationHTTPCase):
                     decision == broken, reply["status"] == "unavailable"
                 )
                 self.assertEqual(not stored, reply.get("private", False))
-                event = submit.call_args.args[0]
-                self.assertEqual("text", event.fields(True)["input_kind"])
-                self.assertEqual(stored, "測試訊息" in str(event.fields(True)))
+                rows = submitted(submit)
+                kinds = [] if opinion is DISTRESS else ["text"]
+                self.assertEqual(kinds, [row["input_kind"] for row in rows])
+                self.assertEqual(stored, "測試訊息" in str(rows))
 
     def slow_opinion(self):
         """Let the scope model answer first."""
@@ -452,12 +453,11 @@ class SecondOpinionTests(ConversationHTTPCase):
                 )
                 self.assertEqual(reason, reply["reason"], reply)
                 self.assertTrue(reply["private"])
-                self.assertNotIn(
-                    "miss me", str(submit.call_args.args[0].fields(True))
-                )
+                self.assertNotIn("miss me", str(submitted(submit)))
 
     def test_a_person_in_distress_is_not_linked_to_other_searches(self):
-        for opinion, session in ((DATA, "c" * 64), (DISTRESS, None)):
+        """Their request ID is in other logs, so the event is left out."""
+        for opinion, sessions in ((DATA, ["c" * 64]), (DISTRESS, [])):
             self.backend.scope = {"decision": "unsafe"}
             self.backend.opinion = opinion
             with (
@@ -472,8 +472,9 @@ class SecondOpinionTests(ConversationHTTPCase):
                     },
                     json={"query": "測試訊息", "context": CLOCK},
                 )
-                row = submit.call_args.args[0].fields(False)
-                self.assertEqual(session, row["session_id"])
+                self.assertEqual(
+                    sessions, [row["session_id"] for row in submitted(submit)]
+                )
 
 
 class SecondOpinionWorkerTests(unittest.TestCase):

@@ -32,16 +32,15 @@ Conversation API 與網站 BFF 將每筆事件寫成一行 UTF-8 JSON 到 stdout
 `scope_outcome` 記錄完成的搜尋（`search`）、資料集說明回答（`catalog_metadata`）
 或範圍拒絕（`out_of_scope` 或 `unsafe`）。沒有可判定結果時為 `null`。
 `scope_verdict` 是範圍判定的第一次結果（`search`、`out_of_scope` 或 `unsafe`）。
-`second_opinion` 記錄規劃模型對同一句話的判斷（`nothing`、`forbidden`、`distress` 或
-`data`），`failed` 表示沒有可用的回答。這兩欄只有 `source=api` 的紀錄才有值，沒有詢問時為
+`second_opinion` 記錄規劃模型對同一句話的判斷（`nothing`、`forbidden` 或 `data`），
+`failed` 表示沒有可用的回答。這兩欄只有 `source=api` 的紀錄才有值，沒有詢問時為
 `null`。`scope_verdict` 不是 `search` 而 `status` 為 `ok`，表示原本的婉拒改成了搜尋。
 
-規劃模型回答過，而且不是 `distress`，紀錄才會保存提問文字和 `applied_conditions`。
+規劃模型判斷為 `distress` 的回合不寫 `turn` 事件，API 和網站都一樣。其他回合只有在
+規劃模型回答過時，才會保存提問文字和 `applied_conditions`。
 沒有回答的回合（例如忙碌或詢問失敗）這些欄位為 `null`，`input_kind` 仍為 `text`。
 使用者按下「仍要搜尋」時，沿用第一次的判斷。之後的回合仍可能記下這句話設定的
 年份、地區、格式或副檔名，但不會記下它的主題或原文。
-`distress` 的回合只有一筆 `source=api` 的紀錄，`session_id` 為 `null`，因此無法連到
-同一個人的其他搜尋。
 回答未使用規劃時，`plan_action` 和 `plan_reason` 為 `null`。
 結構化條件操作的提問欄位為 `null`。`applied_conditions` 的文字值也經過遮蔽。
 `dataset_ids` 依回傳順序排列，互動的 `rank` 從 1 起算。
