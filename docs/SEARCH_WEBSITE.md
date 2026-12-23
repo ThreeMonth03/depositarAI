@@ -81,7 +81,7 @@ credential.
 
 | Request | Input and response |
 |---|---|
-| `GET /api/access` | Returns access mode, identity, and visitor quota policy. |
+| `GET /api/access` | Returns access mode, identity, and visitor quota policy. It also names the CKAN site if that isn't depositar. |
 | `POST /api/session` | Defaults to a body of `{}`. Returns a temporary `token`, initial `version=0`, `expires_in`, `max_turns`, and capture status. |
 | `GET /api/session` | Takes a temporary Bearer token and returns the caller's capture and deletion metadata. Private search uses `X-Search-Turn: <version>:<attempt>` to reconcile the original turn. The header can list up to four comma-separated candidates for the same turn. A committed turn returns the result or version only if one candidate matches. A running turn returns 429 `busy`. For an uncommitted turn, the response uses the first candidate and returns `status: "failed"` or 204 with `X-Search-Turn-Status: not_admitted`. |
 | `PATCH /api/session` | Takes a temporary Bearer token and accepts only `{"capture":false}`. Reports stop or deletion status and keeps the search session. Available while a turn is running. |

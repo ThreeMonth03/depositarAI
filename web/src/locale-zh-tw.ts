@@ -22,15 +22,18 @@ function noticePeriod(value: string) {
   return civilRange(start, end);
 }
 
+// A notice never names the site.
+const texts = () => zhTW("");
+
 const notices: NoticeCatalog = {
   off_topic: () => "請描述你想找的公開資料集。",
-  distress: () => zhTW.distressMessage,
+  distress: () => texts().distressMessage,
   unsafe: () => "無法處理這個要求。請描述你想找的公開資料集。",
   missing_topic: () => "想找哪一類資料集？例如河川水質或氣候觀測。",
   conditions_omitted: ({ labels, explanation }) =>
-    `未套用的條件：${noticeLabels(labels, zhTW).join("、")}。` +
+    `未套用的條件：${noticeLabels(labels, texts()).join("、")}。` +
     (explanation ? "目前無法依此篩選，未套用。" : ""),
-  place_exclusion_unapplied: () => zhTW.exclusionUnsupported,
+  place_exclusion_unapplied: () => texts().exclusionUnsupported,
   range_corrected: ({ start, end }) =>
     start && end ? "已改為 " + civilRange(start, end) + "。" : undefined,
   calendar_converted: ({ value, date, inferred }) =>
@@ -59,7 +62,8 @@ const notices: NoticeCatalog = {
     `檔案版本 ${date} · ${value}。此目錄未提供檔案連結。`,
 };
 
-const zhTW = {
+const zhTW = (site: string) => ({
+  siteName: site,
   notices,
   catalogSources: "目錄來源",
   csvExcerptLabel: "CSV 欄位節錄",
@@ -277,8 +281,7 @@ const zhTW = {
   retryTrackingExhausted: "本輪的自動重試紀錄已滿。你可以手動重試這次搜尋。",
   verificationRetryLater: "無法完成瀏覽器驗證，請稍後再試。",
   searchOutOfSync: "搜尋已到期或狀態不同步，請開始新搜尋。",
-  searchQuota:
-    "目前 AI 搜尋額度已用完，請稍後再試。你仍可探索 depositar 的公開資料。",
+  searchQuota: `目前 AI 搜尋額度已用完，請稍後再試。你仍可探索 ${site} 的公開資料。`,
   searchCapacity: "目前搜尋連線已滿，請稍後再試。",
   rateLimit: "送出搜尋的頻率較高，請稍候再試。",
   searchBusy: "服務正在處理其他搜尋。這次沒有修改條件，請稍後再送出。",
@@ -388,7 +391,7 @@ const zhTW = {
           heading: "提問",
           text: [
             "用平常說話的方式寫下你想找的資料，例如「我想找臺灣河川水質的資料」。",
-            "網站只搜尋 depositar 上公開的資料集說明，以及已收錄的 CSV 欄位名稱和部分 PDF 文字，不會搜尋其他網站。",
+            `網站只搜尋 ${site} 上公開的資料集說明，以及已收錄的 CSV 欄位名稱和部分 PDF 文字，不會搜尋其他網站。`,
           ],
         },
         {
@@ -462,7 +465,7 @@ const zhTW = {
         {
           heading: "用自己的 AI 工具",
           text: [
-            "你可以下載 depositar 公開資料集的整份目錄，再用 Claude Code 或 Codex 查詢、比較和統計。把下面兩個連結交給它就行。",
+            `你可以下載 ${site} 公開資料集的整份目錄，再用 Claude Code 或 Codex 查詢、比較和統計。把下面兩個連結交給它就行。`,
           ],
         },
         {
@@ -476,7 +479,7 @@ const zhTW = {
           heading: "姓名與更正",
           text: [
             "聯絡人、電子郵件和認得出來的電話號碼都已移除。說明和文件裡的姓名會保留，因為作者也是資料的一部分。",
-            "要更正或移除內容，請聯絡該資料集的發布者。depositar 上改好之後，目錄會在下次更新時跟著改。",
+            `要更正或移除內容，請聯絡該資料集的發布者。${site} 上改好之後，目錄會在下次更新時跟著改。`,
           ],
         },
       ],
@@ -509,7 +512,7 @@ const zhTW = {
   newSearch: "＋ 新搜尋",
   explorePrefix: "探索 ",
   help: "使用說明",
-  homeSubtitle: "用一句話搜尋 depositar 的研究資料",
+  homeSubtitle: `用一句話搜尋 ${site} 的研究資料`,
   moreResultsLoaded: "已載入更多結果",
   yourSearch: "你的搜尋",
   stoppedWaiting: "已停止等待",
@@ -546,7 +549,7 @@ const zhTW = {
   composerRegion: "資料集搜尋",
   composerInput: "搜尋或追問",
   composerSubmit: "送出搜尋",
-  exploreNewTab: "探索 depositar（另開新視窗）",
+  exploreNewTab: `探索 ${site}（另開新視窗）`,
   conversationRegion: "本次搜尋對話",
   searchExamplesRegion: "搜尋主題",
   languageTarget: "English",
@@ -634,7 +637,7 @@ const zhTW = {
     "67000": "臺南市",
     "68000": "桃園市",
   },
-};
+});
 
-export type Messages = typeof zhTW;
+export type Messages = ReturnType<typeof zhTW>;
 export default zhTW;

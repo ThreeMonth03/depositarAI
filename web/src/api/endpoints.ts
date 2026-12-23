@@ -10,6 +10,7 @@ import {
   isPublicAccess,
   isPublicTracePolicy,
 } from "../generated/public-validators.mjs";
+import { getSiteAddress, setSite } from "../locale";
 import { isMapArea } from "../map-area";
 import { fetchApi, request } from "./http";
 
@@ -101,6 +102,7 @@ export async function requestAccess(): Promise<Access> {
   if (!isPublicAccess(access) || !validAccessIdentity(access)) {
     throw new Error("invalid_access_response");
   }
+  setSite(access.site);
   const { site_notice, ...identity } = access;
   return site_notice &&
     Date.parse(site_notice.start) < Date.parse(site_notice.end)
@@ -117,21 +119,14 @@ export async function requestTracePolicy(): Promise<TracePolicy> {
     10_000,
   );
   if (!isPublicTracePolicy(value)) throw new Error("invalid_trace_policy");
+  setSite(value.site);
   return value;
 }
 
 export function safeDatasetUrl(value: string): string | undefined {
   try {
-    const url = new URL(value);
-    if (
-      url.protocol === "https:" &&
-      url.hostname === "data.depositar.io" &&
-      !url.username &&
-      !url.password &&
-      !url.port &&
-      url.pathname.startsWith("/dataset/")
-    )
-      return url.href;
+    const { href } = new URL(value);
+    if (href.startsWith(getSiteAddress() + "/dataset/")) return href;
   } catch {
     /* invalid data is displayed as text only */
   }

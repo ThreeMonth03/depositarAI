@@ -288,8 +288,19 @@ class PublicTraceMetadata(PublicModel):
     retention_days: float = Field(gt=0)
 
 
+class PublicSiteName(PublicModel):
+    zh: str
+    en: str
+
+
+class PublicSite(PublicModel):
+    address: str = Field(pattern=r"^https://")
+    name: PublicSiteName
+
+
 class PublicTracePolicy(PublicTraceMetadata):
     available: bool
+    site: PublicSite | MISSING = MISSING
     deletion_contact: str | MISSING = MISSING
     unavailable_reason: (
         Literal["unavailable", "deletion_contact_missing"] | MISSING
@@ -370,6 +381,7 @@ class PublicAccess(PublicModel):
     logout_url: None = None
     trace_policy: PublicTracePolicy | MISSING = MISSING
     site_notice: PublicSiteNotice | MISSING = MISSING
+    site: PublicSite | MISSING = MISSING
 
 
 class PublicSession(PublicModel):

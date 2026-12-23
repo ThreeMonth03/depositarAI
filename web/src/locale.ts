@@ -1,14 +1,24 @@
 import { useSyncExternalStore } from "react";
 
+import startSite from "./generated/site";
 import type { Messages } from "./locale-zh-tw";
 import zhTW from "./locale-zh-tw";
 
 export type Locale = "zh-TW" | "en";
 const storageKey = "depositar.locale";
 const listeners = new Set<() => void>();
-let englishCatalog: Promise<Messages> | undefined;
+let englishCatalog: Promise<typeof zhTW> | undefined;
 let locale: Locale = "zh-TW";
-let messages = zhTW;
+let catalog = zhTW;
+// The build knows our own site, so the page never waits for its name.
+let site = startSite;
+let messages = catalog(site.name.zh);
+
+function show(next: Locale, texts: typeof zhTW) {
+  locale = next;
+  catalog = texts;
+  messages = catalog(site.name[next === "en" ? "en" : "zh"]);
+}
 
 function loadEnglish() {
   englishCatalog ??= import("./locale-en")
@@ -42,8 +52,7 @@ function preferredLocale(): Locale {
 
 if (preferredLocale() === "en") {
   try {
-    messages = await loadEnglish();
-    locale = "en";
+    show("en", await loadEnglish());
   } catch {
     // Fall back to the bundled catalog if the English chunk is unavailable.
   }
@@ -57,6 +66,18 @@ export function getMessages() {
   return messages;
 }
 
+export function getSiteAddress() {
+  return site.address;
+}
+
+/** Take over the site that the website names if it isn't our own. */
+export function setSite(next?: typeof startSite) {
+  if (!next) return;
+  site = next;
+  show(locale, catalog);
+  for (const listener of listeners) listener();
+}
+
 export function subscribeLocale(listener: () => void) {
   listeners.add(listener);
   return () => {
@@ -66,8 +87,7 @@ export function subscribeLocale(listener: () => void) {
 
 export async function setLocale(next: Locale) {
   if (locale === next) return;
-  messages = next === "en" ? await loadEnglish() : zhTW;
-  locale = next;
+  show(next, next === "en" ? await loadEnglish() : zhTW);
   try {
     localStorage.setItem(storageKey, next);
   } catch {

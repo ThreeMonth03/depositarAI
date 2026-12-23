@@ -23,6 +23,9 @@ export type NoticeVersion =
   "search-trace-v1" | "search-trace-v2" | "search-trace-v3";
 export type RetentionDays = number;
 export type Available = boolean;
+export type Address = string;
+export type Zh = string;
+export type En = string;
 export type DeletionContact = string;
 export type UnavailableReason = "unavailable" | "deletion_contact_missing";
 export type Start = string;
@@ -298,6 +301,7 @@ export interface PublicAccess {
   logout_url?: LogoutUrl;
   trace_policy?: PublicTracePolicy;
   site_notice?: PublicSiteNotice;
+  site?: PublicSite;
 }
 export interface PublicPrincipal {
   kind: Kind;
@@ -311,8 +315,17 @@ export interface PublicTracePolicy {
   notice_version: NoticeVersion;
   retention_days: RetentionDays;
   available: Available;
+  site?: PublicSite;
   deletion_contact?: DeletionContact;
   unavailable_reason?: UnavailableReason;
+}
+export interface PublicSite {
+  address: Address;
+  name: PublicSiteName;
+}
+export interface PublicSiteName {
+  zh: Zh;
+  en: En;
 }
 export interface PublicSiteNotice {
   start: Start;

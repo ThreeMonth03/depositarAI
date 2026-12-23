@@ -275,7 +275,7 @@ those checks, so review changes to workflows and CI scripts closely.
 
 `make format` rewrites Python files with Ruff and shell scripts with shfmt, in
 the pinned versions. It also renews the files in `web/src/generated` from the
-Python models. Review the diff before you commit.
+Python models and the site file. Review the diff before you commit.
 
 For website files, install the web packages with Node 24. Then fix the files
 you changed, for example:
