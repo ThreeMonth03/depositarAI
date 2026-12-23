@@ -156,6 +156,14 @@ describes both requests field by field.
 
 ### Who holds which credentials
 
+### Why a website server between the page and the API
+
+The page could call the Conversation API directly, but then every browser would
+need its key, and anyone could read the key there. The website server keeps the
+key. It also remembers the search of each visitor, so the page can't send
+invented conditions, and it decides which fields of a reply may leave the site.
+The API in turn doesn't need to know anything about browsers.
+
 | Holder | Credentials | Used to |
 | --- | --- | --- |
 | Browser | A session token and an Anubis cookie | Identify its session to the BFF and pass the edge check |
