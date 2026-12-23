@@ -38,6 +38,17 @@ def _unknown_area(key):
     return unknown
 
 
+# Each of them names one document.
+_KEYS = ("_id", "url")
+
+
+def one_of(field, values):
+    """Match the documents that have one of these values."""
+    if field == "_id":
+        return {"ids": {"values": values}}
+    return {"terms": {field: values}}
+
+
 def _translate(node):
     """Translate only the AST produced locally by compile_filters()."""
     if "conditions" in node:
@@ -48,16 +59,16 @@ def _translate(node):
             return {"bool": {"should": children, "minimum_should_match": 1}}
         raise ValueError("unsupported internal boolean operation")
     name = node["field"].removeprefix("meta.")
-    if name not in FIELDS and name != "url":
+    if name not in FIELDS and name not in _KEYS:
         raise ValueError("unsupported internal field")
-    field = name if name == "url" else FIELD + "." + name
+    field = name if name in _KEYS else FIELD + "." + name
     op, value = node["operator"], node["value"]
     if op == "==":
         return {"term": {field: value}}
     if op == "in":
-        return {"terms": {field: value}}
+        return one_of(field, value)
     if op == "not in":
-        return {"bool": {"must_not": [{"terms": {field: value}}]}}
+        return {"bool": {"must_not": [one_of(field, value)]}}
     if op == "not between":
         # One two-sided range matches when any single value lies in it.
         low, high = value
@@ -77,7 +88,7 @@ def _translate(node):
     raise ValueError("unsupported internal comparison")
 
 
-def condition_filter(conditions, *, format_urls=None):
+def condition_filter(conditions, *, format_keys=None):
     """Leave out the datasets that the time or the files rule out.
 
     The choices have no filter here. See index.outside_choices for them.
@@ -86,7 +97,7 @@ def condition_filter(conditions, *, format_urls=None):
     if "bbox" in conditions:
         raise ValueError("geographic index filtering not enabled")
     outside = _translate(
-        compile_filters(conditions, format_urls=format_urls)["outside"]
+        compile_filters(conditions, format_keys=format_keys)["outside"]
     )
     # Retain matching and unknown observations; exclude only proven mismatches.
     # A missing/unmigrated projection is an error in the index, NOT an unknown
@@ -174,19 +185,19 @@ def retrieval_query(
     top_k=20,
     vector=None,
     dataset_filter=None,
-    format_urls=None,
+    format_keys=None,
     area_filter=None,
     in_area_only=False,
     unknown_area_only=False,
     exact_urls=(),
 ):
-    """Both lexical and nested ANN paths enforce the SAME bounded filter.
+    """Both lexical and nested ANN paths choose among the SAME datasets.
 
-    The kNN copy is an efficient filter during candidate selection; the outer
-    copy remains an independent enforcement boundary. BM25 weights here are
-    fixed settings shared by every product query. The dataset filter leaves
-    out withdrawn datasets and those outside a choice, so they never take a
-    candidate slot.
+    The dataset filter leaves out withdrawn datasets and those outside a
+    choice, so they never take a candidate slot. A vector query has it only
+    inside the kNN filter, and the other filters also around it. In both
+    paths, validate_hits refuses a hit that should not be there. BM25 weights
+    here are fixed settings shared by every product query.
     """
     if type(top_k) is not int or not 1 <= top_k <= 20:
         raise ValueError("top_k outside 1..20")
@@ -195,7 +206,7 @@ def retrieval_query(
         "bool": {
             "filter": [
                 catalog_filter(bundle_id),
-                condition_filter(conditions, format_urls=format_urls),
+                condition_filter(conditions, format_keys=format_keys),
             ]
         }
     }

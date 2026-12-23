@@ -48,7 +48,7 @@ from ..shared.model_slots import send_model
 from ..shared.peers import service_address
 from ..shared.stages import current_trace
 from .metadata import card_coverage, card_presentation
-from .query import catalog_filter, retrieval_query
+from .query import catalog_filter, one_of, retrieval_query
 from .results import (
     MAX_RETRIEVED,
     METADATA_FIELDS,
@@ -111,7 +111,7 @@ class EmbeddingTransport:
 
 
 class IndexClient:
-    format_urls: dict[str, list[str]] | None = None
+    format_keys: dict[str, tuple[str, list[str]]] | None = None
     area_ids: frozenset[str] | None = None
     area_filter: Mapping[str, object] | None = None
     map_area = False
@@ -266,19 +266,21 @@ class IndexClient:
         """Leave out the excluded datasets, or name the others if fewer."""
         if not self.excluded:
             return None
-        # Our own index names a document by its dataset. In an index of Fess,
-        # only the URL is sure to be an exact keyword.
-        direct = self.binding["index"].startswith(CATALOG_INDEX_PREFIX)
         kept = self.by_id.keys() - self.excluded
         left_out = self.by_id.keys() - kept
         name_kept = len(kept) < len(left_out)
-        keys = sorted(kept if name_kept else left_out)
-        named = (
-            {"ids": {"values": keys}}
-            if direct
-            else {"terms": {"url": [self.by_id[key]["url"] for key in keys]}}
-        )
+        named = one_of(*self.keys_of(sorted(kept if name_kept else left_out)))
         return named if name_kept else {"bool": {"must_not": [named]}}
+
+    def keys_of(self, identifiers):
+        """Return the field that names a document, with its values.
+
+        Our own index names a document by its dataset. In an index of Fess,
+        only the URL is sure to be an exact keyword.
+        """
+        if self.binding["index"].startswith(CATALOG_INDEX_PREFIX):
+            return "_id", identifiers
+        return "url", [self.by_id[key]["url"] for key in identifiers]
 
     def _recall(
         self, query, conditions, branch, vector, *, in_area_only=False
@@ -289,7 +291,7 @@ class IndexClient:
             self.bundle.bundle_id,
             branch=branch,
             vector=vector,
-            format_urls=self.format_urls,
+            format_keys=self.format_keys,
             area_filter=self.area_filter,
             in_area_only=in_area_only,
             unknown_area_only=(
@@ -489,13 +491,13 @@ def alternate_queries(value, query):
 
 
 @lru_cache(maxsize=1)
-def _supplemental_format_urls(settings):
+def _supplemental_format_ids(settings):
     bundle = sealed_bundle(settings)
     result = {name: [] for name in ADDED_FORMATS}
     for row in bundle.documents:
         metadata = bundle.condition_metadata[row["dataset_id"]]
         for name in supplemental_formats(metadata):
-            result[name].append(row["url"])
+            result[name].append(row["dataset_id"])
     return result
 
 
@@ -667,7 +669,10 @@ def search(payload, settings):
         client.map_area = is_map_area(place)
         client.area_ids = area_members(settings, place)
     if added:
-        client.format_urls = _supplemental_format_urls(settings)
+        ids = _supplemental_format_ids(settings)
+        client.format_keys = {
+            name: client.keys_of(ids[name]) for name in added
+        }
     from .pipeline import retrieve_with_embedding
 
     fused, branches, vector_fallback = retrieve_with_embedding(

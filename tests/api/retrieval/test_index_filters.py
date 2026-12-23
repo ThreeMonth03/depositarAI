@@ -105,14 +105,14 @@ class IndexFilterTests(unittest.TestCase):
                 with self.subTest(name=name, row=row):
                     document = evidence_document(row)
                     declared = supplemental_formats(document)
-                    postings = {name: [url]} if name in declared else {}
+                    listed = {name} & declared
                     flat = {
                         f"{index.FIELD}.{key}": value
                         for key, value in index.metadata(
                             document, "a" * 64
                         ).items()
                     }
-                    flat["url"] = url
+                    flat |= {"_id": "one", "url": url}
                     opposite = {"match": "outside", "outside": "match"}
                     for group, state in (
                         (formats([name]), expected),
@@ -125,13 +125,17 @@ class IndexFilterTests(unittest.TestCase):
                         actual = classify(
                             project(document), conditions, declared=declared
                         )
-                        query = compiler.condition_filter(
-                            conditions, format_urls=postings
-                        )
                         self.assertEqual(state, actual)
-                        self.assertEqual(
-                            state != "outside", evaluate(query, flat)
-                        )
+                        for field, key in (("_id", "one"), ("url", url)):
+                            query = compiler.condition_filter(
+                                conditions,
+                                format_keys={
+                                    name: (field, [key]) for name in listed
+                                },
+                            )
+                            self.assertEqual(
+                                state != "outside", evaluate(query, flat)
+                            )
 
     def test_supplemental_formats_preserve_distinct_containers_and_types(self):
         for label, filename, expected in (
@@ -180,7 +184,7 @@ class IndexFilterTests(unittest.TestCase):
                 }
                 flat["url"] = url
                 compiled = compile_filters(
-                    conditions, format_urls={"HEIC": [url]}
+                    conditions, format_keys={"HEIC": ("url", [url])}
                 )
                 for name in ("match", "outside"):
                     self.assertEqual(

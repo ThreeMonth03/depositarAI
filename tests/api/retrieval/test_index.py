@@ -12,8 +12,10 @@ from time import monotonic, sleep
 from types import MappingProxyType, SimpleNamespace
 from unittest.mock import Mock, patch
 
+import pytest
+
 from depositarai import eligibility
-from depositarai.api.retrieval import index
+from depositarai.api.retrieval import index, pipeline
 from depositarai.api.retrieval.query import retrieval_query
 from depositarai.api.retrieval.results import ValidatedSearch
 from depositarai.api.shared import backend, backend_contract
@@ -1426,3 +1428,37 @@ class IndexPipelineTests(unittest.TestCase):
             [["opensearch-bm25", "opensearch-knn"], ["opensearch-bm25"]],
             [value["searchers"] for value in found.rows],
         )
+
+
+@pytest.mark.parametrize("own", [True, False])
+def test_a_search_for_an_added_format_names_its_datasets(monkeypatch, own):
+    rows = report("空拍", count=2)["results"]
+    pictures, tables = (row["dataset_id"] for row in rows)
+    bundle = SimpleNamespace(
+        documents=rows,
+        manifest_sha256="b" * 64,
+        condition_metadata={
+            pictures: evidence_document(resource(declared="PNG")),
+            tables: evidence_document(resource(declared="CSV")),
+        },
+    )
+    sent = []
+
+    class Client(index.IndexClient):
+        def __init__(self, bundle, _excluded):
+            self.binding = {"index": catalog_index("a" * 64) if own else INDEX}
+            self.by_id = {row["dataset_id"]: row for row in bundle.documents}
+
+    def recall(client, *_):
+        sent.append(client.format_keys)
+        return [], {}, False
+
+    monkeypatch.setattr(index, "IndexClient", Client)
+    monkeypatch.setattr(index, "sealed_bundle", lambda _: bundle)
+    monkeypatch.setattr(pipeline, "retrieve_with_embedding", recall)
+    settings = Mock(manifest_sha256="b" * 64)
+    payload = {"query": "空拍", "top_k": 5, "withdrawn": []}
+    for wanted in ({}, {"formats": formats(["PNG"], exclude=["CSV"])}):
+        index.search({**payload, "conditions": wanted}, settings)
+    named = ("_id", [pictures]) if own else ("url", [rows[0]["url"]])
+    assert sent == [None, {"PNG": named}]
