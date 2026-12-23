@@ -76,10 +76,13 @@ _EXCLUSION = re.compile(
 )
 _COORD_LEAD = re.compile(r"座[標标]|[經经][緯纬]|北[緯纬]|coordinates?", re.I)
 _ADMIN_PREFIX = re.compile(r"[\u3400-\u9fff]{2,12}")
-_TRADITIONAL_SUFFIX = str.maketrans("县乡镇区", "縣鄉鎮區")
 _ADMIN_SUFFIX = re.compile(r"[市縣县鄉乡鎮镇區区](?![域間间段])")
 _PLACE_JOIN = re.compile(r"\s*(?:和|跟|與|与|及|或|、|\band\b|\bor\b)", re.I)
 _NAMED_PLACE = re.compile(cues._KNOWN_PLACE)
+# The characters of the county names that simplified script writes otherwise.
+_TRADITIONAL = str.maketrans(
+    "县乡镇区云义东兰莲园门连马绿岛屿湾", "縣鄉鎮區雲義東蘭蓮園門連馬綠島嶼灣"
+)
 _EN_SEARCH_PREFIX = re.compile(
     r"^(?:please\s+)?(?:find|search for|look for|show me|give me)\s+", re.I
 )
@@ -93,6 +96,34 @@ _AREA_LIST_JOIN = re.compile(
     rf"{_AREA_LIST_CONJUNCTION}|[和跟與与及或/&])\s*",
     re.I,
 )
+
+
+@lru_cache(maxsize=1)
+def _names_in_both_scripts():
+    names = {"臺灣", "馬祖", "綠島", "蘭嶼"}
+    for code, (name, _) in spatial.areas().items():
+        names |= {name, name[:-1]} if len(code) == 5 else {name}
+    scripts = {
+        chr(char): f"[{chr(char)}{chr(simplified)}]"
+        for simplified, char in _TRADITIONAL.items()
+    }
+    scripts["臺"] = "[臺台]"
+    return re.compile(
+        "|".join(
+            "".join(scripts.get(char, char) for char in name)
+            for name in sorted(names, key=lambda name: (-len(name), name))
+        )
+    )
+
+
+def with_traditional_names(text: str) -> str:
+    """Write 云林县 as 雲林縣, so that one set of rules reads both scripts.
+
+    Every character keeps its position.
+    """
+    return _names_in_both_scripts().sub(
+        lambda match: match[0].translate(_TRADITIONAL), text
+    )
 
 
 def _lon_lat(match):
@@ -198,12 +229,7 @@ def _turn_place_names():
     towns = {
         name for code, (name, _) in spatial.areas().items() if len(code) == 8
     }
-    towns |= {
-        name.replace("臺", "台").translate(
-            str.maketrans("縣鄉鎮區", "县乡镇区")
-        )
-        for name in towns
-    }
+    towns |= {name.replace("臺", "台") for name in towns}
     names = "|".join(map(re.escape, sorted(towns, key=lambda n: (-len(n), n))))
     aliases = "|".join(sorted({name[:-1] for name in towns if len(name) > 2}))
     return re.compile(
@@ -252,7 +278,7 @@ def _place_tokens(text):
         if match["region"]:
             key = english_regions.stated_region_key(word)
             yield match, (key,) if key else ()
-        elif codes := _english_admin(word.translate(_TRADITIONAL_SUFFIX)):
+        elif codes := _english_admin(word):
             yield match, tuple(f"county:{code}" for code in codes)
 
 
@@ -276,7 +302,7 @@ def _nearest_as_nearby(text):
         if _coordinates(masked[: cue.start()] + "附近" + masked[cue.end() :]):
             return text[: cue.start()] + tail
         anchor = _DISTANCE_FROM.sub("", name)
-        if lookup_query_place(anchor):
+        if lookup_query_place(with_traditional_names(anchor)):
             start = cue.start() - len(lead) + lead.rfind(name)
             return text[:start] + anchor + tail
     for cue in _EN_NEAREST.finditer(masked):
@@ -332,9 +358,7 @@ def _administrative_prefix(text: str) -> tuple[tuple[str, ...], str]:
     if match := _ADMIN_PREFIX.match(name):
         ends = [suffix.end() for suffix in _ADMIN_SUFFIX.finditer(match[0])]
         for end in reversed(ends):
-            if codes := _query_area_codes(
-                name[:end].translate(_TRADITIONAL_SUFFIX)
-            ):
+            if codes := _query_area_codes(name[:end]):
                 return codes, name[end:]
     if match := _NAMED_PLACE.match(name):
         tail = name[match.end() :]
@@ -429,6 +453,7 @@ def _relative_area(text):
 
 def resolve_area(text):
     """Return (area key, omission label, choices) for one message."""
+    text = with_traditional_names(text)
     area, omitted, choices = _resolve_literal_area(text)
     if (
         relative_location(text)
