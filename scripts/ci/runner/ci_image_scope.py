@@ -6,7 +6,6 @@ import json
 import os
 import runpy
 import sys
-from fnmatch import fnmatchcase
 from functools import cache
 from pathlib import Path
 
@@ -27,20 +26,11 @@ def workflow(path: Path):
     return yaml.safe_load(path.read_text())
 
 
-def paths_trigger(path: Path, event: str, paths: set[str]) -> bool:
+def events(path: Path) -> dict:
+    """Read the events that start a workflow."""
     # PyYAML applies YAML 1.1 boolean rules to the unquoted GitHub key "on".
     document = workflow(path)
-    events = document.get("on", document.get(True))
-    if event not in events:
-        return False
-    options = events[event]
-    patterns = options.get("paths") if isinstance(options, dict) else None
-    return patterns is None or any(
-        fnmatchcase(path, pattern)
-        and ("**" in pattern or path.count("/") == pattern.count("/"))
-        for path in paths
-        for pattern in patterns
-    )
+    return document.get("on", document.get(True))
 
 
 def hosted_env(checkout: Path, job: dict) -> dict | None:
@@ -100,11 +90,8 @@ def scope(checkout: Path, base: str, head: str, event: str) -> dict:
         "CI_FULL_MAIN": full_main,
     }
     jobs = manifest(checkout)
-    paths = container_scope.changed_paths(
-        checkout, base, head, merge_commit=False
-    )
     workflows = {
-        name: paths_trigger(checkout / WORKFLOWS / f"{name}.yml", event, paths)
+        name: event in events(checkout / WORKFLOWS / f"{name}.yml")
         for name in {job["workflow"] for job in jobs.values()}
     }
     if event == "push":

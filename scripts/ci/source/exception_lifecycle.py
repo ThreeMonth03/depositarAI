@@ -19,6 +19,7 @@ import yaml
 
 from depositarai.serialization import strict_json
 from scripts.ci.images import chart_scan, container_scan, image_python_lock
+from scripts.ci.images.source_imports import dependencies, module_context
 from scripts.ci.source import (
     dependency_versions,
     public_text,
@@ -245,13 +246,14 @@ def zizmor_entries(run: Run, source: Source) -> Iterator[Entry]:
 
 def public_text_entries(run: Run, source: Source) -> Iterator[Entry]:
     repo = run.repo
-    for paths in json.loads(repo.read(source.path)).values():
+    by_reason = strict_json(repo.read(source.path))
+    for paths in by_reason.values():
         require(
             paths
             and all(rules and all(rules.values()) for rules in paths.values()),
             "empty public-text review; remove it",
         )
-    reviewed = public_text.load_reviewed(repo.root / source.path)
+    reviewed = public_text.reviewed_lines(by_reason)
     cache = {}
     for path, rule, digest in sorted(reviewed):
         if path not in cache:
@@ -280,7 +282,7 @@ def gitleaks_entries(run: Run, source: Source) -> Iterator[Entry]:
         entries
         == [
             row["fingerprint"]
-            for row in json.loads(repo.read(source.path))["entries"]
+            for row in strict_json(repo.read(source.path))["entries"]
         ],
         "commit Gitleaks review edits so Git history can validate them",
     )
@@ -316,20 +318,13 @@ def check_debt_target(
         exact(path)
         require(path in repo.paths, f"stale baseline path {path}; remove it")
     if name == "import-linter":
+        _, package = module_context(path)
         require(
-            key in imports(repo.text(path)),
+            key in dependencies(ast.parse(repo.text(path)), package),
             f"stale import exception in {path}; remove it",
         )
     if name == "eslint-bulk":
         exact(key)
-
-
-def imports(text: str) -> Iterator[str]:
-    for node in ast.walk(ast.parse(text)):
-        if isinstance(node, ast.Import):
-            yield from (alias.name for alias in node.names)
-        if isinstance(node, ast.ImportFrom) and node.module:
-            yield from (f"{node.module}.{alias.name}" for alias in node.names)
 
 
 def comments(repo: Repository, path: str) -> Iterator[tuple[int, str]]:

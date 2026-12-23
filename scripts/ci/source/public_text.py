@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import codecs
-import json
 import re
 import subprocess
 from collections.abc import Iterable, Iterator
@@ -12,6 +11,7 @@ from ipaddress import IPv4Address, IPv6Address, ip_network
 from pathlib import Path
 
 from depositarai.operations.shared.paths import repository_root
+from depositarai.serialization import strict_json
 
 PRIVATE_NETWORKS = tuple(
     ip_network(network)
@@ -170,21 +170,29 @@ def line_digest(line: str) -> str:
 
 def load_reviewed(path: Path = REVIEWED_PATH) -> Reviewed:
     """Load exceptions bound to a path, category and exact source line."""
-    by_reason = json.loads(path.read_text(encoding="utf-8"))
-    reviewed = set()
-    for reason, paths in by_reason.items():
-        if not reason.strip():
+    return reviewed_lines(strict_json(path.read_bytes()))
+
+
+def reviewed_lines(by_reason: dict) -> Reviewed:
+    """Validate the reviewed lines, which the list groups by reason."""
+    if not all(reason.strip() for reason in by_reason):
+        raise ValueError
+    rows = [
+        (source, category, digests)
+        for paths in by_reason.values()
+        for source, categories in paths.items()
+        for category, digests in categories.items()
+    ]
+    for _, category, digests in rows:
+        if category not in REVIEWABLE or not all(
+            DIGEST.fullmatch(digest) for digest in digests
+        ):
             raise ValueError
-        for source, categories in paths.items():
-            for category, digests in categories.items():
-                if category not in REVIEWABLE:
-                    raise ValueError
-                if not all(DIGEST.fullmatch(digest) for digest in digests):
-                    raise ValueError
-                reviewed.update(
-                    (source, category, digest) for digest in digests
-                )
-    return reviewed
+    return {
+        (source, category, digest)
+        for source, category, digests in rows
+        for digest in digests
+    }
 
 
 def _added_lines(patch: Iterable[bytes]) -> Iterator[tuple[str, int, str]]:

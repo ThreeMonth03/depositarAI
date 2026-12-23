@@ -66,9 +66,15 @@ reject requests during the rollout. On rollback, an older BFF discards v19
 session sidecars carrying `place_source`, losing their saved area and extended
 conditions.
 
-The integer `conversation_contract_version` in `/v1/version` is currently
-`24` and identifies the current `TurnRequest` and `TurnResponse`. Version 11
-added `degraded`. Version 12 added `source` to card `temporal_coverage`.
+The integer `conversation_contract_version` in `/v1/version` identifies the
+current `TurnRequest` and `TurnResponse`.
+[version.py](../src/depositarai/transport/version.py) lists the changes and
+calculates the version from them. A change needs a new entry there. Then
+`test_wire_and_session_field_changes_require_a_contract_version` in
+[test_shared_sessions.py](../tests/website_backend/test_shared_sessions.py)
+fails until you update its number and its fingerprint of the fields. It keeps
+both, so that a change of the fields without an entry can't pass.
+
 Format, publisher, data type, and language use the `{mode, include, exclude}`
 groups below. Dataset cards must include `temporal_coverage`,
 `resource_context`, and `condition_parts`. Cards with publisher language
@@ -80,23 +86,15 @@ inferred value, the card uses `inferred_language` (`zho` or `eng`) and the
 website adds “推測：” (Inferred). When language is unknown, both fields are
 omitted.
 
-Since contract 18, a degraded search uses the original text. On success, it
+The API reads every turn from its own text, the committed state, and the
+displayed datasets. A degraded search uses the original text. On success, it
 commits a new search state with empty conditions.
 
-Contract 19 adds optional `state.place_source` for map and typed areas.
-Contract 20 adds the `conflicting_format` and `conflicting_extension` notice
-label categories.
-Contract 21 lets the website ask the API for each card's publisher ID, which it
-uses to limit how many sources one publisher gives an AI overview. The ID never
-reaches the browser.
-Contract 22 removes the pending question, the displayed choices, and the
-paired period and format searches. The API reads every turn from its own text,
-the committed state, and the displayed datasets.
-Contract 23 removes the notice codes, label categories and explanations that no
-turn sends any more. A question about the displayed datasets now has only its
-text. The private reply can have `ranking_query`.
-Contract 24 lets an edit carry `previous_message`, which only “載入更多結果”
-(Load more results) uses.
+The optional `state.place_source` tells an area on the map from a typed one.
+An edit can carry `previous_message`, which only “載入更多結果” (Load more
+results) uses. The private reply can have `ranking_query`. The website can ask
+the API for each card's publisher ID, which it uses to limit how many sources
+one publisher gives an AI overview. The ID never reaches the browser.
 
 The `/v1/turn` response size limit starts at 1 MiB, with an extra allowance
 for the UTF-8 JSON bytes of the cards' `language` fields. Search results
@@ -114,8 +112,8 @@ stay out of cards and overviews. See
 [data freshness and takedowns](development/DATA_FRESHNESS.md).
 
 Compatible website releases can use different source revisions. A breaking
-wire change must update this version, the BFF image label
-`io.depositar.ai.conversation.version`, and entry validation together.
+wire change needs a new entry in the list of changes, together with its entry
+validation.
 Version checks read diagnostics only. Verify live search and follow-ups
 separately.
 

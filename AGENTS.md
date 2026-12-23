@@ -72,6 +72,9 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for Issue, sub-issue and PR examples,
 - Write PR **Issue, Motivation, Method and Results** sections against the final
   diff. Map each acceptance criterion to evidence for the tested source version.
   Use concise examples, diffs, diagrams or sanitized screenshots where useful.
+- When you review a change, read the similar functions that the `duplication`
+  check lists and answer one question for each pair: must both change together?
+  If so, ask for one shared version, as [STYLE.md](STYLE.md#shared-rules) says.
 - Before merging, the coordinator checks the original objective, current plan,
   actual diff, dependencies and evidence. A template or green format check alone
   does not establish correctness. Recheck affected criteria after changes.

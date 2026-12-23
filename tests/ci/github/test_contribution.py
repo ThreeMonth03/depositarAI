@@ -563,6 +563,14 @@ https://fixture.example.invalid:18443 and example.org.invalid:18443.
             list(public_text.added_line_issues(lines, reviewed)),
         )
 
+    def test_reviewed_source_exceptions_need_a_reason(self):
+        manifest = self.root / "reviewed.json"
+        for reviewed in ({"": {}}, {" ": {"fixture.txt": {"email": []}}}):
+            with self.subTest(reviewed=reviewed):
+                manifest.write_text(json.dumps(reviewed), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    public_text.load_reviewed(manifest)
+
     def test_docker_base_tag_is_not_a_private_registry_port(self):
         digest = "a" * 64
         tag = "21-jdk"

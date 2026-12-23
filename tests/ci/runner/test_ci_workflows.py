@@ -338,6 +338,20 @@ class WorkflowSyntaxTests(unittest.TestCase):
             push,
         )
 
+    def test_no_workflow_filters_its_events_by_path(self) -> None:
+        """Local runs start a workflow for every change, as GitHub does."""
+        for path in WORKFLOWS.glob("*.yml"):
+            events = ci_image_scope.events(path)
+            for event, key in product(events, ("paths", "paths-ignore")):
+                with self.subTest(workflow=path.stem, event=event):
+                    self.assertNotIn(
+                        key,
+                        events[event] or (),
+                        "Select the checks in changed-scope.py or in "
+                        "container_scope.py. A required check that never "
+                        "starts blocks the pull request.",
+                    )
+
     def test_full_main_jobs_use_shared_push_mode(self) -> None:
         for name in FULL_PUSH_WORKFLOWS | {"container-images"}:
             jobs = workflow_jobs(name)

@@ -23,9 +23,6 @@ COPY deploy/config/web-nginx/ /etc/nginx/
 COPY --from=node-base /web/dist /app/web-dist/
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
-LABEL io.depositar.ai.frontend.version="1"
-LABEL io.depositar.ai.public-entry.version="4"
-LABEL io.depositar.ai.native-public.version="3"
 USER 1000:1000
 ENTRYPOINT ["nginx"]
 CMD ["-g", "daemon off;"]

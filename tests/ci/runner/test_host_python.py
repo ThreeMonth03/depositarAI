@@ -1,10 +1,10 @@
 """Guard the CI image launchers that run outside the pinned image."""
 
 import ast
-from importlib.util import resolve_name
 from pathlib import Path
 
 from depositarai.operations.shared.paths import repository_root
+from scripts.ci.images.source_imports import dependencies
 
 ROOT = repository_root()
 ENTRY_POINTS = ("ci_image_dev", "ci_image_graph", "ci_image")
@@ -17,17 +17,6 @@ NEWER_IMPORTS = {
     "tomllib",
     "typing.NotRequired",
 }
-
-
-def imports(tree, package):
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            yield from (alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            target = "." * node.level + (node.module or "")
-            module = resolve_name(target, package)
-            yield module
-            yield from (f"{module}.{alias.name}" for alias in node.names)
 
 
 def checkout_sources(name):
@@ -53,7 +42,7 @@ def test_ci_image_host_imports_support_python39():
             feature_version=(3, 9),
         )
         package = ".".join(source.parent.parts)
-        for name in imports(tree, package):
+        for name in sorted(dependencies(tree, package)):
             assert not any(
                 name == newer or name.startswith(newer + ".")
                 for newer in NEWER_IMPORTS

@@ -18,6 +18,7 @@ from depositarai.api.shared.stages import (
     MAX_OVERVIEW_CANDIDATES,
     capture_stages,
 )
+from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 from tests.support.dataset_fixtures import IDS, ConversationHTTPFixture
 from tests.support.overview_fixtures import (
     FakePlanner,
@@ -1425,7 +1426,10 @@ class OverviewHTTPTests(unittest.TestCase):
         ).json()
         self.assertIs(True, version["dataset_overview"])
         self.assertIs(False, version["generated_answers"])
-        self.assertEqual(24, version["conversation_contract_version"])
+        self.assertEqual(
+            CONVERSATION_CONTRACT_VERSION,
+            version["conversation_contract_version"],
+        )
 
 
 if __name__ == "__main__":

@@ -160,7 +160,7 @@ def read_baseline(data):
 
 def inherited(repo, ref):
     base = git(repo, "merge-base", "--", ref, "HEAD").strip()
-    return read_baseline(git(repo, "show", f"{base}:{BASELINE}"))
+    return read_baseline(git(repo, "show", f"{base}:{BASELINE}").encode())
 
 
 def ratchet(findings, listed, previous):

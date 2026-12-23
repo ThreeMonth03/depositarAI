@@ -3,11 +3,11 @@
 name = "ci-platform"
 path = "."
 kind = "temporary risk acceptance"
-issue = 975
+issue = 913
 [source.reviews]
-codeql-default = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "GitHub manages CodeQL default setup outside repository workflows." }
-dependency-review = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Dependency Review uses the GitHub dependency graph for the pull request." }
-publish = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "SARIF publication requires GitHub code-scanning permissions." }
+codeql-default = { owner = "ThreeMonth03", reviewed = "2026-12-23", expires = "2027-01-22", reason = "GitHub runs CodeQL itself, outside our workflows. On December 23, the setup is on, with the extended rules for Python, JavaScript, TypeScript, Java and workflows." }
+dependency-review = { owner = "ThreeMonth03", reviewed = "2026-12-23", expires = "2027-01-22", reason = "Version 5.0.1, the newest one, still needs the dependency graph that GitHub makes for a pull request." }
+publish = { owner = "ThreeMonth03", reviewed = "2026-12-23", expires = "2027-01-22", reason = "The workflow uploads the scan results to the Security tab with GitHub's own action. The CodeQL command line can upload them too, but a local check should not write there." }
 
 [[source]]
 name = "container"
@@ -37,7 +37,7 @@ issue = 913
 name = "eslint-bulk"
 path = "web/eslint-suppressions.json"
 kind = "debt baseline"
-issue = 894
+issue = 913
 
 [[source]]
 name = "ruff"
@@ -65,7 +65,7 @@ issue = 913
 name = "import-linter"
 path = "pyproject.toml"
 kind = "debt baseline"
-issue = 910
+issue = 913
 
 [[source]]
 name = "noqa"
@@ -136,7 +136,7 @@ path = ".github/dependabot.yml"
 kind = "temporary risk acceptance"
 issue = 952
 [source.reviews]
-"npm/typescript" = { issue = 952, owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "The ESLint parser peer range ends below TypeScript 6.1." }
+"npm/typescript" = { issue = 952, owner = "ThreeMonth03", reviewed = "2026-12-23", expires = "2027-01-22", reason = "typescript-eslint 8.77.0 of December 21, the newest release, still supports only TypeScript below 6.1." }
 
 [[source]]
 name = "dependabot-policy"
@@ -193,7 +193,7 @@ reason = "Generated outputs use the formatting of the source generators."
 name = "typescript-scope"
 path = "web/tsconfig.json"
 kind = "confirmed policy exception"
-issue = 894
+issue = 913
 reason = "Check product code while relying on dependency maintainers for their declarations."
 
 [[source]]
@@ -208,7 +208,7 @@ reason = "Generated browser contract exports are validated by the schema generat
 name = "python-audit"
 path = "scripts/ci/source/python-audit-allowlist.json"
 kind = "temporary risk acceptance"
-issue = 956
+issue = 913
 
 [[source]]
 name = "zizmor: ignore"
@@ -217,9 +217,9 @@ kind = "temporary risk acceptance"
 issue = 913
 [source.review]
 owner = "ThreeMonth03"
-reviewed = "2026-12-20"
-expires = "2027-01-17"
-reason = "The checkout action writes only a fixed runner-owned directory to GITHUB_PATH. Local actions and reusable workflows resolve at the caller's revision. The CI image expression resolves to a SHA-256 reference validated by the preparation job. The main alert checks out the default-branch SHA and consumes only GitHub metadata from completed main push or schedule runs."
+reviewed = "2026-12-23"
+expires = "2027-01-22"
+reason = "zizmor 1.33.1, the newest release, still reports each line. The checkout action writes only a fixed runner-owned directory to GITHUB_PATH. Local actions and reusable workflows resolve at the caller's revision. GitHub's new $/ syntax can replace these exceptions when actionlint accepts it; 1.7.12, the newest release, does not know it. The CI image expression resolves to a SHA-256 reference validated by the preparation job. The main alert checks out the default-branch SHA and consumes only GitHub metadata from completed main push or schedule runs."
 [source.reviews]
 ".github/actions/checkout-tests/action.yml github-env 3348c183d9bcde45a90313eef5ee4eeeabcd0253a242d9ffe31b9d1523c96f3e" = 1
 ".github/workflows/ci.yml self-repository 029d2b8b44faa4909a8f4c4f1137826f62a8d6880b9bb22dc02f992c8215efb1" = 1
@@ -265,9 +265,9 @@ kind = "temporary risk acceptance"
 issue = 913
 [source.reviews.reranker]
 owner = "ThreeMonth03"
-reviewed = "2026-12-19"
-expires = "2027-01-18"
-reason = "The digest-pinned PyTorch base supplies CUDA and its inherited Python stack. Track the exact distributions until the base is narrowed."
+reviewed = "2026-12-23"
+expires = "2027-01-22"
+reason = "The pinned PyTorch image brings CUDA and these packages. PyTorch 2.14.1 is still the newest image with CUDA 12.6, the last version for our GPUs."
 packages = [
   "asttokens==3.0.2",
   "build==1.6.1",
@@ -339,9 +339,9 @@ packages = [
 
 [source.reviews.opensearch-search]
 owner = "ThreeMonth03"
-reviewed = "2026-12-19"
-expires = "2027-01-18"
-reason = "OpenSearch inherits the OS-owned GPG and RPM bindings from its pinned base."
+reviewed = "2026-12-23"
+expires = "2027-01-22"
+reason = "The system packages for GPG and RPM in the base image bring these bindings. fess-opensearch 3.10.1 is still the newest base."
 packages = [
   "gpg==1.23.2",
   "libcomps==0.1.20",
@@ -350,9 +350,9 @@ packages = [
 
 [source.reviews.observability-python]
 owner = "ThreeMonth03"
-reviewed = "2026-12-19"
-expires = "2027-01-18"
-reason = "The digest-pinned CPython image used by the observability chart ships pip."
+reviewed = "2026-12-23"
+expires = "2027-01-22"
+reason = "The pinned Python image brings pip, which the monitoring scripts never use. The image of December 19 is still the newest build of Python 3.13.18."
 packages = [
   "pip==26.2.2",
 ]
