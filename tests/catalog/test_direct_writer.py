@@ -564,7 +564,7 @@ class ContractTests(unittest.TestCase):
         compose = {
             "services": {
                 "ollama-embedding": {
-                    "image": embedding.IMAGE,
+                    "image": "ollama/ollama@sha256:" + "a" * 64,
                     "environment": {
                         "DEPOSITAR_EMBEDDING_MODEL": embedding.MODEL
                     },

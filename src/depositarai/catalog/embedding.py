@@ -19,24 +19,13 @@ C1_MODEL_DIGEST = (
 C1_WEIGHTS_DIGEST = (
     "6d0616c670b26201d9657267222a52a4abb09bad03f2c83d7e1ee080b84431f9"
 )
-C1_TREE_DIGEST = (
-    "328d242e51c94d1e607086fb80b73c4bc8b3fdb72ca1be442102735962e741ea"
-)
 CATALOG_MANIFEST = "x-depositar-embedding-manifest-sha256"
 API_MANIFEST = "SEARCH_API_EMBEDDING_MANIFEST_SHA256"
-IMAGE = (
-    "ollama/ollama:0.40.21@sha256:"
-    "8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd"
-)
 DIMENSIONS = 768
 DEFAULT_NUM_THREADS = 8
 MAX_EMBED_INPUTS = 128
 QUERY_PREFIX = "task: search result | query: "
 DOCUMENT_TEMPLATE = "title: {title} | text: {content}"
-
-
-def manifest_digest(tree_digest):
-    return C1_MODEL_DIGEST if tree_digest == C1_TREE_DIGEST else MODEL_DIGEST
 
 
 def catalog_manifest(compose):

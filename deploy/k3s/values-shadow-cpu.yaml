@@ -1,13 +1,8 @@
-# Isolated catalog retrieval and UI routing rehearsal.
-cpuOnly: true
-identity:
-  uid: 1000
-  gid: 1000
-inputs:
-  fixtureCatalog: shadow-fixture-catalog
-  fixtureCredentials: shadow-fixture-credentials
+# Build the index on an empty volume, without a website:
+# docs/guide/operations.md#k3s-recovery
+catalogStaging:
+  enabled: true
 storage:
   className: ""
-  index: 2Gi
 route:
   enabled: false

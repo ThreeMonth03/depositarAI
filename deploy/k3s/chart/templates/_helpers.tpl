@@ -7,23 +7,14 @@
 {{- if and $stage.enabled (not $isolated) (lookup "v1" "Service" .Release.Namespace "conversation-api") -}}
 {{- fail "the recovery namespace already has an API Service; use an isolated bootstrap namespace" -}}
 {{- end -}}
-{{- if not (kindIs "bool" .Values.cpuOnly) -}}
-{{- fail "cpuOnly must be a boolean" -}}
+{{- if or (not (kindIs "bool" $stage.enabled)) (not (kindIs "bool" .Values.route.enabled)) -}}
+{{- fail "catalogStaging.enabled and route.enabled must be booleans" -}}
 {{- end -}}
-{{- if and (not .Values.cpuOnly) (not .Values.cutover.enabled) (empty .Values.storage.className) -}}
+{{- if and (not $stage.enabled) (not .Values.cutover.enabled) (empty .Values.storage.className) -}}
 {{- fail "local storage class required" -}}
 {{- end -}}
-{{- if and .Values.cpuOnly (ne .Values.storage.className "") -}}
-{{- fail "CPU shadow requires pre-bound claims with an empty storage class" -}}
-{{- end -}}
-{{- if not (kindIs "bool" .Values.route.enabled) -}}
-{{- fail "route.enabled must be a boolean" -}}
-{{- end -}}
-{{- if or (not (kindIs "bool" .Values.indexOnly)) (and .Values.indexOnly (or (not .Values.cpuOnly) .Values.route.enabled)) -}}
-{{- fail "indexOnly requires the CPU rehearsal with its route disabled" -}}
-{{- end -}}
-{{- if or (not (kindIs "bool" $stage.enabled)) (and $stage.enabled (not .Values.indexOnly)) -}}
-{{- fail "catalogStaging requires the isolated indexOnly rehearsal" -}}
+{{- if and $stage.enabled (or .Values.route.enabled (ne .Values.storage.className "")) -}}
+{{- fail "catalogStaging requires pre-bound claims and no route" -}}
 {{- end -}}
 {{- if or (not (kindIs "bool" .Values.rawQuestionEvents)) (not (kindIs "bool" .Values.sourceLogExpiryReady)) -}}
 {{- fail "rawQuestionEvents and sourceLogExpiryReady must be booleans" -}}
@@ -39,10 +30,8 @@
 {{- end -}}
 {{- end -}}
 {{- include "shadow.checkCutover" . }}
-{{- range $key, $value := .Values.identity -}}
-  {{- if eq $key "embeddingManifest" -}}
-    {{- continue -}}
-  {{- end -}}
+{{- range $key := list "uid" "gid" "bundle" "manifest" "embeddingManifest" -}}
+  {{- $value := get $.Values.identity $key -}}
   {{- if has $key (list "uid" "gid") -}}
     {{- if or (not (regexMatch "^[1-9][0-9]{0,9}$" (toString $value))) (gt (int64 $value) 2147483647) -}}
       {{- fail "the workload UID and GID must be nonzero integers" -}}
@@ -50,9 +39,6 @@
   {{- else if not (regexMatch "^[a-f0-9]{64}$" (toString $value)) -}}
     {{- fail (printf "a SHA-256 is required for identity.%s" $key) -}}
   {{- end -}}
-{{- end -}}
-{{- if and (not .Values.cpuOnly) (not (regexMatch "^[a-f0-9]{64}$" (toString .Values.identity.embeddingManifest))) -}}
-{{- fail "a SHA-256 is required for identity.embeddingManifest" -}}
 {{- end -}}
 {{- end -}}
 
@@ -73,7 +59,7 @@
 {{- if and .Values.route.enabled (or $c.office.enabled $c.office.precheck) -}}
 {{- fail "the office profile requires route.enabled=false" -}}
 {{- end -}}
-{{- if or .Values.cpuOnly .Values.indexOnly .Values.route.enabled (ne .Values.storage.className "") -}}
+{{- if or .Values.catalogStaging.enabled .Values.route.enabled (ne .Values.storage.className "") -}}
 {{- fail "cutover requires pre-bound claims and no shadow route" -}}
 {{- end -}}
 {{- if not (regexMatch "^https://[a-zA-Z0-9.-]+(:[0-9]+)?$" $c.publicOrigin) -}}
@@ -132,8 +118,7 @@ timeoutSeconds: 5
 {{- $root := .root -}}
 {{- $name := .name -}}
 {{- $c := .contract -}}
-{{- $imageKey := ternary "web" $name (eq $name "fixture-search") -}}
-{{- $image := default (get $root.Values.images (default $imageKey $c.imageKey)) $c.image -}}
+{{- $image := default (get $root.Values.images (default $name $c.imageKey)) $c.image -}}
 {{- if not (regexMatch "^[^[:space:]@]+@sha256:[a-f0-9]{64}$" (toString $image)) -}}
 {{- fail (printf "an immutable image reference is required for %s" $name) -}}
 {{- end -}}

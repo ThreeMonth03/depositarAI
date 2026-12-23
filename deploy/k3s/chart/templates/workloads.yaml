@@ -9,6 +9,7 @@
   "public-edge" (list "public-edge" "public-entry" "antibot")
   "opensearch-search" (list "opensearch-search" "ollama-embedding") }}
 {{- $cutover := .Values.cutover }}
+{{- $staging := .Values.catalogStaging.enabled }}
 {{- $office := or $cutover.office.precheck $cutover.office.enabled }}
 {{- $ai := .Values.aiConcurrency }}
 {{- if or (gt (int $ai.scope_slots) (int $ai.scope_ollama_parallel)) (gt (int $ai.answer_slots) (int $ai.answer_ollama_parallel)) }}
@@ -22,28 +23,14 @@
 {{- end }}
 {{- $storage := dict "opensearch-search" "index"
                       "session-redis" "sessions" "quota-redis" "quota" }}
-{{- if .Values.cpuOnly }}
-{{- $_ := merge $contracts (.Files.Get "fixture.yaml" | fromYaml) }}
-{{- range $name := list "conversation-api" "filtered-embedding" "scope-model" "answer-model" "reranker" }}
-{{- $_ := unset $groups $name }}
-{{- end }}
-{{- $_ := set $groups "opensearch-search" (list "opensearch-search" "fixture-search") }}
-{{- end }}
-{{- if .Values.indexOnly }}
-{{- $groups = pick $groups "opensearch-search" }}
-{{- if .Values.catalogStaging.enabled }}
-{{- $_ := set $groups "opensearch-search" (list "opensearch-search") }}
-{{- end }}
+{{- if $staging }}
+{{- $groups = dict "opensearch-search" (list "opensearch-search") }}
 {{- end }}
 {{- range $target, $_ := .Values.restartNonce }}
 {{- if or (not (hasKey $groups $target)) (hasKey $storage $target) }}
 {{- fail (printf "restartNonce target %s must be a rendered Deployment" $target) }}
 {{- end }}
 {{- end }}
-{{- $cpuLimits := dict "web" "150m" "opensearch-search" "1"
-  "web-nginx" "100m" "session-redis" "100m" "quota-redis" "100m"
-  "public-edge" "100m" "public-entry" "200m" "antibot" "100m" "fixture-search" "100m" }}
-{{- $cpuAuthority := "depositarai.test:30443" }}
 {{- $cutoverCPU := dict "scope-model" "500m" "answer-model" "500m"
   "reranker" "500m" "filtered-embedding" "1" "opensearch-search" "1" }}
 {{- $prewarmCPU := dict "opensearch-search" "750m" "filtered-embedding" "500m"
@@ -52,10 +39,10 @@
 {{- range $group, $containers := $groups }}
 {{- $primary := get $contracts $group }}
 {{- $claim := get $storage $group }}
-{{- $privateFiles := and (not $.Values.cpuOnly) $primary.privateInputs }}
+{{- $privateFiles := $primary.privateInputs }}
 {{- $trace := and $.Values.trace.enabled (eq $group "web") }}
 {{- $refreshAPI := and $cutover.refreshSlot (eq $group "conversation-api") }}
-{{- $recreate := or $primary.gpu $.Values.cpuOnly (eq $group "office-origin") (and (eq $group "public-edge") (not $cutover.office.enabled)) }}
+{{- $recreate := or $primary.gpu (eq $group "office-origin") (and (eq $group "public-edge") (not $cutover.office.enabled)) }}
 {{- $drain := and (not $recreate) (has $group (list "conversation-api" "web" "web-nginx" "public-edge")) }}
 {{- $checksum := get $.Values.inputChecksums $group }}
 {{- $preStopSeconds := ternary 8 0 $drain }}
@@ -187,7 +174,7 @@ spec:
         {{- if and $cutover.office.enabled (eq $name "quota-redis") }}
         {{- $_ := set $contract.mounts "antibotStore" (dict "antibot-redis-password" "/run/secrets/antibot-redis-password") }}
         {{- end }}
-        {{- if and (not $.Values.cpuOnly) (has $name (list "web" "conversation-api")) }}
+        {{- if has $name (list "web" "conversation-api") }}
         {{- $_ := set $contract.env "DEPOSITAR_APP_EVENTS_RAW_TEXT" (ternary "1" "0" $.Values.rawQuestionEvents) }}
         {{- end }}
         {{- if eq $name "conversation-api" }}
@@ -230,25 +217,9 @@ spec:
         {{- end }}
         {{- end }}
         {{- end }}
-        {{- if $.Values.cpuOnly }}
-        {{- $_ := set $contract "cpu" (required "CPU-only container limit required" (get $cpuLimits $name)) }}
-        {{- if eq $name "opensearch-search" }}
-        {{- if not $.Values.catalogStaging.enabled }}
-        {{- $_ := unset $contract.mounts "catalogDictionary" }}
-        {{- end }}
+        {{- if $staging }}
+        {{- $_ := set $contract "cpu" "1" }}
         {{- $_ := set $contract.env "action.auto_create_index" "false" }}
-        {{- else if eq $name "antibot" }}
-        {{- $_ := set $contract.env "REDIRECT_DOMAINS" $cpuAuthority }}
-        {{- else if eq $name "web" }}
-        {{- $contract = mergeOverwrite $contract (get $contracts "fixture-web") }}
-        {{- $_ := unset $contract "privateInputs" }}
-        {{- $_ := set $contract.env "DEPOSITAR_APP_EVENTS" "0" }}
-        {{- $_ := set $contract.env "WEB_NATIVE_PUBLIC_ORIGIN" (printf "https://%s" $cpuAuthority) }}
-        {{- else if eq $name "public-edge" }}
-        {{- $_ := set $contract "probeHost" $cpuAuthority }}
-        {{- else if eq $name "public-entry" }}
-        {{- $_ := set $contract.env "SHADOW_AUTHORITY" $cpuAuthority }}
-        {{- end }}
         {{- end }}
         {{- if $trace }}
         {{- $_ := set $contract.env "WEB_TRACE_ROOT" $.Values.trace.directory }}
@@ -279,9 +250,6 @@ spec:
         {{- end }}
         {{- range $name := $containers }}
         {{- $contract := get $contracts $name }}
-        {{- if and $.Values.cpuOnly (eq $name "web") }}
-        {{- $contract = mergeOverwrite (deepCopy $contract) (get $contracts "fixture-web") }}
-        {{- end }}
         - name: tmp-{{ $name }}
           emptyDir: {medium: Memory, sizeLimit: {{ $contract.tmp }}}
         {{- range $key, $scratch := $contract.scratch }}
@@ -332,18 +300,6 @@ spec:
     {{- end }}
   ports:
     - {name: service, port: {{ ternary 9444 $primary.port (and $office (eq $group "public-edge")) }}}
-{{- end }}
-{{- if and $.Values.cpuOnly (not $.Values.indexOnly) (eq $group "opensearch-search") }}
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: conversation-api
-spec:
-  selector:
-    {{- include "shadow.selector" $group | nindent 4 }}
-  ports:
-    - {name: fixture-search, port: 8000}
 {{- end }}
 {{- if $claim }}
 ---

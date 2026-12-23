@@ -19,7 +19,6 @@ from depositarai.serialization import strict_json
 MAX_BYTES = 1024 * 1024
 MAX_OPERATIONS = 128
 CATALOG_RETIREMENT = "catalog-retirement.json"
-RETIRED_BINDING_MARKERS = ("binding-owner.json", "binding-reservation.json")
 # Older versions marked their folder with this file. They had more commands,
 # so such a folder can hold files that this version does not know.
 OLD_MARKER = "product.json"
@@ -29,27 +28,15 @@ OWN_NAMES = frozenset(
         "cache",
         "candidate.json",
         CATALOG_RETIREMENT,
-        *RETIRED_BINDING_MARKERS,
     }
 )
 RECOVERY_REQUIRED = "product_operation_recovery_required"
-LEGACY_DUAL_HOST_STATE = "legacy_dual_host_state"
 OPERATION_BUSY = "product_operation_busy"
-ERROR_CODES = frozenset(
-    {
-        RECOVERY_REQUIRED,
-        LEGACY_DUAL_HOST_STATE,
-        OPERATION_BUSY,
-    }
-)
+ERROR_CODES = frozenset({RECOVERY_REQUIRED, OPERATION_BUSY})
 
 
 class ProductStateError(ValueError):
     """A fixed product state admission diagnostic."""
-
-    def __init__(self, code, *, legacy_state_file=None):
-        super().__init__(code)
-        self.legacy_state_file = legacy_state_file
 
 
 class StateStore:
@@ -122,19 +109,12 @@ def operation_receipts(store):
 
 
 def unmanaged_state_names(store):
-    """Read locked state entries after checking the namespace and markers."""
+    """Read locked state entries after checking the namespace."""
     # The retained FD identifies the leaf. Its ancestors must also prevent
     # other accounts from replacing path components.
     namespace.check_directory(store.root, private=True)
     store._check_directory()
-    names = set(os.listdir(store.fd))
-    for marker in RETIRED_BINDING_MARKERS:
-        # Presence alone fences the operation, even for a damaged marker.
-        if marker in names:
-            raise ProductStateError(
-                LEGACY_DUAL_HOST_STATE, legacy_state_file=marker
-            )
-    return names
+    return set(os.listdir(store.fd))
 
 
 def _admit_operation(store):

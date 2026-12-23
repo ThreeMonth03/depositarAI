@@ -58,7 +58,7 @@ class PythonLintGateTests(unittest.TestCase):
             ),
         }
         for relative, arguments in signatures.items():
-            self.write(relative, f"def callback({arguments}):\n    pass\n")
+            self.write(relative, f"def log_message({arguments}):\n    pass\n")
         self.write("src/depositarai/example.py", "value = 1\n")
         self.write("src/depositarai/planning/__init__.py", "")
         self.write("src/depositarai/api/retrieval/__init__.py", "")

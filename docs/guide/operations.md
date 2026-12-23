@@ -577,9 +577,10 @@ release、catalog manifest 和具認證的 readiness 後再繼續。
    cost 12. A wrong dictionary file may cause no error later, but it changes
    how text is split into words.
 
-   在新的 `depositarai-shadow` release 設定
-   `cpuOnly=true`、`indexOnly=true`、`catalogStaging.enabled=true`、
-   `route.enabled=false`、`storage.index=32Gi`。
+   在新的 `depositarai-shadow` release 依序套用 `deploy/k3s/values-shadow-cpu.yaml`
+   和私有 values，最後加上
+   `--set catalogStaging.enabled=true,route.enabled=false,storage.index=32Gi`，
+   以免私有 values 改掉這三項。這時 chart 只建立 OpenSearch 和 staging Job。
    保持 `allowRoutedBootstrap` 和 `useLiveEmbedding` 為 false。原 staging Job
    以自己的 Ollama sidecar 使用 pinned embedding model 計算每個 chunk。以 Helm 安裝暫停的 Job，OpenSearch Ready、
    目標 PVC 及 [TLS 與 admin 驗證](#k3s-bootstrap-admin)通過後才解除暫停。
@@ -589,8 +590,30 @@ release、catalog manifest 和具認證的 readiness 後再繼續。
    Pod 結束後，以同一組 source、bundle、work 與 index 卷重建暫停的 Job，
    再照上述條件解除暫停。
 3. 使用[查詢權限程序](#k3s-query-binding)從同一收據發行 seed 的唯讀 binding
-   與 query credentials。保留 seed 的 index PVC 及已封存 bundle。用同一
-   Helm release 停用 staging 與 index-only，啟用正式 serving values，
+   與 query credentials。保留 seed 的 index PVC 及已封存 bundle。
+
+   新的 session 卷要先放入空的 AOF，因為 `session-redis` 遇到沒有 AOF 的卷會拒絕
+   啟動。把 `SESSION_DIR` 設為 claim `data-sessions-session-redis-0` 的本機目錄，
+   以 `identity.uid` 的使用者執行：
+
+   ~~~bash
+   (
+     set -eu
+     umask 077
+     test -z "$(ls -A "$SESSION_DIR")"
+     mkdir "$SESSION_DIR/appendonlydir"
+     cd "$SESSION_DIR/appendonlydir"
+     : > appendonly.aof.1.incr.aof
+     echo 'file appendonly.aof.1.incr.aof seq 1 type i' > appendonly.aof.manifest
+   )
+   ~~~
+
+   只有從空儲存重建，或刻意換上新的 session 卷時，卷才應該是空的。其他時候
+   `session-redis` 若反覆以代碼 1 結束，日誌又沒有訊息，可能是掛錯卷或檔案遺失。
+   這時不要執行上面的指令，先找回原來的卷。否則 Redis 會從空的資料開始，
+   進行中的對話就接不回來。
+
+   用同一 Helm release 停用 staging，啟用正式 serving values，
    設 `cutover.refreshSlot=seed`。驗證私有 API 版本、catalog manifest、
    readiness、查詢及入口健康後，再由協調者恢復辦公室入口。依 #31 的
    無備份決議，session、額度及挑戰狀態都從空卷開始，訪客需重新取得挑戰
@@ -716,8 +739,7 @@ GPU、部署和排程原位。第一次執行先停在已安裝的 suspended Job
     helm "$action" bootstrap deploy/k3s/chart -n "$ns" \
       -f deploy/k3s/values-shadow-cpu.yaml -f "$REHEARSAL_VALUES" \
       -f "$BOOTSTRAP_RECORD/catalog-values.json" \
-      --set indexOnly=true,route.enabled=false,storage.index=32Gi \
-      --set catalogStaging.enabled=true \
+      --set catalogStaging.enabled=true,route.enabled=false,storage.index=32Gi \
       --set catalogStaging.allowRoutedBootstrap=true,catalogStaging.useLiveEmbedding=true \
       --set catalogStaging.embeddingCPU=2,catalogStaging.wallSeconds=36000 "$@"
   }
@@ -2250,7 +2272,6 @@ base 大小及尖峰流量更新估算，並確認檔案系統有足夠可用空
 <a id="first-catalog-sync"></a>
 <a id="up-private"></a>
 <a id="release-upgrade-and-rollback"></a>
-<a id="legacy-dual-host-state"></a>
 <a id="office-vm-hot-switch"></a>
 <a id="failed-release-cleanup"></a>
 <a id="end-release-rollback"></a>

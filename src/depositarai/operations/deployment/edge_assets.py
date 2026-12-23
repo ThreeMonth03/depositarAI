@@ -33,25 +33,20 @@ NETWORK_RATE = {"rate": 10, "burst": 40}
 DRAIN_SECONDS = 130
 
 
-def render_cluster_gateway(apisix_serial, *, cpu_fixture):
+def render_cluster_gateway(apisix_serial):
     """Render the k3s gateway and its product health listener."""
     private = """    server {
         listen 127.0.0.1:8080;
         include /etc/nginx/website-private.conf;
     }"""
-    public = _mtls_gateway_server(str(PUBLIC_GATEWAY_PORT), apisix_serial)
-    if not cpu_fixture:
-        # Retain the loopback UI and add the product health server.
-        public = (
-            """    server {
+    # Retain the loopback UI and add the product health server.
+    public = """    server {
         listen 127.0.0.1:8080;
         access_log off;
         location = /healthz { return 200; }
         location / { return 404; }
     }
-"""
-            + public
-        )
+""" + _mtls_gateway_server(str(PUBLIC_GATEWAY_PORT), apisix_serial)
     return f"worker_shutdown_timeout {DRAIN_SECONDS}s;\n" + _gateway_config(
         "web:8000", private, public
     )

@@ -12,7 +12,7 @@
       },
       {
         "id": "KSV-0020",
-        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
         "message": "Container 'antibot' of Deployment 'public-edge' should set 'securityContext.runAsUser' > 10000"
       },
       {
@@ -32,11 +32,6 @@
       },
       {
         "id": "KSV-0020",
-        "profiles": ["k3s-cpu", "k3s-index"],
-        "message": "Container 'fixture-search' of StatefulSet 'opensearch-search' should set 'securityContext.runAsUser' > 10000"
-      },
-      {
-        "id": "KSV-0020",
         "profiles": ["k3s-staging"],
         "message": "Container 'ollama-embedding' of Job 'catalog-staging' should set 'securityContext.runAsUser' > 10000"
       },
@@ -47,7 +42,7 @@
       },
       {
         "id": "KSV-0020",
-        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-index", "k3s-staging"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-staging"],
         "message": "Container 'opensearch-search' of StatefulSet 'opensearch-search' should set 'securityContext.runAsUser' > 10000"
       },
       {
@@ -62,17 +57,17 @@
       },
       {
         "id": "KSV-0020",
-        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
         "message": "Container 'public-edge' of Deployment 'public-edge' should set 'securityContext.runAsUser' > 10000"
       },
       {
         "id": "KSV-0020",
-        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
         "message": "Container 'public-entry' of Deployment 'public-edge' should set 'securityContext.runAsUser' > 10000"
       },
       {
         "id": "KSV-0020",
-        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
         "message": "Container 'quota-redis' of StatefulSet 'quota-redis' should set 'securityContext.runAsUser' > 10000"
       },
       {
@@ -87,17 +82,17 @@
       },
       {
         "id": "KSV-0020",
-        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
         "message": "Container 'session-redis' of StatefulSet 'session-redis' should set 'securityContext.runAsUser' > 10000"
       },
       {
         "id": "KSV-0020",
-        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
         "message": "Container 'web' of Deployment 'web' should set 'securityContext.runAsUser' > 10000"
       },
       {
         "id": "KSV-0020",
-        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
         "message": "Container 'web-nginx' of Deployment 'web-nginx' should set 'securityContext.runAsUser' > 10000"
       },
       {
@@ -107,7 +102,7 @@
       },
       {
         "id": "KSV-0021",
-        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
         "message": "Container 'antibot' of Deployment 'public-edge' should set 'securityContext.runAsGroup' > 10000"
       },
       {
@@ -127,11 +122,6 @@
       },
       {
         "id": "KSV-0021",
-        "profiles": ["k3s-cpu", "k3s-index"],
-        "message": "Container 'fixture-search' of StatefulSet 'opensearch-search' should set 'securityContext.runAsGroup' > 10000"
-      },
-      {
-        "id": "KSV-0021",
         "profiles": ["k3s-staging"],
         "message": "Container 'ollama-embedding' of Job 'catalog-staging' should set 'securityContext.runAsGroup' > 10000"
       },
@@ -142,7 +132,7 @@
       },
       {
         "id": "KSV-0021",
-        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-index", "k3s-staging"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-staging"],
         "message": "Container 'opensearch-search' of StatefulSet 'opensearch-search' should set 'securityContext.runAsGroup' > 10000"
       },
       {
@@ -157,17 +147,17 @@
       },
       {
         "id": "KSV-0021",
-        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
         "message": "Container 'public-edge' of Deployment 'public-edge' should set 'securityContext.runAsGroup' > 10000"
       },
       {
         "id": "KSV-0021",
-        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
         "message": "Container 'public-entry' of Deployment 'public-edge' should set 'securityContext.runAsGroup' > 10000"
       },
       {
         "id": "KSV-0021",
-        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
         "message": "Container 'quota-redis' of StatefulSet 'quota-redis' should set 'securityContext.runAsGroup' > 10000"
       },
       {
@@ -182,17 +172,17 @@
       },
       {
         "id": "KSV-0021",
-        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
         "message": "Container 'session-redis' of StatefulSet 'session-redis' should set 'securityContext.runAsGroup' > 10000"
       },
       {
         "id": "KSV-0021",
-        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
         "message": "Container 'web' of Deployment 'web' should set 'securityContext.runAsGroup' > 10000"
       },
       {
         "id": "KSV-0021",
-        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
         "message": "Container 'web-nginx' of Deployment 'web-nginx' should set 'securityContext.runAsGroup' > 10000"
       }
     ]
@@ -231,13 +221,13 @@
     "findings": [
       {
         "id": "KSV-0125",
-        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
         "image": "ghcr.io/techarohq/anubis:v1.29.0@sha256:cb7de96564da9b3f9de363af9f931ac7cb4cbc02243befc58387e31745b96e27",
         "message": "Container antibot in deployment public-edge (namespace: depositarai-shadow) uses an image from an untrusted registry."
       },
       {
         "id": "KSV-0125",
-        "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
         "image": "apache/apisix:3.21.0-ubuntu@sha256:398ded33cde36b60ca7f5dd58e8d8132b41afffaf7ac4bb72db8491fc316fe55",
         "message": "Container public-entry in deployment public-edge (namespace: depositarai-shadow) uses an image from an untrusted registry."
       }

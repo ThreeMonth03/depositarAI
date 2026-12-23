@@ -48,17 +48,6 @@
     "model_card": "https://github.com/ThreeMonth03/depositarAI-research/blob/1eda590684f26281a1356b28631ae6d960a39cbb/embedding/MODEL_CARD.md"
   },
   {
-    "name": "granite-embedding:278m",
-    "role": "embedding",
-    "developer": "IBM",
-    "developer_country": "US",
-    "upstream_source": "https://ollama.com/library/granite-embedding:278m",
-    "upstream_release": "Granite Embedding 278M Multilingual F16",
-    "license": "Apache-2.0",
-    "digest": "1a37926bf842899cbf90583e3932f3820548716d9d07661ba622199ffe95c552",
-    "model_card": "https://huggingface.co/ibm-granite/granite-embedding-278m-multilingual"
-  },
-  {
     "name": "nvidia/llama-nemotron-rerank-1b-v2",
     "role": "reranker",
     "developer": "NVIDIA",

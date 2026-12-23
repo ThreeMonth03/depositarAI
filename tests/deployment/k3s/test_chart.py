@@ -98,14 +98,12 @@ def assert_no_host_port(test, pod):
     )
 
 
-def drained_deployments(test, objects, *, cpu=False, office=False):
+def drained_deployments(test, objects, *, office=False):
     """Check strategy, drain, readiness and exclusive port ownership."""
     rolling, recreated = set(), set()
     recreate_names = GPU_MODELS | {"office-origin"}
     if not office:
         recreate_names.add("public-edge")
-    if cpu:
-        recreate_names.update(SERVING)
     for row in objects:
         if row["kind"] != "Deployment":
             continue
@@ -471,55 +469,19 @@ class AssetsTests(unittest.TestCase):
             redis_session_assets.START, data["sessionsSettings"]["start.sh"]
         )
 
-    def test_cpu_assets_use_the_nodeport_authority(self):
-        config = replace(cluster_policy(), public_origin=k3s_assets.CPU_ORIGIN)
-        with patch.object(tls, "certificate_serial", return_value="AA"):
-            data = k3s_assets.render(
-                config,
-                dns_service_ip="203.0.113.53",
-                internal_cidrs=["203.0.113.0/25"],
-            )
-        gateway = data["gatewaySettings"]["active.conf"]
-        self.assertIn("listen 127.0.0.1:8080;", gateway)
-        self.assertIn("include /etc/nginx/website-private.conf;", gateway)
-        edge = data["entrySettings"]
-        self.assertIn("'depositarai.test:30443'", edge["antibot-nginx.conf"])
-        self.assertIn(
-            "127.0.0.1:9443 $http_authorization;", edge["antibot-nginx.conf"]
-        )
-        self.assertIn("depositarai.test:30443", edge["apisix.yaml"])
-        start = data["sessionsSettings"]["start.sh"]
-        self.assertTrue(
-            start.endswith(redis_session_assets.START.split("umask 077\n")[1])
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            store = Path(tmp) / "data"
-            store.mkdir()
-            check = start.split("increment=", 1)[0].replace(
-                "/data", str(store)
-            )
-            command = ["/bin/sh", "-ec", check]
-            self.assertEqual(
-                0, subprocess.run(command, check=False).returncode
-            )
-            aof = store / redis_session_assets.AOF_DIR
-            manifest = aof / redis_session_assets.AOF_MANIFEST
-            self.assertEqual(
-                f"file {redis_session_assets.AOF_INITIAL_LOG} seq 1 type i\n",
-                manifest.read_text(),
-            )
-            increment = aof / redis_session_assets.AOF_INITIAL_LOG
-            self.assertEqual(b"", increment.read_bytes())
-            increment.write_bytes(b"retained")
-            self.assertEqual(
-                0, subprocess.run(command, check=False).returncode
-            )
-            self.assertEqual(b"retained", increment.read_bytes())
-            manifest.unlink()
+    def test_session_store_refuses_a_volume_without_its_log(self):
+        with tempfile.TemporaryDirectory() as data:
+            check = redis_session_assets.START.split("increment=", 1)[0]
+            command = ["/bin/sh", "-ec", check.replace("/data", data)]
             self.assertNotEqual(
                 0, subprocess.run(command, check=False).returncode
             )
-            self.assertFalse(manifest.exists())
+            log = Path(data) / redis_session_assets.AOF_DIR
+            log.mkdir()
+            (log / redis_session_assets.AOF_MANIFEST).write_text("fixture")
+            self.assertEqual(
+                0, subprocess.run(command, check=False).returncode
+            )
 
     def test_native_assets_require_private_route_inputs(self):
         for networks, code in (
@@ -958,15 +920,35 @@ class HelmTests(unittest.TestCase):
                     output,
                 )
 
-    def test_cpu_rehearsal_does_not_emit_raw_question_events(self):
-        result = helm(
-            "-f",
-            str(CPU_VALUES),
-            "--set",
-            "rawQuestionEvents=true,sourceLogExpiryReady=true",
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("DEPOSITAR_APP_EVENTS_RAW_TEXT", result.stdout)
+    def test_images_name_only_what_the_chart_reads(self):
+        schema = json.loads((CHART / "values.schema.json").read_text())
+        names = schema["properties"]["images"]["propertyNames"]["enum"]
+        workloads = yaml.safe_load((CHART / "workloads.yaml").read_text())
+        read = {
+            workload.get("imageKey", name)
+            for name, workload in workloads.items()
+            if "image" not in workload
+        }
+        self.assertEqual({*read, "office-origin"}, set(names))
+        # A stored digest that no container runs would mislead the operator.
+        for name in ("antibot", "quota-redis"):
+            with self.subTest(name=name):
+                pin = f"images.{name}=example.test/a@sha256:{'a' * 64}"
+                result = helm("--set-string", pin)
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(name, result.stderr)
+
+    def test_each_identity_is_required(self):
+        # Helm drops a key that a values file sets to null.
+        for name in ("uid", "bundle", "manifest", "embeddingManifest"):
+            for value in ("", "null"):
+                with self.subTest(name=name, value=value):
+                    result = helm("--set", f"identity.{name}={value}")
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertRegex(
+                        result.stderr,
+                        f"UID and GID must|required for identity.{name}",
+                    )
 
     def test_only_the_conversation_api_can_reach_the_index(self):
         policies = {
@@ -1701,10 +1683,11 @@ class CatalogStagingChartTests(unittest.TestCase):
                 self.assertNotEqual(0, result.returncode, result.stdout)
                 self.assertIn("catalogStaging.embeddingCPU", result.stderr)
 
-    def test_requires_index_only_and_distinct_prebound_claims(self):
+    def test_requires_no_route_and_distinct_prebound_claims(self):
         for flag in (
-            "indexOnly=false",
             "route.enabled=true",
+            "storage.className=local-path",
+            "identity.embeddingManifest=",
             "catalogStaging.sourceClaim=test-catalog-work",
             "catalogStaging.workClaim=data-index-opensearch-search-0",
         ):
@@ -1721,244 +1704,35 @@ class CatalogStagingChartTests(unittest.TestCase):
             if doc["kind"] == "Job"
         ]
         self.assertFalse(job["spec"]["suspend"])
-        default = helm("-f", str(CPU_VALUES), "--set", "indexOnly=true")
-        self.assertEqual(0, default.returncode, default.stderr)
-        self.assertNotIn("kind: Job", default.stdout)
 
-
-class CPUShadowTests(unittest.TestCase):
-    def test_cpu_rehearsal_recreates_without_drain(self):
-        result = helm("-f", str(CPU_VALUES))
+    def test_builds_only_the_index(self):
+        result = self.render()
         self.assertEqual(0, result.returncode, result.stderr)
-        rolling, recreated = drained_deployments(
-            self, yaml.safe_load_all(result.stdout), cpu=True
-        )
-        self.assertEqual(set(), rolling)
-        self.assertEqual({"web", "web-nginx", "public-edge"}, recreated)
-
-    def test_images_name_only_what_the_chart_reads(self):
-        schema = json.loads((CHART / "values.schema.json").read_text())
-        names = schema["properties"]["images"]["propertyNames"]["enum"]
-        workloads = yaml.safe_load((CHART / "workloads.yaml").read_text())
-        read = {
-            workload.get("imageKey", name)
-            for name, workload in workloads.items()
-            if "image" not in workload
-        }
-        self.assertEqual({*read, "office-origin"}, set(names))
-        # A stored digest that no container runs would mislead the operator.
-        for profile in ((), ("-f", str(CPU_VALUES))):
-            for name in ("antibot", "quota-redis"):
-                with self.subTest(name=name, profile=profile):
-                    pin = f"images.{name}=example.test/a@sha256:{'a' * 64}"
-                    result = helm(*profile, "--set-string", pin)
-                    self.assertNotEqual(0, result.returncode)
-                    self.assertIn(name, result.stderr)
-
-    def test_cpu_rehearsal_renders_without_an_embedding_manifest(self):
-        values = yaml.safe_load(FIXTURE.read_text())
-        del values["identity"]["embeddingManifest"]
-        with tempfile.TemporaryDirectory() as tmp:
-            rehearsal = Path(tmp) / "values.yaml"
-            rehearsal.write_text(yaml.safe_dump(values))
-            for options in ((), ("--set", "indexOnly=true")):
-                with self.subTest(options=options):
-                    result = helm(
-                        "-f",
-                        str(rehearsal),
-                        "-f",
-                        str(CPU_VALUES),
-                        *options,
-                        fixture=False,
-                    )
-                    self.assertEqual(0, result.returncode, result.stderr)
-                    self.assertEqual(0, validate(result.stdout).returncode)
-            full = helm("-f", str(rehearsal), fixture=False)
-            self.assertNotEqual(0, full.returncode)
-            self.assertIn("identity.embeddingManifest", full.stderr)
-
-    def test_cpu_rehearsal_has_no_model_clients_and_keeps_index_isolated(self):
-        result = helm("-f", str(CPU_VALUES))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        validated = validate(result.stdout)
-        self.assertEqual(validated.returncode, 0, validated.stdout)
         objects = list(yaml.safe_load_all(result.stdout))
         self.assertEqual(
-            {item["kind"] for item in objects},
-            {"StatefulSet", "Deployment", "Service", "NetworkPolicy"},
-        )
-        pods = {
-            item["metadata"]["name"]: item["spec"]["template"]["spec"]
-            for item in objects
-            if item["kind"] in {"StatefulSet", "Deployment"}
-        }
-        containers = {}
-        for pod in pods.values():
-            self.assertNotIn("runtimeClassName", pod)
-            for container in pod["containers"]:
-                containers[container["name"]] = container
-                self.assertNotIn(
-                    "nvidia.com/gpu", container["resources"]["limits"]
-                )
-                self.assertIn(
-                    {"name": "NVIDIA_VISIBLE_DEVICES", "value": "void"},
-                    container["env"],
-                )
-        self.assertEqual(
+            {"catalog-staging", "opensearch-search"},
             {
-                "web",
-                "web-nginx",
-                "session-redis",
-                "quota-redis",
-                "public-edge",
-                "public-entry",
-                "antibot",
-                "opensearch-search",
-                "fixture-search",
-            },
-            containers.keys(),
-        )
-        self.assertEqual(
-            1950,
-            sum(
-                cpu_millicores(c["resources"]["limits"]["cpu"])
-                for c in containers.values()
-            ),
-        )
-        self.assertTrue(
-            all(
-                c["resources"]["limits"]["cpu"]
-                == c["resources"]["requests"]["cpu"]
-                for c in containers.values()
-            )
-        )
-        self.assertNotIn("model-cache", result.stdout)
-        self.assertNotIn(
-            "app.kubernetes.io/component: conversation-api", result.stdout
-        )
-        by_name = {item["metadata"]["name"]: item for item in objects}
-        self.assertEqual(
-            "opensearch-search",
-            by_name["conversation-api"]["spec"]["selector"][
-                "app.kubernetes.io/component"
-            ],
-        )
-        self.assertEqual(
-            containers["web"]["image"], containers["fixture-search"]["image"]
-        )
-        self.assertIn(
-            {"name": "DEPOSITAR_APP_EVENTS", "value": "0"},
-            containers["web"]["env"],
-        )
-        self.assertIn(
-            {"name": "SLOG_LEVEL", "value": "ERROR+1"},
-            containers["antibot"]["env"],
-        )
-        self.assertEqual(
-            ["/ko-app/anubis", "-healthcheck", "-metrics-bind", ":9090"],
-            containers["antibot"]["readinessProbe"]["exec"]["command"],
-        )
-        self.assertIn(
-            {
-                "name": "WEB_NATIVE_PUBLIC_ORIGIN",
-                "value": k3s_assets.CPU_ORIGIN,
-            },
-            containers["web"]["env"],
-        )
-        self.assertEqual(
-            [{"name": "Host", "value": "depositarai.test:30443"}],
-            containers["public-edge"]["readinessProbe"]["httpGet"][
-                "httpHeaders"
-            ],
-        )
-        self.assertIn(
-            {"name": "SHADOW_AUTHORITY", "value": "depositarai.test:30443"},
-            containers["public-entry"]["env"],
-        )
-        self.assertIn(
-            {"name": "action.auto_create_index", "value": "false"},
-            containers["opensearch-search"]["env"],
-        )
-
-    def test_index_only_stage_keeps_clients_and_routes_offline(self):
-        result = helm("-f", str(CPU_VALUES), "--set", "indexOnly=true")
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(0, validate(result.stdout).returncode)
-        objects = list(yaml.safe_load_all(result.stdout))
-        self.assertEqual(
-            {item["metadata"]["name"] for item in objects},
-            {
-                "opensearch-search",
-                "opensearch-search-peer",
-                "shadow-default-deny",
-                "shadow-dns",
+                item["metadata"]["name"]
+                for item in objects
+                if item["kind"] in {"Deployment", "Job", "StatefulSet"}
             },
         )
-        (statefulset,) = (
-            item for item in objects if item["kind"] == "StatefulSet"
+        self.assertFalse(
+            {"Ingress", "Role"} & {item["kind"] for item in objects}
         )
-        pod = statefulset["spec"]["template"]["spec"]
-        self.assertEqual(
-            {"opensearch-search", "fixture-search"},
-            {container["name"] for container in pod["containers"]},
-        )
-        self.assertIn(
-            {
-                "name": "fixture-catalog",
-                "configMap": {"name": "shadow-fixture-catalog"},
-            },
-            pod["volumes"],
-        )
-        (claim,) = statefulset["spec"]["volumeClaimTemplates"]
-        self.assertEqual("", claim["spec"]["storageClassName"])
+        (index,) = (i for i in objects if i["kind"] == "StatefulSet")
         self.assertEqual(
             {"whenDeleted": "Retain", "whenScaled": "Retain"},
-            statefulset["spec"]["persistentVolumeClaimRetentionPolicy"],
+            index["spec"]["persistentVolumeClaimRetentionPolicy"],
         )
-        for options in (
-            (),
-            ("-f", str(CPU_VALUES), "--set", "route.enabled=true"),
-        ):
-            invalid = helm(*options, "--set", "indexOnly=true")
-            self.assertNotEqual(0, invalid.returncode)
-            self.assertIn("indexOnly requires", invalid.stderr)
-
-    def test_cpu_shadow_uses_only_the_existing_tls_nodeport(self):
-        result = helm("-f", str(CPU_VALUES), "--set", "route.enabled=true")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        objects = list(yaml.safe_load_all(result.stdout))
-        (ingress,) = (item for item in objects if item["kind"] == "Ingress")
-        self.assertEqual(
-            ingress["metadata"]["annotations"][
-                "traefik.ingress.kubernetes.io/router.entrypoints"
-            ],
-            "websecure",
-        )
-        self.assertTrue(ingress["spec"]["tls"])
-        (edge,) = (
-            item
-            for item in objects
-            if item["kind"] == "Deployment"
-            and item["metadata"]["name"] == "public-edge"
-        )
-        (antibot,) = (
-            container
-            for container in edge["spec"]["template"]["spec"]["containers"]
-            if container["name"] == "antibot"
-        )
+        (claim,) = index["spec"]["volumeClaimTemplates"]
+        self.assertEqual("", claim["spec"]["storageClassName"])
+        (container,) = index["spec"]["template"]["spec"]["containers"]
+        self.assertEqual("1", container["resources"]["limits"]["cpu"])
         self.assertIn(
-            {"name": "REDIRECT_DOMAINS", "value": "depositarai.test:30443"},
-            antibot["env"],
+            {"name": "action.auto_create_index", "value": "false"},
+            container["env"],
         )
-        self.assertTrue(
-            all(
-                item["spec"].get("type", "ClusterIP") == "ClusterIP"
-                for item in objects
-                if item["kind"] == "Service"
-            )
-        )
-        other_namespace = helm("-f", str(CPU_VALUES), namespace="default")
-        self.assertNotEqual(0, other_namespace.returncode)
 
 
 class CutoverChartTests(unittest.TestCase):

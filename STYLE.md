@@ -71,10 +71,13 @@ function, class method and static method parameters with `ARG001`, `ARG003` and
 `ARG004`. Vulture rejects unused parameters and unreachable code at 100%
 confidence. For overrides and callbacks whose signatures the standard library
 requires, `scripts/ci/source/python-unused.sh` lists exceptions by filename and name.
-Document the interface behind each new exception. Review lower-confidence
-findings before deleting code. Static references alone cannot establish whether
-a feature is still in use. Check entry points, dynamic loading, and deployment
-inputs.
+Document the interface behind each new exception.
+
+The same script rejects functions, classes and methods in `src`, `scripts` and
+`deploy/docker` that nothing but a test names. Delete them with their tests. If
+a framework calls one, add its name and the framework to the list in the
+script. First check entry points, dynamic loading and deployment inputs, because
+Vulture can't see them.
 
 ## Shared rules
 

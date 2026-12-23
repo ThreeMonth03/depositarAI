@@ -125,7 +125,7 @@ class StagingTests(unittest.TestCase):
                 embedding.CATALOG_MANIFEST: embedding.MODEL_DIGEST,
                 "services": {
                     "ollama-embedding": {
-                        "image": embedding.IMAGE,
+                        "image": "ollama/ollama@sha256:" + "a" * 64,
                         "environment": {
                             "CUDA_VISIBLE_DEVICES": "-1",
                             "NVIDIA_VISIBLE_DEVICES": "void",
