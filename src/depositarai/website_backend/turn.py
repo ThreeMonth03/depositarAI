@@ -80,14 +80,13 @@ def _overview_query(result, query):
     """Return the request that the summary answers.
 
     A new search names its own subject. A follow-up can leave it out, as in
-    "PDF only", so it sends the text that ranked the datasets: the topic,
-    and a place that the search prefers.
+    "PDF only", and a notice can already answer the message. Both send the
+    text that ranked the datasets: the topic, and a place that the search
+    prefers.
     """
     continues = result.plan is not None and result.plan.action == "refine"
-    if continues and result.ranking_query:
-        return result.ranking_query
     if continues or result.followup_notice:
-        return result.state.topic or query
+        return result.ranking_query or result.state.topic or query
     return query
 
 

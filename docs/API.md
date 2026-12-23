@@ -715,10 +715,10 @@ the manifest digest placeholder represents 64 hexadecimal characters.
 The private request also accepts optional `locale`, `submitted_query`, and
 `output_language`. Both language fields accept `zh-TW` and `en`. The BFF
 passes the interface locale. For a new search, `query` is the message. A
-follow-up such as “PDF only” can leave out what the search is about, so the
-BFF sends the `ranking_query` of the reply, or the topic, as `query` and the
-message as `submitted_query`. If a notice already answers the message, `query`
-is the topic. The model reads only `query`. Formats and years that
+follow-up such as “PDF only” can leave out what the search is about, and a
+notice can already answer the message. The BFF then sends the `ranking_query`
+of the reply, or the topic, as `query` and the message as `submitted_query`.
+The model reads only `query`. Formats and years that
 `submitted_query` names come first in the facts after a sentence. Without an
 explicit
 `output_language`, the API selects English for an English interface or a
