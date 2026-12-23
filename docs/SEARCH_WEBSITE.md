@@ -93,7 +93,7 @@ credential.
 | `POST /api/session` | Defaults to a body of `{}`. Returns a temporary `token`, initial `version=0`, `expires_in`, `max_turns`, and capture status. |
 | `GET /api/session` | Takes a temporary Bearer token and returns the caller's capture and deletion metadata. Private search uses `X-Search-Turn: <version>:<attempt>` to reconcile the original turn. The header can list up to four comma-separated candidates for the same turn. A committed turn returns the result or version only if one candidate matches. A running turn returns 429 `busy`. For an uncommitted turn, the response uses the first candidate and returns `status: "failed"` or 204 with `X-Search-Turn-Status: not_admitted`. |
 | `PATCH /api/session` | Takes a temporary Bearer token and accepts only `{"capture":false}`. Reports stop or deletion status and keeps the search session. Available while a turn is running. |
-| `POST /api/turn` | Takes a temporary Bearer token and the JSON below. Returns the next `version`, the `result`, and actual `context_used`. |
+| `POST /api/turn` | Takes a temporary Bearer token and the JSON below. Returns the next `version`, the `result`, and actual `context_used`. A reply with the message code `distress` keeps the `version` and has no `interaction`. |
 | `POST /api/overview` | Takes a temporary Bearer token and `{"version":N}`, where N is the latest turn's `version`. Accepts an optional `locale` (`zh-TW` or `en`), which the BFF forwards to the private API. Returns an AI overview of that turn's relevant results. Each turn allows one overview. With no relevant results, a duplicate request, or a stale version, returns `409 overview_unavailable`. `429 busy` permits a retry. The search session stays intact. |
 | `DELETE /api/session` | Takes a temporary Bearer token and clears the current search. Send an empty body. |
 
@@ -214,8 +214,17 @@ Each turn sends the previous response's `version`. Concurrent or stale
 requests cannot overwrite newer state. A normal reply advances the version
 even for a rejection or clarification. A rejection leaves existing conditions
 intact. A 503 or upstream failure commits neither conditions nor a version.
-A new search deletes the old session, and periodic cleanup removes expired
-sessions.
+Neither does the help for a person in distress, so the next turn sends the
+same version again. A new search deletes the old session, and periodic cleanup
+removes expired sessions.
+
+When the last typed message names suicide or self-harm and gets another reply or
+an error, the page adds one line above it with the same phone numbers. The line
+moves with the results when the visitor changes a filter or loads more, and goes
+away with the next message about something else. A screen reader reads it once,
+before the results. The list of terms is `SUBJECT` in
+[`help-lines.tsx`](../web/src/help-lines.tsx). The page decides this alone:
+nothing changes in the request, the search or the records.
 
 | HTTP status or condition | Client behavior |
 |---|---|

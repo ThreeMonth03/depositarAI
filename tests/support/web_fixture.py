@@ -400,7 +400,7 @@ class Backend(ConversationFixture):
             return _overview(payload)
         if (
             operation == "conversation_second_opinion"
-            and payload["message"] == DISTRESS_QUERY
+            and DISTRESS_QUERY in payload["message"]
         ):
             return {"asks_for": "distress"}
         if operation == "scope":

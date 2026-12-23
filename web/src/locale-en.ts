@@ -582,6 +582,8 @@ const en: Messages = {
   lookingForDatasets: "I was looking for datasets",
   helpElsewhere:
     "These numbers work in Taiwan. If you’re somewhere else, please call your local emergency number.",
+  helpNote:
+    "If you or someone close to you needs to talk, you can call these numbers in Taiwan: 1925 (day and night, free), 1995 Lifeline or 1980 Teacher Chang. In immediate danger, call 119.",
   restartKeepQuestion: "Start a new search and keep your question",
   retrySearch: "Try this search again",
   areaFilter: "Area",

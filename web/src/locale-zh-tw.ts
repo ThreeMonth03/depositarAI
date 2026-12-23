@@ -515,6 +515,8 @@ const zhTW = {
   ],
   lookingForDatasets: "我是要找資料集",
   helpElsewhere: "這些是臺灣的電話。如果你在其他地方，請撥打當地的緊急電話。",
+  helpNote:
+    "如果你或身邊的人需要聊聊，在臺灣可以打 1925 安心專線（24 小時，免付費）、1995 生命線或 1980 張老師。如果有立即危險，請撥 119。",
   restartKeepQuestion: "開始新搜尋並保留問題",
   retrySearch: "重試這次搜尋",
   areaFilter: "地區",

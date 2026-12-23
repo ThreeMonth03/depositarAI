@@ -578,9 +578,9 @@ def _record_turn(
             session, payload.query, judged=not upstream_result.private
         )
     _turn_metadata(response, session, sessions, revision, operator=operator)
-    response.data["interaction"] = interaction_proofs(session, result)
     if session.version == payload.version:
-        return  # Nothing was committed.
+        return  # Nothing was committed, so there is no turn to rate.
+    response.data["interaction"] = interaction_proofs(session, result)
     session.last_attempt = attempt[1] if attempt is not None else None
     session.last_turn = (
         CommittedTurn(

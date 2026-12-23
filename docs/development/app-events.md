@@ -38,7 +38,8 @@ Conversation API 與網站 BFF 將每筆事件寫成一行 UTF-8 JSON 到 stdout
 
 規劃模型回答過，而且不是 `distress`，紀錄才會保存提問文字和 `applied_conditions`。
 沒有回答的回合（例如忙碌或詢問失敗）這些欄位為 `null`，`input_kind` 仍為 `text`。
-使用者按下「仍要搜尋」時，沿用第一次的判斷。
+使用者按下「仍要搜尋」時，沿用第一次的判斷。之後的回合仍可能記下這句話設定的
+年份、地區、格式或副檔名，但不會記下它的主題或原文。
 `distress` 的回合只有一筆 `source=api` 的紀錄，`session_id` 為 `null`，因此無法連到
 同一個人的其他搜尋。
 回答未使用規劃時，`plan_action` 和 `plan_reason` 為 `null`。

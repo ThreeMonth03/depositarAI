@@ -1287,6 +1287,7 @@ class WebHTTPTests(unittest.TestCase):
         reply = self.turn(query="測試訊息", version=1).json()
         self.assertEqual("distress", reply["result"]["message"]["code"])
         self.assertEqual(1, reply["version"])
+        self.assertNotIn("interaction", reply)
         after = vars(self.store.get(self.token))
         moving = {"expires", "last_seen", "busy", "upstream_busy"}
         self.assertEqual(

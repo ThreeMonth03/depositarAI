@@ -1,5 +1,7 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
+
+import { namesSubject } from "../src/help-lines";
 
 const languages = {
   "zh-TW": {
@@ -19,6 +21,9 @@ async function ask(page: Page, query: string) {
   await composer.press("Enter");
   await expect(composer).toBeEnabled({ timeout: 15_000 });
 }
+
+const lastReply = (page: Page) => page.locator(".message.assistant").last();
+const numbers = (area: Page | Locator) => area.locator('a[href^="tel:"]');
 
 for (const [language, copy] of Object.entries(languages)) {
   for (const width of [390, 1440]) {
@@ -79,4 +84,140 @@ test("a search works before and after the reply", async ({ page }) => {
   await expect(page.locator(".message.assistant").last()).toContainText(
     "颱風路徑",
   );
+});
+
+for (const [language, query] of [
+  ["zh-TW", "各縣市自殺死亡率"],
+  ["en", "suicide rates by county"],
+] as const)
+  for (const width of [390, 1440])
+    test(`shows one line of help above results in ${language} at ${width} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await page.goto(`/?lang=${language}`);
+      await ask(page, query);
+      const reply = lastReply(page);
+      await expect(numbers(reply)).toHaveText(NUMBERS);
+      await expect(reply.locator(".help-note")).toContainText(
+        language === "en" ? "in Taiwan" : "在臺灣",
+      );
+      const line = await reply.locator(".help-note").boundingBox();
+      const results = await reply.locator(".results").boundingBox();
+      expect(line!.y + line!.height).toBeLessThanOrEqual(results!.y);
+      await page.screenshot({
+        path: `test-results/ui-preview/help-note-${language}-${width}.png`,
+        animations: "disabled",
+      });
+    });
+
+test("one line follows the last typed message", async ({ page }) => {
+  await page.goto("/?lang=zh-TW");
+  const line = page.locator(".help-note");
+  await ask(page, "颱風路徑");
+  await expect(line).toHaveCount(0);
+  await ask(page, "用 Python 畫自殺率");
+  await expect(lastReply(page).locator(".results")).toHaveCount(0);
+  await expect(numbers(lastReply(page))).toHaveText(NUMBERS);
+  // A second match moves the line, and a filter goes on with the same search.
+  await ask(page, "自傷通報");
+  await expect(line).toHaveCount(1);
+  await expect(lastReply(page).locator(".help-note + .results")).toHaveCount(1);
+  const filters = page.getByRole("group", { name: "調整搜尋條件" });
+  await filters.getByRole("button", { name: "時間", exact: true }).click();
+  await filters.getByLabel("起始年份").selectOption("2023");
+  await filters.getByRole("button", { name: "套用", exact: true }).click();
+  await expect(page.locator(".message.assistant")).toHaveCount(4);
+  await expect(line).toHaveCount(1);
+  await expect(lastReply(page).locator(".help-note + .results")).toHaveCount(1);
+  await ask(page, "颱風路徑");
+  await expect(lastReply(page).locator(".results")).toHaveCount(1);
+  await expect(line).toHaveCount(0);
+});
+
+test("the line moves with more results, and is read out once before them", async ({
+  page,
+}) => {
+  await page.goto("/?lang=zh-TW");
+  const spoken = page.locator(".turn-announcement");
+  await ask(page, "氣候觀測樣本，自殺");
+  await expect(spoken).toHaveText(/^如果你或身邊的人需要聊聊，.*119。.*筆/);
+  await page.getByRole("button", { name: "載入更多結果" }).click();
+  await expect(page.getByText("已載入更多結果")).toBeVisible();
+  await expect(page.locator(".help-note")).toHaveCount(1);
+  await expect(lastReply(page).locator(".help-note + .results")).toHaveCount(1);
+  await expect(spoken).toHaveText(/筆/);
+  await expect(spoken).not.toContainText("1925");
+});
+
+test("the line comes before the one about changed conditions", async ({
+  page,
+}) => {
+  await page.goto("/?lang=zh-TW");
+  const spoken = page.locator(".turn-announcement");
+  const both = lastReply(page).locator(".help-note, .condition-changes");
+  await ask(page, "找氣候觀測樣本，只要 PDF");
+  await ask(page, "改成 CSV，自殺");
+  await expect(both).toHaveText([/1925/, /^新增：CSV。移除：PDF。/]);
+  await expect(spoken).toHaveText(/119。 [^。]+。 新增：CSV。/);
+  await page.getByRole("button", { name: "載入更多結果" }).click();
+  await expect(page.locator(".message.assistant")).toHaveCount(3);
+  await expect(both).toHaveText([/1925/, /^新增：CSV。移除：PDF。/]);
+  await expect(spoken).not.toHaveText(/1925|CSV/);
+  // The help for a person in distress comes without that line.
+  await ask(page, "求助測試");
+  await expect(both).toHaveCount(0);
+  await expect(spoken).toHaveText(/^聽起來你現在很難受。/);
+  await expect(spoken).not.toContainText("條件");
+});
+
+test("the full help text never comes with the line", async ({ page }) => {
+  await page.goto("/?lang=zh-TW");
+  await ask(page, "求助測試，自殺");
+  await expect(numbers(page)).toHaveText(NUMBERS);
+  await expect(page.locator(".help-lines")).toHaveCount(1);
+  await expect(page.locator(".help-note")).toHaveCount(0);
+});
+
+test("shows the line above an error", async ({ page }) => {
+  await page.goto("/?lang=zh-TW");
+  await page.route("**/api/turn", (route) =>
+    route.fulfill({
+      status: 503,
+      json: { error: { code: "upstream_unavailable" } },
+    }),
+  );
+  await ask(page, "自殺防治");
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(numbers(page)).toHaveText(NUMBERS);
+  await expect(page.locator(".turn-announcement")).toContainText("1925");
+});
+
+test("only plain names of the subject bring the line", () => {
+  for (const text of [
+    "青少年自残统计",
+    "自\n残统计",
+    "自 殺 率",
+    "青少年輕生",
+    "歷年輕生人數",
+    "老年輕生",
+    "如何結束自己的生命",
+    "傷害自己的學生",
+    "ＳＵＩＣＩＤＥ",
+    "SELF  HARM",
+    "Self-harm admissions",
+    "people who killed\nthemselves",
+    "ending one's own life",
+  ])
+    expect(namesSubject(text), text).toBe(true);
+  for (const text of [
+    "來自傷患的問卷",
+    "資料來自 傷患",
+    "年輕生育率",
+    "輕生活市集",
+    "安樂死法案",
+    "I am dying to see old maps",
+    "the end of life on Mars",
+  ])
+    expect(namesSubject(text), text).toBe(false);
 });

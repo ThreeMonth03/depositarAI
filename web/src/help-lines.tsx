@@ -1,8 +1,71 @@
+import { inDistress } from "./api/turn";
 import { useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
+import type { SearchMessage } from "./search/session";
 
 const HOURS_1980 =
   "https://www.1980.org.tw/service_item_show.php?service_item_id=1";
+
+// Plain names of the subject, for whoever uses them. Hints and figures of
+// speech are the planner model's part, so this list does not grow with single
+// messages. 來自傷患, 年輕生育 and 輕生活 only look alike.
+const SUBJECT = new RegExp(
+  [
+    "(?<![來来])自[殺杀殘残傷伤]",
+    "[輕轻]生(?![活育命物])",
+    "(?:[殺杀]死|[傷伤]害)自己",
+    "[結结]束(?:自己的?)?生命",
+    "suicid",
+    "self[ -]?(?:harm|injur)",
+    String.raw`\b(?:kill|harm|hurt)(?:s|ed|ing)? (?:my|your|him|her|one|them)sel(?:f|ves)\b`,
+    String.raw`\b(?:end(?:ed|ing)?|t(?:ake|aking|ook)) (?:my|your|his|her|their|one['’]s) (?:own )?li(?:fe|ves)\b`,
+  ].join("|"),
+);
+
+export function namesSubject(text: string): boolean {
+  return SUBJECT.test(
+    text
+      .normalize("NFKC")
+      .toLowerCase()
+      .replace(/(?<=\p{Script=Han})\s+(?=\p{Script=Han})/gu, "")
+      .replace(/\s+/g, " "),
+  );
+}
+
+/** Find the reply that the line stands above. Only the last typed message
+ * counts: a click goes on with its search. Without a reply yet, there can be
+ * an error, and `isNew` is for a screen reader, which hears the line once. */
+export function helpPlace(
+  messages: SearchMessage[],
+): { reply?: SearchMessage; isNew: boolean } | null {
+  const typed = messages
+    .filter(({ role, localizedText }) => role === "user" && !localizedText)
+    .at(-1);
+  if (!typed || !namesSubject(typed.text)) return null;
+  const later = messages.slice(messages.indexOf(typed) + 1);
+  const replies = later.filter(({ role }) => role === "assistant");
+  if (replies.some(({ result }) => inDistress(result))) return null;
+  return { reply: replies.at(-1), isNew: later.length < 2 };
+}
+
+/** One line with the numbers, whoever names the subject. */
+export function HelpNote() {
+  const { helpNote } = useMessages();
+  // The split keeps the phone numbers, at every second place.
+  return (
+    <p className="turn-notice help-note">
+      {helpNote.split(/\b(\d{3,4})\b/).map((part, index) =>
+        index % 2 ? (
+          <a key={index} href={`tel:${part}`}>
+            {part}
+          </a>
+        ) : (
+          part
+        ),
+      )}
+    </p>
+  );
+}
 
 export function helpText(messages: Messages): string {
   return [
