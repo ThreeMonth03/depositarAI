@@ -18,6 +18,7 @@ from search.catalog.build import normalize, snapshot
 from search.catalog.build import policy as build_policy
 from search.catalog.bundle import RESOURCE_CONTEXT_NAME
 from search.operations.documents import controller, extractor, sets, source
+from search.operations.metadata import storage
 from search.operations.metadata.source import strict_json
 from search.operations.shared import private_io
 
@@ -187,17 +188,11 @@ def _references(paths, profile_set, manifest_sha256, deadline):
 
 
 def _source_sha256(bundle_path, manifest_sha256):
-    descriptor = private_io.open_directory(Path(bundle_path), mode=0o500)
-    try:
-        raw = private_io.read_file(
-            descriptor, "bundle-manifest.json", mode=0o400, max_bytes=64 * 1024
-        )
-        private_io.verify_directory(descriptor, bundle_path, mode=0o500)
-    finally:
-        os.close(descriptor)
-    if hashlib.sha256(raw).hexdigest() != manifest_sha256:
-        raise EnrichmentError("document_enrichment_source_mismatch")
-    return strict_json(raw)["artifacts"]["source.jsonl.gz"]["sha256"]
+    mismatch = EnrichmentError("document_enrichment_source_mismatch")
+    manifest = storage.bundle_manifest(
+        bundle_path, manifest_sha256, mismatch, ValueError
+    )
+    return manifest["artifacts"]["source.jsonl.gz"]["sha256"]
 
 
 def _grounded_selection(

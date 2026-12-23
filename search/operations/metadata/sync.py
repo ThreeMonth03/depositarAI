@@ -39,7 +39,6 @@ from search.catalog.build import policy
 from search.catalog.build import snapshot as snapshots
 from search.catalog.build import storage as build_storage
 from search.catalog.bundle import (
-    MAX_MANIFEST_BYTES,
     RESOURCE_CONTEXT_NAME,
     CatalogBundle,
 )
@@ -812,21 +811,6 @@ def _profile_baseline_content(manifest, source_records_sha256):
     return source.canonical(value)
 
 
-def _profile_baseline_manifest(descriptor, path, expected):
-    from search.operations.documents.enrichment import EnrichmentError
-
-    raw = storage.file_bytes(
-        descriptor,
-        "bundle-manifest.json",
-        mode=0o400,
-        limit=MAX_MANIFEST_BYTES,
-    )
-    private_io.verify_directory(descriptor, path, mode=0o500)
-    if hashlib.sha256(raw).hexdigest() != expected:
-        raise EnrichmentError("document_enrichment_source_mismatch")
-    return source.strict_json(raw)
-
-
 @contextmanager
 def _profile_baseline(built, catalog, captured_bundle, profile_set):
     if captured_bundle is None:
@@ -837,34 +821,26 @@ def _profile_baseline(built, catalog, captured_bundle, profile_set):
     record, _ = sets.read(profile_set)
     manifest_sha256 = record["catalog_manifest_sha256"]
     captured_bundle = storage.real_path(captured_bundle)
+    mismatch = enrichment.EnrichmentError(
+        "document_enrichment_source_mismatch"
+    )
     descriptor = private_io.open_directory(captured_bundle, mode=0o500)
     try:
         captured_catalog = CatalogBundle.load(
             captured_bundle, expected_manifest_sha256=manifest_sha256
         )
-        captured = _profile_baseline_manifest(
-            descriptor, captured_bundle, manifest_sha256
+        captured = storage.read_manifest(
+            descriptor, captured_bundle, manifest_sha256, mismatch
         )
-        metadata_bundle = Path(built["bundle_path"])
-        metadata_descriptor = private_io.open_directory(
-            metadata_bundle, mode=0o500
+        metadata = storage.bundle_manifest(
+            Path(built["bundle_path"]), built["manifest_sha256"], mismatch
         )
-        try:
-            metadata = _profile_baseline_manifest(
-                metadata_descriptor,
-                metadata_bundle,
-                built["manifest_sha256"],
-            )
-        finally:
-            os.close(metadata_descriptor)
         if _profile_baseline_content(
             captured, captured_catalog.source_records_sha256
         ) != _profile_baseline_content(
             metadata, catalog.source_records_sha256
         ):
-            raise enrichment.EnrichmentError(
-                "document_enrichment_source_mismatch"
-            )
+            raise mismatch
         yield (
             captured_bundle,
             manifest_sha256,
@@ -873,8 +849,8 @@ def _profile_baseline(built, catalog, captured_bundle, profile_set):
                 "metadata_baseline_manifest_sha256": built["manifest_sha256"],
             },
         )
-        _profile_baseline_manifest(
-            descriptor, captured_bundle, manifest_sha256
+        storage.read_manifest(
+            descriptor, captured_bundle, manifest_sha256, mismatch
         )
     finally:
         os.close(descriptor)
@@ -948,17 +924,12 @@ def _unchanged_profile_evidence(routed_bundle, catalog):
     from search.operations.documents.enrichment import EnrichmentError
 
     path, origin = routed_bundle
-    descriptor = private_io.open_directory(path, mode=0o500)
-    try:
-        manifest = _profile_baseline_manifest(
-            descriptor, path, origin.manifest_sha256
-        )
-    finally:
-        os.close(descriptor)
+    mismatch = EnrichmentError("document_enrichment_source_mismatch")
+    manifest = storage.bundle_manifest(path, origin.manifest_sha256, mismatch)
     artifacts = manifest["artifacts"]
     source_descriptor = artifacts["source.jsonl.gz"]
     if origin.source_records_sha256 != catalog.source_records_sha256:
-        raise EnrichmentError("document_enrichment_source_mismatch")
+        raise mismatch
     keys = _profile_keys(origin)
     if keys != _profile_keys(catalog):
         raise EnrichmentError("document_enrichment_coverage_mismatch")

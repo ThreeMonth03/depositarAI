@@ -130,9 +130,7 @@ def _state(stack, bundle, root, digest, *, read_only):
         max_resources=batches.sets.MAX_SELECTED,
         metadata_only=True,
     )
-    artifact = batches._manifest(bundle, plan["catalog_manifest_sha256"])[
-        "artifacts"
-    ]["source.jsonl.gz"]["sha256"]
+    artifact = batches._source_sha256(bundle, plan["catalog_manifest_sha256"])
     if (
         batches._entries(selected) != plan["resources"]
         or artifact != plan["source_sha256"]

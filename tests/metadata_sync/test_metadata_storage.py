@@ -4,6 +4,8 @@ orchestration."""
 from __future__ import annotations
 
 import errno
+import gzip
+import hashlib
 import json
 import os
 import subprocess
@@ -11,10 +13,13 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from search.catalog.build.policy import BundleError
-from search.operations.metadata import storage
+from search.catalog.bundle import RESOURCE_CONTEXT_NAME
+from search.operations.documents import batches, controller, enrichment, sets
+from search.operations.metadata import storage, sync
 from search.operations.shared import private_io
 from search.operations.shared.paths import repository_root
 
@@ -34,6 +39,166 @@ class MetadataStorageTests(unittest.TestCase):
         path.write_bytes(raw)
         path.chmod(mode)
         return path
+
+    def bundle(self, raw, *, name="bundle", mode=0o400, artifact=b"\0"):
+        path = self.root / name
+        path.mkdir()
+        self.addCleanup(path.chmod, 0o700)
+        self.record(raw, name=f"{name}/bundle-manifest.json", mode=mode)
+        self.record(artifact, name=f"{name}/source.jsonl.gz", mode=0o400)
+        path.chmod(0o500)
+        return path, hashlib.sha256(raw).hexdigest()
+
+    def test_bundle_manifest_needs_the_digest_that_a_caller_expects(self):
+        path, digest = self.bundle(
+            b'{"artifacts":{"source.jsonl.gz":{"sha256":"0"}}}'
+        )
+        changed = ValueError("changed")
+        self.assertEqual(
+            {"artifacts": {"source.jsonl.gz": {"sha256": "0"}}},
+            storage.bundle_manifest(path, digest, changed),
+        )
+        with self.assertRaises(ValueError) as caught:
+            storage.bundle_manifest(path, "f" * 64, changed)
+        self.assertIs(changed, caught.exception)
+        for read, error in (
+            (enrichment._source_sha256, enrichment.EnrichmentError),
+            (batches._source_sha256, batches.BatchError),
+        ):
+            with self.subTest(read=read):
+                self.assertEqual("0", read(path, digest))
+                self.assertRaises(error, read, path, "f" * 64)
+        pointer = {"manifest_sha256": "f" * 64, "snapshot_sha256": "0"}
+        with self.assertRaisesRegex(storage.SyncError, "manifest changed"):
+            storage.cached_source_matches(path, None, b"", pointer)
+
+    def test_bundle_manifest_must_be_private_bounded_strict_json(self):
+        for name, raw, mode, error in (
+            ("writable", b"{}", 0o600, storage.SyncError),
+            ("empty", b"", 0o400, storage.SyncError),
+            ("large", b"{}" + b" " * 65535, 0o400, storage.SyncError),
+            ("repeated", b'{"a":1,"a":1}', 0o400, BundleError),
+            ("deep", b"[" * 33 + b"]" * 33, 0o400, BundleError),
+        ):
+            path, digest = self.bundle(raw, name=name, mode=mode)
+            with self.subTest(name=name), self.assertRaises(error):
+                storage.bundle_manifest(path, digest, None)
+
+    def test_callers_keep_their_own_error_for_an_unsafe_manifest(self):
+        path, digest = self.bundle(b"{}", mode=0o600)
+        pointer = {"manifest_sha256": digest, "snapshot_sha256": "0"}
+        origin = SimpleNamespace(manifest_sha256=digest)
+        for error, read, *arguments in (
+            (ValueError, batches._source_sha256, path, digest),
+            (ValueError, enrichment._source_sha256, path, digest),
+            (ValueError, controller._catalog_artifact, path, digest, "a"),
+            (storage.SyncError, storage.cached_source_matches)
+            + (path, None, b"", pointer),
+            (storage.SyncError, sync._unchanged_profile_evidence)
+            + ((path, origin), None),
+        ):
+            with self.subTest(read=read):
+                with self.assertRaises(ValueError) as caught:
+                    read(*arguments)
+                self.assertIs(error, type(caught.exception))
+
+    def test_digest_is_compared_before_the_manifest_is_parsed(self):
+        path, _ = self.bundle(b"{")
+        changed = storage.SyncError("changed")
+        with self.assertRaises(ValueError) as caught:
+            storage.bundle_manifest(path, "f" * 64, changed)
+        self.assertIs(changed, caught.exception)
+
+    def test_bundle_folder_must_stay_in_place_while_it_is_read(self):
+        path, digest = self.bundle(b"{}")
+        spare, _ = self.bundle(b"{}", name="spare")
+        read = private_io.read_file
+
+        def read_and_replace(*arguments, **options):
+            raw = read(*arguments, **options)
+            path.rename(self.root / "moved")
+            spare.rename(path)
+            return raw
+
+        with (
+            patch.object(private_io, "read_file", read_and_replace),
+            self.assertRaisesRegex(ValueError, "directory_changed"),
+        ):
+            storage.bundle_manifest(path, digest, None)
+        (self.root / "moved").rename(spare)
+
+    def test_artifact_must_match_the_manifest_of_its_bundle(self):
+        expanded = b'{"id":1}\n'
+        raw = gzip.compress(expanded)
+        good = {
+            "sha256": hashlib.sha256(raw).hexdigest(),
+            "bytes": len(raw),
+            "expanded_bytes": len(expanded),
+        }
+        for number, wrong in enumerate(
+            ({}, {"sha256": "0"}, {"bytes": 1}, {"expanded_bytes": 1})
+        ):
+            manifest = {"artifacts": {"source.jsonl.gz": {**good, **wrong}}}
+            path, digest = self.bundle(
+                private_io.canonical(manifest),
+                name=f"bundle-{number}",
+                artifact=raw,
+            )
+            arguments = (path, digest, "source.jsonl.gz")
+            with self.subTest(wrong=wrong):
+                if not wrong:
+                    self.assertEqual(
+                        expanded, controller._catalog_artifact(*arguments)
+                    )
+                    continue
+                with self.assertRaisesRegex(
+                    controller.ProfileError, "document_catalog_changed"
+                ):
+                    controller._catalog_artifact(*arguments)
+
+    def test_profile_baseline_must_hold_the_same_source_and_manifest(self):
+        def bundle(name, **fields):
+            manifest = {
+                "bundle_id": name,
+                "builder": {"source_sha256": name},
+                "artifacts": {
+                    "source.jsonl.gz": {"sha256": name, "bytes": 1},
+                    RESOURCE_CONTEXT_NAME: {"sha256": "0"},
+                },
+                **fields,
+            }
+            return self.bundle(private_io.canonical(manifest), name=name)
+
+        captured, digest = bundle("captured")
+        catalog = SimpleNamespace(
+            source_records_sha256="records",
+            manifest_sha256=digest,
+            documents=(),
+        )
+        other = SimpleNamespace(
+            **{**vars(catalog), "source_records_sha256": ""}
+        )
+        evidence = sync._unchanged_profile_evidence
+        self.assertEqual(
+            0, evidence((captured, catalog), catalog)["baseline_count"]
+        )
+        with self.assertRaisesRegex(enrichment.EnrichmentError, "mismatch"):
+            evidence((captured, catalog), other)
+        record = {"catalog_manifest_sha256": digest}
+
+        def baseline(name, **fields):
+            path, sealed = bundle(name, **fields)
+            built = {"bundle_path": path, "manifest_sha256": sealed}
+            with (
+                patch.object(sets, "read", return_value=(record, "")),
+                patch.object(sync.CatalogBundle, "load", return_value=catalog),
+                sync._profile_baseline(built, catalog, captured, "") as used,
+            ):
+                return used[0]
+
+        self.assertEqual(captured, baseline("same"))
+        with self.assertRaisesRegex(enrichment.EnrichmentError, "mismatch"):
+            baseline("different", dataset_count=1)
 
     def test_storage_error_name_and_record_limit(self):
         self.assertEqual("SyncError", storage.SyncError.__name__)
