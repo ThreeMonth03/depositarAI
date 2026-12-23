@@ -34,7 +34,7 @@ class ReconciliationTests(unittest.TestCase):
         self.lookups = []
         self.request_times = []
         pages = deque(
-            (cursor, keyset_page(scan, cursor, 100))
+            (cursor, keyset_page(scan, cursor, source.PAGE_ROWS))
             for scan in scans
             for cursor in (None, scan[-1]["id"])
         )
@@ -43,7 +43,7 @@ class ReconciliationTests(unittest.TestCase):
             started = self.now
             self.request_times.append(started)
             self.now += 0.0625
-            expected_deadline = started + 30
+            expected_deadline = started + 60
             if outer_deadline is not None:
                 expected_deadline = min(expected_deadline, outer_deadline)
             self.assertEqual(expected_deadline, deadline)
@@ -113,7 +113,9 @@ class ReconciliationTests(unittest.TestCase):
             snapshot.load_source(report["snapshot_path"]),
         )
         self.assertEqual([self.first_id], self.lookups)
-        self.assertEqual([0, 0.5625, 1.125, 1.6875, 2.25], self.request_times)
+        self.assertEqual(
+            [0, 10.0625, 20.125, 30.1875, 40.25], self.request_times
+        )
         self.assertEqual(
             report["run_id"], json.loads(self.latest.read_bytes())["run_id"]
         )
@@ -143,7 +145,7 @@ class ReconciliationTests(unittest.TestCase):
         )
         self.assertEqual(2, report["source_count_checks"][1]["reconciled_ids"])
         self.assertEqual([self.first_id, self.last_id], self.lookups)
-        self.assertEqual(2.8125, self.request_times[-1])
+        self.assertEqual(50.3125, self.request_times[-1])
         self.assertEqual(
             [self.first, self.common, self.last],
             snapshot.load_source(report["snapshot_path"]),
@@ -217,7 +219,7 @@ class ReconciliationTests(unittest.TestCase):
             [[self.first, self.common], [self.common]],
             {},
             "source_count_changed",
-            outer_deadline=2.25,
+            outer_deadline=40.25,
         )
         self.assertFalse(self.lookups)
 

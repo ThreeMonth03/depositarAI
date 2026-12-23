@@ -34,10 +34,12 @@
 
 `sync` 接受 `--snapshot "$catalog_snapshot"`，
 亦可使用 JSONL；離線快照不發下載請求，也不使用 TTL cache。沒有 `--snapshot` 時，
-從固定公開來源匿名下載，依 CKAN ID 遞增且排除上一頁最後一筆，直到取得
-`count=0` 的空頁。空頁回報仍有剩餘資料時，該次下載以 `source_page_missing` 失敗。
+從固定公開來源匿名下載，每頁最多 500 筆，依 CKAN ID 遞增且排除上一頁最後一筆，
+直到取得 `count=0` 的空頁。空頁回報仍有剩餘資料時，該次下載以
+`source_page_missing` 失敗。
 兩次獨立掃描都找到的資料須完全一致。最多 10 筆只出現在一輪的資料可逐筆查證，
-每秒最多兩個請求。每日自動更新見[每日更新 catalog](#每日更新-catalog)。
+兩個請求之間至少隔 10 秒，依來源網站 `robots.txt` 的要求。每日自動更新見
+[每日更新 catalog](#每日更新-catalog)。
 
 明確選取的 CSV 欄名／PDF 有界節錄，可用 `--profile-set` 或重複的 `--profile-file`
 封入同一份候選 catalog。

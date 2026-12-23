@@ -515,7 +515,7 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         hour, limit = (
             ("19:30:00", "1h 16min")
             if "refresh" in name
-            else ("*:05:00", "3min")
+            else ("*:05:00", "21min")
         )
         command = " ".join(self.argv[name.replace(".timer", ".service")])
         return {
@@ -554,7 +554,7 @@ class RefreshUnitReleaseTests(unittest.TestCase):
                 {"data": [[sys.executable, argv, False]]}
             ).encode()
         if tool == "systemd-analyze":
-            human = {"76min": "1h 16min", "3min": "3min"}[args[0]]
+            human = {"76min": "1h 16min", "21min": "21min"}[args[0]]
             return f"Original: {args[0]}\n   Human: {human}\n".encode()
         self.assertIn("--user", scope)
         if action == "show-environment" and not self.reachable:

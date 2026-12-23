@@ -10,7 +10,7 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from depositarai import eligibility, private_io
 from depositarai.operations import withdrawals
@@ -55,6 +55,7 @@ class VisibilityTests(unittest.TestCase):
         self.enterContext(
             patch.object(watchdog, "catalog_datasets", return_value=CATALOG)
         )
+        self.sleep = self.enterContext(patch.object(withdrawals.time, "sleep"))
 
     def patch_configmap(self, *args, body):
         self.assertEqual(
@@ -221,6 +222,52 @@ class VisibilityTests(unittest.TestCase):
         self.assertEqual("incomplete", report["status"])
         self.assertEqual({IDS[1]: visibility.NOT_FOUND}, self.listed())
         self.assertNotIn(eligibility.CHECKED_AT, self.configmap["data"])
+
+    def test_every_confirmation_waits(self):
+        self.check(["third"], [visibility.PUBLIC, visibility.PUBLIC])
+        self.assertEqual([call(10)] * 2, self.sleep.call_args_list)
+
+    def test_answers_before_the_time_limit_count(self):
+        now = [0.0]
+
+        def slow_answers():
+            now[0] += visibility.REQUEST_SECONDS - 1
+            yield visibility.NOT_FOUND
+            self.fail("asked without time for an answer")
+
+        def wait(seconds):
+            now[0] += seconds
+
+        self.sleep.side_effect = wait
+        with (
+            patch.object(withdrawals, "CHECK_SECONDS", 60),
+            patch.object(
+                withdrawals.time, "monotonic", side_effect=lambda: now[0]
+            ),
+        ):
+            report = self.check(["third"], slow_answers())
+        self.assertEqual("incomplete", report["status"])
+        self.assertEqual({IDS[0]: visibility.NOT_FOUND}, self.listed())
+        self.assertEqual(39, now[0])
+
+    def test_entries_outside_the_catalog_stay_without_a_request(self):
+        gone = "00000000-0000-4000-8000-000000000009"
+        entry = {
+            "evidence": visibility.NOT_FOUND,
+            "observed_at": "2026-12-01T00:00:00Z",
+        }
+        self.configmap["data"][eligibility.FILE_NAME] = eligibility.encode(
+            1, {gone: entry}
+        ).decode()
+        watchdog.run({"root": "fixture"}, watchdog.WITHDRAW, IDS[0])
+        kept = {gone: visibility.NOT_FOUND, IDS[0]: "manual"}
+        self.assertEqual("checked", self.check(CATALOG.values(), [])["status"])
+        self.assertEqual(kept, self.listed())
+        # The next nightly catalog has the dataset again.
+        returned = {**CATALOG, gone: "fourth"}
+        with patch.object(watchdog, "catalog_datasets", return_value=returned):
+            self.check(returned.values(), [visibility.PUBLIC])
+        self.assertEqual({IDS[0]: "manual"}, self.listed())
 
     def test_invalid_manual_requests_change_nothing(self):
         config = {"root": "fixture"}

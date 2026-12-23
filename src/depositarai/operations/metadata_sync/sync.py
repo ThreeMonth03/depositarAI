@@ -1,17 +1,16 @@
 """Stage public dataset metadata in a private cache.
 
-The download reads pages of up to 100 datasets, one request at a time.
-It waits at least 0.5 seconds after a page request ends before starting
-the next, including across the two scans. Each request gets up to
-30 seconds, limited by the remaining download time.
+The download reads pages of up to 500 datasets, one request at a time.
+It waits at least 10 seconds after a request ends before starting the
+next, including across the two scans and before a retry. Each request
+gets up to 60 seconds, limited by the remaining download time.
 
-When retries are enabled, a retryable failure can restart both scans
-up to twice. A mismatch waits 120–150 seconds before the first retry or
-240–270 seconds before the second. Other retryable failures wait 0.5–1
-second or 1–2 seconds. The download and all waits have up to 1150
-seconds with retries enabled or 730 seconds without them. The overall
-budget adds 95 seconds for local work. A caller's deadline can shorten
-either budget.
+When retries are enabled, a retryable failure can restart both scans up
+to twice. A mismatch waits 120–150 seconds before the first retry or
+240–270 before the second. Other retryable failures wait 10.5–11 or 11–12
+seconds. The download and all waits have up to 1500 seconds with retries
+enabled or 1080 without them. The overall budget adds 95 seconds for local
+work. A caller's deadline can shorten either budget.
 
 Each online sync verifies two full scans, with direct checks for bounded
 membership differences. An explicit TTL can reuse verified metadata.
@@ -46,10 +45,10 @@ from depositarai.operations.shared import paths
 MAX_RUNS = 128
 CONSISTENCY_RETRY_DELAYS = ((120, 150), (240, 270))
 MAX_RETRIES = len(CONSISTENCY_RETRY_DELAYS)
-FULL_SCAN_PAIR_SECONDS = 192
-# Keep the existing download and local-build allowances, with room for
-# both waits when a scheduled scan pair disagrees.
-DOWNLOAD_BUDGET_SECONDS = 730
+# About 155 seconds of answers, as measured, plus 17 pauses of ten.
+FULL_SCAN_PAIR_SECONDS = 325
+# Room for three pairs, their short waits and some direct lookups.
+DOWNLOAD_BUDGET_SECONDS = 1080
 RETRY_DOWNLOAD_BUDGET_SECONDS = DOWNLOAD_BUDGET_SECONDS + sum(
     upper for _, upper in CONSISTENCY_RETRY_DELAYS
 )
@@ -648,6 +647,7 @@ class _Download:
         else:
             maximum = 2**retries
             delay = random.uniform(maximum / 2, maximum)
+            delay += source.REQUEST_INTERVAL_SECONDS
             reserve = 0
         if time.monotonic() + delay + reserve >= self.deadline:
             return False

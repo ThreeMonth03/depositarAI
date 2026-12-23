@@ -171,8 +171,8 @@ class CatalogSyncTests(unittest.TestCase):
 
         def fetch(after_id, rows, deadline):
             nonlocal now
-            self.assertEqual(1730.0, deadline)
-            now += 182.25  # Four pages consume 729 seconds across two scans.
+            self.assertEqual(2080.0, deadline)
+            now += 269.75  # Four pages consume 1079 seconds across two scans.
             return self.fetch(after_id, rows, deadline)
 
         def build(*args, **kwargs):
@@ -185,7 +185,7 @@ class CatalogSyncTests(unittest.TestCase):
             patch.object(builder, "build_bundle", side_effect=build),
         ):
             report = syncer.sync(self.cache, fetch=fetch)
-        self.assertEqual(824.0, report["elapsed_seconds"])
+        self.assertEqual(1174.0, report["elapsed_seconds"])
         self.assertEqual(4, len(self.calls))
         self.assertTrue(self.pointer().is_file())
 
@@ -456,10 +456,10 @@ class CatalogSyncTests(unittest.TestCase):
         def fetch(after_id, rows, deadline):
             nonlocal now, records
             self.assertFalse(self.pointer().exists())
-            self.assertEqual(2140.0, deadline)
+            self.assertEqual(2500.0, deadline)
             if after_id is None:
                 records = next(scans)
-            now += 48
+            now += 81.25
             return keyset_page(records, after_id, rows)
 
         def wait(seconds):
@@ -477,7 +477,7 @@ class CatalogSyncTests(unittest.TestCase):
                 self.cache,
                 fetch=fetch,
                 retry_source=True,
-                outer_deadline=2140.0,
+                outer_deadline=2500.0,
             )
 
         self.assertEqual(
@@ -487,7 +487,7 @@ class CatalogSyncTests(unittest.TestCase):
         self.assertEqual(
             [(150,), (270,)], [call.args for call in sleep.call_args_list]
         )
-        self.assertEqual(996.0, report["elapsed_seconds"])
+        self.assertEqual(1395.0, report["elapsed_seconds"])
         self.assertEqual(
             ["source_count_changed", "source_content_changed"],
             [retry["error_code"] for retry in report["retry_reasons"]],
@@ -507,7 +507,7 @@ class CatalogSyncTests(unittest.TestCase):
             self.assertEqual(1500.0, deadline)
             if after_id is None:
                 records = next(scans)
-            now += 48
+            now += 81.25
             return keyset_page(records, after_id, rows)
 
         with (
@@ -528,7 +528,7 @@ class CatalogSyncTests(unittest.TestCase):
         sleep.assert_not_called()
 
     def test_insert_or_delete_before_the_cursor_restarts_both_scans(self):
-        initial = [dataset(i) for i in range(2, 103)]
+        initial = [dataset(i) for i in range(2, 503)]
         for changed in ([dataset(), *initial], initial[1:]):
             with self.subTest(dataset_count=len(changed)):
                 calls = []
@@ -542,7 +542,7 @@ class CatalogSyncTests(unittest.TestCase):
                     report = syncer.sync(
                         self.cache, fetch=fetch, retry_source=True
                     )
-                self.assertEqual(initial[99]["id"], calls[1])
+                self.assertEqual(initial[499]["id"], calls[1])
                 self.assertEqual(4, calls.count(None))
                 self.assertEqual(1, report["retry_count"])
                 sleep.assert_called_once()
