@@ -59,16 +59,6 @@ def copy_pictures(folder: Path) -> None:
     print(f"Pictures: {len(pictures)} in {folder}")
 
 
-def local_image(image_tag: str) -> str:
-    """Ask the registry only for an image that this machine lacks."""
-    pulled = f"{ci_image_dev.CI_REGISTRY}:{image_tag.split(':', 1)[1]}"
-    return (
-        ci_image.image_id(pulled)
-        or ci_image.image_id(image_tag)
-        or ci_image_dev.dev_image(image_tag)[0]
-    )
-
-
 def run(
     profile: str, command: list[str], environment: Path, image: str
 ) -> int:
@@ -104,7 +94,7 @@ def main() -> int:
     ci_image_dev.stop_on_signals()
     try:
         profile, command = selected_command(target)
-        image = local_image(ci_image.tag(ci_image.ROOT))
+        image = ci_image_dev.dev_image(ci_image.tag(ci_image.ROOT))
         with ci_image.provisioned_environment(
             ci_image.ROOT, ci_image.cache_dir(), image
         ) as environment:

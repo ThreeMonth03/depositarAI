@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -16,6 +17,7 @@ from unittest.mock import Mock
 import pytest
 import yaml
 
+from depositarai.operations import image_registry
 from depositarai.operations.shared.paths import repository_root
 from scripts.ci.runner import (
     ci_image,
@@ -411,10 +413,7 @@ def test_dev_receipt_preserves_lane_result_when_cleanup_fails(
     monkeypatch.setattr(
         ci_image_dev, "TemporaryDirectory", lambda **_options: temporary
     )
-    digest = "sha256:" + "b" * 64
-    monkeypatch.setattr(
-        ci_image_dev, "dev_image", lambda *_: ("image", digest)
-    )
+    monkeypatch.setattr(ci_image_dev, "dev_image", lambda *_: "image")
     monkeypatch.setattr(ci_image_dev, "cache_dir", lambda: output)
     monkeypatch.setattr(
         ci_image_dev,
@@ -443,8 +442,7 @@ def test_dev_receipt_preserves_lane_result_when_cleanup_fails(
     assert report.get("selected_lanes", []) == requested.split()
     assert report["result"] == result
     assert report["lanes"] == lanes
-    assert report["image_digest"] == digest
-    assert report["image_digest_source"] == "registry"
+    assert report["image_digest"] == "image"
     assert "error" not in report
     assert temporary.name in report["cleanup_error"]
     assert "fixture cleanup failure" in report["cleanup_error"]
@@ -689,77 +687,114 @@ def test_local_gate_receipt_waits_for_measured_lanes(
     assert lane["log"] == f"{coverage}.log"
 
 
-def test_ci_dev_uses_the_published_image_by_digest(monkeypatch):
-    recipe_key = "a" * 64
-    digest = "sha256:" + "b" * 64
-    identity = "sha256:" + "c" * 64
-    registry = ci_image_dev.CI_REGISTRY
-    pull = Mock(
-        return_value=subprocess.CompletedProcess(
-            [], 0, f"Digest: {digest}\n", ""
-        )
-    )
-    inspect = Mock(return_value=identity)
-    monkeypatch.setattr(ci_image_dev.subprocess, "run", pull)
-    monkeypatch.setattr(ci_image_dev, "require_image", inspect)
+RECIPE = "a" * 64
+LOCAL_TAG = f"depositarai-ci:{RECIPE}"
+SIGNED = "sha256:" + "b" * 64
+GH_VERSION = re.search(
+    r"(?m)^gh_version=(.+)$", (ROOT / ci_image.TOOLS).read_text()
+)[1]
 
-    assert ci_image_dev.dev_image(f"depositarai-ci:{recipe_key}") == (
-        identity,
-        digest,
-    )
-    pull.assert_called_once_with(
-        [
-            "docker",
-            "pull",
-            "--platform",
-            "linux/amd64",
-            f"{registry}:{recipe_key}",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=ci_image_dev.PULL_TIMEOUT,
-    )
-    inspect.assert_called_once_with(f"{registry}@{digest}")
+
+@pytest.fixture
+def machine(monkeypatch, tmp_path):
+    """Stand in for Docker, the installer and the lookup of a signature."""
+    images, commands = {}, []
+
+    def run(command, *, check, **_options):
+        assert check
+        commands.append(command)
+        if command[:2] == ["docker", "tag"]:
+            images[command[-1]] = "pulled image"
+        elif command[0] == "bash":
+            assert command[1:3] == [
+                str(ROOT / "scripts/ci/install/install-tool.sh"),
+                "gh",
+            ]
+            Path(command[-1], "gh").touch()
+
+    def published(*image):
+        assert image == ("ci", RECIPE)
+        program = tmp_path / f"cache/gh-{GH_VERSION}/gh"
+        assert os.environ["PATH"].startswith(f"{program.parent}:")
+        assert program.exists()
+        return SIGNED
+
+    stand_in = Mock(published=Mock(side_effect=published))
+    stand_in.RegistryError = image_registry.RegistryError
+    monkeypatch.setattr(ci_image_dev, "image_registry", stand_in)
+    monkeypatch.setattr(ci_image_dev.subprocess, "run", run)
+    monkeypatch.setattr(ci_image_dev, "image_id", images.get)
+    monkeypatch.setattr(ci_image, "image_id", images.get)
+    monkeypatch.setattr(ci_image_dev, "build", lambda tag: f"built {tag}")
+    monkeypatch.setenv("CI_IMAGE_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("PATH", os.environ["PATH"])
+    return images, commands, stand_in.published
+
+
+def test_an_image_on_this_machine_needs_no_check(machine):
+    images, commands, published = machine
+    images[LOCAL_TAG] = "local image"
+    assert ci_image_dev.dev_image(LOCAL_TAG) == "local image"
+    published.assert_not_called()
+    assert commands == []
+
+
+def test_a_missing_image_is_pulled_by_its_signed_digest(machine, capsys):
+    images, commands, published = machine
+    # An image under the name of the registry has not been checked.
+    reference = f"{ci_image_dev.CI_REGISTRY}@{SIGNED}"
+    images[f"{ci_image_dev.CI_REGISTRY}:{RECIPE}"] = "unchecked image"
+    assert ci_image_dev.dev_image(LOCAL_TAG) == "pulled image"
+    install, *docker = commands
+    assert install[0] == "bash"
+    assert docker == [
+        ["docker", "pull", "--platform", "linux/amd64", reference],
+        ["docker", "tag", reference, LOCAL_TAG],
+    ]
+    assert "Building" not in capsys.readouterr().err
+    # The next image needs no second installation of gh.
+    images.clear()
+    ci_image_dev.dev_image(LOCAL_TAG)
+    assert commands[3:] == docker
 
 
 @pytest.mark.parametrize(
-    "error", ["MANIFEST UNKNOWN", "{reference}: not found"]
-)
-def test_ci_dev_falls_back_for_an_unpublished_recipe(monkeypatch, error):
-    recipe_key = "a" * 64
-    tag = f"depositarai-ci:{recipe_key}"
-    error = error.format(reference=f"{ci_image_dev.CI_REGISTRY}:{recipe_key}")
-    pull = Mock(return_value=subprocess.CompletedProcess([], 1, "", error))
-    inspect = Mock(return_value="local image")
-    monkeypatch.setattr(ci_image_dev.subprocess, "run", pull)
-    monkeypatch.setattr(ci_image_dev, "require_image", inspect)
-
-    assert ci_image_dev.dev_image(tag) == ("local image", None)
-    inspect.assert_called_once_with(tag)
-
-
-@pytest.mark.parametrize(
-    ("status", "output", "error", "message"),
+    ("answer", "reason"),
     [
-        (1, "", "registry unavailable", "could not pull CI image"),
-        (0, "", "", "valid CI image registry digest"),
-        (0, "Digest: bad\n", "", "valid CI image registry digest"),
+        ([None], "main has signed none for this recipe"),
+        (image_registry.RegistryError(503, "busy"), "ghcr.io answered 503"),
+        (TimeoutError("timed out"), "timed out"),
+        (subprocess.CalledProcessError(1, ["gh"]), "exit status 1"),
+        (ValueError("other content"), "other content"),
     ],
+    ids=str,
 )
-def test_ci_dev_rejects_unknown_publication_state(
-    monkeypatch, status, output, error, message
+def test_an_image_without_a_checked_signature_is_built_here(
+    machine, capsys, answer, reason
 ):
-    pull = Mock(
-        return_value=subprocess.CompletedProcess([], status, output, error)
-    )
-    inspect = Mock()
-    monkeypatch.setattr(ci_image_dev.subprocess, "run", pull)
-    monkeypatch.setattr(ci_image_dev, "require_image", inspect)
+    _, commands, published = machine
+    published.side_effect = answer
+    assert ci_image_dev.dev_image(LOCAL_TAG) == f"built {LOCAL_TAG}"
+    [line] = capsys.readouterr().err.splitlines()
+    assert line.startswith("Building the CI image here: ")
+    assert reason in line
+    assert not any(command[0] == "docker" for command in commands)
 
-    with pytest.raises(ValueError, match=message):
-        ci_image_dev.dev_image("depositarai-ci:" + "a" * 64)
-    inspect.assert_not_called()
+
+def test_a_failed_installation_of_gh_leaves_nothing(machine, monkeypatch):
+    _, _, published = machine
+    working = ci_image_dev.subprocess.run
+
+    def fail(command, **options):
+        working(command, **options)
+        raise subprocess.CalledProcessError(1, command)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ci_image_dev.subprocess, "run", fail)
+        assert ci_image_dev.dev_image(LOCAL_TAG) == f"built {LOCAL_TAG}"
+    assert not list(ci_image.cache_dir().glob("gh-*/*"))
+    published.assert_not_called()
+    assert ci_image_dev.dev_image(LOCAL_TAG) == "pulled image"
 
 
 @pytest.fixture

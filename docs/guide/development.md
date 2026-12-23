@@ -151,10 +151,14 @@ Besides the [basic setup](#set-up-your-machine), you need:
   another commit.
 - Python 3.11 or newer to use `LANES`. A full run also works with Python 3.9.
 
-`make ci-dev` pulls the published CI image for your checkout and pins it by
-digest. If you change a file that defines the image, such as
-`scripts/ci/install/tools.env`, that image is not published yet. Build it with
-`bash scripts/ci/runner/ci-image.sh build`.
+`make ci-dev`, `make test` and `make format` need the CI image for your checkout.
+If your machine doesn't have it, they pull the one that `main` signed. They build
+it instead, and print the reason, if `main` has signed none or if the signature
+can't be checked. This happens when you change a file that defines the image,
+such as `scripts/ci/install/tools.env`, and for some minutes after such a change
+reaches `main`. The build takes a few minutes, and once per version of the image
+is enough. The GitHub CLI that checks the signature installs itself in the CI
+cache.
 
 Set `CI_IMAGE_CACHE` to keep the cache in another directory on a local disk.
 Checks that do not need Docker run without network access.
