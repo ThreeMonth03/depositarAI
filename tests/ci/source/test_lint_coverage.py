@@ -75,8 +75,10 @@ class LintCoverageTests(unittest.TestCase):
 
     def test_shell(self):
         command = ("bash", "scripts/ci/source/shell-check.sh")
-        checked = passed_to("shellcheck", *command)
-        self.check(tracked(*SHELL) | started_by(rb"[a-z]*sh"), checked)
+        scripts = tracked(*SHELL) | started_by(rb"[a-z]*sh")
+        for tool in ("shfmt", "shellcheck"):
+            with self.subTest(tool=tool):
+                self.check(scripts, passed_to(tool, *command))
 
     def test_lua(self):
         command = ("bash", "scripts/ci/source/lua-check.sh")

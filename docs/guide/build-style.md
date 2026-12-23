@@ -303,8 +303,11 @@ needs the ending `.py`, `.sh` or `.bash`, because the linters skip other names.
 
 ### Shell checks
 
-The shared lint job runs ShellCheck on every tracked `.sh` and `.bash` file.
-Six optional checks are on as well:
+The shared lint job runs shfmt and ShellCheck on every tracked `.sh` and
+`.bash` file. shfmt reads its options from `.editorconfig`. `make format`
+applies them. Quote the keys of an associative array, such as `["core-host"]=`.
+Without the quotes, shfmt takes the hyphen for a minus sign and changes the key.
+Six optional checks of ShellCheck are on as well:
 
 - `add-default-case` requires a `*)` branch in each `case`.
 - `avoid-nullary-conditions` requires an explicit test, such as `[[ -n "$value" ]]`.

@@ -1,0 +1,8 @@
+root = true
+
+# shfmt formats the shell scripts with these options.
+[*.{sh,bash}]
+indent_style = space
+indent_size = 2
+switch_case_indent = true
+space_redirects = true

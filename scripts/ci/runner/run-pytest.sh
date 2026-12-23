@@ -9,11 +9,11 @@
 set -euo pipefail
 
 declare -A folders=(
-  [core-host-api]=tests/api
-  [core-host-contracts]=tests/ci
-  [k3s-offline]=tests/deployment/k3s
-  [observability-offline]=tests/deployment/observability
-  [observability-producers]=tests/integration/observability
+  ["core-host-api"]=tests/api
+  ["core-host-contracts"]=tests/ci
+  ["k3s-offline"]=tests/deployment/k3s
+  ["observability-offline"]=tests/deployment/observability
+  ["observability-producers"]=tests/integration/observability
 )
 job=${1:?usage: run-pytest.sh JOB}
 

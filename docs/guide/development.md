@@ -264,8 +264,8 @@ those checks, so review changes to workflows and CI scripts closely.
 
 `make ci-dev` does not change your files. The commands in this section do.
 
-`make format` rewrites Python files with the pinned Ruff. Review the diff
-before you commit.
+`make format` rewrites Python files with Ruff and shell scripts with shfmt, in
+the pinned versions. Review the diff before you commit.
 
 For website files, install the web packages with Node 24. Then fix the files
 you changed, for example:

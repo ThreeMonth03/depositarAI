@@ -52,7 +52,8 @@ make ci-dev LANES=lint
 ```
 
 The `lint` lane runs the Ruff lint and formatter checks, Vulture, and the
-complexity checks. It also lints shell, Dockerfiles, YAML, Lua and workflows.
+complexity checks. It also checks the format of shell scripts, and it lints
+shell, Dockerfiles, YAML, Lua and workflows.
 To apply the formatter, run `make format` and inspect the diff. See
 [Check your changes](docs/guide/development.md#check-your-changes) for the
 other lanes. Website and calendar checks must include `ruff.toml` even when
