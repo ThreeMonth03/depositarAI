@@ -19,6 +19,7 @@ from typing import (
 )
 
 from search.catalog.codec import EmbeddingIdentity, gzip_embedding_field
+from search.private_files import is_private_directory, unchanged
 
 from . import codec, policy
 
@@ -29,20 +30,6 @@ def _absolute_without_resolving(path: os.PathLike) -> str:
 
 def _inode_identity(value: os.stat_result) -> Tuple[int, int]:
     return value.st_dev, value.st_ino
-
-
-def _file_identity(value: os.stat_result) -> Tuple[int, ...]:
-    return (
-        value.st_dev,
-        value.st_ino,
-        value.st_mode,
-        value.st_uid,
-        value.st_gid,
-        value.st_nlink,
-        value.st_size,
-        value.st_mtime_ns,
-        value.st_ctime_ns,
-    )
 
 
 def _directory_flags() -> int:
@@ -232,11 +219,7 @@ def _make_staging_directory(root_fd: int) -> Tuple[str, int]:
                 name,
                 "new staging directory changed while it was opened",
             )
-            metadata = os.fstat(descriptor)
-            if (
-                metadata.st_uid != os.geteuid()
-                or stat.S_IMODE(metadata.st_mode) != 0o700
-            ):
+            if not is_private_directory(os.fstat(descriptor)):
                 os.close(descriptor)
                 raise policy.BundleError("new staging directory is unsafe")
             return name, descriptor
@@ -329,8 +312,7 @@ def _hash_file(
     total = 0
     try:
         info = os.fstat(descriptor)
-        named = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
-        if _file_identity(info) != _file_identity(named):
+        if not unchanged(info, descriptor, name, dir_fd=directory_fd):
             raise policy.BundleError(
                 "bundle artifact changed while it was opened"
             )
@@ -349,11 +331,7 @@ def _hash_file(
                     break
                 total += len(chunk)
                 digest.update(chunk)
-        after = os.fstat(descriptor)
-        by_name = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
-        if _file_identity(info) != _file_identity(after) or _file_identity(
-            info
-        ) != _file_identity(by_name):
+        if not unchanged(info, descriptor, name, dir_fd=directory_fd):
             raise policy.BundleError(
                 "bundle artifact changed while it was read"
             )
@@ -439,12 +417,7 @@ def _cleanup_directory_entry(
 
 
 def _check_portable_reservation(destination_fd: int) -> None:
-    metadata = os.fstat(destination_fd)
-    if (
-        not stat.S_ISDIR(metadata.st_mode)
-        or metadata.st_uid != os.geteuid()
-        or stat.S_IMODE(metadata.st_mode) != 0o700
-    ):
+    if not is_private_directory(os.fstat(destination_fd)):
         raise policy.BundleError(
             "portable bundle publication reservation is unsafe"
         )
@@ -570,7 +543,7 @@ def _verify_existing(
     info = os.fstat(directory_fd)
     if not stat.S_ISDIR(info.st_mode):
         raise policy.BundleError("bundle destination is not a safe directory")
-    if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o500:
+    if not is_private_directory(info, 0o500):
         raise policy.BundleError(
             "bundle destination ownership or permissions are unsafe"
         )

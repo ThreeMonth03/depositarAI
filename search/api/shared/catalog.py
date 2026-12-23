@@ -5,7 +5,6 @@ share a verified read-only copy. A different binding replaces the cached copy.
 Optional facet preload verifies the same artifacts without taking the lock.
 """
 
-import os
 import threading
 import unicodedata
 from functools import lru_cache
@@ -96,12 +95,10 @@ def _declared_languages(row):
 
 def _verified_rows(path, manifest_sha256, path_name):
     """Read metadata rows bound to the same verified manifest."""
-    uid = os.geteuid()
-    manifest = _read_manifest(path, uid, manifest_sha256)
+    manifest = _read_manifest(path, manifest_sha256)
     artifact = manifest["artifacts"][path_name]
     lines, _ = _secure_gzip_lines(
         path / path_name,
-        expected_uid=uid,
         expected_sha256=artifact["sha256"],
         expected_bytes=artifact["bytes"],
         expected_expanded_bytes=artifact["expanded_bytes"],

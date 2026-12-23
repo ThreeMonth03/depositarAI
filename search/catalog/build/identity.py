@@ -21,6 +21,7 @@ SOURCE_FILES = tuple(
             "search/catalog/policy.py",
             "search/catalog/codec.py",
             "search/catalog/errors.py",
+            "search/private_files.py",
             "search/serialization.py",
             "search/catalog/formats.py",
             "search/catalog/metadata.py",

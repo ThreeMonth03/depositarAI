@@ -9,33 +9,23 @@ Docker.
 
 from __future__ import annotations
 
+import fcntl
 import os
-from pathlib import Path
 import re
-import stat
 import uuid
+from contextlib import contextmanager
+from pathlib import Path
 
+from search.private_files import (
+    identity,
+    is_private_directory,
+    is_private_file,
+    unchanged,
+)
 from search.serialization import canonical_json as canonical
 from search.serialization import strict_json
 
-
 RECORD_TEMP = re.compile(r"\.record-[0-9a-f]{32}")
-
-
-def identity(info):
-    return tuple(
-        getattr(info, key)
-        for key in (
-            "st_dev",
-            "st_ino",
-            "st_uid",
-            "st_mode",
-            "st_nlink",
-            "st_size",
-            "st_mtime_ns",
-            "st_ctime_ns",
-        )
-    )
 
 
 def _name(name):
@@ -68,12 +58,7 @@ def _read_file(
     )
     try:
         before = os.fstat(fd)
-        if (
-            not stat.S_ISREG(before.st_mode)
-            or before.st_uid != os.geteuid()
-            or before.st_nlink != links
-            or stat.S_IMODE(before.st_mode) != mode
-        ):
+        if not is_private_file(before, (mode,), links):
             raise ValueError("private_io_file_unsafe")
         if not (0 if allow_empty else 1) <= before.st_size <= max_bytes:
             raise ValueError("private_io_file_size_invalid")
@@ -84,12 +69,10 @@ def _read_file(
                 break
             chunks.append(part)
             size += len(part)
-        after = os.fstat(fd)
-        named = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
-        if (
-            size != before.st_size
-            or identity(before) != identity(after)
-            or identity(after) != identity(named)
+        # Callers treat a record that is gone as missing, not as changed.
+        os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+        if size != before.st_size or not unchanged(
+            before, fd, name, dir_fd=parent_fd
         ):
             raise ValueError("private_io_file_changed")
         return b"".join(chunks)
@@ -251,18 +234,7 @@ def open_directory(path, *, mode=0o700, create=False):
     else:
         fd = open_directory_path(path)
     try:
-        actual, named = os.fstat(fd), path.lstat()
-        if (
-            not stat.S_ISDIR(actual.st_mode)
-            or actual.st_uid != os.geteuid()
-            or stat.S_IMODE(actual.st_mode) != mode
-        ):
-            raise ValueError("private_io_directory_unsafe")
-        if any(
-            getattr(actual, field) != getattr(named, field)
-            for field in ("st_dev", "st_ino", "st_uid", "st_mode")
-        ):
-            raise ValueError("private_io_directory_changed")
+        verify_directory(fd, path, mode=mode)
         result, fd = fd, None
         return result
     finally:
@@ -282,13 +254,9 @@ def open_child_directory(parent_fd, name, *, mode=0o700, create=False):
     try:
         actual = os.fstat(fd)
         named = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
-        if (
-            actual.st_uid != os.geteuid()
-            or stat.S_IMODE(actual.st_mode) != mode
-            or any(
-                getattr(actual, field) != getattr(named, field)
-                for field in ("st_dev", "st_ino", "st_uid", "st_mode")
-            )
+        if not is_private_directory(actual, mode) or any(
+            getattr(actual, field) != getattr(named, field)
+            for field in ("st_dev", "st_ino", "st_uid", "st_mode")
         ):
             raise ValueError("private_io_directory_unsafe")
         result, fd = fd, None
@@ -301,10 +269,72 @@ def open_child_directory(parent_fd, name, *, mode=0o700, create=False):
 def verify_directory(fd, path, *, mode=0o700):
     """Reject writes through an FD whose configured directory was replaced."""
     actual, named = os.fstat(fd), Path(path).lstat()
-    if actual.st_uid != os.geteuid() or stat.S_IMODE(actual.st_mode) != mode:
+    if not is_private_directory(actual, mode):
         raise ValueError("private_io_directory_unsafe")
     if any(
         getattr(actual, field) != getattr(named, field)
         for field in ("st_dev", "st_ino", "st_uid", "st_mode")
     ):
         raise ValueError("private_io_directory_changed")
+
+
+@contextmanager
+def lock_file(
+    parent_fd, name, *, busy, unsafe, changed, create=True, shared=False
+):
+    """Hold a private lock file, so that one process works in its folder.
+
+    Readers can share the lock, but they never create it. Raise `busy`,
+    `unsafe` or `changed` for the caller. The yielded function checks that no
+    other file took the name of the held one. A block that succeeds ends with
+    the same check.
+    """
+    access = os.O_RDONLY if shared else os.O_RDWR
+    if create and not shared:
+        access |= os.O_CREAT
+    fd = os.open(
+        name, access | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=parent_fd
+    )
+    errors = {"busy": busy, "unsafe": unsafe, "changed": changed}
+    with hold_lock(fd, parent_fd, name, shared=shared, **errors) as verify:
+        yield verify
+
+
+@contextmanager
+def hold_lock(fd, parent_fd, name, *, busy, unsafe, changed, shared=False):
+    """Lock a file that the caller opened, and close it afterwards."""
+    try:
+        before = os.fstat(fd)
+        if not is_private_file(before):
+            raise unsafe
+        try:
+            mode = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
+            fcntl.flock(fd, mode | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise busy from None
+
+        def verify():
+            try:
+                same = unchanged(before, fd, name, dir_fd=parent_fd)
+            except OSError:
+                same = False
+            if not same:
+                raise changed
+
+        verify()
+        yield verify
+        verify()
+    finally:
+        os.close(fd)
+
+
+@contextmanager
+def locked_directory(path):
+    """Hold a private directory itself, so that one process works in it."""
+    fd = open_directory(path)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        verify_directory(fd, path)
+        yield fd
+    finally:
+        os.close(fd)

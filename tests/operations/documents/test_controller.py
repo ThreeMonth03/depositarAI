@@ -47,6 +47,13 @@ class DocumentProfileTests(unittest.TestCase):
             "may_require_ocr": False,
         }
 
+    def test_a_busy_resource_of_the_work_means_a_busy_state(self):
+        with (
+            self.assertRaisesRegex(controller.ProfileError, "state_busy"),
+            controller._state(self.root / "state"),
+        ):
+            raise BlockingIOError
+
     def process(self, *, manifest="d" * 64, header_policy="first_record"):
         with controller._state(self.root / "state") as parent:
             extractions = controller._child(parent, "extractions")

@@ -51,6 +51,7 @@ DATA_FILES = (
     "search/catalog/build/snapshot.py",
     "search/catalog/build/storage.py",
     "search/__init__.py",
+    "search/private_files.py",
     "search/serialization.py",
     "search/operations/__init__.py",
     "search/operations/shared/__init__.py",

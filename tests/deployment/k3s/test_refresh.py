@@ -36,6 +36,7 @@ from search.operations.catalog import policy as catalog_policy
 from search.operations.deployment import k3s_preflight
 from search.operations.deployment import k3s_refresh as refresh
 from search.operations.metadata import storage, sync
+from search.operations.shared import private_io
 from search.operations.shared.paths import repository_root
 from search.serialization import canonical_json
 from search.transport.http import HTTPResponse, UrllibTransport
@@ -845,7 +846,7 @@ class RefreshTests(RefreshFixture):
 
     def test_busy_lock_uses_shared_cli_skip_receipt(self):
         self.set_window()
-        with refresh.exclusive(self.root):
+        with private_io.locked_directory(self.root):
             code, result = self.run_cli()
             scheduled = self.run_cli("--scheduled")
         self.assertEqual(0, code)
@@ -1362,7 +1363,7 @@ class RefreshTests(RefreshFixture):
             )
             with (
                 self.assertRaises(BlockingIOError),
-                refresh.exclusive(self.root),
+                private_io.locked_directory(self.root),
             ):
                 self.fail("refresh lock released before promotion")
             self.advance(seconds)

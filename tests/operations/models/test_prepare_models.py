@@ -583,6 +583,11 @@ class ModelStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             models.checked_file(self.blob, self.digest)
 
+    def test_a_file_that_disappears_during_the_check_is_missing(self):
+        output = Mock(write=lambda _: self.blob.unlink(missing_ok=True))
+        with self.assertRaises(FileNotFoundError):
+            models.checked_file(self.blob, self.digest, output=output)
+
     def test_corrupt_source_never_gets_a_verified_receipt(self):
         self.blob.write_bytes(b"corrupt")
         with self.assertRaises(ValueError):

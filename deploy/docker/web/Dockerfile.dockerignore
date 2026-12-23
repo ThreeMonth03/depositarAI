@@ -8,6 +8,7 @@
 # borrows only the modules it imports; list a new one here when it needs it.
 !search/__init__.py
 !search/serialization.py
+!search/private_files.py
 !search/secrets.py
 !search/transport/__init__.py
 !search/transport/http.py

@@ -10,6 +10,8 @@ import os
 import stat
 from pathlib import Path
 
+from search.private_files import is_private_directory
+
 
 class NamespaceError(ValueError):
     """A fixed policy diagnostic without paths or private contents."""
@@ -56,9 +58,7 @@ def check_directory(path, *, private=False):
                 raise
             os.close(parent)
             parent = child
-        if private and (
-            info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700
-        ):
+        if private and not is_private_directory(info):
             raise NamespaceError("namespace_private_directory_unsafe")
     finally:
         os.close(parent)

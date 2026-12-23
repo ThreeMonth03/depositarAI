@@ -10,8 +10,9 @@ from typing import (
     BinaryIO,
     Dict,
     List,
-    Tuple,
 )
+
+from search.private_files import identity
 
 from . import codec, policy, storage
 
@@ -79,16 +80,6 @@ def _read_records(stream: BinaryIO | gzip.GzipFile) -> list[dict[str, Any]]:
             raise policy.BundleError("source exceeds the row limit")
 
 
-def _source_stat_key(value: os.stat_result) -> Tuple[int, ...]:
-    return (
-        value.st_dev,
-        value.st_ino,
-        value.st_size,
-        value.st_mtime_ns,
-        value.st_ctime_ns,
-    )
-
-
 def load_source(path: str) -> List[Dict[str, Any]]:
     descriptor, initial = storage._safe_source_fd(path)
     raw = os.fdopen(descriptor, "rb", closefd=True)
@@ -102,8 +93,8 @@ def load_source(path: str) -> List[Dict[str, Any]]:
         records = _read_records(stream)
         if stream is not raw:
             stream.close()
-        final = os.fstat(raw.fileno())
-        if _source_stat_key(initial) != _source_stat_key(final):
+        # The path may lead elsewhere by now. The opened file is what counts.
+        if identity(initial) != identity(os.fstat(raw.fileno())):
             raise policy.BundleError("source changed while it was read")
     except (gzip.BadGzipFile, EOFError, OSError) as exc:
         raise policy.BundleError("source gzip stream is invalid") from exc

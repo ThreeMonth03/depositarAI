@@ -27,6 +27,7 @@ NEUTRAL_SOURCES = (
     "search/transport/__init__.py",
     "search/transport/http.py",
     "search/serialization.py",
+    "search/private_files.py",
     "search/secrets.py",
     "search/model_policy.py",
     "search/api/shared/admission.py",
@@ -35,6 +36,7 @@ NEUTRAL_MODULES = {
     "search.transport",
     "search.transport.http",
     "search.serialization",
+    "search.private_files",
     "search.secrets",
     "search.model_policy",
     "search.api.shared.admission",
@@ -143,6 +145,23 @@ def forbidden_dependencies(found, namespaces):
         for name in found
         if any(in_namespace(name, namespace) for namespace in namespaces)
     )
+
+
+def evaluated_unions(path):
+    """List the `X | Y` annotations that Python 3.9 fails to evaluate."""
+    tree = ast.parse(path.read_text(encoding="utf-8"), feature_version=(3, 9))
+    if "__future__.annotations" in dependencies(tree, ""):
+        return []
+    hints = (
+        getattr(node, field, None)
+        for node in ast.walk(tree)
+        for field in ("annotation", "returns")
+    )
+    return [
+        ast.unparse(hint)
+        for hint in hints
+        if hint and any(isinstance(n, ast.BitOr) for n in ast.walk(hint))
+    ]
 
 
 def checkout_imports(source):
@@ -365,6 +384,16 @@ class ProductModuleBoundaryTests(unittest.TestCase):
                     if not neutral_dependency(name)
                 )
                 self.assertEqual([], unexpected, relative)
+
+    def test_host_commands_start_with_the_python_of_the_host(self):
+        for relative in (
+            *NEUTRAL_SOURCES,
+            # The runbook starts `edge-tls` with `python3`.
+            "search/operations/deployment/edge_tls_assets.py",
+            "search/operations/deployment/public_entry/policy.py",
+        ):
+            with self.subTest(source=relative):
+                self.assertEqual([], evaluated_unions(ROOT / relative))
 
     def test_neutral_imports_need_no_site_packages_or_application_modules(
         self,

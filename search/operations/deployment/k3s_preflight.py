@@ -4,7 +4,6 @@ import argparse
 import json
 import os
 import re
-import stat
 import subprocess
 import time
 from dataclasses import dataclass
@@ -19,6 +18,7 @@ from search.operations.deployment.k3s_affinity import check_affinity
 from search.operations.shared import persistent_usage, private_io
 from search.operations.shared.gpu_identity import GPU_UUID
 from search.operations.shared.paths import paths_overlap
+from search.private_files import is_private_directory, is_private_file
 from search.serialization import strict_json
 
 HARD_LIMIT = persistent_usage.MODEL_CACHE_BYTES
@@ -315,8 +315,7 @@ def evaluate_cpu_storage(evidence, *, now):
 
 def _private_fd(path, flags):
     with persistent_usage._usage_directory(path.parent) as parent:
-        info = os.fstat(parent)
-        if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        if not is_private_directory(os.fstat(parent)):
             raise ValueError("private directory required")
         return os.open(
             path.name,
@@ -328,12 +327,7 @@ def _private_fd(path, flags):
 
 def read_evidence(path):
     with os.fdopen(_private_fd(path, os.O_RDONLY), "rb") as source:
-        info = os.fstat(source.fileno())
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_uid != os.geteuid()
-            or stat.S_IMODE(info.st_mode) != 0o600
-        ):
+        if not is_private_file(os.fstat(source.fileno())):
             raise ValueError("private evidence required")
         data = source.read(MAX_INPUT + 1)
         if len(data) > MAX_INPUT:

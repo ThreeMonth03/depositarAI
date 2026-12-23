@@ -28,6 +28,7 @@ ROLE_MODULES = {
         "search.api.retrieval.worker",
         "search.api.retrieval.pipeline",
         "search.operations.shared.runtime_probe",
+        "search.secrets",
     ),
     "web": (
         "search.web.app",
@@ -36,6 +37,7 @@ ROLE_MODULES = {
         "search.web.upstream",
         "search.trace.worker",
         "search.operations.shared.private_io",
+        "search.secrets",
     ),
     "reranker": ("search.reranker.server",),
 }
