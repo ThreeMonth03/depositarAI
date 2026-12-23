@@ -1261,6 +1261,46 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicItems": false
 	};
 	exports.isPublicProblem = validate29;
+	var schema43 = {
+		"additionalProperties": false,
+		"properties": { "code": {
+			"enum": [
+				"attempt_capacity",
+				"attempt_failed",
+				"authentication_required",
+				"body_limit",
+				"busy",
+				"capture_unavailable",
+				"host_denied",
+				"invalid_condition_edit",
+				"invalid_condition_id",
+				"invalid_request",
+				"invalid_search_anyway",
+				"invalid_timezone",
+				"json_required",
+				"length_required",
+				"method_not_allowed",
+				"not_found",
+				"origin_denied",
+				"overview_unavailable",
+				"public_entry_contract_changed",
+				"session_busy",
+				"session_capacity",
+				"session_changed",
+				"session_expired",
+				"session_required",
+				"session_store_unavailable",
+				"turn_limit",
+				"unavailable",
+				"upstream_unavailable"
+			],
+			"title": "Code",
+			"type": "string"
+		} },
+		"required": ["code"],
+		"title": "PublicErrorCode",
+		"type": "object"
+	};
 	var schema44 = {
 		"additionalProperties": false,
 		"properties": {
@@ -1392,13 +1432,24 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 										}
 										if (_errs5 === errors) {
 											if (data0.code !== void 0) {
-												if (typeof data0.code !== "string") {
+												let data1 = data0.code;
+												if (typeof data1 !== "string") {
 													validate30.errors = [{
 														instancePath: instancePath + "/error/code",
 														schemaPath: "#/$defs/PublicErrorCode/properties/code/type",
 														keyword: "type",
 														params: { type: "string" },
 														message: "must be string"
+													}];
+													return false;
+												}
+												if (!(data1 === "attempt_capacity" || data1 === "attempt_failed" || data1 === "authentication_required" || data1 === "body_limit" || data1 === "busy" || data1 === "capture_unavailable" || data1 === "host_denied" || data1 === "invalid_condition_edit" || data1 === "invalid_condition_id" || data1 === "invalid_request" || data1 === "invalid_search_anyway" || data1 === "invalid_timezone" || data1 === "json_required" || data1 === "length_required" || data1 === "method_not_allowed" || data1 === "not_found" || data1 === "origin_denied" || data1 === "overview_unavailable" || data1 === "public_entry_contract_changed" || data1 === "session_busy" || data1 === "session_capacity" || data1 === "session_changed" || data1 === "session_expired" || data1 === "session_required" || data1 === "session_store_unavailable" || data1 === "turn_limit" || data1 === "unavailable" || data1 === "upstream_unavailable")) {
+													validate30.errors = [{
+														instancePath: instancePath + "/error/code",
+														schemaPath: "#/$defs/PublicErrorCode/properties/code/enum",
+														keyword: "enum",
+														params: { allowedValues: schema43.properties.code.enum },
+														message: "must be equal to one of the allowed values"
 													}];
 													return false;
 												}

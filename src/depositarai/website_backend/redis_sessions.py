@@ -29,6 +29,7 @@ from depositarai.website_backend.previous_results import (
     encode_previous_results,
     restore_previous_results,
 )
+from depositarai.website_backend.public_models import ErrorCode
 from depositarai.website_backend.session_limits import (
     MAX_SESSION_STATE_BYTES,
     MAX_SNAPSHOT_BYTES,
@@ -524,7 +525,9 @@ class RedisSessions(Sessions):
             max_connections=32,
         )
 
-    async def _call(self, *command, rejected_code="session_store_unavailable"):
+    async def _call(
+        self, *command, rejected_code: ErrorCode = "session_store_unavailable"
+    ):
         try:
             return await self.redis.execute_command(*command)
         except RedisError as error:
@@ -535,16 +538,9 @@ class RedisSessions(Sessions):
             )
             raise SessionError(503, code) from None
 
-    async def _script(
-        self, script, keys, *args, rejected_code="session_store_unavailable"
-    ):
+    async def _script(self, script, keys, *args, **options):
         return await self._call(
-            "EVAL",
-            script,
-            len(keys),
-            *keys,
-            *args,
-            rejected_code=rejected_code,
+            "EVAL", script, len(keys), *keys, *args, **options
         )
 
     @staticmethod

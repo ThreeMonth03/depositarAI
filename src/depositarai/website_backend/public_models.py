@@ -40,6 +40,38 @@ PublicWarning = Literal[
     "vector_recall_unavailable",
 ]
 
+# The entry in front of the website adds codes of its own.
+ErrorCode = Literal[
+    "attempt_capacity",
+    "attempt_failed",
+    "authentication_required",
+    "body_limit",
+    "busy",
+    "capture_unavailable",
+    "host_denied",
+    "invalid_condition_edit",
+    "invalid_condition_id",
+    "invalid_request",
+    "invalid_search_anyway",
+    "invalid_timezone",
+    "json_required",
+    "length_required",
+    "method_not_allowed",
+    "not_found",
+    "origin_denied",
+    "overview_unavailable",
+    "public_entry_contract_changed",
+    "session_busy",
+    "session_capacity",
+    "session_changed",
+    "session_expired",
+    "session_required",
+    "session_store_unavailable",
+    "turn_limit",
+    "unavailable",
+    "upstream_unavailable",
+]
+
 
 class ValueGroup(PublicModel):
     mode: Literal["any", "all"]
@@ -403,7 +435,7 @@ class PublicCommittedTurn(PublicModel):
 
 
 class PublicErrorCode(PublicModel):
-    code: str
+    code: ErrorCode
 
 
 class PublicProblem(PublicModel):

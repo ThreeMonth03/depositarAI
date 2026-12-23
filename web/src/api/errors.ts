@@ -1,5 +1,6 @@
 import type {
   PublicAccess as Access,
+  PublicErrorCode,
   PublicTraceStatus as TraceStatus,
 } from "../generated/public-types";
 import { isPublicProblem } from "../generated/public-validators.mjs";
@@ -11,13 +12,32 @@ export function record(value: unknown): value is Record<string, unknown> {
 }
 
 export function optionalTrace(value: unknown): TraceStatus | undefined {
-  return isPublicProblem(value) ? value.trace : undefined;
+  if (!record(value)) return undefined;
+  // A code that this page doesn't know must not hide the trace beside it.
+  const known = { ...value, error: { code: "unavailable" } };
+  return isPublicProblem(known) ? known.trace : undefined;
 }
+
+// The servers in front of the website refuse requests with codes of their own.
+export type ErrorCode =
+  | PublicErrorCode["code"]
+  | "bad_gateway"
+  | "challenge_required"
+  | "forbidden"
+  | "gateway_timeout"
+  | "global_quota_exceeded"
+  | "guest_quota_exceeded"
+  | "misdirected_request"
+  | "pool_quota_exceeded"
+  | "public_entry_maintenance"
+  | "quota_exceeded"
+  | "rate_limited"
+  | "service_unavailable";
 
 export class ApiError extends Error {
   constructor(
     public status: number,
-    public code: string,
+    public code: ErrorCode,
     public retryAfterSeconds?: number,
     public trace?: TraceStatus,
     public hasErrorCode = true,
@@ -62,7 +82,7 @@ export type SearchErrorPolicy = {
 };
 
 function anonymousQuotaMessage(
-  code: string,
+  code: ErrorCode,
   windowSeconds: number | null,
 ): LocalizedText | undefined {
   switch (code) {

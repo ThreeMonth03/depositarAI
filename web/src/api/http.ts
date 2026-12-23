@@ -1,3 +1,4 @@
+import type { ErrorCode } from "./errors";
 import { ApiError, optionalTrace, record } from "./errors";
 
 // Longer than the proxies wait, so that their answer still arrives.
@@ -70,7 +71,7 @@ export async function fetchApi(
         : NaN;
     throw new ApiError(
       response.status,
-      hasErrorCode ? code : "unavailable",
+      hasErrorCode ? (code as ErrorCode) : "unavailable",
       retryAfter(response, error),
       optionalTrace(value),
       hasErrorCode,

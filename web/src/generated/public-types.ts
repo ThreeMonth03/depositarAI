@@ -32,7 +32,35 @@ export type Start = string;
 export type End = string;
 export type Kind1 = "scheduled" | "degraded";
 export type Text = string;
-export type Code = string;
+export type Code =
+  | "attempt_capacity"
+  | "attempt_failed"
+  | "authentication_required"
+  | "body_limit"
+  | "busy"
+  | "capture_unavailable"
+  | "host_denied"
+  | "invalid_condition_edit"
+  | "invalid_condition_id"
+  | "invalid_request"
+  | "invalid_search_anyway"
+  | "invalid_timezone"
+  | "json_required"
+  | "length_required"
+  | "method_not_allowed"
+  | "not_found"
+  | "origin_denied"
+  | "overview_unavailable"
+  | "public_entry_contract_changed"
+  | "session_busy"
+  | "session_capacity"
+  | "session_changed"
+  | "session_expired"
+  | "session_required"
+  | "session_store_unavailable"
+  | "turn_limit"
+  | "unavailable"
+  | "upstream_unavailable";
 export type NoticeVersion1 =
   "search-trace-v1" | "search-trace-v2" | "search-trace-v3";
 export type RetentionDays1 = number;

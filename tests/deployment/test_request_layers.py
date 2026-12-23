@@ -7,6 +7,7 @@ from functools import cache
 from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
+from typing import get_args
 from unittest.mock import patch
 
 from depositarai.api.conversation.context import TURN_DEADLINE_S
@@ -22,6 +23,7 @@ from depositarai.operations.deployment import (
 )
 from depositarai.operations.shared.paths import repository_root
 from depositarai.website_backend.app import OVERVIEW_WAIT_SECONDS
+from depositarai.website_backend.public_models import ErrorCode
 from depositarai.website_backend.redis_sessions import TURN_LEASE_SECONDS
 from depositarai.website_backend.upstream import (
     OVERVIEW_TIMEOUT,
@@ -157,3 +159,17 @@ class TimeoutTests(unittest.TestCase):
         ]
         for inner, outer in pairwise(sends):
             self.assertGreaterEqual(min(inner), max(outer))
+
+
+class ErrorCodeTests(unittest.TestCase):
+    def test_the_page_lists_each_code_of_the_servers_before_the_website(self):
+        quota = read(
+            "src/depositarai/operations/deployment/public_entry/"
+            "quota_response.lua"
+        )
+        codes = {
+            *re.findall(r'"code": ?"(\w+)"', "".join(servers().values())),
+            *re.findall(r'"(\w+_quota_exceeded)"', quota),
+        }
+        page = re.findall(r'\n  \| "(\w+)"', read("web/src/api/errors.ts"))
+        self.assertEqual(codes - set(get_args(ErrorCode)), set(page))
