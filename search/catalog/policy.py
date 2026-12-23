@@ -220,9 +220,6 @@ def catalog_label(value):
 MAX_DOCUMENTS = 10_000
 
 
-MAX_INVENTORY_PAGE = 100
-
-
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -253,12 +250,6 @@ def valid_bundle_builder(builder) -> bool:
         and SHA256_RE.fullmatch(builder["source_sha256"]) is not None
         and bundle_recipe_version(builder["source_sha256"]) != 0
     )
-
-
-NONCE_RE = re.compile(r"^[0-9a-f]{12}$")
-
-
-ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,1000}$")
 
 
 _BIDI_CONTROLS = frozenset(

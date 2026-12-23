@@ -13,7 +13,6 @@ from urllib.parse import unquote
 
 from scripts.ci.source_imports import (
     dependencies,
-    from_import_module,
     module_context,
     source_dependencies,
 )
@@ -201,40 +200,6 @@ def compose_import_chains(sources, forbidden):
                 paths[target] = chain
                 pending.append(target)
     return sorted(set(violations))
-
-
-def imported_attributes(tree, package):
-    """Resolve member access through explicit import aliases."""
-    bindings = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                bindings[alias.asname or alias.name.partition(".")[0]] = (
-                    alias.name
-                    if alias.asname
-                    else alias.name.partition(".")[0]
-                )
-        elif isinstance(node, ast.ImportFrom):
-            module = from_import_module(node, package)
-            for alias in node.names:
-                bindings[alias.asname or alias.name] = (
-                    module + "." + alias.name
-                )
-
-    def qualified(node):
-        if isinstance(node, ast.Name):
-            return bindings.get(node.id)
-        if isinstance(node, ast.Attribute):
-            parent = qualified(node.value)
-            if parent:
-                return parent + "." + node.attr
-        return None
-
-    return {
-        name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Attribute) and (name := qualified(node))
-    }
 
 
 def neutral_dependency(name):
@@ -488,27 +453,6 @@ class ProductModuleBoundaryTests(unittest.TestCase):
                     [],
                     forbidden_dependencies(source_dependencies(path), retired),
                 )
-
-    def test_condition_states_and_filters_come_from_the_query_time_module(
-        self,
-    ):
-        # predicates.py is catalog recipe source, so its own copies of these
-        # entry points may keep an older time rule.
-        stale = tuple(
-            "search.planning.predicates." + name
-            for name in ("classify", "classify_parts", "compile_filters")
-        )
-        paths = []
-        for directory in ("search", "scripts", "tests"):
-            paths += sorted((ROOT / directory).rglob("*.py"))
-        for path in paths:
-            relative = path.relative_to(ROOT)
-            _, package = module_context(relative)
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-            found = dependencies(tree, package)
-            found |= imported_attributes(tree, package)
-            with self.subTest(source=str(relative)):
-                self.assertEqual([], forbidden_dependencies(found, stale))
 
     def test_bff_and_readiness_do_not_import_execution_engines(self):
         paths = sorted((ROOT / "search/web").rglob("*.py"))

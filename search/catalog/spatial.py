@@ -191,16 +191,6 @@ def _self_intersects(ring, work):
     return False
 
 
-def ring_contains(ring, point, *, boundary=True):
-    return _edges_contain(
-        pairwise(ring),
-        point,
-        boundary,
-        _Work(uncapped=True),
-        VALIDITY_WORK_WEIGHT,
-    )
-
-
 def _edges_contain(edges, point, boundary, work, weight):
     x, y = point
     inside = False

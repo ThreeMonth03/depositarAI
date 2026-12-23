@@ -436,26 +436,25 @@ def _query_years(low, high):
     return date.fromordinal(low).year, date.fromordinal(high).year
 
 
-def _time_filters(low, high, *, partial_endpoints=False):
+def _time_filters(low, high):
     c, logic = _comparison, _logic
-    match = logic(
+    overlap = logic(
         "AND",
         c("time_status", "==", "complete"),
         c("start_hi", "<=", high),
         c("end_lo", ">=", low),
     )
-    if partial_endpoints:
-        endpoints = (
-            logic(
-                "AND",
-                c("time_status", "in", ["complete", "partial"]),
-                c(side + "_known", "==", True),
-                c(side + "_lo", ">=", low),
-                c(side + "_hi", "<=", high),
-            )
-            for side in ("start", "end")
+    endpoints = (
+        logic(
+            "AND",
+            c("time_status", "in", ["complete", "partial"]),
+            c(side + "_known", "==", True),
+            c(side + "_lo", ">=", low),
+            c(side + "_hi", "<=", high),
         )
-        match = logic("OR", match, *endpoints)
+        for side in ("start", "end")
+    )
+    match = logic("OR", overlap, *endpoints)
     outside = logic(
         "AND",
         c("time_status", "in", ["complete", "partial"]),
@@ -579,17 +578,10 @@ def _catalog_state(meta, field, include, exclude):
     return "outside" if failed else "match"
 
 
-def compile_filters(conditions):
-    """Produce disjoint match/outside filters; unknown is their complement."""
-    return _compile_filters(validate_conditions(conditions), _format_terms)
-
-
-def _compile_filters(query, format_terms, *, partial_endpoints=False):
+def _compile_filters(query, format_terms):
     parts = []
     if "time" in query:
-        parts.append(
-            _time_filters(*query["time"], partial_endpoints=partial_endpoints)
-        )
+        parts.append(_time_filters(*query["time"]))
     if "bbox" in query:
         parts.append(_bbox_filters(query["bbox"]))
     if "formats" in query:
@@ -622,7 +614,7 @@ def combine(states):
     return "unknown" if "unknown" in states else "match"
 
 
-def _time_state(meta, low, high, *, partial_endpoints=False):
+def _time_state(meta, low, high):
     if meta["time_status"] not in ("complete", "partial"):
         return "unknown"
     if (meta["start_known"] and meta["start_lo"] > high) or (
@@ -643,7 +635,7 @@ def _time_state(meta, low, high, *, partial_endpoints=False):
         return "match"
     # An endpoint entirely within the query proves overlap even when the
     # other endpoint is unknown.
-    if partial_endpoints and any(
+    if any(
         meta[side + "_known"]
         and low <= meta[side + "_lo"]
         and meta[side + "_hi"] <= high
@@ -690,21 +682,10 @@ def _group_state(state_of, mode, include, exclude):
     return combine(states)
 
 
-def classify_parts(meta, conditions):
-    """Per-condition states: imperative, independent of the filter AST."""
-    return _classify_parts(
-        meta,
-        validate_conditions(conditions),
-        lambda name: format_state(meta, name),
-    )
-
-
-def _classify_parts(meta, query, format_of, *, partial_endpoints=False):
+def _classify_parts(meta, query, format_of):
     parts = {}
     if "time" in query:
-        parts["time"] = _time_state(
-            meta, *query["time"], partial_endpoints=partial_endpoints
-        )
+        parts["time"] = _time_state(meta, *query["time"])
     if "bbox" in query:
         parts["bbox"] = _bbox_state(meta, query["bbox"])
     if "formats" in query:
@@ -719,8 +700,3 @@ def _classify_parts(meta, query, format_of, *, partial_endpoints=False):
         if field in query
     )
     return parts
-
-
-def classify(meta, conditions):
-    """Reference dataset state for all conditions combined."""
-    return combine(classify_parts(meta, conditions).values())

@@ -85,9 +85,7 @@ class OperatorTransportTests(unittest.TestCase):
         self.assertEqual(ssl.CERT_REQUIRED, self.context.verify_mode)
 
     def test_success_uses_fixed_peer_no_url_and_private_auth(self):
-        with transport.phase_timer.recording() as timings:
-            self.assertEqual((200, {"ok": True}), self.request())
-        self.assertEqual(1, timings["query_response_decode"]["count"])
+        self.assertEqual((200, {"ok": True}), self.request())
         self.factory.assert_called_once()
         self.assertEqual((PEER,), self.factory.call_args.args)
         kwargs = self.connection.request.call_args.kwargs

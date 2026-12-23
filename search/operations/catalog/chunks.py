@@ -23,10 +23,6 @@ PROFILE = {
     "max_chunks_per_document": "1000",
 }
 MAX_CHUNKS = int(PROFILE["max_chunks_per_document"])
-JAVA_OPTIONS = tuple(
-    "-Dfess.system.content_chunker." + key + "=" + value
-    for key, value in PROFILE.items()
-)
 
 
 def embedding_identity(compose):
