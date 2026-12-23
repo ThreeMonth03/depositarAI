@@ -73,7 +73,7 @@ class PythonLintGateTests(unittest.TestCase):
         self.write("src/depositarai/operations/catalog/policy.py", "")
         self.write("src/depositarai/operations/catalog/transport.py", "")
         self.write("src/depositarai/operations/catalog/backend.py", "")
-        self.write("tests/catalog/test_backend.py", "")
+        self.write("tests/catalog/test_dictionary.py", "")
         self.write("src/depositarai/catalog/session.py", "")
         self.write("src/depositarai/catalog/build/builder.py", "")
         self.write("src/depositarai/catalog/metadata.py", "")
