@@ -184,12 +184,18 @@ def only_conditions(query: str, mentions: tuple[Mention, ...]) -> bool:
 
     Such a message changes the search in force and never names a subject.
     """
-    rest, start = "", 0
-    for mention in mentions:
+    return bool(mentions) and not own_words(query, mentions)
+
+
+def own_words(query: str, conditions: Sequence[Mention]) -> str:
+    """Return the message without these conditions and what connects them."""
+    parts, start = [], 0
+    for mention in conditions:
         if (at := query.find(mention.text, start)) >= 0:
-            rest += query[start:at] + " "
+            parts.append(query[start:at])
             start = at + len(mention.text)
-    return bool(mentions) and is_connecting(rest + query[start:])
+    parts.append(query[start:])
+    return " ".join(p.strip(" ,，.。") for p in parts if not is_connecting(p))
 
 
 def numbered(mentions: Sequence[Mention]) -> dict[str, Mention]:

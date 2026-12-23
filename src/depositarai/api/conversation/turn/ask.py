@@ -17,7 +17,7 @@ from depositarai.serialization import strict_json
 from ...shared.schemas import StrictModel
 from ..notices import area_label, period_label
 from ..wire_types import SearchState
-from .mentions import MAX_MENTIONS, Mention, numbered
+from .mentions import MAX_MENTIONS, Mention, numbered, own_words
 from .roles import (
     KINDS,
     OVERRULED_KINDS,
@@ -286,8 +286,11 @@ def read_reply(
     mentions: tuple[Mention, ...],
     shown: Titles,
     allowed: Sequence[str] = KINDS,
+    own_topic: bool = False,
 ) -> Reply:
     """Read a reply that keeps to the schema and to the user's own subject.
+
+    With own_topic, the message replaces a topic from anywhere else.
 
     :raises ValueError: for every other reply. None of it may be used.
     """
@@ -301,12 +304,25 @@ def read_reply(
         if raw["kind"] in SEARCH_KINDS and not _taken_from(
             _words(raw["topic"]), _words(*given), _words(*shown.values())
         ):
-            raise ValueError("the topic is not in the message")
+            if not own_topic or (mentions and not own_words(query, mentions)):
+                raise ValueError("the topic is not in the message")
+            raw["topic"] = _own_topic(raw, query, state.topic, mentions)
+            return Reply(**raw)
         if raw["kind"] in SEARCH_KINDS:
             raw["topic"] = _with_both_parts(raw["topic"], query, mentions)
         conditions = _words(*(mention.text for mention in mentions))
         raw["kind"] = _kind(raw, state.topic, query, conditions)
     return Reply(**raw)
+
+
+def _own_topic(raw, query, subject, mentions):
+    """Write the topic without the planner, and so without a shown title."""
+    slots, roles = numbered(mentions), raw["roles"]
+    aside = [slots[key] for key in slots if roles.get(key) != "topic"]
+    # 只要冬天的 names no subject, so a refinement keeps the one in force.
+    kept = subject if raw["kind"] == "refine" else ""
+    topic = f"{kept} {own_words(query, aside)}".strip()
+    return topic[:MAX_TOPIC_CHARS] or None
 
 
 def _with_both_parts(topic, query, mentions):

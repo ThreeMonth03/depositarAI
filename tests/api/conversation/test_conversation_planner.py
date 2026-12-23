@@ -10,7 +10,11 @@ from depositarai.api.conversation.turn.ask import (
     MAX_TOPIC_CHARS,
     planner_request,
 )
-from depositarai.api.conversation.wire_types import SearchState, TurnRequest
+from depositarai.api.conversation.wire_types import (
+    SearchState,
+    ShownRecord,
+    TurnRequest,
+)
 from depositarai.api.conversation.worker import plan as worker_plan
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.config import Settings
@@ -25,6 +29,8 @@ from tests.support.dataset_fixtures import (
     ConversationFixture,
 )
 from tests.support.dataset_fixtures import formats as format_state
+
+SHOWN_RECORDS = "depositarai.api.conversation.catalog_answers.shown_records"
 
 
 class ConversationHTTPTests(ConversationHTTPCase):
@@ -161,6 +167,54 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 self.assertNotIn(
                     "retrieve", [op for op, _, _ in self.backend.calls]
                 )
+
+    def test_a_topic_from_a_shown_title_does_not_end_the_turn(self):
+        """The planner repeats the title, so a retry would fail as well."""
+        title = "度冬族群同步普查"
+        shown = [ShownRecord(rank=1, dataset_id=IDS[0], title=title)]
+        state = SearchState(topic="水鳥", formats=format_state(["CSV"]))
+        for query, kind, topic, formats in (
+            (
+                "只要冬天飛來的，2018 年",
+                "refine",
+                "水鳥 只要冬天飛來",
+                ["CSV"],
+            ),
+            ("找冬天的蝴蝶，2018 年", "new_search", "找冬天的蝴蝶", None),
+        ):
+            with (
+                self.subTest(query=query),
+                patch(SHOWN_RECORDS, return_value=shown),
+            ):
+                self.backend.calls.clear()
+                self.backend.plan = {"kind": kind, "topic": title}
+                reply = self.send(query=query, state=state.model_dump())
+                self.assertEqual(200, reply.status_code)
+                value = reply.json()
+                self.assertEqual("ok", value["status"])
+                self.assertEqual(topic, value["state"]["topic"])
+                self.assertEqual("2018", value["state"]["time"]["start"])
+                held = value["state"]["formats"]
+                self.assertEqual(formats, held and held["include"])
+                (searched,) = [
+                    payload["query"]
+                    for op, payload, _ in self.backend.calls
+                    if op == "retrieve"
+                ]
+                self.assertEqual(topic, searched)
+                self.assertFalse({*title} & {*topic} - {*query})
+                # The page says which conditions the turn changed.
+                self.assertEqual(
+                    "2018", value["changes"]["added"]["time"]["start"]
+                )
+
+    def test_a_reply_outside_the_schema_still_ends_a_follow_up(self):
+        state = SearchState(topic="水鳥", formats=format_state(["CSV"]))
+        self.backend.plan = {"kind": "refine", "topic": "火山", "place": "x"}
+        with self.assertLogs("depositarai.api.conversation.engine"):
+            reply = self.send(query="只要冬天的", state=state.model_dump())
+        self.assertEqual(503, reply.status_code)
+        self.assertEqual(state.model_dump(), reply.json()["state"])
 
     def test_plain_search_without_room_after_a_failed_plan_is_unavailable(
         self,
