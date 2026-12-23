@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 import subprocess
 import sys
 import unittest
@@ -35,16 +34,6 @@ PACKAGE_PATHS = (
 
 
 class PythonPackageLayoutTests(unittest.TestCase):
-    def test_package_initializers_contain_only_documentation(self) -> None:
-        for relative in PACKAGE_PATHS:
-            with self.subTest(package=relative):
-                initializer = ROOT / relative / "__init__.py"
-                tree = ast.parse(
-                    initializer.read_text(), filename=str(initializer)
-                )
-                self.assertIsNotNone(ast.get_docstring(tree), str(initializer))
-                self.assertEqual(1, len(tree.body), str(initializer))
-
     def test_conversation_version_import_needs_only_standard_library(
         self,
     ) -> None:

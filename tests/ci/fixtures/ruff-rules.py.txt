@@ -1,9 +1,11 @@
 import os
 import subprocess
+from asyncio import TimeoutError
 from pathlib import Path
 from typing import Iterator, List, Optional
 
 names: List[str] = []
+id = TimeoutError()
 words = "one two three four".split()
 shell = os.system("true")
 folder = os.path.join("a", "b")
