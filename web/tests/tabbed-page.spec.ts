@@ -1,0 +1,254 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
+import { privateAccess } from "./access-fixture";
+
+// Classic scroll bars take up room, so they can move a page sideways.
+test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
+
+const pages = {
+  "/help": {
+    "zh-TW": ["提問與結果", "條件與格式", "使用限制"],
+    en: ["Questions and results", "Filters and formats", "Search limits"],
+    sections: [["usage"], ["conditions"], ["limits"]],
+  },
+  "/privacy": {
+    "zh-TW": [
+      "搜尋與回饋",
+      "協助改進搜尋",
+      "Cookie 與額度",
+      "連線與安全",
+      "統計",
+    ],
+    en: [
+      "Searches and feedback",
+      "Help improve search",
+      "Cookies and quotas",
+      "Connections and security",
+      "Statistics",
+    ],
+    sections: [
+      ["search-events", "sessions"],
+      ["test-records"],
+      ["cookies", "quotas"],
+      ["access-logs", "abuse-audit", "source-logs"],
+      ["metrics", "country-counts"],
+    ],
+  },
+};
+const paths = ["/help", "/privacy"] as const;
+const locales = ["zh-TW", "en"] as const;
+const devices = {
+  desktop: { viewport: { width: 1440, height: 900 } },
+  phone: { viewport: { width: 390, height: 844 }, isMobile: true },
+};
+
+const tabs = (page: Page) => page.locator(".page-tabs a");
+const currentTab = (page: Page) =>
+  page.locator('.page-tabs [aria-current="location"]');
+const shownSections = (page: Page) =>
+  page
+    .getByRole("main")
+    .getByRole("region")
+    .evaluateAll((sections) =>
+      sections.map((section) => section.getAttribute("aria-labelledby")),
+    );
+
+test.beforeEach(async ({ page }) => {
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: privateAccess }),
+  );
+});
+
+for (const [device, options] of Object.entries(devices)) {
+  test.describe(device, () => {
+    test.use(options);
+
+    for (const locale of locales) {
+      test(`title, tabs and card have the same place on both pages in ${locale}`, async ({
+        page,
+      }) => {
+        const layouts = [];
+        for (const path of paths) {
+          for (const [first] of pages[path].sections) {
+            await page.goto(`${path}?lang=${locale}#${first}`);
+            await expect(page.locator(`h2#${first}`)).toBeFocused();
+            await expect(page.locator(`h2#${first}`)).toBeInViewport();
+            const [main, title, nav, card] = await Promise.all(
+              ["main", "h1", ".page-tabs", ".page-card"].map(
+                async (part) =>
+                  (await page.locator(part).last().boundingBox())!,
+              ),
+            );
+            layouts.push({
+              left: [main.x, title.x, nav.x, card.x],
+              width: [main.width, nav.width, card.width],
+              titleTop: [title.y],
+              gaps: [
+                nav.y - title.y - title.height,
+                card.y - nav.y - nav.height,
+              ],
+            });
+            expect(
+              await page.evaluate(() => document.documentElement.scrollWidth),
+            ).toBe(
+              await page.evaluate(() => document.documentElement.clientWidth),
+            );
+          }
+        }
+        const [{ left, width }] = layouts;
+        const space = await page.evaluate(
+          () => document.documentElement.clientWidth,
+        );
+        expect(Math.abs(left[0] * 2 + width[0] - space)).toBeLessThanOrEqual(1);
+        if (device === "desktop") {
+          expect(width[0]).toBe(864);
+          expect(space).toBeLessThan(options.viewport.width);
+        }
+        for (const key of ["left", "width"] as const) {
+          const values = layouts.flatMap((layout) => layout[key]);
+          expect(
+            Math.max(...values) - Math.min(...values),
+            key,
+          ).toBeLessThanOrEqual(1);
+        }
+        for (const layout of layouts)
+          for (const key of ["titleTop", "gaps"] as const)
+            for (const [index, value] of layout[key].entries())
+              expect(
+                Math.abs(value - layouts[0][key][index]),
+                key,
+              ).toBeLessThanOrEqual(1);
+      });
+    }
+
+    for (const path of paths) {
+      const { sections, "zh-TW": labels } = pages[path];
+
+      test(`${path} opens each group by click, keyboard and address`, async ({
+        page,
+      }) => {
+        await page.goto(path);
+        await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+        await expect(tabs(page)).toHaveText(labels);
+        await expect(currentTab(page)).toHaveText(labels[0]);
+        expect(await shownSections(page)).toEqual(sections[0]);
+
+        for (const [index, [first]] of sections.entries()) {
+          await page.keyboard.press("Tab");
+          await expect(tabs(page).nth(index)).toBeFocused();
+          await expect(tabs(page).nth(index)).toHaveCSS(
+            "outline-style",
+            "solid",
+          );
+          await page.keyboard.press("Enter");
+          await expect(currentTab(page)).toHaveText(labels[index]);
+          await expect(tabs(page).nth(index)).toBeFocused();
+          await expect(page).toHaveURL(`${path}#${first}`);
+          expect(await shownSections(page)).toEqual(sections[index]);
+        }
+        for (const index of sections.keys()) {
+          await tabs(page).nth(index).click();
+          await expect(currentTab(page)).toHaveText(labels[index]);
+          expect(await shownSections(page)).toEqual(sections[index]);
+        }
+        for (const [index, group] of sections.entries())
+          for (const section of group) {
+            await page.goto("about:blank");
+            await page.goto(`${path}#${section}`);
+            const heading = page.locator(`h2#${section}`);
+            await expect(heading).toBeFocused();
+            await expect(heading).toHaveCSS("outline-style", "none");
+            await expect(heading).toBeInViewport();
+            await expect(currentTab(page)).toHaveText(labels[index]);
+          }
+      });
+
+      test(`${path} returns to the group before with Back`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({
+          width: options.viewport.width,
+          height: 500,
+        });
+        await page.goto(path);
+        await tabs(page).nth(1).click();
+        await tabs(page).nth(2).click();
+        await expect(page).toHaveURL(`${path}#${sections[2][0]}`);
+        await page.evaluate(() => {
+          window.scrollTo(0, document.documentElement.scrollHeight);
+        });
+        await page.goBack();
+        await expect(page).toHaveURL(`${path}#${sections[1][0]}`);
+        await expect(currentTab(page)).toHaveText(labels[1]);
+        await expect(currentTab(page)).toBeInViewport({ ratio: 1 });
+        expect(await shownSections(page)).toEqual(sections[1]);
+        await page.goBack();
+        await expect(page).toHaveURL(path);
+        await expect(currentTab(page)).toHaveText(labels[0]);
+        await page.goForward();
+        await expect(currentTab(page)).toHaveText(labels[1]);
+      });
+
+      test(`${path} does not add a step for the open tab`, async ({ page }) => {
+        await page.goto(path);
+        const steps = await page.evaluate(() => history.length);
+        await tabs(page).first().click();
+        await expect(page).toHaveURL(`${path}#${sections[0][0]}`);
+        expect(await page.evaluate(() => history.length)).toBe(steps);
+      });
+    }
+  });
+}
+
+test("a closed group opens when the browser's text search finds it", async ({
+  page,
+}) => {
+  await page.goto("/privacy");
+  await expect(currentTab(page)).toHaveText("搜尋與回饋");
+  const steps = await page.evaluate(() => history.length);
+  // Following a text link finds text in the same way as the search box.
+  await page.evaluate(() => {
+    location.hash = "#:~:text=監控平台保留事件註記";
+  });
+  await expect(currentTab(page)).toHaveText("統計");
+  await expect(page.getByText("監控平台保留事件註記")).toBeInViewport();
+  await expect(page).toHaveURL("/privacy#metrics");
+  expect(await shownSections(page)).toEqual(["metrics", "country-counts"]);
+  expect(await page.evaluate(() => history.length)).toBe(steps + 1);
+});
+
+for (const path of paths)
+  test(`${path} prints every group`, async ({ page }) => {
+    await page.goto(path);
+    await expect(currentTab(page)).toBeVisible();
+    await page.emulateMedia({ media: "print" });
+    expect(await shownSections(page)).toEqual(pages[path].sections.flat());
+    for (const section of pages[path].sections.flat())
+      await expect(page.locator(`h2#${section}`)).toBeVisible();
+    await expect(page.locator(".page-tabs")).toBeHidden();
+    await expect(page.getByRole("contentinfo")).toBeHidden();
+    await expect(page.getByRole("banner").getByRole("button")).toBeHidden();
+  });
+
+for (const [chapter, address, section] of [
+  ["privacy", "/privacy", "search-events"],
+  ["test-records", "/privacy#test-records", "test-records"],
+])
+  test(`the old help address #${chapter} leads to the privacy page`, async ({
+    page,
+  }) => {
+    await page.goto(`/help#${chapter}`);
+    await expect(page).toHaveURL(address);
+    await expect(page.locator(`h2#${section}`)).toBeVisible();
+
+    await page.goto("/help?lang=en");
+    await expect(currentTab(page)).toHaveText("Questions and results");
+    await page.evaluate((hash) => {
+      location.hash = hash;
+    }, chapter);
+    await expect(page).toHaveURL(
+      address.replace("/privacy", "/privacy?lang=en"),
+    );
+    await expect(page.locator(`h2#${section}`)).toBeVisible();
+  });

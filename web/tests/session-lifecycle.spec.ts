@@ -189,8 +189,8 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       await expect(page.locator(".result-card")).toHaveCount(1);
       const helpLink = page
         .getByRole("banner")
-        .getByRole("link", { name: "說明", exact: true });
-      const help = page.getByRole("main", { name: "說明" });
+        .getByRole("link", { name: "使用說明", exact: true });
+      const help = page.getByRole("main", { name: "使用說明" });
       const back = page.getByRole("link", { name: "返回搜尋" });
       const conditions = help.getByRole("region", { name: "條件與格式" });
       await helpLink.click();

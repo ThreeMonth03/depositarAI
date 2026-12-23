@@ -7,13 +7,7 @@ import type {
 } from "../src/generated/public-types";
 import { anonymousAccess, privateAccess } from "./access-fixture";
 
-const chapters = [
-  "使用方式",
-  "條件與格式",
-  "使用限制",
-  "資料與隱私",
-  "協助改進搜尋",
-];
+const chapters = ["提問與結果", "條件與格式", "使用限制"];
 const allowance = "訪客每 2 小時最多可搜尋 173 次。";
 const accessWithAllowance = {
   ...anonymousAccess,
@@ -62,10 +56,7 @@ test("the help link and browser Back restore the live search, draft, and scroll"
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
   const link = page
     .getByRole("banner")
-    .getByRole("link", { name: "說明", exact: true });
-  await expect(
-    page.locator("header summary").filter({ hasText: /^說明$/ }),
-  ).toHaveCount(0);
+    .getByRole("link", { name: "使用說明", exact: true });
   await input.fill("河川水質");
   await page.getByRole("button", { name: "送出搜尋" }).click();
   await expect(page.locator(".assistant")).toContainText(answer);
@@ -90,9 +81,9 @@ test("the help link and browser Back restore the live search, draft, and scroll"
     ).toContainText("2026-10-14");
     await page
       .getByRole("navigation")
-      .getByRole("link", { name: "資料與隱私", exact: true })
+      .getByRole("link", { name: "使用限制", exact: true })
       .click();
-    await expect(page).toHaveURL("/help#privacy");
+    await expect(page).toHaveURL("/help#limits");
     if (returnBy === "link")
       await page.getByRole("link", { name: "返回搜尋" }).click();
     else {
@@ -119,17 +110,14 @@ test("direct help navigation serves the app while unknown and hidden routes stay
   await page.route("**/api/access", (route) =>
     route.fulfill({ json: privateAccess }),
   );
-  const response = await page.goto("/help#privacy");
+  const response = await page.goto("/help#limits");
   expect(response?.status()).toBe(200);
   expect(response?.headers()["cache-control"]).toBe("no-store");
-  await expect(page).toHaveTitle("說明 | depositar AI");
+  await expect(page).toHaveTitle("使用說明 | depositar AI");
   await expect(page.getByRole("heading", { level: 2 })).toHaveText([
-    "資料與隱私",
+    "使用限制",
   ]);
-  await expect(page.getByRole("heading", { name: "資料與隱私" })).toBeFocused();
-  await expect(
-    page.getByRole("navigation").getByRole("link", { name: "資料與隱私" }),
-  ).toHaveAttribute("aria-current", "location");
+  await expect(page.getByRole("heading", { name: "使用限制" })).toBeFocused();
   await expect(page.getByText(/訪客.*最多/)).toHaveCount(0);
   expect((await request.head("/help")).status()).toBe(200);
   expect((await request.post("/help")).status()).toBe(405);
@@ -161,15 +149,15 @@ test("help chapters and the expanded record panel keep Chinese text together", a
     route.fulfill({ json: accessWithAllowance }),
   );
   await page.goto("/help");
-  const nav = page.getByRole("navigation", { name: "說明章節" });
+  const nav = page.getByRole("navigation", { name: "本頁主題" });
   for (const chapter of chapters) {
     await nav.getByRole("link", { name: chapter, exact: true }).click();
     const section = page.getByRole("region", { name: chapter, exact: true });
     expect.soft(await section.innerText(), chapter).not.toMatch(unwantedSpace);
   }
-  await nav.getByRole("link", { name: "使用方式", exact: true }).click();
+  await nav.getByRole("link", { name: "提問與結果", exact: true }).click();
   const usage = await page
-    .getByRole("region", { name: "使用方式" })
+    .getByRole("region", { name: "提問與結果" })
     .innerText();
   expect(usage).toContain("AI 摘要");
   expect(usage).toContain("2022 年");
@@ -204,25 +192,27 @@ for (const [device, viewport] of [
       await expect(page.getByText(allowance)).toHaveCount(0);
       const link = page
         .getByRole("banner")
-        .getByRole("link", { name: "說明", exact: true });
+        .getByRole("link", { name: "使用說明", exact: true });
       await link.focus();
       await page.keyboard.press("Enter");
 
-      const heading = page.getByRole("heading", { name: "說明", exact: true });
+      const heading = page.getByRole("heading", {
+        name: "使用說明",
+        exact: true,
+      });
       await expect(heading).toBeFocused();
-      const nav = page.getByRole("navigation", { name: "說明章節" });
+      const nav = page.getByRole("navigation", { name: "本頁主題" });
       await expect(nav.getByRole("link")).toHaveText(chapters);
       const current = nav.locator('[aria-current="location"]');
-      await expect(current).toHaveText("使用方式");
+      await expect(current).toHaveText("提問與結果");
       await expect(current).toHaveCSS("box-shadow", /inset/);
-      await expect(page.getByRole("heading", { level: 2 })).toHaveText(
-        device === "desktop" ? [chapters[0]] : chapters,
-      );
+      await expect(page.getByRole("heading", { level: 2 })).toHaveText([
+        chapters[0],
+      ]);
       const limits = page.getByRole("region", { name: "使用限制" });
-      if (device === "desktop")
-        await expect(page.getByText(allowance)).toBeHidden();
+      await expect(limits).toHaveCount(0);
       await page.keyboard.press("Tab");
-      await expect(nav.getByRole("link", { name: "使用方式" })).toBeFocused();
+      await expect(nav.getByRole("link", { name: "提問與結果" })).toBeFocused();
       await page.keyboard.press("Tab");
       await page.keyboard.press("Tab");
       const limitsLink = nav.getByRole("link", { name: "使用限制" });
@@ -231,11 +221,9 @@ for (const [device, viewport] of [
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL("/help#limits");
       await expect(current).toHaveText("使用限制");
-      await expect(page.getByRole("heading", { level: 2 })).toHaveText(
-        device === "desktop" ? ["使用限制"] : chapters,
-      );
-      if (device === "mobile")
-        await expect(limits.getByRole("heading")).toBeFocused();
+      await expect(page.getByRole("heading", { level: 2 })).toHaveText([
+        "使用限制",
+      ]);
       await expect(limits.getByText(allowance)).toBeVisible();
       await expect(page.getByText(allowance)).toHaveCount(1);
       expect(
@@ -249,17 +237,10 @@ for (const [device, viewport] of [
         })),
       ).toEqual([]);
 
-      await limitsLink.blur();
-      await limits.getByRole("heading").blur();
-      if (device === "desktop") {
-        const usageLink = nav.getByRole("link", { name: "使用方式" });
-        await usageLink.click();
-        await usageLink.blur();
-        await expect(current).toHaveText("使用方式");
-      } else {
-        await page.evaluate(() => window.scrollTo(0, 0));
-        await expect(current).toHaveText("使用方式");
-      }
+      const usageLink = nav.getByRole("link", { name: "提問與結果" });
+      await usageLink.click();
+      await usageLink.blur();
+      await expect(current).toHaveText("提問與結果");
       await page.screenshot({
         path: `test-results/ui-preview/help-${device}-${colorScheme}.png`,
         fullPage: true,
@@ -270,81 +251,6 @@ for (const [device, viewport] of [
     });
   }
 }
-
-test("desktop chapter links change the card in place and follow browser history", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 673, height: 480 });
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: accessWithAllowance }),
-  );
-  await page.goto("/help");
-  const nav = page.getByRole("navigation", { name: "說明章節" });
-  const card = page.getByRole("main").getByRole("region");
-  const current = nav.locator('[aria-current="location"]');
-  await expect(card).toHaveCount(1);
-  await expect(card).toHaveAccessibleName("使用方式");
-  const cardBounds = await card.boundingBox();
-  const navBounds = await nav.boundingBox();
-  for (const [title, hash] of [
-    ["條件與格式", "conditions"],
-    ["資料與隱私", "privacy"],
-  ]) {
-    await nav.getByRole("link", { name: title }).click();
-    await expect(page).toHaveURL(`/help#${hash}`);
-    await expect(card).toHaveAccessibleName(title);
-    await expect(current).toHaveText(title);
-    expect(await card.boundingBox()).toEqual(cardBounds);
-    expect(await nav.boundingBox()).toEqual(navBounds);
-  }
-  await page.goBack();
-  await expect(page).toHaveURL("/help#conditions");
-  await expect(card).toHaveAccessibleName("條件與格式");
-  await expect(current).toHaveText("條件與格式");
-  await page.goBack();
-  await expect(page).toHaveURL("/help");
-  await expect(card).toHaveAccessibleName("使用方式");
-  await expect(current).toHaveText("使用方式");
-  await page.goForward();
-  await expect(card).toHaveAccessibleName("條件與格式");
-});
-
-test("chapter navigation tracks the visible section when scrolling from a deep link", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 672, height: 480 });
-  await page.route("**/api/access", (route) =>
-    route.fulfill({ json: privateAccess }),
-  );
-  await page.goto("/help#privacy");
-  const nav = page.getByRole("navigation", { name: "說明章節" });
-  const current = nav.locator('[aria-current="location"]');
-  await expect(page.getByRole("heading", { level: 2 })).toHaveText(chapters);
-  await expect(current).toHaveText("資料與隱私");
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await expect(current).toHaveText("使用方式");
-  await page
-    .getByRole("heading", { name: "條件與格式" })
-    .evaluate((heading) =>
-      window.scrollBy(0, heading.getBoundingClientRect().top - 125),
-    );
-  await expect(current).toHaveText("條件與格式");
-  const saved = await page.evaluate(() => window.scrollY);
-  await nav.getByRole("link", { name: "協助改進搜尋" }).click();
-  await expect(page).toHaveURL("/help#test-records");
-  await expect(current).toHaveText("協助改進搜尋");
-  const target = page.getByRole("heading", { name: "協助改進搜尋" });
-  await expect(target).toBeFocused();
-  await expect(target).toBeInViewport();
-  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(saved);
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await expect(current).toHaveText("使用方式");
-  await page.setViewportSize({ width: 673, height: 480 });
-  await expect(page.getByRole("heading", { level: 2 })).toHaveText([
-    "協助改進搜尋",
-  ]);
-  await expect(current).toHaveText("協助改進搜尋");
-});
 
 for (const [seconds, time] of [
   [60, "1 分鐘"],

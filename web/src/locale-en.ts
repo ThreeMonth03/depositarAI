@@ -1,11 +1,6 @@
-import type { ReactNode } from "react";
-import { createElement } from "react";
-
 import type { Messages } from "./locale-zh-tw";
 import type { NoticeCatalog } from "./search/notices";
 import { noticeLabels } from "./search/notices";
-
-const privacyTitle = "Data and privacy";
 
 const secondFormat = new Intl.NumberFormat("en", {
   style: "unit",
@@ -470,50 +465,89 @@ const en: Messages = {
     "The map couldn’t load. You can still choose a county or enter coordinates.",
   mapDrawHint: "Drag from one corner to the opposite corner on the map.",
   homeLink: "depositar AI home",
-  helpTitle: "Help | depositar AI",
   backToSearch: "Back to search",
-  helpChaptersLabel: "Help topics",
+  pageTopics: "Topics on this page",
   helpChapters: {
-    usage: "How to search",
-    conditions: "Filters and formats",
-    limits: "Search limits",
-    privacy: privacyTitle,
-    "test-records": "Help improve search",
+    usage: {
+      label: "Questions and results",
+      topics: [
+        {
+          heading: "Ask a question",
+          text: [
+            "Describe the data you need in your own words. Try “Find river water quality data in Taiwan.”",
+            "The site only searches public datasets on depositar. It looks at their descriptions, indexed CSV fields and some PDF text, and doesn’t search other websites.",
+          ],
+        },
+        {
+          heading: "Read the results",
+          text: [
+            "Select a dataset title to open its source page. If there’s an AI summary, select a number in it to jump to that dataset below.",
+          ],
+        },
+        {
+          heading: "Narrow the results",
+          text: [
+            "Ask a follow-up, such as “Only show 2022.” You can also use the bar above the results to filter by time, area, format, publisher, data type or language.",
+          ],
+        },
+        {
+          heading: "Download the list",
+          text: [
+            "Select Download to save the full list as CSV or JSON. Collapsed results are included.",
+          ],
+        },
+        {
+          heading: "Change the topic",
+          text: [
+            "Select New search to start over, for example to look for land use after river water quality.",
+          ],
+        },
+      ],
+    },
+    conditions: {
+      label: "Filters and formats",
+      topics: [
+        {
+          heading: "In your question",
+          text: [
+            "You can name dates, places and formats in your first question. Try “Find Taipei City river water quality monitoring data for 2024, CSV only.”",
+          ],
+        },
+        {
+          heading: "Area",
+          text: [
+            "Search uses the place names you type. After the results appear, you can also open Area to draw a box on the map or choose a city or county, then select Apply.",
+          ],
+        },
+        {
+          heading: "Time",
+          text: [
+            "Dates mean the period the data covers, such as when the water quality was measured.",
+            "Lunar dates only work as keywords, such as “the first day of the first lunar month.” Search doesn’t convert them to Gregorian dates for filtering.",
+          ],
+        },
+      ],
+    },
+    limits: {
+      label: "Search limits",
+      topics: [
+        {
+          heading: "What you can’t search for yet",
+          text: [
+            "The site can’t search for data near a place, filter by distance or answer questions about what’s inside a file.",
+          ],
+        },
+        {
+          heading: "Time and number of questions",
+          text: [
+            "The site keeps your search for 30 minutes from your first question. You can ask up to 20 questions in that time.",
+          ],
+        },
+      ],
+    },
   },
-  helpQuery:
-    "Ask a question in your own words. Try “Find river water quality data in Taiwan.”",
-  helpCitations:
-    "Results list datasets from depositar. If there’s an AI summary, select a citation number to jump to its dataset.",
-  helpRefine:
-    "Narrow your search with a follow-up like “Only show 2022.” You can also filter by time, area, format, publisher, data type, or language above the results.",
-  helpDownload:
-    "Select a dataset title to open its source page. Download saves the full result list as CSV or JSON, including collapsed results.",
-  helpDates:
-    "Include dates, places, and formats in your first question. Try “Find Taipei City river water quality monitoring data for 2024, CSV only..” After the results appear, open Area to select a city or draw a box on the map, then select Apply.",
-  helpScope:
-    "Dates refer to the period the data covers, such as when water quality was measured. Search uses the place names you enter. Nearby searches, distance filters, and questions about file contents are unavailable.",
-  helpLunar:
-    "You can search for a lunar date as text, such as “the first day of the first lunar month.” Search doesn’t convert lunar dates to Gregorian dates for filtering.",
   helpClock: (clock: string) => `This search uses ${clock} as today’s date.`,
-  helpNewSearch:
-    "Select New search to change topics. For example, you can start a search for land use after looking up river water quality.",
-  helpSession:
-    "You can ask up to 20 questions within 30 minutes of your first question.",
-  helpIndexedData:
-    "Search covers public dataset descriptions on depositar, indexed CSV fields, and some indexed PDF text.",
-  helpPrivacyDetails: (link: ReactNode) =>
-    createElement(
-      "span",
-      null,
-      "See ",
-      link,
-      " for what the site records about searches, feedback, and connections, how long it keeps those records, and who can access them.",
-    ),
-  privacyTitle,
-  helpOptIn:
-    "If you see Help improve search, you can choose to share a separate test record before you start. It can help maintainers see why a search went wrong. Sharing is optional.",
-  helpWithdraw:
-    "Open Help improve search to see how long the record is kept. To learn more, select See Data and privacy there. While the search is active, select Stop sharing and delete this record in the same place. This stops recording and requests deletion. If the search has expired or you’ve reloaded the page, give the record ID to the maintainers and ask them to delete the record.",
+  privacyTitle: "Data and privacy",
   guestAllowance: (turns: number, seconds: number) =>
     `Guests can search up to ${turns} times every ${duration(seconds)}.`,
   queryLength: (max: number) => `Use ${max} characters or fewer.`,

@@ -19,11 +19,12 @@ conditions and expands the list to up to 20 results. It uses one search from
 your quota. The page shows progress and placeholders while it waits for the
 dataset cards.
 
-**Help** opens a separate page with search scope, visitor quotas, and record
-retention. On desktop, select a chapter to view it. Copy the URL to share that
-chapter or use the browser's Back button to return to the previous one. On
-mobile, the chapter bar scrolls to the selected section. **Back to search**
-restores your conversation, draft, and scroll position.
+**Help** opens a separate page about asking questions, filters, and search
+limits. **Data and privacy** in the footer explains what the site records, for
+how long, and who can access it. Both pages show one topic at a time. Select a
+tab to change the topic, copy the URL to share it, or use the browser's Back
+button to return to the previous one. Printing includes every topic. **Back to
+search** restores your conversation, draft, and scroll position.
 
 On sites with voluntary test recording, **Help improve search** appears in
 the search header. Open the notice and opt in. The choice takes effect the

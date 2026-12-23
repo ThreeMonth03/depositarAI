@@ -9,11 +9,13 @@ See [website branding](SEARCH_WEBSITE_BRANDING.md) for assets and
   topics: river water quality, climate change, land use, and typhoon tracks.
   The public entry verifies the browser to establish a visitor identity.
 - In the top right of the home and results pages, the header shows
-  “探索 depositar” (Explore depositar), “說明” (Help), and “新搜尋” (New search),
-  in that order. Help opens `/help` within the app. Its sections cover search,
-  conditions, visitor limits, data and privacy, and voluntary test records.
-  Returning to search restores the conversation, draft input, and scroll
-  position.
+  “探索 depositar” (Explore depositar), “使用說明” (Help), and “新搜尋” (New search),
+  in that order. Help opens `/help` within the app and covers questions and
+  results, filters and formats, and search limits. Returning to search restores
+  the conversation, draft input, and scroll position.
+- `/privacy` covers stored data, retention, and access. Both pages use
+  `TabbedPage` in `web/src/tabbed-page.tsx`. They show one group of sections at
+  a time, and each section has its own address.
 - By default, search loads up to 10 results. The latest turn shows
   “載入更多結果” (Load more results) at the bottom when it returns 10 results and
   none fall below the relevance threshold. The button also appears when

@@ -502,7 +502,7 @@ async function verifyResultBrand(
 async function verifyHeader(page: Page, hasConversation = false) {
   const link = explore(page);
   const banner = page.getByRole("banner");
-  const help = banner.getByRole("link", { name: "說明", exact: true });
+  const help = banner.getByRole("link", { name: "使用說明", exact: true });
   const reset = banner.getByRole("button", { name: "＋ 新搜尋", exact: true });
   await expect(page.getByRole("contentinfo")).toHaveCount(1);
   await expect(
@@ -825,11 +825,6 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(page.locator("html")).toHaveCSS("color-scheme", scheme);
       await expect(page.getByLabel("結果數")).toHaveCount(0);
       await expect(page.locator(".trace-choice")).toHaveCount(0);
-      const privacyLink = page
-        .getByRole("main")
-        .getByRole("region", { name: "資料與隱私" })
-        .getByRole("link", { name: "資料與隱私", exact: true });
-      await expect(privacyLink).toHaveCount(0);
       const logoPath = await verifyHomeBrand(page, viewport.height);
       await verifyHeader(page);
       const prefix = `after-${device}-${scheme}`;
@@ -839,16 +834,13 @@ for (const [device, viewport] of Object.entries(viewports)) {
 
       const help = page
         .getByRole("banner")
-        .getByRole("link", { name: "說明", exact: true });
+        .getByRole("link", { name: "使用說明", exact: true });
       await help.press("Enter");
-      const chapters = page.getByRole("navigation", { name: "說明章節" });
-      await chapters.getByRole("link", { name: "資料與隱私" }).press("Enter");
-      await expect(privacyLink).toBeVisible();
-      await expect(privacyLink).toHaveAttribute("href", "/privacy");
+      const chapters = page.getByRole("navigation", { name: "本頁主題" });
       await chapters.getByRole("link", { name: "條件與格式" }).press("Enter");
       await expect(page.getByText(/^時間是指資料涵蓋的期間/)).toBeVisible();
-      await chapters.getByRole("link", { name: "使用方式" }).press("Enter");
-      await expect(page.getByText(/連收起來的結果也會一起下載/)).toBeVisible();
+      await chapters.getByRole("link", { name: "提問與結果" }).press("Enter");
+      await expect(page.getByText(/收起來的結果也會一起下載/)).toBeVisible();
       await verifyColorContrast(page);
       await page.getByRole("link", { name: "返回搜尋" }).press("Enter");
       const request = page.waitForRequest(
@@ -976,8 +968,11 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await page.goto("/");
         const help = page
           .getByRole("banner")
-          .getByRole("link", { name: "說明", exact: true });
-        const heading = page.getByRole("heading", { name: "說明", level: 1 });
+          .getByRole("link", { name: "使用說明", exact: true });
+        const heading = page.getByRole("heading", {
+          name: "使用說明",
+          level: 1,
+        });
         const back = page.getByRole("link", { name: "返回搜尋" });
         const activate = (link: Locator) =>
           device === "mobile" ? link.tap() : link.click();
@@ -1181,8 +1176,8 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await capture(page, prefix, "results");
         await captureBrandHeader(page, prefix, "results");
         const help = page.getByRole("banner").getByRole("link", {
-          name: "說明",
-          exact: true,
+          // The base of a pull request can still have the former name.
+          name: /^(使用)?說明$/,
         });
         if (await help.isVisible()) {
           await help.click();
