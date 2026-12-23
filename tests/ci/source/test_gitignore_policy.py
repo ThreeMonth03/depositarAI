@@ -48,6 +48,14 @@ class SearchGitIgnorePolicyTests(unittest.TestCase):
                     0, result.returncode, f"must be ignored: {path}"
                 )
 
+    def test_editable_install_leaves_a_clean_checkout(self):
+        # Releases refuse a checkout with files that Git doesn't know.
+        # An install from before the rename has its folder at the root.
+        for folder in ("src/depositarai.egg-info", "depositarai.egg-info"):
+            with self.subTest(folder=folder):
+                result = check_ignore(f"{folder}/PKG-INFO")
+                self.assertEqual(0, result.returncode, result.stderr)
+
     def test_reviewable_search_inputs_are_not_ignored(self):
         result = check_ignore("deploy/env/product.example.json")
         self.assertEqual(1, result.returncode, result.stderr)

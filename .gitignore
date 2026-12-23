@@ -19,11 +19,12 @@
 /search-canary-corpus/
 # Caches and local data that stay in old checkouts after the rename.
 /search/
+/depositarai.egg-info/
 *.log
 # Operational measurements can include private deployment details and data.
 /docs/benchmarks/
 __pycache__/
-/depositarai.egg-info/
+/src/depositarai.egg-info/
 *.pyc
 /.venv-docs/
 /site/

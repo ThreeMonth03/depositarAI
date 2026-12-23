@@ -39,11 +39,11 @@ fi
 # A failed restore can leave a partial archive. Preserve the staging mount.
 mkdir -p "$prefix"
 find "$prefix" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
-mkdir "$prefix/project"
+mkdir -p "$prefix/project/src"
 cp "$source_root"/{pyproject.toml,README.md} "$prefix/project/"
-for package in src scripts; do
-  ln -s "/opt/ci-runtime/source/$package" "$prefix/project/$package"
-done
+# The editable install stores the real path of src/. If src/ were the link, that
+# path would be the checkout of this run, which later runs don't have.
+ln -s /opt/ci-runtime/source/src/depositarai "$prefix/project/src/depositarai"
 
 install_python() {
   local name=$1 interpreter=$2 profile=$3
