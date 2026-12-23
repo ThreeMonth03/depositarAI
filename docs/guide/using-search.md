@@ -23,8 +23,11 @@ dataset cards.
 limits. **Data and privacy** in the footer explains what the site records, for
 how long, and who can access it. Both pages show one topic at a time. Select a
 tab to change the topic, copy the URL to share it, or use the browser's Back
-button to return to the previous one. Printing includes every topic. **Back to
-search** restores your conversation, draft, and scroll position.
+button to return to the previous one. Printing includes every topic.
+
+**Back to search** on the help page restores your conversation, draft, and
+scroll position. On the data and privacy page it opens an empty search, so open
+that page in a new tab to keep your results.
 
 On sites with voluntary test recording, **Help improve search** appears in
 the search header. Open the notice and opt in. The choice takes effect the

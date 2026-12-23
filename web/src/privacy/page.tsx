@@ -230,7 +230,7 @@ const zhTW: PrivacyCopy = {
   askMaintainers:
     "搜尋到期或重新整理頁面後，可以把紀錄編號交給維護者，請他們刪除這份紀錄。",
   rerankingRecord:
-    "重新排序：實際使用的搜尋文字（包括譯文），以及用來重現當時排序的版本資料",
+    "結果的重新排序：實際用來排序的搜尋文字（包括譯文），以及用來重現當時排序的版本資料",
   traceRetention: "測試紀錄保存期限",
   tracePolicyUnavailable: "目前無法讀取測試紀錄的保存期限和刪除聯絡方式。",
   periodWithDays: (period, days) => `${period}（${days} 天）`,
@@ -272,7 +272,7 @@ const zhTW: PrivacyCopy = {
               items: [
                 "提問和條件中，符合電子郵件、電話或臺灣身分證字號格式的內容會遮蔽。",
                 "其他文字不會遮蔽，仍可能讓人認出你。",
-                "在測試站，這些紀錄只保存遮蔽後的版本。",
+                "在測試站，搜尋和調整條件的紀錄只保存遮蔽後的版本。",
               ],
             },
             {
@@ -311,7 +311,7 @@ const zhTW: PrivacyCopy = {
             },
           ],
           access:
-            "你的瀏覽器可以取用你自己仍有效的對話。網站服務和有權管理儲存的維護者可以存取伺服器上的資料。",
+            "你的瀏覽器可以取用你自己仍有效的對話。網站服務和有權存取儲存空間的維護者，可以讀取伺服器上的資料。",
           periods: [
             { label: "對話有效期", key: "sessions" },
             { label: "回覆暫存上限", key: "replyRecovery" },
@@ -368,7 +368,7 @@ const zhTW: PrivacyCopy = {
             {
               title: "人機驗證（確認你不是自動程式）",
               items: [
-                "瀏覽器會存一個驗證編號，有效 30 分鐘。",
+                "瀏覽器會取得一個存放驗證編號的 Cookie，有效 30 分鐘。",
                 "通過後會取得簽章通行 Cookie，有效 24 小時。裡面有驗證資訊，以及用來比對連線 IP 位址的雜湊值（由原始資料算出的代碼）。",
                 "如果驗證前的請求帶有來源頁面（你從哪一頁連過來），會另存一個最長 1 分鐘的 Cookie，讓你回來後還原這項資訊。",
                 "驗證期間，伺服器的記憶體可能暫存驗證資料、IP 位址、瀏覽器識別字串（瀏覽器送出的版本和系統資訊）和來源頁面，有效 30 分鐘。",
@@ -377,16 +377,16 @@ const zhTW: PrivacyCopy = {
             {
               title: "訪客額度",
               items: [
-                "加密的訪客 Cookie 保存訪客代碼、額度群組和到期時間，從發出起最長有效 24 小時。",
+                "網站的入口（最先收到連線的服務）會把訪客代碼、額度群組和到期時間加密，存進你瀏覽器裡的訪客 Cookie。從發出起最長有效 24 小時。",
               ],
             },
             {
               title: "瀏覽器儲存空間",
               items: [
                 "語言偏好：保存到你清除為止。",
-                "公告已讀：存在目前的分頁。",
-                "驗證前輸入的提問或草稿：原文存在目前的分頁，不經遮蔽。回到搜尋頁時，網站會取出文字並清除。",
-                "待重送標記：通過驗證後，網站會自動重送原本的搜尋，這個標記確保只送一次。裡面只有識別碼和時間，有效 2 分鐘，用過就移除。下次登記時也會清掉過期的標記。",
+                "已關閉的公告：記在目前的分頁。",
+                "驗證前輸入的提問或草稿：原文存在目前的分頁，不經遮蔽。回到搜尋頁時，網站會取出文字並清除。已送出的提問會自動重送，草稿則放回搜尋框。如果無法自動重送，例如超過 2 分鐘，提問也會放回搜尋框，由你決定要不要送出。",
+                "待重送標記：確保提問只會自動重送一次。裡面只有識別碼和時間，有效 2 分鐘，用過就移除。下次登記時也會清掉過期的標記。",
               ],
             },
           ],
@@ -396,7 +396,7 @@ const zhTW: PrivacyCopy = {
         {
           id: "quotas",
           heading: "訪客額度",
-          lead: "為了讓大家公平使用，網站的入口（最先收到連線的服務）會分別按訪客、來源網段和全站，計算送出搜尋和開始新對話的次數。",
+          lead: "為了讓大家公平使用，網站的入口會分別按訪客、來源網段和全站，計算送出搜尋和開始新對話的次數。",
           groups: [
             {
               title: "計數方式",
@@ -415,7 +415,7 @@ const zhTW: PrivacyCopy = {
             },
           ],
           access:
-            "網站的入口，以及有權管理額度儲存的維護者。你可以看到自己還剩多少額度。",
+            "網站的入口，以及有權存取額度儲存空間的維護者。你可以看到自己還剩多少額度。",
           periods: [
             {
               label: "搜尋額度時段（訪客、網段和全站各自設定）",
@@ -447,12 +447,12 @@ const zhTW: PrivacyCopy = {
               title: "保存方式",
               items: [
                 "私有的 Loki 存取日誌會集中保存挑選出的紀錄：限流（限制請求速度）、超額、驗證失敗、上游錯誤和異常流量。Loki 是集中保存日誌的系統。",
-                "日誌達到儲存上限時，舊紀錄可能提早清除。",
+                "空間不足時，較舊的集中紀錄會提早清除。",
               ],
             },
           ],
           access:
-            "有權讀取來源日誌或私有存取日誌的維護者，以及指定的事件處理人員。",
+            "有權讀取來源日誌或私有存取日誌的維護者和指定的事件處理人員。",
           periods: [
             { label: "集中保存期限", key: "accessLoki" },
             { label: "網段代碼金鑰有效期", key: "sourceKey" },
@@ -466,9 +466,9 @@ const zhTW: PrivacyCopy = {
             {
               title: "判斷方式",
               items: [
-                "入口在記憶體中用完整 IP 位址限制連線和請求的速度，並抽樣記錄被限流、超額或封鎖的請求。",
+                "入口在記憶體中用完整 IP 位址限制同時連線數和請求速度。被限流、超額或封鎖的請求只抽樣記錄。",
                 "異常計數和封鎖以完整 IP 位址，加上驗證憑證（人機驗證的驗證編號或通行 Cookie）的雜湊值（由原始資料算出的代碼）來辨認。",
-                "入口也會把提問整理成統一的寫法，再用有金鑰的短期代碼比對。重複提問達到門檻時只產生訊號，不會封鎖。",
+                "網站也會把提問整理成統一的寫法，再用有金鑰的短期代碼比對。重複提問達到門檻時只產生訊號，不會封鎖。",
                 "驗證失敗、個別訪客超額或提問因不安全被拒絕，各自達到門檻時，可能暫時封鎖該憑證。",
               ],
             },
@@ -532,12 +532,12 @@ const zhTW: PrivacyCopy = {
             {
               title: "保存方式",
               items: [
-                "統計保存在私有的 Prometheus（存放統計數字的監控系統）。儲存達到上限時，較舊的統計會提早移除。",
+                "統計保存在私有的 Prometheus（存放統計數字的監控系統）。空間不足時，較舊的統計會提早清除。",
                 "監控平台保留事件註記 7 天、告警通知紀錄 5 天。",
               ],
             },
           ],
-          access: "有權使用私有監控儀表板或管理監控儲存的維護者。",
+          access: "有權使用私有監控儀表板或存取監控儲存空間的維護者。",
           periods: [{ label: "統計保存期限", key: "prometheus" }],
         },
         {
@@ -548,16 +548,16 @@ const zhTW: PrivacyCopy = {
             {
               title: "計算方式",
               items: [
-                "入口（最先收到連線的服務）把符合抽樣規則的公用 IP 位址送給站內的收集服務。",
+                "入口（最先收到連線的服務）把每次請求的公用 IP 位址送給站內的收集服務。超過速度限制、超過額度或遭封鎖的請求，只抽樣送出。",
                 "來自私有網路位址的請求只送固定標記。健康檢查（自動確認服務是否正常的請求）不計入。",
-                "收集服務用本機資料庫查出國家或地區，把該地的計數加一，隨即丟棄收到的位址。",
+                "收集服務用本機資料庫查出國家或地區，把該地的計數加一後，就丟棄收到的位址。",
                 "查不出國家或地區的，歸入「私有或未知」。",
-                "限流等請求是抽樣計算的，所以數字代表觀測到的請求，無法用來計算訪客人數。",
+                "因為有抽樣，數字只代表觀測到的請求，也無法用來計算訪客人數。",
               ],
             },
           ],
           access:
-            "收集服務在記憶體中處理位址。有權使用私有儀表板或管理儲存的維護者可以查看總數。",
+            "收集服務在記憶體中處理位址。有權使用私有監控儀表板或存取監控儲存空間的維護者可以查看總數。",
           periods: [{ label: "統計保存期限", key: "prometheus" }],
         },
       ],
@@ -573,7 +573,7 @@ const en: PrivacyCopy = {
   askMaintainers:
     "If the search has expired or you’ve reloaded the page, give the record ID to the maintainers and ask them to delete the record.",
   rerankingRecord:
-    "Ranking: the search text used to rank the results, including translations, and the versions used to reproduce that ranking",
+    "Reordering of the results: the search text actually used to rank them, including translations, and the version information used to reproduce that order",
   traceRetention: "Test record retention",
   tracePolicyUnavailable:
     "The retention period and deletion contact are currently unavailable.",
@@ -616,20 +616,20 @@ const en: PrivacyCopy = {
               items: [
                 "Text in questions and filters that matches an email address, phone number or Taiwan national ID pattern is masked.",
                 "Other text is not masked and may still identify you.",
-                "On the test site, these records keep only the masked copy.",
+                "On the test site, records of searches and filter changes keep only the masked copy.",
               ],
             },
             {
               title: "Where it is kept",
               items: [
                 "Records go first to the source container logs (the log files each service writes as it runs, see Connections and security), then to a private Loki search log. Loki is a system that stores logs in one place.",
-                "If storage fills up, older central records may be removed sooner.",
+                "When storage runs low, older central records are removed early.",
                 "The number of records that were missed is counted separately, for monitoring.",
               ],
             },
           ],
           access:
-            "Maintainers and system operators with access to the source logs or the private search log.",
+            "Maintainers and system operators with read access to the source logs or the private search log.",
           periods: [{ label: "Central log retention", key: "qaLoki" }],
         },
         {
@@ -656,7 +656,7 @@ const en: PrivacyCopy = {
             },
           ],
           access:
-            "Your browser can use your own active session. The web service and maintainers with storage access can access the data on the server.",
+            "Your browser can use your own active session. The web service and maintainers with access to the storage can read the data on the server.",
           periods: [
             { label: "Session lifetime", key: "sessions" },
             { label: "Reply recovery limit", key: "replyRecovery" },
@@ -713,7 +713,7 @@ const en: PrivacyCopy = {
             {
               title: "Human check (confirms you are not an automated program)",
               items: [
-                "Your browser gets a verification ID cookie for 30 minutes.",
+                "Your browser gets a cookie with a verification ID, valid for 30 minutes.",
                 "After you pass, it gets a signed pass cookie for 24 hours. The pass holds verification details and a hash (a code calculated from the original data) used to check the IP address you connect from.",
                 "If the request before the check included the page you came from (the referrer), a cookie holds it for up to one minute so it can be restored after the check.",
                 "During the check, the server can hold the challenge details, your IP address, browser identification string (the browser and system details your browser sends) and referrer in memory for 30 minutes.",
@@ -722,16 +722,16 @@ const en: PrivacyCopy = {
             {
               title: "Visitor quotas",
               items: [
-                "An encrypted visitor cookie holds a visitor code, quota group and expiry time. It is valid for up to 24 hours from issue.",
+                "The gateway (the service that receives your connection first) encrypts a visitor code, quota group and expiry time and stores them in a visitor cookie in your browser. The cookie is valid for up to 24 hours from issue.",
               ],
             },
             {
               title: "Browser storage",
               items: [
                 "Language choice: kept until you clear it.",
-                "Notice dismissal: kept for the current tab.",
-                "A question or draft typed before the check: kept unmasked for the current tab. The search page reads and removes it when you return.",
-                "Retry marker: after the check, the site resends your search by itself, and this marker makes sure it does so only once. It holds only an ID and a timestamp, is valid for two minutes and is removed when used. Expired markers are cleaned up when a new one is registered.",
+                "Dismissed announcement: remembered in the current tab.",
+                "A question or draft typed before the check: kept unmasked for the current tab. The search page reads and removes it when you return. A question you had already sent is sent again automatically, and a draft goes back in the search box. If the question can’t be sent again automatically, for example because more than two minutes have passed, it also goes back in the box for you to send.",
+                "Retry marker: makes sure a question is sent again automatically only once. It holds only an ID and a timestamp, is valid for two minutes and is removed when used. Expired markers are cleaned up when a new one is registered.",
               ],
             },
           ],
@@ -742,7 +742,7 @@ const en: PrivacyCopy = {
         {
           id: "quotas",
           heading: "Visitor quotas",
-          lead: "To keep the service fair, the gateway (the service that receives your connection first) counts searches and new sessions separately for each visitor, each source network and the whole site.",
+          lead: "To keep the service fair, the gateway counts searches and new sessions separately for each visitor, each source network and the whole site.",
           groups: [
             {
               title: "How counting works",
@@ -761,7 +761,7 @@ const en: PrivacyCopy = {
             },
           ],
           access:
-            "The gateway and maintainers with access to quota storage. You can see how much of your own allowance is left.",
+            "The gateway and maintainers with access to the quota storage. You can see how much of your own allowance is left.",
           periods: [
             {
               label:
@@ -794,12 +794,12 @@ const en: PrivacyCopy = {
               title: "Where it is kept",
               items: [
                 "The private Loki access log keeps selected records in one place: rate limiting (limits on request speed), quota denials, verification failures, upstream errors and abuse. Loki is a system that stores logs in one place.",
-                "Older records may be removed sooner to stay within storage limits.",
+                "When storage runs low, older central records are removed early.",
               ],
             },
           ],
           access:
-            "Maintainers and designated incident responders with access to the source logs or the private access log.",
+            "Maintainers and designated incident responders with read access to the source logs or the private access log.",
           periods: [
             { label: "Central log retention", key: "accessLoki" },
             { label: "Network code key lifetime", key: "sourceKey" },
@@ -813,9 +813,9 @@ const en: PrivacyCopy = {
             {
               title: "How it works",
               items: [
-                "The gateway uses your full IP address in memory to limit connection and request rates, and samples requests that are rate-limited, over quota or blocked.",
+                "The gateway uses your full IP address in memory to limit simultaneous connections and request rates. It logs only a sample of the requests that are rate-limited, over quota or blocked.",
                 "Abuse counters and blocks identify you by your full IP address together with a hash (a code calculated from the original data) of your verification credential (the verification ID or pass cookie from the human check).",
-                "Questions are normalized (written in one consistent form) and compared using a short-lived keyed code. Repeated questions that reach a threshold only raise a signal and don’t cause a block.",
+                "The site also normalizes questions (writes them in one consistent form) and compares them using a short-lived keyed code. Repeated questions that reach a threshold only raise a signal and don’t cause a block.",
                 "Verification failures, individual quota denials or refusals of unsafe questions can temporarily block that credential once each reaches its own threshold.",
               ],
             },
@@ -829,7 +829,7 @@ const en: PrivacyCopy = {
             },
           ],
           access:
-            "The gateway, and maintainers and designated incident responders with access to the relevant logs.",
+            "The gateway, and maintainers and designated incident responders with read access to the relevant logs.",
           periods: [
             { label: "Sampling counter expiry", key: "abuseSampling" },
             { label: "Longest abuse counter window", key: "abuseCounters" },
@@ -853,7 +853,7 @@ const en: PrivacyCopy = {
             },
           ],
           access:
-            "Maintainers and designated incident responders with access to service host or node logs.",
+            "Maintainers and designated incident responders with read access to the service host or node logs.",
           periods: [],
         },
       ],
@@ -880,13 +880,13 @@ const en: PrivacyCopy = {
             {
               title: "Where it is kept",
               items: [
-                "Statistics are kept in a private Prometheus store, a monitoring system for numbers collected over time. Older statistics may be removed sooner to stay within its storage limit.",
+                "Statistics are kept in a private Prometheus store, a monitoring system for numbers collected over time. When storage runs low, older statistics are removed early.",
                 "The monitoring dashboard keeps event annotations for seven days and alert notification history for five days.",
               ],
             },
           ],
           access:
-            "Maintainers with access to the private dashboard or monitoring storage.",
+            "Maintainers with access to the private monitoring dashboard or the monitoring storage.",
           periods: [{ label: "Statistics retention", key: "prometheus" }],
         },
         {
@@ -897,16 +897,16 @@ const en: PrivacyCopy = {
             {
               title: "How counting works",
               items: [
-                "The gateway (the service that receives your connection first) sends sampled public IP addresses to an internal collector.",
+                "The gateway (the service that receives your connection first) sends the public IP address of each request to an internal collector. For requests that are blocked or go over a speed limit or quota, it sends only a sample.",
                 "For private network addresses it sends only a fixed marker. Health checks (automatic requests that confirm the service is running) are not counted.",
-                "The collector looks up the country or region in a local database, adds one to that total and discards the address.",
+                "The collector looks up the country or region in a local database, adds one to that total and then discards the address.",
                 "Requests it can’t place go into a private or unknown group.",
-                "Some traffic, such as rate-limited requests, is sampled. The totals count observed requests and can’t be used to count visitors.",
+                "Because of the sampling, the totals cover only the requests observed. They can’t be used to count visitors.",
               ],
             },
           ],
           access:
-            "The collector handles addresses in memory. Maintainers with access to the private dashboard or storage can see the totals.",
+            "The collector handles addresses in memory. Maintainers with access to the private monitoring dashboard or the monitoring storage can see the totals.",
           periods: [{ label: "Statistics retention", key: "prometheus" }],
         },
       ],

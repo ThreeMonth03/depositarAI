@@ -469,7 +469,7 @@ const en: Messages = {
           heading: "Ask a question",
           text: [
             "Describe the data you need in your own words. Try “Find river water quality data in Taiwan.”",
-            "The site only searches public datasets on depositar. It looks at their descriptions, indexed CSV fields and some PDF text, and doesn’t search other websites.",
+            "The site only searches public datasets on depositar. It looks at their descriptions, plus the CSV column names and parts of PDF text that have been indexed. It doesn’t search other websites.",
           ],
         },
         {

@@ -343,9 +343,9 @@ for (const [version, replayDetails] of [
     await expect(notice.getByText(/每個步驟曾考慮的資料集和分數/)).toHaveCount(
       1,
     );
-    await expect(notice.getByText(/重新排序：實際使用的搜尋文字/)).toHaveCount(
-      replayDetails ? 1 : 0,
-    );
+    await expect(
+      notice.getByText(/重新排序：實際用來排序的搜尋文字/),
+    ).toHaveCount(replayDetails ? 1 : 0);
   });
 }
 

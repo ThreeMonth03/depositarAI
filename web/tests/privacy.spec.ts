@@ -480,7 +480,9 @@ for (const locale of ["en", "zh-TW"] as const) {
         await expect(privacy).toContainText(text);
       await expect(
         privacy.getByText(
-          en ? /search text used to rank/ : /重新排序：實際使用的搜尋文字/,
+          en
+            ? /search text actually used to rank/
+            : /重新排序：實際用來排序的搜尋文字/,
         ),
       ).toHaveCount(version === "search-trace-v3" ? 1 : 0);
       await expect(
@@ -502,8 +504,9 @@ for (const locale of ["en", "zh-TW"] as const) {
         },
       }),
     );
-    await page.goto(`/privacy?lang=${locale}`);
+    await page.goto(`/privacy?lang=${locale}#test-records`);
     const records = page.locator('section[aria-labelledby="test-records"]');
+    await expect(records).toBeVisible();
     await expect(records).toContainText(
       en ? "no deletion contact is configured" : "尚未設定刪除聯絡方式",
     );
