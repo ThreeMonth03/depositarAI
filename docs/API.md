@@ -94,7 +94,9 @@ The optional `state.place_source` tells an area on the map from a typed one.
 An edit can carry `previous_message`, which only “載入更多結果” (Load more
 results) uses. The private reply can have `ranking_query`. The website can ask
 the API for each card's publisher ID, which it uses to limit how many sources
-one publisher gives an AI overview. The ID never reaches the browser.
+one publisher gives an AI overview. The ID never reaches the browser. A name
+in a card's `missing_links` can be empty, and the page then says that the file
+is unnamed.
 
 The `/v1/turn` response size limit starts at 1 MiB, with an extra allowance
 for the UTF-8 JSON bytes of the cards' `language` fields. Search results

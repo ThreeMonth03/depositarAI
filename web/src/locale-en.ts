@@ -106,6 +106,7 @@ const en: Messages = {
   weakerLabel: "Possible match",
   possibleMatches: "Possible matches",
   missingFileLinks: "The catalog has no links for these files",
+  unnamedFile: "Unnamed file",
   download: "Download",
   conditionsUnknown: "We couldn’t confirm which filters were applied",
   lunarDate: "lunar date",

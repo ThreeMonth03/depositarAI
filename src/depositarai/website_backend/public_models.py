@@ -141,7 +141,7 @@ class PublicCardPresentation(PublicModel):
     ) = MISSING
     missing_links: (
         Annotated[
-            list[Annotated[str, Field(min_length=1, max_length=80)]],
+            list[Annotated[str, Field(max_length=80)]],
             Field(max_length=256),
         ]
         | MISSING

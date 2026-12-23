@@ -216,9 +216,7 @@ class CatalogPresentationTests(unittest.TestCase):
             document, metadata[raw["id"]], coverage
         )
         self.assertEqual([2019, 2021], presentation["filename_years"])
-        self.assertEqual(
-            ["測站 CSV", "未命名資源"], presentation["missing_links"]
-        )
+        self.assertEqual(["測站 CSV", ""], presentation["missing_links"])
         self.assertEqual("absent", coverage["status"])
         self.assertEqual(3, document["resource_count"])
         self.assertEqual(raw["notes"], document["notes"])

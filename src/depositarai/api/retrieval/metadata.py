@@ -148,10 +148,7 @@ def _valid_missing_links(value):
     return (
         type(value) is list
         and 1 <= len(value) <= MAX_MISSING_LINKS
-        and all(
-            name and bounded_text(name, MAX_MISSING_NAME_CHARS)
-            for name in value
-        )
+        and all(bounded_text(name, MAX_MISSING_NAME_CHARS) for name in value)
         and sum(map(len, value)) <= MAX_MISSING_NAMES_CHARS
     )
 
@@ -377,7 +374,7 @@ def card_presentation(document, metadata, coverage):
         for resource, links in zip(resources, resource_urls, strict=True)
         if not links
     ]
-    # Keep one list entry per resource, including unnamed entries. Bound the
+    # Keep one list entry per resource. An unnamed one is empty. Bound the
     # list's text budget independently of a dataset's resource count.
     name_limit = min(
         MAX_MISSING_NAME_CHARS, MAX_MISSING_NAMES_CHARS // max(1, len(missing))
@@ -387,7 +384,6 @@ def card_presentation(document, metadata, coverage):
             _display_text(row["name"], DISPLAY_STRING_LIMITS["resource_name"]),
             name_limit,
         )
-        or "未命名資源"
         for row in missing
     ]
     fields = {

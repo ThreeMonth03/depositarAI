@@ -1058,7 +1058,7 @@ function ResultCard({
           <summary>{m.missingFileLinks}</summary>
           <ul>
             {missing_links.map((name, index) => (
-              <li key={index}>{name}</li>
+              <li key={index}>{name || m.unnamedFile}</li>
             ))}
           </ul>
         </details>

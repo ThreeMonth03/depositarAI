@@ -6442,15 +6442,6 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												message: "must NOT have more than 80 characters"
 											}];
 											return false;
-										} else if (func1(data6) < 1) {
-											validate59.errors = [{
-												instancePath: instancePath + "/missing_links/" + i1,
-												schemaPath: "#/properties/missing_links/items/minLength",
-												keyword: "minLength",
-												params: { limit: 1 },
-												message: "must NOT have fewer than 1 characters"
-											}];
-											return false;
 										}
 									} else {
 										validate59.errors = [{

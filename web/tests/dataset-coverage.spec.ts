@@ -415,7 +415,7 @@ test("keyword fallback cards show sourced metadata and expand duplicates at thei
               ...primary.presentation,
               summary: { source: "archived_extract", text: "日期、水位" },
               filename_years: [2019, 2021],
-              missing_links: ["早期測站資料", "未命名資源"],
+              missing_links: ["早期測站資料", ""],
             },
           },
           { ...other, condition_status: "match" },
@@ -448,6 +448,7 @@ test("keyword fallback cards show sourced metadata and expand duplicates at thei
   await expect(first.getByText("檔名年份：2019、2021")).toBeVisible();
   await first.getByText("此目錄未提供檔案連結").click();
   await expect(first.getByText("早期測站資料")).toBeVisible();
+  await expect(first.getByText("未命名檔案")).toBeVisible();
   await expect(first.getByRole("link", { name: "早期測站資料" })).toHaveCount(
     0,
   );

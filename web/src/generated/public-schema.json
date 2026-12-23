@@ -756,7 +756,6 @@
         "missing_links": {
           "items": {
             "maxLength": 80,
-            "minLength": 1,
             "type": "string"
           },
           "maxItems": 256,

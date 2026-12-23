@@ -89,6 +89,7 @@ const zhTW = {
   weakerLabel: "可能相關",
   possibleMatches: "可能相關",
   missingFileLinks: "此目錄未提供檔案連結",
+  unnamedFile: "未命名檔案",
   download: "下載",
   conditionsUnknown: "本輪條件套用狀態未確認",
   lunarDate: "農曆日期",
