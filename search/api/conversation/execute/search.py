@@ -84,9 +84,10 @@ async def _browse(turn, committed):
 async def _rank(turn, committed):
     request, state = turn.request, committed.state
     text = await _subject_text(request, committed)
+    ranked = with_preferred_area(text, state.place)
     result = await turn.retrieval.search(
         RetrievalRequest(
-            **with_preferred_area(text, state.place).model_dump(),
+            **ranked.model_dump(),
             top_k=request.top_k,
             conditions=Conditions.model_validate(
                 public_conditions(state.model_dump())
@@ -116,10 +117,12 @@ async def _rank(turn, committed):
         )
         return turn.response("unavailable", UNAVAILABLE)
     search = await link_resources(turn.settings, request, search, state)
-    return _found(turn, committed, search, text)
+    return _found(turn, committed, search, text, ranked.query)
 
 
-def _found(turn, committed, search, text=None):
+def _found(turn, committed, search, text=None, ranking_query=None):
+    if ranking_query == committed.state.topic:
+        ranking_query = None
     return turn.response(
         "ok",
         f"找到 {len(search.cards)} 筆資料集。",
@@ -127,6 +130,7 @@ def _found(turn, committed, search, text=None):
         search=search,
         notices=list(committed.notices),
         retrieval_text=text,
+        ranking_query=ranking_query,
     )
 
 

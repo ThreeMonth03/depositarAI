@@ -44,7 +44,7 @@ class Label(NoticeRecord):
 
 class Labels(NoticeRecord):
     labels: Annotated[list[Label], Field(max_length=128)]
-    explanation: NotRequired[Literal["unsupported", "format", "period"]]
+    explanation: NotRequired[Literal["unsupported"]]
 
 
 class Bounds(NoticeRecord):
@@ -62,38 +62,13 @@ class PlaceChoice(Value):
     count: int
 
 
-class Clarification(NoticeRecord):
-    kind: str
-    options: NotRequired[list[str]]
-
-
-class Pairing(NoticeRecord):
-    date: str
-    format: str
-
-
-class Guidance(NoticeRecord):
-    kind: Literal["paired", "partial", "exclude_year"]
-    year: NotRequired[int]
-    period: NotRequired[Bounds]
-    formats: NotRequired[list[str]]
-    alternatives: NotRequired[list[Pairing]]
-
-
 FixedCode = Literal[
     "off_topic",
     "unsafe",
-    "identifying_detail",
     "missing_topic",
-    "direction_narrow",
-    "radius_out_of_range",
-    "followup_not_answered",
     "file_contents_unavailable",
-    "language_unapplied",
     "preference_unapplied",
     "no_preferred_area_match",
-    "time_unapplied",
-    "time_edit_unapplied",
     "recency_order",
     "value_not_answered",
     "lunar_time_unapplied",
@@ -103,15 +78,6 @@ FixedCode = Literal[
 
 PublicNotice = (
     Coded[FixedCode, NoticeRecord]
-    | Coded[
-        Literal[
-            "applied_area",
-            "invalid_date",
-            "period_unapplied",
-            "conditions_partially_applied",
-        ],
-        Value,
-    ]
     | Coded[
         Literal[
             "conditions_omitted",
@@ -124,9 +90,6 @@ PublicNotice = (
     | Coded[Literal["range_corrected"], Bounds]
     | Coded[Literal["calendar_converted"], Conversion]
     | Coded[Literal["ambiguous_place"], PlaceChoice]
-    | Coded[Literal["clarification"], Clarification]
-    # No turn writes this code now; the public schema still names it.
-    | Coded[Literal["condition_warning"], Guidance]
     | TextNotice
 )
 

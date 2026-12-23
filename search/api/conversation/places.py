@@ -9,11 +9,10 @@ from search.catalog.regions import lookup_query_place
 from search.planning.conditions import FORMATS, is_area_preference
 
 from . import cues, english_regions, place_names
-from . import notices as condition_notices
 from .calendar_eras import number
 from .file_grounding import _exclusion_clauses, _mask_spans
 
-DIRECTION_CONDITION = condition_notices.DIRECTION_CONDITION
+DIRECTION_CONDITION = "地區篩選"
 _DIRECTIONS = re.compile(cues.CHINESE_REGIONS)
 _ADJACENT = r"附近|[鄰邻]近|周[邊边]|周遭"
 _NEAR = rf"{_ADJACENT}|一[帶带]"

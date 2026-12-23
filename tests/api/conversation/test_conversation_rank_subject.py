@@ -50,6 +50,29 @@ class RankReplayTests(ConversationHTTPCase):
                     reply["retrieval_text"],
                 )
 
+    def test_the_reply_says_which_text_ranked_the_datasets(self):
+        for query, state, ranked in (
+            ("高雄的呢", {}, "高雄 舊航圖"),
+            ("改成 CSV", {"place": KAOHSIUNG}, "高雄 舊航圖"),
+            # A filter checks this area for each dataset.
+            ("改成 CSV", {"place": KAOHSIUNG_FILTER}, None),
+            ("改成 CSV", {}, None),
+        ):
+            with self.subTest(query=query, state=state):
+                self.backend.plan = {"kind": "refine", "topic": None}
+                self.backend.calls.clear()
+                state = {"topic": "舊航圖", **state}
+                reply = self.send(query=query, state=state).json()
+                self.assertEqual("舊航圖", reply["state"]["topic"], reply)
+                self.assertEqual("舊航圖", reply["retrieval_text"]["query"])
+                self.assertEqual(ranked, reply.get("ranking_query"))
+                [searched] = [
+                    payload["query"]
+                    for operation, payload, _ in self.backend.calls
+                    if operation == "retrieve"
+                ]
+                self.assertEqual(ranked or "舊航圖", searched)
+
     def test_an_edited_area_leaves_the_subject_and_its_translations(self):
         topic = "kite launch counts in Northern Taiwan"
         saved = {

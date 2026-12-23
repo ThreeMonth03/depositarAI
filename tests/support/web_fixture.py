@@ -479,28 +479,22 @@ def conversation():
     return app
 
 
-_MESSAGE_NOTICES = {"identifying_detail", "missing_topic", "clarification"}
+_MESSAGE_NOTICES = {"missing_topic"}
 _DEGRADED_NOTICES = {"degraded", "plan_unavailable"}
 _FOLLOWUP_NOTICES = {
-    "followup_not_answered",
     "file_contents_unavailable",
     "recency_order",
     "direct_value_unavailable",
     "version_excluded",
 }
 _NOTICE_PARAMS = {
-    "clarification": {"kind": "month"},
     "conditions_omitted": {"labels": [{"kind": "literal", "value": "CSV"}]},
     "place_exclusion_unapplied": {
         "labels": [{"kind": "excluded", "value": "Taipei"}]
     },
     "conditions_cleared": {"labels": [{"kind": "category", "value": "time"}]},
-    "applied_area": {"value": "Taipei"},
     "range_corrected": {"start": "2020", "end": "2024"},
     "calendar_converted": {"value": "109", "date": "2020", "inferred": True},
-    "invalid_date": {"value": "2024-02-30"},
-    "period_unapplied": {"value": "last winter"},
-    "conditions_partially_applied": {"value": "size limit"},
     "ambiguous_place": {
         "value": "River District",
         "options": ["A", "B"],

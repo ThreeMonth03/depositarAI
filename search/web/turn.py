@@ -43,7 +43,6 @@ def _commit(session, result, query):
         _commit_catalog_turn(session, result, query)
         return
     session.record_question = None
-    previous = session.state
     if result.status == "ok" or (
         result.status == "degraded" and result.retrieval_text is not None
     ):
@@ -70,24 +69,22 @@ def _commit(session, result, query):
             result.status == "ok" and search is not None and bool(search.cards)
         )
     if result.status == "ok" and search is not None and search.relevant_count:
-        subject = _overview_subject(result, previous, query)
-        session.overview = _overview_request(search, subject, query)
+        asked = _overview_query(result, query)
+        session.overview = _overview_request(search, asked, query)
         session.overview_version = session.version
 
 
-def _overview_subject(result, previous, query):
-    """Return the message, or the topic that the search used.
+def _overview_query(result, query):
+    """Return the request that the summary answers.
 
-    Some follow-ups are already answered by a notice. Others, such as "more
-    like the first one", change nothing in the search and name no subject.
+    A new search names its own subject. A follow-up can leave it out, as in
+    "PDF only", so it sends the text that ranked the datasets: the topic,
+    and a place that the search prefers.
     """
-    plan = result.plan
-    unchanged = (
-        plan is not None
-        and plan.action == "refine"
-        and result.state == previous
-    )
-    if result.followup_notice or unchanged:
+    continues = result.plan is not None and result.plan.action == "refine"
+    if continues and result.ranking_query:
+        return result.ranking_query
+    if continues or result.followup_notice:
         return result.state.topic or query
     return query
 

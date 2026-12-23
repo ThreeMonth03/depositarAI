@@ -190,8 +190,6 @@ def _upstream_turn(payload, session, sessions, context):
 def _condition_tools(session, sessions):
     return {
         "ids": sessions.condition_ids(session),
-        # The published schema keeps the field; nothing offers a choice now.
-        "choices": [],
         "formats": list(FORMATS),
         "max_formats": MAX_FORMAT_VALUES,
         "max_catalog_values": MAX_CATALOG_VALUES,

@@ -19,7 +19,6 @@ _NOTICE_PATHS = {
     ("result", "message"),
     ("result", "notices"),
     ("result", "followup_notice"),
-    ("result", "condition_warning"),
 }
 
 
@@ -56,7 +55,7 @@ class PublicProjectionTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             PublicConditionIds.model_validate({"time": None})
 
-    def test_schema_keeps_the_exact_previous_public_field_paths(self):
+    def test_schema_has_exactly_the_recorded_public_field_paths(self):
         for name, model in (
             *PUBLIC_RESPONSES.items(),
             ("conditionTools", PublicConditionTools),

@@ -8,7 +8,6 @@ from typing import Any
 from ..retrieval.engine import RetrievalEngine
 from ..shared.admission import ScoreSession
 from .condition_edits import ConditionEditRequest
-from .notice_codes import NoticeText, coded
 from .planner_models import CommittedPlan
 from .turn_replies import TurnResponse
 from .wire_types import TurnRequest
@@ -59,14 +58,6 @@ class TurnContext:
 
     def response(self, status, message, **fields) -> TurnResponse:
         """Build a reply that keeps the committed state by default."""
-        if (
-            status == "clarification_required"
-            and message
-            and not isinstance(message, NoticeText)
-        ):
-            message = coded(
-                "clarification", message, kind=fields.get("reason", "none")
-            )
         self.timing["total"] = _elapsed_ms(self.started)
         return TurnResponse(
             status=status,

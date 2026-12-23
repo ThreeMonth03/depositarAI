@@ -6,45 +6,28 @@ import { isPublicTurnReply } from "../src/generated/public-validators.mjs";
 
 type Notice = Extract<PublicTurnResult["message"], { code: string }>;
 
-// Replies no longer carry condition_warning; only its public schema remains.
-type SentCode = Exclude<Notice["code"], "condition_warning">;
-
 const copy = {
   off_topic: "Tell us what public dataset you’re looking for.",
   unsafe: "I can’t process that request.",
-  identifying_detail: "Which dataset do you mean?",
   missing_topic: "What kind of dataset are you looking for?",
-  direction_narrow: "I’ll search your research topic first.",
-  clarification: "Which month should I search?",
   conditions_omitted: "Not applied: CSV",
   place_exclusion_unapplied: "Not applied: exclude Taipei",
-  applied_area: "Applied area: Taipei.",
   conditions_cleared: "Cleared filters: date range.",
   range_corrected: "Changed the date range to 2020–2024.",
   calendar_converted: "Converted “109” to the Gregorian date 2020.",
-  invalid_date: "The date “2024-02-30” is invalid.",
-  period_unapplied: "Date range not applied: last winter.",
-  conditions_partially_applied:
-    "Some filters in “size limit” couldn’t be applied.",
-  radius_out_of_range: "The radius is out of range.",
   ambiguous_place: "Choose an area from the location menu.",
   degraded: "Search is busy. I searched using your original words",
   plan_unavailable: "I searched using your original words",
-  followup_not_answered: "I can’t answer this question directly.",
   file_contents_unavailable: "I can’t read or calculate values from the files.",
-  language_unapplied: "Language filters aren’t applied to this search.",
   preference_unapplied: "Preferences weren’t applied as filters.",
   no_preferred_area_match:
     "No result has confirmed coverage of the preferred area.",
-  time_unapplied:
-    "The date filter wasn’t applied and results aren’t sorted by date.",
-  time_edit_unapplied: "The new date filter wasn’t applied.",
   recency_order: "Within each relevance group, results are ordered",
   value_not_answered: "Relevant datasets may contain the values you need.",
   lunar_time_unapplied: "The lunar date filter wasn’t applied.",
   direct_value_unavailable: "I can’t answer or compare the values directly.",
   version_excluded: "I excluded the specified version",
-} satisfies Record<SentCode, string>;
+} satisfies Record<Notice["code"], string>;
 
 function replyHasCode(result: PublicTurnResult, code: string) {
   return [
@@ -264,16 +247,15 @@ test("applied-area notices use the English state label", async ({ page }) => {
         const reply: unknown = await response.json();
         if (!isPublicTurnReply(reply)) throw new Error("Invalid public reply");
         reply.result.state.place = place;
-        delete reply.result.applied_place_label;
-        reply.result.notices = [
-          { code: "applied_area", params: { value: raw }, text: raw },
-        ];
+        reply.result.applied_place_label = raw;
         await route.fulfill({ response, json: reply });
       },
       { times: 1 },
     );
     await page.goto("/?lang=en");
-    expect((await submit(page, "Notice fixture applied_area")).ok()).toBe(true);
+    expect((await submit(page, "Notice fixture recency_order")).ok()).toBe(
+      true,
+    );
     const notice = page.locator(".result-context").last();
     await expect(notice).toHaveText(`Applied area: ${label}.`);
   }

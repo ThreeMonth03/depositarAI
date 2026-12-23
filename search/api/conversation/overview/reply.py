@@ -64,7 +64,7 @@ class OverviewEngine:
 
 
 def _worker_payload(request):
-    payload = request.model_dump(exclude={"locale", "submitted_query"})
+    payload = request.model_dump(exclude={"locale"})
     if request.output_language is None:
         if request.locale == "en" or needs_translation(
             request.submitted_query or request.query

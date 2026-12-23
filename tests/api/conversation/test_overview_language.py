@@ -78,6 +78,7 @@ class OverviewLanguageRoundTripTests(unittest.TestCase):
         self.assertEqual(
             {
                 "query": "土地利用",
+                "submitted_query": "Land use data in CSV",
                 "output_language": "en",
                 "catalog_manifest_sha256": "b" * 64,
                 "dataset_ids": IDS[:1],

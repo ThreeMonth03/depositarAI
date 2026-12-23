@@ -235,16 +235,8 @@ class PublicConditionIds(PublicModel):
     language_exclude: Hex64 | MISSING = MISSING
 
 
-class PublicConditionChoice(PublicModel):
-    id: Hex64
-    label: str
-
-
 class PublicConditionTools(PublicModel):
     ids: PublicConditionIds
-    choices: (
-        Annotated[list[PublicConditionChoice], Field(max_length=4)] | MISSING
-    ) = MISSING
     formats: list[str]
     max_formats: int = Field(gt=0)
     max_catalog_values: Literal[4] | MISSING = MISSING
@@ -280,7 +272,6 @@ class PublicTurnResult(PublicModel):
     comparison_visible_count: Annotated[int, Field(ge=1, le=20)] | MISSING = (
         MISSING
     )
-    condition_warning: PublicNotice | MISSING = MISSING
     search_anyway: Hex64 | MISSING = MISSING
 
 

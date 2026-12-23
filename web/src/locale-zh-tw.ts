@@ -7,33 +7,6 @@ type ResultSuffix = (count: number) => string;
 
 const privacyTitle = "資料與隱私";
 
-const clarification: Partial<Record<string, string>> = {
-  ambiguous_time: "想限定哪段時間？可輸入年份、日期範圍，或回覆「不限時間」。",
-  ambiguous_era: "這是民國還是西元？請在年份前註明。",
-  ambiguous_place: "要搜尋哪個地區？請在地區選單指定。",
-  condition_alternatives: "各組條件需分開搜尋。要先查哪一組？",
-  direction_topic: "想從哪個主題開始找資料？",
-  extension_not_stated: "要找或排除哪個副檔名？請寫出名稱，例如「.abc123」。",
-  format_conflict: "要保留還是排除這個格式或副檔名？",
-  format_limit: "每組最多四種格式。要保留哪幾種？",
-  format_not_stated: "要找或排除哪種檔案格式？請直接寫出，例如 CSV 或 PDF。",
-  format_parse_limit: "格式條件太多。請縮短描述並列出需要的格式。",
-  invalid_date: "日期無效。請確認年月日，並註明民國或西元。",
-  location_not_supported: "要用哪個地名搜尋？目前未提供附近或距離篩選。",
-  month: "要查哪個月份？請提供年份和月份，或回覆「不限時間」。",
-  option_reference:
-    "要採用哪個條件？請直接寫出日期或選項，例如「西元 2023 年」。",
-  previous_conditions:
-    "要把條件改成什麼？請直接寫出日期或格式，例如「改成 CSV」。",
-  result_contents:
-    "數值需從原始檔案取得。想找哪類數據？例如各測站的水質監測資料。",
-  time_clear_not_stated: "要保留原本的時間條件，還是取消時間限制？",
-  time_not_stated: "想限定哪段時間？請直接寫出年份或起訖日期。",
-  unsupported_condition:
-    "目前無法依這個條件篩選。要改用資料涵蓋期間、格式或副檔名嗎？",
-  update_date_unsupported: "日期可依資料涵蓋期間篩選。想查哪段期間？",
-};
-
 function civilDate(value: string) {
   return value
     .split("-")
@@ -56,24 +29,11 @@ function noticePeriod(value: string) {
 const notices: NoticeCatalog = {
   off_topic: () => "請描述你想找的公開資料集。",
   unsafe: () => "無法處理這個要求。請描述你想找的公開資料集。",
-  identifying_detail: () =>
-    "要找哪一筆資料？請提供名稱、來源，或其他能辨識的線索。",
   missing_topic: () => "想找哪一類資料集？例如河川水質或氣候觀測。",
-  direction_narrow: () => "先搜尋你的研究主題。你可以再指定想深入的方向。",
-  clarification: ({ kind, options }) =>
-    options
-      ? `要先查哪一項？請選擇${options.map((value) => `「${value}」`).join("、")}。`
-      : clarification[kind],
   conditions_omitted: ({ labels, explanation }) =>
     `未套用的條件：${noticeLabels(labels, zhTW).join("、")}。` +
-    ({
-      none: "",
-      unsupported: "目前無法依此篩選，未套用。",
-      format: "這些格式目前無法篩選。",
-      period: "請在資料集頁面確認各期資料。",
-    }[explanation ?? "none"] ?? ""),
+    (explanation ? "目前無法依此篩選，未套用。" : ""),
   place_exclusion_unapplied: () => zhTW.exclusionUnsupported,
-  applied_area: ({ value }) => zhTW.appliedAreaNotice(value),
   conditions_cleared: ({ labels }) =>
     labels.length
       ? `已清除的條件：${noticeLabels(labels, zhTW).join("、")}。`
@@ -82,11 +42,6 @@ const notices: NoticeCatalog = {
     start && end ? "已改為 " + civilRange(start, end) + "。" : undefined,
   calendar_converted: ({ value, date, inferred }) =>
     `${value}已換算為西元 ${date}${inferred ? "。" : "；月份與日期按國曆處理。"}`,
-  invalid_date: ({ value }) => `日期無效，未套用「${value}」。`,
-  period_unapplied: ({ value }) => `未套用的搜尋期間：${value}。`,
-  conditions_partially_applied: ({ value }) =>
-    `未能完整套用「${value}」中的篩選條件。`,
-  radius_out_of_range: () => "半徑超出範圍，未套用距離條件。",
   ambiguous_place: ({ value, options }) =>
     `${value || "地區"}可指${options.join("、")}，可在地區選單指定。`,
   degraded: ({ labels }) =>
@@ -101,35 +56,10 @@ const notices: NoticeCatalog = {
       ? `上一輪的${noticeLabels(labels, zhTW).join("、")}沒有沿用。`
       : "") +
     "如需套用條件，請使用條件列。",
-  condition_warning: ({ kind, year, period, formats, alternatives }) => {
-    if (kind === "exclude_year")
-      return `時間一次只能設一段連續區間，無法排除單一年份；涵蓋 ${year} 年的資料仍可能出現。`;
-    if (kind === "partial")
-      return "目前一次只能用一組條件。這次先用能套用的條件搜尋，可將原本的條件分開查詢。";
-    if (!period?.start || !period.end) return undefined;
-    const extra =
-      alternatives
-        ?.map(({ date, format }) => " " + civilDate(date) + "的 " + format)
-        .join(" 或") || "其他年份與格式的組合";
-    return (
-      "目前一次只能用一組條件。這次先用 " +
-      civilRange(period.start, period.end) +
-      "、" +
-      formats?.join(" 或 ") +
-      " 搜尋，結果可能包含" +
-      extra +
-      "。"
-    );
-  },
-  followup_not_answered: () =>
-    "我沒辦法直接回答這個問題。已重新搜尋目前的主題，可開啟資料集查看內容與欄位。",
   file_contents_unavailable: () =>
     "我無法讀取檔案內容或計算檔案中的數值。可開啟資料集查看原始檔案。",
-  language_unapplied: () => "目前不支援依語言篩選，結果可能包含其他語言。",
   preference_unapplied: () => "偏好未作為篩選條件，可在資料集頁面確認。",
   no_preferred_area_match: () => "沒有結果可確認涵蓋優先指定的地區。",
-  time_unapplied: () => "未套用時間條件，也未依新舊排序。",
-  time_edit_unapplied: () => "未套用新的時間條件。仍沿用原本的期間。",
   recency_order: () =>
     "同一關聯程度內，依資料涵蓋的最新日期排序。缺少涵蓋日期時用最後更新日期，沒有日期的資料集排在後面。",
   value_not_answered: () =>
@@ -164,21 +94,9 @@ const zhTW = {
   conditionsUnknown: "本輪條件套用狀態未確認",
   lunarDate: "農曆日期",
   omittedNames: {
-    area_filter: "地區篩選",
     archive_format: "壓縮檔",
     spreadsheet_format: "試算表",
     editable_format: "可編輯文件",
-    distance_filter: "附近或距離篩選",
-    unresolved_period: "未能確定的搜尋期間",
-    unsupported_format: "無法套用的檔案格式",
-    unconfirmed_extension: "無法確認的副檔名",
-    nearby_area: "附近地區",
-    specified_period: "指定期別",
-    last_updated_date: "資料最後更新日期",
-    publication_date: "資料上架或發布日期",
-    unconfirmed_format: "無法確認的檔案格式",
-    conflicting_format: "衝突的檔案格式",
-    conflicting_extension: "衝突的副檔名",
     place: "地區",
     time: "時間",
     unapplied_time: "農曆日期",
@@ -187,34 +105,15 @@ const zhTW = {
     publisher: "發布者",
     data_type: "資料類型",
     language: "語言",
+    壓縮檔: "壓縮檔",
     中文: "中文",
     英文: "英文",
     語言: "語言",
-    地點排除: "地點排除",
-    偏好: "偏好",
-    時間: "時間",
-    新時間: "新時間",
   },
   omittedOperands: {
-    extension: (value: string) => `副檔名 ${value}`,
-    include_format: (value: string) => `納入格式 ${value}`,
     exclude_format: (value: string) => `排除格式 ${value}`,
-    remove_included_format: (value: string) => `撤回納入格式 ${value}`,
-    remove_excluded_format: (value: string) => `撤回排除格式 ${value}`,
-    include_extension: (value: string) => `納入副檔名 ${value}`,
     exclude_extension: (value: string) => `排除副檔名 ${value}`,
-    remove_included_extension: (value: string) => `撤回納入副檔名 ${value}`,
-    remove_excluded_extension: (value: string) => `撤回排除副檔名 ${value}`,
-    set_coverage_start: (value: string) => `設定涵蓋期間起點為 ${value}`,
-    set_coverage_end: (value: string) => `設定涵蓋期間終點為 ${value}`,
-    clear_coverage_start: (value: string) => `清除涵蓋期間起點 ${value}`,
-    clear_coverage_end: (value: string) => `清除涵蓋期間終點 ${value}`,
-    area_list: (value: string) => `地區（${value}）`,
     excluded_period: (value: string) => `排除${noticePeriod(value)}`,
-    format_mode: (value: string) =>
-      `變更格式模式為${value === "all" ? "全部" : "任一"}`,
-    extension_mode: (value: string) =>
-      `變更副檔名模式為${value === "all" ? "全部" : "任一"}`,
     period: noticePeriod,
     period_before: (value: string) => `${value} 以前`,
     period_after: (value: string) => `${value} 起`,

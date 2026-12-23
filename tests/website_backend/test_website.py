@@ -362,9 +362,6 @@ class PublicReplyTests(unittest.TestCase):
     def test_condition_tool_body_keeps_only_browser_fields(self):
         value = {
             "ids": {"time": "a" * 64, "revision": "internal"},
-            "choices": [
-                {"id": "b" * 64, "label": "2024", "revision": "internal"}
-            ],
             "formats": ["CSV"],
             "min_year": 1700,
             "max_year": 2100,
@@ -374,9 +371,6 @@ class PublicReplyTests(unittest.TestCase):
             exclude_unset=True
         )
         self.assertEqual({"time": "a" * 64}, public["ids"])
-        self.assertEqual(
-            [{"id": "b" * 64, "label": "2024"}], public["choices"]
-        )
         headers = {
             "x-search-condition-tools": "{}",
             "x-bff-revision": "internal",
@@ -880,7 +874,7 @@ class WebHTTPTests(unittest.TestCase):
         )
         self.assertEqual(200, response.status_code, response.text)
         value = response.json()
-        self.assertEqual([], value["condition_tools"]["choices"])
+        self.assertNotIn("choices", value["condition_tools"])
         self.assertIsNone(value["result"]["state"]["time"])
         self.assertEqual(
             formats(["PDF", "CSV"]), value["result"]["state"]["formats"]

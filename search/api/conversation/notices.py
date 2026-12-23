@@ -17,12 +17,6 @@ from .file_grounding import (
 from .notice_codes import NoticeText, coded
 from .public_replies import MESSAGES
 
-DIRECTION_CONDITION = "地區篩選"
-DISTANCE_CONDITION = "附近或距離篩選"
-UNRESOLVED_PERIOD = "未能確定的搜尋期間"
-UNAPPLIED_FORMAT = "無法套用的檔案格式"
-UNCONFIRMED_EXTENSION = "無法確認的副檔名"
-
 
 def area_label(key):
     if key.startswith("county:"):
@@ -40,44 +34,13 @@ def period_label(start, end):
 
 
 _OMISSION_CATEGORIES = {
-    DIRECTION_CONDITION: "area_filter",
-    DISTANCE_CONDITION: "distance_filter",
-    UNRESOLVED_PERIOD: "unresolved_period",
-    UNAPPLIED_FORMAT: "unsupported_format",
-    UNCONFIRMED_EXTENSION: "unconfirmed_extension",
     "地區": "place",
-    "附近地區": "nearby_area",
-    "指定期別": "specified_period",
-    "資料最後更新日期": "last_updated_date",
-    "資料上架或發布日期": "publication_date",
-    "無法確認的檔案格式": "unconfirmed_format",
-    "衝突的檔案格式": "conflicting_format",
-    "衝突的副檔名": "conflicting_extension",
     "壓縮檔": "archive_format",
     "試算表": "spreadsheet_format",
     "可編輯文件": "editable_format",
 }
 
 
-_OMISSION_OPERANDS = {
-    "副檔名": "extension",
-    "納入格式": "include_format",
-    "排除格式": "exclude_format",
-    "撤回格式": "remove_included_format",
-    "撤回納入格式": "remove_included_format",
-    "撤回排除格式": "remove_excluded_format",
-    "變更格式模式為": "format_mode",
-    "納入副檔名": "include_extension",
-    "排除副檔名": "exclude_extension",
-    "撤回副檔名": "remove_included_extension",
-    "撤回納入副檔名": "remove_included_extension",
-    "撤回排除副檔名": "remove_excluded_extension",
-    "變更副檔名模式為": "extension_mode",
-    "設定涵蓋期間起點為": "set_coverage_start",
-    "設定涵蓋期間終點為": "set_coverage_end",
-    "清除涵蓋期間起點": "clear_coverage_start",
-    "清除涵蓋期間終點": "clear_coverage_end",
-}
 _NOTICE_DATE = re.compile(
     r"(\d{4})(?: 年)?(?: (\d{1,2}) 月(?: (\d{1,2}) 日)?)?"
 )
@@ -115,16 +78,12 @@ def _omission_category(value):
     if region := english_regions.stated_region_name(value):
         return f"region {region}"
     prefix, _, operand = value.partition(" ")
-    if operand and (category := _OMISSION_OPERANDS.get(prefix)):
-        return f"{category} {operand}"
     if prefix == "排除" and operand.startswith("."):
         return f"exclude_extension {operand}"
     if prefix == "排除" and (named := stated_formats(operand)):
         return (
             f"exclude_format {' / '.join(map(_format_label, sorted(named)))}"
         )
-    if value.startswith("地區（") and value.endswith("）"):
-        return "area_list " + value.removeprefix("地區（").removesuffix("）")
     return _omission_period(value.removeprefix("排除 "), prefix == "排除")
 
 
@@ -138,11 +97,7 @@ def omission_labels(values):
             yield {"kind": "literal", "value": value}
 
 
-_OMISSION_EXPLANATIONS = {
-    "unsupported": "目前無法依此篩選，未套用。",
-    "format": "這些格式目前無法篩選。",
-    "period": "請在資料集頁面確認各期資料。",
-}
+_OMISSION_EXPLANATIONS = {"unsupported": "目前無法依此篩選，未套用。"}
 
 
 _FORMAT_LABELS = {
@@ -162,7 +117,7 @@ def _format_label(value: str) -> str:
 def _omission_label(value: str) -> str:
     value = value.rstrip(_TERMINAL_PUNCTUATION)
     prefix, _, operand = value.rpartition(" ")
-    if prefix in _OMISSION_OPERANDS or prefix == "排除":
+    if prefix == "排除":
         return f"{prefix} {_format_label(operand)}"
     return _format_label(value)
 

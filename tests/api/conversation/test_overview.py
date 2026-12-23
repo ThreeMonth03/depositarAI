@@ -1031,6 +1031,26 @@ class GenerateTests(unittest.TestCase):
         # The answer leaves the comparison with the request until the end.
         self.assertEqual("match", list(fields)[-1])
 
+    def test_the_words_of_a_follow_up_order_the_facts_not_the_model(self):
+        names = ("CSV", "JSON", "ZIP", "PDF")
+        self.bundle.documents = (document(IDS[0], resource_formats=names),)
+        for values, formats in (
+            ({"query": "水質"}, "CSV、JSON、ZIP"),
+            (
+                {"query": "水質", "submitted_query": "只要 PDF"},
+                "PDF、CSV、JSON",
+            ),
+        ):
+            with self.subTest(values=values):
+                planner = FakePlanner(draft(1, "收錄溪流的水溫"))
+                payload = self.payload(dataset_ids=[IDS[0]], **values)
+                reply = overview.generate(payload, planner, self.settings)
+                text = reply["sentences"][0]["text"]
+                self.assertTrue(text.endswith(f"，{formats}）。"), text)
+                [(_, query, _, _)] = planner.calls
+                self.assertEqual("水質", query["request"])
+                self.assertNotIn("只要", str(query))
+
     def test_no_known_format_and_no_file_year_is_cut(self):
         labels = [f"格式{number}" for number in range(20)]
         record = dataset_input(
@@ -1301,7 +1321,7 @@ class OverviewHTTPTests(unittest.TestCase):
         ).json()
         self.assertIs(True, version["dataset_overview"])
         self.assertIs(False, version["generated_answers"])
-        self.assertEqual(22, version["conversation_contract_version"])
+        self.assertEqual(23, version["conversation_contract_version"])
 
 
 if __name__ == "__main__":

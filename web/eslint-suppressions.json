@@ -47,7 +47,7 @@
       "count": 1
     },
     "@typescript-eslint/no-misused-promises": {
-      "count": 3
+      "count": 2
     },
     "complexity": {
       "count": 3
@@ -61,24 +61,15 @@
   },
   "src/locale-en.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 2
-    },
-    "@typescript-eslint/restrict-plus-operands": {
-      "count": 3
+      "count": 1
     },
     "@typescript-eslint/restrict-template-expressions": {
-      "count": 24
+      "count": 23
     }
   },
   "src/locale-zh-tw.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
-    "@typescript-eslint/restrict-plus-operands": {
-      "count": 1
-    },
     "@typescript-eslint/restrict-template-expressions": {
-      "count": 32
+      "count": 31
     }
   },
   "src/locale.ts": {
