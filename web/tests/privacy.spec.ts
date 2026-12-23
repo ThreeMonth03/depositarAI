@@ -11,9 +11,9 @@ import { serveBaseline } from "./visual-baseline";
 test("Search, Help and Privacy share the selected language", async ({
   page,
 }) => {
-  await page.goto("/help#privacy");
+  await page.goto("/help");
   await page
-    .getByRole("region", { name: "資料與隱私" })
+    .getByRole("contentinfo")
     .getByRole("link", { name: "資料與隱私", exact: true })
     .click();
   await expect(page).toHaveURL("/privacy");
@@ -55,15 +55,15 @@ const sizes = {
 const languages = {
   "zh-TW": {
     path: "/privacy",
-    help: "說明",
+    help: "使用說明",
     back: "返回搜尋",
     language: "English",
     title: "資料與隱私",
     intro: "測試站",
-    country: "測試站已啟用國家或地區統計",
+    country: "測試站會統計請求來自哪些國家或地區",
     defenseTotals: "依防禦層和類別分列的請求和事件總數",
-    metricsPrivacy: "這些統計省略提問文字、IP 位址和訪客識別碼",
-    noRawIp: "連線日誌省略原始 IP 位址",
+    metricsPrivacy: "這些統計不含提問文字、IP 位址和訪客識別碼",
+    noRawIp: "連線日誌不含原始 IP 位址",
     sourceExpiry: "沒有固定的天數上限",
     stoppedContainerLog:
       "容器停止後，最後一個日誌檔不在每日清理範圍內，會留到容器被替換，或所在的 Pod（一起執行的一組容器）被移除為止。",
@@ -80,11 +80,11 @@ const languages = {
     language: switchToChinese,
     title: "Data and privacy",
     intro: "test site",
-    country: "Country or region counting is enabled on the test site",
+    country:
+      "The test site counts which countries or regions requests come from",
     defenseTotals: "Request and event totals by defense layer and category",
-    metricsPrivacy:
-      "These statistics omit question text, IP addresses and visitor IDs",
-    noRawIp: "connection logs omit raw IP addresses",
+    metricsPrivacy: "don’t include question text, IP addresses or visitor IDs",
+    noRawIp: "these logs leave out raw IP addresses",
     sourceExpiry: "have no fixed age limit",
     stoppedContainerLog:
       "When a container stops, its last log file is not covered by the daily cleanup. It stays until the container is replaced or its Pod (a group of containers that run together) is removed.",
@@ -100,7 +100,7 @@ for (const [locale, copy] of Object.entries(languages)) {
   test(`privacy describes stopped container log retention in ${locale}`, async ({
     page,
   }) => {
-    await page.goto(copy.path);
+    await page.goto(`${copy.path}#source-logs`);
     await expect(
       page
         .locator('section[aria-labelledby="source-logs"]')
@@ -145,14 +145,14 @@ for (const [device, viewport] of Object.entries(sizes)) {
         await expect(page.locator(".header-panel")).toBeVisible();
         await capture("search-open");
         await page.goto(`/help?lang=${locale}`);
-        await expect(page.locator("h1#help-title")).toBeFocused();
+        const title = page.getByRole("heading", { level: 1 });
+        await expect(title).toBeFocused();
         await capture("help-top");
-        await page.goto(`/help?lang=${locale}#privacy`);
-        const chapter = page.locator("h2#privacy");
-        await expect(chapter).toBeVisible();
-        await capture("help-privacy");
+        await page.goto(`/help?lang=${locale}#limits`);
+        await expect(page.locator("h2#limits")).toBeVisible();
+        await capture("help-limits");
         await page.goto(`/privacy?lang=${locale}`);
-        await expect(page.locator("h1#privacy-title")).toBeVisible();
+        await expect(title).toBeVisible();
         await capture("privacy-top");
         await page.evaluate(() =>
           window.scrollTo(0, document.documentElement.scrollHeight),
@@ -247,26 +247,6 @@ for (const [device, viewport] of Object.entries(sizes)) {
           await page.keyboard.press("Tab");
         }
 
-        if (path === "/help") {
-          const entry = page
-            .getByRole("navigation")
-            .getByRole("link", { name: copy.title, exact: true });
-          await entry.click();
-          const chapter = page.getByRole("region", {
-            name: copy.title,
-            exact: true,
-          });
-          await expect(chapter.getByRole("heading")).toHaveText(copy.title);
-          const inline = chapter.getByRole("link", {
-            name: copy.title,
-            exact: true,
-          });
-          await expect(inline).toHaveAttribute(
-            "href",
-            `/privacy?lang=${locale}`,
-          );
-          await expect(inline).toHaveCSS("display", "inline");
-        }
         if (path === "/privacy") {
           await expect(page.getByRole("heading", { level: 1 })).toHaveText(
             copy.title,
@@ -274,69 +254,6 @@ for (const [device, viewport] of Object.entries(sizes)) {
           await expect(page).toHaveTitle(`${copy.title} | depositar AI`);
         }
       }
-    });
-
-    test(`help and privacy share one column and keep keyboard focus on ${device} in ${locale}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize(viewport);
-      const main = page.getByRole("main");
-      const title = main.getByRole("heading", { level: 1 });
-      const firstCard = main.getByRole("region").first();
-      const columnWidths = [];
-      const leftEdges = [];
-      for (const path of ["/help", "/privacy"]) {
-        await page.goto(`${path}?lang=${locale}`);
-        await expect(title).toBeFocused();
-        await expect(title).toHaveCSS("outline-style", "none");
-        await expect(firstCard).toBeVisible();
-        const column = (await main.boundingBox())!;
-        columnWidths.push(column.width);
-        leftEdges.push(column.x);
-        for (const element of [
-          title,
-          firstCard,
-          main.locator(path === "/help" ? ".help-nav" : ".privacy-intro"),
-        ]) {
-          leftEdges.push((await element.boundingBox())!.x);
-        }
-        expect(
-          Math.abs(column.x * 2 + column.width - viewport.width),
-        ).toBeLessThanOrEqual(1);
-
-        if (path === "/help" && device === "mobile") {
-          const nav = main.getByRole("navigation");
-          const tabs = nav.getByRole("link");
-          await expect(tabs).toHaveCount(5);
-          const tops = [];
-          for (const tab of await tabs.all()) {
-            const box = (await tab.boundingBox())!;
-            expect(box.x).toBeGreaterThanOrEqual(column.x - 1);
-            expect(box.x + box.width).toBeLessThanOrEqual(
-              column.x + column.width + 1,
-            );
-            await expect(tab).toBeInViewport({ ratio: 1 });
-            tops.push(box.y);
-          }
-          expect(Math.max(...tops)).toBeGreaterThan(Math.min(...tops));
-          expect(await nav.evaluate((el) => el.scrollWidth)).toBe(
-            await nav.evaluate((el) => el.clientWidth),
-          );
-          expect(
-            await page.evaluate(() => document.documentElement.scrollWidth),
-          ).toBe(viewport.width);
-        }
-
-        await page.keyboard.press("Tab");
-        const keyboardLink = page.locator("a:focus");
-        await expect(keyboardLink).toHaveCSS("outline-style", "solid");
-        await expect(keyboardLink).toHaveCSS("outline-width", "2px");
-      }
-      expect(
-        Math.max(...leftEdges) - Math.min(...leftEdges),
-      ).toBeLessThanOrEqual(1);
-      expect(columnWidths[0]).toBe(columnWidths[1]);
-      if (device === "desktop") expect(columnWidths[0]).toBe(864);
     });
 
     test(`the test-record link names and opens its destination on ${device} in ${locale}`, async ({
@@ -352,6 +269,10 @@ for (const [device, viewport] of Object.entries(sizes)) {
       await details.click();
       await expect(page).toHaveURL(`/privacy?lang=${locale}#test-records`);
       await expect(page.locator("h2#test-records")).toBeFocused();
+      await expect(
+        page.locator('.page-tabs [aria-current="location"]'),
+      ).toHaveText(locale === "en" ? "Help improve search" : "協助改進搜尋");
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
     });
 
     test(`privacy describes test-site collection and retention on ${device} in ${locale}`, async ({
@@ -386,7 +307,7 @@ for (const [device, viewport] of Object.entries(sizes)) {
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(
         copy.title,
       );
-      await expect(page.locator(".privacy-intro")).toContainText(copy.intro);
+      await expect(page.locator(".page-intro")).toContainText(copy.intro);
       const country = page.locator('section[aria-labelledby="country-counts"]');
       const metrics = page.locator('section[aria-labelledby="metrics"]');
       await expect(country).toContainText(copy.country);
@@ -404,7 +325,9 @@ for (const [device, viewport] of Object.entries(sizes)) {
         page.locator('section[aria-labelledby="source-logs"]'),
       ).toContainText(copy.sourceExpiry);
 
-      await expect(page.locator('[data-retention="optInTrace"]')).toBeVisible();
+      await expect(page.locator('[data-retention="optInTrace"]')).toHaveCount(
+        1,
+      );
       const displayed = await page
         .locator("[data-retention]")
         .evaluateAll((elements) =>
@@ -436,16 +359,22 @@ for (const [device, viewport] of Object.entries(sizes)) {
         expect(renderedValue, key!).toBe(expected[key!]);
       }
 
-      expect(
-        await page.evaluate(() => document.documentElement.scrollWidth),
-      ).toBe(viewport.width);
-      const audit = await new AxeBuilder({ page }).analyze();
-      expect(audit.violations.map(({ id }) => id)).toEqual([]);
-      if (locale === "en") await expectEnglish(page, "Data and privacy");
-      await page.screenshot({
-        path: `test-results/ui-preview/privacy-${device}-${locale}.png`,
-        fullPage: true,
-      });
+      const tabs = page.locator(".page-tabs a");
+      await expect(tabs).toHaveCount(5);
+      for (const tab of await tabs.all()) {
+        await tab.click();
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBe(viewport.width);
+        const audit = await new AxeBuilder({ page }).analyze();
+        expect(audit.violations.map(({ id }) => id)).toEqual([]);
+        if (locale === "en") await expectEnglish(page, "Data and privacy");
+        const group = new URL(page.url()).hash.slice(1);
+        await page.screenshot({
+          path: `test-results/ui-preview/privacy-${group}-${device}-${locale}.png`,
+          fullPage: true,
+        });
+      }
       expect(offOrigin).toEqual([]);
       expect(apiRequests).toEqual([]);
     });
@@ -497,6 +426,12 @@ for (const locale of ["en", "zh-TW"] as const) {
       ? "Don’t enter passwords or other secrets"
       : "請勿輸入密碼或其他機密資料",
     overview: en ? "citations and validation metadata" : "引用資料與驗證資訊",
+    citations: en ? "which citations were kept" : "保留了哪些引用",
+    stages: en
+      ? "the datasets and scores considered at each step"
+      : "每個步驟曾考慮的資料集和分數",
+    filters: en ? "the filters before and after the search" : "搜尋前後的條件",
+    warnings: en ? "replies and their status, and warnings" : "以及警告訊息",
   };
 
   for (const version of [
@@ -546,13 +481,8 @@ for (const locale of ["en", "zh-TW"] as const) {
       await expect(
         privacy.getByText(
           en
-            ? /scores considered at each step/
-            : /每個步驟曾考慮的資料集和分數/,
-        ),
-      ).toHaveCount(version === "search-trace-v1" ? 0 : 1);
-      await expect(
-        privacy.getByText(
-          en ? /search text used to rank/ : /重新排序時實際使用的搜尋文字/,
+            ? /search text actually used to rank/
+            : /重新排序：實際用來排序的搜尋文字/,
         ),
       ).toHaveCount(version === "search-trace-v3" ? 1 : 0);
       await expect(
@@ -574,11 +504,17 @@ for (const locale of ["en", "zh-TW"] as const) {
         },
       }),
     );
-    await page.goto(`/privacy?lang=${locale}`);
+    await page.goto(`/privacy?lang=${locale}#test-records`);
     const records = page.locator('section[aria-labelledby="test-records"]');
+    await expect(records).toBeVisible();
     await expect(records).toContainText(
       en ? "no deletion contact is configured" : "尚未設定刪除聯絡方式",
     );
     await expect(records.locator('a[href^="mailto:"]')).toHaveCount(0);
+    await expect(records).toContainText(
+      en
+        ? "Keep your record ID. If the search has expired or you’ve reloaded the page, give the record ID to the maintainers"
+        : "請記下你的紀錄編號。搜尋到期或重新整理頁面後，可以把紀錄編號交給維護者",
+    );
   });
 }

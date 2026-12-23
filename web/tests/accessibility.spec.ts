@@ -89,9 +89,9 @@ async function visitStates(
 
   await page
     .getByRole("banner")
-    .getByRole("link", { name: "說明", exact: true })
+    .getByRole("link", { name: "使用說明", exact: true })
     .click();
-  await expect(page.getByRole("main", { name: "說明" })).toBeVisible();
+  await expect(page.getByRole("main", { name: "使用說明" })).toBeVisible();
   await inspect("help");
   await page.getByRole("link", { name: "返回搜尋" }).click();
 
@@ -256,7 +256,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         );
         expect.soft(overflow, `${state} at ${width}px`).toBe(0);
         if (state === "help") {
-          const nav = page.getByRole("navigation", { name: "說明章節" });
+          const nav = page.getByRole("navigation", { name: "本頁主題" });
           expect
             .soft(
               await nav.evaluate(
@@ -298,15 +298,15 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   await page.keyboard.press("Tab");
   const help = page
     .getByRole("banner")
-    .getByRole("link", { name: "說明", exact: true });
+    .getByRole("link", { name: "使用說明", exact: true });
   await expectFocusMark(help);
   await page.keyboard.press("Enter");
-  const title = page.getByRole("heading", { name: "說明", exact: true });
+  const title = page.getByRole("heading", { name: "使用說明", exact: true });
   await expect(title).toBeFocused();
   await expect(title).toHaveCSS("outline-style", "none");
   await expect(title).toBeInViewport();
   await page.keyboard.press("Tab");
-  await expectFocusMark(page.getByRole("link", { name: "使用方式" }));
+  await expectFocusMark(page.getByRole("link", { name: "提問與結果" }));
   await tabTo(page, page.getByRole("link", { name: "返回搜尋" }), true);
   await page.keyboard.press("Enter");
   await expectFocusMark(help);

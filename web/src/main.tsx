@@ -22,7 +22,11 @@ import {
 import { resultCount, resultSummary } from "./search/summary";
 import { SearchAccess, SiteNoticeBanner } from "./search-access";
 import { AnswerFeedback, FeedbackProvider } from "./search-feedback";
-import { SearchHelp, useHelpNavigation } from "./search-help";
+import {
+  followMovedChapter,
+  SearchHelp,
+  useHelpNavigation,
+} from "./search-help";
 import { RetryCountdown, SearchProgress } from "./search-progress";
 import { Results, TurnNotice } from "./search-results";
 import { BrandMark, SiteFooter, SiteHeader, siteHref } from "./site-chrome";
@@ -143,14 +147,8 @@ function TurnHeading({ label, current }: { label: string; current: boolean }) {
 function SearchApp() {
   const m = useMessages();
   const examples = m.searchExamples;
-  const {
-    showHelp,
-    helpPath,
-    helpLink,
-    openHelp,
-    returnToSearch,
-    focusDestination,
-  } = useHelpNavigation();
+  const { showHelp, helpPath, helpLink, openHelp, returnToSearch } =
+    useHelpNavigation();
   const [openResults, setOpenResults] = useState<Set<string>>(() => new Set());
   const {
     messages,
@@ -661,19 +659,19 @@ function SearchApp() {
           clock={clock}
           access={accessInfo}
           returnToSearch={returnToSearch}
-          focusDestination={focusDestination}
         />
       )}
     </>
   );
 }
 
-createRoot(document.getElementById("root")!).render(
-  location.pathname === "/privacy" ? (
-    <Suspense fallback={null}>
-      <PrivacyPage />
-    </Suspense>
-  ) : (
-    <SearchApp />
-  ),
-);
+if (!followMovedChapter())
+  createRoot(document.getElementById("root")!).render(
+    location.pathname === "/privacy" ? (
+      <Suspense fallback={null}>
+        <PrivacyPage />
+      </Suspense>
+    ) : (
+      <SearchApp />
+    ),
+  );

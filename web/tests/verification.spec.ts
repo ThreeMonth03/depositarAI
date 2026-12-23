@@ -668,11 +668,11 @@ test("unverified visitors can read the direct help URL before verifying on retur
       : requireVerification(route),
   );
   const preflight = page.waitForResponse("**/api/access");
-  await page.goto("/help#privacy");
+  await page.goto("/help#limits");
   expect((await preflight).status()).toBe(403);
-  const heading = page.getByRole("heading", { name: "資料與隱私" });
+  const heading = page.getByRole("heading", { name: "使用限制" });
   await expect(heading).toBeFocused();
-  await expect(page).toHaveURL(/\/help#privacy$/);
+  await expect(page).toHaveURL(/\/help#limits$/);
   await expect(page.getByRole("button", { name: "重新驗證" })).toHaveCount(0);
   expect(visits).toEqual([]);
   await page.getByRole("link", { name: "返回搜尋" }).click();

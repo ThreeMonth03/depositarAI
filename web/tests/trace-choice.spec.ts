@@ -315,10 +315,10 @@ test("notice precedes the default-off choice and an ordinary session cannot opt 
   ).toEqual([0, 0]);
 });
 
-for (const [version, stageDetails, replayDetails] of [
-  ["search-trace-v1", false, false],
-  ["search-trace-v2", true, false],
-  ["search-trace-v3", true, true],
+for (const [version, replayDetails] of [
+  ["search-trace-v1", false],
+  ["search-trace-v2", false],
+  ["search-trace-v3", true],
 ] as const) {
   test(`${version} explains the data covered by that choice`, async ({
     page,
@@ -341,11 +341,11 @@ for (const [version, stageDetails, replayDetails] of [
       notice.getByRole("link", { name: "trace-requests@example.test" }),
     ).toBeVisible();
     await expect(notice.getByText(/每個步驟曾考慮的資料集和分數/)).toHaveCount(
-      stageDetails ? 1 : 0,
+      1,
     );
-    await expect(notice.getByText(/重新排序時實際使用的搜尋文字/)).toHaveCount(
-      replayDetails ? 1 : 0,
-    );
+    await expect(
+      notice.getByText(/重新排序：實際用來排序的搜尋文字/),
+    ).toHaveCount(replayDetails ? 1 : 0);
   });
 }
 
@@ -742,3 +742,64 @@ for (const action of ["withdraw", "reset", "restore"] as const)
       release();
     }
   });
+
+for (const locale of ["zh-TW", "en"])
+  for (const width of [320, 390, 430, 460])
+    test(`header controls fit a ${width} px screen in ${locale}`, async ({
+      page,
+    }) => {
+      await installAPI(page);
+      await page.setViewportSize({ width, height: 700 });
+      await page.goto(`/?lang=${locale}`);
+      const header = page.getByRole("banner");
+      const help = header.getByRole("link", {
+        name: locale === "en" ? "Help" : "使用說明",
+        exact: true,
+      });
+      const sharing = header.locator(".trace-choice > summary");
+      const checkControls = async () => {
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBe(width);
+        const controls = [
+          ...(await header.locator(".header-actions > :is(a, button)").all()),
+          sharing,
+        ];
+        const boxes = [];
+        for (const control of controls) {
+          await expect(control).toBeInViewport({ ratio: 1 });
+          expect(
+            await control.evaluate(
+              (element) => element.scrollWidth <= element.clientWidth,
+            ),
+          ).toBe(true);
+          boxes.push((await control.boundingBox())!);
+        }
+        for (const box of boxes) expect(box.height).toBeLessThanOrEqual(46);
+        for (const [index, a] of boxes.entries())
+          for (const b of boxes.slice(index + 1))
+            expect(
+              a.x + a.width <= b.x ||
+                b.x + b.width <= a.x ||
+                a.y + a.height <= b.y ||
+                b.y + b.height <= a.y,
+            ).toBe(true);
+      };
+
+      await expect(help).toBeVisible();
+      await checkControls();
+      await sharing.click();
+      await page.getByRole("checkbox").check();
+      await page.keyboard.press("Escape");
+      await page.locator("textarea[name=input]").fill("氣候資料");
+      await page.locator("textarea[name=input]").press("Enter");
+      await expect(header.locator(".reset")).toBeVisible();
+      await expect(sharing).toBeVisible();
+      await checkControls();
+      await sharing.click();
+      const panel = header.locator(".header-panel");
+      await expect(panel).toBeInViewport({ ratio: 1 });
+      await page.screenshot({
+        path: `test-results/ui-preview/header-sharing-${width}-${locale}.png`,
+      });
+    });

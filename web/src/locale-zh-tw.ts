@@ -1,11 +1,6 @@
-import type { ReactNode } from "react";
-import { createElement } from "react";
-
 import type { NoticeCatalog } from "./search/notices";
 import { noticeLabels } from "./search/notices";
 type ResultSuffix = (count: number) => string;
-
-const privacyTitle = "資料與隱私";
 
 function civilDate(value: string) {
   return value
@@ -334,13 +329,7 @@ const zhTW = {
     archived_extract: "摘自檔案內容：",
   },
   traceRetention: (period: string) => `紀錄最多保留 ${period}。`,
-  traceContents:
-    "紀錄包括搜尋前後的條件、網站請你補充的問題、找到哪些資料集和排列順序，以及警告訊息和處理時間。",
   traceId: (id: string) => `紀錄編號 ${id}`,
-  traceDetailedSteps:
-    "也會保存每個步驟曾考慮的資料集和分數，以及 AI 摘要的引用資料與驗證資訊，包括保留了哪些引用。",
-  traceRanking:
-    "也會保存重新排序時實際使用的搜尋文字（包括譯文），以及用來重現當時排序的版本資料。",
   traceConsent: "我已了解，並同意提供這次搜尋的紀錄",
   traceReady: "你已同意提供這次搜尋的紀錄。",
   traceQueued: "這次提問的紀錄正在等待保存。",
@@ -408,49 +397,87 @@ const zhTW = {
   mapUnavailable: "地圖無法載入。仍可選縣市或輸入座標。",
   mapDrawHint: "在地圖上從一角拖曳至對角。",
   homeLink: "depositar AI 首頁",
-  helpTitle: "說明 | depositar AI",
   backToSearch: "返回搜尋",
-  helpChaptersLabel: "說明章節",
+  pageTopics: "本頁主題",
   helpChapters: {
-    usage: "使用方式",
-    conditions: "條件與格式",
-    limits: "使用限制",
-    privacy: privacyTitle,
-    "test-records": "協助改進搜尋",
+    usage: {
+      label: "提問與結果",
+      topics: [
+        {
+          heading: "提問",
+          text: [
+            "用平常說話的方式寫下你想找的資料，例如「我想找臺灣河川水質的資料」。",
+            "網站只搜尋 depositar 上公開的資料集說明，以及已收錄的 CSV 欄位名稱和部分 PDF 文字，不會搜尋其他網站。",
+          ],
+        },
+        {
+          heading: "看結果",
+          text: [
+            "點資料集的標題，就能開啟原始資料頁。有 AI 摘要時，點摘要裡的編號，會跳到下方對應的資料集。",
+          ],
+        },
+        {
+          heading: "縮小範圍",
+          text: [
+            "可以接著問，例如「只看 2022 年」。也可以用結果上方的工具列，調整時間、地區、格式、發布者、資料類型和語言。",
+          ],
+        },
+        {
+          heading: "下載清單",
+          text: [
+            "按「下載」，可以把這次找到的清單存成 CSV 或 JSON。收起來的結果也會一起下載。",
+          ],
+        },
+        {
+          heading: "換個主題",
+          text: ["按「新搜尋」就能重新開始，例如查完河川水質，改找土地利用。"],
+        },
+      ],
+    },
+    conditions: {
+      label: "條件與格式",
+      topics: [
+        {
+          heading: "寫在提問裡",
+          text: [
+            "第一次提問就能指定時間、地區和格式，例如「找 2024 年臺北市的河川水質監測資料，只要 CSV」。",
+          ],
+        },
+        {
+          heading: "地區",
+          text: [
+            "網站會用你寫的地名找資料。看到結果後，也可以點「地區」，在地圖上框選範圍或指定縣市，再按「套用」。",
+          ],
+        },
+        {
+          heading: "時間",
+          text: [
+            "時間是指資料涵蓋的期間，例如水質是什麼時候觀測的。",
+            "農曆日期只會當成關鍵字，例如「農曆正月初一」。網站不會換算成西元日期來篩選。",
+          ],
+        },
+      ],
+    },
+    limits: {
+      label: "使用限制",
+      topics: [
+        {
+          heading: "還不支援的搜尋",
+          text: [
+            "目前無法搜尋「附近」的資料、依距離篩選，或回答檔案內文的問題。",
+          ],
+        },
+        {
+          heading: "時間和次數",
+          text: [
+            "從第一次提問起，網站會保留這段搜尋 30 分鐘。你最多可以提問 20 次。",
+          ],
+        },
+      ],
+    },
   },
-  helpQuery: "用平常說話的方式提問。例如「我想找臺灣河川水質的資料」。",
-  helpCitations:
-    "搜尋結果會列出 depositar 上的資料集。有 AI 摘要時，點摘要裡的編號就能跳到下方對應的資料集。",
-  helpRefine:
-    "可以接著問「只看 2022 年」來縮小範圍。也可以用結果上方的工具列調整時間、地區、格式、發布者、資料類型和語言。",
-  helpDownload:
-    "點資料集的標題就能開啟原始資料頁。按「下載」可把這次找到的清單存成 CSV 或 JSON，連收起來的結果也會一起下載。",
-  helpDates:
-    "第一次提問時就能指定時間、地區和格式，例如「找 2024 年臺北市的河川水質監測 CSV」。看到結果後，選「地區」可用地圖框選範圍或指定縣市，再按「套用」。",
-  helpScope:
-    "時間是指資料涵蓋的期間，例如水質的觀測時間。網站會用你寫的地名找資料。目前無法搜尋「附近」的資料、依距離篩選，或回答檔案內文的問題。",
-  helpLunar:
-    "「農曆正月初一」可以當成關鍵字。網站不會把農曆日期換算成西元日期來篩選。",
   helpClock: (clock: string) => `這次搜尋把 ${clock} 當作今天。`,
-  helpNewSearch:
-    "想換個主題時，可以按「新搜尋」。例如查完河川水質後，重新開始找土地利用資料。",
-  helpSession:
-    "從第一次提問起，網站會保留這段搜尋 30 分鐘。你最多可以提問 20 次。",
-  helpIndexedData:
-    "網站只搜尋 depositar 上公開的資料集說明，以及已收錄的 CSV 欄位和部分 PDF 文字，不會搜尋其他網站。",
-  helpPrivacyDetails: (link: ReactNode) =>
-    createElement(
-      "span",
-      null,
-      "「",
-      link,
-      "」列出網站會保存哪些搜尋、回饋和連線紀錄，保存多久，以及誰可以存取。",
-    ),
-  privacyTitle,
-  helpOptIn:
-    "如果搜尋頁有「協助改進搜尋」，你可以在開始前勾選，同意維護者另外保存這次搜尋的測試紀錄。例如網站找錯河川時，維護者可以用測試紀錄查原因。不勾選也能照常搜尋。",
-  helpWithdraw:
-    "點開「協助改進搜尋」，可以看到紀錄保存多久。想知道更多，可以按裡面的「詳見資料與隱私」。這次搜尋還有效時，在同一處按「撤回並刪除紀錄」，就能停止記錄並要求刪除。搜尋到期或重新整理頁面後，可以把紀錄編號提供給維護者，請他們刪除這份紀錄。",
+  privacyTitle: "資料與隱私",
   guestAllowance: (turns: number, seconds: number) =>
     `訪客每 ${seconds % 3600 === 0 ? `${seconds / 3600} 小時` : seconds % 60 === 0 ? `${seconds / 60} 分鐘` : `${seconds} 秒`}最多可搜尋 ${turns} 次。`,
   queryLength: (max: number) => `每次請輸入 ${max} 個字以內。`,
@@ -467,13 +494,13 @@ const zhTW = {
     },
     {
       label: "臺北市河川水質（CSV）",
-      query: "找 2024 年臺北市的河川水質監測 CSV",
+      query: "找 2024 年臺北市的河川水質監測資料，只要 CSV",
     },
     { label: "颱風路徑", query: "找颱風路徑資料" },
   ],
   newSearch: "＋ 新搜尋",
   explorePrefix: "探索 ",
-  help: "說明",
+  help: "使用說明",
   homeSubtitle: "用一句話搜尋 depositar 的研究資料",
   moreResultsLoaded: "已載入更多結果",
   yourSearch: "你的搜尋",

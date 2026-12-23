@@ -119,7 +119,7 @@ test.describe("a Chinese browser", () => {
     await expect(html).toHaveAttribute("lang", "en");
     await expect(switchBack).toBeVisible();
     await switchBack.press("Enter");
-    await expect(page).toHaveTitle("說明 | depositar AI");
+    await expect(page).toHaveTitle("使用說明 | depositar AI");
     await page.getByRole("link", { name: "返回搜尋" }).click();
     await expect(html).toHaveAttribute("lang", "zh-TW");
   });

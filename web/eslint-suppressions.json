@@ -175,23 +175,6 @@
       "count": 1
     }
   },
-  "src/search-help.tsx": {
-    "@typescript-eslint/no-confusing-void-expression": {
-      "count": 3
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 3
-    },
-    "@typescript-eslint/restrict-plus-operands": {
-      "count": 1
-    },
-    "complexity": {
-      "count": 1
-    }
-  },
   "src/search-progress.tsx": {
     "@typescript-eslint/no-confusing-void-expression": {
       "count": 4

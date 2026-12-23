@@ -320,17 +320,14 @@ test("depositar AI branding, quieter defaults and discoverable search limitation
   await expect(page.getByText(sourceScope)).toHaveCount(0);
   await page
     .getByRole("banner")
-    .getByRole("link", { name: "說明", exact: true })
+    .getByRole("link", { name: "使用說明", exact: true })
     .click();
-  const help = page.getByRole("main", { name: "說明" });
-  await help
-    .getByRole("navigation")
-    .getByRole("link", { name: "資料與隱私" })
-    .click();
+  const help = page.getByRole("main", { name: "使用說明" });
   await expect(help.getByText(sourceScope)).toBeVisible();
+  await expect(help).toContainText("按「新搜尋」就能重新開始");
   await help.getByRole("link", { name: "使用限制" }).click();
   const limits = help.getByRole("region", { name: "使用限制" });
-  await expect(limits).toContainText("重新開始找土地利用資料");
+  await expect(limits).toContainText("目前無法搜尋「附近」的資料");
   await expect(limits).toContainText("30 分鐘");
 });
 

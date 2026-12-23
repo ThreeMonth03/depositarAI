@@ -11,7 +11,7 @@ the public depositar data site. The icon identifies this project independently.
   underline on hover.
 - The home page places the full icon, product name, and a one-line description
   above the search box. Once a conversation starts, the header shows a smaller
-  version of the full icon and the product name. “說明” (Help) and “新搜尋”
+  version of the full icon and the product name. “使用說明” (Help) and “新搜尋”
   (New search) remain visible on mobile.
 - The favicon uses the same document and magnifying glass.
 - The home link uses the accessible name “depositar AI 首頁” (depositar AI home).
