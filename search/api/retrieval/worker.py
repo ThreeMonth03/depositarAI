@@ -2,18 +2,14 @@
 conversation state has been verified.
 """
 
-from search.planning.conditions import (
-    classify_parts,
-    supplemental_formats,
-    validate_conditions,
-)
-from search.planning.predicates import combine, project
+from search.planning.conditions import validate_conditions
+from search.planning.predicates import combine
 
 from ..shared.backend import LocalBackend
 from ..shared.catalog import sealed_bundle
 from ..shared.config import Settings
 from ..worker import run as api_run
-from .index import area_members, place_state
+from .index import area_members, condition_parts
 from .results import MAX_RETRIEVED
 
 
@@ -48,16 +44,10 @@ def run(operation, payload, settings):
             else None
         )
         parts = {
-            k: classify_parts(
-                project(metadata),
-                conditions,
-                declared=supplemental_formats(metadata),
-                place_state=place_state(k, metadata, area, conditions["place"])
-                if area is not None
-                else None,
+            k: condition_parts(
+                k, bundle.condition_metadata[k], conditions, area
             )
             for k in ids
-            for metadata in (bundle.condition_metadata[k],)
         }
         return {
             "manifest_sha256": bundle.manifest_sha256,

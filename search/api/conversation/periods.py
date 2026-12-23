@@ -8,11 +8,10 @@ from heapq import nlargest
 
 from search.catalog.errors import BundleError, ProtocolError
 from search.eligibility import EligibilityError
-from search.planning.conditions import classify_parts, supplemental_formats
-from search.planning.predicates import combine, date_bounds, project
+from search.planning.predicates import combine, date_bounds
 
 from ..retrieval.engine import executable_conditions, public_conditions
-from ..retrieval.index import area_members, place_state
+from ..retrieval.index import area_members, condition_parts
 from ..retrieval.results import catalog_card
 from ..retrieval.schemas import ConditionCounts, Conditions, RetrievalResponse
 from ..shared.catalog import sealed_bundle, withdrawals
@@ -319,17 +318,6 @@ def _series_key(metadata, period):
     return metadata["publisher"], prefix, suffix
 
 
-def _condition_parts(key, row, conditions, area_ids):
-    return classify_parts(
-        project(row),
-        conditions,
-        declared=supplemental_formats(row),
-        place_state=place_state(key, row, area_ids, conditions["place"])
-        if area_ids is not None
-        else None,
-    )
-
-
 def _updated_at(row):
     try:
         stamp = datetime.fromisoformat(row["metadata_modified"])
@@ -367,7 +355,7 @@ def browse_search(settings, request, state, request_id, context):
         and (
             not conditions
             or combine(
-                _condition_parts(
+                condition_parts(
                     key, metadata[key], conditions, area_ids
                 ).values()
             )
@@ -408,7 +396,7 @@ def selected_search(settings, bundle, identifiers, state, request_id, context):
     counts = dict.fromkeys(("match", "unknown", "outside", "not_checked"), 0)
     for key in identifiers:
         row = metadata[key]
-        parts = _condition_parts(key, row, conditions, area_ids)
+        parts = condition_parts(key, row, conditions, area_ids)
         status = combine(parts.values()) if conditions else "not_checked"
         if status == "outside":
             return None

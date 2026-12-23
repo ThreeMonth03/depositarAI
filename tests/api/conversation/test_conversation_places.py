@@ -266,6 +266,26 @@ class ConversationHTTPTests(ConversationHTTPCase):
         call = next(p for op, p, _ in self.backend.calls if op == "retrieve")
         self.assertEqual("region:北部", call["conditions"]["place"])
 
+    def test_a_region_alone_lists_the_datasets_in_it(self):
+        self.backend.plan = {"kind": "new_search", "topic": "資料"}
+        with (
+            patch.object(RetrievalEngine, "supports_place", True),
+            patch(
+                "search.api.conversation.periods.area_members",
+                return_value={IDS[0], IDS[2], IDS[4]},
+            ),
+        ):
+            value = self.send(query="只限台灣北部的資料").json()
+        self.assertTrue(value["state"]["browse"], value)
+        # The newest comes first, and the one without a date last.
+        self.assertEqual(
+            [(IDS[index], {"place": "match"}) for index in (2, 0, 4)],
+            [
+                (card["dataset_id"], card["condition_parts"])
+                for card in value["search"]["cards"]
+            ],
+        )
+
     def test_a_year_and_a_region_reach_retrieval(self):
         self.backend.plan = {**PLAN, "topic": "空氣品質"}
         with patch.object(RetrievalEngine, "supports_place", True):

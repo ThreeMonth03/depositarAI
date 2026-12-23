@@ -13,6 +13,8 @@ from search.api.retrieval.results import RANKING, TOP_K
 from search.api.shared.backend import BackendFailure
 from search.catalog.formats import format_evidence
 from search.catalog.query import normalize_query
+from search.planning.conditions import classify_parts
+from search.planning.predicates import combine
 from search.reranker.contract import (
     MODEL_REVISION,
     MODEL_SHA256,
@@ -195,6 +197,11 @@ def evidence_document(*resources, start=None, end=None):
 
 
 CONDITIONS = {"time": {"start": "2025-01-01", "end": "2025-12-31"}}
+
+
+def classify(meta, conditions, **known):
+    """The state of a projected row for all conditions together."""
+    return combine(classify_parts(meta, conditions, **known).values())
 
 
 def condition_parts(states, conditions):

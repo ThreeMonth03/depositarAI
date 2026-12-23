@@ -20,7 +20,6 @@ from search.planning.predicates import (
     _format_terms,
     _logic,
     checked_bbox,
-    combine,
     format_state,
 )
 from search.planning.predicates import (
@@ -278,12 +277,3 @@ def classify_parts(meta, conditions, *, declared=(), place_state=None):
             partial_endpoints=True,
         ),
     }
-
-
-def classify(meta, conditions, *, declared=(), place_state=None):
-    """Reference dataset state for all conditions combined."""
-    return combine(
-        classify_parts(
-            meta, conditions, declared=declared, place_state=place_state
-        ).values()
-    )

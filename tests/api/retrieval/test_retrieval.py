@@ -48,6 +48,7 @@ from tests.support.dataset_fixtures import (
     CONDITIONS,
     IDS,
     RetrievalFixture,
+    browse_bundle,
     condition_parts,
     formats,
     report,
@@ -1616,3 +1617,19 @@ class RetrievalBoundaryTests(unittest.TestCase):
                 self.assertRaises(ValueError),
             ):
                 worker_run(operation, payload, None)
+
+
+def test_the_worker_checks_an_area_by_its_members():
+    module = "search.api.retrieval.worker."
+    with (
+        patch(module + "sealed_bundle", return_value=browse_bundle()),
+        patch(module + "area_members", return_value={IDS[1]}),
+    ):
+        reply = worker_run(
+            "condition_states",
+            {"ids": IDS[:3], "conditions": {"place": "region:北部"}},
+            None,
+        )
+    assert reply["states"] == dict(
+        zip(IDS[:3], ("outside", "match", "outside"))
+    )

@@ -27,14 +27,14 @@ from search.catalog.resources import validate_resource_context
 from search.planning import index_filters as filters
 from search.planning.conditions import (
     ADDED_FORMATS,
-    classify,
+    classify_parts,
     is_area_preference,
     is_map_area,
     map_bounds,
     supplemental_formats,
     validate_conditions,
 )
-from search.planning.predicates import project
+from search.planning.predicates import combine, project
 from search.private_files import is_private_file
 from search.secrets import read_secret
 from search.serialization import strict_json
@@ -340,20 +340,26 @@ def place_state(identifier, metadata, area_ids, key):
     return "match" if identifier in area_ids else "outside"
 
 
-def _classified_hit(identifier, metadata, conditions, area_ids):
-    area_state = (
-        place_state(
-            identifier, metadata, area_ids, conditions.get("place", "")
-        )
-        if area_ids is not None
-        else None
-    )
-    status = classify(
+def condition_parts(identifier, metadata, conditions, area_ids):
+    """Check a catalog row against each condition.
+
+    The place condition needs the IDs of the datasets in its area.
+    """
+    return classify_parts(
         project(metadata),
         conditions,
         declared=supplemental_formats(metadata),
-        place_state=area_state,
+        place_state=place_state(
+            identifier, metadata, area_ids, conditions["place"]
+        )
+        if area_ids is not None
+        else None,
     )
+
+
+def _classified_hit(identifier, metadata, conditions, area_ids):
+    parts = condition_parts(identifier, metadata, conditions, area_ids)
+    status = combine(parts.values())
     trace = current_trace.get()
     if trace is not None:
         trace.checked_index(
