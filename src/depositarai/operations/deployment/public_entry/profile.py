@@ -68,12 +68,6 @@ OPTIONAL_FIELDS = frozenset(
 )
 RETIRED_FIELDS = frozenset(
     {
-        "oidc_issuer",
-        "oidc_discovery",
-        "oidc_client_id",
-        "oidc_client_secret_file",
-        "oidc_session_secret_file",
-        "oidc_ca_file",
         "quota_per_account",
         "quota_guest_pool",
         "quota_user_pool",
@@ -103,8 +97,6 @@ NETWORK_SHARE = 4
 
 class PublicEntryError(ValueError):
     """Closed diagnostics: never interpolate secret or operator input bytes."""
-
-    remove_fields: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -344,20 +336,13 @@ def _validate_quota_modes(value):
 
 
 def _reject_retired_fields(value):
-    # Use the known field names only. Unknown OIDC-prefixed input can itself
-    # contain private data and receives a fixed prefix-level diagnostic.
-    fields = sorted(RETIRED_FIELDS.intersection(value))
     if any(
-        isinstance(key, str)
+        key in RETIRED_FIELDS
+        or isinstance(key, str)
         and key.startswith("oidc_")
-        and key not in RETIRED_FIELDS
         for key in value
     ):
-        fields.append("oidc_*")
-    if fields:
-        error = PublicEntryError("public_entry_oidc_retired")
-        error.remove_fields = tuple(fields)
-        raise error
+        raise PublicEntryError("public_entry_oidc_retired")
     if value.get("access_mode") in ("mixed", "login_required"):
         raise PublicEntryError("public_entry_access_mode_retired")
 
