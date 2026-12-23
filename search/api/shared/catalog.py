@@ -6,7 +6,6 @@ Optional facet preload verifies the same artifacts without taking the lock.
 """
 
 import threading
-import unicodedata
 from functools import lru_cache
 from types import MappingProxyType
 
@@ -15,7 +14,6 @@ from search.api.shared.catalog_limits import DISPLAY_STRING_LIMITS
 from search.api.shared.identifiers import public_key_index
 from search.catalog.bundle import (
     MAX_ARTIFACT_EXPANDED_BYTES,
-    BundleError,
     CatalogBundle,
     _read_manifest,
     _secure_gzip_lines,
@@ -29,52 +27,20 @@ _cached = {}
 _readers = {}
 
 
-def _release_catalog(settings):
+def sealed_bundle(settings):
     # Read the binding once so the cache key and the verified copy agree.
     path, manifest = key = (settings.bundle_path, settings.manifest_sha256)
     with _bundle_lock:
-        release = _cached.get(key)
-        if release is None:
+        bundle = _cached.get(key)
+        if bundle is None:
             bundle = CatalogBundle.load(
                 path,
                 expected_manifest_sha256=manifest,
                 verify_membership=False,
             )
-            release = bundle, _title_index(bundle.documents)
             _cached.clear()
-            _cached[key] = release
-        return release
-
-
-def sealed_bundle(settings):
-    return _release_catalog(settings)[0]
-
-
-def _normalized_title(title):
-    normalized = unicodedata.normalize("NFKC", title).replace("台", "臺")
-    return " ".join(normalized.casefold().split())
-
-
-def _title_index(documents):
-    titles = {}
-    for row in documents:
-        if title := row.get("title"):
-            titles.setdefault(_normalized_title(title), []).append(
-                row["dataset_id"]
-            )
-    return titles
-
-
-def catalog_has_exact_title(settings, title, *, if_unavailable=False):
-    """Check a normalized title against eligible records in this release."""
-    try:
-        _, titles = _release_catalog(settings)
-        if keys := titles.get(_normalized_title(title)):
-            withdrawn = withdrawals(settings).ids
-            return any(key not in withdrawn for key in keys)
-    except (BundleError, eligibility.EligibilityError, OSError):
-        return if_unavailable
-    return False
+            _cached[key] = bundle
+        return bundle
 
 
 def read_facet_metadata(settings):

@@ -27,11 +27,9 @@ from search.catalog.policy import (
     effective_languages,
 )
 
-TextFormatName = Literal[
-    "CSV", "PDF", "XLSX", "ZIP", "JSON", "GEOJSON", "SHP", "JPEG"
+FormatName = Literal[
+    "CSV", "PDF", "XLSX", "ZIP", "JSON", "GEOJSON", "SHP", "JPEG", "TIFF"
 ]
-FormatName = Literal[TextFormatName, "TIFF"]
-TEXT_FORMATS: tuple[TextFormatName, ...] = get_args(TextFormatName)
 FORMATS: tuple[FormatName, ...] = get_args(FormatName)
 MAX_CATALOG_VALUES = 4
 MIN_DAY, MAX_DAY = date.min.toordinal(), date.max.toordinal()
