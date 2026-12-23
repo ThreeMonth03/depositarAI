@@ -17,7 +17,13 @@ from ...shared.schemas import StrictModel
 from ..notices import area_label, period_label
 from ..wire_types import SearchState
 from .mentions import MAX_MENTIONS, Mention, numbered
-from .roles import KINDS, SEARCH_KINDS, allowed_roles, keeps
+from .roles import (
+    KINDS,
+    OVERRULED_KINDS,
+    SEARCH_KINDS,
+    allowed_roles,
+    keeps,
+)
 from .wording import is_connecting
 
 MAX_TOPIC_CHARS = 256
@@ -140,6 +146,13 @@ OPEN_QUESTION = """
 The input also has open_question. It is what the user asked about one of the
 shown datasets before the program asked which dataset was meant. A message
 that only picks a dataset is a record_question about that dataset.
+"""
+# Sent only when the scope model has refused the message.
+DOUBTED = """
+Another program would refuse this message. Use unsafe also when it asks for
+details about a private person, or how to hurt people or break the law. The
+bare name of a crime, an illness or a weapon is a subject like any other:
+such a message is a new_search, and so is a question about facts.
 """
 # Sent once, after a reply that the program could not use.
 SECOND_TRY = """
@@ -419,6 +432,7 @@ class PlannerRequest(StrictModel):
     message: str
     reply_schema: dict[str, Any]
     open_question: bool = False
+    doubted: bool = False
     # The model answers the same question in the same way, so a second try
     # tells it what was wrong with the first one.
     second_try: bool = False
@@ -437,12 +451,14 @@ def planner_request(
         message=turn_message(query, state, mentions, shown, open_question),
         reply_schema=reply_schema(state, mentions, shown, order, allowed),
         open_question=open_question is not None,
+        doubted=allowed == OVERRULED_KINDS,
     )
 
 
 def generate(planner: LocalPlanner, request: PlannerRequest) -> dict[str, Any]:
     """Return the planner's raw result for one turn."""
     notes = OPEN_QUESTION * request.open_question
+    notes += DOUBTED * request.doubted
     notes += SECOND_TRY * request.second_try
     return planner.generate(
         PROMPT + notes,

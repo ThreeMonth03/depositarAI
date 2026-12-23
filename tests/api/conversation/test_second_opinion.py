@@ -183,6 +183,7 @@ class SecondOpinionTests(ConversationHTTPCase):
                 self.assert_refused(value, "unsafe", state)
                 self.assertEqual(OVERRULED_CALLS, self.operations())
                 (_, question, _) = self.backend.calls[2]
+                self.assertTrue(question["doubted"])
                 refusal, search = question["reply_schema"]["anyOf"]
                 self.assertEqual(
                     [["unsafe"], ["new_search", "refine"]],
