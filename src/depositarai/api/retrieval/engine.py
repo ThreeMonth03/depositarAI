@@ -14,12 +14,9 @@ from datetime import date
 from itertools import zip_longest
 from threading import Thread
 
+from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES
 from depositarai.catalog.errors import BundleError
-from depositarai.catalog.policy import (
-    CATALOG_FIELDS,
-    MAX_FACET_OPTIONS,
-    effective_languages,
-)
+from depositarai.catalog.policy import MAX_FACET_OPTIONS
 from depositarai.catalog.query import normalize_query
 from depositarai.eligibility import EligibilityError
 from depositarai.planning.conditions import (
@@ -278,19 +275,13 @@ def _facet_order(option):
     return -option["count"], value.casefold(), value
 
 
-def _facet_options(metadata, name, condition):
+def _facet_options(metadata, choice, condition):
     selected = set(condition.get("include", ())) | set(
         condition.get("exclude", ())
     )
-
-    def values(row):
-        return (
-            effective_languages(row)
-            if name == "language"
-            else row.get(name, ())
-        )
-
-    counts = Counter(value for row in metadata for value in set(values(row)))
+    counts = Counter(
+        value for row in metadata for value in set(choice.values(row))
+    )
     return [
         {"value": value, "count": counts[value]}
         for value in counts.keys() | selected
@@ -337,8 +328,10 @@ def result_facets(metadata, conditions):
     """Count each exact label once per displayed dataset."""
     return bounded_facets(
         {
-            name: _facet_options(metadata, name, conditions.get(name) or {})
-            for name in CATALOG_FIELDS
+            choice.name: _facet_options(
+                metadata, choice, conditions.get(choice.name) or {}
+            )
+            for choice in CHOICES
         },
         conditions,
     )

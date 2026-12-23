@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from depositarai.catalog.policy import CATALOG_FIELDS
+from depositarai.catalog.choices import CATALOG_FIELDS, CatalogGroup
 from depositarai.planning.conditions import PLACE_KEY
 from depositarai.planning.contract import checked_query
 
@@ -13,7 +13,7 @@ from ..retrieval.schemas import (
     ExtensionCondition,
 )
 from ..shared.dates import Interval
-from ..shared.schemas import StrictModel
+from ..shared.schemas import OMITTED, StrictModel, with_choices
 from .catalog_edits import CatalogEdit
 from .file_edits import (
     ExtensionEdit,
@@ -30,14 +30,6 @@ from .wire_types import (
 )
 
 SearchAction = Literal["new_search", "refine"]
-CatalogGroup = Literal[
-    "publisher_include",
-    "publisher_exclude",
-    "data_type_include",
-    "data_type_exclude",
-    "language_include",
-    "language_exclude",
-]
 ConditionGroup = Literal[
     "time",
     "place",
@@ -67,6 +59,7 @@ class PlaceEdit(StrictModel):
     place_source: PlaceSource | None = None
 
 
+@with_choices(CatalogEdit | None, OMITTED)
 class TurnPlan(StrictModel):
     """The edits between two committed searches, for execution and traces.
 
@@ -83,15 +76,6 @@ class TurnPlan(StrictModel):
     formats: Literal["keep", "clear"] | FormatEdit
     # Recorded plans can lack the extensions.
     extensions: Literal["keep", "clear"] | ExtensionEdit = "keep"
-    publisher: CatalogEdit | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    data_type: CatalogEdit | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    language: CatalogEdit | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
     place: PlaceEdit | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

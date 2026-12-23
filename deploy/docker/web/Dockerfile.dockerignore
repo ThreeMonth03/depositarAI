@@ -15,6 +15,7 @@
 !src/depositarai/catalog/__init__.py
 !src/depositarai/catalog/resources.py
 !src/depositarai/catalog/errors.py
+!src/depositarai/catalog/choices.py
 !src/depositarai/catalog/formats.py
 !src/depositarai/catalog/policy.py
 !src/depositarai/catalog/query.py

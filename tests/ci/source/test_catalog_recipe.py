@@ -129,8 +129,8 @@ def test_changed_projection_requires_bump(recipe_repo):
     root, base = recipe_repo
     _replace(
         root / "src/depositarai/planning/predicates.py",
-        'result["language_known"] = bool(effective_languages(result))',
-        'result["language_known"] = not bool(effective_languages(result))',
+        'result[choice.name + "_known"] = bool(choice.values(result))',
+        'result[choice.name + "_known"] = not choice.values(result)',
     )
     head = _commit(root, "Change indexed language flag")
     result = _check(root, base, head)

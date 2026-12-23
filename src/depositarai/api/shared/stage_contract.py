@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from depositarai.catalog.policy import CATALOG_FIELDS, CatalogField
+from depositarai.catalog.choices import CATALOG_FIELDS, CatalogField
 from depositarai.reranker.contract import MAX_BATCH_METRICS
 
 from .schemas import StrictModel

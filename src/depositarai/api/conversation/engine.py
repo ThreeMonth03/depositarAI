@@ -6,8 +6,8 @@ import time
 from contextlib import AsyncExitStack
 from dataclasses import replace
 
+from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.catalog.errors import BundleError
-from depositarai.catalog.policy import CATALOG_FIELDS
 from depositarai.eligibility import EligibilityError
 from depositarai.planning.clock import normalize_context
 

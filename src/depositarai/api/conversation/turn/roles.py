@@ -4,6 +4,7 @@ Each enum starts with the value that changes nothing. The planner reads only
 the prompt, so the order of the values does not change its choice.
 """
 
+from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.planning.predicates import date_bounds
 
 from .mentions import Mention, numbered
@@ -19,7 +20,7 @@ ROLES = {
     "time": _TIME,
     "formats": _FILES,
     "extensions": _FILES,
-    "language": _FILES,
+    **dict.fromkeys(CATALOG_FIELDS, _FILES),
     # A place in the subject is still a place: 台中港 is in 台中.
     "place": ("unsure", "include", "near", "remove", "exclude"),
     "all": ("unsure", "topic", "remove"),
@@ -65,7 +66,7 @@ def allowed_roles(mention: Mention, state) -> tuple[str, ...]:
         "undecided",
     }:
         ruled_out.add("exclude")
-    if mention.field in {"formats", "extensions", "language"}:
+    if ROLES[mention.field] is _FILES:
         held = set(getattr(getattr(state, mention.field), "include", ()))
         # Beside a format in force, include would leave its fate open.
         ruled_out.add("include" if held else "also")

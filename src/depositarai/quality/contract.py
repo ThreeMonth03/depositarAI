@@ -7,7 +7,7 @@ import re
 from typing import Any
 
 from depositarai.api.retrieval.metadata import bounded_text
-from depositarai.catalog.policy import CATALOG_FIELDS
+from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.planning.conditions import validate_conditions
 from depositarai.planning.contract import checked_query
 from depositarai.serialization import compact_json

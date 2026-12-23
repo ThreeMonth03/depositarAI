@@ -9,7 +9,7 @@ from depositarai.api.conversation.wire_types import SearchState
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.shared import catalog
 from depositarai.api.shared.stages import STAGE_TRACE_HEADER
-from depositarai.catalog.policy import CATALOG_FIELDS
+from depositarai.catalog.choices import CATALOG_FIELDS
 from tests.support.conversation_http import CLOCK, ConversationHTTPCase
 from tests.support.dataset_fixtures import IDS, KEY, PLAN, REFUSAL_CALLS
 from tests.support.dataset_fixtures import formats as format_state

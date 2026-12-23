@@ -22,7 +22,7 @@ from depositarai.api.conversation.wire_types import (
 )
 from depositarai.api.retrieval.schemas import FormatCondition, RetrievalText
 from depositarai.api.shared.schemas import Feedback, StrictModel
-from depositarai.catalog.policy import CATALOG_FIELDS
+from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.http_server.abuse import mark_event
 from depositarai.serialization import canonical_json, strict_json
 from depositarai.website_backend.previous_results import (

@@ -8,6 +8,7 @@ from datetime import date
 from functools import partial
 from typing import Literal
 
+from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.planning.predicates import date_bounds
 
@@ -53,13 +54,8 @@ Placement = Literal["state", "topic", "text", "ended", "order", "notice"]
 _NOT_EXCLUDED = {"time", "place"}
 # The topic keeps the phrase, even when its role is not applied.
 _NAMED_ROLES = {"topic", "unsure"}
-_KEPT_NAMES = {
-    "time": ("time", "unapplied_time"),
-    "formats": ("formats",),
-    "extensions": ("extensions",),
-    "language": ("language",),
-    "place": PLACE_FIELDS,
-}
+# The other conditions are one field each.
+_KEPT_NAMES = {"time": ("time", "unapplied_time"), "place": PLACE_FIELDS}
 
 
 @dataclass(frozen=True)
@@ -175,7 +171,9 @@ def _base(state, kind, slots, settled):
     fields = [slots[key].field for key in keeps]
     if "all" in fields or kind == "refine" and not lifts:
         return state, keeps
-    names = [name for field in fields for name in _KEPT_NAMES[field]]
+    names = [
+        name for field in fields for name in _KEPT_NAMES.get(field, (field,))
+    ]
     if state.has_map_area and not lifts:
         # The user sees the drawn area on the map, also in a new search.
         names += PLACE_FIELDS
@@ -593,7 +591,10 @@ _EDITS = {
     "time": _edit_time,
     "formats": partial(_edit_files, "formats", FormatCondition),
     "extensions": partial(_edit_files, "extensions", ExtensionCondition),
-    "language": partial(_edit_files, "language", CatalogCondition),
+    **{
+        name: partial(_edit_files, name, CatalogCondition)
+        for name in CATALOG_FIELDS
+    },
     "place": _edit_place,
 }
 

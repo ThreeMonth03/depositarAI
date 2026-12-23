@@ -28,6 +28,7 @@ from depositarai.private_files import (
 from . import formats as format_contract
 from . import resources as resource_contract
 from . import spatial
+from .choices import CHOICES
 from .codec import (
     RecordedEmbeddingIdentity,
     _canonical_json,
@@ -47,7 +48,6 @@ from .metadata import (
 )
 from .policy import (
     _BIDI_CONTROLS,
-    CATALOG_FIELDS,
     CATALOG_LABEL,
     CATALOG_SEARCH_ROLE,
     CATALOG_VIRTUAL_HOST,
@@ -58,7 +58,6 @@ from .policy import (
     bundle_recipe_version,
     catalog_label,
     derived_coverage,
-    effective_languages,
     inferred_region_text,
     valid_bundle_builder,
 )
@@ -1261,32 +1260,30 @@ def _source_condition_labels(values):
     return clean
 
 
-def _condition_labels(corpus, source, field):
-    values = _safe_string_list(
-        corpus[field],
-        maximum_items=ARRAY_LIMITS[field],
-        maximum_chars=STRING_LIMITS["list_item"],
-    )
-    if not all(values):
-        raise BundleError("empty catalog condition label")
-    clean = _source_condition_labels(source.get(field))
+def _condition_labels(corpus, document, source, path):
+    owner, _, name = path.rpartition(".")
+    if owner:
+        # The document has a checked copy of the one text in this object.
+        values = [document[f"{owner}_{name}"]]
+        held = source.get(owner)
+        declared = [held.get(name)] if isinstance(held, dict) else None
+    else:
+        values = _safe_string_list(
+            corpus[name],
+            maximum_items=ARRAY_LIMITS[name],
+            maximum_chars=STRING_LIMITS["list_item"],
+        )
+        if not all(values):
+            raise BundleError("empty catalog condition label")
+        declared = source.get(name)
+    clean = _source_condition_labels(declared)
     return tuple(value for value in values if value in clean)
-
-
-def _condition_publisher(source, publisher):
-    organization = source.get("organization")
-    title = (
-        organization.get("title") if isinstance(organization, dict) else None
-    )
-    return (
-        (publisher,) if publisher in _source_condition_labels((title,)) else ()
-    )
 
 
 def _condition_entry(
     corpus: Mapping[str, Any],
     contexts: list[dict[str, Any]],
-    publisher: str,
+    document: Mapping[str, Any],
     source: Mapping[str, Any],
 ) -> Mapping[str, Any]:
     if not isinstance(corpus.get("temporal"), dict) or not isinstance(
@@ -1320,9 +1317,12 @@ def _condition_entry(
                 else {}
             ),
             "resource_formats": tuple(corpus["resource_formats"]),
-            "publisher": _condition_publisher(source, publisher),
-            "data_type": _condition_labels(corpus, source, "data_type"),
-            "language": _condition_labels(corpus, source, "language"),
+            **{
+                choice.name: _condition_labels(
+                    corpus, document, source, choice.source
+                )
+                for choice in CHOICES
+            },
             "inferred_language": inferred,
             # Validates each resource as a mapping before names are read.
             "resource_evidence": _resource_evidence(corpus, contexts),
@@ -1386,7 +1386,7 @@ def _load_documents(
         documents.append(frozen)
         by_url[url] = frozen
         condition_metadata[dataset_id] = _condition_entry(
-            corpus, contexts, document["organization_title"], source
+            corpus, contexts, document, source
         )
         dataset_ids.add(dataset_id)
         summed_resource_count += document["resource_count"]
@@ -1432,16 +1432,12 @@ class CatalogBundle:
         """Exact labels drawn from the same verified records as projection."""
         return MappingProxyType(
             {
-                field: frozenset(
+                choice.name: frozenset(
                     value
                     for row in self.condition_metadata.values()
-                    for value in (
-                        effective_languages(row)
-                        if field == "language"
-                        else row.get(field, ())
-                    )
+                    for value in choice.values(row)
                 )
-                for field in CATALOG_FIELDS
+                for choice in CHOICES
             }
         )
 

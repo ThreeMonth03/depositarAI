@@ -11,8 +11,10 @@ import calendar
 import re
 from collections.abc import Mapping
 from datetime import date
+from functools import partial
 from typing import Literal, get_args
 
+from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES
 from depositarai.catalog.formats import (
     EVIDENCE_SOURCES,
     LINK_KINDS,
@@ -21,11 +23,7 @@ from depositarai.catalog.formats import (
     extension_format,
     literal_extension,
 )
-from depositarai.catalog.policy import (
-    CATALOG_FIELDS,
-    catalog_label,
-    effective_languages,
-)
+from depositarai.catalog.policy import catalog_label
 
 FormatName = Literal[
     "CSV", "PDF", "XLSX", "ZIP", "JSON", "GEOJSON", "SHP", "JPEG", "TIFF"
@@ -131,12 +129,15 @@ def project(document):
         result["bbox_known"] = False
     result.update(zip(("west", "south", "east", "north"), coordinates))
     result.update(_project_formats(document))
-    for field in CATALOG_FIELDS:
-        result[field] = sorted(set(document.get(field, ())))
-    result["inferred_language"] = (
-        None if result["language"] else document.get("inferred_language")
-    )
-    result["language_known"] = bool(effective_languages(result))
+    for choice in CHOICES:
+        values = sorted(set(document.get(choice.name, ())))
+        result[choice.name] = values
+        if choice.derived:
+            result[choice.derived] = (
+                None if values else document.get(choice.derived)
+            )
+        if choice.unknown_if_missing:
+            result[choice.name + "_known"] = bool(choice.values(result))
     return result
 
 
@@ -536,46 +537,22 @@ def _group_filters(terms, mode, include, exclude):
     return matches, exclusions
 
 
-def _catalog_filters(field, include, exclude):
-    if field == "language":
-        return _group_filters(_language_terms, "any", include, exclude)
-    # An absent field is an empty catalog value set. An inclusion must
-    # have evidence, and an exclusion only removes an exact match.
-    matches, outside = [], []
-    if include:
-        matches.append(_comparison(field, "in", list(include)))
-        outside.append(_comparison(field, "not in", list(include)))
-    if exclude:
-        matches.append(_comparison(field, "not in", list(exclude)))
-        outside.append(_comparison(field, "in", list(exclude)))
-    return matches, outside
-
-
-def _language_terms(value):
+def _choice_terms(choice, value):
     c = _comparison
-    fields = ("language", "inferred_language")
-    return (
-        _logic("OR", *(c(field, "in", [value]) for field in fields)),
-        _logic(
-            "AND",
-            c("language_known", "==", True),
-            *(c(field, "not in", [value]) for field in fields),
-        ),
-    )
+    fields = [name for name in (choice.name, choice.derived) if name]
+    absent = [c(field, "not in", [value]) for field in fields]
+    if choice.unknown_if_missing:
+        absent.append(c(choice.name + "_known", "==", True))
+    present = (c(field, "in", [value]) for field in fields)
+    return _logic("OR", *present), _logic("AND", *absent)
 
 
-def _catalog_state(meta, field, include, exclude):
-    if field == "language":
-        values = effective_languages(meta)
-        if not values:
-            return "unknown"
-    else:
-        values = meta.get(field, ())
-    values = set(values)
-    failed = (include and values.isdisjoint(include)) or not values.isdisjoint(
-        exclude
-    )
-    return "outside" if failed else "match"
+def _choice_state(meta, choice, value):
+    values = choice.values(meta)
+    if value in values:
+        return "present"
+    unknown = choice.unknown_if_missing and not values
+    return "unknown" if unknown else "absent"
 
 
 def _compile_filters(query, format_terms):
@@ -589,9 +566,9 @@ def _compile_filters(query, format_terms):
     if "extensions" in query:
         parts.append(_group_filters(_extension_terms, *query["extensions"]))
     parts.extend(
-        _catalog_filters(field, *query[field][1:])
-        for field in CATALOG_FIELDS
-        if field in query
+        _group_filters(partial(_choice_terms, choice), *query[choice.name])
+        for choice in CHOICES
+        if choice.name in query
     )
     matches = [node for match, _ in parts for node in match]
     exclusions = [node for _, outside in parts for node in outside]
@@ -695,8 +672,13 @@ def _classify_parts(meta, query, format_of):
             lambda value: extension_state(meta, value), *query["extensions"]
         )
     parts.update(
-        (field, _catalog_state(meta, field, *query[field][1:]))
-        for field in CATALOG_FIELDS
-        if field in query
+        (
+            choice.name,
+            _group_state(
+                partial(_choice_state, meta, choice), *query[choice.name]
+            ),
+        )
+        for choice in CHOICES
+        if choice.name in query
     )
     return parts

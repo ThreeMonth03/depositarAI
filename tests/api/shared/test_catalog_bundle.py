@@ -1303,6 +1303,41 @@ class CatalogBundleTests(unittest.TestCase):
                 bundle.condition_values[field],
             )
 
+    def load_with_corpus(self, **fields):
+        """Load a sealed bundle whose corpus differs from its document."""
+        original = normalize.fess_document
+
+        def fess_document(corpus, counters, **options):
+            result = original(corpus, counters, **options)
+            corpus.update(fields)
+            return result
+
+        source = self.write_jsonl([_dataset()])
+        with mock.patch.object(normalize, "fess_document", fess_document):
+            built = builder.build_bundle(source, self.output)
+        return CatalogBundle.load(
+            built["bundle_path"],
+            expected_manifest_sha256=built["manifest_sha256"],
+        )
+
+    def test_catalog_labels_must_be_a_list_of_texts(self):
+        for field, label in (("language", "eng"), ("data_type", "影像")):
+            for value in (label, {}, None, [label, 5], [label, label], [""]):
+                with (
+                    self.subTest(field=field, value=value),
+                    self.assertRaises(BundleError),
+                ):
+                    self.load_with_corpus(**{field: value})
+
+    def test_the_publisher_is_the_checked_title_of_the_document(self):
+        for organization in ({}, None, [], "Lab", {"title": 5}):
+            with self.subTest(organization=organization):
+                bundle = self.load_with_corpus(organization=organization)
+                self.assertEqual(
+                    ("Research Lab",),
+                    bundle.condition_metadata[UUID_1]["publisher"],
+                )
+
     def test_format_evidence_keeps_each_source_and_reaches_projection(self):
         package = _dataset()
         upload = (

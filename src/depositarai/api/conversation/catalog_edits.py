@@ -4,12 +4,19 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, Field
 
+from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.catalog.policy import catalog_label
 from depositarai.planning.predicates import MAX_CATALOG_VALUES
 
 from ..retrieval.schemas import CatalogLabel
 from ..shared.schemas import StrictModel
-from .file_edits import _unique
+from .file_edits import (
+    ExtensionEdit,
+    ExtensionInclude,
+    FormatEdit,
+    IncludeEdit,
+    _unique,
+)
 
 
 def _catalog_values(values):
@@ -35,3 +42,11 @@ class CatalogEdit(StrictModel):
 
     include: Literal["keep", "clear"] | CatalogInclude
     exclude: Literal["keep", "clear"] | CatalogValues
+
+
+# The conditions that hold several values, with the parts of their edits.
+GROUP_EDITS = {
+    "formats": (FormatEdit, IncludeEdit),
+    "extensions": (ExtensionEdit, ExtensionInclude),
+    **dict.fromkeys(CATALOG_FIELDS, (CatalogEdit, CatalogInclude)),
+}

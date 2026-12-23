@@ -12,6 +12,7 @@ from depositarai.api.conversation.public_replies import (
     MAX_OVERVIEW_SENTENCE_CHARS,
 )
 from depositarai.api.retrieval.schemas import CatalogLabel
+from depositarai.api.shared.schemas import with_choices
 from depositarai.catalog.query import MAX_TOP_K
 from depositarai.planning.conditions import PLACE_KEY
 from depositarai.trace.contract import CaptureStatus, DeletionStatus
@@ -52,10 +53,9 @@ class CatalogGroup(ValueGroup):
     exclude: list[CatalogLabel] = Field(max_length=4)
 
 
+@with_choices(CatalogGroup | None, None)
 class CatalogGroups(PublicModel):
-    publisher: CatalogGroup | None = None
-    data_type: CatalogGroup | None = None
-    language: CatalogGroup | None = None
+    pass
 
 
 class DateRange(PublicModel):
@@ -161,14 +161,12 @@ class PublicCardPresentation(PublicModel):
 ConditionPart = Literal["match", "unknown"]
 
 
+@with_choices(ConditionPart | MISSING, MISSING)
 class PublicConditionParts(PublicModel):
     place: ConditionPart | MISSING = MISSING
     time: ConditionPart | MISSING = MISSING
     formats: ConditionPart | MISSING = MISSING
     extensions: ConditionPart | MISSING = MISSING
-    publisher: ConditionPart | MISSING = MISSING
-    data_type: ConditionPart | MISSING = MISSING
-    language: ConditionPart | MISSING = MISSING
 
 
 class PublicCard(PublicModel):
@@ -208,10 +206,9 @@ class PublicFacet(PublicModel):
     count: int = Field(ge=0, le=20)
 
 
+@with_choices(list[PublicFacet] | MISSING, MISSING)
 class PublicFacets(PublicModel):
-    publisher: list[PublicFacet] | MISSING = MISSING
-    data_type: list[PublicFacet] | MISSING = MISSING
-    language: list[PublicFacet] | MISSING = MISSING
+    pass
 
 
 class PublicConditionCounts(PublicModel):
@@ -234,6 +231,7 @@ class PublicSearch(PublicModel):
     ) = MISSING
 
 
+@with_choices(Hex64 | MISSING, MISSING, ("_include", "_exclude"))
 class PublicConditionIds(PublicModel):
     time: Hex64 | MISSING = MISSING
     place: Hex64 | MISSING = MISSING
@@ -241,12 +239,6 @@ class PublicConditionIds(PublicModel):
     formats_exclude: Hex64 | MISSING = MISSING
     extensions_include: Hex64 | MISSING = MISSING
     extensions_exclude: Hex64 | MISSING = MISSING
-    publisher_include: Hex64 | MISSING = MISSING
-    publisher_exclude: Hex64 | MISSING = MISSING
-    data_type_include: Hex64 | MISSING = MISSING
-    data_type_exclude: Hex64 | MISSING = MISSING
-    language_include: Hex64 | MISSING = MISSING
-    language_exclude: Hex64 | MISSING = MISSING
 
 
 class PublicConditionTools(PublicModel):
