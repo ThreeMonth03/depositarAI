@@ -1,6 +1,0 @@
-{
-  "issue_pages": [[
-    {"number": 77, "state": "closed", "user": {"login": "github-actions[bot]"}, "body": "<!-- depositarai-exception-review -->\nLast week.\n\n<!-- exception-counts {\"layout\": 3} -->"},
-    {"number": 78, "state": "open", "user": {"login": "fixture-reviewer"}, "body": "<!-- depositarai-exception-review -->\nUnrelated issue."}
-  ]]
-}

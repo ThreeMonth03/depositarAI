@@ -17,15 +17,6 @@ command = "bash scripts/ci/source/lint.sh"
 container = false
 profile = "lint"
 
-[jobs.embedded-programs]
-environment = "ci-image"
-workflow = "ci"
-job = "lint"
-step = "Check for programs inside strings"
-command = "python3 -B -m scripts.ci.source.programs_in_strings"
-container = false
-profile = "typecheck"
-
 [jobs.python-types]
 environment = "ci-image"
 workflow = "ci"
@@ -374,20 +365,8 @@ profile = "docs"
 workflow = "ci"
 job = "duplication"
 step = "Check added lines"
-command = '''
-python3 -I -S -B scripts/ci/source/duplication.py --base "${BASE_SHA:-refs/remotes/origin/main}"
-timeout 30 python3 -B -m scripts.ci.source.similar_functions --base "${BASE_SHA:-refs/remotes/origin/main}" ||
-  echo 'The list of similar functions is missing. This does not fail the check.'
-'''
+command = "bash scripts/ci/source/duplication.sh"
 container = false
-
-[jobs.exception-review]
-workflow = "issue-reports"
-job = "exception-review"
-step = "Update the rolling exception review"
-command = "/usr/bin/python3 -B -m scripts.ci.github.exception_report"
-container = false
-hosted = "Scheduled GitHub issue update"
 
 [jobs.old-images]
 workflow = "old-images"

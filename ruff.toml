@@ -15,7 +15,6 @@ target-version = "py39"
 # a TypeError would escape them.
 # UP031, UP034: percent formatting and extra parentheses can be deliberate.
 # UP040, UP042, UP046, UP047: the rewrite can change behavior.
-# Where a line switches off PLR0913, the function is older than the limit.
 # Where a line switches off SIM105, suppress(Exception) would hide a broad
 # handler from BLE001.
 select = [
@@ -60,6 +59,26 @@ docstring-code-format = false
 # Test doubles keep the signature of their caller, tests call a closure in the
 # loop turn that creates it, and nested contexts show the order of the steps.
 "tests/**" = ["ARG001", "B023", "SIM117"]
+# These files have functions that are older than the limit of seven parameters.
+# The hook ruff-parameters lets none of them have more than 13.
+"scripts/ci/runner/ci_image.py" = ["PLR0913"]
+"src/depositarai/api/retrieval/engine.py" = ["PLR0913"]
+"src/depositarai/api/retrieval/query.py" = ["PLR0913"]
+"src/depositarai/operations/capacity.py" = ["PLR0913"]
+"src/depositarai/operations/catalog/access.py" = ["PLR0913"]
+"src/depositarai/operations/catalog/transport.py" = ["PLR0913"]
+"src/depositarai/operations/catalog/writer.py" = ["PLR0913"]
+"src/depositarai/operations/deployment/edge_assets.py" = ["PLR0913"]
+"src/depositarai/operations/deployment/edge_tls_assets.py" = ["PLR0913"]
+"src/depositarai/operations/deployment/office_edge_config.py" = ["PLR0913"]
+"src/depositarai/operations/deployment/public_entry/antibot.py" = ["PLR0913"]
+"src/depositarai/operations/documents/batches.py" = ["PLR0913"]
+"src/depositarai/operations/documents/controller.py" = ["PLR0913"]
+"src/depositarai/operations/documents/derivation.py" = ["PLR0913"]
+"src/depositarai/operations/lifecycle.py" = ["PLR0913"]
+"src/depositarai/operations/metadata_sync/sync.py" = ["PLR0913"]
+"src/depositarai/website_backend/app.py" = ["PLR0913"]
+"src/depositarai/website_backend/turn.py" = ["PLR0913"]
 
 [lint.pyupgrade]
 # Deferred annotations can still be evaluated at runtime on Python 3.9.

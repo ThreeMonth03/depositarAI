@@ -302,10 +302,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         self,
     ):
         candidate = "tests/deployment/test_product_module_boundaries.py"
-        other_core_only = {
-            "tests/ci/runner/test_ci_workflows.py",
-            "tests/ci/source/test_python_lint_gate.py",
-        }
+        other_core_only = {"tests/ci/runner/test_ci_workflows.py"}
         self.assertEqual(
             {candidate, *other_core_only}, self.scope.CORE_ONLY_TESTS
         )

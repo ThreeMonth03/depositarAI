@@ -284,4 +284,4 @@ jobs:
 
   main-mode:
     permissions: {actions: read, contents: read, pull-requests: read}
-    uses: ./.github/workflows/verify-main-tree.yml # zizmor: ignore[self-repository]
+    uses: ./.github/workflows/verify-main-tree.yml

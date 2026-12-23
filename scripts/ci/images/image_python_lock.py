@@ -11,20 +11,18 @@ import os
 import re
 import subprocess
 import sys
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import tomllib
-
+from depositarai.serialization import strict_json
 from scripts.ci.images import registry
 from scripts.ci.install import install_python_profile
 from scripts.ci.runner import ci_image_inventory
-from scripts.ci.source import exception_registry
+from scripts.ci.source.python_audit import review_expiry
 
-REGISTRY = Path("scripts/ci/source/exception-registry.toml")
-SOURCE = "python-image-lock"
+ALLOWLIST = Path("scripts/ci/images/python-lock-allowlist.json")
 PROFILES = {
     "conversation-api": ("python", ("api",)),
     "web": ("python", ("api", "web")),
@@ -116,39 +114,17 @@ def pinned_packages(pins: list[str]) -> dict[str, str]:
     return package_index(rows)
 
 
-def reviewed_packages(image: str, row: dict) -> dict[str, str]:
-    if image not in PROFILES:
-        raise ValueError(f"{SOURCE}: unknown image {image}")
-    return pinned_packages(row["packages"])
-
-
-def lifecycle_entries(run, source):
-    previous = run.previous_source(source.name).get("reviews", {})
-    for image, review in source.reviews.items():
-        packages = reviewed_packages(image, review)
-        entry = run.accept(image, review, previous.get(image))
-        yield replace(entry, count=len(packages))
-
-
-def registered_packages(registry: Path, image: str) -> dict[str, str]:
-    sources = [
-        source
-        for source in tomllib.loads(registry.read_text())["source"]
-        if source["name"] == SOURCE
-    ]
-    if not sources:
-        return {}
-    (source,) = sources
-    if source["kind"] != exception_registry.TEMPORARY:
-        raise ValueError(f"{SOURCE}: expected temporary risk acceptance")
-    reviews = source["reviews"]
-    if image not in reviews:
-        return {}
-    row = reviews[image]
-    packages = reviewed_packages(image, row)
-    today = datetime.now(UTC).date()
-    exception_registry.temporary(image, row, today, strict=True)
-    return packages
+def accepted_packages(path: Path, image: str) -> dict[str, str]:
+    """Return the reviewed packages of an image that no lock names."""
+    groups = strict_json(path.read_bytes())
+    images = [group["image"] for group in groups]
+    if len(images) != len(set(images)) or not PROFILES.keys() >= {*images}:
+        raise ValueError(f"{path}: name each image once, from {[*PROFILES]}")
+    for group in groups:
+        if group["image"] == image:
+            review_expiry(image, group, datetime.now(UTC).date())
+            return pinned_packages(group["packages"])
+    return {}
 
 
 @dataclass
@@ -222,7 +198,7 @@ def verify(name: str, image: str) -> bool:
     listed = observed["packages"]
     installed, duplicates = distribution_index(listed)
     expected = lock_packages(groups, observed["environment"])
-    reviewed = registered_packages(REGISTRY, name)
+    reviewed = accepted_packages(ALLOWLIST, name)
     result = compare(installed, expected, reviewed)
     errors = sorted(duplicates) + result.errors
     print(
@@ -232,7 +208,7 @@ def verify(name: str, image: str) -> bool:
                 "reference": image,
                 "packages": sorted(listed),
                 "matches": result.matches,
-                "registered_exceptions": result.exceptions,
+                "accepted": result.exceptions,
                 "errors": errors,
             },
             sort_keys=True,

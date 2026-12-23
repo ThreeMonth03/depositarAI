@@ -36,7 +36,6 @@ CORE_ONLY_TESTS = frozenset(
     {
         "tests/ci/runner/test_ci_workflows.py",
         "tests/deployment/test_product_module_boundaries.py",
-        "tests/ci/source/test_python_lint_gate.py",
     }
 )
 RAW_CHANGE = re.compile(

@@ -7,11 +7,11 @@ import unittest
 from pathlib import Path
 
 from depositarai.operations.shared.paths import repository_root
-from scripts.ci.source.tool_policy import MANIFEST, read_manifest
+from tests.support.tool_versions import tool_versions
 
 ROOT = repository_root()
 SCRIPT = ROOT / "scripts/ci/install/install-compose.sh"
-PINS = read_manifest((ROOT / MANIFEST).read_text())
+PINS = tool_versions()
 
 
 class ComposeInstallerTests(unittest.TestCase):

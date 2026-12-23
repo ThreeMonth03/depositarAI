@@ -38,11 +38,10 @@ FULL_SCAN_PATHS = {
 }
 PYTHON_LOCK_PATHS = {
     "scripts/ci/runner/ci_image_inventory.py",
-    "scripts/ci/source/exception_lifecycle.py",
-    "scripts/ci/source/exception_registry.py",
+    "scripts/ci/source/python_audit.py",
     "scripts/ci/images/image_python_lock.py",
     "scripts/ci/install/install_python_profile.py",
-    str(image_python_lock.REGISTRY),
+    str(image_python_lock.ALLOWLIST),
 }
 # The scan job of the extractor image also runs the tests of its client.
 EXTRACTOR_TESTS = "tests/integration/documents/test_extractor.py"

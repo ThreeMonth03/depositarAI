@@ -1,0 +1,9 @@
+{
+  "pattern": "{{tests,web/tests,web/acceptance}/**,**/{{test,tests,__tests__}/**,test[_-]*,*{_test,.test,.spec}.*}}",
+  "format": ["python", "typescript", "tsx"],
+  "ignore": ["**/{fixture_data,fixtures,generated,schemas,vendor}/**"],
+  "crossFormats": "typescript,tsx",
+  "mode": "mild",
+  "minTokens": 100,
+  "minLines": 16
+}

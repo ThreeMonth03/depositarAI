@@ -2,8 +2,11 @@
 
 import hashlib
 import os
+import shlex
+import subprocess
 import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from depositarai.operations.documents import source
@@ -118,22 +121,18 @@ class DocumentSourceTests(unittest.TestCase):
             ),
         ) as run:
             body, headers = source.fetch(resource())
-        command = run.call_args.args[0]
-        self.assertEqual("curl", command[0])
-        self.assertEqual("-q", command[1])
-        self.assertIn("--fail", command)
-        for flag, value in (
-            ("--proxy", ""),
-            ("--noproxy", "*"),
-            ("--proto", "=https"),
-            ("--proto-redir", "=https"),
-            ("--max-redirs", "0"),
-            ("--max-filesize", str(source.MAX_FILE_BYTES)),
-            ("--max-time", "25"),
-        ):
-            self.assertEqual(value, command[command.index(flag) + 1])
-        self.assertNotIn("--location", command)
-        self.assertNotIn("--insecure", command)
+        # This request is the only download outside the installers.
+        self.assertEqual(1, Path(source.__file__).read_text().count('curl"'))
+        options = (
+            "-q --globoff --silent --show-error --fail --include "
+            "--proxy '' --noproxy * --proto =https --proto-redir =https "
+            "--max-redirs 0 --connect-timeout 5 --max-time 25 --max-filesize "
+            f"{source.MAX_FILE_BYTES} --header 'Accept-Encoding: identity' "
+            "--user-agent depositar-resource-profile/1"
+        )
+        run.assert_called_once_with(
+            ["curl", *shlex.split(options), resource()["url"]]
+        )
         self.assertEqual(b"station,pH\nA,7.2\n", body)
         self.assertEqual(
             {
@@ -260,7 +259,8 @@ class DocumentSourceTests(unittest.TestCase):
                 ):
                     source._run(command)
 
-    def test_run_uses_minimal_environment_and_captures_bytes(self):
+    @patch.object(source.subprocess, "Popen", wraps=subprocess.Popen)
+    def test_run_uses_minimal_environment_and_captures_bytes(self, popen):
         with patch.dict(
             os.environ,
             {"HTTPS_PROXY": "https://user:password@example.invalid"},
@@ -274,6 +274,7 @@ class DocumentSourceTests(unittest.TestCase):
             )
         self.assertEqual(0, status)
         self.assertEqual(b"absent\n", raw)
+        self.assertEqual(subprocess.DEVNULL, popen.call_args.kwargs["stdin"])
 
     def test_missing_curl_is_a_fixed_diagnostic(self):
         with patch.object(

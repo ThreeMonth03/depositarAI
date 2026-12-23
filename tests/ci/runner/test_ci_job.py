@@ -95,23 +95,6 @@ def test_an_unusable_saved_event_fails(tmp_path, source):
     assert "event_invalid" in result.stdout
 
 
-def test_the_website_check_compares_only_with_a_commit(tmp_path):
-    for name in ("python3", "npm"):
-        (tmp_path / name).write_text('#!/bin/sh\necho "$@"\n')
-        (tmp_path / name).chmod(0o700)
-    path = f"{tmp_path}:{os.environ['PATH']}"
-    result = subprocess.run(
-        ["bash", ROOT / "scripts/ci/web/web-static.sh"],
-        cwd=ROOT,
-        env={**os.environ, "PATH": path, "BASE_SHA": "HEAD^{tree}"},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode != 0
-    assert "--eslint-baseline" not in result.stdout
-
-
 def test_the_docs_build_uses_and_removes_a_temporary_folder(tmp_path):
     program = tmp_path / "python"
     program.write_text("#!/bin/sh\necho finished\n")

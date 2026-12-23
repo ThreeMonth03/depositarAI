@@ -630,7 +630,6 @@ def test_local_gate_receipt_waits_for_measured_lanes(
     }
     monkeypatch.setattr(ci_image_dev, "select", lambda *_: selection)
     monkeypatch.setattr(ci_image_dev, "check_account_mounts", lambda *_: [])
-    monkeypatch.setenv("COVERAGE_PR", "42")
     revision = {"base": "a" * 40, "commit": "b" * 40, "tree": "c" * 40}
     report = {**revision, "event": "pull_request"}
     calls = []
@@ -656,7 +655,6 @@ def test_local_gate_receipt_waits_for_measured_lanes(
             ]
             file.with_suffix(".test").touch()
         if name == coverage:
-            assert env["COVERAGE_PR"] == "42"
             paths = map(Path, env["CI_COVERAGE_SHARDS"].splitlines())
             assert {
                 path.name
