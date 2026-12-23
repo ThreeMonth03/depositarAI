@@ -57,7 +57,7 @@ class SearchGitIgnorePolicyTests(unittest.TestCase):
                 self.assertEqual(0, result.returncode, result.stderr)
 
     def test_reviewable_search_inputs_are_not_ignored(self):
-        result = check_ignore("deploy/env/product.example.json")
+        result = check_ignore("deploy/env/public-entry.example.json")
         self.assertEqual(1, result.returncode, result.stderr)
 
 

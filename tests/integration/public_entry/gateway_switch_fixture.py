@@ -9,8 +9,10 @@ from http.client import HTTPConnection, HTTPException
 from socket import socket
 
 from depositarai import private_io
-from depositarai.operations.config import native_gateway_network
 from depositarai.operations.deployment import tls
+from depositarai.operations.deployment.public_entry.profile import (
+    native_gateway_network,
+)
 from depositarai.operations.shared.container_logging import logging_config
 from depositarai.website_backend.origin import OPERATOR_PREFIX
 from tests.support.public_entry_gateway import PRIVATE_LISTENER_ALIAS

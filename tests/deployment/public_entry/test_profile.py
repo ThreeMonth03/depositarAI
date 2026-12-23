@@ -1157,11 +1157,9 @@ class PublicEntryTests(unittest.TestCase):
                 self.subTest(field=field),
                 self.assertRaisesRegex(
                     edge.PublicEntryError, "^public_entry_oidc_retired$"
-                ) as caught,
+                ),
             ):
                 edge.validate_public_entry_config({field: "private-sentinel"})
-            expected = "oidc_*" if field == "oidc_client_secret" else field
-            self.assertEqual(caught.exception.remove_fields, (expected,))
         for mode in ("mixed", "login_required"):
             with (
                 self.subTest(mode=mode),

@@ -89,9 +89,9 @@ class CLIStartupTests(unittest.TestCase):
             (["unknown"], 2),
             (["recover-public-entry"], 2),
             (["up-private"], 2),
-            (["--config", "/unused/product.json", "notice", "show"], 2),
+            (["notice", "show"], 2),
+            (["sync"], 2),
             (["profile-resources", "derive"], 2),
-            (["--config", "/unused/product.json", "edge-tls"], 2),
             (["--", "edge-tls"], 2),
         ):
             with self.subTest(arguments=arguments):
@@ -108,7 +108,7 @@ class CLIStartupTests(unittest.TestCase):
                 if expected_code == 0:
                     self.assertIn("usage: depositarai.py", report["out"])
                     option = (
-                        "--config"
+                        "profile-resources"
                         if arguments == ["--help"]
                         else "--existing-service"
                     )
@@ -181,7 +181,7 @@ def run_error(test, command, error):
         redirect_stdout(output),
         redirect_stderr(errors),
     ):
-        result = cli.main(["--config", "/unused/product.json", command])
+        result = cli.main([command, "--state-root", "/unused"])
     test.assertEqual(result, 1)
     test.assertEqual(output.getvalue(), "")
     return json.loads(errors.getvalue())
@@ -674,9 +674,9 @@ class ResourceBatchCLITests(unittest.TestCase):
                 with self.assertRaises(SystemExit) as caught:
                     cli.parser().parse_args(
                         [
-                            "--config",
-                            "/private/product.json",
                             command,
+                            "--state-root",
+                            "/private/state",
                             *selection,
                         ]
                     )
@@ -685,10 +685,9 @@ class ResourceBatchCLITests(unittest.TestCase):
     def assert_lifecycle_profile_dispatch(self, command, action, *options):
         from unittest.mock import patch
 
-        from depositarai.operations import cli, config, lifecycle
+        from depositarai.operations import cli, lifecycle
 
         with (
-            patch.object(config, "load_config", return_value=object()),
             patch.object(
                 lifecycle, action, return_value={"status": "ready"}
             ) as run,
@@ -698,9 +697,9 @@ class ResourceBatchCLITests(unittest.TestCase):
                 0,
                 cli.main(
                     [
-                        "--config",
-                        "/private/product.json",
                         command,
+                        "--state-root",
+                        "/private/state",
                         "--profile-set",
                         "/private/profile-set.json",
                         *options,
@@ -736,29 +735,27 @@ class ResourceBatchCLITests(unittest.TestCase):
     def test_profile_baseline_requires_a_set_before_lifecycle_dispatch(self):
         from unittest.mock import patch
 
-        from depositarai.operations import cli, config, lifecycle
+        from depositarai.operations import cli, lifecycle
 
         for command, action in (("sync", "sync_metadata"),):
             for selection in ([], ["--profile-file", "/private/profile.json"]):
                 with (
                     self.subTest(command=command, selection=selection),
-                    patch.object(config, "load_config") as load,
                     patch.object(lifecycle, action) as run,
                     redirect_stderr(io.StringIO()),
                 ):
                     with self.assertRaises(SystemExit) as caught:
                         cli.main(
                             [
-                                "--config",
-                                "/private/product.json",
                                 command,
+                                "--state-root",
+                                "/private/state",
                                 "--profile-baseline-bundle",
                                 "/private/captured-metadata",
                                 *selection,
                             ]
                         )
                     self.assertEqual(2, caught.exception.code)
-                    load.assert_not_called()
                     run.assert_not_called()
 
 
@@ -959,7 +956,7 @@ class ExtractorDiagnosticCLITests(unittest.TestCase):
         ]
         owner, action = batches, "run"
         if command == "sync":
-            arguments = ["--config", "/private/never-read-config", "sync"]
+            arguments = ["sync", "--state-root", "/private/never-read-state"]
             owner, action = cli, "_sync_report"
         output, errors = io.StringIO(), io.StringIO()
         with (

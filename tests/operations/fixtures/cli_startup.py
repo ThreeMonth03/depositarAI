@@ -48,9 +48,7 @@ def launcher_help(*arguments):
 def import_launcher():
     namespace = runpy.run_path(LAUNCHER, run_name="launcher_probe")
     exposed = sorted(
-        name
-        for name in ("main", "parser", "load_config", "lifecycle")
-        if name in namespace
+        name for name in ("main", "parser", "lifecycle") if name in namespace
     )
     loaded = loaded_search_modules()
     print(json.dumps({"exposed": exposed, "loaded": loaded}))
@@ -59,7 +57,7 @@ def import_launcher():
 def unhandled_error(metadata):
     output, errors = io.StringIO(), io.StringIO()
     from depositarai.catalog.errors import CatalogError
-    from depositarai.operations import cli, config, lifecycle
+    from depositarai.operations import cli, lifecycle
 
     reads = []
 
@@ -75,8 +73,6 @@ def unhandled_error(metadata):
                 "catalog": CatalogError,
             }[metadata]
 
-    config.load_config = lambda *args, **kwargs: object()
-
     def fail(*args, **kwargs):
         raise UnhandledError("private-error-fixture")
 
@@ -86,7 +82,7 @@ def unhandled_error(metadata):
         contextlib.redirect_stderr(errors),
     ):
         try:
-            cli.main(["--config", "/unused/product.json", "sync"])
+            cli.main(["sync", "--state-root", "/unused"])
         except UnhandledError:
             raised = True
         else:
@@ -105,7 +101,7 @@ def unhandled_error(metadata):
 
 def foreign_error(metadata):
     output, errors = io.StringIO(), io.StringIO()
-    from depositarai.operations import cli, config, lifecycle
+    from depositarai.operations import cli, lifecycle
 
     class Metadata(str):
         def __eq__(self, other):
@@ -120,7 +116,6 @@ def foreign_error(metadata):
         "none": None,
         "forged": "depositarai.operations.catalog.policy",
     }[metadata]
-    config.load_config = lambda *args, **kwargs: object()
 
     def fail(*args, **kwargs):
         raise ForeignError("catalog_vector_inputs_changed")
@@ -130,7 +125,7 @@ def foreign_error(metadata):
         contextlib.redirect_stdout(output),
         contextlib.redirect_stderr(errors),
     ):
-        code = cli.main(["--config", "/unused/product.json", "sync"])
+        code = cli.main(["sync", "--state-root", "/unused"])
     print(
         json.dumps(
             {

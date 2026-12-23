@@ -1,12 +1,10 @@
-"""Validated release settings for AI turn and runner capacity."""
+"""How many searches one API process runs at the same time."""
 
 import os
-from dataclasses import dataclass
 
 TURN_SLOTS = 1
 MAX_TURN_SLOTS = 4
 TURN_SLOTS_ENV = "SEARCH_API_TURN_SLOTS"
-CONCURRENCY_FIELD = "ai_concurrency"
 
 
 def turn_capacity(value):
@@ -17,41 +15,3 @@ def turn_capacity(value):
 
 def configured_turn_capacity():
     return turn_capacity(int(os.environ.get(TURN_SLOTS_ENV, TURN_SLOTS)))
-
-
-@dataclass(frozen=True)
-class AIConcurrency:
-    """Product limits for the single API worker and its attached runners."""
-
-    max_inflight_turns: int = TURN_SLOTS
-    scope_slots: int = 1
-    answer_slots: int = 1
-    scope_ollama_parallel: int = 1
-    answer_ollama_parallel: int = 1
-
-    def __post_init__(self):
-        turn_capacity(self.max_inflight_turns)
-        for slots, parallel in (
-            (self.scope_slots, self.scope_ollama_parallel),
-            (self.answer_slots, self.answer_ollama_parallel),
-        ):
-            if (
-                type(slots) is not int
-                or type(parallel) is not int
-                or not 1 <= slots <= parallel <= 2
-            ):
-                raise ValueError("invalid AI model slots")
-
-    @classmethod
-    def parse(cls, value):
-        if type(value) is not dict or value.keys() - cls.__dataclass_fields__:
-            raise ValueError("invalid AI concurrency fields")
-        return cls(**value)
-
-    def plan(self):
-        defaults = AIConcurrency()
-        return {
-            field: value
-            for field, value in vars(self).items()
-            if value != getattr(defaults, field)
-        }

@@ -135,12 +135,6 @@ def _state_error_policy(_owner):
     return state.ProductStateError, state.ERROR_CODES
 
 
-def _public_entry_error_policy(_owner):
-    from depositarai.operations.deployment.public_entry import profile
-
-    return profile.PublicEntryError, profile.OPERATOR_CODES
-
-
 def _document_error_policy(owner):
     if owner == "depositarai.operations.documents.extractor":
         from depositarai.operations.documents import extractor
@@ -175,10 +169,6 @@ _ERROR_POLICIES = {
     "depositarai.operations.catalog.projection": (None, _catalog_error_policy),
     "depositarai.operations.lifecycle_errors": (None, _lifecycle_error_policy),
     "depositarai.operations.state": (None, _state_error_policy),
-    "depositarai.operations.deployment.public_entry.profile": (
-        None,
-        _public_entry_error_policy,
-    ),
     "depositarai.operations.documents.extractor": (
         frozenset({"profile-resources"}),
         _document_error_policy,
@@ -291,11 +281,6 @@ def _notice_parser(commands):
 
 def parser():
     result = argparse.ArgumentParser(description=__doc__)
-    result.add_argument(
-        "--config",
-        type=Path,
-        help="operator-owned 0600 product JSON; required for runtime commands",
-    )
     commands = result.add_subparsers(dest="command", required=True)
     for name, (_, description) in MODULES.items():
         commands.add_parser(name, help=description)
@@ -354,10 +339,19 @@ def parser():
         "sync", help="cache public metadata; never alter the live index"
     )
     sync.add_argument(
-        "--snapshot", type=Path, help="absolute JSONL(.gz), no network"
+        "--state-root",
+        type=Path,
+        required=True,
+        help="absolute private folder for the cache and the receipts",
     )
     sync.add_argument(
-        "--force", action="store_true", help="bypass opt-in cache TTL"
+        "--cache-ttl-seconds",
+        type=int,
+        default=0,
+        help="reuse a download that is at most this old",
+    )
+    sync.add_argument(
+        "--snapshot", type=Path, help="absolute JSONL(.gz), no network"
     )
     _profile_selection(sync)
     sync.add_argument("--baseline-bundle", type=Path)
@@ -389,10 +383,8 @@ def _selected_profiles(options):
 
 
 def _sync_report(options):
-    from depositarai.operations import config as product_config
     from depositarai.operations import lifecycle
 
-    config = product_config.load_config(options.config, repo_root=ROOT)
     if bool(options.baseline_bundle) != bool(options.baseline_manifest_sha256):
         raise ValueError("baseline_requires_path_and_manifest")
     baseline = (
@@ -401,9 +393,9 @@ def _sync_report(options):
         else None
     )
     return lifecycle.sync_metadata(
-        config,
+        options.state_root,
+        cache_ttl_seconds=options.cache_ttl_seconds,
         snapshot=options.snapshot,
-        force=options.force,
         baseline=baseline,
         **_selected_profiles(options),
     )
@@ -465,28 +457,13 @@ def _exit_status(options, report):
     return int(report.get("status") == "blocked")
 
 
-def _validate_config_options(arguments, options):
+def _validate_options(arguments, options):
     if options.command in MODULES:
         arguments.error(f"put {options.command} before all options")
     if options.command == "notice" and not (
         options.kubeconfig and options.namespace
     ):
         arguments.error("k3s notice requires --kubeconfig and --namespace")
-    independent = {
-        "profile-resources",
-        "stage-catalog",
-        "index-tls",
-        "notice",
-    }
-    if options.command in independent:
-        if options.config is not None:
-            arguments.error(f"{options.command} does not use --config")
-    elif options.config is None:
-        arguments.error("--config is required for runtime commands")
-
-
-def _validate_options(arguments, options):
-    _validate_config_options(arguments, options)
     if (
         options.command == "sync"
         and options.profile_baseline_bundle is not None
@@ -535,29 +512,7 @@ def _failure_report(error, command):
         report["error_code"] = error_code
         if error_code == "legacy_dual_host_state":
             report.update(_legacy_state_diagnostic(error))
-    report.update(_public_entry_diagnostic(error, error_code))
     return report
-
-
-def _public_entry_diagnostic(error, error_code):
-    if error_code == "public_entry_access_mode_retired":
-        return {"set_fields": {"access_mode": "anonymous"}}
-    if error_code != "public_entry_oidc_retired":
-        return {}
-    from depositarai.operations.deployment.public_entry.profile import (
-        RETIRED_FIELDS,
-    )
-
-    fields = error.__dict__.get("remove_fields")
-    if type(fields) is not tuple:
-        return {}
-    return {
-        "remove_fields": [
-            name
-            for name in fields
-            if type(name) is str and name in RETIRED_FIELDS | {"oidc_*"}
-        ]
-    }
 
 
 def _legacy_state_diagnostic(error):

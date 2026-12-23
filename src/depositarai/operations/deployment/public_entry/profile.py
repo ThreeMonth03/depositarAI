@@ -10,7 +10,6 @@ from math import gcd
 from pathlib import Path
 from urllib.parse import SplitResult, urlsplit
 
-from depositarai.operations.config import native_gateway_network
 from depositarai.operations.deployment import edge_tls_assets, tls
 from depositarai.operations.shared.paths import repository_root
 from depositarai.private_files import (
@@ -69,23 +68,10 @@ OPTIONAL_FIELDS = frozenset(
 )
 RETIRED_FIELDS = frozenset(
     {
-        "oidc_issuer",
-        "oidc_discovery",
-        "oidc_client_id",
-        "oidc_client_secret_file",
-        "oidc_session_secret_file",
-        "oidc_ca_file",
         "quota_per_account",
         "quota_guest_pool",
         "quota_user_pool",
         "quota_pool_window_seconds",
-    }
-)
-OPERATOR_CODES = frozenset(
-    {
-        "public_entry_oidc_retired",
-        "public_entry_access_mode_retired",
-        "public_entry_staging_capacity",
     }
 )
 LIMIT_BOUNDS = {
@@ -111,8 +97,6 @@ NETWORK_SHARE = 4
 
 class PublicEntryError(ValueError):
     """Closed diagnostics: never interpolate secret or operator input bytes."""
-
-    remove_fields: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -173,12 +157,6 @@ class PublicEntryConfig:
             ),
             abuse_allowlist=self.abuse_allowlist or (),
             observability_access=bool(self.observability_access),
-        )
-
-    def input_paths(self, config_file):
-        """Return the private configuration, state and material paths."""
-        return (Path(os.path.normpath(config_file)),) + tuple(
-            path for path in vars(self).values() if isinstance(path, Path)
         )
 
     def to_dict(self):
@@ -358,20 +336,13 @@ def _validate_quota_modes(value):
 
 
 def _reject_retired_fields(value):
-    # Use the known field names only. Unknown OIDC-prefixed input can itself
-    # contain private data and receives a fixed prefix-level diagnostic.
-    fields = sorted(RETIRED_FIELDS.intersection(value))
     if any(
-        isinstance(key, str)
+        key in RETIRED_FIELDS
+        or isinstance(key, str)
         and key.startswith("oidc_")
-        and key not in RETIRED_FIELDS
         for key in value
     ):
-        fields.append("oidc_*")
-    if fields:
-        error = PublicEntryError("public_entry_oidc_retired")
-        error.remove_fields = tuple(fields)
-        raise error
+        raise PublicEntryError("public_entry_oidc_retired")
     if value.get("access_mode") in ("mixed", "login_required"):
         raise PublicEntryError("public_entry_access_mode_retired")
 
@@ -486,6 +457,17 @@ def _parse_abuse_settings(value, parsed):
         networks.append(str(network))
     _require(len(set(networks)) == len(networks), "abuse_allowlist")
     parsed["abuse_allowlist"] = tuple(networks)
+
+
+def native_gateway_network(raw):
+    if type(raw) is not str:
+        raise ValueError("native_gateway_subnet_invalid")
+    network = ipaddress.IPv4Network(raw)
+    if network.prefixlen != 29 or not any(
+        network.subnet_of(private) for private in PRIVATE_IPV4
+    ):
+        raise ValueError("native_gateway_subnet_invalid")
+    return network
 
 
 def _native_config(value, parsed, repo_root):

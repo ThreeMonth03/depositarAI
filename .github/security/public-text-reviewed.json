@@ -45,11 +45,6 @@
         "c7a5f653789125bc4f6df038fee58a1305d628b50f8c3f5cac94a2325e26c20b"
       ]
     },
-    "src/depositarai/operations/config.py": {
-      "private_ipv4": [
-        "13130e8876fbfbc5746b83e2c4d06385c15dabfa32c21ce444330eabd9f9e75d"
-      ]
-    },
     "src/depositarai/operations/deployment/k3s_assets.py": {
       "private_ipv4": [
         "107dd63d460706b3bfbd0ac4b670e2e049ab41916a67683325fd1eccff47c612",
@@ -370,15 +365,6 @@
         "f4e606022ba128ea71afbaddd9142407f4c9d9be731f6df3ccd86bf7bb9236e8",
         "f99ae8eda220ca8d9d119899582a2909135fac03179d9daf2bfce2253f4c3acd",
         "fc2117ecedfb17e8c00632e0c7205a681e240fc59204beba5713edde339bd617",
-        "fcd6b0a324a70a9f5709613a7b94f777a14b5149fa7b7ad96858c984f356ecda"
-      ]
-    },
-    "tests/operations/test_config.py": {
-      "private_ipv4": [
-        "23a270cb5726ac65515934b611f38c37e79e9ac962b7d2c29d7c5d009b837663",
-        "4433164a951548dc09def804b1baeb15686f7c8d53b37b7eb9e7dd4ecd1c77d3",
-        "bec73b24436d1bbfd9f6dc95115fc86281eb960896b1b7610cbac03501d25c21",
-        "e04369ac88f2e5bf26b794d5436facf521a3e3ab59db865236fad3e3fe2050b0",
         "fcd6b0a324a70a9f5709613a7b94f777a14b5149fa7b7ad96858c984f356ecda"
       ]
     },

@@ -8,7 +8,7 @@ component contracts. Each procedure and contract has one primary reference.
 
 | Topic | Reference |
 |---|---|
-| Product configuration and CLI | [Product lifecycle](development/PRODUCT_LIFECYCLE.md) |
+| Product CLI | [Product lifecycle](development/PRODUCT_LIFECYCLE.md) |
 | Docker and website configuration | [Deployment directory](../deploy/README.md), [website configuration](SEARCH_WEBSITE.md) |
 | Office HTTPS | [VM edge](guide/operations.md#office-edge-tls) |
 | Model and retrieval services | [Private runtime](development/PRIVATE_RUNTIME.md) |

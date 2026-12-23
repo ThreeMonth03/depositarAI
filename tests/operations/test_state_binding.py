@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from depositarai.operations import cli
-from depositarai.operations.state import _admit_operation, _locked_store
+from depositarai.operations.state import _admit_operation, locked_state
 
 
 class RetiredBindingStateTests(unittest.TestCase):
@@ -15,7 +15,7 @@ class RetiredBindingStateTests(unittest.TestCase):
             parent.mkdir()
             intermediate = parent / "private"
             intermediate.mkdir(mode=0o700)
-            with _locked_store(intermediate / "state", create=True) as store:
+            with locked_state(intermediate / "state", create=True) as store:
                 parent.chmod(0o777)
                 with self.assertRaisesRegex(ValueError, "provider_managed"):
                     _admit_operation(store)
@@ -25,14 +25,14 @@ class RetiredBindingStateTests(unittest.TestCase):
     def test_retained_markers_refuse_an_operation(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            with _locked_store(root, create=True):
+            with locked_state(root, create=True):
                 pass
             for marker in ("binding-owner.json", "binding-reservation.json"):
                 with self.subTest(marker=marker):
                     path = root / marker
                     path.write_text("preserved marker\n")
                     with (
-                        _locked_store(root, create=False) as store,
+                        locked_state(root) as store,
                         self.assertRaises(ValueError) as refused,
                     ):
                         _admit_operation(store)

@@ -5,15 +5,13 @@ from ipaddress import IPv4Network
 from itertools import chain
 from urllib.parse import urlsplit
 
-from depositarai.operations.config import (
-    _BRIDGE_RANGES,
-    native_gateway_network,
-)
 from depositarai.operations.deployment import edge_assets, tls
 from depositarai.operations.deployment.public_entry import redis_disk
 from depositarai.operations.deployment.public_entry.profile import (
+    PRIVATE_IPV4,
     PublicEntryConfig,
     _require,
+    native_gateway_network,
     validate_public_entry_config,
 )
 from depositarai.operations.deployment.public_entry.quota import CEILINGS
@@ -56,7 +54,7 @@ def publishing_subnet(config):
         if subnet is not None
     ]
     edge = IPv4Network(config.network_subnets[NETWORK])
-    private = next(pool for pool in _BRIDGE_RANGES if edge.subnet_of(pool))
+    private = next(pool for pool in PRIVATE_IPV4 if edge.subnet_of(pool))
     start, step = int(edge.broadcast_address) + 1, 16
     addresses = chain(
         range(start, int(private.broadcast_address) + 1, step),

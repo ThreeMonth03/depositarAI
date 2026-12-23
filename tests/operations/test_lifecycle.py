@@ -7,12 +7,10 @@ import json
 import os
 import tempfile
 import unittest
-from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
 from depositarai.operations import cli, lifecycle, state
-from depositarai.operations.config import GPUConfig, ProductConfig
 from depositarai.operations.shared import persistent_usage
 from depositarai.operations.state import locked_state
 from tests.metadata_sync.fixtures import keyset_page
@@ -39,14 +37,7 @@ class ProductLifecycleTests(unittest.TestCase):
         )
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        self.config = ProductConfig(
-            2,
-            self.root / "product",
-            self.root / "api-models",
-            self.root / "embedding-models",
-            self.root / "reranker-models",
-            GPUConfig("GPU-a", ("GPU-b", "GPU-c"), "GPU-d"),
-        )
+        self.state_root = self.root / "product"
         self.rows, self.fetch_calls = [dataset()], 0
         self.addCleanup(patch.stopall)
         patch.object(lifecycle, "revision", return_value=REVISION).start()
@@ -62,12 +53,12 @@ class ProductLifecycleTests(unittest.TestCase):
 
     def sync(self, **options):
         return lifecycle.sync_metadata(
-            self.config, fetch=self.fetch, **options
+            self.state_root, fetch=self.fetch, **options
         )
 
     def records(self):
         """Return the published candidate and every operation receipt."""
-        with locked_state(self.config) as store:
+        with locked_state(self.state_root) as store:
             return (
                 store.read("candidate.json"),
                 state.operation_receipts(store),
@@ -90,13 +81,14 @@ class ProductLifecycleTests(unittest.TestCase):
                 for item in receipts
             ],
         )
-        self.assertFalse((self.config.state_root / "active.json").exists())
+        self.assertFalse((self.state_root / "active.json").exists())
 
     def test_download_failure_keeps_previous_candidate(self):
         first = self.sync()
         with self.assertRaises(ValueError):
             lifecycle.sync_metadata(
-                self.config, fetch=lambda *args: {"count": 2, "results": []}
+                self.state_root,
+                fetch=lambda *args: {"count": 2, "results": []},
             )
         candidate, receipts = self.records()
         self.assertEqual(first["bundle_id"], candidate["bundle_id"])
@@ -130,7 +122,7 @@ class ProductLifecycleTests(unittest.TestCase):
 
         first = self.sync()
         baseline = Path(first["bundle_path"])
-        previous = (self.config.state_root / "candidate.json").read_bytes()
+        previous = (self.state_root / "candidate.json").read_bytes()
         invalid = self.root / ("profile-set-" + "b" * 64 + ".json")
         invalid.write_bytes(b"{}")
         invalid.chmod(0o600)
@@ -156,33 +148,97 @@ class ProductLifecycleTests(unittest.TestCase):
             prepare.assert_not_called()
         self.assertEqual(
             previous,
-            (self.config.state_root / "candidate.json").read_bytes(),
+            (self.state_root / "candidate.json").read_bytes(),
         )
 
-    def test_config_identity_change_rejected_but_ttl_change_allowed(self):
-        self.sync()
-        config = self.config
-        self.config = replace(config, api_model_root=self.root / "different")
-        with self.assertRaisesRegex(ValueError, "configuration_mismatch"):
-            self.sync()
-        self.config = replace(config, cache_ttl_seconds=60)
-        self.assertEqual("staged", self.records()[1][0]["status"])
+    def test_a_folder_of_an_older_version_stays_usable(self):
+        first = self.sync()
+        marker = self.state_root / "product.json"
+        marker.write_text('{"configuration_sha256": "of the old settings"}')
+        self.assertEqual(
+            "previous_staged_metadata", self.sync()["comparison_baseline"]
+        )
+        self.assertEqual(first["bundle_id"], self.records()[0]["bundle_id"])
+
+    def test_only_a_private_folder_outside_the_checkout_is_used(self):
+        shared, private = self.root / "shared", self.root / "private"
+        shared.mkdir(mode=0o755)
+        private.mkdir(mode=0o700)
+        link = self.root / "link"
+        link.symlink_to(private)
+        inside = lifecycle.ROOT / "sync-state"
+        for path, message in (
+            (Path("relative"), "path_unsafe"),
+            (link, "path_unsafe"),
+            (shared, "directory_unsafe"),
+            (inside, "not_dedicated"),
+            (lifecycle.ROOT.parent, "not_dedicated"),
+        ):
+            with (
+                self.subTest(path=path),
+                self.assertRaisesRegex(ValueError, message),
+            ):
+                lifecycle.sync_metadata(path, fetch=self.fetch)
+        self.assertFalse(inside.exists())
+        self.assertEqual([], list(private.iterdir()))
+        with self.assertRaises(FileNotFoundError):
+            lifecycle.sync_metadata(
+                self.root / "missing" / "state", fetch=self.fetch
+            )
+
+    def test_a_new_folder_needs_a_private_parent_and_is_not_the_home(self):
+        shared = self.root / "shared"
+        shared.mkdir(mode=0o755)
+        with self.assertRaisesRegex(ValueError, "directory_unsafe"):
+            lifecycle.sync_metadata(shared / "state", fetch=self.fetch)
+        self.assertEqual([], list(shared.iterdir()))
+        home = self.root / "home"
+        home.mkdir(mode=0o700)
+        with (
+            patch.dict(os.environ, HOME=str(home)),
+            self.assertRaisesRegex(ValueError, "not_dedicated"),
+        ):
+            lifecycle.sync_metadata(home, fetch=self.fetch)
+        self.assertEqual([], list(home.iterdir()))
+
+    def test_a_wrong_option_writes_nothing(self):
+        for option in (
+            {"cache_ttl_seconds": -1},
+            {"profile_files": ["profile.json"] * 21},
+        ):
+            with (
+                self.subTest(option=option),
+                self.assertRaisesRegex(ValueError, "bounded policy"),
+            ):
+                self.sync(**option)
+            self.assertFalse(self.state_root.exists())
 
     def test_unmarked_nonempty_directory_is_not_adopted(self):
-        self.config.state_root.mkdir(mode=0o700)
-        (self.config.state_root / "user-data").touch()
+        self.state_root.mkdir(mode=0o700)
+        (self.state_root / "user-data").touch()
         with self.assertRaisesRegex(ValueError, "unmarked_nonempty"):
             self.sync()
-        self.assertTrue((self.config.state_root / "user-data").is_file())
+        self.assertTrue((self.state_root / "user-data").is_file())
+
+    def test_a_lock_does_not_make_foreign_files_acceptable(self):
+        self.sync()
+        notes = self.state_root / "notes.txt"
+        notes.write_text("keep")
+        with self.assertRaisesRegex(ValueError, "unmarked_nonempty"):
+            self.sync()
+        self.assertEqual("keep", notes.read_text())
+        # An older version had more commands, and each wrote its own files.
+        (self.state_root / "product.json").write_text("{}")
+        self.sync()
 
     def test_concurrent_operation_is_rejected(self):
-        with locked_state(self.config, create=True):
+        with locked_state(self.state_root, create=True):
             with self.assertRaisesRegex(ValueError, "busy"):
-                with locked_state(self.config):
+                with locked_state(self.state_root):
                     self.fail("second lock was accepted")
 
     def test_two_processes_cannot_both_mark_a_new_folder(self):
-        root = self.config.state_root
+        root = self.state_root
         lock = root / "operations.lock"
         listdir, fsync = os.listdir, os.fsync
 
@@ -209,7 +265,7 @@ class ProductLifecycleTests(unittest.TestCase):
                 self.subTest(step=step.__name__),
                 patch.object(state.os, name, step),
                 self.assertRaisesRegex(error, message),
-                locked_state(self.config, create=True),
+                locked_state(self.state_root, create=True),
             ):
                 self.fail("the second process entered the body")
             self.assertEqual([lock], list(root.iterdir()))
@@ -217,14 +273,14 @@ class ProductLifecycleTests(unittest.TestCase):
             root.rmdir()
 
     def test_a_new_lock_is_durable_even_if_it_is_refused(self):
-        self.config.state_root.mkdir(mode=0o700)
+        self.state_root.mkdir(mode=0o700)
         with (
             patch.object(
                 state.private_io.fcntl, "flock", side_effect=BlockingIOError
             ),
             patch.object(state.os, "fsync", wraps=os.fsync) as fsync,
             self.assertRaisesRegex(ValueError, "busy"),
-            locked_state(self.config, create=True),
+            locked_state(self.state_root, create=True),
         ):
             self.fail("a busy lock was accepted")
         fsync.assert_called_once()
@@ -232,7 +288,7 @@ class ProductLifecycleTests(unittest.TestCase):
     def test_new_lock_fsync_failure_closes_descriptors_and_preserves_intent(
         self,
     ):
-        self.config.state_root.mkdir(mode=0o700)
+        self.state_root.mkdir(mode=0o700)
         original_open = os.open
         opened = []
         failure = OSError(errno.EIO, "synthetic directory fsync failure")
@@ -252,18 +308,18 @@ class ProductLifecycleTests(unittest.TestCase):
                 ) as fsync,
                 self.assertRaises(OSError) as raised,
             ):
-                with locked_state(self.config, create=True):
+                with locked_state(self.state_root, create=True):
                     self.fail("failed lock synchronization entered the body")
             self.assertIs(raised.exception, failure)
             self.assertEqual(len(opened), 1)
             lock_fd, root_fd = opened[0]
             fsync.assert_called_once_with(root_fd)
             self.assertEqual(
-                {path.name for path in self.config.state_root.iterdir()},
+                {path.name for path in self.state_root.iterdir()},
                 {"operations.lock"},
             )
             self.assertEqual(
-                (self.config.state_root / "operations.lock").read_bytes(), b""
+                (self.state_root / "operations.lock").read_bytes(), b""
             )
             for descriptor in (root_fd, lock_fd):
                 with self.subTest(descriptor=descriptor):
@@ -288,10 +344,10 @@ class ProductLifecycleTests(unittest.TestCase):
             "status": "staged",
             "active_changed": True,
         }
-        with locked_state(self.config, create=True) as store:
+        with locked_state(self.state_root, create=True) as store:
             store.write("op-" + "a" * 32 + ".json", finished)
         first = self.sync()
-        with locked_state(self.config) as store:
+        with locked_state(self.state_root) as store:
             store.write(
                 "op-" + "b" * 32 + ".json",
                 {**finished, "status": "started", "active_changed": False},
@@ -300,60 +356,6 @@ class ProductLifecycleTests(unittest.TestCase):
             self.sync()
         self.assertEqual(first["bundle_id"], self.records()[0]["bundle_id"])
 
-    def test_marker_admission_preserves_create_values_and_missing_policy(self):
-        open_directory = state.private_io.open_directory
-        for index, create in enumerate((True, 1, "create", False, 0, "")):
-            config = replace(
-                self.config, state_root=self.root / f"marker-{index}"
-            )
-            if not create:
-                config.state_root.mkdir(mode=0o700)
-                (config.state_root / "operations.lock").touch(mode=0o600)
-            with (
-                self.subTest(create=create),
-                patch.object(
-                    state.private_io, "open_directory", wraps=open_directory
-                ) as opened,
-            ):
-                if create:
-                    with locked_state(config, create=create) as store:
-                        self.assertEqual(
-                            store.read("product.json"), state._marker(config)
-                        )
-                else:
-                    with self.assertRaisesRegex(
-                        ValueError, "^product_state_unmarked_nonempty$"
-                    ):
-                        with locked_state(config, create=create):
-                            self.fail("missing marker was accepted")
-                self.assertIs(opened.call_args.kwargs["create"], create)
-
-    def test_malformed_markers_are_not_replaced_or_accepted(self):
-        for index, marker in enumerate((None, [], {}, {"schema_version": 1})):
-            config = replace(
-                self.config, state_root=self.root / f"malformed-{index}"
-            )
-            with locked_state(config, create=True) as store:
-                store.write("product.json", marker, replace=True)
-            path = config.state_root / "product.json"
-            before = path.read_bytes()
-            with (
-                self.subTest(marker=marker),
-                self.assertRaisesRegex(
-                    ValueError, "^product_state_configuration_mismatch$"
-                ),
-            ):
-                with locked_state(config):
-                    self.fail("malformed marker was accepted")
-            self.assertEqual(path.read_bytes(), before)
-        with locked_state(self.config, create=True) as store:
-            marker = state._marker(self.config)
-            marker["schema_version"] = True
-            store.write("product.json", marker, replace=True)
-        with self.assertRaisesRegex(ValueError, "configuration_mismatch"):
-            with locked_state(self.config):
-                self.fail("bool schema version was accepted as an integer")
-
     def test_operation_history_validation_and_retention_precede_recovery(self):
         cases = (
             (("started", None), "product_operation_receipt_invalid"),
@@ -361,10 +363,8 @@ class ProductLifecycleTests(unittest.TestCase):
             (("started",), "product_operation_recovery_required"),
         )
         for index, (statuses, expected) in enumerate(cases):
-            config = replace(
-                self.config, state_root=self.root / f"history-{index}"
-            )
-            with locked_state(config, create=True) as store:
+            root = self.root / f"history-{index}"
+            with locked_state(root, create=True) as store:
                 for number, status in enumerate(statuses, 1):
                     value = {
                         "schema_version": 1,
@@ -392,11 +392,11 @@ class ProductLifecycleTests(unittest.TestCase):
     def test_interruption_preserves_started_intent_and_releases_the_lock(self):
         failure = KeyboardInterrupt("synthetic interruption")
         with self.assertRaises(KeyboardInterrupt) as raised:
-            with locked_state(self.config, create=True) as store:
+            with locked_state(self.state_root, create=True) as store:
                 with self.operation(store):
                     raise failure
         self.assertIs(raised.exception, failure)
-        with locked_state(self.config) as store:
+        with locked_state(self.state_root) as store:
             receipts = state.operation_receipts(store)
             self.assertEqual(len(receipts), 1)
             self.assertEqual(receipts[0]["status"], "started")
@@ -409,19 +409,19 @@ class ProductLifecycleTests(unittest.TestCase):
 
     def test_linked_private_records_are_rejected(self):
         self.sync()
-        candidate = self.config.state_root / "candidate.json"
+        candidate = self.state_root / "candidate.json"
         os.link(candidate, self.root / "hardlink")
         with self.assertRaisesRegex(ValueError, "file_unsafe"):
             self.sync()
 
     def test_fifo_receipt_is_rejected_without_open_blocking(self):
-        with locked_state(self.config, create=True) as store:
-            os.mkfifo(self.config.state_root / "fifo.json", mode=0o600)
+        with locked_state(self.state_root, create=True) as store:
+            os.mkfifo(self.state_root / "fifo.json", mode=0o600)
             with self.assertRaisesRegex(ValueError, "file_unsafe"):
                 store.read("fifo.json")
 
     def test_state_write_fsyncs_file_and_directory(self):
-        with locked_state(self.config, create=True) as store:
+        with locked_state(self.state_root, create=True) as store:
             with patch(
                 "depositarai.operations.state.os.fsync", wraps=os.fsync
             ) as fsync:
@@ -434,7 +434,7 @@ class ProductLifecycleTests(unittest.TestCase):
 
     def test_receipt_budget_rejects_new_intent_before_running_operation(self):
         with (
-            locked_state(self.config, create=True) as store,
+            locked_state(self.state_root, create=True) as store,
             patch.object(persistent_usage, "RECEIPT_BYTES", 1),
             self.assertRaisesRegex(
                 ValueError, "product_operation_retention_limit"
@@ -442,10 +442,10 @@ class ProductLifecycleTests(unittest.TestCase):
             self.operation(store),
         ):
             self.fail("operation ran without room for its receipt")
-        self.assertFalse(any(self.config.state_root.glob("op-*")))
+        self.assertFalse(any(self.state_root.glob("op-*")))
 
     def test_abandoned_receipt_temporary_counts_against_locked_budget(self):
-        with locked_state(self.config, create=True) as store:
+        with locked_state(self.state_root, create=True) as store:
             pending = store.root / ".record-interrupted"
             pending.write_bytes(b"x" * 256)
             with (
@@ -458,10 +458,10 @@ class ProductLifecycleTests(unittest.TestCase):
                 self.operation(store),
             ):
                 self.fail("operation ran with unbudgeted receipt bytes")
-            self.assertFalse(any(self.config.state_root.glob("op-*")))
+            self.assertFalse(any(self.state_root.glob("op-*")))
 
     def test_sync_failure_companion_counts_against_locked_receipt_budget(self):
-        with locked_state(self.config, create=True) as store:
+        with locked_state(self.state_root, create=True) as store:
             store.write(
                 state.sync_failure_name("a" * 32), {"schema_version": 1}
             )
@@ -477,16 +477,16 @@ class ProductLifecycleTests(unittest.TestCase):
                 self.fail("operation ran with an unbudgeted failure record")
 
     def test_non_object_operation_receipt_is_rejected(self):
-        with locked_state(self.config, create=True) as store:
+        with locked_state(self.state_root, create=True) as store:
             store.write("op-" + "a" * 32 + ".json", [])
         with self.assertRaisesRegex(ValueError, "receipt_invalid"):
             self.sync()
 
     def test_changed_directory_identity_is_rejected(self):
-        with locked_state(self.config, create=True) as store:
-            old = self.config.state_root.with_name("old-state")
-            self.config.state_root.rename(old)
-            self.config.state_root.mkdir(mode=0o700)
+        with locked_state(self.state_root, create=True) as store:
+            old = self.state_root.with_name("old-state")
+            self.state_root.rename(old)
+            self.state_root.mkdir(mode=0o700)
             with self.assertRaisesRegex(ValueError, "directory_changed"):
                 store.write("test.json", {})
 
@@ -526,7 +526,7 @@ class ProductLifecycleTests(unittest.TestCase):
 
     def test_duplicate_json_fields_are_rejected(self):
         self.sync()
-        path = self.config.state_root / "candidate.json"
+        path = self.state_root / "candidate.json"
         path.write_text('{"schema_version":1,"schema_version":1}')
         with self.assertRaisesRegex(ValueError, "duplicate_key"):
             self.sync()
@@ -534,11 +534,11 @@ class ProductLifecycleTests(unittest.TestCase):
     def test_private_state_json_uses_utf8_and_preserves_fixed_parse_errors(
         self,
     ):
-        with locked_state(self.config, create=True) as store:
+        with locked_state(self.state_root, create=True) as store:
             value = {"title": "海洋資料"}
             store.write("record.json", value)
             self.assertEqual(value, store.read("record.json"))
-            path = self.config.state_root / "record.json"
+            path = self.state_root / "record.json"
             for raw, expected in (
                 (b'{"value":1,"value":2}', "product_state_duplicate_key"),
                 (b'{"value":NaN}', "product_state_nonfinite"),
@@ -575,23 +575,18 @@ class ProductLifecycleTests(unittest.TestCase):
                     store.read("record.json")
 
     def test_failed_operation_never_records_exception_message(self):
-        with locked_state(self.config, create=True) as store:
+        with locked_state(self.state_root, create=True) as store:
             with self.assertRaises(ValueError):
                 with self.operation(store):
                     raise ValueError("secret-value-do-not-log")
         raw = "".join(
-            path.read_text()
-            for path in self.config.state_root.glob("op-*.json")
+            path.read_text() for path in self.state_root.glob("op-*.json")
         )
         self.assertNotIn("secret-value", raw)
         self.assertEqual("failed", json.loads(raw)["status"])
 
     def test_cli_requires_baseline_path_and_manifest_pair(self):
         with (
-            patch(
-                "depositarai.operations.config.load_config",
-                return_value=self.config,
-            ),
             patch.object(lifecycle, "sync_metadata") as sync,
             patch("builtins.print"),
         ):
@@ -599,9 +594,9 @@ class ProductLifecycleTests(unittest.TestCase):
                 1,
                 cli.main(
                     [
-                        "--config",
-                        "/unused/config.json",
                         "sync",
+                        "--state-root",
+                        "/state",
                         "--baseline-bundle",
                         "/bundle",
                     ]
@@ -611,7 +606,7 @@ class ProductLifecycleTests(unittest.TestCase):
 
     def test_cli_does_not_offer_unimplemented_install_or_publish(self):
         with self.assertRaises(SystemExit), patch("sys.stderr"):
-            cli.parser().parse_args(["--config", "/config.json", "install"])
+            cli.parser().parse_args(["install"])
 
     def test_cli_sanitizes_query_protocol_failures_without_traceback_or_body(
         self,
@@ -619,10 +614,6 @@ class ProductLifecycleTests(unittest.TestCase):
         from depositarai.catalog.errors import ProtocolError
 
         with (
-            patch(
-                "depositarai.operations.config.load_config",
-                return_value=self.config,
-            ),
             patch.object(
                 lifecycle,
                 "sync_metadata",
@@ -630,7 +621,7 @@ class ProductLifecycleTests(unittest.TestCase):
             ),
             patch("builtins.print") as output,
         ):
-            self.assertEqual(1, cli.main(["--config", "/config.json", "sync"]))
+            self.assertEqual(1, cli.main(["sync", "--state-root", "/state"]))
         printed = output.call_args.args[0]
         self.assertNotIn("private-response-not-for-output", printed)
         self.assertEqual(
@@ -671,10 +662,6 @@ class ProductLifecycleTests(unittest.TestCase):
         ):
             with self.subTest(error_type=type(error).__name__):
                 with (
-                    patch(
-                        "depositarai.operations.config.load_config",
-                        return_value=self.config,
-                    ),
                     patch.object(
                         lifecycle, "sync_metadata", side_effect=error
                     ),
@@ -689,7 +676,7 @@ class ProductLifecycleTests(unittest.TestCase):
                 ):
                     self.assertEqual(
                         1,
-                        cli.main(["--config", "/config.json", "sync"]),
+                        cli.main(["sync", "--state-root", "/state"]),
                     )
                 render.assert_not_called()
                 self.assertEqual(
@@ -772,10 +759,6 @@ class ProductLifecycleTests(unittest.TestCase):
         for position, error in enumerate(errors):
             with self.subTest(position=position):
                 with (
-                    patch(
-                        "depositarai.operations.config.load_config",
-                        return_value=self.config,
-                    ),
                     patch.object(
                         lifecycle, "sync_metadata", side_effect=error
                     ),
@@ -783,7 +766,7 @@ class ProductLifecycleTests(unittest.TestCase):
                 ):
                     self.assertEqual(
                         1,
-                        cli.main(["--config", "/config.json", "sync"]),
+                        cli.main(["sync", "--state-root", "/state"]),
                     )
                 printed = output.call_args.args[0]
                 self.assertNotIn("private-response-not-for-output", printed)

@@ -20,7 +20,6 @@ from urllib.parse import urlsplit
 import pytest
 
 from depositarai import private_io
-from depositarai.operations.config import native_gateway_network
 from depositarai.operations.deployment import (
     edge_tls_assets,
     office_edge_config,
@@ -28,6 +27,7 @@ from depositarai.operations.deployment import (
     tls,
 )
 from depositarai.operations.deployment.public_entry.profile import (
+    native_gateway_network,
     validate_public_entry_config,
 )
 from depositarai.operations.image_recipes import ANUBIS_IMAGE, NGINX_BASE

@@ -20,7 +20,7 @@ flowchart LR
 
 | 項目 | 預設 | 行為 |
 |---|---|---|
-| 同時執行 | 1 輪 | 由產品的 `ai_concurrency.max_inflight_turns` 決定。 |
+| 同時執行 | 1 輪 | 由 Helm values 的 `aiConcurrency.max_inflight_turns` 決定。 |
 | 等待位置 | 4 個 | 公開搜尋最多占 3 個等待位置。每個 client 最多占一個位置（排隊或執行中）；入口回報來源網段時，同一網段也只占一個等待位置。 |
 | 等待上限 | 30 秒 | 計入原本 120 秒的搜尋總期限；BFF 125 秒、代理 130 秒、瀏覽器 135 秒的期限不變。 |
 | 超過上限 | 一般搜尋 | 隊伍已滿、同一 client 已有搜尋在排隊／執行、同一網段已有搜尋在排隊，或等待逾時時，立即改做一般搜尋，回 200 與 `status: "degraded"`。 |
@@ -105,7 +105,7 @@ AI 輪次、scope 與 answer 模型槽的設定和調整順序見[AI 搜尋併�
 | `BUSY_RETRY_*` | `web/src/api/turn.ts` | 搜尋與 AI 摘要在所有模式自動重試的次數、單次等待與總時間。 |
 
 增加 API worker 不會擴大同一條隊伍，而是另開一條互不知道的隊伍，並可能讓 GPU 同時處理
-多輪搜尋。請維持單 worker，使用產品設定調整容量。
+多輪搜尋。請維持單 worker，用 Helm values 的 `aiConcurrency` 調整容量。
 
 ## 每輪延遲
 

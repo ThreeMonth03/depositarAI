@@ -6,7 +6,6 @@ const path = require("node:path");
 const test = require("node:test");
 
 const {
-  configuredEntry,
   exitCode,
   localTempBase,
   parseOptions,
@@ -38,7 +37,6 @@ test("parses explicit entry, scratch base and queries as separate arguments", ()
     ]),
     {
       entry,
-      config: undefined,
       output: "evidence",
       tempBase: "scratch",
       queries: ["找臺灣河川水質資料", "--第二筆查詢"],
@@ -70,30 +68,6 @@ test("rejects missing, conflicting and malformed arguments", () => {
   ]) {
     assert.throws(() => parseOptions(args), JSON.stringify(args));
   }
-});
-
-test("loads the native public origin selected by the product config", (t) => {
-  const directory = fixtureDirectory(t);
-  const product = path.join(directory, "product.json");
-  const profile = path.join(directory, "entry.json");
-  fs.writeFileSync(product, JSON.stringify({ native_public_entry: profile }));
-  fs.writeFileSync(profile, JSON.stringify({ public_origin: entry.origin }));
-  const options = parseOptions([
-    "--config",
-    product,
-    "--output",
-    directory,
-    "query",
-  ]);
-  assert.deepEqual(configuredEntry(options.config), entry);
-  fs.writeFileSync(
-    profile,
-    JSON.stringify({ public_origin: new URL("wrong", entry).href }),
-  );
-  assert.throws(
-    () => configuredEntry(options.config),
-    /native_public_entry_config_invalid/,
-  );
 });
 
 test("prefers an explicit local scratch base, then the local XDG runtime dir", (t) => {
