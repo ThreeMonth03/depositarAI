@@ -6,7 +6,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from search.operations.documents import source
+from depositarai.operations.documents import source
 
 
 def resource(**updates):

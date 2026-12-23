@@ -14,30 +14,30 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci import runtime_imports
-from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 SCRIPT = ROOT / "scripts/ci/runtime-imports.sh"
 IMAGE = "depositar-runtime:unit-test"
 ROLE_MODULES = {
     "conversation": (
-        "search.api.conversation.app",
-        "search.api.conversation.worker",
-        "search.api.retrieval.engine",
-        "search.api.retrieval.worker",
-        "search.api.retrieval.pipeline",
-        "search.operations.shared.runtime_probe",
-        "search.secrets",
+        "depositarai.api.conversation.app",
+        "depositarai.api.conversation.worker",
+        "depositarai.api.retrieval.engine",
+        "depositarai.api.retrieval.worker",
+        "depositarai.api.retrieval.pipeline",
+        "depositarai.operations.shared.runtime_probe",
+        "depositarai.secrets",
     ),
     "web": (
-        "search.web.app",
-        "search.web.redis_sessions",
-        "search.web.sessions",
-        "search.web.upstream",
-        "search.trace.worker",
-        "search.operations.shared.private_io",
-        "search.secrets",
+        "depositarai.website_backend.app",
+        "depositarai.website_backend.redis_sessions",
+        "depositarai.website_backend.sessions",
+        "depositarai.website_backend.upstream",
+        "depositarai.trace.worker",
+        "depositarai.operations.shared.private_io",
+        "depositarai.secrets",
     ),
 }
 CI_GATES = {
@@ -176,7 +176,7 @@ class RuntimeImportGateTests(unittest.TestCase):
                         for option in options
                     )
                 )
-                self.assertNotIn("/app/search", options)
+                self.assertNotIn("/app/depositarai", options)
                 self.assertFalse(
                     any("docker.sock" in option for option in options)
                 )
@@ -236,7 +236,7 @@ class RuntimeImportGateTests(unittest.TestCase):
         self,
     ):
         search_root = self.root / "image/search"
-        module = "search.operations.shared.runtime_probe"
+        module = "depositarai.operations.shared.runtime_probe"
         for relative in (
             "operations/documents/__init__.py",
             "operations/documents/batches.py",
@@ -330,7 +330,7 @@ class RuntimeImportGateTests(unittest.TestCase):
                 self.assertNotIn(name, forbidden_calls)
 
     def test_gateway_fixture_validates_then_reloads_the_selected_bff(self):
-        from search.operations.deployment.public_entry.profile import (
+        from depositarai.operations.deployment.public_entry.profile import (
             PRIVATE_IPV4,
         )
         from tests.integration.public_entry.gateway_switch_fixture import (
@@ -347,7 +347,7 @@ class RuntimeImportGateTests(unittest.TestCase):
                 profile=SimpleNamespace(native_gateway_tls=root),
             )
             with patch(
-                "search.operations.deployment.tls.certificate_serial",
+                "depositarai.operations.deployment.tls.certificate_serial",
                 return_value="AA",
             ):
                 gateway = GatewaySwitchFixture(
@@ -407,7 +407,8 @@ class RuntimeImportGateTests(unittest.TestCase):
                         self.assertIn("run_browser_fixture ", after_gate)
                         browser = ROOT / "scripts/ci/web-browser.sh"
                         self.assertIn(
-                            "dst=/app/search,readonly", browser.read_text()
+                            "dst=/app/depositarai,readonly",
+                            browser.read_text(),
                         )
                     else:
                         self.assertIn("docker run", after_gate)

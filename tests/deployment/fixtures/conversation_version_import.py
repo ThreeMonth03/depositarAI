@@ -6,11 +6,11 @@ import sys
 
 def main():
     root, module, *allowed = sys.argv[1:]
-    sys.path.insert(0, root)
+    sys.path.insert(0, root + "/src")
     version = importlib.import_module(module).CONVERSATION_CONTRACT_VERSION
     assert type(version) is int
     loaded = {
-        name for name in sys.modules if name.partition(".")[0] == "search"
+        name for name in sys.modules if name.partition(".")[0] == "depositarai"
     }
     assert loaded == set(allowed), sorted(loaded)
 

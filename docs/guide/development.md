@@ -55,31 +55,31 @@ then trace how the serving catalog is built and refreshed.
 |---|---|---|
 | Search page, presentation, and copy | `web/src/main.tsx` and result and progress components | Playwright specs in `web/tests/` |
 | Browser access, search sessions, and error recovery | `web/src/search/session.ts` | Playwright specs in `web/tests/` |
-| BFF sessions, identity, and the private API client | `search/web/` | BFF tests in `tests/website_backend/` |
-| Django and DRF settings, async HTTP, and service lifecycle | `search/http/` | `tests/http/test_http_application.py` |
-| Multi-turn search, time, and calendars | `search/api/conversation/`, `search/planning/` | Conversation tests in `tests/api/conversation/` |
-| OpenSearch filtering, reciprocal rank fusion, and reranking | `search/api/retrieval/` | Retrieval tests in `tests/api/retrieval/` |
-| Offline quality plan contracts and reply validation | `search/quality/` | `tests/quality/` |
-| Shared API settings, admission, and worker boundaries | `search/api/shared/` | API and worker tests in `tests/api/shared/` |
-| Offline metadata normalization and bundle building | `search/catalog/build/` | Bundle tests in `tests/catalog/` |
-| Archived data and shared embedding contracts | `search/catalog/` | Catalog tests in `tests/catalog/` |
-| Product CLI, arguments, and exit codes | `search/operations/cli.py` | CLI tests in `tests/operations/` |
-| Metadata, catalog, and deployment operations | `search/operations/` | `tests/{operations,catalog,deployment}/` |
+| BFF sessions, identity, and the private API client | `src/depositarai/website_backend/` | BFF tests in `tests/website_backend/` |
+| Django and DRF settings, async HTTP, and service lifecycle | `src/depositarai/http_server/` | `tests/http_server/test_http_application.py` |
+| Multi-turn search, time, and calendars | `src/depositarai/api/conversation/`, `src/depositarai/planning/` | Conversation tests in `tests/api/conversation/` |
+| OpenSearch filtering, reciprocal rank fusion, and reranking | `src/depositarai/api/retrieval/` | Retrieval tests in `tests/api/retrieval/` |
+| Offline quality plan contracts and reply validation | `src/depositarai/quality/` | `tests/quality/` |
+| Shared API settings, admission, and worker boundaries | `src/depositarai/api/shared/` | API and worker tests in `tests/api/shared/` |
+| Offline metadata normalization and bundle building | `src/depositarai/catalog/build/` | Bundle tests in `tests/catalog/` |
+| Archived data and shared embedding contracts | `src/depositarai/catalog/` | Catalog tests in `tests/catalog/` |
+| Product CLI, arguments, and exit codes | `src/depositarai/operations/cli.py` | CLI tests in `tests/operations/` |
+| Metadata, catalog, and deployment operations | `src/depositarai/operations/` | `tests/{operations,catalog,deployment}/` |
 | Compose, images, and versioned configuration examples | `deploy/` | `tests/deployment/`, `tests/integration/` |
 | Handbook | `docs/guide/` | [MkDocs strict build](#preview-handbook) |
 
 `scripts/depositarai.py` is the product CLI entry point.
-`search.operations.cli` owns argument parsing, dispatch, diagnostics, and
+`depositarai.operations.cli` owns argument parsing, dispatch, diagnostics, and
 exit codes. CLI tests import that module directly. Command-specific domains
 load after dispatch. `--help` can run without loading product configuration
 or deployment controllers. Keep configuration, data preparation, and
 deployment policy in their respective operations domains.
 
-Run the metadata builder with `python3 -m search.catalog.build` to create
+Run the metadata builder with `python3 -m depositarai.catalog.build` to create
 archived data from an existing snapshot. Separate modules own normalization,
 snapshot I/O, output publication, and source identity. Keep downloads, TTL
-caching, and diff reports in `search/operations/metadata/`, and the archive
-reader in `search/catalog/bundle.py`.
+caching, and diff reports in `src/depositarai/operations/metadata_sync/`, and the archive
+reader in `src/depositarai/catalog/bundle.py`.
 
 In the frontend, `useSearchSession` owns access checks, session versions,
 search messages, expiry, and reset. `main.tsx` renders the search interface
@@ -93,7 +93,7 @@ secret access out of imports. When moving modules, update callers and remove
 the old entry points.
 
 HTTP views use Django REST Framework and call async services through ADRF.
-Keep shared HTTP settings in `search/http/` and use the existing Pydantic
+Keep shared HTTP settings in `src/depositarai/http_server/` and use the existing Pydantic
 contracts for input validation. The edge authenticates public visitors and the
 BFF owns search sessions. The service currently needs no Django account
 tables, ORM, or migrations.
@@ -266,7 +266,7 @@ Two more commands use the
   files in each commit. It finds simple mistakes early and does not replace
   the `lint` lane.
 
-The `python-types` lane checks `search/` and `scripts/` with Basedpyright. Any
+The `python-types` lane checks `src/depositarai/` and `scripts/` with Basedpyright. Any
 error fails, and so does a stored baseline, because it would hide errors.
 
 The `duplication` lane fails when your branch adds copied code. For what it
@@ -279,8 +279,8 @@ GitHub in the log of **Copy-paste ratchet**. It never fails the lane. This is
 an example, without the line numbers:
 
 ```text
-search/catalog/bundle.py _validate_dataset_url
-  0.57  search/api/retrieval/results.py _canonical_dataset_url
+src/depositarai/catalog/bundle.py _validate_dataset_url
+  0.57  src/depositarai/api/retrieval/results.py _canonical_dataset_url
 ```
 
 Both functions checked that a link leads to the catalog, each in its own way.
@@ -301,12 +301,12 @@ out to run every test that starts no containers itself:
 
 ```sh
 make test TESTS=tests/deployment/test_product_module_boundaries.py
-make test TESTS="tests/ci/test_ci_scope.py tests/http"
+make test TESTS="tests/ci/test_ci_scope.py tests/http_server"
 make test
 ```
 
 Put single quotes around a test ID that contains spaces, for example
-`TESTS="'tests/http/test_example.py::test_name[two words]'"`.
+`TESTS="'tests/http_server/test_example.py::test_name[two words]'"`.
 
 The tests see your files as they are, so you need no commit. They use the same
 packages and tools as CI, and have no network access. `make test` does not wait
@@ -373,7 +373,7 @@ Keep the sealed file and manifest shapes and the reader's source-derived
 validation compatible when changing the writer.
 
 The PR gate compares the offline sample's output with the digest recorded in
-`search/catalog/build/identity.py`. The sample covers CSV and PDF profiles,
+`src/depositarai/catalog/build/identity.py`. The sample covers CSV and PDF profiles,
 extension evidence, date ranges, inferred labels, geometry limits and
 fallback, and text near the aggregate projection limit. It runs the builder
 and reader, OpenSearch projection and schema, chunking, embedding request
@@ -535,7 +535,7 @@ directories and job logs in [Dependency graph → Dependabot](https://github.com
 Use one literal base declaration per Dockerfile, such as
 `FROM example.test/image:1.0@sha256:<digest> AS example-base`, and refer to
 `example-base` in later stages. Python uses
-`search.operations.dockerfile.base(path, alias)` to resolve the pin. Keep the
+`depositarai.operations.dockerfile.base(path, alias)` to resolve the pin. Keep the
 pinned frontend directive and `# check=error=true` at the top. The release
 planner validates the declared base aliases and the sources of `COPY` and
 `ADD` against the committed context inventory before sealing it.

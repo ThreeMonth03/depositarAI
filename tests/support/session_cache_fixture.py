@@ -9,12 +9,12 @@ from unittest.mock import patch
 
 import httpx
 
-from search.api.conversation.app import create_app
-from search.api.conversation.engine import ConversationEngine
-from search.api.conversation.turn_replies import TurnResponse
-from search.api.conversation.wire_types import TurnRequest
-from search.api.shared.config import Settings
-from search.web.upstream import Upstream
+from depositarai.api.conversation.app import create_app
+from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.turn_replies import TurnResponse
+from depositarai.api.conversation.wire_types import TurnRequest
+from depositarai.api.shared.config import Settings
+from depositarai.website_backend.upstream import Upstream
 from tests.support.dataset_fixtures import (
     KEY,
     ConversationFixture,
@@ -58,7 +58,10 @@ def cache_api():
 async def open_session(store, identity):
     # Keep the fixture identity stable across allocations to test the
     # generation independently of the random session identity.
-    with patch("search.web.sessions.secrets.token_hex", return_value=identity):
+    with patch(
+        "depositarai.website_backend.sessions.secrets.token_hex",
+        return_value=identity,
+    ):
         token, _ = await store.open(None)
     async with store.turn(token, 0, None) as session:
         return token, store.score_session(session)

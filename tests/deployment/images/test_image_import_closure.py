@@ -10,16 +10,19 @@ from pathlib import Path
 
 import pytest
 
+from depositarai.operations import dockerfile, image_recipes
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci.source_imports import dependencies, module_context
-from search.operations import dockerfile, image_recipes
-from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 # The website never calls the functions that import these modules.
 UNUSED_IMPORTS = {
     "web": {
-        ("search/api/retrieval/metadata.py", "search.catalog.bundle"),
-        ("search/catalog/spatial.py", "search.catalog.regions"),
+        (
+            "src/depositarai/api/retrieval/metadata.py",
+            "depositarai.catalog.bundle",
+        ),
+        ("src/depositarai/catalog/spatial.py", "depositarai.catalog.regions"),
     }
 }
 
@@ -109,9 +112,10 @@ def _import_image(
             "-c",
             "import sys\n"
             "from importlib import import_module\n"
-            "sys.path[:] = [sys.argv[1], *sys.path, *sys.argv[2:4]]\n"
-            "for name in sys.argv[4:]:\n"
+            "sys.path[:] = [*sys.argv[1:3], *sys.path, *sys.argv[3:5]]\n"
+            "for name in sys.argv[5:]:\n"
             "    import_module(name)\n",
+            str(staged / "src"),
             str(staged),
             sysconfig.get_path("purelib"),
             sysconfig.get_path("platlib"),
@@ -151,33 +155,40 @@ def test_image_ships_every_module_its_source_imports(
 @pytest.mark.parametrize(
     "statement",
     (
-        "import search.catalog.bundle_reader",
-        "from search.catalog import bundle_reader",
-        "from search.catalog.bundle_reader import read",
+        "import depositarai.catalog.bundle_reader",
+        "from depositarai.catalog import bundle_reader",
+        "from depositarai.catalog.bundle_reader import read",
     ),
 )
 def test_deferred_import_of_an_absent_module_is_reported(
     image: str, statement: str, tmp_path: Path, monkeypatch
 ):
-    entry = _stage_image(image, tmp_path).replace(".", "/") + ".py"
+    module = _stage_image(image, tmp_path)
+    (entry,) = (
+        path
+        for path in PYTHON_IMAGES[image]
+        if path.endswith(".py") and module_context(path)[0] == module
+    )
     with (tmp_path / entry).open("a", encoding="utf-8") as source:
         source.write(f"\n\ndef deferred():\n    {statement}\n")
     tracked = image_recipes.tracked_files()
     monkeypatch.setattr(
         image_recipes,
         "tracked_files",
-        lambda: [*tracked, "search/catalog/bundle_reader.py"],
+        lambda: [*tracked, "src/depositarai/catalog/bundle_reader.py"],
     )
-    assert (entry, "search.catalog.bundle_reader") in _absent_imports(tmp_path)
+    assert (entry, "depositarai.catalog.bundle_reader") in _absent_imports(
+        tmp_path
+    )
 
 
 def test_web_import_reports_missing_module(tmp_path: Path):
     entry = _stage_image("web", tmp_path)
-    (tmp_path / "search/api/conversation/planner_models.py").unlink()
+    (tmp_path / "src/depositarai/api/conversation/planner_models.py").unlink()
 
     result = _import_image(tmp_path, entry)
     assert result.returncode != 0
     assert (
         "ModuleNotFoundError: No module named "
-        "'search.api.conversation.planner_models'" in result.stderr
+        "'depositarai.api.conversation.planner_models'" in result.stderr
     ), result.stderr

@@ -1,0 +1,241 @@
+"""Wait for the routed API Pod and check its version through the Service."""
+
+import os
+import re
+import time
+from contextlib import closing, suppress
+from http.client import HTTPConnection, HTTPException
+from ipaddress import IPv4Address
+from pathlib import Path
+from socket import SHUT_RDWR
+from threading import Timer
+
+from depositarai.operations.deployment.k3s_refresh_record import API
+from depositarai.operations.deployment.k3s_release_commands import (
+    ReleaseCommands,
+    ReleaseError,
+    _api_container,
+    _require,
+)
+from depositarai.operations.deployment.k3s_release_units import (
+    installed_refresh,
+)
+from depositarai.secrets import read_secret
+from depositarai.serialization import strict_json
+from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
+
+VERSION_SECONDS = 30
+ENDPOINT_MARGIN = 30
+RS_REVISION = "deployment.kubernetes.io/revision"
+
+
+class RoutedVerification(ReleaseCommands):
+    """Read the new routed endpoint and API version after rollout."""
+
+    def items(self, resource, *filters, timeout):
+        output = self.kube(
+            "get", resource, *filters, "-o", "json", timeout=timeout
+        )
+        return strict_json(output)["items"]
+
+    def routed_service(self, *, timeout=20):
+        if (service := self.check_route(timeout=timeout)) is None:
+            raise ReleaseError("missing routed API Service")
+        return service
+
+    def template_hash(self, row, timeout):
+        meta, selector = row["metadata"], row["spec"]["selector"]
+        labels = _labels(selector["matchLabels"])
+        sets = self.items("replicasets", "-l", labels, timeout=timeout)
+        [current] = [
+            rs["metadata"]["labels"]["pod-template-hash"]
+            for rs in sets
+            if (rs["metadata"].get("annotations") or {}).get(RS_REVISION)
+            == meta["annotations"][RS_REVISION]
+            and meta["uid"]
+            in [ref.get("uid") for ref in rs["metadata"]["ownerReferences"]]
+        ]
+        return current
+
+    def wait_endpoint(self, row, grace):
+        deadline = time.monotonic() + grace + ENDPOINT_MARGIN
+
+        def remaining():
+            seconds = deadline - time.monotonic()
+            _require(seconds > 0, "routed endpoint budget")
+            return min(20, seconds)
+
+        current = self.template_hash(row, remaining())
+        labels = _labels(self.route_selector())
+        while True:
+            service = self.routed_service(timeout=remaining())
+            pods = self.items("pods", "-l", labels, timeout=remaining())
+            active = _active_pods(pods)
+            selector = f"kubernetes.io/service-name={API}"
+            slices = self.items(
+                "endpointslices", "-l", selector, timeout=remaining()
+            )
+            ready = _ready_uids(slices)
+            new = [p["metadata"]["uid"] for p in active if _new(p, current)]
+            wait = remaining()
+            if len(active) == 1 and new and ready == new:
+                return str(IPv4Address(service["spec"]["clusterIP"]))
+            time.sleep(min(0.5, wait))
+
+    def read_versions(self, row):
+        key, expected = _version_plan(row, self.manifest)
+        peer = str(IPv4Address(self.routed_service()["spec"]["clusterIP"]))
+        # The incumbent's revision identifies answers from a draining Pod.
+        try:
+            stale = read_routed_version(peer, key, 5)["revision"]
+        except (ReleaseError, HTTPException, OSError, KeyError, TypeError):
+            stale = None
+        state = "ok" if stale else "unavailable"
+        print(f"routed_version_baseline={state}", flush=True)
+        return key, expected, stale
+
+
+def _new(pod, template_hash):
+    return pod["metadata"]["labels"].get(
+        "pod-template-hash"
+    ) == template_hash and any(
+        c.get("type") == "Ready" and c.get("status") == "True"
+        for c in pod["status"].get("conditions", ())
+    )
+
+
+def _active_pods(pods):
+    return [
+        pod
+        for pod in pods
+        if not pod["metadata"].get("deletionTimestamp")
+        and pod["status"].get("phase") not in {"Failed", "Succeeded"}
+    ]
+
+
+def _ready_uids(slices):
+    return [
+        endpoint.get("targetRef", {}).get("uid")
+        for item in slices
+        for endpoint in item["endpoints"]
+        if endpoint["conditions"].get("ready") is True
+    ]
+
+
+def _labels(selector):
+    return ",".join(f"{key}={value}" for key, value in selector.items())
+
+
+def _version_plan(row, expected_manifest):
+    revision = os.environ.get("K3S_RELEASE_REVISION", "")
+    _require(re.fullmatch(r"[0-9a-f]{40}", revision), "routed API revision")
+    [manifest] = [
+        entry["value"]
+        for entry in _api_container(row)["env"]
+        if entry["name"] == "SEARCH_API_MANIFEST_SHA256"
+    ]
+    _require(
+        manifest == expected_manifest
+        and re.fullmatch(r"[0-9a-f]{64}", manifest),
+        "routed API manifest",
+    )
+    # The refresh reads the routed API with the same key.
+    _, config = installed_refresh()
+    key_file = strict_json(config.read_bytes())["api_key"]
+    return read_secret(Path(key_file)), {
+        "revision": revision,
+        "catalog_manifest_sha256": manifest,
+        "conversation_contract_version": CONVERSATION_CONTRACT_VERSION,
+    }
+
+
+def _end_request(sock):
+    with suppress(OSError):
+        sock.shutdown(SHUT_RDWR)
+
+
+def read_routed_version(peer, key, timeout):
+    """Read the authenticated Service version within the call budget."""
+    deadline = time.monotonic() + timeout
+    with closing(HTTPConnection(peer, 8000, timeout=timeout)) as connection:
+        connection.connect()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError
+        # A peer that trickles bytes can keep a socket's idle timeout alive.
+        timer = Timer(remaining, _end_request, args=(connection.sock,))
+        timer.start()
+        try:
+            body = _read_version(connection, key)
+        finally:
+            timer.cancel()
+    _require(len(body) <= 16384, "routed version response size")
+    try:
+        return strict_json(body)
+    except (ValueError, RecursionError):
+        raise ReleaseError("routed version JSON") from None
+
+
+def _read_version(connection, key):
+    connection.request(
+        "GET", "/v1/version", headers={"Authorization": "Bearer " + key}
+    )
+    with connection.getresponse() as response:
+        _require(response.status == 200, f"routed HTTP {response.status}")
+        try:
+            return response.read(16385)
+        except (HTTPException, OSError):
+            raise ReleaseError("routed version response read") from None
+
+
+def version_matches(version, expected):
+    """Check the version fields required by the caller."""
+    return isinstance(version, dict) and all(
+        version.get(key) == value for key, value in expected.items()
+    )
+
+
+def _check_version(peer, key, expected, stale):
+    deadline = time.monotonic() + VERSION_SECONDS
+    attempts, stale_answers, first_error = 0, 0, None
+    try:
+        while (remaining := deadline - time.monotonic()) > 0:
+            attempts += 1
+            try:
+                version = read_routed_version(peer, key, min(5, remaining))
+            except (
+                ConnectionRefusedError,
+                ConnectionResetError,
+                TimeoutError,
+            ) as error:
+                first_error = first_error or type(error).__name__
+                if attempts > 1:
+                    raise ReleaseError("routed version transport") from None
+                time.sleep(min(0.5, max(0, deadline - time.monotonic())))
+                continue
+            except (HTTPException, OSError):
+                raise ReleaseError("routed version transport") from None
+            if (
+                isinstance(version, dict)
+                and stale not in (None, expected["revision"])
+                and version.get("revision") == stale
+            ):
+                # A node may route to the draining incumbent Pod for a moment.
+                stale_answers += 1
+                time.sleep(min(0.5, max(0, deadline - time.monotonic())))
+                continue
+            _require(
+                version_matches(version, expected),
+                "routed version mismatch",
+            )
+            _require(time.monotonic() < deadline, "routed version budget")
+            return
+        raise ReleaseError("routed version budget")
+    except ReleaseError as error:
+        first_error = first_error or str(error)
+        raise
+    finally:
+        first_error = "none" if first_error is None else first_error
+        print(f"routed_version_attempts={attempts}", flush=True)
+        print(f"routed_version_stale_answers={stale_answers}", flush=True)
+        print(f"routed_version_first_error={first_error}", flush=True)

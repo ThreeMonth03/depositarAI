@@ -8,22 +8,22 @@ from pathlib import Path
 
 ROLES = {
     "conversation": (
-        "search.api.conversation.app",
-        "search.api.conversation.worker",
-        "search.api.retrieval.engine",
-        "search.api.retrieval.worker",
-        "search.api.retrieval.pipeline",
-        "search.operations.shared.runtime_probe",
-        "search.secrets",
+        "depositarai.api.conversation.app",
+        "depositarai.api.conversation.worker",
+        "depositarai.api.retrieval.engine",
+        "depositarai.api.retrieval.worker",
+        "depositarai.api.retrieval.pipeline",
+        "depositarai.operations.shared.runtime_probe",
+        "depositarai.secrets",
     ),
     "web": (
-        "search.web.app",
-        "search.web.redis_sessions",
-        "search.web.sessions",
-        "search.web.upstream",
-        "search.trace.worker",
-        "search.operations.shared.private_io",
-        "search.secrets",
+        "depositarai.website_backend.app",
+        "depositarai.website_backend.redis_sessions",
+        "depositarai.website_backend.sessions",
+        "depositarai.website_backend.upstream",
+        "depositarai.trace.worker",
+        "depositarai.operations.shared.private_io",
+        "depositarai.secrets",
     ),
 }
 PACKAGE_ROOT = "/app"
@@ -37,7 +37,7 @@ def check_common_files(search_root):
         "quality",
         "operations/catalog",
         "operations/documents",
-        "operations/metadata",
+        "operations/metadata_sync",
         "operations/cli.py",
         "catalog/build",
     ):
@@ -48,7 +48,7 @@ def check_common_files(search_root):
 
 
 def check_reranker_files(search_root):
-    for relative in ("api", "web", "operations", "transport"):
+    for relative in ("api", "website_backend", "operations", "transport"):
         path = search_root / relative
         assert not (path.exists() or path.is_symlink()), (
             "unrelated code in reranker image"
@@ -56,7 +56,7 @@ def check_reranker_files(search_root):
 
 
 def check_conversation_files(search_root):
-    for relative in ("trace", "web"):
+    for relative in ("trace", "website_backend"):
         path = search_root / relative
         assert not (path.exists() or path.is_symlink()), (
             "non-API files in query image"
@@ -127,7 +127,7 @@ def check_web_files(search_root):
 
 def import_runtime(role):
     sys.path.insert(0, PACKAGE_ROOT)
-    importlib.import_module("search.serialization")
+    importlib.import_module("depositarai.serialization")
     for name in ROLES[role]:
         importlib.import_module(name)
 
@@ -145,7 +145,7 @@ def check_loaded_modules(modules, search_root):
     loaded = {
         name: module
         for name, module in modules.items()
-        if name == "search" or name.startswith("search.")
+        if name == "depositarai" or name.startswith("depositarai.")
     }
     for name, module in loaded.items():
         filename = getattr(module, "__file__", None)
@@ -162,14 +162,14 @@ def check_loaded_modules(modules, search_root):
                 "catalog/build/",
                 "operations/catalog/",
                 "operations/documents/",
-                "operations/metadata/",
+                "operations/metadata_sync/",
             )
         ), "offline implementation loaded: " + name
     return len(loaded)
 
 
 def main(role):
-    search_root = Path(PACKAGE_ROOT) / "search"
+    search_root = Path(PACKAGE_ROOT) / "depositarai"
     assert not any(Path("/dev").glob("nvidia*")), (
         "GPU exposed to CPU-only import probe"
     )

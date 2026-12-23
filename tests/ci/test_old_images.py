@@ -72,6 +72,11 @@ def test_recipes_cover_each_commit_since_the_oldest_release(tmp_path):
     (module.parent / "__init__.py").touch()
     commits = []
     for recipe in ("old", "released", "between", "newest"):
+        if recipe == "between":
+            # The package got its present name after this release.
+            (tmp_path / "src").mkdir()
+            git("mv", "search", "src/depositarai")
+            module = tmp_path / "src/depositarai/operations/recipe_hash.py"
         module.write_text(
             f"def published_recipes():\n    return {{'web': '{recipe}'}}\n"
         )

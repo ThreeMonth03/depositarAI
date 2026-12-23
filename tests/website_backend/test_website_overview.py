@@ -11,21 +11,21 @@ from unittest.mock import Mock, patch
 
 import httpx
 
-from search.api.conversation import overview
-from search.api.conversation.app import create_app as create_api
-from search.api.conversation.commit import executed_plan
-from search.api.conversation.public_replies import (
+from depositarai.api.conversation import overview
+from depositarai.api.conversation.app import create_app as create_api
+from depositarai.api.conversation.commit import executed_plan
+from depositarai.api.conversation.public_replies import (
     OverviewRequest,
     OverviewResponse,
 )
-from search.api.conversation.turn_replies import TurnResponse
-from search.api.shared.admission import FairQueue
-from search.api.shared.config import Settings
-from search.reranker.contract import rank_scores
-from search.web.app import create_app, problem
-from search.web.sessions import Session, Sessions
-from search.web.turn import admitted_overview
-from search.web.upstream import Upstream, UpstreamError
+from depositarai.api.conversation.turn_replies import TurnResponse
+from depositarai.api.shared.admission import FairQueue
+from depositarai.api.shared.config import Settings
+from depositarai.reranker.contract import rank_scores
+from depositarai.website_backend.app import create_app, problem
+from depositarai.website_backend.sessions import Session, Sessions
+from depositarai.website_backend.turn import admitted_overview
+from depositarai.website_backend.upstream import Upstream, UpstreamError
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import (
     IDS,
@@ -153,7 +153,7 @@ class OverviewRoundTripTests(unittest.TestCase):
                 headers["Authorization"] = "Bearer " + token
                 transport = httpx.ASGITransport(app=api)
                 with patch(
-                    "search.web.upstream.httpx.AsyncClient",
+                    "depositarai.website_backend.upstream.httpx.AsyncClient",
                     side_effect=lambda **options: async_client(
                         transport=transport, **options
                     ),

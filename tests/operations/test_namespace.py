@@ -14,8 +14,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from search.operations.shared import namespace
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared import namespace
+from depositarai.operations.shared.paths import repository_root
 
 
 class NamespaceTests(unittest.TestCase):

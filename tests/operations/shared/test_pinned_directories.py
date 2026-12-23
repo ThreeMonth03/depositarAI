@@ -7,8 +7,8 @@ from unittest.mock import patch
 
 import pytest
 
-from search.operations.shared import persistent_usage
-from search.operations.shared.pinned_directories import PinnedDirectories
+from depositarai.operations.shared import persistent_usage
+from depositarai.operations.shared.pinned_directories import PinnedDirectories
 
 
 class ChangedError(ValueError):

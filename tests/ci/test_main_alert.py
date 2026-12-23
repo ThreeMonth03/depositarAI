@@ -5,8 +5,8 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 import yaml
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci import main_alert, main_workflows
-from search.operations.shared.paths import repository_root
 
 WORKFLOWS = repository_root() / ".github/workflows"
 NAME = "Container image security"

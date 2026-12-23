@@ -13,13 +13,13 @@ from shutil import copyfile
 
 import pytest
 
-from search.operations.deployment import (
+from depositarai.operations.deployment import (
     edge_tls_assets,
     k3s_assets,
     office_edge_config,
     tls,
 )
-from search.operations.image_recipes import NGINX_BASE
+from depositarai.operations.image_recipes import NGINX_BASE
 
 pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")
 

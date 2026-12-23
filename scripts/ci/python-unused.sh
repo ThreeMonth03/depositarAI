@@ -7,10 +7,10 @@ cd "$project_dir"
 # These stdlib overrides must preserve their caller's keyword signature.
 # Each waiver applies to one file only; all other files see the same names.
 framework_arguments=(
-  "search/catalog/metadata.py:attrs"
-  "search/operations/metadata/source.py:req,fp,code,msg,newurl"
-  "search/reranker/server.py:message,explain"
-  "search/transport/http.py:req,msg,newurl"
+  "src/depositarai/catalog/metadata.py:attrs"
+  "src/depositarai/operations/metadata_sync/source.py:req,fp,code,msg,newurl"
+  "src/depositarai/reranker/server.py:message,explain"
+  "src/depositarai/transport/http.py:req,msg,newurl"
   "tests/operations/shared/test_runtime_helpers.py:exc_type,exc,traceback"
 )
 excluded_files=()
@@ -19,7 +19,7 @@ for entry in "${framework_arguments[@]}"; do
 done
 excluded_paths="$(IFS=,; printf '%s' "${excluded_files[*]}")"
 
-python3 -I -B -m vulture search scripts tests deploy/docker \
+python3 -I -B -m vulture src scripts tests deploy/docker \
   --min-confidence 100 --exclude "$excluded_paths"
 for entry in "${framework_arguments[@]}"; do
   python3 -I -B -m vulture "${entry%%:*}" \

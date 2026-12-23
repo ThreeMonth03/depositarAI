@@ -6,18 +6,18 @@ from itertools import product
 from typing import ClassVar
 from unittest.mock import Mock, patch
 
-from search.api.conversation import second_opinion
-from search.api.conversation.public_replies import MESSAGES
-from search.api.conversation.worker import ConversationBackend
-from search.api.shared.admission import Busy
-from search.api.shared.backend import BackendFailure, BackendTimeout
-from search.api.shared.stage_contract import TurnStages
-from search.api.shared.stages import (
+from depositarai.api.conversation import second_opinion
+from depositarai.api.conversation.public_replies import MESSAGES
+from depositarai.api.conversation.worker import ConversationBackend
+from depositarai.api.shared.admission import Busy
+from depositarai.api.shared.backend import BackendFailure, BackendTimeout
+from depositarai.api.shared.stage_contract import TurnStages
+from depositarai.api.shared.stages import (
     STAGE_METRICS_HEADER,
     STAGE_TRACE_HEADER,
     capture_stages,
 )
-from search.http.app_events import AppEventSink
+from depositarai.http_server.app_events import AppEventSink
 from tests.support.conversation_http import CLOCK, ConversationHTTPCase
 from tests.support.dataset_fixtures import (
     KEY,
@@ -162,7 +162,7 @@ class SecondOpinionTests(ConversationHTTPCase):
                 with (
                     self.subTest(opinion=repr(opinion), decision=decision),
                     self.assertLogs(
-                        "search.api.conversation.engine", "WARNING"
+                        "depositarai.api.conversation.engine", "WARNING"
                     ) as logs,
                 ):
                     if isinstance(opinion, Exception):

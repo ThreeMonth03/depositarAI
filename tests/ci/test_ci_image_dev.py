@@ -16,6 +16,7 @@ from unittest.mock import Mock
 import pytest
 import yaml
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci import (
     ci_image,
     ci_image_dev,
@@ -23,7 +24,6 @@ from scripts.ci import (
     ci_image_scope,
     ci_job,
 )
-from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 # Start above zero and exceed the lane limit, as a host's CI slice can.

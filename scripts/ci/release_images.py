@@ -8,8 +8,8 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from depositarai.operations import image_registry
 from scripts.ci import container_inventory, registry
-from search.operations import image_registry
 
 COMMAND_TIMEOUT = 60
 # The reranker takes several minutes to compress and upload.

@@ -67,7 +67,7 @@ if __name__ == "__main__":
         and mode in {"cached", "timeout", "stubborn-timeout"}
     ):
         background_pull()
-    if registry_action or module == "search.operations.dockerfile":
+    if registry_action or module == "depositarai.operations.dockerfile":
         os.execv(sys.executable, [sys.executable, *arguments])
     if module == "scripts.ci.web_images":
         pull_job_images()

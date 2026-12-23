@@ -32,7 +32,7 @@ REVIEWED_PYTHON_PROBES = {
         "c5bd0266cad9a47dd0c8bb5aa9d8fbc444e02e946bd453faa3b65383938327da",
     ),
 }
-DOCUMENT_SOURCE = "search/operations/documents/source.py"
+DOCUMENT_SOURCE = "src/depositarai/operations/documents/source.py"
 # The runner captures bytes through bounded Python pipes with no shell.
 DOCUMENT_FETCH_RUNNER = (
     "f27de7118419ae29159e890c8ce94e3fd2cb397aeac540124093512913eed14b"

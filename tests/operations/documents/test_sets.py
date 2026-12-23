@@ -10,8 +10,8 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
-from search.operations.documents import controller, sets
-from search.operations.shared import private_io
+from depositarai.operations.documents import controller, sets
+from depositarai.operations.shared import private_io
 
 
 class DocumentSetTests(unittest.TestCase):

@@ -1,4 +1,4 @@
-files: ^(search|scripts|tests|deploy)/(.+\.(pyi?|pyw|ipynb)|(.*/)?pyproject\.toml)$
+files: ^(src|scripts|tests|deploy)/(.+\.(pyi?|pyw|ipynb)|(.*/)?pyproject\.toml)$
 repos:
   - repo: local
     hooks:

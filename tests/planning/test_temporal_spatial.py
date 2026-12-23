@@ -9,12 +9,9 @@ from copy import deepcopy
 from datetime import date
 from unittest.mock import patch
 
-from search.catalog import geometry_limits, spatial
-from search.planning.conditions import (
-    classify_parts,
-    compile_filters,
-)
-from search.planning.predicates import (
+from depositarai.catalog import geometry_limits, spatial
+from depositarai.planning.conditions import classify_parts, compile_filters
+from depositarai.planning.predicates import (
     checked_bbox,
     date_bounds,
     project,

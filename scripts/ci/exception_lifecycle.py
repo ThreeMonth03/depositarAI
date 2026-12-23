@@ -434,7 +434,8 @@ def coverage_entries(run: Run, source: Source) -> Iterator[Entry]:
         )
         exact(path)
         require(
-            path.startswith(("scripts/", "search/")) and path.endswith(".py"),
+            path.startswith(("scripts/", "src/depositarai/"))
+            and path.endswith(".py"),
             "specify one Python source path",
         )
         run.repo.read(path)

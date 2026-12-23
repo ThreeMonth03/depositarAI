@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci.ci_job import MANIFEST
-from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 

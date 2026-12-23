@@ -9,8 +9,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from search.operations.documents import cache, source
-from search.operations.shared.private_io import canonical
+from depositarai.operations.documents import cache, source
+from depositarai.operations.shared.private_io import canonical
 
 
 class DocumentCacheTests(unittest.TestCase):

@@ -3,7 +3,7 @@ from __future__ import annotations
 import subprocess
 import unittest
 
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 

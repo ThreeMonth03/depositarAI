@@ -16,8 +16,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from search.api.conversation.turn_replies import TurnResponse
-from search.operations.deployment.public_entry import profile
+from depositarai.api.conversation.turn_replies import TurnResponse
+from depositarai.operations.deployment.public_entry import profile
 from tests.integration.public_entry.entry_fixture import (
     isolate_entry,
     stage_entry,
@@ -609,7 +609,7 @@ class FixtureTests(unittest.TestCase):
             (root / "tests/support/public_entry/fixture.py").is_file()
         )
         self.assertFalse(
-            (root / "search/tests/public_entry_fixture.py").exists()
+            (root / "src/depositarai/tests/public_entry_fixture.py").exists()
         )
         initializer = root / "tests/support/public_entry/__init__.py"
         self.assertTrue(initializer.is_file())

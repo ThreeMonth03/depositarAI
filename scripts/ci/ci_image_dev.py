@@ -141,7 +141,7 @@ def stop_on_signals():
 def select(checkout, environment, scratch, identity, revision):
     command = [
         "env",
-        f"PYTHONPATH={checkout}",
+        f"PYTHONPATH={checkout}:{checkout}/src",
         f"CI_FULL_MAIN={os.environ.get('CI_FULL_MAIN', 'true')}",
         "/usr/bin/python3",
         "-B",

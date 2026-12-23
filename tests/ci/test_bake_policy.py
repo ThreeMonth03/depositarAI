@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from depositarai.operations import image_recipes
 from scripts.ci import bake_policy, ci_image
-from search.operations import image_recipes
 
 
 class BakePolicyTest(unittest.TestCase):

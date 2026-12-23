@@ -8,14 +8,14 @@ import json
 from types import SimpleNamespace
 from typing import ClassVar
 
-from search.api.conversation.translation import needs_translation
-from search.api.retrieval.results import RANKING, TOP_K
-from search.api.shared.backend import BackendFailure
-from search.catalog.formats import format_evidence
-from search.catalog.query import normalize_query
-from search.planning.conditions import classify_parts
-from search.planning.predicates import combine
-from search.reranker.contract import (
+from depositarai.api.conversation.translation import needs_translation
+from depositarai.api.retrieval.results import RANKING, TOP_K
+from depositarai.api.shared.backend import BackendFailure
+from depositarai.catalog.formats import format_evidence
+from depositarai.catalog.query import normalize_query
+from depositarai.planning.conditions import classify_parts
+from depositarai.planning.predicates import combine
+from depositarai.reranker.contract import (
     MODEL_REVISION,
     MODEL_SHA256,
     PROMPT_SHA256,
@@ -351,8 +351,8 @@ class ConversationHTTPFixture:
         import tempfile
         from pathlib import Path
 
-        from search.api.conversation.app import create_app
-        from search.api.shared.config import Settings
+        from depositarai.api.conversation.app import create_app
+        from depositarai.api.shared.config import Settings
         from tests.support.asgi_client import ASGITestClient
 
         temporary = tempfile.TemporaryDirectory()

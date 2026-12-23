@@ -17,7 +17,7 @@ RUN --mount=type=bind,source=scripts/ci/install-os-packages.sh,target=/tmp/insta
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 FROM python-base AS sources
-COPY search/ /app/search/
+COPY src/depositarai/ /app/depositarai/
 
 FROM python-base AS runtime
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
@@ -25,13 +25,13 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=from=context-inventory,source=/ctx/scripts/ci/install_python_profile.py,target=/build/scripts/ci/install_python_profile.py \
     uv export --quiet --no-cache --project /deps --frozen --no-python-downloads --only-group api -o /tmp/api.lock \
     && python -I -B /build/scripts/ci/install_python_profile.py --install-export /tmp/api.lock
-COPY --from=sources /app/search/ /app/search/
+COPY --from=sources /app/depositarai/ /app/depositarai/
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
 LABEL io.depositar.ai.conversation.version="24"
 ENV SOURCE_REVISION=$SOURCE_REVISION
 USER 1000:1000
-CMD ["python", "-m", "uvicorn", "search.api.conversation.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log", "--no-proxy-headers", "--limit-concurrency", "16", "--timeout-graceful-shutdown", "130"]
+CMD ["python", "-m", "uvicorn", "depositarai.api.conversation.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log", "--no-proxy-headers", "--limit-concurrency", "16", "--timeout-graceful-shutdown", "130"]
 
 FROM runtime AS tests
 USER 0:0

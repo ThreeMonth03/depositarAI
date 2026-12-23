@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from search.operations.deployment import k3s_refresh, k3s_refresh_status
+from depositarai.operations.deployment import k3s_refresh, k3s_refresh_status
 
 START = datetime(2026, 12, 21, 19, 30, tzinfo=timezone.utc)
 RUN = timedelta(minutes=70)

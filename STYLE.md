@@ -58,12 +58,12 @@ To apply the formatter, run `make format` and inspect the diff. See
 other lanes. Website and calendar checks must include `ruff.toml` even when
 they mount only part of the source tree.
 
-Every function under `search`, `scripts`, `tests`, and `deploy/docker` must
+Every function under `src`, `scripts`, `tests`, and `deploy/docker` must
 pass the McCabe complexity limit of 10 (Ruff `C901`). The check includes new
 files automatically. Split complex functions by responsibility, for example
 by extracting an independent check or dispatching to small event handlers.
 The limit also applies to catalog recipe files (`DATA_FILES` in
-`search/operations/catalog/backend.py`). Fix violations in the code without
+`src/depositarai/operations/catalog/backend.py`). Fix violations in the code without
 `noqa`, baselines, or broad exclusions. The `lint` lane reports C901
 violations with the other Ruff diagnostics.
 

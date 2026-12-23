@@ -13,7 +13,7 @@ from typing import ClassVar
 
 import pytest
 
-from search.operations.deployment.public_entry import profile as edge
+from depositarai.operations.deployment.public_entry import profile as edge
 from tests.integration.public_entry.entry_fixture import stage_entry
 from tests.integration.public_entry.test_runtime import (
     PublicEntryRuntimeFixture,

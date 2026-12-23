@@ -1,0 +1,131 @@
+"""Authenticate before parsing; cap body bytes and never echo invalid input."""
+
+import hmac
+
+from django.http import JsonResponse
+
+from depositarai.http_server.abuse import (
+    REQUEST_ID_HEADER,
+    RequestAudit,
+    adopt_authenticated_id,
+)
+from depositarai.http_server.body import (
+    BodyError,
+    json_body,
+    replay_body,
+    request_headers,
+)
+from depositarai.http_server.responses import json_response, with_headers
+from depositarai.secrets import read_secret
+
+ERRORS = {
+    400: ("invalid_request", "Invalid request."),
+    401: ("unauthorized", "A valid service API key is required."),
+    404: ("not_found", "Endpoint not found."),
+    405: ("method_not_allowed", "Method not allowed."),
+    408: ("request_timeout", "Request body deadline exceeded."),
+    411: ("length_required", "Content-Length is required."),
+    413: ("request_too_large", "Request body exceeds the allowed size."),
+    415: (
+        "unsupported_media_type",
+        "Use application/json without compression.",
+    ),
+    422: (
+        "invalid_request",
+        "Request fields do not match the search contract.",
+    ),
+    429: ("busy", "Service busy. Retry later."),
+    500: ("internal_error", "Search could not be completed."),
+    503: ("unavailable", "Search is temporarily unavailable."),
+}
+
+_RESPONSE_HEADERS = (
+    (b"cache-control", b"no-store"),
+    (b"x-content-type-options", b"nosniff"),
+)
+
+ROUTE_CLASSES = {
+    "/healthz": "health",
+    "/metrics": "health",
+    "/readyz": "health",
+    "/v1/version": "health",
+    "/v1/turn": "turn",
+    "/v1/overview": "overview",
+}
+
+
+def error_details(status, request_id, retry_after=2):
+    code, message = ERRORS.get(status, ERRORS[500])
+    headers = {REQUEST_ID_HEADER: request_id, "Cache-Control": "no-store"}
+    if status == 401:
+        headers["WWW-Authenticate"] = "Bearer"
+    if status in (429, 503):
+        headers["Retry-After"] = str(retry_after)
+    return (
+        {
+            "error": {"code": code, "message": message},
+            "request_id": request_id,
+        },
+        headers,
+    )
+
+
+def internal_error(scope):
+    data, headers = error_details(500, scope["state"]["request_id"])
+    headers["X-Content-Type-Options"] = "nosniff"
+    return JsonResponse(data, status=500, headers=headers)
+
+
+class BoundaryMiddleware:
+    def __init__(self, app, key_file, max_body_bytes=8192):
+        self.app, self.key_file = app, key_file
+        self.max_body_bytes = max_body_bytes
+        self.audit = RequestAudit(
+            self._dispatch, ROUTE_CLASSES, internal_error
+        )
+
+    async def __call__(self, scope, receive, send):
+        await self.audit(scope, receive, send)
+
+    def _authenticate(self, scope, headers):
+        if scope["path"] in ("/healthz", "/metrics"):
+            return None
+        try:
+            key = read_secret(self.key_file)
+        except (OSError, ValueError, UnicodeError):
+            return 503
+        supplied = headers.get(b"authorization", "")
+        if not hmac.compare_digest(
+            supplied.encode(), ("Bearer " + key).encode()
+        ):
+            return 401
+        adopt_authenticated_id(scope)
+        return None
+
+    async def _dispatch(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        headers, ambiguous = request_headers(scope["headers"])
+
+        async def reject(status):
+            data, headers = error_details(status, scope["state"]["request_id"])
+            await json_response(data, status=status, headers=headers)(
+                scope, receive, send
+            )
+
+        if ambiguous or scope.get("query_string"):
+            return await reject(400)
+        status = self._authenticate(scope, headers)
+        if status is not None:
+            return await reject(status)
+        limit = self.max_body_bytes if scope["method"] == "POST" else 0
+        try:
+            body = await json_body(receive, headers, limit=limit)
+        except BodyError as error:
+            return await reject(error.status)
+        await self.app(
+            scope,
+            replay_body(body, receive),
+            with_headers(send, _RESPONSE_HEADERS),
+        )
+        return None

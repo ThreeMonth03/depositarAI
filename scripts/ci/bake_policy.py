@@ -9,10 +9,10 @@ from pathlib import Path
 
 import yaml
 
+from depositarai.operations import dockerfile, image_recipes
+from depositarai.operations.shared.paths import repository_root
+from depositarai.serialization import strict_json
 from scripts.ci import ci_image, image_python_lock
-from search.operations import dockerfile, image_recipes
-from search.operations.shared.paths import repository_root
-from search.serialization import strict_json
 
 ROOT = repository_root()
 BAKE = "deploy/docker/bake.json"

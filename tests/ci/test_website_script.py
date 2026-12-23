@@ -10,8 +10,8 @@ import time
 import unittest
 from pathlib import Path
 
-from search.operations import dockerfile
-from search.operations.shared.paths import repository_root
+from depositarai.operations import dockerfile
+from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 # Allow for Python startup under coverage and concurrent fixture processes.

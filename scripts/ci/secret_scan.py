@@ -101,8 +101,8 @@ def _source_revision(repo):
             "-B",
             "-c",
             "import sys; from pathlib import Path; "
-            "sys.path.insert(0, sys.argv[1]); "
-            "from search.operations.shared.source_identity "
+            "sys.path.insert(0, sys.argv[1] + '/src'); "
+            "from depositarai.operations.shared.source_identity "
             "import require_clean_revision; "
             "print(require_clean_revision(Path(sys.argv[1])))",
             repo,

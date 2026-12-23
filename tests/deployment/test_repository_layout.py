@@ -8,7 +8,7 @@ import shlex
 import unittest
 from pathlib import Path
 
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 PRODUCTION_DOCKERFILES = (
@@ -20,20 +20,20 @@ PRODUCTION_DOCKERFILES = (
     "web-nginx/Dockerfile",
 )
 RETIRED_NAMESPACES = (
-    "search/api/native_search.py",
-    "search/api/native_pipeline.py",
-    "search/api/retrieval/fess.py",
-    "search/api/provision.py",
-    "search/catalog/client.py",
+    "src/depositarai/api/native_search.py",
+    "src/depositarai/api/native_pipeline.py",
+    "src/depositarai/api/retrieval/fess.py",
+    "src/depositarai/api/provision.py",
+    "src/depositarai/catalog/client.py",
     "docs/openapi.json",
-    "search/catalog_bundle.py",
-    "search/relevance_gate.py",
-    "search/tests/test_relevance_gate.py",
-    "search/examples/relevance-heldout.example.jsonl",
-    "search/evaluation",
+    "src/depositarai/catalog_bundle.py",
+    "src/depositarai/relevance_gate.py",
+    "src/depositarai/tests/test_relevance_gate.py",
+    "src/depositarai/examples/relevance-heldout.example.jsonl",
+    "src/depositarai/evaluation",
     "research/docker",
     "research/deployment",
-    "search/api/planned",
+    "src/depositarai/api/planned",
     "deploy/docker/api-nginx",
 )
 

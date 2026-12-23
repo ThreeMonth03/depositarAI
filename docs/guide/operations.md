@@ -244,7 +244,7 @@ heartbeat 在 chart 之外，由各自的管理者維護。第一次建立 catal
   站台公告。以個別的 Secret 提供查詢憑證、TLS、session 和入口憑證。
   選定同一個執行 UID 與 GID，確認備妥的狀態與快取可由該身分存取。
   用 `deploy/k3s/chart/workloads.yaml` 核對檔名、物件種類與唯讀掛載。
-- 以 `search.operations.deployment.k3s_assets.render` 讀取驗證過的獨立 native
+- 以 `depositarai.operations.deployment.k3s_assets.render` 讀取驗證過的獨立 native
   entry profile。`public_origin` 使用 `https://depositarai.test`。須啟用 Anubis 並設定
   `native_gateway_subnet`、`trusted_proxy_cidrs`，省略
   `edge_tls_subnet`。帶入叢集 IPv4 DNS Service 位址及內部 CIDR。該函式產出
@@ -292,7 +292,7 @@ shows where some of these images are built.
 建置前可依映像名稱查詢核可的 Dockerfile、context、target 與平台：
 
 ```sh
-python3 -B -m search.operations.image_recipes scope-model
+PYTHONPATH=src python3 -B -m depositarai.operations.image_recipes scope-model
 ```
 
 After a release that changes the embedding image, the refresh timer stays off
@@ -449,7 +449,7 @@ Git repository clone，再切換到紀錄中的 revision。模型來源、資料
    `images.conversation-api` 的 digest-pinned 映像和交接紀錄比對後設為
    `GOOD_API_IMAGE`，並確認等於目標 manifest 中 API 容器的映像。確認目標 manifest 中 `conversation-api` Service 的完整 selector
    和現役 Service 一致。已啟用 refresh 時，用
-   `as_refresh python3 -B -m search.operations.deployment.k3s_preflight --active-refresh-slot "$REFRESH_ROOT"`
+   `as_refresh python3 -B -m depositarai.operations.deployment.k3s_preflight --active-refresh-slot "$REFRESH_ROOT"`
    取得已提交的 slot（`as_refresh` 見[發行步驟](#k3s-release-transaction)的 Prepare），與兩份 selector 的 `depositarai-catalog-slot` 核對。
    若不一致，停止人工回退，改走上述 release 交易或先復原相容的 catalog。
 2. 若 slot 為已 promotion 的非 `seed` slot，先記錄 Service 與現役 API Deployment 的
@@ -628,12 +628,12 @@ import json
 from pathlib import Path
 import sys
 
-from search.catalog.build.identity import RECIPE_VERSION
-from search.catalog.bundle import CatalogBundle
-from search.catalog.embedding import CATALOG_MANIFEST
-from search.operations.catalog.chunks import embedding_identity, split
-from search.operations.metadata.storage import CatalogTarget
-from search.operations.metadata.sync import sync
+from depositarai.catalog.build.identity import RECIPE_VERSION
+from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.embedding import CATALOG_MANIFEST
+from depositarai.operations.catalog.chunks import embedding_identity, split
+from depositarai.operations.metadata_sync.storage import CatalogTarget
+from depositarai.operations.metadata_sync.sync import sync
 
 cache, revision, archive, model_digest = sys.argv[1:]
 target = CatalogTarget(
@@ -703,7 +703,7 @@ GPU、部署和排程原位。第一次執行先停在已安裝的 suspended Job
       --set catalogStaging.embeddingCPU=2,catalogStaging.wallSeconds=36000 "$@"
   }
   chart template > "$BOOTSTRAP_RECORD/render.yaml"
-  python3 -B -m search.operations.deployment.k3s_preflight \
+  PYTHONPATH=src python3 -B -m depositarai.operations.deployment.k3s_preflight \
     --release-tls "$BOOTSTRAP_RECORD/render.yaml" \
     --kubeconfig "${KUBECONFIG:?select the rehearsal kubeconfig}" --namespace "$ns" || exit 1
   chart install
@@ -851,7 +851,7 @@ to `API_KEY_FILE`, but only if nothing has that name yet.
   new_key=$(mktemp "$API_KEY_FILE.new.XXXXXX")
   trap 'rm -f -- "$new_key"' EXIT
   openssl rand -hex -out "$new_key" 32
-  python3 -B -c 'import pathlib, sys; from search.secrets import read_secret
+  python3 -B -c 'import pathlib, sys; from depositarai.secrets import read_secret
 read_secret(pathlib.Path(sys.argv[1]))' "$new_key"
   ln -T -- "$new_key" "$API_KEY_FILE"
 )
@@ -882,11 +882,11 @@ import json
 from pathlib import Path
 import sys
 
-from search.catalog.bundle import CatalogBundle
-from search.catalog.index_name import catalog_index
-from search.operations.catalog import access, projection
-from search.operations.catalog.transport import OpenSearchClient
-from search.secrets import read_secret
+from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.index_name import catalog_index
+from depositarai.operations.catalog import access, projection
+from depositarai.operations.catalog.transport import OpenSearchClient
+from depositarai.secrets import read_secret
 
 peer, receipt, directory, ca, admin, root, known_id, api_key = sys.argv[1:]
 read_secret(Path(api_key))
@@ -947,7 +947,7 @@ search，由同名 role 和 mapping 綁定。若 provision 中斷，保留目錄
 盤點並執行。非零退出即中止該次操作，維持目前的路由與服務。
 
 ```sh
-python3 -B -m search.operations.deployment.k3s_preflight \
+PYTHONPATH=src python3 -B -m depositarai.operations.deployment.k3s_preflight \
   "$K3S_EVIDENCE" --private-refusal "$K3S_REFUSAL"
 ```
 
@@ -1054,7 +1054,7 @@ COMMIT=$(git rev-parse HEAD)
 as_refresh() { # in the checkout that step 1 makes for the refresh account
   sudo -Hu "$(sudo stat -c %U "$REFRESH_ROOT")" bash -c 'cd ~/releases/"$0" &&
     export PATH=~/release-tools/bin:/usr/local/bin:/usr/bin &&
-    XDG_RUNTIME_DIR=/run/user/$UID exec "$@"' "$COMMIT" "$@"
+    PYTHONPATH=src XDG_RUNTIME_DIR=/run/user/$UID exec "$@"' "$COMMIT" "$@"
 }
 ```
 
@@ -1120,7 +1120,7 @@ run. After a change of the embedding image, add the
 [file with the comparison](#k3s-embedding-comparison):
 
 ```sh
-as_refresh python3 -B -m search.operations.deployment.k3s_release --refresh-units
+as_refresh python3 -B -m depositarai.operations.deployment.k3s_release --refresh-units
 ```
 
 It also moves the hourly visibility check to the new release. The unit that
@@ -1347,7 +1347,7 @@ run the command again.
 這兩個檔案的路徑。
 
 ```sh
-as_refresh python3 -B -m search.operations.deployment.k3s_release --refresh-units
+as_refresh python3 -B -m depositarai.operations.deployment.k3s_release --refresh-units
 ```
 
 <a id="k3s-embedding-comparison"></a>
@@ -1362,7 +1362,7 @@ able to read it, so put it in `/var/tmp`. Then add it to the command:
 ```sh
 COMPARISON_RESULT=/var/tmp/embedding-comparison-$COMMIT.txt
 chmod 0644 "$COMPARISON_RESULT"
-as_refresh python3 -B -m search.operations.deployment.k3s_release --refresh-units \
+as_refresh python3 -B -m depositarai.operations.deployment.k3s_release --refresh-units \
   "$COMPARISON_RESULT"
 ```
 
@@ -1631,7 +1631,7 @@ cpu_done start
 
 ```sh
 systemctl show depositaraipods.slice --property=EffectiveCPUs
-python3 -B -m search.operations.deployment.k3s_preflight --pod-affinity \
+PYTHONPATH=src python3 -B -m depositarai.operations.deployment.k3s_preflight --pod-affinity \
   --runtime-endpoint "$K3S_RUNTIME_ENDPOINT" \
   --runtime-namespace "$K3S_RUNTIME_NAMESPACE" --pod-cgroup "$K3S_POD_CGROUP"
 ```
@@ -1823,8 +1823,8 @@ a dedicated CA from the existing local PKI. Retain the CA and private key in
 the issuer directory.
 
 ~~~bash
-python3 -m search.operations.deployment.tls create-ca "$OFFICE_HOP_CA"
-python3 -m search.operations.deployment.tls issue-office-hop \
+PYTHONPATH=src python3 -m depositarai.operations.deployment.tls create-ca "$OFFICE_HOP_CA"
+PYTHONPATH=src python3 -m depositarai.operations.deployment.tls issue-office-hop \
   "$OFFICE_HOP_CA" "$OFFICE_HOP_GENERATION"
 ~~~
 
@@ -1851,7 +1851,7 @@ incumbent edge image can supply that digest for the split.
 
 For the office-enabled release, create a versioned Secret named by
 `inputs.antibotStore` from the dictionary returned by
-`search.operations.deployment.public_entry.antibot.challenge_store_secret`.
+`depositarai.operations.deployment.public_entry.antibot.challenge_store_secret`.
 Pass a newly generated 64-character lowercase hex password from private
 storage. The Secret supplies the policy to Anubis and the password to quota
 Redis. Keep the Secret immutable and use a new name for a coordinated
@@ -1918,12 +1918,12 @@ import sys
 import time
 from urllib.request import build_opener, ProxyHandler, Request
 
-from search.api.shared.peers import service_address
-from search.model_policy import OLLAMA_BASE_URL
-from search.operations.shared.runtime_probe import ProbeTransport, probe_models
-from search.reranker.contract import validate_order
-from search.secrets import read_secret
-from search.transport.http import HTTPRequest
+from depositarai.api.shared.peers import service_address
+from depositarai.model_policy import OLLAMA_BASE_URL
+from depositarai.operations.shared.runtime_probe import ProbeTransport, probe_models
+from depositarai.reranker.contract import validate_order
+from depositarai.secrets import read_secret
+from depositarai.transport.http import HTTPRequest
 
 budget, revision, manifest, documents = sys.argv[1:]
 deadline = time.monotonic() + 45
@@ -2290,7 +2290,7 @@ Share one mutable eligibility ConfigMap across all k3s API generations.
 Set `inputs.eligibility` to that object. Before enabling the writer, preserve
 and validate any existing `withdrawn.json`. On a fresh object, have the
 deployment operator seed the key with the bytes from
-`search.eligibility.encode(0, {})`. Set `eligibility.writer` to the existing
+`depositarai.eligibility.encode(0, {})`. Set `eligibility.writer` to the existing
 refresh kubeconfig identity. Verify it can patch only the named eligibility
 ConfigMap and has the existing read access for route verification.
 
@@ -2676,7 +2676,7 @@ an `error`.
 ```sh
 manifest=$(mktemp)
 helm get manifest "$release" --namespace "$namespace" > "$manifest" &&
-python3 -B -m search.operations.deployment.k3s_preflight \
+PYTHONPATH=src python3 -B -m depositarai.operations.deployment.k3s_preflight \
   --release-tls "$manifest" --kubeconfig "$KUBECONFIG" --namespace "$namespace"
 rm -- "$manifest"
 ```
@@ -3070,7 +3070,7 @@ VM 憑證私鑰才能通過主機驗證。
    vm_ssh="$HOME/.config/depositar-edge-tls"
    install -d -m 0700 "$vm_ssh"
    ssh-keygen -t ed25519 -N '' -f "$vm_ssh/host_key"
-   install -m 0700 search/operations/deployment/edge_tls_ssh_stdio.py "$vm_ssh/sshd-stdio"
+   install -m 0700 src/depositarai/operations/deployment/edge_tls_ssh_stdio.py "$vm_ssh/sshd-stdio"
    install -m 0600 deploy/edge-tls/ssh-reverse-sshd.conf "$vm_ssh/sshd.conf"
    printf 'HostKey "%s"\nAllowUsers %s\n' "$vm_ssh/host_key" "$(id -un)" \
      >> "$vm_ssh/sshd.conf"

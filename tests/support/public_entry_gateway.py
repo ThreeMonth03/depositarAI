@@ -1,7 +1,7 @@
 """Render the website gateway that the disposable public entry uses."""
 
-from search.operations.config import native_gateway_network
-from search.operations.deployment import edge_assets
+from depositarai.operations.config import native_gateway_network
+from depositarai.operations.deployment import edge_assets
 
 PRIVATE_LISTENER_ALIAS = "depositar-private-listener"
 

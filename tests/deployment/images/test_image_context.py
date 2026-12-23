@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
+from depositarai.operations import image_recipes, recipe_hash
+from depositarai.operations.documents import extractor
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci.image_context import check_api_context, check_product_context
-from search.operations import image_recipes, recipe_hash
-from search.operations.documents import extractor
-from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 DOCKER_FIXTURE = (
@@ -37,7 +37,8 @@ def run_bake_script(
     docker.chmod(0o700)
     python = tools / "python3"
     python.write_text(
-        f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -E -s -S "$@"\n',
+        "#!/bin/sh\n"
+        f'PYTHONPATH=src exec {shlex.quote(sys.executable)} -s -S "$@"\n',
         encoding="utf-8",
     )
     python.chmod(0o700)
@@ -82,7 +83,7 @@ def test_scan_build_uses_its_own_tag_and_keeps_the_image_id(
     # The extractor client reads only files that the current user owns, and
     # root owns the checkout in hosted CI.
     checkout = tmp_path / "checkout"
-    for folder in ("deploy/docker", "scripts", "search"):
+    for folder in ("deploy/docker", "scripts", "src"):
         shutil.copytree(ROOT / folder, checkout / folder)
     run_bake_script(
         tmp_path,
@@ -119,7 +120,10 @@ def test_scan_build_records_the_recipe_in_the_image(tmp_path: Path):
     ("relative", "message"),
     (
         ("tests/fixture.py", "excluded files in API context"),
-        ("search/api/conversation/app.py", "API context missing imports"),
+        (
+            "src/depositarai/api/conversation/app.py",
+            "API context missing imports",
+        ),
         ("unexpected.txt", "API context differs"),
     ),
 )

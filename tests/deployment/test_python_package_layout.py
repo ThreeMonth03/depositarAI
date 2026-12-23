@@ -11,89 +11,109 @@ from pathlib import Path
 ROOT = next(
     parent
     for parent in Path(__file__).resolve().parents
-    if (parent / "search").is_dir() and (parent / "deploy").is_dir()
+    if (parent / "src/depositarai").is_dir() and (parent / "deploy").is_dir()
 )
 FIXTURES = Path(__file__).with_name("fixtures")
 PACKAGE_PATHS = (
-    "search",
-    "search/http",
-    "search/transport",
-    "search/catalog",
-    "search/quality",
-    "search/operations",
-    "search/operations/catalog",
-    "search/operations/deployment",
-    "search/operations/deployment/public_entry",
-    "search/operations/metadata",
-    "search/operations/documents",
-    "search/operations/shared",
-    "search/api",
-    "search/api/conversation",
-    "search/api/retrieval",
-    "search/api/shared",
+    "src/depositarai",
+    "src/depositarai/http_server",
+    "src/depositarai/transport",
+    "src/depositarai/catalog",
+    "src/depositarai/quality",
+    "src/depositarai/operations",
+    "src/depositarai/operations/catalog",
+    "src/depositarai/operations/deployment",
+    "src/depositarai/operations/deployment/public_entry",
+    "src/depositarai/operations/metadata_sync",
+    "src/depositarai/operations/documents",
+    "src/depositarai/operations/shared",
+    "src/depositarai/api",
+    "src/depositarai/api/conversation",
+    "src/depositarai/api/retrieval",
+    "src/depositarai/api/shared",
 )
 MODULE_MOVES = {
-    "search/operations/deployment/shared_batch_capture.py": (
-        "search/quality/capture.py"
+    "src/depositarai/operations/deployment/shared_batch_capture.py": (
+        "src/depositarai/quality/capture.py"
     ),
-    "search/customer_service.py": "search/api/retrieval/results.py",
-    "search/customer_service_ollama.py": "search/scope.py",
-    "search/operations/deployment/public_entry.py": (
-        "search/operations/deployment/public_entry/profile.py"
+    "src/depositarai/customer_service.py": (
+        "src/depositarai/api/retrieval/results.py"
     ),
-    "search/operations/catalog_backend.py": (
-        "search/operations/catalog/backend.py"
+    "src/depositarai/customer_service_ollama.py": "src/depositarai/scope.py",
+    "src/depositarai/operations/deployment/public_entry.py": (
+        "src/depositarai/operations/deployment/public_entry/profile.py"
     ),
-    "search/operations/catalog_execution.py": (
-        "search/operations/catalog/execution.py"
+    "src/depositarai/operations/catalog_backend.py": (
+        "src/depositarai/operations/catalog/backend.py"
     ),
-    "search/operations/catalog_runtime_policy.py": (
-        "search/operations/catalog/policy.py"
+    "src/depositarai/operations/catalog_execution.py": (
+        "src/depositarai/operations/catalog/execution.py"
     ),
-    "search/operations/metadata_source.py": (
-        "search/operations/metadata/source.py"
+    "src/depositarai/operations/catalog_runtime_policy.py": (
+        "src/depositarai/operations/catalog/policy.py"
     ),
-    "search/operations/catalog_sync.py": "search/operations/metadata/sync.py",
-    "search/operations/private_io.py": (
-        "search/operations/shared/private_io.py"
+    "src/depositarai/operations/metadata_source.py": (
+        "src/depositarai/operations/metadata_sync/source.py"
     ),
-    "search/operations/source_identity.py": (
-        "search/operations/shared/source_identity.py"
+    "src/depositarai/operations/catalog_sync.py": (
+        "src/depositarai/operations/metadata_sync/sync.py"
     ),
-    "search/operations/runtime_probe.py": (
-        "search/operations/shared/runtime_probe.py"
+    "src/depositarai/operations/private_io.py": (
+        "src/depositarai/operations/shared/private_io.py"
     ),
-    "search/api/conversation_app.py": "search/api/conversation/app.py",
-    "search/api/conversation_engine.py": "search/api/conversation/engine.py",
-    "search/api/conversation_worker.py": "search/api/conversation/worker.py",
-    "search/api/conversation_contract.py": (
-        "search/api/conversation/turn_replies.py"
+    "src/depositarai/operations/source_identity.py": (
+        "src/depositarai/operations/shared/source_identity.py"
     ),
-    "search/api/conversation_time.py": "search/api/conversation/time.py",
-    "search/api/conversation_calendar.py": (
-        "search/api/conversation/calendar.py"
+    "src/depositarai/operations/runtime_probe.py": (
+        "src/depositarai/operations/shared/runtime_probe.py"
     ),
-    "search/api/planned_engine.py": "search/api/retrieval/engine.py",
-    "search/api/planned_schemas.py": "search/api/retrieval/schemas.py",
-    "search/api/planned_worker.py": "search/api/retrieval/worker.py",
-    "search/api/config.py": "search/api/shared/config.py",
-    "search/api/middleware.py": "search/api/shared/middleware.py",
-    "search/api/backend.py": "search/api/shared/backend.py",
+    "src/depositarai/api/conversation_app.py": (
+        "src/depositarai/api/conversation/app.py"
+    ),
+    "src/depositarai/api/conversation_engine.py": (
+        "src/depositarai/api/conversation/engine.py"
+    ),
+    "src/depositarai/api/conversation_worker.py": (
+        "src/depositarai/api/conversation/worker.py"
+    ),
+    "src/depositarai/api/conversation_contract.py": (
+        "src/depositarai/api/conversation/turn_replies.py"
+    ),
+    "src/depositarai/api/conversation_time.py": (
+        "src/depositarai/api/conversation/time.py"
+    ),
+    "src/depositarai/api/conversation_calendar.py": (
+        "src/depositarai/api/conversation/calendar.py"
+    ),
+    "src/depositarai/api/planned_engine.py": (
+        "src/depositarai/api/retrieval/engine.py"
+    ),
+    "src/depositarai/api/planned_schemas.py": (
+        "src/depositarai/api/retrieval/schemas.py"
+    ),
+    "src/depositarai/api/planned_worker.py": (
+        "src/depositarai/api/retrieval/worker.py"
+    ),
+    "src/depositarai/api/config.py": "src/depositarai/api/shared/config.py",
+    "src/depositarai/api/middleware.py": (
+        "src/depositarai/api/shared/middleware.py"
+    ),
+    "src/depositarai/api/backend.py": "src/depositarai/api/shared/backend.py",
 }
 
 RETIRED_PATHS = (
-    "search/operations/deployment/gateway_probe.py",
-    "search/customer_service_fess.py",
-    "search/api/retrieval/fess.py",
-    "search/api/conversation/contract.py",
-    "search/api/app.py",
-    "search/api/engine.py",
-    "search/api/schemas.py",
-    "search/api/selector.py",
-    "search/api/planned",
-    "search/api/planned_app.py",
-    "search/api/worker_io.py",
-    "search/api/shared/worker_io.py",
+    "src/depositarai/operations/deployment/gateway_probe.py",
+    "src/depositarai/customer_service_fess.py",
+    "src/depositarai/api/retrieval/fess.py",
+    "src/depositarai/api/conversation/contract.py",
+    "src/depositarai/api/app.py",
+    "src/depositarai/api/engine.py",
+    "src/depositarai/api/schemas.py",
+    "src/depositarai/api/selector.py",
+    "src/depositarai/api/planned",
+    "src/depositarai/api/planned_app.py",
+    "src/depositarai/api/worker_io.py",
+    "src/depositarai/api/shared/worker_io.py",
     "research/deployment",
 )
 
@@ -127,10 +147,12 @@ class PythonPackageLayoutTests(unittest.TestCase):
             with self.subTest(path=relative):
                 path = ROOT / relative
                 self.assertFalse(path.exists() or path.is_symlink(), relative)
-        self.assertTrue((ROOT / "search/api/shared/schemas.py").is_file())
+        self.assertTrue(
+            (ROOT / "src/depositarai/api/shared/schemas.py").is_file()
+        )
 
     def test_public_entry_default_paths_still_reject_repository_source(self):
-        from search.operations.deployment.public_entry import profile
+        from depositarai.operations.deployment.public_entry import profile
 
         for path in (ROOT, ROOT / "scripts", ROOT / "deploy"):
             with (
@@ -155,20 +177,20 @@ class PythonPackageLayoutTests(unittest.TestCase):
         self,
     ) -> None:
         transport_modules = {
-            "search",
-            "search.transport",
-            "search.transport.version",
+            "depositarai",
+            "depositarai.transport",
+            "depositarai.transport.version",
         }
         script = FIXTURES / "conversation_version_import.py"
         for module, allowed in (
-            ("search.transport.version", transport_modules),
+            ("depositarai.transport.version", transport_modules),
             (
-                "search.api.shared.config",
+                "depositarai.api.shared.config",
                 transport_modules
                 | {
-                    "search.api",
-                    "search.api.shared",
-                    "search.api.shared.config",
+                    "depositarai.api",
+                    "depositarai.api.shared",
+                    "depositarai.api.shared.config",
                 },
             ),
         ):
@@ -197,7 +219,10 @@ class PythonPackageLayoutTests(unittest.TestCase):
     ) -> None:
         # -I ignores caller PYTHONPATH/site settings; -S needs no installed app
         # dependencies; -B avoids creating source artifacts in the checkout.
-        packages = tuple(path.replace("/", ".") for path in PACKAGE_PATHS)
+        packages = tuple(
+            path.removeprefix("src/").replace("/", ".")
+            for path in PACKAGE_PATHS
+        )
         script = FIXTURES / "lightweight_package_imports.py"
         completed = subprocess.run(
             [

@@ -49,7 +49,7 @@ docstring-code-format = false
 # scripts/ci/exception-registry.toml gives the reason for each exception.
 "deploy/docker/opensearch/opensearch_healthcheck.py" = ["I001", "TRY300"]
 "scripts/ci/install_python_profile.py" = ["PTH100"]
-"search/reranker/server.py" = ["N818", "TRY300"]
+"src/depositarai/reranker/server.py" = ["N818", "TRY300"]
 "tests/**" = ["ARG001", "B023", "SIM117"]
 
 [lint.pyupgrade]
@@ -59,4 +59,4 @@ keep-runtime-typing = true
 [lint.isort]
 # Lint lanes that run inside product images lack some packages, so name
 # the first-party roots instead of letting Ruff infer them from the tree.
-known-first-party = ["scripts", "search", "tests"]
+known-first-party = ["depositarai", "scripts", "tests"]

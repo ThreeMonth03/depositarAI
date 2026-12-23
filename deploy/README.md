@@ -13,7 +13,7 @@ to the product host. For frontend development, run the
 ## Deployment components
 
 [`web/`](../web/) contains the React app. `web-nginx` serves the built static
-assets and proxies website API calls. [`search/web/`](../search/web/) contains
+assets and proxies website API calls. [`src/depositarai/website_backend/`](../src/depositarai/website_backend/) contains
 the Django BFF. Its `web` workload manages the website API and search
 sessions.
 
@@ -23,16 +23,16 @@ build a catalog read their settings from a product.json file. Start from the
 
 | Component | Image recipe | Workload and configuration | Operator code |
 |---|---|---|---|
-| Conversation API | [API Dockerfile](docker/api/Dockerfile) | [k3s chart](k3s/chart/) | [API configuration](../search/api/shared/config.py) |
-| `web` (Django BFF) | [BFF Dockerfile](docker/web/Dockerfile) | [k3s chart](k3s/chart/) | [WebSettings](../search/web/upstream.py) |
+| Conversation API | [API Dockerfile](docker/api/Dockerfile) | [k3s chart](k3s/chart/) | [API configuration](../src/depositarai/api/shared/config.py) |
+| `web` (Django BFF) | [BFF Dockerfile](docker/web/Dockerfile) | [k3s chart](k3s/chart/) | [WebSettings](../src/depositarai/website_backend/upstream.py) |
 | `web-nginx` (static assets and proxy) | [Nginx Dockerfile](docker/web-nginx/Dockerfile) | [k3s chart](k3s/chart/) | [Nginx configuration](config/web-nginx/) |
 | Reranker | [Reranker Dockerfile](docker/reranker/Dockerfile) | [k3s workload](k3s/chart/workloads.yaml) | [Obtain the model files](../docs/MODEL_STORAGE_AND_RECOVERY.md#obtain-the-nvidia-reranker) |
-| Ollama model service | Pinned upstream image | [k3s workloads](k3s/chart/workloads.yaml), with [model manifests](models/ollama/) | [models/preparation.py](../search/operations/models/preparation.py) downloads, copies and checks the model files |
+| Ollama model service | Pinned upstream image | [k3s workloads](k3s/chart/workloads.yaml), with [model manifests](models/ollama/) | [models/preparation.py](../src/depositarai/operations/models/preparation.py) downloads, copies and checks the model files |
 | OpenSearch | [OpenSearch Dockerfile](docker/opensearch/Dockerfile) | [k3s workloads](k3s/chart/workloads.yaml) and [OpenSearch configuration](config/opensearch/) | [Rebuild from empty storage](../docs/guide/operations.md#k3s-catalog-bootstrap) |
-| Document extractor | [Extractor Dockerfile](docker/extractor/Dockerfile) | One-off container job with job arguments and [logging configuration](docker/extractor/log4j2.xml) | [documents/extractor.py](../search/operations/documents/extractor.py) builds and runs extraction |
+| Document extractor | [Extractor Dockerfile](docker/extractor/Dockerfile) | One-off container job with job arguments and [logging configuration](docker/extractor/log4j2.xml) | [documents/extractor.py](../src/depositarai/operations/documents/extractor.py) builds and runs extraction |
 | Website session Redis | [Redis Dockerfile](docker/redis/Dockerfile) | [k3s workloads](k3s/chart/workloads.yaml) | [Redis settings](config/session-redis/) |
-| Public edge (APISIX, Anubis, quota Redis) | [k3s workloads](k3s/chart/workloads.yaml) | [Example profile](env/public-entry.example.json) and [edge configuration](config/public-entry/) | [k3s asset renderer](../search/operations/deployment/k3s_assets.py) |
-| Office HTTPS proxy | Pinned upstream image | [VM Compose](edge-tls/vm.compose.json) and [edge configuration](edge-tls/) | [office_edge_config.py](../search/operations/deployment/office_edge_config.py) renders the VM listener and [k3s_assets.py](../search/operations/deployment/k3s_assets.py) renders the k3s origin |
+| Public edge (APISIX, Anubis, quota Redis) | [k3s workloads](k3s/chart/workloads.yaml) | [Example profile](env/public-entry.example.json) and [edge configuration](config/public-entry/) | [k3s asset renderer](../src/depositarai/operations/deployment/k3s_assets.py) |
+| Office HTTPS proxy | Pinned upstream image | [VM Compose](edge-tls/vm.compose.json) and [edge configuration](edge-tls/) | [office_edge_config.py](../src/depositarai/operations/deployment/office_edge_config.py) renders the VM listener and [k3s_assets.py](../src/depositarai/operations/deployment/k3s_assets.py) renders the k3s origin |
 
 The API, website, databases, and model services have separate resources and
 credentials. All searches go through the Conversation API, which handles

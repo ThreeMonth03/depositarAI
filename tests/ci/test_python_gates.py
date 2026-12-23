@@ -8,14 +8,14 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci.python_size import cognitive_scores
-from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 COGNITIVE = "cognitive-complexity"
 LENGTH = "module-length"
 ARGUMENTS = "argument-count"
-SOURCE = "search/example.py"
+SOURCE = "src/depositarai/example.py"
 
 
 def nested_function(levels):
@@ -115,7 +115,7 @@ class PythonGateTests(unittest.TestCase):
     def test_new_function_at_limit_and_over_limit(self):
         result = self.run_gate(COGNITIVE)
         self.assertEqual(result.returncode, 2)
-        self.assertIn("No tracked Python source in: search", result.stderr)
+        self.assertIn("No tracked Python source in: src", result.stderr)
         self.write(SOURCE, nested_function(5))
         self.assert_gate_passes(COGNITIVE)
         self.write(
@@ -163,7 +163,7 @@ class PythonGateTests(unittest.TestCase):
 
     def test_a_size_allowance_follows_only_a_recognized_rename(self):
         filler = "".join(f"VALUE_{index} = {index}\n" for index in range(40))
-        renamed = "search/renamed.py"
+        renamed = "src/depositarai/renamed.py"
         self.write(SOURCE, filler + nested_function(6))
         self.commit_base()
         self.git("mv", SOURCE, renamed)
@@ -186,7 +186,7 @@ class PythonGateTests(unittest.TestCase):
         self.write(test_module, "# line\n" * 1003)
         self.assert_gate_passes(LENGTH)
         self.write(test_module, "# line\n" * 1002)
-        self.git("mv", test_module, "search/large.py")
+        self.git("mv", test_module, "src/depositarai/large.py")
         self.assert_gate_fails(LENGTH, "<module>: new -> 1002 (limit 1000)")
 
     def test_a_missing_merge_base_fails(self):
@@ -254,7 +254,7 @@ class PythonGateTests(unittest.TestCase):
         signature = "def work(a, b, c, d, e, f, g, h):\n"
         self.write(SOURCE, signature + "    return a\n")
         self.commit_base()
-        renamed = "search/renamed.py"
+        renamed = "src/depositarai/renamed.py"
         self.git("mv", SOURCE, renamed)
         self.assert_gate_passes(ARGUMENTS)
         self.git("mv", renamed, SOURCE)

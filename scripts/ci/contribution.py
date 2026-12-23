@@ -13,10 +13,11 @@ from urllib.parse import urlsplit
 
 if __name__ == "__main__":
     # The workflow launches the script with isolated mode and site disabled.
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    _checkout = Path(__file__).resolve().parents[2]
+    sys.path[:0] = [str(_checkout), str(_checkout / "src")]
 
+from depositarai.serialization import strict_json
 from scripts.ci import public_text
-from search.serialization import strict_json
 
 MAX_INPUT_BYTES = 1024**2
 DEPENDABOT = "dependabot[bot]"

@@ -8,10 +8,10 @@ from unittest.mock import Mock
 
 import pytest
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci import ci_job
 from scripts.ci.ci_image_dev import lane_counts
 from scripts.ci.ci_job import count_tests, run_job
-from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 RUNNERS = ("pytest", "unittest", "node", "playwright")

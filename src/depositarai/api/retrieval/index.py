@@ -1,0 +1,689 @@
+"""Query one sealed OpenSearch catalog with shared lexical/vector filters."""
+
+import base64
+import hashlib
+import math
+import os
+import ssl
+import urllib.request
+from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
+from functools import lru_cache
+from pathlib import Path
+
+from depositarai import eligibility
+from depositarai.api.shared.identifiers import MAX_PUBLIC_KEYS
+from depositarai.catalog import embedding, spatial
+from depositarai.catalog.codec import _json_wire_copy
+from depositarai.catalog.errors import UnsafeQueryError
+from depositarai.catalog.index_name import (
+    CATALOG_INDEX_PREFIX,
+    scoped_query_user,
+    valid_catalog_index,
+)
+from depositarai.catalog.query import MAX_ALTERNATES, normalize_query
+from depositarai.catalog.resources import validate_resource_context
+from depositarai.planning import index_filters as filters
+from depositarai.planning.conditions import (
+    ADDED_FORMATS,
+    classify_parts,
+    is_area_preference,
+    is_map_area,
+    map_bounds,
+    supplemental_formats,
+    validate_conditions,
+)
+from depositarai.planning.predicates import combine, project
+from depositarai.private_files import is_private_file
+from depositarai.secrets import read_secret
+from depositarai.serialization import strict_json
+from depositarai.transport.http import UrllibTransport, _NoRedirect
+
+from ..shared.admission import PLAIN_SEARCH_SLOTS, SEARCH_SLOTS
+from ..shared.backend_contract import current_deadline
+from ..shared.catalog import catalog_display_metadata, sealed_bundle
+from ..shared.model_slots import send_model
+from ..shared.peers import service_address
+from ..shared.stages import current_trace
+from .metadata import card_coverage, card_presentation
+from .query import catalog_filter, retrieval_query
+from .results import (
+    MAX_RETRIEVED,
+    METADATA_FIELDS,
+    RANKING,
+    SEARCHERS,
+    ValidatedSearch,
+)
+
+_AREA_RESERVE = 10
+_AREA_RECALL_WAIT_S = 0.25
+# Pair each admitted search's recall with an in-area request on a bounded pool.
+_area_recall_workers = ThreadPoolExecutor(
+    max_workers=PLAIN_SEARCH_SLOTS + SEARCH_SLOTS,
+    thread_name_prefix="area-recall",
+)
+
+
+def load_binding(path, bundle):
+    fd = os.open(
+        path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
+    )
+    try:
+        if not is_private_file(os.fstat(fd), (0o400, 0o600)):
+            raise ValueError("untrusted index binding")
+        raw = os.read(fd, 4097)
+        if len(raw) > 4096:
+            raise ValueError("binding size cap")
+        value = strict_json(raw)
+    finally:
+        os.close(fd)
+    if (
+        type(value) is not dict
+        or set(value) - {"username"}
+        != {"index", "manifest_sha256", "bundle_id", "projection_schema"}
+        or not valid_catalog_index(value["index"], bundle.bundle_id)
+        or (
+            "username" in value
+            and value["username"] != scoped_query_user(value["index"])
+        )
+        or value["manifest_sha256"] != bundle.manifest_sha256
+        or value["bundle_id"] != bundle.bundle_id
+        or value["projection_schema"] != filters.VERSION
+    ):
+        raise ValueError("index binding mismatch")
+    return value
+
+
+class EmbeddingTransport:
+    def __init__(self, transport):
+        self.transport = transport
+
+    def send(self, request, *, timeout, max_bytes):
+        return send_model(
+            "embedding",
+            self.transport,
+            request,
+            timeout=timeout,
+            max_bytes=max_bytes,
+        )
+
+
+class IndexClient:
+    format_urls: dict[str, list[str]] | None = None
+    area_ids: frozenset[str] | None = None
+    area_filter: Mapping[str, object] | None = None
+    map_area = False
+    exact_urls = ()
+
+    def __init__(self, bundle, withdrawn):
+        self.bundle = bundle
+        self.withdrawn = withdrawn
+        self.binding = load_binding(Path("/run/index/binding.json"), bundle)
+        # DNS must resolve to one private peer; the fixed CA AND TLS hostname
+        # authenticate OpenSearch. No proxy, redirect or caller-chosen URL.
+        service_address("opensearch-search", 9200)
+        self.origin = "https://opensearch-search:9200"
+        self.transport = UrllibTransport()
+        context = ssl.create_default_context(cafile="/run/index/root-ca.pem")
+        self.transport._opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}),
+            _NoRedirect(),
+            urllib.request.HTTPSHandler(context=context),
+        )
+        self.embedding_transport = UrllibTransport()
+        self.by_id = {r["dataset_id"]: r for r in bundle.documents}
+
+    @staticmethod
+    def json_request(transport, url, payload=None, *, authorization=None):
+        headers = (("Authorization", authorization),) if authorization else ()
+        deadline = current_deadline.get()
+        timeout = 11 if deadline is None else min(11, deadline.remaining())
+        try:
+            return embedding.json_request(
+                transport, url, payload, timeout=timeout, headers=headers
+            )
+        finally:
+            if deadline is not None:
+                deadline.remaining()
+
+    def embed(self, queries):
+        """Return the embedding of each query text, from one request."""
+        origin = service_address("filtered-embedding", 11434)
+        tags = self.json_request(
+            self.embedding_transport, origin + "/api/tags"
+        )
+        embedding.verify_model(tags, os.environ.get(embedding.API_MANIFEST))
+        prompts = [
+            embedding.QUERY_PREFIX + normalize_query(query)
+            for query in queries
+        ]
+        # The original query can have several ranking forms with equal text.
+        inputs = list(dict.fromkeys(prompts))
+        data = self.json_request(
+            EmbeddingTransport(self.embedding_transport),
+            origin + "/api/embed",
+            {
+                **embedding.request_payload(inputs, truncate=False),
+                "keep_alive": -1,
+            },
+        )
+        by_prompt = dict(
+            zip(inputs, embedding.decode(data, len(inputs)), strict=True)
+        )
+        return [list(by_prompt[prompt]) for prompt in prompts]
+
+    def _search(self, body):
+        password = read_secret(Path("/run/secrets/index_query_password"))
+        token = base64.b64encode(
+            (
+                self.binding.get("username", "depositar_filtered")
+                + ":"
+                + password
+            ).encode()
+        ).decode()
+        url = self.origin + "/" + self.binding["index"] + "/_search"
+        return self.json_request(
+            self.transport, url, body, authorization="Basic " + token
+        )
+
+    def area_members(self, clause):
+        """Get geometry intersections once before both recall branches."""
+        response = self._search(
+            {
+                "size": len(self.by_id),
+                "timeout": "10s",
+                "track_total_hits": True,
+                "_source": False,
+                "query": {
+                    "bool": {
+                        "filter": [
+                            catalog_filter(self.bundle.bundle_id),
+                            clause,
+                        ]
+                    }
+                },
+            }
+        )
+        hits = complete_hits(response)
+        if response["hits"]["total"] != {"value": len(hits), "relation": "eq"}:
+            raise ValueError("incomplete area hits")
+        members = frozenset(hit["_id"] for hit in hits)
+        if (
+            len(members) != len(hits)
+            or any(hit["_index"] != self.binding["index"] for hit in hits)
+            or not members <= self.by_id.keys()
+            or any(
+                self.bundle.condition_metadata[key]["extent"]["provenance"]
+                == "unknown"
+                for key in members
+            )
+        ):
+            raise ValueError("area hits disagree with the sealed catalog")
+        return members
+
+    def retrieve(self, query, conditions, branch, vector):
+        args = (query, conditions, branch, vector)
+        area_ids = self.area_ids
+        if not area_ids:
+            return self._recall(*args)
+        area_future = _area_recall_workers.submit(
+            copy_context().run, self._recall, *args, in_area_only=True
+        )
+        try:
+            hits = self._recall(*args)
+            try:
+                inside = area_future.result(
+                    timeout=self._in_area_wait(hits, area_ids)
+                )
+            except Exception:
+                if self.map_area:
+                    raise
+                if (trace := current_trace.get()) is not None:
+                    trace.supplemental_recall_failed()
+                return hits
+        finally:
+            area_future.cancel()
+        known = {key for key, _ in hits}
+        reserve = min(_AREA_RESERVE, MAX_RETRIEVED - len(hits))
+        return hits + [hit for hit in inside if hit[0] not in known][:reserve]
+
+    def _in_area_wait(self, hits, area_ids: frozenset[str]):
+        deadline = current_deadline.get()
+        # Map search needs the in-area ranking and the unknown ranking.
+        if self.map_area:
+            return deadline.remaining() if deadline is not None else None
+        if len(hits) == 20 and area_ids.issuperset(key for key, _ in hits):
+            return 0
+        if deadline is None:
+            return _AREA_RECALL_WAIT_S
+        # Leave time for required recall on the shared deadline.
+        return min(_AREA_RECALL_WAIT_S, max(0, deadline.seconds_left() / 2))
+
+    def _recall(
+        self, query, conditions, branch, vector, *, in_area_only=False
+    ):
+        direct = self.binding["index"].startswith(CATALOG_INDEX_PREFIX)
+        withdrawn = (
+            [
+                row["dataset_id" if direct else "url"]
+                for row in self.bundle.documents
+                if row["dataset_id"] in self.withdrawn
+            ]
+            if self.withdrawn
+            else []
+        )
+        body = retrieval_query(
+            query,
+            conditions,
+            self.bundle.bundle_id,
+            branch=branch,
+            vector=vector,
+            format_urls=self.format_urls,
+            area_filter=self.area_filter,
+            in_area_only=in_area_only,
+            unknown_area_only=(
+                self.map_area and not in_area_only and branch != "exact"
+            ),
+            exact_urls=self.exact_urls,
+            withdrawn_ids=withdrawn if direct else (),
+            withdrawn_urls=() if direct else withdrawn,
+        )
+        body["_source"] = [
+            "dataset_id",
+            "url",
+            "role",
+            "label",
+            "virtual_host",
+            "depositar_document_sha256",
+            "resource_context",
+            filters.FIELD,
+        ]
+        response = self._search(body)
+        hits = validate_hits(
+            response,
+            self.bundle,
+            self.binding["index"],
+            conditions,
+            self.withdrawn,
+            area_ids=self.area_ids,
+        )
+        if in_area_only and any(key not in self.area_ids for key, _ in hits):
+            raise ValueError("in-area hits disagree with the sealed catalog")
+        if branch == "exact":
+            if any(
+                self.by_id[key]["url"] not in self.exact_urls
+                for key, _ in hits
+            ):
+                raise ValueError("exact hits disagree with the verified keys")
+            return hits
+        if (
+            self.map_area
+            and not in_area_only
+            and any(key in self.area_ids for key, _ in hits)
+        ):
+            raise ValueError(
+                "unknown-area hits disagree with the sealed catalog"
+            )
+        return hits
+
+    def exact_recall(self, query, conditions):
+        return self._recall(query, conditions, "exact", None)
+
+
+def place_state(identifier, metadata, area_ids, key):
+    extent = metadata.get("extent", spatial.UNKNOWN)
+    if extent["provenance"] == "unknown" and not (
+        spatial.county_selection(key) and metadata.get("inferred_county")
+    ):
+        return "unknown"
+    return "match" if identifier in area_ids else "outside"
+
+
+def condition_parts(identifier, metadata, conditions, area_ids):
+    """Check a catalog row against each condition.
+
+    The place condition needs the IDs of the datasets in its area.
+    """
+    return classify_parts(
+        project(metadata),
+        conditions,
+        declared=supplemental_formats(metadata),
+        place_state=place_state(
+            identifier, metadata, area_ids, conditions["place"]
+        )
+        if area_ids is not None
+        else None,
+    )
+
+
+def _classified_hit(identifier, metadata, conditions, area_ids):
+    parts = condition_parts(identifier, metadata, conditions, area_ids)
+    status = combine(parts.values())
+    trace = current_trace.get()
+    if trace is not None:
+        trace.checked_index(
+            identifier, status if conditions else "not_checked"
+        )
+    return status
+
+
+def complete_hits(response):
+    shards = response.get("_shards", {})
+    if (
+        response.get("timed_out") is not False
+        or response.get("terminated_early", False)
+        or type(shards.get("total")) is not int
+        or shards["total"] < 1
+        or shards.get("failed") != 0
+        or shards.get("successful") != shards["total"]
+    ):
+        raise ValueError("partial native retrieval")
+    return response.get("hits", {}).get("hits")
+
+
+def validate_hits(
+    response, bundle, index, conditions, withdrawn, *, area_ids=None
+):
+    """Return ``(dataset ID, score)`` for hits that obey the sealed catalog.
+
+    The query excluded proven condition mismatches and withdrawn datasets,
+    so a hit that is either means the index ignored its filter. That fails
+    the search rather than quietly returning fewer results.
+    """
+    hits = complete_hits(response)
+    if type(hits) is not list or len(hits) > 20:
+        raise ValueError("invalid index hits")
+    by_id = {r["dataset_id"]: r for r in bundle.documents}
+    hashes = {
+        url: digest for url, _, digest in bundle.expected_inventory_entries
+    }
+    seen, result = set(), []
+    for hit in hits:
+        source = hit["_source"]
+        identifier = source["dataset_id"]
+        document = by_id[identifier]
+        expected = filters.metadata(
+            bundle.condition_metadata[identifier], bundle.bundle_id
+        )
+        score = hit["_score"]
+        context = validate_resource_context(source.get("resource_context"))
+        if (
+            hit["_index"] != index
+            or identifier in seen
+            or identifier in withdrawn
+            or source.get("url") != document["url"]
+            or source.get("depositar_document_sha256")
+            != hashes[document["url"]]
+            or context != _json_wire_copy(document["resource_context"])
+            or source.get(filters.FIELD) != expected
+            or any(
+                source.get(k) != list(document[k])
+                for k in ("role", "label", "virtual_host")
+            )
+            or _classified_hit(
+                identifier,
+                bundle.condition_metadata[identifier],
+                conditions,
+                area_ids,
+            )
+            == "outside"
+            or type(score) not in (int, float)
+            or not math.isfinite(score)
+        ):
+            raise ValueError("index hit violates sealed catalog")
+        seen.add(identifier)
+        result.append((identifier, score))
+    trace = current_trace.get()
+    if trace is not None:
+        trace.index_checked()
+    return result
+
+
+def withdrawn_ids(value):
+    """Validate the withdrawn dataset IDs a retrieve request excludes.
+
+    :raises ValueError: unless *value* is a list of at most
+        ``eligibility.MAX_DATASETS`` distinct dataset IDs.
+    """
+    if (
+        type(value) is not list
+        or len(value) > eligibility.MAX_DATASETS
+        or any(
+            type(key) is not str or not eligibility.DATASET_ID.fullmatch(key)
+            for key in value
+        )
+        or len(set(value)) != len(value)
+    ):
+        raise ValueError("invalid withdrawn dataset IDs")
+    return frozenset(value)
+
+
+def alternate_queries(value, query):
+    """Validate the other forms a retrieve request also searches with.
+
+    :param query: the request's normalized query.
+    :raises ValueError: unless *value* is a list of at most
+        ``MAX_ALTERNATES`` distinct normalized query texts other than
+        *query*.
+    """
+    if (
+        type(value) is not list
+        or len(value) > MAX_ALTERNATES
+        or any(type(text) is not str for text in value)
+    ):
+        raise ValueError("invalid alternate queries")
+    try:
+        texts = [normalize_query(text) for text in value]
+    except UnsafeQueryError:
+        raise ValueError("invalid alternate queries") from None
+    if texts != value or len(set(texts)) != len(texts) or query in texts:
+        raise ValueError("invalid alternate queries")
+    return texts
+
+
+@lru_cache(maxsize=1)
+def _supplemental_format_urls(settings):
+    bundle = sealed_bundle(settings)
+    result = {name: [] for name in ADDED_FORMATS}
+    for row in bundle.documents:
+        metadata = bundle.condition_metadata[row["dataset_id"]]
+        for name in supplemental_formats(metadata):
+            result[name].append(row["url"])
+    return result
+
+
+def _exact_urls(client, value):
+    if type(value) is not list or len(value) > MAX_PUBLIC_KEYS:
+        raise ValueError("invalid exact recall IDs")
+    ids = withdrawn_ids(value)
+    if not ids <= client.by_id.keys():
+        raise ValueError("exact recall IDs disagree with the sealed catalog")
+    return tuple(
+        sorted(client.by_id[key]["url"] for key in ids - client.withdrawn)
+    )
+
+
+@lru_cache(maxsize=32)
+def area_filter(key):
+    if not key.startswith(("radius:", "bbox:")):
+        code, towns = _code_area(key)
+        townships = {"terms": {spatial.TOWNSHIPS: towns}}
+        if code is None:
+            return townships
+        return {
+            "bool": {
+                "should": [
+                    townships,
+                    {"term": {spatial.INFERRED_COUNTY: code}},
+                ],
+                "minimum_should_match": 1,
+            }
+        }
+    if key.startswith("bbox:"):
+        west, south, east, north = map_bounds(key)
+        area = {
+            "type": "Polygon",
+            "coordinates": [
+                [
+                    [west, south],
+                    [east, south],
+                    [east, north],
+                    [west, north],
+                    [west, south],
+                ]
+            ],
+        }
+    else:
+        _, area = spatial.area_definition(key)
+    shape = {
+        "geo_shape": {spatial.FIELD: {"shape": area, "relation": "intersects"}}
+    }
+    codes = spatial.intersecting_townships(area)
+    if not codes:
+        return shape
+    inferred = {
+        "bool": {
+            "filter": [
+                {"term": {spatial.PROVENANCE: "inferred_region"}},
+                {"terms": {spatial.TOWNSHIPS: codes}},
+            ]
+        }
+    }
+    return {"bool": {"should": [shape, inferred], "minimum_should_match": 1}}
+
+
+@lru_cache(maxsize=32)
+def area_members(settings, key):
+    bundle = sealed_bundle(settings)
+    if key.startswith(("radius:", "bbox:")):
+        return IndexClient(bundle, ()).area_members(area_filter(key))
+    return code_area_members(bundle.condition_metadata, key)
+
+
+def _code_area(key):
+    if key.startswith("county:") or is_area_preference(key):
+        code = key.split(":", 1)[1]
+        if code not in spatial.areas():
+            raise ValueError("unknown preferred area")
+        return spatial.county_selection(key), spatial.townships((code,))
+    return None, spatial.area_definition(key)[1]
+
+
+def code_area_members(metadata_by_id, key):
+    county, towns = _code_area(key)
+    codes = set(towns)
+    return frozenset(
+        key
+        for key, metadata in metadata_by_id.items()
+        if (county and county == metadata.get("inferred_county"))
+        or not codes.isdisjoint(
+            metadata.get("extent", spatial.UNKNOWN).get("codes", ())
+        )
+    )
+
+
+def _result_rows(fused, branches, documents, conditions, display_metadata):
+    for hit in fused:
+        document = documents[hit.id]
+        row = {k: _json_wire_copy(document[k]) for k in METADATA_FIELDS}
+        metadata = conditions[hit.id]
+        coverage = card_coverage(metadata)
+        if (display := display_metadata.get(hit.id)) and (
+            presentation := card_presentation(document, display, coverage)
+        ):
+            row["presentation"] = presentation
+        if inferred := metadata.get("inferred_language"):
+            row["inferred_language"] = inferred
+        row.update(
+            language=list(metadata.get("language", ())),
+            resource_context=_json_wire_copy(document["resource_context"]),
+            temporal_coverage=coverage,
+            rank_fusion_score=hit.score,
+            searchers=[
+                label
+                for branch, label in SEARCHERS.items()
+                if hit.id in branches.get(branch, ())
+            ],
+        )
+        yield row
+
+
+def search(payload, settings):
+    """Retrieve fused candidates for one bounded request.
+
+    ``alternates`` is optional: other forms of the query, such as its
+    translation, that both branches also search with (see
+    RetrievalEngine.retrieve_candidates).
+    """
+    if type(payload) is not dict or set(payload) - {
+        "alternates",
+        "exact_ids",
+    } != {
+        "query",
+        "top_k",
+        "conditions",
+        "withdrawn",
+    }:
+        raise ValueError("index request shape")
+    query = normalize_query(payload["query"])
+    queries = [query, *alternate_queries(payload.get("alternates", []), query)]
+    if (
+        type(payload["top_k"]) is not int
+        or not 1 <= payload["top_k"] <= MAX_RETRIEVED
+    ):
+        raise ValueError("index top_k bound")
+    conditions = payload["conditions"]
+    checked = validate_conditions(conditions)
+    if "bbox" in conditions:
+        raise ValueError("geographic retrieval is not enabled")
+    withdrawn = withdrawn_ids(payload["withdrawn"])
+    bundle = sealed_bundle(settings)
+    _, include, exclude = checked.get("formats", (None, (), ()))
+    added = set(ADDED_FORMATS).intersection((*include, *exclude))
+    client = IndexClient(bundle, withdrawn)
+    if "exact_ids" in payload:
+        client.exact_urls = _exact_urls(client, payload["exact_ids"])
+    if place := checked.get("place"):
+        client.area_filter = area_filter(place)
+        client.map_area = is_map_area(place)
+        client.area_ids = area_members(settings, place)
+    if added:
+        client.format_urls = _supplemental_format_urls(settings)
+    from .pipeline import retrieve_with_embedding
+
+    fused, branches, vector_fallback = retrieve_with_embedding(
+        client, queries, conditions, payload["top_k"]
+    )
+    display_metadata = (
+        catalog_display_metadata(
+            settings.bundle_path, settings.manifest_sha256
+        )
+        if fused
+        else {}
+    )
+    envelope = {
+        "manifest_sha256": bundle.manifest_sha256,
+        "query_sha256": hashlib.sha256(query.encode()).hexdigest(),
+        "conditions": conditions,
+        "ranking": RANKING,
+        "results": list(
+            _result_rows(
+                fused,
+                branches,
+                client.by_id,
+                bundle.condition_metadata,
+                display_metadata,
+            )
+        ),
+    }
+    if vector_fallback:
+        envelope["vector_fallback"] = True
+    ValidatedSearch.from_report(
+        query,
+        envelope,
+        conditions=conditions,
+        manifest_sha256=settings.manifest_sha256,
+        maximum=payload["top_k"],
+    )
+    return envelope

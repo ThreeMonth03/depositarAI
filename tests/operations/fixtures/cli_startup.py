@@ -13,12 +13,12 @@ def loaded_search_modules():
     return sorted(
         name
         for name in sys.modules
-        if name == "search" or name.startswith("search.")
+        if name == "depositarai" or name.startswith("depositarai.")
     )
 
 
 def import_cli():
-    import_module("search.operations.cli")
+    import_module("depositarai.operations.cli")
     print(json.dumps(loaded_search_modules()))
 
 
@@ -58,8 +58,8 @@ def import_launcher():
 
 def unhandled_error(metadata):
     output, errors = io.StringIO(), io.StringIO()
-    from search.catalog.errors import CatalogError
-    from search.operations import cli, config, lifecycle
+    from depositarai.catalog.errors import CatalogError
+    from depositarai.operations import cli, config, lifecycle
 
     reads = []
 
@@ -105,7 +105,7 @@ def unhandled_error(metadata):
 
 def foreign_error(metadata):
     output, errors = io.StringIO(), io.StringIO()
-    from search.operations import cli, config, lifecycle
+    from depositarai.operations import cli, config, lifecycle
 
     class Metadata(str):
         def __eq__(self, other):
@@ -115,10 +115,10 @@ def foreign_error(metadata):
         pass
 
     ForeignError.__module__ = {
-        "hostile": Metadata("search.operations.catalog.policy"),
-        "list": ["search.operations.catalog.policy"],
+        "hostile": Metadata("depositarai.operations.catalog.policy"),
+        "list": ["depositarai.operations.catalog.policy"],
         "none": None,
-        "forged": "search.operations.catalog.policy",
+        "forged": "depositarai.operations.catalog.policy",
     }[metadata]
     config.load_config = lambda *args, **kwargs: object()
 
@@ -154,6 +154,6 @@ SCENARIOS = {
 if __name__ == "__main__":
     root, scenario, *arguments = sys.argv[1:]
     ROOT = Path(root)
-    sys.path.insert(0, str(ROOT))
+    sys.path.insert(0, str(ROOT / "src"))
     LAUNCHER = str(ROOT / "scripts/depositarai.py")
     SCENARIOS[scenario](*arguments)

@@ -9,19 +9,22 @@ from pathlib import Path
 from threading import Barrier
 from unittest.mock import Mock, patch
 
-from search.model_policy import (
+from depositarai.model_policy import (
     OLLAMA_BASE_URL,
     PLANNER_MODEL,
     PLANNER_MODEL_DIGEST,
     SCOPE_MODEL,
     SCOPE_MODEL_DIGEST,
 )
-from search.operations.shared import runtime_probe
-from search.operations.shared.paths import repository_root
-from search.operations.shared.runtime_probe import ProbeTransport, probe_models
-from search.planning.model import LocalPlanner
-from search.scope import OllamaAdapterError, OllamaScopeClassifier
-from search.transport.http import HTTPRequest, HTTPResponse
+from depositarai.operations.shared import runtime_probe
+from depositarai.operations.shared.paths import repository_root
+from depositarai.operations.shared.runtime_probe import (
+    ProbeTransport,
+    probe_models,
+)
+from depositarai.planning.model import LocalPlanner
+from depositarai.scope import OllamaAdapterError, OllamaScopeClassifier
+from depositarai.transport.http import HTTPRequest, HTTPResponse
 
 
 class Clock:
@@ -360,7 +363,7 @@ class RuntimeProbeTests(unittest.TestCase):
 
     def test_probe_transport_accepts_only_role_dns_not_arbitrary_urls(self):
         with patch(
-            "search.operations.shared.runtime_probe.service_address",
+            "depositarai.operations.shared.runtime_probe.service_address",
             return_value="http://172.20.0.2:11434",
         ) as resolve:
             transport = ProbeTransport("scope")

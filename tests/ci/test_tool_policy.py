@@ -9,8 +9,8 @@ from tempfile import TemporaryDirectory
 
 import yaml
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci import install_policy, pin_policy, tool_policy
-from search.operations.shared.paths import repository_root
 
 
 class ToolPolicyTests(unittest.TestCase):
@@ -58,25 +58,27 @@ class ToolPolicyTests(unittest.TestCase):
     def test_scope_patterns_match_whole_paths(self):
         project = {
             "tool": {
-                "basedpyright": {"include": ["search"], "strict": ["search"]},
+                "basedpyright": {"include": ["src"], "strict": ["src"]},
                 "coverage": {"report": {"include": ["missing/**"]}},
             }
         }
         ruff = {
             "lint": {
                 "per-file-ignores": {
-                    "search/**/example.py": [],
-                    "search/**/nested.py": [],
-                    "search/*/nested.py": [],
+                    "src/depositarai/**/example.py": [],
+                    "src/depositarai/**/nested.py": [],
+                    "src/depositarai/*/nested.py": [],
                     "example.py": [],
                 }
             },
-            "per-file-target-version": {"search/[e]xample.py": "py312"},
+            "per-file-target-version": {
+                "src/depositarai/[e]xample.py": "py312"
+            },
         }
         with TemporaryDirectory() as root, chdir(root):
-            Path("search/a/b").mkdir(parents=True)
-            Path("search/example.py").touch()
-            Path("search/a/b/nested.py").touch()
+            Path("src/depositarai/a/b").mkdir(parents=True)
+            Path("src/depositarai/example.py").touch()
+            Path("src/depositarai/a/b/nested.py").touch()
             subprocess.run(["git", "init", "--quiet"], check=True)
             subprocess.run(["git", "add", "."], check=True)
             errors = list(tool_policy.scope_errors(project, ruff))
@@ -84,7 +86,7 @@ class ToolPolicyTests(unittest.TestCase):
             errors,
             [
                 "coverage.include: 'missing/**' matches no tracked file",
-                "ruff.per-file-ignores: 'search/*/nested.py'"
+                "ruff.per-file-ignores: 'src/depositarai/*/nested.py'"
                 " matches no tracked file",
                 "ruff.per-file-ignores: 'example.py' matches no tracked file",
             ],
@@ -426,7 +428,7 @@ class ToolPolicyTests(unittest.TestCase):
         self.assertTrue(list(install_policy.scan(path, with_body)))
 
     def test_only_the_registered_document_fetch_is_data(self):
-        path = "search/operations/documents/source.py"
+        path = "src/depositarai/operations/documents/source.py"
         source = (repository_root() / path).read_text()
         self.assertEqual(list(install_policy.scan(path, source)), [])
         self.assertTrue(list(install_policy.scan("other.py", source)))

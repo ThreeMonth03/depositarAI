@@ -2,13 +2,13 @@
 
 import sys
 
-from scripts.ci.registry import pull_images
-from search.operations.image_recipes import (
+from depositarai.operations.image_recipes import (
     ANUBIS_IMAGE,
     APISIX_IMAGE,
     NGINX_BASE,
     REDIS_BASE,
 )
+from scripts.ci.registry import pull_images
 from tests.support.public_entry_images import OLD_ANUBIS_IMAGE, PROBE_IMAGE
 
 

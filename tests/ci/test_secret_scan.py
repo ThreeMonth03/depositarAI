@@ -13,8 +13,8 @@ from functools import partial
 from pathlib import Path
 from unittest import mock
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci import secret_scan
-from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 
@@ -29,19 +29,19 @@ class SecretScanTests(unittest.TestCase):
         self.repo = self.root / "checkout"
         self.repo.mkdir(mode=0o700)
         for directory in (
-            "search/operations/shared",
+            "src/depositarai/operations/shared",
             "scripts/ci",
             ".github/workflows",
         ):
             (self.repo / directory).mkdir(parents=True)
-        source = ROOT / "search/operations/shared/source_identity.py"
+        source = ROOT / "src/depositarai/operations/shared/source_identity.py"
         (
-            self.repo / "search/operations/shared/source_identity.py"
+            self.repo / "src/depositarai/operations/shared/source_identity.py"
         ).write_bytes(source.read_bytes())
         for relative in (
-            "search/__init__.py",
-            "search/operations/__init__.py",
-            "search/operations/shared/__init__.py",
+            "src/depositarai/__init__.py",
+            "src/depositarai/operations/__init__.py",
+            "src/depositarai/operations/shared/__init__.py",
         ):
             (self.repo / relative).write_text('"""Fixture package."""\n')
         (self.repo / "scripts/depositarai.py").write_text(

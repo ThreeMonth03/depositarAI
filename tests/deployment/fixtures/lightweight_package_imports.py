@@ -6,20 +6,24 @@ import sys
 
 def main():
     root, *packages = sys.argv[1:]
-    sys.path.insert(0, root)
+    sys.path.insert(0, root + "/src")
     for name in packages:
         importlib.import_module(name)
-    importlib.import_module("search.serialization")
-    importlib.import_module("search.secrets")
+    importlib.import_module("depositarai.serialization")
+    importlib.import_module("depositarai.secrets")
     source_modules = {
-        name for name in sys.modules if name.partition(".")[0] == "search"
+        name for name in sys.modules if name.partition(".")[0] == "depositarai"
     }
-    light = {"search.private_files", "search.secrets", "search.serialization"}
+    light = {
+        "depositarai.private_files",
+        "depositarai.secrets",
+        "depositarai.serialization",
+    }
     allowed = set(packages) | light
     assert set(packages) <= source_modules <= allowed, sorted(source_modules)
-    assert "search.operations.config" not in sys.modules
-    assert "search.transport.http" not in sys.modules
-    assert "search.operations.shared.private_io" not in sys.modules
+    assert "depositarai.operations.config" not in sys.modules
+    assert "depositarai.transport.http" not in sys.modules
+    assert "depositarai.operations.shared.private_io" not in sys.modules
     heavy = {
         "fastapi",
         "django",

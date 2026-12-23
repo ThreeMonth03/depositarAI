@@ -9,18 +9,22 @@ from unittest.mock import patch
 
 import httpx
 
-from search import eligibility
-from search.api.conversation import app as conversation_app
-from search.api.conversation.engine import ConversationEngine
-from search.api.conversation.public_replies import MESSAGES
-from search.api.conversation.turn_replies import TurnResponse
-from search.api.conversation.wire_types import SearchState, TurnRequest
-from search.api.retrieval.schemas import RetrievalRequest
-from search.api.shared import catalog
-from search.api.shared.admission import PLAIN_SEARCH_SLOTS, Busy, FairQueue
-from search.api.shared.backend import BackendFailure
-from search.api.shared.config import Settings
-from search.catalog.query import normalize_query
+from depositarai import eligibility
+from depositarai.api.conversation import app as conversation_app
+from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.public_replies import MESSAGES
+from depositarai.api.conversation.turn_replies import TurnResponse
+from depositarai.api.conversation.wire_types import SearchState, TurnRequest
+from depositarai.api.retrieval.schemas import RetrievalRequest
+from depositarai.api.shared import catalog
+from depositarai.api.shared.admission import (
+    PLAIN_SEARCH_SLOTS,
+    Busy,
+    FairQueue,
+)
+from depositarai.api.shared.backend import BackendFailure
+from depositarai.api.shared.config import Settings
+from depositarai.catalog.query import normalize_query
 from tests.support.dataset_fixtures import (
     KEY,
     ConversationFixture,
@@ -139,7 +143,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.backend = CPUOnly()
         engine, request = self.engine(waiting=0), self.request(query)
         async with engine.slots.claim("a" * 64):
-            with self.assertLogs("search.api.conversation.engine"):
+            with self.assertLogs("depositarai.api.conversation.engine"):
                 return request, await engine.turn(request, "reply", "b" * 64)
 
     async def test_date_format_and_reference_text_is_searched_literally(self):
@@ -162,7 +166,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         engine, request = self.engine(waiting=0), self.request()
         async with engine.slots.claim("a" * 64):
             with self.assertLogs(
-                "search.api.conversation.engine", level="WARNING"
+                "depositarai.api.conversation.engine", level="WARNING"
             ) as logs:
                 result = await engine.turn(request, "full", "b" * 64)
         self.assert_plain(result, request)
@@ -181,7 +185,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_wait_that_times_out_searches_plainly(self):
         engine, request = self.engine(wait_seconds=0.02), self.request()
         async with engine.slots.claim("a" * 64):
-            with self.assertLogs("search.api.conversation.engine"):
+            with self.assertLogs("depositarai.api.conversation.engine"):
                 result = await engine.turn(request, "late", "b" * 64)
         self.assert_plain(result, request)
         self.assertGreaterEqual(result.timing_ms["queue"], 15)
@@ -205,7 +209,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         )
         request = self.request()
         async with engine.slots.claim("a" * 64):
-            with self.assertLogs("search.api.conversation.engine"):
+            with self.assertLogs("depositarai.api.conversation.engine"):
                 result = await engine.turn(request, "withdrawn", "b" * 64)
         self.assert_plain(result, request)
         self.assertEqual(
@@ -221,7 +225,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         engine.search.plain_slots.used = PLAIN_SEARCH_SLOTS
         async with engine.slots.claim("a" * 64):
             with (
-                self.assertLogs("search.api.conversation.engine"),
+                self.assertLogs("depositarai.api.conversation.engine"),
                 self.assertRaises(Busy),
             ):
                 await engine.turn(self.request(), "busy", "b" * 64)
@@ -267,7 +271,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
 
         engine.search.plain_search = slow
         async with engine.slots.claim("a" * 64):
-            with self.assertLogs("search.api.conversation.engine"):
+            with self.assertLogs("depositarai.api.conversation.engine"):
                 first = asyncio.create_task(
                     engine.turn(self.request(), "first", "b" * 64, network)
                 )
@@ -293,7 +297,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         engine = self.engine(waiting=0)
         engine.plain_keys.add("b" * 64)
         async with engine.slots.claim("a" * 64):
-            with self.assertLogs("search.api.conversation.engine"):
+            with self.assertLogs("depositarai.api.conversation.engine"):
                 with self.assertRaises(Busy):
                     await engine.turn(self.request(), "same", "b" * 64)
                 self.assertEqual(self.backend.calls, [])
@@ -305,7 +309,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         engine, request = self.engine(waiting=0), self.request()
         self.backend.retrieval = BackendFailure("private")
         async with engine.slots.claim("a" * 64):
-            with self.assertLogs("search.api.conversation.engine"):
+            with self.assertLogs("depositarai.api.conversation.engine"):
                 result = await engine.turn(request, "failed", "b" * 64)
         self.assertEqual(result.status, "unavailable")
         self.assertEqual(result.state, request.state)
@@ -384,17 +388,17 @@ class DegradedHTTPTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_busy_is_kept_only_when_a_plain_search_cannot_run(self):
         async with self.line.claim("a" * 64):
-            with self.assertLogs("search.api.conversation.engine"):
+            with self.assertLogs("depositarai.api.conversation.engine"):
                 plain = await asyncio.wait_for(self.turn(), 2)
             self.assertEqual(plain.status_code, 200, plain.text)
             self.assertEqual(plain.json()["status"], "degraded")
             self.assertIsNone(plain.json()["state"]["formats"])
             with (
                 patch(
-                    "search.api.retrieval.engine.Slots.claim",
+                    "depositarai.api.retrieval.engine.Slots.claim",
                     side_effect=Busy("service busy"),
                 ),
-                self.assertLogs("search.api.conversation.engine"),
+                self.assertLogs("depositarai.api.conversation.engine"),
             ):
                 refused = await asyncio.wait_for(self.turn(), 2)
         self.assertEqual(refused.status_code, 429)

@@ -13,7 +13,7 @@ from scripts.ci import exception_lifecycle as lifecycle
 from scripts.ci.exception_registry import Repository, Run
 
 MINIMUM = 80
-INCLUDED = ("search/**/*.py", "scripts/**/*.py")
+INCLUDED = ("src/depositarai/**/*.py", "scripts/**/*.py")
 EXCLUDED = (
     "*/test/*",
     "*/tests/*",

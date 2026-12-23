@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 DRAIN_ALLOWANCE_SECONDS = 130
@@ -22,8 +22,8 @@ DRAIN_ALLOWANCE_SECONDS = 130
 HOLD_SECONDS = 3
 RESPONSE = b"request finished\n"
 FACTORIES = {
-    "api": "search.api.conversation.app:create_app",
-    "web": "search.web.app:create_app",
+    "api": "depositarai.api.conversation.app:create_app",
+    "web": "depositarai.website_backend.app:create_app",
 }
 
 

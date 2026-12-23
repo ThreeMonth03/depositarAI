@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from search.operations.deployment import tls, tls_expiry
+from depositarai.operations.deployment import tls, tls_expiry
 
 VM_ROLES = {"vm_server", "vm_client", "vm_origin_ca", "vm_office_ca"}
 KEY_BYTES = b"synthetic-private-key-fixture-do-not-report\n"

@@ -6,13 +6,10 @@ import json
 import unittest
 from unittest.mock import Mock
 
-from search.api.shared.stages import capture_stages, measure_model_call
-from search.model_policy import (
-    PLANNER_MODEL,
-    PLANNER_MODEL_DIGEST,
-)
-from search.planning.model import OPTIONS, LocalPlanner
-from search.transport.http import HTTPResponse
+from depositarai.api.shared.stages import capture_stages, measure_model_call
+from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
+from depositarai.planning.model import OPTIONS, LocalPlanner
+from depositarai.transport.http import HTTPResponse
 
 
 class PlanningTransportTests(unittest.TestCase):

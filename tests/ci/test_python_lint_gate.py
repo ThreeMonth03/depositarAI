@@ -17,7 +17,7 @@ from pathlib import Path
 
 import yaml
 
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 
@@ -47,60 +47,65 @@ class PythonLintGateTests(unittest.TestCase):
             shutil.copyfile(ROOT / relative, destination)
         (self.root / "deploy/docker").mkdir(parents=True)
         signatures = {
-            "search/catalog/metadata.py": "attrs",
-            "search/operations/metadata/source.py": (
+            "src/depositarai/catalog/metadata.py": "attrs",
+            "src/depositarai/operations/metadata_sync/source.py": (
                 "req, fp, code, msg, newurl"
             ),
-            "search/reranker/server.py": "message, explain",
-            "search/transport/http.py": "req, msg, newurl",
+            "src/depositarai/reranker/server.py": "message, explain",
+            "src/depositarai/transport/http.py": "req, msg, newurl",
             "tests/operations/shared/test_runtime_helpers.py": (
                 "exc_type, exc, traceback"
             ),
         }
         for relative, arguments in signatures.items():
             self.write(relative, f"def callback({arguments}):\n    pass\n")
-        self.write("search/example.py", "value = 1\n")
-        self.write("search/planning/__init__.py", "")
-        self.write("search/api/retrieval/__init__.py", "")
-        self.write("search/api/conversation/calendar.py", "")
-        self.write("search/api/conversation/engine.py", "")
-        self.write("search/api/worker.py", "")
-        self.write("search/scope.py", "")
-        self.write("search/operations/cli.py", "")
-        self.write("search/operations/config.py", "")
-        self.write("search/operations/state.py", "")
-        self.write("search/operations/shared/runtime_probe.py", "")
-        self.write("search/operations/shared/bounded_process.py", "")
-        self.write("search/operations/catalog/policy.py", "")
-        self.write("search/operations/catalog/transport.py", "")
-        self.write("search/operations/catalog/backend.py", "")
+        self.write("src/depositarai/example.py", "value = 1\n")
+        self.write("src/depositarai/planning/__init__.py", "")
+        self.write("src/depositarai/api/retrieval/__init__.py", "")
+        self.write("src/depositarai/api/conversation/calendar.py", "")
+        self.write("src/depositarai/api/conversation/engine.py", "")
+        self.write("src/depositarai/api/worker.py", "")
+        self.write("src/depositarai/scope.py", "")
+        self.write("src/depositarai/operations/cli.py", "")
+        self.write("src/depositarai/operations/config.py", "")
+        self.write("src/depositarai/operations/state.py", "")
+        self.write("src/depositarai/operations/shared/runtime_probe.py", "")
+        self.write("src/depositarai/operations/shared/bounded_process.py", "")
+        self.write("src/depositarai/operations/catalog/policy.py", "")
+        self.write("src/depositarai/operations/catalog/transport.py", "")
+        self.write("src/depositarai/operations/catalog/backend.py", "")
         self.write("tests/catalog/test_backend.py", "")
-        self.write("search/catalog/session.py", "")
-        self.write("search/catalog/build/builder.py", "")
-        self.write("search/catalog/metadata.py", "")
-        self.write("search/catalog/build/codec.py", "")
-        self.write("search/catalog/build/snapshot.py", "")
-        self.write("search/catalog/build/storage.py", "")
-        self.write("search/catalog/bundle.py", "")
-        self.write("search/catalog/importer.py", "")
+        self.write("src/depositarai/catalog/session.py", "")
+        self.write("src/depositarai/catalog/build/builder.py", "")
+        self.write("src/depositarai/catalog/metadata.py", "")
+        self.write("src/depositarai/catalog/build/codec.py", "")
+        self.write("src/depositarai/catalog/build/snapshot.py", "")
+        self.write("src/depositarai/catalog/build/storage.py", "")
+        self.write("src/depositarai/catalog/bundle.py", "")
+        self.write("src/depositarai/catalog/importer.py", "")
         self.write("tests/api/shared/test_catalog_bundle.py", "")
-        self.write("search/api/shared/middleware.py", "")
-        self.write("search/http/__init__.py", "")
-        self.write("search/web/app.py", "")
-        self.write("search/web/trace.py", "")
-        self.write("search/web/turn.py", "")
+        self.write("src/depositarai/api/shared/middleware.py", "")
+        self.write("src/depositarai/http_server/__init__.py", "")
+        self.write("src/depositarai/website_backend/app.py", "")
+        self.write("src/depositarai/website_backend/trace.py", "")
+        self.write("src/depositarai/website_backend/turn.py", "")
         self.write("tests/support/web_fixture.py", "")
-        self.write("search/tests/catalog_fixtures.py", "")
+        self.write("src/depositarai/tests/catalog_fixtures.py", "")
         self.write("tests/support/public_entry/__init__.py", "")
         self.write("tests/deployment/frontend/__init__.py", "")
-        self.write("search/quality/__init__.py", "")
-        self.write("search/trace/__init__.py", "")
+        self.write("src/depositarai/quality/__init__.py", "")
+        self.write("src/depositarai/trace/__init__.py", "")
         self.write(
-            "search/operations/documents/__init__.py", '"""Fixtures."""\n'
+            "src/depositarai/operations/documents/__init__.py",
+            '"""Fixtures."""\n',
         )
-        self.write("search/operations/metadata/sync.py", "")
-        self.write("search/operations/deployment/public_entry/host.py", "")
-        self.write("search/operations/deployment/public_entry/profile.py", "")
+        self.write("src/depositarai/operations/metadata_sync/sync.py", "")
+        self.write(
+            "src/depositarai/operations/deployment/public_entry/host.py", ""
+        )
+        self.write(
+            "src/depositarai/operations/deployment/public_entry/profile.py", ""
+        )
         self.environment = {
             **os.environ,
             "PATH": str(Path(sys.executable).parent)
@@ -151,7 +156,7 @@ class PythonLintGateTests(unittest.TestCase):
 
     def assert_ruff_shadow_is_ignored(self, *, package):
         marker = self.shadow_tool("ruff", package=package)
-        self.write("search/example.py", "import os\n")
+        self.write("src/depositarai/example.py", "import os\n")
         before = self.snapshot()
         result = self.run_command(*LINT)
         self.assertNotEqual(0, result.returncode)
@@ -160,11 +165,11 @@ class PythonLintGateTests(unittest.TestCase):
         self.assertEqual(before, self.snapshot())
 
         # Passes the rule check, so only the format check can refuse it.
-        self.write("search/example.py", "value=1\n")
+        self.write("src/depositarai/example.py", "value=1\n")
         before = self.snapshot()
         result = self.run_command(*LINT)
         self.assertNotEqual(0, result.returncode)
-        self.assertIn("search/example.py", result.stdout)
+        self.assertIn("src/depositarai/example.py", result.stdout)
         self.assertIn("would be reformatted", result.stdout.lower())
         self.assertFalse(marker.exists())
         self.assertEqual(before, self.snapshot())
@@ -173,11 +178,12 @@ class PythonLintGateTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         after = self.snapshot()
         self.assertEqual(
-            {"search/example.py"},
+            {"src/depositarai/example.py"},
             {name for name in before if before[name] != after[name]},
         )
         self.assertEqual(
-            "value = 1\n", (self.root / "search/example.py").read_text()
+            "value = 1\n",
+            (self.root / "src/depositarai/example.py").read_text(),
         )
         self.assertFalse(marker.exists())
 
@@ -190,7 +196,7 @@ class PythonLintGateTests(unittest.TestCase):
     def test_vulture_shadow_does_not_replace_any_unused_check(self):
         marker = self.shadow_tool("vulture")
         self.write(
-            "search/unused_example.py",
+            "src/depositarai/unused_example.py",
             "def component(unread_probe):\n    return 1\n",
         )
         before = self.snapshot()
@@ -200,7 +206,7 @@ class PythonLintGateTests(unittest.TestCase):
         self.assertFalse(marker.exists())
         self.assertEqual(before, self.snapshot())
 
-        (self.root / "search/unused_example.py").unlink()
+        (self.root / "src/depositarai/unused_example.py").unlink()
         before = self.snapshot()
         result = self.run_command("bash", "scripts/ci/python-unused.sh")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
@@ -261,7 +267,7 @@ class PythonLintGateTests(unittest.TestCase):
                 "bash",
                 "scripts/ci/python-lint.sh",
                 "ruff-check",
-                "search/example.py",
+                "src/depositarai/example.py",
             ),
         ):
             result = self.run_command(*command)
@@ -295,7 +301,7 @@ class PythonLintGateTests(unittest.TestCase):
         )
         for source, diagnostic in cases:
             with self.subTest(diagnostic=diagnostic):
-                self.write("search/example.py", source)
+                self.write("src/depositarai/example.py", source)
                 before = self.snapshot()
                 result = self.run_command(*LINT)
                 self.assertNotEqual(0, result.returncode)
@@ -303,15 +309,16 @@ class PythonLintGateTests(unittest.TestCase):
                 self.assertEqual(before, self.snapshot())
 
     def test_format_is_an_explicit_source_mutation(self):
-        self.write("search/example.py", "value=1\n")
+        self.write("src/depositarai/example.py", "value=1\n")
         before = self.snapshot()
         result = self.run_command(*FORMAT)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         after = self.snapshot()
         changed = {name for name in before if before[name] != after[name]}
-        self.assertEqual({"search/example.py"}, changed)
+        self.assertEqual({"src/depositarai/example.py"}, changed)
         self.assertEqual(
-            "value = 1\n", (self.root / "search/example.py").read_text()
+            "value = 1\n",
+            (self.root / "src/depositarai/example.py").read_text(),
         )
         self.assertNotIn("Python unused-code checks passed.", result.stdout)
 
@@ -320,28 +327,28 @@ class PythonLintGateTests(unittest.TestCase):
             f"    if value == {index}:\n        return {index}\n"
             for index in range(10)
         )
-        self.write("search/legacy.py", source + "    return -1\n")
+        self.write("src/depositarai/legacy.py", source + "    return -1\n")
         formatted = self.run_command(*FORMAT)
         self.assertEqual(0, formatted.returncode, formatted.stderr)
         for relative in (
-            "search/operations/deployment/gateway/new_step.py",
+            "src/depositarai/operations/deployment/gateway/new_step.py",
             "tests/new_feature/test_new.py",
             "scripts/new_tool.py",
-            "search/legacy.py",
+            "src/depositarai/legacy.py",
         ):
             with self.subTest(path=relative):
                 path = self.root / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
-                if path != self.root / "search/legacy.py":
-                    shutil.move(self.root / "search/legacy.py", path)
+                if path != self.root / "src/depositarai/legacy.py":
+                    shutil.move(self.root / "src/depositarai/legacy.py", path)
                 before = self.snapshot()
                 result = self.run_command(*LINT)
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(relative + ":1:5", result.stdout)
                 self.assertIn("C901", result.stdout)
                 self.assertEqual(before, self.snapshot())
-                if path != self.root / "search/legacy.py":
-                    shutil.move(path, self.root / "search/legacy.py")
+                if path != self.root / "src/depositarai/legacy.py":
+                    shutil.move(path, self.root / "src/depositarai/legacy.py")
 
     def lint_export(self):
         command = [
@@ -412,7 +419,7 @@ class PythonLintGateTests(unittest.TestCase):
                         "bash",
                         "scripts/ci/python-lint.sh",
                         mode,
-                        "search/example.py",
+                        "src/depositarai/example.py",
                     )
                     for mode in ("ruff-check", "ruff-format")
                 )

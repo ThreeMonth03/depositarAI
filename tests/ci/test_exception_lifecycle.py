@@ -41,7 +41,7 @@ def test_ruff_suppressions_still_match():
             "ruff.toml",
             "--extend-select",
             "RUF100,PGH004",
-            "search",
+            "src",
             "scripts",
             "tests",
             "deploy",
@@ -159,7 +159,7 @@ def test_ruff_exception_needs_a_reason_and_an_exact_scope(repo):
     for path, rule in (
         ("tests/**", "F821"),
         ("tests/**", "RUF024"),
-        ("search/**", "B023"),
+        ("src/depositarai/**", "B023"),
         # These patterns also match other files.
         ("conftest.py", "RUF024"),
         ("tests/[ab].py", "RUF024"),

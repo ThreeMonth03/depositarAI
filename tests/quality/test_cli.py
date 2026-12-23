@@ -9,8 +9,8 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from search.operations.evaluation import quality as cli
-from search.quality import contract
+from depositarai.operations.evaluation import quality as cli
+from depositarai.quality import contract
 from tests.quality.fixtures import capture, plan_for, turn
 
 

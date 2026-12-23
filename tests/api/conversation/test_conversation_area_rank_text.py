@@ -3,11 +3,11 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from search.api.conversation.catalog_answers import _with_subject
-from search.api.retrieval.engine import RetrievalEngine
-from search.api.retrieval.schemas import RetrievalText
-from search.api.shared import catalog
-from search.reranker.contract import rank_scores
+from depositarai.api.conversation.catalog_answers import _with_subject
+from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.schemas import RetrievalText
+from depositarai.api.shared import catalog
+from depositarai.reranker.contract import rank_scores
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import report, result
 

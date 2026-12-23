@@ -4,7 +4,7 @@ import ast
 from importlib.util import resolve_name
 from pathlib import Path
 
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 ENTRY_POINTS = ("ci_image_dev", "ci_image_graph", "ci_image")

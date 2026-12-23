@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import unittest
 
-from search.operations.catalog import chunks
+from depositarai.operations.catalog import chunks
 
 
 def vector():

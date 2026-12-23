@@ -6,10 +6,10 @@ import json
 import unittest
 from types import SimpleNamespace
 
-from search.operations.deployment.public_entry.identity import (
+from depositarai.operations.deployment.public_entry.identity import (
     render_identity_policy,
 )
-from search.operations.deployment.public_entry.quota import (
+from depositarai.operations.deployment.public_entry.quota import (
     render_counter,
     render_refund,
 )

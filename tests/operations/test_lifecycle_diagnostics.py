@@ -7,8 +7,8 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
-from search.operations import cli, lifecycle_errors
-from search.operations.shared.paths import repository_root
+from depositarai.operations import cli, lifecycle_errors
+from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 
@@ -16,7 +16,7 @@ ROOT = repository_root()
 class ClosedCodeInventoryTests(unittest.TestCase):
     def test_lifecycle_codes_cover_every_raised_literal(self):
         tree = ast.parse(
-            (ROOT / "search/operations/lifecycle.py").read_text(
+            (ROOT / "src/depositarai/operations/lifecycle.py").read_text(
                 encoding="utf-8"
             )
         )

@@ -12,7 +12,7 @@ says otherwise. See [Development](development.md) for environment setup.
 | Python packages | Declare packages in the appropriate group in `dependencies/pyproject.toml`. Commit the resolved versions and artifact hashes in `dependencies/uv.lock`. The `docs` group declares MkDocs. | The `lint` job runs `uv lock --check --project dependencies --no-python-downloads` through `scripts/ci/lint.sh`. `scripts/ci/exception_lifecycle.py --dependency-versions` requires current reviews for Python version splits. |
 | JavaScript packages | Keep two scopes, `web/package-lock.json` and `scripts/ci/jscpd/package-lock.json`, with their adjacent `package.json` files. For example, `jscpd` belongs in the detector scope. | `scripts/ci/install-npm.sh` uses `npm ci`, which checks the manifest against its lock. `tests/ci/test_dependency_versions.py` checks Dependabot coverage. The dependency-version check reports npm version splits for review. |
 | Standalone tools | Put each tool's version, download URL, and checksum in `scripts/ci/tools.env`. For example, `install-tool.sh hadolint` reads the Hadolint URL and SHA-256 through `install-common.sh`. | `scripts/ci/tool_policy.py` checks for duplicate tool versions and checksums in its CI source scope and for Python package names owned by the dependency project. `scripts/ci/install-common.sh` verifies the downloaded bytes. |
-| Base images | Put each external pin in a literal `FROM` with a tag, digest, and a name ending in `-base`. Later stages can refer to that name. For example, the browser CI runner reads `node-base` from `deploy/docker/web-nginx/Dockerfile` via `search/operations/dockerfile.py`. | `tests/deployment/images/test_dockerfile_policy.py` checks the declarations, repeated references outside Dockerfiles, and registered exceptions. |
+| Base images | Put each external pin in a literal `FROM` with a tag, digest, and a name ending in `-base`. Later stages can refer to that name. For example, the browser CI runner reads `node-base` from `deploy/docker/web-nginx/Dockerfile` via `src/depositarai/operations/dockerfile.py`. | `tests/deployment/images/test_dockerfile_policy.py` checks the declarations, repeated references outside Dockerfiles, and registered exceptions. |
 | OS packages | Keep OS package versions in the distro lists under `scripts/ci/os-packages/`. For example, the API and web images share the Bookworm security floors. | `scripts/ci/pin_policy.py` validates the lists and rejects version literals at install sites. The hosted `scan` job checks the built images with Trivy. |
 | GitHub Actions | Put the full commit SHA on each external `uses:` entry. For example, the handbook workflow pins `actions/checkout` and puts the release version in a comment. | `tests/ci/test_github_pins.py` checks that SHA-pinned uses of the same action agree. The `lint` job audits workflow and action YAML with Zizmor. |
 
@@ -147,12 +147,12 @@ Context and target come from the build recipe.
 fixtures, container scans and on-demand extractor build each select their
 targets from this file. Run `make images` to build and load the images that
 k3s runs. `scripts/ci/bake_policy.py` checks the file against the build
-recipes in `search/operations/image_recipes.py`.
+recipes in `src/depositarai/operations/image_recipes.py`.
 
 A push to `main` publishes the images that k3s runs and we build to GitHub's
 container registry, as `depositarai-IMAGE:RECIPE`. The recipe is a hash of the
 image's Dockerfile, ignore file, inputs and Bake target, computed by
-`search/operations/recipe_hash.py`. CI scans each new image and pushes that
+`src/depositarai/operations/recipe_hash.py`. CI scans each new image and pushes that
 same image only if the scan gate passes. If the registry already has the
 recipe, a push to `main` neither builds nor scans the image again. The images
 are public, so keep private data out of build inputs.
@@ -208,9 +208,9 @@ ownership changes.
 The conversation API, web, reranker and web-nginx images are sealed: their
 build context has only the files that CI expects. Each image's
 `Dockerfile.dockerignore` owns its file set, and
-`search/operations/image_recipes.py` applies the rules to the tracked files.
+`src/depositarai/operations/image_recipes.py` applies the rules to the tracked files.
 After the leading `**`, a rule admits one named file or every file of one type
-in one directory, such as `!search/web/*.py`. A rule without `!` leaves a file
+in one directory, such as `!src/depositarai/website_backend/*.py`. A rule without `!` leaves a file
 out again. Only the exclusion of test files, such as `**/test_*.py`, covers
 every directory. The last matching rule decides, as in Docker.
 
@@ -225,7 +225,7 @@ every directory. The last matching rule decides, as in Docker.
 - A rule that admits nothing fails, so remove it with its last file.
 
 The structural check also compares the ordered external stage aliases and image
-repositories with the recipe and uses `search/operations/dockerfile.py` to
+repositories with the recipe and uses `src/depositarai/operations/dockerfile.py` to
 check `COPY` and `ADD` sources against the image's files. For example, a
 tag or digest bump for the web image's `web-python-base` keeps its stage
 identity, while copying a missing file or changing the base repository
@@ -262,7 +262,7 @@ also lists the steps that only prepare or control a workflow, and the checks
 that need neither Docker nor the CI image.
 
 Use `depositarai` for product operations. The installed console command
-and `python3 scripts/depositarai.py` both enter `search/operations/cli.py`.
+and `python3 scripts/depositarai.py` both enter `src/depositarai/operations/cli.py`.
 For example, use `depositarai stage-catalog --help` to see the existing
 catalog staging interface. `tests/operations/test_cli.py` checks help,
 argument handling and dispatch without loading configuration for help.
@@ -379,7 +379,7 @@ you add its local value to `scripts/ci/ci_dev_containers.py`.
 The optional [pre-commit hooks](development.md#format-code) `ruff-check` and
 `ruff-format` in `.pre-commit-config.yaml` call `scripts/ci/python-lint.sh`,
 as the `lint` job does. They read only the changed Python files under
-`search/`, `scripts/`, `tests/` and `deploy/`.
+`src/depositarai/`, `scripts/`, `tests/` and `deploy/`.
 
 ### Python coverage collection
 
@@ -467,7 +467,7 @@ commit.
 - Complexipy limits cognitive complexity to 15 per Python function.
   Extract an independent decision into a helper or use guard clauses to
   reduce nesting.
-- Production Python modules under `search/`, `scripts/` and `deploy/`
+- Production Python modules under `src/depositarai/`, `scripts/` and `deploy/`
   have a 1,000-line ceiling. Move an independent responsibility to a
   separate module when a file exceeds its ceiling.
 - New or expanded signatures have at most seven parameters

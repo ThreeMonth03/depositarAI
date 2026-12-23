@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci.duplication import renamed_paths
-from search.operations.shared.paths import repository_root
 
 ENTRY_POINT = "scripts/depositarai.py"
 SHELL_LIMIT = 100
@@ -31,6 +31,22 @@ GUIDANCE = (
     "Put new CI helpers in scripts/ci/. Put logic in the Python package. "
     "Keep shell as glue with at most 100 lines."
 )
+# These programs must run without an install, so they find the package or the
+# checkout themselves. Other code relies on the install or on PYTHONPATH.
+PATH_PROGRAMS = {
+    "scripts/ci/ci_image.py",
+    "scripts/ci/ci_job.py",
+    "scripts/ci/contribution.py",
+    "scripts/ci/fix_forward_rate.py",
+    "scripts/ci/merge_pr.py",
+    "scripts/ci/old_images.py",
+    "scripts/ci/runtime_imports.py",
+    "scripts/ci/secret_scan.py",
+    "scripts/ci/unittest_proof.py",
+    "scripts/depositarai.py",
+    "scripts/operations/heartbeat.py",
+}
+PATH_CHANGE = r"sys\.path(\.(insert|append|extend)|\[[^]]*\] *=| *\+?= )"
 
 
 def _git(root: Path, *args: str) -> bytes:
@@ -170,6 +186,13 @@ def test_scripts_layout():
         repository_root(), os.environ.get("BASE_SHA") or "origin/main"
     )
     assert not failures, "\n".join(failures)
+
+
+def test_only_known_programs_change_the_import_path():
+    listing = _git(
+        repository_root(), "grep", "-lE", PATH_CHANGE, "--", ".", ":!tests"
+    )
+    assert set(listing.decode().splitlines()) == PATH_PROGRAMS
 
 
 @pytest.fixture

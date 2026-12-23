@@ -1,0 +1,575 @@
+"""Internal retrieval inputs and the result embedded in a conversation turn."""
+
+from typing import Annotated, Literal, get_args
+
+from pydantic import (
+    Field,
+    PrivateAttr,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
+
+from depositarai.catalog.errors import UnsafeQueryError
+from depositarai.catalog.formats import MAX_EXTENSION_CHARS
+from depositarai.catalog.policy import (
+    CATALOG_FIELDS,
+    MAX_CATALOG_LABEL,
+    MAX_FACET_OPTIONS,
+    CatalogField,
+    InferredLanguage,
+    catalog_label,
+)
+from depositarai.catalog.query import MAX_ALTERNATES, normalize_query
+from depositarai.catalog.resources import (
+    MAX_COLUMNS,
+    MAX_EXCERPT_CHARS,
+    MAX_RESOURCE_NAME_CHARS,
+    MAX_RESOURCES,
+    MAX_URL_CHARS,
+    resource_url,
+    validate_resource_context,
+)
+from depositarai.planning.clock import normalize_context
+from depositarai.planning.conditions import (
+    PLACE_KEY,
+    FormatName,
+    is_area_preference,
+    validate_conditions,
+)
+from depositarai.planning.predicates import (
+    MAX_CATALOG_VALUES,
+    checked_catalog_group,
+    combine,
+)
+from depositarai.reranker.contract import RELEVANCE_FLOOR
+
+from ..shared.schemas import StrictModel
+from .metadata import (
+    MAX_CARD_LANGUAGES,
+    validate_card_presentation,
+    validate_published_languages,
+    validate_temporal_coverage,
+)
+
+# Calibrated 2026-12-13 for reranker revision 828765652b05 on 98 frozen #499
+# development pools with human judgments. Fit an absolute floor and a margin
+# from the pool's best logit on a half-point grid. Assign pools round robin
+# in SHA-256 pool-ID order. On each training split, minimize grade 1/2 misses
+# plus grade-0 promotions subject to the baseline grade-0 rate, visible
+# anchor coverage and notice constraints. Refit on all development pools
+# for serving. A different model revision needs its own calibration.
+RELEVANCE_FLOOR_OFFSET = -8.0
+RELEVANCE_MARGIN = 8.0
+CALIBRATED_RELEVANCE_FLOOR = RELEVANCE_FLOOR + RELEVANCE_FLOOR_OFFSET
+
+
+def relevance_cutoff(best_score, provisional_floor):
+    """Return the calibrated cutoff for the full scored candidate pool."""
+    return max(
+        provisional_floor + RELEVANCE_FLOOR_OFFSET,
+        best_score - RELEVANCE_MARGIN,
+    )
+
+
+def _matches_cutoff(relevant, weaker, cutoff):
+    return all(score >= cutoff for score in relevant) and all(
+        score < cutoff for score in weaker
+    )
+
+
+def valid_relevance_prefix(scores, count, cutoff=None):
+    """Check the score bands, allowing one evidence-backed first card."""
+    if count is None or not 0 <= count <= len(scores):
+        return False
+    relevant, weaker = scores[1:count], scores[count:]
+    if cutoff is not None:
+        return _matches_cutoff(relevant, weaker, cutoff)
+    if _matches_cutoff(relevant, weaker, RELEVANCE_FLOOR):
+        return True
+    if count == 0:
+        return False
+    # Archived and serialized cards can omit the pool's best score. Check
+    # the lowest possible cutoff and that one cutoff could separate the bands.
+    lowest = relevance_cutoff(max(scores), RELEVANCE_FLOOR)
+    return all(score >= lowest for score in relevant) and (
+        not relevant or not weaker or max(weaker) < min(relevant)
+    )
+
+
+class QueryContext(StrictModel):
+    reference_time: str = Field(
+        max_length=40, description="Offset-aware RFC3339 reference instant."
+    )
+    timezone: str = Field(
+        max_length=64, description="IANA timezone, e.g. Asia/Taipei."
+    )
+
+    @model_validator(mode="after")
+    def valid_clock(self):
+        normalize_context(self.model_dump())
+        return self
+
+
+class ContextUsed(QueryContext):
+    local_datetime: str
+    reference_date: str
+
+    @model_validator(mode="after")
+    def valid_clock(self):
+        expected = normalize_context(
+            {"reference_time": self.reference_time, "timezone": self.timezone}
+        )
+        if (
+            self.local_datetime != expected["local_datetime"]
+            or self.reference_date != expected["reference_date"]
+        ):
+            raise ValueError("clock echo mismatch")
+        return self
+
+
+class TimeRange(StrictModel):
+    start: str | None
+    end: str | None
+    field: Literal["data_coverage"] = "data_coverage"
+    relation: Literal["overlaps"] = "overlaps"
+    endpoints: Literal["inclusive"] = "inclusive"
+
+
+class _ValueGroup(StrictModel):
+    """One dataset-level value group (conditions-v1).
+
+    include: the dataset must have any one (mode=any) or every (mode=all)
+    value. exclude: the dataset must have none of them. Values may be met
+    by different resources of the same dataset.
+    """
+
+    mode: Literal["any", "all"] = "any"
+
+    @model_validator(mode="before")
+    @classmethod
+    def canonical_mode(cls, value):
+        # "all" over at most one value means the same as "any". Anything
+        # else, including a malformed include, is left for field validation.
+        if (
+            isinstance(value, dict)
+            and value.get("mode") == "all"
+            and isinstance(value.get("include"), list)
+            and len(value["include"]) <= 1
+        ):
+            value = {**value, "mode": "any"}
+        return value
+
+
+class FormatCondition(_ValueGroup):
+    """Formats named by a resource's declared format, file extension or
+    profiled content."""
+
+    include: list[FormatName] = Field(default_factory=list, max_length=4)
+    exclude: list[FormatName] = Field(default_factory=list, max_length=4)
+
+    @model_validator(mode="after")
+    def supported(self):
+        validate_conditions({"formats": self.model_dump()})
+        return self
+
+
+# Canonical literal: lowercase ASCII parts without the leading dot.
+EXTENSION_PATTERN = r"^[a-z0-9]{1,16}(?:\.[a-z0-9]{1,16}){0,2}$"
+ExtensionName = Annotated[
+    str, Field(max_length=MAX_EXTENSION_CHARS, pattern=EXTENSION_PATTERN)
+]
+
+
+class ExtensionCondition(_ValueGroup):
+    """Literal file-name extensions, matched exactly, e.g. "csv.gz"."""
+
+    include: list[ExtensionName] = Field(default_factory=list, max_length=4)
+    exclude: list[ExtensionName] = Field(default_factory=list, max_length=4)
+
+    @model_validator(mode="after")
+    def supported(self):
+        validate_conditions({"extensions": self.model_dump()})
+        return self
+
+
+CatalogLabel = Annotated[
+    str, Field(min_length=1, max_length=MAX_CATALOG_LABEL)
+]
+
+
+class CatalogCondition(StrictModel):
+    """Alternatives and exclusions over one exact catalog field."""
+
+    mode: Literal["any"] = "any"
+    include: list[CatalogLabel] = Field(
+        default_factory=list, max_length=MAX_CATALOG_VALUES
+    )
+    exclude: list[CatalogLabel] = Field(
+        default_factory=list, max_length=MAX_CATALOG_VALUES
+    )
+
+    @model_validator(mode="after")
+    def supported(self):
+        checked_catalog_group(self.model_dump())
+        return self
+
+
+class CatalogConditions(StrictModel):
+    publisher: CatalogCondition | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    data_type: CatalogCondition | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    language: CatalogCondition | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def bounded_catalog_groups(self):
+        # Leave room for overview and turn metadata in the Redis reservation.
+        if (
+            sum(
+                len(group.model_dump_json().encode())
+                for field in CATALOG_FIELDS
+                if (group := getattr(self, field)) is not None
+            )
+            > 3500
+        ):
+            raise ValueError("catalog conditions exceed their storage bound")
+        return self
+
+
+class Conditions(CatalogConditions):
+    time: TimeRange | None = None
+    place: Annotated[str, Field(pattern=PLACE_KEY)] | None = None
+    formats: FormatCondition | None = None
+    extensions: ExtensionCondition | None = None
+
+    @model_validator(mode="after")
+    def supported_conditions(self):
+        value = {}
+        if self.time is not None:
+            value["time"] = self.time.model_dump(include={"start", "end"})
+        if self.place is not None and not is_area_preference(self.place):
+            value["place"] = self.place
+        for name in ("formats", "extensions", *CATALOG_FIELDS):
+            if getattr(self, name) is not None:
+                value[name] = getattr(self, name).model_dump()
+        validate_conditions(value)
+        return self
+
+
+class RetrievalText(StrictModel):
+    """Validated primary and alternate text for retrieval and ranking."""
+
+    query: str = Field(min_length=1, max_length=512)
+    # The query in Chinese, when the query itself is not written in
+    # Chinese: it also retrieves candidates and ranks Chinese metadata.
+    query_zh: str | None = Field(default=None, min_length=1, max_length=512)
+    # English forms of a Chinese query, its translation first: each also
+    # retrieves candidates, and the translation ranks other metadata.
+    query_en: list[Annotated[str, Field(min_length=1, max_length=512)]] = (
+        Field(default_factory=list, max_length=MAX_ALTERNATES)
+    )
+
+    @field_validator("query", "query_zh")
+    @classmethod
+    def valid_query(cls, value):
+        try:
+            if value is not None:
+                normalize_query(value)
+        except UnsafeQueryError:
+            raise ValueError("invalid search query") from None
+        return value
+
+    @field_validator("query_en")
+    @classmethod
+    def valid_forms(cls, value):
+        for form in value:
+            cls.valid_query(form)
+        return value
+
+
+class RetrievalRequest(RetrievalText):
+    top_k: int = Field(default=5, ge=1, le=20)
+    conditions: Conditions = Field(default_factory=Conditions)
+
+    @field_validator("conditions")
+    @classmethod
+    def executable_place(cls, conditions):
+        if is_area_preference(conditions.place):
+            raise ValueError("place preferences are for display")
+        return conditions
+
+
+class ConditionCounts(StrictModel):
+    match: int = Field(default=0, ge=0, le=20)
+    unknown: int = Field(default=0, ge=0, le=20)
+    outside: int = Field(default=0, ge=0, le=20)
+    not_checked: int = Field(default=0, ge=0, le=20)
+
+
+class TemporalCoverage(StrictModel):
+    start: str | None = Field(max_length=128)
+    end: str | None = Field(max_length=128)
+    status: Literal["complete", "partial", "absent", "invalid"]
+    # title: no declared date, so the period the title names was used.
+    source: Literal["metadata", "title"] = "metadata"
+
+    @model_validator(mode="after")
+    def valid_coverage(self):
+        validate_temporal_coverage(self.model_dump())
+        return self
+
+
+class ResourceContext(StrictModel):
+    resource_id: str = Field(min_length=36, max_length=36)
+    name: str = Field(max_length=MAX_RESOURCE_NAME_CHARS)
+    format: Literal["CSV", "PDF"]
+    url: str = Field(max_length=MAX_URL_CHARS)
+    columns: list[str] = Field(max_length=MAX_COLUMNS)
+    excerpt: str = Field(max_length=MAX_EXCERPT_CHARS)
+
+
+# Applied conditions a card is labelled for.
+ConditionName = Literal["time", "place", "formats", "extensions", CatalogField]
+
+
+class FacetOption(StrictModel):
+    value: CatalogLabel
+    count: int = Field(ge=0, le=20)
+
+    @field_validator("value")
+    @classmethod
+    def valid_label(cls, value):
+        if not catalog_label(value):
+            raise ValueError("invalid catalog label")
+        return value
+
+
+def _expand_selected_option(option, labels):
+    if not isinstance(option, dict) or set(option) != {"selected", "count"}:
+        return option
+    index = option["selected"]
+    if type(index) is not int or not 0 <= index < len(labels):
+        raise ValueError("invalid selected facet reference")
+    return {"value": labels[index], "count": option["count"]}
+
+
+def checked_resource_url(value, message):
+    """Validate the canonical landing URL with the caller's error wording."""
+    dataset, _, resource = value.rpartition("/resource/")
+    if not dataset or resource_url(dataset, resource) != value:
+        raise ValueError(message)
+    return value
+
+
+class ResourceLink(StrictModel):
+    name: str = Field(min_length=1, max_length=MAX_RESOURCE_NAME_CHARS)
+    format: str = Field(max_length=40)
+    url: str = Field(max_length=MAX_URL_CHARS)
+
+    @field_validator("url")
+    @classmethod
+    def canonical_url(cls, value):
+        return checked_resource_url(value, "invalid resource landing URL")
+
+
+class Card(StrictModel):
+    rank: int
+    dataset_id: str
+    title: str
+    url: str
+    snippet: str
+    organization_title: str
+    # Private BFF source selection. Older retrieval replies have no ID here.
+    organization_id: str | None = Field(
+        default=None, max_length=512, exclude_if=lambda value: not value
+    )
+    resource_formats: list[str]
+    metadata_modified: str
+    temporal_coverage: TemporalCoverage
+    # Empty means a mapped extent with no Taiwanese county names.
+    coverage_counties: (
+        list[Annotated[str, Field(pattern=r"^[0-9]{5}$")]] | None
+    ) = Field(
+        default=None,
+        max_length=22,
+        exclude_if=lambda value: value is None,
+    )
+    presentation: dict | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    language: list[CatalogLabel] = Field(
+        default_factory=list,
+        max_length=MAX_CARD_LANGUAGES,
+        exclude_if=lambda value: not value,
+    )
+    inferred_language: InferredLanguage | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    resource_context: list[ResourceContext] = Field(max_length=MAX_RESOURCES)
+    matched_resources: list[ResourceLink] = Field(
+        default_factory=list, max_length=3, exclude_if=lambda value: not value
+    )
+    condition_status: Literal["match", "unknown", "not_checked"]
+    # Per applied condition; outside results never reach a card.
+    condition_parts: dict[ConditionName, Literal["match", "unknown"]] = Field(
+        default_factory=dict
+    )
+
+    @field_validator("presentation", mode="before")
+    @classmethod
+    def valid_presentation(cls, value):
+        return validate_card_presentation(value) if value is not None else None
+
+    @field_validator("language")
+    @classmethod
+    def valid_published_languages(cls, value):
+        return validate_published_languages(value)
+
+    @field_validator("resource_context", mode="before")
+    @classmethod
+    def valid_resource_context(cls, value):
+        return validate_resource_context(value)
+
+    @model_validator(mode="after")
+    def parts_agree_with_status(self):
+        if self.condition_parts and (
+            self.condition_status == "not_checked"
+            or combine(self.condition_parts.values()) != self.condition_status
+        ):
+            raise ValueError("condition parts disagree with status")
+        return self
+
+    @model_validator(mode="after")
+    def resource_context_belongs_to_dataset(self):
+        if any(
+            entry.url != self.url + "/resource/" + entry.resource_id
+            for entry in self.resource_context
+        ):
+            raise ValueError("resource context dataset mismatch")
+        if any(
+            entry.url.rpartition("/resource/")[0] != self.url
+            for entry in self.matched_resources
+        ):
+            raise ValueError("matched resource dataset mismatch")
+        return self
+
+
+class RetrievalResponse(StrictModel):
+    api_version: Literal["1-draft"] = "1-draft"
+    request_id: str
+    revision: str
+    catalog_manifest_sha256: str
+    mode: Literal["ai"] = "ai"
+    status: Literal["ok", "unavailable"]
+    decision: Literal["search"] = "search"
+    cards: list[Card]
+    ranking: Literal[
+        "opensearch-haystack-rrf", "nvidia-rerank", "catalog-selection"
+    ]
+    rerank_status: Literal["disabled", "not_run", "applied", "fallback"]
+    candidate_count: int = Field(ge=0, le=20)
+    warnings: list[str]
+    timing_ms: dict[str, float]
+    context_used: ContextUsed | None
+    parsed_conditions: Conditions
+    applied_conditions: Conditions | None
+    facets: dict[
+        CatalogField,
+        Annotated[list[FacetOption], Field(max_length=MAX_FACET_OPTIONS)],
+    ] = Field(default_factory=dict, exclude_if=lambda value: not value)
+    filter_scope: Literal["none", "index_prefilter", "catalog_selection"]
+    condition_counts: ConditionCounts
+    # Relevant cards form a prefix. The first may qualify by catalog evidence.
+    # Null when no reranker scores were applied.
+    relevant_count: int | None = Field(ge=0, le=20)
+    # Reranker score of each card, in card order; null when the reranker
+    # reported none. Only the website trace keeps them.
+    rerank_scores: (
+        list[Annotated[float, Field(allow_inf_nan=False)]] | None
+    ) = Field(default=None, max_length=20)
+    # Check the full-pool cutoff before serialization.
+    rerank_relevance_cutoff: (
+        Annotated[
+            float, Field(ge=CALIBRATED_RELEVANCE_FLOOR, allow_inf_nan=False)
+        ]
+        | None
+    ) = Field(default=None, exclude=True, repr=False)
+    # Private HTTP header metadata lives outside the JSON schemas.
+    _rerank_replay: dict | None = PrivateAttr(default=None)
+    _pinned_first: str | None = PrivateAttr(default=None)
+
+    @field_validator("facets", mode="before")
+    @classmethod
+    def expand_selected_facets(cls, value, info: ValidationInfo):
+        if not isinstance(value, dict):
+            return value
+        applied = info.data.get("applied_conditions")
+        expanded = {}
+        for name, options in value.items():
+            if name not in CATALOG_FIELDS or not isinstance(options, list):
+                expanded[name] = options
+                continue
+            group = getattr(applied, name, None)
+            labels = [*group.include, *group.exclude] if group else []
+            expanded[name] = [
+                _expand_selected_option(option, labels) for option in options
+            ]
+        return expanded
+
+    @model_validator(mode="after")
+    def facets_count_returned_cards(self):
+        for name, options in self.facets.items():
+            group = getattr(self.applied_conditions, name, None)
+            selected = {*group.include, *group.exclude} if group else set()
+            if len({option.value for option in options}) != len(
+                options
+            ) or any(
+                option.count > len(self.cards)
+                or (option.count == 0 and option.value not in selected)
+                for option in options
+            ):
+                raise ValueError("invalid catalog facet counts")
+        return self
+
+    @model_validator(mode="after")
+    def relevance_needs_applied_scores(self):
+        if self.relevant_count is not None and (
+            self.rerank_status != "applied"
+            or self.relevant_count > len(self.cards)
+        ):
+            raise ValueError("relevant count disagrees with ranking")
+        scores = self.rerank_scores
+        cutoff = self.rerank_relevance_cutoff
+        if cutoff is not None and scores is None:
+            raise ValueError("rerank cutoff requires scores")
+        if scores is not None and (
+            len(scores) != len(self.cards)
+            or not valid_relevance_prefix(scores, self.relevant_count, cutoff)
+        ):
+            raise ValueError("rerank scores disagree with ranking")
+        return self
+
+    @model_validator(mode="after")
+    def card_parts_name_applied_conditions(self):
+        # Every card is labelled for exactly the conditions that ran.
+        applied = self.applied_conditions
+        fields = (
+            set()
+            if applied is None
+            else {
+                name
+                for name in get_args(ConditionName)
+                if getattr(applied, name) is not None
+                and (name != "place" or not is_area_preference(applied.place))
+            }
+        )
+        for card in self.cards:
+            checked = card.condition_status != "not_checked"
+            if checked != bool(fields) or set(card.condition_parts) != fields:
+                raise ValueError("card condition parts mismatch")
+        return self

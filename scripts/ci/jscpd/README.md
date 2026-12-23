@@ -4,7 +4,7 @@ The Duplication workflow runs pinned jscpd on committed files:
 
 | Scope | Formats | Minimum tokens and lines |
 | --- | --- | --- |
-| `search/`, `scripts/`, `web/src/` | Python, TypeScript, JavaScript, shell and web CSS | 50 tokens, 8 lines |
+| `src/depositarai/`, `scripts/`, `web/src/` | Python, TypeScript, JavaScript, shell and web CSS | 50 tokens, 8 lines |
 | `.github/`, `deploy/` | YAML, including workflows, composite actions, Compose and Helm YAML templates | 50 tokens, 8 lines |
 | `deploy/` | Shell | 50 tokens, 8 lines |
 | Repository | `Dockerfile`, `*.Dockerfile`, `Dockerfile.*` (excluding ignore files) | 50 tokens, 8 lines |

@@ -2,7 +2,7 @@
 
 import json
 
-from search.catalog.resources import canonical_dataset_url, resource_url
+from depositarai.catalog.resources import canonical_dataset_url, resource_url
 
 _CSV = ("CSV", "csv", "text/csv")
 _PDF = ("PDF", "pdf", "application/pdf")

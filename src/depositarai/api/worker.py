@@ -1,0 +1,222 @@
+"""Single bounded operation; model text and exceptions never leave it."""
+
+import json
+import time
+
+from depositarai.api.shared.identifiers import verified_public_keys
+from depositarai.model_policy import (
+    OLLAMA_BASE_URL,
+    PLANNER_MODEL,
+    PLANNER_MODEL_DIGEST,
+)
+from depositarai.reranker.contract import (
+    DEADLINE_HEADER,
+    MAX_BATCH_METRICS,
+    MAX_RESPONSE_BYTES,
+    METRICS_HEADER,
+    MODEL_REVISION,
+    REQUEST_DEADLINE_S,
+    reranker_digests,
+    validate_order,
+    validate_request,
+)
+from depositarai.scope import OllamaScopeClassifier
+from depositarai.serialization import strict_json
+from depositarai.transport.http import HTTPRequest, UrllibTransport
+
+from .shared.backend import LocalBackend
+from .shared.backend_contract import (
+    BackendBusy,
+    BackendTimeout,
+    CallDeadline,
+    current_deadline,
+)
+from .shared.catalog import public_keys, sealed_bundle, withdrawals
+from .shared.model_slots import send_model
+from .shared.model_transport import ModelTransport
+from .shared.peers import service_address
+from .shared.stages import MAX_MODEL_CALLS, current_trace
+
+
+def run(operation, payload, settings):
+    if operation not in LocalBackend.operations:
+        raise ValueError("unsupported operation")
+    if operation == "rerank":
+        if not settings.rerank_enabled:
+            raise ValueError("reranker is disabled")
+        _, passages = validate_request(payload)
+        url = service_address("reranker", 8001) + "/rerank"
+        deadline = current_deadline.get() or CallDeadline(REQUEST_DEADLINE_S)
+        tick = time.perf_counter()
+        try:
+            response = send_model(
+                "rerank",
+                UrllibTransport(on_connect=deadline.bind_socket),
+                HTTPRequest(
+                    "POST",
+                    url,
+                    (
+                        ("Content-Type", "application/json"),
+                        (DEADLINE_HEADER, str(int(deadline.expires * 1000))),
+                    ),
+                    json.dumps(
+                        payload, ensure_ascii=False, allow_nan=False
+                    ).encode(),
+                ),
+                timeout=min(REQUEST_DEADLINE_S, deadline.remaining()),
+                max_bytes=MAX_RESPONSE_BYTES,
+            )
+        except TimeoutError:
+            raise BackendTimeout("reranker deadline exceeded") from None
+        _record_rerank_metrics(response, url, tick)
+        deadline.remaining()
+        value = _rerank_reply(response, url)
+        validate_order(value, len(passages))
+        digests = reranker_digests(response.headers)
+        if digests is not None:
+            value["_reranker_digests"] = digests
+        return value
+    if operation == "scope":
+        return _scope(payload, settings)
+    if operation == "retrieve":
+        from .retrieval.index import search
+
+        return search(payload, settings)
+    if operation == "ready":
+        return _ready(settings)
+    raise ValueError("unknown worker operation")
+
+
+def _scope(payload, settings):
+    query = payload["query"]
+    literal = payload.get("literal_query", query)
+    if not query.endswith(literal):
+        raise ValueError("scope evidence must come from the scoped text")
+    keys = verified_public_keys(public_keys(settings), literal, ())
+    if keys:
+        withdrawn = withdrawals(settings).ids
+        keys = tuple(key for key in keys if key.dataset_id not in withdrawn)
+    return OllamaScopeClassifier(
+        transport=ModelTransport("scope", keep_alive=-1)
+    ).assess(
+        query,
+        initial_turn=payload.get("initial_turn") is True,
+        public_keys=keys,
+    )
+
+
+def _rerank_reply(response, url):
+    if response.url != url:
+        raise ValueError("reranker unavailable")
+    value = strict_json(response.body)
+    if response.status == 200:
+        return value
+    if response.status == 503 and value == {"error": "busy"}:
+        raise BackendBusy("reranker busy")
+    if response.status == 504 and value == {"error": "timeout"}:
+        raise BackendTimeout("reranker deadline exceeded")
+    raise ValueError("reranker unavailable")
+
+
+def _record_rerank_metrics(response, url, tick):
+    trace = current_trace.get()
+    if trace is None or not trace.metrics:
+        return
+    elapsed = (time.perf_counter() - tick) * 1000
+    batches = _rerank_batch_metrics(response, url)
+    with trace.lock:
+        if len(trace.rerank_calls) < MAX_MODEL_CALLS:
+            trace.rerank_calls.append(
+                {"model_http_ms": elapsed, "batches": batches}
+            )
+
+
+def _rerank_batch_metrics(response, url):
+    if response.url != url:
+        return []
+    headers = [
+        value
+        for key, value in response.headers
+        if key.lower() == METRICS_HEADER.lower()
+    ]
+    if len(headers) != 1 or len(headers[0]) > MAX_RESPONSE_BYTES:
+        return []
+    try:
+        rows = strict_json(headers[0].encode())
+    except (ValueError, RecursionError):
+        return []
+    if type(rows) is not list or len(rows) > MAX_BATCH_METRICS:
+        return []
+    return [
+        {"prompt_eval_count": count, "eval_count": 0, "eval_duration": ns}
+        for count, ns in filter(_valid_batch_metrics, rows)
+    ]
+
+
+def _valid_batch_metrics(row):
+    return (
+        type(row) is list
+        and len(row) == 2
+        and all(type(value) is int and 0 <= value < 2**63 for value in row)
+    )
+
+
+def _ready(settings):
+    """Check required catalog and models before optional reranker health."""
+    from .retrieval.index import search
+
+    bundle = sealed_bundle(settings)
+    # Both requests use the same query-only index and catalog authority.
+    for conditions in ({}, {"time": {"start": "2025", "end": "2025"}}):
+        report = search(
+            {
+                "query": "氣候",
+                "top_k": 1,
+                "conditions": conditions,
+                "withdrawn": [],
+            },
+            settings,
+        )
+        if report.get("vector_fallback"):
+            raise ValueError("required vector recall unavailable")
+    for role, model_name, model_digest in (
+        (
+            "scope",
+            OllamaScopeClassifier.model,
+            OllamaScopeClassifier.model_digest,
+        ),
+        ("answer", PLANNER_MODEL, PLANNER_MODEL_DIGEST),
+    ):
+        transport = ModelTransport(role)
+        response = transport.send(
+            HTTPRequest("GET", OLLAMA_BASE_URL + "/api/tags", ()),
+            timeout=3,
+            max_bytes=128 * 1024,
+        )
+        data = strict_json(response.body)
+        if response.status != 200 or not any(
+            model.get("name") == model_name
+            and model.get("digest") == model_digest
+            for model in data.get("models", [])
+        ):
+            raise ValueError("model identity mismatch")
+    result = {"ready": True, "documents": len(bundle.documents)}
+    if settings.rerank_enabled:
+        result["reranker_ready"] = False
+        try:
+            url = service_address("reranker", 8001) + "/healthz"
+            response = UrllibTransport().send(
+                HTTPRequest("GET", url, ()),
+                timeout=2,
+                max_bytes=MAX_RESPONSE_BYTES,
+            )
+            result["reranker_ready"] = (
+                response.status == 200
+                and response.url == url
+                and strict_json(response.body)
+                == {"ready": True, "model_revision": MODEL_REVISION}
+            )
+        except Exception:  # noqa: BLE001
+            # Optional ranking may degrade without taking search offline.
+            pass
+    return result

@@ -35,11 +35,11 @@ class ScopeTests(unittest.TestCase):
             ("web/src/main.tsx", {"web-nginx"}),
             ("web/src/added.tsx", {"web-nginx"}),
             ("web/src/new_package/added.tsx", set()),
-            ("search/web/deleted.py", {"web"}),
+            ("src/depositarai/website_backend/deleted.py", {"web"}),
             ("web/src-other/added.tsx", set()),
             ("web/src/assets/unused.ts", set()),
             ("web/src/generated/public-validators.mjs", {"web-nginx"}),
-            ("search/web/public_models.py", {"web"}),
+            ("src/depositarai/website_backend/public_models.py", {"web"}),
             ("web/package-lock.json", {"web-nginx"}),
             ("web/package-lock.json.bak", set()),
             ("dependencies/uv.lock", {"conversation-api", "web", "reranker"}),
@@ -63,7 +63,7 @@ class ScopeTests(unittest.TestCase):
             ),
             # The extractor client imports this shared module.
             (
-                "search/operations/shared/bounded_process.py",
+                "src/depositarai/operations/shared/bounded_process.py",
                 {"resource-extractor"},
             ),
             (
@@ -79,7 +79,7 @@ class ScopeTests(unittest.TestCase):
             (str(container_inventory.GPU_PLUGIN), {"gpu-device-plugin"}),
             ("deploy/edge-tls/vm.compose.json", {"office-vm-edge"}),
             (
-                "search/operations/deployment/redis_session_assets.py",
+                "src/depositarai/operations/deployment/redis_session_assets.py",
                 set(),
             ),
         )

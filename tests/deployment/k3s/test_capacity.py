@@ -2,7 +2,7 @@
 
 import unittest
 
-from search.operations.deployment.k3s_capacity import evaluate_capacity
+from depositarai.operations.deployment.k3s_capacity import evaluate_capacity
 
 NON_SURGING_STRATEGIES = (
     {"type": "Recreate"},

@@ -6,15 +6,12 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import BoundedSemaphore, Event, get_ident
 from unittest.mock import patch
 
-from search.api.retrieval import pipeline
-from search.api.retrieval.pipeline import retrieve_with_embedding
-from search.api.shared.backend import (
-    BackendFailure,
-    BackendTimeout,
-)
-from search.api.shared.backend_contract import CallDeadline
-from search.api.shared.stages import capture_stages
-from search.operations.shared.paths import repository_root
+from depositarai.api.retrieval import pipeline
+from depositarai.api.retrieval.pipeline import retrieve_with_embedding
+from depositarai.api.shared.backend import BackendFailure, BackendTimeout
+from depositarai.api.shared.backend_contract import CallDeadline
+from depositarai.api.shared.stages import capture_stages
+from depositarai.operations.shared.paths import repository_root
 from tests.support.recall_fixture import retrieve
 
 

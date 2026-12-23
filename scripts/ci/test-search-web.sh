@@ -86,7 +86,7 @@ build_images() {
   bash scripts/ci/runtime-imports.sh depositar-search-web:ci web
 }
 prepare_npm() {
-  node_image="mirror.gcr.io/library/$(python3 -B -m search.operations.dockerfile deploy/docker/web-nginx/Dockerfile node-base)"
+  node_image="mirror.gcr.io/library/$(python3 -B -m depositarai.operations.dockerfile deploy/docker/web-nginx/Dockerfile node-base)"
   npm_cache_dir="${CI_NPM_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/depositar-ai/npm}"
   [[ "$npm_cache_dir" == /* && "$npm_cache_dir" != *,* && \
     "$npm_cache_dir" != *$'\n'* && "$npm_cache_dir" != *$'\r'* ]] || {

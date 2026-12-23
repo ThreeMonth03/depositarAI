@@ -11,8 +11,8 @@ from pathlib import Path
 
 import tomllib
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci.exception_debt import exact, require
-from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 REGISTRY = "scripts/ci/exception-registry.toml"

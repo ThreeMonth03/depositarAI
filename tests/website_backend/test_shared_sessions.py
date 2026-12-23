@@ -19,29 +19,36 @@ from redis.exceptions import (
     TimeoutError as RedisTimeoutError,
 )
 
-from search.api.conversation.condition_edits import (
-    ConditionEditRequest,
-)
-from search.api.conversation.public_replies import (
+from depositarai.api.conversation.condition_edits import ConditionEditRequest
+from depositarai.api.conversation.public_replies import (
     MAX_OVERVIEW_DATASETS,
     OverviewRequest,
     OverviewResponse,
 )
-from search.api.conversation.turn_replies import TurnResponse
-from search.api.conversation.wire_types import SearchState, TurnRequest
-from search.api.retrieval.schemas import Card, RetrievalResponse, RetrievalText
-from search.catalog.formats import MAX_EXTENSION_CHARS
-from search.planning.predicates import FORMATS
-from search.secrets import read_secret
-from search.trace.contract import NOTICE_VERSION
-from search.transport.version import CONVERSATION_CONTRACT_VERSION
-from search.web.app import UserTurn, _session_store, _upstream_turn, create_app
-from search.web.previous_results import (
+from depositarai.api.conversation.turn_replies import TurnResponse
+from depositarai.api.conversation.wire_types import SearchState, TurnRequest
+from depositarai.api.retrieval.schemas import (
+    Card,
+    RetrievalResponse,
+    RetrievalText,
+)
+from depositarai.catalog.formats import MAX_EXTENSION_CHARS
+from depositarai.planning.predicates import FORMATS
+from depositarai.secrets import read_secret
+from depositarai.trace.contract import NOTICE_VERSION
+from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
+from depositarai.website_backend.app import (
+    UserTurn,
+    _session_store,
+    _upstream_turn,
+    create_app,
+)
+from depositarai.website_backend.previous_results import (
     PreviousResults,
     encode_previous_results,
     restore_previous_results,
 )
-from search.web.redis_sessions import (
+from depositarai.website_backend.redis_sessions import (
     _READ_TURN,
     _UPDATE,
     KEY_PREFIX,
@@ -57,14 +64,14 @@ from search.web.redis_sessions import (
     _restore_metadata,
     _TurnMetadata,
 )
-from search.web.session_limits import (
+from depositarai.website_backend.session_limits import (
     MAX_SESSION_STATE_BYTES,
     REDIS_MAX_MEMORY,
     SESSION_CAPACITY,
     SNAPSHOT_CAPACITY,
 )
-from search.web.sessions import Session, SessionError
-from search.web.upstream import UpstreamError
+from depositarai.website_backend.sessions import Session, SessionError
+from depositarai.website_backend.upstream import UpstreamError
 from tests.support.session_cache_fixture import GenerationCacheFixture
 from tests.support.web_support import (
     ORIGIN,
@@ -148,7 +155,8 @@ class SessionSchemaTests(unittest.TestCase):
             with (
                 mock.patch.object(store, "_script") as script,
                 mock.patch(
-                    "search.web.redis_sessions.MAX_SESSION_STATE_BYTES", limit
+                    "depositarai.website_backend.redis_sessions.MAX_SESSION_STATE_BYTES",
+                    limit,
                 ),
             ):
                 asyncio.run(store._update("key", b"", session, "b" * 32))
@@ -1094,7 +1102,9 @@ class SharedSessionsTests(SharedSessionsFixture):
             old_state.keys() & {"publisher", "data_type", "language"}
         )
 
-        with mock.patch("search.web.redis_sessions.mark_event") as trace:
+        with mock.patch(
+            "depositarai.website_backend.redis_sessions.mark_event"
+        ) as trace:
             resumed = await self.store_b.read(token, None)
         trace.assert_called_with("rollback_conditions_omitted")
         self.assertEqual(2, resumed.version)
@@ -1409,7 +1419,7 @@ class SharedSessionsTests(SharedSessionsFixture):
         self.assertIsNone(await self.store_a.redis.get(key + ":attempts"))
 
     async def test_full_site_keeps_state_after_snapshot_budget_fills(self):
-        from search.web.redis_sessions import SNAPSHOT_QUEUE
+        from depositarai.website_backend.redis_sessions import SNAPSHOT_QUEUE
 
         self.upstream_a.results = _full_results()
         self.assertGreaterEqual(SESSION_CAPACITY, 1000)
@@ -1445,7 +1455,10 @@ class SharedSessionsTests(SharedSessionsFixture):
 
     async def test_snapshot_expires_before_session_and_preserves_commit(self):
         token = await self.start(self.a)
-        with mock.patch("search.web.redis_sessions.SNAPSHOT_TTL_SECONDS", 1):
+        with mock.patch(
+            "depositarai.website_backend.redis_sessions.SNAPSHOT_TTL_SECONDS",
+            1,
+        ):
             reply = await self.turn(self.a, token, 0, attempt="a" * 32)
         self.assertEqual(reply.status_code, 200, reply.text)
         self.assertEqual((await self.reconcile(token)).json(), reply.json())
@@ -1460,7 +1473,9 @@ class SharedSessionsTests(SharedSessionsFixture):
 
     async def test_oversized_snapshot_preserves_commit(self):
         token = await self.start(self.a)
-        with mock.patch("search.web.redis_sessions.MAX_SNAPSHOT_BYTES", 1):
+        with mock.patch(
+            "depositarai.website_backend.redis_sessions.MAX_SNAPSHOT_BYTES", 1
+        ):
             reply = await self.turn(self.a, token, 0, attempt="a" * 32)
         self.assertEqual(reply.status_code, 200, reply.text)
         self.assert_committed_without_reply(await self.reconcile(token))
@@ -1468,7 +1483,7 @@ class SharedSessionsTests(SharedSessionsFixture):
     async def test_redis_snapshot_write_failure_preserves_commit(self):
         from redis.exceptions import ResponseError
 
-        from search.web.redis_sessions import _SAVE_SNAPSHOT
+        from depositarai.website_backend.redis_sessions import _SAVE_SNAPSHOT
 
         token = await self.start(self.a)
         redis = self.store_a.redis
@@ -1755,7 +1770,8 @@ return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
 
         headers = self.bearer(token)
         with mock.patch(
-            "search.web.redis_sessions.CACHE_GENERATION", invalid_generation
+            "depositarai.website_backend.redis_sessions.CACHE_GENERATION",
+            invalid_generation,
         ):
             response = await self.b.delete("/api/session", headers=headers)
         self.problem(response, 503, "session_store_unavailable")

@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci import ci_dev_containers, ci_image_dev, ci_image_scope
 from scripts.ci.ci_job import manifest
-from search.operations.shared.paths import repository_root
 from tests.integration import network_fixture
 
 ROOT = repository_root()

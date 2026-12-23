@@ -5,9 +5,12 @@ import unittest
 
 from pydantic import ValidationError
 
-from search.operations.shared.paths import repository_root
-from search.web.public_models import PublicConditionIds, PublicConditionTools
-from search.web.public_reply import PUBLIC_RESPONSES
+from depositarai.operations.shared.paths import repository_root
+from depositarai.website_backend.public_models import (
+    PublicConditionIds,
+    PublicConditionTools,
+)
+from depositarai.website_backend.public_reply import PUBLIC_RESPONSES
 
 _PREVIOUS = json.loads(
     (

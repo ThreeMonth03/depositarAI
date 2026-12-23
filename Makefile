@@ -6,7 +6,7 @@
 help: ## List these commands
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "make %-8s %s\n", $$1, $$2 }' Makefile
 
-test: ## Run the Python tests that start no containers, or some: make test TESTS="tests/http tests/ci/test_ci_scope.py"
+test: ## Run the Python tests that start no containers, or some: make test TESTS="tests/http_server tests/ci/test_ci_scope.py"
 	bash scripts/ci/ci-image.sh test
 
 format: ## Format the Python files

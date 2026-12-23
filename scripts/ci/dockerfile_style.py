@@ -9,10 +9,10 @@ from collections import Counter
 from pathlib import Path
 from subprocess import PIPE, run
 
+from depositarai.operations import dockerfile
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci.exception_debt import debt_keys
 from scripts.ci.install_policy import git
-from search.operations import dockerfile
-from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 BASELINE = "scripts/ci/dockerfile-style-baseline.json"

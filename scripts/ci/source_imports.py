@@ -4,13 +4,15 @@ import ast
 from importlib.util import resolve_name
 from pathlib import Path
 
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 
 
 def module_context(relative):
     parts = Path(relative).with_suffix("").parts
+    if parts[0] == "src":
+        parts = parts[1:]
     if parts[-1] == "__init__":
         module = ".".join(parts[:-1])
         return module, module

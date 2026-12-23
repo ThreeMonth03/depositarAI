@@ -17,12 +17,8 @@
 /search-canary-models/
 /search-canary-index/
 /search-canary-corpus/
-/search/.runtime/
-/search/data/
-/search/secrets/
-/search/models/
-/search/index/
-/search/corpus/
+# Caches and local data that stay in old checkouts after the rename.
+/search/
 *.log
 # Operational measurements can include private deployment details and data.
 /docs/benchmarks/

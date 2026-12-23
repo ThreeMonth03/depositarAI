@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from search.catalog import spatial
+from depositarai.catalog import spatial
 
 # The number of valid geometries in the frozen catalog snapshot.
 GEOMETRIES = 700

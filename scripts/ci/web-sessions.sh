@@ -14,7 +14,7 @@ session_unittest() {
     --mount "type=bind,src=$session_fixture/sessions/password,dst=/run/secrets/session_redis_password,readonly" \
     --mount "type=bind,src=$project_dir/scripts/ci/unittest_proof.py,dst=/app/unittest_proof.py,readonly" \
     --mount "type=bind,src=$project_dir/tests,dst=/app/tests,readonly" \
-    --mount "type=bind,src=$project_dir/search,dst=/app/search,readonly" \
+    --mount "type=bind,src=$project_dir/src/depositarai,dst=/app/depositarai,readonly" \
     "$@" depositar-search-web:ci python -B /app/unittest_proof.py \
     "tests.website_backend.test_shared_sessions.$class"
 }

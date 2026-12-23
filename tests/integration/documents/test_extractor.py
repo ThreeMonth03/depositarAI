@@ -9,9 +9,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from search.operations.documents import extractor
-from search.operations.shared.paths import repository_root
-from search.serialization import strict_json
+from depositarai.operations.documents import extractor
+from depositarai.operations.shared.paths import repository_root
+from depositarai.serialization import strict_json
 
 ROOT = repository_root()
 

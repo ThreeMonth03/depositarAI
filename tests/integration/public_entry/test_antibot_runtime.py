@@ -19,7 +19,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from search.operations.image_recipes import ANUBIS_IMAGE, NGINX_BASE
+from depositarai.operations.image_recipes import ANUBIS_IMAGE, NGINX_BASE
 from tests.integration.network_fixture import retry_networks
 from tests.integration.public_entry import test_runtime as runtime_fixture
 from tests.support.public_entry.fixture import BROWSER_HEADERS

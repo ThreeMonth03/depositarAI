@@ -7,12 +7,12 @@
         "9725ae90eaa3855e3ce0ae53ec8c45606a2de6f87d441499cca0ff5b44b0d598"
       ]
     },
-    "search/catalog/geo_data/README.md": {
+    "src/depositarai/catalog/geo_data/README.md": {
       "host_port": [
         "6d93c89bad95868e0b3267cd8972eed17280048bcbe28c46b49f43a2c3a1dfc5"
       ]
     },
-    "search/operations/documents/extractor.py": {
+    "src/depositarai/operations/documents/extractor.py": {
       "host_port": [
         "ed65f81d1953f5e93e3e349eec704258b659bc0ed4f4c82143f23896ec5cf825"
       ]
@@ -35,22 +35,22 @@
     }
   },
   "Fixed network classifications and local subnet allocation ranges are part of the product policy.": {
-    "search/api/shared/peers.py": {
+    "src/depositarai/api/shared/peers.py": {
       "private_ipv4": [
         "5395ab63dd1b6e731248322599d04f3e064c21d4fde860295ebb064bcbda0a73"
       ]
     },
-    "search/operations/catalog/transport.py": {
+    "src/depositarai/operations/catalog/transport.py": {
       "private_ipv4": [
         "c7a5f653789125bc4f6df038fee58a1305d628b50f8c3f5cac94a2325e26c20b"
       ]
     },
-    "search/operations/config.py": {
+    "src/depositarai/operations/config.py": {
       "private_ipv4": [
         "13130e8876fbfbc5746b83e2c4d06385c15dabfa32c21ce444330eabd9f9e75d"
       ]
     },
-    "search/operations/deployment/k3s_assets.py": {
+    "src/depositarai/operations/deployment/k3s_assets.py": {
       "private_ipv4": [
         "107dd63d460706b3bfbd0ac4b670e2e049ab41916a67683325fd1eccff47c612",
         "5fe04b183fd05ad0118c33ea6c7f2219fa6da919f3c47cd0d1e31c3ef14496e3",
@@ -59,24 +59,24 @@
         "ed2f1e426a6d09a614e9964c3dc3857e3e3b9f15dd0e1d60775ea1b25d6806b9"
       ]
     },
-    "search/operations/deployment/public_entry/policy.py": {
+    "src/depositarai/operations/deployment/public_entry/policy.py": {
       "private_ipv4": [
         "3c671691ce438d916ee9827efb792e630ca439d01e3323a0729eafe3340894dc",
         "4427176f06f216776ed5a8c9d334cec10e5fd215a71eabfc4fc9a2cb5faddf16",
         "c6b656eb5d80d62ea96dac5639397b00a049410b033acf2842bf7b8acbf1c54c"
       ]
     },
-    "search/operations/deployment/public_entry/profile.py": {
+    "src/depositarai/operations/deployment/public_entry/profile.py": {
       "private_ipv4": [
         "207e922ac34448d6030300803ff4c2669e4dbb36ad58e042f751a1b498cd3ad3"
       ]
     },
-    "search/web/identity.py": {
+    "src/depositarai/website_backend/identity.py": {
       "private_ipv4": [
         "13130e8876fbfbc5746b83e2c4d06385c15dabfa32c21ce444330eabd9f9e75d"
       ]
     },
-    "search/web/origin.py": {
+    "src/depositarai/website_backend/origin.py": {
       "private_ipv4": [
         "9720133b59b4b2d6c1074dd39eeff7789bf1dd21db5c32e84a8a0d4e9b1d2bc1"
       ]
@@ -159,29 +159,29 @@
         "6d9e1b6cdcfebd2386ddde145f55c1c10742edb8903c51cc7a1864458dd37be9"
       ]
     },
-    "search/api/retrieval/index.py": {
+    "src/depositarai/api/retrieval/index.py": {
       "host_port": [
         "1f903587813c048ae47b854a03f7f34c6aeddf8f4bc20c499e81ee636f430e18"
       ]
     },
-    "search/operations/deployment/edge_assets.py": {
+    "src/depositarai/operations/deployment/edge_assets.py": {
       "host_port": [
         "0544bdfb3de467059cfa8f31ea0506294c2d5f034af40ea93619c3585f2169ac"
       ]
     },
-    "search/operations/deployment/tls.py": {
+    "src/depositarai/operations/deployment/tls.py": {
       "host_port": [
         "adb80105944e6c75f64dd8e512e51babf8aab6369f1c6453caa11d7ce33b5b7b"
       ]
     },
-    "search/reranker/model.py": {
+    "src/depositarai/reranker/model.py": {
       "host_port": [
         "14ce10ced53f64e9d5c53e4298383ab4208eebc8795e87152cecbd43043d26a5",
         "370d7c8aeff455f3f6d5c059e7b5cb78b8fefc102c8ff2d02670b53001fe0639",
         "4142f5e6b3a12814375ee47e912737dc660a651e7d827d690053235acfd56631"
       ]
     },
-    "search/web/upstream.py": {
+    "src/depositarai/website_backend/upstream.py": {
       "host_port": [
         "dfab456b680bee32006fc182778007d0112c3b4b9be227553b1ef858c5415c3d"
       ]

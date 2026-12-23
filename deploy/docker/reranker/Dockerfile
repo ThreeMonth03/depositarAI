@@ -32,8 +32,8 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
         > /opt/conda/lib/python3.12/site-packages/pytorch-base.pth \
     && /opt/conda/bin/python -I -B -m pip check
 WORKDIR /app
-COPY search/ /app/search/
-RUN cp /tmp/reranker-requirements.lock /app/search/reranker/requirements.lock
+COPY src/depositarai/ /app/depositarai/
+RUN cp /tmp/reranker-requirements.lock /app/depositarai/reranker/requirements.lock
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
 # Use eager CUDA kernels for Pascal without compiling on the read-only root.
@@ -44,4 +44,4 @@ ENV SOURCE_REVISION=$SOURCE_REVISION HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
 USER 65532:65532
 HEALTHCHECK --interval=20s --timeout=3s --start-period=60s --retries=5 \
     CMD /opt/conda/bin/python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/healthz', timeout=2).close()"
-ENTRYPOINT ["/opt/conda/bin/python", "-m", "search.reranker.server"]
+ENTRYPOINT ["/opt/conda/bin/python", "-m", "depositarai.reranker.server"]

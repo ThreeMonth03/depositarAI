@@ -14,11 +14,11 @@ from pathlib import Path
 
 import pytest
 
-from search.operations.deployment.public_entry.profile import (
+from depositarai.operations.deployment.public_entry.profile import (
     validate_public_entry_config,
 )
-from search.operations.image_recipes import APISIX_IMAGE
-from search.operations.shared.paths import repository_root
+from depositarai.operations.image_recipes import APISIX_IMAGE
+from depositarai.operations.shared.paths import repository_root
 from tests.support.public_entry_compose import render_public_entry
 
 pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")

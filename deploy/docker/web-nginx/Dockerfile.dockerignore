@@ -1,6 +1,6 @@
 **
 # This file owns the browser image's file set
-# (search/operations/image_recipes.py). Vite publishes web/public unchanged,
+# (src/depositarai/operations/image_recipes.py). Vite publishes web/public unchanged,
 # so each public file is named.
 !web/package.json
 !web/package-lock.json

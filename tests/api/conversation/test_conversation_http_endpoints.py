@@ -3,10 +3,10 @@
 import asyncio
 from unittest.mock import patch
 
-from search.api.conversation.context import TURN_DEADLINE_S
-from search.api.conversation.engine import ConversationEngine
-from search.api.conversation.wire_types import TurnRequest
-from search.api.shared.admission import Busy
+from depositarai.api.conversation.context import TURN_DEADLINE_S
+from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.wire_types import TurnRequest
+from depositarai.api.shared.admission import Busy
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import KEY
 
@@ -79,7 +79,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 with (
                     self.assertRaises(Busy),
                     self.assertLogs(
-                        "search.api.conversation.engine", level="WARNING"
+                        "depositarai.api.conversation.engine", level="WARNING"
                     ),
                 ):
                     await engine.turn(TurnRequest(query="氣候"), "test")
@@ -108,7 +108,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             return arrived, result
 
         with patch(
-            "search.api.conversation.engine.asyncio.timeout_at", recorded
+            "depositarai.api.conversation.engine.asyncio.timeout_at", recorded
         ):
             arrived, result = asyncio.run(run())
         self.assertEqual("ok", result.status)

@@ -1,0 +1,567 @@
+"""Run one conversation turn: read it, plan it, commit it once and search."""
+
+import asyncio
+import logging
+import time
+from contextlib import AsyncExitStack
+from dataclasses import replace
+
+from depositarai.catalog.errors import BundleError
+from depositarai.catalog.policy import CATALOG_FIELDS
+from depositarai.eligibility import EligibilityError
+from depositarai.planning.clock import normalize_context
+
+from ..retrieval.engine import RetrievalEngine
+from ..retrieval.schemas import (
+    RetrievalRequest,
+    RetrievalResponse,
+    RetrievalText,
+)
+from ..shared.admission import Busy, FairQueue
+from ..shared.backend import BackendFailure, observe_stage
+from ..shared.catalog import sealed_bundle
+from ..shared.session_cache import is_running
+from ..shared.stages import Action, record_planning, stage_status
+from . import catalog_answers, cues, scope, second_opinion
+from .calendar_cache import calendar_turn_cache
+from .commit import (
+    CommittedTurn,
+    executed_plan,
+    plain_search,
+    record_commit,
+    turn_notices,
+)
+from .condition_edits import (
+    ConditionEditRequest,
+    InvalidCatalogConditionError,
+    SetCatalogCondition,
+    SetCondition,
+)
+from .context import TurnContext
+from .execute.answer import finish_reply
+from .execute.search import execute_search
+from .execute.shown_record import answer_record_question
+from .public_replies import MESSAGES, UNAVAILABLE
+from .translation import TranslationReplyError, call_adapter, checked_forms
+from .turn.apply import Applied, apply_roles, without_area
+from .turn.ask import Reply, planner_request, read_reply
+from .turn.mentions import (
+    MAX_MENTIONS,
+    committed_year,
+    only_conditions,
+    read_mentions,
+)
+from .turn.roles import OVERRULED_KINDS, SEARCH_KINDS, plain_roles
+from .turn_replies import TurnResponse
+
+LOGGER = logging.getLogger(__name__)
+# One planner generation; well under the turn deadline.
+PLAN_TIMEOUT_S = 60
+# Kept back from a second try, so that a plain search still fits after it.
+PLAIN_RESERVE_S = 10
+MIN_RETRY_S = 5
+# One short generation, usually 2-5 s; a slower one searches without it.
+TRANSLATION_DEADLINE_S = 15
+_ACTIONS = {
+    "clarify": Action.CLARIFY,
+    "new_search": Action.NEW_SEARCH,
+    "refine": Action.CONTINUE,
+    "record_question": Action.ASK_SHOWN_RECORD,
+    "unsafe": Action.REJECT,
+}
+
+
+class PlanUnavailableError(Exception):
+    """The planner gave no usable reply, so the turn searches plainly."""
+
+
+class ConversationEngine:
+    def __init__(self, settings, backend, *, slots=None):
+        self.settings, self.backend = settings, backend
+        self.search = RetrievalEngine(backend, settings)
+        self.slots = slots if slots is not None else FairQueue()
+        # Admission keys with a plain search running: one each, so one
+        # network or client cannot hold every plain search.
+        self.plain_keys = set()
+
+    async def topic_forms(self, topic, call, request_id, session):
+        """Return checked forms, reusing only this session's translations.
+
+        A failed or late call leaves this turn to search with the original
+        topic. Later turns can try again.
+        """
+        key = session and (session.key, topic.casefold())
+        cache = self.search.session_cache
+        if (
+            is_running(session)
+            and (forms := cache.get("translation", key)) is not None
+        ):
+            return forms
+        try:
+            value = checked_forms(
+                topic,
+                await call_adapter(
+                    call, {"topic": topic}, TRANSLATION_DEADLINE_S
+                ),
+            )
+        except (BackendFailure, TimeoutError, TranslationReplyError) as error:
+            LOGGER.warning(
+                "conversation_translation_failed request_id=%s kind=%s",
+                request_id,
+                type(error).__name__,
+            )
+            return ()
+        cache.put("translation", session, {key: value})
+        return value
+
+    async def catalog_values(self):
+        try:
+            bundle = await asyncio.to_thread(sealed_bundle, self.settings)
+        except (BundleError, OSError):
+            raise BackendFailure("condition catalog unavailable") from None
+        return bundle.condition_values
+
+    @calendar_turn_cache()
+    async def turn(
+        self,
+        request,
+        request_id,
+        client=None,
+        network=None,
+        session=None,
+        *,
+        capture_replay=False,
+    ) -> TurnResponse:
+        """Plan and search one turn, or search plainly when the line is full
+        or the planner gives no usable reply.
+
+        :raises Busy: when neither the line nor a plain search has room;
+            the turn never started.
+        """
+        now = time.monotonic()
+        turn = TurnContext(
+            self.settings,
+            self.backend,
+            self.search,
+            request,
+            request_id,
+            session,
+            capture_replay,
+            arrived=now,
+            started=now,
+        )
+        async with AsyncExitStack() as admitted:
+            queue_busy = await self._admit_turn(
+                turn, client, network, admitted
+            )
+            turn.started = time.monotonic()
+            turn.timing["queue"] = round(
+                (turn.started - turn.arrived) * 1000, 3
+            )
+            reply = await self._run(turn, queue_busy)
+        if reply.status == "degraded":
+            return reply
+        return await finish_reply(turn, reply)
+
+    async def _admit_turn(self, turn, client, network, stack):
+        """Return whether the line is full and a plain search has room."""
+        try:
+            await stack.enter_async_context(self.slots.claim(client, network))
+        except Busy as busy:
+            request = turn.request
+            if (
+                isinstance(request, ConditionEditRequest)
+                or request.scope_override
+            ):
+                raise
+            LOGGER.warning(
+                "conversation_degraded request_id=%s cause=%s",
+                turn.request_id,
+                busy,
+            )
+            key = client if network is None else network
+            if key in self.plain_keys:
+                raise Busy("plain search already running") from None
+            if key is not None:
+                self.plain_keys.add(key)
+                stack.callback(self.plain_keys.discard, key)
+            return True
+        return False
+
+    async def _run(self, turn, queue_busy):
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + turn.deadline - time.monotonic()
+        try:
+            async with asyncio.timeout_at(deadline):
+                if queue_busy:
+                    return await self._plain(turn)
+                try:
+                    return await self._search_turn(turn)
+                except PlanUnavailableError as error:
+                    LOGGER.warning(
+                        "conversation_degraded request_id=%s cause=%s",
+                        turn.request_id,
+                        error,
+                    )
+                    return await self._plain(turn, reason="plan_unavailable")
+        except InvalidCatalogConditionError:
+            raise
+        except (
+            BackendFailure,
+            BundleError,
+            EligibilityError,
+            # Capacity lost after admission: the turn already ran, so it
+            # must not answer 429, which callers read as never admitted.
+            Busy,
+            ValueError,
+            TypeError,
+            KeyError,
+            TimeoutError,
+        ) as error:
+            if queue_busy and isinstance(error, Busy):
+                raise
+            # No query, model output, credentials or exception text in
+            # logs.
+            LOGGER.warning(
+                "conversation_failed request_id=%s stage=%s kind=%s",
+                turn.request_id,
+                turn.stage,
+                type(error).__name__,
+            )
+            return turn.response("unavailable", UNAVAILABLE)
+
+    async def _plain(self, turn, *, reason="none"):
+        """Search for the literal text on the CPU, without conditions."""
+        turn.stage = "plain_search"
+        text, previous = turn.request.query, turn.request.state
+        result = await self.search.plain_search(
+            RetrievalRequest(query=text, top_k=turn.request.top_k),
+            turn.request_id,
+        )
+        result["context_used"] = normalize_context(turn.clock)
+        search = RetrievalResponse.model_validate(result)
+        turn.timing |= {"search_" + k: v for k, v in search.timing_ms.items()}
+        if search.status != "ok":
+            LOGGER.warning(
+                "conversation_failed request_id=%s stage=plain_search",
+                turn.request_id,
+            )
+            return turn.response("unavailable", UNAVAILABLE)
+        with observe_stage("Commit"):
+            state, message, dropped = plain_search(text, previous, reason)
+            record_commit(Action.NEW_SEARCH, previous, state, dropped)
+        return turn.response(
+            "degraded",
+            message,
+            state=state,
+            search=search,
+            reason=reason,
+            retrieval_text=RetrievalText(query=text),
+        )
+
+    async def _search_turn(self, turn):
+        if isinstance(turn.request, ConditionEditRequest):
+            committed = await self._edited(turn)
+        else:
+            committed = await self._planned(turn)
+        if isinstance(committed, TurnResponse):
+            return committed
+        if turn.request.state.place != committed.state.place and (
+            committed.state.has_map_area and not self.search.supports_place
+        ):
+            return turn.response("unavailable", UNAVAILABLE)
+        turn.plan = committed.plan
+        turn.latest_first = committed.latest_first
+        turn.stage = "retrieval_pipeline"
+        reply = await execute_search(turn, committed)
+        if reply.status == "ok":
+            record_commit(
+                committed.plan.action,
+                turn.request.state,
+                reply.state,
+                committed.omitted,
+            )
+        return reply
+
+    async def _edited(self, turn):
+        """Commit one edit from the condition row."""
+        request = turn.request
+        with observe_stage("Read"):
+            record_planning("Read", ["condition_row"])
+        with observe_stage("Check"):
+            await self._check_catalog_values(request.edit)
+        previous = request.state
+        state = request.plan().apply(previous)
+        if state.place != previous.place:
+            topic = without_area(previous.topic, previous.place)
+            state = state.updated({"topic": topic or previous.topic})
+        return CommittedTurn(executed_plan(previous, state, "refine"), state)
+
+    async def _check_catalog_values(self, edit):
+        if isinstance(edit, SetCondition) and isinstance(
+            edit.value, SetCatalogCondition
+        ):
+            field, _ = edit.value.group.rsplit("_", 1)
+            known = (await self.catalog_values())[field]
+            if not known.issuperset(edit.value.values):
+                raise InvalidCatalogConditionError(
+                    "unknown catalog condition value"
+                )
+
+    async def _planned(self, turn) -> CommittedTurn | TurnResponse:
+        """Read, plan and commit one message."""
+        request = turn.request
+        state = request.state
+        if request.map_area:
+            state = state.with_place(request.map_area, source="map")
+        with observe_stage("Read"):
+            mentions = self._read(turn, state)
+        edits_only = only_conditions(request.query, mentions)
+        refusal = await self._judge(turn, edits_only)
+        if not turn.kinds:
+            return _rejected(turn, refusal)
+        if (
+            state.topic
+            and cues.requests_file_rows(request.query)
+            and (not request.previous_dataset_ids)
+        ):
+            return turn.response(
+                "rejected",
+                "",
+                reason="file_contents_unavailable",
+                followup_notice=MESSAGES["file_contents_unavailable"],
+            )
+        records = await asyncio.to_thread(
+            catalog_answers.shown_records, self.settings, request
+        )
+        try:
+            reply = await self._reply(
+                turn, state, mentions, records, edits_only
+            )
+        except PlanUnavailableError:
+            if refusal:
+                return _rejected(turn, refusal)
+            raise
+        if reply.kind == "unsafe":
+            return _rejected(turn, reply.kind)
+        if reply.kind == "record_question":
+            # The planner may take another card than the one in 第二筆.
+            rank = cues.stated_rank(request.query) or reply.record
+            return await answer_record_question(turn, request, records, rank)
+        return self._commit(turn, state, mentions, reply)
+
+    async def _judge(self, turn, edits_only):
+        """Return the scope model's refusal and limit what may follow it."""
+        verdict = await scope.classify(turn.request, turn.call)
+        turn.exact_ids = verdict.exact_ids
+        turn.verdicts["scope_verdict"] = verdict.decision
+        if verdict.decision == "search":
+            return None
+        # A short follow-up such as 2016 年呢 can look out of scope.
+        if edits_only and verdict.decision == "out_of_scope":
+            return verdict.decision
+        opinion = "" if verdict.final else await self._second_opinion(turn)
+        turn.kinds = OVERRULED_KINDS if opinion == "data" else ()
+        # The user can search anyway for what is only off topic.
+        return "unsafe" if opinion == "forbidden" else verdict.decision
+
+    async def _second_opinion(self, turn) -> str:
+        """Ask the planner model about a message that is to be refused."""
+        turn.verdicts["second_opinion"] = "failed"
+        try:
+            with observe_stage("Check"):
+                opinion = await second_opinion.asks_for(
+                    turn.request, turn.call
+                )
+        except (BackendFailure, Busy, TimeoutError, ValueError) as error:
+            stage_status("Check", "failed")
+            LOGGER.warning(
+                "conversation_second_opinion_failed request_id=%s kind=%s",
+                turn.request_id,
+                type(error).__name__,
+            )
+            return ""
+        turn.verdicts["second_opinion"] = opinion
+        return opinion
+
+    async def _reply(
+        self, turn, state, mentions, records, edits_only
+    ) -> Reply:
+        """Ask the planner. An edit that is only conditions can do without."""
+        try:
+            reply = await self._propose(turn, state, mentions, records)
+        except PlanUnavailableError as error:
+            if not (edits_only and state.has_search):
+                raise
+            LOGGER.warning(
+                "conversation_unplanned request_id=%s cause=%s",
+                turn.request_id,
+                error,
+            )
+            roles = plain_roles(mentions[:MAX_MENTIONS], state)
+            return Reply("refine", roles=roles)
+        return _as_edit(reply, state, edits_only)
+
+    def _read(self, turn, state):
+        request = turn.request
+        mentions = read_mentions(
+            request.query, turn.clock, committed_year(state.time)
+        )
+        found = [
+            name
+            for name, present in (
+                ("text", True),
+                ("map_area", request.map_area),
+                ("language", any(m.field == "language" for m in mentions)),
+                ("date", any(m.field == "time" for m in mentions)),
+            )
+            if present
+        ]
+        record_planning("Read", found)
+        if self.search.supports_place:
+            return mentions
+        # Without coverage data in the catalog, no area can apply.
+        return tuple(
+            _without_area(mention)
+            if mention.field == "place" and mention.cue != "any"
+            else mention
+            for mention in mentions
+        )
+
+    async def _propose(self, turn, state, mentions, records) -> Reply:
+        query = turn.request.query
+        titles = {record.rank: record.title for record in records}
+        question = planner_request(
+            query,
+            state,
+            mentions,
+            titles,
+            open_question=turn.request.record_question if records else None,
+            allowed=turn.kinds,
+        )
+        started = time.monotonic()
+        for second_try in (False, True):
+            spent = time.monotonic() - started
+            left = turn.deadline - time.monotonic() - PLAIN_RESERVE_S
+            if second_try and left < max(MIN_RETRY_S, spent):
+                break
+            output = await self._ask(
+                turn,
+                question.model_copy(update={"second_try": second_try}),
+                min(PLAN_TIMEOUT_S, max(MIN_RETRY_S, left)),
+            )
+            try:
+                reply = read_reply(
+                    output["reply"],
+                    query,
+                    state,
+                    mentions,
+                    titles,
+                    turn.kinds,
+                )
+            except (ValueError, TypeError, KeyError):
+                continue
+            record_planning("Propose", _ACTIONS[reply.kind])
+            return reply
+        raise PlanUnavailableError("unreadable reply")
+
+    async def _ask(self, turn, question, timeout):
+        try:
+            with observe_stage("Propose"):
+                return await turn.call(
+                    "conversation_plan", question.model_dump(), timeout
+                )
+        except (BackendFailure, Busy, TimeoutError) as error:
+            stage_status("Propose", "failed")
+            raise PlanUnavailableError(type(error).__name__) from error
+
+    def _commit(self, turn, state, mentions, reply):
+        """Apply the planner's roles once; nothing else edits the search."""
+        turn.stage = "state_application"
+        request, previous = turn.request, turn.request.state
+        with observe_stage("Commit"):
+            applied = apply_roles(
+                state, mentions, reply.roles, reply.topic, reply.kind
+            )
+            if applied.needs_topic:
+                return _missing_topic(turn, applied)
+            plan = executed_plan(previous, applied.state, reply.kind)
+            omitted = [
+                mention.field
+                if mention.field not in {"all", "other"}
+                else "unsupported"
+                for mention, place in zip(mentions, applied.placed.values())
+                if place in {"notice", "text"}
+            ]
+            record_planning(
+                "Check",
+                {"action": plan.action, "fields": _edited_fields(plan)},
+            )
+
+        async def translate(topic):
+            return await self.topic_forms(
+                topic, turn.call, turn.request_id, turn.session
+            )
+
+        return CommittedTurn(
+            plan,
+            applied.state,
+            turn_notices(request.query, state, mentions, applied, reply.kind),
+            omitted,
+            latest_first="order" in applied.placed.values(),
+            translate=translate,
+        )
+
+
+def _without_area(mention):
+    """Leave only the name of a place, and whether the user rejects it."""
+    cue = "" if mention.cue in {"only", "nearby"} else mention.cue
+    return replace(mention, values=(), cue=cue if mention.values else "nearby")
+
+
+def _rejected(turn, decision):
+    reason = "unsafe" if decision == "unsafe" else "off_topic"
+    record_planning("Check", {"action": Action.REJECT, "fields": []})
+    return turn.response("rejected", MESSAGES[reason], reason=reason)
+
+
+def _missing_topic(turn, applied: Applied):
+    """Ask for a subject and name the conditions that wait for one."""
+    record_planning("Check", {"action": Action.CLARIFY, "fields": []})
+    return turn.response(
+        "clarification_required",
+        MESSAGES["missing_topic"],
+        reason="missing_topic",
+        notices=list(applied.notices),
+    )
+
+
+def _as_edit(reply, state, edits_only):
+    """Read a search without a subject as an edit of the one in force."""
+    if reply.kind not in SEARCH_KINDS or _names_topic(reply):
+        return reply
+    topic = None if edits_only else reply.topic
+    changes = edits_only or {*reply.roles.values()} - {"unsure"}
+    refines = topic is None and state.has_search and changes
+    return replace(
+        reply, kind="refine" if refines else reply.kind, topic=topic
+    )
+
+
+def _names_topic(reply):
+    """Whether a condition is the subject, as in a search for "1984"."""
+    return reply.topic is not None and "topic" in reply.roles.values()
+
+
+def _edited_fields(plan):
+    return [
+        field
+        for field, edited in (
+            ("time", plan.time_op != "keep"),
+            ("formats", plan.formats != "keep"),
+            ("extensions", plan.extensions != "keep"),
+            ("place", plan.place),
+            *((field, getattr(plan, field)) for field in CATALOG_FIELDS),
+        )
+        if edited
+    ]

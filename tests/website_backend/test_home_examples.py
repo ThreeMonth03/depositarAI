@@ -5,8 +5,8 @@ import re
 
 import pytest
 
-from search.api.conversation.turn.mentions import read_mentions
-from search.operations.shared.paths import repository_root
+from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 

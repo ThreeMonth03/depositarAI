@@ -6,9 +6,9 @@ from collections import Counter
 import pytest
 import yaml
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci.ci_image_scope import WORKFLOWS
 from scripts.ci.ci_job import manifest
-from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 CI_IMAGE = "${{ needs.prepare-ci-image.outputs.image }}"

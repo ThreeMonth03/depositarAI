@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from search.operations.shared.paths import repository_root
-from search.secrets import read_secret
+from depositarai.operations.shared.paths import repository_root
+from depositarai.secrets import read_secret
 
 KEY = "a1" * 32
 
@@ -78,7 +78,9 @@ class SecretTests(unittest.TestCase):
 
     def test_another_owner_is_rejected(self):
         with (
-            patch("search.secrets.os.geteuid", return_value=os.geteuid() + 1),
+            patch(
+                "depositarai.secrets.os.geteuid", return_value=os.geteuid() + 1
+            ),
             self.assertRaisesRegex(ValueError, "^invalid secret file$"),
         ):
             read_secret(self.path)
@@ -111,7 +113,8 @@ class SecretTests(unittest.TestCase):
 
         with (
             patch(
-                "search.secrets.os.read", side_effect=change_mode_after_read
+                "depositarai.secrets.os.read",
+                side_effect=change_mode_after_read,
             ),
             self.assertRaisesRegex(ValueError, "^secret changed during read$"),
         ):

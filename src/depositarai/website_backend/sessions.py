@@ -1,0 +1,394 @@
+"""Search sessions and the in-memory backend for standalone websites."""
+
+import hmac
+import secrets
+import time
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+
+from pydantic import Field
+
+from depositarai.api.conversation.condition_edits import removable_conditions
+from depositarai.api.conversation.public_replies import OverviewRequest
+from depositarai.api.conversation.wire_types import DatasetId, SearchState
+from depositarai.api.retrieval.schemas import RetrievalText
+from depositarai.api.shared.admission import SESSION_TTL_SECONDS, ScoreSession
+from depositarai.api.shared.schemas import (
+    Feedback,
+    FeedbackAction,
+    StrictModel,
+)
+from depositarai.website_backend.session_limits import (
+    MAX_TURN_ATTEMPTS,
+    SESSION_CAPACITY,
+)
+
+ROLLBACK_FORMATS = frozenset(
+    {"CSV", "PDF", "XLSX", "ZIP", "JSON", "GEOJSON", "SHP", "JPEG"}
+)
+TRACE_VISITOR_WINDOW = 24 * 60 * 60
+
+
+class SessionError(Exception):
+    def __init__(self, status, code):
+        self.status, self.code = status, code
+
+
+class CommittedTurn(StrictModel):
+    revision: str
+    result: dict[str, object]
+    context_used: dict[str, str]
+    catalog_record_id: DatasetId | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    def dataset_ids(self) -> list[str]:
+        result = self.result
+        if self.catalog_record_id is None and (
+            result.get("reason") == "catalog_metadata"
+            or result.get("catalog_sources")
+        ):
+            # Older snapshots excluded the private record ID.
+            raise ValueError("missing saved catalog source")
+        ids = (
+            [] if self.catalog_record_id is None else [self.catalog_record_id]
+        )
+        if (search := result.get("search")) is not None:
+            if not isinstance(search, dict) or not isinstance(
+                search.get("cards"), list
+            ):
+                raise ValueError("missing saved search sources")
+            ids.extend(card["dataset_id"] for card in search["cards"])
+        return ids
+
+
+@dataclass
+class Session:
+    expires: float
+    # Only the private operator mode uses None. Public owners include kind.
+    owner: str | None = None
+    state: SearchState = field(default_factory=SearchState)
+    retrieval_text: RetrievalText | None = None
+    has_previous_results: bool = False
+    previous_dataset_ids: tuple[str, ...] = ()
+    focused_dataset_id: str | None = None
+    record_question: str | None = None
+    # The message that selected the previous results.
+    message: str | None = None
+    topic_generation: str | None = None
+    version: int = 0
+    busy: bool = False
+    # Only the worker holding the turn uses this upstream admission outcome.
+    upstream_busy: bool = False
+    capture_enabled: bool = False
+    consented_at: str | None = None
+    test_session_id: str | None = None
+    trace_epoch: int = 0
+    trace_attempt: int = 0
+    capture_status: str = "disabled"
+    deletion_status: str = "none"
+    # The latest turn's relevant datasets; one overview per turn version.
+    overview: OverviewRequest | None = None
+    overview_version: int | None = None
+    overview_trace: tuple[int, int, str] | None = None
+    last_attempt: str | None = None
+    admitted_attempts: set[str] = field(default_factory=set)
+    snapshot_id: str | None = None
+    last_turn: CommittedTurn | None = None
+    # Server-owned identity used for owner-less admission and cache scoping.
+    client: str = field(default_factory=lambda: secrets.token_hex(16))
+    cache_generation: int = 0
+    # Opaque key of the source network a capped session counts under.
+    network: str | None = None
+    expires_at_ms: int = 0
+    feedback: dict[str, FeedbackAction] = field(default_factory=dict)
+
+    def previous_search(self, edit):
+        """Return the texts that an edit of the results starts from."""
+        return {
+            "retrieval_text": self.retrieval_text,
+            "previous_message": self.message
+            if edit["op"] == "repeat"
+            else None,
+        }
+
+    def clear_overview(self):
+        self.overview = self.overview_version = self.overview_trace = None
+
+    def advance_turn(self):
+        self.version += 1
+        self.clear_overview()
+
+    def can_overview(self, version):
+        return (
+            self.version == self.overview_version == version
+            and self.overview is not None
+        )
+
+    def reconcile(self, version, attempts, *, busy, admitted_attempts):
+        if self.version == version:
+            if busy:
+                raise SessionError(429, "busy")
+            # Only the primary attempt's admission can authorize a resend.
+            if attempts[0] in admitted_attempts:
+                return "failed"
+            return "not_admitted"
+        if self.version == version + 1 and self.last_attempt in attempts:
+            return "committed"
+        raise SessionError(409, "session_changed")
+
+
+class Sessions:
+    """Hold live search sessions within site, owner and network bounds.
+
+    A session is small, so the site holds many. Each owner holds at most
+    ``owner_capacity`` and each capped source network ``network_capacity``,
+    so identities from one place cannot take every session.
+    """
+
+    has_persistent_trace_allowances = False
+
+    def __init__(
+        self,
+        *,
+        capacity=SESSION_CAPACITY,
+        owner_capacity=2,
+        network_capacity=20,
+        ttl=SESSION_TTL_SECONDS,
+        max_turns=20,
+        clock=time.monotonic,
+    ):
+        self.capacity, self.ttl, self.max_turns, self.clock = (
+            capacity,
+            ttl,
+            max_turns,
+            clock,
+        )
+        self.owner_capacity = owner_capacity
+        self.network_capacity = network_capacity
+        self.items = {}
+        self._client_secret = secrets.token_bytes(32)
+        # New sessions take the current generation. A reset retires its
+        # record and advances the allocator without changing live peers.
+        self._cache_generation = 0
+
+    def reap(self):
+        now = self.clock()
+        for token in list(self.items):
+            session = self.items[token]
+            if session.expires <= now and not (
+                session.owner is not None and session.busy
+            ):
+                del self.items[token]
+
+    def create(
+        self, owner=None, *, network=None, capture=False, consented_at=None
+    ):
+        """Create a session, or raise 429 ``session_capacity`` without one.
+
+        :param network: the entrance's source network when it caps sessions;
+            None leaves only the site and owner bounds.
+        """
+        self.reap()
+        network = None if network is None else self._digest("cap:" + network)
+        held = list(self.items.values())
+        if (
+            len(held) >= self.capacity
+            or (
+                owner is not None
+                and sum(item.owner == owner for item in held)
+                >= self.owner_capacity
+            )
+            or (
+                network is not None
+                and sum(item.network == network for item in held)
+                >= self.network_capacity
+            )
+        ):
+            raise SessionError(429, "session_capacity")
+        token = secrets.token_urlsafe(32)
+        self.items[token] = Session(
+            self.clock() + self.ttl,
+            expires_at_ms=int((time.time() + self.ttl) * 1000),
+            cache_generation=self._cache_generation,
+            owner=owner,
+            network=network,
+            capture_enabled=capture,
+            consented_at=consented_at if capture else None,
+            test_session_id=secrets.token_hex(16) if capture else None,
+            capture_status="ready" if capture else "disabled",
+        )
+        return token
+
+    def get(self, token, owner=None):
+        self.reap()
+        if (
+            token not in self.items
+            or self.items[token].owner != owner
+            or self.items[token].expires <= self.clock()
+        ):
+            raise SessionError(410, "session_expired")
+        return self.items[token]
+
+    def begin(
+        self, token, version, owner=None, *, attempt=None, protect_attempt=True
+    ):
+        session = self.get(token, owner)
+        self.check_turn(session, version)
+        if attempt in session.admitted_attempts:
+            raise SessionError(409, "attempt_failed")
+        if attempt is not None and protect_attempt:
+            if len(session.admitted_attempts) >= MAX_TURN_ATTEMPTS:
+                raise SessionError(409, "attempt_capacity")
+            session.admitted_attempts.add(attempt)
+        session.busy = True
+        return session
+
+    def check_turn(self, session, version):
+        if session.busy:
+            raise SessionError(429, "session_busy")
+        if version != session.version:
+            raise SessionError(409, "session_changed")
+        if session.version >= self.max_turns:
+            raise SessionError(410, "turn_limit")
+
+    def client_key(self, session, *, owner=None):
+        """Return the API admission key: one per public owner, else session.
+
+        A verified request owner can be used for a session held by another
+        backend. The digest keeps subjects and tokens out of admission keys.
+        """
+        identity = session.owner if owner is None else self._identity(owner)
+        return self._digest(
+            "session:" + session.client
+            if identity is None
+            else "owner:" + identity
+        )
+
+    def _identity(self, owner):
+        return owner
+
+    def condition_ids(self, session):
+        """Bind each committed group to this session and turn."""
+        return {
+            group: self._digest(
+                f"condition:{session.client}:{session.version}:{group}"
+            )
+            for group in removable_conditions(session.state)
+        }
+
+    def search_anyway_token(self, session, query):
+        """Bind a first-turn refusal to its session, version and query."""
+        return self._digest(
+            f"search-anyway:{session.client}:{session.version}:{query}"
+        )
+
+    def network_key(self, network):
+        """Return the API's opaque key for an entrance network, or None."""
+        return None if network is None else self._digest("network:" + network)
+
+    def cache_key(self, session):
+        """Return an opaque key for an ownership-checked conversation."""
+        return self._digest(
+            f"query-cache:{session.client}:{session.cache_generation}"
+        )
+
+    def score_session(self, session: Session) -> ScoreSession | None:
+        if session.client and session.expires_at_ms > 0:
+            return ScoreSession(
+                self.cache_key(session),
+                session.expires_at_ms,
+                self.event_session_id(session),
+            )
+        return None
+
+    def event_session_id(self, session: Session) -> str:
+        """Join event records across requests without using bearer tokens."""
+        return self._digest("app-events:" + session.client)
+
+    def _digest(self, source):
+        return hmac.new(
+            self._client_secret, source.encode(), "sha256"
+        ).hexdigest()
+
+    def delete(self, token, owner=None):
+        session = self.items.get(token)
+        if session is not None and session.owner == owner:
+            if owner is not None and session.busy:
+                raise SessionError(429, "session_busy")
+            self._cache_generation += 1
+            self.items.pop(token, None)
+
+    async def open(self, owner, **options):
+        token = self.create(owner, **options)
+        return token, self.get(token, owner)
+
+    async def read(self, token, owner):
+        return self.get(token, owner)
+
+    async def save_feedback(self, token, session, feedback: Feedback):
+        return feedback.upsert(self.get(token, session.owner).feedback)
+
+    async def reconcile(self, token, owner, version, attempts):
+        session = self.get(token, owner)
+        status = session.reconcile(
+            version,
+            attempts,
+            busy=session.busy,
+            admitted_attempts=session.admitted_attempts,
+        )
+        return (
+            session,
+            status,
+            session.last_turn if status == "committed" else None,
+        )
+
+    async def clear(self, token, owner, withdraw):
+        session = self.items.get(token)
+        if session is None or session.owner != owner:
+            return None
+        self.delete(token, owner)
+        return withdraw(session)
+
+    @asynccontextmanager
+    async def turn(
+        self, token, version, owner, *, attempt=None, protect_attempt=True
+    ):
+        session = self.begin(
+            token,
+            version,
+            owner,
+            attempt=attempt,
+            protect_attempt=protect_attempt,
+        )
+        try:
+            yield session
+            if (
+                session.version != version
+                and self.items.get(token) is not session
+            ):
+                raise SessionError(410, "session_expired")
+        finally:
+            if session.version != version:
+                session.admitted_attempts.clear()
+            elif (
+                session.upstream_busy
+                and attempt is not None
+                and protect_attempt
+            ):
+                session.admitted_attempts.discard(attempt)
+            session.upstream_busy = False
+            session.busy = False
+
+    @asynccontextmanager
+    async def overview(self, token, owner, version):
+        session = self.get(token, owner)
+        if not session.can_overview(version):
+            raise SessionError(409, "overview_unavailable")
+        yield session
+
+    async def check(self):
+        pass
+
+    async def close(self):
+        self.items.clear()

@@ -10,11 +10,15 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from search.trace.contract import NOTICE_VERSION
-from search.web.app import create_app
-from search.web.identity import EdgeIdentity, Principal, client_network
-from search.web.sessions import SessionError, Sessions
-from search.web.upstream import UpstreamError, WebSettings
+from depositarai.trace.contract import NOTICE_VERSION
+from depositarai.website_backend.app import create_app
+from depositarai.website_backend.identity import (
+    EdgeIdentity,
+    Principal,
+    client_network,
+)
+from depositarai.website_backend.sessions import SessionError, Sessions
+from depositarai.website_backend.upstream import UpstreamError, WebSettings
 from tests.support.asgi_client import ASGITestClient
 from tests.support.public_entry.networks import CLIENT_NETWORKS, REFUSED
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
@@ -681,7 +685,7 @@ class PublicIdentityHTTPTests(unittest.TestCase):
         self.assertEqual(1, session.version)
 
     def test_website_capacity_busy_also_proves_the_nonce(self):
-        with patch("search.web.app.UPSTREAM_TURNS", 0):
+        with patch("depositarai.website_backend.app.UPSTREAM_TURNS", 0):
             client = ASGITestClient(
                 create_app(
                     replace(SETTINGS, edge_secret_file=self.secret),

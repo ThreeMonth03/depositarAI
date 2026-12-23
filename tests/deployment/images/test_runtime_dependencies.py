@@ -9,10 +9,10 @@ import unittest
 
 import tomllib
 
+from depositarai.operations import dockerfile as dockerfile_parser
+from depositarai.operations import image_recipes
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci.image_context import api_import_files
-from search.operations import dockerfile as dockerfile_parser
-from search.operations import image_recipes
-from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 API_DOCKERFILE = "deploy/docker/api/Dockerfile"
@@ -76,7 +76,9 @@ class RuntimeDependencyTests(unittest.TestCase):
                 for source in copy_sources(
                     dockerfile.read_text(encoding="utf-8")
                 ):
-                    self.assertFalse(source.startswith("search/evaluation/"))
+                    self.assertFalse(
+                        source.startswith("src/depositarai/evaluation/")
+                    )
                     self.assertFalse(source.startswith("research/"))
 
     def test_product_images_copy_the_formal_lock_and_include_it_in_context(
@@ -120,7 +122,7 @@ class RuntimeDependencyTests(unittest.TestCase):
                 "python",
                 "-m",
                 "uvicorn",
-                "search.api.conversation.app:create_app",
+                "depositarai.api.conversation.app:create_app",
             ],
         )
         self.assertIn("--factory", command)
@@ -132,7 +134,7 @@ class RuntimeDependencyTests(unittest.TestCase):
         self.assertIn("--no-proxy-headers", command)
         self.assertIn("WORKDIR /app", source.splitlines())
         self.assertNotRegex(source, r"(?m)^ENTRYPOINT ")
-        self.assertNotIn("search.api.planned.app", source)
+        self.assertNotIn("depositarai.api.planned.app", source)
         self.assertIn("USER 1000:1000", source)
         self.assertIn(
             "org.opencontainers.image.revision=$SOURCE_REVISION", source
@@ -144,40 +146,42 @@ class RuntimeDependencyTests(unittest.TestCase):
         recipe = image_recipes.reviewed_recipes()["conversation-api"]
         self.assertEqual(set(), api_import_files() - recipe["inputs"])
         for source in (
-            "search/api/retrieval/__init__.py",
-            "search/api/retrieval/engine.py",
-            "search/api/retrieval/schemas.py",
-            "search/api/retrieval/worker.py",
-            "search/api/shared/schemas.py",
+            "src/depositarai/api/retrieval/__init__.py",
+            "src/depositarai/api/retrieval/engine.py",
+            "src/depositarai/api/retrieval/schemas.py",
+            "src/depositarai/api/retrieval/worker.py",
+            "src/depositarai/api/shared/schemas.py",
         ):
             with self.subTest(source=source):
                 self.assertIn(source, recipe["inputs"])
         for source in recipe["inputs"]:
             with self.subTest(source=source):
-                self.assertFalse(source.startswith("search/api/planned/"))
+                self.assertFalse(
+                    source.startswith("src/depositarai/api/planned/")
+                )
                 self.assertNotIn(
                     source,
                     {
-                        "search/api/app.py",
-                        "search/api/engine.py",
-                        "search/api/schemas.py",
-                        "search/api/selector.py",
+                        "src/depositarai/api/app.py",
+                        "src/depositarai/api/engine.py",
+                        "src/depositarai/api/schemas.py",
+                        "src/depositarai/api/selector.py",
                     },
                 )
 
     def test_web_contract_shares_metadata_without_retrieval_implementation(
         self,
     ):
-        metadata = "search/api/retrieval/metadata.py"
-        results = "search/api/retrieval/results.py"
+        metadata = "src/depositarai/api/retrieval/metadata.py"
+        results = "src/depositarai/api/retrieval/results.py"
         recipes = image_recipes.reviewed_recipes()
         for service in ("conversation-api", "web"):
             with self.subTest(service=service):
                 for shared in (
                     metadata,
-                    "search/api/conversation/wire_types.py",
-                    "search/api/shared/catalog_limits.py",
-                    "search/api/shared/dates.py",
+                    "src/depositarai/api/conversation/wire_types.py",
+                    "src/depositarai/api/shared/catalog_limits.py",
+                    "src/depositarai/api/shared/dates.py",
                 ):
                     self.assertIn(shared, recipes[service]["inputs"])
         self.assertIn(results, recipes["conversation-api"]["inputs"])
@@ -203,7 +207,7 @@ class RuntimeDependencyTests(unittest.TestCase):
         self.assertIn("python -m pip uninstall -y pip", production)
         for path in copy_sources(runtime):
             with self.subTest(path=path):
-                self.assertNotEqual("search/api", path.rstrip("/"))
+                self.assertNotEqual("src/depositarai/api", path.rstrip("/"))
                 self.assertFalse(path.startswith("tests/"))
         recipe = image_recipes.reviewed_recipes()["conversation-api"]
         self.assertFalse(

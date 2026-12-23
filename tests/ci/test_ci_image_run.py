@@ -6,8 +6,8 @@ from unittest.mock import Mock
 
 import pytest
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci import ci_image, ci_image_dev, ci_image_run, ci_job
-from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 IMAGE = "sha256:" + "a" * 64
@@ -24,12 +24,15 @@ def mounts(argv):
     [
         ({}, ["tests"]),
         (
-            {"TESTS": "tests/http tests/ci/test_ci_scope.py::test[$x]"},
-            ["tests/http", "tests/ci/test_ci_scope.py::test[$x]"],
+            {"TESTS": "tests/http_server tests/ci/test_ci_scope.py::test[$x]"},
+            ["tests/http_server", "tests/ci/test_ci_scope.py::test[$x]"],
         ),
         (
-            {"TESTS": "'tests/ci/test_ci_scope.py::test[a b]' tests/http"},
-            ["tests/ci/test_ci_scope.py::test[a b]", "tests/http"],
+            {
+                "TESTS": "'tests/ci/test_ci_scope.py::test[a b]' "
+                "tests/http_server"
+            },
+            ["tests/ci/test_ci_scope.py::test[a b]", "tests/http_server"],
         ),
     ],
 )
@@ -44,23 +47,30 @@ def test_make_test_runs_the_named_tests(monkeypatch, variable, tests):
 
 
 def test_make_test_names_a_missing_file(monkeypatch, capsys):
-    monkeypatch.setenv("TESTS", "tests/http tests/http/test_nothing.py")
+    monkeypatch.setenv(
+        "TESTS", "tests/http_server tests/http_server/test_nothing.py"
+    )
     monkeypatch.setattr(ci_image_run.sys, "argv", ["ci_image_run", "test"])
     stop_on_signals = Mock()
     monkeypatch.setattr(ci_image_dev, "stop_on_signals", stop_on_signals)
     assert ci_image_run.main() == 1
     # Without this, Ctrl-C ends only the Docker client.
     stop_on_signals.assert_called_once_with()
-    message = "make test: tests/http/test_nothing.py does not exist\n"
+    message = "make test: tests/http_server/test_nothing.py does not exist\n"
     assert capsys.readouterr().err == message
 
 
 def test_the_launcher_refuses_an_argument_that_it_would_ignore():
     # Without this, naming a test here would run all of them.
-    launcher = ["bash", ROOT / "scripts/ci/ci-image.sh", "test", "tests/http"]
+    launcher = [
+        "bash",
+        ROOT / "scripts/ci/ci-image.sh",
+        "test",
+        "tests/http_server",
+    ]
     result = subprocess.run(launcher, capture_output=True, text=True)
     assert result.returncode == 2
-    assert "unrecognized arguments: tests/http" in result.stderr
+    assert "unrecognized arguments: tests/http_server" in result.stderr
 
 
 def test_a_command_sees_the_working_tree_without_a_network(

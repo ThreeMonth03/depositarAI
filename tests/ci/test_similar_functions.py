@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci import ci_job, similar_functions
-from search.operations.shared.paths import repository_root
 from tests.support.git_repository import GitRepository
 
 ROOT = repository_root()
@@ -43,7 +43,7 @@ def repo(tmp_path, monkeypatch):
     repo = GitRepository(tmp_path)
     monkeypatch.chdir(tmp_path)
     # Rare words count more, so the check needs other functions around it.
-    repo.write("search/other.py", Path(argparse.__file__).read_text())
+    repo.write("src/depositarai/other.py", Path(argparse.__file__).read_text())
     return repo
 
 
@@ -61,7 +61,7 @@ def report(repo, monkeypatch, capsys):
 
 @pytest.mark.parametrize("version", [OTHER_WORDS, OTHER_NAMES])
 def test_a_new_version_of_a_rule_is_listed(repo, report, version):
-    repo.write("search/links.py", CHECK)
+    repo.write("src/depositarai/links.py", CHECK)
     base = repo.commit()
     repo.write("scripts/new.py", "\n" + version)
     count, (new, old) = report(base)
@@ -70,21 +70,22 @@ def test_a_new_version_of_a_rule_is_listed(repo, report, version):
         r"scripts/new\.py:2 (require_dataset_link|belongs_to_catalog)", new
     )
     assert re.fullmatch(
-        r"  0\.[5-9]\d  search/links\.py:1 is_dataset_link", old
+        r"  0\.[5-9]\d  src/depositarai/links\.py:1 is_dataset_link", old
     )
 
 
 def test_only_new_code_is_compared(repo, report):
-    repo.write("search/links.py", CHECK)
-    repo.write("search/pages.py", OTHER_WORDS)
+    repo.write("src/depositarai/links.py", CHECK)
+    repo.write("src/depositarai/pages.py", OTHER_WORDS)
     base = repo.commit()
-    repo.write("search/moved.py", CHECK)
-    repo.write("search/links.py", "")
+    repo.write("src/depositarai/moved.py", CHECK)
+    repo.write("src/depositarai/links.py", "")
     # The moved function is the same. Its comment and place don't count.
-    repo.write("search/pages.py", "# A comment\n\n" + OTHER_WORDS)
+    repo.write("src/depositarai/pages.py", "# A comment\n\n" + OTHER_WORDS)
     assert report(base) == (0, [])
     repo.write(
-        "search/pages.py", OTHER_WORDS.replace("ValueError", "LinkError")
+        "src/depositarai/pages.py",
+        OTHER_WORDS.replace("ValueError", "LinkError"),
     )
     count, lines = report(base)
     assert count == 1
@@ -93,36 +94,38 @@ def test_only_new_code_is_compared(repo, report):
 
 def test_a_pair_is_listed_once_and_not_inside_one_file(repo, report):
     base = repo.commit()
-    repo.write("search/links.py", CHECK)
-    repo.write("search/pages.py", OTHER_WORDS)
+    repo.write("src/depositarai/links.py", CHECK)
+    repo.write("src/depositarai/pages.py", OTHER_WORDS)
     count, lines = report(base)
     assert (count, len(lines)) == (2, 2)
-    repo.write("search/links.py", CHECK + OTHER_WORDS)
-    repo.write("search/pages.py", "")
+    repo.write("src/depositarai/links.py", CHECK + OTHER_WORDS)
+    repo.write("src/depositarai/pages.py", "")
     assert report(base) == (2, [])
 
 
 def test_a_copy_is_new_also_if_the_original_stays(repo, report):
-    repo.write("search/links.py", CHECK)
+    repo.write("src/depositarai/links.py", CHECK)
     base = repo.commit()
-    repo.write("search/copy.py", CHECK)
-    repo.write("search/links.py", "# A comment\n" + CHECK)
+    repo.write("src/depositarai/copy.py", CHECK)
+    repo.write("src/depositarai/links.py", "# A comment\n" + CHECK)
     count, (new, old) = report(base)
     assert count == 1
-    assert re.fullmatch(r"search/copy\.py:1 is_dataset_link", new)
-    assert re.fullmatch(r"  1\.00  search/links\.py:2 is_dataset_link", old)
+    assert re.fullmatch(r"src/depositarai/copy\.py:1 is_dataset_link", new)
+    assert re.fullmatch(
+        r"  1\.00  src/depositarai/links\.py:2 is_dataset_link", old
+    )
 
 
 def test_a_file_that_python_cannot_read_is_skipped(repo, report):
-    repo.write("search/links.py", CHECK)
-    repo.write("search/broken.py", "def broken(:\n")
+    repo.write("src/depositarai/links.py", CHECK)
+    repo.write("src/depositarai/broken.py", "def broken(:\n")
     base = repo.commit()
     # Without a changed function, there is no need to read the other files.
-    repo.write("search/links.py", "# A comment\n" + CHECK)
+    repo.write("src/depositarai/links.py", "# A comment\n" + CHECK)
     assert report(base) == (0, [])
-    repo.write("search/also_broken.py", "\0")
-    (repo.root / "search/link.py").symlink_to("links.py")
-    repo.write("search/pages.py", OTHER_WORDS)
+    repo.write("src/depositarai/also_broken.py", "\0")
+    (repo.root / "src/depositarai/link.py").symlink_to("links.py")
+    repo.write("src/depositarai/pages.py", OTHER_WORDS)
     count, lines = report(base)
     assert count == 1
     assert len(lines) == 3
@@ -130,9 +133,9 @@ def test_a_file_that_python_cannot_read_is_skipped(repo, report):
 
 
 def test_other_signs_in_a_name_are_not_printed(repo, report):
-    repo.write("search/a\n::error::b.py", CHECK)
+    repo.write("src/depositarai/a\n::error::b.py", CHECK)
     base = repo.commit()
-    repo.write("search/pages\u202e.py", OTHER_WORDS)
+    repo.write("src/depositarai/pages\u202e.py", OTHER_WORDS)
     count, (new, old) = report(base)
     assert count == 1
     assert new == "a function with other signs"

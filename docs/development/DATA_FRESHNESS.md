@@ -25,8 +25,8 @@ digest 比對，改名仍是同一筆資料的修改。資源摘要以 resource 
 [metadata 與候選索引](PRODUCT_LIFECYCLE.md#metadata-與候選索引)。
 
 資源格式證據依來源分開保存。載入封存 bundle 時由已封存的 metadata 與資源摘要推導，
-不下載或探測其他檔案；規則在 [formats.py](../../search/catalog/formats.py) 與
-[predicates.py](../../search/planning/predicates.py)。兩者都屬於 catalog 資料配方，
+不下載或探測其他檔案；規則在 [formats.py](../../src/depositarai/catalog/formats.py) 與
+[predicates.py](../../src/depositarai/planning/predicates.py)。兩者都屬於 catalog 資料配方，
 修改規則須重建 catalog；reranker 映像不含它們，不會因此重啟 GPU 模型服務。
 
 | 來源 | 取自 | 規則 |
@@ -44,9 +44,9 @@ digest 比對，改名仍是同一筆資料的修改。資源摘要以 resource 
 或屬於網頁連結。
 
 宣告的涵蓋期間常與實際檔案不一致，上游不會修正，所以資源檔名中的年份另存為時間證據，
-同樣在載入 bundle 時推導。抽取規則在 [bundle.py](../../search/catalog/bundle.py) 的
+同樣在載入 bundle 時推導。抽取規則在 [bundle.py](../../src/depositarai/catalog/bundle.py) 的
 `file_years`，投影在 predicates.py，兩者都屬於 catalog 資料配方；查詢時的判定在
-[conditions.py](../../search/planning/conditions.py)，修改它不需重建 catalog。只讀資源名稱，不讀
+[conditions.py](../../src/depositarai/planning/conditions.py)，修改它不需重建 catalog。只讀資源名稱，不讀
 描述、網址或內容；只取前後不緊鄰英文字母或數字的四位數，範圍是 1950 到資料集最後修改
 年份的下一年，所以 `v2023a`、`JPEG2000`、`20240320` 與規劃年 `2050` 都不算。範圍內的
 編號無法和年份區分，不推算連續範圍。
@@ -123,7 +123,7 @@ a delay before requests see a published update.
 - 取回候選後、條件檢查與 rerank 之前，再依重新讀取的清單複核一次，所以卡片、
   摘錄、AI 摘要都不會包含撤下的資料集；請求進行中才撤下的資料由這一步移除，該輪
   可能因此少幾筆。瀏覽器匯出只用已顯示的卡片產生，也不會包含它。
-- 清單最多 10,000 筆（`search.eligibility.MAX_DATASETS`），低於 OpenSearch 單一
+- 清單最多 10,000 筆（`depositarai.eligibility.MAX_DATASETS`），低於 OpenSearch 單一
   `terms` 查詢的預設上限 65,536（`index.max_terms_count`），也在 API 內部請求的
   大小限制內，所以兩路都能直接在查詢中排除，不需要事後翻頁補抓。清單越長，每次
   查詢帶的網址越多：10,000 筆、每個網址約 100 字元時，每份過濾條件約 1 MB，

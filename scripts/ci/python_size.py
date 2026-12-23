@@ -17,7 +17,10 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-ROOTS = ("search", "scripts", "tests", "deploy")
+ROOTS = ("src", "scripts", "tests", "deploy")
+# Before the rename, the package was in search/.
+# Delete this in the first pull request after the rename.
+BASE_ROOTS = (*ROOTS, "search")
 Definition = ast.FunctionDef | ast.AsyncFunctionDef
 
 
@@ -59,7 +62,9 @@ def python_paths(repo: Path, base: str | None = None) -> set[str]:
     if base is None:
         paths = git(repo, "ls-files", "-z", "--", *ROOTS)
     else:
-        paths = git(repo, "ls-tree", "-rz", "--name-only", base, "--", *ROOTS)
+        paths = git(
+            repo, "ls-tree", "-rz", "--name-only", base, "--", *BASE_ROOTS
+        )
     return {
         os.fsdecode(path)
         for path in paths.split(b"\0")
@@ -85,7 +90,7 @@ def changed_sources(repo: Path, base: str) -> dict[str, str]:
         "-z",
         base,
         "--",
-        *ROOTS,
+        *BASE_ROOTS,
     )
     fields = iter(os.fsdecode(diff).split("\0")[:-1])
     sources = {}
@@ -218,7 +223,10 @@ def violations(
             else {}
         )
         for label, score in sorted(scores.items()):
-            ceiling = max(gate.limit, old.get(label, 0))
+            # Longer import names add a few lines to a module that moves.
+            # Delete this in the first pull request after the rename.
+            growth = (label == "<module>") * (before != path) * 8
+            ceiling = max(gate.limit, old.get(label, 0) + growth)
             if score > ceiling:
                 yield (
                     f"{path!r} {label}: {old.get(label, 'new')} -> {score} "

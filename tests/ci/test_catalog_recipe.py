@@ -12,6 +12,26 @@ from unittest.mock import Mock
 
 import pytest
 
+from depositarai.catalog.build import storage
+from depositarai.catalog.build.identity import (
+    RECIPE_VERSION,
+    SAMPLE_SHA256,
+    validate_recipe_version,
+)
+from depositarai.catalog.build.policy import BundleError as BuildError
+from depositarai.catalog.bundle import BundleError, CatalogBundle
+from depositarai.catalog.codec import (
+    UnsupportedEmbeddingIdentity,
+    gzip_embedding_field,
+    manifest_line,
+    verify_bundle_identity,
+)
+from depositarai.catalog.policy import (
+    recipe_source_identity,
+    valid_bundle_builder,
+)
+from depositarai.operations.catalog import backend, chunks, reuse
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci import catalog_summary
 from scripts.ci.catalog_recipe_output import build_sample, sample_digest
 from scripts.ci.catalog_summary import (
@@ -20,23 +40,6 @@ from scripts.ci.catalog_summary import (
     OPENSEARCH_SETTINGS,
     check_recipe,
 )
-from search.catalog.build import storage
-from search.catalog.build.identity import (
-    RECIPE_VERSION,
-    SAMPLE_SHA256,
-    validate_recipe_version,
-)
-from search.catalog.build.policy import BundleError as BuildError
-from search.catalog.bundle import BundleError, CatalogBundle
-from search.catalog.codec import (
-    UnsupportedEmbeddingIdentity,
-    gzip_embedding_field,
-    manifest_line,
-    verify_bundle_identity,
-)
-from search.catalog.policy import recipe_source_identity, valid_bundle_builder
-from search.operations.catalog import backend, chunks, reuse
-from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 ROLLBACK_BASE = "f22aff56385a1ba89f0d37b6a3e9bfcb275c97ce"
@@ -75,7 +78,12 @@ def _check(root, base, head):
     return _run(
         root,
         [sys.executable, "-B", "-m", "scripts.ci.catalog_summary", "--check"],
-        env=dict(os.environ, CI_BASE_SHA=base, CI_HEAD_SHA=head),
+        env={
+            **os.environ,
+            "PYTHONPATH": f"{root}/src",
+            "CI_BASE_SHA": base,
+            "CI_HEAD_SHA": head,
+        },
     )
 
 
@@ -86,8 +94,8 @@ def test_sample_matches_recorded_recipe():
 @pytest.fixture
 def recipe_repo(tmp_path):
     shutil.copytree(
-        ROOT / "search",
-        tmp_path / "search",
+        ROOT / "src/depositarai",
+        tmp_path / "src/depositarai",
         ignore=shutil.ignore_patterns("__pycache__", "tests"),
     )
     scripts = tmp_path / "scripts/ci"
@@ -114,7 +122,7 @@ def _replace(path, before, after):
 
 def test_changed_projection_requires_bump(recipe_repo, monkeypatch, capsys):
     root, base = recipe_repo
-    source = "search/planning/predicates.py"
+    source = "src/depositarai/planning/predicates.py"
     _replace(
         root / source,
         'result["language_known"] = bool(effective_languages(result))',
@@ -137,12 +145,12 @@ def test_changed_projection_requires_bump(recipe_repo, monkeypatch, capsys):
 
 def test_query_and_operator_comment_edits_keep_version(recipe_repo):
     root, base = recipe_repo
-    path = root / "search/operations/metadata/sync.py"
+    path = root / "src/depositarai/operations/metadata_sync/sync.py"
     path.write_bytes(path.read_bytes() + b"\n# Editorial update\n")
     dockerfile = root / OPENSEARCH_DOCKERFILE
     dockerfile.write_bytes(b"# Editorial update\n" + dockerfile.read_bytes())
     _replace(
-        root / "search/planning/conditions.py",
+        root / "src/depositarai/planning/conditions.py",
         'return "absent" if meta["formats_complete"] else "unknown"',
         'return "unknown"',
     )
@@ -230,7 +238,7 @@ def test_tightening_sample_bound_requires_bump(
     recipe_repo, path, before, after
 ):
     root, base = recipe_repo
-    _replace(root / "search/catalog" / path, before, after)
+    _replace(root / "src/depositarai/catalog" / path, before, after)
     result = _check(root, base, _commit(root, "Tighten bound"))
     assert result.returncode != 0
     assert "sample output changed" in result.stderr

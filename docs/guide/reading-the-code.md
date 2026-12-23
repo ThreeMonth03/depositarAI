@@ -10,10 +10,6 @@ website's own server. The *Conversation API* is the private search service
 behind it. Read the [architecture](architecture.md) first for the big picture,
 then read this page with the code open beside you.
 
-> **Paths will change.** The top-level Python package will move from `search/`
-> to `src/depositarai/` ([#838](https://github.com/ThreeMonth03/depositarAI/issues/838)).
-> The paths on this page will be updated in the same change.
-
 ## Before you start
 
 Set up a Python environment with the
@@ -36,7 +32,7 @@ or function, search the file for it; that works even after lines move.
 This project uses only a thin slice of Django. There is no `manage.py`, no
 `DJANGO_SETTINGS_MODULE`, no database, no ORM models, no migrations and no
 admin site. Instead,
-[`search/http/settings.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/http/settings.py)
+[`src/depositarai/http_server/settings.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/http_server/settings.py)
 calls `settings.configure()` once, from code. Its `INSTALLED_APPS` list is
 empty, and it sets no `DATABASES`.
 
@@ -44,32 +40,32 @@ empty, and it sets no `DATABASES`.
 
 | In FastAPI | Here | Where to look |
 | --- | --- | --- |
-| `app = FastAPI()` | `application([...])` builds a Django ASGI app with its own route table. | `application` in [`search/http/application.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/http/application.py) |
+| `app = FastAPI()` | `application([...])` builds a Django ASGI app with its own route table. | `application` in [`src/depositarai/http_server/application.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/http_server/application.py) |
 | The `app.get("/healthz")` route decorator | `path("healthz", Health.as_view())` in the list passed to `application`. | `create_app` in each service's `app.py` |
 | A path operation function | A method named after the HTTP verb on a view class, such as `async def get(self, request)`. | Any view class |
 | `methods=["GET"]` | `http_method_names = ["get"]` on the class. Other methods get `405`. | Any view class |
 | A Pydantic body parameter | An explicit `Model.model_validate(request.data)` at the top of the method. | `SessionView.post` |
 | `return {...}` | `return Response({...})` | Any view class |
-| `response_model=` | The BFF's `WebsiteView.finalize_response` passes every reply through a public Pydantic model. | [`search/web/public_reply.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/web/public_reply.py) |
+| `response_model=` | The BFF's `WebsiteView.finalize_response` passes every reply through a public Pydantic model. | [`src/depositarai/website_backend/public_reply.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_reply.py) |
 | `HTTPException` and exception handlers | `handle_exception` on a shared base view. | `PrivateView`, `WebsiteView` |
 | `Depends(...)` | Arguments to `as_view(...)`, or variables captured by a view defined inside a function. | [Dependencies](#dependencies-without-depends) |
 | `request.state` | `request.scope["state"]`, filled by ASGI middleware before Django runs. | `BoundaryMiddleware`, `WebBoundary` |
 | `app.add_middleware(...)` | An ASGI class that wraps the app returned by `create_app`. | `BoundaryMiddleware`, `WebBoundary` |
 | `lifespan=` | The `lifespan=` argument to `application(...)`. | `create_app` |
 | `TestClient(app)` | `ASGITestClient(app)` | [`tests/support/asgi_client.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/asgi_client.py) |
-| `uvicorn main:app` | `uvicorn search.web.app:create_app --factory`. With `--factory`, uvicorn calls `create_app()` to get the app. | [BFF Dockerfile](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/docker/web/Dockerfile), [API Dockerfile](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/docker/api/Dockerfile) |
+| `uvicorn main:app` | `uvicorn depositarai.website_backend.app:create_app --factory`. With `--factory`, uvicorn calls `create_app()` to get the app. | [BFF Dockerfile](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/docker/web/Dockerfile), [API Dockerfile](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/docker/api/Dockerfile) |
 | Automatic `/docs` and `/openapi.json` | None. Both return `404`. The [Conversation API reference](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/API.md) is written by hand. | `test_retired_contracts_and_raw_model_endpoints_are_absent` |
 
 Validation and serialization use Pydantic throughout. The code has no DRF
-serializers and no Django ORM models. More than 30 modules in `search/`, not
+serializers and no Django ORM models. More than 30 modules in `src/depositarai/`, not
 counting tests, import Pydantic.
 
 ### The two services
 
 | Service | App factory | Routes |
 | --- | --- | --- |
-| BFF | `create_app` in [`search/web/app.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/web/app.py) | `healthz`, `api/access`, `trace-policy.json`, `api/session`, `api/turn`, `api/overview`, `api/interactions` |
-| Conversation API | `create_app` in [`search/api/conversation/app.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/app.py) | `healthz`, `metrics`, `v1/version`, `v1/eligibility`, `readyz`, `v1/turn`, `v1/overview` |
+| BFF | `create_app` in [`src/depositarai/website_backend/app.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/app.py) | `healthz`, `api/access`, `trace-policy.json`, `api/session`, `api/turn`, `api/overview`, `api/interactions` |
+| Conversation API | `create_app` in [`src/depositarai/api/conversation/app.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/app.py) | `healthz`, `metrics`, `v1/version`, `v1/eligibility`, `readyz`, `v1/turn`, `v1/overview` |
 
 Each route table is a plain list near the end of its file. Start there.
 
@@ -78,7 +74,7 @@ Each route table is a plain list near the end of its file. Start there.
 The Conversation API's route table looks like this:
 
 ```python
-# search/api/conversation/app.py, in create_app()
+# src/depositarai/api/conversation/app.py, in create_app()
 app = application(
     [
         path("healthz", Health.as_view()),
@@ -111,9 +107,9 @@ Read its base classes from the bottom up:
 | Django `View` | Django | `as_view()` and method dispatch |
 | DRF `APIView` | DRF | `request.data`, `Response` rendering, `handle_exception` |
 | ADRF `AsyncAPIView` | ADRF | `async def` view methods |
-| `APIView` | [`search/http/views.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/http/views.py) | JSON only. No DRF authentication, permission or throttle classes. |
-| `PrivateView` | `search/api/conversation/app.py` | Turns DRF errors, such as `405`, into the private error format |
-| `Health` | `search/api/conversation/app.py` | The `GET` handler |
+| `APIView` | [`src/depositarai/http_server/views.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/http_server/views.py) | JSON only. No DRF authentication, permission or throttle classes. |
+| `PrivateView` | `src/depositarai/api/conversation/app.py` | Turns DRF errors, such as `405`, into the private error format |
+| `Health` | `src/depositarai/api/conversation/app.py` | The `GET` handler |
 
 The shared `APIView` turns DRF's own security features off:
 
@@ -133,11 +129,11 @@ body limits before Django sees the request.
 ### What happens to one `GET /healthz`
 
 1. uvicorn calls the object that `create_app` returned: a `BoundaryMiddleware`
-   from [`search/api/shared/middleware.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/shared/middleware.py).
+   from [`src/depositarai/api/shared/middleware.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/middleware.py).
 2. `BoundaryMiddleware` gives the request an ID in `scope["state"]["request_id"]`.
    It rejects query strings and malformed bodies. It checks the service API
    key on every path except `/healthz` and `/metrics`.
-3. `Application` in `search/http/application.py` passes the request to
+3. `Application` in `src/depositarai/http_server/application.py` passes the request to
    Django's ASGI handler.
 4. `ApplicationMiddleware`, the only Django middleware, sets `request.urlconf`
    to this application's own route table.
@@ -209,8 +205,8 @@ Per-request data comes from `request.scope["state"]`, like Starlette's
 
 | Key | Set by | Holds |
 | --- | --- | --- |
-| `request_id` | `RequestAudit` in [`search/http/abuse.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/http/abuse.py) | The correlation ID for logs and error replies |
-| `access`, `owner`, `public_entry` | `WebBoundary._admit` in `search/web/app.py` | The checked visitor identity and entry type (BFF only) |
+| `request_id` | `RequestAudit` in [`src/depositarai/http_server/abuse.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/http_server/abuse.py) | The correlation ID for logs and error replies |
+| `access`, `owner`, `public_entry` | `WebBoundary._admit` in `src/depositarai/website_backend/app.py` | The checked visitor identity and entry type (BFF only) |
 | `edge_identity`, `key_file` | `WebBoundary._admit` and `WebBoundary._serve` | The edge identity checker and the service key file, used to shape some replies (BFF only) |
 
 ## The full CRUD endpoint: `/api/session`
@@ -225,7 +221,7 @@ browser's search session.
 | `PATCH` | Withdraws trace consent. The only accepted body is `{"capture": false}`. | `read`, then `trace.withdraw` | `withdrawCapture` |
 | `DELETE` | Clears the session for a new search. | `clear` in `_reset_session` | `reset` |
 
-The view is built by `_session_view` in `search/web/app.py`. Here is its
+The view is built by `_session_view` in `src/depositarai/website_backend/app.py`. Here is its
 `POST` method, trimmed:
 
 ```python
@@ -264,9 +260,9 @@ async def post(self, request):
 Read it in five parts:
 
 1. **Validate the body.** `CaptureChoice` lives in
-   [`search/trace/contract.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/trace/contract.py).
+   [`src/depositarai/trace/contract.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/trace/contract.py).
    It extends `StrictModel` from
-   [`search/api/shared/schemas.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/shared/schemas.py),
+   [`src/depositarai/api/shared/schemas.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/schemas.py),
    which forbids unknown fields and type coercion. An invalid body raises
    Pydantic's `ValidationError`. `WebsiteView.handle_exception` turns that into
    `422` with the code `invalid_request`.
@@ -280,7 +276,7 @@ Read it in five parts:
 5. **Reply.** `WebsiteView.finalize_response` looks up
    `public_reply["POST"]`, which is `"session"`. It validates the reply against
    `PublicSession` in
-   [`search/web/public_models.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/web/public_models.py)
+   [`src/depositarai/website_backend/public_models.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_models.py)
    and keeps only its fields. This is the closest match to FastAPI's
    `response_model`.
 
@@ -295,8 +291,8 @@ the `Authorization: Bearer` header with `_token(request)`.
 
 | Store | File | Used when |
 | --- | --- | --- |
-| `Sessions` | [`search/web/sessions.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/web/sessions.py) | No Redis host is configured, as in tests. Sessions live in process memory. |
-| `RedisSessions` | [`search/web/redis_sessions.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/web/redis_sessions.py) | The deployed site. Sessions live in Redis and survive a BFF restart. |
+| `Sessions` | [`src/depositarai/website_backend/sessions.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/sessions.py) | No Redis host is configured, as in tests. Sessions live in process memory. |
+| `RedisSessions` | [`src/depositarai/website_backend/redis_sessions.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/redis_sessions.py) | The deployed site. Sessions live in Redis and survive a BFF restart. |
 
 `RedisSessions` extends `Sessions` and keeps the same async methods: `open`,
 `read`, `reconcile`, `turn`, `overview` and `clear`. Read the in-memory class
@@ -319,13 +315,13 @@ what each step means; this section shows where it happens.
 
 | Step | Function | File |
 | --- | --- | --- |
-| 1. Receive `POST /api/turn` | `TurnView.post`, defined inside `create_app` | `search/web/app.py` |
-| 2. Validate the body as a typed turn or a condition edit | `_user_turn` | `search/web/app.py` |
-| 3. Mark the session busy and check `version` | `_turn`, which enters `sessions.turn(...)` | `search/web/app.py` |
-| 4. Build the private request from the saved state | `_upstream_turn` | `search/web/app.py` |
-| 5. Call the API, then save the result in the session | `admitted_turn`, then `_commit` | [`search/web/turn.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/web/turn.py) |
-| 6. Send `POST /v1/turn` with the service API key | `Upstream.turn`, then `Upstream._post` | [`search/web/upstream.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/web/upstream.py) |
-| 7. Shape the browser reply | `WebsiteView.finalize_response`, then `browser_turn` | `search/web/app.py`, `search/web/public_reply.py` |
+| 1. Receive `POST /api/turn` | `TurnView.post`, defined inside `create_app` | `src/depositarai/website_backend/app.py` |
+| 2. Validate the body as a typed turn or a condition edit | `_user_turn` | `src/depositarai/website_backend/app.py` |
+| 3. Mark the session busy and check `version` | `_turn`, which enters `sessions.turn(...)` | `src/depositarai/website_backend/app.py` |
+| 4. Build the private request from the saved state | `_upstream_turn` | `src/depositarai/website_backend/app.py` |
+| 5. Call the API, then save the result in the session | `admitted_turn`, then `_commit` | [`src/depositarai/website_backend/turn.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/turn.py) |
+| 6. Send `POST /v1/turn` with the service API key | `Upstream.turn`, then `Upstream._post` | [`src/depositarai/website_backend/upstream.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/upstream.py) |
+| 7. Shape the browser reply | `WebsiteView.finalize_response`, then `browser_turn` | `src/depositarai/website_backend/app.py`, `src/depositarai/website_backend/public_reply.py` |
 
 Step 4 builds a `TurnRequest`, a Pydantic model that the Conversation API
 defines. The BFF imports it, so both sides validate the same shape.
@@ -334,16 +330,16 @@ defines. The BFF imports it, so both sides validate the same shape.
 
 | Step | Function | File |
 | --- | --- | --- |
-| 8. Check the service API key | `BoundaryMiddleware` | `search/api/shared/middleware.py` |
-| 9. Validate and run the request | `Turn`, through `SlotSearch.post`, then `Turn.run` | `search/api/conversation/app.py` |
-| 10. Wait for a place in the fair queue, or fall back to a plain search | `ConversationEngine.turn`, then `_admit_turn` and `_run` | [`search/api/conversation/engine.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/engine.py) |
-| 11. Find and number the conditions in the message | `_planned`, then `read_mentions` | [`search/api/conversation/turn/mentions.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/turn/mentions.py) |
-| 12. Check the scope, then ask the answer model for a role per number | `_judge` with `classify` and `asks_for`, then `_propose` with `planner_request` and `read_reply` | [`search/api/conversation/scope.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/scope.py), [`search/api/conversation/turn/ask.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/turn/ask.py) |
-| 13. Apply the roles to the saved conditions | `_commit`, then `apply_roles` | [`search/api/conversation/turn/apply.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/turn/apply.py) |
-| 14. Run the search | `execute_search` | [`search/api/conversation/execute/search.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/execute/search.py) |
-| 15. Retrieve, filter, rerank and build cards | `RetrievalEngine.search` | [`search/api/retrieval/engine.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/retrieval/engine.py) |
-| 16. Run keyword and vector search, then merge them with reciprocal rank fusion (RRF) | `retrieve` and `_reciprocal_rank_fusion` | [`search/api/retrieval/pipeline.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/retrieval/pipeline.py) |
-| 17. Return the reply | `SlotSearch.respond` | `search/api/conversation/app.py` |
+| 8. Check the service API key | `BoundaryMiddleware` | `src/depositarai/api/shared/middleware.py` |
+| 9. Validate and run the request | `Turn`, through `SlotSearch.post`, then `Turn.run` | `src/depositarai/api/conversation/app.py` |
+| 10. Wait for a place in the fair queue, or fall back to a plain search | `ConversationEngine.turn`, then `_admit_turn` and `_run` | [`src/depositarai/api/conversation/engine.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/engine.py) |
+| 11. Find and number the conditions in the message | `_planned`, then `read_mentions` | [`src/depositarai/api/conversation/turn/mentions.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/mentions.py) |
+| 12. Check the scope, then ask the answer model for a role per number | `_judge` with `classify` and `asks_for`, then `_propose` with `planner_request` and `read_reply` | [`src/depositarai/api/conversation/scope.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/scope.py), [`src/depositarai/api/conversation/turn/ask.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py) |
+| 13. Apply the roles to the saved conditions | `_commit`, then `apply_roles` | [`src/depositarai/api/conversation/turn/apply.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py) |
+| 14. Run the search | `execute_search` | [`src/depositarai/api/conversation/execute/search.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/search.py) |
+| 15. Retrieve, filter, rerank and build cards | `RetrievalEngine.search` | [`src/depositarai/api/retrieval/engine.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/engine.py) |
+| 16. Run keyword and vector search, then merge them with reciprocal rank fusion (RRF) | `retrieve` and `_reciprocal_rank_fusion` | [`src/depositarai/api/retrieval/pipeline.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/pipeline.py) |
+| 17. Return the reply | `SlotSearch.respond` | `src/depositarai/api/conversation/app.py` |
 
 Two patterns make this path easier to follow.
 
@@ -353,16 +349,16 @@ Search for these strings to find each stage.
 
 **Backend calls.** Every model or index call goes through
 `backend.call(operation, payload, timeout)`. `LocalBackend.call` in
-[`search/api/shared/backend.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/shared/backend.py)
+[`src/depositarai/api/shared/backend.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/backend.py)
 runs the work in a thread pool under a deadline. The operation name tells you
 where the work happens:
 
 | Operation | Handled by | Calls |
 | --- | --- | --- |
-| `scope` | `run` in [`search/api/worker.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/worker.py) | The scope model |
-| `conversation_second_opinion`, `conversation_plan`, `conversation_translate`, `conversation_overview` | `ConversationBackend.dispatch` in [`search/api/conversation/worker.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/worker.py) | The answer model |
-| `retrieve` | `search` in [`search/api/retrieval/index.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/retrieval/index.py) | OpenSearch and the query embedding model |
-| `rerank` | `run` in `search/api/worker.py` | The reranker service |
+| `scope` | `run` in [`src/depositarai/api/worker.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/worker.py) | The scope model |
+| `conversation_second_opinion`, `conversation_plan`, `conversation_translate`, `conversation_overview` | `ConversationBackend.dispatch` in [`src/depositarai/api/conversation/worker.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/worker.py) | The answer model |
+| `retrieve` | `search` in [`src/depositarai/api/retrieval/index.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/index.py) | OpenSearch and the query embedding model |
+| `rerank` | `run` in `src/depositarai/api/worker.py` | The reranker service |
 
 Start at `ConversationEngine.turn` and follow only the methods it calls. Open
 a helper function when a step needs it. The
@@ -370,9 +366,9 @@ a helper function when a step needs it. The
 (in Chinese) explains steps 11 to 13 with an example.
 
 The overview takes a shorter path: `OverviewView` in the BFF, then
-`admitted_overview` in `search/web/turn.py`, then the `Overview` view and
+`admitted_overview` in `src/depositarai/website_backend/turn.py`, then the `Overview` view and
 `OverviewEngine.overview` in the API. The model call and the sentences live
-in [`search/api/conversation/overview/`](https://github.com/ThreeMonth03/depositarAI/tree/main/search/api/conversation/overview).
+in [`src/depositarai/api/conversation/overview/`](https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/api/conversation/overview).
 
 ## Trace a request with a test
 
@@ -407,7 +403,7 @@ has exactly the public fields `token`, `version`, `expires_in`, `max_turns` and
 `trace`.
 
 To stop inside the view, add a `breakpoint()` call to `SessionView.post` in
-`search/web/app.py`, right after the `CaptureChoice.model_validate` line. Run the
+`src/depositarai/website_backend/app.py`, right after the `CaptureChoice.model_validate` line. Run the
 same command. `setUp` opens a session, so pytest pauses there, turns off
 output capture and opens the Python debugger:
 
@@ -435,7 +431,7 @@ lists test modules for each part of a turn.
 3. **`/api/session`**: validation, request state, public replies and the
    session stores.
 4. **A search turn**: both halves, using the tables above.
-5. **`search/planning/` and `search/catalog/`**: conditions, dates, the model
+5. **`src/depositarai/planning/` and `src/depositarai/catalog/`**: conditions, dates, the model
    client and the catalog bundle reader. These change less often than the
    request path.
 6. **k3s and Helm last**: [`deploy/k3s/chart/`](https://github.com/ThreeMonth03/depositarAI/tree/main/deploy/k3s/chart)
@@ -443,7 +439,7 @@ lists test modules for each part of a turn.
 
 ### Where not to start
 
-`search/operations/` holds deployment, catalog and refresh tooling, and
+`src/depositarai/operations/` holds deployment, catalog and refresh tooling, and
 `scripts/ci/` holds the CI scripts. Both change often. Leave them until you
 need to change a deployment or a check.
 

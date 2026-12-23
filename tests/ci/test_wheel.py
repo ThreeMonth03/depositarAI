@@ -10,11 +10,11 @@ import sys
 import zipfile
 from pathlib import Path
 
-import search
-from search.operations.shared.paths import repository_root
+import depositarai
+from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
-PACKAGE = Path(search.__file__).parent
+PACKAGE = Path(depositarai.__file__).parent
 
 
 def test_wheel_contains_exactly_the_tracked_package_files(tmp_path):

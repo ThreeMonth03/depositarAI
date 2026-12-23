@@ -15,7 +15,7 @@ from threading import Event, Timer
 from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock, Mock, patch
 
-from search.operations.models import preparation as models
+from depositarai.operations.models import preparation as models
 
 
 class BlobResponse(io.BytesIO):

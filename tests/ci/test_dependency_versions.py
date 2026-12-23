@@ -12,13 +12,13 @@ from unittest.mock import Mock, patch
 
 import yaml
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci import (
     dependency_versions,
     exception_lifecycle,
     exception_registry,
     tool_policy,
 )
-from search.operations.shared.paths import repository_root
 
 TODAY = date(2026, 12, 18)
 

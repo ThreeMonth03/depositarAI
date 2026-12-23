@@ -11,8 +11,8 @@ import unittest
 from pathlib import Path
 from shutil import which
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci.dockerfile_style import dockerfiles
-from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 RUFF = "ruff check --config ruff.toml --show-files"

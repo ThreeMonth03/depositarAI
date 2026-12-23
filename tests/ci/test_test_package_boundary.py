@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
-SCOPE = ("scripts", ".github", "deploy", "Makefile", "search")
+SCOPE = ("scripts", ".github", "deploy", "Makefile", "src")
 # Dotted references include unittest targets, shell snippets, and executable
 # configuration. Match the top-level package even within a quoted command.
 TEST_MODULE = re.compile(

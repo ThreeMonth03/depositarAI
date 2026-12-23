@@ -24,38 +24,44 @@ from urllib.parse import quote
 
 import httpx
 
-from search import eligibility
-from search.api.conversation.app import create_app as create_api
-from search.api.conversation.condition_edits import ConditionEditRequest
-from search.api.conversation.engine import ConversationEngine
-from search.api.conversation.public_replies import MESSAGES, OverviewResponse
-from search.api.conversation.turn.ask import planner_request, read_reply
-from search.api.conversation.turn.mentions import read_mentions
-from search.api.conversation.turn_replies import (
-    TRACE_ONLY,
-    TurnResponse,
+from depositarai import eligibility
+from depositarai.api.conversation.app import create_app as create_api
+from depositarai.api.conversation.condition_edits import ConditionEditRequest
+from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.public_replies import (
+    MESSAGES,
+    OverviewResponse,
 )
-from search.api.conversation.wire_types import SearchState, TurnRequest
-from search.api.retrieval import index as retrieval_index
-from search.api.retrieval.engine import RetrievalEngine
-from search.api.retrieval.metadata import (
+from depositarai.api.conversation.turn.ask import planner_request, read_reply
+from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn_replies import TRACE_ONLY, TurnResponse
+from depositarai.api.conversation.wire_types import SearchState, TurnRequest
+from depositarai.api.retrieval import index as retrieval_index
+from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.metadata import (
     MAX_TURN_LANGUAGE_BYTES,
     MAX_TURN_PRESENTATION_BYTES,
     card_presentation_bytes,
 )
-from search.api.shared.admission import Busy, FairQueue, ScoreSession
-from search.api.shared.backend import MAX_WORKER_BYTES, LocalBackend
-from search.api.shared.config import Settings
-from search.operations.shared.paths import repository_root
-from search.reranker.contract import rank_scores
-from search.web import site_notice
-from search.web.app import WebBoundary, create_app
-from search.web.identity import EdgeIdentity
-from search.web.origin import NATIVE_PUBLIC_PREFIX, OPERATOR_PREFIX
-from search.web.public_models import PublicConditionTools
-from search.web.public_reply import data_version, filter_headers
-from search.web.sessions import SessionError, Sessions
-from search.web.upstream import (
+from depositarai.api.shared.admission import Busy, FairQueue, ScoreSession
+from depositarai.api.shared.backend import MAX_WORKER_BYTES, LocalBackend
+from depositarai.api.shared.config import Settings
+from depositarai.operations.shared.paths import repository_root
+from depositarai.reranker.contract import rank_scores
+from depositarai.website_backend import site_notice
+from depositarai.website_backend.app import WebBoundary, create_app
+from depositarai.website_backend.identity import EdgeIdentity
+from depositarai.website_backend.origin import (
+    NATIVE_PUBLIC_PREFIX,
+    OPERATOR_PREFIX,
+)
+from depositarai.website_backend.public_models import PublicConditionTools
+from depositarai.website_backend.public_reply import (
+    data_version,
+    filter_headers,
+)
+from depositarai.website_backend.sessions import SessionError, Sessions
+from depositarai.website_backend.upstream import (
     MAX_TURN_RESPONSE_BYTES,
     Upstream,
     UpstreamError,
@@ -331,7 +337,7 @@ class PublicReplyTests(unittest.TestCase):
         self.upstream.error = None
         self.assert_public_turn(self.post_turn())
         session = self.store.get(self.token)
-        from search.api.conversation.public_replies import OverviewRequest
+        from depositarai.api.conversation.public_replies import OverviewRequest
 
         session.overview = OverviewRequest(
             query="河川水質",
@@ -513,11 +519,11 @@ class WebHTTPTests(unittest.TestCase):
         with (
             patch.object(self.upstream, "turn", side_effect=run),
             patch(
-                "search.api.conversation.catalog_answers.sealed_bundle",
+                "depositarai.api.conversation.catalog_answers.sealed_bundle",
                 return_value=bundle,
             ),
             patch(
-                "search.api.conversation.catalog_answers.catalog_display_metadata",
+                "depositarai.api.conversation.catalog_answers.catalog_display_metadata",
                 return_value={
                     key: {"resources": value} for key, value in corpus.items()
                 },
@@ -631,11 +637,11 @@ class WebHTTPTests(unittest.TestCase):
         with (
             patch.object(self.upstream, "turn", side_effect=run),
             patch(
-                "search.api.conversation.catalog_answers.sealed_bundle",
+                "depositarai.api.conversation.catalog_answers.sealed_bundle",
                 return_value=titles,
             ),
             patch(
-                "search.api.conversation.catalog_answers.catalog_display_metadata",
+                "depositarai.api.conversation.catalog_answers.catalog_display_metadata",
                 return_value={
                     row["dataset_id"]: {"resources": [file]} for row in rows
                 },
@@ -892,7 +898,7 @@ class WebHTTPTests(unittest.TestCase):
         factory = httpx.AsyncClient
         self.headers["X-Search-Turn"] = "0:" + "a" * 32
         with patch(
-            "search.web.upstream.httpx.AsyncClient",
+            "depositarai.website_backend.upstream.httpx.AsyncClient",
             side_effect=lambda **kwargs: factory(
                 transport=transport, **kwargs
             ),
@@ -1043,7 +1049,7 @@ class WebHTTPTests(unittest.TestCase):
         backend.scope = {"decision": "out_of_scope"}
         backend.plan = {"kind": "new_search", "topic": None}
         with patch(
-            "search.api.conversation.periods.sealed_bundle",
+            "depositarai.api.conversation.periods.sealed_bundle",
             return_value=browse_bundle(),
         ):
             reply = self.reference_turn("去年", 0)
@@ -1065,7 +1071,7 @@ class WebHTTPTests(unittest.TestCase):
         backend = self.use_conversation_engine()
         self.enterContext(
             patch(
-                "search.api.conversation.periods.sealed_bundle",
+                "depositarai.api.conversation.periods.sealed_bundle",
                 return_value=browse_bundle(),
             )
         )
@@ -1345,7 +1351,8 @@ class WebHTTPTests(unittest.TestCase):
 
     def use_conversation_engine(self, **settings):
         clock = patch(
-            "search.web.app.utc_now", return_value="2026-09-18T00:00:00Z"
+            "depositarai.website_backend.app.utc_now",
+            return_value="2026-09-18T00:00:00Z",
         )
         clock.start()
         self.addCleanup(clock.stop)
@@ -2736,7 +2743,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
             return await original_turn(payload, client, network, session)
 
         self.upstream.turn = blocked_turn
-        with patch("search.web.app.UPSTREAM_TURNS", 1):
+        with patch("depositarai.website_backend.app.UPSTREAM_TURNS", 1):
             client = self.website(
                 create_app(SETTINGS, self.upstream, self.store)
             )
@@ -2755,9 +2762,12 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
     async def upstream_turn(self, handler, client, network=None, session=None):
         factory = httpx.AsyncClient
         with (
-            patch("search.web.upstream.read_secret", return_value="1" * 64),
             patch(
-                "search.web.upstream.httpx.AsyncClient",
+                "depositarai.website_backend.upstream.read_secret",
+                return_value="1" * 64,
+            ),
+            patch(
+                "depositarai.website_backend.upstream.httpx.AsyncClient",
                 side_effect=lambda **kwargs: factory(
                     transport=httpx.MockTransport(handler), **kwargs
                 ),
@@ -2877,7 +2887,7 @@ class WebBodyDeadlineTests(unittest.IsolatedAsyncioTestCase):
                         "Content-Type": "application/json",
                     }
                     with patch(
-                        "search.http.body.asyncio.wait_for",
+                        "depositarai.http_server.body.asyncio.wait_for",
                         side_effect=shortened_wait,
                     ):
                         response = await client.request(
@@ -3252,9 +3262,12 @@ class TransportTests(unittest.TestCase):
     def invoke(self, handler):
         factory = httpx.AsyncClient
         with (
-            patch("search.web.upstream.read_secret", return_value="1" * 64),
             patch(
-                "search.web.upstream.httpx.AsyncClient",
+                "depositarai.website_backend.upstream.read_secret",
+                return_value="1" * 64,
+            ),
+            patch(
+                "depositarai.website_backend.upstream.httpx.AsyncClient",
                 side_effect=lambda **kwargs: factory(
                     transport=httpx.MockTransport(handler), **kwargs
                 ),
@@ -3576,7 +3589,7 @@ class TransportTests(unittest.TestCase):
                 },
             ),
             patch(
-                "search.api.shared.catalog.read_facet_metadata",
+                "depositarai.api.shared.catalog.read_facet_metadata",
                 return_value=metadata,
             ),
         ):
@@ -3615,7 +3628,7 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(20, len(expected))
 
         with patch(
-            "search.api.shared.catalog.read_facet_metadata",
+            "depositarai.api.shared.catalog.read_facet_metadata",
             return_value=metadata,
         ):
             facet_fixture = ConversationHTTPFixture(
@@ -3782,11 +3795,11 @@ class TransportTests(unittest.TestCase):
                 return_value=SimpleNamespace(by_id=documents),
             ),
             patch(
-                "search.api.retrieval.pipeline.retrieve_with_embedding",
+                "depositarai.api.retrieval.pipeline.retrieve_with_embedding",
                 return_value=(hits, branches, False),
             ),
             patch(
-                "search.api.shared.catalog.read_facet_metadata",
+                "depositarai.api.shared.catalog.read_facet_metadata",
                 return_value=metadata,
             ),
         ):
@@ -3848,7 +3861,7 @@ class TransportTests(unittest.TestCase):
                 lambda _request: httpx.Response(200, content=response.content)
             )
             with patch(
-                "search.web.upstream.httpx.AsyncClient",
+                "depositarai.website_backend.upstream.httpx.AsyncClient",
                 side_effect=lambda **kwargs: factory(
                     transport=transport, **kwargs
                 ),

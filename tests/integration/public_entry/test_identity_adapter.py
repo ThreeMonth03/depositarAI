@@ -6,9 +6,9 @@ import unittest
 
 import pytest
 
-from search.operations.deployment.edge_assets import APISIX_AUDIT_HTTP
-from search.operations.image_recipes import APISIX_IMAGE
-from search.operations.shared.paths import repository_root
+from depositarai.operations.deployment.edge_assets import APISIX_AUDIT_HTTP
+from depositarai.operations.image_recipes import APISIX_IMAGE
+from depositarai.operations.shared.paths import repository_root
 from tests.support.public_entry.networks import CLIENT_NETWORKS
 
 pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")

@@ -41,7 +41,7 @@ mkdir -p "$prefix"
 find "$prefix" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
 mkdir "$prefix/project"
 cp "$source_root"/{pyproject.toml,README.md} "$prefix/project/"
-for package in search scripts; do
+for package in src scripts; do
   ln -s "/opt/ci-runtime/source/$package" "$prefix/project/$package"
 done
 

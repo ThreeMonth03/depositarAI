@@ -17,12 +17,12 @@ from threading import Event, Thread
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from search.operations.deployment import (
+from depositarai.operations.deployment import (
     edge_tls_assets,
     office_edge_config,
 )
-from search.operations.shared.container_logging import logging_config
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.container_logging import logging_config
+from depositarai.operations.shared.paths import repository_root
 from tests.integration.public_entry.entry_fixture import office_vm_service
 from tests.integration.public_entry.office_edge_probe import (
     TLSConnection,

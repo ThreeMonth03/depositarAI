@@ -15,18 +15,13 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from search.catalog import embedding
-from search.catalog.index_name import catalog_index
-from search.operations import cli
-from search.operations.catalog import (
-    chunks,
-    reuse,
-    transport,
-    writer,
-)
-from search.operations.deployment import k3s_refresh as refresh
-from search.operations.shared import private_io, source_identity
-from search.transport.http import HTTPResponse, UrllibTransport
+from depositarai.catalog import embedding
+from depositarai.catalog.index_name import catalog_index
+from depositarai.operations import cli
+from depositarai.operations.catalog import chunks, reuse, transport, writer
+from depositarai.operations.deployment import k3s_refresh as refresh
+from depositarai.operations.shared import private_io, source_identity
+from depositarai.transport.http import HTTPResponse, UrllibTransport
 from tests.catalog.test_direct_writer import SHARDS, VECTOR, Index
 from tests.catalog.test_transport import Response
 from tests.support.language_fixture import language_bundle

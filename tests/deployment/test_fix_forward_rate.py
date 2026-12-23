@@ -9,8 +9,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci import fix_forward_rate as rate
-from search.operations.shared.paths import repository_root
 
 FIXTURE = repository_root() / "tests/fixtures/fix-forward-search.json"
 

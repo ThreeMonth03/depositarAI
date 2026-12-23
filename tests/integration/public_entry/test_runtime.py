@@ -21,15 +21,15 @@ from typing import ClassVar
 
 import pytest
 
-from search.operations.deployment.public_entry.profile import (
+from depositarai.operations.deployment.public_entry.profile import (
     validate_public_entry_config,
 )
-from search.operations.image_recipes import (
+from depositarai.operations.image_recipes import (
     APISIX_IMAGE,
     NGINX_BASE,
     REDIS_BASE,
 )
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 from tests.integration import network_fixture
 from tests.integration.public_entry.entry_fixture import (
     isolate_entry,
@@ -113,7 +113,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
     challenge_lifetime = "24h"
     web_environment: ClassVar[dict[str, str]] = {}
     mode_settings: ClassVar[dict[str, int | dict[str, int]]] = {}
-    web_app = "search.web.app:create_app"
+    web_app = "depositarai.website_backend.app:create_app"
 
     @classmethod
     def configure_storage_fixture(cls, root):
@@ -338,11 +338,11 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
             *(
                 {
                     "type": "bind",
-                    "source": str(ROOT / package),
-                    "target": f"/app/{package}",
+                    "source": str(ROOT / folder),
+                    "target": f"/app/{Path(folder).name}",
                     "read_only": True,
                 }
-                for package in ("search", "tests")
+                for folder in ("src/depositarai", "tests")
             ),
             fixture_mount,
         ]

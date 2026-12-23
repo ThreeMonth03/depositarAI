@@ -58,4 +58,5 @@ def import_debt_keys(value: dict) -> Iterator[tuple[str, str, int]]:
             caller, callee = edge.split(" -> ")
             exact(caller)
             exact(callee)
-            yield caller.replace(".", "/") + ".py", callee, 1
+            root = "" if caller.startswith("scripts.") else "src/"
+            yield root + caller.replace(".", "/") + ".py", callee, 1

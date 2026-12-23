@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import yaml
 
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 CI_WORKFLOW = ROOT / ".github/workflows/ci.yml"
@@ -60,7 +60,7 @@ class GitFixture:
         for relative in (
             self.CANDIDATE,
             "web/App.tsx",
-            "search/shared.py",
+            "src/depositarai/shared.py",
             "docs/guide.md",
         ):
             self.edit(relative)
@@ -141,8 +141,8 @@ class SpecialistChangedScopeTests(unittest.TestCase):
     def test_shared_and_unknown_paths_keep_the_website_gate(self):
         for paths in (
             [],
-            ["search/catalog/query.py"],
-            ["search/api/conversation/turn_replies.py"],
+            ["src/depositarai/catalog/query.py"],
+            ["src/depositarai/api/conversation/turn_replies.py"],
             ["scripts/ci/changed-scope.py"],
             ["tests/new_dependency.py"],
             [".dockerignore"],
@@ -246,9 +246,9 @@ class SpecialistChangedScopeTests(unittest.TestCase):
 
             git("init", "-q")
             (directory / "web").mkdir()
-            (directory / "search/http").mkdir(parents=True)
+            (directory / "src/depositarai/http_server").mkdir(parents=True)
             (directory / "web/App.tsx").write_text("old frontend\n")
-            (directory / "search/http/shared.py").write_text(
+            (directory / "src/depositarai/http_server/shared.py").write_text(
                 "shared dependency\n"
             )
             base = commit()
@@ -264,7 +264,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                 self.scope.changed_jobs(environment, cwd=directory),
             )
             (directory / "docs/guide").mkdir(parents=True)
-            (directory / "search/http/shared.py").rename(
+            (directory / "src/depositarai/http_server/shared.py").rename(
                 directory / "docs/guide/moved.md"
             )
             environment["CI_HEAD_SHA"] = commit()
@@ -322,7 +322,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             ([candidate, "web/src/App.tsx"], verified, website),
             ([candidate], frozenset(), {"private-website"}),
             (
-                [candidate, "search/catalog/query.py"],
+                [candidate, "src/depositarai/catalog/query.py"],
                 verified,
                 {"private-website"},
             ),
@@ -446,7 +446,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             (
                 website,
                 "pull_request",
-                [("edit", candidate, "search/shared.py")],
+                [("edit", candidate, "src/depositarai/shared.py")],
             ),
             (jobs - {"docs"}, "push", [("edit", candidate)]),
             (website, "pull_request", []),

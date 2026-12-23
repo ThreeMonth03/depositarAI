@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 
 INSTALLER = repository_root() / "scripts/ci/install-test-engine.sh"
 

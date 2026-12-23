@@ -11,8 +11,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from search.catalog.build.builder import build_bundle
-from search.operations.documents import (
+from depositarai.catalog.build.builder import build_bundle
+from depositarai.operations.documents import (
     batches,
     controller,
     extractor,

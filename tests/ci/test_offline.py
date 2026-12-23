@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci import offline
-from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 PROBE = Path(__file__).with_name("fixtures") / "socket_probe.py"

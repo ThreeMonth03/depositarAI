@@ -2,9 +2,9 @@
 
 from unittest.mock import patch
 
-from search.api.conversation.wire_types import SearchState
-from search.api.retrieval.engine import RetrievalEngine
-from search.api.shared.backend import BackendTimeout
+from depositarai.api.conversation.wire_types import SearchState
+from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.shared.backend import BackendTimeout
 from tests.support.conversation_http import ConversationHTTPCase
 
 SEARCH = {
@@ -297,7 +297,7 @@ class ConditionMessageTests(ConversationHTTPCase):
 
     def test_a_late_reply_gets_no_second_try(self):
         self.backend.plan = {"error": "planner_incomplete"}
-        with patch("search.api.conversation.context.TURN_DEADLINE_S", 12):
+        with patch("depositarai.api.conversation.context.TURN_DEADLINE_S", 12):
             status, reason, _ = self.outcome("地震觀測站", {})
         self.assertEqual(("degraded", "plan_unavailable"), (status, reason))
         operations = [operation for operation, _, _ in self.backend.calls]

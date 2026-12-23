@@ -6,14 +6,14 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from depositarai.catalog import embedding
+from depositarai.catalog.build.builder import build_bundle
+from depositarai.catalog.build.identity import RECIPE_VERSION
+from depositarai.catalog.bundle import ARTIFACT_NAMES, CatalogBundle
+from depositarai.catalog.index_name import catalog_index
+from depositarai.operations.catalog import access, chunks, schema, writer
+from depositarai.serialization import canonical_json
 from scripts.ci.catalog_recipe_sample import sample
-from search.catalog import embedding
-from search.catalog.build.builder import build_bundle
-from search.catalog.build.identity import RECIPE_VERSION
-from search.catalog.bundle import ARTIFACT_NAMES, CatalogBundle
-from search.catalog.index_name import catalog_index
-from search.operations.catalog import access, chunks, schema, writer
-from search.serialization import canonical_json
 
 _IDENTITY = "0" * 64
 

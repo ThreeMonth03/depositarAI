@@ -3,16 +3,16 @@
 import sys
 from pathlib import Path
 
+from depositarai.operations import image_recipes
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci.source_imports import module_context, source_dependencies
-from search.operations import image_recipes
-from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 # The readiness probe and its docstring-only package initializers.
 API_OPERATIONS = {
-    "search/operations/__init__.py",
-    "search/operations/shared/__init__.py",
-    "search/operations/shared/runtime_probe.py",
+    "src/depositarai/operations/__init__.py",
+    "src/depositarai/operations/shared/__init__.py",
+    "src/depositarai/operations/shared/runtime_probe.py",
 }
 
 
@@ -20,9 +20,9 @@ def api_import_files():
     """Walk local imports and include the initializers of their packages."""
     modules = {
         module_context(path.relative_to(ROOT))[0]: path
-        for path in (ROOT / "search").rglob("*.py")
+        for path in (ROOT / "src/depositarai").rglob("*.py")
     }
-    pending = {"search.api.conversation.app"}
+    pending = {"depositarai.api.conversation.app"}
     reached = set()
     while pending:
         name = pending.pop()
@@ -47,7 +47,7 @@ def check_api_context(root: Path) -> None:
         "tests",
         "eval",
         "evaluation",
-        "web",
+        "website_backend",
         "quality",
         "__pycache__",
     )

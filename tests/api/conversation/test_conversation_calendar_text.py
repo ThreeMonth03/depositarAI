@@ -3,10 +3,13 @@
 import unittest
 from datetime import date
 
-from search.api.conversation.calendar import calendar_text, reading_notices
-from search.api.conversation.calendar_eras import number
-from search.api.conversation.calendar_masking import without_quantities
-from search.api.conversation.civil_dates import (
+from depositarai.api.conversation.calendar import (
+    calendar_text,
+    reading_notices,
+)
+from depositarai.api.conversation.calendar_eras import number
+from depositarai.api.conversation.calendar_masking import without_quantities
+from depositarai.api.conversation.civil_dates import (
     CalendarText,
     compares_quantities,
     stated_civil_periods,

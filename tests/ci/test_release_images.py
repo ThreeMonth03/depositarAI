@@ -12,8 +12,8 @@ from urllib.error import HTTPError
 
 import pytest
 
+from depositarai.operations import image_registry, recipe_hash
 from scripts.ci import release_images
-from search.operations import image_registry, recipe_hash
 
 RECIPE = "a" * 64
 IMAGE = "sha256:" + "b" * 64

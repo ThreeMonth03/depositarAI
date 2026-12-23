@@ -47,7 +47,7 @@ case $command in
       "${KUBECONFIG-}"
     ;;
   'id -u') echo "${CALLER_UID:-1000}" ;;
-  *k3s_release_account\ *) PYTHONPATH=$PWD exec "${REAL_PYTHON:?}" "$@" ;;
+  *k3s_release_account\ *) PYTHONPATH=$PWD/src exec "${REAL_PYTHON:?}" "$@" ;;
   'sudo '*) exec "$@" ;;
   'stat '*) echo refresh-account ;;
   'git clone '*) mkdir -p "${4%/*}" && ln -s "$PWD" "$4" ;;

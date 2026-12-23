@@ -15,9 +15,9 @@ from unittest.mock import patch
 
 import yaml
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci import ci_image_scope, registry
 from scripts.ci.verify_main_tree import READY_GATES
-from search.operations.shared.paths import repository_root
 from tests.support.ci_workflow import workflow_program
 
 ROOT = repository_root()
@@ -973,7 +973,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
             ).strip()
 
         git("init", "--quiet", "-b", "main")
-        recipe = root / "search/operations/catalog/backend.py"
+        recipe = root / "src/depositarai/operations/catalog/backend.py"
         recipe.parent.mkdir(parents=True)
         recipe.write_text(
             'STAGED_FILES = ("staged.sh",)\n'
@@ -983,7 +983,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
         paths = ("staged.sh", "Dockerfile", "removed.py", "data.py", "app.py")
         for path in paths:
             (root / path).write_bytes(b"base\n")
-        identity = root / "search/catalog/build/identity.py"
+        identity = root / "src/depositarai/catalog/build/identity.py"
         identity.parent.mkdir(parents=True)
         record = f'RECIPE_VERSION = {{}}\nSAMPLE_SHA256 = "{"a" * 64}"\n'
         identity.write_text(record.format(1))
@@ -1148,7 +1148,7 @@ class RegistryMirrorWorkflowTests(unittest.TestCase):
         lookup = [
             "-B",
             "-m",
-            "search.operations.dockerfile",
+            "depositarai.operations.dockerfile",
             owner,
             "node-base",
         ]

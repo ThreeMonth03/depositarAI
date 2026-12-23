@@ -9,9 +9,9 @@ from base64 import b85decode
 
 import pytest
 
+from depositarai.operations import dockerfile, image_recipes, recipe_hash
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci import public_text
-from search.operations import dockerfile, image_recipes, recipe_hash
-from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 REDIS = "deploy/docker/redis/Dockerfile"

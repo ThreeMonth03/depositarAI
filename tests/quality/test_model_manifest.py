@@ -5,13 +5,13 @@ import re
 import pytest
 import yaml
 
-from search import model_policy
-from search.catalog import embedding
-from search.operations.models import preparation
-from search.operations.shared.paths import repository_root
-from search.reranker import contract
-from search.reranker import model as reranker
-from search.serialization import strict_json
+from depositarai import model_policy
+from depositarai.catalog import embedding
+from depositarai.operations.models import preparation
+from depositarai.operations.shared.paths import repository_root
+from depositarai.reranker import contract
+from depositarai.reranker import model as reranker
+from depositarai.serialization import strict_json
 
 ROOT = repository_root()
 K3S = ROOT / "deploy/k3s"

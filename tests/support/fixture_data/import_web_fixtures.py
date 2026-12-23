@@ -3,7 +3,7 @@ import sys
 
 
 def main():
-    sys.path.insert(0, sys.argv[1])
+    sys.path[:0] = [sys.argv[1], sys.argv[1] + "/src"]
     for name in ("dataset_fixtures", "web_support", "web_fixture"):
         importlib.import_module("tests.support." + name)
     assert not any(

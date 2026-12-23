@@ -9,9 +9,9 @@ from pathlib import Path
 import yaml
 from yaml.nodes import ScalarNode
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci import tool_policy
 from scripts.ci.programs_in_strings import is_github_yaml, yaml_fields
-from search.operations.shared.paths import repository_root
 
 ACTION_PIN = re.compile(r"([\w.-]+/[\w.-]+)(?:/[^@]+)?@([0-9a-fA-F]{40})")
 REPO = repository_root()

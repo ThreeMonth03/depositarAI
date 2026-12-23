@@ -48,7 +48,7 @@ function _M.init()
         schema = {check = function() return true end},
     }
     package.loaded["depositar_identity"] = dofile(
-        "/source/search/operations/deployment/public_entry/identity.lua")
+        "/source/src/depositarai/operations/deployment/public_entry/identity.lua")
     -- Each rendered route's functions, in APISIX's order.
     for _, route in ipairs(assert(json.decode(os.getenv("DEPOSITAR_TEST_ROUTES")))) do
         local phases = {}

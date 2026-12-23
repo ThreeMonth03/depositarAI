@@ -33,7 +33,7 @@ ruff_bin=$(
     --only-group lint |
     python3 -I -B scripts/ci/lint_tool_policy.py
 )
-lint_paths=(conftest.py search scripts tests deploy)
+lint_paths=(conftest.py src scripts tests deploy)
 if [[ "$action" == ruff-* ]]; then
   lint_paths=(--force-exclude -- "$@")
 fi

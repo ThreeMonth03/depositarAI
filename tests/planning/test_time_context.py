@@ -2,7 +2,7 @@
 
 import unittest
 
-from search.planning.clock import normalize_context
+from depositarai.planning.clock import normalize_context
 
 
 class ClockTests(unittest.TestCase):

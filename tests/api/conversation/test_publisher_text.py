@@ -2,8 +2,8 @@
 
 import unittest
 
-from search.api.conversation.overview.evidence import dataset_input
-from search.api.conversation.overview.publisher_text import (
+from depositarai.api.conversation.overview.evidence import dataset_input
+from depositarai.api.conversation.overview.publisher_text import (
     clean_publisher_label,
     clean_publisher_text,
     has_contact,

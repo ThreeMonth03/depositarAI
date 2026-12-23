@@ -3,13 +3,13 @@
 import unicodedata
 from unittest.mock import patch
 
-from search.api.conversation import places as area_planning
-from search.api.conversation.public_replies import MESSAGES
-from search.api.conversation.turn_replies import TurnResponse
-from search.api.conversation.wire_types import TurnRequest
-from search.api.retrieval.engine import RetrievalEngine
-from search.catalog.query import normalize_query
-from search.reranker.contract import rank_scores
+from depositarai.api.conversation import places as area_planning
+from depositarai.api.conversation.public_replies import MESSAGES
+from depositarai.api.conversation.turn_replies import TurnResponse
+from depositarai.api.conversation.wire_types import TurnRequest
+from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.catalog.query import normalize_query
+from depositarai.reranker.contract import rank_scores
 from tests.support.conversation_http import (
     ConversationHTTPCase,
 )
@@ -40,7 +40,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             IDS[2]: {"extent": {"provenance": "unknown"}},
         }
         with patch(
-            "search.api.shared.catalog.read_facet_metadata",
+            "depositarai.api.shared.catalog.read_facet_metadata",
             return_value=rows,
         ):
             client = self.facet_test_client()
@@ -273,7 +273,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         with (
             patch.object(RetrievalEngine, "supports_place", True),
             patch(
-                "search.api.conversation.periods.area_members",
+                "depositarai.api.conversation.periods.area_members",
                 return_value={IDS[0], IDS[2], IDS[4]},
             ),
         ):
@@ -325,8 +325,8 @@ class ConversationHTTPTests(ConversationHTTPCase):
                         )
 
     def test_area_keeps_relevance_and_schedules_overview(self):
-        from search.web.sessions import Session
-        from search.web.turn import _commit
+        from depositarai.website_backend.sessions import Session
+        from depositarai.website_backend.turn import _commit
 
         call = self.backend.call
 

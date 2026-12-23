@@ -6,20 +6,20 @@ from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from search.api.shared.admission import FairQueue
-from search.api.shared.backend import (
+from depositarai.api.shared.admission import FairQueue
+from depositarai.api.shared.backend import (
     BackendFailure,
     BackendTimeout,
     LocalBackend,
 )
-from search.api.shared.backend_contract import CallDeadline
-from search.api.shared.model_slots import (
+from depositarai.api.shared.backend_contract import CallDeadline
+from depositarai.api.shared.model_slots import (
     ModelSlots,
     held_model,
     model_caller,
     send_model,
 )
-from search.transport.http import HTTPRequest, HTTPResponse
+from depositarai.transport.http import HTTPRequest, HTTPResponse
 
 ROLES = {
     "scope": "scope",
@@ -111,7 +111,7 @@ class ModelSlotsTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.drain)
         self.enterContext(
             patch(
-                "search.api.shared.model_slots.UrllibTransport",
+                "depositarai.api.shared.model_slots.UrllibTransport",
                 self.runners.transport,
             )
         )
@@ -339,7 +339,7 @@ class ModelSlotsTests(unittest.IsolatedAsyncioTestCase):
             with (
                 self.subTest(turns=turns),
                 patch.multiple(
-                    "search.api.shared.model_slots",
+                    "depositarai.api.shared.model_slots",
                     UrllibTransport=transport,
                     time=SimpleNamespace(monotonic=lambda: 100.0),
                 ),
@@ -369,7 +369,7 @@ class ModelSlotsTests(unittest.IsolatedAsyncioTestCase):
     async def test_default_turn_is_admitted_after_unconfirmed_timeout(self):
         turns = FairQueue(private_reserve=1)
         with self.assertLogs(
-            "search.api.shared.model_slots", level="WARNING"
+            "depositarai.api.shared.model_slots", level="WARNING"
         ) as events:
             async with turns.claim("first", "net-a"):
                 active = self.launch(
@@ -394,12 +394,13 @@ class ModelSlotsTests(unittest.IsolatedAsyncioTestCase):
         self.backend = FakeRunnerBackend(scope_slots=1, answer_slots=2)
         self.enterContext(
             patch(
-                "search.api.shared.model_slots.UNCONFIRMED_OVERHEAD_SECONDS", 0
+                "depositarai.api.shared.model_slots.UNCONFIRMED_OVERHEAD_SECONDS",
+                0,
             )
         )
         self.enterContext(
             patch(
-                "search.api.shared.model_slots.MIN_GENERATION_TOKENS_PER_SECOND",
+                "depositarai.api.shared.model_slots.MIN_GENERATION_TOKENS_PER_SECOND",
                 2048,
             )
         )
@@ -407,7 +408,7 @@ class ModelSlotsTests(unittest.IsolatedAsyncioTestCase):
         await self.runners.started("conversation_overview", "lost")
         self.runners.lost.add(("conversation_overview", "lost"))
         with self.assertLogs(
-            "search.api.shared.model_slots", level="WARNING"
+            "depositarai.api.shared.model_slots", level="WARNING"
         ) as events:
             self.runners.finish("conversation_overview", "lost")
             with self.assertRaises(BackendFailure):

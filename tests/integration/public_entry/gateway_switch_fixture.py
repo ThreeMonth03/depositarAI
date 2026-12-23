@@ -8,11 +8,11 @@ from contextlib import closing
 from http.client import HTTPConnection, HTTPException
 from socket import socket
 
-from search.operations.config import native_gateway_network
-from search.operations.deployment import tls
-from search.operations.shared import private_io
-from search.operations.shared.container_logging import logging_config
-from search.web.origin import OPERATOR_PREFIX
+from depositarai.operations.config import native_gateway_network
+from depositarai.operations.deployment import tls
+from depositarai.operations.shared import private_io
+from depositarai.operations.shared.container_logging import logging_config
+from depositarai.website_backend.origin import OPERATOR_PREFIX
 from tests.support.public_entry_gateway import PRIVATE_LISTENER_ALIAS
 
 ROUTE_ROOT = "/etc/nginx/routes"

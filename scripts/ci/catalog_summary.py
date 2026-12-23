@@ -6,9 +6,9 @@ import re
 import subprocess
 import sys
 
-RECIPE = "search/operations/catalog/backend.py"
+RECIPE = "src/depositarai/operations/catalog/backend.py"
 GROUPS = {"STAGED_FILES", "BUILD_FILES", "DATA_FILES"}
-IDENTITY = "search/catalog/build/identity.py"
+IDENTITY = "src/depositarai/catalog/build/identity.py"
 OPENSEARCH_DOCKERFILE = "deploy/docker/opensearch/Dockerfile"
 OPENSEARCH_SETTINGS = "deploy/config/opensearch/opensearch.yml"
 OPENSEARCH_DICTIONARIES = ":(glob)deploy/config/opensearch/dictionary/**/*.txt"
@@ -31,6 +31,14 @@ def git(*args):
         stderr=subprocess.PIPE,
         timeout=10,
     )
+
+
+def path_at(commit, path):
+    """Find a package file in a commit before or after the rename."""
+    # Delete this in the first pull request after the rename.
+    if git("ls-tree", "--name-only", commit, "--", path):
+        return path
+    return path.replace("src/depositarai/", "search/")
 
 
 def recipe_groups(raw):
@@ -57,7 +65,7 @@ def recipe_paths(raw):
 def changed_recipe_paths(base, head):
     if not SHA.fullmatch(base) or not SHA.fullmatch(head):
         raise ValueError("invalid CI commit")
-    paths = recipe_paths(git("show", f"{base}:{RECIPE}"))
+    paths = recipe_paths(git("show", f"{base}:{path_at(base, RECIPE)}"))
     paths.update(recipe_paths(git("show", f"{head}:{RECIPE}")))
     diff = git(
         "diff",
@@ -98,11 +106,12 @@ def version_record(raw):
 
 
 def _committed_record(commit):
-    return version_record(git("show", f"{commit}:{IDENTITY}"))
+    path = path_at(commit, IDENTITY)
+    return version_record(git("show", f"{commit}:{path}"))
 
 
 def _opensearch_image_inputs(commit):
-    from search.operations import dockerfile
+    from depositarai.operations import dockerfile
 
     source = git("show", f"{commit}:{OPENSEARCH_DOCKERFILE}").decode("utf-8")
     rows = tuple(dockerfile.instructions(source))

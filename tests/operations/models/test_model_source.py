@@ -12,8 +12,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from search.operations.models import model_source
-from search.private_files import DIRECTORY
+from depositarai.operations.models import model_source
+from depositarai.private_files import DIRECTORY
 
 
 class _TrackedCloses:

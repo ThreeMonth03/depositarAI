@@ -15,16 +15,16 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
-from search.operations import cli, lifecycle
-from search.operations import config as product_config
-from search.operations.config import (
+from depositarai.operations import cli, lifecycle
+from depositarai.operations import config as product_config
+from depositarai.operations.config import (
     NativePublicEntry,
     load_config,
     validate_config,
 )
-from search.operations.deployment import tls
-from search.operations.shared.paths import repository_root
-from search.operations.state import locked_state
+from depositarai.operations.deployment import tls
+from depositarai.operations.shared.paths import repository_root
+from depositarai.operations.state import locked_state
 
 UUIDS = tuple(
     f"GPU-00000000-0000-0000-0000-{index:012x}" for index in range(1, 5)
@@ -516,7 +516,7 @@ class ProductConfigTests(unittest.TestCase):
                 product_config.ROOT, function.__kwdefaults__["repo_root"]
             )
         self.assertEqual(
-            Path(product_config.__file__).resolve().parents[2],
+            Path(product_config.__file__).resolve().parents[3],
             product_config.ROOT,
         )
 
@@ -685,7 +685,7 @@ class ProductConfigTests(unittest.TestCase):
             return raw
 
         with mock.patch(
-            "search.operations.config.os.read", side_effect=changed
+            "depositarai.operations.config.os.read", side_effect=changed
         ):
             with self.assertRaisesRegex(ValueError, "config_changed"):
                 self.load()

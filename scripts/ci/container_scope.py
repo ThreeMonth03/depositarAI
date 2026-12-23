@@ -11,9 +11,9 @@ from pathlib import Path
 
 import yaml
 
+from depositarai.operations import image_recipes
+from depositarai.operations.recipe_hash import build_files
 from scripts.ci import container_inventory, container_scan, image_python_lock
-from search.operations import image_recipes
-from search.operations.recipe_hash import build_files
 
 FULL_SCAN_PATHS = {
     ".github/workflows/container-images.yml",
@@ -28,8 +28,8 @@ FULL_SCAN_PATHS = {
     "scripts/ci/tools.env",
     "scripts/ci/registry.py",
     image_recipes.RECIPE_PATH,
-    "search/operations/dockerfile.py",
-    "search/operations/recipe_hash.py",
+    "src/depositarai/operations/dockerfile.py",
+    "src/depositarai/operations/recipe_hash.py",
     str(container_scan.ALLOWLIST),
 }
 PYTHON_LOCK_PATHS = {
@@ -73,7 +73,7 @@ def image_changed(image, paths, old_pins, recipes):
 def extractor_test_paths():
     """Return the tests and every module of the checkout that they import."""
     checkout = Path.cwd()
-    finder = ModuleFinder(path=[str(checkout)])
+    finder = ModuleFinder(path=[str(checkout), str(checkout / "src")])
     finder.run_script(EXTRACTOR_TESTS)
     files = [vars(module)["__file__"] for module in finder.modules.values()]
     return {

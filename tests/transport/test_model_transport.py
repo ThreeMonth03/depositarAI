@@ -3,10 +3,10 @@
 import unittest
 from unittest.mock import patch
 
-from search.api.shared.model_transport import ModelTransport
-from search.api.shared.peers import service_address
-from search.model_policy import OLLAMA_BASE_URL
-from search.transport.http import HTTPRequest, HTTPResponse
+from depositarai.api.shared.model_transport import ModelTransport
+from depositarai.api.shared.peers import service_address
+from depositarai.model_policy import OLLAMA_BASE_URL
+from depositarai.transport.http import HTTPRequest, HTTPResponse
 
 
 class ModelTransportTests(unittest.TestCase):
@@ -30,7 +30,7 @@ class ModelTransportTests(unittest.TestCase):
 
     def test_transport_cannot_rewrite_arbitrary_urls_or_enable_pull(self):
         with patch(
-            "search.api.shared.model_transport.service_address",
+            "depositarai.api.shared.model_transport.service_address",
             return_value="http://172.20.0.2:11434",
         ):
             transport = ModelTransport("scope")

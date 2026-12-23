@@ -4,11 +4,11 @@ import json
 import unittest
 from unittest.mock import Mock, patch
 
-from search.api.shared.model_transport import ModelTransport
-from search.api.worker import run
-from search.model_policy import OLLAMA_BASE_URL
-from search.operations.shared.paths import repository_root
-from search.transport.http import HTTPRequest, HTTPResponse
+from depositarai.api.shared.model_transport import ModelTransport
+from depositarai.api.worker import run
+from depositarai.model_policy import OLLAMA_BASE_URL
+from depositarai.operations.shared.paths import repository_root
+from depositarai.transport.http import HTTPRequest, HTTPResponse
 
 ROOT = repository_root()
 
@@ -16,7 +16,7 @@ ROOT = repository_root()
 class RuntimeModelPolicyTests(unittest.TestCase):
     def transport(self, keep_alive=None):
         with patch(
-            "search.api.shared.model_transport.service_address",
+            "depositarai.api.shared.model_transport.service_address",
             return_value="http://172.20.0.2:11434",
         ):
             result = ModelTransport("scope", keep_alive=keep_alive)
@@ -115,7 +115,7 @@ class RuntimeModelPolicyTests(unittest.TestCase):
         self,
     ):
         with patch(
-            "search.api.shared.model_transport.service_address"
+            "depositarai.api.shared.model_transport.service_address"
         ) as resolve:
             for value in (True, False, "-1", "10m", 0, 120, -2):
                 with self.subTest(value=value), self.assertRaises(ValueError):
@@ -124,9 +124,11 @@ class RuntimeModelPolicyTests(unittest.TestCase):
 
     def test_production_scope_worker_explicitly_requests_residency(self):
         with (
-            patch("search.api.worker.ModelTransport") as transport,
-            patch("search.api.worker.public_keys", return_value={}),
-            patch("search.api.worker.OllamaScopeClassifier") as classifier,
+            patch("depositarai.api.worker.ModelTransport") as transport,
+            patch("depositarai.api.worker.public_keys", return_value={}),
+            patch(
+                "depositarai.api.worker.OllamaScopeClassifier"
+            ) as classifier,
         ):
             classifier.return_value.assess.return_value = {
                 "decision": "search"
@@ -140,7 +142,7 @@ class RuntimeModelPolicyTests(unittest.TestCase):
     def test_planner_requests_residency_and_keeps_default_adapters(
         self,
     ):
-        for relative in ("search/api/conversation/worker.py",):
+        for relative in ("src/depositarai/api/conversation/worker.py",):
             with self.subTest(path=relative):
                 self.assertIn(
                     'ModelTransport("answer", keep_alive=-1)',
@@ -148,11 +150,11 @@ class RuntimeModelPolicyTests(unittest.TestCase):
                 )
         self.assertIn(
             '"keep_alive": "10m"',
-            (ROOT / "search/scope.py").read_text(),
+            (ROOT / "src/depositarai/scope.py").read_text(),
         )
         self.assertIn(
             '"keep_alive": "10m"',
-            (ROOT / "search/planning/model.py").read_text(),
+            (ROOT / "src/depositarai/planning/model.py").read_text(),
         )
 
 

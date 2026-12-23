@@ -4,7 +4,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 COMMON = ROOT / "scripts/ci/install-common.sh"

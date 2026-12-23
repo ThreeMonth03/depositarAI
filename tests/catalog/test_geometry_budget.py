@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from search.catalog import geometry_budget, geometry_limits, spatial
+from depositarai.catalog import geometry_budget, geometry_limits, spatial
 
 
 class GeometryBudgetTests(unittest.TestCase):

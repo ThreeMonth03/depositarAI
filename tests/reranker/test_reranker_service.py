@@ -13,17 +13,17 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from search.api import worker
-from search.api.shared import backend_contract
-from search.api.shared.backend import (
+from depositarai.api import worker
+from depositarai.api.shared import backend_contract
+from depositarai.api.shared.backend import (
     BackendBusy,
     BackendFailure,
     BackendTimeout,
     LocalBackend,
 )
-from search.api.shared.stages import capture_stages
-from search.reranker import contract, model, server
-from search.reranker.server import InferenceSlot, Server
+from depositarai.api.shared.stages import capture_stages
+from depositarai.reranker import contract, model, server
+from depositarai.reranker.server import InferenceSlot, Server
 
 
 class ContractTests(unittest.TestCase):
@@ -62,7 +62,9 @@ class ContractTests(unittest.TestCase):
                     "resource_id": "00000000-0000-0000-0000-000000000001",
                     "name": "Observation table",
                     "format": "CSV",
-                    "url": "https://data.depositar.io/dataset/a/resource/00000000-0000-0000-0000-000000000001",
+                    "url": (
+                        "https://data.depositar.io/dataset/a/resource/00000000-0000-0000-0000-000000000001"
+                    ),
                     "columns": ["station", "water temperature"],
                     "excerpt": "",
                 },
@@ -70,7 +72,9 @@ class ContractTests(unittest.TestCase):
                     "resource_id": "00000000-0000-0000-0000-000000000002",
                     "name": "Observation report",
                     "format": "PDF",
-                    "url": "https://data.depositar.io/dataset/a/resource/00000000-0000-0000-0000-000000000002",
+                    "url": (
+                        "https://data.depositar.io/dataset/a/resource/00000000-0000-0000-0000-000000000002"
+                    ),
                     "columns": [],
                     "excerpt": "Measured coastal water temperature.",
                 },
@@ -575,7 +579,7 @@ class HTTPTests(unittest.TestCase):
     def test_watchdog_is_armed_only_for_the_slot_holder(self):
         self.server.inference = ObservedLock()
         raw = json.dumps({"query": "find data", "passages": ["one", "two"]})
-        with patch("search.reranker.server.threading.Timer") as timer:
+        with patch("depositarai.reranker.server.threading.Timer") as timer:
             with self.server.inference:
                 reply = self.in_background(raw)
                 self.assertTrue(self.server.inference.contended.wait(3))
@@ -598,8 +602,8 @@ class HTTPTests(unittest.TestCase):
             return real_timer(0.1, function, args=args)
 
         with (
-            patch("search.reranker.server.threading.Timer", shortened),
-            patch("search.reranker.server.os._exit") as exit_process,
+            patch("depositarai.reranker.server.threading.Timer", shortened),
+            patch("depositarai.reranker.server.os._exit") as exit_process,
         ):
             # The stand-in exit lets the stuck call return so the test ends.
             exit_process.side_effect = lambda _code: stuck.set()
@@ -632,7 +636,7 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.server.shutdown)
         self.origin = "http://%s:%d" % self.server.server_address
         address = patch(
-            "search.api.worker.service_address", return_value=self.origin
+            "depositarai.api.worker.service_address", return_value=self.origin
         )
         address.start()
         self.addCleanup(address.stop)
@@ -649,7 +653,9 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_ranking_crosses_the_backend_boundary(self):
         observed_prompt = "e" * 64
-        with patch("search.reranker.server.PROMPT_SHA256", observed_prompt):
+        with patch(
+            "depositarai.reranker.server.PROMPT_SHA256", observed_prompt
+        ):
             self.assertEqual(
                 await self.rerank(),
                 contract.rank_scores([1, 2])
@@ -686,7 +692,7 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
         for value in (None, "invalid"):
             with (
                 self.subTest(value=value),
-                patch("search.reranker.server.PROMPT_SHA256", str(value)),
+                patch("depositarai.reranker.server.PROMPT_SHA256", str(value)),
             ):
                 self.assertEqual(
                     await self.rerank(), contract.rank_scores([1, 2])
@@ -955,7 +961,7 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
         ):
             with (
                 self.subTest(status=status, address=address, body=body),
-                patch("search.api.worker.UrllibTransport") as transport,
+                patch("depositarai.api.worker.UrllibTransport") as transport,
             ):
                 transport.return_value.send.return_value = SimpleNamespace(
                     status=status, url=address, body=body

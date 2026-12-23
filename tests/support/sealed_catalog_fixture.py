@@ -6,8 +6,8 @@ import tempfile
 from operator import ge, gt, le, lt
 from pathlib import Path
 
-from search.catalog.build import builder
-from search.catalog.bundle import MANIFEST_NAME, CatalogBundle
+from depositarai.catalog.build import builder
+from depositarai.catalog.bundle import MANIFEST_NAME, CatalogBundle
 
 
 def evaluate(query, flat):

@@ -23,7 +23,7 @@ raise it and how to check the result.
 
 ## When metadata generation sources change
 
-`search.catalog.build` builds the metadata bundle offline. The k3s refresh writes
+`depositarai.catalog.build` builds the metadata bundle offline. The k3s refresh writes
 `RECIPE_VERSION` into the manifest and rejects a bundle from another version.
 The local `sync` command writes a digest of the builder's source files instead.
 If you change one of those files, `sync` makes a different bundle even when the

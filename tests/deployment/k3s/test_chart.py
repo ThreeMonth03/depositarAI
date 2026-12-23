@@ -20,26 +20,26 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from search.api.retrieval.index import load_binding
-from search.catalog.index_name import catalog_index
-from search.model_policy import SCOPE_MODEL, SCOPE_MODEL_DIGEST
-from search.operations.deployment import (
+from depositarai.api.retrieval.index import load_binding
+from depositarai.catalog.index_name import catalog_index
+from depositarai.model_policy import SCOPE_MODEL, SCOPE_MODEL_DIGEST
+from depositarai.operations.deployment import (
     k3s_assets,
     k3s_certificates,
     k3s_release,
     redis_session_assets,
     tls,
 )
-from search.operations.deployment.public_entry.antibot import (
+from depositarai.operations.deployment.public_entry.antibot import (
     challenge_store_secret,
 )
-from search.operations.shared.paths import repository_root
-from search.planning import index_filters
-from search.secrets import read_secret
-from search.transport.concurrency import AIConcurrency
-from search.transport.version import CONVERSATION_CONTRACT_VERSION
-from search.web import site_notice
-from search.web.origin import validate_origin
+from depositarai.operations.shared.paths import repository_root
+from depositarai.planning import index_filters
+from depositarai.secrets import read_secret
+from depositarai.transport.concurrency import AIConcurrency
+from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
+from depositarai.website_backend import site_notice
+from depositarai.website_backend.origin import validate_origin
 
 ROOT = repository_root()
 DEPLOY = ROOT / "deploy"
@@ -250,7 +250,7 @@ def validate(manifests, extra_schemas=None):
 
 
 def private_plans(test):
-    from search.operations.deployment.public_entry import profile
+    from depositarai.operations.deployment.public_entry import profile
 
     tmp = tempfile.TemporaryDirectory()
     test.addCleanup(tmp.cleanup)
@@ -1036,7 +1036,10 @@ class HelmTests(unittest.TestCase):
                 )
 
     def test_services_use_the_expected_images_devices_and_mounts(self):
-        from search.operations.image_recipes import ANUBIS_IMAGE, APISIX_IMAGE
+        from depositarai.operations.image_recipes import (
+            ANUBIS_IMAGE,
+            APISIX_IMAGE,
+        )
 
         images = {
             **yaml.safe_load(FIXTURE.read_text())["images"],
@@ -2022,7 +2025,7 @@ class CutoverChartTests(unittest.TestCase):
         )
 
     def test_serving_deployments_and_refresh_slots_have_time_to_drain(self):
-        from search.operations.deployment import k3s_refresh
+        from depositarai.operations.deployment import k3s_refresh
 
         result = self.render(
             "--set-string", "cutover.refreshSlot=0123456789abcdef"

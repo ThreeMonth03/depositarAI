@@ -49,7 +49,7 @@ _G.ngx = setmetatable({
     end},
 }, {__index = real_ngx})
 
-local plugin = dofile("/source/search/operations/deployment/public_entry/quota_refund.lua")
+local plugin = dofile("/source/src/depositarai/operations/deployment/public_entry/quota_refund.lua")
 assert(plugin.name == "depositar-quota-refund" and plugin.priority < 1001)
 -- The counters come from the Python renderer, the proof from the website code.
 local conf = assert(json.decode(os.getenv("DEPOSITAR_TEST_REFUND_CONF")))

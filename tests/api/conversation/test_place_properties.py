@@ -5,10 +5,10 @@ from collections import defaultdict
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from search.api.conversation.places import resolve_area
-from search.api.conversation.wire_types import TurnRequest
-from search.catalog import spatial
-from search.catalog.regions import lookup_query_place
+from depositarai.api.conversation.places import resolve_area
+from depositarai.api.conversation.wire_types import TurnRequest
+from depositarai.catalog import spatial
+from depositarai.catalog.regions import lookup_query_place
 
 AREA_CODES = tuple(sorted(spatial.areas()))
 TOWN_CODES = tuple(code for code in AREA_CODES if len(code) == 8)

@@ -9,13 +9,13 @@ from pathlib import Path
 
 import pytest
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci import coverage_gate as gate
 from scripts.ci import exception_lifecycle as lifecycle
 from scripts.ci import exception_registry as registry
-from search.operations.shared.paths import repository_root
 
 TODAY = date(2026, 12, 19)
-PATH = "search/live.py"
+PATH = "src/depositarai/live.py"
 
 
 @pytest.mark.parametrize(
@@ -55,16 +55,16 @@ def test_gate_rejects_include_without_matching_file(
     monkeypatch.chdir(tmp_path)
     Path("scripts/ci").mkdir(parents=True)
     Path("scripts/ci/live.py").touch()
-    Path("search/empty.py").mkdir(parents=True)
+    Path("src/depositarai/empty.py").mkdir(parents=True)
     monkeypatch.setattr(
         gate.sys, "argv", ["gate", str(tmp_path), "base", "75", "--local"]
     )
     assert gate.main() == 1
     assert (
-        "Coverage include 'search/**/*.py' matches no file"
+        "Coverage include 'src/depositarai/**/*.py' matches no file"
         in capsys.readouterr().err
     )
-    Path("search/top_level.py").touch()
+    Path("src/depositarai/top_level.py").touch()
     gate.require_coverage_sources()
 
 
@@ -114,7 +114,7 @@ def test_review_binds_pr_path_blob_and_expiry(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     git("init", "--quiet")
     path = tmp_path / PATH
-    path.parent.mkdir()
+    path.parent.mkdir(parents=True)
     path.write_text("checks = 1\n", encoding="utf-8")
     git("add", PATH)
     key = f"42 {PATH}"
@@ -137,10 +137,10 @@ def test_review_binds_pr_path_blob_and_expiry(monkeypatch, tmp_path):
     assert set(gate.active_reviews(None, "42", TODAY)) == {PATH}
     with pytest.raises(ValueError, match="expired"):
         gate.active_reviews(None, "42", date(2026, 12, 21))
-    source.reviews["42 search/*.py"] = review
+    source.reviews["42 src/depositarai/*.py"] = review
     with pytest.raises(ValueError, match="blanket"):
         gate.active_reviews(None, "42", TODAY)
-    del source.reviews["42 search/*.py"]
+    del source.reviews["42 src/depositarai/*.py"]
     path.write_text("checks = 2\n", encoding="utf-8")
     with pytest.raises(ValueError, match="stale coverage source blob"):
         gate.active_reviews(None, "42", TODAY)

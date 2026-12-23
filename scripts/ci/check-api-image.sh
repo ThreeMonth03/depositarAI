@@ -29,7 +29,7 @@ tar -xf "$work/source/.source.tar" -C "$work/source"
 docker run "${sandbox[@]}" --workdir /source \
   --tmpfs /tmp:rw,nosuid,nodev,size=64m,mode=1777 \
   --mount "type=bind,src=$work/source,dst=/source,readonly" \
-  --env "CI_CATALOG_STAGING_REVISION=$revision" \
+  --env "CI_CATALOG_STAGING_REVISION=$revision" --env PYTHONPATH=/source/src \
   "$image" python -B -m scripts.ci.unittest_proof \
   tests.deployment.edge_tls.test_runtime_tls_defaults \
   tests.deployment.images.test_api_start \

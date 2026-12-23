@@ -4,11 +4,14 @@ regression tests.
 
 import copy
 
-from search.api.retrieval.engine import public_conditions
-from search.api.retrieval.metadata import card_coverage
-from search.api.retrieval.results import ValidatedSearch
-from search.planning.conditions import classify_parts, supplemental_formats
-from search.planning.predicates import combine, project
+from depositarai.api.retrieval.engine import public_conditions
+from depositarai.api.retrieval.metadata import card_coverage
+from depositarai.api.retrieval.results import ValidatedSearch
+from depositarai.planning.conditions import (
+    classify_parts,
+    supplemental_formats,
+)
+from depositarai.planning.predicates import combine, project
 from tests.support.dataset_fixtures import IDS, condition_document, report
 
 

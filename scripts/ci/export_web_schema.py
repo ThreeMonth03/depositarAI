@@ -5,7 +5,7 @@ import json
 from pydantic import BaseModel
 from pydantic.json_schema import JsonSchemaMode, models_json_schema
 
-from search.web.public_reply import PUBLIC_RESPONSES
+from depositarai.website_backend.public_reply import PUBLIC_RESPONSES
 
 
 def browser_schema():

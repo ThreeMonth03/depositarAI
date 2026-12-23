@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 FIXTURES = Path(__file__).with_name("fixtures")

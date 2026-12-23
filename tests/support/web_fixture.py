@@ -10,17 +10,17 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from search.api.conversation.app import create_app as gpu_app
-from search.api.retrieval.index import code_area_members
-from search.api.shared.admission import FairQueue
-from search.api.shared.backend import BackendFailure, BackendTimeout
-from search.api.shared.config import Settings
-from search.catalog import spatial
-from search.catalog.bundle import CatalogBundle
-from search.planning.conditions import classify_parts, map_bounds
-from search.planning.predicates import combine, project
-from search.reranker.contract import MODEL_SHA256, PROMPT_SHA256
-from search.web.upstream import Upstream
+from depositarai.api.conversation.app import create_app as gpu_app
+from depositarai.api.retrieval.index import code_area_members
+from depositarai.api.shared.admission import FairQueue
+from depositarai.api.shared.backend import BackendFailure, BackendTimeout
+from depositarai.api.shared.config import Settings
+from depositarai.catalog import spatial
+from depositarai.catalog.bundle import CatalogBundle
+from depositarai.planning.conditions import classify_parts, map_bounds
+from depositarai.planning.predicates import combine, project
+from depositarai.reranker.contract import MODEL_SHA256, PROMPT_SHA256
+from depositarai.website_backend.upstream import Upstream
 from tests.support.dataset_fixtures import (
     KEY,
     ConversationFixture,
@@ -453,19 +453,19 @@ def conversation():
         if scope["type"] == "lifespan":
             with (
                 patch(
-                    "search.api.conversation.engine.sealed_bundle",
+                    "depositarai.api.conversation.engine.sealed_bundle",
                     return_value=catalog,
                 ),
                 patch(
-                    "search.api.conversation.catalog_answers.sealed_bundle",
+                    "depositarai.api.conversation.catalog_answers.sealed_bundle",
                     return_value=shown,
                 ),
                 patch(
-                    "search.api.conversation.periods.sealed_bundle",
+                    "depositarai.api.conversation.periods.sealed_bundle",
                     return_value=browse,
                 ),
                 patch(
-                    "search.api.shared.catalog.read_facet_metadata",
+                    "depositarai.api.shared.catalog.read_facet_metadata",
                     return_value=metadata,
                 ),
             ):
@@ -564,8 +564,8 @@ def _notice_fixture_result(reply, code, value):
 
 
 def website():
-    from search.web.app import create_app as website_app
-    from search.web.upstream import WebSettings
+    from depositarai.website_backend.app import create_app as website_app
+    from depositarai.website_backend.upstream import WebSettings
 
     with patch.dict(
         os.environ,

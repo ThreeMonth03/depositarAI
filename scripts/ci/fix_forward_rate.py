@@ -17,7 +17,8 @@ from pathlib import Path
 from unicodedata import category
 
 if __package__ in {None, ""}:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    _checkout = Path(__file__).resolve().parents[2]
+    sys.path[:0] = [str(_checkout), str(_checkout / "src")]
 
 from scripts.ci.contribution import (
     COMMIT_SHA,

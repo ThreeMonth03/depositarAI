@@ -14,7 +14,7 @@ responses can include the public data version `result.search.data_version`
 and total turn time in milliseconds as `result.timing_ms.total`. The private
 API can report source revisions, catalog hashes, and phase timings.
 
-The API factory is `search.api.conversation.app:create_app`. Condition-based
+The API factory is `depositarai.api.conversation.app:create_app`. Condition-based
 retrieval is internal. The service has no separate single-turn or planned HTTP
 endpoint and accepts no arbitrary model, tool, or upstream URL. The HTTP layer
 uses Django and DRF, with ADRF views calling the conversation and retrieval
@@ -55,10 +55,10 @@ and tuning. JSON uses UTF-8. Only POST accepts a body, and all other methods
 require an empty body.
 
 The API provides no public Swagger UI. See
-[conversation requests](../search/api/conversation/wire_types.py),
-[turn responses](../search/api/conversation/turn_replies.py),
-[overview responses](../search/api/conversation/public_replies.py), and
-[retrieval results](../search/api/retrieval/schemas.py) for the wire types.
+[conversation requests](../src/depositarai/api/conversation/wire_types.py),
+[turn responses](../src/depositarai/api/conversation/turn_replies.py),
+[overview responses](../src/depositarai/api/conversation/public_replies.py), and
+[retrieval results](../src/depositarai/api/retrieval/schemas.py) for the wire types.
 
 Deploy or roll back the API and web BFF together for a contract change. Verify
 the matched version at `/v1/version` before reopening traffic. Mixed pairs

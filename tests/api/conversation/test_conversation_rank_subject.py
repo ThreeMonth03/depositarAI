@@ -2,7 +2,7 @@
 
 from unittest.mock import patch
 
-from search.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.engine import RetrievalEngine
 from tests.support.conversation_http import CLOCK, ConversationHTTPCase
 from tests.support.dataset_fixtures import KEY
 

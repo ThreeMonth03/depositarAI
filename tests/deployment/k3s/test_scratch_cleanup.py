@@ -11,8 +11,8 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.operations import cleanup_scratch as cleanup
-from search.operations.shared.paths import repository_root
 
 SERVICE = (
     repository_root()

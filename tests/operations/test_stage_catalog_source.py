@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
-from search.operations.catalog import existing_service, policy, vectors
+from depositarai.operations.catalog import existing_service, policy, vectors
 from tests.support.language_fixture import language_bundle
 
 REVISION = "a" * 40

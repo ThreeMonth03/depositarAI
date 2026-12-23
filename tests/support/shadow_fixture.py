@@ -3,7 +3,7 @@
 import gzip
 import json
 
-from search.catalog.bundle import DOCUMENTS_NAME
+from depositarai.catalog.bundle import DOCUMENTS_NAME
 from tests.support.language_fixture import language_bundle
 
 

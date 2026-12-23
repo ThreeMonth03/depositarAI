@@ -4,17 +4,20 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from search.api.conversation.condition_edits import (
+from depositarai.api.conversation.condition_edits import (
     MAX_CONDITION_YEAR,
     MIN_CONDITION_YEAR,
     ConditionEditRequest,
     removable_conditions,
 )
-from search.api.conversation.wire_types import SearchState, TurnRequest
-from search.api.retrieval.schemas import ExtensionCondition, FormatCondition
-from search.api.shared.dates import Interval
-from search.catalog.spatial import areas
-from search.planning.predicates import FORMATS
+from depositarai.api.conversation.wire_types import SearchState, TurnRequest
+from depositarai.api.retrieval.schemas import (
+    ExtensionCondition,
+    FormatCondition,
+)
+from depositarai.api.shared.dates import Interval
+from depositarai.catalog.spatial import areas
+from depositarai.planning.predicates import FORMATS
 
 YEARS = st.integers(min_value=MIN_CONDITION_YEAR, max_value=MAX_CONDITION_YEAR)
 TOPICS = st.sampled_from(("rainfall", "河川水質", "地形圖"))

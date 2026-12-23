@@ -7,8 +7,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci import programs_in_strings as programs
-from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 PYTHON = "\n".join(f"value_{n} = {n}" for n in range(6))

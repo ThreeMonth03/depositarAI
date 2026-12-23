@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 SCRIPT = ROOT / "scripts/ci/python-unused.sh"
@@ -26,7 +26,7 @@ class PythonUnusedGateTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="python-unused-gate-")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        for relative in ("scripts/ci", "search", "tests", "deploy/docker"):
+        for relative in ("scripts/ci", "src", "tests", "deploy/docker"):
             (self.root / relative).mkdir(parents=True, exist_ok=True)
         shutil.copyfile(SCRIPT, self.root / "scripts/ci/python-unused.sh")
         # The interpreter running these tests owns the installed Vulture.
@@ -38,12 +38,12 @@ class PythonUnusedGateTests(unittest.TestCase):
             "PYTHONDONTWRITEBYTECODE": "1",
         }
         signatures = {
-            "search/catalog/metadata.py": "attrs",
-            "search/operations/metadata/source.py": (
+            "src/depositarai/catalog/metadata.py": "attrs",
+            "src/depositarai/operations/metadata_sync/source.py": (
                 "req, fp, code, msg, newurl"
             ),
-            "search/reranker/server.py": "message, explain",
-            "search/transport/http.py": "req, msg, newurl",
+            "src/depositarai/reranker/server.py": "message, explain",
+            "src/depositarai/transport/http.py": "req, msg, newurl",
             "tests/operations/shared/test_runtime_helpers.py": (
                 "exc_type, exc, traceback"
             ),
@@ -74,7 +74,7 @@ class PythonUnusedGateTests(unittest.TestCase):
         self.assertIn("Python unused-code checks passed.", result.stdout)
 
     def test_new_unused_argument_in_each_product_root_is_rejected(self):
-        for root in ("search", "scripts", "tests", "deploy/docker"):
+        for root in ("src", "scripts", "tests", "deploy/docker"):
             with self.subTest(root=root):
                 relative = root + "/new_component.py"
                 self.write(
@@ -95,7 +95,7 @@ class PythonUnusedGateTests(unittest.TestCase):
 
     def test_waived_names_in_a_different_file_are_still_rejected(self):
         self.write(
-            "search/new_component.py",
+            "src/depositarai/new_component.py",
             "def component(fp, message, req, code, msg, newurl, "
             "explain, exc_type, exc, traceback):\n"
             "    pass\n",
@@ -119,7 +119,7 @@ class PythonUnusedGateTests(unittest.TestCase):
 
     def test_framework_files_still_reject_other_unused_arguments(self):
         self.write(
-            "search/catalog/metadata.py",
+            "src/depositarai/catalog/metadata.py",
             (
                 "def framework_override(attrs, unexpected_unused_probe):\n"
                 "    pass\n"
@@ -134,7 +134,7 @@ class PythonUnusedGateTests(unittest.TestCase):
 
     def test_framework_files_still_reject_unreachable_code(self):
         self.write(
-            "search/reranker/server.py",
+            "src/depositarai/reranker/server.py",
             (
                 "def framework_override(explain):\n"
                 "    return\n"

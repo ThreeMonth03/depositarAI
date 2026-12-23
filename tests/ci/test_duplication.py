@@ -110,7 +110,7 @@ class DuplicationTests(unittest.TestCase):
         self.git("init", "-q")
         self.git("config", "user.name", "Fixture")
         self.git("config", "user.email", "fixture@example.test")
-        self.write("search/original.py", PYTHON)
+        self.write("src/depositarai/original.py", PYTHON)
         for path in (
             ".github/workflows/scope.yml",
             "deploy/scope.yaml",
@@ -155,7 +155,7 @@ class DuplicationTests(unittest.TestCase):
         )
 
     def record_existing_clone(self):
-        self.write("search/peer.py", PYTHON)
+        self.write("src/depositarai/peer.py", PYTHON)
         revision = self.commit()
         reports, _ = duplication.scan(self.repo, revision)
         self.assertEqual(len(reports), 1)
@@ -173,7 +173,7 @@ class DuplicationTests(unittest.TestCase):
 
     def test_new_clone_fails_in_each_language(self):
         cases = (
-            ("search/peer.py", "search/original.py", PYTHON),
+            ("src/depositarai/peer.py", "src/depositarai/original.py", PYTHON),
             ("web/src/peer.tsx", "web/src/original.ts", TYPESCRIPT),
             ("deploy/peer.sh", "scripts/original.sh", SHELL),
             *NEW_SCOPE_CASES,
@@ -227,7 +227,9 @@ class DuplicationTests(unittest.TestCase):
 
     def test_untouched_clone_passes_after_its_lines_move(self):
         base = self.record_existing_clone()
-        self.write("search/original.py", "# A new file header.\n\n" + PYTHON)
+        self.write(
+            "src/depositarai/original.py", "# A new file header.\n\n" + PYTHON
+        )
         self.commit()
         result = self.run_ratchet(base)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -237,7 +239,9 @@ class DuplicationTests(unittest.TestCase):
         base = self.record_existing_clone()
         # The trailing space changes the Git line and preserves the digest.
         edited = PYTHON.replace("    return record\n", "    return record \n")
-        self.write("search/original.py", "# File header.\n\n" + edited)
+        self.write(
+            "src/depositarai/original.py", "# File header.\n\n" + edited
+        )
         self.commit()
         result = self.run_ratchet(base)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -245,16 +249,18 @@ class DuplicationTests(unittest.TestCase):
 
     def test_extra_occurrence_in_same_file_fails(self):
         base = self.record_existing_clone()
-        self.write("search/peer.py", PYTHON + "\n\n" + PYTHON)
+        self.write("src/depositarai/peer.py", PYTHON + "\n\n" + PYTHON)
         self.commit()
         result = self.run_ratchet(base)
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertRegex(result.stdout, r"\Asearch/peer\.py:1[34]-2[0-5]\n\Z")
+        self.assertRegex(
+            result.stdout, r"\Asrc/depositarai/peer\.py:1[34]-2[0-5]\n\Z"
+        )
 
     def test_removing_one_clone_does_not_allow_another(self):
         self.write("scripts/original.sh", SHELL)
         base = self.record_existing_clone()
-        (self.repo / "search/peer.py").unlink()
+        (self.repo / "src/depositarai/peer.py").unlink()
         self.commit()
         self.assert_passes(base)
         self.write("scripts/peer.sh", SHELL)
@@ -263,22 +269,22 @@ class DuplicationTests(unittest.TestCase):
 
     def test_a_removed_clone_cannot_return(self):
         self.record_existing_clone()
-        (self.repo / "search/peer.py").unlink()
+        (self.repo / "src/depositarai/peer.py").unlink()
         base = self.commit()
-        self.write("search/peer.py", PYTHON)
+        self.write("src/depositarai/peer.py", PYTHON)
         self.commit()
-        self.assert_fails(base, r"\Asearch/peer\.py:\d+-\d+\n\Z")
+        self.assert_fails(base, r"\Asrc/depositarai/peer\.py:\d+-\d+\n\Z")
 
     def test_an_inherited_clone_follows_only_a_recognized_rename(self):
         base = self.record_existing_clone()
-        self.git("mv", "search/peer.py", "search/moved.py")
+        self.git("mv", "src/depositarai/peer.py", "src/depositarai/moved.py")
         self.commit()
         self.assert_passes(base)
         # Rewritten beyond Git's similarity threshold, the file is new.
         filler = "".join(f"VALUE_{n} = {n * 7}\n" for n in range(200))
-        self.write("search/moved.py", PYTHON + filler)
+        self.write("src/depositarai/moved.py", PYTHON + filler)
         self.commit()
-        self.assert_fails(base, r"\Asearch/moved\.py:\d+-\d+\n\Z")
+        self.assert_fails(base, r"\Asrc/depositarai/moved\.py:\d+-\d+\n\Z")
 
     def test_a_missing_merge_base_fails(self):
         base = self.record_existing_clone()
@@ -292,12 +298,12 @@ class DuplicationTests(unittest.TestCase):
 
     def test_excluded_and_untracked_files_pass(self):
         base = self.git("rev-parse", "HEAD")
-        self.write("search/tests/peer.py", PYTHON)
-        self.write("search/generated/peer.py", PYTHON)
+        self.write("src/depositarai/tests/peer.py", PYTHON)
+        self.write("src/depositarai/generated/peer.py", PYTHON)
         self.write("deploy/charts/schemas/peer.sh", SHELL)
         self.write("scripts/original.sh", SHELL)
         self.commit()
-        self.write("search/untracked.py", PYTHON)
+        self.write("src/depositarai/untracked.py", PYTHON)
         result = self.run_ratchet(base)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 

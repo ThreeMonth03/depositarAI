@@ -14,8 +14,8 @@ from operator import itemgetter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from depositarai.operations import image_registry, recipe_hash
 from scripts.ci import ci_image
-from search.operations import image_registry, recipe_hash
 
 ROOT = Path(__file__).resolve().parents[2]
 DEPLOYMENTS = "deployments?environment=live&per_page=100"
@@ -27,9 +27,14 @@ KEEP_NEWEST = 5
 KEEP_YOUNG = timedelta(days=14)
 # The office listener runs an image that a person pins for months.
 PINNED_BY_HAND = "public-edge"
+# Commits before the rename have the package in the folder "search". Keep both
+# names until no release in use is older than the rename, at least 30 days.
 PRINT_RECIPES = (
-    "import json; from search.operations import recipe_hash; "
-    "print(json.dumps(recipe_hash.published_recipes()))"
+    "import json, os, sys; from importlib import import_module; "
+    "old = os.path.isdir('search'); sys.path.insert(0, '' if old else 'src'); "
+    "package = 'search' if old else 'depositarai'; "
+    "module = import_module(package + '.operations.recipe_hash'); "
+    "print(json.dumps(module.published_recipes()))"
 )
 
 

@@ -7,7 +7,7 @@ if [[ "$IMAGE_NAME" == resource-extractor ]]; then
   mkdir -p "$jar_cache"
   options+=(--allow "fs.read=$jar_cache" --set "$IMAGE_NAME.contexts.extractor-jar-cache=$jar_cache")
   # The extractor client checks these labels when its tests run this image.
-  labels=$(python3 -B -c 'from search.operations.documents import extractor as client
+  labels=$(python3 -B -c 'from depositarai.operations.documents import extractor as client
 for label in client.image_labels(client.source_identity(".")).items(): print("=".join(label))')
   while read -r label; do
     options+=(--set "$IMAGE_NAME.labels.$label")

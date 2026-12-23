@@ -11,10 +11,10 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from search.operations import cli, lifecycle, state
-from search.operations.config import GPUConfig, ProductConfig
-from search.operations.shared import persistent_usage
-from search.operations.state import locked_state
+from depositarai.operations import cli, lifecycle, state
+from depositarai.operations.config import GPUConfig, ProductConfig
+from depositarai.operations.shared import persistent_usage
+from depositarai.operations.state import locked_state
 from tests.metadata_sync.fixtures import keyset_page
 
 REVISION = "a" * 40
@@ -105,8 +105,8 @@ class ProductLifecycleTests(unittest.TestCase):
     def test_invalid_profile_set_keeps_previous_candidate_for_sync(
         self,
     ):
-        from search.operations.catalog import backend
-        from search.operations.documents.sets import ProfileSetError
+        from depositarai.operations.catalog import backend
+        from depositarai.operations.documents.sets import ProfileSetError
 
         first = self.sync()
         invalid = self.root / ("profile-set-" + "a" * 64 + ".json")
@@ -124,9 +124,9 @@ class ProductLifecycleTests(unittest.TestCase):
     def test_profile_baseline_reaches_sync_without_candidate_loss(
         self,
     ):
-        from search.operations.catalog import backend
-        from search.operations.documents.sets import ProfileSetError
-        from search.operations.metadata import sync as catalog_sync
+        from depositarai.operations.catalog import backend
+        from depositarai.operations.documents.sets import ProfileSetError
+        from depositarai.operations.metadata_sync import sync as catalog_sync
 
         first = self.sync()
         baseline = Path(first["bundle_path"])
@@ -245,9 +245,10 @@ class ProductLifecycleTests(unittest.TestCase):
 
         try:
             with (
-                patch("search.operations.state.os.open", new=open_file),
+                patch("depositarai.operations.state.os.open", new=open_file),
                 patch(
-                    "search.operations.state.os.fsync", side_effect=failure
+                    "depositarai.operations.state.os.fsync",
+                    side_effect=failure,
                 ) as fsync,
                 self.assertRaises(OSError) as raised,
             ):
@@ -422,7 +423,7 @@ class ProductLifecycleTests(unittest.TestCase):
     def test_state_write_fsyncs_file_and_directory(self):
         with locked_state(self.config, create=True) as store:
             with patch(
-                "search.operations.state.os.fsync", wraps=os.fsync
+                "depositarai.operations.state.os.fsync", wraps=os.fsync
             ) as fsync:
                 store.write("test.json", {"value": 1})
             self.assertGreaterEqual(fsync.call_count, 2)
@@ -512,10 +513,12 @@ class ProductLifecycleTests(unittest.TestCase):
         from subprocess import CompletedProcess
 
         with patch(
-            "search.operations.shared.source_identity.subprocess.run",
+            "depositarai.operations.shared.source_identity.subprocess.run",
             side_effect=[
                 CompletedProcess([], 0, REVISION + "\n"),
-                CompletedProcess([], 0, " M search/operations/lifecycle.py\n"),
+                CompletedProcess(
+                    [], 0, " M src/depositarai/operations/lifecycle.py\n"
+                ),
             ],
         ):
             with self.assertRaisesRegex(ValueError, "source_dirty"):
@@ -560,14 +563,14 @@ class ProductLifecycleTests(unittest.TestCase):
             path.write_bytes(b'{"value":0}')
             with (
                 patch(
-                    "search.operations.state.strict_json",
+                    "depositarai.operations.state.strict_json",
                     side_effect=RecursionError,
                 ),
                 self.assertRaises(RecursionError),
             ):
                 store.read("record.json")
             path.write_bytes(b'{"value":"over the byte cap"}')
-            with patch("search.operations.state.MAX_BYTES", 8):
+            with patch("depositarai.operations.state.MAX_BYTES", 8):
                 with self.assertRaisesRegex(ValueError, "file_size_invalid"):
                     store.read("record.json")
 
@@ -586,7 +589,7 @@ class ProductLifecycleTests(unittest.TestCase):
     def test_cli_requires_baseline_path_and_manifest_pair(self):
         with (
             patch(
-                "search.operations.config.load_config",
+                "depositarai.operations.config.load_config",
                 return_value=self.config,
             ),
             patch.object(lifecycle, "sync_metadata") as sync,
@@ -613,11 +616,11 @@ class ProductLifecycleTests(unittest.TestCase):
     def test_cli_sanitizes_query_protocol_failures_without_traceback_or_body(
         self,
     ):
-        from search.catalog.errors import ProtocolError
+        from depositarai.catalog.errors import ProtocolError
 
         with (
             patch(
-                "search.operations.config.load_config",
+                "depositarai.operations.config.load_config",
                 return_value=self.config,
             ),
             patch.object(
@@ -637,11 +640,11 @@ class ProductLifecycleTests(unittest.TestCase):
     def test_cli_reports_fixed_codes_without_rendering_exceptions(
         self,
     ):
-        from search.operations.catalog.access import AccessError
-        from search.operations.catalog.policy import (
+        from depositarai.operations.catalog.access import AccessError
+        from depositarai.operations.catalog.policy import (
             RuntimeError as CatalogRuntimeError,
         )
-        from search.operations.catalog.projection import ProjectionError
+        from depositarai.operations.catalog.projection import ProjectionError
 
         for error, code in (
             (
@@ -669,7 +672,7 @@ class ProductLifecycleTests(unittest.TestCase):
             with self.subTest(error_type=type(error).__name__):
                 with (
                     patch(
-                        "search.operations.config.load_config",
+                        "depositarai.operations.config.load_config",
                         return_value=self.config,
                     ),
                     patch.object(
@@ -705,11 +708,11 @@ class ProductLifecycleTests(unittest.TestCase):
     def test_cli_rejects_spoofed_operator_diagnostics_without_rendering_values(
         self,
     ):
-        from search.operations.catalog.access import AccessError
-        from search.operations.catalog.policy import (
+        from depositarai.operations.catalog.access import AccessError
+        from depositarai.operations.catalog.policy import (
             RuntimeError as CatalogRuntimeError,
         )
-        from search.operations.catalog.projection import ProjectionError
+        from depositarai.operations.catalog.projection import ProjectionError
 
         class AccessSubclassError(AccessError):
             pass
@@ -770,7 +773,7 @@ class ProductLifecycleTests(unittest.TestCase):
             with self.subTest(position=position):
                 with (
                     patch(
-                        "search.operations.config.load_config",
+                        "depositarai.operations.config.load_config",
                         return_value=self.config,
                     ),
                     patch.object(
@@ -796,7 +799,7 @@ class ProductLifecycleTests(unittest.TestCase):
                 )
 
     def test_cli_stage_catalog_dispatches_the_existing_service_budget(self):
-        from search.operations.catalog import existing_service
+        from depositarai.operations.catalog import existing_service
 
         for status, exit_code in (
             ("checkpoint", 2),

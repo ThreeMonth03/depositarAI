@@ -6,8 +6,8 @@ from pathlib import Path
 
 import yaml
 
-from search.operations import dockerfile, image_recipes
-from search.operations.recipe_hash import published_recipes
+from depositarai.operations import dockerfile, image_recipes
+from depositarai.operations.recipe_hash import published_recipes
 
 CHART = Path("deploy/k3s/chart/workloads.yaml")
 OBSERVABILITY = Path("deploy/charts/observability/values.yaml")

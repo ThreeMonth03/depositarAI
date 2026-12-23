@@ -2,16 +2,16 @@ import copy
 import unittest
 from unittest.mock import patch
 
-from search.api.retrieval import metadata as presentation_metadata
-from search.api.retrieval.metadata import (
+from depositarai.api.retrieval import metadata as presentation_metadata
+from depositarai.api.retrieval.metadata import (
     _display_text,
     card_coverage,
     card_presentation,
     validate_card_presentation,
 )
-from search.api.shared.catalog import catalog_display_metadata
-from search.api.shared.schemas import DISPLAY_STRING_LIMITS
-from search.catalog.metadata import STRING_LIMITS
+from depositarai.api.shared.catalog import catalog_display_metadata
+from depositarai.api.shared.schemas import DISPLAY_STRING_LIMITS
+from depositarai.catalog.metadata import STRING_LIMITS
 from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
 
 

@@ -13,20 +13,16 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from search.catalog import metadata
-from search.catalog.build import identity, normalize
-from search.catalog.bundle import RESOURCE_CONTEXT_NAME, CatalogBundle
-from search.catalog.errors import BundleError
-from search.operations import state
-from search.operations.catalog import chunks
-from search.operations.documents import (
-    controller,
-    enrichment,
-    sets,
-)
-from search.operations.metadata import sync as metadata_sync
-from search.operations.metadata.storage import CatalogTarget
-from search.operations.shared import private_io
+from depositarai.catalog import metadata
+from depositarai.catalog.build import identity, normalize
+from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME, CatalogBundle
+from depositarai.catalog.errors import BundleError
+from depositarai.operations import state
+from depositarai.operations.catalog import chunks
+from depositarai.operations.documents import controller, enrichment, sets
+from depositarai.operations.metadata_sync import sync as metadata_sync
+from depositarai.operations.metadata_sync.storage import CatalogTarget
+from depositarai.operations.shared import private_io
 from tests.metadata_sync.fixtures import keyset_page
 from tests.support.product_config import product
 
@@ -508,11 +504,11 @@ class ResourceEnrichmentTests(unittest.TestCase):
         path = self.publish()
         with (
             patch(
-                "search.operations.documents.source.fetch",
+                "depositarai.operations.documents.source.fetch",
                 side_effect=AssertionError("network"),
             ),
             patch(
-                "search.operations.documents.extractor.extract",
+                "depositarai.operations.documents.extractor.extract",
                 side_effect=AssertionError("parser"),
             ),
         ):
@@ -890,11 +886,11 @@ class ResourceEnrichmentTests(unittest.TestCase):
         path = self.publish_set(references)
         with (
             patch(
-                "search.operations.documents.source.fetch",
+                "depositarai.operations.documents.source.fetch",
                 side_effect=AssertionError("network"),
             ),
             patch(
-                "search.operations.documents.extractor.extract",
+                "depositarai.operations.documents.extractor.extract",
                 side_effect=AssertionError("parser"),
             ),
         ):

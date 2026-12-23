@@ -16,7 +16,8 @@ from urllib.parse import quote
 import tomllib
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    _checkout = Path(__file__).resolve().parents[2]
+    sys.path[:0] = [str(_checkout), str(_checkout / "src")]
 
 from scripts.ci import contribution, main_workflows
 from scripts.ci.ci_image import IMAGE_ID

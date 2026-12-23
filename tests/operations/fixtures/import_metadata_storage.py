@@ -5,13 +5,13 @@ from importlib import import_module
 
 
 def main():
-    sys.path.insert(0, sys.argv[1])
-    import_module("search.operations.metadata.storage")
+    sys.path.insert(0, sys.argv[1] + "/src")
+    import_module("depositarai.operations.metadata_sync.storage")
     for namespace in (
-        "search.operations.metadata.sync",
-        "search.operations.catalog",
-        "search.operations.lifecycle",
-        "search.operations.deployment",
+        "depositarai.operations.metadata_sync.sync",
+        "depositarai.operations.catalog",
+        "depositarai.operations.lifecycle",
+        "depositarai.operations.deployment",
     ):
         assert not any(
             name == namespace or name.startswith(namespace + ".")

@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 
 SCRIPT = repository_root() / "scripts/ci/ci-image.sh"
 CONTROLLER = Path(__file__).with_name("fixtures") / "ci-slot-controller.sh"

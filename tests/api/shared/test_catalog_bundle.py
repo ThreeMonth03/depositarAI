@@ -17,12 +17,12 @@ from datetime import date
 from pathlib import Path
 from unittest import mock
 
-from search.api.shared.catalog import clear, public_keys
-from search.api.shared.config import Settings
-from search.api.shared.identifiers import verified_public_keys
-from search.catalog import metadata as catalog_metadata
-from search.catalog import regions, spatial
-from search.catalog.build import (
+from depositarai.api.shared.catalog import clear, public_keys
+from depositarai.api.shared.config import Settings
+from depositarai.api.shared.identifiers import verified_public_keys
+from depositarai.catalog import metadata as catalog_metadata
+from depositarai.catalog import regions, spatial
+from depositarai.catalog.build import (
     builder,
     cli,
     identity,
@@ -30,18 +30,18 @@ from search.catalog.build import (
     policy,
     storage,
 )
-from search.catalog.bundle import (
+from depositarai.catalog.bundle import (
     DOCUMENTS_NAME,
     CatalogBundle,
     _validated_document,
     file_years,
     title_coverage,
 )
-from search.catalog.errors import BundleError
-from search.operations.shared.paths import repository_root
-from search.planning import index_filters
-from search.planning.conditions import classify_parts
-from search.planning.predicates import project
+from depositarai.catalog.errors import BundleError
+from depositarai.operations.shared.paths import repository_root
+from depositarai.planning import index_filters
+from depositarai.planning.conditions import classify_parts
+from depositarai.planning.predicates import project
 
 UUID_1 = "00000000-0000-4000-8000-000000000001"
 UUID_2 = "00000000-0000-4000-8000-000000000002"
@@ -77,31 +77,31 @@ EXPECTED_FESS_FIELDS = {
 }
 
 EXPECTED_BUILDER_SOURCES = {
-    "search/__init__.py",
-    "search/private_files.py",
-    "search/serialization.py",
-    "search/catalog/__init__.py",
-    "search/catalog/codec.py",
-    "search/catalog/errors.py",
-    "search/catalog/policy.py",
-    "search/catalog/formats.py",
-    "search/catalog/metadata.py",
-    "search/catalog/resources.py",
-    "search/catalog/build/__init__.py",
-    "search/catalog/build/__main__.py",
-    "search/catalog/build/builder.py",
-    "search/catalog/build/cli.py",
-    "search/catalog/build/codec.py",
-    "search/catalog/build/identity.py",
-    "search/catalog/build/normalize.py",
-    "search/catalog/regions.py",
-    "search/catalog/geometry_limits.py",
-    "search/catalog/spatial.py",
-    "search/catalog/build/policy.py",
-    "search/catalog/build/snapshot.py",
-    "search/catalog/build/storage.py",
+    "src/depositarai/__init__.py",
+    "src/depositarai/private_files.py",
+    "src/depositarai/serialization.py",
+    "src/depositarai/catalog/__init__.py",
+    "src/depositarai/catalog/codec.py",
+    "src/depositarai/catalog/errors.py",
+    "src/depositarai/catalog/policy.py",
+    "src/depositarai/catalog/formats.py",
+    "src/depositarai/catalog/metadata.py",
+    "src/depositarai/catalog/resources.py",
+    "src/depositarai/catalog/build/__init__.py",
+    "src/depositarai/catalog/build/__main__.py",
+    "src/depositarai/catalog/build/builder.py",
+    "src/depositarai/catalog/build/cli.py",
+    "src/depositarai/catalog/build/codec.py",
+    "src/depositarai/catalog/build/identity.py",
+    "src/depositarai/catalog/build/normalize.py",
+    "src/depositarai/catalog/regions.py",
+    "src/depositarai/catalog/geometry_limits.py",
+    "src/depositarai/catalog/spatial.py",
+    "src/depositarai/catalog/build/policy.py",
+    "src/depositarai/catalog/build/snapshot.py",
+    "src/depositarai/catalog/build/storage.py",
 }
-GAZETTEER = "search/catalog/region_data/places.tsv"
+GAZETTEER = "src/depositarai/catalog/region_data/places.tsv"
 
 
 def _dataset(identifier=UUID_1, slug="dataset-one"):
@@ -1850,8 +1850,8 @@ class CatalogBundleTests(unittest.TestCase):
     def isolated_source_digest(root):
         script = (
             "import sys\n"
-            "sys.path.insert(0, sys.argv[1])\n"
-            "from search.catalog.build.identity import source_digest\n"
+            "sys.path.insert(0, sys.argv[1] + '/src')\n"
+            "from depositarai.catalog.build.identity import source_digest\n"
             "print(source_digest())\n"
         )
         return subprocess.run(
@@ -1896,7 +1896,7 @@ class CatalogBundleTests(unittest.TestCase):
 
     def test_builder_identity_rejects_missing_and_unlisted_source_files(self):
         root = self.copied_builder_sources()
-        required = root / "search/catalog/build/normalize.py"
+        required = root / "src/depositarai/catalog/build/normalize.py"
         original = required.read_bytes()
         required.unlink()
         result = self.isolated_source_digest(root)
@@ -1905,7 +1905,7 @@ class CatalogBundleTests(unittest.TestCase):
         required.write_bytes(original)
         for name in ("unlisted.py", "nested/unlisted.py"):
             with self.subTest(source=name):
-                unknown = root / "search/catalog/build" / name
+                unknown = root / "src/depositarai/catalog/build" / name
                 unknown.parent.mkdir(exist_ok=True)
                 unknown.write_text("# Untracked recipe input.\n")
                 try:
@@ -1920,7 +1920,7 @@ class CatalogBundleTests(unittest.TestCase):
         sources = {}
         packages = set()
         for path in EXPECTED_BUILDER_SOURCES:
-            name = path[:-3].replace("/", ".")
+            name = path[:-3].removeprefix("src/").replace("/", ".")
             if name.endswith(".__init__"):
                 name = name.removesuffix(".__init__")
                 packages.add(name)
@@ -1999,7 +1999,7 @@ class CatalogBundleTests(unittest.TestCase):
                     node, dynamic_imports, module
                 )
             for name in self.imported_module_names(node, package, packages):
-                if name == "search" or name.startswith("search."):
+                if name == "depositarai" or name.startswith("depositarai."):
                     self.assertIn(name, sources, (module, name))
                     parts = name.split(".")
                     dependencies.update(
@@ -2051,7 +2051,7 @@ class CatalogBundleTests(unittest.TestCase):
             for module, path in sources.items()
         }
         closure = self.reachable_modules(
-            graph, "search.catalog.build.__main__"
+            graph, "depositarai.catalog.build.__main__"
         )
         self.assertEqual(
             set(identity.SOURCE_FILES) - {GAZETTEER, *spatial.TABLE_FILES},

@@ -24,7 +24,7 @@ MIN_TOKENS = 50
 MIN_LINES = 8
 TEST_MIN_TOKENS = 100
 TEST_MIN_LINES = 16
-SOURCE_CODE_ROOTS = ("search", "scripts")
+SOURCE_CODE_ROOTS = ("src", "scripts")
 YAML_SOURCE_ROOTS = (".github", "deploy")
 WEB_SOURCE_ROOT = "web/src"
 SOURCE_ROOTS = (*SOURCE_CODE_ROOTS, *YAML_SOURCE_ROOTS, WEB_SOURCE_ROOT)
@@ -114,7 +114,9 @@ def is_source(path: Path) -> bool:
     if path.is_relative_to("deploy"):
         return path.suffix in SHELL_SUFFIXES
     return path.suffix in SOURCE_SUFFIXES and (
-        path.parts[0] in SOURCE_CODE_ROOTS
+        # Before the rename, the package was in search/.
+        # Delete this in the first pull request after the rename.
+        path.parts[0] in (*SOURCE_CODE_ROOTS, "search")
         or path.is_relative_to(WEB_SOURCE_ROOT)
     )
 

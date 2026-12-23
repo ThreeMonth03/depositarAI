@@ -4,8 +4,8 @@ import hashlib
 import json
 import unittest
 
-from search.api.shared.identifiers import PublicKey
-from search.model_policy import (
+from depositarai.api.shared.identifiers import PublicKey
+from depositarai.model_policy import (
     OLLAMA_BASE_URL,
     PLANNER_MODEL,
     PLANNER_MODEL_DIGEST,
@@ -14,7 +14,7 @@ from search.model_policy import (
     SCOPE_NUM_CTX,
     SCOPE_NUM_PREDICT,
 )
-from search.scope import (
+from depositarai.scope import (
     _SCOPE_RECONSIDERATION_PROMPT,
     _SCOPE_SYSTEM_PROMPT,
     OllamaAdapterError,
@@ -22,7 +22,7 @@ from search.scope import (
     OllamaScopeClassifier,
     scope_schema,
 )
-from search.transport.http import HTTPResponse, UrllibTransport
+from depositarai.transport.http import HTTPResponse, UrllibTransport
 from tests.support.dataset_fixtures import ClosingResponse, SequenceOpener
 
 UPSTREAM_SECRET = "upstream-secret-must-not-leak"

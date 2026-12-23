@@ -19,22 +19,25 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from scripts.ci import web_sessions
-from search.operations.config import native_gateway_network
-from search.operations.deployment import (
+from depositarai.operations.config import native_gateway_network
+from depositarai.operations.deployment import (
     edge_tls_assets,
     office_edge_config,
     redis_session_assets,
     tls,
 )
-from search.operations.deployment.public_entry.profile import (
+from depositarai.operations.deployment.public_entry.profile import (
     validate_public_entry_config,
 )
-from search.operations.image_recipes import ANUBIS_IMAGE, NGINX_BASE
-from search.operations.shared import private_io
-from search.web.origin import OPERATOR_PREFIX
-from search.web.site_notice import ALLOWANCE_KEY_FILE, DELETION_CONTACT_FILE
-from search.web.site_notice import MOUNT as NOTICE_MOUNT
+from depositarai.operations.image_recipes import ANUBIS_IMAGE, NGINX_BASE
+from depositarai.operations.shared import private_io
+from depositarai.website_backend.origin import OPERATOR_PREFIX
+from depositarai.website_backend.site_notice import (
+    ALLOWANCE_KEY_FILE,
+    DELETION_CONTACT_FILE,
+)
+from depositarai.website_backend.site_notice import MOUNT as NOTICE_MOUNT
+from scripts.ci import web_sessions
 from tests.integration.network_fixture import retry_networks
 from tests.integration.public_entry import native_listener_probe
 from tests.integration.public_entry import test_runtime as runtime_fixture
@@ -514,8 +517,8 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
             "networks": ["release"],
             "volumes": [
                 f"{root}:/fixture:ro",
-                f"{runtime_fixture.ROOT / 'search'}:/app/search:ro",
-                f"{runtime_fixture.ROOT / 'tests'}:/app/tests:ro",
+                f"{runtime_fixture.ROOT}/src/depositarai:/app/depositarai:ro",
+                f"{runtime_fixture.ROOT}/tests:/app/tests:ro",
             ],
             "entrypoint": [
                 "python",
@@ -1990,7 +1993,7 @@ class OfficeRollbackAuditTests(OfficeAuditFixture):
             old["command"] = [
                 "python",
                 "-c",
-                "from search.web import app; "
+                "from depositarai.website_backend import app; "
                 "app.adopt_authenticated_id = lambda scope: None; "
                 "from uvicorn.main import main; main()",
                 *WEB_COMMAND[3:],

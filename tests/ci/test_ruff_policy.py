@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 SAMPLE = Path(__file__).with_name("fixtures") / "ruff-rules.py.txt"
@@ -37,7 +37,7 @@ NOT_IN_TESTS = {"ARG001", "B023", "SIM117"}
 @pytest.mark.parametrize(
     ("path", "expected"),
     [
-        ("search/new.py", EVERYWHERE | NOT_IN_TESTS),
+        ("src/depositarai/new.py", EVERYWHERE | NOT_IN_TESTS),
         ("scripts/new.py", EVERYWHERE | NOT_IN_TESTS),
         ("tests/new.py", EVERYWHERE),
     ],

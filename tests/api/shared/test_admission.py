@@ -4,7 +4,7 @@ import asyncio
 import unittest
 from contextlib import suppress
 
-from search.api.shared.admission import Busy, FairQueue, Slots
+from depositarai.api.shared.admission import Busy, FairQueue, Slots
 
 
 class AdmissionTests(unittest.IsolatedAsyncioTestCase):

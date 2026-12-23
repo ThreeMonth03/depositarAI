@@ -357,7 +357,7 @@ def probe_cache_miss(checkout: Path, cache: Path, identity: str) -> None:
         source = Path(temporary) / "source"
         (source / "scripts/ci/jscpd").mkdir(parents=True)
         (source / "web").mkdir()
-        (source / "search").mkdir()
+        (source / "src").mkdir()
         for path in (
             BOOTSTRAP,
             BOOTSTRAP_INVENTORY,

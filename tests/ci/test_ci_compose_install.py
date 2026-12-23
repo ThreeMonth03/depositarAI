@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from depositarai.operations.shared.paths import repository_root
 from scripts.ci.tool_policy import MANIFEST, read_manifest
-from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 SCRIPT = ROOT / "scripts/ci/install-compose.sh"

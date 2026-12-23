@@ -4,7 +4,7 @@ import sys
 import unittest
 from itertools import product
 
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 SELECTED = '[{"name":"web"}]'

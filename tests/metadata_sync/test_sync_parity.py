@@ -11,9 +11,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import UUID
 
-from search.catalog.build import identity
-from search.operations import cli
-from search.operations.metadata import source, sync
+from depositarai.catalog.build import identity
+from depositarai.operations import cli
+from depositarai.operations.metadata_sync import source, sync
 from tests.metadata_sync.test_source import Response, dataset, wire
 
 FIXTURE = Path(__file__).with_name("sync_parity.json")

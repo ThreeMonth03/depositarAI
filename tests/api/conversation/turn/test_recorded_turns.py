@@ -5,15 +5,15 @@ from pathlib import Path
 
 import pytest
 
-from search.api.conversation.commit import executed_plan
-from search.api.conversation.turn.apply import apply_roles
-from search.api.conversation.turn.mentions import (
+from depositarai.api.conversation.commit import executed_plan
+from depositarai.api.conversation.turn.apply import apply_roles
+from depositarai.api.conversation.turn.mentions import (
     committed_year,
     numbered,
     read_mentions,
 )
-from search.api.conversation.turn.roles import allowed_roles
-from search.api.conversation.wire_types import SearchState
+from depositarai.api.conversation.turn.roles import allowed_roles
+from depositarai.api.conversation.wire_types import SearchState
 
 TURNS = [
     json.loads(line)
