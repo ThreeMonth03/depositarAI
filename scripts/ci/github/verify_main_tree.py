@@ -58,6 +58,7 @@ def job_log(repo, job):
 
 
 def merged_pr(request, commit, sleep=time.sleep):
+    matches = []
     for attempt in range(LOOKUPS):
         if attempt:
             # GitHub can index the commit-to-PR association after the push.

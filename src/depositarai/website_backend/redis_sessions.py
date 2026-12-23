@@ -650,7 +650,7 @@ class RedisSessions(Sessions):
         await self._load_catalog(key, raw, session, extra, generation)
         return session
 
-    async def save_feedback(self, token, _session, feedback: Feedback):
+    async def save_feedback(self, token, session, feedback: Feedback):
         # Keep older session records readable. The script shares their expiry
         # and serializes concurrent updates, retries and resets.
         key = self._key(token)

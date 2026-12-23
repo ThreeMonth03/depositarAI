@@ -20,7 +20,6 @@ from depositarai.api.conversation.condition_edits import (
     ConditionEditRequest,
     ConditionValue,
     RepeatCondition,
-    SetCondition,
 )
 from depositarai.api.conversation.file_edits import MAX_FORMAT_VALUES
 from depositarai.api.conversation.public_replies import OverviewLanguage
@@ -120,8 +119,9 @@ class UpdateById(StrictModel):
     value: ConditionValue
 
 
-class AddCondition(SetCondition):
+class AddCondition(StrictModel):
     op: Literal["add"]
+    value: ConditionValue
 
 
 class UserConditionTurn(TurnSettings):
@@ -519,14 +519,14 @@ class WebsiteView(APIView):
             return "committed"
         return shape
 
-    def handle_exception(self, error):
-        if isinstance(error, SessionError):
-            return problem(error.status, error.code)
-        if isinstance(error, ValidationError):
+    def handle_exception(self, exc):
+        if isinstance(exc, SessionError):
+            return problem(exc.status, exc.code)
+        if isinstance(exc, ValidationError):
             return problem(422, "invalid_request")
-        if isinstance(error, MethodNotAllowed):
+        if isinstance(exc, MethodNotAllowed):
             return problem(405, "method_not_allowed")
-        raise error
+        raise exc
 
 
 def _token(request):

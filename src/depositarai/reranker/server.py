@@ -7,6 +7,9 @@ request can hold the slot only until its current micro-batch returns. A
 process watchdog remains in place for stuck CUDA work.
 """
 
+# The request handler names the type of its own server.
+# pyright: reportIncompatibleVariableOverride=false
+
 import json
 import os
 import select
@@ -116,7 +119,7 @@ class Server(ThreadingHTTPServer):
         finally:
             self.slots.release()
 
-    def handle_error(self, _request, _address):
+    def handle_error(self, request, client_address):
         pass  # Never log request data or exception details.
 
 
@@ -130,7 +133,7 @@ class Handler(BaseHTTPRequestHandler):
         super().setup()
         self.connection.settimeout(3)
 
-    def log_message(self, *_args):
+    def log_message(self, format, *args):
         pass
 
     def send_error(self, code, message=None, explain=None):

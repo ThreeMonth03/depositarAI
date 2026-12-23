@@ -267,8 +267,10 @@ Two more commands use the
   files in each commit. It finds simple mistakes early and does not replace
   the `lint` lane.
 
-The `python-types` lane checks `src/depositarai/` and `scripts/` with Basedpyright. Any
-error fails, and so does a stored baseline, because it would hide errors.
+The `python-types` lane checks `src/depositarai/`, `scripts/` and `deploy/` with
+Basedpyright. Any error fails, and so does a stored baseline, because it would
+hide errors. Tests aren't checked, because nearly all of their findings come from
+test doubles.
 
 The `duplication` lane fails when your branch adds copied code. For what it
 scans, see the
