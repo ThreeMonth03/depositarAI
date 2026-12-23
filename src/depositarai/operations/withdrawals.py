@@ -20,8 +20,8 @@ import time
 from depositarai import eligibility
 from depositarai.operations.metadata_sync import source, visibility
 
-# Room for every confirmation and the pause before it. A check that starts at
-# 19:05 UTC still ends before the refresh starts at 19:30.
+# Room for every confirmation and the pause before it. The hourly check that
+# starts 25 minutes before the refresh still ends before it.
 CHECK_SECONDS = 1200
 # Confirmation requests per check, shared by new and restoring datasets.
 MAX_CONFIRMATIONS = 100

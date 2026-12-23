@@ -11,7 +11,7 @@ import time
 import unittest
 from configparser import ConfigParser
 from contextlib import closing, redirect_stderr, redirect_stdout
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -38,6 +38,7 @@ from depositarai.operations.catalog import (
 from depositarai.operations.catalog import policy as catalog_policy
 from depositarai.operations.deployment import k3s_preflight
 from depositarai.operations.deployment import k3s_refresh as refresh
+from depositarai.operations.deployment.k3s_refresh_record import start_on
 from depositarai.operations.metadata_sync import storage, sync
 from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import canonical_json
@@ -53,6 +54,7 @@ SEED_POD_IP = "192.0.2.12"
 REVISION = "1" * 40
 KEY = "a" * 64
 EMBEDDING_IMAGE = "ollama/ollama@sha256:" + "a" * 64
+STARTED = start_on(date(2026, 12, 15))
 EXTENT_A, EXTENT_B = [121, 25], [139.7, 35.6]
 CAPACITY = {
     "free_cpu_m": 7500,
@@ -71,18 +73,18 @@ CAPACITY = {
 
 
 @pytest.mark.parametrize(
-    ("instant", "budget"),
+    ("elapsed", "budget"),
     [
-        ("19:29:59.999999", None),
-        ("19:30:00", 3900),
-        ("19:31:59.999999", 3780.000001),
-        ("19:32:00", None),
-        ("20:35:00", None),
-        ("20:40:00", None),
+        (timedelta(microseconds=-1), None),
+        (timedelta(0), 3900),
+        (timedelta(minutes=2, microseconds=-1), 3780.000001),
+        (timedelta(minutes=2), None),
+        (timedelta(minutes=65), None),
+        (timedelta(minutes=70), None),
     ],
 )
-def test_prepare_window(instant, budget):
-    now = datetime.fromisoformat(f"2026-12-18T{instant}+00:00")
+def test_prepare_window(elapsed, budget):
+    now = STARTED + elapsed
     schedule = refresh.window(now)
     if budget is None:
         assert schedule is None
@@ -93,18 +95,18 @@ def test_prepare_window(instant, budget):
 
 
 @pytest.mark.parametrize(
-    ("instant", "budget"),
+    ("elapsed", "budget"),
     [
-        ("20:39:59.999999", None),
-        ("20:40:00", 300),
-        ("20:42:59.999999", 120.000001),
-        ("20:43:00", None),
-        ("20:45:00", None),
+        (timedelta(minutes=70, microseconds=-1), None),
+        (timedelta(minutes=70), 300),
+        (timedelta(minutes=73, microseconds=-1), 120.000001),
+        (timedelta(minutes=73), None),
+        (timedelta(minutes=75), None),
     ],
 )
-def test_promotion_admission(instant, budget):
-    now = datetime.fromisoformat(f"2026-12-18T{instant}+00:00")
-    schedule = refresh.window(now.replace(hour=19, minute=30, second=0))
+def test_promotion_admission(elapsed, budget):
+    now = STARTED + elapsed
+    schedule = refresh.window(STARTED)
     with patch.object(refresh, "datetime") as clock:
         clock.now.return_value = now
         with patch.object(refresh.time, "monotonic", return_value=100):
@@ -565,9 +567,9 @@ class RefreshFixture(unittest.TestCase):
         self.assertEqual(self.routed, old["value"])
         self.assertEqual(1, self.replicas[new["value"]])
         if new["value"] != "seed" and not self.patches:
-            self.assertEqual(20, self.wall.hour)
-            self.assertGreaterEqual(self.wall.minute, 40)
-            self.assertLess(self.wall.minute, 43)
+            elapsed = self.wall - start_on(self.wall)
+            self.assertGreaterEqual(elapsed, timedelta(minutes=70))
+            self.assertLess(elapsed, timedelta(minutes=73))
         if self.race and self.delayed is None:
             self.delayed = new["value"]
             raise subprocess.TimeoutExpired("forward patch", 0)
@@ -672,9 +674,7 @@ class RefreshFixture(unittest.TestCase):
                 self.deployed_candidate = candidate
                 self.manifests[candidate["slot"]] = candidate["manifest"]
                 if budget is not None:
-                    prepare_end = self.wall.replace(
-                        hour=20, minute=35, second=0, microsecond=0
-                    )
+                    prepare_end = start_on(self.wall) + refresh.PREPARE_BUDGET
                     self.advance(
                         (prepare_end - self.wall).total_seconds() - budget
                     )
@@ -774,10 +774,10 @@ class RefreshFixture(unittest.TestCase):
         self.tick += seconds
         self.wall += timedelta(seconds=seconds)
 
-    def set_window(self, day=15, minute=30):
-        self.wall = datetime(2026, 12, day, 19, minute, tzinfo=timezone.utc)
+    def set_window(self, day=15, minute=0):
+        self.wall = STARTED.replace(day=day) + timedelta(minutes=minute)
 
-    def run_window(self, day=15, minute=30, *, rollback=False):
+    def run_window(self, day=15, minute=0, *, rollback=False):
         self.set_window(day, minute)
         return refresh.run(self.cfg, rollback=rollback)
 
@@ -837,7 +837,7 @@ class RefreshTests(RefreshFixture):
     def test_late_start_leaves_seed_and_state_untouched(self):
         self.assertEqual(
             {"status": "skipped", "reason": "outside_start_window"},
-            self.run_window(minute=32),
+            self.run_window(minute=2),
         )
         self.assertFalse((self.root / refresh.STATE).exists())
         self.assertEqual("seed", self.routed)
@@ -845,7 +845,7 @@ class RefreshTests(RefreshFixture):
         self.assertEqual([], self.seed.calls)
 
     def test_late_scheduled_start_fails_but_manual_start_skips(self):
-        self.set_window(minute=32)
+        self.set_window(minute=2)
         for args, code, status in (
             (("--scheduled",), 1, "failed"),
             ((), 0, "skipped"),
@@ -976,15 +976,22 @@ class RefreshTests(RefreshFixture):
         older = module.offered(self.root)
         older.parent.mkdir(parents=True)
         older.touch()
-        self.wall = datetime(2026, 12, 15, 20, 44, tzinfo=timezone.utc)
+        self.set_window(minute=74)
+        self.wall -= timedelta(seconds=1)
+
+        def read_slowly(content):
+            self.wall += timedelta(seconds=1)
+            return json.loads(content)
+
         with (
             patch.object(module, "_write") as write_file,
+            patch.object(module, "strict_json", side_effect=read_slowly),
             redirect_stderr(StringIO()) as stderr,
         ):
             module.write(config, {"status": "refreshed"})
             write_file.assert_not_called()
             self.assertFalse(older.exists())
-            self.wall -= timedelta(seconds=1)
+            self.wall -= timedelta(seconds=2)
             module.write(config, {"status": "refreshed"})
             self.wall += timedelta(hours=1)
             module.replace_outdated(config)
@@ -1245,7 +1252,7 @@ class RefreshTests(RefreshFixture):
         self.assertEqual(1, self.replicas["seed"])
         self.assertEqual([candidate["slot"]], self.patches)
 
-        self.set_window(minute=30)
+        self.set_window()
         self.assertEqual(
             (0, {"status": "rolled_back", "idle_api": "ok"}),
             self.run_cli("--rollback"),

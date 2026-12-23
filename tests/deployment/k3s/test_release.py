@@ -8,7 +8,7 @@ import unittest
 from concurrent.futures import Future
 from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import date, timedelta
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -19,6 +19,10 @@ from depositarai.operations.deployment import k3s_release as release
 from depositarai.operations.deployment import k3s_release_commands as commands
 from depositarai.operations.deployment import k3s_release_units as units
 from depositarai.operations.deployment import k3s_release_verify as verify
+from depositarai.operations.deployment.k3s_refresh_record import (
+    START,
+    start_on,
+)
 from depositarai.operations.shared.paths import repository_root
 from tests.deployment.k3s.test_capacity import scheduled_pod
 
@@ -449,7 +453,7 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.rendered = units.render_units(
             self.checkout, Path(sys.executable), self.config
         )
-        self.next_elapse = "Tue 2026-12-22 19:30:00 UTC"
+        self.next_elapse = f"Tue 2026-12-22 {START} UTC"
         self.active = False
         self.reachable = True
         self.can_disable = True
@@ -505,17 +509,14 @@ class RefreshUnitReleaseTests(unittest.TestCase):
             redirect_stdout(out),
             redirect_stderr(err),
         ):
-            clock.now.return_value = datetime(
-                2026, 12, 21, 20, tzinfo=timezone.utc
-            )
+            started = start_on(date(2026, 12, 21))
+            clock.now.return_value = started + timedelta(minutes=30)
             code = release.main()
         return code, out.getvalue().splitlines(), err.getvalue(), ctl
 
     def unit_properties(self, name):
         hour, limit = (
-            ("19:30:00", "1h 16min")
-            if "refresh" in name
-            else ("*:05:00", "21min")
+            (START, "1h 16min") if "refresh" in name else ("*:05:00", "21min")
         )
         command = " ".join(self.argv[name.replace(".timer", ".service")])
         return {
@@ -770,7 +771,7 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         for value in (
             "n/a",
             "Tue 2026-12-22 20:10:00 UTC",
-            "Wed 2026-12-23 19:30:00 UTC",
+            f"Wed 2026-12-23 {START} UTC",
         ):
             with self.subTest(value=value):
                 self.next_elapse = value

@@ -10,10 +10,11 @@ import shlex
 import shutil
 import subprocess
 import unittest
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from depositarai.operations.deployment.k3s_refresh_record import start_on
 from depositarai.operations.shared.paths import repository_root
 from depositarai.secrets import read_secret
 
@@ -321,22 +322,28 @@ class RunbookTests(unittest.TestCase):
         cls.guard = body.split("```bash\n", 1)[1].split("```", 1)[0]
 
     def test_forward_mutation_obeys_the_window_and_total_budget(self):
+        refresh = start_on(date(2026, 12, 15))
+        # The refresh keeps five minutes free before its start.
+        closes = refresh - timedelta(minutes=5)
+        opens = refresh + timedelta(minutes=78)
+        second = timedelta(seconds=1)
+        budget = 3 * timedelta(seconds=300)
         cases = (
-            ("2026-12-15 04:29:59", False),
-            ("2026-12-15 04:30:00", True),
-            ("2026-12-15 19:09:59", True),
-            ("2026-12-15 19:10:00", False),
-            ("2026-12-15 19:24:59", False),
-            ("2026-12-15 19:25:00", False),
-            ("2026-12-15 20:45:59", False),
-            ("2026-12-15 20:47:59", False),
-            ("2026-12-15 20:48:00", True),
-            ("2026-12-16 19:10:00", False),
+            (datetime(2026, 12, 15, 4, 29, 59, tzinfo=timezone.utc), False),
+            (datetime(2026, 12, 15, 4, 30, tzinfo=timezone.utc), True),
+            (closes - budget - second, True),
+            (closes - budget, False),
+            (closes - second, False),
+            (closes, False),
+            (opens - second, False),
+            (opens, True),
+            (closes - budget + timedelta(days=1), False),
         )
         for now, allowed in cases:
             with self.subTest(now=now):
                 result = run_at(
-                    now, self.guard + "\nmutate 300 300 300 printf changed"
+                    f"{now:%F %T}",
+                    self.guard + "\nmutate 300 300 300 printf changed",
                 )
                 self.assertEqual(allowed, result.returncode == 0, result)
                 self.assertEqual("changed" if allowed else "", result.stdout)

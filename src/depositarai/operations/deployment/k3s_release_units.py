@@ -12,6 +12,8 @@ from tempfile import NamedTemporaryFile
 from depositarai.operations.deployment.k3s_refresh_record import (
     MAX_BYTES,
     NAMESPACE,
+    START,
+    start_on,
 )
 from depositarai.operations.deployment.k3s_release_commands import (
     ReleaseError,
@@ -259,7 +261,7 @@ def _verify_loaded(unit_dir, rendered, name):
 
 def _next_elapse():
     now = datetime.now(timezone.utc)
-    expected = now.replace(hour=19, minute=30, second=0, microsecond=0)
+    expected = start_on(now)
     if expected <= now:
         expected += timedelta(days=1)
     next_elapse = _show(TIMER, "NextElapseUSecRealtime")[
@@ -267,7 +269,7 @@ def _next_elapse():
     ]
     _require(
         next_elapse == expected.strftime("%a %Y-%m-%d %H:%M:%S UTC"),
-        f"{TIMER} NextElapseUSecRealtime is not the next 19:30 UTC",
+        f"{TIMER} NextElapseUSecRealtime is not the next {START:%H:%M} UTC",
     )
     return next_elapse
 
