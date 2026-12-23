@@ -121,6 +121,7 @@ spec:
           args: [stage-catalog, --existing-service, /run/catalog-stage/inputs.json, --wall-seconds, {{ $stage.wallSeconds | quote }}]
           env:
             - {name: NVIDIA_VISIBLE_DEVICES, value: "void"}
+            - {name: DEPOSITAR_SITE, value: {{ .Values.site | quote }}}
           resources:
             requests: {cpu: 500m, memory: 2Gi}
             limits: {cpu: 500m, memory: 2Gi}

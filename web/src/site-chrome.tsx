@@ -6,6 +6,7 @@ import searchSymbolDark from "./assets/search-symbol-dark.svg?no-inline";
 import {
   getLocale,
   getRequestedLocale,
+  getSiteAddress,
   setLocale,
   useLocale,
   useMessages,
@@ -146,12 +147,13 @@ export function SiteFooter({
       <span aria-hidden="true">·</span>
       <a
         className="explore"
-        href="https://data.depositar.io"
+        href={getSiteAddress()}
         target="_blank"
         rel="noopener noreferrer"
         aria-label={m.exploreNewTab}
       >
-        {m.explorePrefix}depositar <span aria-hidden="true">↗</span>
+        {m.explorePrefix}
+        {m.siteName} <span aria-hidden="true">↗</span>
       </a>
     </footer>
   );

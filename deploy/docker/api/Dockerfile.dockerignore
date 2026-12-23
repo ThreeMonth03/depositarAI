@@ -3,6 +3,7 @@
 # A pattern ships every file of one type in one directory, so a new module in
 # a listed package needs no edit and a new package stays out until listed.
 !src/depositarai/*.py
+!src/depositarai/site.json
 !src/depositarai/api/*.py
 !src/depositarai/api/conversation/*.py
 !src/depositarai/api/conversation/execute/*.py

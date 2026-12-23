@@ -34,17 +34,20 @@ function noticePeriod(value: string) {
   return start === end ? start : `${start}–${end}`;
 }
 
+// A notice never names the site.
+const texts = () => en("");
+
 const notices: NoticeCatalog = {
-  off_topic: () => en.describePublicDataset,
-  distress: () => en.distressMessage,
+  off_topic: () => texts().describePublicDataset,
+  distress: () => texts().distressMessage,
   unsafe: () =>
     "I can’t process that request. Describe the public dataset you want to find.",
   missing_topic: () =>
     "What kind of dataset are you looking for? For example, river water quality or climate observations.",
   conditions_omitted: ({ labels, explanation }) =>
-    `Filters not applied: ${noticeLabels(labels, en).join(", ")}.` +
+    `Filters not applied: ${noticeLabels(labels, texts()).join(", ")}.` +
     (explanation ? " This filter isn’t supported." : ""),
-  place_exclusion_unapplied: () => en.exclusionUnsupported,
+  place_exclusion_unapplied: () => texts().exclusionUnsupported,
   range_corrected: ({ start, end }) =>
     `Changed the date range to ${start === end ? start : `${start}–${end}`}.`,
   calendar_converted: ({ value, date }) =>
@@ -76,7 +79,8 @@ const notices: NoticeCatalog = {
   version_unlinked: ({ value, date }) =>
     `File version ${date}: ${value}. The catalog has no link to this file.`,
 };
-const en: Messages = {
+const en = (site: string): Messages => ({
+  siteName: site,
   notices,
   catalogSources: "Catalog sources",
   csvExcerptLabel: "CSV field preview",
@@ -326,8 +330,7 @@ const en: Messages = {
     "Browser verification couldn’t finish. Try again in a moment.",
   searchOutOfSync:
     "This search expired or fell out of sync. Start a new search.",
-  searchQuota:
-    "The AI search limit has been reached. Try again later. You can still explore public data on depositar.",
+  searchQuota: `The AI search limit has been reached. Try again later. You can still explore public data on ${site}.`,
   searchCapacity: "Search is at capacity. Try again in a moment.",
   rateLimit: "You’re sending searches too quickly. Try again in a moment.",
   searchBusy:
@@ -448,7 +451,7 @@ const en: Messages = {
           heading: "Ask a question",
           text: [
             "Describe the data you need in your own words. Try “Find river water quality data in Taiwan.”",
-            "The site only searches public datasets on depositar. It looks at their descriptions, plus the CSV column names and parts of PDF text that have been indexed. It doesn’t search other websites.",
+            `The site only searches public datasets on ${site}. It looks at their descriptions, plus the CSV column names and parts of PDF text that have been indexed. It doesn’t search other websites.`,
           ],
         },
         {
@@ -524,7 +527,7 @@ const en: Messages = {
         {
           heading: "Use your own AI tool",
           text: [
-            "Download the full catalog of public datasets on depositar, then search, compare and count them with Claude Code or Codex. Just give it the two links below.",
+            `Download the full catalog of public datasets on ${site}, then search, compare and count them with Claude Code or Codex. Just give it the two links below.`,
           ],
         },
         {
@@ -573,7 +576,7 @@ const en: Messages = {
   newSearch: "+ New search",
   explorePrefix: "Explore ",
   help: "Help",
-  homeSubtitle: "Find research data on depositar.",
+  homeSubtitle: `Find research data on ${site}.`,
   moreResultsLoaded: "Loaded more results",
   yourSearch: "Your search",
   stoppedWaiting: "Stopped waiting",
@@ -613,14 +616,13 @@ const en: Messages = {
   composerRegion: "Dataset search",
   composerInput: "Search or ask a follow-up",
   composerSubmit: "Search",
-  exploreNewTab: "Explore depositar (opens in a new tab)",
+  exploreNewTab: `Explore ${site} (opens in a new tab)`,
   conversationRegion: "Search conversation",
   searchExamplesRegion: "Search examples",
   languageTarget: "中文",
   languageSwitch: "Switch to Chinese, 中文",
   languageLoadFailed: "Couldn’t load Chinese. Try again.",
-  siteDescription:
-    "Explore depositar datasets by asking a question and following up.",
+  siteDescription: `Explore ${site} datasets by asking a question and following up.`,
   cancel: "Cancel",
   accessChecking: "Checking access…",
   accessUnavailable: "We couldn’t check access. Please try again shortly.",
@@ -707,6 +709,6 @@ const en: Messages = {
     "67000": "Tainan City",
     "68000": "Taoyuan City",
   },
-};
+});
 
 export default en;

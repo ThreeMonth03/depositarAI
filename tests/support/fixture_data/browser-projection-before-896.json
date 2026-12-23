@@ -50,9 +50,12 @@
     "limits": { "turns": true, "window_seconds": true },
     "login_url": true,
     "logout_url": true,
-    "trace_policy": "tracePolicy"
+    "trace_policy": "tracePolicy",
+    "site": "site"
   },
+  "site": { "address": true, "name": { "zh": true, "en": true } },
   "tracePolicy": {
+    "site": "site",
     "available": true,
     "notice_version": true,
     "retention_days": true,

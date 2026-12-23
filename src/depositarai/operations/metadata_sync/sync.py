@@ -68,11 +68,6 @@ ONLINE_CONSISTENCY = frozenset(
     {"two_matching_full_scans", "two_reconciled_full_scans"}
 )
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
-MARKER = {
-    "schema_version": 1,
-    "kind": "depositar-public-metadata-cache",
-    "endpoint": source.ENDPOINT,
-}
 FAILURE_DESCRIPTIONS = {
     "timeout": "Metadata download timed out or the sync budget expired.",
     "source_incomplete": "The source page was incomplete or oversized.",
@@ -88,7 +83,7 @@ FAILURE_DESCRIPTIONS = {
     "source_json_invalid": "The source response failed strict JSON decoding.",
     "source_action_failed": "The source action did not report success.",
     "source_page_invalid": "The source result was not a page object.",
-    "source_record_invalid": "A source record failed schema validation.",
+    "source_record_invalid": "Too many invalid records, or one without an ID.",
     "source_id_order": "Source dataset IDs repeated or were out of order.",
     "source_snapshot_limit": "The source snapshot exceeded a dataset limit.",
     "source_invalid": "The source response failed validation.",
@@ -135,11 +130,11 @@ def _admit_cache_layout(root_fd, folders):
             folders[name] = storage.private_directory(
                 root_fd, name, create=True
             )
-        storage.write_record(root_fd, "cache.json", MARKER)
+        storage.write_record(root_fd, "cache.json", storage.MARKER)
     else:
         if (
             type(marker) is not dict
-            or marker != MARKER
+            or marker != storage.MARKER
             or type(marker.get("schema_version")) is not int
         ):
             raise storage.SyncError("invalid public metadata cache marker")
@@ -608,6 +603,8 @@ class _Download:
                 checks = getattr(error, "count_checks", None)
                 if checks is not None:
                     self.count_checks = checks
+                identifier = getattr(error, "identifier", None)
+                source.forget(self.count_checks, identifier)
                 if not self.retry:
                     raise
                 elapsed = time.monotonic() - started

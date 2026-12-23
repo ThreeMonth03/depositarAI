@@ -15,8 +15,9 @@ import urllib.parse
 import urllib.request
 
 from depositarai.operations.metadata_sync import source
+from depositarai.site import SITE
 
-ACTIONS = "https://data.depositar.io/api/3/action/"
+ACTIONS = SITE.address + "/api/3/action/"
 MAX_NAMES = 100000
 REQUEST_SECONDS = 30
 PUBLIC, NOT_FOUND, PRIVATE, UNKNOWN = (
@@ -78,7 +79,7 @@ def dataset_state(dataset_id, deadline):
         return {404: NOT_FOUND, 403: PRIVATE}.get(code, UNKNOWN)
     except (OSError, ValueError):
         return UNKNOWN
-    if type(value) is not dict or value.get("id") != dataset_id:
+    if type(value) is not dict or str(value.get("id")).lower() != dataset_id:
         return UNKNOWN
     if value.get("private") is True:
         return PRIVATE

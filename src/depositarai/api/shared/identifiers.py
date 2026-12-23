@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 
 from depositarai.eligibility import DATASET_ID
+from depositarai.site import SITE
 
 MAX_PUBLIC_KEYS = 3
 
@@ -22,7 +23,6 @@ _TOKEN = re.compile(
     re.I | re.ASCII,
 )
 _DATE = re.compile(r"[12][0-9]{3}(?:[-./][0-9]{1,4}){0,2}")
-_CATALOG_ORIGIN = "https://data.depositar.io"
 _UNSPACED_SCRIPTS = ("CJK", "HIRAGANA", "KATAKANA", "BOPOMOFO", "HANGUL")
 
 
@@ -36,8 +36,8 @@ class PublicKey:
 def _key(value):
     if DATASET_ID.fullmatch(value.lower()):
         return value.lower()
-    if value.startswith(_CATALOG_ORIGIN + "/dataset/"):
-        return value.removeprefix(_CATALOG_ORIGIN)
+    if value.startswith(SITE.address + "/dataset/"):
+        return value.removeprefix(SITE.address)
     doi = _DOI_PREFIX.sub("", value, count=1)
     return doi.lower() if _DOI.fullmatch(doi) else value
 

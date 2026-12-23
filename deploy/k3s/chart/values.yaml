@@ -31,6 +31,9 @@ identity:
 # Full commit of the release. The API and the website report it, because an
 # image names only the commit that built it.
 sourceRevision: development
+# The site file of another CKAN site: --set-file site=site.json. If it is empty,
+# the images use depositar.
+site: ""
 # make release sets the published digest of each image that we build.
 # Pin images.office-origin separately so edge releases leave its listener up.
 images: {}

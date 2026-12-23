@@ -502,8 +502,7 @@ def _validated_document(value: Any) -> dict[str, Any]:
     result["name"] = _safe_text(result["name"], 256)
     if not resource_contract.is_dataset_url(result["url"], result["name"]):
         raise BundleError(
-            "catalog document URL is outside "
-            "the canonical Depositar dataset origin"
+            "catalog document URL is outside the site of the catalog"
         )
     for field, maximum in (
         ("title", 512),

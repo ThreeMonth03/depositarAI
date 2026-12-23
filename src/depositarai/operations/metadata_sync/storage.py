@@ -19,8 +19,16 @@ from depositarai.catalog.build import builder
 from depositarai.catalog.bundle import MANIFEST_NAME, MAX_MANIFEST_BYTES
 from depositarai.catalog.codec import EmbeddingIdentity
 from depositarai.operations.metadata_sync import source
+from depositarai.site import BUILT_IN, SITE
 
 MAX_RECORD_BYTES = 4 * 1024**2
+# A cache with another marker belongs to another site or another site file.
+MARKER = {
+    "schema_version": 1,
+    "kind": "depositar-public-metadata-cache",
+    "endpoint": source.ENDPOINT,
+    **({} if SITE == BUILT_IN else {"site": vars(SITE)}),
+}
 
 
 class SyncError(ValueError):

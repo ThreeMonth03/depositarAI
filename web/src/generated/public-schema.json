@@ -545,6 +545,9 @@
         },
         "site_notice": {
           "$ref": "#/$defs/PublicSiteNotice"
+        },
+        "site": {
+          "$ref": "#/$defs/PublicSite"
         }
       },
       "required": [
@@ -1682,6 +1685,44 @@
       "title": "PublicSessionStatus",
       "type": "object"
     },
+    "PublicSite": {
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "pattern": "^https://",
+          "title": "Address",
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/$defs/PublicSiteName"
+        }
+      },
+      "required": [
+        "address",
+        "name"
+      ],
+      "title": "PublicSite",
+      "type": "object"
+    },
+    "PublicSiteName": {
+      "additionalProperties": false,
+      "properties": {
+        "zh": {
+          "title": "Zh",
+          "type": "string"
+        },
+        "en": {
+          "title": "En",
+          "type": "string"
+        }
+      },
+      "required": [
+        "zh",
+        "en"
+      ],
+      "title": "PublicSiteName",
+      "type": "object"
+    },
     "PublicSiteNotice": {
       "additionalProperties": false,
       "properties": {
@@ -1845,6 +1886,9 @@
         "available": {
           "title": "Available",
           "type": "boolean"
+        },
+        "site": {
+          "$ref": "#/$defs/PublicSite"
         },
         "deletion_contact": {
           "title": "Deletion Contact",

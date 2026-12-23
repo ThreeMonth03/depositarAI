@@ -13,6 +13,7 @@ from pydantic import Field, TypeAdapter, ValidationError, field_validator
 from rest_framework.exceptions import MethodNotAllowed
 from rest_framework.response import Response
 
+from depositarai import site
 from depositarai.api.conversation.condition_edits import (
     MAX_CONDITION_YEAR,
     MIN_CONDITION_YEAR,
@@ -958,13 +959,9 @@ def _trace_policy_view(sessions, trace):
         public_reply: ClassVar[dict[str, str]] = {"GET": "tracePolicy"}
 
         async def get(self, request):
-            return Response(
-                trace.policy(
-                    sessions,
-                    replay_consent=True,
-                    public=request.scope["state"]["public_entry"],
-                )
-            )
+            public = request.scope["state"]["public_entry"]
+            policy = trace.policy(sessions, replay_consent=True, public=public)
+            return Response({**policy, **site.PUBLIC})
 
     return TracePolicyView
 
@@ -1029,6 +1026,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                 {
                     **access.payload(legacy=version not in {"2", "3"}),
                     **({"site_notice": notice} if notice is not None else {}),
+                    **site.PUBLIC,
                     "trace_policy": trace.policy(
                         sessions,
                         replay_consent=version == "3",

@@ -23,6 +23,8 @@ SOURCE_FILES = tuple(
             "src/depositarai/catalog/errors.py",
             "src/depositarai/private_files.py",
             "src/depositarai/serialization.py",
+            "src/depositarai/site.json",
+            "src/depositarai/site.py",
             "src/depositarai/catalog/formats.py",
             "src/depositarai/catalog/metadata.py",
             "src/depositarai/catalog/resources.py",

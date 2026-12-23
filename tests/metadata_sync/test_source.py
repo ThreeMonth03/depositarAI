@@ -9,6 +9,7 @@ import ssl
 import threading
 import time
 import unittest
+from dataclasses import replace
 from email.message import Message
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from ssl import SSLCertVerificationError
@@ -707,6 +708,107 @@ class CollectTests(unittest.TestCase):
             self.collect([{"count": 2, "results": items}], rows=2)
         self.assertEqual("source_record_invalid", caught.exception.code)
 
+    def test_no_id_or_a_record_that_is_not_public_stops_the_download(self):
+        for item in (
+            None,
+            {},
+            dataset(id=None),
+            dataset(id="water"),
+            dataset(private=True),
+            dataset(private=None),
+            dataset(state="deleted"),
+            dataset(private=True, language="eng"),
+        ):
+            # The size of a record doesn't hide that it isn't public.
+            for limit in (source.policy.MAX_LINE_BYTES, 1):
+                with (
+                    self.subTest(item=item, limit=limit),
+                    patch.object(source.policy, "MAX_LINE_BYTES", limit),
+                    self.assertRaises(source.MetadataSourceError) as caught,
+                ):
+                    self.collect([{"count": 1, "results": [item]}])
+                self.assertEqual(
+                    "source_record_invalid", caught.exception.code
+                )
+
+    def collect_with_bad(self, bad, total):
+        items = [
+            dataset(number, **({"language": "eng"} if number <= bad else {}))
+            for number in range(1, total + 1)
+        ]
+        pages = [
+            {"count": total - start, "results": items[start : start + 500]}
+            for start in range(0, total + 500, 500)
+        ]
+        pages[-1]["count"] = 0
+        return items, self.collect(pages, rows=500)
+
+    def test_bad_records_are_skipped_and_counted(self):
+        items, (records, check) = self.collect_with_bad(5, 6)
+        self.assertEqual([items[-1]], records)
+        self.assertEqual(5, check["refused_records"])
+        self.assertEqual(
+            [item["id"] for item in items[:5]], check["refused_record_ids"]
+        )
+        self.assertEqual(
+            {"language must be an array": 5}, check["refused_reasons"]
+        )
+        self.assertNotIn("oversized_records", check)
+
+    def test_a_reason_does_not_name_the_record(self):
+        items = [
+            dataset(1, resources=[1]),
+            dataset(2, type="harvest"),
+            dataset(3),
+        ]
+        _, check = self.collect(
+            [{"count": 3, "results": items}, {"count": 0, "results": []}],
+            rows=3,
+        )
+        self.assertEqual(
+            {
+                "resources for <id> must contain objects": 1,
+                "every dataset must have type=dataset": 1,
+            },
+            check["refused_reasons"],
+        )
+
+    def test_too_many_bad_records_stop_the_download(self):
+        self.collect_with_bad(20, 1000)
+        for bad, total in ((6, 299), (21, 1000), (6, 6)):
+            with (
+                self.subTest(bad=bad, total=total),
+                self.assertRaises(source.MetadataSourceError) as caught,
+            ):
+                self.collect_with_bad(bad, total)
+            error = caught.exception
+            self.assertEqual("source_record_invalid", error.code)
+            [check] = error.count_checks
+            self.assertEqual(bad, check["refused_records"])
+            self.assertEqual(min(bad, 20), len(check["refused_record_ids"]))
+
+    def test_records_that_are_too_large_count_as_bad_too(self):
+        small = [dataset(number) for number in range(1, 5)]
+        large = [dataset(n, unindexed="x" * 99) for n in range(5, 8)]
+        odd = [dataset(n, language="eng") for n in range(8, 11)]
+        limit = len(source.canonical(small[0])) + 50
+        with (
+            patch.object(source.policy, "MAX_LINE_BYTES", limit),
+            self.assertRaises(source.MetadataSourceError) as caught,
+        ):
+            self.collect(
+                [
+                    {"count": 10, "results": [*small, *large, *odd]},
+                    {"count": 0, "results": []},
+                ],
+                rows=10,
+            )
+        self.assertEqual("source_record_invalid", caught.exception.code)
+        [check] = caught.exception.count_checks
+        self.assertEqual(
+            (3, 3), (check["oversized_records"], check["refused_records"])
+        )
+
     def test_cursor_must_exclude_the_previous_page_boundary(self):
         page = {"count": 1, "results": [dataset()]}
         with self.assertRaises(source.MetadataSourceError) as caught:
@@ -757,11 +859,16 @@ class CollectTests(unittest.TestCase):
             {"count": len(rows), "results": rows},
             {"count": 0, "results": []},
         ]
-        with patch.object(
-            source.policy, "MAX_LINE_BYTES", len(source.canonical(last)) + 1
+        with (
+            patch.object(
+                source.policy,
+                "MAX_LINE_BYTES",
+                len(source.canonical(last)) + 1,
+            ),
+            self.assertRaises(source.MetadataSourceError) as caught,
         ):
-            records, check = self.collect(pages, rows=len(rows))
-        self.assertEqual([last], records)
+            self.collect(pages, rows=len(rows))
+        [check] = caught.exception.count_checks
         self.assertEqual(23, check["oversized_records"])
         self.assertEqual(
             [item["id"] for item in items[:20]], check["oversized_record_ids"]
@@ -837,6 +944,60 @@ class StabilityTests(unittest.TestCase):
 
         with patch.object(source.time, "monotonic", return_value=0):
             return source.stable_download(10, fetch)
+
+    def test_both_scans_must_refuse_the_same_records(self):
+        bad, good = dataset(2, language="eng"), dataset(2)
+        for second in (good, dataset(2, language=5, keywords="a")):
+            pages = [
+                keyset_page([self.first, bad], None, source.PAGE_ROWS),
+                self.empty,
+                keyset_page([self.first, second], None, source.PAGE_ROWS),
+                self.empty,
+            ]
+            with (
+                self.subTest(second=second),
+                self.assertRaises(source.MetadataSourceError) as caught,
+            ):
+                self.stable(pages)
+            self.assertEqual("source_content_changed", caught.exception.code)
+
+    def test_a_failed_second_scan_keeps_the_counts_of_both(self):
+        good = [self.first, *map(dataset, range(2, 8))]
+        bad = [self.first, *(dataset(n, language="eng") for n in range(2, 8))]
+        with self.assertRaises(source.MetadataSourceError) as caught:
+            self.stable(
+                [
+                    keyset_page(good, None, source.PAGE_ROWS),
+                    self.empty,
+                    keyset_page(bad, None, source.PAGE_ROWS),
+                    self.empty,
+                ]
+            )
+        self.assertEqual("source_record_invalid", caught.exception.code)
+        self.assertEqual(
+            [(7, None), (7, 6)],
+            [
+                (check["scanned_count"], check.get("refused_records"))
+                for check in caught.exception.count_checks
+            ],
+        )
+
+    def test_a_timeout_in_the_second_scan_keeps_what_it_had(self):
+        page = keyset_page(
+            [self.first, dataset(2, language="eng")], None, source.PAGE_ROWS
+        )
+        fetch = Mock(side_effect=[page, self.empty, page, TimeoutError()])
+        with (
+            patch.object(source.time, "monotonic", return_value=0),
+            self.assertRaises(TimeoutError) as caught,
+        ):
+            source.stable_download(10, fetch)
+        complete, partial = caught.exception.count_checks
+        self.assertEqual(
+            {**partial, "min_delta": 0, "max_delta": 0, "tolerance": 5},
+            complete,
+        )
+        self.assertEqual([dataset(2)["id"]], partial["refused_record_ids"])
 
     def test_scan_rejects_changes_in_oversized_record_membership(self):
         large_field = "水" * 100
@@ -1022,6 +1183,30 @@ class StabilityTests(unittest.TestCase):
         self.assertEqual([self.first, disputed], records)
         self.assertEqual([disputed["id"]], reconciliation.confirmed)
         self.assertEqual(1, checks[-1]["reconciled_ids"])
+
+    def test_with_a_filter_a_difference_repeats_the_download(self):
+        # The second record can have left the filter since the first scan.
+        pages = [
+            keyset_page([self.first, dataset(2)], None, source.PAGE_ROWS),
+            self.empty,
+            self.page,
+            self.empty,
+        ]
+        fetch_package = Mock(return_value=dataset(2))
+        filtered = replace(source.SITE, filter="organization:parks")
+        with (
+            patch.object(source, "SITE", filtered),
+            patch.object(source.time, "monotonic", return_value=0),
+            patch.object(
+                source,
+                "_paced_fetches",
+                return_value=(Mock(side_effect=pages), fetch_package),
+            ),
+            self.assertRaises(source.MetadataSourceError) as caught,
+        ):
+            source.stable_download(10)
+        self.assertIn(caught.exception.code, sync.CONSISTENCY_RETRY_CODES)
+        fetch_package.assert_not_called()
 
     def test_pacing_never_sleeps_or_fetches_past_deadline(self):
         with (

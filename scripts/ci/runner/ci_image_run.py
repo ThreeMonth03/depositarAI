@@ -18,6 +18,7 @@ from tempfile import TemporaryDirectory
 from scripts.ci.runner import ci_cache, ci_image, ci_image_dev
 
 WEB_SPEC = "scripts/ci/web/web-spec.sh"
+WEB_CONTRACT = "scripts/ci/web/web-contract.sh"
 NGINX_SPEC = "web/tests/gateway.spec.ts"
 PYTEST = "python3 -B -m pytest -q -n auto --maxprocesses=4 --dist loadgroup"
 
@@ -73,7 +74,7 @@ def run(
             environment,
             scratch,
             image,
-            "web-specs" if WEB_SPEC in command else "working-tree",
+            "web-specs" if "/web/" in command[1] else "working-tree",
             command,
             temporary=temporary,
             profile=profile,
@@ -99,6 +100,9 @@ def main() -> int:
             ci_image.ROOT, ci_image.cache_dir(), image
         ) as environment:
             status = run(profile, command, environment, image)
+            if target == "format" and status == 0:
+                renew = ["bash", WEB_CONTRACT]
+                status = run("typecheck", renew, environment, image)
             if WEB_SPEC in command and (folder := os.environ.get("SHOTS")):
                 copy_pictures(Path(folder).resolve())
             ci_cache.evict(environment)

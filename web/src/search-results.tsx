@@ -1052,7 +1052,7 @@ function ResultCard({
         )}
       </Heading>
       <div className="card-byline">
-        <span>{card.organization_title || "depositar"}</span>
+        <span>{card.organization_title || m.siteName}</span>
         <span className="card-marks">
           {weak && <span className="weak-label">{m.weakerLabel}</span>}
           <span className="card-rank">{String(rank).padStart(2, "0")}</span>

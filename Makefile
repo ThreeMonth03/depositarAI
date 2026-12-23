@@ -9,7 +9,7 @@ help: ## List these commands
 test: ## Run the Python tests that start no containers, or some: make test TESTS="tests/http_server tests/ci/runner/test_ci_scope.py"
 	bash scripts/ci/runner/ci-image.sh test
 
-format: ## Format the Python files and shell scripts
+format: ## Format the Python files and shell scripts, and renew web/src/generated
 	bash scripts/ci/runner/ci-image.sh format
 
 ci-dev: ## Run the CI checks on your last commit, or some: make ci-dev LANES="lint public-diff"

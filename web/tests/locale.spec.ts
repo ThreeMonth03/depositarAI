@@ -4,8 +4,9 @@ import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
-import en from "../src/locale-en";
-import zhTW from "../src/locale-zh-tw";
+import startSite from "../src/generated/site";
+import englishTexts from "../src/locale-en";
+import chineseTexts from "../src/locale-zh-tw";
 import { noticeLabels } from "../src/search/notices";
 import { privateAccess } from "./access-fixture";
 import {
@@ -16,6 +17,9 @@ import {
   sampleCards,
   switchToChinese,
 } from "./english-fixture";
+
+const en = englishTexts(startSite.name.en);
+const zhTW = chineseTexts(startSite.name.zh);
 
 function catalogKeys(value: unknown): unknown {
   if (value !== null && typeof value === "object")

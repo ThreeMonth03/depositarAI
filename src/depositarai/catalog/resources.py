@@ -7,6 +7,8 @@ import re
 import unicodedata
 from urllib.parse import quote, unquote
 
+from depositarai.site import SITE
+
 MAX_RESOURCES = 3
 MAX_COLUMNS = 32
 MAX_COLUMN_CHARS = 128
@@ -16,7 +18,7 @@ MAX_RESOURCE_NAME_CHARS = 160
 MAX_INDEX_TEXT_CHARS = 8192
 MAX_URL_CHARS = 2048
 MAX_SLUG_CHARS = 256
-DATASET_URL_PREFIX = "https://data.depositar.io/dataset/"
+DATASET_URL_PREFIX = SITE.address + "/dataset/"
 
 _UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\Z")
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
