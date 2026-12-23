@@ -29,7 +29,6 @@ from tests.support.dataset_fixtures import formats as format_state
 
 class ConversationHTTPTests(ConversationHTTPCase):
     def test_a_reply_outside_the_schema_is_searched_plainly(self):
-        state = SearchState(topic="河口觀測").model_dump()
         for extras in (
             {"formats": {"include": ["CSV"]}},
             {"time": {"start": "2020", "end": "2021"}},
@@ -40,7 +39,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             with self.subTest(extras=extras):
                 self.backend.calls.clear()
                 self.backend.plan = {**PLAN, **extras}
-                value = self.send(query="找氣候 CSV", state=state).json()
+                value = self.send(query="找氣候 CSV").json()
                 self.assert_searched_plainly(value, "找氣候 CSV")
 
     def assert_searched_plainly(self, value, query):
@@ -137,14 +136,31 @@ class ConversationHTTPTests(ConversationHTTPCase):
 
     def test_a_failed_planner_call_searches_the_original_text_plainly(self):
         query = "找不是台北的空氣品質資料，也不要 2020 年以前的"
-        state = {"topic": "河川", "formats": format_state(["CSV"])}
         self.backend.plan = {"error": "planner_incomplete"}
         with self.assertLogs(
             "depositarai.api.conversation.engine", "WARNING"
         ) as logs:
-            value = self.send(query=query, state=state).json()
+            value = self.send(query=query).json()
         self.assertIn("cause=unreadable reply", " ".join(logs.output))
         self.assert_searched_plainly(value, query)
+
+    def test_a_failed_planner_call_keeps_the_search_in_force(self):
+        # A plain search would make "same places as before" the subject.
+        state = SearchState(topic="河川", formats=format_state(["CSV"]))
+        self.backend.plan = {"error": "planner_incomplete"}
+        for query in ("地點跟前面一樣", "same places as before", "改查野薑花"):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                with self.assertLogs("depositarai.api.conversation.engine"):
+                    reply = self.send(query=query, state=state.model_dump())
+                self.assertEqual(503, reply.status_code)
+                value = reply.json()
+                self.assertEqual("unavailable", value["status"])
+                self.assertEqual(state.model_dump(), value["state"])
+                self.assertIn("本輪條件未變更", value["message"])
+                self.assertNotIn(
+                    "retrieve", [op for op, _, _ in self.backend.calls]
+                )
 
     def test_plain_search_without_room_after_a_failed_plan_is_unavailable(
         self,

@@ -279,12 +279,13 @@ uses the usual text search and vocabulary rules. The planning worker
 rejects extra fields in a model response with `planner_invalid_output`.
 The API retries once if time permits. If the call fails or still yields no
 usable plan, including an adapter proposal that violates the contract, the
-API uses the current turn's original wording for plain CPU search if it
-can secure a slot within the remaining budget. On success it returns HTTP
-200 `degraded` with `reason` set to `plan_unavailable`, commits the original
-wording as the new topic, and clears conditions. One notice in `message`
-lists the fields that did not carry over. If it cannot get a slot or CPU
-search fails, it returns HTTP 503 `unavailable` and keeps the committed state.
+result depends on the committed state. With an earlier search, the API returns
+HTTP 503 `unavailable` and keeps that search and its conditions. In a first
+turn, it uses the original wording for plain CPU search if it can secure a
+slot within the remaining budget. On success it returns HTTP 200 `degraded`
+with `reason` set to `plan_unavailable` and commits the original wording as
+the topic. If it cannot get a slot or CPU search fails, it returns HTTP 503
+`unavailable`.
 
 The format allowlist's `TIFF` covers declared TIFF or TIF formats and their
 matching filenames. Literal extensions `.tiff` and `.tif` match separately.
@@ -487,7 +488,7 @@ years), that period applies.
 | `clarification_required` | Show the question. The next turn is read like any other, with the returned conditions. |
 | `rejected` | Show the reason and retain the returned conditions. |
 | `unavailable` | The turn could not finish, HTTP 503. Leave committed state intact. |
-| `degraded` | The queue could not accept the turn (`reason` is `none`) or no usable plan was available (`plan_unavailable`). Run plain search with the original text using only text and vector retrieval. `applied_conditions`, `relevant_count`, and `plan` are `null`. Returned `state` uses the original text as the new topic and clears prior conditions. The website displays `message` verbatim to list the dropped fields and direct the user to the condition bar. |
+| `degraded` | The queue could not accept the turn (`reason` is `none`) or a first turn had no usable plan (`plan_unavailable`). Run plain search with the original text using only text and vector retrieval. `applied_conditions`, `relevant_count`, and `plan` are `null`. Returned `state` uses the original text as the new topic and clears prior conditions. The website displays `message` verbatim to list the dropped fields and direct the user to the condition bar. |
 
 For incomplete or malformed planner output, the API can ask once more in the
 same turn, with a fixed note about what a usable reply needs. Validate the
@@ -496,8 +497,9 @@ conditions. Retry only if there is enough of the 120-second deadline left
 after reserving time for plain search. A timeout counts as failure and is
 not retried. If planning still fails, a message that has only conditions
 applies those with a single possible meaning and names the others. Any other
-message returns `degraded` with `plan_unavailable`. If a turn was admitted
-but plain search capacity is exhausted, return 503 `unavailable`.
+message returns 503 `unavailable` when there is an earlier search, which
+stays, and otherwise `degraded` with `plan_unavailable`. If a turn was
+admitted but plain search capacity is exhausted, return 503 `unavailable`.
 
 `search` includes dataset cards, parsed and applied conditions, the actual
 reference time, ranking, and fallback details. For clarifications use the

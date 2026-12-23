@@ -261,14 +261,13 @@ class RelativeConversationTests(unittest.TestCase):
         self,
     ):
         self.backend.plan = {"error": "planner_incomplete"}
-        previous = SearchState(topic="水質", formats=CSV_ONLY)
         for query in (
             "找本年度第二季與 2023 年的水質資料",
             "找民國112年與本年度 Q2 的水質資料",
         ):
             with self.subTest(query=query):
                 self.backend.calls.clear()
-                result = self.turn(query, state=previous)
+                result = self.turn(query)
                 self.assertEqual("degraded", result.status)
                 self.assertEqual(SearchState(topic=query), result.state)
                 self.assertIsNotNone(result.search)

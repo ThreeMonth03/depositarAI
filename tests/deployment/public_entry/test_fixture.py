@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import ExitStack, redirect_stdout
+from dataclasses import replace
 from http.client import HTTPMessage
 from http.cookiejar import Cookie, MozillaCookieJar
 from ipaddress import IPv4Network
@@ -16,6 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from depositarai.api.conversation.app import create_app
 from depositarai.api.conversation.turn_replies import TurnResponse
 from depositarai.operations.deployment.public_entry import profile
 from tests.integration.public_entry.entry_fixture import (
@@ -23,6 +25,7 @@ from tests.integration.public_entry.entry_fixture import (
     stage_entry,
     with_redis_acl_user,
 )
+from tests.support.asgi_client import ASGITestClient
 from tests.support.public_entry import fixture
 from tests.support.public_entry_compose import render_public_entry
 
@@ -48,6 +51,29 @@ class FixtureTests(unittest.TestCase):
     def test_backend_reply_matches_the_turn_contract(self):
         reply = TurnResponse.model_validate(fixture.TURN_REPLY)
         self.assertEqual("fixture", reply.state.topic)
+
+    def test_audit_api_answers_a_second_turn(self):
+        # The quota probe sends it to use up the guest's turns.
+        key = self.root / "api-key"
+        key.write_text(fixture.API_KEY)
+        key.chmod(0o600)
+        with mock.patch(
+            "depositarai.api.conversation.app.create_app",
+            lambda settings, backend: create_app(
+                replace(settings, key_file=key), backend
+            ),
+        ):
+            client = ASGITestClient(fixture.audit_api())
+        self.addCleanup(client.close)
+        state = {}
+        for _ in range(2):
+            reply = client.post(
+                "/v1/turn",
+                headers={"Authorization": "Bearer " + fixture.API_KEY},
+                json={"query": "synthetic_audit_query", **state},
+            ).json()
+            self.assertEqual("ok", reply["status"], reply)
+            state = {"state": reply["state"]}
 
     def test_runtime_materializes_the_retained_admission_assets(self):
         raw = {

@@ -203,6 +203,9 @@ class ConversationEngine:
                         turn.request_id,
                         error,
                     )
+                    if turn.request.state.has_search:
+                        # 地點跟前面一樣 is no subject, so the search stays.
+                        return turn.response("unavailable", UNAVAILABLE)
                     return await self._plain(turn, reason="plan_unavailable")
         except InvalidCatalogConditionError:
             raise
