@@ -1,34 +1,6 @@
-r"""ISO 3166-1 labels from Babel 2.19.0 (CLDR en, zh-Hant-TW, zh-Hans-CN).
+"""ISO 3166-1 labels from Babel 2.19.0 (CLDR en, zh-Hant-TW, zh-Hans-CN).
 
-Regenerate from the repository root with Debian's iso-codes installed.
-
-uv run --no-project --with Babel==2.19.0 python - <<'PY'
-import json
-from pathlib import Path
-from unicodedata import east_asian_width
-from babel import Locale
-
-path = Path("src/depositarai/api/conversation/places/territory_names.py")
-source = path.read_text(encoding="utf-8")
-start = source.index("\n", source.index("\nTERRITORY_NAMES = "))  # declaration
-start = source.index("\n", start + 1) + 1
-end = source.index("\n" + chr(34) * 3, start)
-codes = Path("/usr/share/iso-codes/json/iso_3166-1.json")
-entries = json.loads(codes.read_text())["3166-1"]
-alpha2 = sorted(row["alpha_2"] for row in entries)
-labels = [Locale.parse(loc).territories for loc in ("en", "zh_TW", "zh_CN")]
-names = dict.fromkeys(t[c] for c in alpha2 if c != "TW" for t in labels)
-def width(text):
-    return sum(2 if east_asian_width(c) in "FW" else 1 for c in text)
-
-rows = [""]
-for name in names:
-    if width(rows[-1]) + width(name) + 1 > 79:
-        rows.append("")
-    rows[-1] = f"{rows[-1]}|{name}" if rows[-1] else name
-result = source[:start] + "\n".join(rows) + source[end:]
-path.write_text(result, encoding="utf-8")
-PY
+scripts/data/build_territory_names.py writes the first block.
 """
 
 # ISO alpha-2 order, with Taiwan handled by the domestic catalog.
