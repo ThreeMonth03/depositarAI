@@ -109,6 +109,10 @@ class SessionSchemaTests(unittest.TestCase):
                 "8cf3172a4f5de7cc980a0f41828295f0"
                 "021ddc3f638cb1d2398f7618ab98c7cd"
             ),
+            23: (
+                "cbe4db11f097d4952ca862a98d427c7a"
+                "a87c82425b69c27b4293b9a9256de409"
+            ),
         }
         fingerprint = sha256(json.dumps(fields, sort_keys=True).encode())
         self.assertEqual(

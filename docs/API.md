@@ -67,7 +67,7 @@ session sidecars carrying `place_source`, losing their saved area and extended
 conditions.
 
 The integer `conversation_contract_version` in `/v1/version` is currently
-`22` and identifies the current `TurnRequest` and `TurnResponse`. Version 11
+`23` and identifies the current `TurnRequest` and `TurnResponse`. Version 11
 added `degraded`. Version 12 added `source` to card `temporal_coverage`.
 Format, publisher, data type, and language use the `{mode, include, exclude}`
 groups below. Dataset cards must include `temporal_coverage`,
@@ -92,6 +92,7 @@ reaches the browser.
 Contract 22 removes the pending question, the displayed choices, and the
 paired period and format searches. The API reads every turn from its own text,
 the committed state, and the displayed datasets.
+Contract 23 adds `ranking_query` to the private reply.
 
 The `/v1/turn` response size limit starts at 1 MiB, with an extra allowance
 for the UTF-8 JSON bytes of the cards' `language` fields. Search results
@@ -351,7 +352,10 @@ The successful private reply includes `retrieval_text`, containing the
 primary query and accepted alternatives. The BFF sends it back with later
 edits so retrieval and reranking use the same inputs. For older sessions
 without this field, use the committed topic and any unresolved lunar text
-as the primary query. Browser replies contain only public fields.
+as the primary query. `ranking_query` is the text that ranked the datasets.
+It is left out when it is just the topic, and has more when the search prefers
+a place: `高雄 舊航圖` for the topic `舊航圖`. The BFF uses it only for the summary
+of that turn. Browser replies contain only public fields.
 
 ## Responses and state
 
@@ -702,11 +706,13 @@ the manifest digest placeholder represents 64 hexadecimal characters.
 
 The private request also accepts optional `locale`, `submitted_query`, and
 `output_language`. Both language fields accept `zh-TW` and `en`. The BFF
-passes the interface locale. `query` is the message, with two exceptions in
-which the BFF sends the topic of the search and the message as
-`submitted_query`: a notice already answers the follow-up, or the follow-up
-changes nothing in the search, such as “more like the first one”. The model
-could not judge a dataset by those words. Without an explicit
+passes the interface locale. For a new search, `query` is the message. A
+follow-up such as “PDF only” can leave out what the search is about, so the
+BFF sends the `ranking_query` of the reply, or the topic, as `query` and the
+message as `submitted_query`. If a notice already answers the message, `query`
+is the topic. The model reads only `query`. Formats and years that
+`submitted_query` names come first in the facts after a sentence. Without an
+explicit
 `output_language`, the API selects English for an English interface or a
 request that passes the same language test used for catalog replies.
 Otherwise it uses the supplied locale when present. The request language

@@ -305,30 +305,49 @@ class WebOverviewTests(unittest.TestCase):
         self.assertEqual(1, len(self.upstream.overviews))
         self.assertEqual(1, self.store.get(self.token).version)
 
-    def test_a_follow_up_that_changes_nothing_is_summarized_by_its_topic(self):
+    def test_a_follow_up_is_summarized_with_the_text_that_ranked_it(self):
         self.turn()
         first = self.result
-        plan = executed_plan(first.state, first.state, "refine")
+        topic = first.state.topic
         csv = first.state.updated(
             {"formats": {"include": ["CSV"], "exclude": []}}
         )
-        for version, (message, update, sent) in enumerate(
+        urban = first.state.updated({"topic": "都市氣候"})
+        ranked = "高雄 都市氣候"
+        for version, (message, state, action, ranking, sent) in enumerate(
             (
-                ("類似第一筆的", {"plan": plan}, first.state.topic),
-                # The message says what the person wants.
-                ("只要 CSV", {"plan": plan, "state": csv}, "只要 CSV"),
-                ("再找氣候資料", {"state": csv}, "再找氣候資料"),
+                ("只要 CSV", csv, "refine", None, topic),
+                ("只看都市的", urban, "refine", None, "都市氣候"),
+                ("類似第一筆的", first.state, "refine", None, topic),
+                ("高雄的呢", urban, "refine", ranked, ranked),
+                # A new search always sends its message.
+                (
+                    "都市氣候的 CSV",
+                    urban,
+                    "new_search",
+                    None,
+                    "都市氣候的 CSV",
+                ),
+                ("高雄都市氣候", urban, "new_search", ranked, "高雄都市氣候"),
             ),
             1,
         ):
             with self.subTest(message=message):
-                self.upstream.result = first.model_copy(update=update)
-                self.turn(version, message)
+                self.store.get(self.token).state = first.state
+                plan = executed_plan(first.state, state, action)
+                self.upstream.result = first.model_copy(
+                    update={
+                        "state": state,
+                        "plan": plan,
+                        "ranking_query": ranking,
+                    }
+                )
+                self.assertEqual(200, self.turn(version, message).status_code)
                 self.assertEqual(200, self.overview(version + 1).status_code)
                 request = self.upstream.overviews[-1]
                 self.assertEqual(sent, request["query"])
                 self.assertEqual(
-                    message if sent != message else None,
+                    None if sent == message else message,
                     request.get("submitted_query"),
                 )
 

@@ -70,6 +70,13 @@ class TurnResponse(StrictModel):
     retrieval_text: RetrievalText | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    # The text that ranked the datasets, unless it is just the topic.
+    ranking_query: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=512,
+        exclude_if=lambda value: value is None,
+    )
     # The edits applied to the state, or the question about a shown record.
     # Only the website trace keeps it.
     plan: CommittedPlan | None = None
@@ -118,4 +125,5 @@ TRACE_ONLY = {
         "cards": {"__all__": {"organization_id"}},
     },
     "retrieval_text": True,
+    "ranking_query": True,
 }

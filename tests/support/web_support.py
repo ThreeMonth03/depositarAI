@@ -28,7 +28,12 @@ class BrowserTurnResponse(TurnResponse):
     @model_validator(mode="before")
     @classmethod
     def without_private_fields(cls, value):
-        private = {"plan", "catalog_record_id", "retrieval_text"}
+        private = {
+            "plan",
+            "catalog_record_id",
+            "retrieval_text",
+            "ranking_query",
+        }
         if private & value.keys() or "rerank_scores" in (
             value.get("search") or {}
         ):
