@@ -250,6 +250,25 @@ class VisibilityTests(unittest.TestCase):
         self.assertEqual({IDS[0]: visibility.NOT_FOUND}, self.listed())
         self.assertEqual(39, now[0])
 
+    def test_entries_outside_the_catalog_stay_without_a_request(self):
+        gone = "00000000-0000-4000-8000-000000000009"
+        entry = {
+            "evidence": visibility.NOT_FOUND,
+            "observed_at": "2026-12-01T00:00:00Z",
+        }
+        self.configmap["data"][eligibility.FILE_NAME] = eligibility.encode(
+            1, {gone: entry}
+        ).decode()
+        watchdog.run({"root": "fixture"}, watchdog.WITHDRAW, IDS[0])
+        kept = {gone: visibility.NOT_FOUND, IDS[0]: "manual"}
+        self.assertEqual("checked", self.check(CATALOG.values(), [])["status"])
+        self.assertEqual(kept, self.listed())
+        # The next nightly catalog has the dataset again.
+        returned = {**CATALOG, gone: "fourth"}
+        with patch.object(watchdog, "catalog_datasets", return_value=returned):
+            self.check(returned.values(), [visibility.PUBLIC])
+        self.assertEqual({IDS[0]: "manual"}, self.listed())
+
     def test_invalid_manual_requests_change_nothing(self):
         config = {"root": "fixture"}
         watchdog.run(config, watchdog.WITHDRAW, IDS[0])

@@ -150,7 +150,10 @@ reports an anomaly and preserves the published list. A name change can still
 leave a dataset public, so the checker confirms each candidate by UUID with
 `package_show`. A definite private, deleted, 403 or 404 result adds an
 automatic withdrawal. A definite active public result removes an automatic
-withdrawal. Manual withdrawals require an explicit restore.
+withdrawal. The check asks only about datasets in the routed catalog, so the
+number of its requests doesn't grow with the list. A withdrawn dataset that is
+public again returns with the next nightly catalog, and the check after that
+restores it. Manual withdrawals require an explicit restore.
 
 Each check has 20 minutes and at most 100 confirmations. It waits ten seconds
 before each confirmation, because the site's `robots.txt` asks for that. A

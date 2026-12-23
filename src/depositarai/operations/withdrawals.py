@@ -5,7 +5,10 @@ every request (see ``depositarai.eligibility``).
 
 Automatic entries come from a definite upstream answer (404 or 403) and
 leave only after the dataset is seen public again; an older catalog never
-restores them. Manual entries, such as takedown requests, leave only through
+restores them. A check asks only about datasets in the current catalog, so
+the number of requests doesn't grow with the list. A dataset that is public
+again returns with the next nightly catalog, and the check after that
+restores it. Manual entries, such as takedown requests, leave only through
 an explicit restore.
 """
 
@@ -68,6 +71,21 @@ def manual_restoration(previous, dataset_id):
     }
 
 
+def _candidates(catalog, previous, public):
+    """Return newly missing datasets, and withdrawn ones to ask about again."""
+    missing = sorted(
+        key
+        for key, name in catalog.items()
+        if name not in public and key not in previous.datasets
+    )
+    automatic = sorted(
+        key
+        for key, entry in previous.datasets.items()
+        if entry["evidence"] != "manual" and key in catalog
+    )
+    return missing, automatic
+
+
 def plan_visibility(catalog, previous, *, names, state, now, deadline):
     """Decide changes from upstream answers without writing anything.
 
@@ -79,16 +97,7 @@ def plan_visibility(catalog, previous, *, names, state, now, deadline):
         public = names(deadline)
     except (OSError, ValueError):
         raise WithdrawalError("withdrawal_source_unavailable") from None
-    missing = sorted(
-        key
-        for key, name in catalog.items()
-        if name not in public and key not in previous.datasets
-    )
-    automatic = sorted(
-        key
-        for key, entry in previous.datasets.items()
-        if entry["evidence"] != "manual"
-    )
+    missing, automatic = _candidates(catalog, previous, public)
     plan = {
         "previous": previous,
         "catalog_datasets": len(catalog),
