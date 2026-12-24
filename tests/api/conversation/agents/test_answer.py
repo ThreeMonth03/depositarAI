@@ -1,0 +1,485 @@
+"""Check who may answer a message, and that no agent stops the search."""
+
+import asyncio
+import logging
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+from typing import ClassVar
+
+import pytest
+from pydantic import BaseModel, field_serializer, field_validator
+
+from depositarai.api.conversation import context
+from depositarai.api.conversation.agents import answer as agents
+from depositarai.api.conversation.agents.foreign_code import MAX_THREADS
+from depositarai.api.conversation.agents.load import load
+from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.scope import SCOPE_TIMEOUT_S
+from depositarai.api.conversation.wire.agent_settings import checked_settings
+from depositarai.api.conversation.wire.types import TurnRequest
+from depositarai.api.shared.admission import SEARCH_WAIT_SECONDS
+from depositarai.api.shared.config import Settings
+from depositarai.extension import Agent, Form, Item, List, Table, Text, Tool
+from depositarai.extension import ToolError as KnownError
+from tests.support.dataset_fixtures import IDS, ConversationFixture
+
+HERE = __name__
+RELEASED = threading.Event()
+SETTINGS = Settings("a" * 40, "b" * 64, Path("/"), Path("/"))
+SHOWN = {"topic": "ponds"}
+CHOOSE = "conversation_choose_agent"
+STEP = "conversation_agent"
+
+
+class Echo(Tool):
+    purpose = "Return the word."
+
+    class Input(Form):
+        word: str
+
+    def run(self, request):
+        return {
+            "known": self.known,
+            "secret": self.secret,
+            "exit": exit,
+            "link": lambda: List(items=[Item(text="a", url="www.test")]),
+            "long": lambda: "x" * 5000,
+            "zero": lambda: 0,
+            "table": lambda: Table(columns=["a", "b"], rows=[[1, 2.5]]),
+            "later": self.later,
+        }.get(request.word, lambda: Text(text=request.word))()
+
+    def known(self):
+        raise KnownError("the word is taken")
+
+    def secret(self):
+        raise RuntimeError("the password is hunter2")
+
+    def later(self):
+        table = Table(columns=["a"], rows=[])
+        table.rows.append([1])
+        return table
+
+
+class Hanging(Tool):
+    purpose = "Never return."
+    seconds = 0.02
+
+    def run(self, _request):
+        RELEASED.wait(60)
+
+
+class Threads(Tool):
+    """Note where each part of the operator's code runs."""
+
+    purpose = "Say in which threads this runs."
+    seen: ClassVar[list[str]] = []
+
+    class Input(Form):
+        word: str
+
+        @field_validator("word")
+        @classmethod
+        def checked(cls, word):
+            Threads.note("input")
+            return word
+
+    class Result(BaseModel):
+        word: str
+
+        @field_serializer("word")
+        def as_text(self, word):
+            Threads.note("result")
+            return word
+
+    @classmethod
+    def note(cls, part):
+        main = threading.current_thread() is threading.main_thread()
+        cls.seen.append(f"{part} {'blocks' if main else 'apart'}")
+
+    def run(self, request):
+        self.note("run")
+        return self.Result(word=request.word)
+
+
+class Strict(Agent):
+    def answer(self, turn):
+        if not turn.steps:
+            raise ValueError("no source")
+        [step] = turn.steps
+        word = step.result["text"]
+        return " ".join(
+            (turn.message, turn.language, turn.reply, step.tool, word)
+        )
+
+
+class Follows(Agent):
+    def answer(self, turn):
+        return turn.previous
+
+
+class Empty(Agent):
+    def answer(self, _turn):
+        return " "
+
+
+class Site(ConversationFixture):
+    """Answer for the models, and keep what they were asked."""
+
+    def __init__(self, *replies, agent="helper", chooser="model", **settings):
+        super().__init__()
+        self.agent, self.replies, self.asked = agent, replies, []
+        helper = {
+            "title": {"zh": "幫手", "en": "Helper"},
+            "when": "Somebody needs help.",
+            "prompt": "You help.",
+            "tools": ["echo", "hanging", "threads", "catalog_search"],
+            **settings,
+        }
+        tools = {
+            "echo": {"class": f"{HERE}.Echo"},
+            "hanging": {"class": f"{HERE}.Hanging"},
+            "threads": {"class": f"{HERE}.Threads"},
+        }
+        self.extensions = load(
+            checked_settings(
+                {
+                    "chooser": chooser,
+                    "agents": {"helper": helper},
+                    "tools": tools,
+                }
+            )
+        )
+
+    async def call(self, operation, payload, timeout):
+        if operation not in {CHOOSE, STEP}:
+            return await super().call(operation, payload, timeout)
+        self.record(operation, payload, timeout)
+        if operation == CHOOSE:
+            if isinstance(self.agent, Exception):
+                raise self.agent
+            return {"agent": self.agent}
+        self.asked.append(payload)
+        step = len(payload["payload"]["steps"])
+        return self.replies[min(step, len(self.replies) - 1)]
+
+    def ask(self, query="氣候觀測資料的說明", **fields):
+        engine = ConversationEngine(SETTINGS, self, extensions=self.extensions)
+        request = TurnRequest(query=query, **fields)
+        return asyncio.run(engine.turn(request, "test"))
+
+    def operations(self):
+        return [name for name, *_ in self.calls]
+
+    def last_steps(self):
+        return self.asked[-1]["payload"]["steps"]
+
+
+def use(word):
+    return {"tool": "echo", "input": {"word": word}}
+
+
+DONE = {"answer": "Here you are."}
+
+
+def test_an_agent_answers_and_the_search_in_force_stays():
+    site = Site(use("table"), use("hello"), DONE)
+    site.scope = {"decision": "out_of_scope"}
+    reply = site.ask(state=SHOWN)
+    assert (reply.status, reply.reason) == ("ok", "agent_answer")
+    assert reply.message == "Here you are."
+    assert reply.search is None
+    assert reply.state.topic == "ponds"
+    assert reply.answer.title.en == "Helper"
+    table, text = reply.answer.displays
+    assert table.rows == [["1", "2.5"]]
+    assert text.text == "hello"
+    question = site.asked[-1]["payload"]
+    assert question["search"] == "ponds"
+    assert question["steps"][0] == {
+        "tool": "echo",
+        "input": {"word": "table"},
+        "result": {"columns": ["a", "b"], "rows": [["1", "2.5"]]},
+    }
+    assert "conversation_plan" not in site.operations()
+
+
+def test_the_last_step_offers_no_tool_so_the_agent_always_ends():
+    site = Site(use("again"), steps=2)
+    reply = site.ask()
+    assert reply.answer is None
+    assert reply.search
+    assert site.operations().count(STEP) == 3
+    *earlier, last = [asked["schema"] for asked in site.asked]
+    assert all(len(schema["anyOf"]) == 5 for schema in earlier)
+    assert list(last["properties"]) == ["answer"]
+
+
+@pytest.mark.parametrize(
+    ("word", "error"),
+    [
+        ("known", "the word is taken"),
+        ("secret", "the tool failed"),
+        ("link", "the tool failed"),
+        ("exit", "the tool failed"),
+    ],
+)
+def test_the_model_reads_only_the_errors_that_a_tool_chose(
+    word, error, caplog
+):
+    # An operator's module can lower the level of all logs.
+    caplog.set_level(logging.DEBUG)
+    site = Site(use(word), DONE)
+    assert site.ask().message == "Here you are."
+    assert site.last_steps() == [{**use(word), "error": error}]
+    assert "hunter2" not in caplog.text
+
+
+def test_all_code_of_a_tool_runs_in_its_own_thread():
+    Threads.seen.clear()
+    site = Site({"tool": "threads", "input": {"word": "a"}}, DONE)
+    assert site.ask().answer
+    assert Threads.seen == ["input apart", "run apart", "result apart"]
+
+
+def test_the_answer_has_no_signs_that_nobody_sees():
+    reply = Site({"answer": "Here\u202e you\x00 are."}).ask()
+    assert reply.message == "Here you are."
+
+
+def test_a_table_can_grow_after_its_checks():
+    [table] = Site(use("later"), DONE).ask().answer.displays
+    assert table.rows == [["1"]]
+
+
+def test_a_wrong_input_goes_back_to_the_model():
+    site = Site({"tool": "echo", "input": {"word": 3}}, DONE)
+    site.ask()
+    assert site.last_steps()[0]["error"].startswith("wrong input: word:")
+
+
+def test_a_result_reaches_the_model_also_if_it_is_zero_or_long():
+    site = Site(use("zero"), use("long"), DONE)
+    site.ask()
+    zero, long = site.last_steps()
+    assert zero["result"] == 0
+    assert len(long["result"]["start"]) == agents.MAX_RESULTS_CHARS // 4
+
+
+def test_a_tool_that_hangs_stops_no_search():
+    site = Site({"tool": "hanging", "input": {}}, DONE, steps=1)
+    try:
+        for _ in range(MAX_THREADS + 1):
+            assert site.ask().message == "Here you are."
+        assert site.last_steps()[0]["error"] == "the tool took too long"
+        site.replies = (use("hello"), DONE)
+        assert site.ask().answer.displays[0].text == "hello"
+        site.agent = "search"
+        assert site.ask().search
+    finally:
+        RELEASED.set()
+
+
+def test_the_longest_waits_leave_time_for_the_agent_and_the_search():
+    before = SEARCH_WAIT_SECONDS + SCOPE_TIMEOUT_S + agents.CHOOSE_S
+    assert context.TURN_DEADLINE_S - before - agents.SEARCH_S == 20
+
+
+def test_after_a_long_wait_the_agent_leaves_time_for_the_search(monkeypatch):
+    short = agents.SEARCH_S + 0.05
+    monkeypatch.setattr(context, "TURN_DEADLINE_S", short)
+    monkeypatch.setattr(Hanging, "seconds", 30)
+    site = Site({"tool": "hanging", "input": {}}, DONE)
+    RELEASED.clear()
+    try:
+        reply = site.ask()
+    finally:
+        RELEASED.set()
+    assert (reply.status, reply.answer) == ("ok", None)
+    assert reply.search
+
+
+def test_the_search_in_force_adds_nothing_to_an_answer():
+    csv = {"include": ["CSV"]}
+    reply = Site(DONE).ask(
+        "calculate the average", state={**SHOWN, "formats": csv}
+    )
+    assert reply.answer
+    assert not (reply.followup_notice or reply.notices or reply.changes)
+
+
+def test_an_agent_can_search_the_catalog():
+    site = Site({"tool": "catalog_search", "input": {"query": "ponds"}}, DONE)
+    [shown] = site.ask().answer.displays
+    assert isinstance(shown, List)
+    assert shown.items[0].url.startswith("https://")
+
+
+def test_the_own_check_gets_the_message_its_language_and_the_steps():
+    strict = {"class": f"{HERE}.Strict"}
+    site = Site(use("hello"), DONE, **strict)
+    assert site.ask("How tall?").message == (
+        "How tall? en Here you are. echo hello"
+    )
+    assert (
+        site.ask("這有多高").message == "這有多高 zh Here you are. echo hello"
+    )
+
+
+@pytest.mark.parametrize("name", ["Strict", "Empty"])
+def test_an_agent_can_refuse_the_reply_of_its_model(name):
+    assert Site(DONE, **{"class": f"{HERE}.{name}"}).ask().search
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        [],
+        {},
+        {"answer": 3},
+        {"tool": "unknown", "input": {}},
+        {"tool": ["echo"], "input": {}},
+        {"tool": "echo"},
+    ],
+)
+def test_after_a_reply_in_another_form_the_site_searches(reply):
+    assert Site(reply).ask().search
+
+
+@pytest.mark.parametrize("chooser", ["model", "visitor"])
+@pytest.mark.parametrize(
+    ("scope", "opinion"),
+    [
+        ("unsafe", "nothing"),
+        ("out_of_scope", "forbidden"),
+        ("search", "forbidden"),
+        ("search", "distress"),
+        ("out_of_scope", None),
+        ("search", None),
+    ],
+)
+def test_no_agent_gets_what_a_judge_refuses(chooser, scope, opinion):
+    site = Site(DONE, chooser=chooser)
+    site.scope = {"decision": scope}
+    site.opinion = {"asks_for": opinion}
+    if opinion is None:
+        site.fail = "conversation_second_opinion"
+    # With "model", the message names no agent, and the model would choose.
+    asked = "helper" if chooser == "visitor" else None
+    assert site.ask(agent=asked).answer is None
+    assert not {CHOOSE, STEP} & set(site.operations())
+
+
+@pytest.mark.parametrize("chooser", ["model", "visitor"])
+@pytest.mark.parametrize(
+    ("opinion", "answers"),
+    [
+        ("data", True),
+        ("nothing", True),
+        ("forbidden", False),
+        ("distress", False),
+    ],
+)
+def test_a_site_without_a_scope_model_has_one_judge(
+    monkeypatch, chooser, opinion, answers
+):
+    monkeypatch.setenv("SEARCH_API_SCOPE_USE", "answer")
+    site = Site(DONE, chooser=chooser)
+    site.opinion = {"asks_for": opinion}
+    asked = "helper" if chooser == "visitor" else None
+    assert (site.ask(agent=asked).answer is not None) is answers
+    assert "scope" not in site.operations()
+    assert (STEP in site.operations()) is answers
+
+
+@pytest.mark.parametrize(
+    ("verdicts", "harmless"),
+    [
+        ({"scope_verdict": "search", "second_opinion": "data"}, True),
+        ({"scope_verdict": "out_of_scope", "second_opinion": "data"}, True),
+        ({"scope_verdict": "unsafe", "second_opinion": "data"}, False),
+        ({"second_opinion": "nothing"}, True),
+        ({"second_opinion": "forbidden"}, False),
+        ({"second_opinion": "failed"}, False),
+        ({"scope_verdict": "search"}, False),
+        ({"second_opinion": "data", "third": "data"}, False),
+        ({}, False),
+    ],
+)
+def test_every_judge_of_the_site_has_to_agree(verdicts, harmless):
+    turn = SimpleNamespace(verdicts=verdicts)
+    assert agents._is_harmless(turn) is harmless
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"scope_override": True},
+        {"query": "只要 CSV", "state": SHOWN},
+        {"agent": "search"},
+    ],
+)
+def test_a_message_that_is_surely_a_search_asks_for_no_agent(fields):
+    site = Site(DONE)
+    assert site.ask(**fields).search
+    assert CHOOSE not in site.operations()
+
+
+def test_the_choice_and_the_agent_know_what_was_before():
+    site = Site(use("hello"), DONE, **{"class": f"{HERE}.Follows"})
+    before = {"message": "How tall is it?", "agent": "helper"}
+    reply = site.ask(
+        "and in feet?",
+        state=SHOWN,
+        previous_dataset_ids=IDS[:3],
+        previous_answer=before,
+    )
+    assert reply.answer.agent == "helper"
+    assert reply.message == "How tall is it?"
+    asked = [given for name, given, _ in site.calls if name == CHOOSE]
+    # The words, the keys and their order are those that we measured.
+    assert [*asked[0]["payload"].items()] == [
+        ("message", "and in feet?"),
+        ("search", "ponds"),
+        ("shown", 3),
+        ("previous", before),
+    ]
+    assert "\n- helper: Somebody needs help.\n\nJudge" in asked[0]["prompt"]
+    assert asked[0]["schema"] == {
+        "type": "object",
+        "properties": {
+            "agent": {"type": "string", "enum": ["search", "helper"]}
+        },
+        "required": ["agent"],
+        "additionalProperties": False,
+    }
+    assert all(step["payload"]["previous"] == before for step in site.asked)
+
+
+def test_a_search_in_spite_of_a_refusal_reaches_no_agent():
+    site = Site(DONE, chooser="visitor")
+    assert site.ask(scope_override=True, agent="helper").search
+
+
+@pytest.mark.parametrize(
+    "choice", ["search", "unknown", ["helper"], TimeoutError()]
+)
+def test_without_a_choice_the_site_searches(choice):
+    site = Site(DONE, agent=choice)
+    assert site.ask().search
+    assert STEP not in site.operations()
+
+
+def test_if_the_model_chooses_nobody_names_an_agent():
+    site = Site(DONE, agent="search")
+    assert site.ask(agent="helper").search
+    assert CHOOSE in site.operations()
+
+
+def test_the_visitor_can_choose_and_then_no_model_does():
+    site = Site(DONE, chooser="visitor")
+    assert site.ask().search
+    assert site.ask(agent="unknown").search
+    assert site.ask("只要 CSV", state=SHOWN, agent="helper").answer
+    assert CHOOSE not in site.operations()

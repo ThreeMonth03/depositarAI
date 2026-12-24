@@ -456,11 +456,16 @@ const zhTW = (site: string) => ({
   mapLoading: "載入地圖…",
   selectMapAreaClear: "清除地區",
   turnNewReply: "已有新的回覆。",
+  askAgent: "或是詢問：",
+  agentPlaceholder: (name: string) => `詢問「${name}」…`,
+  answeredBy: (name: string) =>
+    `這則回覆來自「${name}」，不是資料集的搜尋結果。`,
+  searchInstead: "改為搜尋資料集",
   turnQuotes: (count: number) =>
     `新的回覆引用了檔案裡的 ${String(count)} 段文字。`,
   turnResults: "搜尋結果",
   turnClarification: "補充搜尋條件",
-  turnReply: "搜尋回覆",
+  turnReply: "回覆",
   followUpPlaceholder: "繼續追問…",
   searchPlaceholder: "想研究什麼？",
   composerRegion: "資料集搜尋",

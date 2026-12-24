@@ -580,8 +580,9 @@ class QualityPlanTests(unittest.TestCase):
         self.assertEqual(before, old_capture)
 
     def test_the_plan_knows_every_reason_of_the_api(self):
-        # Plain searches and answers about a shown dataset have no plan.
-        others = {"plan_unavailable", "catalog_metadata"}
+        # Plain searches, answers about a shown dataset and answers of an
+        # agent have no plan.
+        others = {"plan_unavailable", "catalog_metadata", "agent_answer"}
         self.assertEqual(
             {*get_args(Reason)} - others,
             set().union(*contract.OUTCOMES.values()),

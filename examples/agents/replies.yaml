@@ -1,0 +1,2 @@
+- {tool: convert, input: {length: 3, unit: foot}}
+- {answer: 3 feet are 0.914 metres.}

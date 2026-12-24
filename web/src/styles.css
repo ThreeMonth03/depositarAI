@@ -772,6 +772,21 @@ h1[tabindex="-1"]:focus,
   margin-block-start: var(--space-4);
 }
 
+.agent-choice {
+  align-items: center;
+}
+
+.agent-choice > span {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.examples button[aria-pressed="true"] {
+  border-color: var(--action);
+  background: var(--tint);
+  font-weight: 650;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -1314,6 +1329,18 @@ figure.resource-context,
   gap: 0 var(--space-3);
   margin-block-start: var(--space-1);
   color: var(--muted);
+}
+
+.tool-table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.tool-table :is(th, td) {
+  padding: var(--space-1) var(--space-3);
+  border-block-end: 1px solid var(--line);
+  text-align: start;
 }
 
 .resource-name {

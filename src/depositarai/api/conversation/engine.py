@@ -24,6 +24,8 @@ from depositarai.conditions.clock import normalize_context
 from depositarai.eligibility import EligibilityError
 
 from . import catalog_answers, cues, scope, second_opinion
+from .agents import answer as agents
+from .agents.load import Extensions
 from .changes import conditions
 from .commit import (
     CommittedTurn,
@@ -85,10 +87,11 @@ class PlanUnavailableError(Exception):
 
 
 class ConversationEngine:
-    def __init__(self, settings, backend, *, slots=None):
+    def __init__(self, settings, backend, *, slots=None, extensions=None):
         self.settings, self.backend = settings, backend
         self.search = RetrievalEngine(backend, settings)
         self.slots = slots if slots is not None else FairQueue()
+        self.extensions = extensions or Extensions()
         # Admission keys with a plain search running: one each, so one
         # network or client cannot hold every plain search.
         self.plain_keys = set()
@@ -168,7 +171,8 @@ class ConversationEngine:
                 (turn.started - turn.arrived) * 1000, 3
             )
             reply = await self._run(turn, queue_busy)
-        if reply.status == "degraded":
+        # Nothing of a search belongs to the answer of an agent.
+        if reply.status == "degraded" or reply.answer:
             return reply
         return await finish_reply(turn, reply)
 
@@ -338,6 +342,8 @@ class ConversationEngine:
             mentions = self._read(turn, state)
         edits_only = only_conditions(request.query, mentions)
         refusal = await self._judge(turn, edits_only)
+        if reply := await agents.answer(turn, self.extensions, edits_only):
+            return reply
         if not turn.kinds:
             return _rejected(turn, refusal)
         if (

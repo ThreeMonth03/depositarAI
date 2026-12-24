@@ -14,6 +14,10 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from depositarai.api.conversation.wire.agent_settings import (
+    ExtensionSettings,
+    read_settings,
+)
 from depositarai.api.conversation.wire.public_replies import OverviewResponse
 from depositarai.api.conversation.wire.turn_replies import (
     OVERVIEW_PUBLISHER_HEADER,
@@ -175,6 +179,7 @@ class WebSettings:
     operator: Operator | None = None
     records: RecordSettings = field(default_factory=RecordSettings)
     services: dict[str, dict[str, str | None]] = field(default_factory=dict)
+    extensions: ExtensionSettings = field(default_factory=ExtensionSettings)
 
     def __post_init__(self):
         validate_origin(self.origin, "WEB_ORIGIN")
@@ -256,6 +261,7 @@ class WebSettings:
             operator=read_operator(os.environ),
             records=RecordSettings.from_environment(os.environ),
             services=read_services(os.environ),
+            extensions=read_settings(os.environ.get("WEB_EXTENSIONS_FILE")),
         )
 
 

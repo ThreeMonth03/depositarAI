@@ -1,0 +1,223 @@
+"""Try agents and tools in the way that an operator does it."""
+
+import re
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+from depositarai.operations.agents import cli
+
+SETTINGS = """
+tools:
+  measure: {class: my_code.Measure}
+  today: {class: my_code.Today}
+agents:
+  counter:
+    title: {zh: 計數, en: Counter}
+    when: Somebody asks for a length.
+    prompt: You count.
+    tools: [measure, catalog_search]
+    class: my_code.Counter
+"""
+
+
+@pytest.fixture
+def folder(tmp_path, monkeypatch):
+    (tmp_path / "extensions.yaml").write_text(SETTINGS)
+    shutil.copy(Path(__file__).with_name("my_code.py"), tmp_path)
+    monkeypatch.setattr(sys, "path", [*sys.path])
+    yield tmp_path
+    sys.modules.pop("my_code", None)
+
+
+@pytest.fixture
+def run(folder, capsys):
+    def started(command, *arguments):
+        file = str(folder / "extensions.yaml")
+        code = cli.main([command, file, *arguments])
+        return code, capsys.readouterr().out
+
+    return started
+
+
+def test_check_shows_what_the_file_adds(run):
+    code, shown = run("check")
+    assert code == 0
+    assert "tool measure: Count the letters.\n   The model fills in: word" in (
+        shown
+    )
+    assert "The model fills in: nothing, without Input" in shown
+    assert "agent counter: 計數, Counter" in shown
+    assert "the model chooses the agent" in shown
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "words"),
+    [
+        (
+            "    title: {zh: 計數, en: Counter}\n",
+            "",
+            "counter.title: Field req",
+        ),
+        ("    when:", "   when:", "line 8: this is not YAML"),
+        ("a length.", "one: a length.", "line 8: this is not YAML"),
+        ("    prompt: You count.\n", "", "counter.prompt: Field req"),
+        ("my_code.Today", "my_code.Tomorrow", "tools.today: ImportErr"),
+    ],
+)
+def test_a_mistake_in_the_file_is_one_line(folder, run, old, new, words):
+    assert old in SETTINGS
+    (folder / "extensions.yaml").write_text(SETTINGS.replace(old, new))
+    code, shown = run("check")
+    assert code == 1
+    assert shown.startswith("wrong: ")
+    assert shown.count("\n") == 1
+    assert words in shown
+
+
+def test_check_names_every_mistake_in_a_line_of_its_own(folder, run):
+    wrong = SETTINGS.replace("prompt: You count.", "steps: 9")
+    (folder / "extensions.yaml").write_text(wrong)
+    code, shown = run("check")
+    assert code == 1
+    assert [line.rsplit(": ", 1)[0] for line in shown.splitlines()] == [
+        "wrong: agents.counter.prompt",
+        "wrong: agents.counter.steps",
+    ]
+
+
+def test_a_tool_runs_alone(run):
+    code, shown = run("tool", "measure", '{"word": "pond"}')
+    assert code == 0
+    assert 'The model reads: {"columns": ["letters"], "rows": [["4"]]}' in (
+        shown
+    )
+    assert "page:    4" in shown
+    code, shown = run("tool", "today", "{}")
+    assert (code, "The page doesn't show it." in shown) == (0, True)
+
+
+@pytest.mark.parametrize(
+    ("name", "given", "words"),
+    [
+        ("measure", "pond", "wrong: the input is not JSON"),
+        ("measure", "{}", "wrong input: word: Field required"),
+        (
+            "weigh",
+            "{}",
+            "weigh is none of these: catalog_search, measure, today",
+        ),
+        ("measure", '{"word": "link"}', "starts with https:// or http://"),
+        ("catalog_search", '{"query": "ab"}', "has nothing on this subject"),
+    ],
+)
+def test_a_tool_that_fails_says_why(run, name, given, words):
+    code, shown = run("tool", name, given)
+    assert (code, words in shown) == (1, True), shown
+
+
+def test_a_search_finds_invented_datasets(run):
+    for query, title in (
+        ("rainfall in schools", "Rainfall at school weather stations"),
+        ("路燈", "各里路燈每月用電量"),
+    ):
+        given = f'{{"query": "{query}"}}'
+        code, shown = run("tool", "catalog_search", given)
+        assert (code, title in shown) == (0, True), shown
+
+
+def play(folder, run, replies, message="How long is pond?"):
+    file = folder / "replies.yaml"
+    file.write_text(replies)
+    options = ("--agent", "counter", "--replies", str(file))
+    return run("ask", message, *options)
+
+
+USE = "- {tool: measure, input: {word: pond}}\n"
+
+
+def test_a_whole_answer_needs_no_model(folder, run):
+    code, shown = play(folder, run, USE + "- {answer: It has 4.}")
+    assert code == 0
+    assert shown == (
+        'model: {"tool": "measure", "input": {"word": "pond"}}\n'
+        'tool: {"columns": ["letters"], "rows": [["4"]]}\n'
+        'model: {"answer": "It has 4."}\n'
+        "page: It has 4.\n"
+        "page:    letters\n"
+        "page:    4\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("replies", "why"),
+    [
+        (USE, "why: .*the file has no more replies"),
+        ("- {answer: Long.}", "why: .*method answer: ValueError: no number"),
+        ("- {answer: ''}", "why: .*method answer: ValueError"),
+        ("- {tool: weigh, input: {}}", "asked for weigh, but the agent has"),
+        ("- {answr: a}", "neither an answer nor a tool with its input"),
+        (USE * 5, "it may use only 4 tools for one message"),
+    ],
+)
+def test_a_refused_answer_shows_the_reason_and_the_page(
+    folder, run, replies, why
+):
+    code, shown = play(folder, run, replies)
+    assert code == 1
+    assert re.search(why, shown), shown
+    assert "No agent answers, so the site goes on without one:" in shown
+    assert "page: " in shown.splitlines()[-1]
+
+
+def test_a_message_that_is_too_long_says_so(folder, run):
+    code, shown = play(folder, run, "[]", message="x" * 513)
+    assert (code, "512" in shown) == (1, True), shown
+
+
+def test_choose_counts_the_right_agents(folder, run, monkeypatch):
+    def dispatch(_self, _operation, payload):
+        asks = "how long" in payload["payload"]["message"]
+        return {"agent": "counter" if asks else "search"}
+
+    monkeypatch.setattr(cli.Models, "dispatch", dispatch)
+    file = folder / "messages.yaml"
+    file.write_text(
+        "counter: [how long is pond, count pond]\nsearch: [ponds]\n"
+    )
+    code, shown = run("choose", str(file))
+    assert code == 1
+    assert shown == (
+        "search gets this, but counter should: count pond\n"
+        "counter: 1 right, 1 missed, 0 that belong elsewhere\n"
+        "search: 1 right, 0 missed, 1 that belong elsewhere\n"
+    )
+    file.write_text("search: [ponds]")
+    assert run("choose", str(file))[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("messages", "words"),
+    [
+        ("weigher: [a]", "weigher is none of these: counter, search"),
+        ("counter: a", "counter: expected a list of messages"),
+        ("- a", "expected names, each with a colon"),
+    ],
+)
+def test_a_wrong_file_of_messages_is_one_line(folder, run, messages, words):
+    file = folder / "messages.yaml"
+    file.write_text(messages)
+    code, shown = run("choose", str(file))
+    assert (code, words in shown, shown.count("\n")) == (1, True, 1), shown
+
+
+def test_without_a_model_choose_names_the_settings(folder, run, monkeypatch):
+    def dispatch(*_):
+        raise OSError("refused")
+
+    monkeypatch.setattr(cli.Models, "dispatch", dispatch)
+    (folder / "messages.yaml").write_text("search: [ponds]")
+    code, shown = run("choose", str(folder / "messages.yaml"))
+    assert (code, "SEARCH_API_ANSWER_API" in shown) == (1, True)

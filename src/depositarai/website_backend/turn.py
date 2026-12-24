@@ -14,7 +14,11 @@ from depositarai.api.conversation.wire.public_replies import (
     OverviewLanguage,
     OverviewRequest,
 )
-from depositarai.api.conversation.wire.turn_replies import TRACE_ONLY
+from depositarai.api.conversation.wire.turn_replies import (
+    TRACE_ONLY,
+    WITHOUT_SEARCH,
+)
+from depositarai.api.conversation.wire.types import PreviousAnswer
 from depositarai.api.shared.admission import Busy
 from depositarai.conditions.clock import normalize_context
 from depositarai.http_server.abuse import mark_event
@@ -80,6 +84,9 @@ def _settle(session, result, turn):
 
 def _commit(session, result, turn):
     query = turn.query
+    session.previous_answer = result.answer and PreviousAnswer(
+        message=query, agent=result.answer.agent
+    )
     if _is_catalog_turn(result):
         _commit_catalog_turn(session, result, query)
         return
@@ -124,10 +131,10 @@ def _overview_query(result, query):
 
 
 def _is_catalog_turn(result):
-    return isinstance(result.plan, CatalogTurnPlan) or result.reason in {
-        "catalog_metadata",
-        "catalog_reference",
-    }
+    return (
+        isinstance(result.plan, CatalogTurnPlan)
+        or result.reason in WITHOUT_SEARCH
+    )
 
 
 def _commit_catalog_turn(session, result, query):

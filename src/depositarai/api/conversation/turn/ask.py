@@ -11,6 +11,7 @@ from typing import Any
 
 from depositarai.api.conversation.notices import area_label, period_label
 from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.shared.answer_model import closed_object
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.choices import CHOICES
 from depositarai.ollama import LocalPlanner
@@ -292,7 +293,9 @@ def reply_schema(
         if shown:
             number = choice(tuple(shown)[:MAX_SHOWN_RECORDS], "integer")
             fields["record"] = {"anyOf": [{"type": "null"}, number]}
-        return _object({**fields, "roles": _object(roles), "topic": topic})
+        return closed_object(
+            {**fields, "roles": closed_object(roles), "topic": topic}
+        )
 
     topic = {"type": "string", "minLength": 1, "maxLength": MAX_TOPIC_CHARS}
     needed = {"refine": state.has_search, "record_question": shown}
@@ -308,15 +311,6 @@ def reply_schema(
     others = tuple(kind for kind in kinds if kind not in SEARCH_KINDS)
     searches = tuple(kind for kind in kinds if kind in SEARCH_KINDS)
     return {"anyOf": [reply(others, optional), reply(searches, topic)]}
-
-
-def _object(properties):
-    return {
-        "type": "object",
-        "additionalProperties": False,
-        "required": list(properties),
-        "properties": properties,
-    }
 
 
 def read_reply(

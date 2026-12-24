@@ -12,6 +12,8 @@ const EXPANDED_RESULT_LIMIT = 20;
 export type RetryQuery = {
   text: string;
   topK: number;
+  // Whom the visitor chose. "search" means no agent.
+  agent?: string;
   edit?: ConditionEdit;
   submission?: TurnSubmission;
   recoveryAttempts?: readonly string[];
@@ -58,11 +60,13 @@ export function newAttempt(
     edit,
     replay,
     searchAnyway,
-  }: Pick<NewAttempt, "retry" | "edit" | "replay" | "searchAnyway">,
+    agent,
+  }: Pick<NewAttempt, "retry" | "edit" | "replay" | "searchAnyway" | "agent">,
 ): NewAttempt {
   return {
     text,
     topK: retry?.topK ?? resultLimit(messages, edit),
+    agent: retry ? retry.agent : agent,
     edit,
     searchAnyway,
     submission: retry?.submission,
@@ -73,13 +77,15 @@ export function newAttempt(
 }
 
 export function newSubmission(
-  { text, edit, searchAnyway, topK, submission }: Attempt,
+  { text, edit, searchAnyway, agent, topK, submission }: Attempt,
   version: number,
   timezone: string,
 ): TurnSubmission {
   return {
     ...(submission ?? {
-      ...(edit ? { edit } : { query: text, search_anyway: searchAnyway }),
+      ...(edit
+        ? { edit }
+        : { query: text, search_anyway: searchAnyway, agent }),
       top_k: topK,
       timezone,
       version,
@@ -89,12 +95,13 @@ export function newSubmission(
 }
 
 export function retryOf(
-  { text, topK, edit, submission, recoveryAttempts }: Attempt,
+  { text, topK, agent, edit, submission, recoveryAttempts }: Attempt,
   recoveryAttempt?: string,
 ): RetryQuery {
   return {
     text,
     topK,
+    agent,
     edit,
     submission,
     recoveryAttempts: recoveryAttempt
@@ -104,6 +111,16 @@ export function retryOf(
         ].slice(1 - MAX_LOOKUP_ATTEMPTS)
       : recoveryAttempts,
   };
+}
+
+/** The search to send again when the site is back. */
+export function heldDraft({ text, topK, agent }: Attempt): RetryQuery {
+  return { text, topK, agent, freshSession: true };
+}
+
+/** Return the agent that stays chosen after this message. */
+export function agentOf(agent?: string) {
+  return agent === "search" ? undefined : agent;
 }
 
 /** The trace status of a refusal, or of the one that a failed retry wraps. */

@@ -73,10 +73,10 @@ class TurnContext:
         self.timing["total"] = _elapsed_ms(self.started)
         before = self.request.state
         fields = {"state": before, "plan": self.plan, **fields}
-        distress = fields.get("reason") == "distress"
-        if isinstance(self.request, TurnRequest) and not distress:
-            # An edit in the condition row needs no words about it, and a
-            # person in distress needs other ones.
+        others = fields.get("reason") in {"distress", "agent_answer"}
+        if isinstance(self.request, TurnRequest) and not others:
+            # An edit in the condition row needs no words about it, a person
+            # in distress needs other ones, and an agent changes none.
             fields["changes"] = condition_changes(before, fields["state"])
         reply = TurnResponse(
             status=status,

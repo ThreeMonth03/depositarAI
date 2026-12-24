@@ -1,0 +1,96 @@
+"""Let an agent use a tool, and turn the result into data for its model."""
+
+import asyncio
+import json
+import logging
+import time
+
+from pydantic import BaseModel, ValidationError
+
+from depositarai.api.conversation.wire.agent_settings import faults
+from depositarai.extension import List, Step, Table, Text, ToolError
+
+from .catalog_search import CatalogSearch
+
+LOGGER = logging.getLogger(__name__)
+
+
+async def use_tool(turn, extensions, name, given, size):
+    """Return the step, and what the page shows of it.
+
+    :param size: how many characters of the result the model reads.
+    """
+    tool = extensions.tools[name]
+    result, shown, error = None, None, ""
+    started = time.monotonic()
+    try:
+        if isinstance(tool.code, CatalogSearch):
+            async with asyncio.timeout(tool.seconds):
+                found = await tool.code.search(_input(tool.code, given), turn)
+            result = as_data(found, size)
+        else:
+            found, result = await tool.threads.run(
+                _used, tool.code, given, size, seconds=tool.seconds
+            )
+        if isinstance(found, Text | Table | List):
+            shown = found
+    except ToolError as raised:
+        error = str(raised)[:500] or "the tool has no result"
+    except TimeoutError:
+        error = "the tool took too long"
+    except Exception as raised:  # noqa: BLE001
+        # The code of an operator can raise anything. The log and the model
+        # get no text of it, because it can hold a message or a key.
+        error = "the tool failed"
+        LOGGER.warning(
+            "conversation_tool_failed request_id=%s tool=%s kind=%s",
+            turn.request_id,
+            name,
+            type(raised).__name__,
+        )
+        extensions.explain(f"the tool {name} failed", raised)
+    spent = (time.monotonic() - started) * 1000
+    before = turn.timing.get("conversation_tools", 0)
+    turn.timing["conversation_tools"] = round(before + spent, 3)
+    return Step(tool=name, input=given, result=result, error=error), shown
+
+
+def _used(code, given, size):
+    """Run all code of the operator, in a thread that nobody else needs.
+
+    The fields of a form can have checks of the operator, and a huge result
+    takes time, too.
+    """
+    try:
+        found = code.run(_input(code, given))
+    except ToolError as error:
+        raise ToolError(str(error)) from None
+    for kind in (Text, Table, List):
+        if isinstance(found, kind):
+            # A tool can add rows after the checks of its table.
+            fields = found.model_dump(
+                include={*kind.model_fields}, warnings=False
+            )
+            found = kind.model_validate(fields)
+    return found, as_data(found, size)
+
+
+def _input(code, given):
+    try:
+        return code.Input.model_validate(given)
+    except ValidationError as error:
+        # The model can correct it in the next step.
+        raise ToolError(f"wrong input: {faults(error)[0]}") from None
+
+
+def as_data(result, size):
+    """Return a result as JSON data, or the start of its text if it is long.
+
+    :raises TypeError: for a result that JSON can't hold.
+    """
+    if isinstance(result, BaseModel):
+        result = result.model_dump(mode="json", exclude={"kind"})
+    text = json.dumps(result, ensure_ascii=False, allow_nan=False)
+    if len(text) <= size:
+        return json.loads(text)
+    return {"start": text[:size], "note": "the rest is too long"}

@@ -12,6 +12,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 # These commands read their own options. A module loads only when it is chosen.
 MODULES = {
+    "agents": (
+        "depositarai.operations.agents.cli",
+        "check and try your own agents and tools",
+    ),
     "check-search-quality": (
         "depositarai.operations.evaluation.quality",
         "check captured search replies",

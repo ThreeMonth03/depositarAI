@@ -1,6 +1,68 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "AgentAnswer": {
+      "additionalProperties": false,
+      "description": "The agent that wrote the message, and the results of its tools.",
+      "properties": {
+        "agent": {
+          "pattern": "^[a-z][a-z0-9_]{0,30}$",
+          "title": "Agent",
+          "type": "string"
+        },
+        "title": {
+          "$ref": "#/$defs/AgentTitle"
+        },
+        "displays": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Text"
+              },
+              {
+                "$ref": "#/$defs/Table"
+              },
+              {
+                "$ref": "#/$defs/List"
+              }
+            ]
+          },
+          "maxItems": 4,
+          "title": "Displays",
+          "type": "array"
+        }
+      },
+      "required": [
+        "agent",
+        "title",
+        "displays"
+      ],
+      "title": "AgentAnswer",
+      "type": "object"
+    },
+    "AgentTitle": {
+      "additionalProperties": false,
+      "properties": {
+        "zh": {
+          "maxLength": 60,
+          "minLength": 1,
+          "title": "Zh",
+          "type": "string"
+        },
+        "en": {
+          "maxLength": 60,
+          "minLength": 1,
+          "title": "En",
+          "type": "string"
+        }
+      },
+      "required": [
+        "zh",
+        "en"
+      ],
+      "title": "AgentTitle",
+      "type": "object"
+    },
     "Bounds": {
       "additionalProperties": false,
       "properties": {
@@ -359,6 +421,37 @@
       "title": "FileVersion",
       "type": "object"
     },
+    "Item": {
+      "additionalProperties": false,
+      "description": "One entry of a :class:`List`.",
+      "properties": {
+        "text": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "maxLength": 400,
+          "title": "Note",
+          "type": "string"
+        },
+        "url": {
+          "default": "",
+          "maxLength": 2048,
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "note",
+        "url"
+      ],
+      "title": "Item",
+      "type": "object"
+    },
     "Label": {
       "additionalProperties": false,
       "properties": {
@@ -405,6 +498,33 @@
         "labels"
       ],
       "title": "Labels",
+      "type": "object"
+    },
+    "List": {
+      "additionalProperties": false,
+      "description": "A result of a tool that the page shows as a list with links.",
+      "properties": {
+        "kind": {
+          "const": "list",
+          "default": "list",
+          "title": "Kind",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Item"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "items"
+      ],
+      "title": "List",
       "type": "object"
     },
     "LunarText": {
@@ -540,6 +660,13 @@
         },
         "site": {
           "$ref": "#/$defs/PublicSite"
+        },
+        "agents": {
+          "items": {
+            "$ref": "#/$defs/PublicAgent"
+          },
+          "title": "Agents",
+          "type": "array"
         }
       },
       "required": [
@@ -584,6 +711,25 @@
         "window_seconds"
       ],
       "title": "PublicAccessLimits",
+      "type": "object"
+    },
+    "PublicAgent": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,30}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "title": {
+          "$ref": "#/$defs/AgentTitle"
+        }
+      },
+      "required": [
+        "name",
+        "title"
+      ],
+      "title": "PublicAgent",
       "type": "object"
     },
     "PublicCard": {
@@ -2482,6 +2628,9 @@
           "title": "Quotes",
           "type": "array"
         },
+        "answer": {
+          "$ref": "#/$defs/AgentAnswer"
+        },
         "version_resource": {
           "$ref": "#/$defs/PublicVersionResource"
         },
@@ -2581,6 +2730,71 @@
         "endpoints"
       ],
       "title": "SearchTime",
+      "type": "object"
+    },
+    "Table": {
+      "additionalProperties": false,
+      "description": "A result of a tool that the page shows as a table.",
+      "properties": {
+        "kind": {
+          "const": "table",
+          "default": "table",
+          "title": "Kind",
+          "type": "string"
+        },
+        "columns": {
+          "items": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Columns",
+          "type": "array"
+        },
+        "rows": {
+          "items": {
+            "items": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "maxItems": 50,
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "columns",
+        "rows"
+      ],
+      "title": "Table",
+      "type": "object"
+    },
+    "Text": {
+      "additionalProperties": false,
+      "description": "A result of a tool that the page shows as text.",
+      "properties": {
+        "kind": {
+          "const": "text",
+          "default": "text",
+          "title": "Kind",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ],
+      "title": "Text",
       "type": "object"
     },
     "TextNotice": {

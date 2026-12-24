@@ -7,10 +7,12 @@ from typing import Annotated, Literal
 
 from pydantic import MISSING, BaseModel, ConfigDict, Field
 
+from depositarai.api.conversation.wire.agent_settings import AgentTitle, Name
 from depositarai.api.conversation.wire.notice_codes import PublicNotice
 from depositarai.api.conversation.wire.public_replies import (
     MAX_OVERVIEW_SENTENCE_CHARS,
 )
+from depositarai.api.conversation.wire.turn_replies import AgentAnswer
 from depositarai.api.retrieval.schemas import CatalogLabel
 from depositarai.api.shared.schemas import with_choices
 from depositarai.catalog.query import MAX_TOP_K
@@ -333,6 +335,7 @@ class PublicTurnResult(PublicModel):
     quotes: Annotated[list[PublicFileQuote], Field(max_length=3)] | MISSING = (
         MISSING
     )
+    answer: AgentAnswer | MISSING = MISSING
     version_resource: PublicVersionResource | MISSING = MISSING
     comparison_visible_count: Annotated[int, Field(ge=1, le=20)] | MISSING = (
         MISSING
@@ -469,6 +472,11 @@ class PublicSiteNotice(PublicModel):
     text: str = Field(min_length=1, max_length=120, pattern=r"\S")
 
 
+class PublicAgent(PublicModel):
+    name: Name
+    title: AgentTitle
+
+
 class PublicAccess(PublicModel):
     mode: Literal["private", "anonymous"]
     principal: PublicPrincipal
@@ -477,6 +485,7 @@ class PublicAccess(PublicModel):
     trace_policy: PublicTracePolicy | MISSING = MISSING
     site_notice: PublicSiteNotice | MISSING = MISSING
     site: PublicSite | MISSING = MISSING
+    agents: list[PublicAgent] | MISSING = MISSING
 
 
 class PublicSession(PublicModel):

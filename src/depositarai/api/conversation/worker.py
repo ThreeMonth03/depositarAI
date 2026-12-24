@@ -8,6 +8,7 @@ from depositarai.api.shared.stages import record_model_call
 from depositarai.ollama import LocalPlanner
 
 from . import catalog_answers, file_quotes, second_opinion, translation
+from .agents import ask as agents
 from .overview import ask as overview
 from .turn.ask import PlannerRequest, generate
 
@@ -31,6 +32,7 @@ MODEL_TASKS = {
     "conversation_overview": overview.generate,
     "conversation_catalog_answer": catalog_answers.generate,
     file_quotes.OPERATION: file_quotes.generate,
+    **agents.TASKS,
 }
 
 

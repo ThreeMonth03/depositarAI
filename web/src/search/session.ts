@@ -40,6 +40,8 @@ import type { LocalizedText } from "../locale";
 import { getLocale, localize } from "../locale";
 import type { Attempt, NewAttempt, RetryQuery } from "./attempt";
 import {
+  agentOf,
+  heldDraft,
   isRecordingDeclined,
   isRefusedAsWritten,
   newAttempt,
@@ -81,6 +83,7 @@ type Verification = {
   interrupted: boolean;
   condition: boolean;
   query?: string;
+  agent?: string;
 };
 type SearchNotice = { message: LocalizedText; tone: "error" | "info" };
 type StoppedDraft = { text: string };
@@ -109,6 +112,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const [accessInfo, setAccessInfo] = useState<Access | null>(null);
   const [verification, setVerification] = useState<Verification | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
+  const [agent, setAgent] = useState<string>();
   const [arrivedAt] = useState(Date.now);
   const verificationTimer = useRef<number | null>(null);
   const [retryQuery, setRetryQuery] = useState<RetryQuery | null>(null);
@@ -169,9 +173,11 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     verificationTimer.current = null;
     if (location.pathname === "/") navigateToVerification(attempt, true);
   });
-  const replayVerifiedQuery = useEffectEvent((query: string) => {
-    void submit(query, undefined, undefined, true);
-  });
+  const replayVerifiedQuery = useEffectEvent(
+    (query: string, toAgent?: string) => {
+      void submit(query, undefined, undefined, true, { agent: toAgent });
+    },
+  );
 
   useEffect(() => {
     let active = true;
@@ -244,8 +250,9 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     const pending = takeVerificationText();
     if (!pending || accessInfo?.mode === "private") return;
     const redirected = returnedFromVerification();
-    const restoreDraft = (query: string) => {
+    const restoreDraft = (query: string, toAgent?: string) => {
       setDraft(query);
+      setAgent(agentOf(toAgent));
       if (access === "verify" || !redirected)
         setVerification({
           phase: "required",
@@ -263,7 +270,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       !redirected ||
       !canReplay(pending, arrivedAt)
     ) {
-      restoreDraft(pending.query);
+      restoreDraft(pending.query, pending.agent);
       return;
     }
     const ownerGeneration = generation.current;
@@ -276,8 +283,8 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       )
         return;
       if (claimed && location.pathname === "/") {
-        replayVerifiedQuery(pending.query);
-      } else restoreDraft(pending.query);
+        replayVerifiedQuery(pending.query, pending.agent);
+      } else restoreDraft(pending.query, pending.agent);
     });
   }, [access, accessInfo?.mode, arrivedAt, showHelp]);
 
@@ -286,6 +293,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     query?: string,
     condition = false,
     allowAutomatic = true,
+    toAgent?: string,
   ) {
     setAccess("verify");
     setVerification({
@@ -296,6 +304,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       interrupted,
       condition,
       query,
+      agent: toAgent,
     });
     if (!interrupted && query) setDraft(query);
   }
@@ -306,7 +315,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     typed = boxText(),
   ) {
     const text = attempt.query
-      ? { query: attempt.query }
+      ? { query: attempt.query, agent: attempt.agent }
       : typed
         ? { draft: typed }
         : undefined;
@@ -556,12 +565,12 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     retry?: RetryQuery,
     edit = retry?.edit,
     replay = false,
-    searchAnyway?: string,
+    choice: { searchAnyway?: string; agent?: string } = { agent },
   ) {
     const text = localize(query);
     if (endIfDue(edit ? undefined : text)) return undefined;
-    if (!canSubmit(text, edit !== undefined || searchAnyway !== undefined))
-      return undefined;
+    const needsSession = [edit, choice.searchAnyway].some(Boolean);
+    if (!canSubmit(text, needsSession)) return undefined;
     if (queryTooLong(text)) {
       setRetryQuery(null);
       setError((m) => m.queryLength(MAX_QUERY_LENGTH));
@@ -569,7 +578,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     }
     const attempt = beginAttempt(
       query,
-      newAttempt(text, messages, { retry, edit, replay, searchAnyway }),
+      newAttempt(text, messages, { retry, edit, replay, ...choice }),
     );
     try {
       await deliver(attempt);
@@ -605,6 +614,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     setNotice(null);
     setRetryQuery(null);
     setDraft(null);
+    setAgent(agentOf(message.agent));
     maintenanceDraft.current = null;
     setVerification(null);
     const id =
@@ -840,11 +850,11 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     err: unknown,
     recovery: "reset" | "retry",
   ) {
-    const { text, topK, edit } = attempt;
+    const { text, edit } = attempt;
     const isReset = recovery === "reset";
     if (!edit && (isReset || isPublicEntryMaintenance(err))) {
       if (isReset) stoppedDraft.current = { text };
-      else maintenanceDraft.current = { text, topK, freshSession: true };
+      else maintenanceDraft.current = heldDraft(attempt);
       setDraft(text);
     }
     if (isReset) setMustReset(true);
@@ -854,7 +864,8 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     if (err instanceof ApiError && err.status === 410) recheckAccess();
   }
 
-  function holdForVerification({ id, text, edit, retry, replay }: Attempt) {
+  function holdForVerification(attempt: Attempt) {
+    const { id, text, edit, retry, replay } = attempt;
     const conversation = messages.length > (retry ? 1 : 0);
     if (!conversation)
       setMessages((prev) =>
@@ -862,7 +873,13 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
           retry ? message.role !== "user" : message.id !== id,
         ),
       );
-    requireVerification(conversation, edit ? undefined : text, !!edit, !replay);
+    requireVerification(
+      conversation,
+      edit ? undefined : text,
+      !!edit,
+      !replay,
+      attempt.agent,
+    );
   }
 
   function setOverview(id: string, overview: OverviewView) {
@@ -970,7 +987,11 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     reset,
     submit,
     searchAnyway: (query: string, token: string) =>
-      submit(query, undefined, undefined, false, token),
+      submit(query, undefined, undefined, false, { searchAnyway: token }),
+    agent,
+    setAgent,
+    searchInstead: (query: string) =>
+      submit(query, undefined, undefined, false, { agent: "search" }),
     editConditions: (edit: ConditionEdit, label: LocalizedText) =>
       submit(label, undefined, edit),
     recheckAccess,

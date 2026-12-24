@@ -510,6 +510,11 @@ const en = (site: string): Messages => ({
   mapLoading: "Loading map…",
   selectMapAreaClear: "Clear area",
   turnNewReply: "A new reply is available.",
+  askAgent: "Or ask:",
+  agentPlaceholder: (name: string) => `Ask “${name}”…`,
+  answeredBy: (name: string) =>
+    `Answered by “${name}”, not by the search for datasets.`,
+  searchInstead: "Search for datasets instead",
   turnQuotes: (count: number) =>
     `A new reply quotes ${String(count)} ${count === 1 ? "passage" : "passages"} from the files.`,
   turnResults: "Search results",

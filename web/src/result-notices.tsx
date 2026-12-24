@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { AgentResults } from "./agents";
 import type { TurnResult } from "./api/endpoints";
 import { safeDatasetUrl } from "./api/endpoints";
 import { getMessages, useMessages } from "./locale";
@@ -229,10 +230,11 @@ export function TurnNotice(props: {
   result: TurnResult;
   hasEarlierResults: boolean;
 }) {
-  const { search, notices, quotes } = props.result;
+  const { search, notices, quotes, answer } = props.result;
   return (
     <>
       {quotes && <FileQuotes quotes={quotes} />}
+      {answer && <AgentResults answer={answer} />}
       {!search && notices?.length ? (
         <NoticeLines notices={notices} />
       ) : (
