@@ -52,12 +52,14 @@ CHANGES = (
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 
 
-def verify_ready(value, documents):
+def verify_ready(value, documents, *, reranker):
+    # Without a reranker, the search API doesn't mention it.
+    names = {"ready", "documents", *(["reranker_ready"] if reranker else ())}
     if (
         type(value) is not dict
-        or set(value) != {"ready", "documents", "reranker_ready"}
+        or value.keys() != names
         or value["ready"] is not True
-        or value["reranker_ready"] is not True
+        or value.get("reranker_ready", True) is not True
         or type(value["documents"]) is not int
         or value["documents"] != documents
     ):

@@ -154,6 +154,36 @@ class Index:
         }
 
 
+class ShadowIndex(Index):
+    """Record the calls, and block the writes after the last one."""
+
+    def __init__(self, bundle):
+        super().__init__(bundle)
+        self.calls = []
+        self.persist_block = True
+
+    def request(self, method, path, payload, **options):
+        self.calls.append((method, path))
+        if path.endswith("/_block/write"):
+            if self.persist_block:
+                self.definition["settings"]["index"]["blocks.write"] = "true"
+            return 200, {"acknowledged": True, "shards_acknowledged": True}
+        if path.endswith("/_search") and "ids" in payload["query"]:
+            identifiers = payload["query"]["ids"]["values"]
+            hits = [
+                self.row(key) for key in identifiers if key in self.documents
+            ]
+            return 200, {
+                "_shards": SHARDS,
+                "timed_out": False,
+                "hits": {
+                    "total": {"relation": "eq", "value": len(hits)},
+                    "hits": hits,
+                },
+            }
+        return super().request(method, path, payload, **options)
+
+
 class WriterTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -171,7 +201,7 @@ class WriterTests(unittest.TestCase):
         context = {
             "root": self.intents.parent,
             "bundle": self.bundle,
-            "service": {"bootstrap": True, "allow_routed_bootstrap": True},
+            "service": {"index_peer": "192.0.2.7"},
         }
         clock = Mock()
         clock.monotonic.return_value = 1000
@@ -218,9 +248,7 @@ class WriterTests(unittest.TestCase):
         with self.assertRaisesRegex(
             CatalogBuildError, "catalog_vector_inputs_changed"
         ):
-            vectors._donor(
-                context, None, None, None, deadline=0, bootstrap=True
-            )
+            vectors._donor(context, None, None, None, deadline=0)
 
     def build(self, *, limit=10):
         def embed(inputs):
@@ -505,7 +533,8 @@ class ContractTests(unittest.TestCase):
 
         self.enterContext(patch.object(embedding, "json_request", post))
         embed = writer.slot_embedding(
-            {"service": {}, "compose": {}}, time.monotonic() + 200
+            {"service": {"active": True}, "compose": {}},
+            time.monotonic() + 200,
         )
         fields = {"dataset_id": "fixture", "title": "水質"}
         documents = list(

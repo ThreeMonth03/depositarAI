@@ -242,7 +242,7 @@ class Cluster:
                     raise
                 time.sleep(remaining(self.deadline, READINESS_RETRY_DELAY))
             else:
-                verify_ready(ready, release["documents"])
+                self.verify_ready(ready, release)
                 remaining(self.deadline, 1)
                 return
 
@@ -310,7 +310,15 @@ class Cluster:
             peer, self.key, remaining(self.deadline, 30)
         )
         check(version_matches(version, version_fields(release)))
-        verify_ready(self.api_get(peer, "/readyz"), release["documents"])
+        self.verify_ready(self.api_get(peer, "/readyz"), release)
+
+    def verify_ready(self, value, release):
+        """Require the reranker, unless the settings turn it off."""
+        api = self.get("deployment", name(release["slot"]))
+        [container] = api["spec"]["template"]["spec"]["containers"]
+        off = {"name": "SEARCH_API_RERANK_ENABLED", "value": "0"}
+        reranker = off not in container["env"]
+        verify_ready(value, release["documents"], reranker=reranker)
 
     def switch(self, service, old, new, *, timeout=35):
         check(service["spec"]["selector"][SLOT] == old)
@@ -360,7 +368,7 @@ class Cluster:
         )
 
 
-def stage(cluster, cfg, active, candidate, bundle, work):
+def stage(cluster, cfg, active, candidate, work):
     peer = cluster.peer("opensearch-search")
     embedding_peer = cluster.peer("filtered-embedding")
     # A tag can move, so vectors come only from an image with a fixed digest.
@@ -368,30 +376,22 @@ def stage(cluster, cfg, active, candidate, bundle, work):
         "template"
     ]["spec"]["containers"]
     check("@sha256:" in model["image"])
-    service = {
-        "active": active,
-        "index_peer": peer,
-        "embedding_peer": embedding_peer,
-        "revision": candidate["revision"],
-        "project": "opensearch-search",
-        "bundle": str(bundle),
-        "manifest_sha256": candidate["manifest"],
-        "state": str(work),
-        "password": cfg["admin_password"],
-        "ca": cfg["ca"],
-        "embedding": cfg["embedding"],
-        "document_count": candidate["documents"],
-        "vector_chunk_count": candidate["chunks"],
-        "known_id": candidate["known_id"],
-    }
+    service = backend.service(
+        candidate,
+        active=active,
+        state=work,
+        password=cfg["admin_password"],
+        ca=cfg["ca"],
+        embedding=cfg["embedding"],
+        peers=(peer, embedding_peer),
+    )
     context = backend.service_context(
         service, expected_recipe_version=RECIPE_VERSION
     )
     context["generation"] = candidate["generation"]
     result = vectors.build(context, outer_deadline=cluster.deadline)
     if result["status"] == "checkpoint":
-        # The existing-service writer checkpoints when another batch
-        # cannot fit within its time budget.
+        # The writer stops when another batch doesn't fit into the time.
         raise RefreshDeferredError("prepare_deadline")
     check(
         result["status"] == "vectors-complete"
@@ -744,26 +744,13 @@ def prepare_catalog(cluster, cfg, state, save, revision, schedule, progress):
 
 
 def candidate_release(cache, report, revision, generation):
-    bundle_path = Path(report["bundle_path"])
-    bundle = CatalogBundle.load(
-        bundle_path,
-        expected_manifest_sha256=report["manifest_sha256"],
-        expected_recipe_version=RECIPE_VERSION,
-    )
     candidate = {
-        "bundle_id": bundle.bundle_id,
+        **backend.candidate(report, revision),
         "generation": generation,
-        "manifest": bundle.manifest_sha256,
-        "bundle_path": str(bundle_path),
-        "revision": revision,
         "slot": generation,
-        "documents": len(bundle.documents),
-        "chunks": sum(
-            len(chunks.split(row["content"])) for row in bundle.documents
-        ),
-        "known_id": bundle.documents[0]["dataset_id"],
     }
-    check(bundle_path == cache / "bundles" / ("sha256-" + bundle.bundle_id))
+    folder = cache / "bundles" / ("sha256-" + candidate["bundle_id"])
+    check(Path(candidate["bundle_path"]) == folder)
     return candidate
 
 
@@ -783,9 +770,7 @@ def build_candidate(cluster, cfg, state, save, candidate, progress, spec):
     save()
     work = root / candidate["slot"]
     work.mkdir(mode=0o700, exist_ok=False)
-    binding, password = stage(
-        cluster, cfg, active, candidate, Path(candidate["bundle_path"]), work
-    )
+    binding, password = stage(cluster, cfg, active, candidate, work)
     progress.stage = "deploy_candidate"
     deploy(cluster, claim, active, candidate, binding, password, spec=spec)
     progress.stage = "candidate_readiness"

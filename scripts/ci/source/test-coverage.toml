@@ -9,7 +9,6 @@ include = ["tests/**/test_*.py"]
 omit = [
   "tests/integration/**",
   "tests/deployment/observability/**",
-  "tests/catalog/test_existing_service.py",
   "tests/deployment/images/test_api_start.py",
   "tests/website_backend/test_shared_sessions.py",
 ]

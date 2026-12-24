@@ -279,6 +279,7 @@ line, move the logic to a place where it can.
 | `main-push.yml` | `main` | Publishes the CI image |
 | `handbook.yml` | `main`, when the handbook changed | [Publishes the handbook](#publish-the-handbook) |
 | `issue-reports.yml` | After each run on `main` | Updates the Issue about failing checks |
+| `install.yml` | Every Wednesday, or when you start it | [Installs a site](../guide/operations/install.md) on an empty machine, with the commands of the page |
 | `old-images.yml` | Every Monday | Lists [images that nobody needs](OUR_SITE.md#old-images-in-the-registry) |
 
 A draft starts nothing. A new push cancels the run of the push before it, except on `main`.
@@ -353,9 +354,8 @@ The name and the digests of a model stand in several places. Change them togethe
 2. For the scope model, change the health check in
    [workloads.yaml](../../deploy/k3s/chart/workloads.yaml) too. For the embedding model, change the
    name there, and `identity.embeddingManifest` in the values of the site.
-3. A new embedding model needs a
-   [new index](../guide/operations/install.md#build-the-catalog), because old and new vectors
-   can't be compared.
+3. A new embedding model needs a [new index](../guide/operations/recovery.md#rebuild-from-empty-storage),
+   because old and new vectors can't be compared.
 4. A new reranker needs new
    [limits for relevance](../guide/reference/results.md#what-counts-as-relevant).
 5. [Measure the quality](../guide/reference/quality.md) before and after.

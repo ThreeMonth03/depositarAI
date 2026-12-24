@@ -13,10 +13,12 @@ stop() {
 commit=$1 repository=$2
 shift 2
 if [[ $1 != --pull-only ]]; then
+  root=$3
+  [[ $1 != --only-given ]] || root=$4
   # The refresh takes the same lock. The dot accepts nothing but a folder.
-  exec {lock}< "$3/."
+  exec {lock}< "$root/."
   flock --timeout=20 "$lock" ||
-    stop "The refresh probably runs: $3 stays locked."
+    stop "The refresh probably runs: $root stays locked."
 fi
 cd -- "${STATE_DIRECTORY:?}"
 not_on_main='Check out a commit of origin/main first.'

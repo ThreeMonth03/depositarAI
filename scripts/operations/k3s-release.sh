@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Release the images that main published for the checked-out commit.
-#   k3s-release.sh [--pull-only] RELEASE NAMESPACE REFRESH_ROOT [HELM_OPTION...]
-# Run it from the checkout root. The Helm options change the installed values.
+# Release the images that main published for the commit of this checkout, from its root.
+#   k3s-release.sh [--pull-only] [--only-given] RELEASE NAMESPACE REFRESH_ROOT [OPTION...]
+# The Helm options change the installed values, or replace them with --only-given.
 # docs/guide/operations/release.md explains the steps and what the release checks.
 set -euo pipefail
 export PYTHONPATH="$PWD/src"
@@ -16,7 +16,8 @@ guard() { # Refuse to fill a disk from which the kubelet would delete images.
 }
 
 pull_images() {
-  jq -f deploy/k3s/image-pull.jq "$work/images.json" > "$work/pull.json"
+  jq --rawfile release "$work/release.yaml" -f deploy/k3s/image-pull.jq \
+    "$work/images.json" > "$work/pull.json"
   pod=(pod/image-pull "${scope[@]}")
   kubectl delete "${pod[@]}" --ignore-not-found --request-timeout=60s
   guard kubectl create "${scope[@]}" -f "$work/pull.json"
@@ -35,8 +36,9 @@ cleanup() { # A Pod that stays behind doesn't fail the release.
 
 preflight=(python3 -B -m depositarai.operations.deployment.release.preflight)
 transaction=(python3 -B -m depositarai.operations.deployment.release.run)
-arguments=("$@") pull_only=
+arguments=("$@") only_given='' pull_only=''
 [[ ${1-} != --pull-only ]] || { pull_only=1 && shift; }
+[[ ${1-} != --only-given ]] || { only_given=1 && shift; }
 release=${1:?release name} namespace=${2:?namespace}
 refresh_root=${3?refresh root, or an empty string without a refresh}
 shift 3
@@ -66,7 +68,7 @@ helm get values "$release" "${scope[@]}" -o json > "$work/installed.json" \
   2> "$work/error" || grep -q 'release: not found' "$work/error" ||
   stop "Helm can't read the installed values. $(< "$work/error")"
 [[ -s $work/installed.json ]] || echo '{}' > "$work/installed.json"
-jq -f deploy/k3s/installed-values.jq "$work/installed.json" > "$work/values.json"
+jq ${only_given:+-n} -f deploy/k3s/installed-values.jq "$work/installed.json" > "$work/values.json"
 set -- --set-string "sourceRevision=$K3S_RELEASE_REVISION" \
   -f "$work/values.json" "$@" -f "$work/images.json"
 

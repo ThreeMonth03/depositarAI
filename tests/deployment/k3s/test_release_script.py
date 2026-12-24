@@ -152,20 +152,25 @@ def test_root_releases_from_a_checkout_that_only_root_can_change(
     assert result.returncode == 1
 
 
-def test_only_a_release_needs_the_lock_of_the_refresh(launch, tmp_path):
+@pytest.mark.parametrize("mode", [(), ("--only-given",)])
+def test_only_a_release_needs_the_lock_of_the_refresh(launch, tmp_path, mode):
+    """The command `install` names the mode before the release."""
     flock = tmp_path / "state/tools/bin/flock"
     flock.write_text('#!/bin/sh\nshift\nexec /usr/bin/flock --nonblock "$@"\n')
     flock.chmod(0o755)
     descriptor = os.open(tmp_path / "refresh", os.O_RDONLY)
     try:
         fcntl.flock(descriptor, fcntl.LOCK_EX)
-        result, commands = launch(last=("--description", "--pull-only"))
-        assert "The refresh probably runs" in result.stderr
+        result, commands = launch(*mode, last=("--description", "--pull-only"))
+        assert f"probably runs: {tmp_path}/refresh stays" in result.stderr
         assert result.returncode == 1
         assert not any(line.startswith("git clone") for line in commands)
         assert launch("--pull-only")[0].returncode == 0
     finally:
         os.close(descriptor)
+    result, commands = launch(*mode)
+    assert result.returncode == 0, result.stderr
+    assert any(line.startswith(RELEASE) for line in commands)
 
 
 def test_the_lock_of_the_refresh_is_a_folder(launch, tmp_path):
@@ -219,6 +224,20 @@ def test_a_site_without_refresh_needs_no_slot(run):
     result, commands = run(root="", NO_VALUES="release: not found")
     assert result.returncode == 0, result.stderr
     assert not any("-refresh" in line for line in commands)
+
+
+def test_a_site_pulls_only_the_images_of_its_parts(run, tmp_path):
+    result, _ = run(RERANKER_OFF="")
+    assert result.returncode == 0, result.stderr
+    pod = json.loads((tmp_path / "commands.log.pod").read_text())
+    assert [row["name"] for row in pod["spec"]["containers"]] == ["web"]
+
+
+def test_only_the_given_values_can_replace_the_installed_ones(run, tmp_path):
+    result, _ = run("--only-given", root="")
+    assert result.returncode == 0, result.stderr
+    values = json.loads((tmp_path / "commands.log.values").read_text())
+    assert values == {"images": {}}
 
 
 def test_a_host_with_a_refresh_timer_needs_the_refresh_root(run, tmp_path):

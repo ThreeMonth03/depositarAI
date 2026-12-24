@@ -27,8 +27,6 @@ from depositarai.operations.metadata_sync import source, storage
 from depositarai.operations.metadata_sync import sync as syncer
 from tests.metadata_sync.fixtures import keyset_page
 
-# The production catalog-staging probe imports fixtures from this module.
-
 
 def dataset(number=1, **changes):
     return {

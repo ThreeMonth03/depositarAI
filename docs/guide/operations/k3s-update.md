@@ -90,8 +90,9 @@ To renew only the certificates, `systemctl restart k3s` does it all.
       base64 -d | openssl x509 -noout -enddate
     ```
 
-5. [Check the models](install.md#check-the-models-on-the-gpus), and then
-   [finish as after a repair](recovery.md#when-you-are-done).
+5. [Check the
+   models](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#check-the-models-on-the-gpus),
+   and then [finish as after a repair](recovery.md#when-you-are-done).
 6. Look at the refresh the next morning, because it is the first big job on the new version.
    Delete `K3S_BACKUP` after a week without trouble.
 

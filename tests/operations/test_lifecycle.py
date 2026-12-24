@@ -132,26 +132,19 @@ class ProductLifecycleTests(unittest.TestCase):
     def test_invalid_profile_set_keeps_previous_candidate_for_sync(
         self,
     ):
-        from depositarai.operations.catalog import backend
         from depositarai.operations.documents.sets import ProfileSetError
 
         first = self.sync()
         invalid = self.root / ("profile-set-" + "a" * 64 + ".json")
         invalid.write_bytes(b"{}")
         invalid.chmod(0o600)
-        with (
-            patch.object(
-                backend, "prepare", side_effect=AssertionError("runtime")
-            ),
-            self.assertRaises(ProfileSetError),
-        ):
+        with self.assertRaises(ProfileSetError):
             self.sync(profile_set=invalid)
         self.assertEqual(first["bundle_id"], self.records()[0]["bundle_id"])
 
     def test_profile_baseline_reaches_sync_without_candidate_loss(
         self,
     ):
-        from depositarai.operations.catalog import backend
         from depositarai.operations.documents.sets import ProfileSetError
         from depositarai.operations.metadata_sync import sync as catalog_sync
 
@@ -161,14 +154,9 @@ class ProductLifecycleTests(unittest.TestCase):
         invalid = self.root / ("profile-set-" + "b" * 64 + ".json")
         invalid.write_bytes(b"{}")
         invalid.chmod(0o600)
-        with (
-            patch.object(
-                catalog_sync, "sync", wraps=catalog_sync.sync
-            ) as sync,
-            patch.object(
-                backend, "prepare", side_effect=AssertionError("runtime")
-            ) as prepare,
-        ):
+        with patch.object(
+            catalog_sync, "sync", wraps=catalog_sync.sync
+        ) as sync:
             with self.assertRaises(ProfileSetError):
                 self.sync(
                     profile_set=invalid,
@@ -176,7 +164,6 @@ class ProductLifecycleTests(unittest.TestCase):
                 )
             # The wrong set is refused before a download can start.
             sync.assert_not_called()
-            prepare.assert_not_called()
         self.assertEqual(
             previous,
             (self.state_root / "candidate.json").read_bytes(),
@@ -674,10 +661,6 @@ class ProductLifecycleTests(unittest.TestCase):
         fetch.assert_not_called()
         self.assertFalse(self.state_root.exists())
 
-    def test_cli_does_not_offer_unimplemented_install_or_publish(self):
-        with self.assertRaises(SystemExit), patch("sys.stderr"):
-            cli.parser().parse_args(["install"])
-
     def test_cli_sanitizes_query_protocol_failures_without_traceback_or_body(
         self,
     ):
@@ -701,33 +684,19 @@ class ProductLifecycleTests(unittest.TestCase):
     def test_cli_reports_fixed_codes_without_rendering_exceptions(
         self,
     ):
-        from depositarai.operations.catalog.access import AccessError
-        from depositarai.operations.catalog.errors import (
-            CatalogBuildError,
+        from depositarai.operations.documents.sets import ProfileSetError
+        from depositarai.operations.lifecycle_errors import (
+            ProductLifecycleError,
         )
-        from depositarai.operations.catalog.projection import ProjectionError
 
         for error, code in (
             (
-                AccessError("catalog_access_permissions_changed"),
-                "catalog_access_permissions_changed",
+                ProductLifecycleError("product_candidate_invalid"),
+                "product_candidate_invalid",
             ),
             (
-                ProjectionError("catalog_projection_mapping_changed"),
-                "catalog_projection_mapping_changed",
-            ),
-            (
-                ProjectionError("catalog_projection_resource_context_changed"),
-                "catalog_projection_resource_context_changed",
-            ),
-            *(
-                (CatalogBuildError(code), code)
-                for code in (
-                    "catalog_vector_inputs_changed",
-                    "catalog_direct_index_schema_mismatch",
-                    "catalog_vector_budget_invalid",
-                    "catalog_vector_inputs_changed",
-                )
+                ProfileSetError("document_profile_set_invalid"),
+                "document_profile_set_invalid",
             ),
         ):
             with self.subTest(error_type=type(error).__name__):
@@ -765,19 +734,15 @@ class ProductLifecycleTests(unittest.TestCase):
     def test_cli_rejects_spoofed_operator_diagnostics_without_rendering_values(
         self,
     ):
-        from depositarai.operations.catalog.access import AccessError
-        from depositarai.operations.catalog.errors import (
-            CatalogBuildError,
+        from depositarai.operations.documents.sets import ProfileSetError
+        from depositarai.operations.lifecycle_errors import (
+            ProductLifecycleError,
         )
-        from depositarai.operations.catalog.projection import ProjectionError
 
-        class AccessSubclassError(AccessError):
+        class LifecycleSubclassError(ProductLifecycleError):
             pass
 
-        class ProjectionSubclassError(ProjectionError):
-            pass
-
-        class CatalogBuildSubclassError(CatalogBuildError):
+        class ProfileSetSubclassError(ProfileSetError):
             pass
 
         class PrivateDiagnostic:
@@ -791,38 +756,26 @@ class ProductLifecycleTests(unittest.TestCase):
             def __str__(self):
                 raise AssertionError("nonliteral string must not be rendered")
 
-        spoofed_access_error = type("AccessError", (ValueError,), {})
-        spoofed_build_error = type("CatalogBuildError", (ValueError,), {})
+        spoofed_error = type("ProductLifecycleError", (ValueError,), {})
         errors = (
-            ValueError("catalog_access_permissions_changed"),
-            spoofed_access_error("catalog_access_permissions_changed"),
-            AccessSubclassError("catalog_access_permissions_changed"),
-            ProjectionSubclassError("catalog_projection_mapping_changed"),
-            AccessError("catalog_access_private-response-not-for-output"),
-            ProjectionError(
-                "catalog_projection_private-response-not-for-output"
+            ValueError("product_candidate_invalid"),
+            spoofed_error("product_candidate_invalid"),
+            LifecycleSubclassError("product_candidate_invalid"),
+            ProfileSetSubclassError("document_profile_set_invalid"),
+            ProductLifecycleError(
+                "product_candidate_private-response-not-for-output"
             ),
-            AccessError(
-                "catalog_access_permissions_changed",
+            ProfileSetError(
+                "document_profile_private-response-not-for-output"
+            ),
+            ProductLifecycleError(
+                "product_candidate_invalid",
                 "private-response-not-for-output",
             ),
-            ProjectionError(),
-            AccessError(PrivateDiagnostic()),
-            ProjectionError(
-                DiagnosticString("catalog_projection_mapping_changed")
-            ),
+            ProfileSetError(),
+            ProductLifecycleError(PrivateDiagnostic()),
+            ProfileSetError(DiagnosticString("document_profile_set_invalid")),
             ValueError("catalog_vector_inputs_changed"),
-            spoofed_build_error("catalog_vector_inputs_changed"),
-            CatalogBuildSubclassError("catalog_vector_inputs_changed"),
-            CatalogBuildError("catalog_admin_private-response-not-for-output"),
-            CatalogBuildError(
-                "catalog_vector_inputs_changed", "private-value"
-            ),
-            CatalogBuildError(
-                DiagnosticString("catalog_vector_inputs_changed")
-            ),
-            CatalogBuildError(PrivateDiagnostic()),
-            CatalogBuildError(),
         )
         for position, error in enumerate(errors):
             with self.subTest(position=position):
@@ -848,38 +801,3 @@ class ProductLifecycleTests(unittest.TestCase):
                     },
                     json.loads(printed),
                 )
-
-    def test_cli_stage_catalog_dispatches_the_existing_service_budget(self):
-        from depositarai.operations.catalog import existing_service
-
-        for status, exit_code in (
-            ("checkpoint", 2),
-            ("vectors-complete", 0),
-            ("blocked", 1),
-        ):
-            with (
-                self.subTest(status=status),
-                patch.object(
-                    existing_service,
-                    "stage",
-                    return_value={"status": status, "staging_only": True},
-                ) as stage,
-                patch("builtins.print"),
-            ):
-                self.assertEqual(
-                    exit_code,
-                    cli.main(
-                        [
-                            "stage-catalog",
-                            "--existing-service",
-                            "/private/existing.json",
-                            "--wall-seconds",
-                            "4800",
-                        ]
-                    ),
-                )
-            stage.assert_called_once_with(
-                repo_root=cli.ROOT,
-                existing_service=Path("/private/existing.json"),
-                wall_seconds=4800,
-            )

@@ -12,14 +12,20 @@ keep their name, and each Helm revision names the settings that it ran with.
 """
 
 import json
+import shutil
 import sys
 from base64 import b64decode
 from difflib import unified_diff
 from hashlib import sha256
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
-from depositarai.operations.deployment import chart_assets
+from depositarai.operations.deployment import (
+    chart_assets,
+    edge_assets,
+    redis_session_assets,
+    tls,
+)
 from depositarai.operations.deployment.public_entry.profile import (
     PublicEntryError,
     validate_entry_policy,
@@ -40,23 +46,29 @@ INPUTS = {
 OFFICE = "office-origin-settings"  # `cutover.office.settings` names it.
 
 
-def _get(namespace, *what, output):
+def get(namespace, *what, output):
+    """Return an object as kubectl prints it, or nothing if it is missing."""
     arguments = (*what, "--ignore-not-found", "-o", output)
     scope = ("--namespace", namespace)
     return _run("kubectl", scope, "get", arguments, timeout=20)
 
 
-def _secret_key(namespace, name, key):
+def secret_key(namespace, name, key):
     """Read only this key, because others can be private keys."""
     path = "jsonpath={.data." + key.replace(".", r"\.") + "}"
-    value = _get(namespace, "secret", name, output=path)
+    value = get(namespace, "secret", name, output=path)
     _require(value, f"the Secret {name} has no {key}")
     return b64decode(value)
 
 
-def merged_values(namespace, options):
-    """Let Helm merge the options, with a chart that prints its values."""
+def merged_values(namespace, options, *files):
+    """Let Helm merge the options, with a chart that prints its values.
+
+    :param files: the values and the schema of a chart, to use them too
+    """
     with TemporaryDirectory() as folder:
+        for file in files:
+            shutil.copy(file, folder)
         chart = {"apiVersion": "v2", "name": "options", "version": "0.0.0"}
         Path(folder, "Chart.yaml").write_text(json.dumps(chart))
         template = Path(folder, "templates/values.yaml")
@@ -92,6 +104,11 @@ def require_refresh_user(folder, values):
     )
 
 
+def installed_inputs(folder):
+    installed = strict_json(Path(folder, "installed.json").read_bytes())
+    return installed.get("inputs") or {}
+
+
 def show_images(folder):
     """Print the images that change. The office origin has its own pin."""
     installed, new = (
@@ -117,11 +134,11 @@ def render(namespace, values):
     if country.get("release"):
         collector = "{release}-obs-country.{namespace}.svc".format(**country)
     service, address = ("service", "kube-dns"), "jsonpath={.spec.clusterIP}"
-    dns = _get("kube-system", *service, output=address).decode()
+    dns = get("kube-system", *service, output=address).decode()
     _require("." in dns, "kube-dns has no IPv4 address")
     with TemporaryDirectory() as folder:
         for name in ("public-edge.pem", "public-entry.pem"):
-            certificate = _secret_key(namespace, inputs["entryTLS"], name)
+            certificate = secret_key(namespace, inputs["entryTLS"], name)
             Path(folder, name).write_bytes(certificate)
         settings = chart_assets.render(
             chart_assets.K3sEntryPolicy(
@@ -130,7 +147,7 @@ def render(namespace, values):
                 **validate_entry_policy(values["entryPolicy"]),
             ),
             dns_service_ip=dns,
-            internal_cidrs=_get(
+            internal_cidrs=get(
                 namespace,
                 "nodes",
                 output="jsonpath={.items[*].spec.podCIDRs[*]}",
@@ -140,17 +157,38 @@ def render(namespace, values):
             office_peer=office["vmCIDR"].removesuffix("/32"),
             client_fingerprints=office["clientFingerprints"],
             country_collector=collector,
+            namespace=namespace,
         )
     files = {name: settings[key] for name, key in INPUTS.items()}
     return {**files, OFFICE: settings["officeOriginSettings"]}
 
 
+def render_inner(namespace, entry_tls):
+    """Return the files that a site without an office entry needs too."""
+    with NamedTemporaryFile() as file:
+        file.write(secret_key(namespace, entry_tls, "public-entry.pem"))
+        file.flush()
+        serial = tls.certificate_serial(file.name)
+    return {
+        "gateway-settings": {
+            "active.conf": edge_assets.render_cluster_gateway(serial)
+        },
+        "sessions-settings": {
+            "start.sh": redis_session_assets.START,
+            "redis.conf": redis_session_assets.CONFIG,
+        },
+    }
+
+
 def show_changes(namespace, name, installed, data):
     """Print the lines that change."""
-    before = installed and _get(
+    before = installed and get(
         namespace, "configmap", installed, output="json"
     )
-    before = strict_json(before)["data"] if before else {}
+    if not before:
+        print(f"+ {name}, which is new")
+        return
+    before = strict_json(before)["data"]
     for key in sorted(before.keys() | data.keys()):
         old, new = before.get(key, ""), data.get(key, "")
         files = (old.splitlines(), new.splitlines())
@@ -178,24 +216,30 @@ def main(*arguments):
     values = merged_values(namespace, options)
     require_refresh_user(folder, values)
     chosen = Path(folder, "settings.json")
-    if not values.get("cutover", {}).get("office", {}).get("enabled"):
+    office = values.get("cutover", {}).get("office", {})
+    inputs = values.get("inputs", {})
+    if office.get("enabled") or office.get("precheck"):
+        files = render(namespace, values)
+    elif inputs.get("entryTLS") and not inputs.get("gatewaySettings"):
+        files = render_inner(namespace, inputs["entryTLS"])
+    else:
         chosen.write_text("{}")
         return
-    installed = {
-        name: values["inputs"].get(key) for name, key in INPUTS.items()
-    } | {OFFICE: values["cutover"]["office"].get("settings")}
+    installed = installed_inputs(folder) | inputs
+    installed = {name: installed.get(key) for name, key in INPUTS.items()}
+    installed[OFFICE] = office.get("settings")
     country = values.get("countryCollector", {}).get("release")
     objects, names = [], {}
     print("Settings that change (- installed, + new):")
-    for name, data in render(namespace, values).items():
+    for name, data in files.items():
         show_changes(namespace, name, installed[name], data)
         objects.append(stored(name, data))
         names[name] = objects[-1]["metadata"]["name"]
-    values = {
-        "inputs": {key: names[name] for name, key in INPUTS.items()},
-        "cutover": {"office": {"settings": names[OFFICE]}},
-    }
-    if country:
+    inputs = {INPUTS[name]: names[name] for name in INPUTS if name in names}
+    values = {"inputs": inputs}
+    if OFFICE in names:
+        values["cutover"] = {"office": {"settings": names[OFFICE]}}
+    if country and "entry-settings" in names:
         values["countryCollector"] = {"entrySettings": names["entry-settings"]}
     chosen.write_text(json.dumps(values))
     if pull_only:

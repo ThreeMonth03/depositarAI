@@ -66,6 +66,7 @@ RUNNER_CHECKS = {
     "docs",
     "duplication",
     "handbook",
+    "install",
     "inventory",
     "main-alert",
     "partition-container-sarif",

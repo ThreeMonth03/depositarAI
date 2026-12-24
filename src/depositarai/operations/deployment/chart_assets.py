@@ -22,7 +22,6 @@ from depositarai.operations.deployment.public_entry.policy import (
 ORIGIN = "https://depositarai.test"
 LOOPBACK = "127.0.0.1"
 OFFICE_EDGE_PORT = 9444
-OFFICE_EDGE_SERVICE = "public-edge.depositarai-shadow.svc.cluster.local"
 
 
 @dataclass(frozen=True)
@@ -153,6 +152,7 @@ def render(
     office_peer=None,
     client_fingerprints=None,
     country_collector=None,
+    namespace="depositarai-shadow",
 ):
     """Render ConfigMap data using the Pod CIDRs for the office proxy hop."""
     if (
@@ -170,7 +170,7 @@ def render(
             policy.public_origin,
             office_peer,
             client_fingerprints,
-            OFFICE_EDGE_SERVICE,
+            f"public-edge.{namespace}.svc.cluster.local",
             OFFICE_EDGE_PORT,
             entry_dns_resolver=dns,
         )

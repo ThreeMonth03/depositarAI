@@ -103,6 +103,8 @@ REFRESH_ROOT=    # 存放每晚更新狀態檔的資料夾
 SITE_LEASE=      # 站台鎖的檔案，所有維運人員都必須使用同一個
 ```
 
+如果網站是以 [`install`](operations/install.md)（英文）安裝的，`SITE_NAMESPACE` 和 `HELM_RELEASE` 都是 `depositarai`，除非你另外指定名稱。
+
 任何空白檔案都可以作為 `SITE_LEASE`，但所有維運人員都必須能讀取。`REFRESH_ROOT` 須自行輸入，不要從更新的設定檔複製，否則 shell 會執行該檔案中的內容。
 
 第二段指令不需要修改。`COMMIT` 是網站目前執行的版本。`as_refresh` 會以執行更新的帳號，在這個版本的資料夾中執行指令：
@@ -219,4 +221,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 
 在[設定電子郵件通知](operations/alarms.zh-TW.md#get-the-alarms-by-e-mail)之前，Grafana 的告警只會顯示在 Grafana 中。設定完成後，可以[傳送測試告警](operations/alarms.zh-TW.md#send-a-test-alarm)，確認能收到通知。
 
-<!-- English: d682b94ebfd3 -->
+<!-- English: 38c4443defda -->

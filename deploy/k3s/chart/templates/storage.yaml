@@ -1,0 +1,47 @@
+{{- if .Values.storage.folder }}
+{{- $volumes := dict
+  "models" (list "models" "64Gi")
+  "catalog" (list "catalog" "8Gi")
+  "dictionary" (list "dictionary" "1Gi")
+  "data-index-opensearch-search-0" (list "index" .Values.storage.index)
+  "data-sessions-session-redis-0" (list "sessions" .Values.storage.sessions) }}
+{{- if .Values.publicEntry.enabled }}
+{{- $_ := set $volumes "data-quota-quota-redis-0" (list "quota" .Values.storage.quota) }}
+{{- end }}
+{{- range $claim, $volume := $volumes }}
+{{- $name := printf "%s-%s" $.Release.Namespace (first $volume) }}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: {{ $name }}
+  labels: {app.kubernetes.io/instance: {{ $.Release.Namespace }}}
+  # Helm never deletes the volumes, also if it removes the release.
+  annotations: {helm.sh/resource-policy: keep}
+spec:
+  capacity: {storage: {{ last $volume }}}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef: {namespace: {{ $.Release.Namespace }}, name: {{ $claim }}}
+  local: {path: {{ printf "%s/%s" $.Values.storage.folder (first $volume) | quote }}}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [{{ $.Values.cutover.nodeName | quote }}]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $claim }}
+  annotations: {helm.sh/resource-policy: keep}
+spec:
+  storageClassName: ""
+  volumeName: {{ $name }}
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: {{ last $volume }}}}
+{{- end }}
+{{- end }}

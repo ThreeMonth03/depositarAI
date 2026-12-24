@@ -21,7 +21,11 @@
 {{- $counted := "" -}}
 {{- range $role, $model := $models -}}
 {{- $device := toString $model.device -}}
-{{- if $model.address -}}
+{{- if and (eq $role "reranker") (not $model.enabled) -}}
+{{- if or $model.address $device -}}
+{{- fail "models.reranker is off, so it can't have an address or a device" -}}
+{{- end -}}
+{{- else if $model.address -}}
 {{- if $device -}}
 {{- fail (printf "models.%s has an address and a device, but the chart starts no model that has an address" $role) -}}
 {{- end -}}
@@ -71,7 +75,10 @@ Without a setting, both stay as they are.
 {{- $container := get $containers $role -}}
 {{- $contract := get $contracts $container -}}
 {{- $device := toString $model.device -}}
-{{- if $model.address -}}
+{{- if and (eq $role "reranker") (not $model.enabled) -}}
+{{- $_ := unset $groups $container -}}
+{{- $_ := set $api.env "SEARCH_API_RERANK_ENABLED" "0" -}}
+{{- else if $model.address -}}
 {{- $_ := unset $groups $container -}}
 {{- else if $device -}}
 {{- $_ := set $contract "recreate" (or (hasKey $contract "gpu") (ne $device "cpu")) -}}

@@ -96,7 +96,6 @@ container = false
 suites = [
   "unittest/tests.deployment.edge_tls.test_runtime_tls_defaults",
   "unittest/tests.deployment.images.test_api_start",
-  "unittest/tests.catalog.test_existing_service",
 ]
 workflow = "ci"
 job = "core-api"
@@ -391,6 +390,14 @@ echo "mode=$mode" | tee -a "$GITHUB_OUTPUT"
 '''
 container = false
 hosted = "GitHub merged pull request and ready CI run records"
+
+[jobs.install]
+workflow = "install"
+job = "install"
+step = "Install a site on an empty machine"
+command = "bash tests/deployment/k3s/install/hosted.sh"
+container = false
+hosted = "An empty machine where sudo installs k3s"
 
 [jobs.main-alert]
 workflow = "issue-reports"

@@ -1,20 +1,18 @@
 {{- define "shadow.check" -}}
-{{- $stage := .Values.catalogStaging -}}
-{{- $isolated := regexMatch "^depositarai-bootstrap-[a-z0-9]{1,16}$" .Release.Namespace -}}
-{{- if or (not (kindIs "bool" .Values.prepared)) (not .Values.prepared) (not (or (eq .Release.Namespace "depositarai-shadow") (and $stage.enabled $isolated))) -}}
-{{- fail "the prepared release requires its dedicated shadow namespace" -}}
+{{- if or (not (kindIs "bool" .Values.prepared)) (not .Values.prepared) (not (has .Release.Namespace (list "depositarai" "depositarai-shadow"))) -}}
+{{- fail "the prepared release requires the namespace depositarai or depositarai-shadow" -}}
 {{- end -}}
-{{- if and $stage.enabled (not $isolated) (lookup "v1" "Service" .Release.Namespace "conversation-api") -}}
-{{- fail "the recovery namespace already has an API Service; use an isolated bootstrap namespace" -}}
+{{- if and .Values.onlyIndex (lookup "v1" "Service" .Release.Namespace "conversation-api") -}}
+{{- fail "onlyIndex would remove the search API that runs here" -}}
 {{- end -}}
-{{- if or (not (kindIs "bool" $stage.enabled)) (not (kindIs "bool" .Values.route.enabled)) -}}
-{{- fail "catalogStaging.enabled and route.enabled must be booleans" -}}
+{{- if not (kindIs "bool" .Values.route.enabled) -}}
+{{- fail "route.enabled must be a boolean" -}}
 {{- end -}}
-{{- if and (not $stage.enabled) (not .Values.cutover.enabled) (empty .Values.storage.className) -}}
+{{- if and (not .Values.cutover.enabled) (empty .Values.storage.className) -}}
 {{- fail "local storage class required" -}}
 {{- end -}}
-{{- if and $stage.enabled (or .Values.route.enabled (ne .Values.storage.className "")) -}}
-{{- fail "catalogStaging requires pre-bound claims and no route" -}}
+{{- if and .Values.storage.folder (or (not .Values.cutover.enabled) (ne .Values.storage.className "")) -}}
+{{- fail "storage.folder requires cutover and an empty storage.className" -}}
 {{- end -}}
 {{- if or (not (kindIs "bool" .Values.rawQuestionEvents)) (not (kindIs "bool" .Values.sourceLogExpiryReady)) -}}
 {{- fail "rawQuestionEvents and sourceLogExpiryReady must be booleans" -}}
@@ -23,7 +21,7 @@
 {{- fail "rawQuestionEvents requires verified node source log expiry" -}}
 {{- end -}}
 {{- $operator := .Values.operator -}}
-{{- if and (not $stage.enabled) (or .Values.publicEntry.enabled $operator.name $operator.email) (not (and $operator.name $operator.email)) -}}
+{{- if and (or .Values.publicEntry.enabled $operator.name $operator.email) (not (and $operator.name $operator.email)) -}}
 {{- fail "set operator.name and operator.email: visitors must see who runs the site and where they can write to" -}}
 {{- end -}}
 {{- $country := .Values.countryCollector -}}
@@ -38,7 +36,7 @@
 {{- end -}}
 {{- include "shadow.checkCutover" . }}
 {{- include "shadow.checkModels" . }}
-{{- range $key := list "uid" "gid" "bundle" "manifest" "embeddingManifest" -}}
+{{- range $key := ternary (list "uid" "gid") (list "uid" "gid" "bundle" "manifest" "embeddingManifest") .Values.onlyIndex -}}
   {{- $value := get $.Values.identity $key -}}
   {{- if has $key (list "uid" "gid") -}}
     {{- if or (not (regexMatch "^[1-9][0-9]{0,9}$" (toString $value))) (gt (int64 $value) 2147483647) -}}
@@ -71,7 +69,7 @@
 {{- if and .Values.route.enabled (or $c.office.enabled $c.office.precheck) -}}
 {{- fail "the office profile requires route.enabled=false" -}}
 {{- end -}}
-{{- if or .Values.catalogStaging.enabled .Values.route.enabled (ne .Values.storage.className "") -}}
+{{- if or .Values.route.enabled (ne .Values.storage.className "") -}}
 {{- fail "cutover requires pre-bound claims and no shadow route" -}}
 {{- end -}}
 {{- if and .Values.publicEntry.enabled (not (regexMatch "^https://[a-zA-Z0-9.-]+(:[0-9]+)?$" $c.publicOrigin)) -}}
@@ -97,6 +95,11 @@
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{- end -}}
+
+{{/* The site file as text, also if the values have it as a table */}}
+{{- define "shadow.site" -}}
+{{- if kindIs "map" .Values.site }}{{ toJson .Values.site }}{{ else }}{{ .Values.site | default "" }}{{ end -}}
 {{- end -}}
 
 {{- define "shadow.selector" -}}
@@ -297,6 +300,9 @@ timeoutSeconds: 5
     {{- else }}
     - name: {{ $volume | kebabcase }}
       mountPath: {{ tpl $mount $root | quote }}
+      {{- if and (eq $volume "catalogBundle") $root.Values.storage.bundle }}
+      subPath: {{ $root.Values.storage.bundle }}
+      {{- end }}
       readOnly: {{ not (hasPrefix "data-" $volume) }}
     {{- end }}
     {{- end }}

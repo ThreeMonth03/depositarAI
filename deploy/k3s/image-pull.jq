@@ -1,5 +1,5 @@
-# Turn the images of a release into a Pod that downloads them. Every container
-# only exits.
+# Turn the images of a release into a Pod that downloads those that the site
+# runs. Every container only exits.
 {
   apiVersion: "v1",
   kind: "Pod",
@@ -13,7 +13,8 @@
       seccompProfile: {type: "RuntimeDefault"}
     },
     containers: [
-      .images | to_entries[] | {
+      .images | to_entries[]
+      | select(.value as $image | $release | contains($image)) | {
         name: .key,
         image: .value,
         imagePullPolicy: "IfNotPresent",

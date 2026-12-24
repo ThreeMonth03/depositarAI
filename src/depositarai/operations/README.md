@@ -5,9 +5,8 @@
 
 | Command | Code |
 | --- | --- |
+| `install` | [deployment/install/run.py](deployment/install/run.py) |
 | `sync` | [lifecycle.py](lifecycle.py) and [metadata_sync/](metadata_sync/sync.py) |
-| `stage-catalog` | [catalog/existing_service.py](catalog/existing_service.py) |
-| `first-catalog` | [first_catalog.py](first_catalog.py) |
 | `k3s-refresh` | [deployment/refresh/run.py](deployment/refresh/run.py) |
 | `k3s-difference` | [deployment/refresh/difference.py](deployment/refresh/difference.py) |
 | `k3s-visibility` | [deployment/refresh/visibility.py](deployment/refresh/visibility.py) |

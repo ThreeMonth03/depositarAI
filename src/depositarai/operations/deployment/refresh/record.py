@@ -8,7 +8,7 @@ from datetime import datetime, time, timezone
 from depositarai import private_io
 from depositarai.serialization import strict_json
 
-NAMESPACE = "depositarai-shadow"
+NAMESPACE = os.environ.get("SITE_NAMESPACE", "depositarai-shadow")
 API = "conversation-api"
 SLOT = "depositarai-catalog-slot"
 STATE = "refresh.json"

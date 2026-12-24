@@ -80,6 +80,7 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "enabled": {"type": "boolean"},
             "address": {"$ref": "#/definitions/address"},
             "device": {"$ref": "#/definitions/device"}
           }
@@ -151,6 +152,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "folder": {"type": "string", "pattern": "^(/[^/\\n]+)*$"},
+        "bundle": {"type": "string", "pattern": "^[a-z0-9_/-]*$"},
         "className": {}, "index": {}, "sessions": {}, "quota": {}
       }
     },
@@ -182,22 +185,12 @@
         "traefikPodLabel": {}
       }
     },
-    "catalogStaging": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": {}, "suspend": {}, "allowRoutedBootstrap": {},
-        "useLiveEmbedding": {}, "uid": {}, "gid": {}, "sourceRevision": {},
-        "sourceArchiveSHA256": {}, "documentCount": {}, "vectorChunkCount": {},
-        "knownID": {}, "embeddingCPU": {}, "wallSeconds": {},
-        "sourceClaim": {}, "workClaim": {}, "credentials": {}
-      }
-    },
     "sourceRevision": {
       "type": "string",
       "pattern": "^(development|[0-9a-f]{40})$"
     },
-    "site": {"type": "string"},
+    "site": {"type": ["string", "object", "null"]},
+    "onlyIndex": {"type": "boolean"},
     "operator": {
       "type": "object",
       "additionalProperties": false,
@@ -232,7 +225,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "user": {"type": "string"}
+        "user": {"type": "string"}, "root": {"type": "string"}
       }
     },
     "aiConcurrency": {

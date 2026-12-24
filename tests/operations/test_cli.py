@@ -83,9 +83,6 @@ class CLIStartupTests(unittest.TestCase):
     def test_native_help_and_argument_errors_load_only_the_cli_owner(self):
         for arguments, expected_code in (
             (["--help"], 0),
-            (["stage-catalog", "--help"], 0),
-            (["stage-catalog"], 2),
-            (["stage-catalog", "--max-passes", "invalid"], 2),
             ([], 2),
             (["unknown"], 2),
             (["recover-public-entry"], 2),
@@ -108,12 +105,7 @@ class CLIStartupTests(unittest.TestCase):
                 )
                 if expected_code == 0:
                     self.assertIn("usage: depositarai.py", report["out"])
-                    option = (
-                        "profile-resources"
-                        if arguments == ["--help"]
-                        else "--existing-service"
-                    )
-                    self.assertIn(option, report["out"])
+                    self.assertIn("profile-resources", report["out"])
                     self.assertEqual("", report["err"])
                 else:
                     self.assertEqual("", report["out"])
@@ -169,199 +161,6 @@ class CLIStartupTests(unittest.TestCase):
                     },
                     report,
                 )
-
-
-def run_error(test, command, error):
-    from unittest.mock import patch
-
-    from depositarai.operations import cli
-
-    output, errors = io.StringIO(), io.StringIO()
-    with (
-        patch.object(cli, "_sync_report", side_effect=error),
-        redirect_stdout(output),
-        redirect_stderr(errors),
-    ):
-        result = cli.main([command, "--state-root", "/unused"])
-    test.assertEqual(result, 1)
-    test.assertEqual(output.getvalue(), "")
-    return json.loads(errors.getvalue())
-
-
-class CatalogDiagnosticTests(unittest.TestCase):
-    run_error = run_error
-
-    def test_cli_lists_every_catalog_code_the_source_can_raise(self):
-        from depositarai.operations import cli
-        from depositarai.operations.catalog.errors import DIRECT_WRITE_CODES
-
-        for owner, name, listed in (
-            (
-                "depositarai.operations.catalog.errors",
-                "CatalogBuildError",
-                cli._CATALOG_BUILD_CODES | DIRECT_WRITE_CODES,
-            ),
-            (
-                "depositarai.operations.catalog.access",
-                "AccessError",
-                cli._CATALOG_ACCESS_CODES,
-            ),
-            (
-                "depositarai.operations.catalog.projection",
-                "ProjectionError",
-                cli._CATALOG_PROJECTION_CODES,
-            ),
-        ):
-            with self.subTest(error=name):
-                codes, unresolved = catalog_raised_codes(owner, name)
-                self.assertEqual([], unresolved)
-                self.assertEqual(codes, listed)
-
-    def test_cli_reports_every_catalog_runtime_code(self):
-        from depositarai.operations import cli
-        from depositarai.operations.catalog import errors
-
-        self.assertEqual(
-            {
-                "schema_version": 1,
-                "status": "failed",
-                "code": "product_operation_failed",
-                "error_type": "CatalogBuildError",
-                "active_changed": False,
-                "error_code": "catalog_vector_inputs_changed",
-            },
-            self.run_error(
-                "sync",
-                errors.CatalogBuildError("catalog_vector_inputs_changed"),
-            ),
-        )
-        # This one also needs a valid diagnostic record; tested elsewhere.
-        for code in sorted(
-            (cli._CATALOG_BUILD_CODES | errors.DIRECT_WRITE_CODES)
-            - {"catalog_admin_diagnostic_failed"}
-        ):
-            with self.subTest(code=code):
-                report = self.run_error("sync", errors.CatalogBuildError(code))
-                self.assertEqual(code, report["error_code"])
-
-
-def catalog_raised_codes(owner, name):
-    """Collect the codes product modules pass to one catalog error class.
-
-    The class is shared by many modules, so every product file that binds it
-    is scanned. A code reaches the call as a literal, a conditional between
-    literals, or a name assigned only such values. Trace the writer's local
-    validation helpers back to their call sites. Anything else is unresolved.
-    """
-    import ast
-
-    codes, unresolved = set(), []
-    for path in sorted((ROOT / "src/depositarai").rglob("*.py")):
-        if "tests" in path.relative_to(ROOT).parts:
-            continue
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        own = path == ROOT / "src" / (owner.replace(".", "/") + ".py")
-        assigned = {}
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Assign):
-                for target in node.targets:
-                    if isinstance(target, ast.Name):
-                        assigned.setdefault(target.id, []).append(node.value)
-        if (
-            owner == "depositarai.operations.catalog.errors"
-            and path == ROOT / "src/depositarai/operations/catalog/writer.py"
-        ):
-            assigned["code"] = _writer_code_arguments(tree)
-        for call in _error_calls(tree, owner, name, own):
-            found = _call_codes(call, assigned)
-            if found:
-                codes |= found
-            else:
-                unresolved.append(f"{path.relative_to(ROOT)}:{call.lineno}")
-    return codes, unresolved
-
-
-def _writer_code_arguments(tree):
-    import ast
-
-    positions = {"_require": 1, "_post": 2}
-    post = next(
-        node
-        for node in tree.body
-        if isinstance(node, ast.FunctionDef) and node.name == "_post"
-    )
-    post_body = set(ast.walk(post))
-    arguments = []
-    for call in ast.walk(tree):
-        if not isinstance(call, ast.Call):
-            continue
-        name = getattr(call.func, "id", None)
-        if name not in positions:
-            continue
-        pos = positions[name]
-        argument = call.args[pos] if len(call.args) > pos else None
-        if (
-            name == "_require"
-            and call in post_body
-            and isinstance(argument, ast.Name)
-            and argument.id == "code"
-        ):
-            continue
-        arguments.append(argument)
-    return arguments
-
-
-def _error_calls(tree, owner, name, own):
-    """Yield calls of the class, imported directly or through its module."""
-    import ast
-
-    package, _, leaf = owner.rpartition(".")
-    classes, modules = {name} if own else set(), set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module in (
-            owner,
-            package,
-        ):
-            wanted, bound = (
-                (name, classes) if node.module == owner else (leaf, modules)
-            )
-            bound |= {
-                alias.asname or alias.name
-                for alias in node.names
-                if alias.name == wanted
-            }
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and (
-            isinstance(node.func, ast.Name)
-            and node.func.id in classes
-            or isinstance(node.func, ast.Attribute)
-            and node.func.attr == name
-            and getattr(node.func.value, "id", None) in modules
-        ):
-            yield node
-
-
-def _call_codes(call, assigned):
-    import ast
-
-    if len(call.args) != 1:
-        return set()
-    argument = call.args[0]
-    if isinstance(argument, ast.Name):
-        values = [_literals(value) for value in assigned.get(argument.id, ())]
-        return set().union(*values) if values and all(values) else set()
-    return _literals(argument)
-
-
-def _literals(value):
-    import ast
-
-    if isinstance(value, ast.Constant) and type(value.value) is str:
-        return {value.value}
-    if isinstance(value, ast.IfExp):
-        body, other = _literals(value.body), _literals(value.orelse)
-        return body | other if body and other else set()
-    return set()
 
 
 class ResourceBatchCLITests(unittest.TestCase):
@@ -762,7 +561,7 @@ class ResourceBatchCLITests(unittest.TestCase):
 
 class OperatorErrorOwnerTests(unittest.TestCase):
     def owners(self):
-        from depositarai.operations.catalog import access, errors, projection
+        from depositarai.operations import lifecycle_errors
         from depositarai.operations.documents import (
             batches,
             controller,
@@ -772,11 +571,9 @@ class OperatorErrorOwnerTests(unittest.TestCase):
         )
 
         return (
-            (errors.CatalogBuildError, "catalog_vector_inputs_changed", None),
-            (access.AccessError, "catalog_access_binding_invalid", None),
             (
-                projection.ProjectionError,
-                "catalog_projection_index_changed",
+                lifecycle_errors.ProductLifecycleError,
+                "product_candidate_invalid",
                 None,
             ),
             (
@@ -891,16 +688,16 @@ class OperatorErrorOwnerTests(unittest.TestCase):
 
         for owner in (
             "untrusted.fixture.side_effect",
-            "depositarai.operations.catalog.errors.extra",
+            "depositarai.operations.lifecycle_errors.extra",
             None,
             17,
-            ["depositarai.operations.catalog.errors"],
-            HostileOwner("depositarai.operations.catalog.errors"),
+            ["depositarai.operations.lifecycle_errors"],
+            HostileOwner("depositarai.operations.lifecycle_errors"),
         ):
             foreign = type(
-                "CatalogBuildError", (ValueError,), {"__module__": owner}
+                "ProductLifecycleError", (ValueError,), {"__module__": owner}
             )
-            error = foreign("catalog_vector_inputs_changed")
+            error = foreign("product_candidate_invalid")
             with (
                 self.subTest(metadata_type=type(owner).__name__),
                 patch.object(

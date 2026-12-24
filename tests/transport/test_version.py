@@ -1,0 +1,38 @@
+"""Read the answer of the search API to whoever waits for it."""
+
+import pytest
+
+from depositarai.transport.version import verify_ready
+
+READY = {"ready": True, "documents": 7}
+
+
+def test_a_search_works_with_and_without_a_reranker():
+    verify_ready(READY | {"reranker_ready": True}, 7, reranker=True)
+    verify_ready(READY, 7, reranker=False)
+
+
+def test_a_reranker_that_is_on_says_so():
+    with pytest.raises(ValueError, match="readiness"):
+        verify_ready(READY, 7, reranker=True)
+    with pytest.raises(ValueError, match="readiness"):
+        verify_ready(READY | {"reranker_ready": True}, 7, reranker=False)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        READY | {"documents": 8},
+        READY | {"documents": 7.0},
+        READY | {"ready": False},
+        READY | {"reranker_ready": False},
+        READY | {"reranker_ready": None},
+        READY | {"other": 1},
+        {"ready": True},
+        [],
+    ],
+)
+@pytest.mark.parametrize("reranker", [True, False])
+def test_any_other_answer_means_not_ready(answer, reranker):
+    with pytest.raises(ValueError, match="readiness"):
+        verify_ready(answer, 7, reranker=reranker)

@@ -10,7 +10,7 @@ read its part in [Alarms](alarms.md) first. Otherwise, find your case:
 | The refresh was cut off, and its record has a `pending` slot. | [Finish an interrupted refresh](#finish-an-interrupted-refresh) |
 | The refresh worked, but the new catalog is wrong. | [Leave a wrong catalog](#leave-a-wrong-catalog) |
 | A disk is full, or Redis doesn't start. | [Full storage](#full-storage) |
-| The index is damaged. | [Start from nothing](#rebuild-from-empty-storage) |
+| The index is damaged. | [Build it again](#the-index-is-gone-or-damaged) |
 | The disk is gone. | [See what you lose](#what-cant-come-back), and then [start from nothing](#rebuild-from-empty-storage) |
 | A certificate has ended. | [Renew it](certificates.md#renew-a-certificate) |
 
@@ -30,11 +30,9 @@ the refresh works](../operations.md#what-runs-when):
     ```sh
     as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
     as_refresh systemctl --user is-active depositarai-k3s-refresh.service
-    kubectl --namespace "$SITE_NAMESPACE" get jobs
     ```
 
-    Wait until the second command prints `inactive` or `failed`, and until no Job `catalog-staging`
-    runs any more.
+    Wait until the second command prints `inactive` or `failed`.
 
 5. <a id="hold-the-lock"></a>Hold the lock of the refresh in a second window, until you press
    Ctrl+C:
@@ -206,7 +204,7 @@ df -h "$data_path"
 |---|---:|---|
 | Quotas (`quota-redis`) | 512 MiB to start and to rewrite its file, 112 MiB for one file | Redis doesn't start, or the entry refuses new searches. |
 | Open conversations (`session-redis`) | 512 MiB. Nothing enforces it. | New searches fail when the disk is full. |
-| Model files | 64 GiB | [The check](install.md#check-a-shared-host) warns above 80 % and refuses another copy above 95 %. |
+| Model files | 64 GiB | [The check](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#check-a-shared-host) warns above 80 % and refuses another copy above 95 %. |
 | Folder of `sync` (`--state-root`) | 16 MiB and 128 receipts | `sync` stops with `product_operation_failed` and `ValueError`. |
 | Searches that visitors shared | 100 MiB | No new ones are stored. The search goes on. |
 
@@ -221,8 +219,8 @@ codes](messages.md#a-line-in-a-log) explains the lines in its log.
 
 ## What can't come back
 
-There is no backup, because almost everything can be made again. But this takes days, like [the
-installation](install.md). When a disk is gone, you lose this:
+There is no backup, because almost everything can be made again. [The installation](install.md)
+does that, but it takes hours or days. When a disk is gone, you lose this:
 
 | What | What it means for you |
 | --- | --- |
@@ -251,25 +249,67 @@ Write these down now, in a private place that doesn't depend on the site. They a
 - the datasets that you took out by hand
 - as long as somebody works on the site: who has the lease, and why the maintenance page is on
 
+## The index is gone or damaged
+
+The index can be built again from the metadata that the machine still has. Until it is ready, the
+site finds nothing. This way is for a site that `install` made, and that has no nightly refresh.
+With a refresh, the newest catalog is in the folder of the refresh, so [start from
+nothing](#rebuild-from-empty-storage) instead.
+
+### Make room for a new index
+
+This keeps the damaged index beside the new, empty folder. Set `site_folder` to `storage.folder` of
+your settings:
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" scale statefulset/opensearch-search --replicas=0
+kubectl --namespace "$SITE_NAMESPACE" wait --for=delete pod/opensearch-search-0 --timeout=5m
+mv "$site_folder/index" "$site_folder/index.$(date +%F-%H%M)"
+mkdir -m 0700 "$site_folder/index"
+kubectl --namespace "$SITE_NAMESPACE" scale statefulset/opensearch-search --replicas=1
+kubectl --namespace "$SITE_NAMESPACE" rollout status statefulset/opensearch-search --timeout=10m
+```
+
+Then [start the installation](install.md#start-the-installation) again. It sees that the index is
+missing, computes the vectors and lets the site use the new index.
+
 ## Rebuild from empty storage
 
-You need the site record, and [about four days](install.md). If the machine or its disk is new,
-start with [Prepare the host](install.md#prepare-the-host) and [Get the
-tools](install.md#get-the-tools). If k3s still runs, you don't need these two.
+This makes the whole site again in a new folder. You need the site record, and time for the vectors.
+[What you need](install.md#what-you-need) for an installation says how long they take.
 
 1. If the office VM still runs, show its [maintenance page](release.md#show-the-maintenance-page).
    It stays on until the end.
-2. If k3s still runs, do [the other steps before a repair](#before-you-repair-something), and check
-   that the Service `conversation-api` no longer exists. The build refuses to start beside a running
-   site.
-3. [Create new volumes](install.md#create-the-volumes). Don't write over the old ones as long as
-   they may help you to find the cause.
-4. [Write the settings and Secrets](install.md#write-the-settings-and-secrets) from the site record.
-5. [Build the catalog](install.md#build-the-catalog), and [start the
-   site](install.md#start-the-site).
-6. Give the refresh a new, empty folder, and [turn it on as for the first
+2. If the machine or its disk is new, [prepare the machine](install.md#prepare-the-machine).
+   If k3s still runs, do [the other steps before a repair](#before-you-repair-something) instead, and
+   look at the volumes with `kubectl get persistentvolumes`. **Go on only if** those of the site have
+   the policy `Retain`, because their data then stays on the disk. Now remove the old site, and make
+   a new folder. The names are those that `install` gives. If yours differ, write your own:
+
+    ```sh
+    helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
+    kubectl --namespace "$SITE_NAMESPACE" delete pvc --ignore-not-found models catalog dictionary \
+      data-{index-opensearch-search,sessions-session-redis,quota-quota-redis}-0
+    kubectl delete persistentvolume --ignore-not-found \
+      "$SITE_NAMESPACE"-{models,catalog,dictionary,index,sessions,quota}
+    kubectl label namespace "$SITE_NAMESPACE" depositarai-folder-
+    sudo install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" /srv/depositarai-new
+    (umask 077 && printf new > /srv/depositarai-new/mark)
+    ```
+
+    The Secrets of the old site stay in the namespace. The last line lets the new folder take it
+    over nevertheless. If the site has a nightly refresh, also delete its claim `cache_claim` and
+    the volume of this claim.
+
+3. Write the settings from the site record. `storage.folder` is the new folder, and `refresh.root`
+   stays empty for now. If the site runs our own models, put [their
+   files](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md) into the
+   folder `models` in it.
+4. [Set the names](install.md#set-the-names) with the new folder, and [start the
+   installation](install.md#start-the-installation).
+5. Give the refresh a new, empty folder, and [turn it on as for the first
    time](nightly-refresh.md#turn-it-on-for-the-first-time). The old record doesn't fit any more.
-7. Take the datasets of your list [out of the search](nightly-refresh.md#withdraw-a-dataset) again.
-8. Check that [old data is deleted](visitor-data.md#set-up-the-deletion), because the volumes are
+6. Take the datasets of your list [out of the search](nightly-refresh.md#withdraw-a-dataset) again.
+7. Check that [old data is deleted](visitor-data.md#set-up-the-deletion), because the volumes are
    new.
-9. Take the page off, and search at once. If there are no results, show it again.
+8. Take the page off, and search at once. If there are no results, show it again.

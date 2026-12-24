@@ -142,7 +142,8 @@ repos:
             ([^\s"',\\-][^\s"',\\]*["']?(,|\s|\\\n)+["']?)?){0,9}?
           (install|ci|add|i)\b
         types: [text]
-        exclude: ^scripts/ci/install/
+        # The page starts on a machine that doesn't have this repository yet.
+        exclude: ^scripts/ci/install/|^docs/guide/operations/install\.md$
       - id: piped-programs
         name: No download goes straight into a shell
         language: pygrep

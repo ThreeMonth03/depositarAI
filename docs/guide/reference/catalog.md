@@ -81,7 +81,7 @@ This works only by hand, and the result stays on your disk. The nightly refresh 
 takes over the contents that the catalog of the site already has, as long as the entry
 of the file doesn't change.
 
-You need [the tools](../operations/install.md#get-the-tools), Docker, and the bundle from
+You need [the tools](../operations/install.md#get-the-code-and-the-tools), Docker, and the bundle from
 [the next section](#build-one-yourself). `$private_dir` is a folder that belongs only
 to you.
 
@@ -133,7 +133,7 @@ running site. Use it to try a change of the build, or to see what is new at the 
 python3 scripts/depositarai.py sync --state-root "$private_dir/sync"
 ```
 
-You need [the tools](../operations/install.md#get-the-tools) and a checkout without local
+You need [the tools](../operations/install.md#get-the-code-and-the-tools) and a checkout without local
 changes. The folder must lie outside the repository, and nobody else may read it. The
 download takes some minutes.
 
@@ -182,11 +182,11 @@ version. CI compares the sample and fails if you forget it.
 text, if the embedding model, the template and the settings for the pieces are the same
 too. It stops if more than 5% of the catalog needs new vectors. So a new embedding model
 or template needs a
-[catalog built from empty storage](../operations/install.md#build-the-catalog).
+[catalog built from empty storage](../operations/recovery.md#rebuild-from-empty-storage).
 
 ## Codes
 
-`sync`, `stage-catalog`, `profile-resources` and the refresh print JSON. If they fail,
+`sync`, `profile-resources` and the refresh print JSON. If they fail,
 `error_code` says why, and the last good result stays.
 
 ### Exit codes

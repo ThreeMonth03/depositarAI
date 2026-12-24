@@ -45,7 +45,7 @@ from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import canonical_json
 from depositarai.transport.http import HTTPResponse, UrllibTransport
 from tests.catalog.test_access import AccessClient
-from tests.catalog.test_existing_service import VECTOR, ShadowIndex
+from tests.catalog.test_direct_writer import VECTOR, ShadowIndex
 from tests.metadata_sync.fixtures import keyset_page
 from tests.metadata_sync.test_metadata_sync import dataset
 
@@ -218,6 +218,27 @@ class ClusterCallTests(unittest.TestCase):
                     ValueError, "^k3s_refresh_resource_response_invalid$"
                 ):
                     self.cluster.get("pods")
+
+    def test_only_a_reranker_that_is_off_can_be_missing(self):
+        for value, missing in (("1", False), ("0", True)):
+            env = [{"name": "SEARCH_API_RERANK_ENABLED", "value": value}]
+            pod = {"spec": {"containers": [{"name": "api", "env": env}]}}
+            answers = {"ready": True, "documents": 5}, {"reranker_ready": True}
+            good, wrong = answers[0], answers[0] | answers[1]
+            if not missing:
+                good, wrong = wrong, good
+            with (
+                self.subTest(value=value),
+                patch.object(
+                    self.cluster,
+                    "get",
+                    return_value={"spec": {"template": pod}},
+                ),
+            ):
+                release = {"slot": "seed", "documents": 5}
+                self.cluster.verify_ready(good, release)
+                with self.assertRaisesRegex(ValueError, "readiness"):
+                    self.cluster.verify_ready(wrong, release)
 
     def test_target_rejects_two_live_pods(self):
         self.set_pods(
@@ -1788,6 +1809,7 @@ class RefreshTests(RefreshFixture):
         with (
             patch.object(identity, "RECIPE_VERSION", old_version + 1),
             patch.object(refresh, "RECIPE_VERSION", old_version + 1),
+            patch.object(refresh.backend, "RECIPE_VERSION", old_version + 1),
         ):
             result = self.run_window()
             unchanged = self.run_window(day=16)

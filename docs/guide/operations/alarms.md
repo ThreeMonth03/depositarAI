@@ -40,7 +40,7 @@ sudo journalctl --no-pager -n 3 _SYSTEMD_USER_UNIT="depositarai-heartbeat@$check
 | `code` | What to do |
 | --- | --- |
 | `ok` in the last line | It was short, and `UP` comes by itself. |
-| No line from the last ten minutes | The VM or the timer was off, and the website may be well. [Turn the timer on](install.md#set-up-the-checks-from-outside). |
+| No line from the last ten minutes | The VM or the timer was off, and the website may be well. [Turn the timer on](open-to-visitors.md#set-up-the-checks-from-outside). |
 | `health_failed`, `homepage_failed` or `asset_failed` | The website answers, but not with a working page. If you see the maintenance page, first [find out why](#why-is-the-maintenance-page-on). If somebody has released in the last 24 hours, [go back](release.md#go-back). Otherwise, begin with step 2 below. |
 | `SSLCertVerificationError` | [See whether the certificate of the address has ended](certificates.md#see-what-expires). |
 | Another name of an error | Nothing answered in time, or the answer was cut off. Go on below. |
@@ -120,7 +120,7 @@ also says what to do.
 | `refresh_failed` | The last run failed, or it waits for you. The table that you have just read has the reasons. |
 | `refresh_overdue` | No run has ended for 26 hours. This is normal if you turned the timer off last night. Otherwise, look at the timer with `as_refresh systemctl --user list-timers --all`. If its next run isn't at 19:30 UTC, [install it again](release.md#finish). |
 | `refresh_stale` | No run has worked for 50 hours. Read `reason` of each night. |
-| `refresh_unavailable` | The file with the result is missing or damaged. If the log says `k3s_refresh_status_write_failed`, the refresh couldn't write it. See that [its folder](install.md#refresh-status-folder) belongs to the account of the refresh. |
+| `refresh_unavailable` | The file with the result is missing or damaged. If the log says `k3s_refresh_status_write_failed`, the refresh couldn't write it. See that [its folder](nightly-refresh.md#the-folder-for-the-result) belongs to the account of the refresh. |
 
 A run by hand doesn't end this alarm. Only the next good night does.
 
@@ -412,7 +412,7 @@ the errors in [Messages and codes](messages.md#the-entry-answers-with-an-error).
 ## Get the alarms by e-mail
 
 Grafana reports its alarms to Healthchecks, which already has the [two checks from
-outside](install.md#set-up-the-checks-from-outside) and writes the e-mails. Until you set this up,
+outside](open-to-visitors.md#set-up-the-checks-from-outside) and writes the e-mails. Until you set this up,
 the alarms show only in Grafana.
 
 Each alarm gets its own check, because Healthchecks writes only when a check changes. With one check
