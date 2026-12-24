@@ -344,21 +344,18 @@ class EdgeTransportTests(unittest.TestCase):
 
 class VmRunbookTests(unittest.TestCase):
     def test_vm_deployments_share_retention_gate(self):
-        handbook = (repository_root() / "docs/guide/operations.md").read_text()
+        guide = repository_root() / "docs/guide/operations/office-entry.md"
+        page = guide.read_text()
 
-        def blocks(anchor, next_anchor):
-            section = handbook.split(f'id="{anchor}"', 1)[1]
-            section = section.split(f'id="{next_anchor}"', 1)[0]
+        def blocks(heading):
+            section = page.split(f"\n## {heading}\n", 1)[1]
+            section = section.split("\n## ", 1)[0]
             return re.findall(
                 r"^ *```bash\n(.*?)^ *```$", section, re.M | re.S
             )
 
-        setup, direct_deploy = blocks(
-            "office-vm-start-gate", "change-office-edge-authority"
-        )
-        reverse_deploy = blocks(
-            "office-edge-ssh-reverse", "rollback-office-edge-transport"
-        )[-1]
+        setup, direct_deploy = blocks("Set up the VM")
+        reverse_deploy = blocks("Use a tunnel")[-1]
         for path, recipe, generation in (
             ("direct deploy", direct_deploy, "initial VM"),
             ("reverse deploy", reverse_deploy, "reverse VM"),

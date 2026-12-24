@@ -1,8 +1,8 @@
 # Reuse catalog data
 
-The site builds its catalog on k3s. The [nightly refresh](../guide/operations.md#k3s-refresh-retention)
+The site builds its catalog on k3s. The [nightly refresh](../guide/operations/nightly-refresh.md)
 builds each new version, and the
-[bootstrap steps](../guide/operations.md#k3s-catalog-bootstrap) rebuild it from
+[bootstrap steps](../guide/operations/install.md#build-the-catalog) rebuild it from
 empty storage. The commands that built a catalog in local Docker containers are
 gone. Git history keeps them.
 

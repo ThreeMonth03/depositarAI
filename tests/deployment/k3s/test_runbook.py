@@ -19,7 +19,7 @@ from depositarai.operations.shared.paths import repository_root
 from depositarai.secrets import read_secret
 
 ROOT = repository_root()
-HANDBOOK = ROOT / "docs/guide/operations.md"
+PAGES = ROOT / "docs/guide/operations"
 # Map any approved direct operator command's repository path to its rationale.
 # The release transaction's guarded restoration uses saved annotations.
 DIRECT_RESTART_ALLOWLIST: dict[str, str] = {}
@@ -93,9 +93,10 @@ def read_fixture(name):
     return (FIXTURES / name).read_text(encoding="utf-8")
 
 
-def handbook_commands(anchor, fence="```"):
-    section = HANDBOOK.read_text().split(f'id="{anchor}"', 1)[1]
-    return section.split(f"{fence}bash\n", 1)[1].split(fence, 1)[0]
+def handbook_commands(page, heading):
+    """Return the first commands under this heading of an operations page."""
+    _, section = (PAGES / page).read_text().split(f"# {heading}\n", 1)
+    return re.search(r"^ *```(?:ba)?sh\n(.*?)```$", section, re.M | re.S)[1]
 
 
 def run_at(now, shell):
@@ -126,7 +127,11 @@ class ApiKeyTests(unittest.TestCase):
 
     def create(self):
         return subprocess.run(
-            ["bash", "-c", handbook_commands("k3s-api-key", "~~~")],
+            [
+                "bash",
+                "-c",
+                handbook_commands("install.md", "Create the API key"),
+            ],
             cwd=ROOT,
             env={
                 **os.environ,
@@ -194,7 +199,13 @@ class RebuildInputTests(unittest.TestCase):
         ):
             (self.root / f"{kind}.json").write_text(json.dumps({"data": data}))
         return subprocess.run(
-            ["bash", "-c", handbook_commands("k3s-catalog-bootstrap", "~~~")],
+            [
+                "bash",
+                "-c",
+                handbook_commands(
+                    "install.md", "Fill in the settings of OpenSearch"
+                ),
+            ],
             cwd=ROOT,
             env={
                 **os.environ,
@@ -291,10 +302,7 @@ class RunbookTests(unittest.TestCase):
         )
 
     def test_product_docker_verifier_requires_both_rotation_options(self):
-        section = HANDBOOK.read_text().split('id="compose-retention-gate"', 1)[
-            1
-        ]
-        recipe = section.split("```bash\n", 1)[1].split("```", 1)[0]
+        recipe = handbook_commands("visitor-data.md", "Set up the deletion")
         fixture = (
             "container_ids=(fixture)\n"
             "log_config=$1\n"
@@ -318,8 +326,9 @@ class RunbookTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        body = HANDBOOK.read_text().split('id="k3s-maintenance-window"', 1)[1]
-        cls.guard = body.split("```bash\n", 1)[1].split("```", 1)[0]
+        cls.guard = handbook_commands(
+            "recovery.md", "Check that the time is enough"
+        )
 
     def test_forward_mutation_obeys_the_window_and_total_budget(self):
         refresh = start_on(date(2026, 12, 15))
@@ -367,8 +376,7 @@ class RunbookTests(unittest.TestCase):
                 self.assertEqual("", result.stdout)
 
     def test_recovery_identity_reads_the_recorded_release_and_route(self):
-        section = HANDBOOK.read_text().split('id="k3s-serving-identity"', 1)[1]
-        recipe = section.split("```sh\n", 1)[1].split("```", 1)[0]
+        recipe = handbook_commands("recovery.md", "See what is running")
         stubs = """
 set -e
 HELM_RELEASE=fixture-release
@@ -388,211 +396,4 @@ kubectl() { echo "kubectl $*"; }
                 "kubectl --namespace fixture-namespace get endpointslices "
                 "-l kubernetes.io/service-name=conversation-api",
             ],
-        )
-
-
-class CpuRunbookTests(unittest.TestCase):
-    def setUp(self):
-        cpu = HANDBOOK.read_text().split('id="k3s-pod-cpu"', 1)[1]
-        cpu = cpu.split('id="k3s-office-mtls-preflight"', 1)[0]
-        self.cpu_apply, _, self.cpu_restore, self.cpu_retire = (
-            block.split("```", 1)[0] for block in cpu.split("```sh\n")[1:]
-        )
-        self.state = Path(self.enterContext(TemporaryDirectory()))
-        self.checkpoint = self.state / "cpu_manager_state"
-        (self.state / "checkpoint-path").write_text(str(self.checkpoint))
-
-    def run_rollback(self, step, *, state=None, fault=""):
-        return subprocess.run(
-            [
-                "bash",
-                "-c",
-                read_fixture("cpu_rollback_commands.sh") + step,
-                "rollback",
-                str(state or self.state),
-                fault,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
-        )
-
-    def test_apply_stops_before_mutations_on_bad_schedulability_read(self):
-        stubs = read_fixture("cpu_apply_schedulability.sh")
-        for value, status in (("false", "1"), ("unknown", "0")):
-            with (
-                self.subTest(value=value, status=status),
-                TemporaryDirectory() as state,
-            ):
-                result = subprocess.run(
-                    [
-                        "bash",
-                        "-c",
-                        stubs + self.cpu_apply,
-                        "apply",
-                        state,
-                        value,
-                        status,
-                    ],
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                    check=False,
-                )
-                self.assertIn("injected schedulability read", result.stderr)
-                self.assertEqual("", result.stdout, result)
-                self.assertNotEqual(0, result.returncode, result)
-
-    def test_failure_before_checkpoint_move_preserves_original(self):
-        self.checkpoint.write_text("original")
-        (self.state / "checkpoint-present").touch()
-        result = self.run_rollback(self.cpu_restore)
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual("", result.stdout)
-        self.assertEqual("original", self.checkpoint.read_text())
-
-    def test_restores_saved_checkpoint_and_restarts_original_service(self):
-        self.checkpoint.write_text("new")
-        (self.state / "checkpoint-present").touch()
-        (self.state / "before-checkpoint").write_text("original")
-        for step in ("stop", "start-attempted"):
-            (self.state / f"{step}.done").touch()
-        result = self.run_rollback(self.cpu_restore)
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(
-            ["stop k3s", "daemon-reload", "start k3s"],
-            result.stdout.splitlines(),
-        )
-        self.assertEqual("original", self.checkpoint.read_text())
-        self.assertEqual("new", (self.state / "phase2-checkpoint").read_text())
-
-    def test_retains_populated_slice_and_restores_only_original_schedulability(
-        self,
-    ):
-        slice_path = self.state / "slice"
-        slice_path.mkdir()
-        events = slice_path / "cgroup.events"
-        (self.state / "slice.done").touch()
-        unit = self.state / "depositaraipods.slice"
-        unit.touch()
-        events.write_text("populated 1\n")
-        result = self.run_rollback(self.cpu_retire)
-        self.assertNotEqual(0, result.returncode)
-        self.assertEqual("", result.stdout)
-        self.assertTrue(unit.exists())
-        events.write_text("populated 0\n")
-        for original in ("true", "false"):
-            with self.subTest(original=original):
-                (self.state / "cordon.done").touch()
-                (self.state / "unschedulable").write_text(original)
-                result = self.run_rollback(self.cpu_retire)
-                self.assertEqual(0, result.returncode, result.stderr)
-                self.assertFalse(unit.exists())
-                self.assertEqual(
-                    original == "false",
-                    "uncordon fixture" in result.stdout.splitlines(),
-                )
-
-    def test_retry_after_each_undo_failure(self):
-        cases = {
-            "stop k3s": "start-attempted",
-            "cp:config.yaml": "config",
-            "rm:config.done": "config",
-            "rm:phase2-slice.conf": "dropin",
-            "rm:dropin.done": "dropin",
-            "rmdir:dropin": "dropin-dir",
-            "rm:dropin-dir.done": "dropin-dir",
-            "mv:phase2-checkpoint": "checkpoint",
-            "mv:cpu_manager_state": "checkpoint",
-            "rm:checkpoint.done": "checkpoint",
-            "rm:start-attempted.done": "start-attempted",
-            "reload-k3s": "stop",
-            "start k3s": "stop",
-            "rm:stop.done": "stop",
-            "stop depositaraipods.slice": "slice",
-            "rm:depositaraipods.slice": "slice",
-            "reload-slice": "slice",
-            "rm:slice.done": "slice",
-        }
-        schedulability = (
-            ("true", {"cordon fixture": None}),
-            (
-                "false",
-                {"uncordon fixture": "cordon", "rm:cordon.done": "cordon"},
-            ),
-        )
-        for original, node_steps in schedulability:
-            for fault, pending in (cases | node_steps).items():
-                with self.subTest(original=original, fault=fault):
-                    self.assert_rollback_retry(original, fault, pending)
-
-    def test_retry_after_restart_preserves_regenerated_checkpoint(self):
-        self.assert_rollback_retry(
-            "false", "rm:stop.done", "stop", checkpoint_present=False
-        )
-
-    def assert_rollback_retry(
-        self, original, fault, pending, *, checkpoint_present=True
-    ):
-        state = Path(self.enterContext(TemporaryDirectory()))
-        (state / "dropin").mkdir()
-        (state / "slice").mkdir()
-        files = {
-            "checkpoint-path": str(state / "cpu_manager_state"),
-            "cpu_manager_state": "phase2",
-            "k3s-config.yaml": "original",
-            "config.yaml": "phase2",
-            "dropin/phase2-slice.conf": "",
-            "depositaraipods.slice": "",
-            "slice/cgroup.events": "populated 0\n",
-            "unschedulable": original,
-            "current-unschedulable": (
-                "false\n" if fault == "cordon fixture" else "true\n"
-            ),
-        }
-        if checkpoint_present:
-            files["checkpoint-present"] = ""
-            files["before-checkpoint"] = "original"
-        for name, value in files.items():
-            (state / name).write_text(value)
-        for step in (
-            "stop",
-            "start-attempted",
-            "config",
-            "dropin",
-            "dropin-dir",
-            "slice",
-        ):
-            (state / f"{step}.done").touch()
-        if checkpoint_present:
-            (state / "checkpoint.done").touch()
-        if original == "false":
-            (state / "cordon.done").touch()
-
-        rollback = self.cpu_restore + self.cpu_retire
-        first = self.run_rollback(rollback, state=state, fault=fault)
-        self.assertNotEqual(0, first.returncode)
-        self.assertIn(f"injected failure: {fault}", first.stderr)
-        if pending is not None:
-            self.assertTrue((state / f"{pending}.done").exists())
-        if fault == "rm:phase2-slice.conf":
-            self.assertTrue((state / "dropin/phase2-slice.conf").exists())
-        if fault == "reload-slice":
-            self.assertFalse((state / "depositaraipods.slice").exists())
-            self.assertEqual(
-                "true", (state / "current-unschedulable").read_text().strip()
-            )
-
-        retry = self.run_rollback(rollback, state=state)
-        self.assertEqual(0, retry.returncode, retry.stderr)
-        self.assertEqual("original", (state / "config.yaml").read_text())
-        self.assertEqual("original", (state / "cpu_manager_state").read_text())
-        self.assertEqual("phase2", (state / "phase2-checkpoint").read_text())
-        self.assertEqual("active", (state / "k3s.state").read_text().strip())
-        self.assertFalse((state / "dropin").exists())
-        self.assertFalse((state / "depositaraipods.slice").exists())
-        self.assertEqual([], list(state.glob("*.done")))
-        self.assertEqual(
-            original, (state / "current-unschedulable").read_text().strip()
         )

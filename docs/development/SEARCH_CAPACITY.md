@@ -89,12 +89,39 @@ reranker，排序以有上限的等待與重問排隊，見
 
 ## 調整
 
-AI 輪次、scope 與 answer 模型槽的設定和調整順序見[AI 搜尋併發](../guide/operations.md#ai-concurrency)。
+### 同時處理幾個搜尋
+
+Helm values 的 `aiConcurrency` 有五個值：
+
+| 欄位 | 範圍 | 作用 |
+|---|---|---|
+| `max_inflight_turns` | 1–4 | API 同時處理幾輪 AI 搜尋。 |
+| `scope_slots` | 1–2 | 同時送幾個請求給判斷範圍的模型（scope）。 |
+| `answer_slots` | 1–2 | 同時送幾個請求給 answer 模型。規劃、翻譯和摘要都用它。 |
+| `scope_ollama_parallel` | 1–2 | scope 的 Ollama 同時算幾個請求。 |
+| `answer_ollama_parallel` | 1–2 | answer 的 Ollama 同時算幾個請求。 |
+
+`scope_slots` 和 `answer_slots` 不能大於同一個模型的 Ollama 平行數。重排和向量各固定一個。
+
+**目前五個值都是 1。** 測試站試過改成 2，結果同一張卡上的請求互相搶運算，每一輪都變慢，
+四個人同時搜尋時，反而有更多人等不到完整回答。想讓更多人同時得到完整回答，要加 GPU。
+換了硬體再量一次：先只提高 `max_inflight_turns`，再一次調一個模型，兩個值一起改。
+調回來時順序相反。改 scope 或 answer 會讓那個模型重新載入，搜尋會中斷一下。
+
+模型有空時，不同網段輪流用，同一網段先到先用。請求逾時的時候，API 不知道模型是不是還在算：
+
+- 前三個值都是 1 時，立刻讓下一個請求進來。它可能要在 Ollama 裡再等一下。
+- 前三個值有一個大於 1 時，最多再等五秒。還是沒有結果，就先當作這個位置被占用。占用多久
+  依輸出上限估計：每個 token 一秒，再加 30 秒。
+
+兩種情況都會在日誌記下 `model_completion_unconfirmed` 和占用的秒數。
+
+### 等待和期限
+
 下列等待與期限是原始碼常數，修改後須建立新 release。
 
 | 常數 | 位置 | 注意 |
 |---|---|---|
-
 | `SEARCH_WAITING` | `src/depositarai/api/shared/admission.py` | 位置數 × 一輪秒數應約等於等待上限，否則後段位置常會逾時。 |
 | `SEARCH_WAIT_SECONDS` | 同上 | 必須明顯小於 `TURN_DEADLINE_S`，保留足夠的執行時間。 |
 | `PLAIN_SEARCH_SLOTS` | 同上 | 一般搜尋同時執行的上限，用來限制 OpenSearch 與 CPU embedding 的負載。 |
@@ -148,8 +175,8 @@ GPU forward 無法安全搶占。估計偏低時，允許已開始的 forward �
 一個 micro-batch。若推論卡住，由 watchdog 回收程序。
 驗收時用相同題組核對排序，並在雙 release 負載下量測最長批次的 GPU 顯存峰值。
 
-調整 reranker 映像時依 [k3s release 交易與容量預檢](../guide/operations.md#k3s-release-transaction)
-升級，並依 [k3s release 回退](../guide/operations.md#k3s-release-rollback)回復。
+調整 reranker 映像時依 [k3s release 交易與容量預檢](../guide/operations/release.md#the-steps)
+升級，並依 [k3s release 回退](../guide/operations/release.md#go-back)回復。
 
 沿用舊映像時，API 並送排序請求仍由同一把 GPU 鎖串行處理。沿用同 session 的分數
 快取可省去重複推論，收益主要在同主題的追問。縮小冷查候選池可減少推論，但會降低

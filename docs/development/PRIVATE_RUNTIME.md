@@ -65,7 +65,7 @@ approved. The manifests are in [deploy/k3s/gpu](../../deploy/k3s/gpu/).
 
 Kubernetes can't see a process that uses a GPU outside the cluster. Before you
 copy data or move GPUs, list what is running in Kubernetes, in Docker and on the
-host, then run the [preflight](../guide/operations.md#k3s-preflight). It stops if
+host, then run the [check of a shared host](../guide/operations/install.md#check-a-shared-host). It stops if
 anything on your list uses one of the site's GPUs or storage paths. The list is a
 snapshot, so the preflight doesn't catch a workload that starts later.
 
@@ -94,8 +94,8 @@ different one. It never deletes the index that the site started with.
 
 The website and the Conversation API share one API key. You create it once, and
 Kubernetes stores it in the Secret that `inputs.queryCredentials` names. See
-[Read-only catalog query binding](../guide/operations.md#k3s-query-binding) for
-the commands. Both services check the file whenever they read the key. It must
+[Create the API key](../guide/operations/install.md#create-the-api-key) for
+the command. Both services check the file whenever they read the key. It must
 hold 64 lowercase hexadecimal digits, and only the service's own user may read
 it. A code or catalog update doesn't change the key.
 
@@ -129,6 +129,6 @@ Conversation API 的 readiness 實作：成功結果最多快取30秒，backend 
 站台經 Helm release 交易與 refresh slot 驗證現役 API、目錄身分及入口。
 前端測試見[網站測試](../SEARCH_WEBSITE.md#website-tests)。
 
-目前的站台交接依[站台回復與交接](../guide/operations.md#k3s-recovery)。
+站台的修復見[復原](../guide/operations/recovery.md)。
 選用的[公眾入口](PUBLIC_ACCESS.md)有獨立的
 CPU 入口維護流程，其 update／rollback 不代表整套產品更新。

@@ -2,7 +2,7 @@
 # Release the images that main published for the checked-out commit.
 #   k3s-release.sh [--pull-only] RELEASE NAMESPACE REFRESH_ROOT [HELM_OPTION...]
 # Run it from the checkout root. The Helm options change the installed values.
-# docs/guide/operations.md explains the steps and what the release checks.
+# docs/guide/operations/release.md explains the steps and what the release checks.
 set -euo pipefail
 export PYTHONPATH="$PWD/src"
 stop() {

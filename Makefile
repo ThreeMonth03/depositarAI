@@ -18,5 +18,5 @@ ci-dev: ## Run the CI checks on your last commit, or some: make ci-dev LANES="li
 images: ## Build and load the images that k3s runs
 	docker buildx bake -f deploy/docker/bake.json --load k3s
 
-release: ## Release the published images (see docs/guide/operations.md): make release ARGS="--pull-only ..."
+release: ## Release the published images (see docs/guide/operations/release.md): make release ARGS="--pull-only ..."
 	bash scripts/operations/k3s-release.sh $(ARGS)

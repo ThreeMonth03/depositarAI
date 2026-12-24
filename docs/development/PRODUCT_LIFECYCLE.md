@@ -1,7 +1,7 @@
 # 產品 CLI、選項與故障參考
 
-現役站台部署、重啟後驗證與故障回復請依
-[k3s 站台回復與交接](../guide/operations.md#k3s-recovery)操作。
+安裝站台見[安裝](../guide/operations/install.md)，站台出問題時見
+[復原](../guide/operations/recovery.md)。
 本文保留本機 CLI、選項、重用條件與故障碼參考。元件與網路責任見
 [私有 runtime](PRIVATE_RUNTIME.md)。
 
@@ -31,7 +31,7 @@
 `source_page_missing` 失敗。
 兩次獨立掃描都找到的資料須完全一致。最多 10 筆只出現在一輪的資料可逐筆查證，
 兩個請求之間至少隔 10 秒，依來源網站 `robots.txt` 的要求。每日自動更新見
-[k3s refresh 指南](../guide/operations.md#k3s-refresh-retention)。
+[k3s refresh 指南](../guide/operations/nightly-refresh.md)。
 
 明確選取的 CSV 欄名／PDF 有界節錄，可用 `--profile-set` 或重複的 `--profile-file`
 封入同一份候選 catalog。
@@ -140,7 +140,7 @@ The k3s refresh copies the vectors of unchanged datasets. See
 [Reuse catalog data](CATALOG_CACHE.md).
 
 To undo a release, follow
-[k3s release rollback](../guide/operations.md#k3s-release-rollback).
+[k3s release rollback](../guide/operations/release.md#go-back).
 
 #### Catalog recipe version
 
@@ -171,9 +171,9 @@ says how to raise it.
 
 | 範圍 | 固定界限與含義 |
 |---|---|
-| metadata sync | 每日更新的時限見 [k3s refresh 指南](../guide/operations.md#k3s-refresh-retention)。 |
+| metadata sync | 每日更新的時限見 [k3s refresh 指南](../guide/operations/nightly-refresh.md)。 |
 | 私有模型暖機 | 共用 300 秒；scope 最多 120 秒、planner 最多 180 秒 |
-| conversation turn | 每個 API worker 預設同時一輪，整輪最多 120 秒。可用[併發設定](../guide/operations.md#ai-concurrency)調整執行位。 |
+| conversation turn | 每個 API worker 預設同時一輪，整輪最多 120 秒。可用[併發設定](SEARCH_CAPACITY.md#同時處理幾個搜尋)調整執行位。 |
 | backend readiness | 單次後端探測最多 25 秒，只快取成功結果 30 秒。多輪時使用獨立 readiness 請求位。 |
 | reranker 排序 | GPU 一次一個排序；請求最多等 2 秒才回 busy，API 在一輪排序共用的 8 秒期限內重問，見[兩個 release 共用 reranker](#兩個-release-共用-reranker) |
 
@@ -197,7 +197,7 @@ process health、backend readiness、GPU residency 與完整 HTTP 搜尋各檢�
 
 | 改動 | 所在映像 | 升級方式 |
 |---|---|---|
-| API 的重問（`src/depositarai/api/worker.py`、`src/depositarai/api/retrieval/engine.py`、`src/depositarai/api/shared/backend.py`） | conversation API | 依 [k3s release 交易](../guide/operations.md#k3s-release-transaction)核對現役 slot |
+| API 的重問（`src/depositarai/api/worker.py`、`src/depositarai/api/retrieval/engine.py`、`src/depositarai/api/shared/backend.py`） | conversation API | 依 [k3s release 交易](../guide/operations/release.md#the-steps)核對現役 slot |
 
 同時更換 reranker 映像時，依 release 容量預檢安排 GPU 工作負載交接。
 

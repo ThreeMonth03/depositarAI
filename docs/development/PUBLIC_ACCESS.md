@@ -45,7 +45,7 @@ loopback 送來的來源 IP。Redis、GPU 服務、OpenSearch 與管理介面都
 每個 API 請求都由現役 BFF 核對入口金鑰和已驗證的訪客身分。公開靜態檔也須通過
 現役 BFF 的金鑰檢查。
 
-正式辦公室入口採用[VM HTTPS 邊緣代理](../guide/operations.md#office-edge-tls)，
+正式辦公室入口採用[VM HTTPS 邊緣代理](../guide/operations/office-entry.md)，
 由 k3s native gateway
 將流量送往現役 BFF。
 
@@ -135,7 +135,7 @@ Redis 的 key 只含額度種類、視窗編號、網站 bucket 與身分或網�
 
 | 邊界 | 現有容量與期限 |
 |---|---|
-| 外層 Nginx | 每 IP 12、全站 16 個並發連線；全站 100 requests/s，burst 100。`/assets/` 的檔案另有額度，見[入口連線預算](../guide/operations.md#office-edge-connection-budget) |
+| 外層 Nginx | 每 IP 12、全站 16 個並發連線；全站 100 requests/s，burst 100。`/assets/` 的檔案另有額度，見[入口連線預算](../guide/operations/office-entry.md#limits) |
 | HTTP server | Web／API 各一個 worker；`--limit-concurrency` 分別為 32／16，並非 AI 工作數 |
 | BFF turn | 不排隊；同一 app instance 最多 10 個開著的上游 turn，超過立即回 `429 busy` |
 | 私有 API | 一次一輪；最多 4 個 client 排隊、每個 client 與每個網段各一個位置、最多等 30 秒；收不下或逾時改做一般搜尋（計數），一般搜尋也滿、或同一網段已有一般搜尋在跑時才回 `429 busy` 與 `Retry-After`；未快取的 `/readyz` 排最前、最多等 4 秒，否則回 503。見[搜尋容量](SEARCH_CAPACITY.md) |
@@ -301,9 +301,10 @@ IPv6 取 /48，也就是一個機構或家庭通常分到的整段位址；IPv4-
 
 ## 部署與驗收
 
-依 [k3s 離線準備](../guide/operations.md#k3s-offline-prep) 產生入口設定，
-並依 [辦公室入口驗收](../guide/operations.md#office-entry-smoke) 核對 TLS、
-搜尋與配額。
+入口的設定由[發行指令](../guide/operations/release.md#change-a-setting)產生，帳密和憑證見
+[安裝](../guide/operations/install.md#write-the-settings-and-secrets)。完成後做一次
+[辦公室入口驗收](../guide/operations/office-entry.md#search-through-the-entry)。流量異常時的做法見
+[告警](../guide/operations/alarms.md#unusual-traffic)。
 
 ## 程式邊界與離線驗證
 

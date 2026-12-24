@@ -1,9 +1,9 @@
 # Code and documentation style
 
-These conventions reduce maintenance and handoff costs. Use the root
-`ruff.toml`, pinned tools, and CI for mechanical checks. Review ownership
-boundaries, names, and explanations for clarity. Read the surrounding code
-before editing and make style improvements in focused batches.
+These rules help the next person to understand and change the code. Tools check what
+they can: `ruff.toml` and CI. People look at names, explanations, and whether each part
+has one job. Read the code around your change first, and keep improvements of style in
+commits of their own.
 
 ## File and directory names
 
@@ -88,43 +88,39 @@ error type and message. Don't add an option that only one caller needs.
 
 ## Comments and docstrings
 
-Use names and structure to describe what the code does. Use comments for
-rationale, invariants, and constraints the types cannot express. Keep
-conversation, task, and review history in the corresponding work records.
+Good names and a clear structure say what the code does. A comment says what the code
+can't: why it is like this, what must always be true, and which limit it keeps. How we
+came to it belongs in the Issue or the pull request.
 
-Use docstrings for important public interfaces, with a complete sentence that
-describes the action. Put a blank line after the summary when adding detail.
-Omit a docstring when the function is self-explanatory. Document parameters,
-return values, errors, units, ownership, data shapes, and side effects as
-needed. For individual parameter descriptions, use Sphinx fields such as
-`:param name:`, `:return:`, and `:rtype:` consistently in that docstring.
-Use inline `#` comments to explain implementation choices and constraints.
+Write a docstring for a function that other modules use, if its name doesn't explain it
+already. The first line is a full sentence that says what the function does. After a
+blank line comes what a caller must know: units, errors, side effects, or the shape of the
+data. To describe single parameters, use `:param name:`, `:return:` and `:rtype:`.
 
-Keep the rationale for security checks close to the implementation. Before
-sharing validation across callers, confirm that their trust boundaries match.
-Preserve rejection conditions, error classes, and recovery contracts.
+Keep the reason for a security check next to the check. Before two callers share one
+check, make sure that both trust the same input. The shared check must still refuse
+everything that each of them refused before, with the same kind of error. What a caller does
+after a refusal, for example to get back to a safe state, must also still work. If the code
+doesn't show why something is refused, write the reason down.
 
 ## Documentation
 
-- Start with the reader's task, then give the context and steps they need.
-  Keep the README focused on product scope and entry points. In operations
-  guides, include prerequisites, commands, expected results, and recovery.
-- Keep the handbook in `docs/guide/`, organized around use, deployment,
-  architecture, and development. Index API details, operational settings, and
-  design background in the [technical reference](docs/REFERENCE.md).
-- Describe current component responsibilities, data flow, and rationale in
-  architecture docs. Keep proposals in Issues and PRs. Give each procedure
-  or interface one primary location and link to it from other pages.
-- Keep test results, commit SHAs, acceptance checklists, and progress in PRs
-  and CI. Describe a limitation in the guide when it affects what readers
-  can do or decide.
-- Document current operations, contracts, and design trade-offs. Use Git for
-  retired entry points and acceptance history. Keep versioned measurement
-  JSON with its source and comparison conditions.
+- Start with what the reader wants to do. First the steps, then the reasons. A guide for
+  operators says what you need, what to type, what you should see, and what to do if it
+  goes wrong.
+- Use short sentences and everyday words, and explain a technical term the first time.
+- The README says what the product is and where to go on. The handbook in `docs/guide/`
+  is for reading. Details of the API, the settings and the design are listed in the
+  [technical reference](docs/REFERENCE.md).
+- Explain each thing in one place, and link to it from the others.
+- Describe how it is now. Plans belong in Issues. Test results, commit numbers and
+  progress belong in pull requests. How it was before is in Git.
+- If something doesn't work or has a limit that the reader will meet, say so in the guide.
 - Write documentation and code comments in English. The product UI keeps the
   zh-TW and en locales. Two guides also have a Chinese version, whose name ends
-  with `.zh-TW.md`. Change both versions in the same PR. See the [documentation index](docs/README.md) and
-  [repository layout](docs/development/REPOSITORY_LAYOUT.md).
+  with `.zh-TW.md`. Change both versions in the same PR. The page for the daily work
+  of an operator is only in Chinese. See the [documentation index](docs/README.md)
+  and [repository layout](docs/development/REPOSITORY_LAYOUT.md).
 
 MkDocs builds the handbook from `docs/guide/`. Check navigation, links, and the
 local preview after editing. See the development guide for commands.
@@ -160,17 +156,15 @@ are still needed by checking their callers.
 
 ## Commits and verification
 
-Separate formatting, refactoring, and behavior changes. Explain each batch's
-purpose and list the checks you ran. Start with affected tests, then complete
-the required checks before merging. The development guide lists the
-[test commands](docs/guide/development.md#run-tests-while-you-edit). Use the [CI workflow](.github/workflows/ci.yml) to check
-the separate website OSS and browser jobs, their selection rules, and their
-combined result. Test behavior, contracts, or meaningful evidence. Avoid
-assertions on incidental layout or duplication in documentation.
+Moves, formatting and changes of behavior go into separate commits. The message says why.
+Run the tests of the part you changed first, and all required checks before the merge. The
+development guide has [the commands](docs/guide/development.md#run-tests-while-you-edit).
 
-When adding or moving a product module, check source allowlists, Docker
-`COPY` inputs, and import verification inside the image. Run GPU experiments
-when inference, model, retrieval, or performance changes need them.
+A test checks what the code does, not how a page or a text happens to look.
+
+When you add or move a module of the product, check that its image still gets it: the
+`COPY` lines of the Dockerfile and the list of allowed files. A change of a model, of the
+search or of its speed also needs a run on the GPUs.
 
 The readability and documentation principles draw on the
 [SOLVCON style guide](https://github.com/solvcon/solvcon/blob/da2315ab2d37becd7d4f2124ae6f3857f0f508a2/STYLE.md).

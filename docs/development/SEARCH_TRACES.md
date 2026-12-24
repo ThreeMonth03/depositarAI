@@ -65,7 +65,7 @@ BM25 和向量各保存每個查詢說法的原生候選與分數，用說法序
 
 ## 配置私有輸出
 
-依[私有搜尋測試紀錄維運程序](../guide/operations.md#k3s-search-traces)準備專用
+依[私有搜尋測試紀錄維運程序](../guide/operations/visitor-data.md#let-visitors-share-a-search)準備專用
 Retain PV/PVC、`site-notice` Secret 與獨立 node timer。預設關閉擷取，
 以合成資料驗證保存排程後再開啟。BFF 與主機 timer 共用記錄內的到期時間。
 
@@ -96,7 +96,7 @@ TTL 於 writer 啟動與定期維護時清除；服務停止期間仍應由私�
 私有入口設定 trace 目錄即可提供擷取。
 
 站台以 `site-notice` Secret 提供下列兩個項目，並唯讀掛載給 BFF。先在私有目錄準備檔案，
-再依[私有搜尋測試紀錄維運程序](../guide/operations.md#k3s-search-traces)建立 Secret。
+再依[私有搜尋測試紀錄維運程序](../guide/operations/visitor-data.md#let-visitors-share-a-search)建立 Secret。
 
 | 檔案 | 內容 |
 | --- | --- |
@@ -144,7 +144,7 @@ state 提交語意不因擷取失敗而改變。資料不會靜默截斷後標�
 ## 私有維護命令
 
 在能讀取私有目錄的維護帳號下執行，並使用同一版本的程式碼。先完成
-[產品 CLI 的前置條件](../guide/operations.md#prepare-product-host)，下列指令才有
+[產品 CLI 的前置條件](../guide/operations/install.md#get-the-tools)，下列指令才有
 需要的 Python 版本與套件。
 新事件格式為 `trace_version: 7`，擷取使用 `search-trace-v3` 告知版本。
 BFF 以私有 HTTP request header 向已驗證的 API 要求階段與重播證據。

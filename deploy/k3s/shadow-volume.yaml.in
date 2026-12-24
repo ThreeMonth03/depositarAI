@@ -1,4 +1,4 @@
-# docs/guide/operations.md#k3s-retain-volumes
+# docs/guide/operations/install.md#create-the-volumes
 apiVersion: v1
 kind: PersistentVolume
 metadata:

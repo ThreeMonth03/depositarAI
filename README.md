@@ -40,8 +40,8 @@ uv run --project dependencies --only-group checkout npm --prefix web run dev
 
 Open the address after `Listening on` and search for `找河川水質資料` (river water
 quality). For English, add `?lang=en` to the address and search for `river water
-quality monitoring`. The datasets are invented and there are only a few, so this shows how the pages work, not how well the
-search finds data. Ctrl+C stops it.
+quality monitoring`. The datasets are invented and there are only a few, so this shows
+how the pages work, not how well the search finds data. Ctrl+C stops it.
 
 ## How it works
 
@@ -93,9 +93,7 @@ x86-64 machine with k3s and NVIDIA GPUs:
 
 We don't know yet how small a card can be, or whether fewer cards are enough. We
 also haven't measured the disk space for the earlier catalogs that the nightly
-refresh keeps. To install it, start with the
-[Helm prerequisites](docs/guide/operations.md#k3s-offline-prep), which are in
-Chinese.
+refresh keeps. [Install the site](docs/guide/operations/install.md) has the steps.
 
 It is made for the depositar catalog, which runs on CKAN, open-source software for
 data catalogs. [#1239](https://github.com/ThreeMonth03/depositarAI/issues/1239) is about using it
@@ -110,12 +108,12 @@ depositar AI runs on a private test deployment. Public access has yet to open.
 | Topic | Handbook | Reference |
 | --- | --- | --- |
 | Use depositar AI | [Get started](docs/guide/index.md), [search guide](docs/guide/using-search.md) | [Documentation index](docs/README.md) |
-| Deploy and operate on premises with k3s and Helm | [Operations guide](docs/guide/operations.md), [Helm prerequisites](docs/guide/operations.md#k3s-offline-prep), [site recovery](docs/guide/operations.md#k3s-recovery) | [Deployment assets](deploy/README.md), [model storage and recovery](docs/MODEL_STORAGE_AND_RECOVERY.md) |
+| Deploy and operate on premises with k3s and Helm | [Operations guide](docs/guide/operations.md) ([中文](docs/guide/operations/daily.zh-TW.md)), [installation](docs/guide/operations/install.md) | [Deployment assets](deploy/README.md), [model storage and recovery](docs/MODEL_STORAGE_AND_RECOVERY.md) |
 | Understand the system | [Architecture](docs/guide/architecture.md) ([中文](docs/guide/architecture.zh-TW.md)), [reading the code](docs/guide/reading-the-code.md) ([中文](docs/guide/reading-the-code.zh-TW.md)) | [Conversation API](docs/API.md), [technical reference](docs/REFERENCE.md) |
 | Develop and contribute | [Development guide](docs/guide/development.md), [preview the handbook](docs/guide/development.md#preview-handbook) | [Contributing](CONTRIBUTING.md), [style guide](STYLE.md), [search source map](src/depositarai/README.md) |
 
-The operations guide mixes English and Chinese. Some reference pages are only in
-Chinese, and the [technical reference](docs/REFERENCE.md) marks them.
+Some reference pages are only in Chinese, and the
+[technical reference](docs/REFERENCE.md) marks them.
 
 ## Data source and disclaimer
 

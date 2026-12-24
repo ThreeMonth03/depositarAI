@@ -5,7 +5,19 @@ docs_dir: docs/guide
 nav:
   - Home: index.md
   - Search Datasets: using-search.md
-  - k3s Deployment and Recovery: operations.md
+  - Operations:
+      - Overview: operations.md
+      - 每天的維運: operations/daily.zh-TW.md
+      - Alarms: operations/alarms.md
+      - Release: operations/release.md
+      - Nightly Refresh: operations/nightly-refresh.md
+      - Recovery: operations/recovery.md
+      - Certificates: operations/certificates.md
+      - Office Entry: operations/office-entry.md
+      - Visitor Data: operations/visitor-data.md
+      - Install the Site: operations/install.md
+      - Another CKAN Site: operations/another-ckan-site.md
+      - Only on Our Own Machine: operations/depositar-site.md
   - Architecture: architecture.md
   - 系統架構: architecture.zh-TW.md
   - Reading the Code: reading-the-code.md

@@ -50,7 +50,7 @@ BuildKit 按版本取得 JAR 並逐一驗證 SHA-256，Java 編譯在容器內�
 `document_extractor_operator_must_be_nonroot`。解析容器使用呼叫者的 effective
 UID／GID，以讀取其擁有的私有素材；不使用 `sudo` 執行。
 
-先完成[產品 CLI 的前置條件](../guide/operations.md#prepare-product-host)，再執行
+先完成[產品 CLI 的前置條件](../guide/operations/install.md#get-the-tools)，再執行
 下列指令。以下路徑與 SHA256 換成自己的封存資料。`state-root` 使用 Git 外的專用私有目錄，
 其父目錄須先存在。
 

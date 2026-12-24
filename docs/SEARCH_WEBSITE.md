@@ -15,12 +15,11 @@ See the [browser HTTP contract](#browser-http-contract) for request bodies.
 
 | Use | Entry point and prerequisites |
 |---|---|
-| Private trial of the full product | Follow the [k3s operations guide](guide/operations.md#k3s-offline-prep) to prepare the host, models, catalog, and office route. |
+| Private trial of the full product | [Install the site](guide/operations/install.md) on a host with GPUs. |
 | Frontend development | Open the website [with example data](../README.md#look-at-it-in-five-minutes), and run the [website tests](#website-tests). |
-| Office HTTPS | The [VM edge](guide/operations.md#office-edge-tls) connects to the public entry on the host and follows the active release. |
+| Office HTTPS | The [VM edge](guide/operations/office-entry.md) connects to the public entry on the host and follows the active release. |
 
-The [k3s operations guide](guide/operations.md#k3s-recovery) covers recovery
-and handoff.
+For repairs, see [Recovery](guide/operations/recovery.md).
 The optional [public entry](development/PUBLIC_ACCESS.md) manages visitor
 verification and quotas.
 
@@ -30,8 +29,7 @@ From the repository root, run
 `make test TESTS=tests/website_backend` to check the website backend and its
 configuration, and `make test TESTS=web/tests` to check the pages in a browser.
 The other `private-website-*` CI jobs test the built images with
-`scripts/ci/web/test-search-web.sh`, which needs Docker. Use the reviewed
-[k3s deployment](guide/operations.md#k3s-offline-prep) for a site.
+`scripts/ci/web/test-search-web.sh`, which needs Docker. To run a site, [install it](guide/operations/install.md).
 
 ## Browser acceptance for the standalone frontend
 

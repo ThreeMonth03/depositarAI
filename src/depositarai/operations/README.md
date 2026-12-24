@@ -1,9 +1,8 @@
 # Product operations domain
 
 `scripts/depositarai.py` launches the product CLI owned by [cli.py](cli.py).
-Use the [operations guide](../../../docs/guide/operations.md#k3s-offline-prep)
-to prepare the k3s site and
-[stage its catalog](../../../docs/guide/operations.md#k3s-catalog-bootstrap).
+See [Install the site](../../../docs/guide/operations/install.md) for how a site and
+[its catalog](../../../docs/guide/operations/install.md#build-the-catalog) are made.
 The CLI also syncs metadata offline and keeps receipts of each run.
 
 | Source | Responsibility |

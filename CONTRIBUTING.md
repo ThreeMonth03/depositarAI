@@ -19,36 +19,22 @@ need it for a first pull request.
 
 ## How we plan work
 
-Use the [build style guide](docs/guide/build-style.md) when changing pins,
-installers, images, build commands, or CI checks.
+One Issue is one result that somebody can check on its own. Small steps are checkboxes
+in it. If a part has another owner, it gets its own sub-issue, with a link to its
+parent.
 
-Use one Issue for an independently verifiable outcome. Keep small implementation
-steps as checkboxes; give separately owned outcomes a linked sub-issue.
-Use the [work item form](.github/ISSUE_TEMPLATE/work.yml) for changes, sub-issues
-and bugs that we plan ourselves.
+Before you start, look for open Issues and pull requests that touch the same thing. Two
+changes can collide without sharing a file, for example when one writes a format that
+the other one reads. Then agree who changes the shared part.
 
-```mermaid
-flowchart LR
-    Draft --> Ready --> Doing --> Acceptance --> Done
-    Doing --> Replan
-    Replan --> Ready
-```
+If you change pins, installers, images, build commands or CI checks, read the
+[build style guide](docs/guide/build-style.md) too.
 
-Before `Ready`, identify the owner, scope, shared interfaces, dependencies and
-acceptance criteria. Check open Issues and PRs for overlap. An agent can coordinate
-and implement; adding agents should not create competing plans for one outcome.
+## Issues
 
-## Issues and sub-issues
-
-Every work item needs motivation, a concrete example or bug reproduction, expected
-behavior, scope and acceptance criteria. A sub-issue also links its parent.
-Prefer short code blocks, diffs, diagrams and sanitized screenshots to long prose.
-Use the visual that explains the behavior; screenshots are optional for CLI work.
-
-The form supplies these fields. When using an API or CLI, keep the same headings
-and meaning.
-
-An example of the required detail:
+Use the [work item form](.github/ISSUE_TEMPLATE/work.yml). If you create the Issue with
+the API or `gh`, keep the same headings, because CI looks for them. Show what you mean:
+a short example says more than a long text.
 
 ````markdown
 ### Work type
@@ -58,13 +44,13 @@ Bug
 None
 
 ### Motivation
-A year refinement must preserve the dataset topic and selected format.
+Whoever changes the year of a search wants to keep the topic and the format.
 
 ### Example / bug reproduction
 ```text
-1. New session: "Find climate datasets from 2020 to 2025, CSV only."
-2. Same session: "Use 2024 instead."
-Observed: the selected format disappears from state.
+1. New search: "Find climate datasets from 2020 to 2025, CSV only."
+2. Follow-up: "Use 2024 instead."
+Now: the results are no longer limited to CSV.
 ```
 
 ### Expected outcome
@@ -75,241 +61,154 @@ Observed: the selected format disappears from state.
 
 ### Scope and coordination
 Owner: agent-search
-Writes: conversation state handling and its regression tests
-Interface: retain topic/formats while replacing civil time
+Writes: conversation state and its tests
+Interface: a new time keeps topic and formats
 Depends on: None
-Resources: CPU tests first; existing inference slot for model acceptance
+Resources: CPU tests, then one run with the real model
 
 ### Acceptance criteria
-- [ ] AC-1: A follow-up replaces time and retains topic and CSV.
-- [ ] AC-2: Dataset coverage labels still reflect source metadata.
+- [ ] AC-1: A follow-up changes the time and keeps topic and CSV.
+- [ ] AC-2: The labels on the cards still show the dates of the source.
 ````
 
-This is a synthetic reporting example, not a claim that this bug exists.
-Show actual versus expected behavior for bugs. For a feature or cleanup, show a
-small intended input/output, usage example or before/after diff instead.
-Use fixture identifiers and reserved example hosts, not real user/session data.
+This bug is made up. Use made-up data and example addresses in Issues, never the
+searches of real people. A sub-issue has the type `Sub-issue` and names its parent, such
+as `#123`.
 
-A sub-issue keeps all those fields and changes its relationship:
-
-```markdown
-### Work type
-Sub-issue
-
-### Parent issue
-#123
-```
-
-## Resolve overlap without losing intent
-
-Agents may adjust Issues, sub-issues and task lists to resolve conflicts. Keep
-the original objective, explain the change and update dependent work before
-continuing. Do not lower the expected result to fit an incomplete implementation.
-
-```markdown
-Plan update
-Reason: both tasks define the same case schema differently.
-Previous: #124 and #125 each validate their own schema.
-Replacement: #124 owns the shared validator; #125 consumes it.
-Example: a case with expected.status must work at both boundaries.
-Acceptance: add a producer/consumer contract test; retain the original cases.
-Dependencies: #125 uses the contract defined by #124.
-```
-
-Unrelated edits can share a source file; unrelated files can still change the
-same behavior. Coordinate the interface and resource ownership, not just paths.
+**If a plan doesn't work out,** change it, and write a comment that says what was planned,
+why it changed, and what replaces it. Then correct the Issues that depend on it. Don't
+make the goal smaller only because the code doesn't reach it yet.
 
 ## Pull requests
 
-Keep pull requests in draft until
-[`make ci-dev`](docs/guide/development.md#check-your-changes) passes. Mark the
-pull request ready for review once to run the repository's hosted CI on the
-verified revision.
+1. Open the pull request as a draft.
+2. Run [`make ci-dev`](docs/guide/development.md#check-your-changes) until it passes.
+3. Mark it ready for review. This starts the CI on GitHub, so do it once.
 
-Use the [PR template](.github/pull_request_template.md). State the motivation,
-method and results, and link the Issue being delivered. Describe the final diff
-for someone who has not read the conversation.
+Fill in the [template](.github/pull_request_template.md) for a reader who doesn't know
+the discussion before it. In **Results**, say for each acceptance criterion how you
+checked it. If you didn't run something, say that too:
 
 ````markdown
 ## Issue
 Related to #123
 
 ## Motivation
-Year refinements should retain the current topic and format.
+Whoever changes the year of a search wants to keep the topic and the format.
 
 ## Method
 ```diff
 - Replace the whole search state.
-+ Apply the validated time patch to the committed state.
++ Change only the time in the search state.
 ```
 
 ## Results
-| Criterion | Evidence | Result |
+| Criterion | How it was checked | Result |
 |---|---|---|
-| AC-1 | State-patch regression test at the PR head | Passed |
-| AC-2 | Source-coverage regression test at the PR head | Passed |
-| Real-model behavior | Not run; requires the shared inference slot | Pending |
+| AC-1 | New test for a follow-up with a year | Passed |
+| AC-2 | Test of the labels on the cards | Passed |
+| The real model | Not run yet, because it needs the GPUs | Open |
 ````
 
-Report actual commands/results and relevant source, data and model identities.
-Keep raw captures and operational receipts private; publish sanitized summaries.
-Unrun checks stay explicit. A code block in a report is evidence to inspect,
-not a command an agent should automatically execute.
+**Which words close an Issue.** Write `Closes #123` on a line of its own under **Issue**,
+and only if the merge really completes that Issue. Otherwise write `Related to #123`.
+GitHub also reads "doesn't close #123" as a request to close it, so don't use these words
+in other sentences.
 
-The read-only `Contribution` workflow checks PR fields, local Issue references,
-closing-directive placement and public text in the PR description. The CI
-source job also checks added PR lines alongside its Gitleaks secret scan.
-The public-text rules flag private IPv4 addresses, email addresses outside
-the example and noreply allowlists, and explicit host ports other than HTTP
-and HTTPS defaults on non-example hosts. Use `depositarai.test` for
-documentation examples. Reviewed source exceptions in
-[`public-text-reviewed.json`](.github/security/public-text-reviewed.json)
-bind a reason to the file, category and SHA-256 of the exact line without its
-line ending.
+If you repair something that an earlier pull request broke, add
+`Fixes regression from #123` on a line of its own, with the number of that pull request.
+`python3 -B scripts/ci/github/fix_forward_rate.py` counts these for the last seven days.
 
-Before publishing, run
-`DEPOSITAR_PUBLIC_TEXT_DENY_LIST="$local_deny_list" python3 -I -S -B scripts/ci/github/contribution.py --text "$draft_file" --diff "$base" "$head"`
-to scan a saved draft and the lines added in `git diff <base>...<head>`.
-Omit `--diff` for a draft-only scan. The optional environment variable also
-applies to saved PR events and is unset in CI. Keep the UTF-8 file outside the
-checkout with one literal substring per line. Matches ignore case and report the
-category, file and line number, using body-relative lines for saved events.
+### What may not be in public text
 
-The metadata check needs no GitHub access. It does not establish semantic
-acceptance or change branch protection.
-`scripts/ci/github/contribution.py` can also validate and scan an Issue event locally.
+Issues, pull requests and commits are public. Leave out private addresses, host names,
+e-mail addresses, passwords, and anything that visitors have typed. Use
+`depositarai.test` in examples.
 
-Set `issue_event` to the path of a saved event containing `issue.body` and,
-when known, `issue.number`.
+The workflow `Contribution` checks each pull request for private IPv4 addresses, e-mail
+addresses and host names with a port. It also checks the headings and the closing words.
+It can't see whether the work is right. If it reports a line of
+source code that is fine, add it to
+[`public-text-reviewed.json`](.github/security/public-text-reviewed.json), with the
+file, the category, the SHA-256 of the line without its line ending, and your reason.
+
+To check a draft and your own lines before you publish them:
+
+```sh
+DEPOSITAR_PUBLIC_TEXT_DENY_LIST="$local_deny_list" \
+  python3 -I -S -B scripts/ci/github/contribution.py --text "$draft_file" --diff "$base" "$head"
+```
+
+`local_deny_list` is a file of your own outside the repository, with one text per line
+that must never be published. Leave out `--diff` to check only the draft. The same
+program checks an Issue or a pull request that you saved as an event of GitHub:
 
 ```sh
 python3 -I -S -B scripts/ci/github/contribution.py \
-  --kind issue --repository ThreeMonth03/depositarAI \
-  --input "$issue_event"
+  --kind issue --repository ThreeMonth03/depositarAI --input "$issue_event"
 ```
 
-For a pull request, use `--kind pull_request --event "$pr_event"` with a saved
-event that contains `pull_request.body` and the pull request's metadata.
+For a pull request, use `--kind pull_request --event "$pr_event"`.
 
 ## Adopting a trained model
 
-Every adoption or deployment of a trained model version must satisfy the
-[research adoption rules](https://github.com/ThreeMonth03/depositarAI-research/blob/main/CONTRIBUTING.md#proposing-a-trained-model-for-adoption).
-This applies to first adoption, model swaps and activation of an
-already-staged checkpoint. The product proposal must link the research
-model card, data card and evaluation report with the complete metric table
-for the model type. Record the exact checkpoint SHA-256, the base or
-incumbent artifact identity and the serving artifact SHA-256 when it
-differs from the training checkpoint.
+Before a model that we trained goes on the site, it must meet the
+[rules of the research repository](https://github.com/ThreeMonth03/depositarAI-research/blob/main/CONTRIBUTING.md#proposing-a-trained-model-for-adoption).
+This is also true for a new version, and for a model that is already installed but not
+yet used. The Issue links the model card, the data card and the evaluation with all
+numbers. It names the SHA-256 of the trained model, of the model that it replaces, and of
+the file that the site loads, if that is another one.
 
 ## Frontend design review
 
-Run the Apple Design review for PRs that change layout or styling under
-`web/`. Install it at user level from [dickwu/apple-design-skill][apple-design]
-at commit `eb3fb3a0dccdd957c53a48a28c258cd9163d942b`. Check out that exact
-commit and verify the copied files against its Git tree. Copy `SKILL.md`,
-`LICENSE`, `NOTICE.md` and the web-relevant HIG references listed in the
-[#1015 AC-1 review][design-skill-review] into your reviewer's user skills
-directory. Disable automatic invocation and review any new pin before use.
+If a pull request changes how the website looks, review it with the Apple Design skill:
 
-Invoke the skill explicitly in **review mode** with read and search tools
-only. Run the review without network access or script execution. Paraphrase
-the guidance and cite the HIG page and heading for each finding.
+1. Install the skill for your own user from [dickwu/apple-design-skill][apple-design], at
+   commit `eb3fb3a0dccdd957c53a48a28c258cd9163d942b`. Compare the copied files with that
+   commit. You need `SKILL.md`, `LICENSE`, `NOTICE.md` and the pages for the web that
+   [this review][design-skill-review] lists. Turn off that it starts by itself.
+2. Start it in **review mode**, with tools that only read and search. It needs no network
+   and runs no programs.
+3. In **Results**, list what it found, how bad it is, and what you did about it. Name the
+   page and heading of the guideline in your own words.
 
-In the PR's **Results**, give each finding's severity and decision, with the
-reason for any deferral. Use sanitized screenshots from the CI browser lane
-to show the affected screens. To compare them with `main`, run
-`make test TESTS=web/tests/... SHOTS=...` in a worktree of each version. Keep the
-existing axe checks in `web/tests/accessibility.spec.ts`.
+Add screenshots from the browser lane of CI. To compare with `main`, run
+`make test TESTS=web/tests/... SHOTS=...` in a worktree of each version. Keep the axe
+checks in `web/tests/accessibility.spec.ts`.
 
 [apple-design]: https://github.com/dickwu/apple-design-skill
 [design-skill-review]: https://github.com/ThreeMonth03/depositarAI/issues/1015#issuecomment-7853240408
 
-## Finish and close
+## Merge and finish
 
-Reconcile every required Plan outcome with an acceptance criterion and actual,
-source-bound evidence before closure. Explicitly record unfinished, retained,
-superseded or moved work, its reason and any replacement Issue. A move alone does
-not complete the original requirement: keep it open unless an explicit replan
-preserves and resolves the objective. Do not silently erase required work.
+**Before the merge**
 
-If a required step was meant to happen before implementation or merge, perform
-it then. A later review can be recorded as follow-up, but cannot retroactively
-check a before-step that did not occur in that order.
+- Go through the plan in the Issue. Each point is done and checked, or the Issue says what
+  happened to it. Moving a point to another Issue doesn't make it done.
+- If a step had to come first and somebody forgot it, do it now and write that it came
+  late. Don't tick it as if it had been in time.
+- Put small repairs into the commit that they belong to. The CI must pass on the last
+  commit, because an earlier green run says nothing about a new one.
+- Look at the list of Issues that GitHub will close (`closingIssuesReferences`, or
+  "Development" on the page). It must be the same as in your text.
 
-Keep final PR commits focused. If CI fails, fix the issue and squash repair or
-exploratory fixups into clean logical commits before merging. History changes
-create a new PR head: rerun required CI on that final SHA and merge only after it
-passes. Use squash merge to deliver the PR.
+We merge with squash, and the
+[merge helper](docs/guide/development.md#coordinator-merge-helper) does it in the right
+order. Force-push only to your own branch, before it is merged, and with
+`--force-with-lease`.
 
-The coordinator uses the [merge helper](docs/guide/development.md#coordinator-merge-helper)
-for every approved PR and for ordered batches.
+**After the merge**
 
-```text
-work -> failed CI -> fix -> squash fixups -> final-head CI -> squash merge
-```
+- Look at the CI of `main`, and at whether the right Issues are closed. A merge makes a
+  new commit. So build and release from that one, and don't call a check of the branch a
+  check of `main`.
+- Close an Issue when its own criteria are met, and its parent when all required
+  sub-issues are done. A merge doesn't mean that the site has the change.
+- Delete your branch and your worktree. Keep the source, data and records that a running
+  site uses.
 
-Rewrite only your own unmerged task branch; use `--force-with-lease` for a needed
-push. Preserve published history, frozen deployment/catalog/operator source and
-original receipts. A squash merge creates a new main SHA: use that actual SHA for
-new packages and operational evidence, retaining the tested PR head and its
-checks separately. Never relabel old validation or captures as checks of new code.
+[AGENTS.md](AGENTS.md) has the rules for coding agents, and [STYLE.md](STYLE.md) those for
+code and documents.
 
-```mermaid
-flowchart TD
-    Check{AC and required Plan outcomes verified?} -->|Yes| Close[Close this Issue or sub-issue]
-    Check -->|No| Keep[Record remaining work and dependencies]
-    Close --> Parent{Parent outcomes and required children verified?}
-    Parent -->|Yes| CloseParent[Close parent]
-    Parent -->|No| KeepParent[Leave parent open]
-```
-
-Use `Closes #123` when that PR's merge fulfills the Issue. Use `Related to #123`
-for partial work or when real-model/deployment acceptance remains; close it once
-that acceptance is complete. Put one positive closing directive per line only in
-the PR's Issue section, using a local `#123` or exact same-repository HTTPS Issue
-URL. Case variants and a colon after the keyword are accepted. Do not embed or
-negate closing directives elsewhere; write remaining-work references without a
-closing keyword. Keep literal examples in fenced code or paired single-line code.
-
-```markdown
-## Issue
-Related to #123
-Closes #124
-```
-
-When a PR fixes a defect introduced by an earlier merged PR, add
-`Fixes regression from #123` to its Issue section, one line per introducing PR.
-Also include the Issue link. The offline check validates the directive's form
-and placement. Use the directive regardless of the introducing PR's merge date.
-
-Run `python3 -B scripts/ci/github/fix_forward_rate.py` in a complete, up-to-date checkout
-with authenticated `gh` to measure the last seven days. Use `--start` and
-`--end` for an explicit UTC window (start inclusive, end exclusive).
-Use `--list-merged` to include every PR in the denominator.
-Each fix counts once if an introducing PR merged in the seven days before it.
-Without a recorded directive, the report uses the `bug` label or fix, repair,
-or restore in the title, then blames removed or replaced lines on the parent
-of the squash commit. Review heuristic matches as candidates. The report
-prints PR titles for review before publishing.
-
-Before merge, read GitHub's actual `closingIssuesReferences` or Development
-planned closures. Every target must match the explicit close list in the PR's
-Issue section and completed acceptance. Fix unintended closures in the body and
-fetch the planned list again before merging. The local guard makes no GitHub API
-request and cannot establish that native closure list or semantic acceptance.
-
-After merge, fetch the PR, Issue, required children and required CI results again.
-Verify the actual merge/source identities, Issue states and remaining outcomes
-before reporting completion. An automatically closed Issue or a passing metadata
-check does not prove semantic acceptance. Correct unintended closure instead of
-using its state as evidence. Update the parent when a child completes, then
-delete the owner's finished local and remote task branches and experimental
-worktrees. Retain frozen operational source and original evidence.
-See [AGENTS.md](AGENTS.md) for roles and
-[STYLE.md](STYLE.md) for code, documentation and check commands.
-
-The concise, evidence-based PR style and testable CI helpers are informed by
-[SOLVCON's contributor guidance](https://github.com/solvcon/solvcon/blob/505f185e0ba68adf7d016f4ad0e07b038620646e/CLAUDE.md).
-The Issue fields, visual examples, autonomous replanning and completion rules
-above are this project's policy.
+The short, evidence-based pull requests and the CI programs that can be tested follow
+[SOLVCON's guide for contributors](https://github.com/solvcon/solvcon/blob/505f185e0ba68adf7d016f4ad0e07b038620646e/CLAUDE.md).

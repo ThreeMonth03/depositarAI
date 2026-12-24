@@ -61,7 +61,7 @@ enforce the requested capacity. Provision and monitor each layer's volume
 independently. Claims survive scale-down and release removal. Keep expiry
 running while data on those claims is retained, or remove the data when
 retiring the claims. Apply the original record deadlines to any backup
-or copy. See the [operations checklist](../../../docs/guide/operations.md#observability-retention)
+or copy. See the [operations checklist](../../../docs/guide/operations/visitor-data.md)
 for the runtime log copies and cutover verification.
 
 ## Inputs and handoff
@@ -160,9 +160,17 @@ Set `imageFilesystem.claimName` to enable collection and Grafana alerts at
 75% and 80%. Use a pre-bound local claim on the node's image filesystem.
 The Prometheus sidecar uses the chart's existing Python image and mounts the
 claim recursively read-only. Prometheus scrapes it over Pod loopback, with
-the existing Service, RBAC and NetworkPolicies. See the
-[operations guide](../../../docs/guide/operations.md#k3s-image-filesystem)
-for claim preparation, release checks and incident response.
+the existing Service, RBAC and NetworkPolicies.
+
+To prepare the claim, find the folder where containerd keeps the images. Create an
+empty folder on the same disk, which `findmnt --target` and `stat -c %d` confirm.
+Nothing may be mounted below it, and other accounts must be able to read it. Make a
+local volume for it that stays (`Retain`) and belongs to this node, and bind it to a
+claim in the observability namespace. The sidecar reads only how full the disk is.
+The value counts the space that is reserved for root as used, like the check before a
+release. If Grafana shows No Data, look at the claim, the sidecar and the Prometheus
+target. [Recovery](../../../docs/guide/operations/recovery.md#the-disk-with-the-images)
+says what to do when the disk gets full.
 
 ## Country database update
 
