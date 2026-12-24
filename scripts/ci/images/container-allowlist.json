@@ -267,18 +267,6 @@
         "usr/local/lib/python3.12/dist-packages/uv-0.12.20.dist-info/METADATA"
       ], "advisories": [
         "GHSA-hq85-5cpj-mr62"
-      ]},
-      {"type": "ubuntu", "name": "apt", "version": "2.8.3", "advisories": [
-        "CVE-2026-109518"
-      ]},
-      {"type": "ubuntu", "name": "libapt-pkg6.0t64", "version": "2.8.3", "advisories": [
-        "CVE-2026-109518"
-      ]},
-      {"type": "ubuntu", "name": "libc-bin", "version": "2.39-0ubuntu8.9", "advisories": [
-        "CVE-2026-136270"
-      ]},
-      {"type": "ubuntu", "name": "libc6", "version": "2.39-0ubuntu8.9", "advisories": [
-        "CVE-2026-136270"
       ]}
     ]
   },
