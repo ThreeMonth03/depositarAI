@@ -3081,22 +3081,25 @@ class AreaMembershipTests(unittest.TestCase):
     def test_membership_command_requires_the_complete_snapshot(self):
         from scripts.data import check_area_membership
 
-        for geometries, lost, status in (
-            (700, 0, 0),
-            (699, 0, 1),
-            (700, 1, 1),
+        for geometries, lost, options, message in (
+            (700, 0, [], "^0$"),
+            (699, 0, [], "Expected 700 geometries"),
+            (699, 0, ["--geometries", "699"], "^0$"),
+            (700, 1, [], "lose memberships"),
         ):
             with (
-                self.subTest(geometries=geometries, lost=lost),
+                self.subTest(geometries=geometries, options=options),
                 mock.patch.object(
                     check_area_membership,
                     "compare_memberships",
                     return_value={"geometries": geometries, "lost": lost},
                 ),
-                mock.patch.object(sys, "argv", ["check", "snapshot", "towns"]),
+                mock.patch.object(
+                    sys, "argv", ["check", "snapshot", "towns", *options]
+                ),
                 mock.patch("builtins.print"),
             ):
-                self.assertEqual(status, check_area_membership.main())
+                self.assertRegex(str(check_area_membership.main()), message)
 
     def test_membership_comparison_counts_budget_fallbacks_separately(self):
         from scripts.data import check_area_membership

@@ -6,9 +6,6 @@ from pathlib import Path
 
 from depositarai.catalog import spatial
 
-# The number of valid geometries in the frozen catalog snapshot.
-GEOMETRIES = 700
-
 
 def _full_boundary_memberships(town_archive):
     from shapely import STRtree
@@ -63,10 +60,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot", type=Path)
     parser.add_argument("town_archive", type=Path)
+    parser.add_argument(
+        "--geometries",
+        type=int,
+        default=700,
+        help="valid geometries of the snapshot (default: %(default)s)",
+    )
     args = parser.parse_args()
     counts = compare_memberships(args.snapshot, args.town_archive)
     print(json.dumps(counts))
-    return int(counts["geometries"] != GEOMETRIES or counts["lost"] != 0)
+    if counts["geometries"] != args.geometries:
+        return f"Expected {args.geometries} geometries. See --geometries."
+    if counts["lost"]:
+        return "The simplified boundaries lose memberships."
+    return 0
 
 
 if __name__ == "__main__":
