@@ -17,7 +17,10 @@ It takes about ten minutes, and visitors see the maintenance page while it runs.
 
 ## The steps
 
-Don't release between 19:25 and 20:48 UTC, when the nightly refresh runs.
+Don't start between 17:45 and 20:48 UTC. The nightly refresh works from 19:25, and before
+it you may still have to go back. Don't start in the first ten minutes of an hour either. At
+five past, the hourly check for withdrawn datasets takes the lock. The release then refuses
+to start, and visitors see the maintenance page for nothing.
 
 The command checks what a program can check: that `main` contains the commit and signed
 the images, that there is room, that the certificates are good, and at the end that the
@@ -56,7 +59,8 @@ as_refresh() { # works only after step 1, which makes the checkout
 ### 1. See what would change
 
 This changes nothing on the site. It gets the images and lists what is different: the
-images, and the settings of the entry.
+images, and the settings of the entry. It stops if the chart refuses
+[a value of the site](#why-a-release-refuses-to-start).
 
 ```sh
 make release ARGS="--pull-only $SITE"
@@ -64,8 +68,9 @@ make release ARGS="--pull-only $SITE"
 
 **Look:** are these the images and settings that you expect to change?
 
-If the image of a model changes, send a fixed set of questions or texts to the site now,
-and keep the answers for step 4. For `filtered-embedding`, see
+If the image of a model changes, keep some of its answers for step 4. Ask the model itself
+through `kubectl port-forward`, because the site doesn't show its answers. For a language
+model, use temperature 0 and a fixed seed. For `filtered-embedding`, see
 [After a change of the embedding image](#after-a-change-of-the-embedding-image).
 
 ### 2. Show the maintenance page
@@ -77,7 +82,8 @@ folder of the running proxy:
 echo unknown >"$EDGE_TLS_VM_DIR/maintenance"
 ```
 
-Open the public address. You must see the page now.
+Open the public address. You must see the page now. If you can't reach the VM,
+[close the entry](alarms.md#close-or-limit-the-entry) instead, and open it again in step 5.
 
 ### 3. Release
 
@@ -91,8 +97,9 @@ If the last result is `release_receipt`, go on with step 4. If not, look it up u
 
 ### 4. Compare the models
 
-Only if the image of a model changed: send the same questions again.
-**Look:** are the answers the same? If not, [go back](#go-back).
+Only if the image of a model changed: ask the model the same again.
+**Look:** are the texts identical, and does the reranker give the same order? Its scores may
+differ by 0.001, and the numbers of a vector by 0.00001. If not, [go back](#go-back).
 
 ### 5. Take the page off
 
@@ -119,13 +126,15 @@ the hourly one too. Fix the cause and run it again. Then both start. For the fir
 a host, see [Turn it on for the first time](nightly-refresh.md#turn-it-on-for-the-first-time).
 
 If visitors can [share searches](visitor-data.md#let-visitors-share-a-search), the timer
-that deletes these belongs to another account. Give it the new version yourself:
+that deletes these belongs to another account. Give it the new version yourself. If its
+service has another name on your host, `systemctl list-timers 'depositarai*'` shows it:
 
 ```sh
+TRACE_UNIT=depositarai-trace-expiry.service
 TRACE_SOURCE=/var/lib/depositarai-release/$COMMIT
 sudo sed -Ei "s#[^ ]+/scripts/.* prune #$TRACE_SOURCE/scripts/depositarai.py search-traces prune #" \
-  /etc/systemd/system/depositarai-trace-expiry.service
-sudo systemctl daemon-reload && sudo systemctl start depositarai-trace-expiry
+  "/etc/systemd/system/$TRACE_UNIT"
+sudo systemctl daemon-reload && sudo systemctl start "$TRACE_UNIT"
 ```
 
 If it is a user unit in `~/.config/systemd/user`, run the same `sed` on that file and use
@@ -182,7 +191,8 @@ it any more. Then undo the change on `main` and release that. Until then, you ca
 [go back by hand](#go-back-by-hand).
 
 To run any other command in an older checkout, read the guide of that commit first,
-because names and folders were different:
+because names and folders were different. It is the page `docs/guide/operations.md`, and in
+newer commits also the folder `docs/guide/operations/`:
 
 ```sh
 git show "$COMMIT:docs/guide/operations.md"
@@ -360,13 +370,21 @@ A release passes the values that Helm stored for the site to the new chart. So i
 enough to delete an old name from your own file or to set it to `null`. `helm upgrade`
 keeps the stored values too, with `--reuse-values` or if you give it no new ones.
 
-Prepare as in [Restart one part](#restart-one-part), with the same reasons to stop and the
-same variables. Put the old names into `del`. This changes nothing yet:
+Prepare as in [Restart one part](#restart-one-part), with the same variables. Leave out the
+maintenance page and the wait, because nothing restarts after these two comparisons.
+
+**Stop if** the newest line of `helm history` doesn't say `deployed`, or if the record of the
+refresh and the Service `conversation-api` name different slots. The stored values may name an
+older slot, because each new catalog gets a new one. So these commands also store the slot
+that the Service names now. Put the old names into `del`. This changes nothing yet:
 
 ```bash
 values=$(mktemp) manifest=$(mktemp)
+slot=$(kubectl --namespace "$NAMESPACE" get service conversation-api --output json |
+  jq -r '.spec.selector["depositarai-catalog-slot"] // ""')
 helm get values "$RELEASE" --namespace "$NAMESPACE" --output json |
-  jq 'del(.cpuOnly, .inputs.fixtureCatalog)' >"$values"
+  jq --arg slot "$slot" 'del(.cpuOnly, .inputs.fixtureCatalog)
+    | .cutover.refreshSlot = $slot' >"$values"
 helm template "$RELEASE" "$INCUMBENT_CHART" --namespace "$NAMESPACE" \
   --values "$values" >"$manifest"
 helm get manifest "$RELEASE" --namespace "$NAMESPACE" |
@@ -378,7 +396,8 @@ echo "kubectl diff: $?"
 | What you see | What it means | What to do |
 | --- | --- | --- |
 | Only `kubectl diff: 0` | Helm and the cluster already have what the remaining values make. No Pod will restart. | Go on. |
-| Lines above, and `kubectl diff: 0` | The old name still had an effect, or the chart isn't the installed one. | Stop, and find out which. |
+| Only `depositarai-catalog-slot` above, and `kubectl diff: 0` | The refresh has made a new catalog since the last release. | Go on. |
+| Other lines above, and `kubectl diff: 0` | The old name still had an effect, or the chart isn't the installed one. | Stop, and find out which. |
 | `kubectl diff: 1` | Somebody changed the site by hand. `-` is what runs now, and `+` is what the upgrade would put back. That could restart Pods. | Stop. Undo the change, or put it into the site's values with a release. |
 | A higher number | `kubectl` couldn't compare. | Stop, and read its message. |
 

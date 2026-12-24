@@ -60,8 +60,9 @@ journalctl --user -u depositarai-k3s-refresh.service --since "3 days ago"
 
 ## 發行新版
 
-大約十分鐘，這段時間訪客會看到維護頁。[Release the site](release.md#the-steps) 有完整的
-步驟，以及每種結果該怎麼辦。流程是這樣：
+大約十分鐘，這段時間訪客會看到維護頁。台灣時間凌晨 1:45 到 4:48 不要開始，每小時的前十分鐘也
+不要。[Release the site](release.md#the-steps) 有原因、完整的步驟，以及每種結果該怎麼辦。
+流程是這樣：
 
 1. **準備。** 照 [Prepare](release.md#prepare) 取得最新的 `main`，再把要用的名稱設好，例如
    `SITE` 和 `as_refresh`。`as_refresh` 會用更新帳號執行後面的指令。
@@ -89,7 +90,8 @@ journalctl --user -u depositarai-k3s-refresh.service --since "3 days ago"
 
    失敗時，它多半會自己退回舊版。看最後一行寫什麼，再照
    [How it ended](release.md#how-it-ended) 做。
-5. **換了模型的映像才要做：** 用同樣的問題，比較發行前後的回答。
+5. **換了模型的映像才要做：** 直接問模型同樣的問題，比較發行前後的回答。發行前的回答要在
+   第 2 步先存好，做法見 [See what would change](release.md#1-see-what-would-change)。
 6. **關掉維護頁，馬上搜尋一次。** 沒有結果就把維護頁開回來，然後退回舊版。關掉的指令一樣在
    辦公室 VM 上執行：
 
