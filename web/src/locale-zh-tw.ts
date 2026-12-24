@@ -281,9 +281,9 @@ const zhTW = (site: string) => ({
   stoppedUnsent: "已停止等待。",
   previousSearchExpired: "先前的搜尋已到期，可以重新送出保留的問題。",
   sessionExpired: "本次搜尋已到期，請開始新搜尋。",
-  turnUnavailable: "暫時無法完成搜尋，本輪未提交。可以重試這次搜尋。",
+  turnUnavailable: "這次搜尋沒有完成，可以重試。",
   turnResultMissing:
-    "本輪已完成，但原結果已無法取回。你可以繼續追問，或送出新問題以取得目前的搜尋結果。",
+    "本輪已完成，但原結果已無法取回。你可以繼續追問，或再送出一次問題，取得目前的搜尋結果。",
   overviewBusy: "AI 摘要目前忙碌。",
   overviewUnavailable: "這次沒有 AI 摘要。",
   retryTrackingExhausted: "本輪的自動重試紀錄已滿。你可以手動重試這次搜尋。",

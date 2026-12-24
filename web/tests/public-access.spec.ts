@@ -154,7 +154,7 @@ test("a lost search session requires reset without offering a login route in pri
   await expect(
     page.getByRole("textbox", { name: "搜尋或追問" }),
   ).toBeDisabled();
-  await page.getByRole("button", { name: "新搜尋" }).click();
+  await page.getByRole("button", { name: "＋ 新搜尋" }).click();
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
 });
 
@@ -451,7 +451,7 @@ test("an interrupted turn requires a new search before another model request", a
     page.getByRole("textbox", { name: "搜尋或追問" }),
   ).toBeDisabled();
   expect(turns).toBe(1);
-  await page.getByRole("button", { name: "新搜尋" }).click();
+  await page.getByRole("button", { name: "＋ 新搜尋" }).click();
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
   await submit(page);
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");

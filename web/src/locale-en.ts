@@ -327,10 +327,9 @@ const en = (site: string): Messages => ({
   previousSearchExpired:
     "Your previous search expired. You can send your saved question again.",
   sessionExpired: "This search expired. Start a new search.",
-  turnUnavailable:
-    "We couldn’t complete your search. Your question wasn’t submitted. Try again.",
+  turnUnavailable: "This search didn’t finish. You can try it again.",
   turnResultMissing:
-    "The search finished, but its original results are unavailable. You can ask a follow-up or submit a new question for current results.",
+    "The search finished, but its original results are unavailable. You can ask a follow-up, or send your question again for current results.",
   overviewBusy: "AI summaries are busy.",
   overviewUnavailable: "No AI summary for this search.",
   retryTrackingExhausted:

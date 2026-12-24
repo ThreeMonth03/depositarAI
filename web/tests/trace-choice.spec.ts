@@ -263,7 +263,7 @@ for (const code of ["session_store_unavailable", "a_later_code"]) {
     await choice(page).check();
     await submit(page);
     await expect(page.getByRole("alert")).toContainText("測試紀錄未開啟");
-    await expect(page.getByRole("button", { name: "新搜尋" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "＋ 新搜尋" })).toBeEnabled();
     expect(state.turns).toEqual([]);
   });
 }

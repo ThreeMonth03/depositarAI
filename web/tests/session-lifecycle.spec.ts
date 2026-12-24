@@ -828,7 +828,7 @@ for (const cause of [
       { token: "Bearer cutover-fixture-1", version: 1, query: "只要 CSV" },
     ]);
 
-    const reset = page.getByRole("button", { name: "新搜尋" });
+    const reset = page.getByRole("button", { name: "＋ 新搜尋" });
     if (storeUnavailable) {
       await reset.click();
       await expect(

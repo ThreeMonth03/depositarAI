@@ -76,7 +76,6 @@ export function newSubmission(
   { text, edit, searchAnyway, topK, submission }: Attempt,
   version: number,
   timezone: string,
-  tracked: boolean,
 ): TurnSubmission {
   return {
     ...(submission ?? {
@@ -85,7 +84,7 @@ export function newSubmission(
       timezone,
       version,
     }),
-    attempt: tracked ? newTurnAttempt() : null,
+    attempt: newTurnAttempt(),
   };
 }
 

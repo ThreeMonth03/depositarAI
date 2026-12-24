@@ -1,4 +1,4 @@
-import type { Page, Request } from "@playwright/test";
+import type { Page, Request, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { anonymousAccess } from "./access-fixture";
@@ -134,7 +134,7 @@ test("repeated gateway failures back off with jitter and stop within the recover
   await page.getByRole("button", { name: "送出搜尋" }).click();
   await expect(page.getByRole("status")).toContainText("正在重新連線");
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(page.getByRole("alert")).toContainText("本輪未提交", {
+  await expect(page.getByRole("alert")).toContainText("這次搜尋沒有完成", {
     timeout: 12_000,
   });
 
@@ -503,7 +503,7 @@ for (const code of [
     await page.route("**/api/turn", (route) => {
       exchanges.push("POST");
       if (code === "anonymous")
-        expect(identity(route.request()).attempt).toBeUndefined();
+        expect(identity(route.request()).attempt).toMatch(/^0:[a-f0-9]{32}$/);
       return route.fulfill({
         status: 503,
         json: { error: { code: code === "anonymous" ? "unavailable" : code } },
@@ -515,3 +515,154 @@ for (const code of [
     expect(exchanges).toEqual(["POST"]);
   });
 }
+
+/** Let a guest search. `reply` and `lookup` decide what gets through. */
+async function searchAsGuest(
+  page: Page,
+  {
+    reply,
+    lookup,
+  }: Record<"reply" | "lookup", (route: Route) => Promise<void>>,
+) {
+  const exchanges: string[] = [];
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: anonymousAccess }),
+  );
+  await page.route("**/api/session", (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    exchanges.push(`GET ${identity(route.request()).attempt}`);
+    return lookup(route);
+  });
+  await page.route("**/api/turn", (route) => {
+    const attempt = route.request().headers()["x-search-turn"];
+    exchanges.push(`POST ${attempt}`);
+    return reply(route);
+  });
+  await submit(page);
+  return exchanges;
+}
+
+/** The website finishes the search, but its reply never reaches the page. */
+async function loseReply(route: Route) {
+  expect((await route.fetch()).status()).toBe(200);
+  await route.abort("connectionreset");
+}
+
+const attemptOf = (exchange: string) => exchange.split(" ")[1];
+
+for (const failure of ["connection", "entry"] as const)
+  test(`a guest gets the reply after a lost ${failure}, without a second search`, async ({
+    page,
+  }) => {
+    let lookups = 0;
+    const exchanges = await searchAsGuest(page, {
+      reply: async (route) => {
+        if (failure === "connection") return loseReply(route);
+        await route.fetch();
+        // The public entry answers like this if its gateway goes away.
+        return route.fulfill({
+          status: 503,
+          json: { error: { code: "service_unavailable" } },
+        });
+      },
+      lookup: (route) =>
+        ++lookups < 3 ? route.abort("internetdisconnected") : route.continue(),
+    });
+    await expect(page.getByRole("status")).toContainText("連線中斷");
+    await expect(page.locator(".results")).toHaveCount(1, { timeout: 15_000 });
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(input(page)).toBeEnabled();
+    await expect(input(page)).toHaveValue("");
+    const attempt = attemptOf(exchanges[0]);
+    expect(attempt).toMatch(/^0:[a-f0-9]{32}$/);
+    expect(exchanges).toEqual([
+      `POST ${attempt}`,
+      ...Array.from({ length: 3 }, () => `GET ${attempt}`),
+    ]);
+  });
+
+test("a guest who is away for nine minutes still gets the reply", async ({
+  page,
+}) => {
+  await page.clock.install();
+  let isAway = true;
+  const exchanges = await searchAsGuest(page, {
+    reply: loseReply,
+    lookup: (route) =>
+      isAway ? route.abort("internetdisconnected") : route.continue(),
+  });
+  await expect(page.getByRole("status")).toContainText("連線中斷");
+  for (let minute = 0; minute < 9; minute++) await page.clock.runFor(60_000);
+  await expect(page.getByRole("status")).toContainText("連線中斷");
+  isAway = false;
+  await page.clock.runFor(10_000);
+  await expect(page.locator(".results")).toHaveCount(1);
+  expect(exchanges.filter((name) => name.startsWith("POST"))).toHaveLength(1);
+});
+
+test("a guest who stays away gets the question back in a new search", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const exchanges = await searchAsGuest(page, {
+    reply: loseReply,
+    lookup: (route) => route.abort("internetdisconnected"),
+  });
+  await expect(page.getByRole("status")).toContainText("連線中斷");
+  for (let minute = 0; minute < 11; minute++) await page.clock.runFor(60_000);
+  await expect(page.getByRole("alert")).toContainText("連線中斷");
+  await expect(input(page)).toBeDisabled();
+  await expect(input(page)).toHaveValue("氣候資料");
+  await page.getByRole("button", { name: "開始新搜尋並保留問題" }).click();
+  await expect(input(page)).toBeEnabled();
+  await expect(input(page)).toHaveValue("氣候資料");
+  expect(exchanges.filter((name) => name.startsWith("POST"))).toHaveLength(1);
+});
+
+test("a guest whose reply is gone gets the question back", async ({ page }) => {
+  const exchanges = await searchAsGuest(page, {
+    reply: loseReply,
+    lookup: (route) =>
+      route.fulfill({ json: { status: "committed", version: 1 } }),
+  });
+  await expect(page.locator(".assistant")).toContainText("原結果已無法取回");
+  await expect(input(page)).toBeEnabled();
+  await expect(input(page)).toHaveValue("氣候資料");
+  expect(exchanges).toHaveLength(2);
+});
+
+test("a guest sends a search that never arrived again by hand", async ({
+  page,
+}) => {
+  let isLost = true;
+  const exchanges = await searchAsGuest(page, {
+    reply: (route) =>
+      isLost ? route.abort("connectionreset") : route.continue(),
+    lookup: (route) => route.continue(),
+  });
+  await expect(page.getByRole("alert")).toContainText("這次搜尋沒有完成");
+  await expect(input(page)).toHaveValue("氣候資料");
+  expect(exchanges).toHaveLength(2);
+  isLost = false;
+  await page.getByRole("button", { name: "重試這次搜尋" }).click();
+  await expect(page.locator(".results")).toHaveCount(1);
+  await expect(input(page)).toHaveValue("");
+  await expect(page.locator(".message.user")).toHaveCount(1);
+  expect(exchanges).toHaveLength(3);
+});
+
+test("a guest whose search has ended keeps the question", async ({ page }) => {
+  await searchAsGuest(page, {
+    reply: (route) =>
+      route.fulfill({
+        status: 410,
+        json: { error: { code: "session_expired" } },
+      }),
+    lookup: (route) => route.continue(),
+  });
+  await expect(page.getByRole("alert")).toContainText("請開始新搜尋");
+  await expect(input(page)).toBeDisabled();
+  await page.getByRole("button", { name: "開始新搜尋並保留問題" }).click();
+  await expect(input(page)).toBeEnabled();
+  await expect(input(page)).toHaveValue("氣候資料");
+});

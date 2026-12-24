@@ -85,7 +85,7 @@ type Verification = {
 type SearchNotice = { message: LocalizedText; tone: "error" | "info" };
 type StoppedDraft = { text: string };
 
-export function useSearchSession(showHelp: boolean) {
+export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const [messages, setMessages] = useState<SearchMessage[]>([]);
   const [isRunning, setRunning] = useState(false);
   const [waiting, setWaiting] = useState<TurnWait | null>(null);
@@ -449,9 +449,7 @@ export function useSearchSession(showHelp: boolean) {
         return;
       const retained = stoppedDraft.current;
       clearSession(clearedTrace);
-      if (retained) {
-        setDraft(retained.text);
-      }
+      if (retained) keepText(retained);
       if (access === "verify") recheckAccess();
       setNotice(null);
       setMustReset(false);
@@ -525,9 +523,7 @@ export function useSearchSession(showHelp: boolean) {
     const pending = pendingTurn.current;
     if (!pending || pending.controller.signal.aborted) return;
     pending.controller.abort();
-    const retained = pending.draft ?? {
-      text: currentDraft,
-    };
+    const retained = pending.draft ?? { text: currentDraft };
     setDraft(retained.text);
     if (pending.id)
       setMessages((prev) =>
@@ -708,23 +704,26 @@ export function useSearchSession(showHelp: boolean) {
     setCaptureChoice(false);
   }
 
+  /** The new page has an empty box. What was typed goes before what was sent. */
+  function keepText(sent?: StoppedDraft) {
+    const text = boxText() || sent?.text;
+    if (text) setDraft(text);
+    return text;
+  }
+
   function expireSession() {
     const held = maintenanceDraft.current;
-    const retained = stoppedDraft.current ?? pendingTurn.current?.draft;
+    const sent = held ?? stoppedDraft.current ?? pendingTurn.current?.draft;
     clearSession();
+    const text = keepText(sent);
     if (held) {
       maintenanceDraft.current = held;
-      setDraft(held.text);
       setRetryQuery(held);
       return;
     }
-    if (retained) {
-      setDraft(retained.text);
+    if (text) {
       setMustReset(false);
-      setNotice({
-        message: (m) => m.previousSearchExpired,
-        tone: "info",
-      });
+      setNotice({ message: (m) => m.previousSearchExpired, tone: "info" });
       return;
     }
     setMustReset(true);
@@ -732,12 +731,7 @@ export function useSearchSession(showHelp: boolean) {
   }
 
   function sendAttempt(attempt: Attempt, current: Session) {
-    attempt.submission = newSubmission(
-      attempt,
-      current.version,
-      timezone,
-      previousAccess.current?.mode === "private",
-    );
+    attempt.submission = newSubmission(attempt, current.version, timezone);
     if (pendingTurn.current) pendingTurn.current.sent = true;
     return sendTurn(
       attempt.submission,
@@ -747,6 +741,8 @@ export function useSearchSession(showHelp: boolean) {
       attempt.recoveryAttempts,
       attempt.replay ? 0 : undefined,
       attempt.signal,
+      // The public entry counts what a guest sends, unless the site is busy.
+      previousAccess.current?.mode === "private",
     );
   }
 
@@ -755,6 +751,8 @@ export function useSearchSession(showHelp: boolean) {
     current: Session,
     sent: TurnReconciliation,
   ) {
+    // Without a reply, the visitor gets the question back.
+    if (!("reply" in sent) && !attempt.edit) setDraft(attempt.text);
     if ("uncommitted" in sent) {
       applyTurnTrace(current, sent.trace, attempt.traceGeneration);
       setRetryQuery(retryOf(attempt, sent.recoveryAttempt));
@@ -864,12 +862,14 @@ export function useSearchSession(showHelp: boolean) {
     err: unknown,
     recovery: "reset" | "retry",
   ) {
-    if (isPublicEntryMaintenance(err) && !attempt.edit) {
-      const { text, topK } = attempt;
-      maintenanceDraft.current = { text, topK, freshSession: true };
+    const { text, topK, edit } = attempt;
+    const isReset = recovery === "reset";
+    if (!edit && (isReset || isPublicEntryMaintenance(err))) {
+      if (isReset) stoppedDraft.current = { text };
+      else maintenanceDraft.current = { text, topK, freshSession: true };
       setDraft(text);
     }
-    if (recovery === "reset") setMustReset(true);
+    if (isReset) setMustReset(true);
     else if (!isRefusedAsWritten(err)) setRetryQuery(retryOf(attempt));
     const wait = busyRetryAfter(err);
     setRetryAt(wait === null ? null : Date.now() + wait * 1000);
@@ -986,7 +986,7 @@ export function useSearchSession(showHelp: boolean) {
     confirmVerification,
     cancelVerification,
     canRetry: retryQuery !== null,
-    maintenanceDraftText: maintenanceDraft.current?.text,
+    retryText: retryQuery?.edit ? undefined : retryQuery?.text,
     retryAt: retryQuery !== null ? retryAt : null,
     retry: () => retryQuery && submit(retryQuery.text, retryQuery),
     reset,

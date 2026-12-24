@@ -533,7 +533,7 @@ test("expired session demands a new search, never silently loses conditions", as
   await expect(
     page.getByRole("textbox", { name: "搜尋或追問" }),
   ).toBeDisabled();
-  await page.getByRole("button", { name: "新搜尋" }).click();
+  await page.getByRole("button", { name: "＋ 新搜尋" }).click();
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
 });
 

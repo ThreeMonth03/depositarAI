@@ -154,6 +154,7 @@ function SearchApp() {
   const { showHelp, helpPath, helpLink, openHelp, returnToSearch } =
     useHelpNavigation();
   const [openResults, setOpenResults] = useState<Set<string>>(() => new Set());
+  const composer = useRef<Composer>(null);
   const {
     messages,
     canExportSnapshot,
@@ -183,7 +184,7 @@ function SearchApp() {
     confirmVerification,
     cancelVerification,
     canRetry,
-    maintenanceDraftText,
+    retryText,
     retryAt,
     retry,
     reset,
@@ -192,9 +193,8 @@ function SearchApp() {
     editConditions,
     recheckAccess,
     retryOverview,
-  } = useSearchSession(showHelp);
+  } = useSearchSession(showHelp, () => composer.current?.getText() ?? "");
 
-  const composer = useRef<Composer>(null);
   const turnPending = useRef(false);
   const retryTurn = useRef<HTMLButtonElement>(null);
   const restoreConditions = useRef(false);
@@ -272,7 +272,7 @@ function SearchApp() {
       !stoppedFocus.current &&
       document.activeElement === document.body
     ) {
-      (retryTurn.current ?? fallback)?.focus();
+      (retryTurn.current ?? restartStopped.current ?? fallback)?.focus();
     }
   }, [isRunning, latest?.role, showHelp]);
 
@@ -621,10 +621,7 @@ function SearchApp() {
                       <button
                         ref={retryTurn}
                         onClick={() => {
-                          if (
-                            (composer.current?.getText() ?? "") ===
-                            maintenanceDraftText
-                          )
+                          if ((composer.current?.getText() ?? "") === retryText)
                             composer.current?.setText("");
                           void retry();
                         }}

@@ -316,7 +316,7 @@ results in place.
 | What the page reports | Next step |
 | --- | --- |
 | Waiting for a search slot | The site resubmits after the displayed delay. A search that has yet to start does not consume quota. |
-| Connection lost and reconnecting | Private search retries within about 10 seconds only after confirming the request was never accepted. Accepted searches remain under review until the results are available. If the site confirms that the request was never submitted, choose **Try this search again**. |
+| Connection lost and reconnecting | Leave the page open. It shows the results once the connection is back, for up to 10 minutes, and this counts as one search. If your question didn't reach the site, it goes back in the box, and you can choose **Try this search again**. |
 | Keyword search with conditions omitted | Open **About these results** to see which conditions were omitted and why. Try again when the service is less busy, or rephrase an unrecognized condition. |
 | Service busy, connection limit reached, or requests too frequent | Wait, then choose **Try this search again** or resubmit. |
 | Your earlier searches are still running | Two searches can run at the same time, for example in two tabs. Wait until one has finished, then choose **Try this search again**. |
@@ -326,7 +326,7 @@ results in place.
 | Browser verification is needed again | The existing conversation, results, and omitted conditions remain visible. Choose **Verify again** to leave the page, then start a new search after verification. |
 | Browser verification failed | Enable cookies and JavaScript, then choose **Verify again**. If the site cannot save the draft, you can cancel. |
 | The message didn't change the search | The site kept the topic and the filters. Choose **New search** to look for something else, or rephrase the change. |
-| Search expired, fell out of sync, or lost its connection | Choose **New search** and enter your conditions again. |
+| Search expired, fell out of sync, or lost its connection | Start a new search. If your last question got no answer, choose **Start a new search and keep your question**. Set the filters again. |
 
 Search state lasts up to 30 minutes with a limit of 20 turns. Reloading the
 page starts a new search. You can keep two searches open, and a third one ends
