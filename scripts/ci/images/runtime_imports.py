@@ -13,6 +13,7 @@ ROLES = {
         "depositarai.api.retrieval.engine",
         "depositarai.api.retrieval.worker",
         "depositarai.api.retrieval.pipeline",
+        "depositarai.operations.shared.check_models",
         "depositarai.operations.shared.runtime_probe",
         "depositarai.secrets",
     ),
@@ -58,6 +59,7 @@ def check_conversation_files(search_root):
         "__init__.py",
         "shared",
         "shared/__init__.py",
+        "shared/check_models.py",
         "shared/runtime_probe.py",
     }
     for path in operations.rglob("*"):

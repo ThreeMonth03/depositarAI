@@ -27,9 +27,10 @@
 # This module needs the catalog build package, which stays out of the image.
 src/depositarai/catalog/geometry_budget.py
 
-# The release readiness probe and its package initializers.
+# The two checks of the models and their package initializers.
 !src/depositarai/operations/__init__.py
 !src/depositarai/operations/shared/__init__.py
+!src/depositarai/operations/shared/check_models.py
 !src/depositarai/operations/shared/runtime_probe.py
 
 # Build inputs.

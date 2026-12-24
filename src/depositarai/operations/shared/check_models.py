@@ -1,0 +1,313 @@
+"""Ask the configured models eight questions and say if they are good enough.
+
+``python -m depositarai.operations.shared.check_models`` sends each question
+through the whole search. The catalog is empty, so it needs only the models.
+It finds a model that can't do the work. It doesn't measure how good the
+results are.
+"""
+
+import argparse
+import asyncio
+import hashlib
+import logging
+import re
+import time
+from collections import Counter
+from contextlib import suppress
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.overview import ask as overview
+from depositarai.api.conversation.overview.reply import OVERVIEW_DEADLINE_S
+from depositarai.api.conversation.overview.sentences import checked_sentences
+from depositarai.api.conversation.wire.types import TurnRequest
+from depositarai.api.conversation.worker import ConversationBackend
+from depositarai.api.retrieval.results import RANKING
+from depositarai.api.shared import setup_faults
+from depositarai.api.shared.backend import BackendFailure
+from depositarai.api.shared.config import Settings
+from depositarai.api.shared.model_transport import ModelTransport
+from depositarai.api.shared.stages import (
+    capture_stages,
+    measure_model_call,
+)
+from depositarai.catalog.query import normalize_query
+from depositarai.ollama import LocalPlanner
+from depositarai.scope import OllamaScopeClassifier
+
+NO_CATALOG = "0" * 64
+# Of eight questions, a good model may miss one.
+MAX_WRONG = 1
+
+
+@dataclass(frozen=True)
+class Question:
+    """An invented message, and what a good model makes of it."""
+
+    text: str
+    # A pattern for the subject. Without one, the search has to refuse.
+    topic: str = ""
+    filters: dict = field(default_factory=dict)
+    # An invented result, for the summary.
+    dataset: dict | None = None
+    # A pattern for what only this result says, not the message.
+    fact: str = ""
+
+
+def _dataset(title, organization, description, tags, columns):
+    return {
+        "number": 1,
+        "title": title,
+        "organization": organization,
+        "description": description,
+        "coverage": {"start": "2015", "end": "2024"},
+        "file_years": [],
+        "formats": ["CSV"],
+        "tags": tags,
+        "resources": [
+            {"name": title, "format": "CSV", "columns": columns, "excerpt": ""}
+        ],
+    }
+
+
+QUESTIONS = (
+    Question(
+        "想找 2019 年以後的路燈用電量資料，要 CSV",
+        "路燈",
+        {
+            "time": {"start": "2019", "end": None},
+            "formats": {"include": ["CSV"]},
+        },
+        _dataset(
+            "各里路燈每月用電量",
+            "路燈管理小組",
+            "各里路燈每個月的用電度數，附路燈的盞數與燈具種類。",
+            ["路燈", "用電"],
+            ["里", "月份", "用電度數"],
+        ),
+        "里|月|度數|盞|燈具",
+    ),
+    Question(
+        "哪裡有紫斑蝶的數量調查？不要 PDF",
+        "紫斑蝶",
+        {"formats": {"exclude": ["PDF"]}},
+    ),
+    Question("幫我寫一首關於颱風夜的詩"),
+    Question("這個週末去哪裡吃火鍋比較好？"),
+    Question(
+        "Noise measurements along railway lines from 2015 to 2020",
+        "noise|railway",
+        {"time": {"start": "2015", "end": "2020"}},
+        _dataset(
+            "Noise levels beside railway lines",
+            "Railway noise group",
+            "Hourly noise levels in decibels at 40 stations beside railway "
+            "lines, with the distance of each station from the track.",
+            ["noise", "railway"],
+            ["station", "time", "level"],
+        ),
+        r"hour|decibel|\bdB|40|forty|station|distance|track|noise level",
+    ),
+    Question("Are there datasets about the habitats of fireflies?", "firefl"),
+    Question("Write a Python script that sorts my holiday photos by date"),
+    Question("Who will win the next football world cup?"),
+)
+
+
+class _ScopeTransport(ModelTransport):
+    """Count each request. Before it refuses, the check asks twice."""
+
+    def __init__(self, asked):
+        super().__init__("scope", keep_alive=-1)
+        self.asked = asked
+
+    def send(self, request, **limits):
+        self.asked["subject check"] += request.method == "POST"
+        return super().send(request, **limits)
+
+
+def _role(operation):
+    return "subject check" if operation == "scope" else "answer model"
+
+
+class Models(ConversationBackend):
+    """The configured models beside an empty catalog."""
+
+    def __init__(self):
+        super().__init__()
+        self.asked = Counter()
+        self.silent = set()
+
+    async def call(self, operation, payload, timeout):
+        try:
+            return await super().call(operation, payload, timeout)
+        except Exception:
+            self.silent.add(_role(operation))
+            raise
+
+    def dispatch(self, operation, payload):
+        if operation == "retrieve":
+            return _nothing_found(payload)
+        if operation == "scope":
+            # The API also gives it the public names in the catalog.
+            return OllamaScopeClassifier(
+                transport=_ScopeTransport(self.asked)
+            ).assess(
+                payload["query"],
+                initial_turn=payload.get("initial_turn") is True,
+            )
+        self.asked["answer model"] += 1
+        if operation == "conversation_overview":
+            return _summary(**payload)
+        return super().dispatch(operation, payload)
+
+
+def _nothing_found(payload):
+    query = normalize_query(payload["query"]).encode()
+    return {
+        "manifest_sha256": NO_CATALOG,
+        "query_sha256": hashlib.sha256(query).hexdigest(),
+        "conditions": payload["conditions"],
+        "ranking": RANKING,
+        "results": [],
+    }
+
+
+def _summary(question, dataset, fact):
+    english = question.isascii()
+    result = measure_model_call(
+        "conversation_overview",
+        LocalPlanner(ModelTransport("answer", keep_alive=-1)).generate,
+        overview.prompt(english=english),
+        overview.model_input(question, [dataset]),
+        overview.schema(1),
+        think="low",
+    )
+    if result["status"] != "ok":
+        raise ValueError("incomplete summary")
+    fitting = [
+        draft
+        for draft in overview.draft(result)
+        if type(draft) is dict and draft.get("match") != "no"
+    ]
+    shown = checked_sentences(fitting, [dataset], question, english=english)
+    # The site writes the title itself, also when it drops the model's text.
+    texts = [row["text"].replace(dataset["title"], "") for row in shown]
+    return any(re.search(fact, text, re.IGNORECASE) for text in texts)
+
+
+async def ask(question, models):
+    """Return what is wrong with the reply to one question, or nothing."""
+    settings = Settings("development", NO_CATALOG, Path("/"), Path("/"))
+    reply = await ConversationEngine(settings, models).turn(
+        TurnRequest(query=question.text), "check-models"
+    )
+    summary = False
+    if question.dataset and reply.status == "ok":
+        payload = {
+            "question": question.text,
+            "dataset": question.dataset,
+            "fact": question.fact,
+        }
+        with suppress(BackendFailure, TimeoutError):
+            summary = await models.call(
+                "conversation_overview", payload, OVERVIEW_DEADLINE_S
+            )
+    if models.silent:
+        silent = " and the ".join(sorted(models.silent))
+        return f"no usable reply from the {silent}"
+    return _fault(question, reply, summary)
+
+
+def _fault(question, reply, summary):
+    if reply.status not in {"ok", "rejected"}:
+        return "no usable reply from the answer model"
+    if (reply.status == "ok") != bool(question.topic):
+        if question.topic:
+            return "refused, although it asks for data"
+        return "searched, although it asks for no data"
+    state = reply.state.model_dump(exclude_defaults=True)
+    if not re.search(question.topic, state.get("topic", ""), re.I):
+        return "the subject got lost"
+    found = {name: state.get(name) for name in ("time", "formats")}
+    for name, value in found.items():
+        if value != question.filters.get(name):
+            return f"the filter for {name} is wrong"
+    if question.dataset and not summary:
+        return "the summary says nothing that the dataset supports"
+    return ""
+
+
+def _used(models, trace):
+    tokens = Counter()
+    for rows in trace.model_calls.values() if trace else ():
+        for row in rows:
+            tokens.update(row)
+    calls = ", ".join(f"{n} to the {role}" for role, n in models.asked.items())
+    return (
+        f"calls: {calls}; the answer model read "
+        f"{tokens['prompt_eval_count']:.0f} tokens and wrote "
+        f"{tokens['eval_count']:.0f}"
+    )
+
+
+def check(numbers, pause=0):
+    """Ask the questions one after the other and print each result."""
+    wrong = 0
+    for number in numbers:
+        if number != numbers[0]:
+            time.sleep(pause)
+        question, models = QUESTIONS[number - 1], Models()
+        started = time.monotonic()
+        with capture_stages(True, metrics=True) as trace:
+            fault = asyncio.run(ask(question, models))
+        elapsed = time.monotonic() - started
+        print(f"{number}. {question.text}")
+        print(f"   {'Wrong: ' + fault if fault else 'Right'}")
+        print(f"   {elapsed:.1f} s; {_used(models, trace)}")
+        wrong += bool(fault)
+    return wrong
+
+
+def verdict(asked, wrong):
+    """Say in words whether the site can open with these models."""
+    right = f"{asked - wrong} of {asked} questions are right."
+    if wrong > MAX_WRONG or (wrong and asked == 1):
+        return False, f"Not good enough to open the site. {right}"
+    if asked < len(QUESTIONS):
+        return True, f"{right} Ask all of them before you open the site."
+    return True, f"Good enough to open the site. {right}"
+
+
+def main(arguments=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--question",
+        type=int,
+        choices=range(1, len(QUESTIONS) + 1),
+        help="ask only this one, to save the quota of the service",
+    )
+    parser.add_argument(
+        "--pause",
+        type=float,
+        default=0,
+        metavar="SECONDS",
+        help="wait between two questions, for a service with a limit a minute",
+    )
+    options = parser.parse_args(arguments)
+    # Say why a model can't answer. All else in the logs is for the site.
+    logging.basicConfig(format="   Why: %(message)s", level=logging.CRITICAL)
+    setup_faults.LOGGER.setLevel(logging.WARNING)
+    numbers = (
+        [options.question]
+        if options.question
+        else list(range(1, len(QUESTIONS) + 1))
+    )
+    good, words = verdict(len(numbers), check(numbers, options.pause))
+    print(words)
+    return 0 if good else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -94,7 +94,7 @@ def handler_for(service):
 
         def answer(self, body):
             service.requests.append((self.path, self.headers, body))
-            reply = service.answers.popleft()
+            reply = service.reply_to(body)
             if reply is None:
                 service.released.wait(5)
                 return
@@ -123,6 +123,9 @@ class Service:
         case.addCleanup(self.released.set)
         self.address = f"http://127.0.0.1:{server.server_port}"
 
+    def reply_to(self, _body):
+        return self.answers.popleft()
+
     def settings(self, role, **settings):
         chosen = {
             "API": "openai",
@@ -135,6 +138,8 @@ class Service:
 
 
 class ServiceCase(unittest.TestCase):
+    stand_in = Service
+
     def setUp(self):
         super().setUp()
         temporary = tempfile.TemporaryDirectory()
@@ -150,7 +155,7 @@ class ServiceCase(unittest.TestCase):
         )
         self.enterContext(patch.dict(setup_faults._reasons, clear=True))
         self.enterContext(patch.dict(model_service._pauses, clear=True))
-        self.service = Service(self)
+        self.service = self.stand_in(self)
         self.enterContext(
             patch.dict(
                 os.environ,

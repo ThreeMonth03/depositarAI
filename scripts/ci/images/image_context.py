@@ -11,10 +11,11 @@ from scripts.ci.images.source_imports import (
 )
 
 ROOT = repository_root()
-# The readiness probe and its docstring-only package initializers.
+# The two checks of the models and their docstring-only package initializers.
 API_OPERATIONS = {
     "src/depositarai/operations/__init__.py",
     "src/depositarai/operations/shared/__init__.py",
+    "src/depositarai/operations/shared/check_models.py",
     "src/depositarai/operations/shared/runtime_probe.py",
 }
 
