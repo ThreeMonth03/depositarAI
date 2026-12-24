@@ -4,9 +4,10 @@ import copy
 import json
 import unittest
 from types import SimpleNamespace
+from typing import get_args
 from unittest.mock import patch
 
-from depositarai.api.conversation.calendar import calendar_text
+from depositarai.api.conversation.turn_replies import Reason
 from depositarai.operations.shared.paths import repository_root
 from depositarai.quality import contract, evaluator
 from depositarai.reranker.contract import (
@@ -545,52 +546,10 @@ class QualityPlanTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     contract.validate_cases(plan_for(value))
 
-    def test_calendar_clarifications_use_the_existing_product_reasons(self):
-        for query, reason in (
-            ("改查2040年2月30日", "invalid_date"),
-            ("2041-02-29", "invalid_date"),
-            ("2040-13-01", "invalid_date"),
-            ("111年", "ambiguous_era"),
-        ):
-            with self.subTest(query=query):
-                self.assertEqual(reason, calendar_text(query).reason)
-                value = non_search("clarification_required", reason)
-                value["query"] = query
-                captured = capture(value)
-                plan = plan_for(captured)
-                self.assertEqual(plan, contract.validate_cases(plan))
-                self.assertEqual(
-                    "passed", evaluator.evaluate(captured, plan)["status"]
-                )
-
-    def test_invalid_date_clarification_preserves_state_before_valid_repair(
-        self,
-    ):
-        first = turn(None)
-        invalid = non_search(
-            "clarification_required",
-            "invalid_date",
-            version=2,
-            state=first["response"]["result"]["state"],
-            retain_topic=True,
-        )
-        invalid["query"] = "改查2040年2月30日"
-        repair = turn(
-            {"start": "2040-02-29", "end": "2040-02-29"},
-            version=3,
-            retain_topic=True,
-            source=condition_document("2040", "2040"),
-        )
-        repair["query"] = "2040年2月29日"
-        captured = capture(first, invalid, repair)
-        result = evaluator.evaluate(captured, plan_for(captured))
-        self.assertEqual("passed", result["status"])
-        self.assertEqual(3, result["summary"]["passed_turn_count"])
-
-    def test_ambiguous_and_invalid_dates_cannot_substitute_reason_values(self):
+    def test_one_clarification_cannot_replace_another(self):
         for expected, actual in (
-            ("invalid_date", "ambiguous_time"),
-            ("ambiguous_time", "invalid_date"),
+            ("missing_topic", "catalog_reference"),
+            ("catalog_reference", "missing_topic"),
         ):
             with self.subTest(expected=expected, actual=actual):
                 value = non_search("clarification_required", expected)
@@ -601,15 +560,14 @@ class QualityPlanTests(unittest.TestCase):
                     "reason_mismatch", result["cases"][0]["turns"][0]["issues"]
                 )
 
-    def test_revised_date_expectation_needs_a_new_plan_and_fresh_capture(self):
+    def test_revised_expectation_needs_a_new_plan_and_fresh_capture(self):
         old_capture = capture(
-            non_search("clarification_required", "ambiguous_time")
+            non_search("clarification_required", "missing_topic")
         )
-        old_capture["cases"][0]["turns"][0]["query"] = "2040-02-30"
         old_plan = plan_for(old_capture)
         revised_plan = copy.deepcopy(old_plan)
         revised_plan["cases"][0]["turns"][0]["expected"]["reason"] = (
-            "invalid_date"
+            "catalog_reference"
         )
         before = copy.deepcopy(old_capture)
         self.assertNotEqual(
@@ -621,19 +579,13 @@ class QualityPlanTests(unittest.TestCase):
             evaluator.evaluate(old_capture, revised_plan)
         self.assertEqual(before, old_capture)
 
-    def test_current_invalid_date_case_uses_calendar_reason(self):
-        path = repository_root() / "tests/fixtures/search-quality.json"
-        plan = json.loads(path.read_text())
-        case = next(
-            case
-            for case in plan["cases"]
-            if case["id"] == "invalid-date-then-repair"
-        )
-        invalid = case["turns"][1]
+    def test_the_plan_knows_every_reason_of_the_api(self):
+        # Plain searches and answers about a shown dataset have no plan.
+        others = {"plan_unavailable", "catalog_metadata"}
         self.assertEqual(
-            "invalid_date", calendar_text(invalid["query"]).reason
+            {*get_args(Reason)} - others,
+            set().union(*contract.OUTCOMES.values()),
         )
-        self.assertEqual("invalid_date", invalid["expected"]["reason"])
 
     def test_success_with_unapplied_lunar_time_requires_an_explicit_oracle(
         self,
@@ -681,7 +633,7 @@ class QualityPlanTests(unittest.TestCase):
             first,
             non_search(
                 "clarification_required",
-                "ambiguous_time",
+                "missing_topic",
                 version=2,
                 state=state,
                 retain_topic=True,
@@ -723,7 +675,7 @@ class QualityPlanTests(unittest.TestCase):
         self,
     ):
         for status, reason in (
-            ("clarification_required", "ambiguous_time"),
+            ("clarification_required", "missing_topic"),
             ("rejected", "unsafe"),
         ):
             for field, wrong in (
@@ -947,11 +899,8 @@ class QualityPlanTests(unittest.TestCase):
             {"status": "clarification_required"},
             {"status": "clarification_required", "reason": "unsafe"},
             {"status": "clarification_required", "reason": "unknown_reason"},
-            {"status": "ok", "reason": "invalid_date"},
-            {"status": "rejected", "reason": "invalid_date"},
-            {"status": "ok", "reason": "ambiguous_era"},
-            {"status": "rejected", "reason": "ambiguous_era"},
-            {"status": "rejected", "reason": "ambiguous_time"},
+            {"status": "ok", "reason": "missing_topic"},
+            {"status": "rejected", "reason": "missing_topic"},
             {"status": "rejected", "reason": 1},
             {"retain_topic": 1},
             {"topic_changed": 0},
@@ -999,7 +948,7 @@ class QualityPlanTests(unittest.TestCase):
         )
         self.assertRegex(contract.plan_digest(plan), r"^[0-9a-f]{64}$")
         self.assertEqual(
-            "50cca15adea8a1e9937e1b966e4b965a06daee3cbdb2f4744a5bf878877bab50",
+            "e232c95cb7c085e2e58ea503bb88a9f1baa23cc8d3873ccf67a8add6a57603e9",
             contract.plan_digest(plan),
         )
 

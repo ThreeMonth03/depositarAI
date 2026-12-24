@@ -13,7 +13,7 @@ metadata 或排序程式前，保存同一組查詢的可重跑基準。
 
 [search-quality.json](../../tests/fixtures/search-quality.json) 是可重複使用的案例計畫，
 包含查詢、預期行為與相關性判讀例子。涵蓋多輪年份／格式覆寫、獨立清除條件、
-明確換主題、單側日期、民國紀年、無效日期、澄清及拒絕後繼續搜尋，另有六類
+明確換主題、單側日期、民國紀年、無效日期、缺少主題及拒絕後繼續搜尋，另有六類
 固定相關性案例。模型回應與實際卡片的判讀保存在 Git 外。
 
 先檢查計畫，再將同一份計畫與實機擷取結果一起核對：
@@ -73,13 +73,13 @@ JSON 報告寫到 stdout。退出碼 `0` 表示計畫格式有效或回應檢查
 | 欄位 | 用途 |
 |---|---|
 | `status` | 預設 `ok`；另可指定 `clarification_required` 或 `rejected`。 |
-| `reason` | 預設 `none`，核對回應原因。澄清／拒絕必填，且必須是該狀態的產品原因，例如 `ambiguous_time`／`off_topic`。 |
+| `reason` | 預設 `none`，核對回應原因。澄清／拒絕必填，且必須是該狀態的產品原因，例如 `missing_topic`／`off_topic`。 |
 | `topic_changed` | 預設 `false`；明確新搜尋可設為 `true`，要求主題異於上一個已提交主題，不能與 `retain_topic` 同時使用。 |
 | `relevance_case` | 成功搜尋可指定相關性類別，以及附判讀理由和 `verdict` 的例子。啟用本輪的相關性計分和重播證據檢查。 |
 
-不存在的日期使用 `invalid_date`，短年份未標示紀年使用 `ambiguous_era`，起訖時間
-寫反使用 `reversed_time`，時間條件不夠明確使用 `ambiguous_time`。這些澄清原因分別
-核對，不能互相替代。
+沒有主題時使用 `missing_topic`，無法判斷使用者指哪一筆已顯示的資料集時使用
+`catalog_reference`。原因分別核對，不能互相替代。無法套用的日期、地點或「最近」
+不會要求澄清，搜尋照常成功，回應另列未套用的條件。
 
 `time` 只接受 `start`、`end`，以及可選的 `field: data_coverage`、
 `relation: overlaps`、`endpoints: inclusive`。其他欄位（例如 `calendar`）會被拒絕，

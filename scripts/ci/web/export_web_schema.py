@@ -6,6 +6,8 @@ from pydantic import BaseModel
 from pydantic.json_schema import JsonSchemaMode, models_json_schema
 
 from depositarai.catalog.choices import CHOICES, Text
+from depositarai.catalog.query import MAX_QUERY_CHARS
+from depositarai.catalog.spatial import areas, regions
 from depositarai.site import BUILT_IN
 from depositarai.website_backend.public_reply import PUBLIC_RESPONSES
 
@@ -48,5 +50,13 @@ if __name__ == "__main__":
         "schema": browser_schema(),
         "choices": {locale: choice_texts(locale) for locale in Text._fields},
         "site": {"address": BUILT_IN.address, "name": BUILT_IN.name},
+        "limits": {"queryLength": MAX_QUERY_CHARS},
+        "mapAreas": {
+            "areas": {
+                code: {"name": name, "neighbors": neighbors}
+                for code, (name, neighbors) in areas().items()
+            },
+            "regions": regions(),
+        },
     }
     print(json.dumps(contract, ensure_ascii=False, indent=2))

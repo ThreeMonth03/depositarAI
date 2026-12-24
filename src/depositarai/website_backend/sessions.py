@@ -18,6 +18,7 @@ from depositarai.api.shared.schemas import (
     FeedbackAction,
     StrictModel,
 )
+from depositarai.website_backend.public_models import ErrorCode
 from depositarai.website_backend.session_limits import (
     MAX_TURN_ATTEMPTS,
     SESSION_CAPACITY,
@@ -30,8 +31,9 @@ TRACE_VISITOR_WINDOW = 24 * 60 * 60
 
 
 class SessionError(Exception):
-    def __init__(self, status, code):
-        self.status, self.code = status, code
+    def __init__(self, status: int, code: ErrorCode):
+        self.status = status
+        self.code: ErrorCode = code
 
 
 class CommittedTurn(StrictModel):

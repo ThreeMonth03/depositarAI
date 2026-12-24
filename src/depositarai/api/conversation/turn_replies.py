@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import Field, PrivateAttr, field_validator, model_validator
 
+from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.catalog.resources import (
     MAX_RESOURCE_NAME_CHARS,
     MAX_URL_CHARS,
@@ -32,6 +33,20 @@ class VersionResource(StrictModel):
         return checked_resource_url(value, "invalid version resource URL")
 
 
+# Why a reply has no search, or a limited one.
+Reason = Literal[
+    "none",
+    "off_topic",
+    "unsafe",
+    "distress",
+    "missing_topic",
+    "file_contents_unavailable",
+    "plan_unavailable",
+    "catalog_metadata",
+    "catalog_reference",
+]
+
+
 class TurnResponse(StrictModel):
     _stage_trace: dict | None = PrivateAttr(default=None)
     _verdicts: dict[str, str] = PrivateAttr(default_factory=dict)
@@ -47,7 +62,7 @@ class TurnResponse(StrictModel):
         default=None, exclude_if=lambda value: value is None
     )
     search: RetrievalResponse | None = None
-    reason: str = "none"
+    reason: Reason = "none"
     # Nobody may store the words of this message: see TurnContext.private.
     private: bool = Field(default=False, exclude_if=lambda value: not value)
     notice_details: NoticeDetails | None = Field(
@@ -78,7 +93,7 @@ class TurnResponse(StrictModel):
     ranking_query: str | None = Field(
         default=None,
         min_length=1,
-        max_length=512,
+        max_length=MAX_QUERY_CHARS,
         exclude_if=lambda value: value is None,
     )
     # The edits applied to the state, or the question about a shown record.

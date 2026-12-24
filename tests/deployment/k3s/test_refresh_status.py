@@ -1,13 +1,14 @@
 """Check the scheduled refresh record from the CLI to the heartbeat code."""
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 
 import pytest
 
 from depositarai.operations.deployment import k3s_refresh, k3s_refresh_status
+from depositarai.operations.deployment.k3s_refresh_record import start_on
 
-START = datetime(2026, 12, 21, 19, 30, tzinfo=timezone.utc)
+START = start_on(date(2026, 12, 21))
 RUN = timedelta(minutes=70)
 DAY = timedelta(days=1)
 DUPLICATE = {"status": "skipped", "reason": "already_started"}
@@ -50,9 +51,8 @@ class Site:
         )
         return k3s_refresh.main([str(self.config), *options])
 
-    def check(self, *, night=0, hour=22, minute=0):
-        day = START + night * DAY
-        self.set_time(day.replace(hour=hour, minute=minute))
+    def check(self, *, night=0, minutes=150):
+        self.set_time(START + night * DAY + timedelta(minutes=minutes))
         return k3s_refresh_status.check()
 
 
@@ -92,8 +92,8 @@ def test_manual_runs_do_not_change_the_record(site, options):
 def test_missing_run_alerts_after_the_next_window(site):
     # A disabled or stopped timer and a killed run all leave no new record.
     site.refresh({"status": "refreshed"})
-    assert site.check(night=1, hour=20, minute=48) == "ok"
-    assert site.check(night=1, hour=22, minute=41) == "refresh_overdue"
+    assert site.check(night=1, minutes=78) == "ok"
+    assert site.check(night=1, minutes=191) == "refresh_overdue"
     site.refresh({"status": "refreshed"}, night=2)
     assert site.check(night=2) == "ok"
 
@@ -163,23 +163,23 @@ def test_second_quiet_night_in_a_row_alerts(site, quiet):
     assert site.refresh(quiet, night=1) == 0
     assert site.check(night=1) == "ok"
     site.refresh(quiet, night=2)
-    assert site.check(night=2, hour=23) == "refresh_stale"
+    assert site.check(night=2, minutes=210) == "refresh_stale"
     site.refresh({"status": "unchanged"}, night=3)
     assert site.check(night=3) == "ok"
 
 
 def test_longest_gaps_between_healthy_runs_stay_quiet(site):
     site.refresh({"status": "unchanged"}, length=timedelta(minutes=1))
-    assert site.check(night=1, hour=20, minute=48) == "ok"
+    assert site.check(night=1, minutes=78) == "ok"
     site.refresh({"status": "deferred"}, night=1)
-    assert site.check(night=2, hour=20, minute=48) == "ok"
+    assert site.check(night=2, minutes=78) == "ok"
 
 
 def test_failed_night_does_not_count_as_a_success(site):
     site.refresh({"status": "refreshed"})
     site.refresh(ValueError("blocked"), night=1)
     site.refresh({"status": "deferred"}, night=2)
-    assert site.check(night=2, hour=23) == "refresh_stale"
+    assert site.check(night=2, minutes=210) == "refresh_stale"
 
 
 @pytest.mark.parametrize("old_status", ["refreshed", "deferred"])

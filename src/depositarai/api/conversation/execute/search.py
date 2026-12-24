@@ -27,7 +27,7 @@ from ..wire_types import SearchState, TurnRequest
 from .ranking_text import subject_text, with_preferred_area
 from .resources import link_resources
 
-LOGGER = logging.getLogger("depositarai.api.conversation.engine")
+LOGGER = logging.getLogger(__name__)
 
 
 async def execute_search(

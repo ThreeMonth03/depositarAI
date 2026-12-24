@@ -18,8 +18,8 @@ SUCCEEDED = {"refreshed", "unchanged"}
 QUIET = {"deferred", "skipped"}
 # A scheduled start that hits one of these did no work that night.
 NEVER_STARTED = {"outside_start_window", "product_operation_busy"}
-# A run may end between 19:30 and 20:48 UTC, so two records in a row are at
-# most 25 h 18 min apart. A stopped timer or a killed run leaves a gap.
+# A run ends at most 78 minutes after its start, so two records in a row are
+# at most 25 h 18 min apart. A stopped timer or a killed run leaves a gap.
 RUN_LIMIT = timedelta(hours=26)
 # One quiet night puts two successes at most 49 h 18 min apart. A second
 # quiet night in a row passes this limit.

@@ -5,17 +5,18 @@ import hashlib
 import shutil
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from depositarai import eligibility, private_io
 from depositarai.catalog import export
 from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME
+from depositarai.operations.deployment.k3s_refresh_record import start_on
 from depositarai.serialization import strict_json
 
-# A refresh starts at 19:30 UTC at the earliest, and systemd stops it after 76
-# minutes. The file takes less than a minute, so two minutes are plenty.
-LATEST_START = "20:44"
+# systemd stops the refresh after 76 minutes. The file takes less than a
+# minute, so two minutes are plenty.
+LATEST_START = timedelta(minutes=74)
 
 
 def offered(root):
@@ -43,13 +44,14 @@ def replace_outdated(config):
     That is the routed catalog and its withdrawal list. They can change
     without a new file, for example by a crash or an older release.
     """
-    _attempt(config, "24:00", keep_current=True)
+    _attempt(config, keep_current=True)
 
 
-def _attempt(config, latest_start, *, keep_current=False):
+def _attempt(config, latest_start=None, *, keep_current=False):
     config = strict_json(config.read_bytes())
     try:
-        if datetime.now(timezone.utc).strftime("%H:%M") >= latest_start:
+        now = datetime.now(timezone.utc)
+        if latest_start and now >= start_on(now) + latest_start:
             raise TimeoutError
         _write(config, keep_current=keep_current)
     except Exception as error:  # noqa: BLE001

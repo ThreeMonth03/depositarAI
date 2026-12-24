@@ -3,6 +3,7 @@
 import os
 import pwd
 from contextlib import contextmanager
+from datetime import datetime, time, timezone
 
 from depositarai import private_io
 from depositarai.serialization import strict_json
@@ -12,6 +13,15 @@ API = "conversation-api"
 SLOT = "depositarai-catalog-slot"
 STATE = "refresh.json"
 MAX_BYTES = 32768
+# The timer in deploy/systemd starts the refresh at this time, in UTC. The
+# code counts all other times of the refresh from it, and the tests compare it
+# with the timer and with the maintenance window in the handbook.
+START = time(19, 30)
+
+
+def start_on(day):
+    """Return the time at which the refresh starts on that day."""
+    return datetime.combine(day, START, timezone.utc)
 
 
 @contextmanager

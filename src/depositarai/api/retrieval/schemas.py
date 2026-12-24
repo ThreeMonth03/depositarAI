@@ -19,7 +19,11 @@ from depositarai.catalog.policy import (
     InferredLanguage,
     catalog_label,
 )
-from depositarai.catalog.query import MAX_ALTERNATES, normalize_query
+from depositarai.catalog.query import (
+    MAX_ALTERNATES,
+    MAX_QUERY_CHARS,
+    normalize_query,
+)
 from depositarai.catalog.resources import (
     MAX_COLUMNS,
     MAX_EXCERPT_CHARS,
@@ -254,15 +258,17 @@ class Conditions(CatalogConditions):
 class RetrievalText(StrictModel):
     """Validated primary and alternate text for retrieval and ranking."""
 
-    query: str = Field(min_length=1, max_length=512)
+    query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
     # The query in Chinese, when the query itself is not written in
     # Chinese: it also retrieves candidates and ranks Chinese metadata.
-    query_zh: str | None = Field(default=None, min_length=1, max_length=512)
+    query_zh: str | None = Field(
+        default=None, min_length=1, max_length=MAX_QUERY_CHARS
+    )
     # English forms of a Chinese query, its translation first: each also
     # retrieves candidates, and the translation ranks other metadata.
-    query_en: list[Annotated[str, Field(min_length=1, max_length=512)]] = (
-        Field(default_factory=list, max_length=MAX_ALTERNATES)
-    )
+    query_en: list[
+        Annotated[str, Field(min_length=1, max_length=MAX_QUERY_CHARS)]
+    ] = Field(default_factory=list, max_length=MAX_ALTERNATES)
 
     @field_validator("query", "query_zh")
     @classmethod

@@ -16,7 +16,7 @@ import { compile } from "json-schema-to-typescript";
 import { build } from "vite";
 
 const output = fileURLToPath(new URL("./src/generated/", import.meta.url));
-const { schema, choices, site } = JSON.parse(
+const { schema, choices, site, limits, mapAreas } = JSON.parse(
   await readFile(process.argv[2], "utf8"),
 );
 const names = schema.anyOf.map(({ $ref }) => $ref.split("/").at(-1));
@@ -68,6 +68,8 @@ const files = {
   "choices.ts":
     banner + `export default ${JSON.stringify(choices, null, 2)};\n`,
   "site.ts": banner + `export default ${JSON.stringify(site, null, 2)};\n`,
+  "limits.ts": banner + `export default ${JSON.stringify(limits, null, 2)};\n`,
+  "map-areas.json": JSON.stringify(mapAreas) + "\n",
   "public-schema.json": JSON.stringify(schema, null, 2) + "\n",
   "public-types.ts":
     (await compile(schema, "PublicResponses", {

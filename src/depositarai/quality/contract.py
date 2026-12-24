@@ -6,25 +6,22 @@ import hashlib
 import re
 from typing import Any
 
+from depositarai.api.conversation.turn_replies import Reason
 from depositarai.api.retrieval.metadata import bounded_text
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.planning.conditions import validate_conditions
 from depositarai.planning.contract import checked_query
 from depositarai.serialization import compact_json
 
-OUTCOMES = {
+OUTCOMES: dict[str, set[Reason]] = {
     "ok": {"none"},
-    "clarification_required": {
-        "ambiguous_era",
-        "ambiguous_time",
-        "invalid_date",
-        "missing_topic",
-        "reversed_time",
-        "unsupported_condition",
-        "location_not_supported",
-        "unknown_catalog_value",
+    "clarification_required": {"missing_topic", "catalog_reference"},
+    "rejected": {
+        "off_topic",
+        "unsafe",
+        "distress",
+        "file_contents_unavailable",
     },
-    "rejected": {"off_topic", "unsafe"},
 }
 RELEVANCE_VERDICTS = {"relevant", "irrelevant", "undetermined"}
 

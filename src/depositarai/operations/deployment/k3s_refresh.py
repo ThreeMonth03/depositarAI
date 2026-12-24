@@ -44,6 +44,7 @@ from depositarai.operations.deployment.k3s_refresh_record import (
     SLOT,
     STATE,
     read_record,
+    start_on,
 )
 from depositarai.operations.deployment.k3s_release_commands import kubectl_wait
 from depositarai.operations.deployment.k3s_release_verify import (
@@ -59,7 +60,7 @@ from depositarai.transport.http import HTTPRequest, UrllibTransport
 from depositarai.transport.version import verify_ready
 
 PREPARE_BUDGET = timedelta(minutes=65)
-PROMOTE_WINDOW = timedelta(minutes=5)
+PROMOTE_AFTER, PROMOTE_BEFORE = timedelta(minutes=70), timedelta(minutes=75)
 VERIFY_RESERVE = 120
 ROLLBACK_RESERVE = 60
 # The conversation API startup probe allows 60 failures at 10 s intervals.
@@ -104,12 +105,11 @@ def check(condition):
 
 
 def window(now):
-    start = now.replace(hour=19, minute=30, second=0, microsecond=0)
+    start = start_on(now)
     if not start <= now < start + timedelta(minutes=2):
         return None
-    promote_start = now.replace(hour=20, minute=40, second=0, microsecond=0)
     return RefreshWindow(
-        start + PREPARE_BUDGET, promote_start, promote_start + PROMOTE_WINDOW
+        start + PREPARE_BUDGET, start + PROMOTE_AFTER, start + PROMOTE_BEFORE
     )
 
 

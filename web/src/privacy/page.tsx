@@ -414,20 +414,14 @@ const zhTW: PrivacyCopy = {
             {
               title: "保存方式",
               items: [
-                "每種計數在自己的固定時段結束時到期。",
+                "搜尋次數（訪客、網段和全站分開計算）和新對話次數各有固定的時段，時段結束時計數就到期。你的搜尋上限和時段寫在使用說明裡。",
                 "Redis 會在磁碟上留一份紀錄檔。正常運作時約每小時重寫一次，清除過期的計數和驗證資料。",
               ],
             },
           ],
           access:
             "網站的入口，以及有權存取額度儲存空間的維護者。你可以看到自己還剩多少額度。",
-          periods: [
-            {
-              label: "搜尋額度時段（訪客、網段和全站各自設定）",
-              key: "turnQuota",
-            },
-            { label: "新對話額度時段", key: "sessionQuota" },
-          ],
+          periods: [],
         },
       ],
     },
@@ -764,21 +758,14 @@ const en: PrivacyCopy = {
             {
               title: "How long counts last",
               items: [
-                "Each counter expires at the end of its own fixed window.",
+                "Search counts (kept separately for visitor, network and site) and new session counts each have a fixed window and expire when it ends. The help page shows your own search limit and window.",
                 "Redis also keeps a log file on disk. When healthy, it rewrites that file about once an hour, which removes expired counts and verification data.",
               ],
             },
           ],
           access:
             "The gateway and maintainers with access to the quota storage. You can see how much of your own allowance is left.",
-          periods: [
-            {
-              label:
-                "Search quota window (set separately for visitor, network and site)",
-              key: "turnQuota",
-            },
-            { label: "New session quota window", key: "sessionQuota" },
-          ],
+          periods: [],
         },
       ],
     },

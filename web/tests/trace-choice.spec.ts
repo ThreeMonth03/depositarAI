@@ -30,7 +30,7 @@ async function installAPI(
     available: true,
     unavailableReason: undefined as TracePolicy["unavailable_reason"],
     deletionContact: "trace-requests@example.test",
-    storeDown: false,
+    storeDown: "",
     expires: 1800,
     trace: status(),
     deletion: "complete" as TraceStatus["deletion_status"],
@@ -76,7 +76,7 @@ async function installAPI(
         return route.fulfill({
           status: 503,
           json: {
-            error: { code: "session_store_unavailable" },
+            error: { code: state.storeDown },
             ...(body.capture && {
               trace: { ...status(), capture_status: "unavailable" },
             }),
@@ -242,20 +242,22 @@ test("public panel explains why capture is unavailable and searches without cons
   expect(state.sessionBodies).toEqual([{}]);
 });
 
-test("public session store outage retains the ordinary error and reports capture off", async ({
-  page,
-}) => {
-  const state = await installAPI(page);
-  state.access = anonymousAccess;
-  state.storeDown = true;
-  await page.goto("/");
-  await openTrace(page);
-  await choice(page).check();
-  await submit(page);
-  await expect(page.getByRole("alert")).toContainText("測試紀錄未開啟");
-  await expect(page.getByRole("button", { name: "新搜尋" })).toBeEnabled();
-  expect(state.turns).toEqual([]);
-});
+for (const code of ["session_store_unavailable", "a_later_code"]) {
+  test(`a session refused with ${code} retains the ordinary error and reports capture off`, async ({
+    page,
+  }) => {
+    const state = await installAPI(page);
+    state.access = anonymousAccess;
+    state.storeDown = code;
+    await page.goto("/");
+    await openTrace(page);
+    await choice(page).check();
+    await submit(page);
+    await expect(page.getByRole("alert")).toContainText("測試紀錄未開啟");
+    await expect(page.getByRole("button", { name: "新搜尋" })).toBeEnabled();
+    expect(state.turns).toEqual([]);
+  });
+}
 
 test("notice precedes the default-off choice and an ordinary session cannot opt in later", async ({
   page,

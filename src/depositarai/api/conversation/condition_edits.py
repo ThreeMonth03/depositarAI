@@ -167,10 +167,7 @@ class ConditionEditRequest(StrictModel):
     )
     # The message that selected the results on the page.
     previous_message: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=512,
-        exclude_if=lambda value: value is None,
+        default=None, exclude_if=lambda value: value is None
     )
     # The datasets on the page, in order. Only "Load more" uses them.
     previous_dataset_ids: list[DatasetId] = Field(

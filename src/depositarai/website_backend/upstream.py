@@ -54,6 +54,8 @@ from depositarai.website_backend.origin import validate_origin
 from depositarai.website_backend.site_notice import MOUNT
 
 TURN_TIMEOUT = 125
+OVERVIEW_TIMEOUT = 35
+READ_MARGIN_SECONDS = 3
 
 
 def _validate_stages(raw, model):
@@ -343,7 +345,7 @@ class Upstream:
             payload,
             OverviewResponse,
             MAX_OVERVIEW_RESPONSE_BYTES,
-            35,
+            OVERVIEW_TIMEOUT,
             admission={k: v for k, v in keys.items() if v is not None},
         )
 
@@ -356,7 +358,9 @@ class Upstream:
                     verify=self.tls_context,
                     trust_env=False,
                     follow_redirects=False,
-                    timeout=httpx.Timeout(deadline - 3, connect=5),
+                    timeout=httpx.Timeout(
+                        deadline - READ_MARGIN_SECONDS, connect=5
+                    ),
                 ) as client:
                     headers = {
                         **(admission or {}),

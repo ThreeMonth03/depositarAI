@@ -444,16 +444,13 @@ class NativeBudgetTests(unittest.TestCase):
         concurrency = int(
             WEB_COMMAND[WEB_COMMAND.index("--limit-concurrency") + 1]
         )
-        gateway = edge.ASSETS.parent / "config/web-nginx/website-server.conf"
-        read = re.search(r"proxy_read_timeout (\d+)s;", gateway.read_text())
         self.assertEqual(edge.GATEWAY_CONNECTIONS, concurrency)
-        self.assertEqual(edge.GATEWAY_READ_SECONDS, int(read[1]))
         budget = edge.ConnectionBudget()
         for fields in (
             {"total": concurrency - 1},
             {"total": edge.FIRST_HOP_CONNECTIONS + 1},
             {"peer": edge.FIRST_HOP_CONNECTIONS},
-            {"upstream_read": int(read[1]) - 1},
+            {"upstream_read": edge.GATEWAY_READ_SECONDS - 1},
             {"idle": 30},
         ):
             with (

@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from django.http import JsonResponse
 from django.urls import path
-from pydantic import Field, TypeAdapter, ValidationError, field_validator
+from pydantic import AfterValidator, Field, TypeAdapter, ValidationError
 from rest_framework.exceptions import MethodNotAllowed
 from rest_framework.response import Response
 
@@ -83,6 +83,7 @@ from .origin import (
     NATIVE_PUBLIC_VERSION,
     OPERATOR_PREFIX,
 )
+from .public_models import ErrorCode
 from .public_reply import browser_turn, filter_headers, public_reply
 from .sessions import CommittedTurn, SessionError, Sessions
 from .site_notice import public_notice
@@ -99,13 +100,8 @@ class TurnSettings(StrictModel):
 
 class UserTurn(TurnSettings):
     map_area: MapArea | None = None
-    query: str = Field(min_length=1, max_length=512)
+    query: Annotated[str, AfterValidator(checked_query)]
     search_anyway: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-
-    @field_validator("query")
-    @classmethod
-    def valid_query(cls, value):
-        return checked_query(value)
 
 
 class RemoveById(StrictModel):
@@ -258,7 +254,7 @@ _PROBLEM_EVENTS = {
 }
 
 
-_BODY_PROBLEMS = {
+_BODY_PROBLEMS: dict[int, tuple[int, ErrorCode]] = {
     400: (400, "invalid_request"),
     408: (400, "invalid_request"),
     411: (411, "length_required"),
@@ -280,7 +276,7 @@ _RESPONSE_HEADERS = (
 )
 
 
-def problem(status, code, retry_after=2):
+def problem(status, code: ErrorCode, retry_after=2):
     mark_event(_PROBLEM_EVENTS.get(code))
     return WebsiteResponse(
         public_reply("error", {"error": {"code": code}}),
@@ -289,7 +285,7 @@ def problem(status, code, retry_after=2):
     )
 
 
-def _boundary_problem(status, code):
+def _boundary_problem(status, code: ErrorCode):
     return JsonResponse(
         public_reply("error", {"error": {"code": code}}),
         status=status,
@@ -297,7 +293,7 @@ def _boundary_problem(status, code):
     )
 
 
-def _boundary_error(status, code):
+def _boundary_error(status, code: ErrorCode):
     return asgi_response(_boundary_problem(status, code))
 
 
@@ -454,7 +450,7 @@ class WebBoundary:
         return scope
 
     async def _serve(self, scope, receive, send, headers):
-        async def reject(status, code):
+        async def reject(status, code: ErrorCode):
             await _boundary_error(status, code)(scope, receive, send)
 
         scope.setdefault("state", {})["key_file"] = self.key_file

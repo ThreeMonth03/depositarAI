@@ -10,12 +10,14 @@ from pathlib import Path
 from shapely import normalize, set_precision, union_all
 from shapely.geometry import mapping, shape
 
-from depositarai.catalog.spatial import areas, boundaries, regions
+from depositarai.catalog.spatial import areas, boundaries
 
 WORLD_SHA256 = (
     "6866c877d39cba9c357620878839b336d569f8c662d3cfab4cb1dbe2d39c977f"
 )
-ASSETS = Path(__file__).resolve().parents[2] / "web/src/assets"
+BASEMAP = (
+    Path(__file__).resolve().parents[2] / "web/src/assets/basemap.json.gz"
+)
 
 
 def compact_geometry(geometry):
@@ -69,20 +71,7 @@ def main():
     features = [*world_features(args.world_geojson), *taiwan_features()]
     basemap = {"type": "FeatureCollection", "features": features}
     raw = json.dumps(basemap, ensure_ascii=False, separators=(",", ":"))
-    (ASSETS / "basemap.json.gz").write_bytes(
-        gzip.compress(raw.encode(), mtime=0)
-    )
-    known = {
-        "areas": {
-            code: {"name": name, "neighbors": neighbors}
-            for code, (name, neighbors) in areas().items()
-        },
-        "regions": regions(),
-    }
-    (ASSETS / "map-areas.json").write_text(
-        json.dumps(known, ensure_ascii=False, separators=(",", ":")) + "\n",
-        encoding="utf-8",
-    )
+    BASEMAP.write_bytes(gzip.compress(raw.encode(), mtime=0))
 
 
 if __name__ == "__main__":

@@ -24,17 +24,14 @@ class OverviewRequest(StrictModel):
     condition.
     """
 
-    query: str = Field(min_length=1, max_length=512)
+    query: str
     # The website sends the interface locale and, for a resolved follow-up,
     # the original wording. The API selects the worker's output language.
     locale: OverviewLanguage | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     submitted_query: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=512,
-        exclude_if=lambda value: value is None,
+        default=None, exclude_if=lambda value: value is None
     )
     output_language: OverviewLanguage | None = Field(
         default=None, exclude_if=lambda value: value is None

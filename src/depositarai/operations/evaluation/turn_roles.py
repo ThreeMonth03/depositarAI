@@ -36,6 +36,7 @@ from depositarai.api.conversation.wire_types import SearchState, ShownRecord
 from depositarai.api.retrieval.schemas import QueryContext
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.schemas import StrictModel
+from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.planning.contract import checked_query
 from depositarai.planning.model import LocalPlanner
 from depositarai.serialization import strict_json
@@ -43,7 +44,7 @@ from depositarai.serialization import strict_json
 
 class RecordedTurn(StrictModel):
     id: str | int | None = None
-    query: str = Field(min_length=1, max_length=512)
+    query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
     state: SearchState = Field(default_factory=SearchState)
     context: QueryContext | None = None
     shown: list[ShownRecord] = Field(default_factory=list, max_length=20)

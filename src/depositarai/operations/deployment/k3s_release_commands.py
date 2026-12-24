@@ -76,11 +76,14 @@ def _template(row):
 
 
 def _config_references(template):
+    """Yield each mounted input, and whether its version counts."""
     for volume in template["spec"].get("volumes", ()):
+        # The entry reads the maintenance switch while it runs.
+        counts = volume.get("name") != "entry-mode"
         if "configMap" in volume:
-            yield "configmap", volume["configMap"]["name"]
+            yield "configmap", volume["configMap"]["name"], counts
         elif "secret" in volume:
-            yield "secret", volume["secret"]["secretName"]
+            yield "secret", volume["secret"]["secretName"], counts
 
 
 def _api_container(row):
@@ -161,7 +164,7 @@ class ReleaseCommands:
             template = _template(deployments[name])
             references = sorted(set(_config_references(template)))
             inputs = []
-            for kind, reference in references:
+            for kind, reference, counts in references:
                 output = self.kube(
                     "get",
                     kind,
@@ -172,7 +175,8 @@ class ReleaseCommands:
                 )
                 identity = output.decode().split()
                 _require(len(identity) == 2, "missing mounted input identity")
-                inputs.append((kind, reference, identity))
+                known = identity if counts else identity[:1]
+                inputs.append((kind, reference, known))
             checksum = sha256(canonical_json(inputs)).hexdigest()
             template["metadata"].setdefault("annotations", {})[
                 "checksum/config"

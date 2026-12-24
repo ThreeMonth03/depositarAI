@@ -71,7 +71,7 @@ class StoredConditions(CatalogConditions):
 
 
 class SearchState(StoredConditions):
-    topic: str = Field(default="", max_length=512)
+    topic: str = ""
     browse: bool = Field(default=False, exclude_if=lambda value: not value)
     time: Interval | None = None
     formats: FormatCondition | None = None
@@ -150,7 +150,7 @@ class EligibilityReply(StrictModel):
 
 
 class TurnRequest(StrictModel):
-    query: str = Field(min_length=1, max_length=512)
+    query: str
     map_area: MapArea | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -167,7 +167,7 @@ class TurnRequest(StrictModel):
         default=None, exclude_if=lambda value: value is None
     )
     record_question: str | None = Field(
-        default=None, max_length=512, exclude_if=lambda value: value is None
+        default=None, exclude_if=lambda value: value is None
     )
     # Set by the BFF after it verifies the session-bound refusal.
     scope_override: bool = Field(
