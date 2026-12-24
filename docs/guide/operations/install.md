@@ -107,10 +107,10 @@ reach an outside address.
 
 ## Get the tools
 
-You need git, jq, `kubectl`, and a Python 3.13 with the packages of this
-repository. [Set up the Python checkout](../development.md#set-up-the-python-checkout)
-explains the last one. In the examples, `python3` is the Python of that
-environment.
+You need git, jq, `kubectl`, `htpasswd` (in the package `apache2-utils` or `httpd-tools`),
+and a Python 3.13 with the packages of this repository.
+[Set up the Python checkout](../development.md#set-up-the-python-checkout) explains the last
+one. In the examples, `python3` is the Python of that environment.
 
 Install Helm and the GitHub CLI in the versions that the commit pins:
 
@@ -180,9 +180,9 @@ Secrets and ConfigMaps, and never contains a secret itself:
 
 | Value | Kind | What to put in it |
 | --- | --- | --- |
-| `inputs.catalogTLS` | Secret | The [certificates of the index](certificates.md#create-the-certificates-of-the-index) and `internal_users.yml`. See [Fill in the settings of OpenSearch](#fill-in-the-settings-of-opensearch). |
+| `inputs.catalogTLS` | Secret | The [certificates of the index](certificates.md#create-the-certificates-of-the-index), and `internal_users.yml` with the [administrator of the index](#create-the-administrator-of-the-index) |
 | `inputs.catalogSettings` | ConfigMap | `opensearch.yml`, `roles.yml` and `roles_mapping.yml` from `deploy/config/opensearch` |
-| `catalogStaging.credentials` | Secret | `opensearch_admin_password`. Only for building the catalog. |
+| `catalogStaging.credentials` | Secret | `opensearch_admin_password`, the [administrator's password](#create-the-administrator-of-the-index). Only for building the catalog. |
 | `inputs.queryBinding`, `inputs.queryCredentials` | ConfigMap, Secret | You create them [after the build](#create-the-read-only-user). |
 | `inputs.sessionsCredentials` | Secret | `session_redis_password` |
 | `inputs.entryCredentials` | Secret | `edge-key`, `redis-password`, `guest-session-secret` and `antibot-signing-key` |
@@ -230,6 +230,31 @@ read_secret(pathlib.Path(sys.argv[1]))' "$new_key"
 If the command was cut off, delete any leftover `.new.` file. Then run it again if
 `API_KEY_FILE` doesn't exist. Keep the file, because releases and the nightly
 refresh read the same key.
+
+### Create the administrator of the index
+
+OpenSearch has one administrator. The build of the catalog and the nightly refresh use it.
+In a folder that only you can open, set `SHADOW_ADMIN_FILE` to a new name for the password,
+and `INDEX_USERS_FILE` to `internal_users.yml`, the list of users with a hash of the
+password. If one of the two exists already, this stops and changes nothing:
+
+```bash
+(
+  set -euo pipefail -o noclobber
+  umask 077
+  for file in "$SHADOW_ADMIN_FILE" "$INDEX_USERS_FILE"; do
+    [[ ! -e "$file" ]] || { echo "$file exists already" >&2; exit 1; }
+  done
+  password=$(openssl rand -hex 32)
+  hash=$(printf %s "$password" | htpasswd -niBC 12 admin | cut -d: -f2)
+  printf %s "$password" > "$SHADOW_ADMIN_FILE"
+  printf 's|__ADMIN_HASH__|%s|\n' "$hash" |
+    sed --file=- deploy/config/opensearch/internal_users.yml.in > "$INDEX_USERS_FILE"
+)
+```
+
+Keep the file with the password. You need it again after the build, and for the nightly
+refresh.
 
 ### Look at the result without a cluster
 
@@ -288,12 +313,9 @@ sudo chown -R "$site_account:" "$STAGING_SOURCE_DIR" "$BUNDLE_DIR"
 
 ### Fill in the settings of OpenSearch
 
-1. Make a password for the administrator, like the others above. Write its BCrypt
-   hash, with cost 12, in place of `__ADMIN_HASH__` in `internal_users.yml.in`. The
-   result is `internal_users.yml` in the Secret `inputs.catalogTLS`.
-2. Copy everything in `deploy/config/opensearch/dictionary` to the volume
+1. Copy everything in `deploy/config/opensearch/dictionary` to the volume
    `inputs.catalogDictionary`.
-3. Set `DICTIONARY_DIR` to the folder of that volume, `STAGING_NAMESPACE` to the
+2. Set `DICTIONARY_DIR` to the folder of that volume, `STAGING_NAMESPACE` to the
    namespace, and `SETTINGS_CONFIGMAP` and `TLS_SECRET` to the names in
    `inputs.catalogSettings` and `inputs.catalogTLS`. Then compare everything with
    the checkout:
@@ -436,7 +458,7 @@ read another index and can't use the administrator's functions.
 | `STAGE_OS_UID` | The UID of the Pod `opensearch-search-0` |
 | `SEALED_BUNDLE` | The folder `bundle_path` from `source.json` |
 | `SHADOW_CA_FILE` | `root-ca.pem` of the index |
-| `SHADOW_ADMIN_FILE` | A file with the administrator's password |
+| `SHADOW_ADMIN_FILE` | The [administrator's password](#create-the-administrator-of-the-index) |
 | `API_KEY_FILE` | The [API key](#create-the-api-key) |
 | `QUERY_ROOT` | The absolute path of a folder for the results. Use the same one if you run the step again. |
 | `QUERY_BINDING_CM`, `QUERY_CREDENTIALS_SECRET` | New names for the two objects |
