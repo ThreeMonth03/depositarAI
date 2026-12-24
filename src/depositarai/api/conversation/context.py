@@ -5,8 +5,9 @@ from collections.abc import Sequence
 from dataclasses import KW_ONLY, dataclass, field
 from typing import Any
 
-from ..retrieval.engine import RetrievalEngine
-from ..shared.admission import ScoreSession
+from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.shared.admission import ScoreSession
+
 from .changes import condition_changes
 from .turn.roles import KINDS
 from .wire.condition_edits import ConditionEditRequest

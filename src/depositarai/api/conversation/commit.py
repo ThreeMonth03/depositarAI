@@ -3,9 +3,13 @@
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
+from depositarai.api.shared.stages import (
+    Action,
+    ConditionOutcome,
+    record_planning,
+)
 from depositarai.conditions.query import is_area_preference
 
-from ..shared.stages import Action, ConditionOutcome, record_planning
 from . import cues
 from . import notices as condition_notices
 from .dates.calendar import reading_notices

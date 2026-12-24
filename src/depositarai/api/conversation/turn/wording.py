@@ -4,24 +4,25 @@ import re
 from collections.abc import Iterator
 from typing import Literal
 
-from depositarai.catalog.choices import CHOICES, CatalogField
-
-from ..cues import _LATEST
-from ..dates.calendar_masking import DATE_CLAUSE, without_titles
-from ..dates.calendar_ranges import (
+from depositarai.api.conversation.cues import _LATEST
+from depositarai.api.conversation.dates.calendar_masking import (
+    DATE_CLAUSE,
+    without_titles,
+)
+from depositarai.api.conversation.dates.calendar_ranges import (
     _MONTH_WORD,
     _RANGE_CLAUSE_BREAK,
     _RANGE_EXCLUSION_PREFIX,
     _RANGE_EXCLUSION_SUFFIX,
 )
-from ..dates.civil_dates import (
+from depositarai.api.conversation.dates.civil_dates import (
     _RANGE_LINK,
     _YEAR_PART,
     _resolve_short_years,
     stated_years,
 )
-from ..dates.time import _E, _N
-from ..file_grounding import (
+from depositarai.api.conversation.dates.time import _E, _N
+from depositarai.api.conversation.file_grounding import (
     _ARCHIVE_FORMAT,
     _EXTENSION_WORD,
     _FORMAT_SCOPE,
@@ -31,8 +32,13 @@ from ..file_grounding import (
     FORMAT_WORD,
     omitted_file_formats,
 )
-from ..places.matching import _ADJACENT
-from ..wire.file_edits import REPLACEMENT, format_word_values
+from depositarai.api.conversation.places.matching import _ADJACENT
+from depositarai.api.conversation.wire.file_edits import (
+    REPLACEMENT,
+    format_word_values,
+)
+from depositarai.catalog.choices import CHOICES, CatalogField
+
 from .operands import Operand
 
 # 四季 alone means every season, not the fourth quarter.

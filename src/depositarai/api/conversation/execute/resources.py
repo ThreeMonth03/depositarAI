@@ -2,11 +2,10 @@
 
 import asyncio
 
+from depositarai.api.conversation import catalog_answers
+from depositarai.api.conversation.file_grounding import stated_formats
 from depositarai.catalog.errors import BundleError
 from depositarai.eligibility import EligibilityError
-
-from .. import catalog_answers
-from ..file_grounding import stated_formats
 
 
 async def link_resources(settings, request, search, state):

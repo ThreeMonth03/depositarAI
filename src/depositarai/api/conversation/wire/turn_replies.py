@@ -4,6 +4,13 @@ from typing import Literal
 
 from pydantic import Field, PrivateAttr, field_validator, model_validator
 
+from depositarai.api.retrieval.schemas import (
+    ResourceLink,
+    RetrievalResponse,
+    RetrievalText,
+    checked_resource_url,
+)
+from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.catalog.resources import (
     MAX_COLUMN_TOTAL_CHARS,
@@ -12,13 +19,6 @@ from depositarai.catalog.resources import (
     MAX_URL_CHARS,
 )
 
-from ...retrieval.schemas import (
-    ResourceLink,
-    RetrievalResponse,
-    RetrievalText,
-    checked_resource_url,
-)
-from ...shared.schemas import StrictModel
 from .notice_codes import NoticeDetails, NoticeString
 from .planner_models import CatalogTurnPlan, CommittedPlan
 from .types import ConditionChanges, DatasetId, SearchState

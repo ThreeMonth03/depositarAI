@@ -7,13 +7,12 @@ is the only evidence for a dataset without structured coverage.
 
 from collections.abc import Sequence
 
+from depositarai.api.conversation.translation import needs_translation
+from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.catalog import spatial
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.query import is_area_preference
-
-from ...retrieval.schemas import RetrievalText
-from ..translation import needs_translation
-from ..wire.types import SearchState
 
 # English metadata names counties; a town has no settled English name.
 _ENGLISH_NAMES = {

@@ -1,9 +1,9 @@
 """Select the summary's datasets and project their catalog records."""
 
+from depositarai.api.shared.catalog import withdrawals
 from depositarai.catalog.formats import canonical_format
 from depositarai.eligibility import EligibilityError
 
-from ...shared.catalog import withdrawals
 from .publisher_text import (
     clean_publisher_label,
     clean_publisher_text,

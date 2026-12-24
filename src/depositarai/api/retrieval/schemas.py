@@ -10,6 +10,7 @@ from pydantic import (
     model_validator,
 )
 
+from depositarai.api.shared.schemas import OMITTED, StrictModel, with_choices
 from depositarai.catalog.choices import CATALOG_FIELDS, CatalogField
 from depositarai.catalog.errors import UnsafeQueryError
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS
@@ -47,7 +48,6 @@ from depositarai.conditions.query import (
 )
 from depositarai.reranker.contract import RELEVANCE_FLOOR
 
-from ..shared.schemas import OMITTED, StrictModel, with_choices
 from .metadata import (
     MAX_CARD_LANGUAGES,
     validate_card_licence,

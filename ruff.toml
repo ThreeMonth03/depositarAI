@@ -33,6 +33,7 @@ select = [
     "PTH1", "PTH201", "PTH202", "PTH203", "PTH204", "PTH205", "PTH206",
     "PTH207", "PTH21",
     "SIM",
+    "TID252",
     "TRY002", "TRY201", "TRY203", "TRY300", "TRY400", "TRY401",
     "UP00", "UP01", "UP02", "UP030", "UP032", "UP033", "UP035", "UP036",
     "UP037", "UP039", "UP041", "UP043", "UP044", "UP045", "UP049", "UP050",

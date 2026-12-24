@@ -4,13 +4,16 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
+from depositarai.api.retrieval.schemas import (
+    CatalogCondition,
+    ExtensionCondition,
+)
+from depositarai.api.shared.dates import Interval
+from depositarai.api.shared.schemas import OMITTED, StrictModel, with_choices
 from depositarai.catalog.choices import CATALOG_FIELDS, CatalogGroup
 from depositarai.conditions.query import PLACE_KEY
 from depositarai.query_text import checked_query
 
-from ...retrieval.schemas import CatalogCondition, ExtensionCondition
-from ...shared.dates import Interval
-from ...shared.schemas import OMITTED, StrictModel, with_choices
 from .catalog_edits import CatalogEdit
 from .file_edits import (
     ExtensionEdit,

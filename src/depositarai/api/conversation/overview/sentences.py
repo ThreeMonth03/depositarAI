@@ -13,11 +13,13 @@ import re
 import unicodedata
 from collections import Counter
 
+from depositarai.api.conversation.wire.public_replies import (
+    MAX_OVERVIEW_SENTENCE_CHARS,
+)
+from depositarai.api.retrieval.metadata import coverage_status
+from depositarai.api.shared.stages import current_trace
 from depositarai.catalog.formats import canonical_format
 
-from ...retrieval.metadata import coverage_status
-from ...shared.stages import current_trace
-from ..wire.public_replies import MAX_OVERVIEW_SENTENCE_CHARS
 from .publisher_text import clean_publisher_label, has_contact
 
 LOGGER = logging.getLogger("uvicorn.error.overview")

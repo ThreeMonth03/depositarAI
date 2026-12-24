@@ -22,9 +22,11 @@ change first, and keep improvements of style in commits of their own.
   most of this. Wrap the comments and strings that it leaves untouched.
 - `snake_case` for functions and variables, `CamelCase` for classes, `UPPER_CASE` for constants.
   Names explain their purpose.
-- Imports show the dependencies. Use explicit paths across ownership boundaries, and no wildcard
-  imports. Package initializers stay light: they read no secrets, start no models and don't use
-  Docker. When you move a module, update its callers and remove the old entry point.
+- Import a neighbour in the same folder with one dot (`from .calendar_eras import number`), and
+  everything else with its full path (`from depositarai.api.shared.schemas import StrictModel`).
+- Imports show the dependencies, so don't use wildcard imports. Package initializers stay light:
+  they read no secrets, start no models and don't use Docker. When you move a module, update its
+  callers and remove the old entry point.
 - Keep each step compact, with one blank line between the steps of a longer function. Extract
   decisions, validation and state transitions from I/O when they can be understood and tested on
   their own. Add a class, a file or a shared utility only for a distinct responsibility.

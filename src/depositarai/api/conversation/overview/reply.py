@@ -3,10 +3,11 @@
 import logging
 import time
 
-from ...shared.admission import Slots
-from ...shared.backend import BackendFailure
-from ..translation import needs_translation
-from ..wire.public_replies import OverviewResponse
+from depositarai.api.conversation.translation import needs_translation
+from depositarai.api.conversation.wire.public_replies import OverviewResponse
+from depositarai.api.shared.admission import Slots
+from depositarai.api.shared.backend import BackendFailure
+
 from .evidence import require_eligible
 
 # Keep request failures in the conversation engine log category.
