@@ -143,6 +143,7 @@ class ScopeTests(unittest.TestCase):
     def test_a_helper_of_the_scan_programs_selects_the_whole_inventory(self):
         for path in (
             "scripts/ci/images/source_imports.py",
+            "scripts/ci/runner/changed_paths.py",
             "scripts/ci/source/exception_list.py",
             "src/depositarai/operations/recipe_hash.py",
             "src/depositarai/serialization.py",
@@ -275,7 +276,7 @@ class ScopeTests(unittest.TestCase):
                 "CI_BASE_SHA": base,
                 "CI_HEAD_SHA": head,
             }
-            self.assertEqual(
+            self.assertCountEqual(
                 container_scope.changed_paths(repo, base, head),
                 {"web/src/main.tsx", "docs/example.ts"},
             )

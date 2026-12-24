@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib.util
 import os
 import re
 import subprocess
@@ -12,6 +11,7 @@ from unittest.mock import patch
 import yaml
 
 from depositarai.operations.shared.paths import repository_root
+from scripts.ci.runner import changed_paths, changed_scope
 
 ROOT = repository_root()
 CI_WORKFLOW = ROOT / ".github/workflows/ci.yml"
@@ -101,15 +101,7 @@ WEBSITE_AND_SPECS = {"private-website", "private-website-browser"}
 
 
 class SpecialistChangedScopeTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        spec = importlib.util.spec_from_file_location(
-            "depositar_ci_changed_scope",
-            ROOT / "scripts/ci/runner/changed-scope.py",
-        )
-        assert spec is not None and spec.loader is not None
-        cls.scope = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(cls.scope)
+    scope = changed_scope
 
     def test_only_explicitly_unrelated_paths_skip_specialist_builds(self):
         cases = (
@@ -170,7 +162,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             {"GITHUB_EVENT_NAME": "pull_request", "CI_BASE_SHA": "main"}
         )
         with patch.object(
-            self.scope.subprocess, "run", side_effect=AssertionError
+            changed_paths.subprocess, "run", side_effect=AssertionError
         ):
             for environment in environments:
                 with self.subTest(environment=environment):
@@ -188,7 +180,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         for error in (OSError(), subprocess.TimeoutExpired("git", 10)):
             with self.subTest(error=type(error).__name__):
                 with patch.object(
-                    self.scope.subprocess, "run", side_effect=error
+                    changed_paths.subprocess, "run", side_effect=error
                 ):
                     self.assertEqual(
                         self.scope.JOBS,
@@ -294,10 +286,11 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             (b"docs/\xff\0", self.scope.JOBS),
             (b"docs/a.md\0" * 2**17, self.scope.JOBS),
         ):
-            answers = [b"b" * 40, b"a" * 40, diff]
+            commits = b"b" * 40 + b"\n" + b"a" * 40
+            answers = [commits, diff]
             with (
                 self.subTest(diff=diff[:20]),
-                patch.object(self.scope, "_git", side_effect=answers),
+                patch.object(changed_paths, "git", side_effect=answers),
             ):
                 self.assertEqual(
                     expected, self.scope.changed_jobs(environment, cwd=ROOT)
