@@ -101,21 +101,34 @@ or the release refuses them:
      office-origin: <the full name of the public-edge image, with its digest>
    ```
 
-3. Write the settings of the entry. A release does this only when
+3. Choose the cluster. The next steps write to it. Set both names as for a
+   [release](release.md#what-the-host-needs), and look at what they lead to:
+
+   ```sh
+   export KUBECONFIG=         # an administrator's kubeconfig
+   export K3S_IMAGE_STORE=    # a folder on the disk with the images of k3s
+   kubectl cluster-info
+   kubectl get nodes
+   kubectl get namespace depositarai-shadow
+   ```
+
+   **Stop if** this isn't the host of your site.
+4. Write the settings of the entry. A release does this only when
    `cutover.office.enabled` is true, and here it is still false. `CUTOVER_VALUES` is the
    file with all values of the site, the `SITE_VALUES` of the installation. The command
    stores the settings in the cluster, and their names in `settings.json`:
 
    ```sh
-   PRECHECK_DIR=$(mktemp -d)
-   echo '{}' | tee "$PRECHECK_DIR/installed.json" > "$PRECHECK_DIR/images.json"
+   PRECHECK_DIR=$(mktemp -d) &&
+   echo '{}' | tee "$PRECHECK_DIR/installed.json" > "$PRECHECK_DIR/images.json" &&
    PYTHONPATH=src python3 -B -m depositarai.operations.deployment.k3s_settings \
      depositarai-shadow "$PRECHECK_DIR" -f "$CUTOVER_VALUES" -f "$OFFICE_PRECHECK_VALUES" \
-     --set cutover.office.enabled=true
+     --set cutover.office.enabled=true && echo "The settings are in the cluster."
    ```
 
-4. Release, and open a way to the listener. Set `KUBECONFIG` and `K3S_IMAGE_STORE` as for
-   a release:
+   **Stop if** the last line isn't `The settings are in the cluster.` The file
+   `settings.json` can exist even then, but it names settings that aren't there.
+5. Release, and open a way to the listener:
 
    ```bash
    bash scripts/operations/k3s-release.sh shadow depositarai-shadow "" \
@@ -125,7 +138,7 @@ or the release refuses them:
      deployment/office-origin 18443:8443
    ```
 
-5. In a second terminal, set `PUBLIC_ORIGIN` to the address of the site and the other
+6. In a second terminal, set `PUBLIC_ORIGIN` to the address of the site and the other
    names to the test files. This program tries the known client, a wrong host name, the
    unknown client and no client at all:
 
@@ -195,7 +208,7 @@ these names:
 | `origin_dns` | The name in the listener's certificate |
 | `office_ca` | The CA file of the website's certificate |
 | `office_client_cidrs_file` | A file with the allowed networks, one per line, such as `192.0.2.0/24` |
-| `office_retention_steps` | A Bash script of your own. It checks that the VM shows the maintenance page and that [old logs are deleted](visitor-data.md#set-up-the-deletion). It ends with an error if not. |
+| `office_retention_steps` | A Bash script of your own. It checks that the VM shows the maintenance page and that [old data is deleted](visitor-data.md#set-up-the-deletion), on the VM and on the host: the timers are on, their last run succeeded, and both Redis Pods are ready. It ends with an error if not. |
 
 All other networks are cut off before they get an answer.
 
@@ -276,17 +289,25 @@ Then try the site from a computer in each network on the list, and from one that
 it. The last one must get no answer. If it gets one, a router in front of the VM hides the
 real addresses. Stop the proxy, and talk to whoever runs the network.
 
-The quotas count each network for itself. To see this, search from one network, run the
-command on the host, search from another network at once, and run it again. The number must
-be one higher. If it isn't, all visitors share one quota, and the cause is the same router:
+The quotas count each network for itself. Each search writes a counter for its network, under
+a name that doesn't show the address. This prints the newest one. **Nobody else may search
+meanwhile,** so do it before you tell others the address:
 
 ```sh
-kubectl --namespace "$SITE_NAMESPACE" exec quota-redis-0 -- \
-  sh -c 'cat /data/appendonlydir/*.incr.aof' | grep -ao 'network:[^:]*' | sort -u | wc -l
+newest_network() {
+  kubectl --namespace "$SITE_NAMESPACE" exec quota-redis-0 -- \
+    sh -c 'cat "$(ls -t /data/appendonlydir/*.incr.aof | head -n 1)"' |
+    grep -ao 'network:[0-9a-f]\{64\}' | tail -n 1
+}
 ```
 
+Run `newest_network` on the host after each of three searches: from one network, from another
+one, and from the first one again. IPv4 addresses that differ only in the last number count as
+one network. The first and the third name must be the same, and the second another one. If all three are the same, all visitors share one quota, and the cause is
+the same router. If nothing is printed, Redis has just written a new file, so search once more.
+
 If a new proxy doesn't answer after 60 seconds,
-[go back to the old folder](certificates.md#renew-the-certificates-of-the-office-entry).
+[go back to the old folder](certificates.md#go-back-to-the-old-folder-of-the-vm).
 
 ## Use a tunnel
 
@@ -464,6 +485,9 @@ it, stop the proxy, and start the other folder with its own function:
 `office_vm_direct_compose` or `office_vm_compose`. The tunnel must be up before the VM
 needs it. Then [search through the entry](#search-through-the-entry).
 
+The way back is the same, in the other direction:
+[first the old values of the listener, then the old folder with its own function](certificates.md#go-back-to-the-old-folder-of-the-vm).
+
 ## Search through the entry
 
 This opens the site in a real browser, like a visitor. It passes the browser check,
@@ -538,9 +562,19 @@ fit together. The notice doesn't stop any search. To close the site, use the
 ## Change the settings of the VM
 
 All settings of the VM are in `nginx.conf` in its folder. The container sees this folder as
-`/run/edge-tls`. Don't edit the file by hand. Set and export the names as in
-[Set up the VM](#set-up-the-vm), with `EDGE_TLS_VM_DIR` as the folder of the running proxy.
-With a tunnel, add `-f deploy/edge-tls/vm.ssh-reverse.compose.yaml` to each Compose command.
+`/run/edge-tls`. Don't edit the file by hand. Set and export the names, and define the
+functions, as in [Set up the VM](#set-up-the-vm). `EDGE_TLS_VM_DIR` is the folder of the running
+proxy. Then set `vm_compose` to the function that started it:
+
+```bash
+vm_compose=office_vm_direct_compose    # with a tunnel: office_vm_compose
+docker inspect --format \
+  '{{range .Mounts}}{{if eq .Destination "/run/edge-tls"}}{{.Source}}{{end}}{{end}}' \
+  "$("$vm_compose" ps -q edge)"
+```
+
+**Stop if** this doesn't print the path in `EDGE_TLS_VM_DIR`. Then the running proxy reads
+another folder, and you would test and change the wrong file.
 
 1. Save the file that works. It is your way back:
 
@@ -548,24 +582,30 @@ With a tunnel, add `-f deploy/edge-tls/vm.ssh-reverse.compose.yaml` to each Comp
    cp -p -- "$EDGE_TLS_VM_DIR/nginx.conf" "$EDGE_TLS_VM_DIR/nginx.conf.before"
    ```
 
-2. Make the new one with the `render-vm` command of [Set up the VM](#set-up-the-vm), but
-   write it to `nginx.conf.new` in the same folder. Let the running Nginx check it, and
-   put it in place only if it passes:
+2. Make the new one, but write it to `nginx.conf.new` in the same folder. For a direct
+   connection, use the `render-vm` command of [Set up the VM](#set-up-the-vm). **With a tunnel,
+   use the one of [Use a tunnel](#use-a-tunnel), step 5,** with its `--transport ssh-reverse` and
+   the address and port of the tunnel. Then look at the difference:
 
    ```sh
-   docker compose -f deploy/edge-tls/vm.compose.json exec -T edge \
-     nginx -t -c /run/edge-tls/nginx.conf.new &&
+   diff -- "$EDGE_TLS_VM_DIR/nginx.conf" "$EDGE_TLS_VM_DIR/nginx.conf.new"
+   ```
+
+   **Stop if** more is different than what you wanted to change. Otherwise let the running
+   Nginx check the file, and put it in place only if it passes:
+
+   ```bash
+   "$vm_compose" exec -T edge nginx -t -c /run/edge-tls/nginx.conf.new &&
      mv -- "$EDGE_TLS_VM_DIR/nginx.conf.new" "$EDGE_TLS_VM_DIR/nginx.conf"
    ```
 
-3. Load it. Set `edge_nginx_config` to `/run/edge-tls/nginx.conf`. This loads the file
-   without a break, and then looks at the answer of the site:
+3. Load it. This loads the file without a break, and then looks at the answer of the site:
 
-   ```sh
-   docker compose -f deploy/edge-tls/vm.compose.json exec -T edge \
-     nginx -t -c "$edge_nginx_config" &&
-   docker compose -f deploy/edge-tls/vm.compose.json exec -T edge \
-     nginx -s reload -c "$edge_nginx_config" &&
+   ```bash
+   "$vm_compose" exec -T edge \
+     nginx -t -c /run/edge-tls/nginx.conf &&
+   "$vm_compose" exec -T edge \
+     nginx -s reload -c /run/edge-tls/nginx.conf &&
    python3 - "$public_origin" "$office_ca" <<'PYTHON'
    import ssl
    import sys

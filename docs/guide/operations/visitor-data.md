@@ -30,7 +30,8 @@ the audit log of OpenSearch off.
 
 Do all of these before the first visitor comes, and again when you move the site or start
 a new office VM. Until all of them work, keep the site closed: leave the maintenance page on,
-let nothing collect logs except for the test in step 4, and leave `rawQuestionEvents`
+or the [listener for the VM](install.md#start-the-site) off if there is no VM yet.
+Let nothing collect logs except for the test in step 4, and leave `rawQuestionEvents`
 (questions in full), network addresses and shared searches off. Use only searches of your own.
 
 **If one check fails, all of this stays closed.** Repair it first.
@@ -77,9 +78,36 @@ systemctl is-enabled depositarai-k3s-expiry.timer
 systemctl list-timers depositarai-k3s-expiry.timer
 ```
 
-**After a time offline,** first run what deletes old data, and only then let visitors in or
-start to collect again. Start `depositarai-k3s-expiry.service`, and the service of the shared
-searches if there is one. Wait until both Redis Pods are ready.
+### After a time offline
+
+While the machine is off, nothing is deleted. So what is too old must go before visitors come
+in, and before logs are collected again. k3s starts everything by itself. So do the first two
+steps before you turn the machine off, or as soon as you see that it was off:
+
+1. Show the [maintenance page](release.md#2-show-the-maintenance-page).
+2. Stop the collector of the logs. `OBS_NAMESPACE` is the namespace of the monitoring:
+
+   ```sh
+   kubectl --namespace "$OBS_NAMESPACE" scale deployment \
+     --selector app.kubernetes.io/component=alloy --replicas=0
+   ```
+
+3. When the machine runs again, delete what is too old. If visitors can share searches, start
+   the service that deletes these too. Then wait for both Redis stores, which are ready only
+   after they have written a new file:
+
+   ```sh
+   sudo systemctl start depositarai-k3s-expiry.service && echo "The old logs are gone."
+   kubectl --namespace "$SITE_NAMESPACE" wait pod/session-redis-0 pod/quota-redis-0 \
+     --for=condition=Ready --timeout=15m
+   ```
+
+   Right after the start, Kubernetes can still show the state from before. So look at the
+   files of both stores too, as in step 3 of [the setup](#set-up-the-deletion). None may be
+   older than the start of the machine.
+4. **Go on only if each of these commands has succeeded.** Then start the collector again,
+   with `--replicas=1`, and check [the rest of the site](recovery.md#after-a-restart-of-the-machine).
+   At the end, take the page off.
 
 ## Let visitors share a search
 

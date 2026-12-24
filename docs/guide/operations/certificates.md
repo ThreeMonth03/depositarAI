@@ -185,29 +185,39 @@ If the CA is still valid for more than a year, the new certificate can come from
 the same CA. Put it into the Secret of `inputs.catalogTLS`, keep
 `internal_users.yml` as it is, and delete the Pod `opensearch-search-0`. Kubernetes
 starts it again with the new files. When it is ready,
-[check the refresh without running it](nightly-refresh.md#check-it-without-running-it).
-This looks at the certificate that the index really sends. Nothing else changes.
+[finish as after a repair](recovery.md#when-you-are-done). The check of the refresh in it
+looks at the certificate that the index really sends. Nothing else changes.
 
 To replace the CA too:
 
-1. Save a copy of the Secret and of the refresh's `ca` file, and write down the UID of
-   the Pod `opensearch-search-0`.
+**The page, the lock and the timer stay as they are until the last step,** also when another
+page says that you can open the site. Before and after each restart of OpenSearch, look at
+its Pod. Go on only when the UID is a new one and `READY` says `True`:
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" get pod opensearch-search-0 \
+  --output 'custom-columns=UID:.metadata.uid,READY:.status.conditions[?(@.type=="Ready")].status'
+```
+
+1. Save a copy of the Secret and of the refresh's `ca` file.
 2. Join the old and the new `root-ca.pem` with `index-tls bundle`. Put the result
    into the Secret as `root-ca.pem`, and into the `ca` file.
-3. Restart the search APIs, one after the other. For
-   `conversation-api`, use [the restart with Helm](release.md#restart-one-part).
-   The Deployments `conversation-api-<slot>` don't belong to Helm. Delete their
-   Pods, and Kubernetes starts new ones. Check that the new Pods have both CAs, and that
-   the searches [still go to the same slot](recovery.md#see-what-is-running).
+3. Restart the search APIs, one after the other. For `conversation-api`, use only the
+   conditions and the command of [the restart with Helm](release.md#restart-one-part), not
+   its end. The Deployments `conversation-api-<slot>` don't belong to Helm. Delete their
+   Pods, and wait for the new ones with `kubectl rollout status`. Check that the new Pods
+   have both CAs, and that
+   [the same API still gets the searches](recovery.md#see-what-is-running).
 4. Put the new `node.pem` and `node-key.pem` into the Secret with one change, and delete
-   the Pod `opensearch-search-0`. The search stops until it is ready again. Its UID must be
-   a new one. Then [check its certificate](install.md#check-the-certificate-and-the-administrator)
+   the Pod `opensearch-search-0`. The search stops until the new Pod is ready. Then
+   [check its certificate](install.md#check-the-certificate-and-the-administrator)
    with the new `root-ca.pem` alone.
-5. Put only the new `root-ca.pem` into the Secret and into the `ca` file. Delete the Pod
-   `opensearch-search-0` once more, and restart the search APIs again. **OpenSearch too
-   keeps trusting the old CA until it gets a new Pod.**
-6. [Check the refresh without running it](nightly-refresh.md#check-it-without-running-it),
-   take the page off, and search through the entry. Turn the timer on only if both work.
+5. Put only the new `root-ca.pem` into the Secret and into the `ca` file, and delete the Pod
+   `opensearch-search-0` once more. **OpenSearch too keeps trusting the old CA until it gets
+   a new Pod.** When this one is new and ready too, restart the search APIs again, as in
+   step 3.
+6. [Finish as after a repair](recovery.md#when-you-are-done). This lets go of the lock,
+   checks the refresh and the certificate of the index, and only then opens the site.
 
 To go back while the old CA is still valid, do it in the other order: trust both
 CAs, put back the old certificate, restart OpenSearch, check it with the old CA, and then
@@ -242,7 +252,27 @@ two listeners can't have the same port.
 [Start the VM's proxy](office-entry.md#set-up-the-vm) with the new folder,
 and count the time from the stop of the old one. If `/healthz` doesn't answer with
 200 through the office address after 60 seconds, or if a command or the certificate
-fails, go back to the old folder at once. That takes another 60 seconds at most. If the
-site still doesn't answer then, stop the proxy, and go on with [Recovery](recovery.md).
-So check before you start that the old certificate is still valid, and that the images
-and settings of both sides are ready.
+fails, [go back to the old folder](#go-back-to-the-old-folder-of-the-vm) at once. That takes
+another 60 seconds at most. If the site still doesn't answer then, stop the proxy, and go on
+with [Recovery](recovery.md). So check before you start that the old certificate is still
+valid, and that the images and settings of both sides are ready.
+
+#### Go back to the old folder of the VM
+
+A folder works only with the listener and the kind of connection that it was made for:
+
+1. If the listener has other values than before, put the old ones back with a
+   [release](release.md#change-a-setting): `bindAddress`, `bindPort`, `vmCIDR`,
+   `clientFingerprints` and `tls`. This takes about ten minutes, and the maintenance page
+   stays on. In the order of the table above, it isn't necessary, because the listener
+   accepts the old and the new side until the end.
+2. Start the saved folder with its own function from
+   [Set up the VM](office-entry.md#set-up-the-vm), and with the names exported as there.
+   `old_compose` is `office_vm_direct_compose` for a direct connection, or
+   `office_vm_compose` for a tunnel. The tunnel must be up first:
+
+   ```bash
+   EDGE_TLS_VM_DIR="$old_vm_dir" office_vm_start_with_retention "$old_compose"
+   ```
+
+3. [Search through the entry](office-entry.md#search-through-the-entry).

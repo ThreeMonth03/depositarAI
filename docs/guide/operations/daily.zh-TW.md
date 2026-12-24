@@ -39,13 +39,13 @@ kubectl --namespace "$SITE_NAMESPACE" get pods
 發行，也不要動主機。**
 
 看 `/var/lib/depositarai-refresh-status/last-run.json` 裡的 `status`。`ended_at` 是結束的
-時間，也要看，才知道這是不是昨晚的結果：
+時間，也要看，才知道這是不是昨晚的結果。`last_success_at` 是上次成功的時間：
 
 | 結果 | 意思 | 要做什麼 |
 | --- | --- | --- |
 | `refreshed` | 換上新的資料了 | 不用做 |
 | `unchanged` | 來源沒有會影響搜尋的變動 | 不用做 |
-| `deferred` | 時間不夠，或主機騰不出資源，所以今晚不換，網站繼續用舊資料 | 一晚沒關係，連續兩晚才要查 |
+| `deferred` | 時間不夠，或主機騰不出資源，所以今晚不換，網站繼續用舊資料 | 看 `last_success_at`。不到 50 小時前就不用管。更久以前，或是空的，就要查 |
 | `paused` | 一次變動太多，或向量模型換過了，所以停下來等你看 | 看是來源真的大改，還是資料抓壞了 |
 | `failed` | 出錯了，或沒在該開始的時間開始。網站繼續用舊資料 | 看紀錄，找出停在哪一步 |
 
@@ -122,7 +122,7 @@ journalctl --user -u depositarai-k3s-refresh.service --since "3 days ago"
 | [`depositar-office-vm`](alarms.md#depositar-office-vm) | 從辦公室打不開網站 | 急 |
 | [Search workload has unready…](alarms.md#search-workload-has-unready-or-missing-pods) | 搜尋的程式沒有就緒。剛重開機時，幾分鐘內會自己好。 | 急 |
 | [Half or more of edge turn responses…](alarms.md#half-or-more-of-edge-turn-responses-are-5xx) | 搜尋的回應有一半以上是伺服器錯誤（5xx）。用別種方式失敗的搜尋不算在內。 | 急 |
-| [`depositar-k3s-refresh`](alarms.md#depositar-k3s-refresh) | 昨晚的更新失敗、停下來等你看、太晚或根本沒跑，或是連續兩晚沒有成功 | 隔天處理 |
+| [`depositar-k3s-refresh`](alarms.md#depositar-k3s-refresh) | 昨晚的更新失敗、停下來等你看、太晚或根本沒跑，或是超過 50 小時沒有成功 | 隔天處理 |
 | [Dataset visibility check stale](alarms.md#dataset-visibility-check-stale) | 三小時沒檢查到哪些資料集已經下架 | 當天處理 |
 | [Product certificate expires…](alarms.md#product-certificate-expires-within-30-days) | 憑證快過期。剩 14 天時就不能發行，每晚的更新也會停。 | 剩 30 天的信：兩週內。剩 7 天的信：今天 |
 | [k3s image filesystem…](alarms.md#k3s-image-filesystem-at-75-percent) | 放映像的磁碟快滿了。到 80% 就不能再匯入映像，也不要發行。 | 75% 的信：這幾天。80% 的信：今天 |

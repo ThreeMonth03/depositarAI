@@ -258,7 +258,9 @@ revisions, and each release and each way back counts as one.
 5. **Check the search API.** Wait with `kubectl rollout status` for
    `conversation-api-$ACTIVE_SLOT`, or for `conversation-api` if the slot is `seed`. It
    must run `GOOD_API_IMAGE`, and `readyReplicas` must be as large as `spec.replicas`. The
-   two UIDs must be the same as before.
+   two UIDs must be the same as before. Then
+   [compare the whole selector and the labels of the Pods](recovery.md#see-what-is-running)
+   with what you saved in step 1.
 6. **Correct the record of the refresh.** It still names the newer commit. This keeps a
    copy and writes the older one:
 
@@ -275,12 +277,14 @@ revisions, and each release and each way back counts as one.
    [the check of the refresh](nightly-refresh.md#check-it-without-running-it). It passes
    only if the Service leads to exactly one ready API, with this commit and the right
    catalog.
-8. Take the page off, search, and [read both checks](alarms.md#read-both-checks).
+8. Take the page off, search, and
+   [read the check](alarms.md#read-both-checks) of the office VM. It must say `ok`.
 9. Do [step 6 of the release](#6-finish) with `COMMIT` set to that commit. If its checkout
    is gone, [step 1](#1-see-what-would-change) makes it again. This turns the timer on. Give
    back the lease.
 
-**If one of the checks fails, show the page again, and leave the timer off.**
+**If one of these steps fails, show the page again, and leave the timer off.** The check of
+the nightly refresh can still fail now. Look at it after the next refresh.
 
 Don't delete the volumes of Redis on the way back. Redis 8.2 and 8.4 read the same files.
 Redis 8.6 writes a new format. If an older one then stops with
@@ -370,13 +374,8 @@ The command only checks that the file names both digests. Whether the vectors ar
 you must see yourself. If they differ, go back to the image from before. This needs no
 comparison, unless you have accepted the new one already.
 
-On a new site, write down the running image yourself, as the refresh account:
-
-```sh
-kubectl --namespace "$SITE_NAMESPACE" get deployment filtered-embedding --output json |
-  jq -r '.spec.template.spec.containers[0].image | split("@")[1]' \
-  >"$REFRESH_ROOT/compared-embedding-digest"
-```
+On a new site, you write this file yourself when you
+[turn on the refresh](nightly-refresh.md#write-down-the-image-of-the-vectors).
 
 ## Restart one part
 
@@ -401,9 +400,9 @@ helm upgrade "$RELEASE" "$INCUMBENT_CHART" --namespace "$NAMESPACE" \
   kubectl --namespace "$NAMESPACE" rollout status "deployment/$DEPLOYMENT" --timeout=5m
 ```
 
-When the last command says that the part is ready, let go of the lock, take the page off,
-search, and turn the timer on. Keep the new `restartNonce` in your values. Without it, the
-next release restarts the part once more.
+When the last command says that the part is ready,
+[finish as after a repair](recovery.md#when-you-are-done). Keep the new `restartNonce` in
+your values. Without it, the next release restarts the part once more.
 
 ## What the host needs
 

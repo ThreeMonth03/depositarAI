@@ -5,8 +5,9 @@ release on a k3s cluster with a single node. See
 [what the product needs](https://github.com/ThreeMonth03/depositarAI/blob/main/README.md#what-the-whole-product-needs)
 for the hardware.
 
-Plan about two days. For most of that time the machine works alone, because it
-turns the description of every dataset into vectors on the CPU.
+Plan about four days. For most of that time the machine works alone. First it turns the
+description of every dataset into vectors on the CPU. Later you wait two days to see that old
+logs are really deleted, and only then the first visitor may come in.
 
 1. [Prepare the host](#prepare-the-host), with root access
 2. [Get the tools](#get-the-tools)
@@ -155,6 +156,13 @@ everything that you copy into it, must belong to this account:
 
 ```sh
 sudo chown -R "$site_account:" "$volume_folder"
+```
+
+The Job that builds the catalog refuses its work folder if others can open it. Set `WORK_DIR`
+to the folder of the volume `catalogStaging.workClaim`:
+
+```sh
+sudo chmod 0700 "$WORK_DIR"
 ```
 
 The Redis of the running searches (`session-redis`) doesn't start on an empty folder. So
@@ -603,7 +611,11 @@ the two objects.
    ```
 
 4. [Check the models on the GPUs](#check-the-models-on-the-gpus).
-5. **Stop if** one of these checks doesn't end as it should. Otherwise open the listener for
+5. **Make sure that old data is deleted.** Do [Set up the deletion](visitor-data.md#set-up-the-deletion)
+   now, for everything except the log of the VM, which doesn't exist yet. The test of the
+   monitoring takes two days. Until it has passed, nobody may come in, and nothing may
+   collect logs except for the test.
+6. **Stop if** one of these steps doesn't end as it should. Otherwise open the listener for
    the office VM: set `cutover.office.enabled` to `true` in your values, and release again.
    There is no refresh yet, so its place in the command is empty:
 
@@ -611,7 +623,8 @@ the two objects.
    bash scripts/operations/k3s-release.sh "$HELM_RELEASE" "$SITE_NAMESPACE" "" -f "$SITE_VALUES"
    ```
 
-6. [Set up the VM](office-entry.md#set-up-the-vm), and
+7. [Set up the VM](office-entry.md#set-up-the-vm). This lets visitors in, but only after your
+   script `office_retention_steps` has checked step 5 again, and the log of the VM too. Then
    [search through the entry](office-entry.md#search-through-the-entry).
 
 To see the site in the browser of your own computer, set `product_ssh` to the SSH
@@ -710,10 +723,9 @@ Pods of the models, or [go back](release.md#go-back).
 1. [The nightly refresh](nightly-refresh.md#turn-it-on-for-the-first-time)
 2. [The hourly check for datasets that are no longer public](nightly-refresh.md#withdraw-a-dataset)
 3. [The monitoring](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md)
-   with its [alarms](alarms.md), and
-   [the two checks from outside](#set-up-the-checks-from-outside)
-4. [What deletes old data](visitor-data.md). Do this before you
-   store questions of visitors.
+   with its [alarms](alarms.md). It may collect the logs of visitors only if the test in
+   [Set up the deletion](visitor-data.md#set-up-the-deletion) has passed.
+4. [The two checks from outside](#set-up-the-checks-from-outside)
 
 Then [search through the entry](office-entry.md#search-through-the-entry) in a real
 browser. The installation is done when the search shows results, both checks from

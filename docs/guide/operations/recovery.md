@@ -20,7 +20,7 @@ If visitors still get good results, there is no hurry. Do these steps in this or
 before you change anything:
 
 1. Set the names of [Prepare](release.md#prepare), with the commit that the site runs
-   now.
+   now, and [save what is running](#see-what-is-running).
 2. Show [the maintenance page](release.md#2-show-the-maintenance-page) on the office
    VM. Open the public address, and go on only when you see the page there.
 3. Wait two and a half minutes. A search that has already started can take two
@@ -52,20 +52,27 @@ before you change anything:
 
 Stay away from 19:25–20:48 UTC, when the refresh works.
 
-When you are done, go back in the other order:
+### When you are done
 
-1. Let go of the lock, and [check the route](nightly-refresh.md#check-it-without-running-it).
+Go back in the other order. The page stays on until steps 1 and 2 have passed:
+
+1. [Compare what is running](#see-what-is-running) with what you saved.
+2. Let go of the lock, and [check the route](nightly-refresh.md#check-it-without-running-it).
    The command passes only if the searches go to the right catalog, exactly one API
    answers them, and that API is ready.
-2. Take the page off. Search through the public address, and
-   [read both checks](alarms.md#read-both-checks). They must say `ok`.
-3. Turn the timer on, and give back the lease.
+3. Take the page off, and search through the public address. Then
+   [read the check](alarms.md#read-both-checks) of the office VM. It must say `ok`.
+4. Turn the timer on, and give back the lease.
 
-**If one of these checks fails, show the page again, and leave the timer off.**
+**If one of these steps fails, show the page again, and leave the timer off.**
+
+The check of the nightly refresh can still fail now, because it shows how the last night
+ended. Only the next night can change that. Look at it after the next refresh.
 
 ### See what is running
 
-Do this before and after the repair:
+This shows the releases of the site, the slot of the catalog, and whether an API behind
+it is ready:
 
 ```sh
 helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
@@ -75,11 +82,34 @@ kubectl --namespace "$SITE_NAMESPACE" get endpointslices \
   -l kubernetes.io/service-name=conversation-api
 ```
 
-The first command lists the releases of the site, the second one names the slot of
-the catalog, and the third one shows whether an API behind it is ready.
-[The check of the refresh](nightly-refresh.md#check-it-without-running-it) goes
-further. It asks the API with its key which commit and catalog it has, and whether it
-is ready.
+Before a repair, also save which API gets the searches. In the shell of the repair:
+
+```bash
+serving_api() {
+  local service labels
+  service=$(kubectl --namespace "$SITE_NAMESPACE" get service conversation-api --output json) &&
+    labels=$(jq -er '.spec.selector | to_entries | map(.key + "=" + .value) | join(",")' \
+      <<<"$service") &&
+    jq --sort-keys '.metadata.uid, .spec.selector' <<<"$service" &&
+    kubectl --namespace "$SITE_NAMESPACE" get pods --selector "$labels" --output json |
+    jq --sort-keys '.items[].metadata | select(.deletionTimestamp == null)
+      | .labels | del(.["pod-template-hash"])'
+}
+SAVED_API=$(mktemp)
+serving_api | tee "$SAVED_API"
+```
+
+It prints the ID of the Service, its whole selector, and the labels of each Pod that it
+leads to. After the repair, compare:
+
+```bash
+serving_api | diff "$SAVED_API" - && echo "The same API gets the searches."
+```
+
+**Stop if** the last line is missing. The check of the refresh looks only at the slot, so
+it doesn't see when another line of the selector has changed. There are two exceptions. If
+the repair moved the searches to another slot on purpose, only the name of the slot may
+differ. If you built the site again, there is nothing to compare.
 
 ### The site record
 
@@ -89,8 +119,9 @@ you can't tell what "as before" means:
 - the commit and the Helm revision of the last good release, and the file with the
   values
 - the digests of the images and models
-- the catalog that the Service `conversation-api` points to, and the ConfigMap with
-  the read-only user
+- the whole selector of the Service `conversation-api` and the labels of its Pods. Only
+  the slot in them changes, with each new catalog.
+- the ConfigMap with the read-only user
 - which volume belongs to which claim, above all those of the index and of both
   Redis stores
 - where the lock file of the site lease and the settings of the refresh are
@@ -106,17 +137,18 @@ searches to it. If it stops between the two, its record keeps the new slot as
 `pending`. Then the next refresh doesn't start, and a release refuses.
 
 [Prepare the repair](#before-you-repair-something), but don't hold the lock: this
-command takes it. Run it as the refresh account, in the checkout that its service uses.
-`REFRESH_CONFIG` is the settings file of the refresh:
+command takes it. `REFRESH_CONFIG` is the
+[settings file of the refresh](nightly-refresh.md#check-it-without-running-it):
 
 ```sh
-python3.13 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --rollback
+as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --rollback
 ```
 
 It moves the searches back to the old catalog, starts the old search API again if
 it was off, checks its version and its answer, and removes the `pending` entry. All
-is well if it prints `rolled_back`. If it fails, the entry stays. Read `stage` and
-`exception` in the output, fix the cause, and run it again.
+is well if it prints `rolled_back`. Then [finish the repair](#when-you-are-done). If it
+fails, the entry stays. Read `stage` and `exception` in the output, fix the cause, and run
+it again.
 
 ## Leave a wrong catalog
 
@@ -139,27 +171,30 @@ read-only user with the rights for that index, or its API. Then
 
 Afterwards, the selector of the Service, the record of the refresh and
 `cutover.refreshSlot` in the Helm values must all name that slot. If one of them
-differs, the next release refuses.
+differs, the next release refuses. Then [finish the repair](#when-you-are-done).
 
 ## After a restart of the machine
 
-k3s starts everything by itself. That takes some minutes, because the models are
-read into the GPUs again. Then check:
+k3s starts everything by itself. When the models are in the GPUs again, after some minutes,
+visitors can search. **So show the [maintenance page](release.md#2-show-the-maintenance-page)
+before you turn the machine off, or as soon as you see that it was off.** It stays on until
+the first four of these checks are done:
 
-1. The node is `Ready`, and all Pods are `Running` and ready.
-2. The claims of the index and of both Redis stores are bound to the same volumes
+1. [What is too old is deleted](visitor-data.md#after-a-time-offline), and the timers for it
+   are on. This comes first, because old data must not be used or collected again.
+2. The node is `Ready`, and all Pods are `Running` and ready.
+3. The claims of the index and of both Redis stores are bound to the same volumes
    as before.
-3. [The version and the catalog](#see-what-is-running) are those of
+4. [The version, the catalog and the selector](#see-what-is-running) are those of
    the site record, and the
    [check of the refresh](nightly-refresh.md#check-it-without-running-it) passes.
-4. The [timers that delete old data](visitor-data.md#set-up-the-deletion) are on. If the
-   machine was off for long, run their services now.
-5. A search through the office entry shows results, and
-   [both checks from outside](alarms.md#read-both-checks) say `ok`.
+5. Take the page off. A search through the office entry shows results, and
+   [the check of the office VM](alarms.md#read-both-checks) says `ok`.
 
 Only then turn on the timer of the refresh, if you had stopped it. If the machine
 went down during a refresh, look for a `pending` slot
-[as above](#finish-an-interrupted-refresh).
+[as above](#finish-an-interrupted-refresh), and look at the check of the refresh after the
+next night.
 
 ## Full storage
 
@@ -232,11 +267,14 @@ visitors simply start again.
 4. [Write the settings and secrets](install.md#write-the-settings-and-secrets) from
    the values in the site record.
 5. [Build the catalog](install.md#build-the-catalog) and
-   [start the site](install.md#start-the-site).
+   [start the site](install.md#start-the-site). If the office VM still runs, leave out its
+   setup, and keep its page on.
 6. Give the refresh a new, empty folder, and
    [set it up](nightly-refresh.md#turn-it-on-for-the-first-time) with the numbers of the new
    catalog. The old record doesn't fit any more.
-7. Take the page off and [search through the entry](office-entry.md#search-through-the-entry).
+7. Check that [old data is deleted](visitor-data.md#set-up-the-deletion), because the
+   volumes are new. Then take the page off and
+   [search through the entry](office-entry.md#search-through-the-entry).
 
 ## Practise a rebuild
 
@@ -300,7 +338,8 @@ mutate() {
 2. Set `REHEARSAL_NS=depositarai-bootstrap-drill`. Write a file `REHEARSAL_INPUTS`
    with the volumes and claims for that namespace: the index
    (`data-index-opensearch-search-0`), the code, the bundle, the word lists and the
-   work folder. Every volume needs a new name and a folder of its own. The file also
+   work folder. Every volume needs a new name and a folder of its own, with the owner and
+   the mode from [Create the volumes](install.md#create-the-volumes). The file also
    has the settings, the certificates and the administrator's Secret for this
    OpenSearch.
 3. Write a file `REHEARSAL_VALUES` with the names of these objects, the node labels,
