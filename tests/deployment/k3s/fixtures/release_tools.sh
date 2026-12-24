@@ -18,7 +18,8 @@ case $command in
       echo "Error: $NO_VALUES" >&2
       exit 1
     fi
-    printf '{"sourceRevision": "%s", "images": {%s, %s, %s, %s}}\n' \
+    printf '{"inputs": {"antibotStore": "old", "notice": "own"}, '
+    printf '"sourceRevision": "%s", "images": {%s, %s, %s, %s}}\n' \
       "${INSTALLED:?}" '"web": "web@sha256:old"' '"antibot": "old@sha256:pin"' \
       '"reranker": "reranker@sha256:same"' '"office-origin": "own@sha256:pin"'
     ;;

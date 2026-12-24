@@ -13,12 +13,10 @@ from depositarai.operations.deployment.release import (
 from depositarai.operations.deployment.release import settings
 from depositarai.operations.shared.tls import openssl
 
-PASSWORD = "7" * 64
 VALUES = {
     "inputs": {
         "entryTLS": "entry-tls",
         "entrySettings": "entry-old",
-        "antibotStore": "store-old",
     },
     "entryPolicy": {"quota_per_guest": 30, "quota_per_network": 60},
     "countryCollector": {"namespace": "monitoring", "release": "metrics"},
@@ -65,10 +63,7 @@ def site(monkeypatch, folder):
         r"jsonpath={.data.public-edge\.pem}": "public-edge.pem",
         r"jsonpath={.data.public-entry\.pem}": "public-entry.pem",
     }
-    objects = {
-        "entry-old": {"abuse.js": "old line\n"},
-        "store-old": {"antibot-policy.yaml": b64encode(b"old").decode()},
-    }
+    objects = {"entry-old": {"abuse.js": "old line\n"}}
     reads, stored, empty = [], [], {}
 
     def kubectl(tool, scope, action, arguments, *, timeout):
@@ -83,8 +78,6 @@ def site(monkeypatch, folder):
             return b""
         if output in texts:
             return b64encode((folder / texts[output]).read_bytes())
-        if output.startswith("jsonpath={.data.antibot"):
-            return b64encode(PASSWORD.encode())
         if kind == "service":
             return b"192.0.2.10"
         if kind == "nodes":
@@ -132,16 +125,11 @@ def test_a_release_names_the_settings_after_their_content(site, capsys):
     assert ("secret", "entry-tls", "json") not in reads
 
 
-def test_the_changes_are_shown_without_the_password(site, capsys):
+def test_the_changes_are_shown_before_a_release(site, capsys):
     items, values, shown = site[0](capsys)
     assert "\n-old line\n" in shown
     assert "- web: web:old\n+ web: web:new\nSettings that" in shown
-    assert "antibot-store: antibot-policy.yaml\n" in shown
-    assert PASSWORD not in shown
-    store = items[values["inputs"]["antibotStore"]]
-    assert store["kind"] == "Secret"
-    encoded = b64encode(PASSWORD.encode()).decode()
-    assert store["data"]["antibot-redis-password"] == encoded
+    assert {item["kind"] for item in items.values()} == {"ConfigMap"}
     # Before a release, the same list appears, and the cluster stays as it is.
     assert site[0](capsys, "--pull-only") == (
         {},

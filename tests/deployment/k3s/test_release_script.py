@@ -113,6 +113,7 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
     assert "values.json -f private.yaml -f " in commands[-2]
     values = json.loads((tmp_path / "commands.log.values").read_text())
     assert values["images"] == {"office-origin": "own@sha256:pin"}
+    assert values["inputs"] == {"notice": "own"}
     assert f"images.json --set-string {SLOT} -f " in commands[-2]
     assert f"{REVISION} after {INSTALLED}\n/kubeconfig\n" in result.stdout
 

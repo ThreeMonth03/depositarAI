@@ -9,12 +9,10 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
-import re
 from urllib.parse import urlsplit
 
 from depositarai.operations.deployment import edge_tls_assets, tls
 from depositarai.operations.shared.paths import repository_root
-from depositarai.serialization import canonical_json, strict_json
 
 from .policy import (
     FILE_LIMIT,
@@ -22,26 +20,9 @@ from .policy import (
     MAINTENANCE_MARKER,
     MODE_OPEN_FILE,
 )
-from .quota import REDIS
 
 ASSET_ROOT = repository_root() / "deploy/config/public-entry/antibot"
 POLICY = ASSET_ROOT / "policy.json"
-
-
-def challenge_store_secret(password):
-    """Build the private Secret data for the office edge's shared store."""
-    if not re.fullmatch(r"[0-9a-f]{64}", password):
-        raise ValueError("anubis_redis_password_invalid")
-    policy = strict_json(POLICY.read_bytes())
-    authority = f"{REDIS['redis_host']}:{REDIS['redis_port']}"
-    policy["store"] = {
-        "backend": "valkey",
-        "parameters": {"url": f"redis://anubis:{password}@{authority}/0"},
-    }
-    return {
-        "antibot-redis-password": password,
-        "antibot-policy.yaml": canonical_json(policy).decode("utf-8"),
-    }
 
 
 def _replace_directive(nginx, old, new, *, required=True):

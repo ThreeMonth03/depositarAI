@@ -190,6 +190,19 @@ If that commit has no `scripts/operations/k3s-release-tools.sh`, this host can't
 it any more. Then undo the change on `main` and release that. Until then, you can
 [go back by hand](#go-back-by-hand).
 
+<!-- Remove after 2027-03-31: nobody goes back that far any more. -->
+
+If `deploy/k3s/chart/values.yaml` of that commit has an `antibotStore`, the commit needs a
+Secret whose name newer releases don't keep. Look it up, and use the newest one:
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" get secrets --sort-by .metadata.creationTimestamp \
+  --output name | grep antibot-store
+```
+
+Add it to `ARGS` in steps 1 and 3, as `--set inputs.antibotStore=` and the name without
+`secret/`.
+
 To run any other command in an older checkout, read the guide of that commit first,
 because names and folders were different. It is the page `docs/guide/operations.md`, and in
 newer commits also the folder `docs/guide/operations/`:
@@ -334,13 +347,12 @@ A list replaces the whole list from before. In `entryPolicy`, the fields that yo
 out stay as they are.
 
 The settings of the entry come from the commit, not from your values. The release writes
-them into ConfigMaps, or into a Secret when they hold a password. Each has a hash of its
-content in its name, so a part restarts only after a real change:
+them into ConfigMaps. Each has a hash of its content in its name, so a part restarts only
+after a real change:
 
 | Settings | What restarts | What visitors notice |
 | --- | --- | --- |
-| `entry-settings`: quotas, limits, the public entry | `public-edge`, `quota-redis` | New searches are refused for a moment. |
-| `antibot-store`: the browser check | `public-edge`, `quota-redis` | The same |
+| `entry-settings`: quotas, limits, the browser check, the public entry | `public-edge`, `quota-redis` | New searches are refused for a moment. |
 | `gateway-settings`: the gateway of the website | `web-nginx` | |
 | `sessions-settings`: the Redis of the running searches | `session-redis` | |
 | `office-origin-settings`: the listener for the VM | `office-origin` | The site doesn't answer for a moment. |
@@ -361,8 +373,9 @@ Two values that differ between sites must be there, or the release stops:
   small letters and without colons. While you replace that certificate, write the old one
   and the new one.
 
-You can delete old ConfigMaps and Secrets of this kind when no revision in `helm history`
-needs them.
+You can delete old ConfigMaps of this kind when no revision in `helm history` needs them.
+The same is true for Secrets whose name starts with `antibot-store`, which older releases
+made.
 
 ## Remove a value that the chart no longer has
 

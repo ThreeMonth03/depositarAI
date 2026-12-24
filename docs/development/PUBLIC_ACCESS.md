@@ -106,6 +106,11 @@ The page does this by itself at most once in ten minutes for each tab. If a conv
 open, it doesn't leave by itself, but shows a button. A search that wasn't taken is sent
 again if the visitor comes back within two minutes. After that, the text stands in the box.
 
+Anubis keeps the open puzzles in its own memory, apart from the counts in Redis. It keeps at
+most 10,000 and drops the oldest first. The entry passes on at most 256 bytes of the browser's
+name, so this memory has a limit too. After a restart of Anubis, whoever is at the puzzle must
+start again. A pass stays valid, because it is signed.
+
 If a browser sends two passes, it gets no new identity, because it isn't clear which one
 Anubis has checked. APISIX deletes every `X-Depositar-*` header that a browser sends.
 

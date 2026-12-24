@@ -135,7 +135,7 @@ also controls the site.
 | `inputs.catalogDictionary` | The word lists of the search engine | small |
 | `data-index-opensearch-search-0` | The search index | 32 GiB |
 | `data-sessions-session-redis-0` | Running searches | 512 MiB |
-| `data-quota-quota-redis-0` | Quotas and challenges | 512 MiB |
+| `data-quota-quota-redis-0` | Quotas | 512 MiB |
 | The cache of the refresh | Catalogs of the last nights. See [Nightly refresh](nightly-refresh.md). | – |
 | `catalogStaging.sourceClaim` | The code that builds the catalog. Only for [that step](#build-the-catalog). | small |
 | `catalogStaging.workClaim` | Vectors that are ready, so that a stopped build can go on. Only for that step. | 2 GiB |
@@ -188,7 +188,6 @@ Secrets and ConfigMaps, and never contains a secret itself:
 | `inputs.queryBinding`, `inputs.queryCredentials` | ConfigMap, Secret | You create them [after the build](#create-the-read-only-user). |
 | `inputs.sessionsCredentials` | Secret | `session_redis_password` |
 | `inputs.entryCredentials` | Secret | `edge-key`, `redis-password`, `guest-session-secret` and `antibot-signing-key` |
-| `inputs.antibotStore` | Secret | `antibot-redis-password`. The first release reads it and then writes its own Secret. |
 | `inputs.entryTLS`, `inputs.gatewayTLS` | Secret | The [certificates inside the site](certificates.md#create-the-certificates-inside-the-site) |
 | `cutover.office.tls` | Secret | The [certificates of the office listener](certificates.md#create-the-certificates-of-the-office-entry) |
 | `inputs.entryMode` | ConfigMap | The key `open` with the text `normal`. It [opens and closes the entry](alarms.md#close-or-limit-the-entry). |

@@ -9,7 +9,7 @@ it is really deleted. Do the setup before the first visitor comes in.
 | --- | --- | --- |
 | A conversation: the questions, the conditions and the results | Session Redis | 30 minutes after it starts. The file on the disk still has it until Redis writes a new one, about an hour later. |
 | How often a visitor or a network has searched | Quota Redis | Until the counter ends, and then in the file for about an hour |
-| Whether a browser has passed the check | Quota Redis | The same |
+| A browser check, with the network address and the start of the browser's name | Memory of Anubis, never on the disk | At most 35 minutes after it was opened or passed |
 | A search that the visitor [shares with us](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SEARCH_TRACES.md) | A folder of its own | 7 days. An hourly timer deletes it. |
 | Each search, click and rating as an event. The question in it is masked, or also in full if you turn that on. | Logs of the Pods | Until the log has been replaced: three files of 10 MiB for each container |
 | | Monitoring (Loki) | 1 year (365 days) |
