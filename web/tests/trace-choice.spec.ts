@@ -29,7 +29,10 @@ async function installAPI(
     access: privateAccess,
     available: true,
     unavailableReason: undefined as TracePolicy["unavailable_reason"],
-    deletionContact: "trace-requests@example.test",
+    operator: {
+      name: "Example Operator",
+      email: "trace-requests@example.test",
+    },
     storeDown: "",
     expires: 1800,
     trace: status(),
@@ -54,7 +57,7 @@ async function installAPI(
     available: state.available,
     notice_version: policyVersion,
     retention_days: 3,
-    deletion_contact: state.deletionContact,
+    operator: state.operator,
     unavailable_reason: state.unavailableReason,
   });
   await page.route("**/trace-policy.json", (route) =>

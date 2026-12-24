@@ -311,9 +311,7 @@ def assert_loki_retention(test, items, layer):
 
 
 class PolicyTests(unittest.TestCase):
-    def test_documented_periods_match_public_disclosure(self):
-        public = ROOT / "web/src/privacy/observability.json"
-        self.assertEqual(json.loads(public.read_text()), POLICY)
+    def test_documents_name_the_periods_of_the_chart(self):
         chart_doc = (CHART / "README.md").read_text()
         guide = ROOT / "docs/guide/operations/visitor-data.md"
         for period, layer in (

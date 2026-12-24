@@ -223,10 +223,10 @@ test("a text link opens the closed group that holds the text", async ({
   const steps = await page.evaluate(() => history.length);
   // Following a text link finds text in the same way as the search box.
   await page.evaluate(() => {
-    location.hash = "#:~:text=監控平台保留事件註記";
+    location.hash = "#:~:text=監控平台最多保留事件註記";
   });
   await expect(currentTab(page)).toHaveText("統計");
-  await expect(page.getByText("監控平台保留事件註記")).toBeInViewport();
+  await expect(page.getByText("監控平台最多保留事件註記")).toBeInViewport();
   await expect(page).toHaveURL("/privacy#metrics");
   expect(await shownSections(page)).toEqual(["metrics", "country-counts"]);
   expect(await page.evaluate(() => history.length)).toBe(steps + 1);

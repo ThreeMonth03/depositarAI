@@ -159,7 +159,7 @@
   },
   "src/privacy/page.tsx": {
     "@typescript-eslint/restrict-template-expressions": {
-      "count": 4
+      "count": 2
     }
   },
   "src/search-access.tsx": {

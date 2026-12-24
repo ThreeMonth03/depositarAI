@@ -55,6 +55,25 @@ def key():
     return path
 
 
+@cache
+def monitoring_file():
+    """Write what the monitoring release says about its logs."""
+    folder = Path(tempfile.mkdtemp())
+    atexit.register(shutil.rmtree, folder)
+    path = folder / "records.json"
+    path.write_text(
+        json.dumps(
+            {
+                "questions_days": 365,
+                "access_days": 180,
+                "metrics_days": 395,
+                "countries": True,
+            }
+        )
+    )
+    return path
+
+
 _FILE_CARD_TOPIC = "檔案呈現樣本"
 # The subject that the planner names in a first message with these words.
 _TOPICS = {
@@ -625,6 +644,10 @@ def website(origin=None, api=None):
     """Create the BFF. The spec server passes the two addresses it uses."""
     from depositarai.website_backend.app import create_app as website_app
     from depositarai.website_backend.upstream import WebSettings
+    from depositarai.website_backend.visitor_data import (
+        Operator,
+        RecordSettings,
+    )
 
     with patch.dict(
         os.environ,
@@ -636,7 +659,11 @@ def website(origin=None, api=None):
     ):
         settings = WebSettings.from_environment()
     settings = replace(
-        settings, key_file=key(), origin=origin or settings.origin
+        settings,
+        key_file=key(),
+        origin=origin or settings.origin,
+        operator=Operator("Example Operator", "privacy@example.test"),
+        records=RecordSettings(monitoring_file=monitoring_file()),
     )
     upstream = NoticeFixtureUpstream(settings)
     if api:
