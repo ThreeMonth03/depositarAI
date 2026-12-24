@@ -72,7 +72,7 @@ the reason. Move these versions by hand:
 - **JDK.** Move it only between LTS releases.
 - **Chromium.** Dependabot updates `@playwright/test`, and each version of it
   runs one build of Chromium. The `private-website-browser` lane then fails
-  because that build is missing, and `test_versions.py` names the new one.
+  and names the new build.
   Update the Chromium pin in `tools.env` and the Playwright image in
   `scripts/ci/web/test-search-web.sh` in the same PR.
 

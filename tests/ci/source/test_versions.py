@@ -1,11 +1,9 @@
 """Check that each version has one home, and compare the needed copies."""
 
-import json
-import os
 import re
 import subprocess
 from collections import Counter
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 
 import pytest
 import tomllib
@@ -158,21 +156,6 @@ def test_images_and_tools_have_the_same_version():
     assert found == {
         (path, name, tools[f"{name}_version"]) for path, name, _ in found
     }
-
-
-def test_chromium_is_the_build_of_the_installed_playwright():
-    packages = Path(os.environ["CI_ENV"], "npm/web/node_modules")
-    listed = json.loads(
-        (packages / "playwright-core/browsers.json").read_text()
-    )
-    (chromium,) = (
-        browser
-        for browser in listed["browsers"]
-        if browser["name"] == "chromium-headless-shell"
-    )
-    tools = tool_versions()
-    assert chromium["browserVersion"] == tools["chromium_version"]
-    assert chromium["revision"] == tools["chromium_revision"]
 
 
 def test_dependabot_updates_every_folder_with_pins():
