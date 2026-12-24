@@ -1,4 +1,5 @@
 prepared: true
+sourceLogExpiryReady: true
 operator:
   name: Fixture Operator
   email: privacy@example.test

@@ -67,6 +67,9 @@ these files have to stay small and disappear after a day:
 
 4. Try it once. Let a Pod in a namespace for tests write more than 30 MB, and look into
    `/var/log/pods`. There may be three files at most. Then delete the Pod.
+5. A day later, [see that the timer has run](visitor-data.md#see-that-it-is-deleted) and has left no
+   old file. Then write `sourceLogExpiryReady: true` into your settings. The privacy page promises
+   that old logs are deleted every day, so the chart accepts no entry without this.
 
 ## Close the machine
 
@@ -105,6 +108,7 @@ machine itself may reach it, with certificates for a test:
       name: Example Library
       email: search@example.org
     publicEntry: {enabled: true}
+    sourceLogExpiryReady: true
     entryPolicy: {quota_per_guest: 20, quota_per_network: 60, quota_global: 300}
     cutover:
       publicOrigin: https://search.example.org

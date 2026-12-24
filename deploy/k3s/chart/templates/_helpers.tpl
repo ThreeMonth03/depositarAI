@@ -17,8 +17,8 @@
 {{- if or (not (kindIs "bool" .Values.rawQuestionEvents)) (not (kindIs "bool" .Values.sourceLogExpiryReady)) -}}
 {{- fail "rawQuestionEvents and sourceLogExpiryReady must be booleans" -}}
 {{- end -}}
-{{- if and .Values.rawQuestionEvents (not .Values.sourceLogExpiryReady) -}}
-{{- fail "rawQuestionEvents requires verified node source log expiry" -}}
+{{- if and (or .Values.publicEntry.enabled .Values.rawQuestionEvents) (not .Values.sourceLogExpiryReady) -}}
+{{- fail "set sourceLogExpiryReady=true once the machine deletes its old logs every day, as the privacy page promises: docs/guide/operations/visitor-data.md#set-up-the-deletion" -}}
 {{- end -}}
 {{- $operator := .Values.operator -}}
 {{- if and (or .Values.publicEntry.enabled $operator.name $operator.email) (not (and $operator.name $operator.email)) -}}

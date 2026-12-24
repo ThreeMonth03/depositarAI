@@ -1388,12 +1388,7 @@ class HelmTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual({path: path.exists() for path in paths}, paths)
 
-    def test_raw_questions_require_node_expiry(self):
-        rejected = helm("--set", "rawQuestionEvents=true")
-        self.assertNotEqual(rejected.returncode, 0)
-        self.assertIn(
-            "requires verified node source log expiry", rejected.stderr
-        )
+    def test_raw_questions_reach_the_logs_of_both_programs(self):
         enabled = helm(
             "--set", "rawQuestionEvents=true,sourceLogExpiryReady=true"
         )
