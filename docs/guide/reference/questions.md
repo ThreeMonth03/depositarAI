@@ -209,6 +209,11 @@ only the beginning of each file was read. A question for rows, values or calcula
 leads to the file itself. If the question names no dataset, all datasets on the page count.
 If the model fails or is too slow, the page shows the answer from the entry alone.
 
+「第二筆的授權是什麼」 (what is the licence of number 2) gets no quote, because a report among
+the files can have a licence of its own. The answer is the licence of the entry, as on the card.
+Only a question about the inside of a file, such as 「檔案裡有寫授權嗎」 (does the file name a
+licence), is answered from the files.
+
 ## When a message is refused
 
 The small scope model says whether a message is a search for data. It is sometimes

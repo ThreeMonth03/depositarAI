@@ -95,6 +95,9 @@ async def _answer_from_any(turn, records, rank, question):
     if rank is not None:
         # It names a dataset that is gone, so no other one can answer.
         records = []
+    if catalog_answers.asks_licence(question):
+        # The catalog has it for each dataset, so no file answers instead.
+        return _ask_which(turn)
     message = turn.request.query
     about_files = cues.requests_file_rows(message) or cues.asks_file_contents(
         message
@@ -154,7 +157,7 @@ async def _adjacent_answer(turn, request, record, evidence, question):
 
 
 async def _model_answer(turn, evidence, question):
-    _, _, offered, resources = evidence
+    *_, offered, resources = evidence
     clock = normalize_context(turn.clock)
     output = {}
     if offered:

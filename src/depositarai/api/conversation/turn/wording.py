@@ -563,6 +563,13 @@ def choice_words(query):
                 yield match.span(), name, values
 
 
+def names_choice(text, name: CatalogField):
+    """Whether a text names this choice, as in 授權, or one of its values."""
+    return bool(re.search(_NAMES[name], text, re.I)) or any(
+        found == name for _, found, _ in choice_words(text)
+    )
+
+
 def latest_words(query):
     """Find the words that ask for the newest data first."""
     return (match.span() for match in _LATEST.finditer(query))
