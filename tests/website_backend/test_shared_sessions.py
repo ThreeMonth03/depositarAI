@@ -1387,9 +1387,11 @@ for _, suffix in ipairs(ARGV) do
         held[#held + 1] = suffix
     end
 end
+-- The website may not list these indexes. This changes nothing, and answers
+-- only if the index has the session.
 for i = 2, #KEYS do
-    for _, member in ipairs(redis.call('ZRANGE', KEYS[i], 0, -1)) do
-        if member == KEYS[1] then held[#held + 1] = KEYS[i] end
+    if redis.call('ZADD', KEYS[i], 'XX', 'INCR', 0, KEYS[1]) then
+        held[#held + 1] = KEYS[i]
     end
 end
 return held
@@ -1572,6 +1574,26 @@ return held
             await self.store_a.redis.get("unrelated:quota")
         with self.assertRaises(NoPermissionError):
             await self.store_a.redis.config_get("appendonly")
+
+    async def test_the_website_can_list_the_sessions_of_one_visitor_only(
+        self,
+    ):
+        from redis.exceptions import NoPermissionError
+
+        store = self.store_a
+        key = store._key(await self.open_owned(store))
+        session = store._owned(await store.redis.get(key), "owner:a")
+        live, owned, network = store._indexes(session)
+        self.assertEqual(
+            [key.encode()], await store.redis.zrange(owned, 0, -1)
+        )
+        script = "return redis.call('ZRANGE', KEYS[1], 0, -1)"
+        for name in (live, network, key, redis_sessions.SNAPSHOT_QUEUE):
+            with self.subTest(name=name):
+                with self.assertRaises(NoPermissionError):
+                    await store.redis.zrange(name, 0, -1)
+                with self.assertRaisesRegex(ResponseError, "No permissions"):
+                    await store.redis.eval(script, 1, name)
 
     async def test_overview_is_consumed_once_and_bound_to_its_turn_catalog(
         self,
