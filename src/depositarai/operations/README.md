@@ -89,7 +89,7 @@ Public-entry unit tests mirror the source domain in
 [deployment/public_entry/](../../../tests/deployment/public_entry/); real OSS
 cases live in [integration/public_entry/](../../../tests/integration/public_entry/).
 
-Follow [catalog reuse](../../../docs/development/CATALOG_CACHE.md) and
-[public access](../../../docs/development/PUBLIC_ACCESS.md) for operational detail.
+Follow [the catalog](../../../docs/guide/reference/catalog.md) and
+[limits and capacity](../../../docs/guide/reference/limits.md) for operational detail.
 Public-entry update/rollback manages the separate CPU entrance; it does not
 implement full-product catalog/model update or rollback.

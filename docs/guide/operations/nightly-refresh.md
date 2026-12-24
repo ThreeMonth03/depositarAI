@@ -298,7 +298,7 @@ A dataset that you withdraw stays out until you restore it. `restore-dataset` do
 the source, so look there first whether the dataset is public. After that, the hourly check
 decides again.
 
-[How fresh the results are](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md)
+[Datasets that disappear](../reference/catalog.md#datasets-that-disappear)
 has the exact rules. If the check hasn't worked for three hours, there is
 [an alarm](alarms.md#dataset-visibility-check-stale).
 
@@ -349,7 +349,7 @@ PYTHONPATH=src python3.13 -m depositarai.catalog.export records.jsonl --site htt
 ## When the index must be built again
 
 The refresh copies the vectors of all datasets that didn't change
-([how](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CATALOG_CACHE.md)).
+([how](../reference/catalog.md#change-how-it-is-built)).
 It can't do that when the model for the vectors changes, or the rules that make the
 search text from the metadata. And it stops if more than 5 % of the datasets need new vectors.
 Then [build the catalog](install.md#build-the-catalog)

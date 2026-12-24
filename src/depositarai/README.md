@@ -44,6 +44,6 @@ See [API source](api/README.md), [catalog source](catalog/README.md) and
 focused test locations. Existing gates and validation rules are documented in
 [STYLE.md](../../STYLE.md) and the page [Where things are](../../docs/development/REPOSITORY_LAYOUT.md).
 
-Website behavior is defined in [SEARCH_WEBSITE.md](../../docs/SEARCH_WEBSITE.md).
+The requests of the website are in [The API](../../docs/guide/reference/api.md).
 Operational and design references start in the [documentation index](../../docs/README.md).
 Source history and past acceptance belong in Git, PRs and versioned benchmark JSON.

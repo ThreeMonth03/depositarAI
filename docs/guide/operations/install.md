@@ -193,7 +193,7 @@ Secrets and ConfigMaps, and never contains a secret itself:
 | `inputs.entryMode` | ConfigMap | The key `open` with the text `normal`. It [opens and closes the entry](alarms.md#close-or-limit-the-entry). |
 | `inputs.eligibility` | ConfigMap | The [list of withdrawn datasets](nightly-refresh.md#withdraw-a-dataset) |
 | `inputs.notice` | ConfigMap | Empty. The [notice to visitors](office-entry.md#show-a-notice) goes here. |
-| `entryPolicy` | – | The [quotas](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PUBLIC_ACCESS.md) |
+| `entryPolicy` | – | The [quotas](../reference/limits.md#quotas) |
 
 Every password and key is 64 random characters from `0` to `9` and `a` to `f`,
 without a line break. Make a new one for each, and don't put it in a command, a
@@ -780,6 +780,6 @@ certificates, summaries of files, and copying the metadata without a site.
 
 `sync` copies the metadata and doesn't touch the site. It needs a private folder
 outside the repository, which you name with `--state-root`. See
-[its options](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#options).
+[its options](../reference/catalog.md#build-one-yourself).
 With `--snapshot`, it reads a copy that you checked before, without the network.
 Use a local disk for the folder. On network storage, locks and writes can fail.

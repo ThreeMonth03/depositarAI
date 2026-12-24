@@ -1,3 +1,13 @@
+// Check a running private site in a real browser. It sends one fixed question and
+// then ends the conversation. Run it in web/, after install-npm.sh:
+//
+//   DEPOSITAR_ACCEPT_PRIVATE_RUNTIME=1 \
+//   DEPOSITAR_EXPECT_DATA_VERSION=data-... \
+//   DEPOSITAR_PRIVATE_RUNTIME_OUTPUT=/absolute/private/new-folder \
+//     node acceptance/run-private-runtime.mjs
+//
+// The output folder must not exist yet, and its parent must belong to you with the
+// mode 0700. It gets the screenshots and the record.
 import { spawnSync } from "node:child_process";
 import { lstatSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";

@@ -125,6 +125,8 @@ A format is what the file is, and an ending is only what its name says.
 [How results are ordered](results.md#when-a-dataset-fits) explains how both are
 known.
 
+A format in the title of something, as in 「《CSV 檔案格式》」, sets no condition.
+
 ## Places
 
 | Written | Effect |

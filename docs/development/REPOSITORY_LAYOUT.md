@@ -1,7 +1,7 @@
 # Where things are
 
 This page helps you to find a file, and to choose the place for a new one. To follow one search through
-the code, use the [code map](CODE_MAP.md).
+the code, use the page [Follow one search](../guide/reading-the-code.md).
 
 ## The folders
 
@@ -20,7 +20,7 @@ the code, use the [code map](CODE_MAP.md).
 | `scripts/` | Programs that you start by hand or that CI starts. `scripts/depositarai.py` has the commands of the site. |
 | `dependencies/` | The versions of all Python packages |
 | `skills/` | A skill with which coding agents search a catalog |
-| `docs/` | `docs/guide/` is the handbook, which is also a website, and `docs/theme/` has a few templates for that website. The [technical reference](../REFERENCE.md) lists all other pages. |
+| `docs/` | `docs/guide/` is the handbook, which is also a website, and `docs/theme/` has a few templates for that website. `docs/development/` is for maintainers, such as the page [Only on our own machine](TEST_SITE_MACHINE.md), and [Settings](../REFERENCE.md) lists the values of a site. |
 
 ## Files at the top level
 
@@ -76,7 +76,7 @@ Pages for people:
 | An image | `deploy/docker/<name>/`, with a `Dockerfile.dockerignore` |
 | A test | The folder in `tests/` with the name of the package. Helpers for several tests go to `tests/support/`. |
 | A page for users, operators or new developers | `docs/guide/`, with a line in `mkdocs.yml` |
-| Details of one part | `docs/development/`, with a line in the [technical reference](../REFERENCE.md) |
+| Details of one part | The page in `docs/guide/reference/` that explains this part |
 
 A file is named after its task, without the name of its folder. See the
 [naming rules](../../STYLE.md#file-and-directory-names).
@@ -97,7 +97,7 @@ it helps to know them:
   package imports only from those below it. A new package needs a place there.
 - **What makes the catalog.** `SOURCE_FILES` in `src/depositarai/catalog/build/identity.py` lists the
   files whose content decides how a catalog looks. If the result changes,
-  [raise `RECIPE_VERSION`](CATALOG_CACHE.md#what-the-refresh-reuses). Never give an old catalog a
+  [raise `RECIPE_VERSION`](../guide/reference/catalog.md#change-how-it-is-built). Never give an old catalog a
   new version to avoid building it.
 - **The old name.** Change all callers and delete it. We keep no second path to the same module.
 

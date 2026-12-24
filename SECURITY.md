@@ -95,7 +95,7 @@ and model inputs or outputs. Fair queue rate-limit records can carry the fixed
 `admission_scope` value `visitor` or `network`.
 
 The API and BFF write separate search-quality events to stdout. See the
-[app event schema and settings](docs/development/app-events.md).
+[fields and settings of the events](docs/guide/reference/logs.md#search-events).
 
 Each public proxy records JSON with `event`, `request_id`, `route`, HTTP
 `status`, and elapsed `duration_ms` as an integer. A connection that ends

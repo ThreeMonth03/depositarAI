@@ -137,6 +137,6 @@ This section is for developers.
 ## Read on
 
 - [Follow the same question through the code](reading-the-code.md)
-- [Every field of a request and a reply](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/API.md)
+- [Every field of a request and a reply](reference/api.md)
 - [Which part has which password, and which parts can talk to each other](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#passwords-and-network-rules)
 - [Look after a site](operations.md)

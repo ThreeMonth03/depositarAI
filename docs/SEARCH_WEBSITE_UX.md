@@ -1,7 +1,7 @@
 # Website interaction design
 
 See [website branding](SEARCH_WEBSITE_BRANDING.md) for assets and
-[website configuration](SEARCH_WEBSITE.md) for the HTTP contract.
+[the API](guide/reference/api.md#what-the-browser-uses) for the HTTP contract.
 
 ## Current interface
 
