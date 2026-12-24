@@ -18,7 +18,6 @@ nav:
       - Visitor Data: operations/visitor-data.md
       - Install the Site: operations/install.md
       - Another CKAN Site: operations/another-ckan-site.md
-      - Only on Our Own Machine: operations/depositar-site.md
   - Architecture: architecture.md
   - 系統架構: architecture.zh-TW.md
   - Reading the Code: reading-the-code.md

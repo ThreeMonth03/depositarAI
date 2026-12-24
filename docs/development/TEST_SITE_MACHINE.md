@@ -9,7 +9,7 @@ also build images, test and measure on it. These are the rules for living togeth
 The machine has 32. The Pods of k3s use only 16–31, and everything else uses 0–15. So
 a build can't slow down the search.
 
-Three files set this, in [`deploy/k3s/host/`](https://github.com/ThreeMonth03/depositarAI/tree/main/deploy/k3s/host).
+Three files set this, in [`deploy/k3s/host/`](../../deploy/k3s/host/).
 On a new machine, put them in place before k3s starts for the first time:
 
 | File | Goes to |
@@ -44,9 +44,9 @@ is true:
   before. `LC_ALL=C mpstat -P 0-15 1 60` measures this for a minute.
 
 If you can't say how long a step and its undoing take, don't start it. The commands in
-[Check that the time is enough](recovery.md#check-that-the-time-is-enough) stop a step
-that doesn't fit. After work on the GPUs or on k3s,
-[check the models](install.md#check-the-models-on-the-gpus).
+[Check that the time is enough](../guide/operations/recovery.md#check-that-the-time-is-enough)
+stop a step that doesn't fit. After work on the GPUs or on k3s,
+[check the models](../guide/operations/install.md#check-the-models-on-the-gpus).
 
 ## Where the programs of the operator come from
 
@@ -59,7 +59,7 @@ public site should keep both on a disk of its own.
 Until December 2026, releases ran from `~/releases` and `~/release-tools` in the home of
 the refresh account. Nothing new goes there. Delete them when no unit uses them any more.
 This prints the units, and then the real path of the Python that each one starts.
-[Prepare](release.md#prepare) defines `as_refresh`:
+[Prepare](../guide/operations/release.md#prepare) defines `as_refresh`:
 
 ```sh
 {
