@@ -15,6 +15,23 @@ function expectSecurityHeaders(
   expect(headers).not.toHaveProperty("access-control-allow-origin");
 }
 
+test("localhost leads to the address where searches work", async ({
+  request,
+}) => {
+  const open = (host: string) =>
+    request.get("/help?lang=en", { headers: { Host: host }, maxRedirects: 0 });
+  const moved = await open("localhost:18083");
+  expect(moved.status()).toBe(302);
+  expect(moved.headers().location).toBe("http://127.0.0.1:18083/help?lang=en");
+  // No other name leads anywhere.
+  for (const host of [
+    "127.0.0.1:18083",
+    "localhost",
+    "localhost.example.test:18083",
+  ])
+    expect((await open(host)).status()).toBe(200);
+});
+
 test("concurrent static requests sharing a proxy IP are all served", async ({
   request,
 }) => {
