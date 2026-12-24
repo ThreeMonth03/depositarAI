@@ -1,8 +1,7 @@
 # Search product source
 
 `src/depositarai/` contains the dataset-search runtime and the operator code that prepares
-its private releases. [Product lifecycle](../../docs/development/PRODUCT_LIFECYCLE.md)
-owns the command contracts; this page explains where implementation belongs.
+its private releases. This page explains where implementation belongs.
 
 | Domain | Responsibility and entry point |
 |---|---|
@@ -43,7 +42,7 @@ runtime cases live in `tests/integration/`, and browser behavior in `web/tests/`
 See [API source](api/README.md), [catalog source](catalog/README.md) and
 [operations source](operations/README.md) for
 focused test locations. Existing gates and validation rules are documented in
-[STYLE.md](../../STYLE.md) and the [repository layout](../../docs/development/REPOSITORY_LAYOUT.md).
+[STYLE.md](../../STYLE.md) and the page [Where things are](../../docs/development/REPOSITORY_LAYOUT.md).
 
 Website behavior is defined in [SEARCH_WEBSITE.md](../../docs/SEARCH_WEBSITE.md).
 Operational and design references start in the [documentation index](../../docs/README.md).

@@ -59,5 +59,4 @@ installs.
 
 The private wire contract is [API.md](../../../docs/API.md). Browser sessions and
 website settings are documented in [SEARCH_WEBSITE.md](../../../docs/SEARCH_WEBSITE.md).
-Deployment and activation belong to the
-[product lifecycle](../../../docs/development/PRODUCT_LIFECYCLE.md).
+For the deployment, see [release](../../../docs/guide/operations/release.md).

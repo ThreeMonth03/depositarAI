@@ -156,7 +156,7 @@ AI 摘要，每句話都標明出自哪個資料集。
   只有搜尋 API 能連模型和 OpenSearch。
 - 搜尋 API 除了 `/healthz` 和 `/metrics`，每個路徑都要服務金鑰。
 
-入口的設計見[公開入口與額度](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PUBLIC_ACCESS.md)。
+入口的設計見[公開入口與額度](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PUBLIC_ACCESS.md)（英文）。
 
 ## 資料怎麼來
 
@@ -187,8 +187,8 @@ AI 摘要，每句話都標明出自哪個資料集。
    程式。改這一處，之後的搜尋就都到新的那套。
 5. **確認或還原**：檢查切換後的結果，有問題就改回去。成功的話，舊的那套留到下次更新。
 
-延伸閱讀：[事先讀取檔案內容](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/RESOURCE_PROFILES.md)、
-[資料多新、下架多快](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md)。
+延伸閱讀：[事先讀取檔案內容](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/RESOURCE_PROFILES.md)（英文）、
+[資料多新、下架多快](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md)（英文）。
 
 ## 在哪裡執行
 
@@ -253,5 +253,5 @@ Pod 是 Kubernetes 啟動程式的單位，裡面有一個或多個容器：
 | 一個請求在程式碼裡怎麼走 | [讀程式碼](reading-the-code.zh-TW.md) |
 | 每一步在哪個檔案 | [Code map](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CODE_MAP.md)（英文） |
 | 網頁和 BFF 之間的格式 | [Search website](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/SEARCH_WEBSITE.md#browser-http-contract)（英文） |
-| 問題怎麼變成搜尋條件 | [對話規劃](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CONVERSATION_PLANNING.md) |
+| 問題怎麼變成搜尋條件 | [步驟和例子](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CONVERSATION_PLANNING.md)（英文） |
 | 環境、測試和檢查 | [Development](development.md)（英文） |

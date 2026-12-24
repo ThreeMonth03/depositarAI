@@ -233,10 +233,10 @@ old one and then moves traffic in a single step.
    check fails, it restores the previous selector. After a successful switch,
    the old slot stays warm until the next refresh retires it.
 
-For resource profiles, see
-[offline resource profiling](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/RESOURCE_PROFILES.md).
-For update delays and withdrawal rules, see
-[data freshness](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md).
+For the contents of files, see
+[summaries of CSV and PDF files](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/RESOURCE_PROFILES.md).
+For delays and withdrawn datasets, see
+[how fresh the results are](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md).
 
 ## How it runs
 
@@ -333,7 +333,7 @@ sides of that contract. This decision is also recorded on #838.
 | Which file owns each step | [Code map](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CODE_MAP.md) |
 | The private API's requests and replies | [Conversation API](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/API.md) |
 | The browser's HTTP contract | [Search website](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/SEARCH_WEBSITE.md#browser-http-contract) |
-| Each planning rule and its tests | [Conversation planning](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CONVERSATION_PLANNING.md) |
+| How a message becomes search conditions | [The steps with an example](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CONVERSATION_PLANNING.md) |
 | Setup, tests and checks | [Development](development.md) |
 
 [Handbook home](index.md) · [Search datasets](using-search.md)

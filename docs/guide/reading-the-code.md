@@ -362,9 +362,9 @@ where the work happens:
 | `rerank` | `run` in `src/depositarai/api/worker.py` | The reranker service |
 
 Start at `ConversationEngine.turn` and follow only the methods it calls. Open
-a helper function when a step needs it. The
-[planning guide](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CONVERSATION_PLANNING.md)
-(in Chinese) explains steps 11 to 13 with an example.
+a helper function when a step needs it. The page
+[How a message becomes search conditions](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CONVERSATION_PLANNING.md)
+explains steps 11 to 13 with an example.
 
 The overview takes a shorter path: `OverviewView` in the BFF, then
 `admitted_overview` in `src/depositarai/website_backend/turn.py`, then the `Overview` view and

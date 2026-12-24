@@ -77,7 +77,7 @@ their roles, and applies them.
 | [src/depositarai/api/conversation/turn/apply.py](../../src/depositarai/api/conversation/turn/apply.py) | `apply_roles` commits roles and names every unused condition. |
 | [src/depositarai/operations/evaluation/turn_roles.py](../../src/depositarai/operations/evaluation/turn_roles.py) | Replay of recorded turns through this path, with rotated enums. |
 
-See [conversation planning](CONVERSATION_PLANNING.md).
+See [How a message becomes search conditions](CONVERSATION_PLANNING.md).
 
 ### Conversation tests
 
@@ -131,8 +131,7 @@ See the [AI overview API](../API.md#ai-overview).
 | [src/depositarai/operations/catalog/vectors.py](../../src/depositarai/operations/catalog/vectors.py) | Index build and acceptance checks for the completed, write-blocked index. |
 | [src/depositarai/operations/catalog/writer.py](../../src/depositarai/operations/catalog/writer.py) | OpenSearch bulk writes, embedding generation, and verified vector reuse. |
 
-See [offline resource profiling](RESOURCE_PROFILES.md) for the file evidence a
-bundle can include.
+A bundle can also have [summaries of CSV and PDF files](RESOURCE_PROFILES.md).
 
 ## Catalog refresh
 

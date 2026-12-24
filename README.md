@@ -112,9 +112,6 @@ depositar AI runs on a private test deployment. Public access has yet to open.
 | Understand the system | [Architecture](docs/guide/architecture.md) ([中文](docs/guide/architecture.zh-TW.md)), [reading the code](docs/guide/reading-the-code.md) ([中文](docs/guide/reading-the-code.zh-TW.md)) | [Conversation API](docs/API.md), [technical reference](docs/REFERENCE.md) |
 | Develop and contribute | [Development guide](docs/guide/development.md), [preview the handbook](docs/guide/development.md#preview-handbook) | [Contributing](CONTRIBUTING.md), [style guide](STYLE.md), [search source map](src/depositarai/README.md) |
 
-Some reference pages are only in Chinese, and the
-[technical reference](docs/REFERENCE.md) marks them.
-
 ## Data source and disclaimer
 
 depositar AI uses public metadata from [depositar](https://data.depositar.io).

@@ -2,8 +2,8 @@
 
 [Civil dates](../src/depositarai/api/conversation/dates/civil_dates.py) are read from the
 message and [converted](../src/depositarai/api/conversation/dates/calendar_eras.py) to
-Gregorian dates. [Conversation planning](development/CONVERSATION_PLANNING.md)
-describes how a date becomes a condition.
+Gregorian dates. Another page says
+[how a date becomes a condition](development/CONVERSATION_PLANNING.md).
 See the [search guide](guide/using-search.md), [relative date rules](SEARCH_RELATIVE_TIME.md),
 and [lunar text search](SEARCH_LUNAR_TEXT_SEARCH.md).
 

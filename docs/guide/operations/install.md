@@ -82,7 +82,7 @@ a day.
 **GPUs.** Install the NVIDIA driver and the NVIDIA container runtime. Then prepare what
 the plug-in needs. It hands the cards out to the Pods:
 
-- the UUIDs of the four cards, separated by commas, under the key `uuid` in the
+- the UUIDs of the four cards, separated by commas (their numbers can change after a restart), under the key `uuid` in the
   ConfigMap `depositarai-gpu-handoff` of the namespace `depositarai-gpu-plugin`
 - the node labels `depositarai-gpu-handoff=approved` and
   `depositarai-gpu-product=approved`
@@ -96,7 +96,9 @@ if you can't see the programs of all users.
 Then apply the four files in
 [`deploy/k3s/gpu/`](https://github.com/ThreeMonth03/depositarAI/tree/main/deploy/k3s/gpu):
 the rule about which Pods may use a GPU, the RuntimeClass, the network rule, and
-the plug-in.
+the plug-in. The rule lets only the three model Pods and the plug-in ask for a GPU. Access to
+the host, such as its folders or its network, is only for the plug-in. The cluster refuses all
+other Pods that ask for one of these.
 
 **Network.** Only the machine with the [office entry](office-entry.md)
 may reach the port of the site. The namespaces of the site and of the monitoring
@@ -734,7 +736,7 @@ the script on the VM, copy the new file over the old one.
 ## Check a shared host
 
 If other people use the same machine, a copy of the models can fill their disk, or
-a Pod can take a card that they use. Before you copy models, move a GPU or stop
+a Pod can take a card that they use. Kubernetes can't see who uses a card outside of it. Before you copy models, move a GPU or stop
 something, write down who uses what, and let this command compare it with what you
 need. It only reads. If it doesn't exit with 0, don't start.
 
@@ -768,6 +770,6 @@ certificates, summaries of files, and copying the metadata without a site.
 
 `sync` copies the metadata and doesn't touch the site. It needs a private folder
 outside the repository, which you name with `--state-root`. See
-[its options](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#sync-的選項與狀態目錄).
+[its options](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#options).
 With `--snapshot`, it reads a copy that you checked before, without the network.
 Use a local disk for the folder. On network storage, locks and writes can fail.

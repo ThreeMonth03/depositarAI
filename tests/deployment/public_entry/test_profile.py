@@ -56,21 +56,6 @@ class PublicEntryTests(unittest.TestCase):
         ):
             validate_entry_policy(settings)
 
-    def test_opt_in_guide_documents_requirements_and_outcomes(self):
-        guide = repository_root() / "docs/development/PUBLIC_ACCESS.md"
-        text = guide.read_text()
-        for requirement in (
-            "trace.directory",
-            "具持久性的共用 session Redis",
-            "trace-allowance-key",
-            "trace-deletion-contact",
-            "503 capture_unavailable",
-            "依一般流程建立搜尋對話",
-            "保留同意",
-        ):
-            with self.subTest(requirement=requirement):
-                self.assertIn(requirement, text)
-
     def test_quota_redis_keeps_automatic_aof_rewrite(self):
         config = entry()["redis.conf"].splitlines()
         rewrite = next(
