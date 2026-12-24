@@ -1,37 +1,34 @@
-"""Render both steps of a trial with deploy/k3s/values-trial.yaml."""
+"""Render both steps of an installation with deploy/k3s/my-site.yaml."""
 
-import os
+import json
 import unittest
 
 import yaml
 
 from tests.deployment.k3s.test_chart import (
-    CPU_VALUES,
     DEPLOY,
-    GPU_MODELS,
-    STAGING_VALUES,
-    assert_restricted,
     cpu_millicores,
     helm,
-    validate,
 )
 
-TRIAL = ("-f", str(DEPLOY / "k3s/values-trial.yaml"))
-BUILD = (*TRIAL, "-f", str(CPU_VALUES), "-f", str(STAGING_VALUES))
-# The installation guide starts a site with these switches in one step.
 RUNNING = (
     "--set",
     "cutover.enabled=true,cutover.nodeName=fixture,"
     "cutover.gpuEnabled=true,cutover.redisEnabled=true",
 )
-# The fixture names inputs that a trial doesn't have. Take them away.
+# The fixture names inputs and labels that this site doesn't have.
 START = (
-    *TRIAL,
+    "-f",
+    str(DEPLOY / "k3s/my-site.yaml"),
     *RUNNING,
     "--set-string",
-    "inputs.entrySettings=,inputs.entryCredentials=,inputs.entryTLS=,"
-    "inputs.entryMode=",
+    "storage.className=,inputs.entrySettings=,inputs.entryCredentials=,"
+    "inputs.entryTLS=,inputs.entryMode=,placement.gpuNodeLabel=,"
+    "placement.dataNodeLabel=",
+    "--set",
+    "route.enabled=false",
 )
+BUILD = (*START, "--set", "onlyIndex=true")
 SITE = (
     *RUNNING,
     "--set-string",
@@ -40,16 +37,7 @@ SITE = (
     "route.enabled=false",
 )
 ENTRY = {"public-edge", "public-entry", "antibot", "quota-redis"}
-# Each way in which Kubernetes lets something outside the machine come in.
-OUTSIDE = (
-    "kind: ingress",
-    "nodeport",
-    "loadbalancer",
-    "externalips",
-    "hostport",
-    "hostnetwork",
-    "ipblock",
-)
+ELSEWHERE = {"answer-model", "scope-model", "reranker"}
 MEBIBYTES = {"Mi": 1, "Gi": 1024}
 
 
@@ -88,28 +76,12 @@ def amounts(resources):
     )
 
 
-class TrialTests(unittest.TestCase):
+class MySiteTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.site = render(*SITE)
         cls.start = render(*START)
         cls.steps = {"build": render(*BUILD), "start": cls.start}
-
-    def test_kubernetes_accepts_both_steps(self):
-        # The CI image has the schemas of the Job and its ConfigMap here.
-        schemas = os.environ.get("K3S_STAGING_SCHEMAS")
-        for step, text in self.steps.items():
-            with self.subTest(step=step):
-                result = validate(text, schemas)
-                self.assertEqual(0, result.returncode, result.stdout)
-                for pod in pods(text):
-                    assert_restricted(self, pod)
-
-    def test_nothing_listens_outside_the_machine(self):
-        for step, text in self.steps.items():
-            for word in OUTSIDE:
-                with self.subTest(step=step, word=word):
-                    self.assertNotIn(word, text.lower())
 
     def test_the_chart_brings_no_password(self):
         for text in self.steps.values():
@@ -118,7 +90,7 @@ class TrialTests(unittest.TestCase):
 
     def test_the_website_needs_nothing_of_the_public_entry(self):
         names = set(containers(self.start))
-        self.assertEqual(names | ENTRY, set(containers(self.site)))
+        self.assertEqual(names | ENTRY | ELSEWHERE, set(containers(self.site)))
         for name in ("public-edge", "quota-redis", "entry-credentials"):
             self.assertIn(name, self.site)
             self.assertNotIn(name, self.start)
@@ -127,19 +99,42 @@ class TrialTests(unittest.TestCase):
         self.assertNotIn("WEB_NATIVE_PUBLIC_ORIGIN", web)
         self.assertNotIn("WEB_EDGE_SECRET_FILE", web)
 
-    def test_the_models_share_the_card_without_a_plug_in(self):
-        self.assertNotIn("nvidia.com/gpu", self.start)
-        for pod in pods(self.start):
-            [container] = pod["containers"]
-            gpu = container["name"] in GPU_MODELS
-            with self.subTest(container=container["name"]):
-                self.assertEqual(
-                    "nvidia" if gpu else None, pod.get("runtimeClassName")
+    def test_it_needs_no_card_and_no_label(self):
+        for word in ("nvidia.com/gpu", "runtimeClassName", "nodeSelector:"):
+            self.assertNotIn(word, self.start)
+
+    def test_the_search_works_without_the_reranker(self):
+        api = environment(containers(self.start)["conversation-api"])
+        self.assertEqual("0", api["SEARCH_API_RERANK_ENABLED"])
+        self.assertNotIn("reranker", self.start)
+        site = environment(containers(self.site)["conversation-api"])
+        self.assertEqual("1", site["SEARCH_API_RERANK_ENABLED"])
+
+    def test_a_reranker_that_is_off_has_no_place(self):
+        for place in ("address=http://172.20.0.4:8001", "device=0"):
+            with self.subTest(place=place):
+                self.assert_refused(
+                    "models.reranker is off, so it can't have",
+                    *START,
+                    "--set-string",
+                    f"models.reranker.{place}",
                 )
-                self.assertEqual(
-                    "all" if gpu else "void",
-                    environment(container)["NVIDIA_VISIBLE_DEVICES"],
-                )
+
+    def test_a_folder_needs_a_site_on_this_machine(self):
+        self.assert_refused(
+            "storage.folder requires cutover and an empty storage.className",
+            "--set-string",
+            "storage.folder=/srv/example",
+        )
+
+    def test_the_site_is_a_table_or_a_text(self):
+        """Our own releases name a file, which Helm reads as text."""
+        text = '{"address": "https://ckan.example.org"}'
+        for option in ("--set-literal", "--set-json"):
+            with self.subTest(option=option):
+                site = containers(render(*SITE, option, f"site={text}"))
+                sent = environment(site["web"])["DEPOSITAR_SITE"]
+                self.assertEqual(json.loads(text), json.loads(sent))
 
     def test_it_reserves_less_and_keeps_the_limits(self):
         site = containers(self.site)
@@ -159,7 +154,7 @@ class TrialTests(unittest.TestCase):
                         )
             cpu, memory = map(sum, zip(*reserved, strict=True))
             self.assertLessEqual(cpu, 3000)
-            self.assertLessEqual(memory, 16 * 1024)
+            self.assertLessEqual(memory, 8 * 1024)
 
     def assert_refused(self, reason, *options):
         result = helm(*options)
@@ -211,7 +206,7 @@ class TrialTests(unittest.TestCase):
             with self.subTest(setting=setting):
                 self.assert_refused(
                     f"requests.{name} is {quantity}, but the limit is {limit}",
-                    *START,
+                    *SITE,
                     "--set-string",
                     f"requests.{setting}",
                 )

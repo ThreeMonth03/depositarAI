@@ -1,9 +1,0 @@
-catalogStaging:
-  sourceRevision: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-  sourceArchiveSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-  documentCount: 8
-  vectorChunkCount: 8
-  knownID: fixture-101
-  sourceClaim: test-catalog-source
-  workClaim: test-catalog-work
-  credentials: test-catalog-staging

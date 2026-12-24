@@ -26,8 +26,6 @@ observability() {
 }
 
 k3s k3s-full
-k3s k3s-staging -f deploy/k3s/values-shadow-cpu.yaml \
-  -f tests/deployment/k3s/values-staging.yaml
 cutover_args=(
   --set-string storage.className=
   --set "route.enabled=false,cutover.enabled=true,cutover.nodeName=fixture"
@@ -35,6 +33,7 @@ cutover_args=(
   --set cutover.redisEnabled=true
 )
 k3s k3s-cutover "${cutover_args[@]}"
+k3s k3s-my-site -f deploy/k3s/my-site.yaml "${cutover_args[@]}"
 k3s k3s-eligibility --set \
   eligibility.metricsNamespace=fixture-observability,eligibility.metricsRelease=fixture,refresh.user=fixture-refresh
 

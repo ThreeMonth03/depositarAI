@@ -17,23 +17,13 @@
       },
       {
         "id": "KSV-0020",
-        "profiles": ["k3s-staging"],
-        "message": "Container 'catalog-staging' of Job 'catalog-staging' should set 'securityContext.runAsUser' > 10000"
-      },
-      {
-        "id": "KSV-0020",
-        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-my-site"],
         "message": "Container 'conversation-api' of Deployment 'conversation-api' should set 'securityContext.runAsUser' > 10000"
       },
       {
         "id": "KSV-0020",
-        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-my-site"],
         "message": "Container 'filtered-embedding' of Deployment 'filtered-embedding' should set 'securityContext.runAsUser' > 10000"
-      },
-      {
-        "id": "KSV-0020",
-        "profiles": ["k3s-staging"],
-        "message": "Container 'ollama-embedding' of Job 'catalog-staging' should set 'securityContext.runAsUser' > 10000"
       },
       {
         "id": "KSV-0020",
@@ -42,17 +32,17 @@
       },
       {
         "id": "KSV-0020",
-        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-staging"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-my-site"],
         "message": "Container 'opensearch-search' of StatefulSet 'opensearch-search' should set 'securityContext.runAsUser' > 10000"
       },
       {
         "id": "KSV-0020",
-        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-my-site"],
         "message": "Container 'private-files' of Deployment 'conversation-api' should set 'securityContext.runAsUser' > 10000"
       },
       {
         "id": "KSV-0020",
-        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-my-site"],
         "message": "Container 'private-files' of Deployment 'web' should set 'securityContext.runAsUser' > 10000"
       },
       {
@@ -82,17 +72,17 @@
       },
       {
         "id": "KSV-0020",
-        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-my-site"],
         "message": "Container 'session-redis' of StatefulSet 'session-redis' should set 'securityContext.runAsUser' > 10000"
       },
       {
         "id": "KSV-0020",
-        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-my-site"],
         "message": "Container 'web' of Deployment 'web' should set 'securityContext.runAsUser' > 10000"
       },
       {
         "id": "KSV-0020",
-        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-my-site"],
         "message": "Container 'web-nginx' of Deployment 'web-nginx' should set 'securityContext.runAsUser' > 10000"
       },
       {
@@ -107,23 +97,13 @@
       },
       {
         "id": "KSV-0021",
-        "profiles": ["k3s-staging"],
-        "message": "Container 'catalog-staging' of Job 'catalog-staging' should set 'securityContext.runAsGroup' > 10000"
-      },
-      {
-        "id": "KSV-0021",
-        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-my-site"],
         "message": "Container 'conversation-api' of Deployment 'conversation-api' should set 'securityContext.runAsGroup' > 10000"
       },
       {
         "id": "KSV-0021",
-        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-my-site"],
         "message": "Container 'filtered-embedding' of Deployment 'filtered-embedding' should set 'securityContext.runAsGroup' > 10000"
-      },
-      {
-        "id": "KSV-0021",
-        "profiles": ["k3s-staging"],
-        "message": "Container 'ollama-embedding' of Job 'catalog-staging' should set 'securityContext.runAsGroup' > 10000"
       },
       {
         "id": "KSV-0021",
@@ -132,17 +112,17 @@
       },
       {
         "id": "KSV-0021",
-        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-staging"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-my-site"],
         "message": "Container 'opensearch-search' of StatefulSet 'opensearch-search' should set 'securityContext.runAsGroup' > 10000"
       },
       {
         "id": "KSV-0021",
-        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-my-site"],
         "message": "Container 'private-files' of Deployment 'conversation-api' should set 'securityContext.runAsGroup' > 10000"
       },
       {
         "id": "KSV-0021",
-        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-my-site"],
         "message": "Container 'private-files' of Deployment 'web' should set 'securityContext.runAsGroup' > 10000"
       },
       {
@@ -172,17 +152,17 @@
       },
       {
         "id": "KSV-0021",
-        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-my-site"],
         "message": "Container 'session-redis' of StatefulSet 'session-redis' should set 'securityContext.runAsGroup' > 10000"
       },
       {
         "id": "KSV-0021",
-        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-my-site"],
         "message": "Container 'web' of Deployment 'web' should set 'securityContext.runAsGroup' > 10000"
       },
       {
         "id": "KSV-0021",
-        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
+        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full", "k3s-my-site"],
         "message": "Container 'web-nginx' of Deployment 'web-nginx' should set 'securityContext.runAsGroup' > 10000"
       }
     ]

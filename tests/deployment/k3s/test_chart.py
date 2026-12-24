@@ -43,8 +43,6 @@ DEPLOY = ROOT / "deploy"
 CHART = DEPLOY / "k3s/chart"
 SCHEMAS = DEPLOY / "k3s/schemas"
 FIXTURE = Path(__file__).with_name("values.yaml")
-CPU_VALUES = DEPLOY / "k3s/values-shadow-cpu.yaml"
-STAGING_VALUES = Path(__file__).with_name("values-staging.yaml")
 NAMESPACE = "depositarai-shadow"
 KUBERNETES_VERSION = "1.36.0"
 DRAIN_ALLOWANCE_SECONDS = 130
@@ -343,12 +341,13 @@ class AssetsTests(unittest.TestCase):
                         internal_cidrs=["203.0.113.0/25", "198.51.100.64/26"],
                         office_peer=peer,
                         client_fingerprints=["a" * 64],
+                        namespace="site",
                     )
                 origin = assets["officeOriginSettings"]["nginx.conf"]
                 edge = assets["entrySettings"]["antibot-nginx.conf"]
                 self.assertIn(
-                    "set $office_edge "
-                    f"{chart_assets.OFFICE_EDGE_SERVICE}:{chart_assets.OFFICE_EDGE_PORT};",
+                    "set $office_edge public-edge.site.svc.cluster.local:"
+                    f"{chart_assets.OFFICE_EDGE_PORT};",
                     origin,
                 )
                 self.assertIn("proxy_pass https://$office_edge;", origin)
@@ -903,7 +902,7 @@ class HelmTests(unittest.TestCase):
         schemas = sorted(schema_dir.glob("*.json"))
         bundle = sha256(b"".join(path.read_bytes() for path in schemas))
         self.assertEqual(
-            "35293b792acee18cc86f043c2cd33f1ec48dd0b5ffd34ec8254e96e2b62418f6",
+            "f7e52c2779d33c590f5baaac862aab4dd396bbf683a40f71f79137aceb68d341",
             bundle.hexdigest(),
             "Kubernetes 1.36.0 schema bundle changed",
         )
@@ -1181,28 +1180,24 @@ class HelmTests(unittest.TestCase):
             # Helm must not read a brace in the file as a template.
             path.write_text('{"name": {"en": "{{ .Values.x }}"}}\n')
             given = path.read_text()
-            staging = ("-f", str(CPU_VALUES), "-f", str(STAGING_VALUES))
-            for options, readers in (
-                ((), {"conversation-api", "reranker", "web"}),
-                (staging, {"catalog-staging"}),
-            ):
-                for text in ("", given):
-                    setting = ("--set-file", f"site={path}") if text else ()
-                    result = helm(*options, *setting)
-                    self.assertEqual(0, result.returncode, result.stderr)
-                    entry = {"name": "DEPOSITAR_SITE", "value": text}
-                    self.assertLessEqual(
-                        readers,
-                        {
-                            container["name"]
-                            for item in yaml.safe_load_all(result.stdout)
-                            if item["kind"] in {"Deployment", "Job"}
-                            for container in item["spec"]["template"]["spec"][
-                                "containers"
-                            ]
-                            if entry in container.get("env", [])
-                        },
-                    )
+            readers = {"conversation-api", "reranker", "web"}
+            for text in ("", given):
+                setting = ("--set-file", f"site={path}") if text else ()
+                result = helm(*setting)
+                self.assertEqual(0, result.returncode, result.stderr)
+                entry = {"name": "DEPOSITAR_SITE", "value": text}
+                self.assertLessEqual(
+                    readers,
+                    {
+                        container["name"]
+                        for item in yaml.safe_load_all(result.stdout)
+                        if item["kind"] in {"Deployment", "Job"}
+                        for container in item["spec"]["template"]["spec"][
+                            "containers"
+                        ]
+                        if entry in container.get("env", [])
+                    },
+                )
 
     def test_release_bindings_match_product_settings(self):
         pod, web = self.containers["web"]
@@ -1360,6 +1355,7 @@ class HelmTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             paths = {}
             for pod, remove in (
+                ("depositarai_api", True),
                 ("depositarai-shadow_api", True),
                 ("depositarai-metrics_prometheus", True),
                 ("depositarai-observability_alloy", True),
@@ -1463,15 +1459,18 @@ class HelmTests(unittest.TestCase):
         )
 
 
-class CatalogStagingChartTests(unittest.TestCase):
-    def render(self, *options, namespace=NAMESPACE):
+class OnlyIndexChartTests(unittest.TestCase):
+    """The first step of an installation, before there is a catalog."""
+
+    def render(self, *options):
+        # Nobody knows the catalog and its read-only user yet.
         return helm(
-            "-f",
-            str(CPU_VALUES),
-            "-f",
-            str(STAGING_VALUES),
+            "--set",
+            "onlyIndex=true",
+            "--set-string",
+            "identity.bundle=,identity.manifest=,inputs.queryBinding=,"
+            "inputs.queryCredentials=",
             *options,
-            namespace=namespace,
         )
 
     def test_refresh_user_needs_no_notice_while_the_index_is_built(self):
@@ -1490,48 +1489,42 @@ class CatalogStagingChartTests(unittest.TestCase):
 
     def test_ollama_model_roots_use_writable_scratch(self):
         seen = set()
-        for rendered in (helm(), self.render()):
-            self.assertEqual(0, rendered.returncode, rendered.stderr)
-            for workload in yaml.safe_load_all(rendered.stdout):
-                if workload["kind"] not in {
-                    "Deployment",
-                    "StatefulSet",
-                    "Job",
-                }:
+        rendered = helm()
+        self.assertEqual(0, rendered.returncode, rendered.stderr)
+        for workload in yaml.safe_load_all(rendered.stdout):
+            if workload["kind"] not in {"Deployment", "StatefulSet"}:
+                continue
+            pod = workload["spec"]["template"]["spec"]
+            volumes = {volume["name"]: volume for volume in pod["volumes"]}
+            for container in pod.get("initContainers", []) + pod["containers"]:
+                env = {
+                    item["name"]: item["value"]
+                    for item in container.get("env", [])
+                }
+                if "OLLAMA_MODELS" not in env:
                     continue
-                pod = workload["spec"]["template"]["spec"]
-                volumes = {volume["name"]: volume for volume in pod["volumes"]}
-                for container in (
-                    pod.get("initContainers", []) + pod["containers"]
-                ):
-                    env = {
-                        item["name"]: item["value"]
-                        for item in container.get("env", [])
-                    }
-                    if "OLLAMA_MODELS" not in env:
-                        continue
-                    name = container["name"]
-                    seen.add(name)
-                    with self.subTest(container=name):
-                        mounts = container["volumeMounts"]
-                        model_root = Path(env["OLLAMA_MODELS"])
-                        covering = [
-                            mount
-                            for mount in mounts
-                            if model_root.is_relative_to(mount["mountPath"])
-                        ]
-                        self.assertTrue(covering)
-                        scratch = max(
-                            covering, key=lambda mount: len(mount["mountPath"])
-                        )
-                        self.assertFalse(scratch.get("readOnly", False))
-                        self.assertIn("emptyDir", volumes[scratch["name"]])
-                        (cache,) = [
-                            mount
-                            for mount in mounts
-                            if mount["mountPath"] == "/models"
-                        ]
-                        self.assertTrue(cache["readOnly"])
+                name = container["name"]
+                seen.add(name)
+                with self.subTest(container=name):
+                    mounts = container["volumeMounts"]
+                    model_root = Path(env["OLLAMA_MODELS"])
+                    covering = [
+                        mount
+                        for mount in mounts
+                        if model_root.is_relative_to(mount["mountPath"])
+                    ]
+                    self.assertTrue(covering)
+                    scratch = max(
+                        covering, key=lambda mount: len(mount["mountPath"])
+                    )
+                    self.assertFalse(scratch.get("readOnly", False))
+                    self.assertIn("emptyDir", volumes[scratch["name"]])
+                    (cache,) = [
+                        mount
+                        for mount in mounts
+                        if mount["mountPath"] == "/models"
+                    ]
+                    self.assertTrue(cache["readOnly"])
         self.assertEqual(
             {
                 "scope-model",
@@ -1545,12 +1538,12 @@ class CatalogStagingChartTests(unittest.TestCase):
     def test_embedding_starts_with_a_legacy_read_only_model_store(self):
         rendered = self.render()
         self.assertEqual(0, rendered.returncode, rendered.stderr)
-        (job,) = [
+        (embedding,) = [
             doc
             for doc in yaml.safe_load_all(rendered.stdout)
-            if doc["kind"] == "Job"
+            if doc["kind"] == "Deployment"
         ]
-        (embed,) = job["spec"]["template"]["spec"]["initContainers"]
+        (embed,) = embedding["spec"]["template"]["spec"]["containers"]
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         cache = root / "cache"
         (cache / "blobs").mkdir(parents=True)
@@ -1594,261 +1587,31 @@ class CatalogStagingChartTests(unittest.TestCase):
             cache / "manifests", (scratch / "manifests").resolve()
         )
 
-    def test_live_embedding_is_only_available_in_an_isolated_bootstrap(self):
-        flags = (
-            "catalogStaging.allowRoutedBootstrap=true,"
-            "catalogStaging.useLiveEmbedding=true"
-        )
-        self.assertNotEqual(0, self.render("--set", flags).returncode)
-        rendered = self.render(
-            "--set", flags, namespace="depositarai-bootstrap-drill"
-        )
-        self.assertEqual(0, rendered.returncode, rendered.stderr)
-        docs = list(yaml.safe_load_all(rendered.stdout))
-        (job,) = [doc for doc in docs if doc["kind"] == "Job"]
-        pod = job["spec"]["template"]["spec"]
-        self.assertNotIn("initContainers", pod)
-        self.assertNotIn("model-cache", {v["name"] for v in pod["volumes"]})
-        policies = {doc["metadata"]["name"]: doc for doc in docs}
-        egress = policies["catalog-staging-egress"]["spec"]["egress"]
-        component = "app.kubernetes.io/component"
-        self.assertEqual([{"port": 11434}], egress[1]["ports"])
-        self.assertEqual(
-            [
-                {
-                    "namespaceSelector": {
-                        "matchLabels": {
-                            "kubernetes.io/metadata.name": "depositarai-shadow"
-                        }
-                    },
-                    "podSelector": {
-                        "matchLabels": {
-                            "app.kubernetes.io/name": "depositarai-shadow",
-                            component: "filtered-embedding",
-                        }
-                    },
-                }
-            ],
-            egress[1]["to"],
-        )
-
-    def test_enabled_job_uses_existing_cli_and_has_one_isolated_write_target(
-        self,
-    ):
-        rendered = self.render()
-        self.assertEqual(0, rendered.returncode, rendered.stderr)
-        objects = list(yaml.safe_load_all(rendered.stdout))
-        extra = os.environ.get("K3S_STAGING_SCHEMAS")
-        if extra:
-            validated = validate(rendered.stdout, extra)
-            self.assertEqual(0, validated.returncode, validated.stdout)
-        (job,) = [doc for doc in objects if doc["kind"] == "Job"]
-        spec = job["spec"]
-        self.assertEqual(
-            {
-                "suspend": True,
-                "parallelism": 1,
-                "completions": 1,
-                "backoffLimit": 0,
-                "activeDeadlineSeconds": 7290,
-            },
-            {key: value for key, value in spec.items() if key != "template"},
-        )
-        pod = spec["template"]["spec"]
-        self.assertFalse(pod["automountServiceAccountToken"])
-        self.assertNotIn("runtimeClassName", pod)
-        self.assertNotIn("fsGroup", pod["securityContext"])
-        self.assertEqual({"depositarai-data": "fixture"}, pod["nodeSelector"])
-        (cli,) = pod["containers"]
-        (embed,) = pod["initContainers"]
-        self.assertEqual("Always", embed["restartPolicy"])
-        self.assertEqual(
-            ["python", "-B", "scripts/depositarai.py"], cli["command"]
-        )
-        self.assertEqual(
-            [
-                "stage-catalog",
-                "--existing-service",
-                "/run/catalog-stage/inputs.json",
-                "--wall-seconds",
-                "7200",
-            ],
-            cli["args"],
-        )
-        self.assertEqual("/catalog/source", cli["workingDir"])
-        for container in (cli, embed):
-            self.assertEqual("IfNotPresent", container["imagePullPolicy"])
-            self.assertEqual(
-                container["resources"]["requests"],
-                container["resources"]["limits"],
-            )
-            self.assertNotIn(
-                "nvidia.com/gpu", container["resources"]["limits"]
-            )
-        assert_restricted(self, pod)
-        self.assert_mounts(pod, cli)
-        self.assert_network(objects, spec)
-        self.assert_inputs(objects, pod, embed, embedding_cpu=3)
-
-    def assert_mounts(self, pod, cli):
-        volumes = {volume["name"]: volume for volume in pod["volumes"]}
-        mounts = {mount["name"]: mount for mount in cli["volumeMounts"]}
-        for name in ("source", "catalog-bundle"):
-            self.assertTrue(volumes[name]["persistentVolumeClaim"]["readOnly"])
-            self.assertTrue(mounts[name]["readOnly"])
-        self.assertFalse(volumes["work"]["persistentVolumeClaim"]["readOnly"])
-        self.assertEqual(
-            [{"key": "root-ca.pem", "path": "root-ca.pem"}],
-            volumes["catalog-tls"]["secret"]["items"],
-        )
-        self.assertTrue(
-            all("hostPath" not in volume for volume in volumes.values())
-        )
-
-    def assert_network(self, objects, job):
-        by_name = {doc["metadata"]["name"]: doc for doc in objects}
-        labels = job["template"]["metadata"]["labels"]
-        search = by_name["opensearch-search"]
-        self.assertEqual("StatefulSet", search["kind"])
-        pod = search["spec"]["template"]
-        (container,) = pod["spec"]["containers"]
-        self.assertEqual("opensearch-search", container["name"])
-        self.assertTrue(
-            any(
-                mount["name"] == "catalog-dictionary"
-                for mount in container["volumeMounts"]
-            )
-        )
-        outbound = by_name["catalog-staging-egress"]["spec"]
-        self.assertEqual(labels, outbound["podSelector"]["matchLabels"])
-        self.assertEqual(
-            [
-                {
-                    "to": [
-                        {
-                            "podSelector": {
-                                "matchLabels": pod["metadata"]["labels"]
-                            }
-                        }
-                    ],
-                    "ports": [{"port": 9200}],
-                }
-            ],
-            outbound["egress"],
-        )
-        inbound = by_name["catalog-staging-to-opensearch-search"]["spec"]
-        self.assertEqual(
-            [
-                {
-                    "from": [{"podSelector": {"matchLabels": labels}}],
-                    "ports": [{"port": 9200}],
-                }
-            ],
-            inbound["ingress"],
-        )
-        self.assertNotIn("public-edge", by_name)
-
-    def assert_inputs(self, objects, pod, embed, *, embedding_cpu):
-        (settings,) = [doc for doc in objects if doc["kind"] == "ConfigMap"]
-        self.assertTrue(settings["immutable"])
-        inputs = json.loads(settings["data"]["inputs.json"])
-        self.assertEqual(embedding_cpu, inputs["embedding_cpu"])
-        self.assertIs(True, inputs["bootstrap"])
-        self.assertIs(False, inputs["allow_routed_bootstrap"])
-        for resource in ("requests", "limits"):
-            self.assertEqual(
-                str(embedding_cpu), embed["resources"][resource]["cpu"]
-            )
-            self.assertEqual(
-                "500m", pod["containers"][0]["resources"][resource]["cpu"]
-            )
-        embedding = inputs["embedding"]["services"]["ollama-embedding"]
-        self.assertEqual(embed["image"], embedding["image"])
-        self.assertEqual(
-            {item["name"]: item["value"] for item in embed["env"]},
-            embedding["environment"],
-        )
-        self.assertIn(
-            inputs["bundle"],
-            {
-                mount["mountPath"]
-                for mount in pod["containers"][0]["volumeMounts"]
-            },
-        )
-
-    def test_embedding_cpu_override_updates_quota_and_writer_threads(self):
-        result = self.render("--set", "catalogStaging.embeddingCPU=2")
-        self.assertEqual(0, result.returncode, result.stderr)
-        objects = list(yaml.safe_load_all(result.stdout))
-        (job,) = [doc for doc in objects if doc["kind"] == "Job"]
-        pod = job["spec"]["template"]["spec"]
-        (embed,) = pod["initContainers"]
-        self.assert_inputs(objects, pod, embed, embedding_cpu=2)
-
-    def test_rejects_invalid_embedding_cpu(self):
-        for option, value in (
-            ("--set", "0"),
-            ("--set", "4"),
-            ("--set", "1.5"),
-            ("--set-string", "2"),
-        ):
-            with self.subTest(option=option, value=value):
-                result = self.render(
-                    option, f"catalogStaging.embeddingCPU={value}"
-                )
-                self.assertNotEqual(0, result.returncode, result.stdout)
-                self.assertIn("catalogStaging.embeddingCPU", result.stderr)
-
-    def test_requires_no_route_and_distinct_prebound_claims(self):
-        for flag in (
-            "route.enabled=true",
-            "storage.className=local-path",
-            "identity.embeddingManifest=",
-            "catalogStaging.sourceClaim=test-catalog-work",
-            "catalogStaging.workClaim=data-index-opensearch-search-0",
-        ):
-            with self.subTest(flag=flag):
-                result = self.render("--set", flag)
-                self.assertNotEqual(0, result.returncode, result.stdout)
-
-    def test_resume_requires_explicit_unsuspend(self):
-        result = self.render("--set", "catalogStaging.suspend=false")
-        self.assertEqual(0, result.returncode, result.stderr)
-        (job,) = [
-            doc
-            for doc in yaml.safe_load_all(result.stdout)
-            if doc["kind"] == "Job"
-        ]
-        self.assertFalse(job["spec"]["suspend"])
-
-    def test_builds_only_the_index(self):
+    def test_it_starts_only_the_index_and_the_embedding(self):
         result = self.render()
         self.assertEqual(0, result.returncode, result.stderr)
         objects = list(yaml.safe_load_all(result.stdout))
         self.assertEqual(
-            {"catalog-staging", "opensearch-search"},
+            {"filtered-embedding", "opensearch-search"},
             {
                 item["metadata"]["name"]
                 for item in objects
-                if item["kind"] in {"Deployment", "Job", "StatefulSet"}
+                if item["kind"] in {"Deployment", "StatefulSet"}
             },
         )
-        self.assertFalse(
-            {"Ingress", "Role"} & {item["kind"] for item in objects}
-        )
+        self.assertFalse({"Job", "Role"} & {item["kind"] for item in objects})
         (index,) = (i for i in objects if i["kind"] == "StatefulSet")
         self.assertEqual(
             {"whenDeleted": "Retain", "whenScaled": "Retain"},
             index["spec"]["persistentVolumeClaimRetentionPolicy"],
         )
-        (claim,) = index["spec"]["volumeClaimTemplates"]
-        self.assertEqual("", claim["spec"]["storageClassName"])
-        (container,) = index["spec"]["template"]["spec"]["containers"]
-        self.assertEqual("1", container["resources"]["limits"]["cpu"])
-        self.assertIn(
-            {"name": "action.auto_create_index", "value": "false"},
-            container["env"],
-        )
+
+    def test_a_release_without_it_needs_the_catalog(self):
+        for value in ("identity.bundle", "identity.manifest"):
+            with self.subTest(value=value):
+                result = helm("--set-string", f"{value}=")
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(value, result.stderr)
 
 
 class CutoverChartTests(unittest.TestCase):

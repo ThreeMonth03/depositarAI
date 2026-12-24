@@ -305,7 +305,8 @@ def test_k3s_office_preserves_client_address(tmp_path):
     # Use loopback only for transport in the fixture, with a distinct source
     # address for the origin Pod and the origin's Service hop.
     service = (
-        f"{chart_assets.OFFICE_EDGE_SERVICE}:{chart_assets.OFFICE_EDGE_PORT}"
+        "public-edge.depositarai-shadow.svc.cluster.local:"
+        f"{chart_assets.OFFICE_EDGE_PORT}"
     )
     assert f"set $office_edge {service};" in origin
     origin = origin.replace(

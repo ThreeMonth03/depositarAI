@@ -7,7 +7,8 @@
   "conversation-api" (list "scope-model" "answer-model" "reranker"
                            "filtered-embedding" "opensearch-search") }}
 {{- range $role, $name := dict "answer" "answer-model" "scope" "scope-model" "reranker" "reranker" }}
-{{- if (get $.Values.models $role).address }}
+{{- $model := get $.Values.models $role }}
+{{- if or $model.address (and (eq $role "reranker") (not $model.enabled)) }}
 {{- $_ := set $peers "conversation-api" (without (get $peers "conversation-api") $name) }}
 {{- end }}
 {{- end }}
@@ -18,8 +19,8 @@
 {{- $_ := set $peers "office-origin" (list "public-edge") }}
 {{- $_ := set $ports "public-edge" 9444 }}
 {{- end }}
-{{- if .Values.catalogStaging.enabled }}
-{{- $peers = dict "catalog-staging" (list "opensearch-search") }}
+{{- if .Values.onlyIndex }}
+{{- $peers = dict }}
 {{- end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -71,17 +72,6 @@ spec:
               {{- include "shadow.selector" $target | nindent 14 }}
       ports:
         - port: {{ get $ports $target }}
-    {{- end }}
-    {{- if and (eq $source "catalog-staging") $.Values.catalogStaging.useLiveEmbedding }}
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: depositarai-shadow
-          podSelector:
-            matchLabels:
-              {{- include "shadow.selector" "filtered-embedding" | nindent 14 }}
-      ports:
-        - port: {{ get $ports "filtered-embedding" }}
     {{- end }}
 {{- range $target := $targets }}
 ---

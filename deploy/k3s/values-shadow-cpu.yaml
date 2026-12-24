@@ -1,8 +1,0 @@
-# Build the index on an empty volume, without a website:
-# docs/guide/operations/install.md#build-the-catalog
-catalogStaging:
-  enabled: true
-storage:
-  className: ""
-route:
-  enabled: false

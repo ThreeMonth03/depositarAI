@@ -42,7 +42,7 @@ spec:
   validations:
     - expression: >-
         (request.namespace == 'depositarai-gpu-plugin' ||
-         (request.namespace == 'depositarai-shadow' &&
+         (request.namespace in ['depositarai', 'depositarai-shadow'] &&
           params.metadata.?labels[?'depositarai-gpu-product'].orValue('') == 'approved' &&
           object.spec.?nodeSelector[?'depositarai-gpu-product'].orValue('') == 'approved' &&
           object.spec.?runtimeClassName.orValue('') == 'depositarai-nvidia' &&

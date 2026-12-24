@@ -13,14 +13,12 @@ from depositarai.api.shared import model_service
 from depositarai.api.shared.model_service import ModelService
 from depositarai.api.shared.setup_faults import SetupError
 from tests.deployment.k3s.test_chart import (
-    CPU_VALUES,
     GPU_MODELS,
-    STAGING_VALUES,
     assert_restricted,
     helm,
     validate,
 )
-from tests.deployment.k3s.test_trial import (
+from tests.deployment.k3s.test_my_site import (
     containers,
     environment,
     pods,
@@ -44,8 +42,6 @@ SITE = (
     "cutover.office.vmCIDR=192.0.2.8/32,cutover.refreshSlot=0123456789abcdef,"
     "trace.hostPath=/example/trace,trace.nodeHostname=storage-node",
 )
-# The schemas for the check have no PersistentVolume.
-NO_TRACE = ("--set", "trace.enabled=false")
 PROFILES = ((), SITE)
 CONTAINERS = {
     "answer": "answer-model",
@@ -122,7 +118,7 @@ class PlaceTests(ModelsCase):
     def test_kubernetes_accepts_each_place(self):
         for options in (
             MODELS,
-            (*SITE, *NO_TRACE, *MODELS, *gpu_label()),
+            (*SITE, *MODELS, *gpu_label()),
             on_cards("all"),
         ):
             text = render(*options)
@@ -243,7 +239,10 @@ class PlaceTests(ModelsCase):
                     "reranker", device="0", address="http://172.20.0.4:8001"
                 ),
             ),
-            ("GPU node label required", (*SITE, *on_cards())),
+            (
+                "GPU node label required",
+                ("--set-string", "placement.gpuNodeLabel=", *on_cards()),
+            ),
             ("at '/models/scope/device'", setting("scope", device="gpu0")),
             ("at '/models/scope/device'", setting("scope", device="0;1")),
             (
@@ -366,8 +365,7 @@ class AddressTests(ModelsCase):
                 self.assertIn("10.0.0.0/8", allowed["ipBlock"]["except"])
 
     def test_building_the_catalog_needs_no_address(self):
-        build = ("-f", str(CPU_VALUES), "-f", str(STAGING_VALUES))
-        text = render(*build, *MODELS)
+        text = render("--set", "onlyIndex=true", *MODELS)
         self.assertNotIn("-address", text)
 
     def test_addresses_that_are_refused(self):

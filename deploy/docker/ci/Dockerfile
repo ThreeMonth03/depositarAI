@@ -18,7 +18,6 @@ RUN --mount=type=bind,source=scripts/ci/install,target=/tmp/ci-tools \
 # Programs and data that only tests use.
 RUN --mount=type=bind,source=scripts/ci/install,target=/tmp/ci-tools \
     bash /tmp/ci-tools/install-tool.sh chromium /opt/browsers \
-    && bash /tmp/ci-tools/install-tool.sh k3s-schemas /opt/k3s-schemas \
     && bash /tmp/ci-tools/install-tool.sh observability-fixtures /opt/observability
 
 # The loopback fixtures start sshd with ephemeral test keys.
@@ -29,7 +28,7 @@ RUN printf '%s\n' /opt/python/lib > /etc/ld.so.conf.d/ci-python.conf \
     && ldconfig
 
 ENV PATH="/opt/python/bin:/opt/node/bin:/opt/observability:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
-    PLAYWRIGHT_BROWSERS_PATH=/opt/browsers K3S_STAGING_SCHEMAS=/opt/k3s-schemas \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/browsers \
     OBSERVABILITY_FIXTURE_MMDB=/opt/observability/country.mmdb \
     LC_ALL=C.UTF-8 PYTHONDONTWRITEBYTECODE=1
 RUN groupadd --gid 10001 ci && useradd --uid 10001 --gid ci --create-home ci

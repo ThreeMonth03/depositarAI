@@ -36,7 +36,8 @@ placement:
 models:
   answer: {api: ollama, address: "", model: "", effort: "", keySecret: "", provider: "", device: ""}
   scope: {api: ollama, address: "", model: "", effort: "", keySecret: "", provider: "", device: ""}
-  reranker: {address: "", device: ""}
+  # Without the reranker, the results keep the order of the index.
+  reranker: {enabled: true, address: "", device: ""}
   embedding: {device: ""}
 # The most CPU and memory that a model may use, instead of those in
 # workloads.yaml: {answer-model: {cpu: "16", memory: 32Gi}}
@@ -64,9 +65,9 @@ operator:
 # website for how many days. Set this to false only if there is none, because the
 # page then says that nothing keeps these logs.
 monitoring: true
-# The site file of another CKAN site: --set-file site=site.json. If it is empty,
-# the images use depositar.
-site: ""
+# Another CKAN site, with the names of docs/guide/operations/another-ckan-site.md,
+# or its file: --set-file site=site.json. If it is empty, the images use depositar.
+site:
 # make release sets the published digest of each image that we build.
 # Pin images.office-origin separately so edge releases leave its listener up.
 images: {}
@@ -108,6 +109,8 @@ refresh:
   # The Kubernetes user in the kubeconfig of the nightly refresh. The chart gives
   # this user its rights.
   user: ""
+  # The folder of the refresh on this machine. Only the install command reads it.
+  root: ""
 # Public capture is allowed only after the node-side expiry timer is verified.
 trace:
   enabled: false
@@ -116,6 +119,11 @@ trace:
   nodeHostname: ""
   directory: /search-traces
 storage:
+  # A folder on the disk of this machine for all data of the site. The chart then
+  # makes the volumes in it. Without it, all claims must exist.
+  folder: ""
+  # Where the catalog is in its volume. Empty for a volume that holds only one.
+  bundle: ""
   className: local-path
   index: 32Gi
   sessions: 512Mi
@@ -146,21 +154,6 @@ route:
   traefikNamespace: kube-system
   traefikPodLabel: traefik
 
-# Build the index on an empty volume, without a website. The Job starts suspended.
-catalogStaging:
-  enabled: false
-  suspend: true
-  allowRoutedBootstrap: false
-  useLiveEmbedding: false
-  uid: ""
-  gid: ""
-  sourceRevision: ""
-  sourceArchiveSHA256: ""
-  documentCount: 0
-  vectorChunkCount: 0
-  knownID: ""
-  embeddingCPU: 3
-  wallSeconds: 7200
-  sourceClaim: ""
-  workClaim: ""
-  credentials: ""
+# Start only the index and the embedding, which build the first catalog. The
+# install command sets it for its first step.
+onlyIndex: false

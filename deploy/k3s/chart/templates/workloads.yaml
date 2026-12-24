@@ -10,7 +10,6 @@
   "opensearch-search" (list "opensearch-search" "ollama-embedding") }}
 {{- include "shadow.placeModels" (dict "models" .Values.models "contracts" $contracts "groups" $groups) }}
 {{- $cutover := .Values.cutover }}
-{{- $staging := .Values.catalogStaging.enabled }}
 {{- $office := or $cutover.office.precheck $cutover.office.enabled }}
 {{- $ai := .Values.aiConcurrency }}
 {{- if or (gt (int $ai.scope_slots) (int $ai.scope_ollama_parallel)) (gt (int $ai.answer_slots) (int $ai.answer_ollama_parallel)) }}
@@ -24,8 +23,8 @@
 {{- end }}
 {{- $storage := dict "opensearch-search" "index"
                       "session-redis" "sessions" "quota-redis" "quota" }}
-{{- if $staging }}
-{{- $groups = dict "opensearch-search" (list "opensearch-search") }}
+{{- if .Values.onlyIndex }}
+{{- $groups = pick $groups "opensearch-search" "filtered-embedding" }}
 {{- end }}
 {{- if not .Values.publicEntry.enabled }}
 {{- $groups = omit $groups "public-edge" "quota-redis" }}
@@ -143,15 +142,20 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         {{- end }}
         seccompProfile: {type: RuntimeDefault}
+      {{- $gpuLabel := $.Values.placement.gpuNodeLabel }}
+      {{- $dataLabel := $.Values.placement.dataNodeLabel }}
+      {{- /* The chart is pinned to one node below, so these labels may be missing. */}}
+      {{- if or (not $cutover.enabled) $primary.gpu (ternary $gpuLabel $dataLabel (hasKey $primary "cards")) }}
       nodeSelector:
         {{- if and $cutover.enabled $primary.gpu }}
         depositarai-gpu-handoff: approved
         depositarai-gpu-product: approved
         {{- else if or $primary.gpu $primary.cards }}
-        depositarai-gpu: {{ required "GPU node label required" $.Values.placement.gpuNodeLabel | quote }}
+        depositarai-gpu: {{ required "GPU node label required" $gpuLabel | quote }}
         {{- else }}
-        depositarai-data: {{ required "data node label required" $.Values.placement.dataNodeLabel | quote }}
+        depositarai-data: {{ required "data node label required" $dataLabel | quote }}
         {{- end }}
+      {{- end }}
       {{- if or $primary.gpu $primary.cards }}
       runtimeClassName: {{ ternary "depositarai-nvidia" $.Values.placement.gpuRuntimeClass (and $cutover.enabled (not $primary.cards)) | required "GPU runtime class required" }}
       {{- end }}
@@ -225,10 +229,6 @@ spec:
         {{- $_ := set $contract "hostPort" (int $cutover.office.bindPort) }}
         {{- end }}
         {{- end }}
-        {{- end }}
-        {{- if $staging }}
-        {{- $_ := set $contract "cpu" "1" }}
-        {{- $_ := set $contract.env "action.auto_create_index" "false" }}
         {{- end }}
         {{- if $trace }}
         {{- $_ := set $contract.env "WEB_TRACE_ROOT" $.Values.trace.directory }}
