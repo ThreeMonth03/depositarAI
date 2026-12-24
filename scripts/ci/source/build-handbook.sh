@@ -49,14 +49,17 @@ build --site-dir "$site"
 build --config-file mkdocs.zh-TW.yml --site-dir "$site/zh-TW"
 
 # These pages had other addresses until December 2026.
-while read -r old new; do
-  mkdir -p "$site/$old"
-  printf '<!doctype html><meta charset="utf-8"><title>depositar AI</title><meta http-equiv="refresh" content="0; url=%s"><a href="%s">%s</a>\n' \
-    "$new" "$new" "$new" > "$site/$old/index.html"
-done << 'PAGES'
-architecture.zh-TW ../zh-TW/architecture/
-reading-the-code.zh-TW ../zh-TW/reading-the-code/
-operations/daily.zh-TW ../../zh-TW/operations/
-operations/office-entry https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md
-zh-TW/operations/office-entry https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md
-PAGES
+moved() {
+  local new=$1 old
+  for old in "${@:2}"; do
+    mkdir -p "$site/$old"
+    printf '<!doctype html><meta charset="utf-8"><title>depositar AI</title><meta http-equiv="refresh" content="0; url=%s"><a href="%s">%s</a>\n' \
+      "$new" "$new" "$new" > "$site/$old/index.html"
+  done
+}
+moved ../zh-TW/architecture/ architecture.zh-TW
+moved ../zh-TW/reading-the-code/ reading-the-code.zh-TW
+moved ../../zh-TW/operations/ operations/daily.zh-TW
+maintainers=https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development
+moved "$maintainers/OUR_SITE.md" {,zh-TW/}operations/office-entry
+moved "$maintainers/BUILD.md" {,zh-TW/}build-style

@@ -1,11 +1,11 @@
-name: Work item
-description: For planned work. It has seven fields, and all are required.
+name: Planned work (maintainers)
+description: The plan of one result, with owner and acceptance criteria. If you only have an idea, use the other form.
 body:
   - type: markdown
     attributes:
       value: |
         Show what you mean with a small example or a screenshot. Don't include passwords, private addresses or real searches.
-        Read [Contributing](https://github.com/ThreeMonth03/depositarAI/blob/main/CONTRIBUTING.md).
+        An example is in [How we maintain this repository](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/MAINTAINING.md#issues).
         For a security problem, use the [private form](https://github.com/ThreeMonth03/depositarAI/blob/main/SECURITY.md) instead.
   - type: dropdown
     id: kind

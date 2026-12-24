@@ -38,7 +38,7 @@ change first, and keep improvements of style in commits of their own.
   loading and the inputs of the deployment, because Vulture can't see them.
 
 `ruff.toml` has the rules for Ruff, and
-[Python lint rules](docs/guide/build-style.md#python-lint-rules) the exceptions. Propose a new rule
+[Versions, images and checks](docs/development/BUILD.md#exceptions) the exceptions. Propose a new rule
 separately, and explain its benefit. A new check must be a setting of a tool that we have.
 Otherwise, name two real defects that it would have stopped.
 
@@ -100,11 +100,11 @@ as finished, a new reader answers fixed questions with it.
 
 Documentation and comments are in English, and the product's website is in `zh-TW` and `en`. Some
 pages of the handbook also exist in Chinese: `page.zh-TW.md` belongs to `page.md`. Change both in
-the same pull request, as [Chinese pages](docs/guide/development.md#chinese-pages) says. A Chinese
+the same pull request, as [Chinese pages](docs/development/MAINTAINING.md#chinese-pages) says. A Chinese
 page is written for a reader in Taiwan, not translated word for word.
 
 MkDocs builds the [handbook](https://www.threemonth03.com/depositarAI/) from `docs/guide/`. Look
-at your change in the [local preview](docs/guide/development.md#preview-handbook).
+at your change in the [local preview](docs/development/MAINTAINING.md#the-handbook).
 
 ## Website
 
@@ -123,7 +123,7 @@ at your change in the [local preview](docs/guide/development.md#preview-handbook
 
 Moves, formatting and changes of behavior go into separate commits. The message says why.
 Run the tests of the part you changed first, and all required checks before the merge. The
-development guide has [the commands](docs/guide/development.md#check-your-changes).
+page for maintainers has [the commands](docs/development/MAINTAINING.md#run-the-checks).
 
 A test checks what the code does, not how a page or a text happens to look.
 

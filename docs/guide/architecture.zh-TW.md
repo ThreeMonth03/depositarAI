@@ -76,7 +76,7 @@
 | 比較意思 | EmbeddingGemma 2，270M | Google | [Apache 2.0](https://huggingface.co/google/embeddinggemma-2) |
 | 重排模型 | Llama Nemotron Rerank 1B v2 | NVIDIA | [OpenMDW 1.1](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/LICENSE) 和 [Llama 條款](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/README.md#licenseterms-of-use) |
 
-我們不使用中國開發者製作的模型，也不使用以這些模型為基礎的模型。程式碼中不包含模型檔案，各個模型的來源請見[取得模型](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#obtain-models)（英文）。
+我們不使用中國開發者製作的模型，也不使用以這些模型為基礎的模型。程式碼中不包含模型檔案，各個模型的來源請見[取得模型](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md)（英文）。
 
 ## 為什麼這樣設計
 
@@ -96,4 +96,4 @@
 - [各個部分持有的密碼，以及可以互相連線的部分](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#passwords-and-network-rules)（英文）
 - [網站的日常維運](operations.zh-TW.md)
 
-<!-- English: b29a11e9613e -->
+<!-- English: 2720601ed355 -->

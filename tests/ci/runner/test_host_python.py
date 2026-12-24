@@ -34,7 +34,7 @@ def checkout_sources(name):
 
 
 def test_ci_image_host_imports_support_python39():
-    # docs/guide/build-style.md#local-and-hosted-ci sets the host floor.
+    # docs/development/BUILD.md#how-ci-chooses sets the host floor.
     pending = [Path(f"scripts/ci/runner/{entry}.py") for entry in ENTRY_POINTS]
     seen = set()
     while pending:

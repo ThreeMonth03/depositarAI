@@ -131,7 +131,7 @@ also controls the site.
 
 | Claim | What is in it | Size |
 | --- | --- | ---: |
-| `inputs.modelCache` | The [model files](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#obtain-models), in the folders `api`, `embedding` and `reranker` | 64 GiB at most |
+| `inputs.modelCache` | The [model files](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md), in the folders `api`, `embedding` and `reranker` | 64 GiB at most |
 | `inputs.catalogBundle` | The sealed files of the catalog | small |
 | `inputs.catalogDictionary` | The word lists of the search engine | small |
 | `data-index-opensearch-search-0` | The search index | 32 GiB |

@@ -1,5 +1,5 @@
-name: Bug report or question
-description: Something doesn't work, or you'd like to know something.
+name: Bug, question or idea
+description: Something doesn't work, you'd like to know something, or you miss something. One field is enough.
 body:
   - type: markdown
     attributes:
@@ -10,7 +10,7 @@ body:
     id: what
     attributes:
       label: What did you do, and what happened?
-      description: For a search, give the exact words. A screenshot helps.
+      description: For a search, give the exact words. A screenshot helps. For an idea, say what you miss, and for whom.
     validations:
       required: true
   - type: textarea
