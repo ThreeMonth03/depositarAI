@@ -1,5 +1,6 @@
 """Render the checked-in social card with librsvg and DejaVu Sans."""
 
+import argparse
 import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -9,6 +10,7 @@ SVG_NAMESPACE = "http://www.w3.org/2000/svg"
 
 
 def main():
+    argparse.ArgumentParser(description=__doc__).parse_args()
     ET.register_namespace("", SVG_NAMESPACE)
     mark = ET.parse(WEB / "src/assets/search-symbol.svg").getroot()
     mark.attrib.update(x="504", y="130", width="192", height="192")
