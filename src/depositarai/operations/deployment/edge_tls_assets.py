@@ -83,6 +83,20 @@ def _stream(role, listen, budget, client_access):
     return re.sub(r"@([A-Z_]+)@", lambda m: fields[m[1]], source).rstrip()
 
 
+def status_page(*, zh_title, en_title, zh_message, en_message, marker=""):
+    """Return the page of an outage as text for a quoted string in nginx."""
+    source = (ASSETS / "maintenance.html").read_text(encoding="utf-8")
+    fields = {
+        "ZH_TITLE": zh_title,
+        "EN_TITLE": en_title,
+        "ZH_MESSAGE": zh_message,
+        "EN_MESSAGE": en_message,
+        "MAIN_ATTRIBUTES": f" {marker}" if marker else "",
+    }
+    page = re.sub(r"@([A-Z_]+)@", lambda m: fields[m[1]], source.rstrip())
+    return page.replace("'", "\\'")
+
+
 def dns_name(value):
     if (
         type(value) is not str
