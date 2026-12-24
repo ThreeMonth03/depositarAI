@@ -274,7 +274,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         with (
             patch.object(RetrievalEngine, "supports_place", True),
             patch(
-                "depositarai.api.conversation.periods.area_members",
+                "depositarai.api.conversation.execute.periods.area_members",
                 return_value={IDS[0], IDS[2], IDS[4]},
             ),
         ):
@@ -294,7 +294,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         with (
             patch.object(RetrievalEngine, "supports_place", True),
             patch(
-                "depositarai.api.conversation.periods.area_members",
+                "depositarai.api.conversation.execute.periods.area_members",
                 side_effect=ValueError,
             ),
         ):

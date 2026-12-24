@@ -133,7 +133,7 @@ class LoadMoreTests(unittest.TestCase):
                 ),
             )
         )
-        for module in ("catalog_answers", "periods"):
+        for module in ("catalog_answers", "execute.periods"):
             self.enterContext(
                 patch(
                     f"depositarai.api.conversation.{module}.sealed_bundle",

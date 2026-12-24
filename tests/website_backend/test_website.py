@@ -1159,7 +1159,7 @@ class WebHTTPTests(unittest.TestCase):
         backend.scope = {"decision": "out_of_scope"}
         backend.plan = {"kind": "new_search", "topic": None}
         with patch(
-            "depositarai.api.conversation.periods.sealed_bundle",
+            "depositarai.api.conversation.execute.periods.sealed_bundle",
             return_value=browse_bundle(),
         ):
             reply = self.reference_turn("去年", 0)
@@ -1181,7 +1181,7 @@ class WebHTTPTests(unittest.TestCase):
         backend = self.use_conversation_engine()
         self.enterContext(
             patch(
-                "depositarai.api.conversation.periods.sealed_bundle",
+                "depositarai.api.conversation.execute.periods.sealed_bundle",
                 return_value=browse_bundle(),
             )
         )

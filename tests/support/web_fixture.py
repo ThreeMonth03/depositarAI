@@ -493,7 +493,7 @@ def conversation():
                     return_value={key: {"resources": ()} for key in titles},
                 ),
                 patch(
-                    "depositarai.api.conversation.periods.sealed_bundle",
+                    "depositarai.api.conversation.execute.periods.sealed_bundle",
                     return_value=browse,
                 ),
                 patch(
