@@ -245,8 +245,8 @@ file, the Pod isn't ready any more. Read its log. Never
 delete one of the files under a running Redis. If `quota-redis` doesn't start any
 more, you have two ways:
 
-- Start with an empty volume. All visitors get their full quota again and must pass
-  the browser check again. Nothing else is lost.
+- Start with an empty volume. All visitors get their full quota again. Nothing else is
+  lost.
 - Keep the counts: stop the entry, copy the files to another disk, let a second
   Redis with the same version rewrite the copy, check the counts, and put the
   result back.

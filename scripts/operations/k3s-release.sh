@@ -66,9 +66,7 @@ helm get values "$release" "${scope[@]}" -o json > "$work/installed.json" \
   2> "$work/error" || grep -q 'release: not found' "$work/error" ||
   stop "Helm can't read the installed values. $(< "$work/error")"
 [[ -s $work/installed.json ]] || echo '{}' > "$work/installed.json"
-# The chart refuses names that it doesn't read, and older values contain some.
-jq '.images |= ((. // {}) | with_entries(select(.key == "office-origin")))' \
-  "$work/installed.json" > "$work/values.json"
+jq -f deploy/k3s/installed-values.jq "$work/installed.json" > "$work/values.json"
 set -- --set-string "sourceRevision=$K3S_RELEASE_REVISION" \
   -f "$work/values.json" "$@" -f "$work/images.json"
 

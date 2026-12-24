@@ -64,7 +64,6 @@ missing one. All objects are in the namespace of the site.
 | `inputs.modelCache`, `catalogBundle`, `catalogDictionary`, `catalogDownload` | Names of PersistentVolumeClaims. Without `catalogDownload`, visitors can't download the catalog file. |
 | `inputs.*Credentials`, `inputs.*TLS` | Names of Secrets. The file names in them are in [workloads.yaml](../deploy/k3s/chart/workloads.yaml). |
 | `inputs.catalogSettings`, `queryBinding`, `eligibility`, `notice`, `entryMode` | Names of ConfigMaps |
-| `inputs.antibotStore` | Before the first `--pull-only` or release, create a Secret with one key, `antibot-redis-password`, and give its name. The password has 64 lowercase hexadecimal digits, for example from `openssl rand -hex 32`. The release makes its own Secret from it and uses that one from then on. |
 | `inputs.entrySettings`, `gatewaySettings`, `sessionsSettings`, and `cutover.office.settings` | Nothing on a site with an office entry: [the release](guide/operations/release.md#the-steps) writes them. |
 | `entryPolicy` | The [quotas of the public entry](development/PUBLIC_ACCESS.md) |
 | `refresh.user` | The Kubernetes user of the nightly refresh. The chart gives it its rights. |

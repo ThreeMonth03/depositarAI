@@ -13,16 +13,13 @@ keep their name, and each Helm revision names the settings that it ran with.
 
 import json
 import sys
-from base64 import b64decode, b64encode
+from base64 import b64decode
 from difflib import unified_diff
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from depositarai.operations.deployment import chart_assets
-from depositarai.operations.deployment.public_entry.antibot import (
-    challenge_store_secret,
-)
 from depositarai.operations.deployment.public_entry.profile import (
     PublicEntryError,
     validate_entry_policy,
@@ -39,9 +36,7 @@ INPUTS = {
     "entry-settings": "entrySettings",
     "gateway-settings": "gatewaySettings",
     "sessions-settings": "sessionsSettings",
-    "antibot-store": "antibotStore",
 }
-SECRET = "antibot-store"  # Its Anubis policy holds a password.
 OFFICE = "office-origin-settings"  # `cutover.office.settings` names it.
 
 
@@ -123,42 +118,30 @@ def render(namespace, values):
             client_fingerprints=office["clientFingerprints"],
             country_collector=collector,
         )
-    password = _secret_key(
-        namespace, inputs["antibotStore"], "antibot-redis-password"
-    )
-    settings["antibotStore"] = challenge_store_secret(password.decode())
     files = {name: settings[key] for name, key in INPUTS.items()}
     return {**files, OFFICE: settings["officeOriginSettings"]}
 
 
 def show_changes(namespace, name, installed, data):
-    """Print the lines that change. Of the Secret, print only file names."""
-    kind = "secret" if name == SECRET else "configmap"
-    before = installed and _get(namespace, kind, installed, output="json")
+    """Print the lines that change."""
+    before = installed and _get(
+        namespace, "configmap", installed, output="json"
+    )
     before = strict_json(before)["data"] if before else {}
-    if name == SECRET:
-        before = {key: b64decode(old).decode() for key, old in before.items()}
     for key in sorted(before.keys() | data.keys()):
         old, new = before.get(key, ""), data.get(key, "")
-        if name == SECRET:
-            lines = [] if old == new else [f"{name}: {key}"]
-        else:
-            files = (old.splitlines(), new.splitlines())
-            title = f"{name}: {key}"
-            lines = unified_diff(*files, title, title, n=0, lineterm="")
-        for line in lines:
+        files = (old.splitlines(), new.splitlines())
+        title = f"{name}: {key}"
+        for line in unified_diff(*files, title, title, n=0, lineterm=""):
             print(line)
 
 
 def stored(name, data):
     """Return an object that never changes, named after its content."""
     digest = sha256(canonical_json(data)).hexdigest()[:16]
-    secret = name == SECRET
-    if secret:
-        data = {k: b64encode(v.encode()).decode() for k, v in data.items()}
     return {
         "apiVersion": "v1",
-        "kind": "Secret" if secret else "ConfigMap",
+        "kind": "ConfigMap",
         "metadata": {"name": f"{name}-{digest}"},
         "immutable": True,
         "data": data,

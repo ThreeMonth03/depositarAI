@@ -1,0 +1,5 @@
+# The values that a release takes over from the last one. The chart refuses names
+# that it doesn't read, and older values contain some.
+.images |= ((. // {}) | with_entries(select(.key == "office-origin")))
+# Remove after 2027-03-31: every site has released without it.
+| del(.inputs.antibotStore)

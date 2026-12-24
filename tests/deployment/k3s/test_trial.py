@@ -30,7 +30,7 @@ START = (
     *RUNNING,
     "--set-string",
     "inputs.entrySettings=,inputs.entryCredentials=,inputs.entryTLS=,"
-    "inputs.entryMode=,inputs.antibotStore=,placement.gpuNodeLabel=",
+    "inputs.entryMode=,placement.gpuNodeLabel=",
 )
 SITE = (
     *RUNNING,

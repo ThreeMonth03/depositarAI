@@ -18,7 +18,6 @@ images:
   web-nginx: depositar-search-web-nginx@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   opensearch-search: depositar-opensearch-catalog@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 inputs:
-  antibotStore: fixture-antibot-store
   modelCache: test-model-cache
   catalogBundle: test-catalog-bundle
   catalogSettings: test-catalog-settings

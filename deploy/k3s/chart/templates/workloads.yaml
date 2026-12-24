@@ -182,13 +182,6 @@ spec:
         {{- if and (eq $name "web-nginx") (not $.Values.inputs.catalogDownload) }}
         {{- $_ := unset $contract.mounts "catalogDownload" }}
         {{- end }}
-        {{- if and $cutover.office.enabled (eq $name "antibot") }}
-        {{- $_ := unset $contract.mounts "entrySettings" }}
-        {{- $_ := set $contract.mounts "antibotStore" (dict "antibot-policy.yaml" "/etc/anubis/policy.yaml") }}
-        {{- end }}
-        {{- if and $cutover.office.enabled (eq $name "quota-redis") }}
-        {{- $_ := set $contract.mounts "antibotStore" (dict "antibot-redis-password" "/run/secrets/antibot-redis-password") }}
-        {{- end }}
         {{- if has $name (list "web" "conversation-api") }}
         {{- $_ := set $contract.env "DEPOSITAR_APP_EVENTS_RAW_TEXT" (ternary "1" "0" $.Values.rawQuestionEvents) }}
         {{- end }}

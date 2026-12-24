@@ -22,13 +22,14 @@ class PublicEntryStorageFailureTests(test_runtime.PublicEntryRuntimeFixture):
 
     @classmethod
     def configure_storage_fixture(cls, root):
-        shutil.copyfile(FIXTURES / "limit_writes.py", root / "limit_writes.py")
+        for name in ("limit_writes.py", "open_checks.py"):
+            shutil.copyfile(FIXTURES / name, root / name)
         path = root / "public-entry/redis-start.sh"
         path.write_text(
             with_redis_acl_user(
                 path.read_text(),
                 "user fixture-storage on #%s "
-                "~fixture-storage -@all +config|set +set +get",
+                "~fixture-storage -@all +config|set +set +get +dbsize",
             )
         )
 
@@ -48,9 +49,17 @@ class PublicEntryStorageFailureTests(test_runtime.PublicEntryRuntimeFixture):
             self.assertEqual(response, "OK")
         return response
 
-    def limit_writes(self, service, process, byte_limit):
+    def container(self, service):
         container = self.compose("ps", "--quiet", service).stdout.strip()
         self.assertRegex(container, r"^[0-9a-f]{64}$")
+        return container
+
+    def run_beside(self, service, space, program, *arguments, timeout=30):
+        """Run a fixture program in the "network" or "pid" of a service."""
+        spaces = {
+            "network": "none",
+            space: "container:" + self.container(service),
+        }
         image = self.image(
             "DEPOSITAR_TEST_PUBLIC_FIXTURE_IMAGE", "depositar-search-api:ci"
         )
@@ -61,18 +70,15 @@ class PublicEntryStorageFailureTests(test_runtime.PublicEntryRuntimeFixture):
                 "--rm",
                 "--pull",
                 "never",
-                "--network",
-                "none",
-                "--pid",
-                "container:" + container,
+                *(f"--{name}={value}" for name, value in spaces.items()),
                 "--user",
                 f"{os.geteuid()}:{os.getegid()}",
                 "--env",
                 "NVIDIA_VISIBLE_DEVICES=void",
                 "--read-only",
                 "--mount",
-                f"type=bind,src={self.fixture_root / 'limit_writes.py'},"
-                "dst=/fixture/limit_writes.py,readonly",
+                f"type=bind,src={self.fixture_root / program},"
+                f"dst=/fixture/{program},readonly",
                 "--cap-drop",
                 "ALL",
                 "--security-opt",
@@ -80,11 +86,29 @@ class PublicEntryStorageFailureTests(test_runtime.PublicEntryRuntimeFixture):
                 "--entrypoint",
                 "python",
                 image,
-                "/fixture/limit_writes.py",
-                process,
-                str(byte_limit),
-            ]
+                f"/fixture/{program}",
+                *arguments,
+            ],
+            timeout=timeout,
         )
+
+    def limit_writes(self, service, process, byte_limit):
+        self.run_beside(
+            service, "pid", "limit_writes.py", process, str(byte_limit)
+        )
+
+    def restart_antibot(self):
+        self.compose("restart", "antibot", timeout=45)
+        self.wait_ready()
+
+    def started_at(self, service):
+        name = self.container(service)
+        output = ("--format", "{{.State.StartedAt}}")
+        return self.command(["docker", "inspect", *output, name]).stdout
+
+    def assert_turn_runs(self, account):
+        result = self.probe("turn", account, {"query": "氣候", "version": 0})
+        self.assertEqual(result["status"], 200, result)
 
     def assert_turn_blocked(self, account, baseline):
         result = self.probe("turn", account, {"query": "氣候", "version": 0})
@@ -170,12 +194,33 @@ class PublicEntryStorageFailureTests(test_runtime.PublicEntryRuntimeFixture):
         self.assertEqual(prepared["status"], 403)
 
         self.limit_writes("antibot", "anubis", 1)
-        self.addCleanup(self.compose, "restart", "antibot", timeout=45)
+        self.addCleanup(self.restart_antibot)
         redeemed = self.probe("verify", account, {"redeem_only": True})
         self.assertEqual(redeemed["status"], 200)
         self.assertEqual(self.probe("session", account)["status"], 200)
         database = self.fixture_root / "public-entry/antibot-data/anubis.bdb"
         self.assertFalse(database.exists())
+
+    def test_browser_checks_take_nothing_from_the_counters(self):
+        for account in ("source-1-first", "source-1-second"):
+            self.open_guest_session(account)
+        oldest = "source-1-oldest"
+        self.probe("verify", oldest, {"prepare_only": True})
+        started = self.started_at("antibot")
+        counters = self.redis("DBSIZE", succeeds=False)
+        # Anubis keeps 10,000 checks, so these replace all the others.
+        self.run_beside(
+            "antibot", "network", "open_checks.py", "10000", timeout=180
+        )
+        redeemed = self.probe("verify", oldest, {"redeem_only": True})
+        self.assertEqual(redeemed["status"], 503)
+        self.assertEqual(self.started_at("antibot"), started)
+        self.assertEqual(self.redis("DBSIZE", succeeds=False), counters)
+        self.assert_turn_runs("source-1-first")
+        # A new check still works, and a pass outlives a restart.
+        self.assertEqual(self.probe("verify", oldest)["status"], 200)
+        self.restart_antibot()
+        self.assert_turn_runs("source-1-second")
 
 
 if __name__ == "__main__":

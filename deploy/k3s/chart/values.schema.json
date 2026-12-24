@@ -61,8 +61,7 @@
         "queryBinding": {}, "queryCredentials": {}, "eligibility": {},
         "notice": {}, "sessionsSettings": {}, "sessionsCredentials": {},
         "gatewaySettings": {}, "gatewayTLS": {}, "entrySettings": {},
-        "entryCredentials": {}, "entryTLS": {}, "antibotStore": {},
-        "entryMode": {}
+        "entryCredentials": {}, "entryTLS": {}, "entryMode": {}
       }
     },
     "publicEntry": {

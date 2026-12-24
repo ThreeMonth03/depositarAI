@@ -5,6 +5,7 @@ gate.
 import gzip
 import io
 import json
+import re
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -204,6 +205,20 @@ class AntibotTests(unittest.TestCase):
         overrides = plan["apisix_overrides"]
         self.assertEqual(overrides["ports"], [])
         self.assertEqual(overrides["add_networks"], [NETWORK])
+
+    def test_the_browser_name_has_a_limit_of_its_own(self):
+        nginx = self.plan()["assets"]["antibot-nginx.conf"]
+        self.assertIn("proxy_set_header User-Agent $entry_user_agent;", nginx)
+        block = nginx.split("map $http_user_agent $entry_user_agent {", 1)[1]
+        pattern = re.search(r'"~(.+)" \$1;', block)[1]
+        for name, kept in (
+            ("", 0),
+            ("a", 1),
+            ("é" * 128, 256),
+            ("<" * 8000, 256),
+        ):
+            found = re.match(pattern.encode(), name.encode(), re.DOTALL)
+            self.assertEqual(len(found[1]) if found else 0, kept)
 
     def test_local_rate_limit_keeps_server_response_headers(self):
         nginx = self.plan()["assets"]["antibot-nginx.conf"]

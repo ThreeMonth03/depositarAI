@@ -374,7 +374,7 @@ const zhTW: PrivacyCopy = {
                 "通過後會取得簽章通行 Cookie，有效 24 小時。裡面有驗證資訊，以及用來比對連線 IP 位址的雜湊值（由原始資料算出的代碼）。",
                 "如果驗證前的請求帶有來源頁面（你從哪一頁連過來），會另存一個最長 1 分鐘的 Cookie，讓你回來後還原這項資訊。",
                 "驗證期間，伺服器可能暫存驗證資料、IP 位址、瀏覽器識別字串（瀏覽器送出的版本和系統資訊）和來源頁面，有效 30 分鐘，通過驗證時重新起算。",
-                "網站的入口（最先收到連線的服務）把這些資料放在記憶體或私有的 Redis（伺服器上用來暫存資料的資料庫）。Redis 在磁碟上的紀錄檔約每小時重寫一次。正常運作時，這些資料最晚約在驗證後 1.5 小時從磁碟清除。",
+                "網站的入口（最先收到連線的服務）只把這些資料放在記憶體，不寫進磁碟。過期後幾分鐘內就會刪除，入口重新啟動時也會全部清掉。",
               ],
             },
             {
@@ -395,7 +395,7 @@ const zhTW: PrivacyCopy = {
             },
           ],
           access:
-            "你的瀏覽器，以及處理驗證和訪客額度的入口服務。伺服器上暫存的驗證資料，有權存取額度儲存空間的維護者也能讀取。",
+            "你的瀏覽器，以及處理驗證和訪客額度的入口服務。伺服器上暫存的驗證資料，有權管理伺服器的維護者也能讀取。",
           periods: [],
         },
         {
@@ -407,7 +407,7 @@ const zhTW: PrivacyCopy = {
               title: "計數方式",
               items: [
                 "入口用訪客 Cookie 辨認同一位訪客。",
-                "計數存在入口私有的 Redis，只用到訪客代碼、網段代碼和各自的時段。",
+                "計數存在入口私有的 Redis（伺服器上用來暫存資料的資料庫），只用到訪客代碼、網段代碼和各自的時段。",
                 "網段代碼是用金鑰從 IP 位址的前段算出來的：IPv4 取前 24 位元（/24），IPv6 取前 48 位元（/48）。",
               ],
             },
@@ -415,7 +415,7 @@ const zhTW: PrivacyCopy = {
               title: "保存方式",
               items: [
                 "搜尋次數（訪客、網段和全站分開計算）和新對話次數各有固定的時段，時段結束時計數就到期。你的搜尋上限和時段寫在使用說明裡。",
-                "Redis 會在磁碟上留一份紀錄檔。正常運作時約每小時重寫一次，清除過期的計數和驗證資料。",
+                "Redis 會在磁碟上留一份紀錄檔。正常運作時約每小時重寫一次，清除過期的計數。",
               ],
             },
           ],
@@ -718,7 +718,7 @@ const en: PrivacyCopy = {
                 "After you pass, it gets a signed pass cookie for 24 hours. The pass holds verification details and a hash (a code calculated from the original data) used to check the IP address you connect from.",
                 "If the request before the check included the page you came from (the referrer), a cookie holds it for up to one minute so it can be restored after the check.",
                 "During the check, the server can hold the challenge details, your IP address, browser identification string (the browser and system details your browser sends) and referrer for 30 minutes. The 30 minutes start again when you pass.",
-                "The gateway (the service that receives your connection first) holds this data in memory or in a private Redis store (a database the server uses for short-lived data). Redis rewrites its log file on disk about once an hour. When it is healthy, the data is removed from disk within about an hour and a half of the check.",
+                "The gateway (the service that receives your connection first) holds this data only in memory and doesn’t write it to disk. It is deleted within a few minutes of expiring, and all of it is gone when the gateway restarts.",
               ],
             },
             {
@@ -739,7 +739,7 @@ const en: PrivacyCopy = {
             },
           ],
           access:
-            "Your browser and the gateway services that handle verification and visitor quotas. Maintainers with access to the quota storage can also read the verification data held on the server.",
+            "Your browser and the gateway services that handle verification and visitor quotas. Maintainers who administer the server can also read the verification data held on it.",
           periods: [],
         },
         {
@@ -751,7 +751,7 @@ const en: PrivacyCopy = {
               title: "How counting works",
               items: [
                 "The gateway uses the visitor cookie to recognize the same visitor.",
-                "The counters are kept in the gateway’s private Redis store and use only a visitor code, a network code and the time window.",
+                "The counters are kept in the gateway’s private Redis store (a database the server uses for short-lived data) and use only a visitor code, a network code and the time window.",
                 "A network code is calculated with a key from the first part of your IP address: the first 24 bits for IPv4 (/24) or the first 48 bits for IPv6 (/48).",
               ],
             },
@@ -759,7 +759,7 @@ const en: PrivacyCopy = {
               title: "How long counts last",
               items: [
                 "Search counts (kept separately for visitor, network and site) and new session counts each have a fixed window and expire when it ends. The help page shows your own search limit and window.",
-                "Redis also keeps a log file on disk. When healthy, it rewrites that file about once an hour, which removes expired counts and verification data.",
+                "Redis also keeps a log file on disk. When healthy, it rewrites that file about once an hour, which removes expired counts.",
               ],
             },
           ],

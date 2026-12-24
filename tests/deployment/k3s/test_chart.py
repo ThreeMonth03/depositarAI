@@ -3,6 +3,7 @@
 import itertools
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -17,7 +18,6 @@ from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
-from urllib.parse import urlsplit
 
 import yaml
 
@@ -31,9 +31,7 @@ from depositarai.operations.deployment import (
     redis_session_assets,
     tls,
 )
-from depositarai.operations.deployment.public_entry.antibot import (
-    challenge_store_secret,
-)
+from depositarai.operations.deployment.public_entry import redis_disk
 from depositarai.operations.deployment.release import run as release
 from depositarai.operations.shared.paths import repository_root
 from depositarai.secrets import read_secret
@@ -2543,53 +2541,27 @@ class CutoverChartTests(unittest.TestCase):
         )
         self.assertNotIn(("NetworkPolicy", "shadow-traefik"), objects)
 
-    def test_office_shared_store_uses_its_own_secret(self):
-        password = "e" * 64
-        policy = challenge_store_secret(password)
-        self.assertEqual(password, policy["antibot-redis-password"])
-        store = json.loads(policy["antibot-policy.yaml"])["store"]
-        target = urlsplit(store["parameters"]["url"])
-        self.assertEqual("valkey", store["backend"])
-        self.assertEqual(
-            ("anubis", password), (target.username, target.password)
-        )
-        self.assertEqual(
-            ("quota-redis", 6379, "/0"),
-            (target.hostname, target.port, target.path),
-        )
-        with self.assertRaisesRegex(
-            ValueError, "anubis_redis_password_invalid"
-        ):
-            challenge_store_secret("wrong")
-        pods = {
-            row["metadata"]["name"]: row["spec"]["template"]["spec"]
+    def test_browser_checks_and_counters_share_nothing(self):
+        containers = {
+            container["name"]: {
+                (mount["name"], mount.get("subPath"))
+                for mount in container["volumeMounts"]
+            }
             for row in release.release_workloads(
                 self.render_office(), NAMESPACE
             )
             if row["kind"] in {"Deployment", "StatefulSet"}
+            for container in row["spec"]["template"]["spec"]["containers"]
         }
-        for pod, path in (
-            ("public-edge", "/etc/anubis/policy.yaml"),
-            ("quota-redis", "/run/secrets/antibot-redis-password"),
-        ):
-            spec = pods[pod]
-            self.assertIn(
-                "fixture-antibot-store",
-                {
-                    v["secret"]["secretName"]
-                    for v in spec["volumes"]
-                    if "secret" in v
-                },
-            )
-            self.assertIn(
-                path,
-                {
-                    m["mountPath"]
-                    for c in spec["containers"]
-                    for m in c["volumeMounts"]
-                    if m["name"] == "antibot-store"
-                },
-            )
+        self.assertIn(
+            ("entry-settings", "antibot-policy.yaml"), containers["antibot"]
+        )
+        self.assertFalse(containers["antibot"] & containers["quota-redis"])
+        # The gateway is the only user of the counters.
+        self.assertEqual(
+            ["default", "gateway"],
+            re.findall(r"user (\w+) (?:on|off)", redis_disk.START),
+        )
 
     def test_office_and_edge_input_checksums_roll_only_the_consumer(self):
         def deployments(manifest):
