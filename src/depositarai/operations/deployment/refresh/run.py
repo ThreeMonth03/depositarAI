@@ -41,6 +41,8 @@ from depositarai.operations.deployment.refresh.record import (
     NAMESPACE,
     SLOT,
     STATE,
+    candidate_spec,
+    name,
     read_record,
     start_on,
 )
@@ -141,10 +143,6 @@ def remaining(deadline, limit):
     if seconds <= 0:
         raise TimeoutError("k3s_refresh_deadline")
     return seconds
-
-
-def name(slot):
-    return API if slot == "seed" else f"{API}-{slot}"
 
 
 def release_index(release):
@@ -427,31 +425,6 @@ def admin(cluster, cfg, peer, *, ca_pem=None, **options):
         deadline=cluster.deadline,
         **options,
     )
-
-
-def candidate_spec(spec, claim, candidate):
-    new = name(candidate["slot"])
-    spec["replicas"] = 1
-    spec["selector"]["matchLabels"][SLOT] = candidate["slot"]
-    pod = spec["template"]
-    pod["metadata"]["labels"][SLOT] = candidate["slot"]
-    mount = "sha256-" + candidate["bundle_id"]
-    [api] = pod["spec"]["containers"]
-    for entry in api["env"]:
-        if entry["name"] == "SEARCH_API_BUNDLE_PATH":
-            entry["value"] = "/catalog/" + mount
-        elif entry["name"] == "SEARCH_API_MANIFEST_SHA256":
-            entry["value"] = candidate["manifest"]
-    for item in api["volumeMounts"]:
-        if item["name"] == "catalog-bundle":
-            item.update(
-                mountPath="/catalog/" + mount, subPath="bundles/" + mount
-            )
-    volumes = {volume["name"]: volume for volume in pod["spec"]["volumes"]}
-    volumes["catalog-bundle"]["persistentVolumeClaim"]["claimName"] = claim
-    volumes["query-binding"]["configMap"]["name"] = new
-    volumes["query-credentials"]["secret"]["secretName"] = new
-    return spec
 
 
 def deploy(cluster, claim, active, candidate, binding, password, *, spec=None):

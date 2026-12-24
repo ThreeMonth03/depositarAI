@@ -55,3 +55,47 @@ def read_record(fd):
     return strict_json(
         private_io.read_file(fd, STATE, mode=0o600, max_bytes=MAX_BYTES)
     )
+
+
+def name(slot):
+    return API if slot == "seed" else f"{API}-{slot}"
+
+
+def candidate_spec(spec, claim, candidate):
+    """Let the API of a template serve the catalog of one slot."""
+    new = name(candidate["slot"])
+    spec["replicas"] = 1
+    spec["selector"]["matchLabels"][SLOT] = candidate["slot"]
+    pod = spec["template"]
+    pod["metadata"]["labels"][SLOT] = candidate["slot"]
+    mount = "sha256-" + candidate["bundle_id"]
+    [api] = pod["spec"]["containers"]
+    for entry in api["env"]:
+        if entry["name"] == "SEARCH_API_BUNDLE_PATH":
+            entry["value"] = "/catalog/" + mount
+        elif entry["name"] == "SEARCH_API_MANIFEST_SHA256":
+            entry["value"] = candidate["manifest"]
+    for item in api["volumeMounts"]:
+        if item["name"] == "catalog-bundle":
+            item.update(
+                mountPath="/catalog/" + mount, subPath="bundles/" + mount
+            )
+    volumes = {volume["name"]: volume for volume in pod["spec"]["volumes"]}
+    volumes["catalog-bundle"]["persistentVolumeClaim"]["claimName"] = claim
+    volumes["query-binding"]["configMap"]["name"] = new
+    volumes["query-credentials"]["secret"]["secretName"] = new
+    return spec
+
+
+def served_catalog(spec):
+    """Return the claim and the catalog that candidate_spec gave a slot."""
+    pod = spec["template"]["spec"]
+    [api] = pod["containers"]
+    env = {entry["name"]: entry.get("value") for entry in api["env"]}
+    volumes = {volume["name"]: volume for volume in pod["volumes"]}
+    path = env["SEARCH_API_BUNDLE_PATH"]
+    return volumes["catalog-bundle"]["persistentVolumeClaim"]["claimName"], {
+        "slot": spec["selector"]["matchLabels"][SLOT],
+        "bundle_id": path.removeprefix("/catalog/sha256-"),
+        "manifest": env["SEARCH_API_MANIFEST_SHA256"],
+    }

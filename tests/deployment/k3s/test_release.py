@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import unittest
@@ -15,14 +16,18 @@ from tempfile import TemporaryDirectory
 from threading import Event
 from unittest.mock import MagicMock, call, patch
 
+import yaml
+
 from depositarai.operations.deployment.refresh.record import (
     START,
+    candidate_spec,
     start_on,
 )
 from depositarai.operations.deployment.release import commands, units, verify
 from depositarai.operations.deployment.release import run as release
 from depositarai.operations.shared.paths import repository_root
 from tests.deployment.k3s.test_capacity import scheduled_pod
+from tests.deployment.k3s.test_chart import helm
 
 SLOT = "0123456789abcdef"
 FORMER_SLOT = "fedcba9876543210"
@@ -33,6 +38,7 @@ OLD = "example.test/api:old"
 NEW = "example.test/api:new"
 REVISION = "a" * 40
 MANIFEST = "b" * 64
+BUNDLE = "1" * 64
 VERSION = {
     "revision": REVISION,
     "catalog_manifest_sha256": MANIFEST,
@@ -46,26 +52,61 @@ OLD_EMBEDDING, NEW_EMBEDDING = "sha256:" + "4" * 64, "sha256:" + "5" * 64
 def deployment(name, image, *, slot="seed", annotations=None, revision=None):
     labels = {commands.SLOT: slot}
     requests = {"cpu": "2", "memory": "2Gi"}
+    env = {
+        "SEARCH_API_BUNDLE_PATH": "/catalog/seed",
+        "SEARCH_API_MANIFEST_SHA256": "c" * 64,
+    }
+    if revision:
+        env["SOURCE_REVISION"] = revision
     container = {
         "name": release.API,
         "image": image,
         "resources": {"requests": requests},
-        "env": [{"name": "SEARCH_API_MANIFEST_SHA256", "value": MANIFEST}],
+        "env": [{"name": key, "value": env[key]} for key in env],
+        "volumeMounts": [
+            {"name": "catalog-bundle", "mountPath": "/catalog/seed"}
+        ],
     }
-    if revision:
-        container["env"].append({"name": release.REVISION, "value": revision})
     init = {"name": "private-files", "image": image}
-    return {
+    volumes = [
+        {
+            "name": "catalog-bundle",
+            "persistentVolumeClaim": {"claimName": f"{slot}-catalog"},
+        },
+        {"name": "query-binding", "configMap": {"name": f"{slot}-binding"}},
+        {"name": "query-credentials", "secret": {"secretName": f"{slot}-key"}},
+    ]
+    row = {
         "kind": "Deployment",
         "metadata": {"name": name, "uid": name, "resourceVersion": "1"},
         "spec": {
             "selector": {"matchLabels": labels},
             "template": {
                 "metadata": {"labels": labels, "annotations": annotations},
-                "spec": {"containers": [container], "initContainers": [init]},
+                "spec": {
+                    "containers": [container],
+                    "initContainers": [init],
+                    "volumes": volumes,
+                },
             },
         },
     }
+    if slot == SLOT:
+        catalog = {"slot": SLOT, "bundle_id": BUNDLE, "manifest": MANIFEST}
+        candidate_spec(row["spec"], f"{SLOT}-catalog", catalog)
+    return row
+
+
+def settings(row):
+    return {
+        entry["name"]: entry["value"]
+        for entry in release._api_container(row)["env"]
+    }
+
+
+def images(row):
+    spec = row["spec"]["template"]["spec"]
+    return {c["image"] for c in spec["containers"] + spec["initContainers"]}
 
 
 def pod(uid, template_hash, *, ready=True, phase="Running", deleting=False):
@@ -143,7 +184,10 @@ class FakeCommands:
             self.live[ROUTED]["spec"]["template"]["spec"][
                 "terminationGracePeriodSeconds"
             ] = 45
-        self.routed_templates = []
+        # The cluster has filled in a default that the chart doesn't name.
+        self.live[ROUTED]["spec"]["progressDeadlineSeconds"] = 600
+        self.before = deepcopy(self.live[ROUTED])
+        self.routed_specs = []
         self.mutations = []
         self.calls = []
         self.order = []
@@ -394,15 +438,20 @@ class FakeCommands:
         }
 
     def patch_deployment(self, args):
-        operations = json.loads(args[-1])
+        operations = json.loads(args[args.index("-p") + 1])
         name, value = args[2], operations[-1]["value"]
-        template = self.live[name]["spec"]["template"]
-        self.mutations.append((name, value))
         if name == ROUTED:
-            for change in operations:
-                self.patch_template(template, change)
-            self.routed_templates.append(deepcopy(self.live[name]))
+            self.assert_known(self.live[name], operations[:-1])
+            row = {**self.live[name], "spec": deepcopy(value)}
+            row["spec"].setdefault("progressDeadlineSeconds", 600)
+            if "--dry-run=server" in args:
+                return row
+            self.mutations.append((name, release._api_image(row)))
+            self.live[name] = row
+            self.routed_specs.append(deepcopy(row))
         else:
+            self.mutations.append((name, value))
+            template = self.live[name]["spec"]["template"]
             version = self.live[name]["metadata"]["resourceVersion"]
             if self.mode == "patch-fails" or operations[1]["value"] != version:
                 return False
@@ -411,21 +460,17 @@ class FakeCommands:
         return True
 
     @staticmethod
-    def patch_template(template, change):
-        if change["op"] == "test":
-            return
-        *path, key = change["path"].split("/")[3:]
-        parent = template
-        for component in path:
-            parent = (
-                parent[int(component)]
-                if isinstance(parent, list)
-                else parent[component]
-            )
-        if change["op"] == "remove":
-            del parent[key]
-        else:
-            parent[key] = change["value"]
+    def assert_known(row, tests):
+        observed = {
+            "/metadata/uid": row["metadata"]["uid"],
+            "/spec": row["spec"],
+        }
+        for test in tests:
+            assert test == {
+                **test,
+                "op": "test",
+                "value": observed[test["path"]],
+            }
 
 
 class RefreshUnitReleaseTests(unittest.TestCase):
@@ -859,6 +904,8 @@ class RefreshUnitReleaseTests(unittest.TestCase):
 class ReleaseTests(unittest.TestCase):
     # A test can change the refresh record between Helm and the read-back.
     after_helm = None
+    # It can also change the cluster and the chart before the release.
+    change = None
 
     def run_release(
         self,
@@ -874,6 +921,8 @@ class ReleaseTests(unittest.TestCase):
         fake = FakeCommands(
             mode, slot=slot, promoted=promoted, answers=answers
         )
+        if self.change:
+            self.change(fake)
         clock = release.time.monotonic
         if mode == "slow-endpoint":
             fake.live[ROUTED]["spec"]["template"]["spec"][
@@ -1007,30 +1056,100 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(0, code, err)
         self.assertEqual(REVISION, fake.binding["active"]["revision"])
 
-    def test_a_release_of_the_same_image_changes_the_reported_commit(self):
-        old, new = "d" * 40, "e" * 40
-        before = deployment(ROUTED, NEW, slot=SLOT, revision=old)
-        seed = deployment(release.API, NEW, revision=new)
-        row = deepcopy(before)
-        for restore, commit in ((False, new), (True, old)):
-            patch_arguments = release._routed_patch(
-                row, before, seed, restore=restore
+    def test_a_changed_setting_reaches_the_serving_api_and_the_refresh(self):
+        def change(fake):
+            for row, limit in (
+                (fake.live[ROUTED], "20"),
+                (fake.applied, "12"),
+            ):
+                container = release._api_container(row)
+                container["env"].append({"name": "LIMIT", "value": limit})
+            container["resources"]["requests"]["memory"] = "3Gi"
+            fake.applied["spec"]["strategy"] = {"type": "Recreate"}
+
+        self.change = change
+        fake, code, _, err = self.run_release("helm-first")
+        self.assertEqual(0, code, err)
+        row = fake.live[ROUTED]
+        self.assertEqual("12", settings(row)["LIMIT"])
+        self.assertEqual({"type": "Recreate"}, row["spec"]["strategy"])
+        requests = release._api_container(row)["resources"]["requests"]
+        self.assertEqual("3Gi", requests["memory"])
+
+        def catalog(row):
+            pod = row["spec"]["template"]["spec"]
+            return (
+                settings(row)["SEARCH_API_BUNDLE_PATH"],
+                settings(row)["SEARCH_API_MANIFEST_SHA256"],
+                pod["containers"][0]["volumeMounts"],
+                pod["volumes"],
             )
-            for change in json.loads(patch_arguments[-1])[1:]:
-                FakeCommands.patch_template(row["spec"]["template"], change)
-            self.assertEqual((30, None, commit), release._routed_settings(row))
-            [container] = row["spec"]["template"]["spec"]["containers"]
-            self.assertEqual(
-                "SEARCH_API_MANIFEST_SHA256", container["env"][0]["name"]
+
+        # The API keeps its own catalog, and the user that may read it.
+        self.assertEqual(catalog(fake.before), catalog(row))
+        self.assertNotEqual(catalog(fake.applied), catalog(row))
+
+        # The next refresh copies the template of the serving API.
+        following = {
+            "slot": FORMER_SLOT,
+            "bundle_id": "2" * 64,
+            "manifest": "",
+        }
+        spec = candidate_spec(deepcopy(row["spec"]), "", following)
+        self.assertEqual("12", settings({"spec": spec})["LIMIT"])
+
+    def test_a_setting_without_room_on_the_host_changes_nothing(self):
+        def change(fake):
+            container = release._api_container(fake.applied)
+            container["resources"]["requests"]["cpu"] = "6"
+
+        self.change = change
+        fake, code, _, err = self.run_release("helm-first")
+        self.assertEqual(1, code)
+        self.assertIn("scheduler capacity", err)
+        self.assertEqual([], fake.mutations)
+
+    @unittest.skipUnless(shutil.which("helm"), "local Helm required")
+    def test_full_questions_go_off_in_the_serving_api(self):
+        def chart(*options):
+            rendered = helm(*options)
+            self.assertEqual(0, rendered.returncode, rendered.stderr)
+            [row] = (
+                row
+                for row in yaml.safe_load_all(rendered.stdout)
+                if row["kind"] == "Deployment"
+                and row["metadata"]["name"] == release.API
             )
-            self.assertIsNone(
-                release._routed_patch(row, before, seed, restore=restore)
+            return row
+
+        def change(fake):
+            on = chart(
+                "--set", "rawQuestionEvents=true,sourceLogExpiryReady=true"
             )
-        row["spec"]["template"]["spec"]["containers"][0]["env"][-1][
-            "value"
-        ] = "unplanned"
-        with self.assertRaisesRegex(commands.ReleaseError, "or revision"):
-            release._routed_patch(row, before, seed)
+            slot = {"slot": SLOT, "bundle_id": BUNDLE, "manifest": MANIFEST}
+            spec = candidate_spec(on["spec"], "catalog", slot)
+            fake.live[ROUTED]["spec"] = spec
+            fake.applied["spec"] = chart()["spec"]
+            pod = fake.applied["spec"]["template"]["spec"]
+            for container in pod["containers"] + pod["initContainers"]:
+                container["image"] = NEW
+
+        self.change = change
+        fake, code, _, err = self.run_release("helm-first")
+        self.assertEqual(0, code, err)
+        raw = "DEPOSITAR_APP_EVENTS_RAW_TEXT"
+        self.assertEqual("0", settings(fake.live[ROUTED])[raw])
+
+    def test_a_change_from_elsewhere_stops_the_release_and_the_way_back(self):
+        before = deployment(ROUTED, OLD, slot=SLOT)
+        target = deployment(ROUTED, NEW, slot=SLOT)
+        release._check_spec(before, before, target)
+        release._check_spec(target, before, target)
+        row = deepcopy(target)
+        release._api_container(row)["image"] = "example.test/api:unplanned"
+        for changed in (row, {**before, "metadata": {"uid": "replaced"}}):
+            with self.assertRaisesRegex(commands.ReleaseError, "routed"):
+                release._check_spec(changed, before, target)
 
     def test_unsuccessful_upgrade_preserves_incumbent_binding(self):
         for mode, answers in (("failed", ()), ("helm-first", (503,))):
@@ -1214,16 +1333,17 @@ class ReleaseTests(unittest.TestCase):
         # Incumbent, sync, upgrade and rollback revisions stay in history.
         self.assertGreaterEqual(int(commands.HELM_HISTORY[1]), 4)
         # The routed drain settings roll and are restored with the image.
-        rolled, restored = fake.routed_templates
+        rolled, restored = fake.routed_specs
         self.assertEqual(NEW, release._api_image(rolled))
+        self.assertEqual(REVISION, settings(rolled)["SOURCE_REVISION"])
         self.assertEqual(
-            (145, {"sleep": {"seconds": 8}}, REVISION),
-            release._routed_settings(rolled),
+            {"preStop": {"sleep": {"seconds": 8}}},
+            release._api_container(rolled)["lifecycle"],
         )
+        self.assertEqual(145, release._grace(rolled))
         self.assertEqual(OLD, release._api_image(restored))
-        self.assertEqual((45, None, None), release._routed_settings(restored))
-        # An empty variable would override the commit that the image reports.
-        self.assertNotIn(release.REVISION, json.dumps(restored))
+        self.assertEqual(45, release._grace(restored))
+        self.assertEqual(fake.before["spec"], restored["spec"])
 
     def test_capacity_refusal_precedes_upgrade(self):
         fake, code, out, _ = self.run_release("low-cpu")
@@ -1263,6 +1383,7 @@ class ReleaseTests(unittest.TestCase):
         inventory = {
             "service": service(SLOT),
             "deployments": {"items": list(live.values())},
+            "deployment": live[ROUTED],
             "nodes": {
                 "items": [
                     {
@@ -1504,13 +1625,7 @@ class ReleaseTests(unittest.TestCase):
         fake, code, _, err = self.run_release("helm-first")
         self.assertEqual(0, code, err)
         self.assertEqual(["helm", "api"], fake.order)
-        self.assertEqual(
-            {NEW},
-            {
-                img
-                for _, img in release._image_fields(fake.live[ROUTED]).values()
-            },
-        )
+        self.assertEqual({NEW}, images(fake.live[ROUTED]))
 
     def test_api_finishes_first(self):
         fake, code, _, err = self.run_release("api-first")
@@ -1731,13 +1846,5 @@ class ReleaseTests(unittest.TestCase):
             fake.mutations,
         )
         if result == "ok":
-            self.assertEqual(
-                {OLD},
-                {
-                    img
-                    for _, img in release._image_fields(
-                        fake.live[ROUTED]
-                    ).values()
-                },
-            )
+            self.assertEqual({OLD}, images(fake.live[ROUTED]))
         return fake

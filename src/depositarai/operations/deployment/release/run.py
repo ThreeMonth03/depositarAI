@@ -7,6 +7,7 @@ import re
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
 from pathlib import Path
 
 from depositarai import private_io
@@ -17,7 +18,9 @@ from depositarai.operations.deployment.refresh.record import (
     MAX_BYTES,
     STATE,
     as_owner,
+    candidate_spec,
     read_record,
+    served_catalog,
 )
 from depositarai.operations.deployment.release import units as release_units
 from depositarai.operations.deployment.release.capacity import (
@@ -60,7 +63,6 @@ from depositarai.operations.shared import source_identity
 from depositarai.serialization import strict_json
 
 CHART = "deploy/k3s/chart"
-REVISION = "SOURCE_REVISION"
 # Reserve command overhead and time for Helm to settle.
 ROUTED_ROLLOUT_MARGIN = 35
 ROLLBACK_READBACK_SECONDS = 60
@@ -104,15 +106,6 @@ def _api_image(row):
     return _api_container(row)["image"]
 
 
-def _image_fields(row):
-    pod = _template(row)["spec"]
-    return {
-        f"/spec/template/spec/{group}/{index}": (c["name"], c["image"])
-        for group in ("containers", "initContainers")
-        for index, c in enumerate(pod.get(group, ()))
-    }
-
-
 def _image_values(release):
     return (release.get("config") or {}).get("images") or {}
 
@@ -133,86 +126,27 @@ def _patch(row, operations):
     )
 
 
-def _routed_settings(row):
-    """Read the template settings that a release changes beside the image."""
-    container = _api_container(row)
-    grace = _template(row)["spec"].get("terminationGracePeriodSeconds", 30)
-    pre_stop = (container.get("lifecycle") or {}).get("preStop")
-    env = {item["name"]: item.get("value") for item in container["env"]}
-    return grace, pre_stop, env.get(REVISION)
+def _spec_patch(row, spec):
+    return _patch(
+        row,
+        [_op("test", "/spec", row["spec"]), _op("replace", "/spec", spec)],
+    )
 
 
-def _revision_env(container, revision):
-    env = [item for item in container["env"] if item["name"] != REVISION]
-    if revision is not None:
-        env.append({"name": REVISION, "value": revision})
-    return env
-
-
-def _settings_patch(row, baseline, candidate, *, restore):
-    observed = _routed_settings(row)
-    before, after = _routed_settings(baseline), _routed_settings(candidate)
+def _check_spec(row, *states):
+    """Refuse a routed API that something else changed."""
     _require(
-        all(
-            value in (old, new)
-            for value, old, new in zip(observed, before, after, strict=True)
+        any(
+            row["metadata"]["uid"] == state["metadata"]["uid"]
+            and row["spec"] == state["spec"]
+            for state in states
         ),
-        "routed Deployment termination settings or revision",
+        "routed Deployment identity or settings",
     )
-    grace, pre_stop, revision = before if restore else after
-    pod = "/spec/template/spec"
-    container = _api_container(row)
-    index = _template(row)["spec"]["containers"].index(container)
-    path = f"{pod}/containers/{index}"
-    operations = []
-    if grace != observed[0]:
-        operations.append(
-            _op("add", f"{pod}/terminationGracePeriodSeconds", grace)
-        )
-    if pre_stop != observed[1]:
-        lifecycle = dict(container.get("lifecycle") or {})
-        if pre_stop is None:
-            lifecycle.pop("preStop")
-        else:
-            lifecycle["preStop"] = pre_stop
-        if lifecycle:
-            operations.append(_op("add", f"{path}/lifecycle", lifecycle))
-        else:
-            operations.append({"op": "remove", "path": f"{path}/lifecycle"})
-    if revision != observed[2]:
-        env = _revision_env(container, revision)
-        operations.append(_op("add", f"{path}/env", env))
-    if operations:
-        operations.insert(0, _op("test", "/spec/template", _template(row)))
-    return operations
 
 
-def _routed_patch(row, baseline, candidate, *, restore=False):
-    _require(
-        row["metadata"]["uid"] == baseline["metadata"]["uid"],
-        "routed Deployment identity",
-    )
-    original, target = _api_image(baseline), _api_image(candidate)
-    image = original if restore else target
-    fields = _image_fields(row)
-    operations = _settings_patch(row, baseline, candidate, restore=restore)
-    for path, (name, before) in _image_fields(baseline).items():
-        if before != original:
-            continue
-        observed = fields.get(path, ("", ""))
-        _require(
-            observed in ((name, original), (name, target)),
-            "routed Deployment container or image",
-        )
-        if observed[1] != image:
-            operations.extend(
-                (
-                    _op("test", f"{path}/name", name),
-                    _op("test", f"{path}/image", observed[1]),
-                    _op("replace", f"{path}/image", image),
-                )
-            )
-    return _patch(row, operations) if operations else None
+def _grace(row):
+    return _template(row)["spec"].get("terminationGracePeriodSeconds", 30)
 
 
 class Release(SlotSync, RoutedVerification):
@@ -240,13 +174,13 @@ class Release(SlotSync, RoutedVerification):
         live = self.inventory()
         self.check_route()
         changed, scale_down_only = _changed_deployments(rendered, old, live)
-        api_patch = None
+        candidate = None
         if self.routed:
             baseline = live[self.routed]
             self.check_routed_deployment(baseline)
-            api_patch = _routed_patch(baseline, baseline, rendered[API])
-            if api_patch:
-                changed[self.routed] = baseline["spec"]
+            candidate = self.routed_candidate(baseline, rendered[API])
+            if candidate["spec"] != baseline["spec"]:
+                changed[self.routed] = candidate["spec"]
         scale_downs = scale_down_targets(changed, live)
         report = evaluate_capacity(
             strict_json(self.kube("get", "nodes", "-o", "json")),
@@ -263,7 +197,22 @@ class Release(SlotSync, RoutedVerification):
         report["office_origin_template_changed"] = self.office_gap
         print(json.dumps(report), flush=True)
         _require(not report["reasons"], "scheduler capacity")
-        return previous, live, api_patch
+        return previous, live, candidate
+
+    def routed_candidate(self, baseline, rendered):
+        """Give the routed API the chart's settings and its own catalog.
+
+        The cluster fills in its defaults without a change, so the read-backs
+        can compare the whole result.
+        """
+        spec = candidate_spec(
+            deepcopy(rendered["spec"]), *served_catalog(baseline["spec"])
+        )
+        return strict_json(
+            self.kube(
+                *_spec_patch(baseline, spec), "--dry-run=server", "-o", "json"
+            )
+        )
 
     def scale_down_owners(self, live, scale_downs):
         if not scale_downs:
@@ -280,7 +229,7 @@ class Release(SlotSync, RoutedVerification):
         verify = 0
         if candidate:
             rows = live[self.routed], candidate
-            grace = max(_routed_settings(row)[0] for row in rows)
+            grace = max(map(_grace, rows))
             verify = 20 + grace + ENDPOINT_MARGIN + VERSION_SECONDS
         upgrade = HELM_COMMAND_SECONDS + ROLLBACK_SECONDS if previous else 660
         self.tail = upgrade + verify
@@ -355,12 +304,8 @@ class Release(SlotSync, RoutedVerification):
     def verify_routed(self, baseline, candidate, version_plan):
         row = self.inventory()[self.routed]
         self.check_routed_deployment(row)
-        _require(
-            not _routed_patch(row, baseline, candidate),
-            "routed API image, termination and revision read-back",
-        )
-        grace = max(_routed_settings(baseline)[0], _routed_settings(row)[0])
-        peer = self.wait_endpoint(row, grace)
+        _check_spec(row, candidate)
+        peer = self.wait_endpoint(row, max(_grace(baseline), _grace(row)))
         _check_version(peer, *version_plan)
 
     def rollback_plan(self, previous, live, candidate):
@@ -385,7 +330,9 @@ class Release(SlotSync, RoutedVerification):
         if self.routed:
             row, before = now[self.routed], live[self.routed]
             self.check_routed_deployment(row)
-            patch = _routed_patch(row, before, candidate, restore=True)
+            _check_spec(row, before, candidate)
+            if row["spec"] != before["spec"]:
+                patch = _spec_patch(row, before["spec"])
         old = _deployments(
             release_workloads(saved["manifest"], self.namespace)
         )
@@ -422,16 +369,16 @@ class Release(SlotSync, RoutedVerification):
         )
         return changed
 
-    def verify_routed_rollback(self, before, candidate, deadline):
+    def verify_routed_rollback(self, before, deadline):
         self.rollout(self.routed, deadline - COMMAND_TIMEOUT_GRACE)
         row = self.inventory(timeout=min(20, _remaining(deadline)))[
             self.routed
         ]
         self.check_routed_deployment(row)
+        _check_spec(row, before)
         wanted = row["spec"].get("replicas", 1)
         _require(
-            not _routed_patch(row, before, candidate, restore=True)
-            and 0 < wanted <= row["status"].get("readyReplicas", 0),
+            0 < wanted <= row["status"].get("readyReplicas", 0),
             "routed API rollback read-back",
         )
 
@@ -499,9 +446,7 @@ class Release(SlotSync, RoutedVerification):
             failures.append("Deployment annotations read-back")
         if self.routed:
             try:
-                self.verify_routed_rollback(
-                    live[self.routed], candidate, deadline
-                )
+                self.verify_routed_rollback(live[self.routed], deadline)
             except (KeyError, TypeError, ValueError):
                 failures.append("routed API rollout or read-back")
         self.wait_annotation_rollouts(changed, deadline, failures)
@@ -543,8 +488,7 @@ class Release(SlotSync, RoutedVerification):
                 self.check_slot(row["spec"]["selector"])
         rendered = _deployments(workloads)
         options = (*options, *self.pin_input_checksums(rendered))
-        previous, live, api_patch = self.plan(rendered)
-        candidate = rendered[API] if self.routed else None
+        previous, live, candidate = self.plan(rendered)
         if candidate:
             self.version_plan = self.read_versions(live[self.routed])
         self.plan_budget(previous, live, candidate)
@@ -564,12 +508,13 @@ class Release(SlotSync, RoutedVerification):
             not candidate or images.get(API) == _api_image(candidate),
             "planned API image",
         )
-        return self.upgrade(
-            command, previous, live, candidate, api_patch, images
-        )
+        return self.upgrade(command, previous, live, candidate, images)
 
-    def upgrade(self, command, previous, live, candidate, api_patch, images):
+    def upgrade(self, command, previous, live, candidate, images):
         baseline = live.get(self.routed)
+        api_patch = None
+        if candidate and candidate["spec"] != baseline["spec"]:
+            api_patch = _spec_patch(baseline, candidate["spec"])
         if self.slot:
             previous = self.sync_slot(previous)
         revision = previous["version"] + 1 if previous else 1
