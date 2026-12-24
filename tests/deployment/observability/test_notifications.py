@@ -113,6 +113,20 @@ class NotificationTests(unittest.TestCase):
                 self.assertRegex(rule["uid"], r"^[a-z0-9-]+$")
                 self.assertIn("runbook_url", rule["annotations"])
 
+    def test_each_rule_runs_again_before_its_message_goes_out(self):
+        # After a restart of Prometheus, the first run of a rule can fail.
+        # The next one must come before Grafana writes about it.
+        def seconds(text):
+            return int(text[:-1]) * {"s": 1, "m": 60}[text[-1]]
+
+        files = self.provisioned(self.objects(*WITH_SECRET)).values()
+        (policy,) = (p for file in files for p in file.get("policies", []))
+        for group in (g for file in files for g in file.get("groups", [])):
+            with self.subTest(group=group["name"]):
+                self.assertLess(
+                    seconds(group["interval"]), seconds(policy["group_wait"])
+                )
+
     def test_each_link_to_the_guide_finds_its_section(self):
         headings = {
             title.lower().replace(" ", "-")
