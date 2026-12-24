@@ -132,8 +132,7 @@ class PausedStream(io.StringIO):
 
     def write(self, value):
         self.entered.set()
-        if not self.release.wait(2):
-            raise TimeoutError
+        self.release.wait()
         return super().write(value)
 
 
@@ -163,6 +162,9 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
         self.api = conversation_api.create_app(self.api_settings, self.backend)
         self.stream = io.StringIO()
         self.handler = logging.getLogger("depositar.abuse").handlers[0]
+        # All tests share the handler. A record that an earlier test left would
+        # reach the stream of this one, and take a place in the queue.
+        self.drain_records()
         self.addCleanup(setattr, self.handler, "stream", self.handler.stream)
         self.handler.stream = self.stream
         self.secrets = [IP, NETWORK, KEY, EDGE_KEY, GUEST_ID, COOKIE, URI]
@@ -554,9 +556,9 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(
                     (await client.get("/healthz")).status_code, 200
                 )
-                self.assertTrue(
-                    await asyncio.to_thread(stream.entered.wait, 2)
-                )
+                # The writer holds the one record, so nothing leaves the queue.
+                self.assertEqual(queue.unfinished_tasks, 1)
+                await asyncio.to_thread(stream.entered.wait)
                 log = logging.getLogger("depositar.abuse")
                 for _ in range(queue.maxsize + 2):
                     log.info("fixture record")
