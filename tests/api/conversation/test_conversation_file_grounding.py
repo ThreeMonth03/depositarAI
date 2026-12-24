@@ -58,7 +58,12 @@ class ContractTests(unittest.TestCase):
                 self.assertFalse(parse(longest + "。"), "over 512 characters")
                 self.assertFalse(parse(query(9)), "over 32 formats")
                 # Four times as many formats, within both limits.
-                self.assertLess(cost_ratio(parse, query(2), query(8)), 16)
+                ratio = cost_ratio(
+                    lambda text, ending, parse=parse: parse(text + ending),
+                    query(2),
+                    query(8),
+                )
+                self.assertLess(ratio, 16)
 
     def test_format_vocabulary_has_one_ordered_source(self):
         self.assertTrue({"CSV", "PDF", "HEIC", "WAV", "KML"} <= set(FORMATS))

@@ -94,7 +94,11 @@ class ResourceVersionCueTests(unittest.TestCase):
             return "上個月的版本" + "還有同一頁" * repetitions + "資料"
 
         self.assertIsNone(cues.resource_version(query(12)))
-        ratio = cost_ratio(cues.resource_version, query(4), query(12))
+        ratio = cost_ratio(
+            lambda text, ending: cues.resource_version(text + ending),
+            query(4),
+            query(12),
+        )
         self.assertLess(ratio, 10)
 
     def test_month_version_at_query_limit(self):

@@ -786,8 +786,8 @@ def test_a_year_and_its_months_are_one_condition():
 
 @pytest.mark.parametrize("phrase", ["取消", "remove the "])
 def test_reading_a_repeated_word_takes_linear_time(phrase):
-    def read(length):
-        return [*lifted_fields(phrase + "的" * length + "非")]
+    def read(length, ending):
+        return [*lifted_fields(phrase + "的" * length + "非" + ending)]
 
     # Trying each way to split the run would cost 16 times as much.
     assert cost_ratio(read, 2_000, 8_000) < 8
