@@ -120,6 +120,20 @@ def ipv4(value, *, allow_unspecified=False):
     return str(address)
 
 
+def client_fingerprints(values):
+    if (
+        type(values) is not list
+        or not 1 <= len(values) <= 2
+        or not all(
+            type(value) is str and FINGERPRINT.fullmatch(value)
+            for value in values
+        )
+        or len(set(values)) != len(values)
+    ):
+        raise ValueError("edge_tls_client_fingerprint_invalid")
+    return values
+
+
 def port_number(value):
     if type(value) is not int or not 1 <= value <= 65535:
         raise ValueError("edge_tls_port_invalid")
@@ -206,16 +220,7 @@ def render_origin(
     *,
     entry_dns_resolver=None,
 ):
-    if (
-        type(fingerprints) is not list
-        or not 1 <= len(fingerprints) <= 2
-        or not all(
-            type(value) is str and FINGERPRINT.fullmatch(value)
-            for value in fingerprints
-        )
-        or len(set(fingerprints)) != len(fingerprints)
-    ):
-        raise ValueError("edge_tls_client_fingerprint_invalid")
+    client_fingerprints(fingerprints)
     settings = {
         "public_origin": public_origin,
         "vm_address": vm_address,
