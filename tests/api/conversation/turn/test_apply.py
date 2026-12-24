@@ -341,6 +341,49 @@ def test_the_next_place_replaces_the_one_in_the_text():
     assert browsed.browse and browsed.place == f"county:{HUALIEN}"
 
 
+@pytest.mark.parametrize(
+    ("query", "roles", "place"),
+    [
+        ("只看宜蘭（Yilan）", ["include", "include"], f"county:{YILAN}"),
+        # The planner may mark only one of the names.
+        ("只看宜蘭（Yilan）", ["include", "unsure"], f"county:{YILAN}"),
+        ("只看宜蘭（Yilan）", ["unsure", "include"], f"county:{YILAN}"),
+        ("only Yilan (宜蘭縣)", ["include", "include"], f"county:{YILAN}"),
+        ("宜蘭（Yilan）", ["include", "unsure"], f"prefer:{YILAN}"),
+        ("宜蘭（Yilan）附近", ["unsure", "near"], f"near:{YILAN}"),
+        ("宜蘭（Yilan）附近", ["include", "near"], f"near:{YILAN}"),
+    ],
+)
+def test_two_names_of_one_area_count_as_one(query, roles, place):
+    applied = run(query, roles, "朱鷺", "new_search")
+    assert (applied.state.place, applied.state.topic) == (place, "朱鷺")
+    assert applied.notices == ()
+    assert set(applied.placed.values()) == {"state"}
+
+
+@pytest.mark.parametrize(
+    ("query", "roles", "omitted"),
+    [
+        ("不要宜蘭，要 Yilan", ["unsure", "include"], "排除 宜蘭"),
+        ("不是不要宜蘭，要 Yilan", ["unsure", "include"], "宜蘭"),
+        # Nobody asked to exclude the surroundings.
+        ("宜蘭附近，不要 Yilan", ["unsure", "exclude"], "宜蘭"),
+    ],
+)
+def test_a_name_gets_no_role_against_its_wording(query, roles, omitted):
+    applied = run(query, roles, "朱鷺", "new_search")
+    assert applied.placed["1"] == "notice"
+    assert applied.notices[0].startswith(f"未套用的條件：{omitted}。")
+    wanted = f"prefer:{YILAN}" if roles[1] == "include" else None
+    assert applied.state.place == wanted
+
+
+def test_two_areas_do_not_count_as_one():
+    applied = run("只看宜蘭（Hualien）", ["include"] * 2, state=IBIS)
+    assert applied.state.topic == "宜蘭 Hualien 朱鷺"
+    assert applied.notices == (searched_as_text("宜蘭", "Hualien"),)
+
+
 def test_a_drawn_area_outranks_a_place_without_a_filter():
     drawn = {
         **IBIS,
@@ -725,6 +768,7 @@ MENTIONS = (
     .flatmap(
         lambda fields: st.lists(
             st.one_of(*map(field_mentions, fields)),
+            min_size=1,
             max_size=5,
             unique_by=lambda mention: mention.text,
         )
@@ -863,10 +907,14 @@ def check_lift(applied, slots, roles, number):
     assert limit_lifted(applied.state, lifted, edits.values())
     assert not any(
         mention.field == lifted.field
-        and roles[n] not in {"remove", "exclude"}
+        and role_of(n, slots, roles) not in {"remove", "exclude"}
         and int(n) < int(number)
         for n, mention in edits.items()
     )
+
+
+# A place that no filter holds also ends the area in force.
+EDITS = {"state", "text", "ended"}
 
 
 def check_kept(applied, slots, number, before):
@@ -874,7 +922,7 @@ def check_kept(applied, slots, number, before):
     edited = {
         mention.field
         for n, mention in slots.items()
-        if applied.placed[n] == "state" and mention.cue != "keep"
+        if applied.placed[n] in EDITS and mention.cue != "keep"
     }
     field = slots[number].field
     fields = {"time", "formats", "extensions", "place", *CATALOG_FIELDS}
@@ -902,10 +950,23 @@ def separate_ends(slots, roles, placed):
     return sorted(ends) == ["from", "until"]
 
 
+def role_of(number, slots, roles):
+    """Without a role, a name has the one role of its area's other names."""
+    mention, role = slots[number], roles.get(number, "unsure")
+    if role != "unsure" or mention.field != "place" or len(mention.values) > 1:
+        return role
+    others = {
+        roles.get(other, "unsure")
+        for other, item in slots.items()
+        if item.values and item.values == mention.values
+    } - {"unsure"}
+    return others.pop() if len(others) == 1 else role
+
+
 def check_committed(applied, slots, roles, number, before):
     """The state holds what this mention and its role ask for."""
     # The wording alone keeps a limit, without a role.
-    mention, role = slots[number], roles.get(number)
+    mention, role = slots[number], role_of(number, slots, roles)
     if mention.cue == "any":
         check_lift(applied, slots, roles, number)
         return
@@ -1019,6 +1080,24 @@ def test_every_mention_has_exactly_one_place(turn):
         check_place(applied.placed[number], mention, applied.state)
 
 
+@settings(max_examples=100)
+@given(STATES, st.sampled_from(CUES["place"]), st.data())
+def test_a_second_name_of_an_area_changes_nothing(state, cue, data):
+    name = Mention("place", "宜蘭", (f"county:{YILAN}",), cue)
+    role = data.draw(st.sampled_from(allowed_roles(name, state)))
+    kind = data.draw(st.sampled_from(sorted(SEARCH_KINDS)))
+    alone = apply_roles(state, (name,), {"1": role}, "朱鷺", kind)
+
+    names = name, Mention("place", "Yilan", name.values)
+    roles = role, data.draw(st.sampled_from((role, "unsure")))
+    if data.draw(st.booleans()):
+        names, roles = names[::-1], roles[::-1]
+    numbers = dict(zip("12", roles, strict=True))
+    both = apply_roles(state, names, numbers, "朱鷺", kind)
+    assert both.state == alone.state
+    assert {*both.placed.values()} == {*alone.placed.values()}
+
+
 def shown_as_filter(state, mention):
     """Whether the condition row has the value of the mention.
 
@@ -1129,6 +1208,9 @@ def test_state_follows_from_the_placed_mentions_alone(turn):
     state, mentions, roles, topic, kind = turn
     applied = apply_roles(state, mentions, roles, topic, kind)
     kept = {n: r for n, r in roles.items() if applied.placed[n] != "notice"}
+    # Without its role, a name would take the one of the area's other name.
+    slots = numbered(mentions)
+    kept |= {n: roles[n] for n in roles if role_of(n, slots, kept) != "unsure"}
     fields = {"time", "formats", "extensions", "place", *CATALOG_FIELDS}
     assert (
         apply_roles(state, mentions, kept, topic, kind).state == applied.state
@@ -1139,7 +1221,7 @@ def test_state_follows_from_the_placed_mentions_alone(turn):
     edited = {
         mention.field: mention.cue
         for mention, place in zip(mentions, applied.placed.values())
-        if place in {"state", "text", "ended"}
+        if place in EDITS
     }
     ended = kind == "new_search" or "all" in edited
     base = SearchState() if ended else state
@@ -1185,7 +1267,8 @@ def test_no_role_inverts_the_wording(turn):
     for number, mention in enumerate(mentions, 1):
         key = str(number)
         if applied.placed[key] == "state" and mention.cue in permitted:
-            assert roles[key] in permitted[mention.cue]
+            role = role_of(key, numbered(mentions), roles)
+            assert role in permitted[mention.cue]
 
 
 @EXAMPLES

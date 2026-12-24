@@ -47,7 +47,12 @@ _CUE_ROLES = {
 
 
 # The planner must read these words, because the code does not.
-_UNREAD = {"unclear_bound", "refused_twice", "unclear_refusal", "undecided"}
+UNREAD_CUES = {
+    "unclear_bound",
+    "refused_twice",
+    "unclear_refusal",
+    "undecided",
+}
 
 
 def allowed_roles(mention: Mention, state) -> tuple[str, ...]:
@@ -88,7 +93,7 @@ def plain_roles(mentions, state) -> dict[str, str]:
     roles = {}
     for key, mention in numbered(mentions).items():
         offered = {*allowed_roles(mention, state)} - {"unsure", "topic"}
-        if mention.cue in _UNREAD:
+        if mention.cue in UNREAD_CUES:
             offered = set()
         elif "include" in offered:
             offered = {"include"}
