@@ -1014,8 +1014,8 @@ class WorkflowSyntaxTests(unittest.TestCase):
 
     def test_compose_jobs_share_the_pinned_installer(self) -> None:
         installer = (
-            "bash scripts/ci/install/github-env.sh "
-            'install-compose "$RUNNER_TEMP"'
+            "sudo bash scripts/ci/install/install-tool.sh compose "
+            "/usr/local/lib/docker/cli-plugins"
         )
         users = {
             job

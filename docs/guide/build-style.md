@@ -17,7 +17,6 @@ says otherwise. See [Development](development.md) for environment setup.
 | GitHub Actions | Put the full commit SHA on each external `uses:` entry. For example, the handbook workflow pins `actions/checkout` and puts the release version in a comment. | Zizmor in the `lint` job rejects a version tag. `tests/ci/source/test_versions.py` checks that an action has the same SHA everywhere. |
 
 `scripts/ci/install/tools.env` also owns the standard Python and Node runtime versions.
-Hosted setup reads them with `scripts/ci/install/github-env.sh versions`.
 `tests/ci/source/test_versions.py` checks that the Python, Node and uv base
 tags match those versions. The reranker inherits Python 3.12 from its PyTorch
 base. The CI image uses Python 3.13 for every check.
@@ -83,7 +82,7 @@ A new OpenSearch base image also needs a new
 | --- | --- | --- |
 | Python | Run `bash scripts/ci/install/packages.sh DIRECTORY checks`, `docs` or `release`. For the editable checkout itself, see [Development](development.md#set-up-the-python-checkout). A Dockerfile uses `scripts/ci/install/install_python_profile.py`. | `uv sync --locked --no-build` refuses a lock that doesn't fit `pyproject.toml`, another file than the locked one and any source package but jieba. Before each check, `uv sync --check` compares the installed packages with the lock. |
 | npm | Run `bash scripts/ci/install/install-npm.sh web` or pass `scripts/ci/source/jscpd` for the detector. The installer accepts `--prefer-offline` to reuse downloads and disables package lifecycle scripts. | `tests/ci/runner/test_ci_scope.py` checks the install command and fixed flags. |
-| Standalone tools | Use `bash scripts/ci/install/install-tool.sh TOOL DIRECTORY`, for example `bash scripts/ci/install/install-tool.sh hadolint "$TOOLS_BIN"`, with a directory that the caller owns. uv, Compose, Gitleaks, Luacheck and the Docker engine have their own `install-*.sh`. All of them use the shared downloader, which verifies each file. | `tests/ci/install/test_install_common.py` exercises the shared helpers. `scripts/ci/install/install-common.sh` checks the artifact hash before installation. |
+| Standalone tools | Use `bash scripts/ci/install/install-tool.sh TOOL DIRECTORY`, for example `bash scripts/ci/install/install-tool.sh hadolint "$TOOLS_BIN"`, with a directory that the caller owns. uv, Gitleaks, Luacheck and the Docker engine have their own `install-*.sh`. All of them use the shared downloader, which verifies each file. | `tests/ci/install/test_install_common.py` exercises the shared helpers. `scripts/ci/install/install-common.sh` checks the artifact hash before installation. |
 | OS packages | Use `scripts/ci/install/install-os-packages.sh` with a distro list and a named profile. | The hook `install-scripts` rejects a direct call of APT or APK. |
 
 Four hooks in `.pre-commit-config.yaml` keep one way to install each tool. They

@@ -57,6 +57,5 @@ def test_cli_install_uses_only_the_cli_archive(engine_installer):
     install, calls, destination = engine_installer
     result = install("--cli-only")
     assert result.returncode == 0, result.stderr
-    assert result.stdout == f"PATH={destination}\n"
     assert calls.read_text().splitlines() == ["curl"]
     assert (destination / "docker").is_file()

@@ -17,7 +17,7 @@ source scripts/ci/install/tools.env
 export PATH="$directory/uv:$PATH" UV_LINK_MODE=copy
 found=$(uv --version 2> /dev/null || true)
 if [[ $found != "uv $uv_version "* ]]; then
-  bash scripts/ci/install/install-uv.sh "$directory/uv" > /dev/null
+  bash scripts/ci/install/install-uv.sh "$directory/uv"
 fi
 
 python_packages() {
