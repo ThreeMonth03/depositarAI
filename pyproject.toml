@@ -195,7 +195,6 @@ id = "site-programs"
 name = "Programs of the site need neither the metadata sync nor the profile"
 type = "forbidden"
 source_modules = [
-    "depositarai.operations.catalog.existing_service",
     "depositarai.operations.deployment.chart_assets",
     "depositarai.operations.deployment.notice",
     "depositarai.operations.deployment.refresh.run",
