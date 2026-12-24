@@ -38,14 +38,12 @@ def assert_response_policy(headers, *, hsts, challenge=False, immutable=False):
     assert worker in directives
 
 
-def assert_local_error(
-    response, status, error, *, hsts, challenge=False, retry_after_seconds=None
-):
+def assert_local_error(response, status, error, *, hsts):
     assert response.status == status, (status, response.status)
     headers = response.headers
-    assert_response_policy(headers, hsts=hsts, challenge=challenge)
+    assert_response_policy(headers, hsts=hsts)
     assert headers.get_all("Content-Type") == ["application/json"]
-    seconds = error.get("retry_after_seconds", retry_after_seconds)
+    seconds = error.get("retry_after_seconds")
     retry_after = [str(seconds)] if seconds is not None else []
     actual = headers.get_all("Retry-After", [])
     assert actual == retry_after, (retry_after, actual)

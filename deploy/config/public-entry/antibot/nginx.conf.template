@@ -297,23 +297,25 @@ http {
         }
         location @maintenance_html {
             default_type 'text/html; charset=utf-8';
-            return 503 '<!doctype html><html lang="zh-Hant">
-<meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>搜尋服務維護中</title>
-<main @@MAINTENANCE_MARKER@@>
-<h1>搜尋服務維護中</h1><p>請稍後重新載入此頁。</p></main></html>';
+            return 503 '@@MAINTENANCE_HTML@@';
         }
         location @verify {
             set $entry_anubis_call 1;
             proxy_intercept_errors on;
-            error_page 500 502 503 504 = @unavailable;
+            error_page 500 502 503 504 = @verification_unavailable;
             proxy_pass $antibot/?redir=$entry_verify_target;
         }
         location @anubis {
             set $entry_anubis_call $entry_anubis_endpoint;
             proxy_intercept_errors on;
-            error_page 500 502 503 504 = @unavailable;
+            error_page 500 502 503 504 = @verification_unavailable;
             proxy_pass $antibot$uri$is_args$args;
+        }
+        location @verification_unavailable {
+            # A person opens these addresses in a browser.
+            set $entry_retry_after 60;
+            default_type 'text/html; charset=utf-8';
+            return 503 '@@VERIFICATION_HTML@@';
         }
         location @method_not_allowed { return 405; }
         location @search {
