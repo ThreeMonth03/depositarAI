@@ -1,4 +1,4 @@
-"""Check which modules a fresh Python loads for shared code and host tools."""
+"""Check what shared code and host tools import."""
 
 from __future__ import annotations
 
@@ -9,7 +9,11 @@ import sys
 import unittest
 from pathlib import Path
 
-from scripts.ci.images.source_imports import dependencies, module_context
+from scripts.ci.images.source_imports import (
+    dependencies,
+    module_context,
+    source_dependencies,
+)
 
 ROOT = next(
     parent
@@ -35,6 +39,28 @@ NEUTRAL_MODULES = {
     "depositarai.api.shared.admission",
 }
 NEUTRAL_PARENTS = {"depositarai", "depositarai.api", "depositarai.api.shared"}
+# Review a new name here. The host's Python 3.9 needs to have the module, which
+# basedpyright no longer knows, and shared code starts no process.
+STANDARD_MODULES = {
+    "__future__",
+    "asyncio",
+    "collections",
+    "contextlib",
+    "contextvars",
+    "dataclasses",
+    "functools",
+    "http",
+    "json",
+    "math",
+    "os",
+    "pathlib",
+    "re",
+    "socket",
+    "stat",
+    "time",
+    "typing",
+    "urllib",
+}
 
 
 def evaluated_unions(path):
@@ -89,6 +115,20 @@ class ProductModuleBoundaryTests(unittest.TestCase):
                 self.assertIn(
                     expected, dependencies(ast.parse(source), package)
                 )
+
+    def test_neutral_sources_import_only_reviewed_modules(self):
+        for relative in NEUTRAL_SOURCES:
+            with self.subTest(source=relative):
+                unexpected = [
+                    name
+                    for name in source_dependencies(ROOT / relative)
+                    if name.partition(".")[0] not in STANDARD_MODULES
+                    and name not in NEUTRAL_PARENTS
+                    and not (name + ".").startswith(
+                        tuple(module + "." for module in NEUTRAL_MODULES)
+                    )
+                ]
+                self.assertEqual([], unexpected)
 
     def test_host_commands_start_with_the_python_of_the_host(self):
         for relative in (
