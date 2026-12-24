@@ -17,8 +17,13 @@ extra:
     site: https://www.threemonth03.com/depositarAI/
 
 nav:
-  - 首頁: index.md
-  - 搜尋資料集: using-search.md
+  - 尋找資料:
+      - 首頁: index.md
+      - 搜尋資料: using-search.md
+  - 認識 depositar AI:
+      - 適合你的單位嗎？: is-it-for-you.md
+      - 運作方式: architecture.md
+      - 在自己的電腦上試用: try-it.md
   - 維運:
       - 日常維運: operations.md
       - 告警: operations/alarms.md
@@ -31,7 +36,6 @@ nav:
       - 訪客資料: operations/visitor-data.md
       - 安裝: operations/install.md
       - 接另一個 CKAN 網站: operations/another-ckan-site.md
-  - 系統架構: architecture.md
   - 讀程式碼: reading-the-code.md
   - 開發: development.md
   - 建置規則: build-style.md

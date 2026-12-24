@@ -20,8 +20,13 @@ extra:
   translated: !ENV [HANDBOOK_TRANSLATED, ""]
 
 nav:
-  - Home: index.md
-  - Search Datasets: using-search.md
+  - Find Data:
+      - Home: index.md
+      - Search for Data: using-search.md
+  - About depositar AI:
+      - Is It for You?: is-it-for-you.md
+      - How It Works: architecture.md
+      - Try It on Your Machine: try-it.md
   - Operations:
       - Look After the Site: operations.md
       - Alarms: operations/alarms.md
@@ -34,7 +39,6 @@ nav:
       - Visitor Data: operations/visitor-data.md
       - Install the Site: operations/install.md
       - Another CKAN Site: operations/another-ckan-site.md
-  - Architecture: architecture.md
   - Reading the Code: reading-the-code.md
   - Development: development.md
   - Build Style: build-style.md

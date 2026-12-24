@@ -1,84 +1,46 @@
 # Code and documentation style
 
-These rules help the next person to understand and change the code. Tools check what
-they can: `ruff.toml` and CI. People look at names, explanations, and whether each part
-has one job. Read the code around your change first, and keep improvements of style in
-commits of their own.
+These rules help the next person to understand and change the code. Tools check what they can.
+People look at names, explanations, and whether each part has one job. Read the code around your
+change first, and keep improvements of style in commits of their own.
 
 ## File and directory names
 
-- Use directories for domains and filenames for responsibilities within them.
-  For example, `deployment/public_entry/` contains the entry policy,
-  identity adapter, and quota rules.
-- Mirror source domains in tests. Keep the `test_` discovery prefix, as in
-  `tests/deployment/public_entry/test_profile.py`. Name shared fixtures
+- Directories are domains, and filenames are responsibilities within them. For example,
+  `deployment/public_entry/` contains the entry policy, the identity adapter and the quota rules.
+- Tests mirror the source: `tests/deployment/public_entry/test_profile.py`. Name shared fixtures
   for their purpose.
-- Keep filenames required by tools, including `__init__.py`, `Dockerfile`,
-  matching `Dockerfile.dockerignore` files, and dependency locks.
-- Keep `depositarai.py` the only file directly in `scripts/`. Add an operator
-  command as its subcommand. Put CI programs in `scripts/ci/`, host tools in
-  `scripts/operations/` and data builders in `scripts/data/`.
+- Keep filenames that tools require, such as `__init__.py`, `Dockerfile`, the matching
+  `Dockerfile.dockerignore`, and dependency locks.
+- `depositarai.py` stays the only file directly in `scripts/`. A command for operators is its
+  subcommand. CI programs go to `scripts/ci/`, host tools to `scripts/operations/`, and data
+  builders to `scripts/data/`.
 
 ## Python
 
-- Use four spaces for indentation, UTF-8, LF, and double-quoted strings. Use the
-  Ruff formatter and E501 with a 79-character line limit. Wrap comments and
-  strings that the formatter leaves untouched. Keep built-in E501 exceptions for
-  URLs and similar cases.
-- Use `snake_case` for functions and variables, `CamelCase` for classes, and
-  `UPPER_CASE` for constants. Choose names that explain their purpose.
-- Make dependencies visible in imports. Use explicit paths across ownership
-  boundaries and avoid wildcard imports. Keep package initializers lightweight
-  and free of secret reads, model startup, and Docker operations. When moving a
-  module, update its callers and remove the old entry point.
-- Keep each step compact. In longer functions, separate steps with one blank
-  line. Extract decisions, validation, and state transitions from I/O when they
-  can be understood and tested independently. Add classes, files, and shared
-  utilities only when they have a distinct responsibility.
-- Prioritize types for HTTP contracts, cross-module interfaces, and important
-  state. Update older annotations when editing related code. Apply stricter type
-  checks incrementally.
+- Four spaces, UTF-8, LF, double quotes, and at most 79 characters in a line. `make format` does
+  most of this. Wrap the comments and strings that it leaves untouched.
+- `snake_case` for functions and variables, `CamelCase` for classes, `UPPER_CASE` for constants.
+  Names explain their purpose.
+- Imports show the dependencies. Use explicit paths across ownership boundaries, and no wildcard
+  imports. Package initializers stay light: they read no secrets, start no models and don't use
+  Docker. When you move a module, update its callers and remove the old entry point.
+- Keep each step compact, with one blank line between the steps of a longer function. Extract
+  decisions, validation and state transitions from I/O when they can be understood and tested on
+  their own. Add a class, a file or a shared utility only for a distinct responsibility.
+- Types matter most for HTTP contracts, interfaces between modules, and important state. Update
+  older annotations when you edit the code beside them.
+- A function has a McCabe complexity of at most 10 (`C901`). Split it by responsibility. `noqa`,
+  a baseline or a broad exclusion is no way out.
+- No unused parameters, and no code that only a test names. If the standard library or a
+  framework needs one, add it to the list in `scripts/ci/source/python-unused.sh`, with the
+  interface or framework that needs it. Before you delete code, look at entry points, dynamic
+  loading and the inputs of the deployment, because Vulture can't see them.
 
-Python lint uses Ruff and Vulture, pinned in `dependencies/uv.lock`.
-The rules in `ruff.toml` apply to every tracked Python file. See
-[Python lint rules](docs/guide/build-style.md#python-lint-rules) for the
-exceptions and for how to add a rule. Propose new rules separately and explain
-their benefit. A new check must be a setting of an existing tool. Otherwise,
-name two real defects that it would have stopped.
-
-Commit your work, then check it in the container image that CI uses:
-
-```sh
-make ci-dev LANES=lint
-```
-
-The `lint` lane runs the Ruff lint and formatter checks, Vulture, and the
-complexity checks. It also checks the format of shell scripts, and it lints
-shell, Dockerfiles, YAML, Lua and workflows.
-To apply the formatter, run `make format` and inspect the diff. See
-[Check your changes](docs/guide/development.md#check-your-changes) for the
-other lanes. Website and calendar checks must include `ruff.toml` even when
-they mount only part of the source tree.
-
-Every function under `src`, `scripts`, `tests`, and `deploy/docker` must
-pass the McCabe complexity limit of 10 (Ruff `C901`). The check includes new
-files automatically. Split complex functions by responsibility, for example
-by extracting an independent check or dispatching to small event handlers.
-Fix violations in the code without `noqa`, baselines, or broad exclusions. The
-`lint` lane reports C901 violations with the other Ruff diagnostics.
-
-Ruff checks unused imports and locals with `F401` and `F841`, and unused
-function, class method and static method parameters with `ARG001`, `ARG003` and
-`ARG004`. Vulture rejects unused parameters and unreachable code at 100%
-confidence. For overrides and callbacks whose signatures the standard library
-requires, `scripts/ci/source/python-unused.sh` lists exceptions by filename and name.
-Document the interface behind each new exception.
-
-The same script rejects functions, classes and methods in `src`, `scripts` and
-`deploy/docker` that nothing but a test names. Delete them with their tests. If
-a framework calls one, add its name and the framework to the list in the
-script. First check entry points, dynamic loading and deployment inputs, because
-Vulture can't see them.
+`ruff.toml` has the rules for Ruff, and
+[Python lint rules](docs/guide/build-style.md#python-lint-rules) the exceptions. Propose a new rule
+separately, and explain its benefit. A new check must be a setting of a tool that we have.
+Otherwise, name two real defects that it would have stopped.
 
 ## Shared rules
 
@@ -118,64 +80,50 @@ doesn't show why something is refused, write the reason down.
 
 ## Documentation
 
-- Start with what the reader wants to do. First the steps, then the reasons. A guide for
-  operators says what you need, what to type, what you should see, and what to do if it
-  goes wrong.
-- Use short sentences and everyday words, and explain a technical term the first time.
-- The README says what the product is and where to go on. The handbook in `docs/guide/`
-  is for reading. Details of the API, the settings and the design are listed in the
-  [technical reference](docs/REFERENCE.md).
-- Explain each thing in one place, and link to it from the others.
-- Describe how it is now. Plans belong in Issues. Test results, commit numbers and
-  progress belong in pull requests. How it was before is in Git.
-- If something doesn't work or has a limit that the reader will meet, say so in the guide.
-- Write documentation and code comments in English. The product UI keeps the
-  zh-TW and en locales. The most important pages of the handbook also exist in Chinese:
-  `page.zh-TW.md` is the translation of `page.md`. Change both in the same PR, as
-  [Chinese pages](docs/guide/development.md#chinese-pages) says.
-- The [documentation index](docs/README.md) lists the pages, and
-  [where things are](docs/development/REPOSITORY_LAYOUT.md) the folders.
+1. **Each page has one reader, one question and a length.** Whoever adds something takes
+   something away.
+2. **The normal case comes first.** Exceptions stand at the end.
+3. **An example comes before the rule.**
+4. **A paragraph has one thought** and at most four sentences, joined by "because", "so" or
+   "but". Use everyday words, and explain a technical term the first time.
+5. **A step is one action,** its command, and what you should see.
+6. **A task can be done on one page.** Knowledge stands in one place, and the others link to it.
+7. **One part has one name.**
+8. **What is true only once, or only for our own site, isn't in the handbook.** Plans belong in
+   Issues, and results of tests in pull requests. How it was before is in Git. What is only about
+   our own machine goes to `docs/development/`.
 
-MkDocs builds the [handbook website](https://www.threemonth03.com/depositarAI/) from
-`docs/guide/`. Write its pages for people who run or change a site of their own. What is
-only about the maintainers' machine goes to `docs/development/`. Check navigation, links,
-and the local preview after editing. See the
-[development guide](docs/guide/development.md#preview-handbook) for commands.
+**A finding of a review has three ways out:** a program takes care of it, it becomes a row under
+"If something goes wrong", or the sentence goes away. One question decides: *which question of
+this page's reader does the new text answer?* There is no check for style. Before a page counts
+as finished, a new reader answers fixed questions with it.
+
+Documentation and comments are in English, and the product's website is in `zh-TW` and `en`. Some
+pages of the handbook also exist in Chinese: `page.zh-TW.md` belongs to `page.md`. Change both in
+the same pull request, as [Chinese pages](docs/guide/development.md#chinese-pages) says. A Chinese
+page is written for a reader in Taiwan, not translated word for word.
+
+MkDocs builds the [handbook](https://www.threemonth03.com/depositarAI/) from `docs/guide/`. Look
+at your change in the [local preview](docs/guide/development.md#preview-handbook).
 
 ## Website
 
-Commit your work and run `make ci-dev LANES=web-static`. It runs lint,
-Prettier, the web gate tests, both TypeScript checks, and the build. Lint and
-Prettier cover every JavaScript and TypeScript file in the repository. The
-root `eslint.config.mjs` applies `web/eslint.config.js` outside `web/`. The
-configuration uses the recommended ESLint, typescript-eslint, and React Hooks
-rules. Every file also has a cyclomatic complexity limit of 10, a cognitive
-complexity limit of 15, and a length limit of 1,000 lines. Some older functions
-are above the limit of 10. The table `complexityCeilings` in
-`web/eslint.config.js` keeps them from growing: it has the highest complexity
-in each of their files. Lower the number when you split that function. Product
-TypeScript also uses `strictTypeChecked` and the SonarJS rules for deprecated
-calls, mixed return types, and sorting without a comparison. Existing findings
-are recorded in `web/eslint-suppressions.json`. Fix new findings. To remove
-unused entries from that file, run `npm run lint:eslint --
---prune-suppressions` in `web/`. Product JSX follows the recommended
-`jsx-a11y-x` rules. ESLint uses TypeScript 6 APIs. TypeScript 7 and Vite build
-the app.
+`web/eslint.config.js` has the rules for every JavaScript and TypeScript file in the repository.
 
-nginx runs the scripts under `deploy/` with its njs engine, which supports
-only part of ES2015. ESLint rejects the syntax that njs can't parse. Keep the
-index loops in these files, and keep every catch binding. Start the name of an
-unused one with `_`.
-
-The source settings in `web/tsconfig.json` enable `noImplicitReturns`,
-`noUnusedLocals`, and `noUnusedParameters`. Verify whether exported entry points
-are still needed by checking their callers.
+- Fix every new finding. The old ones are in `web/eslint-suppressions.json`. When you have
+  repaired one, run `npm run lint:eslint -- --prune-suppressions` in `web/`.
+- The table `complexityCeilings` in the configuration keeps old functions above the limit of 10
+  from growing. Lower the number when you split one.
+- Before you keep an export, check whether something still uses it.
+- nginx runs the scripts under `deploy/` with its njs engine, which knows only a part of ES2015.
+  Keep the index loops in these files, and every catch binding. The name of an unused one starts
+  with `_`.
 
 ## Commits and verification
 
 Moves, formatting and changes of behavior go into separate commits. The message says why.
 Run the tests of the part you changed first, and all required checks before the merge. The
-development guide has [the commands](docs/guide/development.md#run-tests-while-you-edit).
+development guide has [the commands](docs/guide/development.md#check-your-changes).
 
 A test checks what the code does, not how a page or a text happens to look.
 
@@ -183,6 +131,5 @@ When you add or move a module of the product, check that its image still gets it
 `COPY` lines of the Dockerfile and the list of allowed files. A change of a model, of the
 search or of its speed also needs a run on the GPUs.
 
-The readability and documentation principles draw on the
+Some of these principles come from the
 [SOLVCON style guide](https://github.com/solvcon/solvcon/blob/da2315ab2d37becd7d4f2124ae6f3857f0f508a2/STYLE.md).
-This file, `ruff.toml`, and CI define the checks for this repository.

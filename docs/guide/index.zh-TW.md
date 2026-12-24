@@ -1,38 +1,26 @@
-# depositar AI 手冊
+# depositar AI
 
-depositar AI 幫你找公開資料集。用自己的話寫下需要什麼資料，中文或英文都可以，它會列出符合的資料集，簡單說明裡面有什麼，並附上每個資料集的連結。這些資料集來自 [depositar](https://data.depositar.io)，一個公開的研究資料目錄。
+depositar AI 協助你尋找公開的研究資料。你可以用日常用語描述需求，中文或英文都可以。網站會列出符合的資料集，以簡短的摘要說明內容，並附上連結。
 
-![搜尋「臺南的歷史地圖與老照片」之後的頁面，有摘要、篩選條件和第一個資料集](images/results.png)
+![搜尋臺南歷史地圖與老照片後的頁面，顯示摘要、條件和第一個資料集](images/results.png)
 
-搜尋網頁有中文和英文，圖裡是中文。
+圖中是中文網頁，另有英文版。
 
-**目前還沒有公開的搜尋網頁。** 網站還在內部測試。你可以花五分鐘[在自己的電腦上打開它](https://github.com/ThreeMonth03/depositarAI/blob/main/README.md#look-at-it-in-five-minutes)（英文說明），裡面有幾個虛構的資料集。
+一般的搜尋框只尋找你輸入的詞。depositar AI 還能找到以其他說法或另一種語言描述的資料集，也能理解「2015 到 2020 年」和「只要 CSV」。
 
-## 怎麼搜尋
+資料集來自公開的研究資料目錄 [depositar](https://data.depositar.io)。depositar AI 是獨立的專案，由 [GitHub 上的 ThreeMonth03](https://github.com/ThreeMonth03) 維護，並非由 depositar 經營或背書。
 
-1. 寫一個主題，例如「找都市樹木調查的資料」。
-2. 看列出的資料集。再寫「只要 CSV」或「年份改成 2024」，就能縮小範圍。
-3. 打開一個資料集。它在 depositar 的頁面有檔案，也寫了可以怎麼使用。
+## 你現在可以做什麼
 
-其他的說明在[搜尋資料集](using-search.md)（英文）。
+**目前還沒有公開的網站。** 我們經營的網站仍在內部測試。你可以[在自己的 Linux 電腦上開啟網頁](try-it.zh-TW.md)，用虛構的資料集試用，幾分鐘就能完成。
 
-## 它能做什麼，不能做什麼
+## 接下來看哪一頁
 
-- **主要搜尋資料集的說明，不是檔案本身。** 它知道每個資料集的標題、說明文字、發布者和檔案格式。有些資料集它還知道 CSV 的欄位名稱，或 PDF 的一部分內容，這時會寫出是哪個檔案。詢問畫面上某個資料集的內容時，它會引用這些文字。
-- **它不會計算。** 要比較數字或查某一列，請自己打開檔案。
-- **之後不能回到同一次搜尋。** 過了 30 分鐘，或是重新載入網頁，就要重新開始。需要的連結請先存下來。
+- **你想找資料。** [搜尋資料](using-search.zh-TW.md)說明如何提問，以及結果的可信度。
+- **你經營資料目錄。** [適合你的單位嗎？](is-it-for-you.zh-TW.md)說明訪客能得到什麼、需要哪些設備，以及目前的限制。[運作方式](architecture.zh-TW.md)以一個問題說明網站如何運作。
+- **你負責維運網站。** 請從[日常維運](operations.zh-TW.md)開始。
+- **你想修改程式碼。** 請從[開發指南](development.md)（英文）開始。
 
-## 找到你要的頁面
+如果有疑問或發現問題，歡迎[在 GitHub 上告訴我們](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml)，中文、英文都可以。
 
-| 你想 | 頁面 |
-| --- | --- |
-| 找資料、縮小範圍、看懂結果 | [搜尋資料集](using-search.md)（英文） |
-| 自己架一個網站 | [安裝](operations/install.md)（英文） |
-| 照顧正在執行的網站 | [網站的日常維運](operations.zh-TW.md) |
-| 了解系統有哪些部分，為什麼這樣設計 | [系統架構](architecture.zh-TW.md) |
-| 會 FastAPI，想看懂這裡的程式 | [讀程式碼](reading-the-code.zh-TW.md) |
-| 修改程式或這份手冊 | [Development](development.md)（英文） |
-
-depositar AI 是獨立的專案，不是 depositar 經營的，depositar 也沒有替它背書。程式碼在 [GitHub](https://github.com/ThreeMonth03/depositarAI) 上，可以在那裡[發問或回報問題](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml)。它[還沒有授權條款](https://github.com/ThreeMonth03/depositarAI/blob/main/README.md#licence)，所以你可以讀程式碼，但不能拿去使用。
-
-<!-- English: baee75c01af1 -->
+<!-- English: 998312d1763f -->

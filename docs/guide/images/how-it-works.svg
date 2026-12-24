@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="650" viewBox="0 0 480 650" role="img">
+  <title>The parts of a site</title>
+  <style>
+    text { font-family: system-ui, "Noto Sans TC", "Microsoft JhengHei", sans-serif; text-anchor: middle; fill: #1d2b26 }
+    .name { font-size: 17px; font-weight: 600 }
+    .note { font-size: 14px }
+    .arrow { stroke: #40564e; stroke-width: 2; marker-end: url(#tip) }
+  </style>
+  <defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#40564e"/></marker></defs>
+  <rect width="480" height="650" rx="10" fill="#fff"/>
+  <rect x="12" y="94" width="456" height="462" rx="10" fill="#f4f8f6" stroke="#7d9489" stroke-dasharray="6 4"/>
+  <text x="26" y="116" class="note" style="text-anchor: start">One machine</text>
+  <rect x="90" y="12" width="300" height="58" rx="8" fill="#fff" stroke="#7d9489"/>
+  <text x="240" y="37" class="name">Your browser</text>
+  <text x="240" y="57" class="note">shows the page</text>
+  <path d="M240 70L240 128" class="arrow"/>
+  <rect x="90" y="130" width="300" height="58" rx="8" fill="#dcece5" stroke="#1a664d"/>
+  <text x="240" y="155" class="name">Entry</text>
+  <text x="240" y="175" class="note">keeps out bots, counts questions</text>
+  <path d="M240 188L240 214" class="arrow"/>
+  <rect x="90" y="216" width="300" height="58" rx="8" fill="#dcece5" stroke="#1a664d"/>
+  <text x="240" y="241" class="name">Website server</text>
+  <text x="240" y="261" class="note">remembers your search for 30 minutes</text>
+  <path d="M240 274L240 300" class="arrow"/>
+  <rect x="90" y="302" width="300" height="58" rx="8" fill="#dcece5" stroke="#1a664d"/>
+  <text x="240" y="327" class="name">Search API</text>
+  <text x="240" y="347" class="note">does the six steps</text>
+  <path d="M170 360L130 388" class="arrow"/>
+  <path d="M310 360L350 388" class="arrow"/>
+  <rect x="30" y="390" width="200" height="58" rx="8" fill="#dcece5" stroke="#1a664d"/>
+  <text x="130" y="415" class="name">Models</text>
+  <text x="130" y="435" class="note">four, on this machine</text>
+  <rect x="250" y="390" width="200" height="58" rx="8" fill="#dcece5" stroke="#1a664d"/>
+  <text x="350" y="415" class="name">Search index</text>
+  <text x="350" y="435" class="note">words and meaning</text>
+  <rect x="250" y="478" width="200" height="58" rx="8" fill="#dcece5" stroke="#1a664d"/>
+  <text x="350" y="503" class="name">Nightly refresh</text>
+  <text x="350" y="523" class="note">makes a new copy</text>
+  <path d="M350 478L350 450" class="arrow"/>
+  <rect x="250" y="580" width="200" height="58" rx="8" fill="#fff" stroke="#7d9489"/>
+  <text x="350" y="605" class="name">depositar</text>
+  <text x="350" y="625" class="note">the public catalog</text>
+  <path d="M350 580L350 538" class="arrow"/>
+</svg>

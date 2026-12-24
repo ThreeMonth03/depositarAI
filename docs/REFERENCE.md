@@ -103,3 +103,41 @@ on an empty volume.
 Both programs read their service key from `/run/secrets/api_key`, take
 `SOURCE_REVISION` from the chart, and have two switches for
 [search events](development/app-events.md).
+
+## Passwords and network rules
+
+Each part of a site has only the passwords that it needs:
+
+| Part | What it has | What for |
+|---|---|---|
+| Browser | A session token and an Anubis cookie | Shows the website server which session is its own, and passes the check at the entry |
+| APISIX | The edge key, the password of the quota Redis, and a secret for the identities of visitors | Marks requests that passed the entry, and counts quotas |
+| Website server | The service key, the password of the session Redis, and the edge key | Calls the search API, stores sessions, and checks that the identity of a visitor comes from the entry |
+| Search API | The service key, and an OpenSearch account that may only search its own index | Accepts calls only from the website server, and searches the index |
+| Nightly refresh | The OpenSearch administrator, the service key, and a Kubernetes account that may create a second search API and change its Service | Builds and checks the new catalog, then moves the searches to it |
+
+[network.yaml](../deploy/k3s/chart/templates/network.yaml) forbids all traffic between the Pods, and
+then allows single pairs. Only the website server reaches the search API, and only the search API
+reaches the models and OpenSearch. The API also asks for the service key on every route except
+`/healthz` and `/metrics`.
+
+A browser reaches only the entry. Through it come the files of the page, `/healthz`,
+`/trace-policy.json` and the [routes under `/api/`](SEARCH_WEBSITE.md#browser-http-contract). The
+website's Nginx answers `/v1/` with 404.
+
+## The downloaded list of results
+
+A visitor can save the results as CSV or JSON. These fields need an explanation:
+
+| Field | Meaning |
+|---|---|
+| `rank` | The number on the card |
+| `condition_status` | `match` if the dataset surely fits the filters, `unknown` if one of them couldn't be confirmed, and `not_checked` after a plain search |
+| `condition_parts`, in CSV `condition_parts_json` | The same for each filter |
+| `relevance` | `relevant`, `weak`, or `not_judged` if the reranker gave no scores |
+| `temporal_coverage.source`, in CSV `coverage_source` | `metadata`, or `title` if the period comes from the title |
+| `metadata.data_version` | The version of the catalog |
+
+In CSV, the first row has the filters and versions (`record_type` is `metadata`), and each dataset
+has a row of its own. A cell that a spreadsheet could take for a formula begins with `'`. JSON has
+the original values. The list has at most the 20 datasets that the page shows.

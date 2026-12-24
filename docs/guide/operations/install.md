@@ -2,7 +2,7 @@
 
 This page goes from an empty host to the first search. The whole site is one Helm
 release on a k3s cluster with a single node. See
-[what the product needs](https://github.com/ThreeMonth03/depositarAI/blob/main/README.md#what-the-whole-product-needs)
+[what the product needs](../is-it-for-you.md#what-it-needs)
 for the hardware.
 
 Plan about four days. For most of that time the machine works alone. First it turns the

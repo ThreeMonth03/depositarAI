@@ -23,8 +23,8 @@ needs Node.js 24 and uv, and [fixing website files](#format-code) needs Node.js 
 
 ### Look at a page
 
-The README has [three commands](https://github.com/ThreeMonth03/depositarAI#look-at-it-in-five-minutes)
-that open the website with example data. The browser tests start the same server.
+[Try it on your machine](try-it.md) opens the website with example data. The browser tests
+start the same server.
 It serves the last build, so after a change stop it, run
 `npm --prefix web run build`, and start it again.
 
