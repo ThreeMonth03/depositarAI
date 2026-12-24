@@ -177,6 +177,31 @@ def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
     assert "core-api" not in local
 
 
+def test_the_checks_left_to_github_are_printed_with_the_reason(
+    capsys, monkeypatch
+):
+    monkeypatch.delenv("CI_DEV_DOCKER", raising=False)
+    advice = "Live PyPI advisory service"
+    checks = {
+        "lint": {"selected": True, "container": False},
+        "core-api": {"selected": True, "container": True},
+        "python-audit": {
+            "selected": True,
+            "container": False,
+            "hosted": advice,
+        },
+        "docs": {"selected": False},
+    }
+    local, _ = ci_image_dev.plan({"checks": checks})
+    assert local.keys() == {"network-probe", "lint"}
+    heading, *rows = capsys.readouterr().out.splitlines()
+    assert "scripts/ci/jobs.toml" in heading
+    assert rows == [
+        f"  {ci_image_dev.NEEDS_DOCKER}: core-api",
+        f"  {advice}: python-audit",
+    ]
+
+
 @pytest.fixture(scope="module")
 def scope_paths():
     selector = run_path(str(ROOT / "scripts/ci/runner/changed-scope.py"))
