@@ -67,6 +67,9 @@ without the limit PDF files would come back.
 - **In doubt, leave it out.** A condition that is unclear, contradictory or impossible stands
   in a notice, in the words of the user. The program doesn't guess, and never turns a
   refusal into a wish.
+- **An area named twice counts once.** 「只看宜蘭（Yilan）」 (only Yilan) has two names of one
+  county. If the model marks only one of them, the other gets the same role, unless its own
+  wording speaks against that. The program compares the codes of the areas and not the words.
 - **To exclude something, program and model must agree.**
   - 「不要給我 PDF」 and 「CSV、PDF 我都不要」 have only linking words between the refusal and
     the format. The program is sure, and the model can choose only `exclude` or `unsure`.

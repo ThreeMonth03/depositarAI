@@ -29,7 +29,7 @@ def apply_edit(state, edit):
     return request.plan().apply(state)
 
 
-@settings(max_examples=48, derandomize=True, deadline=None)
+@settings(max_examples=48)
 @given(
     topic=TOPICS,
     years=st.tuples(YEARS, YEARS),
@@ -70,7 +70,7 @@ def test_adding_and_removing_time_restores_state_and_commutes_with_formats(
     assert state == SearchState(topic=topic)
 
 
-@settings(max_examples=48, derandomize=True, deadline=None)
+@settings(max_examples=48)
 @given(
     topic=TOPICS,
     formats=st.lists(
@@ -117,7 +117,7 @@ def test_disjoint_format_groups_commute_and_can_be_removed_independently(
     )
 
 
-@settings(max_examples=48, derandomize=True, deadline=None)
+@settings(max_examples=48)
 @given(
     topic=TOPICS,
     code=AREA_CODES,
@@ -155,7 +155,7 @@ def test_map_and_catalog_edits_commute_and_remove_back_to_the_saved_state(
     assert apply_edit(with_place, {"op": "remove", "group": "place"}) == state
 
 
-@settings(max_examples=48, derandomize=True, database=None)
+@settings(max_examples=48)
 @given(
     topic=TOPICS,
     code=AREA_CODES,
@@ -192,7 +192,7 @@ def test_updating_a_format_group_and_restoring_it_preserves_other_conditions(
     assert state.model_dump() == before
 
 
-@settings(max_examples=32, derandomize=True, database=None)
+@settings(max_examples=32)
 @given(
     topic=TOPICS,
     code=AREA_CODES,

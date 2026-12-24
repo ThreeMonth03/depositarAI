@@ -14,19 +14,24 @@ import tomllib
 from hypothesis import settings
 from hypothesis.configuration import set_hypothesis_home_dir
 
-# Property tests are derandomized, so an example database adds nothing.
-# CI images mount the checkout read-only, where the default location is
-# unusable. Verbose runs still read the built-in default database when they
+# A failed property test prints how to repeat it, so an example database adds
+# nothing. CI images mount the checkout read-only, where the default location
+# is unusable. Verbose runs still read the built-in default database when they
 # print changed settings, so point that lookup at a writable temporary path.
-# The profile disables the database; Hypothesis keeps only its caches there.
-# It also disables the per-example wall-clock deadline: CI shares loaded hosts,
-# and a slow first example (cold caches) is not a defect. Tests that need a
-# time bound should assert it explicitly.
+# Both profiles disable the database; Hypothesis keeps only its caches there.
+# They also disable the per-example wall-clock deadline: CI shares loaded
+# hosts, and a slow first example (cold caches) is not a defect. Tests that
+# need a time bound should assert it explicitly.
 os.environ["HYPOTHESIS_STORAGE_DIRECTORY"] = str(
     Path(tempfile.gettempdir(), f"depositarai-hypothesis-{os.getuid()}")
 )
-settings.register_profile("repository", database=None, deadline=None)
-settings.load_profile("repository")
+# A pull request tries the same examples each time, so that only its own change
+# can break it. The nightly run tries new ones. On GitHub, Hypothesis starts
+# from settings of its own, so each profile names every value.
+shared = settings(database=None, deadline=None, print_blob=True)
+settings.register_profile("fixed", shared, derandomize=True)
+settings.register_profile("random", shared, derandomize=False)
+settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "fixed"))
 
 for name in (
     # A Git hook sets these. Then Git ignores the folder of a test and changes

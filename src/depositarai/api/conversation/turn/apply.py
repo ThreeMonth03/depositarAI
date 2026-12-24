@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from collections import defaultdict
 from collections.abc import Collection
 from dataclasses import dataclass, replace
 from datetime import date
@@ -41,7 +42,13 @@ from .mentions import (
     numbered,
     read_mentions,
 )
-from .roles import SEARCH_KINDS, allowed_roles, holds, keeps
+from .roles import (
+    SEARCH_KINDS,
+    UNREAD_CUES,
+    allowed_roles,
+    holds,
+    keeps,
+)
 from .wording import YEARLESS
 
 _PREPOSITION = re.compile(r"\b(?:around|as|at|for|from|in|of)\s+$", re.I)
@@ -86,6 +93,7 @@ def apply_roles(
 
     Every other mention is left out of the search and named in a notice.
     """
+    roles = _with_shared_roles(mentions, roles, state)
     slots = numbered([_located(item, state, kind) for item in mentions])
     if kind not in SEARCH_KINDS:
         return _applied(state, slots, roles, {}, needs_topic=True)
@@ -106,6 +114,29 @@ def apply_roles(
     in_force = _edited_placements(draft, slots, applied + edited, roles)
     kept = _placements(draft, slots, settled, in_force, loose)
     return _applied(draft, slots, roles, kept)
+
+
+def _with_shared_roles(mentions, roles, state):
+    """Give the names of one area the same role, as in 只看宜蘭（Yilan）.
+
+    The planner may mark only one of them. Its doubt still counts if the
+    wording speaks against the role, as in 不是不要宜蘭，要 Yilan.
+    """
+    areas = {
+        key: item
+        for key, item in numbered(mentions).items()
+        if item.field == "place" and len(item.values) == 1
+    }
+    given = defaultdict(set)
+    for key, item in areas.items():
+        given[item.values] |= {roles.get(key, "unsure")} - {"unsure"}
+    return roles | {
+        key: role
+        for key, item in areas.items()
+        if len(given[item.values]) == 1 and item.cue not in UNREAD_CUES
+        for role in given[item.values]
+        if role in allowed_roles(item, state)
+    }
 
 
 def _subject(topic, slots, settled, loose, current):
@@ -580,11 +611,15 @@ def _satisfied(group, mention, role):
 
 def _edit_place(state, edits):
     areas = {_area_key(*edit) for edit in edits if edit[1] != "remove"}
-    if len(areas) > 1:
+    if len({area.partition(":")[2] for area in areas}) > 1:
         raise ValueError("the search holds one area")
     lifted = any(mention.cue == "any" for mention, _ in edits)
     if areas and state.has_map_area and not lifted:
         raise ValueError("a drawn area stays until the user lifts it")
+    # Two names of one area can differ in kind. A preference filters nothing,
+    # so it comes last.
+    for kind in ("near:", "county:"):
+        areas = {area for area in areas if area.startswith(kind)} or areas
     placed = state.with_place(areas.pop() if areas else None)
     return {field: getattr(placed, field) for field in PLACE_FIELDS}
 

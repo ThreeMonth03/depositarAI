@@ -412,6 +412,27 @@ offline runtime lanes alongside CPU-only checkout coverage. Its
 80% gate against the merge base with `origin/main`. The lane log records the
 percentage.
 
+### Tests that prove nothing
+
+An assertion in a loop over an empty list never runs, and the test still passes. So
+the `python-coverage` job also lists the lines of the test files that never ran. It
+fails when too many of them don't run. The limit is in
+`scripts/ci/source/test-coverage.toml`. Look for your file in the list, then repair
+the test or delete the lines that nothing uses. A double that nobody may call raises
+`AssertionError`, and such a line doesn't count. Lower the limit only if the lines
+can't run in this job, or if you delete many good tests, and say so in the pull
+request.
+
+A property test gets its examples from Hypothesis. A pull request tries the same ones
+each time. The nightly run of `main` tries new ones, so it can find a defect that has
+been there for a while. Its log shows the failing example and a line that begins with
+`@reproduce_failure`. Put that line above the test to repeat the example. To look for
+one yourself, try new examples in your Python environment:
+
+```sh
+HYPOTHESIS_PROFILE=random python -m pytest tests/api/conversation/turn/test_apply.py
+```
+
 ### Python lint rules
 
 `ruff.toml` is the only Ruff configuration. The `lint` lane, `make format` and

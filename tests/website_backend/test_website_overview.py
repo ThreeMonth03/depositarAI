@@ -216,7 +216,7 @@ class OverviewRoundTripTests(unittest.TestCase):
 class OverviewUpstream(FakeUpstream):
     def __init__(self, result):
         super().__init__()
-        self.result, self.overviews = result, []
+        self.result, self.overviews, self.options = result, [], []
         self.overview_error, self.gate = None, None
         self.sentences = OverviewResponse(
             status="ok",
@@ -224,12 +224,13 @@ class OverviewUpstream(FakeUpstream):
             revision="b" * 40,
         )
 
-    async def turn(self, payload, _client=None, _network=None, _session=None):
-        self.calls.append(payload)
+    async def turn(self, *request, **options):
+        await super().turn(*request, **options)
         return self.result
 
-    async def overview(self, payload, **_options):
+    async def overview(self, payload, **options):
         self.overviews.append(payload)
+        self.options.append(options)
         if self.gate is not None:
             await self.gate.wait()
         if self.overview_error:
