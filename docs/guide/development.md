@@ -592,10 +592,19 @@ digests tied to their release inputs. Trivy scans Python and OS packages in
 container images. Use its findings to prioritize fixes between monthly runs.
 
 The coordinator reviews dependency PRs, adds the Issue, Motivation, Method
-and Results sections, and verifies the normal PR checks. npm development
-tooling, Actions and docs, test or lint dependency updates can merge after
-review and green CI. Image or model runtime changes, including reranker
-dependencies, also require test-site acceptance before merge. Follow
+and Results sections, and verifies the normal PR checks. Every update can merge
+after review and green CI. An update of an image, or of a package inside one, is
+accepted on the test site after the merge, because the site runs only images that
+`main` built and signed:
+
+| Image | Release | Accepted when |
+|---|---|---|
+| General: nginx, Redis, OpenSearch, API | The next one, together with other changes | The checks of the release pass |
+| Model: Ollama, reranker, embedding | One of its own | The checks pass, and the model gives the same answers as before |
+
+Until then, the PR says that it waits for acceptance, and the result is added
+there. If it fails, [go back](operations/release.md#go-back) and revert the
+update on `main`. Follow
 [AGENTS.md](https://github.com/ThreeMonth03/depositarAI/blob/main/AGENTS.md)
 for handling and link [#811](https://github.com/ThreeMonth03/depositarAI/issues/811)
 for security updates or [#894](https://github.com/ThreeMonth03/depositarAI/issues/894)
