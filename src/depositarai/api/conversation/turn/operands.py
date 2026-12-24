@@ -10,10 +10,10 @@ from typing import Literal
 from depositarai.planning.predicates import date_bounds
 
 from .. import cues
-from ..calendar_masking import QUOTED_TITLE
-from ..calendar_ranges import english_date_mentions
-from ..civil_dates import stated_date_literals, stated_years
-from ..file_edits import format_word_values
+from ..dates.calendar_masking import QUOTED_TITLE
+from ..dates.calendar_ranges import english_date_mentions
+from ..dates.civil_dates import stated_date_literals, stated_years
+from ..dates.time import durations
 from ..file_grounding import (
     EXTENSION_LIST,
     FORMAT_WORD,
@@ -24,7 +24,7 @@ from ..file_grounding import (
     split_clauses,
     stated_formats,
 )
-from ..time import durations
+from ..wire.file_edits import format_word_values
 
 
 @dataclass(frozen=True)

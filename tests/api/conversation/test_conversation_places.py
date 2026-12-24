@@ -3,10 +3,10 @@
 import unicodedata
 from unittest.mock import patch
 
-from depositarai.api.conversation import places as area_planning
-from depositarai.api.conversation.public_replies import MESSAGES
-from depositarai.api.conversation.turn_replies import TurnResponse
-from depositarai.api.conversation.wire_types import TurnRequest
+from depositarai.api.conversation.places import matching as area_planning
+from depositarai.api.conversation.wire.public_replies import MESSAGES
+from depositarai.api.conversation.wire.turn_replies import TurnResponse
+from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.catalog.query import normalize_query
 from depositarai.reranker.contract import rank_scores
@@ -274,7 +274,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         with (
             patch.object(RetrievalEngine, "supports_place", True),
             patch(
-                "depositarai.api.conversation.periods.area_members",
+                "depositarai.api.conversation.execute.periods.area_members",
                 return_value={IDS[0], IDS[2], IDS[4]},
             ),
         ):
@@ -294,7 +294,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         with (
             patch.object(RetrievalEngine, "supports_place", True),
             patch(
-                "depositarai.api.conversation.periods.area_members",
+                "depositarai.api.conversation.execute.periods.area_members",
                 side_effect=ValueError,
             ),
         ):

@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from depositarai.api.conversation.app import create_app
 from depositarai.api.conversation.engine import ConversationEngine
-from depositarai.api.conversation.wire_types import TurnRequest
+from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval.schemas import FormatCondition
 from depositarai.api.shared.config import Settings
 from depositarai.planning.conditions import validate_conditions
@@ -72,7 +72,7 @@ class ConversationHTTPCase(unittest.TestCase):
         self.addCleanup(self.client.close)
         self.enterContext(
             patch(
-                "depositarai.api.conversation.periods.sealed_bundle",
+                "depositarai.api.conversation.execute.periods.sealed_bundle",
                 return_value=browse_bundle(),
             )
         )

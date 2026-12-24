@@ -11,7 +11,7 @@ from depositarai.api.conversation.turn.ask import (
     MAX_TOPIC_CHARS,
     planner_request,
 )
-from depositarai.api.conversation.wire_types import (
+from depositarai.api.conversation.wire.types import (
     SearchState,
     ShownRecord,
     TurnRequest,

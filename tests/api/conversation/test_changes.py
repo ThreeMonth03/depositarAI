@@ -5,7 +5,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from depositarai.api.conversation.changes import condition_changes
-from depositarai.api.conversation.wire_types import SearchState
+from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.shared.backend import BackendTimeout
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import KEY

@@ -13,7 +13,7 @@ from depositarai.api.conversation.turn.mentions import (
     read_mentions,
 )
 from depositarai.api.conversation.turn.roles import allowed_roles
-from depositarai.api.conversation.wire_types import SearchState
+from depositarai.api.conversation.wire.types import SearchState
 
 TURNS = [
     json.loads(line)

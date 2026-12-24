@@ -5,8 +5,8 @@ import time
 
 from ...shared.admission import Slots
 from ...shared.backend import BackendFailure
-from ..public_replies import OverviewResponse
 from ..translation import needs_translation
+from ..wire.public_replies import OverviewResponse
 from .evidence import require_eligible
 
 # Keep request failures in the conversation engine log category.

@@ -14,8 +14,8 @@ from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 from redis.exceptions import RedisError, ResponseError
 
-from depositarai.api.conversation.public_replies import OverviewRequest
-from depositarai.api.conversation.wire_types import DatasetId, SearchState
+from depositarai.api.conversation.wire.public_replies import OverviewRequest
+from depositarai.api.conversation.wire.types import DatasetId, SearchState
 from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.api.shared.schemas import Feedback, StrictModel
 from depositarai.catalog.query import MAX_QUERY_CHARS

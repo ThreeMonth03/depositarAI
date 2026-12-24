@@ -32,7 +32,7 @@ from depositarai.api.conversation.turn.mentions import (
     committed_year,
     read_mentions,
 )
-from depositarai.api.conversation.wire_types import SearchState, ShownRecord
+from depositarai.api.conversation.wire.types import SearchState, ShownRecord
 from depositarai.api.retrieval.schemas import QueryContext
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.schemas import StrictModel

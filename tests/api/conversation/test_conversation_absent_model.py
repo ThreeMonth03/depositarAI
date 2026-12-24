@@ -6,9 +6,11 @@ from itertools import filterfalse, product
 from pathlib import Path
 from unittest.mock import patch
 
-from depositarai.api.conversation.condition_edits import ConditionEditRequest
 from depositarai.api.conversation.engine import ConversationEngine
-from depositarai.api.conversation.wire_types import SearchState, TurnRequest
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
+)
+from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.schemas import Conditions
 from depositarai.api.shared.admission import FairQueue

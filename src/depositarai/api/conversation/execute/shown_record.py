@@ -6,13 +6,14 @@ from depositarai.catalog.errors import BundleError
 from depositarai.eligibility import EligibilityError
 from depositarai.planning.clock import normalize_context
 
-from .. import catalog_answers, cues, periods
+from .. import catalog_answers, cues
 from ..context import TurnContext
-from ..planner_models import CatalogTurnPlan
-from ..public_replies import MESSAGES
 from ..translation import needs_translation
-from ..turn_replies import TurnResponse
-from ..wire_types import ShownRecord, TurnRequest
+from ..wire.planner_models import CatalogTurnPlan
+from ..wire.public_replies import MESSAGES
+from ..wire.turn_replies import TurnResponse
+from ..wire.types import ShownRecord, TurnRequest
+from . import periods
 
 ANSWER_TIMEOUT_S = 60
 

@@ -4,6 +4,7 @@ import re
 
 from depositarai.planning.contract import checked_query
 
+from ..wire.notice_codes import NoticeText, coded
 from .calendar_masking import without_quoted_titles, without_titles
 from .calendar_ranges import english_month_text, range_text
 from .civil_dates import (
@@ -19,7 +20,6 @@ from .civil_dates import (
     _resolve_short_years,
     _reversed_range,
 )
-from .notice_codes import NoticeText, coded
 
 
 def calendar_text(query: str, *, coverage_years=None) -> CalendarText:

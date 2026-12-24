@@ -15,18 +15,14 @@ from pydantic import Field, field_validator, model_validator
 from depositarai.planning.clock import normalize_context
 from depositarai.planning.contract import checked_query
 
-from ..shared.schemas import StrictModel
+from ...shared.schemas import StrictModel
 from .calendar_eras import FISCAL_YEAR, fiscal_year_offset, number
 from .calendar_masking import (
     without_quoted_titles,
     without_titled_fiscal_years,
     without_titles,
 )
-from .civil_dates import (
-    YEAR_PART,
-    stated_civil_periods,
-    stated_years,
-)
+from .civil_dates import YEAR_PART, stated_civil_periods, stated_years
 
 
 class RelativeTime(StrictModel):

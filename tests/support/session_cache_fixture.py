@@ -11,8 +11,8 @@ import httpx
 
 from depositarai.api.conversation.app import create_app
 from depositarai.api.conversation.engine import ConversationEngine
-from depositarai.api.conversation.turn_replies import TurnResponse
-from depositarai.api.conversation.wire_types import TurnRequest
+from depositarai.api.conversation.wire.turn_replies import TurnResponse
+from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.config import Settings
 from depositarai.website_backend.upstream import Upstream
 from tests.support.dataset_fixtures import (

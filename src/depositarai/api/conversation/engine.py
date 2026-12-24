@@ -23,7 +23,6 @@ from ..shared.catalog import sealed_bundle
 from ..shared.session_cache import is_running
 from ..shared.stages import Action, record_planning, stage_status
 from . import catalog_answers, cues, scope, second_opinion
-from .calendar_cache import calendar_turn_cache
 from .changes import conditions
 from .commit import (
     CommittedTurn,
@@ -32,18 +31,11 @@ from .commit import (
     record_commit,
     turn_notices,
 )
-from .condition_edits import (
-    ConditionEditRequest,
-    InvalidCatalogConditionError,
-    RepeatCondition,
-    SetCatalogCondition,
-    SetCondition,
-)
 from .context import TurnContext
+from .dates.calendar_cache import calendar_turn_cache
 from .execute.answer import finish_reply
 from .execute.search import execute_search
 from .execute.shown_record import answer_record_question
-from .public_replies import MESSAGES, UNAVAILABLE
 from .translation import TranslationReplyError, call_adapter, checked_forms
 from .turn.apply import Applied, apply_roles, without_area
 from .turn.ask import ForeignTopicError, Reply, planner_request, read_reply
@@ -54,8 +46,16 @@ from .turn.mentions import (
     read_mentions,
 )
 from .turn.roles import OVERRULED_KINDS, SEARCH_KINDS, plain_roles
-from .turn_replies import TurnResponse
-from .wire_types import SearchState
+from .wire.condition_edits import (
+    ConditionEditRequest,
+    InvalidCatalogConditionError,
+    RepeatCondition,
+    SetCatalogCondition,
+    SetCondition,
+)
+from .wire.public_replies import MESSAGES, UNAVAILABLE
+from .wire.turn_replies import TurnResponse
+from .wire.types import SearchState
 
 LOGGER = logging.getLogger(__name__)
 # One planner generation; well under the turn deadline.

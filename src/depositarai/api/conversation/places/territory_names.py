@@ -8,7 +8,7 @@ from pathlib import Path
 from unicodedata import east_asian_width
 from babel import Locale
 
-path = Path("src/depositarai/api/conversation/territory_names.py")
+path = Path("src/depositarai/api/conversation/places/territory_names.py")
 source = path.read_text(encoding="utf-8")
 start = source.index("\n", source.index("\nTERRITORY_NAMES = "))  # declaration
 start = source.index("\n", start + 1) + 1

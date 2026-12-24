@@ -16,7 +16,7 @@ from depositarai.serialization import strict_json
 
 from ...shared.schemas import StrictModel
 from ..notices import area_label, period_label
-from ..wire_types import SearchState
+from ..wire.types import SearchState
 from .mentions import MAX_MENTIONS, Mention, numbered, own_words
 from .roles import (
     KINDS,

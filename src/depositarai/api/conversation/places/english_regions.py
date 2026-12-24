@@ -5,7 +5,7 @@ import re
 from depositarai.catalog import spatial
 from depositarai.planning.conditions import REGION_ALIASES
 
-from . import place_names
+from . import names as place_names
 
 _WEST = "西部"
 _UNSUPPORTED_DIRECTIONS = {

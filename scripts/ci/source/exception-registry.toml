@@ -99,7 +99,7 @@ kind = "confirmed policy exception"
 "src/depositarai/website_backend/app.py SIM105 b57efcef4879b9fb98b1e58dd6acd354786eb85a42c660b89e11d5f273181c70" = "suppress(Exception) would hide this broad handler from BLE001."
 "src/depositarai/website_backend/trace.py SIM105 a65f793f1dff5d6a0d115a79379f2739360cc1e1badb2fb32bd77add2c9369a1" = "suppress(Exception) would hide this broad handler from BLE001."
 "src/depositarai/website_backend/trace.py SIM105 b57efcef4879b9fb98b1e58dd6acd354786eb85a42c660b89e11d5f273181c70" = "suppress(Exception) would hide this broad handler from BLE001."
-"src/depositarai/api/conversation/file_edits.py N818 84747202513d896f3b0dc7bdc3f62a0df1c6a2fca2cb02be3b690397be7c844c" = "A log event records this class name when an edit fails."
+"src/depositarai/api/conversation/wire/file_edits.py N818 84747202513d896f3b0dc7bdc3f62a0df1c6a2fca2cb02be3b690397be7c844c" = "A log event records this class name when an edit fails."
 "src/depositarai/api/shared/admission.py N818 1818eb8d412a8a5c0ed97ae73da8028de92714cf1a76296bb8d82a55fa29ad4a" = "Log events record this class name when no slot is free."
 "src/depositarai/api/shared/backend_contract.py N818 f70fbd03a44258d6c4ea4fcd10514660a3c0a553ec64651936e4badfc3ce64b1" = "Log events record this class name when a backend fails."
 

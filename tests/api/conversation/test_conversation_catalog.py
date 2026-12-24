@@ -6,7 +6,7 @@ from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from depositarai.api.conversation.wire_types import SearchState
+from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.shared import catalog
 from depositarai.api.shared.stages import STAGE_TRACE_HEADER

@@ -39,7 +39,7 @@ Results may be empty or incomplete for the requested lunar period. The
 interface continues to show “僅文字搜尋” (Text search only) and the notice that
 no date filter was applied, including after format-only follow-ups.
 
-See the [conversation wire types](../src/depositarai/api/conversation/wire_types.py)
+See the [conversation wire types](../src/depositarai/api/conversation/wire/types.py)
 and conversation engine for types and execution rules. When changing this
 behavior, run
 `make test TESTS="tests/api/conversation tests/website_backend"` to cover false rejections of topics, date replacement,

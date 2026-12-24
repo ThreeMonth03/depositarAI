@@ -11,7 +11,7 @@ from ...shared.catalog import sealed_bundle
 from ...shared.config import Settings
 from ...shared.model_transport import ModelTransport
 from ...shared.stages import current_trace, measure_model_call
-from ..public_replies import OverviewRequest
+from ..wire.public_replies import OverviewRequest
 from .evidence import require_eligible, select_datasets
 from .reply import worker_reply
 from .sentences import (

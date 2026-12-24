@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from typing import get_args
 from unittest.mock import patch
 
-from depositarai.api.conversation.turn_replies import Reason
+from depositarai.api.conversation.wire.turn_replies import Reason
 from depositarai.operations.shared.paths import repository_root
 from depositarai.quality import contract, evaluator
 from depositarai.reranker.contract import (

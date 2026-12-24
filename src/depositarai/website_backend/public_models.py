@@ -7,8 +7,8 @@ from typing import Annotated, Literal
 
 from pydantic import MISSING, BaseModel, ConfigDict, Field
 
-from depositarai.api.conversation.notice_codes import PublicNotice
-from depositarai.api.conversation.public_replies import (
+from depositarai.api.conversation.wire.notice_codes import PublicNotice
+from depositarai.api.conversation.wire.public_replies import (
     MAX_OVERVIEW_SENTENCE_CHARS,
 )
 from depositarai.api.retrieval.schemas import CatalogLabel

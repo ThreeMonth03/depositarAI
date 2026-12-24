@@ -6,8 +6,11 @@ from typing import Annotated, Literal, get_args
 
 from pydantic import Field, field_validator, model_validator
 
-from depositarai.api.conversation.planner_models import CommittedPlan, TurnPlan
-from depositarai.api.conversation.wire_types import SearchState
+from depositarai.api.conversation.wire.planner_models import (
+    CommittedPlan,
+    TurnPlan,
+)
+from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.schemas import (
     ConditionCounts,
     ConditionName,

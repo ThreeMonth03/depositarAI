@@ -19,8 +19,8 @@ from ...retrieval.schemas import (
 )
 from ...shared.dates import Interval
 from .. import cues
-from ..calendar_masking import QUOTED_TITLE
-from ..calendar_ranges import open_bound_parts
+from ..dates.calendar_masking import QUOTED_TITLE
+from ..dates.calendar_ranges import open_bound_parts
 from ..file_grounding import _FORMAT_DESCRIPTION, _FORMAT_SCOPE
 from ..notices import (
     ambiguous_place_notice,
@@ -28,9 +28,13 @@ from ..notices import (
     omitted_notice,
     searched_as_text_notice,
 )
-from ..place_names import names_feature
-from ..places import _nearest_as_nearby, resolve_area, supported_anchor
-from ..wire_types import PLACE_FIELDS, LunarTime, SearchState
+from ..places.matching import (
+    _nearest_as_nearby,
+    resolve_area,
+    supported_anchor,
+)
+from ..places.names import names_feature
+from ..wire.types import PLACE_FIELDS, LunarTime, SearchState
 from .mentions import (
     Mention,
     names_place,

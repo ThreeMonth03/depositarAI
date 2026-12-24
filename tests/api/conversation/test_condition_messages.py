@@ -2,8 +2,8 @@
 
 from unittest.mock import patch
 
-from depositarai.api.conversation.public_replies import MESSAGES
-from depositarai.api.conversation.wire_types import SearchState
+from depositarai.api.conversation.wire.public_replies import MESSAGES
+from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.shared.backend import BackendTimeout
 from tests.support.conversation_http import ConversationHTTPCase

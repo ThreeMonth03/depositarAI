@@ -6,6 +6,7 @@ from typing import NamedTuple
 
 from depositarai.planning.predicates import date_bounds
 
+from ..wire.notice_codes import coded
 from .calendar_cache import _memoize_for_turn
 from .calendar_eras import (
     _CE,
@@ -27,7 +28,6 @@ from .calendar_masking import (
     without_quantities,
     without_titles,
 )
-from .notice_codes import coded
 
 _MALFORMED_ERA_YEAR = re.compile(
     rf"(?:{'|'.join(_JAPANESE_ERAS)})\s*(?:[-−]\s*{_NUMBER}|[0-9]{{5,}})\s*年"

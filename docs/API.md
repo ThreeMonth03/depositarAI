@@ -55,9 +55,9 @@ and tuning. JSON uses UTF-8. Only POST accepts a body, and all other methods
 require an empty body.
 
 The API provides no public Swagger UI. See
-[conversation requests](../src/depositarai/api/conversation/wire_types.py),
-[turn responses](../src/depositarai/api/conversation/turn_replies.py),
-[overview responses](../src/depositarai/api/conversation/public_replies.py), and
+[conversation requests](../src/depositarai/api/conversation/wire/types.py),
+[turn responses](../src/depositarai/api/conversation/wire/turn_replies.py),
+[overview responses](../src/depositarai/api/conversation/wire/public_replies.py), and
 [retrieval results](../src/depositarai/api/retrieval/schemas.py) for the wire types.
 
 Deploy or roll back the API and web BFF together for a contract change. Verify

@@ -6,10 +6,12 @@ from unittest.mock import patch
 
 from depositarai.api.conversation import engine
 from depositarai.api.conversation.catalog_answers import filename_version
-from depositarai.api.conversation.condition_edits import ConditionEditRequest
 from depositarai.api.conversation.engine import ConversationEngine
-from depositarai.api.conversation.public_replies import MESSAGES
-from depositarai.api.conversation.wire_types import TurnRequest
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
+)
+from depositarai.api.conversation.wire.public_replies import MESSAGES
+from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.config import Settings
 from depositarai.website_backend.sessions import Session
 from depositarai.website_backend.turn import _commit

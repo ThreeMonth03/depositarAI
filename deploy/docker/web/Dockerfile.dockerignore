@@ -27,14 +27,7 @@
 !src/depositarai/catalog/geo_data/areas.json
 !src/depositarai/api/__init__.py
 !src/depositarai/api/conversation/__init__.py
-!src/depositarai/api/conversation/catalog_edits.py
-!src/depositarai/api/conversation/condition_edits.py
-!src/depositarai/api/conversation/file_edits.py
-!src/depositarai/api/conversation/planner_models.py
-!src/depositarai/api/conversation/public_replies.py
-!src/depositarai/api/conversation/turn_replies.py
-!src/depositarai/api/conversation/wire_types.py
-!src/depositarai/api/conversation/notice_codes.py
+!src/depositarai/api/conversation/wire/*.py
 !src/depositarai/api/retrieval/__init__.py
 !src/depositarai/api/retrieval/metadata.py
 !src/depositarai/api/retrieval/schemas.py

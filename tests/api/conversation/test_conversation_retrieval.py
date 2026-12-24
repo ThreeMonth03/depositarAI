@@ -17,9 +17,9 @@ from depositarai import eligibility
 from depositarai.api import worker as api_worker
 from depositarai.api.conversation import cues
 from depositarai.api.conversation.engine import ConversationEngine
-from depositarai.api.conversation.places import resolve_area
-from depositarai.api.conversation.public_replies import MESSAGES
-from depositarai.api.conversation.wire_types import SearchState, TurnRequest
+from depositarai.api.conversation.places.matching import resolve_area
+from depositarai.api.conversation.wire.public_replies import MESSAGES
+from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval import index
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.schemas import (

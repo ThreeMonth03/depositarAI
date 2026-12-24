@@ -6,9 +6,9 @@ from pydantic import Field, PrivateAttr, field_validator, model_validator
 
 from depositarai.planning.contract import checked_query
 
-from ..shared.schemas import StrictModel
+from ...shared.schemas import StrictModel
 from .notice_codes import FixedCode, coded
-from .wire_types import DatasetId
+from .types import DatasetId
 
 OverviewLanguage = Literal["zh-TW", "en"]
 

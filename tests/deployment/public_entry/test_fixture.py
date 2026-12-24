@@ -17,7 +17,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from depositarai.api.conversation.app import create_app
-from depositarai.api.conversation.turn_replies import TurnResponse
+from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from tests.integration.public_entry.entry_fixture import (
     isolate_entry,
     stage_entry,

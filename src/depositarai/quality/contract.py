@@ -6,7 +6,7 @@ import hashlib
 import re
 from typing import Any
 
-from depositarai.api.conversation.turn_replies import Reason
+from depositarai.api.conversation.wire.turn_replies import Reason
 from depositarai.api.retrieval.metadata import bounded_text
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.planning.conditions import validate_conditions
