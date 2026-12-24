@@ -16,8 +16,8 @@ from depositarai.eligibility import EligibilityError
 from . import periods
 
 ANSWER_TIMEOUT_S = 60
-# The catalog has no answer to the question, but a file may have one.
-OPEN_STATUSES = {"insufficient", "partial", "needs_file_contents"}
+# A file may answer the question, or say more than the catalog does.
+OPEN_STATUSES = {"described", "insufficient", "partial", "needs_file_contents"}
 
 
 async def answer_record_question(
@@ -52,12 +52,12 @@ async def answer_record_question(
         )
     except (BundleError, EligibilityError, OSError):
         return _ask_which(turn)
+    quoted = None
     if answered is None:
-        answered = await _model_answer(turn, evidence, question)
+        answered, quoted = await _catalog_and_files(
+            turn, record, evidence, question
+        )
     status, text, links = answered
-    quoted = status in OPEN_STATUSES and await file_quotes.answer(
-        turn, [record], question, about_files=status == "needs_file_contents"
-    )
     if not catalog_answers.still_eligible(turn.settings, record.dataset_id):
         return _ask_which(turn)
     if quoted:
@@ -154,6 +154,22 @@ async def _adjacent_answer(turn, request, record, evidence, question):
         evidence, matching, needs_translation(question)
     )
     return "answer", text, links
+
+
+async def _catalog_and_files(turn, record, evidence, question):
+    """Answer from the catalog, and quote the files if they may say more."""
+    answered = await _model_answer(turn, evidence, question)
+    status, text, links = answered
+    if status not in OPEN_STATUSES:
+        return answered, None
+    quoted = await file_quotes.answer(
+        turn, [record], question, about_files=status == "needs_file_contents"
+    )
+    if quoted and status == "described":
+        both = f"{text}\n{quoted.message}"
+        update = {"message": both, "catalog_sources": links}
+        quoted = quoted.model_copy(update=update)
+    return answered, quoted
 
 
 async def _model_answer(turn, evidence, question):

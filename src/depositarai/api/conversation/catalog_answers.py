@@ -101,6 +101,8 @@ DATA_FIELDS = {
     "version_date": ("檔名日期", "Filename date"),
     "version_tag": ("檔名版號", "Filename version"),
 }
+# What these fields say of a file, its text can't say better.
+_SETTLED = {"created", "modified", "size", "version_date", "version_tag"}
 
 
 @dataclass(frozen=True)
@@ -625,9 +627,18 @@ def _select_resources(output, evidence_rows, all_rows, question, lang):
     else:
         message = ("目錄列出的資源", "Catalog resource entries")[lang]
         order = selection.order if selection is not None else "as_selected"
+        status = _answer_status(selected, order)
         if order != "as_selected":
             selected = _version_order(selected, all_rows, order == "latest")
     return status, message, selected[:MAX_CITATIONS]
+
+
+def _answer_status(selected, order):
+    """Tell whether the text of a file may say more than the catalog."""
+    settled = order != "as_selected" or any(
+        _SETTLED.intersection(fields) for _, fields in selected
+    )
+    return "answer" if settled else "described"
 
 
 def _record_text(evidence, message, rows, lang):

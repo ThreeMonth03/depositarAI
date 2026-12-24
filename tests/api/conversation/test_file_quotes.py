@@ -1,6 +1,7 @@
 """Questions about the contents of files get quotes, or an honest no."""
 
 import asyncio
+import dataclasses
 import unicodedata
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,12 +15,20 @@ from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.types import ShownRecord, TurnRequest
 from depositarai.api.retrieval.metadata import NO_LICENCE
+from depositarai.api.shared.backend_contract import (
+    BackendBusy,
+    BackendFailure,
+    BackendTimeout,
+)
 from depositarai.api.shared.config import Settings
+from depositarai.reranker.contract import rank_scores
 from tests.catalog.test_projection import make_bundle
 from tests.support.dataset_fixtures import ConversationFixture
 
 ROOT = Path(__file__).parents[3]
-PONDS, BATS, TRAILS = (f"00000000-0000-4000-8000-{n:012d}" for n in (1, 2, 3))
+PONDS, BATS, TRAILS, WELLS = (
+    f"00000000-0000-4000-8000-{n:012d}" for n in (1, 2, 3, 4)
+)
 FILLER = "本報告說明調查經過與參與人員，並感謝當地居民協助。" * 12
 PONDS_PDF = (
     f"{FILLER}水溫以手持式溫度計在水面下二十公分量測。{FILLER}"
@@ -27,6 +36,7 @@ PONDS_PDF = (
     "聯絡電話 02-2345-6789。本報告的授權是 CC BY-NC 2.0。"
 )
 BATS_PDF = f"{FILLER}蝙蝠叫聲以超音波偵測器錄音，同時記錄洞口的水溫。"
+WELLS_PDF = f"{FILLER * 10}井水以貝勒管採集，再送到實驗室檢驗。{FILLER * 4}"
 QUESTION = "第一筆有水溫嗎？怎麼量的？"
 
 
@@ -61,7 +71,7 @@ def settings(tmp_path_factory):
     root = tmp_path_factory.mktemp("quotes")
     bundle = make_bundle(
         root,
-        count=3,
+        count=4,
         overrides={
             1: {
                 "title": "埤塘調查",
@@ -74,6 +84,7 @@ def settings(tmp_path_factory):
                 "license_id": "my-own",
                 "license_title": "Terms of the trail club",
             },
+            4: {"title": "水井調查"},
         },
         resource_context={
             PONDS: [
@@ -81,6 +92,7 @@ def settings(tmp_path_factory):
                 entry("dataset-1", 2, "埤塘報告.pdf", "PDF", PONDS_PDF),
             ],
             BATS: [entry("dataset-2", 3, "蝙蝠報告.pdf", "PDF", BATS_PDF)],
+            WELLS: [entry("dataset-4", 4, "水井報告.pdf", "PDF", WELLS_PDF)],
         },
     )
     (path,) = (root / "bundles").glob("sha256-*")
@@ -91,18 +103,31 @@ def settings(tmp_path_factory):
 def ask(settings):
     backend = ConversationFixture()
 
-    def turn(query, choice, *, record=1, status="needs_file_contents"):
+    def turn(
+        query,
+        choice,
+        *,
+        record=1,
+        status="needs_file_contents",
+        cited=(),
+        datasets=(PONDS, BATS, TRAILS),
+    ):
         backend.calls.clear()
         backend.plan = {"kind": "record_question", "record": record}
         backend.catalog_answer["status"] = status
+        backend.catalog_answer["citations"] = [
+            {"resource": 1, "fields": list(cited)}
+        ][: len(cited)]
         backend.file_quotes = choice
         request = TurnRequest(
             query=query,
             state={"topic": "調查"},
-            previous_dataset_ids=[PONDS, BATS, TRAILS],
+            previous_dataset_ids=list(datasets),
         )
-        engine = ConversationEngine(settings, backend)
+        engine = ConversationEngine(turn.settings, backend)
         return asyncio.run(engine.turn(request, "test"))
+
+    turn.settings = settings
 
     turn.backend = backend
     return turn
@@ -130,7 +155,12 @@ def shown(settings, question, *ids):
         ShownRecord(rank=rank, dataset_id=key, title="調查")
         for rank, key in enumerate(ids, 1)
     ]
-    return file_quotes.passages(settings, records, question)
+    found = file_quotes.passages(settings, records, question)
+    return [quote for _, quote in found[: file_quotes.MAX_PASSAGES]]
+
+
+def operations(backend):
+    return [operation for operation, *_ in backend.calls]
 
 
 def test_an_answer_quotes_the_file_word_for_word(ask):
@@ -143,7 +173,7 @@ def test_an_answer_quotes_the_file_word_for_word(ask):
     assert "水溫以手持式溫度計在水面下二十公分量測。" in quote.text
     assert quote.text in unicodedata.normalize("NFKC", PONDS_PDF)
     assert quote.file.name == "埤塘報告.pdf"
-    assert reply.catalog_sources == [quote.file]
+    assert reply.catalog_sources == []
     assert reply.catalog_record_id == PONDS
 
     reply = ask("Which columns does the first dataset have?", pick("測站"))
@@ -154,13 +184,69 @@ def test_an_answer_quotes_the_file_word_for_word(ask):
     )
 
 
+@pytest.mark.parametrize(
+    ("query", "lead"),
+    [
+        (QUESTION, "《埤塘調查》的檔案裡有這些相關段落。"),
+        (
+            "How was the water of the first dataset measured?",
+            "《埤塘調查》\nThese passages from its files may answer",
+        ),
+    ],
+)
+def test_quotes_stand_below_an_answer_of_the_catalog(ask, query, lead):
+    catalog = {"status": "answer", "cited": ("name", "description")}
+    alone = ask(query, NOTHING, **catalog)
+    assert (alone.status, alone.quotes) == ("ok", None)
+    (file,) = alone.catalog_sources
+    assert f"[1] {file.name}" in alone.message
+
+    reply = ask(query, pick("溫度計"), **catalog)
+    # Without quotes, nothing says that the files have none.
+    assert reply.message.startswith(f"{alone.message}\n{lead}")
+    assert reply.catalog_sources == [file]
+    (quote,) = reply.quotes
+    assert "手持式溫度計" in quote.text
+
+
+@pytest.mark.parametrize(
+    ("query", "cited"),
+    [
+        ("第一筆的檔案有多大？", ("size",)),
+        ("When was the first dataset’s file changed?", ("name", "modified")),
+        ("第一筆的授權是什麼？", ("name",)),
+    ],
+)
+def test_a_field_of_the_catalog_needs_no_file(ask, monkeypatch, query, cited):
+    call = ask.backend.call
+
+    async def slow_catalog(operation, *arguments):
+        if operation == "conversation_catalog_answer":
+            await asyncio.sleep(0.3)
+        return await call(operation, *arguments)
+
+    # The text is long enough for the reranker. But a search may need it, so
+    # it must not start before the catalog has answered.
+    monkeypatch.setattr(ask.backend, "call", slow_catalog)
+    ask.settings = dataclasses.replace(ask.settings, rerank_enabled=True)
+    reply = ask(
+        query, pick("井水"), status="answer", cited=cited, datasets=[WELLS]
+    )
+    assert (reply.status, reply.quotes) == ("ok", None)
+    assert not {"rerank", file_quotes.OPERATION} & {*operations(ask.backend)}
+
+
 def test_a_text_without_the_answer_is_not_quoted(ask):
     reply = ask(QUESTION, NOTHING)
     assert (reply.status, reply.quotes) == ("rejected", None)
-    assert "沒有提到這件事。每個檔案只讀了開頭" in reply.message
+    assert reply.message == (
+        "在《埤塘調查》的檔案裡，我們讀過的部分找不到答案。每個檔案只讀了開頭，"
+        "本站也不會查詢或計算數值。想確定請開啟檔案。"
+    )
     assert [file.format for file in reply.catalog_sources] == ["CSV", "PDF"]
     reply = ask("Does the first dataset mention otters?", NOTHING)
-    assert "don’t mention this" in reply.message
+    assert "We found no answer in the parts we have read" in reply.message
+    assert "we don’t look up or calculate values" in reply.message
 
 
 def test_a_question_about_no_dataset_reads_all_of_them(ask):
@@ -182,7 +268,9 @@ def test_a_question_about_no_dataset_reads_all_of_them(ask):
     assert reply.catalog_record_id == BATS
 
     reply = ask(query, NOTHING, record=None)
-    assert reply.message.startswith("這些資料集我們讀過的部分沒有提到")
+    assert reply.message.startswith(
+        "在這些資料集的檔案裡，我們讀過的部分找不到"
+    )
     assert reply.catalog_sources == []
 
 
@@ -201,9 +289,7 @@ def test_values_and_comparisons_keep_the_present_answer(ask, query):
     reply = ask(query, pick("水溫"))
     assert reply.message == MESSAGES["file_contents_unavailable"]
     assert reply.quotes is None
-    assert file_quotes.OPERATION not in {
-        operation for operation, *_ in ask.backend.calls
-    }
+    assert file_quotes.OPERATION not in operations(ask.backend)
 
 
 @pytest.mark.parametrize(
@@ -318,8 +404,107 @@ def test_a_withdrawn_dataset_is_not_named(ask, monkeypatch, choice):
     reply = ask(
         "哪些資料集裡有提到水溫？", withdraw_after_the_call, record=None
     )
-    assert reply.message.startswith("《蝙蝠調查》")
-    assert [file.name for file in reply.catalog_sources] == ["蝙蝠報告.pdf"]
+    assert reply.message.removeprefix("在").startswith("《蝙蝠調查》")
+    files = reply.catalog_sources or [quote.file for quote in reply.quotes]
+    assert [file.name for file in files] == ["蝙蝠報告.pdf"]
+
+
+SAMPLING = "How did they take samples in the first dataset?"
+
+
+def finds_the_sampling(payload):
+    """Stand in for a reranker that reads both languages."""
+    return rank_scores(
+        [float("貝勒管" in passage) for passage in payload["passages"]]
+    )
+
+
+def fails(error):
+    def rank(_):
+        raise error("PRIVATE")
+
+    return rank
+
+
+@pytest.fixture
+def ask_with(ask, monkeypatch):
+    """Ask about the sampling, with a stand-in for the reranker.
+
+    The question shares no word with the text, so the shared words choose
+    the beginning of the file.
+    """
+    monkeypatch.setattr(
+        "depositarai.api.retrieval.engine.RERANK_BUSY_PAUSES_S", ()
+    )
+    call = ask.backend.call
+    ask.settings = dataclasses.replace(ask.settings, rerank_enabled=True)
+
+    def turn(rank):
+        async def ranked(operation, payload, timeout):
+            reply = await call(operation, payload, timeout)
+            if operation != "rerank":
+                return reply
+            reply = rank(payload)
+            return await reply if asyncio.iscoroutine(reply) else reply
+
+        monkeypatch.setattr(ask.backend, "call", ranked)
+        reply = ask(SAMPLING, pick("貝勒管"), datasets=[WELLS])
+        operation, payload, _ = ask.backend.calls[-1]
+        assert operation == file_quotes.OPERATION
+        return reply, [row["text"] for row in payload["passages"]]
+
+    return turn
+
+
+def by_shared_words(settings):
+    return [quote.text for quote in shown(settings, SAMPLING, WELLS)]
+
+
+def test_the_reranker_chooses_the_passages(ask, ask_with):
+    reply, offered = ask_with(finds_the_sampling)
+    (quote,) = reply.quotes
+    assert "貝勒管" in quote.text
+    assert len(offered) == file_quotes.MAX_PASSAGES
+    assert quote.text not in by_shared_words(ask.settings)
+    # It starts only after the catalog has said that a file may help.
+    assert operations(ask.backend)[-3:] == [
+        "conversation_catalog_answer",
+        "rerank",
+        file_quotes.OPERATION,
+    ]
+
+
+@pytest.mark.parametrize(
+    "rank",
+    [
+        fails(BackendBusy),
+        fails(BackendTimeout),
+        fails(BackendFailure),
+        lambda _: {"order": [0]},
+    ],
+)
+def test_without_a_ranking_the_shared_words_choose(ask, ask_with, rank):
+    _, offered = ask_with(rank)
+    assert "rerank" in operations(ask.backend)
+    assert offered == by_shared_words(ask.settings)
+
+
+def test_a_switched_off_reranker_is_not_called(ask, ask_with):
+    ask.settings = dataclasses.replace(ask.settings, rerank_enabled=False)
+    _, offered = ask_with(fails(AssertionError))
+    assert "rerank" not in operations(ask.backend)
+    assert offered == by_shared_words(ask.settings)
+
+
+def test_a_slow_reranker_leaves_time_for_the_choice(
+    ask, ask_with, monkeypatch
+):
+    # Six seconds are left for the files, and five of them for the choice.
+    monkeypatch.setattr(file_quotes, "REPLY_RESERVE_S", TURN_DEADLINE_S - 6)
+    monkeypatch.setattr(file_quotes, "CHOICE_RESERVE_S", 5)
+    _, offered = ask_with(lambda _: asyncio.sleep(30))
+    assert "rerank" in operations(ask.backend)
+    assert offered == by_shared_words(ask.settings)
 
 
 def test_the_best_passages_come_from_the_whole_text(settings):
