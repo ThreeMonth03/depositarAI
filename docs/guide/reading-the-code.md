@@ -1,7 +1,5 @@
 # Reading the code
 
-[中文版](reading-the-code.zh-TW.md)
-
 This guide is for developers who know Python and FastAPI but have not used
 Django, Django REST Framework (DRF) or ADRF. It maps familiar FastAPI ideas
 onto this codebase. It then walks from the smallest endpoint to a full search
@@ -474,7 +472,7 @@ lists test modules for each part of a turn.
    which datasets it matches, and the catalog bundle reader. These change less often than
    the request path.
 6. **k3s and Helm last**: [`deploy/k3s/chart/`](https://github.com/ThreeMonth03/depositarAI/tree/main/deploy/k3s/chart)
-   and the [operations guide](operations.md).
+   and [Look after the site](operations.md).
 
 ### Where not to start
 

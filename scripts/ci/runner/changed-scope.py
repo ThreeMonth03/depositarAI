@@ -14,7 +14,7 @@ PATH_SCOPES = {
         "docs/guide/**",
         "docs/theme/**",
         "dependencies/**",
-        "mkdocs.yml",
+        "mkdocs*.yml",
         "scripts/ci/**",
         ".github/workflows/ci.yml",
     ),

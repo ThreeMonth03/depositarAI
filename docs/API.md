@@ -177,9 +177,10 @@ for coverage, such as “111年度” (ROC year 111, 2022), “108~109年度” 
 skip the title fallback. See the [search guide](guide/using-search.md) for
 calendar, relative date, and clarification rules.
 
-When the planner asks to clear a time condition, the API looks for the
-cancellation in the current input. If it cannot verify it, search continues
-with the committed time condition.
+In a `refine` turn, only words in the message can end a time condition, such as
+“不限年份” (any year). Without them, search continues with the committed one. A
+`new_search`, such as “CSV 的水獺” (otters in CSV) after a search for ibises,
+[starts without it](#responses-and-state), unless the message keeps it.
 
 ### Format conditions
 
@@ -214,17 +215,17 @@ lists.
 Fixed expressions that explicitly require every listed format use `all`.
 Examples include “要有 CSV 也要有 PDF” (must have CSV and also PDF),
 “CSV 和 PDF 都要” (need both CSV and PDF), “同時有 CSV 和 PDF” (has CSV and PDF
-at the same time), and “both CSV and PDF”. If the model's `include` lists
-exactly those formats with `any`, the API changes it to `all` and returns the
-adjusted `plan`. A bare list such as “有 CSV 和 PDF 的資料” (data with CSV and
-PDF), or “任一即可” (either is fine), keeps the model's decision.
+at the same time), and “both CSV and PDF”. A bare list such as “有 CSV 和 PDF
+的資料” (data with CSV and PDF) uses `any`, and so does “任一即可” (either is
+fine). The wording alone decides this, not the model.
 
-For follow-ups, the model can keep, clear, or replace `include` and
-`exclude` independently. Restate the complete list to add or remove a
-single format. If a format is both requested and excluded, skip the
-conflicting edit and show a notice. Retained values support only their
-original groups. A replacement instruction can quote format values. Text
-inside book-title marks still represents a title.
+A program finds the formats in the message, and the model gives each one a
+role: it joins the formats in force, replaces them, is excluded, or is no longer
+required. So “也要 PDF” (PDF too) adds one format without repeating the others. If a
+message asks for a format and also excludes it, neither is used, and a notice
+says so. A name inside book-title marks is part of a title, not a format.
+[How a message becomes search conditions](development/CONVERSATION_PLANNING.md)
+lists the roles.
 
 ### Extension conditions
 

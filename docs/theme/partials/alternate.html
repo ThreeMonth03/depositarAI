@@ -1,0 +1,5 @@
+{#- The button that changes the language and stays on the page, because both sites have the same pages. -#}
+{% set other = config.extra.other_language %}
+<div class="md-header__option">
+  <a class="md-header__button handbook-language" href="{{ (base_url ~ "/" ~ other.path ~ (page.url if page else "")) | replace("//", "/") }}" hreflang="{{ other.code }}" lang="{{ other.code }}">{{ other.name }}</a>
+</div>

@@ -1,21 +1,14 @@
 # 讀程式碼
 
-[English](reading-the-code.md)
+這一頁寫給會 Python、用過一點 FastAPI，但沒碰過 Django 的人。先把 FastAPI 的概念對到這個專案的寫法，再從最小的端點一路看到完整的搜尋，最後教你用除錯器停在請求中間。
 
-這一頁寫給會 Python、用過一點 FastAPI，但沒碰過 Django 的人。先把 FastAPI 的概念對到
-這個專案的寫法，再從最小的端點一路看到完整的搜尋，最後教你用除錯器停在請求中間。
-
-專案裡有兩個 Python 服務。**BFF**（backend for frontend）是網站自己的伺服器，
-**搜尋 API**（Conversation API）是它後面真正做搜尋的服務。先看過
-[系統架構](architecture.zh-TW.md)會比較好懂。這一頁最好開著程式碼對照著讀。
+專案裡有兩個 Python 服務。**BFF**（backend for frontend）是網站自己的伺服器，**搜尋 API**（Conversation API）是它後面真正做搜尋的服務。先看過[系統架構](architecture.zh-TW.md)會比較好懂。這一頁最好開著程式碼對照著讀。
 
 ## 開始之前
 
-照 [Development](development.md#set-up-the-python-checkout) 準備 Python 環境。這一頁的
-東西都在自己的電腦上跑，不需要模型、GPU、Docker 或網站。
+照 [Development](development.md#set-up-the-python-checkout) 準備 Python 環境。這一頁的東西都在自己的電腦上跑，不需要模型、GPU、Docker 或網站。
 
-連結都指到 GitHub 的 `main`。文中提到類別或函式時，在檔案裡搜尋名字就好，行數會變，
-名字比較不會。
+連結都指到 GitHub 的 `main`。文中提到類別或函式時，在檔案裡搜尋名字就好，行數會變，名字比較不會。
 
 ## 先認識五個詞
 
@@ -27,10 +20,7 @@
 | DRF 的 `APIView` | 會把 JSON 內容放進 `request.data`，也會把 `Response(data)` 變成 JSON 的 view 類別。 |
 | ADRF | 小套件，讓 DRF 的方法可以寫成 `async def`。 |
 
-這裡只用到 Django 的一小部分。沒有 `manage.py`、沒有資料庫、沒有 ORM，也沒有後台。設定
-不在常見的 `settings.py` 變數裡，而是在
-[`http_server/settings.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/http_server/settings.py)
-呼叫一次 `settings.configure()`。網路上的 Django 教學很多會從資料庫講起，那部分可以跳過。
+這裡只用到 Django 的一小部分。沒有 `manage.py`、沒有資料庫、沒有 ORM，也沒有後台。設定不在常見的 `settings.py` 變數裡，而是在 [`http_server/settings.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/http_server/settings.py) 呼叫一次 `settings.configure()`。網路上的 Django 教學很多會從資料庫講起，那部分可以跳過。
 
 ## FastAPI 的寫法，在這裡是什麼
 
@@ -54,7 +44,9 @@
 
 檢查資料都用 Pydantic，這一點和 FastAPI 一樣。
 
-兩個服務的路徑表都在 `app.py` 接近最後的地方，從那裡看起：
+### 兩個服務
+
+它們的路徑表都在 `app.py` 接近最後的地方，從那裡看起：
 
 | 服務 | 檔案 | 路徑 |
 | --- | --- | --- |
@@ -102,23 +94,19 @@ class Health(PrivateView):
 | `APIView` | [`http_server/views.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/http_server/views.py) | 只收送 JSON，關掉 DRF 自己的登入、權限和限速 |
 | `PrivateView` | `api/conversation/app.py` | 把錯誤換成搜尋 API 的格式 |
 
-關掉 DRF 的權限檢查，不代表沒有檢查。金鑰和內容大小在更前面就檢查了，請求到 Django 時
-已經通過。
+關掉 DRF 的權限檢查，不代表沒有檢查。金鑰和內容大小在更前面就檢查了，請求到 Django 時已經通過。
 
 ### 一個 `GET /healthz` 經過哪些地方
 
-1. uvicorn 呼叫 `create_app` 回傳的東西，也就是包在最外面的 `BoundaryMiddleware`
-   （[`api/shared/middleware.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/middleware.py)）。
-2. 它給請求一個編號，擋掉格式不對的內容，並檢查服務金鑰。只有 `/healthz` 和 `/metrics`
-   不用金鑰。
+1. uvicorn 呼叫 `create_app` 回傳的東西，也就是包在最外面的 `BoundaryMiddleware`（[`api/shared/middleware.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/middleware.py)）。
+2. 它給請求一個編號，擋掉格式不對的內容，並檢查服務金鑰。只有 `/healthz` 和 `/metrics` 不用金鑰。
 3. `http_server/application.py` 的 `Application` 把請求交給 Django。
 4. 唯一的 Django middleware，`ApplicationMiddleware`，指定這次要用哪張路徑表。
 5. Django 找到 `healthz`，建立一個新的 `Health` 物件。
 6. DRF 看到是 `GET`，呼叫 `get`。
 7. `{"status": "ok"}` 變成 JSON 送回去。
 
-第 4 步為什麼需要？Django 平常整個程式只有一張路徑表。測試會在同一個程式裡同時開兩個
-服務，如果共用一張表，後開的會蓋掉先開的。所以每個請求進來時，才決定用哪一張。
+第 4 步為什麼需要？Django 平常整個程式只有一張路徑表。測試會在同一個程式裡同時開兩個服務，如果共用一張表，後開的會蓋掉先開的。所以每個請求進來時，才決定用哪一張。
 
 ### 下一個：`/v1/version`
 
@@ -135,14 +123,9 @@ class Version(PrivateView):
         # …
 ```
 
-路徑表寫 `Version.as_view(service_settings=settings)`，Django 就把它放到每個新物件上。
-類別裡要先寫好 `service_settings = None`，因為 `as_view()` 只接受已經存在的名字。不能叫
-`settings`，那個名字 DRF 自己要用。
+路徑表寫 `Version.as_view(service_settings=settings)`，Django 就把它放到每個新物件上。類別裡要先寫好 `service_settings = None`，因為 `as_view()` 只接受已經存在的名字。不能叫 `settings`，那個名字 DRF 自己要用。
 
-想看這兩個端點實際執行，跑
-[`test_conversation_boundary.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/test_conversation_boundary.py)
-裡的 `test_public_liveness_and_authenticated_current_endpoints`，方法在
-[後面](#trace-with-a-test)。
+想看這兩個端點實際執行，跑 [`test_conversation_boundary.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/test_conversation_boundary.py) 裡的 `test_public_liveness_and_authenticated_current_endpoints`，方法在[後面](#trace-with-a-test)。
 
 <a id="no-depends"></a>
 
@@ -151,12 +134,9 @@ class Version(PrivateView):
 FastAPI 每個請求都會處理一次 `Depends`。這裡只在 `create_app` 執行時接好一次，有兩種寫法：
 
 - **寫在 `as_view` 裡**：`Turn.as_view(engine=engine, events=events, ...)`。
-- **把類別寫在函式裡**：類別直接用外面函式的變數。BFF 的 `TurnView` 就寫在 `create_app`
-  裡面，`SessionView` 寫在 `_session_view(...)` 裡面。
+- **把類別寫在函式裡**：類別直接用外面函式的變數。BFF 的 `TurnView` 就寫在 `create_app` 裡面，`SessionView` 寫在 `_session_view(...)` 裡面。
 
-測試要換成假的東西，就傳給 `create_app`，作用和 `app.dependency_overrides` 一樣：
-BFF 是 `create_app(settings=None, upstream=None, sessions=None, trace_sink=None)`，
-搜尋 API 是 `create_app(settings=None, backend=None, queue=None)`。
+測試要換成假的東西，就傳給 `create_app`，作用和 `app.dependency_overrides` 一樣：BFF 是 `create_app(settings=None, upstream=None, sessions=None, trace_sink=None)`，搜尋 API 是 `create_app(settings=None, backend=None, queue=None)`。
 
 每個請求自己的資料放在 `request.scope["state"]`：
 
@@ -172,7 +152,7 @@ BFF 是 `create_app(settings=None, upstream=None, sessions=None, trace_sink=None
 
 | 方法 | 做什麼 | 網頁什麼時候呼叫（[`session.ts`](https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/search/session.ts)） |
 | --- | --- | --- |
-| `POST` | 開一個 session。可以選擇分享搜尋紀錄給維護者。 | 第一次搜尋之前，`submit` |
+| `POST` | 開一個 session。可以選擇分享搜尋紀錄給維護者。 | 第一次搜尋之前，`deliver` |
 | `GET` | 看分享的狀態。帶 `X-Search-Turn` 時，找回沒收到的回覆。 | `pollTraceStatus`，以及 `web/src/api/turn.ts` 的 `sendTurn` |
 | `PATCH` | 取消分享，內容只能是 `{"capture": false}` | `withdrawCapture` |
 | `DELETE` | 清掉，重新開始 | `reset` |
@@ -202,13 +182,11 @@ async def post(self, request):
     return Response(reply)
 ```
 
-1. **檢查內容。** `CaptureChoice` 不接受多出來的欄位，也不會自動轉型。不合就丟出 Pydantic 的
-   `ValidationError`，由 `WebsiteView.handle_exception` 變成 `422`。
+1. **檢查內容。** `CaptureChoice` 不接受多出來的欄位，也不會自動轉型。不合就丟出 Pydantic 的 `ValidationError`，由 `WebsiteView.handle_exception` 變成 `422`。
 2. **看是誰。** `access` 是前面檢查好的身分。session 屬於這個人，別人拿到 token 也不能用。
 3. **選放哪裡。** 有分享的可能放在另一個地方，第一次讀可以先不管。
 4. **開 session。** 拿到隨機的 token。放不下時會丟出 `SessionError`，變成錯誤回覆。
-5. **回覆。** `finalize_response` 用 `PublicSession` 再檢查一次，只留下公開的欄位。這就是
-   這裡的 `response_model`。
+5. **回覆。** `finalize_response` 用 `PublicSession` 再檢查一次，只留下公開的欄位。這就是這裡的 `response_model`。
 
 另外三個方法都很短，token 用 `_token(request)` 從 `Authorization: Bearer` 取得。
 
@@ -219,10 +197,7 @@ async def post(self, request):
 | [`Sessions`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/sessions.py) | 沒有設定 Redis 時，例如測試。放在記憶體裡。 |
 | [`RedisSessions`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/redis_sessions.py) | 正式網站。放在 Redis，BFF 重開也還在。 |
 
-後者繼承前者，方法都一樣，先讀 `Sessions` 比較簡單。
-[`test_website.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/test_website.py)
-的 `test_turn_limit_stale_version_and_busy` 列出它會拒絕哪些情況：輪數用完、輪次不對、
-上一個請求還沒做完。
+後者繼承前者，方法都一樣，先讀 `Sessions` 比較簡單。[`test_website.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/test_website.py) 的 `test_turn_limit_stale_version_and_busy` 列出它會拒絕哪些情況：輪數用完、輪次不對、上一個請求還沒做完。
 
 ## 跟著一次搜尋走
 
@@ -242,8 +217,7 @@ async def post(self, request):
 | 6. 帶著服務金鑰送出 `POST /v1/turn` | `Upstream.turn` | `upstream.py` |
 | 7. 整理成網頁看得到的回覆 | `finalize_response`、`browser_turn` | `app.py`、`public_reply.py` |
 
-第 4 步用的 `TurnRequest` 是搜尋 API 定義的 Pydantic 模型。BFF 直接匯入，所以兩邊的格式
-不會不一樣。
+第 4 步用的 `TurnRequest` 是搜尋 API 定義的 Pydantic 模型。BFF 直接匯入，所以兩邊的格式不會不一樣。
 
 ### 在搜尋 API
 
@@ -264,12 +238,9 @@ async def post(self, request):
 
 從 `ConversationEngine.turn` 開始，只跟著它呼叫的方法走，需要時再打開其他函式。兩個線索：
 
-**階段的名字。** 程式用 `observe_stage("Read")`、`"Check"`、`"Propose"`、`"Commit"` 標出
-每個階段，搜尋時是 `"retrieval"` 和 `"rrf"`。搜尋這些字就能找到位置。
+**階段的名字。** 程式用 `observe_stage("Read")`、`"Check"`、`"Propose"`、`"Commit"` 標出每個階段，搜尋時是 `"retrieval"` 和 `"rrf"`。搜尋這些字就能找到位置。
 
-**呼叫模型和索引。** 全部經過 `backend.call(名稱, 內容, 期限)`，在
-[`shared/backend.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/backend.py)
-裡用另一個執行緒執行，超過期限就放棄。看名稱就知道去了哪裡：
+**呼叫模型和索引。** 全部經過 `backend.call(名稱, 內容, 期限)`，在 [`shared/backend.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/backend.py) 裡用另一個執行緒執行，超過期限就放棄。看名稱就知道去了哪裡：
 
 | 名稱 | 在哪裡處理 | 呼叫 |
 | --- | --- | --- |
@@ -278,30 +249,17 @@ async def post(self, request):
 | `retrieve` | `retrieval/index.py` 的 `search` | OpenSearch 和向量模型 |
 | `rerank` | `worker.py` 的 `run` | 重排模型 |
 
-第 11 到 13 步在[條件怎麼從訊息裡讀出來](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CONVERSATION_PLANNING.md)（英文）
-有完整的例子。摘要的路比較短：BFF 的 `OverviewView`、`turn.py` 的 `admitted_overview`，再到
-搜尋 API 的 `OverviewEngine.overview`。
+第 11 到 13 步在[條件怎麼從訊息裡讀出來](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CONVERSATION_PLANNING.md)（英文）有完整的例子。摘要的路比較短：BFF 的 `OverviewView`、`turn.py` 的 `admitted_overview`，再到搜尋 API 的 `OverviewEngine.overview`。
 
 ## 新增一個端點
 
 例如要加一個公開的 `/api/example`，下面每個地方都要改：
 
-1. [`website_backend/app.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/app.py)：
-   寫 view，在 `create_app` 加 `path(...)`，再把路徑加進 `_WEB_ROUTES`。漏了最後一步會回 `404`。
-   如果是 `GET`，還要把路徑加進 `_admit` 裡的 `access_check`。瀏覽器對自己的網站送 `GET` 時
-   不會帶 `Origin` 標頭，沒帶的請求只有列在那裡的路徑能通過，其他一律回 `403`。只有不會改動
-   任何資料的 view 才能加進去。
-2. [`public_models.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_models.py)：
-   寫出回覆有哪些欄位，加進
-   [`public_reply.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_reply.py)
-   的 `PUBLIC_RESPONSES`，並在 view 上設定 `public_reply`。
-3. [`edge_assets.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/edge_assets.py)：
-   加一行 `route(...)`。這一步最容易漏：BFF 的測試都會過，但正式網站的入口回 `404`。
-4. [`http.conf`](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/http.conf)
-   和 [`abuse.conf`](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/abuse.conf)：
-   設定它在紀錄裡屬於哪一類。
-5. [`endpoints.ts`](https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/endpoints.ts)：
-   從網頁呼叫它。
+1. [`website_backend/app.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/app.py)：寫 view，在 `create_app` 加 `path(...)`，再把路徑加進 `_WEB_ROUTES`。漏了最後一步會回 `404`。如果是 `GET`，還要把路徑加進 `_admit` 裡的 `access_check`。瀏覽器對自己的網站送 `GET` 時不會帶 `Origin` 標頭，沒帶的請求只有列在那裡的路徑能通過，其他一律回 `403`。只有不會改動任何資料的 view 才能加進去。
+2. [`public_models.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_models.py)：寫出回覆有哪些欄位，加進 [`public_reply.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_reply.py) 的 `PUBLIC_RESPONSES`，並在 view 上設定 `public_reply`。
+3. [`edge_assets.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/edge_assets.py)：加一行 `route(...)`。這一步最容易漏：BFF 的測試都會過，但正式網站的入口回 `404`。
+4. [`http.conf`](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/http.conf) 和 [`abuse.conf`](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/abuse.conf)：設定它在紀錄裡屬於哪一類。
+5. [`endpoints.ts`](https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/endpoints.ts)：從網頁呼叫它。
 
 做完第 2 步，重新產生網頁用的 TypeScript 型別：
 
@@ -316,27 +274,19 @@ PYTHONPATH=src python3 -B -m scripts.ci.web.export_web_schema |
 make test TESTS="tests/website_backend tests/deployment/public_entry"
 ```
 
-如果搜尋 API 也要新的路徑，再改三處：
-[`conversation/app.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/app.py)
-的 view 和 `path(...)`、
-[`middleware.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/middleware.py)
-的 `ROUTE_CLASSES`，以及
-[`upstream.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/upstream.py)
-裡呼叫它的方法。
+如果搜尋 API 也要新的路徑，再改三處：[`conversation/app.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/app.py) 的 view 和 `path(...)`、[`middleware.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/middleware.py) 的 `ROUTE_CLASSES`，以及 [`upstream.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/upstream.py) 裡呼叫它的方法。
 
 <a id="trace-with-a-test"></a>
 
 ## 用測試停在請求中間
 
-測試會在同一個程式裡建立真正的 app，只把慢的或外部的東西換成假的，所以不用開伺服器。
-在專案根目錄、啟用環境後，跑一個測試（`-k` 後面是名字）：
+測試會在同一個程式裡建立真正的 app，只把慢的或外部的東西換成假的，所以不用開伺服器。在專案根目錄、啟用環境後，跑一個測試（`-k` 後面是名字）：
 
 ```sh
 python -m pytest tests/website_backend/test_website.py -k test_new_session_uses_public_fields
 ```
 
-想停在裡面看，就在 `website_backend/app.py` 的 `SessionView.post`，
-`CaptureChoice.model_validate` 的下一行加上 `breakpoint()`，再跑一次：
+想停在裡面看，就在 `website_backend/app.py` 的 `SessionView.post`，`CaptureChoice.model_validate` 的下一行加上 `breakpoint()`，再跑一次：
 
 ```text
 (Pdb) p choice
@@ -348,9 +298,7 @@ CaptureChoice(capture=False, notice_version=None)
 
 `p` 印出值，`n` 執行下一行，`s` 走進函式，`c` 繼續執行。看完記得刪掉 `breakpoint()`。
 
-搜尋 API 也可以這樣看，假的模型在
-[`dataset_fixtures.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/dataset_fixtures.py)
-的 `ConversationHTTPFixture`。
+搜尋 API 也可以這樣看，假的模型在 [`dataset_fixtures.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/dataset_fixtures.py) 的 `ConversationHTTPFixture`。
 
 ## 建議的順序
 
@@ -359,8 +307,10 @@ CaptureChoice(capture=False, notice_version=None)
 3. `/api/session`：檢查內容、訪客身分、公開的回覆、session。
 4. 一次搜尋，照上面兩張表。
 5. `src/depositarai/conditions/` 和 `src/depositarai/catalog/`：有哪些條件、條件怎麼對上資料集、讀資料集清單。
-6. 最後才是 k3s：先看 [`deploy/k3s/chart/`](https://github.com/ThreeMonth03/depositarAI/tree/main/deploy/k3s/chart)
-   的 `workloads.yaml`，再看[部署與維護](operations.md)。
+6. 最後才是 k3s：先看 [`deploy/k3s/chart/`](https://github.com/ThreeMonth03/depositarAI/tree/main/deploy/k3s/chart) 的 `workloads.yaml`，再看[網站的日常維運](operations.zh-TW.md)。
 
-`src/depositarai/operations/`（部署和每日更新的工具）和 `scripts/ci/`（檢查用的程式）先不用看，
-要改到的時候再讀。
+### 先不用看的
+
+`src/depositarai/operations/`（部署和每日更新的工具）和 `scripts/ci/`（檢查用的程式）先不用看，要改到的時候再讀。
+
+<!-- English: b54588fbe222 -->

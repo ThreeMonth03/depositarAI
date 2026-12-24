@@ -1,6 +1,0 @@
-{#- A page whose file name ends with .zh-TW.md is in Chinese, with Chinese labels around it. The rest is the file of the theme. -#}
-{% set chinese = page and page.file.src_uri.endswith(".zh-TW.md") %}
-{% set language = "zh-TW" if chinese else config.theme.language %}
-{% import "partials/languages/" ~ language ~ ".html" as lang %}
-{% import "partials/languages/en.html" as fallback %}
-{% macro t(key) %}{{ lang.t(key) or fallback.t(key) or key }}{% endmacro %}
