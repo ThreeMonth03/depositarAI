@@ -80,7 +80,7 @@ Outcome = Annotated[ConditionOutcome, Field(strict=False)]
 
 class CheckedPlan(StrictModel):
     action: PlanningAction
-    fields: list[PlanningField] = Field(max_length=7)
+    fields: list[PlanningField] = Field(max_length=4 + len(CATALOG_FIELDS))
 
 
 class CommittedState(StrictModel):
@@ -90,7 +90,7 @@ class CommittedState(StrictModel):
     outcomes: dict[
         Literal[PlanningField, "unsupported", "unapplied_time"],
         Annotated[list[Outcome], Field(max_length=5)],
-    ] = Field(max_length=9)
+    ] = Field(max_length=6 + len(CATALOG_FIELDS))
 
 
 class PlanningTrace(StrictModel):

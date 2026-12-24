@@ -1258,14 +1258,11 @@ def _source_condition_labels(values):
     return clean
 
 
-def _condition_labels(corpus, document, source, path):
-    owner, _, name = path.rpartition(".")
-    if owner:
-        # The document has a checked copy of the one text in this object.
-        values = [document[f"{owner}_{name}"]]
-        held = source.get(owner)
-        declared = [held.get(name)] if isinstance(held, dict) else None
-    else:
+def _choice_labels(corpus, document, source, choice):
+    owner, _, name = choice.source.rpartition(".")
+    held = source.get(owner) if owner else source
+    declared = held.get(name) if isinstance(held, dict) else None
+    if name in ARRAY_LIMITS:
         values = _safe_string_list(
             corpus[name],
             maximum_items=ARRAY_LIMITS[name],
@@ -1273,9 +1270,14 @@ def _condition_labels(corpus, document, source, path):
         )
         if not all(values):
             raise BundleError("empty catalog condition label")
-        declared = source.get(name)
-    clean = _source_condition_labels(declared)
-    return tuple(value for value in values if value in clean)
+    else:
+        # The document has a checked copy of a single text.
+        values = [document[choice.source.replace(".", "_")]]
+        declared = [declared]
+    clean = _source_condition_labels(declared).difference(choice.gaps)
+    marks = choice.groups.items()
+    groups = (group for group, mark in marks if source.get(mark) is True)
+    return (*(value for value in values if value in clean), *groups)
 
 
 def _condition_entry(
@@ -1316,9 +1318,7 @@ def _condition_entry(
             ),
             "resource_formats": tuple(corpus["resource_formats"]),
             **{
-                choice.name: _condition_labels(
-                    corpus, document, source, choice.source
-                )
+                choice.name: _choice_labels(corpus, document, source, choice)
                 for choice in CHOICES
             },
             "inferred_language": inferred,
