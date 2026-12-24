@@ -215,7 +215,7 @@ Nothing is deleted while the machine is off, so old data must go before visitors
 logs are collected again. k3s starts everything by itself. So do the first two steps before you turn
 the machine off, or as soon as you see that it was off:
 
-1. Show the [maintenance page](release.md#2-show-the-maintenance-page).
+1. Show the [maintenance page](release.md#show-the-maintenance-page).
 2. Stop the program that collects the logs. `OBS_NAMESPACE` is the namespace of the monitoring:
 
     ```sh

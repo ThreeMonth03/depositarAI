@@ -10,7 +10,8 @@ read its part in [Alarms](alarms.md) first. Otherwise, find your case:
 | The refresh was cut off, and its record has a `pending` slot. | [Finish an interrupted refresh](#finish-an-interrupted-refresh) |
 | The refresh worked, but the new catalog is wrong. | [Leave a wrong catalog](#leave-a-wrong-catalog) |
 | A disk is full, or Redis doesn't start. | [Full storage](#full-storage) |
-| The index is damaged, or the disk is gone. | [Start from nothing](#rebuild-from-empty-storage) |
+| The index is damaged. | [Start from nothing](#rebuild-from-empty-storage) |
+| The disk is gone. | [See what you lose](#what-cant-come-back), and then [start from nothing](#rebuild-from-empty-storage) |
 | A certificate has ended. | [Renew it](certificates.md#renew-a-certificate) |
 
 ## Before you repair something
@@ -19,7 +20,7 @@ If visitors still get good results, there is no hurry. Do these steps in this or
 the refresh works](../operations.md#what-runs-when):
 
 1. Set the names of [Prepare](release.md#prepare), with the commit that the site runs now.
-2. [Take the site lease, and show the maintenance page](release.md#2-show-the-maintenance-page).
+2. [Take the site lease, and show the maintenance page](release.md#show-the-maintenance-page).
    Open the public address. **Go on only if** you see the page there.
 3. [Save what is running](#see-what-is-running), and wait two and a half minutes. A search that has
    already started can take two minutes.
@@ -104,7 +105,7 @@ name of the slot may differ. If you built the site again, there is nothing to co
 ## After a restart of the machine
 
 k3s starts everything by itself, and some minutes later visitors can search. **So show the
-[maintenance page](release.md#2-show-the-maintenance-page) before you turn the machine off, or as
+[maintenance page](release.md#show-the-maintenance-page) before you turn the machine off, or as
 soon as you see that it was off.** Leave it on until the first four of these are done:
 
 1. [What is too old is deleted](visitor-data.md#after-a-time-offline). This comes first, because old
@@ -124,7 +125,8 @@ you had turned off the timer of the refresh, turn it on now.
 
 The refresh builds a new copy of the catalog, called a slot, and then moves the searches to it. If
 it stops between the two, its record keeps the new slot as `pending`. Until you clear this, no
-refresh and no release starts. This shows whether there is one:
+refresh and no release starts, and the hourly check and the command to withdraw a dataset fail. This
+shows whether there is one:
 
 ```sh
 sudo jq '{active: .active.slot, previous: .previous.slot, pending: .pending.slot}' \
@@ -221,7 +223,8 @@ There is no backup, because almost everything can be made again. When a disk is 
 
 | What | What it means for you |
 | --- | --- |
-| Models, images, code | Nothing is lost. They come from the internet again, which takes hours. |
+| The file of the [scope model](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#scope-model-and-answer-model) | You can't download it, because we haven't published it yet. So keep a copy on another machine. |
+| The other models, images, code | Nothing is lost. They come from the internet again, which takes hours. |
 | Catalog and index | Nothing is lost. The site reads the source again and computes everything, which also takes hours. |
 | Datasets that you took out by hand | They come back into the search, if they are still public at the source. So keep a list. |
 | Open conversations and quotas | Visitors start again, with the full quota. |
@@ -250,7 +253,7 @@ You need the site record. If the machine or its disk is new, start with [Prepare
 host](install.md#prepare-the-host) and [Get the tools](install.md#get-the-tools). If k3s still runs,
 you don't need these two.
 
-1. If the office VM still runs, show its [maintenance page](release.md#2-show-the-maintenance-page).
+1. If the office VM still runs, show its [maintenance page](release.md#show-the-maintenance-page).
    It stays on until the end.
 2. If k3s still runs, do [the other steps before a repair](#before-you-repair-something), and check
    that the Service `conversation-api` no longer exists. The build refuses to start beside a running

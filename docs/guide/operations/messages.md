@@ -40,7 +40,7 @@ error page. A program gets JSON with `error.code`:
 | 429 `guest_quota_exceeded`, `pool_quota_exceeded`, `global_quota_exceeded` | Quotas | Too many searches in this hour. See [which limit it was](#a-quota-is-used-up). |
 | 500 | Any | Something broke inside this part. The entry usually shows it as 503. Look at the log of the part. |
 | 502 `bad_gateway`, 504 `gateway_timeout` | Listener, or the office VM | The next part doesn't answer, or not in time. If the site works on the host itself, look at the network between the two machines. |
-| 503 `service_unavailable` | Browser check | The next part doesn't answer. See which [Pod isn't ready](alarms.md#what-to-do-first). |
+| 503 `service_unavailable` | Browser check | The next part doesn't answer. See which [Pod isn't ready](../operations.md#is-the-site-well). |
 | 503 `public_entry_maintenance` | Browser check, or the office VM | Somebody closed the site on purpose. |
 
 To see which part a request reached, [follow it through the logs](alarms.md#follow-one-request). You

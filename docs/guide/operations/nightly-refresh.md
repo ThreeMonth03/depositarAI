@@ -5,7 +5,7 @@ builds a new copy of the index and of the search API beside the old one, checks 
 the searches to it. Such a copy is called a slot. Until the last step, visitors use the old one.
 
 **A failed night never stops the site.** The catalog is only a day older, so nobody has to get up
-for it.
+for it. Look at it before the next refresh starts.
 
 ## What happens at night
 
@@ -43,7 +43,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 | If it has failed with | What to do |
 | --- | --- |
-| `outside_start_window` | The timer started at the wrong time. [Install it again](release.md#6-finish). |
+| `outside_start_window` | The timer started at the wrong time. [Install it again](release.md#finish). |
 | `product_operation_busy` | Another program had the lock. Find out who worked on the site at that time. The next night does it again. |
 | `catalog_shadow_cache_miss_limit` | More than 5 % of the datasets need new vectors, and one night may be too short for that. [Build the index again](#when-the-index-must-be-built-again). |
 | Anything else, and the record has a `pending` slot | [Finish the refresh](recovery.md#finish-an-interrupted-refresh). |
@@ -129,8 +129,10 @@ now, you need only `REFRESH_ROOT`, and none of the steps of a release:
       eval "${check%check-visibility} withdraw-dataset --dataset-id \"\$1\""' _ "${dataset_id:?}"
     ```
 
-    It must print `"status": "withdrawn"`. With `skipped`, the refresh or the hourly check is
-    running, so try again some minutes later.
+    It must print `"status": "withdrawn"`. With `skipped`, another program has the lock, so run it
+    again when that has ended. The hourly check begins at five past the hour and needs up to 21
+    minutes. The nightly refresh ends by 20:48 UTC. With `k3s_visibility_blocked`, look first
+    whether [a slot is still `pending`](recovery.md#finish-an-interrupted-refresh).
 
 3. **See that it is gone.** Search for it after a minute.
 
@@ -229,8 +231,8 @@ The site must run already. Do these steps in this order, with your own account:
    there. Give `cache` a limit on the disk: a quota, or a file system in a file of fixed size that
    is mounted before the refresh starts. The other one is the [folder for the
    result](install.md#refresh-status-folder). All of them belong to the account of the site.
-3. **The programs.** Do [Prepare](release.md#prepare) and [step
-    1](release.md#1-see-what-would-change) of a release, for the commit that runs. This makes the
+3. **The programs.** Do [Prepare](release.md#prepare) and [See what would
+    change](release.md#see-what-would-change) of a release, for the commit that runs. This makes the
     checkout and the Python for the refresh, and changes nothing on the site. Then set these names
     for the next steps:
 

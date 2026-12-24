@@ -6,6 +6,8 @@ back](#go-back) to the one before in the same way.
 
 ## The steps
 
+Do them in the order of this page, from [Prepare](#prepare) to [Finish](#finish).
+
 **When to start.** [What runs when](../operations.md#what-runs-when) has the times in which you must
 not start. Before the nightly refresh, there must be enough time left to go back.
 
@@ -40,9 +42,9 @@ as_refresh() {
 ```
 
 `as_refresh` runs a command as the account of the refresh, in the checkout of `COMMIT` that belongs
-to releases. Step 1 makes this checkout. For the version that runs now, it exists already.
+to releases. The next step makes this checkout. For the version that runs now, it exists already.
 
-### 1. See what would change
+### See what would change
 
 This gets the images and lists what is different. It changes nothing on the site:
 
@@ -53,7 +55,7 @@ make release ARGS="--pull-only $SITE"
 **Look:** do you expect these images and settings to change? If the image of a model is in the list,
 first read [When the image of a model changes](#when-the-image-of-a-model-changes).
 
-### 2. Show the maintenance page
+### Show the maintenance page
 
 Take the site lease in this shell. If this prints nothing, somebody else has it, and you must wait:
 
@@ -72,9 +74,9 @@ echo unknown >"$EDGE_TLS_VM_DIR/maintenance"
 ```
 
 Open the public address. You must see the page now. If you can't reach the VM, [close the
-entry](alarms.md#close-or-limit-the-entry) instead, and open it again in step 5.
+entry](alarms.md#close-or-limit-the-entry) instead, and open it again when you take the page off.
 
-### 3. Release
+### Release
 
 ```sh
 as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
@@ -84,12 +86,12 @@ make release ARGS="$SITE"
 **If the last result is `release_receipt`,** go on. If not, look it up under [How it
 ended](#how-it-ended).
 
-### 4. Compare the models
+### Compare the models
 
 Only if the image of a model has changed: [ask it the same
 again](#when-the-image-of-a-model-changes).
 
-### 5. Take the page off
+### Take the page off
 
 On the office VM:
 
@@ -100,7 +102,7 @@ rm -- "$EDGE_TLS_VM_DIR/maintenance"
 **Look:** search at once through the public address. If there are no results, show the page again
 and [go back](#go-back).
 
-### 6. Finish
+### Finish
 
 This gives the timers of the refresh and of the hourly check the new version, turns them on, and
 prints when the refresh runs next:
@@ -136,11 +138,11 @@ GitHub](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/O
 
 | Last result in the output | The site runs | What to do |
 | --- | --- | --- |
-| `release_receipt` | the new version | Go on with step 4. |
+| `release_receipt` | the new version | Go on with [Compare the models](#compare-the-models). |
 | An error, and none of the lines below | the old version | Take the page off and search at once. Then turn the timer on, and give back the lease. [Messages and codes](messages.md#a-release-refuses-to-start) explains the error. |
 | `release_rollback=ok` | the old version | Take the page off and search at once. With results: turn the timer on and give back the lease. Without: show the page again and [go back by hand](#go-back-by-hand). |
-| `release_slot_sync=failed` | the old version, but Helm is in the middle of a release | Leave the page, the timer and the lease as they are, and don't run `helm rollback`. Do step 3 again. It goes on where it stopped. |
-| `refresh binding update failed` | the new version | Leave page, timer and lease. Do step 3 again until it prints `release_receipt`. The new version stays, even if this stops with another error. |
+| `release_slot_sync=failed` | the old version, but Helm is in the middle of a release | Leave the page, the timer and the lease as they are, and don't run `helm rollback`. Do [Release](#release) again. It goes on where it stopped. |
+| `refresh binding update failed` | the new version | Leave page, timer and lease. Do [Release](#release) again until it prints `release_receipt`. The new version stays, even if this stops with another error. |
 | Any other `release_rollback`, or `timeout` after 80 minutes | unknown | Leave page, timer and lease, and [go back by hand](#go-back-by-hand). |
 
 This turns the timer on without a new release:
@@ -170,29 +172,36 @@ before the release, it is the program, and you are right here. If nobody has rel
 good search, but `last-run.json` says `refreshed`, it is [the
 catalog](recovery.md#leave-a-wrong-catalog).
 
-1. If visitors see something wrong, [show the maintenance page](#2-show-the-maintenance-page) now.
-2. Find the version before:
+1. If visitors see something wrong, [show the maintenance page](#show-the-maintenance-page) now.
+2. Find the version before. This prints one line for each version, with its commit at the end:
 
     ```sh
-    helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
+    helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
+      jq -r '.[] | "\(.revision) \(.status) \(.updated)"' |
+      while read -r revision state; do
+        commit=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" \
+          --revision "$revision" --output json </dev/null | jq -r .sourceRevision)
+        echo "$revision $state $commit"
+      done
     ```
 
-    The version that runs is `deployed`. The one before is usually the last line with `superseded`.
-    Set `GOOD_REVISION` to the number in its column `REVISION`. This prints its commit:
+    The version that runs is `deployed`. From there, go up to the first line that says `superseded`
+    and has another commit. This is the version before.
+
+3. Set `GOOD_COMMIT` to that commit, and take it instead of the newest `main`:
 
     ```sh
-    helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --revision "$GOOD_REVISION" \
-      --output json | jq -r .sourceRevision
+    git switch --detach "$GOOD_COMMIT"
     ```
 
-    If that is the commit that you want to leave, take the line above.
+    Then set the names of [Prepare](#prepare) again, because `COMMIT` must be the older one now.
 
-3. Do [the steps](#the-steps) with this commit. In [Prepare](#prepare), give its full ID to
-   `git switch --detach`. Step 1 is needed too, because it makes the checkout of this version.
+4. Do all steps from [See what would change](#see-what-would-change) to [Finish](#finish). The first
+   one makes the checkout of the older version, so don't leave it out.
 
 In these cases, do something else:
 
-- **The catalog is wrong:** [leave it](recovery.md#leave-a-wrong-catalog).
+- **The catalog is wrong:** [stop using it](recovery.md#leave-a-wrong-catalog).
 - **The release command itself doesn't work:** [go back by hand](#go-back-by-hand).
 - **That version has no `operator` in `deploy/k3s/chart/values.yaml`:** [go back by
   hand](#go-back-by-hand) too, because its chart refuses this setting.
@@ -203,7 +212,7 @@ folders were different: `git show "$COMMIT:docs/guide/operations.md"`.
 ## Change a setting
 
 The site keeps its settings from release to release. To change one, add a Helm option to `ARGS` in
-steps 1 and 3: `--set` for one value, or a file:
+both commands with `make release`: `--set` for one value, or a file:
 
 ```sh
 make release ARGS="$SITE -f $NEW_VALUES"
@@ -233,8 +242,8 @@ This is only for a site that was installed before `operator` was a setting of th
 
 1. [Update the monitoring](alarms.md#get-the-alarms-by-e-mail) with this commit. It then tells the
    website for how many days it keeps its data.
-2. Put `operator.name` and `operator.email` into a file, and add it to `ARGS` in steps 1 and 3 of
-   the next release, as in [Change a setting](#change-a-setting).
+2. Put `operator.name` and `operator.email` into a file, and add it to `ARGS` in the next
+   release, as in [Change a setting](#change-a-setting).
 3. The address for deletions used to be `trace-deletion-contact` in the Secret `site-notice`. The
    website doesn't read it any more, but without it, the Pod `web` of the release before doesn't
    start if visitors can share searches there. So delete this entry only after the release that
@@ -265,7 +274,7 @@ python3 scripts/depositarai.py notice --kubeconfig "$kubeconfig" --namespace "$S
 
 `--kind degraded` says that the service is reduced. The end may be 30 days away, and the text may
 have 120 characters. To see or remove the notice, write `show` or `clear` in place of `set` and its
-options. A notice doesn't stop any search. Only the [maintenance page](#2-show-the-maintenance-page)
+options. A notice doesn't stop any search. Only the [maintenance page](#show-the-maintenance-page)
 does.
 
 A visitor whose page is open can go on after the release. A conversation lasts 30 minutes from its
@@ -274,9 +283,9 @@ all of them end, and the page offers a new search.
 
 ## When the image of a model changes
 
-Release it without other changes, and keep some of its answers in step 1. Ask the model itself
+Release it without other changes, and keep some of its answers from before. Ask the model itself
 through `kubectl port-forward`, because the site doesn't show its answers. For a language model, use
-temperature 0 and a fixed seed. In step 4, ask the same again.
+temperature 0 and a fixed seed. After the release, ask the same again.
 
 **Look:** are the texts identical, and does the reranker give the same order? Its scores may differ
 by 0.001, and the numbers of a vector by 0.00001. If not, [go back](#go-back).
@@ -285,7 +294,7 @@ by 0.001, and the numbers of a vector by 0.00001. If not, [go back](#go-back).
 
 The search compares the vectors of a question with those of the index. Both must come from the same
 program. So the file `compared-embedding-digest` in the refresh root names the image that made the
-vectors of the index. If another image runs, step 6 refuses to turn on the timer.
+vectors of the index. If another image runs, [Finish](#finish) refuses to turn on the timer.
 
 Compute the vectors of the same texts before and after the release, and compare them. Write the
 result and the full digests of both images into this new file:
@@ -294,7 +303,7 @@ result and the full digests of both images into this new file:
 COMPARISON_RESULT=$(mktemp /var/tmp/embedding-comparison.XXXXXX) && echo "$COMPARISON_RESULT"
 ```
 
-Then add the file to the command of step 6:
+Then add the file to the command of [Finish](#finish):
 
 ```sh
 chmod 0644 "$COMPARISON_RESULT"
@@ -387,7 +396,7 @@ Do this only if the release command itself doesn't work. Helm keeps the last ten
 way back counts as one too.
 
 1. **Prepare.** Do [all steps before a repair](recovery.md#before-you-repair-something). Keep the
-   lock until step 6.
+   lock until the record of the refresh is correct.
 2. **Choose the revision.** `helm history` lists them. Set `GOOD_REVISION` to its number, and look
     at what is in it and at what runs now:
 
@@ -453,7 +462,7 @@ way back counts as one too.
    or for `conversation-api` if the slot is `seed`. It must run `GOOD_API_IMAGE`, and
    `readyReplicas` must be as large as `spec.replicas`. The two UIDs must be the same as before.
    Then [compare the whole selector and the labels of the Pods](recovery.md#see-what-is-running)
-   with what you saved in step 1.
+   with what you saved while you prepared.
 6. **Correct the record of the refresh.** It still names the newer commit. This keeps a copy and
     writes the older one:
 
@@ -472,8 +481,8 @@ way back counts as one too.
    exactly one ready API, with this commit and the right catalog.
 8. Take the page off, and search at once. If there are no results, show it again. Then [read the
    check](alarms.md#read-both-checks) of the office VM. It must say `ok`.
-9. Do [step 6 of the release](#6-finish) with `COMMIT` set to that commit. If its checkout is gone,
-   [step 1](#1-see-what-would-change) makes it again. This turns the timer on. Give back the lease.
+9. Do [Finish](#finish) with `COMMIT` set to that commit. If its checkout is gone, [See what would
+   change](#see-what-would-change) makes it again. This turns the timer on. Give back the lease.
 
 **If a step fails, show the page again, and leave the timer off.**
 

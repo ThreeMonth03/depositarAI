@@ -7,15 +7,8 @@
 ## 收到告警時先做的事
 
 1. 開啟網站並搜尋一次，以確認訪客看到的情形。
-2. 在主機上檢查 Pod。`SITE_NAMESPACE` 是[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)之一：
-
-    ```sh
-    kubectl --namespace "$SITE_NAMESPACE" get pods
-    ```
-
-    每個 Pod 的狀態應為 `Running`，`READY` 的兩個數字應相同。已經結束的工作會顯示 `Completed`。
-
-3. 如果當天有人發行新版或進行修復，先詢問對方，再變更任何項目。
+2. 如果當天有人發行新版或進行修復，先詢問對方，再變更任何項目。
+3. 前往該告警的段落，從「首先」之後的指令開始。`depositar-office-vm` 的指令在辦公室 VM 上執行，其他告警的指令都在主機上執行。在主機上執行之前，先設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)。
 
 <a id="checks-from-outside"></a>
 
@@ -29,18 +22,18 @@
 
 **是否緊急？** 是。訪客很可能也無法使用網站。
 
-**首先，** 讓 VM 再檢查一次，並查看原因。請在 VM 上，以擁有這個排程的帳號執行。這個帳號會列在 `ls /var/lib/systemd/linger` 的結果中：
+**首先，** 以具有 `sudo` 權限的帳號登入辦公室 VM，查看最近幾次檢查的結果。每五分鐘會新增一行：
 
 ```sh
 check=website
-systemctl --user start "depositarai-heartbeat@$check.service"
-journalctl --user -u "depositarai-heartbeat@$check.service" -n 5 -o cat
+sudo journalctl --no-pager -n 3 _SYSTEMD_USER_UNIT="depositarai-heartbeat@$check.service"
 ```
 
 | `code` | 處理方式 |
 | --- | --- |
-| `ok` | 問題只短暫發生，`UP` 的信會自動寄出。 |
-| `health_failed`、`homepage_failed` 或 `asset_failed` | 網站有回應，但頁面不正常。如果當天發行過新版，就[退回舊版](release.md#go-back)。如果出現維護頁，而目前無人進行維護，就[關閉維護頁](release.md#5-take-the-page-off)。 |
+| 最後一行是 `ok` | 問題只短暫發生，`UP` 的信會自動寄出。 |
+| 最近十分鐘沒有新的一行 | VM 或檢查的排程曾經停止，網站本身可能正常。[重新啟用排程](install.md#set-up-the-checks-from-outside)。 |
+| `health_failed`、`homepage_failed` 或 `asset_failed` | 網站有回應，但頁面不正常。如果當天發行過新版，就[退回舊版](release.md#go-back)。如果出現維護頁，而目前無人進行維護，就[關閉維護頁](release.md#take-the-page-off)。 |
 | `SSLCertVerificationError` | [確認網址的憑證是否已經到期](certificates.md#see-what-expires)。 |
 | 其他錯誤名稱 | 網站沒有在時限內回應，或回應中斷。繼續下列步驟。 |
 
@@ -58,14 +51,14 @@ journalctl --user -u "depositarai-heartbeat@$check.service" -n 5 -o cat
     systemctl --user is-active depositar-edge-tls-reverse.service
     ```
 
-2. 如果 VM 顯示自己的 502 或 504 錯誤頁，代表主機沒有回應。此時須檢查 `office-origin`、`public-edge` 和 `web-nginx` 這三個 Pod。
+2. 如果 VM 顯示自己的 502 或 504 錯誤頁，代表主機沒有回應。在主機上[列出所有 Pod](../operations.zh-TW.md#is-the-site-well)，檢查 `office-origin`、`public-edge` 和 `web-nginx`。
 3. 如果主機曾經關機，就依照[主機重新啟動之後](recovery.zh-TW.md#after-a-restart-of-the-machine)處理。
 
 ### depositar-k3s-refresh
 
 **意思。** 每晚的更新沒有完成，或正在等待你確認。網站仍使用最近一次成功更新的資料。
 
-**是否緊急？** 否，可以隔天再處理。如果某個資料集必須立即從搜尋中移除，不需要等待更新，可以[手動移除](nightly-refresh.md#withdraw-a-dataset)。
+**是否緊急？** 應在當天處理，但訪客不會察覺。下一次更新在臺灣時間凌晨 3:30 開始，也就是 19:30 UTC，請在此之前查看。如果[還有 `pending` 的 slot](recovery.zh-TW.md#finish-an-interrupted-refresh)，就無法開始下一次更新，也無法發行新版。
 
 **首先，** 在主機上查看結果和紀錄：
 
@@ -75,14 +68,14 @@ unit=depositarai-k3s-refresh.service
 sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 ```
 
-接著在 [See whether it worked](nightly-refresh.md#see-whether-it-worked) 查詢 `status` 的意思和處理方式。
+接著在[每晚更新](nightly-refresh.md#see-whether-it-worked)的 See whether it worked 一節（英文），查詢 `status` 的意思和處理方式。
 
 **如果仍未解決，** 請查看信件結尾的 `code`：
 
 | `code` | 處理方式 |
 | --- | --- |
 | `refresh_failed` | 最近一次更新失敗，或正在等待你確認。原因列在前述頁面的表格中。 |
-| `refresh_overdue` | 已有 26 小時沒有任何更新結束。先完成 [Prepare](release.md#prepare)，再用 `as_refresh systemctl --user list-timers --all` 檢查排程。如果下次執行的時間不是 19:30 UTC，也就是臺灣時間凌晨 3:30，就[重新安裝排程](release.md#6-finish)。 |
+| `refresh_overdue` | 已有 26 小時沒有任何更新結束。先完成[發行與退回](release.md#prepare)的 Prepare 一節（英文），再用 `as_refresh systemctl --user list-timers --all` 檢查排程。如果下次執行的時間不是 19:30 UTC，也就是臺灣時間凌晨 3:30，就[重新安裝排程](release.md#finish)。 |
 | `refresh_stale` | 已有 50 小時沒有成功的更新。查看每晚紀錄中的 `reason`。 |
 | `refresh_unavailable` | 存放結果的檔案遺失或損壞。如果紀錄中有 `k3s_refresh_status_write_failed`，代表更新無法寫入這個檔案。確認[該資料夾](install.md#refresh-status-folder)屬於執行更新的帳號。 |
 
@@ -92,13 +85,13 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 ### 查看兩項檢查的結果
 
-發行、修復或重新啟動之後，請查看這兩項檢查。在 VM 上使用 [depositar-office-vm](#depositar-office-vm) 的指令。在主機上使用相同的指令，但將第一行改為 `check=refresh`。結果正常時會顯示：
+發行、修復或重新啟動之後，請查看這兩項檢查。在 VM 上使用 [depositar-office-vm](#depositar-office-vm) 的指令。在主機上使用相同的指令，但將第一行改為 `check=refresh`。等到工作完成之後出現新的一行，它的結尾應為：
 
 ```json
 {"check": "website", "code": "ok", "delivery": "delivered"}
 ```
 
-其他的 `code` 和 `delivery` 詳見 [Messages and codes](messages.md#a-check-from-outside)。
+其他的 `code` 和 `delivery` 詳見[訊息與代碼](messages.md#a-check-from-outside)（英文）。
 
 需要停用檢查或排程時，請先在 Healthchecks 暫停該項檢查。
 
@@ -130,14 +123,16 @@ kubectl --namespace "$OBS_NAMESPACE" logs --since 20m --tail=-1 \
 
 **是否緊急？** 持續數分鐘以上時，須立即處理。剛重新啟動時，短暫出現屬於正常情形。
 
-**首先，** 查看 Pod 等待的原因，以及前一個 Pod 結束的原因。`pod` 是它的名稱：
+**首先，** 找出未就緒的 Pod，再查看它等待的原因，以及前一個 Pod 結束的原因：
 
 ```sh
+kubectl --namespace "$SITE_NAMESPACE" get pods
+pod=    # 它的名稱
 kubectl --namespace "$SITE_NAMESPACE" describe pod "$pod"
 kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 ```
 
-第一個指令的結尾會說明原因，例如資源不足、缺少映像或磁碟區，或健康檢查失敗。
+第二個指令的結尾會說明原因，例如資源不足、缺少映像或磁碟區，或健康檢查失敗。
 
 **如果仍未解決：** 如果問題從發行之後開始，請[退回舊版](release.md#go-back)。如果磁碟已滿，就[清出空間](recovery.zh-TW.md#full-storage)。如果所有 Pod 都已就緒而告警仍未解除，代表監控無法讀取它們的狀態，此時須檢查監控本身的 Pod。
 
@@ -147,7 +142,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 
 **是否緊急？** 如果你自己搜尋也失敗，須立即處理。
 
-**首先，** 在網站上搜尋一次。如果失敗，請依照[收到告警時先做的事](#what-to-do-first)檢查 Pod，包括各個模型的 Pod。如果有 Pod 未就緒，則依照[上一個告警](#search-workload-has-unready-or-missing-pods)處理。
+**首先，** 在網站上搜尋一次。如果失敗，就[列出所有 Pod](../operations.zh-TW.md#is-the-site-well)，並檢查各個模型的 Pod。如果有 Pod 未就緒，則依照[上一個告警](#search-workload-has-unready-or-missing-pods)處理。
 
 **如果仍未解決，** 請記下失敗的搜尋的 `X-Request-ID`，並[追蹤這次請求](#follow-one-request)，找出失敗的部分。
 
@@ -175,7 +170,7 @@ kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/co
 
 ## 可以稍後處理的告警
 
-k3s 本身的憑證告警詳見 [Update k3s](k3s-update.md#the-alarm)。
+k3s 本身的憑證告警詳見[更新 k3s](k3s-update.md#the-alarm)（英文）。
 
 ### Product certificate expires within 30 days
 
@@ -187,7 +182,7 @@ k3s 本身的憑證告警詳見 [Update k3s](k3s-update.md#the-alarm)。
 
 **首先，** [查看哪些憑證即將到期](certificates.md#see-what-expires)，再[更換憑證](certificates.md#renew-a-certificate)。
 
-**如果仍未解決，** 也就是更換之後告警仍未解除，代表監控仍在檢查舊的 Secret。請將新的名稱寫入 `productHealth.secretNames`。
+**如果仍未解決，** 代表監控仍在檢查舊的 Secret。請將新的 Secret 名稱寫入 `productHealth.secretNames`。
 
 ### k3s image filesystem at 75 percent
 
@@ -214,9 +209,12 @@ unit=depositarai-k3s-visibility.service
 sudo journalctl --since "6 hours ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 ```
 
-如果最近兩小時沒有任何紀錄，代表排程已經停止，請[重新安裝排程](release.md#6-finish)。如果來源沒有回應，則等待來源恢復。
+如果最近兩小時沒有任何紀錄，代表排程已經停止，請[重新安裝排程](release.md#finish)。如果來源沒有回應，則等待來源恢復。
 
-**如果仍未解決，** 請在紀錄中尋找 `anomaly`。這代表一次有過多資料集消失，因此檢查沒有變更任何資料。如果這些資料集確實已經移除，即可[接受這次變更](nightly-refresh.md#accept-a-large-change)。
+**如果仍未解決，** 請在紀錄中尋找下列文字：
+
+- `anomaly`：一次有過多資料集消失，因此檢查沒有變更任何資料。如果這些資料集確實已經移除，就[接受這次變更](nightly-refresh.md#accept-a-large-change)。
+- `k3s_visibility_blocked`：叢集的狀態與預期不同。先確認[是否還有 `pending` 的 slot](recovery.zh-TW.md#finish-an-interrupted-refresh)。
 
 <a id="unusual-traffic"></a>
 
@@ -267,7 +265,7 @@ kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
 | `"tightened"` | 改用 `tightened_quotas` 中較小的額度。 |
 | `null` | 網站關閉，首頁回應 503。 |
 
-變更之後，請從公開的網址確認網站的狀態。如果是計畫中的維護，應改用[維護頁](release.md#2-show-the-maintenance-page)，因為它會告訴訪客網站正在維護。
+變更之後，請從公開的網址確認網站的狀態。如果是計畫中的維護，應改用[維護頁](release.md#show-the-maintenance-page)，因為它會告訴訪客網站正在維護。
 
 只有 `entryPolicy` 包含 `tightened_quotas` 時，`tightened` 才有作用，因此需要事先準備。它有六個數字：`quota_per_guest`、`quota_per_network`、`quota_global`、`session_limit`、`session_per_network` 和 `session_global`。每個數字都不得大於一般的額度，而且至少要有一個較小。
 
@@ -292,7 +290,7 @@ request_lines web web
 request_lines conversation-api conversation-api
 ```
 
-指令的順序就是請求經過的路徑，從接收辦公室 VM 連線的程式，一直到搜尋 API。**最後一個有紀錄的部分，就是請求停止的位置。** 請比較 `event`、`status` 和 `duration_ms`，錯誤代碼的意思見 [Messages and codes](messages.md#the-entry-answers-with-an-error)。
+指令的順序就是請求經過的路徑，從接收辦公室 VM 連線的程式，一直到搜尋 API。**最後一個有紀錄的部分，就是請求停止的位置。** 請比較 `event`、`status` 和 `duration_ms`，錯誤代碼的意思，詳見[訊息與代碼](messages.md#the-entry-answers-with-an-error)（英文）。
 
 - 第一次更新之後，最後一個名稱會變為 `conversation-api-<slot>`，可用 `kubectl get deployments` 查詢。
 - 指令只讀取一個 Pod 最新的紀錄檔。需要查看其他 Pod 時，改寫為 `pod/<name>`。較舊的檔案在主機的 `/var/log/pods`。
@@ -386,7 +384,7 @@ Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Hea
 
 回報的內容包括告警名稱、告警是否仍在發生、本頁的連結，以及名稱為 `edge`、`key`、`rule`、`secret` 或 `workload` 的標籤。其中不包含訪客的提問或位址。
 
-NetworkPolicy 無法指定網域名稱。因此 chart 只允許 Grafana 的 Pod 連線到 `hc-ping.com` 的四個位址的 443 連接埠。如果其他網站使用相同的位址，也可以連線。如果 Healthchecks 更換位址，回報會中斷，並由 [Grafana](#grafana) 這項檢查通知你。
+NetworkPolicy 無法指定網域名稱。因此 chart 只允許 Grafana 的 Pod 連線到 `hc-ping.com` 的四個位址的 443 連接埠。如果這些位址上還有其他網站，Grafana 的 Pod 也能連線到那些網站。如果 Healthchecks 更換位址，回報會中斷，並由 [Grafana](#grafana) 這項檢查通知你。
 
 <a id="change-the-ping-key"></a>
 
@@ -404,4 +402,4 @@ kubectl --namespace "$OBS_NAMESPACE" delete pod --selector \
 
 如果要停止寄信，請清空 `grafana.healthchecks.secret`，更新監控，撤銷 ping key，再暫停檢查項目。
 
-<!-- English: d707637436d7 -->
+<!-- English: 671e24150136 -->

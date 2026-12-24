@@ -64,17 +64,20 @@ time that it worked:
 | `paused` | Very much changed at once, or the model for the vectors is another one. The refresh waits for you. | Find out whether the source really changed that much, or whether the download went wrong. If the change is real, [accept it](operations/nightly-refresh.md#accept-a-large-change). |
 | `failed` | Something broke, or the refresh didn't start on time. The site keeps the old catalog. | Read the log to see where it stopped. |
 
-`refreshed` and `unchanged` both mean that it worked. The file doesn't say why something
-failed, but the log does: [`stage`](operations/nightly-refresh.md#see-whether-it-worked) is the step where it
-stopped, and `reason` or `exception` is the cause. This shows the log, whichever account runs the refresh:
+The file doesn't say why something failed, but the log does:
+[`stage`](operations/nightly-refresh.md#see-whether-it-worked) is the step where it stopped, and
+`reason` or `exception` is the cause. This shows the log, whichever account runs the refresh:
 
 ```sh
 unit=depositarai-k3s-refresh.service
 sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 ```
 
-A failed refresh never stops the site. The catalog is only a little older, so it can wait
-until the next day.
+After a failure, visitors notice nothing, because the site keeps the old catalog, and the next
+refresh tries again. **But look today whether [a slot is still
+`pending`](operations/recovery.md#finish-an-interrupted-refresh).** As long as there is one, no
+refresh and no release starts, and the hourly check fails too. The next refresh starts at 19:30
+UTC, which is 3:30 in Taiwan.
 
 ## What runs when
 
@@ -92,12 +95,14 @@ At these times, leave the site alone:
 | --- | --- | --- |
 | 17:45–19:25 | 1:45–3:25 | Start a release or an update of k3s. You may have to go back, and that must end before the refresh. A repair must end by 19:25 too. |
 | 19:25–20:48 | 3:25–4:48 | Release, repair or test anything |
-| The first ten minutes of an hour | The same | Start a release, because the hourly check then has the lock |
+
+If a release starts while the hourly check works, it stops with a message about the lock. Try it
+again when the check has ended.
 
 ## Before you change the site
 
 1. **One person at a time.** Take the site lease. Your private notes say where it is, and
-   [this step of a release](operations/release.md#2-show-the-maintenance-page) has the commands.
+   [this step of a release](operations/release.md#show-the-maintenance-page) has the commands.
 2. **Choose the time.** [What runs when](#what-runs-when) has the hours in which you must
    leave the site alone.
 3. **The page first.** Show the maintenance page before you change something. When you are
@@ -105,27 +110,36 @@ At these times, leave the site alone:
 
 ### Names in the commands
 
-Many commands on the pages for operators use the same names. Set them once in your shell:
+Many commands on the pages for operators use the same names. Set them in each new shell on the
+host. Your private notes have those that are empty here:
 
-| Name | What it is |
-| --- | --- |
-| `SITE_NAMESPACE` | The namespace of the site in k3s, `depositarai-shadow` |
-| `KUBECONFIG` | The file that lets `kubectl` and `helm` into the cluster. k3s writes one for administrators to `/etc/rancher/k3s/k3s.yaml`. |
-| `HELM_RELEASE` | The name of the Helm release. `helm list --namespace "$SITE_NAMESPACE"` shows it. |
-| `REFRESH_ROOT` | The folder with the record of the nightly refresh |
-| `SITE_LEASE` | The lock file of the site lease. It can be any empty file that everybody who looks after the site can read. |
-| `EDGE_TLS_VM_DIR` | On the office VM, the folder of the running proxy |
+```sh
+export KUBECONFIG=~/.kube/depositarai    # lets kubectl and helm into the cluster
+SITE_NAMESPACE=depositarai-shadow        # where the site runs in k3s
+HELM_RELEASE=    # its name in: helm list --namespace depositarai-shadow
+REFRESH_ROOT=    # the folder with the record of the nightly refresh
+SITE_LEASE=      # the lock file of the site lease, any empty file that all of you can read
+```
+
+On the office VM, you need only `EDGE_TLS_VM_DIR`, the folder of the running proxy.
+
+k3s writes the file for `KUBECONFIG`, but only root can read it. So make a copy for your
+account, and a new one after each update of k3s. If your home folder is on network storage, take
+a folder on a disk of the host instead:
+
+```sh
+mkdir -p ~/.kube
+sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
+```
 
 `as_refresh` runs a command with the account of the refresh, which owns the folder
-`REFRESH_ROOT`.
-[Prepare](operations/release.md#prepare) defines it.
+`REFRESH_ROOT`. [Prepare](operations/release.md#prepare) defines it.
 
 ## Release a new version
 
-It takes about ten minutes, and visitors see the maintenance page meanwhile. Look at [What
-runs when](#what-runs-when) before you choose a time. [A new version, and the way
-back](operations/release.md#the-steps) has the reasons, all steps, and what to do about
-each result. In short:
+It takes about ten minutes, and visitors see the maintenance page meanwhile. [A new
+version, and the way back](operations/release.md#the-steps) has the reasons, all steps, and what
+to do about each result. In short:
 
 1. **Prepare.** Get the newest `main` as in [Prepare](operations/release.md#prepare), and set
    the names there, such as `SITE` and `as_refresh`.
@@ -157,10 +171,10 @@ each result. In short:
     look it up in [How it ended](operations/release.md#how-it-ended).
 
 5. **Only if the image of a model changed:** ask the model the same questions as before the
-   release, and compare the answers. Keep the ones from before in step 2, as
-   [See what would change](operations/release.md#1-see-what-would-change) says.
+   release, and compare the answers. [When the image of a model
+   changes](operations/release.md#when-the-image-of-a-model-changes) says how.
 6. **Take the maintenance page off, and search at once.** If there are no results, show the
-    page again and go back to the old version. The command runs on the office VM too:
+    page again and [go back](#go-back) to the old version. The command runs on the office VM too:
 
     ```sh
     rm -- "$EDGE_TLS_VM_DIR/maintenance"
@@ -173,17 +187,22 @@ each result. In short:
     ```
 
     Then give back the site lease, and write down the release as in
-    [Finish](operations/release.md#6-finish).
+    [Finish](operations/release.md#finish).
 
 ## Go back
 
-Do the same as for a release, but take the older commit in step 1. Search afterwards here
-too, and write down this release.
+If visitors see something wrong, show the maintenance page first. Then follow
+[Go back](operations/release.md#go-back) from the start. One command there shows which commit ran
+before, and you release that one again. Don't begin with the steps above, because they take the
+newest `main`.
 
-- If the **catalog** is wrong and not the program, see
-  [Leave a wrong catalog](operations/recovery.md#leave-a-wrong-catalog).
-- Only if the release command itself doesn't work,
-  [go back by hand with Helm](operations/release.md#go-back-by-hand).
+## A dataset must disappear now
+
+[Take it out of the search](operations/nightly-refresh.md#withdraw-a-dataset) with two commands.
+It is gone about a minute later. If the hourly check is running, you have to wait for up to 21
+minutes, and during the nightly refresh until 20:48 UTC, which is 4:48 in Taiwan.
+
+If the publisher deletes a dataset or makes it private, the hourly check takes it out by itself.
 
 ## An alarm came
 
@@ -197,13 +216,13 @@ error code or a message that you don't know, look it up in
 
 | When to act | Subject of the e-mail | What it means |
 | --- | --- | --- |
-| **Now** | [`depositar-office-vm`](operations/alarms.md#depositar-office-vm) | The office can't open the website. |
+| **Now** | [`depositar-office-vm`](operations/alarms.md#depositar-office-vm) | The website doesn't open, probably for visitors too. Begin on the office VM. |
 | **Now** | [Search workload has unready…](operations/alarms.md#search-workload-has-unready-or-missing-pods) | A program of the search isn't ready. After a restart, this ends by itself within minutes. |
 | **Now** | [Half or more of edge turn responses…](operations/alarms.md#half-or-more-of-edge-turn-responses-are-5xx) | At least half of the answers to searches are errors of the server (5xx). Searches that fail in another way don't count. |
 | **Now** | [Many searches show only plain results](operations/alarms.md#many-searches-show-only-plain-results) | In half an hour, at least three searches, and at least half of those that needed the answer model, had to do without it. The model may hang, or too many people search at once. |
 | **Today** | [Grafana](operations/alarms.md#grafana) | Nothing was heard from Grafana for 15 minutes. Until it is repaired, none of its alarms reaches you, so look at the site yourself. |
 | **Today** | [Dataset visibility check stale](operations/alarms.md#dataset-visibility-check-stale) | For three hours, nobody has checked which datasets are no longer public. |
-| **Next day** | [`depositar-k3s-refresh`](operations/alarms.md#depositar-k3s-refresh) | The last refresh failed, waits for you, came late or didn't run, or none has worked for 50 hours. |
+| **Today** | [`depositar-k3s-refresh`](operations/alarms.md#depositar-k3s-refresh) | The last refresh failed, waits for you, came late or didn't run, or none has worked for 50 hours. Look at it before the next one starts at 19:30 UTC, which is 3:30 in Taiwan. |
 | **Depends** | [Product certificate expires…](operations/alarms.md#product-certificate-expires-within-30-days) | A certificate of the site ends soon. With 30 days left, act within two weeks. With 7 days left, act today. From 14 days on, releases and the refresh stop. |
 | **Depends** | [k3s certificate ends…](operations/k3s-update.md#the-alarm) | A certificate of k3s itself ends soon. With 90 days left, find an hour in the next weeks. With 14 days left, act in the next days. After the end, releases and the refresh stop. An update or a restart of k3s renews it. |
 | **Depends** | [k3s image filesystem…](operations/alarms.md#k3s-image-filesystem-at-75-percent) | The disk with the images gets full. At 75%, act in the next days. At 80%, act today, and don't import images or release. |
@@ -224,19 +243,6 @@ timer of the refresh.
 [Before you repair something](operations/recovery.md#before-you-repair-something) has the
 order and the reasons.
 
-### Set up the alarms, and test them
-
-Until you do this once, the alarms of Grafana show only in Grafana, and no e-mail comes. The
-commands are in [Set it up](operations/alarms.md#set-it-up):
-
-1. In the settings of the project in Healthchecks, create two keys: the API key and the ping
-   key.
-2. With the API key, create all 12 checks at once: one for each alarm, one for Grafana itself
-   and one for tests. Then revoke this key.
-3. Put the ping key into a Secret of k3s, not into a settings file.
-4. Write the name of the Secret into the settings file of the monitoring, take the site lease,
-   and update the monitoring with Helm. The site goes on meanwhile.
-
-[Send a test alarm](operations/alarms.md#send-a-test-alarm) says how to test it. Click **Test**
-in Grafana, and `DOWN | Test alarm` comes. Then click **Ping Now!** in Healthchecks. You are
-done when `UP | Test alarm` has come. Without that, the next test sends no e-mail.
+Until you [set up the e-mails](operations/alarms.md#get-the-alarms-by-e-mail) once, the alarms of
+Grafana show only in Grafana. [A test alarm](operations/alarms.md#send-a-test-alarm) shows
+whether they reach you.

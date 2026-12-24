@@ -26,8 +26,8 @@ Write down that commit, the names of the volumes and Secrets, and where the
 values file is. You need them for every [recovery](recovery.md#the-site-record).
 
 Set these names in every shell that you use. `kubectl` and `helm` don't work without the
-first one. k3s writes such a file to `/etc/rancher/k3s/k3s.yaml`, and only root can read
-it:
+first one, and [Names in the commands](../operations.md#names-in-the-commands) shows how
+you get this file:
 
 ```sh
 export KUBECONFIG=         # an administrator's kubeconfig
