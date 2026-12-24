@@ -4,9 +4,10 @@ import { Limit, Table, Value } from "../page-parts";
 import { siteHref } from "../site-chrome";
 import { consent as consents } from "./consent";
 import type { Facts, Service } from "./facts";
-import { counted, once } from "./facts";
+import { counted, providers } from "./facts";
 import { withNames } from "./names";
 import type { Texts } from "./outline";
+import type { Work } from "./parts";
 import {
   DeletionOnRequest,
   Details,
@@ -221,9 +222,7 @@ const processing = ({ services, operator: contact }: Facts) => ({
 });
 
 const named = (services: Service[]) =>
-  once(services)
-    .map(({ provider }) => provider)
-    .reduce((names, name) => withNames`${names} 和 ${name}`);
+  providers(services).reduce((names, name) => withNames`${names} 和 ${name}`);
 
 const outsideInShort = (services: Service[]) => (
   <>
@@ -235,20 +234,34 @@ const outsideInShort = (services: Service[]) => (
   </>
 );
 
+const forQuestions = {
+  gets: "提問原文、搜尋的主題和條件",
+  sent: "提問的原文；目前搜尋的主題、條件和列出的資料集標題；找到的資料集的公開資訊，包括部分檔案內容",
+};
 const outside = {
-  answer: {
-    ours: "搜尋在我們管理的伺服器上執行。",
-    inShort: (provider: string) =>
-      withNames`理解提問和撰寫 AI 摘要時，會使用 ${provider} 的 AI 服務。對方會收到你的提問原文、搜尋的主題和條件，以及資料集的公開資訊。`,
-    purpose: "理解提問並撰寫 AI 摘要",
-    sent: "提問的原文；目前搜尋的主題、條件和列出的資料集標題；找到的資料集的公開資訊，包括部分檔案內容",
-  },
-  scope: {
-    ours: "搜尋和 AI 摘要都在我們管理的伺服器上執行。",
-    inShort: (provider: string) =>
-      withNames`判斷提問是否與資料有關時，會使用 ${provider} 的 AI 服務。對方會收到你的提問原文、搜尋的主題，以及資料集的公開資訊。`,
-    purpose: "判斷提問是否與資料有關",
-    sent: "提問的原文；目前搜尋的主題；資料集的公開資訊",
+  search: "搜尋在我們管理的伺服器上執行。",
+  searchAndSummary: "搜尋和 AI 摘要都在我們管理的伺服器上執行。",
+  inShort: (provider: string, { use, gets }: Work) =>
+    withNames`${use}時，會使用 ${provider} 的 AI 服務。對方會收到你的${gets}，以及資料集的公開資訊。`,
+  works: {
+    answer: {
+      ...forQuestions,
+      use: "理解提問和撰寫 AI 摘要",
+      purpose: "理解提問並撰寫 AI 摘要",
+    },
+    question: { ...forQuestions, use: "理解提問", purpose: "理解提問" },
+    summary: {
+      use: "撰寫 AI 摘要",
+      gets: "提問原文，或搜尋的主題和條件",
+      purpose: "撰寫 AI 摘要",
+      sent: "提問的原文，或目前搜尋的主題和條件；找到的資料集的公開資訊，包括部分檔案內容",
+    },
+    scope: {
+      use: "判斷提問是否與資料有關",
+      gets: "提問原文、搜尋的主題",
+      purpose: "判斷提問是否與資料有關",
+      sent: "提問的原文；目前搜尋的主題；資料集的公開資訊",
+    },
   },
 };
 

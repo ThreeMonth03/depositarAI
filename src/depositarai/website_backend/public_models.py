@@ -37,6 +37,7 @@ Hex32 = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 Hex64 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Date = Annotated[str, Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")]
 Place = Annotated[str, Field(pattern=PLACE_KEY)]
+Provider = Annotated[str, Field(min_length=1)]
 PublicWarning = Literal[
     "condition_filter_unavailable",
     "unknown_condition_results_retained",
@@ -381,8 +382,10 @@ class PublicServices(PublicModel):
     None: the model runs on the site's own machines.
     """
 
-    answer: str | None = Field(min_length=1)
-    scope: str | None = Field(min_length=1)
+    answer: Provider | None
+    scope: Provider | None
+    # Missing: the answer model also writes the summary.
+    summary: Provider | None | MISSING = MISSING
 
 
 class PublicTracePolicy(PublicTraceMetadata):

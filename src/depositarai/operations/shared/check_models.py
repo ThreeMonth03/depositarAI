@@ -27,6 +27,7 @@ from depositarai.api.retrieval.results import RANKING
 from depositarai.api.shared import setup_faults
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.model_service import server
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.stages import (
     capture_stages,
@@ -128,7 +129,11 @@ class _ScopeTransport(ModelTransport):
 
 
 def _role(operation):
-    return "subject check" if operation == "scope" else "answer model"
+    if operation == "scope":
+        return "subject check"
+    if operation == "conversation_overview" and server("summary"):
+        return "summary model"
+    return "answer model"
 
 
 class Models(ConversationBackend):
@@ -157,7 +162,7 @@ class Models(ConversationBackend):
                 payload["query"],
                 initial_turn=payload.get("initial_turn") is True,
             )
-        self.asked["answer model"] += 1
+        self.asked[_role(operation)] += 1
         if operation == "conversation_overview":
             return _summary(**payload)
         return super().dispatch(operation, payload)
@@ -178,7 +183,7 @@ def _summary(question, dataset, fact):
     english = question.isascii()
     result = measure_model_call(
         "conversation_overview",
-        LocalPlanner(ModelTransport("answer", keep_alive=-1)).generate,
+        LocalPlanner(ModelTransport("summary", keep_alive=-1)).generate,
         overview.prompt(english=english),
         overview.model_input(question, [dataset]),
         overview.schema(1),
@@ -240,16 +245,24 @@ def _fault(question, reply, summary):
 
 
 def _used(models, trace):
-    tokens = Counter()
-    for rows in trace.model_calls.values() if trace else ():
+    tokens = {"answer model": Counter()}
+    for operation, rows in trace.model_calls.items() if trace else ():
         for row in rows:
-            tokens.update(row)
+            counts = tokens.setdefault(_role(operation), Counter())
+            counts.update(row)
+            counts["unreported"] += "prompt_eval_count" not in row
     calls = ", ".join(f"{n} to the {role}" for role, n in models.asked.items())
-    return (
-        f"calls: {calls}; the answer model read "
-        f"{tokens['prompt_eval_count']:.0f} tokens and wrote "
-        f"{tokens['eval_count']:.0f}"
-    )
+    used = (f"the {role} {_tokens(counts)}" for role, counts in tokens.items())
+    return "; ".join([f"calls: {calls}", *used])
+
+
+def _tokens(counts):
+    """Say how many tokens a model used, as far as its service reports them."""
+    read, wrote = counts["prompt_eval_count"], counts["eval_count"]
+    if counts["unreported"] and not read:
+        return "reported no tokens"
+    some = " in the calls that reported them" if counts["unreported"] else ""
+    return f"read {read:.0f} tokens and wrote {wrote:.0f}{some}"
 
 
 def check(numbers, pause=0):

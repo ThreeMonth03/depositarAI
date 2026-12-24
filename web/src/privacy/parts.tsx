@@ -4,7 +4,7 @@ import { inUnit } from "../duration";
 import { traceRetentionPeriod, useLocale, useMessages } from "../locale";
 import { Table, Value } from "../page-parts";
 import type { Facts, Service } from "./facts";
-import { once, periodOfDays } from "./facts";
+import { mentioned, periodOfDays } from "./facts";
 
 /** What only some readers need. It opens in print and for a text search. */
 export function Details({
@@ -72,29 +72,38 @@ export function Mail({ address }: { address: string }) {
   return <a href={`mailto:${address}`}>{address}</a>;
 }
 
+export type Work = {
+  /** What the service is used for, and what it gets, in a sentence. */
+  use: string;
+  gets: string;
+  /** The same in the table, which lists exactly what is sent. */
+  purpose: string;
+  sent: string;
+};
 type Outside = {
   services: Service[];
   /** The words of one language for each work that a service can do. */
-  words: Record<
-    Service["work"],
-    {
-      /** What stays on our servers, if this is the only work outside. */
-      ours: string;
-      inShort: (provider: string) => string;
-      purpose: string;
-      sent: string;
-    }
-  >;
+  words: {
+    /** What stays on our servers, without the summary and with it. */
+    search: string;
+    searchAndSummary: string;
+    inShort: (provider: string, work: Work) => string;
+    works: Record<Service["work"], Work>;
+  };
 };
 
 /** Say for each service outside what it does and gets. */
-export const OutsideInShort = ({ services, words }: Outside) =>
-  once(services).map(({ work, provider }, index) => (
+export function OutsideInShort({ services, words }: Outside) {
+  const summary = services.some(
+    ({ work }) => work === "answer" || work === "summary",
+  );
+  return mentioned(services).map(({ work, provider }, index) => (
     <p key={work} data-promise="outside-service">
-      {index === 0 && words[work].ours}
-      {words[work].inShort(provider)}
+      {index === 0 && (summary ? words.search : words.searchAndSummary)}
+      {words.inShort(provider, words.works[work])}
     </p>
   ));
+}
 
 /** List exactly what is sent, for each work that a service outside does. */
 export const SentOutside = ({
@@ -105,7 +114,7 @@ export const SentOutside = ({
   <Table
     head={head}
     rows={services.map(({ work, provider }) => {
-      const { purpose, sent } = words[work];
+      const { purpose, sent } = words.works[work];
       return [purpose, provider, sent];
     })}
   />

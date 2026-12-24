@@ -55,10 +55,14 @@ def read_services(environment):
 
     It names one for each language model, or None for a model of this site.
     Without a setting for each, the reply says nothing, so that the page
-    doesn't claim that no question leaves the site.
+    doesn't claim that no question leaves the site. Only the summary needs
+    none, because the answer model then writes it.
     """
     providers = {}
-    for role in ("answer", "scope"):
+    roles = ["answer", "scope"]
+    if "WEB_SUMMARY_PROVIDER" in environment:
+        roles.append("summary")
+    for role in roles:
         variable = f"WEB_{role.upper()}_PROVIDER"
         provider = environment.get(variable, "")
         if provider and not NAME.fullmatch(provider):

@@ -3,7 +3,11 @@ import { expect, test } from "@playwright/test";
 
 import type { TracePolicy } from "../src/api/endpoints";
 import { periodOfDays } from "../src/privacy/facts";
-import { promisedWords, wordsWithService } from "./privacy-promises";
+import {
+  promisedWords,
+  wordsOfWork,
+  wordsWithService,
+} from "./privacy-promises";
 
 const operator = { name: "Example Operator", email: "privacy@example.test" };
 const monitoring = {
@@ -170,6 +174,12 @@ const sites: Record<string, Site> = {
     answer: { ai_services: { answer: "Example Models", scope: null } },
     instead: outsideService,
   },
+  "whose summary comes from outside": {
+    answer: {
+      ai_services: { answer: null, scope: null, summary: "Example Models" },
+    },
+    instead: outsideService,
+  },
   "whose questions are checked outside": {
     answer: { ai_services: { answer: null, scope: "Example Models" } },
     instead: outsideService,
@@ -252,17 +262,18 @@ for (const locale of locales) {
   }) => {
     for (const site of wordsWithService[locale]) {
       const { answer = null, scope = null, words, rows, total } = site;
-      await openPage(page, { ai_services: { answer, scope } }, locale);
+      const summary = "summary" in site ? { summary: site.summary } : {};
+      const asked = { answer, scope, ...summary };
+      await openPage(page, { ai_services: asked }, locale);
       for (const [name, text] of Object.entries(words))
         await expect
           .soft(page.locator(`[data-promise="${name}"]`))
           .toHaveText(text);
-      const expected = Object.entries({ answer, scope })
-        .filter(([, provider]) => provider)
-        .map(([work, provider]) => {
-          const [purpose, sent] = rows[work as keyof typeof rows];
-          return [purpose, provider, sent];
-        });
+      const expected = rows.map(([work, provider]) => {
+        const [purpose, sent] =
+          wordsOfWork[locale][work as keyof (typeof wordsOfWork)["en"]];
+        return [purpose, provider, sent];
+      });
       expect.soft(await cells(page, "ai-services")).toEqual(expected);
       expect.soft(await cells(page, "all-data")).toContainEqual(total);
     }

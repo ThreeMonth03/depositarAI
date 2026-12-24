@@ -68,7 +68,7 @@
 | --- | --- | --- |
 | 網頁要求摘要 | `loadOverview` | [session.ts] |
 | 網站伺服器列出頁面上的資料集 | `admitted_overview` | [website turn.py] |
-| 回答模型說明其中最多三個 | `generate` | [overview ask.py] |
+| 回答模型說明其中最多三個。如果另外設定了撰寫摘要的模型，則由該模型說明 | `generate` | [overview ask.py] |
 | 程式檢查每個句子，並補上標題、期間和格式 | `checked_sentences` | [sentences.py] |
 
 ### 呼叫模型
@@ -78,7 +78,7 @@
 | 名稱 | 呼叫對象 | 函式 |
 | --- | --- | --- |
 | `scope` | 範圍模型 | [worker.py] 的 `run` |
-| `conversation_…` | 回答模型 | [conversation worker.py] 的 `ConversationBackend.dispatch` |
+| `conversation_…` | 回答模型。如果另外設定了撰寫摘要的模型，`conversation_overview` 會呼叫該模型。 | [conversation worker.py] 的 `ConversationBackend.dispatch` |
 | `retrieve` | OpenSearch 和向量模型 | [index.py] 的 `search` |
 | `rerank` | 重排模型 | [worker.py] 的 `run` |
 

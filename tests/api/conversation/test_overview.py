@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,12 +14,13 @@ from depositarai.api.conversation.overview import ask as overview
 from depositarai.api.conversation.overview import sentences
 from depositarai.api.conversation.overview.evidence import dataset_input
 from depositarai.api.conversation.wire.public_replies import OverviewSentence
-from depositarai.api.shared import catalog
+from depositarai.api.shared import catalog, model_transport
 from depositarai.api.shared.stages import (
     MAX_OVERVIEW_CANDIDATES,
     capture_stages,
 )
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
+from tests.api.conversation.test_worker import OurModel, request_body
 from tests.support.dataset_fixtures import IDS, ConversationHTTPFixture
 from tests.support.overview_fixtures import (
     FakePlanner,
@@ -1245,6 +1247,42 @@ class GenerateTests(unittest.TestCase):
                 self.assertEqual(
                     [{"sources": [1], "decision": decision}],
                     stage["candidates"],
+                )
+
+    def test_the_answer_model_writes_it_unless_another_one_is_set(self):
+        answer, summary = "http://127.0.0.1:1", "http://127.0.0.1:2"
+        inputs = [
+            dataset_input(number, item, self.bundle.condition_metadata[key])
+            for number, item in enumerate(reversed(self.bundle.documents), 1)
+            for key in [item["dataset_id"]]
+        ]
+        # Our own site has always sent these bytes.
+        body = request_body(
+            overview.prompt(english=False),
+            json.loads(overview.model_input("找 2024 年水質資料", inputs)),
+            overview.schema(2),
+        )
+        for settings, address in (
+            ({}, answer),
+            ({"SEARCH_API_SUMMARY_ADDRESS": summary}, summary),
+        ):
+            entry = draft(2, "收錄溪流的水溫")
+            model = OurModel(json.dumps({"datasets": [entry]}))
+            with (
+                self.subTest(settings=settings),
+                patch.dict(
+                    os.environ, SEARCH_API_ANSWER_ADDRESS=answer, **settings
+                ),
+                patch.object(
+                    model_transport, "UrllibTransport", return_value=model
+                ),
+            ):
+                reply = overview.generate(
+                    self.payload(), settings=self.settings
+                )
+                self.assertEqual("ok", reply["status"])
+                self.assertEqual(
+                    [(address + "/api/chat", body)], model.requests
                 )
 
     def test_incomplete_generation_is_unavailable(self):

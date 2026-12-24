@@ -174,7 +174,7 @@ class ModelSlots:
         )
         # The first role of a server sets the size of its slot.
         self._slots = _one_per_server(
-            answer=answer, scope=scope, rerank=1, embedding=1
+            answer=answer, summary=answer, scope=scope, rerank=1, embedding=1
         )
 
     def exchange(

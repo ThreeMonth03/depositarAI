@@ -35,6 +35,7 @@ export type MetricsDays = number;
 export type Countries = boolean;
 export type Answer = string | null;
 export type Scope = string | null;
+export type Summary = string | null;
 export type DeletionContact = string;
 export type UnavailableReason = "unavailable" | "deletion_contact_missing";
 export type Start = string;
@@ -409,6 +410,7 @@ export interface PublicMonitoring {
 export interface PublicServices {
   answer: Answer;
   scope: Scope;
+  summary?: Summary;
 }
 export interface PublicSiteNotice {
   start: Start;

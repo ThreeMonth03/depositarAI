@@ -32,15 +32,32 @@ export type Facts = {
   services: Service[] | null | undefined;
 };
 
-/** What a service outside does for the site, and who runs it. */
-export type Service = { work: "answer" | "scope"; provider: string };
+/**
+ * What a service outside does for the site, and who runs it: "answer" is to
+ * understand the question and to write the summary, which two services can
+ * also share as "question" and "summary".
+ */
+export type Service = {
+  work: "answer" | "question" | "summary" | "scope";
+  provider: string;
+};
 
-/** Take each provider once, for the first of its work, which gets the most. */
-export const once = (services: Service[]) =>
+/** Leave out the check by a service that gets all of it for another work. */
+export const mentioned = (services: Service[]) =>
   services.filter(
-    ({ provider }, index) =>
-      services.findIndex((service) => service.provider === provider) === index,
+    ({ work, provider }) =>
+      work !== "scope" ||
+      !services.some(
+        (other) =>
+          other.provider === provider &&
+          (other.work === "answer" || other.work === "question"),
+      ),
   );
+
+/** Name each provider once. */
+export const providers = (services: Service[]) => [
+  ...new Set(services.map(({ provider }) => provider)),
+];
 
 /** Leave out the statistics that a site doesn't have. */
 export function counted<T>(
@@ -76,10 +93,17 @@ export function readFacts(policy: TracePolicy | null): Facts {
 
 function readServices(policy: TracePolicy | null): Facts["services"] {
   if (!policy?.ai_services) return undefined;
-  const { answer, scope } = policy.ai_services;
+  const { answer, scope, summary = answer } = policy.ai_services;
   const services: Service[] = [];
-  if (answer !== null) services.push({ work: "answer", provider: answer });
-  if (scope !== null) services.push({ work: "scope", provider: scope });
+  const add = (work: Service["work"], provider: string | null) => {
+    if (provider !== null) services.push({ work, provider });
+  };
+  if (summary === answer) add("answer", answer);
+  else {
+    add("question", answer);
+    add("summary", summary);
+  }
+  add("scope", scope);
   return services.length ? services : null;
 }
 

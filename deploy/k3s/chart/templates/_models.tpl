@@ -1,8 +1,8 @@
 {{/* Refuse settings in "models" that can't work together. */}}
 {{- define "shadow.checkModels" -}}
 {{- $models := .Values.models -}}
-{{- range $role := list "answer" "scope" -}}
-{{- $model := get $models $role -}}
+{{- range $role := list "answer" "scope" "summary" -}}
+{{- with $model := get $models $role -}}
 {{- if eq $model.api "openai" -}}
 {{- range $name := list "address" "model" "provider" -}}
 {{- if not (get $model $name) -}}
@@ -17,10 +17,11 @@
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{- end -}}
 {{- $named := "" -}}
 {{- $counted := "" -}}
 {{- range $role, $model := $models -}}
-{{- $device := toString $model.device -}}
+{{- $device := toString (get $model "device") -}}
 {{- if and (eq $role "reranker") (not $model.enabled) -}}
 {{- if or $model.address $device -}}
 {{- fail "models.reranker is off, so it can't have an address or a device" -}}
@@ -74,7 +75,7 @@ Without a setting, both stay as they are.
 {{- range $role, $model := .models -}}
 {{- $container := get $containers $role -}}
 {{- $contract := get $contracts $container -}}
-{{- $device := toString $model.device -}}
+{{- $device := toString (get $model "device") -}}
 {{- if and (eq $role "reranker") (not $model.enabled) -}}
 {{- $_ := unset $groups $container -}}
 {{- $_ := set $api.env "SEARCH_API_RERANK_ENABLED" "0" -}}
@@ -90,9 +91,12 @@ Without a setting, both stay as they are.
 {{- end -}}
 {{- range $name := list "api" "address" "model" "effort" -}}
 {{- $value := get $model $name -}}
-{{- if and $value (ne $value "ollama") -}}
+{{- if and $value (or (ne $name "api") (ne $value "ollama")) -}}
 {{- $_ := set $api.env (printf "SEARCH_API_%s_%s" (upper $role) (upper $name)) $value -}}
 {{- end -}}
+{{- end -}}
+{{- if eq $role "summary" -}}
+{{- $_ := set (get $contracts "web").env "WEB_SUMMARY_PROVIDER" "{{ .Values.models.summary.provider }}" -}}
 {{- end -}}
 {{- if $model.keySecret -}}
 {{- $volume := printf "%sModelKey" $role -}}

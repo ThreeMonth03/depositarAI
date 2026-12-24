@@ -447,6 +447,27 @@ class ServersTests(ServiceCase):
         ):
             self.ask_both(backend())
 
+    def test_the_summary_can_have_a_service_with_its_own_key(self):
+        other = Service(self)
+        other.answers.extend([completion("{}"), refusal(401)])
+        key = self.keys / "summary_model_key"
+        key.write_text("another-key\n")
+        key.chmod(0o600)
+        settings = other.settings("summary", MODEL="a-large-model")
+        with patch.dict(os.environ, settings):
+            planner = LocalPlanner(ModelTransport("summary", keep_alive=-1))
+            planner.generate("", "", {})
+            with (
+                self.assertLogs(LOGGER) as logs,
+                self.assertRaises(setup_faults.SetupError),
+            ):
+                planner.generate("", "", {})
+        self.assertEqual([], self.service.requests)
+        _path, headers, body = other.requests[0]
+        self.assertEqual("Bearer another-key", headers["Authorization"])
+        self.assertEqual("a-large-model", body["model"])
+        self.assertIn("summary model: the service refused", logs.output[0])
+
 
 class SiteMessageTests(ServiceCase, ConversationHTTPCase):
     def test_each_failure_ends_in_a_message_that_the_site_has(self):

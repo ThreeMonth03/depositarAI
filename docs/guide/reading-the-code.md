@@ -84,7 +84,7 @@ If at least one card is relevant, the page sends a second request,
 | --- | --- | --- |
 | The page asks for the summary | `loadOverview` | [session.ts] |
 | The website server names the datasets on the page | `admitted_overview` | [website turn.py] |
-| The answer model describes up to three of them | `generate` | [overview ask.py] |
+| The answer model, or the model for the summary if there is one, describes up to three of them | `generate` | [overview ask.py] |
 | A program checks each sentence and adds title, period and formats | `checked_sentences` | [sentences.py] |
 
 ### Calls to the models
@@ -95,7 +95,7 @@ the name to find the other side:
 | Name | Goes to | Function |
 | --- | --- | --- |
 | `scope` | Scope model | `run` in [worker.py] |
-| `conversation_…` | Answer model | `ConversationBackend.dispatch` in [conversation worker.py] |
+| `conversation_…` | Answer model. `conversation_overview` goes to the model for the summary, if there is one. | `ConversationBackend.dispatch` in [conversation worker.py] |
 | `retrieve` | OpenSearch and the embedding model | `search` in [index.py] |
 | `rerank` | Reranker | `run` in [worker.py] |
 
