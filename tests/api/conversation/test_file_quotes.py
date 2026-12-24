@@ -107,13 +107,14 @@ def ask(settings):
         query,
         choice,
         *,
+        kind="record_question",
         record=1,
         status="needs_file_contents",
         cited=(),
         datasets=(PONDS, BATS, TRAILS),
     ):
         backend.calls.clear()
-        backend.plan = {"kind": "record_question", "record": record}
+        backend.plan = {"kind": kind, "record": record}
         backend.catalog_answer["status"] = status
         backend.catalog_answer["citations"] = [
             {"resource": 1, "fields": list(cited)}
@@ -274,12 +275,33 @@ def test_a_question_about_no_dataset_reads_all_of_them(ask):
     assert reply.catalog_sources == []
 
 
+def test_a_question_about_the_files_changes_no_search(ask):
+    """The planner can take it for a refinement."""
+    query = "再看看檔案裡有沒有寫到水溫"
+    reply = ask(query, pick("水溫"), kind="refine", record=None)
+    assert [quote.dataset_title for quote in reply.quotes] == [
+        "埤塘調查",
+        "蝙蝠調查",
+    ]
+    assert reply.search is None
+    reply = ask(f"{query}，第二筆的", pick("水溫"), kind="refine", record=None)
+    assert reply.catalog_record_id == BATS
+
+    # A period is a condition, and other datasets need a search.
+    for query, kind in (
+        ("2024 年的檔案裡有寫到水溫嗎？", "refine"),
+        ("有資料裡有寫到水溫的嗎？", "new_search"),
+    ):
+        ask(query, pick("水溫"), kind=kind, record=None)
+        assert file_quotes.OPERATION not in operations(ask.backend)
+
+
 @pytest.mark.parametrize(
     "query",
     [
         "第一筆的平均水溫是多少？",
-        "第一筆有幾個測站？",
-        "How many ponds does the first dataset have?",
+        "第一筆哪一站的水溫比較高？",
+        "What was the average temperature in the first dataset?",
         "算出第一筆的水溫總和",
         "Which is warmer, 埤塘 or 蝙蝠洞?",
         "請列出這份 CSV 檔案第 20 列到第 35 列",
@@ -290,6 +312,22 @@ def test_values_and_comparisons_keep_the_present_answer(ask, query):
     assert reply.message == MESSAGES["file_contents_unavailable"]
     assert reply.quotes is None
     assert file_quotes.OPERATION not in operations(ask.backend)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "第一筆的水溫是在水下多少公分量的？",
+        "How many centimetres deep was the first dataset measured?",
+    ],
+)
+def test_a_number_that_a_sentence_states_is_quoted(ask, query):
+    (quote,) = ask(query, pick("二十公分")).quotes
+    assert "水面下二十公分" in quote.text
+    # The model tells such a number from one that needs the rows.
+    reply = ask(query, pick(status="needs_rows"))
+    assert reply.message == MESSAGES["file_contents_unavailable"]
+    assert reply.quotes is None
 
 
 @pytest.mark.parametrize(

@@ -215,7 +215,8 @@ So the model writes no word of the answer. If neither the entry nor a passage ha
 the page says that it found none. If the model fails or is too slow, the page shows the answer
 from the entry alone.
 
-A question for rows, values or calculations leads to the file itself.
+A sentence can state a number, so 「有幾個測站？」 (how many stations are there?) can get a quote.
+A question for rows, an average or a comparison leads to the file itself.
 
 If the question names no dataset, all datasets on the page count.
 
