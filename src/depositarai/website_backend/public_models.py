@@ -14,7 +14,7 @@ from depositarai.api.conversation.wire.public_replies import (
 from depositarai.api.retrieval.schemas import CatalogLabel
 from depositarai.api.shared.schemas import with_choices
 from depositarai.catalog.query import MAX_TOP_K
-from depositarai.planning.conditions import PLACE_KEY
+from depositarai.conditions.query import PLACE_KEY
 from depositarai.trace.contract import CaptureStatus, DeletionStatus
 
 

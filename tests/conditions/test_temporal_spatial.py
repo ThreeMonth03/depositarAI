@@ -10,13 +10,13 @@ from datetime import date
 from unittest.mock import patch
 
 from depositarai.catalog import geometry_limits, spatial
-from depositarai.planning.conditions import classify_parts, compile_filters
-from depositarai.planning.predicates import (
+from depositarai.conditions.predicates import (
     checked_bbox,
     date_bounds,
     project,
     validate_conditions,
 )
+from depositarai.conditions.query import classify_parts, compile_filters
 from tests.support.dataset_fixtures import (
     classify,
     condition_document,

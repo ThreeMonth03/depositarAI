@@ -128,7 +128,7 @@ def _replace(path, before, after):
 def test_changed_projection_requires_bump(recipe_repo):
     root, base = recipe_repo
     _replace(
-        root / "src/depositarai/planning/predicates.py",
+        root / "src/depositarai/conditions/predicates.py",
         'result[choice.name + "_known"] = bool(choice.values(result))',
         'result[choice.name + "_known"] = not choice.values(result)',
     )
@@ -146,7 +146,7 @@ def test_query_and_operator_comment_edits_keep_version(recipe_repo):
     _replace(dockerfile, "# syntax=", "# Editorial update\n# syntax=")
     _replace(dockerfile, "# check=error=true", "# check=error=false")
     _replace(
-        root / "src/depositarai/planning/conditions.py",
+        root / "src/depositarai/conditions/query.py",
         'return "absent" if meta["formats_complete"] else "unknown"',
         'return "unknown"',
     )

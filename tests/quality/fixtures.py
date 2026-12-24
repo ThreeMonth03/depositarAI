@@ -7,11 +7,11 @@ import copy
 from depositarai.api.retrieval.engine import public_conditions
 from depositarai.api.retrieval.metadata import card_coverage
 from depositarai.api.retrieval.results import ValidatedSearch
-from depositarai.planning.conditions import (
+from depositarai.conditions.predicates import combine, project
+from depositarai.conditions.query import (
     classify_parts,
     supplemental_formats,
 )
-from depositarai.planning.predicates import combine, project
 from tests.support.dataset_fixtures import IDS, condition_document, report
 
 

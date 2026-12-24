@@ -4,7 +4,7 @@ import re
 import unicodedata
 
 from depositarai.catalog.formats import EXTENSION_FORMATS, literal_extension
-from depositarai.planning.conditions import FORMAT_SPELLINGS, FORMATS
+from depositarai.conditions.query import FORMAT_SPELLINGS, FORMATS
 
 from .dates.calendar import calendar_text
 from .dates.civil_dates import stated_civil_periods

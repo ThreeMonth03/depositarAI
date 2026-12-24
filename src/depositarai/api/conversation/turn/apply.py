@@ -10,7 +10,7 @@ from typing import Literal
 
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.catalog.query import MAX_QUERY_CHARS
-from depositarai.planning.predicates import date_bounds
+from depositarai.conditions.predicates import date_bounds
 
 from ...retrieval.schemas import (
     CatalogCondition,

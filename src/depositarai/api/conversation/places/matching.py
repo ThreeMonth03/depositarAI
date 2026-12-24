@@ -6,7 +6,7 @@ from functools import lru_cache
 from depositarai.catalog import spatial
 from depositarai.catalog.formats import EXTENSION_FORMATS
 from depositarai.catalog.regions import lookup_query_place
-from depositarai.planning.conditions import FORMATS, is_area_preference
+from depositarai.conditions.query import FORMATS, is_area_preference
 
 from .. import cues
 from ..dates.calendar_eras import number

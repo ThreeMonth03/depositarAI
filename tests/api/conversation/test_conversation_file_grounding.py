@@ -7,7 +7,7 @@ from depositarai.api.conversation.file_grounding import (
     required_together,
     stated_formats,
 )
-from depositarai.planning.conditions import FORMATS, FormatName
+from depositarai.conditions.query import FORMATS, FormatName
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import PLAN
 from tests.support.dataset_fixtures import formats as format_state

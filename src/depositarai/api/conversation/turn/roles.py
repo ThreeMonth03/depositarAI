@@ -5,7 +5,7 @@ the prompt, so the order of the values does not change its choice.
 """
 
 from depositarai.catalog.choices import CATALOG_FIELDS
-from depositarai.planning.predicates import date_bounds
+from depositarai.conditions.predicates import date_bounds
 
 from .mentions import Mention, numbered
 

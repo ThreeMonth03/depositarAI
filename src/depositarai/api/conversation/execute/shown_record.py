@@ -3,8 +3,8 @@
 import asyncio
 
 from depositarai.catalog.errors import BundleError
+from depositarai.conditions.clock import normalize_context
 from depositarai.eligibility import EligibilityError
-from depositarai.planning.clock import normalize_context
 
 from .. import catalog_answers, cues
 from ..context import TurnContext

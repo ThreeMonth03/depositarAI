@@ -22,8 +22,8 @@ from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.api.shared.config import Settings
 from depositarai.catalog import spatial
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.planning.conditions import classify_parts, map_bounds
-from depositarai.planning.predicates import combine, project
+from depositarai.conditions.predicates import combine, project
+from depositarai.conditions.query import classify_parts, map_bounds
 from depositarai.reranker.contract import MODEL_SHA256, PROMPT_SHA256
 from depositarai.website_backend.upstream import Upstream
 from tests.support.dataset_fixtures import (

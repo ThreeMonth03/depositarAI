@@ -15,7 +15,7 @@ from depositarai.api.conversation.dates.calendar_ranges import (
     english_month_text,
 )
 from depositarai.catalog.formats import EXTENSION_FORMATS
-from depositarai.planning.conditions import CHINESE_REGIONS, FORMATS
+from depositarai.conditions.query import CHINESE_REGIONS, FORMATS
 
 from .dates.calendar_eras import NUMBER_WORD, number
 from .places.names import foreign_areas

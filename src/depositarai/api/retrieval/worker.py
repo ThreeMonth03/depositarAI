@@ -2,8 +2,8 @@
 conversation state has been verified.
 """
 
-from depositarai.planning.conditions import validate_conditions
-from depositarai.planning.predicates import combine
+from depositarai.conditions.predicates import combine
+from depositarai.conditions.query import validate_conditions
 
 from ..shared.backend import LocalBackend
 from ..shared.catalog import sealed_bundle

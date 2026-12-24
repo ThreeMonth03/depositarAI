@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from depositarai.api.retrieval import index
 from depositarai.api.retrieval.query import condition_filter
-from depositarai.planning import index_filters
+from depositarai.conditions import index_filters
 from tests.support.sealed_catalog_fixture import (
     SealedCatalogFixture,
     _record,

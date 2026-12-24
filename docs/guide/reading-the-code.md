@@ -470,9 +470,9 @@ lists test modules for each part of a turn.
 3. **`/api/session`**: validation, request state, public replies and the
    session stores.
 4. **A search turn**: both halves, using the tables above.
-5. **`src/depositarai/planning/` and `src/depositarai/catalog/`**: conditions, dates, the model
-   client and the catalog bundle reader. These change less often than the
-   request path.
+5. **`src/depositarai/conditions/` and `src/depositarai/catalog/`**: what a condition may be,
+   which datasets it matches, and the catalog bundle reader. These change less often than
+   the request path.
 6. **k3s and Helm last**: [`deploy/k3s/chart/`](https://github.com/ThreeMonth03/depositarAI/tree/main/deploy/k3s/chart)
    and the [operations guide](operations.md).
 

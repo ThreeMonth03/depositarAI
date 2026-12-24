@@ -17,7 +17,7 @@ from depositarai.api.retrieval.schemas import (
 )
 from depositarai.api.shared.dates import Interval
 from depositarai.catalog.spatial import areas
-from depositarai.planning.predicates import FORMATS
+from depositarai.conditions.predicates import FORMATS
 
 YEARS = st.integers(min_value=MIN_CONDITION_YEAR, max_value=MAX_CONDITION_YEAR)
 TOPICS = st.sampled_from(("rainfall", "河川水質", "地形圖"))

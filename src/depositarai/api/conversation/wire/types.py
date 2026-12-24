@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, Field, field_validator, model_validator
 
-from depositarai.planning.conditions import (
+from depositarai.conditions.query import (
     MAP_AREA,
     PLACE_KEY,
     checked_map_area,

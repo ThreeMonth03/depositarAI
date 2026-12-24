@@ -23,6 +23,7 @@ import yaml
 
 from depositarai.api.retrieval.index import load_binding
 from depositarai.catalog.index_name import catalog_index, scoped_query_user
+from depositarai.conditions import index_filters
 from depositarai.model_policy import SCOPE_MODEL, SCOPE_MODEL_DIGEST
 from depositarai.operations.deployment import (
     k3s_assets,
@@ -35,7 +36,6 @@ from depositarai.operations.deployment.public_entry.antibot import (
     challenge_store_secret,
 )
 from depositarai.operations.shared.paths import repository_root
-from depositarai.planning import index_filters
 from depositarai.secrets import read_secret
 from depositarai.website_backend import site_notice
 from depositarai.website_backend.origin import validate_origin

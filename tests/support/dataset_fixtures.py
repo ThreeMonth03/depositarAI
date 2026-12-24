@@ -13,8 +13,8 @@ from depositarai.api.retrieval.results import RANKING, TOP_K
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.catalog.formats import format_evidence
 from depositarai.catalog.query import normalize_query
-from depositarai.planning.conditions import classify_parts
-from depositarai.planning.predicates import combine
+from depositarai.conditions.predicates import combine
+from depositarai.conditions.query import classify_parts
 from depositarai.reranker.contract import (
     MODEL_REVISION,
     MODEL_SHA256,

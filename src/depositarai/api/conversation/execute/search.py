@@ -4,7 +4,7 @@ import asyncio
 import logging
 from dataclasses import replace
 
-from depositarai.planning.clock import normalize_context
+from depositarai.conditions.clock import normalize_context
 
 from ...retrieval.engine import public_conditions
 from ...retrieval.schemas import (

@@ -10,10 +10,10 @@ from depositarai.catalog import embedding, spatial
 from depositarai.catalog.codec import _json_wire_copy
 from depositarai.catalog.index_name import catalog_index
 from depositarai.catalog.policy import SHA256_RE
+from depositarai.conditions import index_filters as filters
 from depositarai.operations.catalog import chunks, projection, schema
 from depositarai.operations.catalog.errors import CatalogBuildError
 from depositarai.operations.catalog.transport import MAX_REQUEST_BYTES
-from depositarai.planning import index_filters as filters
 from depositarai.transport.http import UrllibTransport
 
 PAGE = 8

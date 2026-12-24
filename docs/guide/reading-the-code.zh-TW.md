@@ -358,7 +358,7 @@ CaptureChoice(capture=False, notice_version=None)
 2. `/v1/version`：設定怎麼傳進 view。
 3. `/api/session`：檢查內容、訪客身分、公開的回覆、session。
 4. 一次搜尋，照上面兩張表。
-5. `src/depositarai/planning/` 和 `src/depositarai/catalog/`：條件、日期、呼叫模型、讀資料集清單。
+5. `src/depositarai/conditions/` 和 `src/depositarai/catalog/`：有哪些條件、條件怎麼對上資料集、讀資料集清單。
 6. 最後才是 k3s：先看 [`deploy/k3s/chart/`](https://github.com/ThreeMonth03/depositarAI/tree/main/deploy/k3s/chart)
    的 `workloads.yaml`，再看[部署與維護](operations.md)。
 

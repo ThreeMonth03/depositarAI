@@ -27,7 +27,7 @@ from depositarai.api.conversation.turn.roles import (
 )
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.catalog.choices import CATALOG_FIELDS
-from depositarai.planning.predicates import date_bounds
+from depositarai.conditions.predicates import date_bounds
 from tests.support.dataset_fixtures import searched_as_text
 
 YILAN = "10002"

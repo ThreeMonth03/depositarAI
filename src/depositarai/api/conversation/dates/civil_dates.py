@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from typing import NamedTuple
 
-from depositarai.planning.predicates import date_bounds
+from depositarai.conditions.predicates import date_bounds
 
 from ..wire.notice_codes import coded
 from .calendar_cache import _memoize_for_turn

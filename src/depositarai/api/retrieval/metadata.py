@@ -15,7 +15,7 @@ from depositarai.catalog.resources import (
     MAX_COLUMNS,
     MAX_INDEX_TEXT_CHARS,
 )
-from depositarai.planning.predicates import date_bounds, project
+from depositarai.conditions.predicates import date_bounds, project
 from depositarai.serialization import canonical_json
 
 COVERAGE_KEYS = frozenset({"start", "end", "status"})

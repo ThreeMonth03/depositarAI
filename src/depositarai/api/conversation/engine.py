@@ -8,8 +8,8 @@ from dataclasses import replace
 
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.catalog.errors import BundleError
+from depositarai.conditions.clock import normalize_context
 from depositarai.eligibility import EligibilityError
-from depositarai.planning.clock import normalize_context
 
 from ..retrieval.engine import RetrievalEngine
 from ..retrieval.schemas import (

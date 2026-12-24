@@ -4,7 +4,7 @@ import re
 from itertools import pairwise
 from typing import Literal
 
-from depositarai.planning.predicates import date_bounds
+from depositarai.conditions.predicates import date_bounds
 
 from ..dates.calendar_cache import _memoize_for_turn
 from ..dates.calendar_masking import (

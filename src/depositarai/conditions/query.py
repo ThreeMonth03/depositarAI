@@ -9,9 +9,9 @@ from functools import partial
 from typing import Literal, get_args
 
 from depositarai.catalog.formats import extension_format
-from depositarai.planning.predicates import FORMATS as INDEX_FORMATS
-from depositarai.planning.predicates import FormatName as IndexFormatName
-from depositarai.planning.predicates import (
+from depositarai.conditions.predicates import FORMATS as INDEX_FORMATS
+from depositarai.conditions.predicates import FormatName as IndexFormatName
+from depositarai.conditions.predicates import (
     _checked_group,
     _classify_parts,
     _comparison,
@@ -22,7 +22,7 @@ from depositarai.planning.predicates import (
     checked_bbox,
     format_state,
 )
-from depositarai.planning.predicates import (
+from depositarai.conditions.predicates import (
     validate_conditions as _validate_index_conditions,
 )
 

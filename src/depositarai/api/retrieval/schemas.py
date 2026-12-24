@@ -33,17 +33,17 @@ from depositarai.catalog.resources import (
     resource_url,
     validate_resource_context,
 )
-from depositarai.planning.clock import normalize_context
-from depositarai.planning.conditions import (
+from depositarai.conditions.clock import normalize_context
+from depositarai.conditions.predicates import (
+    MAX_CATALOG_VALUES,
+    checked_catalog_group,
+    combine,
+)
+from depositarai.conditions.query import (
     PLACE_KEY,
     FormatName,
     is_area_preference,
     validate_conditions,
-)
-from depositarai.planning.predicates import (
-    MAX_CATALOG_VALUES,
-    checked_catalog_group,
-    combine,
 )
 from depositarai.reranker.contract import RELEVANCE_FLOOR
 

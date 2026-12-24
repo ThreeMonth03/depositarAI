@@ -16,8 +16,8 @@ from depositarai.api.conversation.wire.public_replies import (
 )
 from depositarai.api.conversation.wire.turn_replies import TRACE_ONLY
 from depositarai.api.shared.admission import Busy
+from depositarai.conditions.clock import normalize_context
 from depositarai.http_server.abuse import mark_event
-from depositarai.planning.clock import normalize_context
 from depositarai.website_backend.upstream import UpstreamError
 
 _MAX_SOURCES_PER_ORGANIZATION = 2

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
-from depositarai.planning.predicates import date_bounds
+from depositarai.conditions.predicates import date_bounds
 
 from .. import cues
 from ..dates.calendar_masking import QUOTED_TITLE

@@ -2,7 +2,7 @@
 
 import re
 
-from depositarai.planning.predicates import date_bounds
+from depositarai.conditions.predicates import date_bounds
 
 from .calendar_cache import _memoize_for_turn
 from .calendar_masking import (

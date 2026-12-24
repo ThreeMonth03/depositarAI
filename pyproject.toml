@@ -28,8 +28,8 @@ strict = [
 executionEnvironments = [
     { root = "src/depositarai/api", extraPaths = ["src"], reportPrivateUsage = "none" },
     { root = "src/depositarai/catalog", extraPaths = ["src"], reportPrivateUsage = "none" },
+    { root = "src/depositarai/conditions", extraPaths = ["src"], reportPrivateUsage = "none" },
     { root = "src/depositarai/operations", extraPaths = ["src"], reportPrivateUsage = "none" },
-    { root = "src/depositarai/planning", extraPaths = ["src"], reportPrivateUsage = "none" },
     { root = "src/depositarai/trace", extraPaths = ["src"], reportPrivateUsage = "none" },
 ]
 
@@ -65,7 +65,7 @@ layers = [
     "trace",
     "quality",
     "api",
-    "ollama | planning | query_text | reranker | scope",
+    "conditions | ollama | query_text | reranker | scope",
     "catalog | eligibility | http_server",
     "environment | model_policy | pinned_directories | private_io | secrets | site | transport",
     "private_files | serialization",
@@ -98,8 +98,8 @@ name = "Serving code cannot depend on the catalog builder"
 type = "forbidden"
 source_modules = [
     "depositarai.api",
+    "depositarai.conditions",
     "depositarai.ollama",
-    "depositarai.planning",
     "depositarai.quality",
     "depositarai.query_text",
     "depositarai.reranker",
@@ -141,9 +141,9 @@ forbidden_modules = [
     "depositarai.catalog.build",
     "depositarai.catalog.codec",
     "depositarai.catalog.spatial",
+    "depositarai.conditions",
     "depositarai.http_server",
     "depositarai.ollama",
-    "depositarai.planning",
     "depositarai.quality",
     "depositarai.query_text",
     "depositarai.reranker",

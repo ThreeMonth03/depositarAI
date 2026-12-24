@@ -33,10 +33,12 @@ depositarAI/
 │   ├── website_backend/       CPU BFF、session 與私有 API client
 │   ├── catalog/               封存資料、共用 embedding 與索引契約
 │   │   └── build/             離線 metadata 正規化、封存及 builder CLI
-│   ├── planning/              條件、日期、clock 與模型規劃
+│   ├── conditions/            搜尋條件：格式、日期、地點與請求時間，以及怎麼對上資料集
 │   ├── quality/               離線品質計畫契約與回應核對，不操作服務
 │   ├── trace/                 自願測試紀錄、私有保存與離線匯出
 │   ├── scope.py               搜尋用途分類
+│   ├── query_text.py          檢查並正規化查詢文字
+│   ├── ollama.py              規劃、翻譯與摘要共用的模型
 │   ├── model_policy.py        固定模型身分與 request 限額
 │   ├── transport/             有界 HTTP transport
 │   ├── serialization.py       純 strict JSON parsing
@@ -84,7 +86,7 @@ depositarAI/
 | 自願測試紀錄契約、私有保存與離線維護 | `src/depositarai/trace/`；BFF 接點留在 `src/depositarai/website_backend/` |
 | Django／DRF 設定、HTTP 生命週期與共用 view 支援 | `src/depositarai/http_server/`；不匯入搜尋或維運 domain |
 | 對話與 HTTP 契約 | `src/depositarai/api/conversation/` |
-| OpenSearch 條件檢索、RRF 與重排 | `src/depositarai/api/retrieval/`；純條件／時間規則放 `src/depositarai/planning/` |
+| OpenSearch 條件檢索、RRF 與重排 | `src/depositarai/api/retrieval/`；純條件／時間規則放 `src/depositarai/conditions/` |
 | 封存資料與共用 embedding 契約 | `src/depositarai/catalog/`；與操作主機的 catalog orchestration 分開 |
 | 離線 metadata 正規化與 bundle 建置 | `src/depositarai/catalog/build/`；下載、TTL cache 與 diff 放 `src/depositarai/operations/metadata_sync/` |
 | API 共用邊界 | `src/depositarai/api/shared/`；不讓 BFF／readiness 反向依賴 engine |

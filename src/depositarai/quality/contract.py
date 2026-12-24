@@ -9,7 +9,7 @@ from typing import Any
 from depositarai.api.conversation.wire.turn_replies import Reason
 from depositarai.api.retrieval.metadata import bounded_text
 from depositarai.catalog.choices import CATALOG_FIELDS
-from depositarai.planning.conditions import validate_conditions
+from depositarai.conditions.query import validate_conditions
 from depositarai.query_text import checked_query
 from depositarai.serialization import compact_json
 

@@ -3,7 +3,7 @@
 import asyncio
 import time
 
-from depositarai.planning.conditions import is_area_preference
+from depositarai.conditions.query import is_area_preference
 
 from .. import catalog_answers, cues
 from ..commit import pack_notices

@@ -17,8 +17,8 @@ from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.codec import _json_wire_copy
 from depositarai.catalog.index_name import valid_catalog_index
 from depositarai.catalog.policy import MAX_DOCUMENTS
+from depositarai.conditions import index_filters as filters
 from depositarai.operations.catalog import chunks
-from depositarai.planning import index_filters as filters
 
 PAGE_SIZE = 8
 VECTOR_DIMENSION = chunks.DIMENSIONS

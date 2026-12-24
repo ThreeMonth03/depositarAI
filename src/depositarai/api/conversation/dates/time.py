@@ -12,7 +12,7 @@ from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from depositarai.planning.clock import normalize_context
+from depositarai.conditions.clock import normalize_context
 from depositarai.query_text import checked_query
 
 from ...shared.schemas import StrictModel

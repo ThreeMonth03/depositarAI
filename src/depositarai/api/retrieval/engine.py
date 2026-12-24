@@ -18,13 +18,13 @@ from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.policy import MAX_FACET_OPTIONS
 from depositarai.catalog.query import normalize_query
-from depositarai.eligibility import EligibilityError
-from depositarai.planning.conditions import (
+from depositarai.conditions.predicates import combine
+from depositarai.conditions.query import (
     is_area_preference,
     is_map_area,
     validate_conditions,
 )
-from depositarai.planning.predicates import combine
+from depositarai.eligibility import EligibilityError
 from depositarai.reranker.contract import (
     LOCK_WAIT_S,
     MAX_CANDIDATES,
