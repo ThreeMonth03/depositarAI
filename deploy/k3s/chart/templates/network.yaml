@@ -6,6 +6,11 @@
   "web-nginx" (list "web") "web" (list "conversation-api" "session-redis")
   "conversation-api" (list "scope-model" "answer-model" "reranker"
                            "filtered-embedding" "opensearch-search") }}
+{{- range $role, $name := dict "answer" "answer-model" "scope" "scope-model" "reranker" "reranker" }}
+{{- if (get $.Values.models $role).address }}
+{{- $_ := set $peers "conversation-api" (without (get $peers "conversation-api") $name) }}
+{{- end }}
+{{- end }}
 {{- if not .Values.publicEntry.enabled }}
 {{- $_ := unset $peers "public-edge" }}
 {{- end }}
@@ -93,6 +98,43 @@ spec:
               {{- include "shadow.selector" $source | nindent 14 }}
       ports:
         - port: {{ get $ports $target }}
+{{- end }}
+{{- end }}
+{{- range $role, $model := .Values.models }}
+{{- if and $model.address (hasKey $peers "conversation-api") }}
+{{- $url := urlParse $model.address }}
+{{- $near := include "shadow.nearAddress" $model.address }}
+{{- $port := regexFind "[0-9]+$" (regexFind ":[0-9]+$" $url.host) | default (ternary 443 80 (eq $url.scheme "https")) }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: conversation-api-to-{{ $role }}-address
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "shadow.selector" "conversation-api" | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        {{- if eq $near "ip" }}
+        - ipBlock:
+            cidr: {{ printf "%s/32" (regexReplaceAll ":[0-9]+$" $url.host "") }}
+      ports:
+        - port: {{ $port }}
+        {{- else if $near }}
+        # A rule about a port means that of the Pod, which only its Service knows.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $near }}
+        {{- else }}
+        # Kubernetes can't allow a host by its name, so allow all public addresses.
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      ports:
+        - port: {{ $port }}
+        {{- end }}
 {{- end }}
 {{- end }}
 {{- if .Values.cutover.office.enabled }}

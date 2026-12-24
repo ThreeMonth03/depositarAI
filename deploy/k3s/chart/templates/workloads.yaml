@@ -8,6 +8,7 @@
   "quota-redis" (list "quota-redis")
   "public-edge" (list "public-edge" "public-entry" "antibot")
   "opensearch-search" (list "opensearch-search" "ollama-embedding") }}
+{{- include "shadow.placeModels" (dict "models" .Values.models "contracts" $contracts "groups" $groups) }}
 {{- $cutover := .Values.cutover }}
 {{- $staging := .Values.catalogStaging.enabled }}
 {{- $office := or $cutover.office.precheck $cutover.office.enabled }}
@@ -55,7 +56,7 @@
 {{- $privateFiles := $primary.privateInputs }}
 {{- $trace := and $.Values.trace.enabled (eq $group "web") }}
 {{- $refreshAPI := and $cutover.refreshSlot (eq $group "conversation-api") }}
-{{- $recreate := or $primary.gpu (eq $group "office-origin") (and (eq $group "public-edge") (not $cutover.office.enabled)) }}
+{{- $recreate := or $primary.gpu $primary.recreate (eq $group "office-origin") (and (eq $group "public-edge") (not $cutover.office.enabled)) }}
 {{- $drain := and (not $recreate) (has $group (list "conversation-api" "web" "web-nginx" "public-edge")) }}
 {{- $checksum := get $.Values.inputChecksums $group }}
 {{- $preStopSeconds := ternary 8 0 $drain }}
@@ -71,7 +72,7 @@ metadata:
 spec:
   {{- $replicas := 1 }}
   {{- if $cutover.enabled }}
-  {{- if or (and $primary.gpu (not $cutover.gpuEnabled)) (and (has $group (list "session-redis" "quota-redis")) (not $cutover.redisEnabled)) }}
+  {{- if or (and (or $primary.gpu $primary.cards) (not $cutover.gpuEnabled)) (and (has $group (list "session-redis" "quota-redis")) (not $cutover.redisEnabled)) }}
   {{- $replicas = 0 }}
   {{- end }}
   {{- end }}
@@ -143,18 +144,16 @@ spec:
         {{- end }}
         seccompProfile: {type: RuntimeDefault}
       nodeSelector:
-        {{- if and $primary.gpu $.Values.placement.sharedGPU }}
-        depositarai-data: {{ required "data node label required" $.Values.placement.dataNodeLabel | quote }}
-        {{- else if and $cutover.enabled $primary.gpu }}
+        {{- if and $cutover.enabled $primary.gpu }}
         depositarai-gpu-handoff: approved
         depositarai-gpu-product: approved
-        {{- else if $primary.gpu }}
+        {{- else if or $primary.gpu $primary.cards }}
         depositarai-gpu: {{ required "GPU node label required" $.Values.placement.gpuNodeLabel | quote }}
         {{- else }}
         depositarai-data: {{ required "data node label required" $.Values.placement.dataNodeLabel | quote }}
         {{- end }}
-      {{- if $primary.gpu }}
-      runtimeClassName: {{ ternary "depositarai-nvidia" $.Values.placement.gpuRuntimeClass (and $cutover.enabled (not $.Values.placement.sharedGPU)) | required "GPU runtime class required" }}
+      {{- if or $primary.gpu $primary.cards }}
+      runtimeClassName: {{ ternary "depositarai-nvidia" $.Values.placement.gpuRuntimeClass (and $cutover.enabled (not $primary.cards)) | required "GPU runtime class required" }}
       {{- end }}
       {{- if $cutover.enabled }}
       affinity:
@@ -275,6 +274,11 @@ spec:
         - name: office-origin-tls
           secret:
             secretName: {{ required "office origin TLS Secret required" $cutover.office.tls | quote }}
+            defaultMode: 288
+        {{- else if hasSuffix "ModelKey" $key }}
+        - name: {{ $key | kebabcase }}
+          secret:
+            secretName: {{ get (get $.Values.models (trimSuffix "ModelKey" $key)) "keySecret" | quote }}
             defaultMode: 288
         {{- else if and (eq $group "public-edge") (eq $key "entrySettings") $.Values.countryCollector.entrySettings }}
         - name: entry-settings

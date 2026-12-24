@@ -1,0 +1,439 @@
+"""Where each model runs: at an address, on a card or on the CPU."""
+
+import os
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import yaml
+
+from depositarai.api.shared import model_service
+from depositarai.api.shared.model_service import ModelService
+from depositarai.api.shared.setup_faults import SetupError
+from tests.deployment.k3s.test_chart import (
+    CPU_VALUES,
+    GPU_MODELS,
+    STAGING_VALUES,
+    assert_restricted,
+    helm,
+    validate,
+)
+from tests.deployment.k3s.test_trial import (
+    containers,
+    environment,
+    pods,
+    render,
+)
+
+MODELS = ("-f", str(Path(__file__).with_name("values-models.yaml")))
+# What is public of the settings of our own installation.
+SITE = (
+    "--set-string",
+    "storage.className=,placement.gpuNodeLabel=",
+    "--set",
+    "route.enabled=false,cutover.enabled=true,cutover.nodeName=fixture,"
+    "cutover.gpuEnabled=true,cutover.redisEnabled=true,"
+    "cutover.office.enabled=true,rawQuestionEvents=true,"
+    "sourceLogExpiryReady=true,trace.enabled=true,trace.expiryReady=true",
+    "--set-string",
+    "cutover.publicOrigin=https://office.example.test,"
+    "cutover.office.settings=office,cutover.office.tls=office-tls,"
+    "cutover.office.bindAddress=192.0.2.7,cutover.office.bindPort=9443,"
+    "cutover.office.vmCIDR=192.0.2.8/32,cutover.refreshSlot=0123456789abcdef,"
+    "trace.hostPath=/example/trace,trace.nodeHostname=storage-node",
+)
+# The schemas for the check have no PersistentVolume.
+NO_TRACE = ("--set", "trace.enabled=false")
+PROFILES = ((), SITE)
+CONTAINERS = {
+    "answer": "answer-model",
+    "scope": "scope-model",
+    "reranker": "reranker",
+    "embedding": "filtered-embedding",
+}
+
+
+def setting(role, **values):
+    return tuple(
+        part
+        for name, value in values.items()
+        for part in ("--set-string", f"models.{role}.{name}={value}")
+    )
+
+
+def outside(role, **values):
+    chosen = {
+        "api": "openai",
+        "address": "https://models.example/v1",
+        "model": "some-model",
+        "provider": "Example",
+    }
+    return setting(role, **(chosen | values))
+
+
+def on_cards(devices="0", roles=("answer", "scope", "reranker")):
+    return tuple(p for role in roles for p in setting(role, device=devices))
+
+
+def gpu_label():
+    return ("--set-string", "placement.gpuNodeLabel=fixture")
+
+
+def objects(text, kind):
+    return {
+        item["metadata"]["name"]: item
+        for item in yaml.safe_load_all(text)
+        if item["kind"] == kind
+    }
+
+
+class ModelsCase(unittest.TestCase):
+    def assert_refused(self, reason, *options):
+        result = helm(*options)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn(reason, result.stderr)
+
+
+class PlaceTests(ModelsCase):
+    def test_without_a_setting_no_model_moves(self):
+        for profile in PROFILES:
+            text = render(*profile)
+            found = containers(text)
+            devices = {
+                environment(container).get("NVIDIA_VISIBLE_DEVICES")
+                for container in found.values()
+            }
+            self.assertLessEqual(devices, {None, "void"})
+            self.assertEqual(
+                [],
+                [
+                    name
+                    for name in environment(found["conversation-api"])
+                    if re.fullmatch(
+                        r"SEARCH_API_.*_(API|ADDRESS|MODEL|EFFORT)", name
+                    )
+                ],
+            )
+            for name in objects(text, "NetworkPolicy"):
+                self.assertNotRegex(name, "-to-.*-address$")
+
+    def test_kubernetes_accepts_each_place(self):
+        for options in (
+            MODELS,
+            (*SITE, *NO_TRACE, *MODELS, *gpu_label()),
+            on_cards("all"),
+        ):
+            text = render(*options)
+            result = validate(text)
+            self.assertEqual(0, result.returncode, result.stdout)
+            for pod in pods(text):
+                assert_restricted(self, pod)
+
+    def test_a_card_is_named_and_not_counted(self):
+        uuid = "GPU-01234567-89ab-cdef-0123-456789abcdef"
+        for devices in ("0", "all", "0\\,1", uuid):
+            # The reranker can use only one card.
+            first = devices.partition("\\")[0]
+            options = (*on_cards(devices), *setting("reranker", device=first))
+            for profile in PROFILES:
+                text = render(*profile, *options, *gpu_label())
+                self.assertNotIn("nvidia.com/gpu", text)
+                self.assertNotIn("depositarai-gpu-handoff", text)
+                for pod in pods(text):
+                    [container, *_] = pod["containers"]
+                    if container["name"] not in GPU_MODELS:
+                        self.assertNotIn("runtimeClassName", pod)
+                        continue
+                    self.assertEqual("nvidia", pod["runtimeClassName"])
+                    self.assertEqual(
+                        {"depositarai-gpu": "fixture"}, pod["nodeSelector"]
+                    )
+                    one = container["name"] == "reranker"
+                    self.assertEqual(
+                        first if one else devices.replace("\\", ""),
+                        environment(container)["NVIDIA_VISIBLE_DEVICES"],
+                    )
+
+    def test_the_embedding_can_have_a_card(self):
+        roles = CONTAINERS
+        text = render(*on_cards(roles=roles))
+        used = environment(containers(text)["filtered-embedding"])
+        self.assertEqual("0", used["NVIDIA_VISIBLE_DEVICES"])
+        self.assertNotIn("CUDA_VISIBLE_DEVICES", used)
+
+    def test_a_number_is_a_card_too(self):
+        used = render(*on_cards(), "--set", "models.scope.device=0")
+        scope = environment(containers(used)["scope-model"])
+        self.assertEqual("0", scope["NVIDIA_VISIBLE_DEVICES"])
+
+    def test_a_model_on_the_cpu_needs_no_card(self):
+        for profile in PROFILES:
+            text = render(
+                *profile,
+                *setting("answer", device="cpu"),
+                *setting("scope", device="cpu"),
+                "--set-string",
+                "limits.answer-model.memory=32Gi,limits.answer-model.cpu=16",
+            )
+            deployments = objects(text, "Deployment")
+            for name in ("answer-model", "scope-model"):
+                spec = deployments[name]["spec"]
+                pod = spec["template"]["spec"]
+                [container] = pod["containers"]
+                self.assertEqual({"type": "Recreate"}, spec["strategy"])
+                self.assertNotIn("runtimeClassName", pod)
+                self.assertEqual(
+                    {"depositarai-data": "fixture"}, pod["nodeSelector"]
+                )
+                self.assertNotIn(
+                    "nvidia.com/gpu", container["resources"]["limits"]
+                )
+                self.assertEqual(
+                    "void", environment(container)["NVIDIA_VISIBLE_DEVICES"]
+                )
+            limits = containers(text)["answer-model"]["resources"]["limits"]
+            self.assertEqual({"cpu": "16", "memory": "32Gi"}, limits)
+
+    def test_models_on_cards_wait_for_the_gpus_and_others_do_not(self):
+        text = render(
+            *SITE,
+            *setting("answer", device="cpu"),
+            *on_cards(roles=("scope", "reranker")),
+            *gpu_label(),
+            "--set",
+            "cutover.gpuEnabled=false,cutover.office.enabled=false",
+        )
+        replicas = {
+            name: item["spec"]["replicas"]
+            for name, item in objects(text, "Deployment").items()
+        }
+        self.assertEqual(1, replicas["answer-model"])
+        self.assertEqual(0, replicas["scope-model"])
+        self.assertEqual(0, replicas["reranker"])
+
+    def test_places_that_do_not_go_together(self):
+        for reason, options in (
+            (
+                "models.scope.device names cards, so models.reranker.device "
+                "can't be empty",
+                on_cards(roles=("answer", "scope")),
+            ),
+            (
+                "models.embedding.device names cards, so",
+                on_cards(roles=("embedding",)),
+            ),
+            (
+                "models.reranker.device can't be cpu, because the present "
+                "image of the reranker needs exactly one card",
+                setting("reranker", device="cpu"),
+            ),
+            (
+                "models.reranker.device can't be 0,1, because",
+                setting("reranker", device="0\\,1"),
+            ),
+            (
+                "requests.answer-model.cpu is 500m, but the limit is 250m",
+                (*SITE, "--set-string", "limits.answer-model.cpu=250m"),
+            ),
+            (
+                "models.reranker has an address and a device",
+                setting(
+                    "reranker", device="0", address="http://172.20.0.4:8001"
+                ),
+            ),
+            ("GPU node label required", (*SITE, *on_cards())),
+            ("at '/models/scope/device'", setting("scope", device="gpu0")),
+            ("at '/models/scope/device'", setting("scope", device="0;1")),
+            (
+                "invalid propertyName 'web'",
+                ("--set-string", "limits.web.cpu=2"),
+            ),
+            ("at '/placement'", ("--set", "placement.sharedGPU=true")),
+        ):
+            with self.subTest(options=options):
+                self.assert_refused(reason, *options)
+
+    def test_a_model_elsewhere_lets_the_others_keep_counted_cards(self):
+        text = render(*outside("answer"))
+        self.assertIn("nvidia.com/gpu", text)
+
+
+class AddressTests(ModelsCase):
+    def test_nothing_is_started_for_a_model_with_an_address(self):
+        text = render(*MODELS)
+        for name in ("answer-model", "scope-model"):
+            self.assertNotIn(name, objects(text, "Deployment"))
+            self.assertNotIn(name, objects(text, "Service"))
+            self.assertNotIn(f"component: {name}", text)
+
+    def test_the_search_understands_what_the_chart_gives_it(self):
+        api = containers(render(*MODELS))["conversation-api"]
+        with tempfile.TemporaryDirectory() as folder:
+            key = Path(folder) / "answer_model_key"
+            key.write_text("planted-planted\n")
+            key.chmod(0o400)
+            with (
+                patch.dict(os.environ, environment(api)),
+                patch.object(model_service, "KEYS", Path(folder)),
+            ):
+                self.assertEqual(
+                    ModelService(
+                        "https://litellm.example/v1",
+                        "groq/openai/gpt-oss-20b",
+                        "low",
+                        "planted-planted",
+                    ),
+                    ModelService.from_environment("answer"),
+                )
+                self.assertEqual(
+                    ModelService("http://ollama.models.svc:11434"),
+                    ModelService.from_environment("scope"),
+                )
+
+    def test_the_key_reaches_only_the_search_and_only_as_a_file(self):
+        for pod in pods(render(*MODELS)):
+            volumes = [
+                volume["secret"]["secretName"]
+                for volume in pod["volumes"]
+                if volume.get("secret")
+            ]
+            main = pod["containers"][0]
+            if main["name"] != "conversation-api":
+                self.assertNotIn("answer-model-key", volumes)
+                continue
+            self.assertIn("answer-model-key", volumes)
+            [copied] = pod["initContainers"]
+            self.assertIn(
+                {
+                    "name": "answer-model-key",
+                    "mountPath": "/projected/answer_model_key",
+                    "subPath": "key",
+                    "readOnly": True,
+                },
+                copied["volumeMounts"],
+            )
+            self.assertIn(
+                {
+                    "name": "private-files",
+                    "mountPath": "/run/secrets/answer_model_key",
+                    "subPath": "answer_model_key",
+                    "readOnly": True,
+                },
+                main["volumeMounts"],
+            )
+
+    def test_the_search_may_reach_the_address_and_no_other(self):
+        for address, peer, ports in (
+            (
+                "http://172.20.0.4:11434",
+                {"ipBlock": {"cidr": "172.20.0.4/32"}},
+                [{"port": 11434}],
+            ),
+            (
+                "http://ollama.models.svc.cluster.local:11434",
+                {
+                    "namespaceSelector": {
+                        "matchLabels": {
+                            "kubernetes.io/metadata.name": "models"
+                        }
+                    }
+                },
+                None,
+            ),
+            ("https://models.example/v1", None, [{"port": 443}]),
+            ("https://models.example:8443/v1", None, [{"port": 8443}]),
+        ):
+            with self.subTest(address=address):
+                text = render(*outside("answer", address=address))
+                policies = objects(text, "NetworkPolicy")
+                spec = policies["conversation-api-to-answer-address"]["spec"]
+                self.assertEqual(["Egress"], spec["policyTypes"])
+                self.assertEqual(
+                    "conversation-api",
+                    spec["podSelector"]["matchLabels"][
+                        "app.kubernetes.io/component"
+                    ],
+                )
+                [rule] = spec["egress"]
+                self.assertEqual(ports, rule.get("ports"))
+                [allowed] = rule["to"]
+                if peer:
+                    self.assertEqual(peer, allowed)
+                    continue
+                self.assertEqual("0.0.0.0/0", allowed["ipBlock"]["cidr"])
+                self.assertIn("10.0.0.0/8", allowed["ipBlock"]["except"])
+
+    def test_building_the_catalog_needs_no_address(self):
+        build = ("-f", str(CPU_VALUES), "-f", str(STAGING_VALUES))
+        text = render(*build, *MODELS)
+        self.assertNotIn("-address", text)
+
+    def test_addresses_that_are_refused(self):
+        for reason, options in (
+            ("but provider is empty", outside("answer", provider="")),
+            ("but model is empty", outside("scope", model="")),
+            ("but address is empty", outside("scope", address="")),
+            (
+                "models.answer.keySecret works only with api openai",
+                setting("answer", keySecret="a-key"),
+            ),
+            (
+                "models.scope.provider works only with api openai",
+                setting("scope", provider="Example"),
+            ),
+            (
+                "models.answer.address needs https://",
+                outside("answer", address="http://models.example/v1"),
+            ),
+            (
+                "models.answer.address needs https://",
+                outside("answer", address="http://172.20.0.4.example/v1"),
+            ),
+            (
+                "models.answer.address needs https://",
+                outside("answer", address="http://localhost:4000/v1"),
+            ),
+            (
+                "models.scope.address must be a private IP address",
+                setting("scope", address="https://ollama.example"),
+            ),
+            (
+                "models.reranker.address must be a private IP address",
+                setting("reranker", address="https://reranker.example"),
+            ),
+            ("at '/models/answer/api'", setting("answer", api="azure")),
+        ):
+            with self.subTest(options=options):
+                self.assert_refused(reason, *options)
+
+    def test_the_chart_and_the_search_accept_the_same_forms(self):
+        for name, values in {
+            "address": (
+                "https://models.example/v1/",
+                "https://user:word@models.example/v1",
+                "https://models.example/v1?key=word",
+                "ftp://models.example",
+            ),
+            "model": ("a/b:c@1.0-d_e", "two words", "a" * 201),
+            "effort": ("low", "Low", "a lot"),
+        }.items():
+            for value in values:
+                with self.subTest(name=name, value=value):
+                    result = helm(*outside("answer", **{name: value}))
+                    given = outside("answer", **{name: value})
+                    variables = {
+                        "SEARCH_API_ANSWER_"
+                        + part.split("=")[0].rsplit(".", 1)[1].upper(): (
+                            part.split("=", 1)[1]
+                        )
+                        for part in given[1::2]
+                    }
+                    with patch.dict(os.environ, variables):
+                        try:
+                            ModelService.from_environment("answer")
+                            accepted = True
+                        except SetupError:
+                            accepted = False
+                    self.assertEqual(accepted, result.returncode == 0)

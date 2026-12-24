@@ -1,0 +1,15 @@
+# Each kind of model: a service outside, an Ollama on another machine, a named
+# card and the CPU.
+models:
+  answer:
+    api: openai
+    address: https://litellm.example/v1
+    model: groq/openai/gpt-oss-20b
+    effort: low
+    keySecret: answer-model-key
+    provider: Example Models Ltd.
+  scope: {address: "http://ollama.models.svc:11434"}
+  reranker: {device: "0"}
+  embedding: {device: cpu}
+limits:
+  reranker: {memory: 24Gi}

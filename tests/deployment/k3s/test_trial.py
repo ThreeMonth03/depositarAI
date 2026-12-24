@@ -30,7 +30,7 @@ START = (
     *RUNNING,
     "--set-string",
     "inputs.entrySettings=,inputs.entryCredentials=,inputs.entryTLS=,"
-    "inputs.entryMode=,placement.gpuNodeLabel=",
+    "inputs.entryMode=",
 )
 SITE = (
     *RUNNING,
@@ -129,7 +129,6 @@ class TrialTests(unittest.TestCase):
 
     def test_the_models_share_the_card_without_a_plug_in(self):
         self.assertNotIn("nvidia.com/gpu", self.start)
-        self.assertNotIn("depositarai-gpu", self.start)
         for pod in pods(self.start):
             [container] = pod["containers"]
             gpu = container["name"] in GPU_MODELS
@@ -167,26 +166,21 @@ class TrialTests(unittest.TestCase):
         self.assertNotEqual(0, result.returncode)
         self.assertIn(reason, result.stderr)
 
-    def test_visitors_need_the_public_entry_and_reserved_cards(self):
-        for setting in (
-            "publicEntry.enabled=false",
-            "placement.sharedGPU=true",
+    def test_visitors_need_the_public_entry(self):
+        for way_in in (
+            "route.enabled=true",
+            "cutover.office.precheck=true",
+            "cutover.office.enabled=true",
+            "countryCollector.namespace=a,countryCollector.release=b,"
+            "countryCollector.entrySettings=c",
         ):
-            for way_in in (
-                "route.enabled=true",
-                "cutover.office.precheck=true",
-                "cutover.office.enabled=true",
-                "countryCollector.namespace=a,countryCollector.release=b,"
-                "countryCollector.entrySettings=c",
-            ):
-                with self.subTest(setting=setting, way_in=way_in):
-                    self.assert_refused(
-                        "countryCollector require publicEntry.enabled=true "
-                        "and placement.sharedGPU=false",
-                        *SITE,
-                        "--set",
-                        f"{setting},{way_in}",
-                    )
+            with self.subTest(way_in=way_in):
+                self.assert_refused(
+                    "countryCollector require publicEntry.enabled=true",
+                    *SITE,
+                    "--set",
+                    f"publicEntry.enabled=false,{way_in}",
+                )
 
     def test_a_reservation_names_a_container(self):
         self.assert_refused(
