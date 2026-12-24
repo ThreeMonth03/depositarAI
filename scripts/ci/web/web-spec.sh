@@ -2,7 +2,6 @@
 # Build the website and run its browser specs in the CI image: all of them, or
 # the named ones, for example: bash scripts/ci/web/web-spec.sh tests/privacy.spec.ts
 set -euo pipefail
-cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.."
 # shellcheck source=scripts/ci/install/tools.env
 source scripts/ci/install/tools.env
 cd web

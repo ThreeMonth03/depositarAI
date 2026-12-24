@@ -10,7 +10,6 @@ if [[ ${1:-} == --check ]]; then
   shift
 fi
 directory=$(realpath -m -- "${1:?Usage: packages.sh [--check] DIRECTORY NAME...}")
-cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.."
 # shellcheck source=scripts/ci/install/tools.env
 source scripts/ci/install/tools.env
 

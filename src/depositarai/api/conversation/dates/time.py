@@ -12,10 +12,10 @@ from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 
+from depositarai.api.shared.schemas import StrictModel
 from depositarai.conditions.clock import normalize_context
 from depositarai.query_text import checked_query
 
-from ...shared.schemas import StrictModel
 from .calendar_eras import FISCAL_YEAR, fiscal_year_offset, number
 from .calendar_masking import (
     without_quoted_titles,

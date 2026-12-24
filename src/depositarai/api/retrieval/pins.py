@@ -5,7 +5,7 @@ import unicodedata
 from collections import Counter
 from datetime import UTC, datetime
 
-from ..shared.title_matching import TITLE_TERM, distinctive_title
+from depositarai.api.shared.title_matching import TITLE_TERM, distinctive_title
 
 _DATE_IDENTIFIER = re.compile(r"[12][0-9]{3}(?:-[0-9]{2,4}){0,2}")
 _SEARCH_VERB = (

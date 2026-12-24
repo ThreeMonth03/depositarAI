@@ -4,10 +4,10 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
+from depositarai.api.shared.backend import observe_stage
+from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.query import MAX_QUERY_CHARS
 
-from ..shared.backend import observe_stage
-from ..shared.schemas import StrictModel
 from . import cues
 
 SCOPE_TIMEOUT_S = 20

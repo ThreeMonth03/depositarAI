@@ -11,22 +11,19 @@ from dataclasses import dataclass, replace
 from itertools import batched, pairwise
 from typing import Literal, NamedTuple
 
-from depositarai.catalog.choices import CHOICES, CatalogField
-from depositarai.catalog.query import MAX_QUERY_CHARS
-from depositarai.conditions.predicates import date_bounds
-from depositarai.query_text import checked_query
-
-from ...shared.dates import Interval
-from .. import cues
-from ..dates.calendar import calendar_text
-from ..dates.calendar_cache import parser_cache
-from ..dates.calendar_masking import (
+from depositarai.api.conversation import cues
+from depositarai.api.conversation.dates.calendar import calendar_text
+from depositarai.api.conversation.dates.calendar_cache import parser_cache
+from depositarai.api.conversation.dates.calendar_masking import (
     DATE_CLAUSE,
     catalog_date_clause,
     without_titles,
 )
-from ..dates.calendar_ranges import excludes_period, open_bound_parts
-from ..dates.civil_dates import (
+from depositarai.api.conversation.dates.calendar_ranges import (
+    excludes_period,
+    open_bound_parts,
+)
+from depositarai.api.conversation.dates.civil_dates import (
     _COMPACT_MONTH_RANGE,
     _RELATIVE_PREFIX,
     _YEAR_PART,
@@ -34,7 +31,7 @@ from ..dates.civil_dates import (
     lunar_date_text,
     stated_years,
 )
-from ..dates.time import (
+from depositarai.api.conversation.dates.time import (
     _FROM_YEAR,
     _NAMED_RE,
     _TO_DATE,
@@ -44,13 +41,22 @@ from ..dates.time import (
     relative_spans,
     resolve_relative,
 )
-from ..file_grounding import (
+from depositarai.api.conversation.file_grounding import (
     paired_fields,
     required_together,
     split_clauses,
 )
-from ..places import matching as places
-from ..wire.condition_edits import MAX_CONDITION_YEAR, MIN_CONDITION_YEAR
+from depositarai.api.conversation.places import matching as places
+from depositarai.api.conversation.wire.condition_edits import (
+    MAX_CONDITION_YEAR,
+    MIN_CONDITION_YEAR,
+)
+from depositarai.api.shared.dates import Interval
+from depositarai.catalog.choices import CHOICES, CatalogField
+from depositarai.catalog.query import MAX_QUERY_CHARS
+from depositarai.conditions.predicates import date_bounds
+from depositarai.query_text import checked_query
+
 from .file_polarity import (
     continues_list,
     file_polarity,

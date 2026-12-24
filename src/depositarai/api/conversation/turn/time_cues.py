@@ -4,22 +4,28 @@ import re
 from itertools import pairwise
 from typing import Literal
 
-from depositarai.conditions.predicates import date_bounds
-
-from ..dates.calendar_cache import _memoize_for_turn
-from ..dates.calendar_masking import (
+from depositarai.api.conversation.dates.calendar_cache import _memoize_for_turn
+from depositarai.api.conversation.dates.calendar_masking import (
     DATE_CLAUSE,
     QUOTED_TITLE,
     catalog_date_clause,
 )
-from ..dates.calendar_ranges import (
+from depositarai.api.conversation.dates.calendar_ranges import (
     PERIOD_REPLACEMENT,
     coverage_bound,
     excludes_period,
     stated_range_parts,
 )
-from ..dates.civil_dates import date_edit_text, stated_month_ranges
-from ..file_grounding import excludes_formats, split_clauses
+from depositarai.api.conversation.dates.civil_dates import (
+    date_edit_text,
+    stated_month_ranges,
+)
+from depositarai.api.conversation.file_grounding import (
+    excludes_formats,
+    split_clauses,
+)
+from depositarai.conditions.predicates import date_bounds
+
 from .file_polarity import UNNEEDED, file_polarity
 from .wording import refusal
 

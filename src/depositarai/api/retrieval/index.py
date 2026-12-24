@@ -13,8 +13,17 @@ from functools import cached_property, lru_cache
 from pathlib import Path
 
 from depositarai import eligibility
+from depositarai.api.shared.admission import PLAIN_SEARCH_SLOTS, SEARCH_SLOTS
+from depositarai.api.shared.backend_contract import current_deadline
+from depositarai.api.shared.catalog import (
+    catalog_display_metadata,
+    sealed_bundle,
+)
 from depositarai.api.shared.identifiers import MAX_PUBLIC_KEYS
+from depositarai.api.shared.model_slots import send_model
+from depositarai.api.shared.peers import service_address
 from depositarai.api.shared.setup_faults import SetupError
+from depositarai.api.shared.stages import current_trace
 from depositarai.catalog import embedding, spatial
 from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.codec import _json_wire_copy
@@ -41,12 +50,6 @@ from depositarai.secrets import read_secret
 from depositarai.serialization import strict_json
 from depositarai.transport.http import UrllibTransport, _NoRedirect
 
-from ..shared.admission import PLAIN_SEARCH_SLOTS, SEARCH_SLOTS
-from ..shared.backend_contract import current_deadline
-from ..shared.catalog import catalog_display_metadata, sealed_bundle
-from ..shared.model_slots import send_model
-from ..shared.peers import service_address
-from ..shared.stages import current_trace
 from .metadata import card_coverage, card_licence, card_presentation
 from .query import catalog_filter, one_of, retrieval_query
 from .results import (

@@ -4,8 +4,8 @@ import re
 import unicodedata
 from typing import Literal
 
-from ..dates.calendar_masking import DATE_CLAUSE
-from ..file_grounding import (
+from depositarai.api.conversation.dates.calendar_masking import DATE_CLAUSE
+from depositarai.api.conversation.file_grounding import (
     EXTENSION_LIST,
     FORMAT_WORD,
     LIST_SEPARATOR,
@@ -14,7 +14,8 @@ from ..file_grounding import (
     file_evidence_text,
     split_clauses,
 )
-from ..wire.file_edits import format_word_values
+from depositarai.api.conversation.wire.file_edits import format_word_values
+
 from .wording import (
     ALL_OF_IT,
     count_refusals,

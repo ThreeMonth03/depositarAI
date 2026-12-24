@@ -9,14 +9,14 @@ from itertools import islice, pairwise
 from os.path import commonprefix
 from typing import Any
 
+from depositarai.api.conversation.notices import area_label, period_label
+from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.choices import CHOICES
 from depositarai.ollama import LocalPlanner
 from depositarai.query_text import checked_query
 from depositarai.serialization import strict_json
 
-from ...shared.schemas import StrictModel
-from ..notices import area_label, period_label
-from ..wire.types import SearchState
 from .mentions import MAX_MENTIONS, Mention, numbered, own_words
 from .roles import (
     KINDS,

@@ -4,12 +4,12 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, Field
 
+from depositarai.api.retrieval.schemas import CatalogLabel
+from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.catalog.policy import catalog_label
 from depositarai.conditions.predicates import MAX_CATALOG_VALUES
 
-from ...retrieval.schemas import CatalogLabel
-from ...shared.schemas import StrictModel
 from .file_edits import (
     ExtensionEdit,
     ExtensionInclude,

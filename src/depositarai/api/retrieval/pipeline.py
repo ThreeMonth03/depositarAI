@@ -8,18 +8,18 @@ from dataclasses import dataclass
 from math import ceil
 from threading import BoundedSemaphore
 
-from ..shared.backend import (
+from depositarai.api.shared.backend import (
     MAX_WORKER_THREADS,
     RETRIEVAL_TIMEOUT_S,
     observe_stage,
 )
-from ..shared.backend_contract import (
+from depositarai.api.shared.backend_contract import (
     BackendBusy,
     BackendTimeout,
     CallDeadline,
     current_deadline,
 )
-from ..shared.stages import current_trace, stage_status
+from depositarai.api.shared.stages import current_trace, stage_status
 
 LOGGER = logging.getLogger(__name__)
 BRANCHES = ("lexical", "vector")

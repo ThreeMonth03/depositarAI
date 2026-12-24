@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-cd "$project_dir"
-
 # These stdlib overrides must preserve their caller's keyword signature.
 # Each waiver applies to one file only; all other files see the same names.
 framework_arguments=(
@@ -15,7 +12,7 @@ framework_arguments=(
 )
 excluded_files=()
 for entry in "${framework_arguments[@]}"; do
-  excluded_files+=("$project_dir/${entry%%:*}")
+  excluded_files+=("${entry%%:*}")
 done
 excluded_paths="$(
   IFS=,

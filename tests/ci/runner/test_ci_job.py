@@ -37,8 +37,8 @@ def launcher(tmp_path):
     def run(*args, packages=""):
         variables = {"CI_TEST_VALUE": "literal value", "CI_ENV": packages}
         return subprocess.run(
-            ["bash", str(manifest.parent / "ci.sh"), *args],
-            cwd=tmp_path.parent,
+            ["bash", "scripts/ci/ci.sh", *args],
+            cwd=tmp_path,
             env={**os.environ, **variables},
             capture_output=True,
             text=True,
@@ -53,7 +53,7 @@ def test_job_logs_command_and_preserves_cwd_and_env(launcher, tmp_path):
     assert result.returncode == 7
     assert result.stdout.splitlines()[0].startswith("probe: printf")
     assert result.stdout.splitlines()[1:] == [
-        str(tmp_path.parent),
+        str(tmp_path),
         "literal value",
     ]
 

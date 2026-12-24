@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.."
 project=${1:-dependencies}
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT

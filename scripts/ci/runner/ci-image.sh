@@ -2,7 +2,6 @@
 set -euo pipefail
 if [[ ${1:-} == dev ]]; then
   shift
-  runner_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)
   slots=${CI_DEV_SLOTS-2}
   case "$slots" in
     [1-4]) ;;
@@ -54,10 +53,10 @@ if [[ ${1:-} == dev ]]; then
       slot_file=$slot_dir/$slot.lock
       exec {slot_fd}>> "$slot_file"
       if flock --nonblock --conflict-exit-code 75 "$slot_fd"; then
-        printf 'pid=%s worktree=%q\n' "$$" "$runner_root" > "$slot_file"
+        printf 'pid=%s worktree=%q\n' "$$" "$PWD" > "$slot_file"
         # The controller retains the descriptor across exec. Keep the lock file
         # in place so the kernel can release the same lock when the run exits.
-        PYTHONPATH="$runner_root:$runner_root/src" exec "$python" -B "$runner_root/scripts/ci/runner/ci_image_dev.py" "$@"
+        PYTHONPATH="$PWD/src" exec "$python" -B -m scripts.ci.runner.ci_image_dev "$@"
       else
         status=$?
       fi
@@ -77,11 +76,10 @@ if [[ ${1:-} == dev ]]; then
   done
 fi
 if [[ ${1:-} == @(test|format) ]]; then
-  cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.."
   PYTHONPATH="$PWD/src" exec python3 -B -m scripts.ci.runner.ci_image_run "$@"
 fi
 if [[ ${1:-} == publish ]]; then
   shift
-  exec bash "$(dirname -- "${BASH_SOURCE[0]}")/ci-image-publish.sh" "$@"
+  exec bash scripts/ci/runner/ci-image-publish.sh "$@"
 fi
-exec python3 -B "$(dirname -- "${BASH_SOURCE[0]}")/ci_image.py" "$@"
+exec python3 -B -m scripts.ci.runner.ci_image "$@"

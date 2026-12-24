@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.."
 export PYTHONPATH="$PWD/src"
 [[ ${IMAGE_KEY:?} =~ ^[0-9a-f]{64}$ ]]
 [[ ${GITHUB_REPOSITORY_OWNER:?} =~ ^[a-zA-Z0-9-]+$ ]]

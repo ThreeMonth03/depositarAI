@@ -47,8 +47,10 @@ for name in (
 # download the whole catalog of a real site.
 NO_INTERNET = Path(__file__).with_name("tests") / "support/no_internet"
 runpy.run_path(str(NO_INTERNET / "sitecustomize.py"))
+# A program that a test starts also needs the product.
+SOURCE = Path(__file__).with_name("src")
 os.environ["PYTHONPATH"] = os.pathsep.join(
-    filter(None, (str(NO_INTERNET), os.environ.get("PYTHONPATH")))
+    filter(None, (str(NO_INTERNET), str(SOURCE), os.getenv("PYTHONPATH")))
 )
 
 JOBS = Path(__file__).with_name("scripts") / "ci/jobs.toml"

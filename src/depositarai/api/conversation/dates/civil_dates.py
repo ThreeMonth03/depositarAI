@@ -4,9 +4,9 @@ import re
 from dataclasses import dataclass
 from typing import NamedTuple
 
+from depositarai.api.conversation.wire.notice_codes import coded
 from depositarai.conditions.predicates import date_bounds
 
-from ..wire.notice_codes import coded
 from .calendar_cache import _memoize_for_turn
 from .calendar_eras import (
     _CE,

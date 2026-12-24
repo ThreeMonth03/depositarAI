@@ -33,7 +33,8 @@ def test_code_that_nothing_or_only_a_test_uses_is_found(tmp_path):
     def check(text):
         (tmp_path / new).write_text(text)
         return subprocess.run(
-            ["bash", tmp_path / SCRIPT],
+            ["bash", SCRIPT],
+            cwd=tmp_path,
             check=False,
             capture_output=True,
             text=True,

@@ -443,14 +443,9 @@ def test_the_installation_cannot_change_the_checkout(tmp_path, monkeypatch):
     ci_image.install_packages(Path("/checkout"), tmp_path / "new", "image")
     command = run.call_args.args[0]
     assert "type=bind,src=/checkout,dst=/source,readonly" in command
+    assert command[command.index("--workdir") + 1] == "/source"
     assert command[command.index("image") + 1 :] == [
-        *(
-            "nice",
-            "-n",
-            "19",
-            "bash",
-            "/source/scripts/ci/install/packages.sh",
-        ),
+        *("nice", "-n", "19", "bash", "scripts/ci/install/packages.sh"),
         *("/opt/ci-env", "checks", "docs", "web", "jscpd"),
     ]
 

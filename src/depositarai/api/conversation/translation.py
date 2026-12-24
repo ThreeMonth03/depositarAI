@@ -12,15 +12,14 @@ phrases in the expected script are used.
 import json
 import re
 
+from depositarai.api.retrieval.engine import _chinese
+from depositarai.api.shared.backend_contract import BackendFailure
+from depositarai.api.shared.model_transport import ModelTransport
+from depositarai.api.shared.stages import measure_model_call
 from depositarai.catalog.query import MAX_ALTERNATES
 from depositarai.ollama import LocalPlanner
 from depositarai.query_text import checked_query
 from depositarai.serialization import strict_json
-
-from ..retrieval.engine import _chinese
-from ..shared.backend_contract import BackendFailure
-from ..shared.model_transport import ModelTransport
-from ..shared.stages import measure_model_call
 
 PROMPT = (
     "Translate a dataset search phrase into Traditional Chinese as used in "

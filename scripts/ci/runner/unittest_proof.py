@@ -2,7 +2,6 @@
 
 import sys
 import unittest
-from pathlib import Path
 
 
 class ProofRunner(unittest.TextTestRunner):
@@ -24,8 +23,6 @@ class ProofRunner(unittest.TextTestRunner):
 
 
 def main(names):
-    # Match python -m unittest's import path for direct container entry.
-    sys.path.insert(0, str(Path.cwd()))
     runner = ProofRunner(verbosity=2)
     results = [runner.run_suite(name) for name in names]
     return int(not all(results))

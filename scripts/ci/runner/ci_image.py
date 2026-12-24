@@ -16,12 +16,9 @@ from contextlib import suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-if __package__ in {None, ""}:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-
 from scripts.ci.images import registry
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path.cwd()
 DOCKERFILE = Path("deploy/docker/ci/Dockerfile")
 TOOLS = Path("scripts/ci/install/tools.env")
 OS_PACKAGES = Path("scripts/ci/install/os-packages/noble.packages")
@@ -300,8 +297,9 @@ def install_packages(checkout: Path, destination: Path, identity: str) -> None:
             *docker_run("bridge", temporary_at_tmp=Path(tmp)),
             *mount(checkout, source, readonly=True),
             *mount(destination, ENVIRONMENT),
+            *("--workdir", str(source)),
             identity,
-            *("nice", "-n", "19", "bash", str(source / PACKAGES)),
+            *("nice", "-n", "19", "bash", str(PACKAGES)),
             *(str(ENVIRONMENT), "checks", "docs", "web", "jscpd"),
         ]
         subprocess.run(command, check=True, stdout=sys.stderr)

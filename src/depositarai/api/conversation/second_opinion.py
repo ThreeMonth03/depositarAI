@@ -11,12 +11,11 @@ without a usable answer the scope model decides alone.
 import json
 from typing import Literal
 
+from depositarai.api.shared.model_transport import ModelTransport
+from depositarai.api.shared.schemas import StrictModel
+from depositarai.api.shared.stages import measure_model_call
 from depositarai.ollama import LocalPlanner
 from depositarai.serialization import strict_json
-
-from ..shared.model_transport import ModelTransport
-from ..shared.schemas import StrictModel
-from ..shared.stages import measure_model_call
 
 OPERATION = "conversation_second_opinion"
 # A refusal does not wait long for a busy model.

@@ -12,6 +12,17 @@ from typing import Literal
 
 from pydantic import Field, ValidationError
 
+from depositarai.api.retrieval.metadata import (
+    MISSING_LINK,
+    NO_LICENCE,
+    SUMMARY_LABELS,
+    catalog_comparison_key,
+    derived_summary,
+    file_urls,
+    licence_line,
+)
+from depositarai.api.retrieval.ranking import score_bands
+from depositarai.api.retrieval.schemas import Conditions, ResourceLink
 from depositarai.api.shared.catalog import (
     catalog_display_metadata,
     public_keys,
@@ -30,17 +41,6 @@ from depositarai.eligibility import EligibilityError
 from depositarai.ollama import LocalPlanner
 from depositarai.serialization import strict_json
 
-from ..retrieval.metadata import (
-    MISSING_LINK,
-    NO_LICENCE,
-    SUMMARY_LABELS,
-    catalog_comparison_key,
-    derived_summary,
-    file_urls,
-    licence_line,
-)
-from ..retrieval.ranking import score_bands
-from ..retrieval.schemas import Conditions, ResourceLink
 from . import cues
 from .dates.calendar import calendar_text
 from .dates.time import (

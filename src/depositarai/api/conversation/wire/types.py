@@ -4,6 +4,15 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, Field, field_validator, model_validator
 
+from depositarai.api.retrieval.schemas import (
+    CatalogConditions,
+    ExtensionCondition,
+    FormatCondition,
+    QueryContext,
+    RetrievalText,
+)
+from depositarai.api.shared.dates import Interval
+from depositarai.api.shared.schemas import StrictModel
 from depositarai.conditions.query import (
     MAP_AREA,
     PLACE_KEY,
@@ -11,16 +20,6 @@ from depositarai.conditions.query import (
     is_map_area,
 )
 from depositarai.query_text import checked_query
-
-from ...retrieval.schemas import (
-    CatalogConditions,
-    ExtensionCondition,
-    FormatCondition,
-    QueryContext,
-    RetrievalText,
-)
-from ...shared.dates import Interval
-from ...shared.schemas import StrictModel
 
 
 class LunarTime(StrictModel):

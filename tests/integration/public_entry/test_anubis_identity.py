@@ -1494,6 +1494,8 @@ class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
                     entry,
                 ]
             )
+        # The network needs a moment until it carries requests again.
+        self.public_probe("office-guest-access", "15")
 
     def native_turn(self, revision, source, expect=200):
         self.public_probe("office", source, str(expect))

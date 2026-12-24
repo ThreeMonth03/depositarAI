@@ -405,11 +405,18 @@ class AllowanceStoreFixture(Sessions):
         return True
 
 
+# After client.close(), the tests read what the writer wrote. The one second
+# of the product is too short for a slow disk, and the writer then stops.
+PATIENT = TraceLimits(shutdown_seconds=10)
+
+
 class ConsentedWebsiteTests(unittest.TestCase):
     def setUp(self):
         self.sink, self.sessions = MemorySink(), Sessions()
         self.upstream = FakeUpstream()
-        self.settings = replace(SETTINGS, trace_root=Path("/unused-private"))
+        self.settings = replace(
+            SETTINGS, trace_root=Path("/unused-private"), trace_limits=PATIENT
+        )
         self.headers = {"Origin": ORIGIN}
 
     def start(self, upstream=None, settings=None):
@@ -751,7 +758,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         return client, TraceStore(settings.trace_root)
 
     def _wait_trace_status(self, client, headers, key, expected):
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + PATIENT.shutdown_seconds
         while True:
             status = client.get("/api/session", headers=headers).json()[
                 "trace"
@@ -1321,15 +1328,9 @@ class ConsentedWebsiteTests(unittest.TestCase):
             self.assertNotIn(value["token"], self.sessions.items)
             self.turn(client, headers)
             self.turn(client, headers, version=1, query="改2023年")
-            deadline = time.monotonic() + 2
-            while time.monotonic() < deadline:
-                status = client.get("/api/session", headers=headers).json()[
-                    "trace"
-                ]
-                if status["capture_status"] == "captured":
-                    break
-                time.sleep(0.01)
-            self.assertEqual(status["capture_status"], "captured")
+            self._wait_trace_status(
+                client, headers, "capture_status", "captured"
+            )
             identifier = value["trace"]["test_session_id"]
             self.assertFalse(TraceStore(root).export(identifier)["complete"])
             client.close()
@@ -1592,7 +1593,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self,
         *,
         configured=True,
-        limits=None,
+        limits=PATIENT,
         upstream=None,
         store=None,
         operator=OPERATOR,
@@ -1609,7 +1610,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         settings = replace(
             SETTINGS,
             trace_root=root if configured else None,
-            trace_limits=limits or TraceLimits(),
+            trace_limits=limits,
             edge_secret_file=key,
             notice_root=notice_root,
             operator=operator,
@@ -1947,7 +1948,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
 
     def test_public_capture_total_budget_preserves_search_results(self):
         # Leave room for the manifest and its gap, but not the turn payload.
-        limits = TraceLimits(max_total_bytes=1024)
+        limits = replace(PATIENT, max_total_bytes=1024)
         client, root = self.public_client(
             limits=limits, upstream=EngineUpstream()
         )

@@ -33,6 +33,9 @@ class Repository:
     def __init__(self, folder):
         self.folder = folder
         self.git("init", "-b", "main")
+        # The scans read their rules from the folder in which they start.
+        (folder / ".github").mkdir()
+        (folder / ".github/security").symlink_to(RULES.parent)
         self.base = self.commit("a.txt", "one\n")
 
     def git(self, *args):

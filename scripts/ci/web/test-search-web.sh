@@ -8,8 +8,6 @@ if [[ $# != 1 || $job != private-website-@(fixture|nginx|oss-*) ]]; then
   exit 64
 fi
 printf 'CI_SUITE suite=%s\n' "$job"
-project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-cd "$project_dir"
 source scripts/ci/web/web-browser.sh
 source scripts/ci/web/web-build.sh
 source scripts/ci/web/web-sessions.sh
@@ -62,7 +60,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 if [[ "$job" == private-website-fixture ]]; then
-  build_images "$project_dir"
+  build_images "$PWD"
   exit 0
 fi
 browser_image='mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe'
@@ -75,12 +73,12 @@ if [[ -n "${CI_WEB_FIXTURE_ATTEMPT:-}" ]]; then
   bash scripts/ci/web/web-fixture.sh load "$job"
 fi
 if [[ "$job" == private-website-nginx ]]; then
-  run_browser_fixture "$ci_name" "$project_dir" "$browser_image"
+  run_browser_fixture "$ci_name" "$PWD" "$browser_image"
   exit 0
 fi
 if [[ "$job" == private-website-oss-policy-common ]]; then
   begin_phase shared-sessions
-  run_shared_sessions "$project_dir"
+  run_shared_sessions "$PWD"
 fi
 # Exercise actual OSS authentication/counters with a disposable HTTPS identity
 # provider and a deterministic CPU upstream. No production service or GPU is used.

@@ -33,6 +33,7 @@ select = [
     "PTH1", "PTH201", "PTH202", "PTH203", "PTH204", "PTH205", "PTH206",
     "PTH207", "PTH21",
     "SIM",
+    "TID251", "TID252",
     "TRY002", "TRY201", "TRY203", "TRY300", "TRY400", "TRY401",
     "UP00", "UP01", "UP02", "UP030", "UP032", "UP033", "UP035", "UP036",
     "UP037", "UP039", "UP041", "UP043", "UP044", "UP045", "UP049", "UP050",
@@ -58,7 +59,8 @@ docstring-code-format = false
 "src/depositarai/reranker/server.py" = ["N818", "TRY300"]
 # Test doubles keep the signature of their caller, tests call a closure in the
 # loop turn that creates it, and nested contexts show the order of the steps.
-"tests/**" = ["ARG001", "B023", "SIM117"]
+# A test's program for another interpreter chooses where it imports from.
+"tests/**" = ["ARG001", "B023", "SIM117", "TID251"]
 # These files have functions that are older than the limit of seven parameters.
 # The hook ruff-parameters lets none of them have more than 13.
 "scripts/ci/runner/ci_image.py" = ["PLR0913"]
@@ -83,6 +85,9 @@ docstring-code-format = false
 [lint.pyupgrade]
 # Deferred annotations can still be evaluated at runtime on Python 3.9.
 keep-runtime-typing = true
+
+[lint.flake8-tidy-imports.banned-api]
+"sys.path".msg = "Start scripts in the root of the repository, and with python3 -m if they import each other."
 
 [lint.isort]
 # Lint lanes that run inside product images lack some packages, so name

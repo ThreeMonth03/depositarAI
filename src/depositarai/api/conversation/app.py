@@ -15,26 +15,12 @@ from pydantic import TypeAdapter, ValidationError
 from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 
-from depositarai.eligibility import CHECKED_AT, EligibilityError
-from depositarai.http_server.abuse import mark_event
-from depositarai.http_server.app_events import (
-    EVENT_SESSION_HEADER,
-    EVENT_SESSION_PATTERN,
-    ModelExchangeEvent,
-    TurnEvent,
-    configured_events,
-    observe_turn,
-)
-from depositarai.http_server.application import application
-from depositarai.http_server.views import APIView, JSONRenderer
-from depositarai.serialization import canonical_json
-
-from ..retrieval.engine import RetrievalEngine, bounded_facets
-from ..retrieval.metadata import (
+from depositarai.api.retrieval.engine import RetrievalEngine, bounded_facets
+from depositarai.api.retrieval.metadata import (
     card_presentation_bytes,
     published_language_bytes,
 )
-from ..shared.admission import (
+from depositarai.api.shared.admission import (
     CLIENT_HEADER,
     MAX_REPLAY_BYTES,
     MAX_TURN_RESPONSE_BYTES,
@@ -51,25 +37,42 @@ from ..shared.admission import (
     ScoreSession,
     Slots,
 )
-from ..shared.backend import BackendFailure
-from ..shared.catalog import public_keys, withdrawals
-from ..shared.config import CONVERSATION_CONTRACT_VERSION, Settings
-from ..shared.middleware import (
+from depositarai.api.shared.backend import BackendFailure
+from depositarai.api.shared.catalog import public_keys, withdrawals
+from depositarai.api.shared.config import (
+    CONVERSATION_CONTRACT_VERSION,
+    Settings,
+)
+from depositarai.api.shared.middleware import (
     ERRORS,
     BoundaryMiddleware,
     error_details,
     internal_error,
 )
-from ..shared.model_slots import model_caller
-from ..shared.readiness import BackendReadiness
-from ..shared.stage_contract import OverviewStage, TurnStages
-from ..shared.stages import (
+from depositarai.api.shared.model_slots import model_caller
+from depositarai.api.shared.readiness import BackendReadiness
+from depositarai.api.shared.stage_contract import OverviewStage, TurnStages
+from depositarai.api.shared.stages import (
     MAX_OVERVIEW_RESPONSE_BYTES,
     MAX_STAGE_BYTES,
     STAGE_METRICS_HEADER,
     STAGE_TRACE_HEADER,
     capture_stages,
 )
+from depositarai.eligibility import CHECKED_AT, EligibilityError
+from depositarai.http_server.abuse import mark_event
+from depositarai.http_server.app_events import (
+    EVENT_SESSION_HEADER,
+    EVENT_SESSION_PATTERN,
+    ModelExchangeEvent,
+    TurnEvent,
+    configured_events,
+    observe_turn,
+)
+from depositarai.http_server.application import application
+from depositarai.http_server.views import APIView, JSONRenderer
+from depositarai.serialization import canonical_json
+
 from .engine import ConversationEngine
 from .overview.reply import OverviewEngine
 from .wire.condition_edits import (
