@@ -181,6 +181,13 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assert_plain(result, request)
         self.assertIsNone(result.changes)
 
+    async def test_a_long_message_is_searched_with_its_first_64_words(self):
+        words = [f"w{number}" for number in range(87)]
+        request, result = await self.plain(", ".join(words))
+        self.assert_plain(result, request)
+        payload = self.backend.calls[0][1]
+        self.assertEqual(words[:64], payload["query"].split())
+
     async def test_a_wait_that_times_out_searches_plainly(self):
         engine, request = self.engine(wait_seconds=0.02), self.request()
         async with engine.slots.claim("a" * 64):

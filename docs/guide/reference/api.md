@@ -103,7 +103,7 @@ whose data covers 2020 to 2025.
 
 | Field | Meaning |
 | --- | --- |
-| `query` | What somebody typed, up to 512 characters. Always needed. |
+| `query` | What somebody typed, up to 512 characters. Always needed. The search looks for the first 64 words of the subject. |
 | `state` | The `state` of the last reply, for a [follow-up](#ask-a-follow-up) |
 | `top_k` | How many cards you want, from 1 to 20. Without it, you get 5. |
 | `context` | The time and place of the asker, for words such as "last year": `{"reference_time": "2026-10-16T08:00:00+00:00", "timezone": "Asia/Taipei"}` |

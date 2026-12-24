@@ -4,6 +4,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from depositarai.api.conversation.catalog_answers import _with_subject
+from depositarai.api.conversation.execute.ranking_text import (
+    with_preferred_area,
+)
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.api.shared import catalog
@@ -181,6 +184,13 @@ class AreaPreferenceRankingTests(ConversationHTTPCase):
                 )
                 self.assertCountEqual(["D", "E", "G"], order[:3])
                 self.assertEqual(len(SUBJECT_MATCHES), order.index("C"))
+
+    def test_a_name_before_64_words_is_no_error(self):
+        words = " ".join(["ox"] * 64)
+        text = with_preferred_area(
+            RetrievalText(query=words), f"prefer:{YUNLIN}"
+        )
+        self.assertEqual(f"Yunlin {words}", text.query)
 
     def test_generic_words_are_no_subject_evidence(self):
         for query, title, moves in (
