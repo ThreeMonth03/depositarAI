@@ -32,16 +32,6 @@ PATH_SCOPES = {
 }
 JOBS = frozenset({"private-website", *PATH_SCOPES})
 SHA = re.compile(r"[0-9a-f]{40}\Z")
-# Exact core-host test code that the website runner neither runs nor imports.
-CORE_ONLY_TESTS = frozenset(
-    {
-        "tests/ci/runner/test_ci_workflows.py",
-        "tests/deployment/test_product_module_boundaries.py",
-    }
-)
-RAW_CHANGE = re.compile(
-    r":([0-7]{6}) ([0-7]{6}) [0-9a-f]{40} [0-9a-f]{40} ([ADMT])\Z"
-)
 
 
 def _is_invalid_path(path: str) -> bool:
@@ -83,16 +73,12 @@ def validate_scopes(cwd: Path) -> None:
         raise ValueError(f"Scope patterns match no tracked files: {unmatched}")
 
 
-def required_jobs(
-    paths: list[str], verified_content_edits: frozenset[str] = frozenset()
-) -> frozenset[str]:
+def required_jobs(paths: list[str]) -> frozenset[str]:
     required = set() if paths else {"private-website"}
     for path in paths:
         if _is_invalid_path(path):
             return JOBS
         if path == "README.md" or path.startswith("docs/"):
-            continue
-        if path in CORE_ONLY_TESTS and path in verified_content_edits:
             continue
         # The website scope treats unknown paths as potential dependencies.
         required.add("private-website")
@@ -102,23 +88,6 @@ def required_jobs(
         if _matches_scope(paths, patterns)
     )
     return frozenset(required)
-
-
-def content_edits(output: bytes) -> tuple[list[str], frozenset[str]] | None:
-    """Return changed paths and exact files with only a 100644 content edit."""
-    fields = output.decode("utf-8").split("\0")
-    if fields.pop() != "" or len(fields) % 2:
-        return None
-    paths = fields[1::2]
-    edits = set()
-    for header, path in zip(fields[::2], paths):
-        match = RAW_CHANGE.fullmatch(header)
-        if match is None:
-            return None
-        old_mode, new_mode, status = match.groups()
-        if status == "M" and old_mode == new_mode == "100644":
-            edits.add(path)
-    return paths, frozenset(edits)
 
 
 def changed_jobs(environment: dict[str, str], *, cwd: Path) -> frozenset[str]:
@@ -137,14 +106,14 @@ def changed_jobs(environment: dict[str, str], *, cwd: Path) -> frozenset[str]:
         peel = ("rev-parse", "--verify", "--quiet", base + "^{commit}")
         if _git(cwd, *peel).strip().decode("ascii") != base:
             return JOBS
-        options = ("--no-renames", "--raw", "--no-abbrev", "-z")
-        diff = _git(cwd, "diff", *options, base, head, "--")
         # Without renames, a move is a removal plus an addition: both paths are
-        # classified and neither counts as a content edit.
-        changes = content_edits(diff)
-        if changes is None or len(diff) > 1024 * 1024:
+        # classified.
+        options = ("--name-only", "--no-renames", "-z")
+        diff = _git(cwd, "diff", *options, base, head, "--")
+        *paths, rest = diff.decode("utf-8").split("\0")
+        if rest or len(diff) > 1024 * 1024:
             return JOBS
-        required = required_jobs(*changes)
+        required = required_jobs(paths)
         # Main pushes scope the handbook build and keep all other gates.
         return required | (JOBS - {"docs"}) if event == "push" else required
     except (OSError, subprocess.SubprocessError, UnicodeError):

@@ -51,14 +51,11 @@ class ProjectEntryPointTests(unittest.TestCase):
 class GitFixture:
     """A disposable local repository; no remote, Docker or network calls."""
 
-    CANDIDATE = "tests/deployment/test_product_module_boundaries.py"
-
     def __init__(self, directory: Path) -> None:
         self.directory = directory
         self.revision = 0
         self.git("init", "-q")
         for relative in (
-            self.CANDIDATE,
             "web/App.tsx",
             "src/depositarai/shared.py",
             "docs/guide.md",
@@ -98,20 +95,6 @@ class GitFixture:
             target = self.directory / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(f"revision {self.revision}\n")
-
-    def chmod(self, mode: int) -> None:
-        (self.directory / self.CANDIDATE).chmod(mode)
-
-    def delete(self) -> None:
-        (self.directory / self.CANDIDATE).unlink()
-
-    def symlink(self) -> None:
-        self.delete()
-        (self.directory / self.CANDIDATE).symlink_to("/dev/null")
-
-    def move(self, source: str, target: str) -> None:
-        (self.directory / target).parent.mkdir(parents=True, exist_ok=True)
-        (self.directory / source).rename(self.directory / target)
 
 
 WEBSITE_AND_SPECS = {"private-website", "private-website-browser"}
@@ -299,200 +282,67 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                 self.scope.changed_jobs(environment, cwd=directory),
             )
 
-    def test_only_the_verified_core_test_candidate_skips_specialist_builds(
-        self,
-    ):
-        candidate = "tests/deployment/test_product_module_boundaries.py"
-        other_core_only = {"tests/ci/runner/test_ci_workflows.py"}
-        self.assertEqual(
-            {candidate, *other_core_only}, self.scope.CORE_ONLY_TESTS
-        )
-        for path in other_core_only:
-            with self.subTest(path=path):
-                self.assertEqual(
-                    set(), self.scope.required_jobs([path], frozenset({path}))
-                )
-                self.assertEqual(
-                    {"private-website"}, self.scope.required_jobs([path])
-                )
-        verified = frozenset({candidate})
-        for paths, edits, expected in (
-            ([candidate], verified, set()),
-            ([candidate, "docs/guide/development.md"], verified, {"docs"}),
-            ([candidate, "web/src/App.tsx"], verified, WEBSITE_AND_SPECS),
-            ([candidate], frozenset(), {"private-website"}),
-            (
-                [candidate, "src/depositarai/catalog/query.py"],
-                verified,
-                WEBSITE_AND_SPECS,
-            ),
-            (
-                [candidate, "scripts/ci/runner/changed-scope.py"],
-                verified,
-                {"docs", *WEBSITE_AND_SPECS},
-            ),
-        ):
-            with self.subTest(paths=paths, edits=edits):
-                self.assertEqual(
-                    expected, self.scope.required_jobs(paths, edits)
-                )
-        # Verification names only the exact candidate. Shared fixtures,
-        # siblings and look-alikes are never exempt.
-        for other in (
-            "tests/deployment/k3s/test_tls.py",
-            "tests/deployment/test_product_module_boundaries.pyc",
-            "tests/deployment/test_product_module_boundaries.py/x",
-            "tests/deployment/test_other.py",
-        ):
-            with self.subTest(other=other):
-                self.assertEqual(
-                    {"private-website"},
-                    self.scope.required_jobs([other], frozenset({other})),
-                )
-
-    def test_raw_diff_parser_accepts_only_exact_regular_content_edits(self):
-        def raw(mode_a, mode_b, status, path="a.py"):
-            line = f":{mode_a} {mode_b} {'1' * 40} {'2' * 40} {status}"
-            return f"{line}\0{path}\0".encode()
-
-        self.assertEqual(([], frozenset()), self.scope.content_edits(b""))
-        self.assertEqual(
-            (["a.py"], frozenset({"a.py"})),
-            self.scope.content_edits(raw("100644", "100644", "M")),
-        )
-        for modes in (
-            ("100644", "100755", "M"),
-            ("100755", "100755", "M"),
-            ("120000", "120000", "M"),
-            ("160000", "160000", "M"),
-            ("100644", "120000", "T"),
-            ("000000", "100644", "A"),
-            ("100644", "000000", "D"),
-        ):
-            with self.subTest(modes=modes):
-                self.assertEqual(
-                    (["a.py"], frozenset()),
-                    self.scope.content_edits(raw(*modes)),
-                )
-        for output in (
-            raw("100644", "100644", "M")[:-1],
-            raw("100644", "100644", "M") + b"extra\0",
-            b":100644 100644 abc def M\0a.py\0",
-            raw("100644", "100644", "R100"),
-        ):
-            with self.subTest(output=output):
-                self.assertIsNone(self.scope.content_edits(output))
-        with self.assertRaises(UnicodeError):
-            # changed_jobs catches this and keeps every gate.
-            self.scope.content_edits(
-                raw("100644", "100644", "M").replace(b"a.py", b"\xff")
-            )
-
-    def test_unknown_raw_status_keeps_all_gates_beside_a_valid_edit(self):
-        candidate = GitFixture.CANDIDATE
-
-        def raw(status, path):
-            line = f":100644 100644 {'1' * 40} {'2' * 40} {status}"
-            return f"{line}\0{path}\0".encode()
-
-        for status in ("A", "D", "M", "T"):
-            with self.subTest(status=status):
-                self.assertIsNotNone(
-                    self.scope.content_edits(raw(status, "docs/a.md"))
-                )
-        valid = raw("M", candidate)
-        for status in ("X", "U", "B", "C100", "R100", "m", "", "MM", "?"):
-            with self.subTest(status=status):
-                output = valid + raw(status, "docs/guide/development.md")
-                self.assertIsNone(self.scope.content_edits(output))
-                self.assertIsNone(
-                    self.scope.content_edits(raw(status, "docs/a.md"))
-                )
-
-        base, head = "a" * 40, "b" * 40
+    def test_an_unreadable_list_of_changes_keeps_all_gates(self):
         environment = {
             "GITHUB_EVENT_NAME": "pull_request",
-            "CI_BASE_SHA": base,
-            "CI_HEAD_SHA": head,
+            "CI_BASE_SHA": "a" * 40,
+            "CI_HEAD_SHA": "b" * 40,
         }
+        for diff, expected in (
+            (b"docs/a.md\0", set()),
+            (b"docs/a.md\0docs/b", self.scope.JOBS),
+            (b"docs/\xff\0", self.scope.JOBS),
+            (b"docs/a.md\0" * 2**17, self.scope.JOBS),
+        ):
+            answers = [b"b" * 40, b"a" * 40, diff]
+            with (
+                self.subTest(diff=diff[:20]),
+                patch.object(self.scope, "_git", side_effect=answers),
+            ):
+                self.assertEqual(
+                    expected, self.scope.changed_jobs(environment, cwd=ROOT)
+                )
 
-        def jobs_for(output):
-            def run(command, **kwargs):
-                if command[:2] == ["git", "diff"]:
-                    stdout = output
-                elif command[-1] == "HEAD":
-                    stdout = head.encode() + b"\n"
-                else:
-                    stdout = base.encode() + b"\n"
-                return subprocess.CompletedProcess(command, 0, stdout=stdout)
-
-            with patch.object(self.scope.subprocess, "run", side_effect=run):
-                return self.scope.changed_jobs(environment, cwd=ROOT)
-
-        self.assertEqual(set(), jobs_for(valid + raw("M", "docs/a.md")))
-        self.assertEqual(
-            self.scope.JOBS, jobs_for(valid + raw("X", "docs/a.md"))
-        )
-
-    def test_real_git_fixture_only_edit_is_narrow_and_whole_pr(self):
-        candidate = GitFixture.CANDIDATE
-        jobs = self.scope.JOBS
+    def test_a_real_diff_selects_the_jobs_of_its_paths(self):
         website = {"private-website"}
-        # Each row is one PR on top of the previous row's head.
-        scenarios = (
-            (set(), "pull_request", [("edit", candidate)]),
-            (set(), "pull_request", [("edit", candidate, "docs/guide.md")]),
-            (
-                WEBSITE_AND_SPECS,
-                "pull_request",
-                [("edit", candidate, "web/App.tsx")],
-            ),
-            (
-                WEBSITE_AND_SPECS,
-                "pull_request",
-                [("edit", candidate, "src/depositarai/shared.py")],
-            ),
-            (jobs - {"docs"}, "push", [("edit", candidate)]),
-            (website, "pull_request", []),
-            (website, "pull_request", [("chmod", 0o755)]),
-            (website, "pull_request", [("chmod", 0o644), ("edit", candidate)]),
-            (set(), "pull_request", [("edit", candidate)]),
-            (website, "pull_request", [("symlink",)]),
-            (website, "pull_request", [("delete",), ("edit", candidate)]),
-            (website, "pull_request", [("delete",)]),
-            (website, "pull_request", [("edit", candidate)]),
-            (website, "pull_request", [("move", candidate, "docs/moved.md")]),
-            (website, "pull_request", [("move", "docs/moved.md", candidate)]),
-        )
         with tempfile.TemporaryDirectory(
             prefix="depositar-ci-fixture-"
         ) as raw:
             fixture = GitFixture(Path(raw))
-            for index, (expected, event, steps) in enumerate(scenarios):
-                with self.subTest(index=index, event=event, steps=steps):
+            for event, paths, expected in (
+                ("pull_request", ["docs/guide.md"], set()),
+                (
+                    "pull_request",
+                    ["docs/guide.md", "web/App.tsx"],
+                    WEBSITE_AND_SPECS,
+                ),
+                ("pull_request", ["tests/test_new.py"], website),
+                ("pull_request", [], website),
+                ("push", ["docs/guide.md"], self.scope.JOBS - {"docs"}),
+            ):
+                with self.subTest(event=event, paths=paths):
                     base = fixture.commit()
-                    for method, *arguments in steps:
-                        getattr(fixture, method)(*arguments)
+                    fixture.edit(*paths)
                     head = fixture.commit()
                     self.assertEqual(
                         expected, self.changed(fixture, base, head, event)
                     )
             # A head that is not the checked-out commit never earns the skip.
             base = fixture.commit()
-            fixture.edit(candidate)
+            fixture.edit("docs/guide.md")
             head = fixture.commit()
-            fixture.edit(candidate)
             fixture.commit()
-            self.assertEqual(jobs, self.changed(fixture, base, head))
+            self.assertEqual(
+                self.scope.JOBS, self.changed(fixture, base, head)
+            )
 
     def test_real_git_base_must_be_a_commit_identity(self):
-        candidate = GitFixture.CANDIDATE
         with tempfile.TemporaryDirectory(
             prefix="depositar-ci-base-kind-"
         ) as raw:
             fixture = GitFixture(Path(raw))
             base = fixture.commit()
-            fixture.edit(candidate)
+            fixture.edit("docs/guide.md")
             head = fixture.commit()
             self.assertEqual(set(), self.changed(fixture, base, head))
             tree = fixture.git("rev-parse", base + "^{tree}")
