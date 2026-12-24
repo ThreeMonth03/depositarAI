@@ -7,6 +7,7 @@ Its directory belongs to the refresh account, and only that can write there.
 
 import os
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -27,6 +28,42 @@ SUCCESS_LIMIT = timedelta(hours=50)
 # Stands in for a success time that the record does not have.
 NEVER = "1970-01-01T00:00:00+00:00"
 _INVALID = (OSError, ValueError, TypeError, KeyError, RecursionError)
+
+
+class Progress:
+    """Where the refresh is, and what its result says besides the outcome."""
+
+    def __init__(self):
+        self._stage, self._since = "config", time.monotonic()
+        self.candidate_scale_down_error: str | None = None
+        self.idle_api = "skipped"
+        self.capacity: dict | None = None
+        self.oversized_record_ids: list | None = None
+        self.files: dict | None = None
+        self.seconds: dict[str, int] = {}
+
+    @property
+    def stage(self):
+        return self._stage
+
+    @stage.setter
+    def stage(self, stage):
+        """Begin a stage, and add up the seconds of the one before."""
+        now = time.monotonic()
+        if spent := round(now - self._since):
+            self.seconds[self._stage] = (
+                self.seconds.get(self._stage, 0) + spent
+            )
+        self._stage, self._since = stage, now
+
+    def details(self):
+        # Otherwise the last stage would have no seconds.
+        self.stage = self._stage
+        return {
+            name: value
+            for name, value in vars(self).items()
+            if value and not name.startswith("_")
+        }
 
 
 def _read():

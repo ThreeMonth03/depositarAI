@@ -1,0 +1,723 @@
+"""The nightly refresh reads new files, and no file can harm the catalog.
+
+The source, the reader and the cluster are stand-ins. The refresh, the build
+of the catalog and the index code are the real ones.
+"""
+
+import gzip
+import hashlib
+import json
+import queue
+import socket
+import socketserver
+import subprocess
+import threading
+import time
+from contextlib import redirect_stderr
+from datetime import date
+from http.server import BaseHTTPRequestHandler
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+from depositarai.catalog.build import normalize
+from depositarai.catalog.errors import CatalogError
+from depositarai.operations.catalog import chunks
+from depositarai.operations.deployment.refresh import reader, status
+from depositarai.operations.deployment.refresh import run as refresh
+from depositarai.operations.documents import new_files
+from depositarai.operations.metadata_sync import source, storage, sync
+from depositarai.site import SITE
+from tests.deployment.k3s.test_refresh import RefreshFixture
+from tests.metadata_sync.test_metadata_sync import dataset
+
+READER_IP = "192.0.2.12"
+ROBOTS = SITE.address + "/robots.txt"
+IMAGE = "example/resource-extractor@sha256:" + "e" * 64
+
+
+class KilledError(BaseException):
+    """Stands for a signal that ends the refresh at once."""
+
+
+def file_entry(number, **changes):
+    """Describe a file as the source does."""
+    identifier = f"00000000-0000-4000-8000-{number:012x}"
+    file_format = changes.get("format", "PDF")
+    return {
+        "id": identifier,
+        "name": f"File {number}",
+        "format": file_format,
+        "url": f"{SITE.address}/dataset/d/resource/{identifier}/download/"
+        f"{number}.{file_format.lower()}",
+        "size": 1000,
+        "last_modified": f"2026-12-14T00:00:00.{number:06d}",
+        **changes,
+    }
+
+
+def report_of(raw, text="", columns=(), **changes):
+    """Answer as the program in the reader does."""
+    return {
+        "schema_version": 1,
+        "status": "ok",
+        "detected_mime": "text/csv" if columns else "application/pdf",
+        "input_sha256": hashlib.sha256(raw).hexdigest(),
+        "columns": list(columns),
+        "text": text,
+        "text_truncated": False,
+        "rows_observed": 1 if columns else None,
+        "rows_complete": False,
+        "may_require_ocr": False,
+        **changes,
+    }
+
+
+class NewFilesFixture(RefreshFixture):
+    # Room for 8 datasets a night. One of them changes at the source anyway.
+    document_count = 200
+
+    def setUp(self):
+        super().setUp()
+        self.cfg["files"] = {}
+        self.robots = b"User-agent: *\nDisallow: /api/\nCrawl-delay: 10\n"
+        self.contents = {}
+        self.requests = []
+        self.reads = []
+        self.reader_scales = []
+        self.reader_starts = True
+        # So many questions stay without an answer, because it starts again.
+        self.reader_is_away = 0
+        self.answer = self.read_file
+        self.use_patch(source, "_read_page", self.read_page)
+        self.use_patch(source, "time", self.time)
+        self.use_patch(sync, "time", self.time)
+        self.use_patch(new_files, "time", self.time)
+        self.use_patch(new_files, "datetime", self.clock)
+        self.clock.now.side_effect = lambda _: self.wall
+
+    def add_files(self, *entries):
+        """Publish one dataset with these files, and a content for each."""
+        self.rows.append(dataset(1000 + len(self.rows), resources=[*entries]))
+        for entry in entries:
+            self.contents[entry["url"]] = b"content of " + entry["id"].encode()
+
+    def read_page(self, request, deadline, *, kind, limit):
+        self.assertIsNone(kind)
+        if f"//{READER_IP}:" in request.full_url:
+            return self.ask_reader(request, deadline)
+        self.assertEqual(source.USER_AGENT, request.get_header("User-agent"))
+        self.assertGreater(deadline, self.tick)
+        url = request.full_url
+        self.requests.append((url, self.tick))
+        content = self.robots if url == ROBOTS else self.contents[url]
+        if isinstance(content, Exception):
+            raise content
+        self.assertLessEqual(len(content), limit)
+        return content
+
+    def ask_reader(self, request, deadline):
+        self.assertLessEqual(deadline, self.tick + new_files.READ_SECONDS)
+        if self.reader_is_away:
+            self.reader_is_away -= 1
+            raise OSError("connection refused")
+        if request.full_url.endswith("/healthz"):
+            return b"{}"
+        self.reads.append(request.full_url.split("/read/")[1])
+        answer = self.answer(request.data)
+        return answer if type(answer) is bytes else json.dumps(answer).encode()
+
+    def read_file(self, raw):
+        return report_of(raw, "這份檔案談水溫。")
+
+    def kube_call(self, verb, kind, *args, **options):
+        if verb == "patch" and args[0] == reader.NAME:
+            replicas = json.loads(args[-1])["spec"]["replicas"]
+            self.reader_scales.append(replicas)
+            return None
+        if verb == "rollout" and args[0] == "deployment/" + reader.NAME:
+            if not self.reader_starts:
+                raise subprocess.CalledProcessError(1, "rollout")
+            return None
+        if kind == "pods" and args[1].endswith("component=" + reader.NAME):
+            pod = {
+                "metadata": {},
+                "spec": {"containers": [{"image": IMAGE}]},
+                "status": {"podIP": READER_IP},
+            }
+            return {"items": [pod]}
+        return super().kube_call(verb, kind, *args, **options)
+
+    def night(self, day=15):
+        """Run one night, and return its result and the log of problems."""
+        self.set_window(day)
+        self.requests.clear()
+        self.reads.clear()
+        errors = StringIO()
+        with redirect_stderr(errors):
+            _, result = self.run_cli("--scheduled")
+        return result, errors.getvalue()
+
+    def without_files(self):
+        """Build the catalog that tonight has without the step."""
+        root = self.root / "without"
+        root.mkdir(mode=0o700, exist_ok=True)
+        active = (
+            self.state()["active"]
+            if (self.root / refresh.STATE).exists()
+            else self.cfg["seed"]
+        )
+        report = self.sync_bundle(
+            storage.CatalogTarget(
+                root,
+                embedding_identity=chunks.embedding_identity(
+                    self.cfg["embedding"]
+                ),
+            ),
+            baseline=(active["bundle_path"], active["manifest"]),
+            carry_profiles=True,
+        )
+        return report["bundle_id"]
+
+    def texts(self):
+        """Return the texts in the catalog that the site uses now."""
+        path = Path(self.state()["active"]["bundle_path"])
+        with gzip.open(path / "resource-context.v1.jsonl.gz") as lines:
+            return {
+                item["context"]["resource_id"]: item["index_text"]
+                for line in lines
+                for item in json.loads(line)["resources"]
+            }
+
+    def tried(self):
+        return json.loads((self.root / new_files.MEMORY).read_bytes())["tried"]
+
+    def last_run(self):
+        return json.loads((self.root / "last-run.json").read_bytes())
+
+
+class GoodNightTests(NewFilesFixture):
+    def test_a_new_file_is_in_the_catalog_after_the_next_refresh(self):
+        pdf, table = file_entry(1), file_entry(2, format="CSV")
+        self.add_files(pdf, table)
+        self.contents[table["url"]] = "測站,水溫\nA,21\n".encode("cp950")
+        self.answer = lambda raw: (
+            report_of(raw, "這份檔案談<b>水溫</b>。\x07 Mail: a@example.org")
+            if raw.startswith(b"content")
+            else report_of(raw, "A 21", ["測站", "水溫"])
+        )
+
+        result, errors = self.night()
+
+        self.assertEqual("refreshed", result["status"])
+        texts = self.texts()
+        self.assertEqual("測站 水溫", texts[table["id"]])
+        self.assertIn("這份檔案談水溫。", texts[pdf["id"]])
+        for stranger in ("<b>", "\x07", "a@example.org"):
+            self.assertNotIn(stranger, texts[pdf["id"]])
+        self.assertTrue(
+            any("這份檔案談水溫" in text for text in self.embedding_inputs)
+        )
+        self.assertEqual(
+            {
+                "read": 2,
+                "empty": 0,
+                "unreadable": 0,
+                "failed": 0,
+                "waiting": 0,
+                "seconds": 30,
+            },
+            result["files"],
+        )
+        self.assertNotIn("next_step", result)
+        self.assertEqual("", errors)
+        # The file that changed last comes first.
+        self.assertEqual(
+            ["CSV/cp950/first_record", "PDF/utf-8/first_record"], self.reads
+        )
+        self.assertEqual([1, 0], self.reader_scales)
+        self.assertEqual(
+            {"read"}, {entry["status"] for entry in self.tried().values()}
+        )
+
+        result, _ = self.night(16)
+        self.assertEqual("unchanged", result["status"], result)
+        self.assertEqual([], self.requests)
+        self.assertEqual(texts, self.texts())
+        # The catalog of the site has both now.
+        self.assertEqual({}, self.tried())
+
+    def test_the_source_gets_its_pause_and_one_request_at_a_time(self):
+        self.add_files(file_entry(1), file_entry(2))
+        self.robots = b"User-agent: *\nCrawl-delay: 25\n"
+        started = self.tick
+        self.night()
+        urls, times = zip(*self.requests)
+        self.assertEqual(ROBOTS, urls[0])
+        self.assertEqual([10, 25, 25], self.pauses(started, times))
+
+    def pauses(self, started, times):
+        return [
+            after - before for before, after in zip((started, *times), times)
+        ]
+
+
+class BadNightTests(NewFilesFixture):
+    """The site gets the catalog that it would have had without the step."""
+
+    def assert_nothing_happened(self, result, expected, stopped_by):
+        self.assertEqual("refreshed", result["status"], result)
+        self.assertEqual(expected, result["bundle_id"])
+        self.assertEqual({}, self.texts())
+        self.assertEqual(stopped_by, result["files"].get("stopped_by"))
+        self.assertEqual(0, self.reader_scales[-1])
+
+    def test_a_file_that_breaks_the_reader_changes_nothing(self):
+        def raises(error):
+            def answer(raw):
+                raise error
+
+            return answer
+
+        stopped = source.MetadataSourceError("", code="source_http_5xx")
+        answers = {
+            "hangs": raises(TimeoutError()),
+            "dies": raises(OSError("connection reset")),
+            "stopped by the service": raises(stopped),
+            "nonsense": lambda raw: "nonsense",
+            "no JSON": lambda raw: b"<html>",
+            "too much": lambda raw: report_of(raw, "x" * 65537),
+            "another file": lambda raw: report_of(raw + b"!", "text"),
+            "another type": lambda raw: report_of(raw, "a", ["a"]),
+        }
+        self.add_files(file_entry(1))
+        for day, (name, answer) in enumerate(answers.items(), start=1):
+            with self.subTest(name):
+                # Another version of the file, so that it is due again.
+                self.rows[-1]["resources"][0]["size"] = 1000 + day
+                self.extent([120.0, day])
+                self.answer = answer
+                expected = self.without_files()
+                result, errors = self.night(day)
+                self.assert_nothing_happened(result, expected, None)
+                self.assertEqual(1, result["files"]["failed"])
+                self.assertEqual(1, len(self.reads))
+                self.assertEqual("", errors)
+
+    def test_a_text_that_the_build_refuses_does_not_get_there(self):
+        self.add_files(file_entry(1))
+        real = normalize.resource_enrichment
+
+        def refuse(dataset, entries, *args, **options):
+            if any("水溫" in entry["index_text"] for entry in entries):
+                raise CatalogError("refused")
+            return real(dataset, entries, *args, **options)
+
+        self.use_patch(normalize, "resource_enrichment", refuse)
+        expected = self.without_files()
+        result, _ = self.night()
+        self.assert_nothing_happened(result, expected, None)
+        self.assertEqual(1, result["files"]["failed"])
+
+    def test_three_failures_in_a_row_end_the_night(self):
+        self.add_files(*map(file_entry, (1, 2, 3)))
+        self.add_files(*map(file_entry, (4, 5)))
+
+        def dies(raw):
+            raise OSError
+
+        gone = source.MetadataSourceError("", code="source_http_status")
+        for day, reason in ((15, "reader_failed"), (16, "source_refused")):
+            with self.subTest(reason):
+                if reason == "reader_failed":
+                    self.answer = dies
+                else:
+                    self.contents = dict.fromkeys(self.contents, gone)
+                    self.extent([120.0, day])
+                expected = self.without_files()
+                result, _ = self.night(day)
+                self.assert_nothing_happened(result, expected, reason)
+                self.assertEqual(3, result["files"]["failed"])
+                self.assertEqual(2, result["files"]["waiting"])
+                self.assertEqual(4, len(self.requests))
+                # The operator sees it, although the night has worked.
+                self.assertEqual("files_" + reason, result["reason"])
+                last_run = self.last_run()
+                self.assertEqual("refreshed", last_run["status"])
+                self.assertEqual("files_" + reason, last_run["reason"])
+                self.assertIn("files-of-new-datasets", last_run["next_step"])
+
+    def test_a_reader_that_ends_itself_gets_the_time_to_come_back(self):
+        self.add_files(file_entry(1), file_entry(2))
+
+        def ends(raw):
+            self.answer = self.read_file
+            self.reader_is_away = away
+            raise OSError("connection reset")
+
+        for day, away, read, stopped_by in (
+            (15, 5, 1, None),
+            (16, 1000, 0, "reader_failed"),
+        ):
+            with self.subTest(away=away):
+                self.rows[-1]["resources"] = [
+                    file_entry(number, size=1000 + day) for number in (1, 2)
+                ]
+                self.answer = ends
+                self.reader_is_away = 0
+                result, _ = self.night(day)
+                self.assertEqual("refreshed", result["status"])
+                files = result["files"]
+                self.assertEqual((1, read), (files["failed"], files["read"]))
+                self.assertEqual(stopped_by, files.get("stopped_by"))
+                self.assertLessEqual(files["seconds"], 10 * 60)
+
+    def test_a_reader_that_does_not_start_asks_the_source_for_nothing(self):
+        self.add_files(file_entry(1))
+        self.reader_starts = False
+        for day in (15, 16):
+            self.extent([120.0, day])
+            expected = self.without_files()
+            result, _ = self.night(day)
+            self.assert_nothing_happened(
+                result, expected, "reader_not_started"
+            )
+            self.assertEqual([], self.requests)
+            self.assertEqual({}, self.tried())
+            self.assertEqual(1, result["files"]["waiting"])
+            self.assertEqual(
+                "files_reader_not_started", self.last_run()["reason"]
+            )
+
+    def test_the_source_can_forbid_files(self):
+        self.add_files(file_entry(1))
+        rules = (
+            b"User-agent: *\nDisallow: /dataset/*/download/\n",
+            source.MetadataSourceError("", code="source_http_5xx"),
+            b"\xff",
+        )
+        for day, robots in enumerate(rules, start=1):
+            with self.subTest(robots=robots):
+                self.extent([120.0, day])
+                self.robots = robots
+                expected = self.without_files()
+                result, _ = self.night(day)
+                self.assert_nothing_happened(
+                    result, expected, "source_refused"
+                )
+                self.assertEqual([ROBOTS], [url for url, _ in self.requests])
+
+    def test_no_file_starts_that_the_time_is_too_short_for(self):
+        self.add_files(file_entry(1), file_entry(2))
+        self.cfg["files"] = {"minutes": 1}
+        expected = self.without_files()
+        result, _ = self.night()
+        self.assert_nothing_happened(result, expected, "time_up")
+        self.assertEqual([], self.requests)
+        self.assertEqual(2, result["files"]["waiting"])
+        self.assertNotIn("next_step", self.last_run())
+
+        # The first file fits, and the second doesn't.
+        self.cfg["files"] = {"minutes": 2}
+        self.robots = b"User-agent: *\nCrawl-delay: 30\n"
+        result, _ = self.night(16)
+        self.assertEqual("time_up", result["files"]["stopped_by"])
+        self.assertEqual(1, result["files"]["read"])
+        self.assertEqual(1, len(self.texts()))
+
+    def test_a_lost_text_is_a_change_of_its_dataset(self):
+        for number in range(1, 9):
+            self.add_files(file_entry(number))
+        self.cfg["files"] = {"per_night": 0}
+        self.night(12)
+        self.cfg["files"] = {}
+        self.night(13)
+        self.night(14)
+        self.assertEqual(8, len(self.texts()))
+        for row in self.rows[-8:]:
+            row["resources"][0]["hash"] = "another"
+        result, _ = self.night(15)
+        self.assertEqual({}, self.texts())
+        self.assertEqual("many_changes", result["files"]["stopped_by"])
+        self.assertEqual("refreshed", result["status"])
+
+    def test_a_file_that_is_too_large_for_tonight_waits(self):
+        large = file_entry(2, size=2 * 1024**2)
+        self.add_files(file_entry(1), large)
+        self.cfg["files"] = {"mebibytes": 1}
+        result, _ = self.night()
+        self.assertEqual(1, result["files"]["read"])
+        self.assertEqual(1, result["files"]["waiting"])
+        self.assertNotIn(large["url"], [url for url, _ in self.requests])
+
+    def test_many_changes_at_the_source_leave_no_room_for_files(self):
+        self.add_files(file_entry(1))
+        for row in self.rows[1:8]:
+            row["title"] += " (new)"
+        expected = self.without_files()
+        result, _ = self.night()
+        self.assert_nothing_happened(result, expected, "many_changes")
+        self.assertEqual([], self.requests)
+
+    def test_a_damaged_list_of_tries_starts_again(self):
+        self.use_patch(new_files, "MAX_MEMORY_BYTES", 1000)
+        self.add_files(file_entry(1))
+        path = self.root / new_files.MEMORY
+        damaged = (
+            *(b"", b"[]", b"{", b'{"tried": []}', b'{"tried": {"a": {}}}'),
+            b'{"tried": {"a": {"fingerprint": "", "tries": 1, "day": 1}}}',
+            b'{"tried": {}}' + b" " * 1000,
+        )
+        for day, content in enumerate(damaged, start=1):
+            with self.subTest(content=content[:60]):
+                # Another version of the file, so that it is due again.
+                self.rows[-1]["resources"][0]["size"] = 1000 + day
+                path.write_bytes(content)
+                path.chmod(0o600)
+                result, errors = self.night(day)
+                self.assertEqual(1, result["files"]["read"], errors)
+                self.assertIn("k3s_refresh_files_list_damaged", errors)
+                aside = path.with_name("files.json.damaged")
+                self.assertEqual(content, aside.read_bytes())
+
+    def test_a_reader_that_does_not_stop_is_no_problem_for_the_night(self):
+        self.add_files(file_entry(1))
+        kube_call = self.cluster.call
+
+        def refuse(verb, kind, *args, **options):
+            if verb == "patch" and args[0] == reader.NAME:
+                raise subprocess.CalledProcessError(1, "patch")
+            return kube_call(verb, kind, *args, **options)
+
+        self.use_patch(self.cluster, "call", refuse)
+        result, errors = self.night()
+        self.assertEqual(1, result["files"]["read"])
+        self.assertEqual(2, errors.count("k3s_refresh_reader_failed"))
+
+
+class ThreeTriesTests(NewFilesFixture):
+    document_count = 75
+
+    def test_a_text_that_breaks_the_night_gets_three_tries(self):
+        self.add_files(file_entry(1))
+        stage = refresh.stage
+
+        def break_with_a_text(*args, **options):
+            if self.reads:
+                raise ValueError
+            return stage(*args, **options)
+
+        self.use_patch(refresh, "stage", break_with_a_text)
+        nights = {
+            day: self.night(day)[0] for day in (1, 2, 3, 4, 5, 10, 11, 12, 20)
+        }
+        lost = [day for day, r in nights.items() if r["status"] == "failed"]
+        self.assertEqual([1, 3, 10], lost)
+        self.assertEqual(
+            [2, 4, 11],
+            [
+                day
+                for day, result in nights.items()
+                if result["files"].get("stopped_by") == "last_night_unused"
+            ],
+        )
+        # The source no longer has the file, so the list forgets it.
+        self.rows[-1]["resources"] = []
+        self.night(21)
+        self.assertEqual({}, self.tried())
+
+
+class NextNightTests(NewFilesFixture):
+    def test_a_file_that_ends_the_refresh_cannot_do_it_twice_in_a_row(self):
+        self.add_files(file_entry(1))
+        memory = self.root / new_files.MEMORY
+
+        def kill(raw):
+            self.left_behind = memory.read_bytes()
+            raise KilledError
+
+        self.answer = kill
+        with self.assertRaises(KilledError):
+            self.night()
+        # A killed program can't clean up any more.
+        memory.write_bytes(self.left_behind)
+
+        expected = self.without_files()
+        result, _ = self.night(16)
+        self.assertEqual("last_night_unused", result["files"]["stopped_by"])
+        self.assertEqual(expected, result["bundle_id"])
+        self.assertEqual([], self.requests)
+
+        self.answer = self.read_file
+        self.extent([120.0, 24.0])
+        result, _ = self.night(17)
+        self.assertEqual(1, result["files"]["read"])
+        self.assertEqual(1, len(self.texts()))
+
+    def test_texts_of_a_night_without_a_new_catalog_are_read_again(self):
+        self.add_files(file_entry(1))
+        with patch.object(refresh, "stage", side_effect=ValueError):
+            result, _ = self.night()
+        self.assertEqual("failed", result["status"])
+        self.assertEqual(1, result["files"]["read"])
+
+        result, _ = self.night(16)
+        self.assertEqual("refreshed", result["status"])
+        self.assertEqual("last_night_unused", result["files"]["stopped_by"])
+        self.assertNotIn("next_step", result)
+        self.assertEqual({}, self.texts())
+
+        result, _ = self.night(17)
+        self.assertEqual(1, result["files"]["read"])
+        self.assertEqual(1, len(self.texts()))
+
+    def test_a_scan_is_asked_for_once_and_a_failed_file_three_times(self):
+        self.add_files(file_entry(1), file_entry(2))
+        scan, broken = self.rows[-1]["resources"]
+
+        def answer(raw):
+            if scan["id"].encode() in raw:
+                return report_of(
+                    raw, "", status="empty_text", may_require_ocr=True
+                )
+            raise TimeoutError
+
+        self.answer = answer
+        asked = {}
+        for day in range(1, 13):
+            self.night(day)
+            for url, _ in self.requests[1:]:
+                asked.setdefault(url, []).append(day)
+        self.assertEqual({scan["url"]: [1], broken["url"]: [1, 2, 9]}, asked)
+        self.assertEqual("empty", self.tried()[scan["id"]]["status"])
+
+        scan["last_modified"] = "2026-12-20T00:00:00"
+        self.night(13)
+        self.assertEqual(scan["url"], self.requests[1][0])
+
+
+def test_the_last_stage_has_its_seconds_too(monkeypatch):
+    clock = iter([0, 3, 10])
+    monkeypatch.setattr(status.time, "monotonic", lambda: next(clock))
+    progress = status.Progress()
+    progress.stage = "commit"
+    assert progress.details()["seconds"] == {"config": 3, "commit": 7}
+
+
+def test_a_reader_that_sends_byte_by_byte_is_cut_off(monkeypatch):
+    ends = queue.Queue()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            try:
+                for byte in b"HTTP/1.1 200 OK\r\nX: " + b"y" * 1000:
+                    self.wfile.write(bytes([byte]))
+                    time.sleep(0.01)
+            except OSError:
+                ends.put("cut off")
+            else:
+                ends.put("sent to the end")
+
+        def log_message(self, *_):
+            pass
+
+    monkeypatch.setattr(new_files, "READ_SECONDS", 0.5)
+    pod = reader.Reader(None)
+    pod.address = f"http://pod:{reader.PORT}"
+    # These tests may not open an Internet socket, so the Pod has a Unix one.
+    # The empty path lets Linux choose a free address.
+    with socketserver.UnixStreamServer("", Handler) as server:
+        place = (socket.AF_UNIX, socket.SOCK_STREAM, 0, "")
+        found = [(*place, server.server_address)]
+        monkeypatch.setattr(socket, "getaddrinfo", lambda *_, **__: found)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        with pytest.raises(source.MetadataSourceError):
+            pod.read(b"%PDF", "PDF", "utf-8")
+        assert ends.get(timeout=60) == "cut off"
+        server.shutdown()
+
+
+def entries(*files):
+    return {
+        f"dataset-{number}": {entry["id"]: entry for entry in group}
+        for number, group in enumerate(files)
+    }
+
+
+def names(due):
+    return [resource["name"] for _, resource, _ in due]
+
+
+def test_the_latest_changes_come_first_and_each_dataset_keeps_its_room():
+    today = date(2026, 12, 15)
+    files = entries(
+        [file_entry(number) for number in range(1, 6)],
+        [file_entry(9), file_entry(6)],
+        [file_entry(7, metadata_modified="2026-12-15T00:00:00")],
+    )
+    texts = {
+        "dataset-0": [
+            {"context": {"resource_id": file_entry(1)["id"]}},
+        ]
+    }
+    due = new_files.waiting(files, texts, {}, today)
+    assert names(due) == ["File 7", "File 9", "File 6", "File 5", "File 4"]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"format": "XLSX"},
+        {"size": None},
+        {"size": 0},
+        {"size": 16 * 1024**2 + 1},
+        {"last_modified": None},
+        {"last_modified": "yesterday"},
+        {"url": "https://example.org/dataset/d/1.pdf"},
+        {"url": SITE.address + "/dataset/../api/3/action/x.pdf"},
+    ],
+)
+def test_a_file_that_the_catalog_cannot_keep_is_never_asked_for(changes):
+    files = entries([file_entry(1, **changes)])
+    assert not new_files.waiting(files, {}, {}, date(2026, 12, 15))
+
+
+@pytest.mark.parametrize(
+    ("content", "encoding"),
+    [
+        ("測站,水溫".encode(), "utf-8"),
+        ("測站,水溫".encode("utf-8-sig"), "utf-8"),
+        ("測站,水溫".encode("utf-16"), "utf-16"),
+        ("測站,水溫".encode("cp950"), "cp950"),
+    ],
+)
+def test_encodings_of_csv_files(content, encoding):
+    assert new_files._encoding(content, "CSV") == encoding
+    assert new_files._encoding(content, "PDF") == "utf-8"
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"per_night": -1},
+        {"per_night": "30"},
+        {"minutes": 0},
+        {"pause_seconds": 0},
+        {"mebibytes": True},
+        {"unknown": 1},
+    ],
+)
+def test_wrong_settings_are_refused(settings):
+    with pytest.raises((TypeError, ValueError)):
+        reader.limits({"files": settings})
+
+
+def test_the_defaults_are_those_of_the_guide():
+    assert vars(reader.limits({})) == {
+        "per_night": 30,
+        "minutes": 10,
+        "mebibytes": 200,
+        "pause_seconds": 10,
+    }

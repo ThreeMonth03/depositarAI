@@ -32,7 +32,7 @@ from depositarai.operations.catalog.transport import (
     OpenSearchClient,
 )
 from depositarai.operations.deployment import certificates, opensearch_tls
-from depositarai.operations.deployment.refresh import difference
+from depositarai.operations.deployment.refresh import difference, reader
 from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh import status as refresh_status
 from depositarai.operations.deployment.refresh.record import (
@@ -78,22 +78,6 @@ class APIStatusError(ValueError):
     def __init__(self, status):
         super().__init__("k3s_refresh_api_status")
         self.http_status = status
-
-
-@dataclass
-class Progress:
-    stage: str = "config"
-    candidate_scale_down_error: str | None = None
-    idle_api: str = "skipped"
-    capacity: dict | None = None
-    oversized_record_ids: list | None = None
-
-    def details(self):
-        return {
-            name: value
-            for name, value in vars(self).items()
-            if value and name != "stage"
-        }
 
 
 @dataclass(frozen=True)
@@ -698,14 +682,17 @@ def prepare_catalog(cluster, cfg, state, save, revision, schedule, progress):
     save()
     cache = Path(cfg["root"]) / "cache"
     progress.stage = "sync_source"
-    report = sync.sync(
-        CatalogTarget(cache, RECIPE_VERSION, current),
-        baseline=(active["bundle_path"], active["manifest"]),
-        force=True,
-        carry_profiles=True,
-        retry_source=True,
-        outer_deadline=cluster.deadline,
-    )
+    with reader.reading(cluster, cfg, active) as read_files:
+        report = sync.sync(
+            CatalogTarget(cache, RECIPE_VERSION, current),
+            baseline=(active["bundle_path"], active["manifest"]),
+            force=True,
+            carry_profiles=True,
+            read_files=read_files,
+            retry_source=True,
+            outer_deadline=cluster.deadline,
+        )
+    progress.files = report["resource_profiles"].get("files")
     [*_, last] = report["source_count_checks"]
     progress.oversized_record_ids = last.get("oversized_record_ids")
     remaining(cluster.deadline, 1)
@@ -864,6 +851,7 @@ def check_refresh_tls(cluster, cfg):
 def run_preflight(cfg, progress):
     """Verify refresh TLS, the routed API and index mapping read-only."""
     progress.stage = "initialize"
+    reader.limits(cfg)
     with private_io.locked_directory(Path(cfg["root"])) as fd:
         cluster = Cluster(cfg, time.monotonic() + 120)
         progress.stage = "certificates"
@@ -880,8 +868,9 @@ def run_preflight(cfg, progress):
 
 
 def run(cfg, *, rollback=False, progress=None):
-    progress = Progress() if progress is None else progress
+    progress = refresh_status.Progress() if progress is None else progress
     progress.stage = "initialize"
+    reader.limits(cfg)
     root = Path(cfg["root"])
     started = time.monotonic()
     now = datetime.now(timezone.utc)
@@ -926,7 +915,7 @@ def main(argv=None):
     mode.add_argument("--preflight", action="store_true")
     mode.add_argument("--scheduled", action="store_true")
     args = parser.parse_args(argv)
-    progress = Progress()
+    progress = refresh_status.Progress()
     exit_code = 0
     try:
         config = strict_json(args.config.read_bytes())
@@ -959,9 +948,9 @@ def main(argv=None):
         if subcommand := getattr(error, "kubectl_subcommand", None):
             result["kubectl_subcommand"] = subcommand
         exit_code = 1
-    result = {**result, **refresh_policy.next_step(result)}
     if not args.preflight:
         result = {**result, **progress.details()}
+    result = {**result, **refresh_policy.next_step(result)}
     if args.scheduled:
         result = refresh_status.record(result)
     print(json.dumps(result), flush=True)

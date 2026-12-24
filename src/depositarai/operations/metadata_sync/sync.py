@@ -901,6 +901,7 @@ def _build_with_profiles(
     profile_set,
     profile_baseline_bundle,
     routed_bundle: tuple[Path, CatalogBundle] | None,
+    read_files,
     deadline,
 ):
     if routed_bundle is None and not (
@@ -923,6 +924,17 @@ def _build_with_profiles(
         context, report = enrichment.carry_forward(
             *routed_bundle, built, catalog
         )
+        if read_files is not None:
+            report["files"] = read_files(
+                routed_bundle,
+                built,
+                context,
+                deadline - LOCAL_BUILD_BUDGET_SECONDS,
+            )
+            report["included_count"] = sum(map(len, context.values()))
+            report["missing_count"] = (
+                built["resource_count"] - report["included_count"]
+            )
         enriched = (
             target.build(
                 snapshot_path,
@@ -1089,12 +1101,14 @@ def sync(
     profile_set=None,
     profile_baseline_bundle=None,
     carry_profiles=False,
+    read_files=None,
     retry_source=False,
     outer_deadline=None,
 ):
     """Stage an immutable snapshot, bundle, and change report.
 
-    Pass a baseline as (sealed_bundle_path, manifest_sha256).
+    Pass a baseline as (sealed_bundle_path, manifest_sha256). ``read_files``
+    can add texts to the carried ones, in what is left of the download time.
     """
     options.check_ttl(ttl_seconds)
     if type(force) is not bool:
@@ -1165,6 +1179,7 @@ def sync(
                 profile_set=profile_set,
                 profile_baseline_bundle=profile_baseline_bundle,
                 routed_bundle=routed_bundle,
+                read_files=read_files,
                 deadline=deadline,
             )
             latest = {

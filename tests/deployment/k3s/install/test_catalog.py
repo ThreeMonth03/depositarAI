@@ -610,6 +610,7 @@ def test_the_nightly_refresh_can_go_on_from_here(folder, record, server):
         "root": str(root),
         "kubeconfig": "fixture",
         "api_key": str(key),
+        "files": {"per_night": 0},
         **first,
     }
     assert refresh_once(cfg, seed)["status"] == "unchanged"
@@ -682,7 +683,11 @@ def refresh_once(cfg, seed):
         patch.object(
             refresh.sync,
             "sync",
-            return_value={"diff": same, "source_count_checks": [{}]},
+            return_value={
+                "diff": same,
+                "source_count_checks": [{}],
+                "resource_profiles": {},
+            },
         ) as copy,
     ):
         clock.now.return_value = datetime(

@@ -48,7 +48,9 @@ def _get(action, query, deadline):
     with opener.open(
         request, timeout=min(REQUEST_SECONDS, remaining)
     ) as response:
-        raw = source._response_body(response, deadline)
+        raw = source._response_body(
+            response, deadline, "application/json", source.MAX_PAGE_BYTES
+        )
     payload = source.strict_json(bytes(raw))
     if type(payload) is not dict or payload.get("success") is not True:
         raise source.MetadataSourceError("CKAN action failed")

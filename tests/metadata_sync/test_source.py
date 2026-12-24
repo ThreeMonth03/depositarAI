@@ -169,6 +169,47 @@ class LoopbackTransportTests(unittest.TestCase):
         self.assertEqual(3, len(requests))
         self.assertEqual(1, len(set(requests)))
 
+    def test_a_file_has_any_type_but_no_redirect_and_no_endless_answer(self):
+        agents = []
+
+        def write_response(handler):
+            agents.append(handler.headers["User-Agent"])
+            if handler.path == "/moved.pdf":
+                handler.send_response(302)
+                handler.send_header("Location", "/a.pdf")
+                handler.send_header("Content-Length", "0")
+                handler.end_headers()
+                return
+            handler.send_response(200)
+            handler.send_header("Content-Type", "application/pdf")
+            handler.end_headers()
+            handler.wfile.write(b"%PDF")
+            for _ in range(20 if handler.path == "/slow.pdf" else 0):
+                time.sleep(0.05)
+                handler.wfile.write(b".")
+
+        def fetch(path, limit=4):
+            return source.fetch_file(
+                source.ENDPOINT + path, time.monotonic() + 30, limit=limit
+            )
+
+        with self.serve(write_response):
+            self.assertEqual(b"%PDF", fetch("a.pdf"))
+            for path, code, options in (
+                ("a.pdf", "source_page_limit", {"limit": 3}),
+                ("moved.pdf", "source_http_status", {}),
+                ("slow.pdf", "timeout", {"limit": 100}),
+            ):
+                with (
+                    self.subTest(code),
+                    patch.object(source, "FILE_TIMEOUT_SECONDS", 0.5),
+                    self.assertRaises(source.MetadataSourceError) as caught,
+                ):
+                    fetch(path, **options)
+                self.assertEqual(code, caught.exception.code)
+        self.assertEqual({source.USER_AGENT}, set(agents))
+        self.assertEqual(4, len(agents))
+
     def test_expired_dns_can_finish_without_opening_a_socket(self):
         release = threading.Event()
         finished = threading.Event()
@@ -266,7 +307,10 @@ class FetchPageTests(unittest.TestCase):
         self.assertIsNone(request.get_header("Authorization"))
         self.assertIsNone(request.get_header("Cookie"))
         self.connection.request.assert_called_once_with(
-            "GET", request.selector, headers=dict(request.header_items())
+            "GET",
+            request.selector,
+            body=None,
+            headers=dict(request.header_items()),
         )
 
     def test_first_request_has_no_range_or_offset(self):

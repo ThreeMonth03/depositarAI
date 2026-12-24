@@ -422,15 +422,22 @@ def load_profiles(
     }
 
 
-def _snapshot_resources(bundle_path, manifest_sha256):
+def catalog_lines(bundle_path, manifest_sha256, name):
+    """Return the lines of one file of a sealed catalog, one per dataset."""
     raw = controller._catalog_artifact(
-        Path(bundle_path), manifest_sha256, "source.jsonl.gz"
+        Path(bundle_path), manifest_sha256, name
     )
+    return raw.split(b"\n")[:-1]
+
+
+def snapshot_resources(bundle_path, manifest_sha256):
+    """Return the files of each dataset, as the source describes them."""
+    lines = catalog_lines(bundle_path, manifest_sha256, "source.jsonl.gz")
     return {
         row["id"].casefold(): {
             item.get("id"): item for item in row.get("resources") or []
         }
-        for row in map(json.loads, raw.split(b"\n")[:-1])
+        for row in map(json.loads, lines)
     }
 
 
@@ -448,7 +455,8 @@ def _valid_file_timestamp(value):
     return True
 
 
-def _carry_identity(resource):
+def carry_identity(resource):
+    """Name a version of a file, or None if its entry can't tell it."""
     try:
         identity = source.source_identity(resource)
     except source.SourceError:
@@ -467,7 +475,7 @@ def _carry_dataset(entries, before, after, dataset_url):
         context = entry["context"]
         identifier = context["resource_id"]
         old, new = before[identifier], after.get(identifier)
-        old_identity, new_identity = _carry_identity(old), _carry_identity(new)
+        old_identity, new_identity = carry_identity(old), carry_identity(new)
         if old_identity is None or new_identity is None:
             continue
         if old_identity != new_identity:
@@ -503,15 +511,15 @@ def carry_forward(bundle_path, bundle, built, candidate):
     )
     contexts = {}
     if routed_count:
-        raw = controller._catalog_artifact(
+        lines = catalog_lines(
             bundle_path, bundle.manifest_sha256, RESOURCE_CONTEXT_NAME
         )
-        before = _snapshot_resources(bundle_path, bundle.manifest_sha256)
-        after = _snapshot_resources(
+        before = snapshot_resources(bundle_path, bundle.manifest_sha256)
+        after = snapshot_resources(
             built["bundle_path"], candidate.manifest_sha256
         )
         urls = {row["dataset_id"]: row["url"] for row in candidate.documents}
-        for row in map(json.loads, raw.split(b"\n")[:-1]):
+        for row in map(json.loads, lines):
             identifier = row["dataset_id"]
             if row["resources"] and identifier in after:
                 entries = _carry_dataset(

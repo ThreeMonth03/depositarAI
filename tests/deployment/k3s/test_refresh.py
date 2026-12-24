@@ -309,6 +309,7 @@ class RefreshFixture(unittest.TestCase):
             "ca": str(key),
             "kubeconfig": "fixture",
             "cache_claim": "fixture-cache",
+            "files": {"per_night": 0},
             "embedding": {
                 embedding.CATALOG_MANIFEST: embedding.MODEL_DIGEST,
                 "services": {
@@ -381,6 +382,7 @@ class RefreshFixture(unittest.TestCase):
         self.time.monotonic.side_effect = lambda: self.tick
         self.time.sleep.side_effect = self.advance
         self.use_patch(refresh.refresh_export, "time", self.time)
+        self.use_patch(refresh.refresh_status, "time", self.time)
         self.use_patch(refresh.refresh_export, "datetime", self.clock)
         self.use_patch(refresh.difference, "datetime", self.clock)
         self.use_patch(sync, "sync", self.sync_bundle)
@@ -1372,6 +1374,10 @@ class RefreshTests(RefreshFixture):
                 "stage": "candidate_readiness",
                 "idle_api": "ok",
                 "capacity": CAPACITY,
+                "seconds": {
+                    "deploy_candidate": 65 * 60 - 7,
+                    "candidate_readiness": 7,
+                },
             },
             report,
         )
@@ -1442,6 +1448,10 @@ class RefreshTests(RefreshFixture):
                     "kubectl_subcommand": "rollout status",
                     "idle_api": "ok",
                     "capacity": CAPACITY,
+                    "seconds": {
+                        "deploy_candidate": 3849,
+                        "candidate_readiness": 45,
+                    },
                 },
             ),
             self.run_cli(),
@@ -1763,6 +1773,7 @@ class RefreshTests(RefreshFixture):
                     "idle_api": "failed",
                     "candidate_scale_down_error": "CalledProcessError",
                     "capacity": CAPACITY,
+                    "seconds": {"wait_for_promotion": 70 * 60},
                 },
             ),
             outcome,
@@ -1889,7 +1900,7 @@ class RefreshTests(RefreshFixture):
 
         alias = dict(self.cfg["seed"], slot="old-candidate")
         state.update(previous=alias, pending=alias)
-        progress = refresh.Progress()
+        progress = refresh.refresh_status.Progress()
         refresh.retire(self.cluster, self.cfg, state, self.root, progress)
         state["previous"] = None
         refresh.recover(

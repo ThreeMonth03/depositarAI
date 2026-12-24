@@ -16,6 +16,7 @@ from depositarai.operations import refresh_policy, withdrawals
 from depositarai.operations.deployment.refresh import difference
 from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh import run as refresh
+from depositarai.operations.deployment.refresh import status as refresh_status
 from depositarai.operations.metadata_sync import visibility
 from depositarai.serialization import strict_json
 
@@ -183,7 +184,7 @@ def confirmed_state(dataset_id, deadline):
 
 
 def run(config, command, dataset_id=None, progress=None):
-    progress = refresh.Progress() if progress is None else progress
+    progress = refresh_status.Progress() if progress is None else progress
     root = Path(config["root"])
     if command != CHECK:
         withdrawals.validate_dataset_id(dataset_id)
@@ -272,7 +273,7 @@ def main():
     for command in (WITHDRAW, RESTORE):
         actions.add_parser(command).add_argument("--dataset-id", required=True)
     args = parser.parse_args()
-    progress = refresh.Progress()
+    progress = refresh_status.Progress()
     try:
         report = run(
             strict_json(args.config.read_bytes()),

@@ -28,19 +28,36 @@ _BUILD = (
     "If this change is right, build a new index "
     f"(see {_PAGE}#when-the-index-must-be-built-again)"
 )
+# The other reasons, such as too little time, need nobody.
+_FILES_NOT_READ = {
+    "reader_failed",
+    "reader_not_started",
+    "source_refused",
+    "step_failed",
+}
+_FILES = (
+    "The refresh worked, but it couldn't read the files of new datasets. If "
+    f"this stays for several nights, see {_PAGE}#files-of-new-datasets"
+)
 
 
 def next_step(result):
     """Return what to do about the limit in this result.
 
     The texts are fixed, because every account of the host can read them.
+    A night that worked can still have a problem with the files.
     """
-    code = result.get("error_code", result.get("reason"))
+    code = result.get("error_code") or result.get("reason")
     if code in ACCEPTABLE:
         return {"next_step": _ACCEPT}
     if code == "k3s_visibility_blocked":
         return {"next_step": _LOOK_UP}
-    return {"next_step": _BUILD} if code in _NEEDS_NEW_INDEX else {}
+    if code in _NEEDS_NEW_INDEX:
+        return {"next_step": _BUILD}
+    stopped_by = (result.get("files") or {}).get("stopped_by")
+    if code is None and stopped_by in _FILES_NOT_READ:
+        return {"reason": f"files_{stopped_by}", "next_step": _FILES}
+    return {}
 
 
 def review(
