@@ -3,8 +3,8 @@ import type { ReactNode } from "react";
 import { Limit, Table, Value } from "../page-parts";
 import { siteHref } from "../site-chrome";
 import { consent as consents } from "./consent";
-import type { Facts } from "./facts";
-import { counted } from "./facts";
+import type { Facts, Service } from "./facts";
+import { counted, once } from "./facts";
 import type { Texts } from "./outline";
 import {
   DeletionOnRequest,
@@ -13,7 +13,9 @@ import {
   Mail,
   monitoringPeriods,
   NoSharing,
+  OutsideInShort,
   Period,
+  SentOutside,
   SharedDays,
 } from "./parts";
 
@@ -158,12 +160,18 @@ function keptFor({ days, operator: contact }: Facts) {
   );
 }
 
-const unknownPeriod = (contact: Facts["operator"]) => (
+const unknown = (what: string, contact: Facts["operator"]) => (
   <Value name="unknown">
-    We can’t show this period at the moment. Please reload the page later
+    We can’t show {what} at the moment. Please reload the page later
     {contact && ", or write to us"}.
   </Value>
 );
+
+const unknownPeriod = (contact: Facts["operator"]) =>
+  unknown("this period", contact);
+
+const unknownService = (contact: Facts["operator"]) =>
+  unknown("whether questions are sent to an outside AI service", contact);
 
 const connection = (facts: Facts) => ({
   id: "connection",
@@ -215,17 +223,67 @@ function addressUse({ keepsAddresses, days }: Facts) {
   );
 }
 
-const processing = {
+const processing = ({ services, operator: contact }: Facts) => ({
   id: "processing",
   heading: "Where the data is processed",
-  content: (
-    <p data-promise="no-outside-service">
-      The search and the AI summary run on servers that we manage, and no
-      question is sent to an outside AI service. The site has no advertising and
-      uses no third-party analytics service.
+  content:
+    services === null ? (
+      <p data-promise="no-outside-service">
+        The search and the AI summary run on servers that we manage, and no
+        question is sent to an outside AI service. The site has no advertising
+        and uses no third-party analytics service.
+      </p>
+    ) : (
+      <>
+        {services ? (
+          outsideInShort(services)
+        ) : (
+          <p data-promise="outside-service-unknown">
+            {unknownService(contact)} Until then, please don’t enter personal
+            data.
+          </p>
+        )}
+        <p data-promise="no-advertising">
+          The site has no advertising and uses no third-party analytics service.
+        </p>
+      </>
+    ),
+});
+
+const named = (services: Service[]) =>
+  once(services)
+    .map(({ provider }) => provider)
+    .join(" and ");
+
+const outsideInShort = (services: Service[]) => (
+  <>
+    <OutsideInShort services={services} words={outside} />
+    <p data-promise="outside-service-rules">
+      The question isn’t masked first, so please don’t enter personal data.{" "}
+      {rulesOf(services)} See <a href="#ai-services">Outside AI services</a>.
     </p>
-  ),
+  </>
+);
+
+const outside = {
+  answer: {
+    ours: "The search runs on servers that we manage. ",
+    inShort: (provider: string) =>
+      `The site also uses the AI service of ${provider} to understand your question and to write the AI summary. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.`,
+    purpose: "Understanding your question and writing the AI summary",
+    sent: "The original words of your question; the subject, filters and listed titles of your search so far; public information about the datasets found, including parts of their files",
+  },
+  scope: {
+    ours: "The search and the AI summary run on servers that we manage. ",
+    inShort: (provider: string) =>
+      `The site also uses the AI service of ${provider} to check whether your question is about data. This service gets the original words of your question, the subject of your search, and public information about datasets.`,
+    purpose: "Checking whether your question is about data",
+    sent: "The original words of your question; the subject of your search so far; public information about datasets",
+  },
 };
+
+const rulesOf = (services: Service[]) =>
+  `The rules of ${named(services)} decide how this content is used there and how long it is kept.`;
 
 function sharing(facts: Facts) {
   const consent = consents.en(facts.operator?.name);
@@ -246,6 +304,13 @@ function sharing(facts: Facts) {
           Whether you opt in or not, the site keeps its ordinary{" "}
           <a href="#records">records of searches</a>.
         </p>
+        {facts.services && (
+          <p data-promise="sent-outside-anyway">
+            In both cases, your questions are sent to{" "}
+            <a href="#ai-services">outside AI services</a>. If a record is
+            withdrawn or deleted here, that deletes nothing there.
+          </p>
+        )}
         <h3>How to share</h3>
         <p>
           If you see “Help improve search” at the top of the search page, open
@@ -355,6 +420,7 @@ function dataRows(facts: Facts): ReactNode[][] {
       <Limit name="searchMinutes" />,
       "You, and maintainers with access to the storage of the server",
     ],
+    ...(facts.services === null ? [] : [sentRow(facts)]),
     [
       <a href="#search-links">Links to a search</a>,
       "Not kept on the site",
@@ -405,6 +471,15 @@ function dataRows(facts: Facts): ReactNode[][] {
         watchers,
       ],
     ),
+  ];
+}
+
+function sentRow({ services }: Facts): ReactNode[] {
+  const hidden = "if any is sent, can’t be shown at the moment";
+  return [
+    <a href="#ai-services">Content sent to outside AI services</a>,
+    services ? `Decided by ${named(services)}` : hidden,
+    services ? named(services) : hidden,
   ];
 }
 
@@ -501,6 +576,36 @@ const activeSearch = {
     </>
   ),
 };
+
+const services = ({ services: known, operator: contact }: Facts) => ({
+  id: "ai-services",
+  heading: "Outside AI services",
+  content: known ? (
+    <>
+      <p data-promise="what-goes-outside">
+        When you ask a question or change a filter, the server sends the content
+        in this table as needed. This also applies to questions that leave no
+        search record.
+      </p>
+      <SentOutside
+        head={["Purpose", "Who runs the service", "What is sent"]}
+        services={known}
+        words={outside}
+      />
+      <p data-promise="outside-without-address">
+        Your IP address, your cookies and the version of your browser are not
+        sent. The question isn’t masked first, so any email address or phone
+        number in it is sent too.
+      </p>
+      <p data-promise="rules-of-the-service">
+        {rulesOf(known)} If a record of this site is deleted, that deletes
+        nothing there.
+      </p>
+    </>
+  ) : (
+    <p data-promise="outside-service-unknown">{unknownService(contact)}</p>
+  ),
+});
 
 const searchLinks = {
   id: "search-links",
@@ -839,6 +944,7 @@ export const english: Texts = {
   allData,
   searchEvents,
   activeSearch,
+  services,
   searchLinks,
   cookies,
   quotas,

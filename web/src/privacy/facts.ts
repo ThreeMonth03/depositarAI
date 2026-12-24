@@ -25,7 +25,22 @@ export type Facts = {
   days: Kept | null | undefined;
   /** Undefined if the website doesn't know. The site may claim neither then. */
   countsCountries?: boolean;
+  /**
+   * The work that AI services outside do. A value of null means that there is
+   * none, and undefined that the website doesn't know.
+   */
+  services: Service[] | null | undefined;
 };
+
+/** What a service outside does for the site, and who runs it. */
+export type Service = { work: "answer" | "scope"; provider: string };
+
+/** Take each provider once, for the first of its work, which gets the most. */
+export const once = (services: Service[]) =>
+  services.filter(
+    ({ provider }, index) =>
+      services.findIndex((service) => service.provider === provider) === index,
+  );
 
 /** Leave out the statistics that a site doesn't have. */
 export function counted<T>(
@@ -55,7 +70,17 @@ export function readFacts(policy: TracePolicy | null): Facts {
     countsCountries: monitoring
       ? monitoring.countries || records.addresses
       : undefined,
+    services: readServices(policy),
   };
+}
+
+function readServices(policy: TracePolicy | null): Facts["services"] {
+  if (!policy?.ai_services) return undefined;
+  const { answer, scope } = policy.ai_services;
+  const services: Service[] = [];
+  if (answer !== null) services.push({ work: "answer", provider: answer });
+  if (scope !== null) services.push({ work: "scope", provider: scope });
+  return services.length ? services : null;
 }
 
 function readSharing(policy: TracePolicy): Facts["sharing"] {

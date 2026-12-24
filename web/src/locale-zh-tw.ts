@@ -2,7 +2,7 @@ import choices from "./generated/choices";
 import limits from "./generated/limits";
 import type { HelpFacts } from "./help/facts";
 import { helpPage } from "./help/zh-tw";
-import { withName } from "./privacy/names";
+import { withNames } from "./privacy/names";
 import type { NoticeCatalog } from "./search/notices";
 import { noticeLabels, unsetChoices } from "./search/notices";
 type ResultSuffix = (count: number) => string;
@@ -365,9 +365,7 @@ const zhTW = (site: string) => ({
   traceStatus: "查看紀錄狀態",
   helpImprove: "協助改進搜尋",
   traceSummary: (operator?: string) =>
-    withName(
-      `勾選後，${operator ?? "本站維護者"} 會另外保存這次搜尋的提問和網站的處理過程，用來改進搜尋。`,
-    ),
+    withNames`勾選後，${operator ?? "本站維護者"} 會另外保存這次搜尋的提問和網站的處理過程，用來改進搜尋。`,
   traceWarning: "提問會以原文保存，請勿輸入密碼或其他機密資料。",
   traceClose: "關閉",
   traceFullDetails: "詳見資料與隱私",

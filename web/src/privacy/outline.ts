@@ -11,11 +11,12 @@ export type Texts = {
   records: Text;
   deletion: Text;
   connection: Text;
-  processing: Section;
+  processing: Text;
   sharing: Text;
   allData: Text;
   searchEvents: Text;
   activeSearch: Section;
+  services: Text;
   searchLinks: Section;
   cookies: Section;
   quotas: () => Section;
@@ -36,18 +37,19 @@ export function privacyPage(texts: Texts, facts: Facts): PageGroup[] {
         texts.records(facts),
         texts.deletion(facts),
         texts.connection(facts),
-        texts.processing,
+        texts.processing(facts),
       ],
     },
     { label: texts.tabs.sharing, sections: [texts.sharing(facts)] },
     {
       label: texts.tabs.allData,
-      // A site without monitoring has no such section, but old links name it.
-      otherAddresses: ["metrics", "country-counts"],
+      // Not every site has these sections, but old links name them.
+      otherAddresses: ["ai-services", "metrics", "country-counts"],
       sections: [
         texts.allData(facts),
         texts.searchEvents(facts),
         texts.activeSearch,
+        ...(facts.services === null ? [] : [texts.services(facts)]),
         texts.searchLinks,
         texts.cookies,
         texts.quotas(),

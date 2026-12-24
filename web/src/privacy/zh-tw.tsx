@@ -3,9 +3,9 @@ import type { ReactNode } from "react";
 import { Limit, Table, Value } from "../page-parts";
 import { siteHref } from "../site-chrome";
 import { consent as consents } from "./consent";
-import type { Facts } from "./facts";
-import { counted } from "./facts";
-import { withName } from "./names";
+import type { Facts, Service } from "./facts";
+import { counted, once } from "./facts";
+import { withNames } from "./names";
 import type { Texts } from "./outline";
 import {
   DeletionOnRequest,
@@ -14,7 +14,9 @@ import {
   Mail,
   monitoringPeriods,
   NoSharing,
+  OutsideInShort,
   Period,
+  SentOutside,
   SharedDays,
 } from "./parts";
 
@@ -25,7 +27,7 @@ const operator = ({ name, email }: { name: string; email: string }) => ({
   heading: "網站經營者",
   content: (
     <p data-promise="operator">
-      {withName(`本網站由 ${name} 經營。`)}
+      {withNames`本網站由 ${name} 經營。`}
       如有資料或隱私方面的問題，請來信 <Mail address={email} />。
     </p>
   ),
@@ -137,12 +139,18 @@ function keptFor({ days, operator: contact }: Facts) {
   return <>{unknownPeriod(contact)}紀錄期滿後自動刪除，</>;
 }
 
-const unknownPeriod = (contact: Facts["operator"]) => (
+const unknown = (what: string, contact: Facts["operator"]) => (
   <Value name="unknown">
-    目前無法顯示保存期限，請稍後重新整理頁面
+    目前無法顯示{what}，請稍後重新整理頁面
     {contact && "，或來信詢問"}。
   </Value>
 );
+
+const unknownPeriod = (contact: Facts["operator"]) =>
+  unknown("保存期限", contact);
+
+const unknownService = (contact: Facts["operator"]) =>
+  unknown("提問是否會傳送給外部的 AI 服務", contact);
 
 const connection = (facts: Facts) => ({
   id: "connection",
@@ -187,16 +195,65 @@ function addressUse({ keepsAddresses, days }: Facts) {
   );
 }
 
-const processing = {
+const processing = ({ services, operator: contact }: Facts) => ({
   id: "processing",
   heading: "處理資料的地點",
-  content: (
-    <p data-promise="no-outside-service">
-      搜尋和 AI 摘要都在我們管理的伺服器上執行，提問不會傳送給外部的 AI
-      服務。網站沒有廣告，也不使用第三方分析服務。
+  content:
+    services === null ? (
+      <p data-promise="no-outside-service">
+        搜尋和 AI 摘要都在我們管理的伺服器上執行，提問不會傳送給外部的 AI
+        服務。網站沒有廣告，也不使用第三方分析服務。
+      </p>
+    ) : (
+      <>
+        {services ? (
+          outsideInShort(services)
+        ) : (
+          <p data-promise="outside-service-unknown">
+            {unknownService(contact)}在此之前，請避免輸入個人資料。
+          </p>
+        )}
+        <p data-promise="no-advertising">
+          網站沒有廣告，也不使用第三方分析服務。
+        </p>
+      </>
+    ),
+});
+
+const named = (services: Service[]) =>
+  once(services)
+    .map(({ provider }) => provider)
+    .reduce((names, name) => withNames`${names} 和 ${name}`);
+
+const outsideInShort = (services: Service[]) => (
+  <>
+    <OutsideInShort services={services} words={outside} />
+    <p data-promise="outside-service-rules">
+      提問不會先遮蔽，請避免輸入個人資料。{rulesOf(services)}詳見
+      <a href="#ai-services">外部的 AI 服務</a>。
     </p>
-  ),
+  </>
+);
+
+const outside = {
+  answer: {
+    ours: "搜尋在我們管理的伺服器上執行。",
+    inShort: (provider: string) =>
+      withNames`理解提問和撰寫 AI 摘要時，會使用 ${provider} 的 AI 服務。對方會收到你的提問原文、搜尋的主題和條件，以及資料集的公開資訊。`,
+    purpose: "理解提問並撰寫 AI 摘要",
+    sent: "提問的原文；目前搜尋的主題、條件和列出的資料集標題；找到的資料集的公開資訊，包括部分檔案內容",
+  },
+  scope: {
+    ours: "搜尋和 AI 摘要都在我們管理的伺服器上執行。",
+    inShort: (provider: string) =>
+      withNames`判斷提問是否與資料有關時，會使用 ${provider} 的 AI 服務。對方會收到你的提問原文、搜尋的主題，以及資料集的公開資訊。`,
+    purpose: "判斷提問是否與資料有關",
+    sent: "提問的原文；目前搜尋的主題；資料集的公開資訊",
+  },
 };
+
+const rulesOf = (services: Service[]) =>
+  withNames`對方如何使用這些內容，以及保存多久，依 ${named(services)} 的規定辦理。`;
 
 function sharing(facts: Facts) {
   const consent = consents["zh-TW"](facts.operator?.name);
@@ -214,6 +271,13 @@ function sharing(facts: Facts) {
         <p data-promise="ordinary-record-anyway">
           不論是否勾選，網站都會保存一般的<a href="#records">搜尋紀錄</a>。
         </p>
+        {facts.services && (
+          <p data-promise="sent-outside-anyway">
+            在這兩種情況下，你的提問都會傳送給
+            <a href="#ai-services">外部的 AI 服務</a>
+            。撤回或刪除紀錄時，不會一併刪除對方保存的內容。
+          </p>
+        )}
         <h3>如何提供</h3>
         <p>
           搜尋頁上方出現「協助改進搜尋」時，請在開始搜尋前開啟，閱讀說明後再決定是否勾選。同意只適用於接下來的一次搜尋。
@@ -306,6 +370,7 @@ function dataRows(facts: Facts): ReactNode[][] {
       <Limit name="searchMinutes" />,
       "你自己，以及可以存取伺服器儲存空間的維護者",
     ],
+    ...(facts.services === null ? [] : [sentRow(facts)]),
     [
       <a href="#search-links">分享搜尋的連結</a>,
       "不保存在網站上",
@@ -352,6 +417,14 @@ function dataRows(facts: Facts): ReactNode[][] {
     ),
   ];
 }
+
+const sentRow = ({ services }: Facts): ReactNode[] => [
+  <a href="#ai-services">傳送給外部 AI 服務的內容</a>,
+  services
+    ? withNames`由 ${named(services)} 決定`
+    : "如有傳送，目前無法顯示期限",
+  services ? named(services) : "如有傳送，目前無法顯示對象",
+];
 
 const searchEvents = ({ keepsOriginals, days }: Facts) => ({
   id: "search-events",
@@ -436,6 +509,32 @@ const activeSearch = {
     </>
   ),
 };
+
+const services = ({ services: known, operator: contact }: Facts) => ({
+  id: "ai-services",
+  heading: "外部的 AI 服務",
+  content: known ? (
+    <>
+      <p data-promise="what-goes-outside">
+        你提問或調整條件時，伺服器會視需要傳送下列內容。不會留下搜尋紀錄的提問，也同樣會傳送。
+      </p>
+      <SentOutside
+        head={["用途", "服務的經營者", "傳送的內容"]}
+        services={known}
+        words={outside}
+      />
+      <p data-promise="outside-without-address">
+        傳送的內容不包含你的 IP 位址、Cookie
+        和瀏覽器的版本資訊。提問不會先遮蔽，其中的電子郵件、電話號碼等內容也會一併傳送。
+      </p>
+      <p data-promise="rules-of-the-service">
+        {rulesOf(known)}刪除網站上的紀錄時，不會一併刪除對方保存的內容。
+      </p>
+    </>
+  ) : (
+    <p data-promise="outside-service-unknown">{unknownService(contact)}</p>
+  ),
+});
 
 const searchLinks = {
   id: "search-links",
@@ -715,6 +814,7 @@ export const chinese: Texts = {
   allData,
   searchEvents,
   activeSearch,
+  services,
   searchLinks,
   cookies,
   quotas,

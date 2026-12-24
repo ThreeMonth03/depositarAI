@@ -64,3 +64,164 @@ export const promisedWords = {
       "The search and the AI summary run on servers that we manage, and no question is sent to an outside AI service. The site has no advertising and uses no third-party analytics service.",
   },
 };
+
+const rowsInChinese = {
+  answer: [
+    "理解提問並撰寫 AI 摘要",
+    "提問的原文；目前搜尋的主題、條件和列出的資料集標題；找到的資料集的公開資訊，包括部分檔案內容",
+  ],
+  scope: [
+    "判斷提問是否與資料有關",
+    "提問的原文；目前搜尋的主題；資料集的公開資訊",
+  ],
+};
+const rowsInEnglish = {
+  answer: [
+    "Understanding your question and writing the AI summary",
+    "The original words of your question; the subject, filters and listed titles of your search so far; public information about the datasets found, including parts of their files",
+  ],
+  scope: [
+    "Checking whether your question is about data",
+    "The original words of your question; the subject of your search so far; public information about datasets",
+  ],
+};
+
+/**
+ * The words for a site that uses a service outside, by who runs it. The rows
+ * are those of its own table, and "total" is the one in the table of all data.
+ */
+export const wordsWithService = {
+  "zh-TW": [
+    {
+      answer: "Example Models",
+      words: {
+        "outside-service": [
+          "搜尋在我們管理的伺服器上執行。理解提問和撰寫 AI 摘要時，會使用 Example Models 的 AI 服務。對方會收到你的提問原文、搜尋的主題和條件，以及資料集的公開資訊。",
+        ],
+        "outside-service-rules":
+          "提問不會先遮蔽，請避免輸入個人資料。對方如何使用這些內容，以及保存多久，依 Example Models 的規定辦理。詳見外部的 AI 服務。",
+        "sent-outside-anyway":
+          "在這兩種情況下，你的提問都會傳送給外部的 AI 服務。撤回或刪除紀錄時，不會一併刪除對方保存的內容。",
+        "outside-without-address":
+          "傳送的內容不包含你的 IP 位址、Cookie 和瀏覽器的版本資訊。提問不會先遮蔽，其中的電子郵件、電話號碼等內容也會一併傳送。",
+      },
+      rows: rowsInChinese,
+      total: [
+        "傳送給外部 AI 服務的內容",
+        "由 Example Models 決定",
+        "Example Models",
+      ],
+    },
+    {
+      // The space in the name stays, but none stands beside the name.
+      scope: "範例 大學",
+      words: {
+        "outside-service": [
+          "搜尋和 AI 摘要都在我們管理的伺服器上執行。判斷提問是否與資料有關時，會使用範例 大學的 AI 服務。對方會收到你的提問原文、搜尋的主題，以及資料集的公開資訊。",
+        ],
+        "rules-of-the-service":
+          "對方如何使用這些內容，以及保存多久，依範例 大學的規定辦理。刪除網站上的紀錄時，不會一併刪除對方保存的內容。",
+      },
+      rows: rowsInChinese,
+      total: ["傳送給外部 AI 服務的內容", "由範例 大學決定", "範例 大學"],
+    },
+    {
+      answer: "Example Models",
+      scope: "範例 大學",
+      words: {
+        "outside-service": [
+          "搜尋在我們管理的伺服器上執行。理解提問和撰寫 AI 摘要時，會使用 Example Models 的 AI 服務。對方會收到你的提問原文、搜尋的主題和條件，以及資料集的公開資訊。",
+          "判斷提問是否與資料有關時，會使用範例 大學的 AI 服務。對方會收到你的提問原文、搜尋的主題，以及資料集的公開資訊。",
+        ],
+        "rules-of-the-service":
+          "對方如何使用這些內容，以及保存多久，依 Example Models 和範例 大學的規定辦理。刪除網站上的紀錄時，不會一併刪除對方保存的內容。",
+      },
+      rows: rowsInChinese,
+      total: [
+        "傳送給外部 AI 服務的內容",
+        "由 Example Models 和範例 大學決定",
+        "Example Models 和範例 大學",
+      ],
+    },
+    {
+      answer: "範例 大學",
+      scope: "範例 大學",
+      words: {
+        "outside-service": [
+          "搜尋在我們管理的伺服器上執行。理解提問和撰寫 AI 摘要時，會使用範例 大學的 AI 服務。對方會收到你的提問原文、搜尋的主題和條件，以及資料集的公開資訊。",
+        ],
+      },
+      rows: rowsInChinese,
+      total: ["傳送給外部 AI 服務的內容", "由範例 大學決定", "範例 大學"],
+    },
+  ],
+  en: [
+    {
+      answer: "Example Models",
+      words: {
+        "outside-service": [
+          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.",
+        ],
+        "outside-service-rules":
+          "The question isn’t masked first, so please don’t enter personal data. The rules of Example Models decide how this content is used there and how long it is kept. See Outside AI services.",
+        "sent-outside-anyway":
+          "In both cases, your questions are sent to outside AI services. If a record is withdrawn or deleted here, that deletes nothing there.",
+        "outside-without-address":
+          "Your IP address, your cookies and the version of your browser are not sent. The question isn’t masked first, so any email address or phone number in it is sent too.",
+      },
+      rows: rowsInEnglish,
+      total: [
+        "Content sent to outside AI services",
+        "Decided by Example Models",
+        "Example Models",
+      ],
+    },
+    {
+      scope: "Example University",
+      words: {
+        "outside-service": [
+          "The search and the AI summary run on servers that we manage. The site also uses the AI service of Example University to check whether your question is about data. This service gets the original words of your question, the subject of your search, and public information about datasets.",
+        ],
+      },
+      rows: rowsInEnglish,
+      total: [
+        "Content sent to outside AI services",
+        "Decided by Example University",
+        "Example University",
+      ],
+    },
+    {
+      answer: "Example Models",
+      scope: "Example University",
+      words: {
+        "outside-service": [
+          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.",
+          "The site also uses the AI service of Example University to check whether your question is about data. This service gets the original words of your question, the subject of your search, and public information about datasets.",
+        ],
+        "rules-of-the-service":
+          "The rules of Example Models and Example University decide how this content is used there and how long it is kept. If a record of this site is deleted, that deletes nothing there.",
+      },
+      rows: rowsInEnglish,
+      total: [
+        "Content sent to outside AI services",
+        "Decided by Example Models and Example University",
+        "Example Models and Example University",
+      ],
+    },
+    {
+      answer: "Example Models",
+      scope: "Example Models",
+      words: {
+        "outside-service": [
+          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.",
+        ],
+      },
+      rows: rowsInEnglish,
+      total: [
+        "Content sent to outside AI services",
+        "Decided by Example Models",
+        "Example Models",
+      ],
+    },
+  ],
+};
