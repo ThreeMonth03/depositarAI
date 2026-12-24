@@ -165,7 +165,17 @@ def test_kinds_that_need_context_are_offered_with_it(state, shown, absent):
     ("query", "expected"),
     [
         ("2016年", {"unsure", "topic", "exclude", "include"}),
-        ("改成 2016年", {"unsure", "topic", "exclude", "include"}),
+        # Who asks for one period and nothing else can't mean to leave it out.
+        ("改成 2016年", {"unsure", "topic", "include"}),
+        ("只要2009年的資料就好。", {"unsure", "topic", "include"}),
+        ("change it to 2016, please", {"unsure", "topic", "include"}),
+        # Any other word may mean that.
+        ("改成 2016年移除", {"unsure", "topic", "exclude", "include"}),
+        ("只要2009年，取消就好", {"unsure", "topic", "exclude", "include"}),
+        (
+            "change it to 2016 removed",
+            {"unsure", "topic", "exclude", "include"},
+        ),
         ("2004到2009年", {"unsure", "topic", "exclude", "remove", "include"}),
         (
             "2017年底前",

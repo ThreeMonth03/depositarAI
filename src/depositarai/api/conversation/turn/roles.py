@@ -69,6 +69,8 @@ def allowed_roles(mention: Mention, state) -> tuple[str, ...]:
     ruled_out = set() if holds(state, mention) else {"remove"}
     if mention.cue != "unclear_bound":
         ruled_out |= {"from", "until"}
+    if mention.alone:
+        ruled_out.add("exclude")
     if mention.field in {"formats", "extensions"} and mention.cue not in {
         "exclude",
         "refused_twice",

@@ -70,6 +70,7 @@ from .file_polarity import (
 )
 from .operands import Operand, has_bare_recent, written_operands
 from .time_cues import (
+    asks_only_for_period,
     near_time_bound,
     replaces_period,
     time_guard,
@@ -176,6 +177,8 @@ class Mention:
     cue: Cue = ""
     # The values of one list, as in "CSV or PDF", have the same number.
     run: int = dataclasses.field(default=0, compare=False)
+    # Whether the message asks for this period and says nothing else.
+    alone: bool = dataclasses.field(default=False, compare=False)
 
 
 class _Found(NamedTuple):
@@ -267,8 +270,18 @@ def read_mentions(
             item.values,
             item.cue,
             run=joined[:index].count(False),
+            alone=len(found) == 1 and _is_whole_wish(text, item),
         )
         for index, item in enumerate(found)
+    )
+
+
+def _is_whole_wish(text, item):
+    start, end = item.span
+    return (
+        item.field == "time"
+        and item.cue == "whole"
+        and asks_only_for_period(text[:start], text[end:])
     )
 
 
