@@ -20,7 +20,7 @@ the code, use the [code map](CODE_MAP.md).
 | `scripts/` | Programs that you start by hand or that CI starts. `scripts/depositarai.py` has the commands of the site. |
 | `dependencies/` | The versions of all Python packages |
 | `skills/` | A skill with which coding agents search a catalog |
-| `docs/` | `docs/guide/` is the handbook. The [technical reference](../REFERENCE.md) lists all other pages. |
+| `docs/` | `docs/guide/` is the handbook, which is also a website, and `docs/theme/` has a few templates for that website. The [technical reference](../REFERENCE.md) lists all other pages. |
 
 ## Files at the top level
 

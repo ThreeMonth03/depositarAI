@@ -12,6 +12,7 @@ from pathlib import Path
 PATH_SCOPES = {
     "docs": (
         "docs/guide/**",
+        "docs/theme/**",
         "dependencies/**",
         "mkdocs.yml",
         "scripts/ci/**",

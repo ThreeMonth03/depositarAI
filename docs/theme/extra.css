@@ -1,0 +1,4 @@
+/* In dark mode, the links of the theme are hard to read on the background of code. */
+[data-md-color-scheme="slate"][data-md-color-primary] {
+  --md-typeset-a-color: #7ba6f5;
+}
