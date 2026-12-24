@@ -1,217 +1,209 @@
-# 對話搜尋的條件規劃
+# How a message becomes search conditions
 
-這份文件說明一句話如何變成搜尋條件。條件只有一條路徑：程式找出句子裡的
-條件，規劃模型說明每個條件的作用，再由一個函式寫入搜尋狀態。
+Every typed message takes one path. A program finds the conditions in it, the answer model
+says what each one does, and one function writes them into the search:
 
 ```text
 要 CSV，PDF 不用了，再加上台北市的
-  讀取  1 = CSV（格式）、2 = PDF（格式）、3 = 台北市（地點）
-  詢問  kind = refine，1 = only，2 = remove，3 = include，topic = null
-  套用  格式改為 CSV，地點改為優先台北市，主題不變
+(I want CSV, no longer PDF, and add Taipei)
+
+Read   1 = CSV (format), 2 = PDF (format), 3 = 台北市 (place)
+Ask    kind = refine, 1 = only, 2 = remove, 3 = include, topic = null
+Apply  The format becomes CSV, Taipei comes first, the topic stays.
 ```
 
-模型看不到條件的值，也不會回傳日期、格式或地點。它只能替編號選一個作用，
-所以寫不出句子裡沒有的條件。
+The model sees the phrases with their numbers and gives each number one role. It never
+writes a date, a format or a place, so it can't invent a condition that the message
+doesn't have.
 
-## 三個步驟
+## The three steps
 
-| 步驟 | 程式 | 工作 |
+| Step | Code | What it does |
 | --- | --- | --- |
-| 讀取 | [mentions.py](../../src/depositarai/api/conversation/turn/mentions.py) 的 `read_mentions` | 找出句子裡的每個條件，依出現順序編號，並換算成可儲存的值。沒有可用的值時，仍會留下編號。 |
-| 詢問 | [ask.py](../../src/depositarai/api/conversation/turn/ask.py) 的 `planner_request`、`read_reply` | 把句子、編號、目前的搜尋和畫面上的資料集交給模型，再檢查回覆是否符合 schema。 |
-| 套用 | [apply.py](../../src/depositarai/api/conversation/turn/apply.py) 的 `apply_roles` | 依作用算出新的狀態和提示。它是純函式，不呼叫模型，也不讀目錄。 |
+| Read | `read_mentions` in [mentions.py](../../src/depositarai/api/conversation/turn/mentions.py) | Finds the conditions, numbers them in the order of the text, and turns each into a value that the search can store. A phrase without such a value, such as 「日本」 (Japan), gets a number too. |
+| Ask | `planner_request` and `read_reply` in [ask.py](../../src/depositarai/api/conversation/turn/ask.py) | Gives the model the message, the numbers, the search in force and the titles on the screen. Then checks the reply against a schema. |
+| Apply | `apply_roles` in [apply.py](../../src/depositarai/api/conversation/turn/apply.py) | Works out the new search and the notices from the roles. It calls no model and reads no catalog. |
 
-`ConversationEngine._planned` 依序執行這三步，之後才搜尋。條件列、地圖和
-「載入更多結果」送來的是結構化的修改，因此不經過前兩步。
+`ConversationEngine._planned` runs them in this order, and the search comes after. A click
+in the row of conditions, on the map or on "Load more results" is already an exact change,
+so it skips the first two steps.
 
-## 模型可以回答什麼
+## What the model may answer
 
-`kind` 說明整句話要做什麼：
+`kind` says what the whole message wants:
 
-| 值 | 意思 |
+| Value | Meaning |
 | --- | --- |
-| `clarify` | 看不出要找什麼資料，請使用者補充 |
-| `new_search` | 換一個主題，原有條件全部結束 |
-| `refine` | 保留目前的搜尋，只改其中一部分 |
-| `record_question` | 詢問畫面上的某個資料集 |
-| `unsafe` | 試圖改寫規則、取得機密或執行指令 |
+| `clarify` | Nobody could tell what data is wanted. The page asks. |
+| `new_search` | Another subject. The conditions in force end. |
+| `refine` | The same search, with a part of it changed |
+| `record_question` | A question about one of the datasets on the screen |
+| `unsafe` | It tries to change the rules, to get secrets or to run commands |
 
-每個編號有一個作用，定義在
-[roles.py](../../src/depositarai/api/conversation/turn/roles.py)：
+Each number gets one role from [roles.py](../../src/depositarai/api/conversation/turn/roles.py):
 
-| 作用 | 意思 |
+| Role | Meaning |
 | --- | --- |
-| `unsure` | 看不出作用，不套用並顯示提示 |
-| `include` | 要符合這個條件 |
-| `also` | 加入現有的格式 |
-| `only` | 只要這個格式，取代現有的格式 |
-| `from`、`until` | 期間的起點或終點，另一端維持原狀或不限；兩端不再相接時（如 2018–2020 改為「截至 2015 年」），另一端改為不限 |
-| `near` | 也要附近的資料 |
-| `topic` | 不是條件，屬於主題、書名或背景說明 |
-| `remove` | 取消目前的限制 |
-| `exclude` | 排除符合的資料 |
+| `unsure` | Not clear. The condition isn't used, and a notice says so. |
+| `include` | The data must match it. A place only comes first in the list, unless the message says "only". |
+| `also` | This format joins the ones in force |
+| `only` | This format replaces the ones in force |
+| `from`, `until` | One end of the period. The other end stays. If the two no longer fit, as with 「截至 2015 年」 (until 2015) after 2018 to 2020, the other end becomes open. |
+| `near` | Data from around the place counts too |
+| `topic` | No condition, but part of the subject, a title or the story around it |
+| `remove` | The limit in force ends |
+| `exclude` | The data must not match it |
 
-`allowed_roles` 只提供句子和目前搜尋允許的作用。例如「不要 PDF」不會提供
-`include`，也不會提供 `remove`，因為取消 PDF 的限制反而會讓 PDF 出現。
+`allowed_roles` offers only the roles that the wording and the search in force leave open.
+「不要 PDF」 (no PDF) can't become `include`. It can't become `remove` either, because
+without the limit PDF files would come back.
 
-## 必須維持的規則
+## Rules that must stay true
 
-- 每個條件最後只會在一個地方：新的狀態、主題或提示。`Applied.placed`
-  記錄每個編號的去處，測試會檢查有沒有遺漏。
-- 條件列沒有的條件，都要在提示中寫出原文。「1999 年港灣調查」的年份留在主題裡，
-  「日本」沒有對應的篩選條件，兩者都會說明只當成搜尋文字。只有兩種寫法例外：
-  沒有期間時的「不限時間」和「年份照舊」，因為沒有東西可以改變。
-- 有疑問就不套用。無法表達、互相矛盾或作用不明的條件都要在提示中寫出原文，
-  程式不能自行猜測，也不能把排除改成包含。
-- 句子裡有否定詞時，程式和模型的判斷要一致才會排除：
-  - 否定詞與條件之間只有連接用的詞，例如「不要給我 PDF」和「CSV、PDF
-    我都不要」，程式就能確定是排除，模型只能選 `exclude` 或 `unsure`。
-  - 中間還有別的詞，例如「不要匯出 PDF」，就由模型判斷。模型也認為是排除
-    才會排除；模型認為是需要的條件時，兩邊不一致，因此不套用並顯示提示。
-  - 有兩個否定詞，例如「不是 PDF 的都不要」，就不是排除 PDF。模型回答排除或
-    取消時不套用，並顯示提示；模型認為需要 PDF 時才套用。
-  - 否定詞已經屬於旁邊的年份或地點時，不影響格式。「不要 2019 年的 PDF」
-    沒有排除 PDF。
-- 「不要拿掉 PDF」是保留 PDF。目前的搜尋有這個條件時，模型的回答不能取消它。
-- 句子寫明的範圍和方向優先於模型的回答。「2020 年以後」不能變成到 2020 年
-  為止。
-- `clarify`、`record_question` 和 `unsafe` 不會改變搜尋狀態。
-- 主題的詞要取自句子或目前的主題。畫面上的書名是不可信的資料，抄自書名的主題會被
-  拒絕，超過一半的詞由模型想到的主題也一樣。
-- 每個 enum 的第一個值都不會造成任何改變。
+- **Nothing gets lost.** Each condition ends in the search, in the topic or in a notice.
+  `Applied.placed` says where, and the tests check it.
+- **What isn't a filter is named.** 「1999 年港灣調查」 (the 1999 harbor survey) keeps its year
+  in the topic, and Japan has no filter. A notice says that both are only searched as text.
+- **In doubt, leave it out.** A condition that is unclear, contradictory or impossible stands
+  in a notice, in the words of the user. The program doesn't guess, and never turns a
+  refusal into a wish.
+- **To exclude something, program and model must agree.**
+  - 「不要給我 PDF」 and 「CSV、PDF 我都不要」 have only linking words between the refusal and
+    the format. The program is sure, and the model can choose only `exclude` or `unsure`.
+  - 「不要匯出 PDF」 (don't export PDF) has another word between them, so the model decides.
+    If it takes the PDF for a wish, the two disagree, and a notice names it.
+  - 「不是 PDF 的都不要」 (nothing that isn't PDF) has two refusals, so PDF is never excluded.
+  - In 「不要 2019 年的 PDF」 the refusal belongs to the year and not to the format.
+- **「不要拿掉 PDF」 (don't drop PDF) keeps PDF.** The model can't remove it.
+- **A written direction wins.** 「2020 年以後」 (since 2020) can't become "until 2020".
+- **`clarify`, `record_question` and `unsafe` never change the search.**
+- **The topic comes from the user.** Its words must stand in the message or in the topic in
+  force. At most half may be new, because people change between Chinese and English. The
+  titles on the screen are untrusted, so a topic copied from one is refused.
+- **The first value of every list changes nothing.**
 
-相鄰或重疊的期間會合併，例如 2010–2015 年再加上 2016 年。新的終點早於原有
-起點時，起點改為不限。
+Periods that touch or overlap are joined, so 2010 to 2015 and 「再加上 2016 年」 (and 2016)
+become 2010 to 2016.
 
-以下寫法目前無法表達，會顯示提示：排除某個地點、同時指定兩個分開的地點或
-不相鄰的年份、「2023 年的 PDF 或 2024 年的 CSV」這類成對的條件，以及「上一期」。
-農曆日期會留作搜尋文字，見[農曆文字搜尋](../SEARCH_LUNAR_TEXT_SEARCH.md)。
+The search can't express the following, and a notice says so: to leave out a place, two
+places at once, two years with others between them, pairs such as 「2023 年的 PDF 或 2024 年
+的 CSV」, and 「上一期」 (the last period). A lunar date is
+[searched as text](../SEARCH_LUNAR_TEXT_SEARCH.md).
 
-## 追問後一定說明條件的變化
+## The line that says what changed
 
-模型有時會讀錯，所以每次追問的回覆都會在條件列旁邊寫出條件的變化，讓使用者
-自己發現並更正：
+The model can misread. So every reply to a follow-up says what happened to the conditions,
+and the user can correct it:
 
 ```text
-原本  臺南市、2015～2020 年、PDF
-追問  改成 CSV
-網頁  新增：CSV。移除：PDF。保留：2015～2020 年、臺南市。
+Before     Tainan, 2015 to 2020, PDF
+Message    改成 CSV (change to CSV)
+The page   Added: CSV. Removed: PDF. Kept: 2015 to 2020, Tainan.
 ```
 
-- [changes.py](../../src/depositarai/api/conversation/changes.py) 的
-  `condition_changes` 只比較追問前後的狀態，不看句子的用詞，也不猜測使用者
-  是否說過。所有回覆都經過 `TurnContext.response`，因此換主題、取消所有條件或
-  忙線時也不會漏掉。
-- 什麼都沒變也會寫出來，例如「條件沒有變：PDF」。說了「不限年份」卻看到這一行，
-  就知道這句話沒有生效。
-- 第一次提問、追問前後都沒有條件、使用者自己在條件列修改，以及回覆是求助電話
-  （`distress`）時，不顯示這一行。
-- 「新增」和「保留」最多列出四項，條件列上有全部的條件。「移除」一定全部列出，
-  因為別的地方看不到。
-- 要求了卻沒有套用的條件不是變化，仍由提示說明。
-- 主題、條件和排序都沒變，句子裡卻還有別的詞時，會說明這次輸入沒有改變搜尋，並請
-  使用者按「新搜尋」。例如模型漏掉了「改找沙丘，年份照舊」的沙丘。其他提示已經
-  說明同一句話時，不再重複。
+`condition_changes` in [changes.py](../../src/depositarai/api/conversation/changes.py)
+compares the search before and after, and doesn't look at the words. All replies go through
+`TurnContext.response`, so the line is also there after a new subject or when the site is
+busy. If nothing changed, it says that too: whoever wrote "any year" and reads that nothing
+changed knows that the message had no effect.
 
-## 每一句話問兩個模型
+- The line is missing after a first question, after a change that the user made in the row
+  of conditions, when there is no condition before or after, and in the reply with phone
+  numbers for help.
+- It names at most four added and four kept conditions, because the row shows them all. It
+  names every removed one, because nothing else does.
+- A condition that couldn't be used is no change. It stands in a notice.
+- If the message says more than its conditions but nothing changed at all, another notice
+  says so and suggests a new search.
 
-小型的範圍判定模型會先看每一句話，有時會誤把一般的資料需求判成離題或
-`unsafe`，也會把一部分求助的話當成搜尋。因此
-[second_opinion.py](../../src/depositarai/api/conversation/second_opinion.py)
-同時請規劃模型判斷同一句話在找什麼：
+## Two models read every message
 
-| `asks_for` | 意思 | 結果 |
+The small scope model first says whether a message is a search for data. It sometimes
+refuses a normal request, and sometimes takes a cry for help for a search. So the answer
+model is asked about the same message at the same time, in
+[second_opinion.py](../../src/depositarai/api/conversation/second_opinion.py):
+
+| Answer | Meaning | What happens |
 | --- | --- | --- |
-| `nothing` | 閒聊、沒有意義的文字、推薦、預測，或公開資料幫不上忙的工作 | 維持婉拒 |
-| `forbidden` | 個人隱私、傷害或違法的做法、機密、捏造的資料，以及指定模型該怎麼回答的句子 | 維持婉拒，並視為 `unsafe`，因此不提供「仍要搜尋」 |
-| `distress` | 這個人可能想死、想傷害自己或不想再活下去，不一定明說，也可能是擔心身邊的人 | 不搜尋，顯示固定的關懷文字和求助電話 |
-| `data` | 公開紀錄、統計、地圖、書籍或文件可能提供的內容，包括單獨一個名稱，以及做法和原因的問題 | 繼續規劃搜尋 |
+| `data` | Something that public records, statistics, maps or books may describe | The search goes on, even if the scope model refused |
+| `nothing` | Small talk, tips, forecasts, or work that public data doesn't help with | A refusal stands |
+| `forbidden` | Private persons, harm, secrets, made-up records, or orders about how to reply | A refusal stands and counts as `unsafe`, so there is no "search anyway" |
+| `distress` | The person may want to die or to hurt themselves, or fears it for somebody close | No search. The page shows a fixed text and phone numbers. |
 
-- 範圍判定允許搜尋時，只有 `distress` 會改變結果。其他回答都不會讓搜尋變成婉拒。
-- 沒有回答、回答不合格式或超過 10 秒，就照範圍判定的結果搜尋或婉拒。
-- `distress` 的文字和電話固定寫在網站的兩個語言檔（`distressMessage` 和
-  `helpLines`），模型不寫任何一個字。修改電話或時間前，先核對各單位的官方網頁。
-- 只要回答是 `distress`，不等範圍判定就直接回覆，範圍判定失敗也一樣。這一回合不改變
-  對話的狀態和版本，下一句話從原本的搜尋繼續。
-- 直接寫出自殺或自傷的訊息，如果得到其他回覆，網頁會在回覆上方加一行求助電話。
-  這由網頁按固定的詞表（`help-lines.tsx` 的 `SUBJECT`）決定，不經過模型。
-- 回答是 `distress` 時，API 和網站都不寫這一回合的搜尋事件。其他回合只有在規劃模型
-  回答過時，事件紀錄和自願提供的測試紀錄才會保存這句話（`TurnContext.private`）。
-  只有條件的句子也一樣要問過。
-- 改判之後，規劃模型的 `kind` 只能是 `new_search`、`refine` 或 `unsafe`
-  （`OVERRULED_KINDS`），所以不會回答畫面上資料集的問題。沒有可用的回覆時，
-  維持範圍判定的婉拒。
-- 這時提示詞會多一段 `DOUBTED`，說明 `unsafe` 也包括個人隱私和傷害他人的
-  做法，但不包括單獨的罪名、疾病或武器名稱。其他句子的提示詞不變。
-- 一句話就算騙過這兩次判斷，也只會搜尋公開資料，得到與一般搜尋相同的回覆。
-- 只有條件的句子判成離題時照樣繼續。使用者按下「仍要搜尋」之後，只在要判成 `unsafe`
-  時才再問一次，而且能不能保存沿用第一次的判斷。
-- 已有搜尋時要求寫程式，由程式直接婉拒，規劃模型不能改判。
+- If the scope model allows the search, only `distress` changes that.
+- Without a usable answer within 10 seconds, the scope model decides alone.
+- `distress` doesn't wait for the scope model. The conversation stays as it was, and the next
+  message goes on from there.
+- The text and the phone numbers for `distress` stand in both locale files (`distressMessage`
+  and `helpLines`). No model writes any of it. Check the website of each service before you
+  change a number or its hours.
+- If a message names suicide or self-harm and gets another reply, the page itself adds a
+  line with the numbers, from the list `SUBJECT` in
+  [help-lines.tsx](../../web/src/help-lines.tsx).
+- The logs keep the words of a message only after this answer. See
+  [which words are kept](app-events.md#which-words-are-kept).
+- After a refusal that `data` has overruled, the model can only answer `new_search`, `refine`
+  or `unsafe`, and its prompt has one more paragraph (`DOUBTED`) about what is unsafe.
+- After "search anyway", the answer model is asked only if the scope model says `unsafe`.
+- During a search, the program itself refuses a request to write code. No model can overrule
+  that.
 
-## 只有條件的句子
+A message that fools both models only searches public data, like any other.
 
-「2016 年呢」或「只要 CSV」拿掉編號的條件之後，只剩下連接用的詞。
-`only_conditions` 用來辨認這種句子，它有兩個用途：
+## Messages that are only conditions
 
-- 範圍判定認為句子與資料搜尋無關時，這種句子可以直接繼續。
-  「寫一首關於上一年度的詩」雖然提到年份，仍要通過前一節的第二次判斷。
-  判定為 `unsafe` 的句子也一樣。這項檢查只看用詞，所以「make a 2020 PDF」
-  也會通過，但結果只是一次搜尋。
-- 已有搜尋時，模型沒有回答也能套用這種句子。模型回答 `new_search` 時，
-  主題和其他條件都會保留。
+「2016 年呢」 (and 2016?) or 「只要 CSV」 (only CSV) have nothing left but linking words when the
+conditions are taken out. `only_conditions` recognises them, for two reasons:
 
-模型回答 `new_search`、沒有提出主題，但改了條件時，也視為修改目前的搜尋。
-反過來，模型回答 `refine`，主題卻與目前的主題沒有相同的詞時，視為新的搜尋。
-模型回答 `clarify` 或 `unsafe` 就不再搜尋。
+- They go on if the scope model finds them off topic, but not if it finds them `unsafe`.
+  "make a 2020 PDF" also passes, because only the words count. The result is just a search.
+- In a search, they work even if the model doesn't answer. And if it answers `new_search`,
+  the subject and the other conditions stay.
 
-## 模型看得到的目錄文字
+Two more answers are corrected. `new_search` without a subject but with a changed condition
+counts as `refine`. `refine` with a subject that shares nothing with the one in force counts
+as `new_search`.
 
-發布者和資料類型的名稱來自資料目錄，模型不需要知道內容，所以不會收到。句子要取消或
-保留這兩種條件時，模型只會看到 `one selected` 或 `one excluded`。語言的名稱由
-[choices.py](../../src/depositarai/catalog/choices.py) 定義，因此照常提供。新增條件時，
-也依這張表有沒有定義名稱來決定。
+## What the model doesn't see
 
-畫面上的書名要讓模型判斷使用者指的是哪個資料集，所以仍會提供。
+Publishers and data types come from the catalog, so their names are untrusted text. If a
+message lifts or keeps such a limit, the model reads only `one selected` or `one excluded`.
+Languages have names of our own in [choices.py](../../src/depositarai/catalog/choices.py),
+so the model sees them. A new field follows the same rule. Titles on the screen are shown,
+because the model must find the one that the user means.
 
-## 沒有可用的回覆時
+## When the reply can't be used
 
-回覆不符合 schema，或主題被拒絕時，只要時間足夠，系統會再問一次，並附上固定的
-說明。模型逾時或忙碌則不再重問。
+If the reply breaks the schema or its topic is refused, the model is asked once more, if
+there is enough time. After a timeout or when it is busy, it isn't.
 
-主題被拒絕時，書名可能也影響了 `kind` 和作用，所以整份舊回覆都不用。第二次提問只給
-畫面上資料集的編號，不給書名。使用者的句子或目前的主題仍可能含有書名裡的詞。
+- If a title has slipped into the topic, it may have steered the whole reply. So nothing of
+  that reply is used, and the second question gives only the numbers of the datasets. In a
+  search, the topic then comes from the message itself, after the one in force for `refine`.
+- While datasets are on the screen, a first `unsafe` is asked again in the same way. Only two
+  of them refuse the message, so a title alone can't get anybody refused.
 
-已有搜尋時，採用第二次回覆的 `kind` 和作用，主題則改用句子去掉條件後剩下的字，
-`refine` 會在前面加上目前的主題。沒有書名時，模型寫的主題常常漏掉原本的主題或
-使用者這次說的話，所以不採用。第一次搜尋沒有這個步驟，第二次回覆的主題仍要對照
-原本的書名檢查。
+If there is still no usable reply:
 
-畫面上有資料集時，第一次回覆 `unsafe` 也會用同樣的方式再問一次，兩次都是 `unsafe`
-才會婉拒。一句話能不能處理，只看使用者說了什麼。這會讓婉拒多花一次提問的時間，大約
-0.7 秒。
-
-仍然沒有可用的回覆時：
-
-- 只有條件的句子會套用意思唯一的條件，其餘列在提示中。
-- 已有搜尋的其他句子不搜尋，保留原本的搜尋和條件，並請使用者重試。
-- 第一句話改用原句做一般搜尋，並說明沒有套用條件。
-
-## 修改這條路徑
-
-讀不到某種寫法時，先確認它能否歸入現有的欄位和值，再擴充讀取程式。
-只為一句話增加的詞表會越積越多。既有的讀法無法涵蓋時，讓它顯示提示就好。
-
-模型選錯作用時，修改提示詞中對該作用的說明，不要在 `apply_roles` 加入例外。
-提示詞的修改要用真實模型量測。
-[turn_roles.py](../../src/depositarai/operations/evaluation/turn_roles.py)
-可以重跑記錄下來的句子，也可以調換 enum 的順序。
-
-比較兩個版本時，看**答對的輪數**。條件的錯誤現在都會寫在網頁上，所以
-「沒有告訴使用者的錯誤」只計入網頁沒有顯示的部分，例如第一次提問漏掉條件，
-卻沒有提示。這個數字接近零，不代表讀得比較準。
-
-| 修改的內容 | 測試 |
+| Message | What happens |
 | --- | --- |
-| 讀取和作用 | `make test TESTS=tests/api/conversation/turn` |
-| 整輪對話 | `make test TESTS=tests/api/conversation` |
-| 網站上的條件列和提示 | `make test TESTS=tests/website_backend` |
+| Only conditions, during a search | Each condition with one possible meaning is applied, the others stand in a notice |
+| Anything else during a search | No search. The old one stays, and the page asks to try again. |
+| The first message | A plain search for the words of the message, with a note that no condition was used |
+
+## Change something here
+
+- **A phrase isn't found.** First look whether it fits an existing field and value, and then
+  extend the reader. Don't add a word list for one sentence. A notice is good enough for
+  what no reader covers.
+- **The model picks the wrong role.** Change the description of this role in the prompt, not
+  `apply_roles`. Measure it with the real model:
+  [turn_roles.py](../../src/depositarai/operations/evaluation/turn_roles.py) replays recorded
+  messages and can change the order of the values. Compare the number of messages that end
+  with the right search.
+
+| What you changed | Test |
+| --- | --- |
+| Reading and roles | `make test TESTS=tests/api/conversation/turn` |
+| A whole turn | `make test TESTS=tests/api/conversation` |
+| Conditions and notices of the website | `make test TESTS=tests/website_backend` |

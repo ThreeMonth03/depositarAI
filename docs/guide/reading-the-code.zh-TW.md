@@ -278,7 +278,7 @@ async def post(self, request):
 | `retrieve` | `retrieval/index.py` 的 `search` | OpenSearch 和向量模型 |
 | `rerank` | `worker.py` 的 `run` | 重排模型 |
 
-第 11 到 13 步在[對話規劃](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CONVERSATION_PLANNING.md)
+第 11 到 13 步在[條件怎麼從訊息裡讀出來](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CONVERSATION_PLANNING.md)（英文）
 有完整的例子。摘要的路比較短：BFF 的 `OverviewView`、`turn.py` 的 `admitted_overview`，再到
 搜尋 API 的 `OverviewEngine.overview`。
 

@@ -51,7 +51,7 @@ This is open work in
 
 A record that the catalog can't read is skipped, for example because it is too
 large or has too many tags. The
-[receipt](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md)
+[receipt](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#what-you-get)
 counts such records and says why. If there are more than 5 and more than 2 % of
 all records, the download stops, because the table probably misses a field. A
 record that isn't public always stops it. CKAN doesn't show such records to

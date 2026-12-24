@@ -2,9 +2,8 @@
 
 This reference covers the React website, Nginx, and the CPU backend for
 frontend (BFF). See the [search guide](guide/using-search.md) for user
-instructions, the [architecture](guide/architecture.md) for components and
-data flow, and the [private runtime](development/PRIVATE_RUNTIME.md) for
-catalog, model, and service responsibilities.
+instructions, and the [architecture](guide/architecture.md) for components, data flow, and
+who does what.
 
 The BFF uses Django REST Framework and ADRF to call the private Conversation
 API. The browser has no service key or direct access to the models. Nginx
@@ -92,7 +91,7 @@ Access queries with `Accept: application/json; depositar-access=3` return
 `GET /trace-policy.json` provides the same entry policy without requiring
 visitor identity. The policy includes `retention_days` derived from the
 server TTL, availability, and the configured deletion email address. See
-[public entry quotas](development/SEARCH_TRACES.md#%E5%85%AC%E9%96%8B%E5%85%A5%E5%8F%A3%E9%A1%8D%E5%BA%A6) for configuration.
+[the limits for the public entry](development/SEARCH_TRACES.md#limits-for-the-public-entry).
 
 Send `{"capture":true,"notice_version":"search-trace-v3"}` when creating a
 new session. If the public source quota is exhausted, capture sessions are
@@ -255,7 +254,7 @@ the same 10-second budget.
 
 The BFF limits concurrent open upstream requests. The private API's bounded
 queue determines execution order. See [search capacity](development/SEARCH_CAPACITY.md)
-for capacity, identity keys, and retry limits. The BFF's total upstream
+for who waits and for how long. The BFF's total upstream
 deadline is 125 seconds and its response limit is 256 KiB. Nginx waits up to
 130 seconds and the browser deadline is 135 seconds. Account for turns with
 an uncertain outcome before reducing outer deadlines.

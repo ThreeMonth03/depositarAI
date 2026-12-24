@@ -243,10 +243,11 @@ The search follows after about a minute, without a restart. To be sure, compare 
 eligibility digest in the output with the one that the API names under `/v1/version`,
 and search for the dataset.
 
-A dataset that you withdraw stays out until you restore it. After that, the hourly
-check decides again.
+A dataset that you withdraw stays out until you restore it. `restore-dataset` doesn't ask
+the source, so look there first whether the dataset is public. After that, the hourly check
+decides again.
 
-[Data freshness](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md)
+[How fresh the results are](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md)
 has the exact rules. If the check hasn't worked for three hours, there is
 [an alarm](alarms.md#dataset-visibility-check-stale).
 
@@ -317,4 +318,5 @@ The refresh cleans `cache/runs` itself. It keeps the reports of its last 14 runs
 out which ones are old.
 
 The volume of the index needs room for three catalogs: the first one, the one in use,
-and the new one.
+and the new one. The refresh never deletes the first one. It deletes another old one only after
+it has checked that the searches go to a different one.

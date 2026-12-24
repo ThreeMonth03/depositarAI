@@ -46,9 +46,9 @@ Give both programs the same values. With a value other than `0` or `1` they don'
 On a site with the Helm chart, the value `rawQuestionEvents` sets the second variable for
 both programs. It needs `sourceLogExpiryReady=true`. The chart has no value for the first.
 
-With `DEPOSITAR_APP_EVENTS=0`, the website server also stops telling the public entry about
-unsafe and repeated questions. The entry then no longer blocks a visitor after
-[several unsafe questions](../guide/operations/alarms.md#public-entry-abuse-signal).
+The first variable doesn't weaken the protection. Also with `0`, the public entry hears about unsafe
+and repeated questions, and
+[blocks a visitor after several unsafe ones](../guide/operations/alarms.md#public-entry-abuse-signal).
 
 ## Which words are kept
 

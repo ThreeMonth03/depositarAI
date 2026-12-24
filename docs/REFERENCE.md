@@ -3,36 +3,35 @@
 Start with the [handbook](guide/index.md) to use, deploy, or develop depositar AI.
 This index links developers and maintainers to configuration details and
 component contracts. Each procedure and contract has one primary reference.
-Pages without a mark are in English.
 
 ## Deployment and data management
 
 | Topic | Reference |
 |---|---|
-| Product CLI | [Product lifecycle](development/PRODUCT_LIFECYCLE.md) (中文) |
+| Copying the metadata without a site | [Copy the metadata with `sync`](development/PRODUCT_LIFECYCLE.md) |
 | Docker and website configuration | [Settings](#settings), [deployment directory](../deploy/README.md), [website](SEARCH_WEBSITE.md) |
 | Office HTTPS | [VM edge](guide/operations/office-entry.md) |
-| Model and retrieval services | [Private runtime](development/PRIVATE_RUNTIME.md) (partly 中文) |
-| Catalog reuse and metadata comparison | [Catalog cache](development/CATALOG_CACHE.md), [sync and candidate indexing](development/PRODUCT_LIFECYCLE.md#metadata-%E8%88%87%E5%80%99%E9%81%B8%E7%B4%A2%E5%BC%95) (中文) |
-| Data freshness, removals, and scheduled checks | [Data freshness and removals](development/DATA_FRESHNESS.md) (中文) |
-| Offline CSV and PDF extraction and caching | [Resource profiles](development/RESOURCE_PROFILES.md) (中文) |
+| What a new catalog takes over from the last one | [Reuse catalog data](development/CATALOG_CACHE.md) |
+| How old the data can be, and withdrawn datasets | [How fresh the results are](development/DATA_FRESHNESS.md) |
+| Reading CSV and PDF files before a search | [Summaries of CSV and PDF files](development/RESOURCE_PROFILES.md) |
 | Building the catalog and recovering from failures | [Nightly refresh](guide/operations/nightly-refresh.md), [build the catalog](guide/operations/install.md#build-the-catalog), [recovery](guide/operations/recovery.md) |
 | Model and index storage | [Model storage and recovery](MODEL_STORAGE_AND_RECOVERY.md) |
-| Visitor verification and public ingress | [Public access](development/PUBLIC_ACCESS.md) (中文) |
-| Search capacity, queuing, and load testing | [Search capacity](development/SEARCH_CAPACITY.md) (中文) |
+| Quotas and visitors of the public entry | [Public access](development/PUBLIC_ACCESS.md) |
+| Many searches at once, and load tests | [Search capacity](development/SEARCH_CAPACITY.md) |
 
 ## API and code maintenance
 
 | Topic | Reference |
 |---|---|
 | Private search HTTP contract | [Conversation API](API.md) |
-| Parsing, validating, and committing conversational search conditions | [Conversation planning](development/CONVERSATION_PLANNING.md) (中文) |
-| Search condition regressions and result checks | [Search quality](development/SEARCH_QUALITY.md) (中文) |
-| Voluntary test traces and private maintenance | [Search traces](development/SEARCH_TRACES.md) (中文) |
+| From a message to search conditions | [How a message becomes search conditions](development/CONVERSATION_PLANNING.md) |
+| Evidence for a file format or a year | [How formats and years are known](development/FORMATS_AND_YEARS.md) |
+| Checking replies, and judging a change of the ranking | [Search quality](development/SEARCH_QUALITY.md) |
+| Searches that visitors share with us | [Shared searches](development/SEARCH_TRACES.md) |
 | Browser sessions and the BFF | [Search website](SEARCH_WEBSITE.md) |
 | Code responsibilities and dependency direction | [Search](../src/depositarai/README.md), [API](../src/depositarai/api/README.md), [catalog](../src/depositarai/catalog/README.md), [operations](../src/depositarai/operations/README.md) |
 | Search and feedback events | [Event fields and configuration](development/app-events.md) |
-| Shared modules and packaging | [Module boundaries](development/MODULE_BOUNDARIES.md) (中文), [repository layout](development/REPOSITORY_LAYOUT.md) (中文) |
+| Folders, files at the top level, and places for new files | [Where things are](development/REPOSITORY_LAYOUT.md) |
 | Code and documentation style | [Style guide](../STYLE.md) |
 | CI operation and timing diagnosis | [CI scope](guide/development.md#ci-scope) |
 

@@ -3,9 +3,7 @@
 The website backend and other trusted backends call the search service
 through `POST /v1/turn`. Browsers use the
 [website HTTP contract](SEARCH_WEBSITE.md#browser-http-contract) and do
-not receive the private service key. The
-[product CLI](development/PRODUCT_LIFECYCLE.md) manages startup and routing
-for the full product.
+not receive the private service key.
 
 The BFF projects replies through public response models. The
 [generated browser JSON Schema](../web/src/generated/public-schema.json)
@@ -31,7 +29,7 @@ trusted backends.
 | Endpoint | Purpose |
 |---|---|
 | `GET /healthz` | Confirms the HTTP process is alive. Requires no key. |
-| `GET /readyz` | Checks dependencies and requires a key. Read the response body to check model or reranker status even when HTTP status is 200. If a check of the catalog or a model fails, the log of the API has one line `not ready:` with the reason, and another only after the reason changes. A busy API answers 503 without this line. |
+| `GET /readyz` | Checks dependencies and requires a key. Read the response body to check model or reranker status even when HTTP status is 200. If a check of the catalog or a model fails, the log of the API has one line `not ready:` with the reason, and another only after the reason changes. A busy API answers 503 without this line. A good result is kept for 30 seconds. |
 | `GET /v1/version` | Reports the source revision, catalog manifest, filter scope, and feature flags. Requires a key. |
 | `POST /v1/turn` | Runs one search or condition edit. Requires a key. |
 | `POST /v1/overview` | Produces a short cited overview of relevant datasets returned in a search turn. Requires a key. |
@@ -50,8 +48,8 @@ network gets at most one waiting place. Invalid values return 400 here too.
 If the queue is full or a wait expires, the API may use `degraded` plain
 search. Queue time counts toward the 120-second total deadline and appears
 in milliseconds in `timing_ms.queue`. See
-[search capacity](development/SEARCH_CAPACITY.md) for capacity, identity keys,
-and tuning. JSON uses UTF-8. Only POST accepts a body, and all other methods
+[search capacity](development/SEARCH_CAPACITY.md) for who waits, and how to let more searches
+run at once. JSON uses UTF-8. Only POST accepts a body, and all other methods
 require an empty body.
 
 The API provides no public Swagger UI. See
@@ -114,7 +112,7 @@ uses them only in consented test captures and omits them from browser replies.
 If the list cannot be read, `/v1/version` returns 503, and search and overview
 return `unavailable` without falling back to an old list. Removed datasets
 stay out of cards and overviews. See
-[data freshness and takedowns](development/DATA_FRESHNESS.md).
+[the list of withdrawn datasets](development/DATA_FRESHNESS.md#the-list-of-withdrawn-datasets).
 
 Compatible website releases can use different source revisions. A breaking
 wire change needs a new entry in the list of changes, together with its entry
@@ -166,7 +164,7 @@ remain. It may retain candidates with insufficient date information as
 declared period prevents the declared period from proving a nonmatch, so the
 time condition becomes `unknown`. Filename years outside the query period
 have no effect. A filename year alone cannot establish a match. See
-[data freshness](development/DATA_FRESHNESS.md#%E8%BA%AB%E5%88%86%E8%88%87%E5%88%86%E9%A1%9E).
+[how years are known](development/FORMATS_AND_YEARS.md#years).
 
 If both endpoints are absent, an explicit ROC period in the title stands in
 for coverage, such as “111年度” (ROC year 111, 2022), “108~109年度” (ROC years
@@ -196,12 +194,12 @@ four allowlisted formats per list.
 
 A format is present when any resource's declared format, literal file
 extension, or recognized content supports it. See
-[data freshness](development/DATA_FRESHNESS.md#%E8%BA%AB%E5%88%86%E8%88%87%E5%88%86%E9%A1%9E) for rules by source.
+[how formats and years are known](development/FORMATS_AND_YEARS.md) for the rules.
 A `.zip` resource declared as `SHP` matches both `SHP` and `ZIP`, and
 `exclude: ["ZIP"]` excludes it. A format is known to be absent only once
 all resource formats are confirmed. Information is incomplete when the dataset has no resources, or when a
-resource has a generic format such as `DATA` or `OTHER`, or a blank format
-with neither a recognizable filename nor a recognizable MIME type. Web links such as video or map viewer pages are excluded
+resource has a generic format such as `DATA` or `OTHER`, or a blank one, and
+its filename and content name no format either. Web links such as video or map viewer pages are excluded
 from the download-format completeness check.
 
 Combine these parts and time conditions with AND. Exclude any known
@@ -247,7 +245,7 @@ filename or is an identifiable web link. Filenames come from the URL path
 alone. An external link with a suffix that does not identify a known file
 type, such as a DOI identifier or `.php`, has no trusted filename, so neither
 presence nor absence can be confirmed. See
-[data freshness](development/DATA_FRESHNESS.md#%E8%BA%AB%E5%88%86%E8%88%87%E5%88%86%E9%A1%9E). Combine extensions
+[which file names count](development/FORMATS_AND_YEARS.md#which-file-names-count). Combine extensions
 with format and time conditions using AND. Cards list `extensions` separately
 in `condition_parts`.
 
@@ -404,7 +402,7 @@ only chooses what each of them does, so no condition can have a value that
 the message does not contain. Accepted format wording includes “逗號分隔”
 (comma separated) and `comma-separated values` for CSV, and “Excel 格式”
 (Excel format) for XLSX. The
-[planning guide](development/CONVERSATION_PLANNING.md) describes the steps.
+page [How a message becomes search conditions](development/CONVERSATION_PLANNING.md) has an example.
 
 Reversed endpoints are reordered and the corrected period is shown.
 Invalid dates and periods that cannot be read are skipped with a notice.
@@ -533,7 +531,7 @@ contain no separate clarification or answer object. Feature flags on
 Each search uses OpenSearch text and vector retrieval. Both paths apply the
 same time, format, extension, and catalog field conditions before truncating
 candidates. Both exclude datasets on the
-[takedown list](development/DATA_FRESHNESS.md#%E6%92%A4%E4%B8%8B%E6%B8%85%E5%96%AE). The API
+[list of withdrawn datasets](development/DATA_FRESHNESS.md#the-list-of-withdrawn-datasets). The API
 combines the candidates with RRF. `filter_scope` is `index_prefilter` when conditions
 are applied and `none` when absent. Each path and the combined candidate set
 are bounded. `condition_counts` refers only to this turn's candidates.
@@ -646,9 +644,8 @@ independently. The turn response omits English alternatives.
 
 The API skips translation for turns containing location exclusions or
 dataset language terms because it cannot verify that translations leave
-excluded terms out. For the reasons behind this design, see the
-[cross-language relevance threshold](development/SEARCH_QUALITY.md#%E8%B7%A8%E8%AA%9E%E8%A8%80%E7%9B%B8%E9%97%9C%E9%96%80%E6%AA%BB)
-and [cross-language retrieval](development/SEARCH_QUALITY.md#%E8%B7%A8%E8%AA%9E%E8%A8%80%E6%AA%A2%E7%B4%A2).
+excluded terms out. See
+[why the topic is translated](development/SEARCH_QUALITY.md#why-the-topic-is-translated).
 
 | `relevant_count` | Caller behavior |
 |---|---|
@@ -659,7 +656,7 @@ and [cross-language retrieval](development/SEARCH_QUALITY.md#%E8%B7%A8%E8%AA%9E%
 The cutoffs are calibrated on the development set of
 [#499](https://github.com/ThreeMonth03/depositarAI/issues/499). Models made its
 relevance judgments, not people. See
-[how a ranking change is judged](development/SEARCH_QUALITY.md#%E6%8E%92%E5%BA%8F%E7%9A%84%E6%94%B9%E5%8B%95%E6%80%8E%E9%BA%BC%E8%A9%95).
+[how a ranking change is judged](development/SEARCH_QUALITY.md#how-a-ranking-change-is-judged).
 Recalibrate when the reranker model version changes.
 
 ### Test capture fields

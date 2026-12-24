@@ -675,6 +675,8 @@ the same time.
 | VM, scripts and styles | 30 per second, 200 at once, 128 at the same time | 512 at the same time |
 | Host, connections from the VM | | 48 |
 | Browser check, connections | 12 | 16 |
+| Browser check, requests | 20 per second, 40 at once | 100 per second, 100 at once |
+| Browser check, new searches, overviews, conversations and ratings | 2 per second, 6 at once | |
 | Browser check, scripts and styles | 20 per second, 120 at once | 50 per second, 120 at once, 12 at the same time |
 | Browser check, the catalog file | 2 per minute, 2 more at once, 1 at the same time | 4 at the same time |
 

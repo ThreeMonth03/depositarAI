@@ -1,224 +1,108 @@
-# 產品 CLI、選項與故障參考
+# Copy the metadata with `sync`
 
-安裝站台見[安裝](../guide/operations/install.md)，站台出問題時見
-[復原](../guide/operations/recovery.md)。
-本文保留本機 CLI、選項、重用條件與故障碼參考。元件與網路責任見
-[私有 runtime](PRIVATE_RUNTIME.md)。
-
-## `sync` 的選項與狀態目錄
-
-`sync` 不讀設定檔，只使用下列兩個選項：
-
-| 選項 | 說明 |
-|---|---|
-| `--state-root` | 必填。專用的私有目錄，存放 metadata cache、候選與操作收據。使用不含 `..` 的絕對路徑，路徑中不能有 symlink，也不能與 repository 重疊。目錄須由操作帳號擁有，權限為 `0700`。目錄不存在時會建立最後一層，上層目錄須先存在，權限也須為 `0700`。不能直接使用家目錄，也不能使用放有其他檔案的目錄。 |
-| `--cache-ttl-seconds` | 選填，預設 `0`，每次都重新下載。設為正整數時，會重用在這段秒數內完成的下載，最長七天。這不是排程間隔。 |
-
-站台不讀取這個目錄。每次都使用同一個目錄，`sync` 才能與前一次的結果比較。
-不要搬移目錄，也不要修改收據來接管舊資料。
-
-## metadata 與候選索引
-
-| 命令 | 用途與副作用 |
-|---|---|
-| `sync` | 下載或讀取公開 metadata，可匯入明確選取的既有資源摘要，建立 cache、封存資料包及 candidate；不改 live index |
-| `stage-catalog --existing-service` | 透過 k3s Job 預備 catalog，使用已佈建的索引和 embedding Service |
-
-`sync` 接受 `--snapshot "$catalog_snapshot"`，
-亦可使用 JSONL；離線快照不發下載請求，也不使用 TTL cache。沒有 `--snapshot` 時，
-從固定公開來源匿名下載，每頁最多 500 筆，依 CKAN ID 遞增且排除上一頁最後一筆，
-直到取得 `count=0` 的空頁。空頁回報仍有剩餘資料時，該次下載以
-`source_page_missing` 失敗。
-兩次獨立掃描都找到的資料須完全一致。最多 10 筆只出現在一輪的資料可逐筆查證，
-兩個請求之間至少隔 10 秒，依來源網站 `robots.txt` 的要求。每日自動更新見
-[k3s refresh 指南](../guide/operations/nightly-refresh.md)。
-
-明確選取的 CSV 欄名／PDF 有界節錄，可用 `--profile-set` 或重複的 `--profile-file`
-封入同一份候選 catalog。
-兩種選取方式都省略時，候選只包含 metadata。
-原檔由離線的
-`profile-resources` 準備；選取、數量限制與來源核對見[資源摘要](RESOURCE_PROFILES.md)。
-
-摘要準備、封入 catalog、索引／向量建置與線上啟用是不同階段。`sync` 不修改
-現役索引，`stage-catalog` 不啟用網站；搜尋只使用 API 實際綁定 catalog 的已索引內容。
-來源已合併到 GitHub `main` 或候選已準備完成，都不能據此宣稱線上已有這些摘要。
-
-首次同步不需要基準；之後預設與前次 staged metadata 比較，該基準不是 active catalog。
-只有 `sync` 提供自訂基準，兩個參數必須一起使用：
-
-將 `baseline_bundle` 指向已核對的封存 bundle。
+`sync` downloads the descriptions of all public datasets and builds a catalog bundle from
+them. It never touches a running site. Use it to try a change of the build, to look at what is
+new at the source, or to put [summaries of files](RESOURCE_PROFILES.md) into a bundle:
 
 ```sh
-python3 scripts/depositarai.py sync --state-root "$state_root" \
-  --baseline-bundle "$baseline_bundle" \
-  --baseline-manifest-sha256 EXPECTED_BASELINE_MANIFEST_SHA256
+python3 scripts/depositarai.py sync --state-root "$state_root"
 ```
 
-基準是可信的 sealed bundle 目錄，manifest SHA256 須由已核對的紀錄取得，
-不能從待驗資料自行取值當信任依據。比對以 dataset UUID 與正規化 document digest
-為準；改名或網址改變仍是同一筆資料的修改。
+The site gets its catalog another way: at first with
+[Build the catalog](../guide/operations/install.md#build-the-catalog), and then with the
+[nightly refresh](../guide/operations/nightly-refresh.md). The refresh downloads with the same
+code, so the [codes](#if-the-download-fails) below are also its codes.
 
-基準會在下載、TTL cache 或離線建置之前校驗。Builder 來源改變時，既有 staged
-基準可能不再符合當前 reader；`--snapshot` 只選擇輸入，不會跳過基準校驗。
-CLI 沒有略過自動基準或遷移舊基準的選項，須保留原 state
-並安排明確的部署交接；詳見 [metadata 配方變更](CATALOG_CACHE.md#when-metadata-generation-sources-change)。
+You need [the tools](../guide/operations/install.md#get-the-tools) and a checkout without local
+changes. A download takes some minutes, because the program waits 10 seconds between two
+requests, as the source asks in its `robots.txt`.
 
-| `diff.status` | 判讀 |
-|---|---|
-| `initial_snapshot` | 首次同步，沒有比較基準。 |
-| `no_search_change` | 正規化後搜尋文件未變；原始 metadata 或 bundle identity 仍可能不同。 |
-| `review_required` | 有新增、未出現或變動的文件，先審查差異。 |
+## Options
 
-`added`／`missing`／`changed` 列出資料身分與變動欄位。`missing` 只表示新快照
-沒有該 UUID，不推論已刪除、轉私有或暫時不可見；大量缺漏與筆數異常增長另附
-review reasons。所有結果固定 `promotion_allowed=false`，不自動改寫 active index。
-線上同步是在一段時間內核對資料，離線快照會標為
-`source_consistency=offline_not_checked`。
+| Option | What it does |
+| --- | --- |
+| `--state-root` | The folder for the downloads, the bundles and the receipts. Always needed. |
+| `--snapshot` | Reads a JSONL file that you have, also with gzip, in place of the network |
+| `--cache-ttl-seconds` | Uses the last download again if it is at most this old, up to 7 days. The default is 0: download each time. |
+| `--profile-set`, `--profile-file`, `--profile-baseline-bundle` | Puts [summaries of files](RESOURCE_PROFILES.md#put-the-summaries-into-a-catalog) into the bundle. Without them, it has only descriptions. |
+| `--baseline-bundle`, `--baseline-manifest-sha256` | Compares with this bundle and not with the last one. Take the digest from a record that you trust, not from the bundle. |
 
-新寫入的 metadata `latest.json`、result 與 failure receipt 使用 schema 2。
-`source_observation` 使用單一 schema 1，綁定固定來源、snapshot SHA256 與原始
-`evidence_run_id`；cache hit 的 run ID 更新後，仍會回讀並核對原始 receipt。
-每次同步開始前會刪除 `cache/runs` 裡較舊的紀錄，只留最近 14 次。`latest.json`
-指到的紀錄還要回讀，所以再舊也會留著。
+Give all paths in full, without `..` and without links.
 
-線上掃描的 `source_count_checks` 記在本次 metadata result receipt。失敗時，
-failure receipt 保留最近一次有掃描結果的下載嘗試所取得的筆數證據，包含第二輪
-失敗時已完成的第一輪。中途失敗的掃描若已略過紀錄，也列出當時的筆數。
-每頁的 CKAN `count` 是 ID 篩選後的剩餘筆數。
-把它加到該頁之前已收集的筆數，再減去整次掃描實得的筆數，即為有正負號的差異。
-收據以 `scanned_count`、`min_delta`、`max_delta`、`tolerance` 記錄每次掃描。
-非空頁回報的 `count` 少於該頁結果筆數時，立即以 `source_incomplete` 結束。
-兩輪都完整時才檢查筆數容差，容許差異為 5 筆或該輪掃描筆數的 0.5%（取較大值）。
-超出範圍，或兩次掃描的實得筆數不同且缺項無法查證，回報 `source_count_changed`。
-逐筆查證成功時，`source_consistency` 為 `two_reconciled_full_scans`。
+**The folder.** It lies outside of the repository and belongs only to you (mode 0700). If it
+doesn't exist yet, `sync` makes it, but only in a folder that also has the mode 0700. It takes no folder that has other
+files in it. Always use the same one, because `sync` compares each result with the last. Don't move
+it, and don't change files in it. After a change in how the catalog is built, the old bundle
+can no longer be read, and `sync` stops, also with `--snapshot`. Then start with a new folder.
 
-目錄讀不了的紀錄會略過，不進 catalog。收據以 `refused_records` 記錄筆數，
-`refused_record_ids` 列出前 20 筆的 ID，`refused_reasons` 列出每種原因的筆數。
-太大的紀錄也會略過，另記在 `oversized_records` 與 `oversized_record_ids`。
-兩次掃描略過的紀錄必須相同，否則回報 `source_content_changed`。略過的紀錄合計超過
-5 筆，而且超過該輪掃描筆數的 2% 時，以 `source_record_invalid` 結束。
-紀錄不公開（`private` 不是 `false`，或 `state` 不是 `active`）或缺少有效的 ID 時，
-也以這個代碼立即結束，不論紀錄大小；先前列出的同一個 ID 會從收據移除。
-來源設有 `filter` 時不做逐筆查證，兩次掃描的缺項一律重新下載，`sync` 指令也一樣。
+## What you get
 
-| 欄位／觀測種類 | 時間語意 |
-|---|---|
-| `complete_online` | `started_at` 至 `completed_at` 包含兩次完整掃描，以及需要的逐筆查證。 |
-| `unknown_offline` | 離線輸入的原始觀測時間未知，起訖為 `null`。 |
-| `unknown_legacy` | 舊 schema 1 immutable receipt 沒有此證據，起訖為 `null`。 |
-| `fetched_at` | 保留本地載入／建包完成時間；TTL 重用不更新。 |
-| `decision_at` | 本輪完成驗證、準備發布結果的時間。 |
-| `cache_used_at` | 本輪 TTL 重用驗證後的時間；沒有重用時為 `null`。 |
+The output is JSON. `bundle_path` and `manifest_sha256` say where the bundle is, and `diff` what
+is new:
 
-非空時間均為 operator 的 Unix UTC 秒數，不是 CKAN server timestamp。
-TTL 重用只保留原觀測，不能宣稱重新查過來源；離線或舊收據也不以今天補填觀測時間。
-`unknown_legacy` 的 evidence run 指可驗的舊收據，不證明它就是首次採集的 run。
-舊 immutable 收據不改寫，新結果才記錄目前 schema；目前 schema 缺少或不符合觀測
-證據時直接拒絕，不降級成 unknown。Metadata TTL 與 resource 取得 cache 的24小時
-TTL 分開；摘要通過身分校驗也不表示 resource 內容或公開狀態仍未改變。
+| `diff.status` | Meaning |
+| --- | --- |
+| `initial_snapshot` | The first time. There is nothing to compare with. |
+| `no_search_change` | Nothing changed that a search could find or show |
+| `review_required` | Look at `added`, `missing` and `changed`. The build itself can also have changed. |
 
-Failure receipt 的 `failure_code` 是固定分類：`timeout`、`source_incomplete`、
-`source_page_missing`、
-`source_count_changed`、`source_content_changed`、`source_http_5xx`、
-`source_connection_failed`、`source_invalid`、
-`clock_invalid`、`clock_reversed`、`clock_future`、`evidence_invalid`、
-`io_failure`、`sync_invalid` 或 `unexpected_failure`；不記錄原始錯誤文字。
-掃描、時鐘、觀測證據或完整性檢查在發布前失敗時，原 latest bytes 保持不變。
-發布 latest 已完成替換後若發生 IO 錯誤，指標可能已變；該 run 仍會隔離並拒絕重用。
-保留原始收據與實際指標，先檢查故障，不自動 rollback 或把隔離結果改成成功。
+A dataset counts as the same if its ID is the same, also with a new name. `missing` means only that
+the source didn't list it any more, not why. `review_reasons` warns if 10 % or more are missing or if
+there are more than twice as many as before.
 
-共用操作收據 `op-<操作 ID>.json` 使用 v1 欄位。同步失敗的額外診斷位於同一私有
-state 的 `sync-failure-<操作 ID>.json`，包含固定代碼及摘要，並在有來源證據時附上
-重試次數及筆數差。
+How sure is the result? See `source_consistency`:
 
-`sync` 的下載範圍是公開 dataset／resource metadata；CSV 欄名與 PDF 節錄需走上述
-離線摘要流程。Metadata snapshot 不能證明來源現在仍公開；已撤下或轉私有的資料集由
-[撤下清單](DATA_FRESHNESS.md)立即排除，不必重建。主機或儲存遺失時依
-[從零重建](../MODEL_STORAGE_AND_RECOVERY.md#rebuild-from-scratch)處理。
+| Value | Meaning |
+| --- | --- |
+| `two_matching_full_scans` | `sync` read everything twice, and both were the same |
+| `two_reconciled_full_scans` | Up to 10 datasets were in only one of the two. It then asked for each of these alone. |
+| `offline_not_checked` | It comes from your file. Nobody asked the source. |
 
-### Catalog reuse
+`source_observation` has the time in which the source was read. It is empty for a file of your own. If
+an earlier download was used again, it still has the time of that download, and
+`cache_used_at` the time of now. All times are seconds since 1970, by the clock of this machine.
 
-The k3s refresh copies the vectors of unchanged datasets. See
-[Reuse catalog data](CATALOG_CACHE.md).
+**Records that are left out.** `source_count_checks` counts what the catalog can't read
+(`refused_records`, with the reasons) and what is too big (`oversized_records`), and lists the first
+20 IDs of each. Everything else goes on. But if there are more than 5 and more than 2 % of all, the
+download stops.
 
-To undo a release, follow
-[k3s release rollback](../guide/operations/release.md#go-back).
+## If the download fails
 
-#### Catalog recipe version
+The last result stays, and nothing half-done is used. `error_code` says what went wrong:
 
-`RECIPE_VERSION` in `src/depositarai/catalog/build/identity.py` numbers the way
-the catalog is built. A new number makes the next k3s refresh build a new
-catalog, even if the source data is the same. An edit without a new number
-doesn't start a rebuild.
+| Code | What to do |
+| --- | --- |
+| `timeout`, `source_http_5xx`, `source_connection_failed` | The source is slow or away. Try again later. |
+| `source_page_missing`, `source_incomplete` | The source sent an incomplete page. Try again later. |
+| `source_count_changed`, `source_content_changed` | Somebody changed datasets during the download. Try again. The number that the source gives may differ from what was read by 5 or 0.5 %. |
+| `source_record_invalid` | Too many records can't be read, or one isn't public or has no ID. Look at `source_count_checks`. |
+| Other `source_…` codes | The source answered in another way than before. Find out what changed there. |
+| `clock_…` | The clock of this machine is wrong or jumped |
 
-For every pull request, CI builds a small sample catalog and compares it with
-the recorded digest. If the sample, the OpenSearch image or a data file of the
-build changes, CI asks for a new number. The [development guide](../guide/development.md#run-tests-while-you-edit)
-says how to raise it.
+`sync` doesn't try again by itself, except for a site with a
+[filter](../guide/operations/another-ckan-site.md). The nightly refresh tries up to two more
+times. `sync-failure-….json` in the folder keeps the details, also for faults without a code.
 
-### 撤下資料集
+**If `candidate_publish_started` is `true` there,** the download was fine, but `sync` failed while it
+wrote the result, for example because the disk was full. Then `candidate.json` can already name the new
+bundle. Repair the cause, and run `sync` again before you use one.
 
-以下是 `scripts/depositarai.py k3s-visibility` 的命令。
+## Exit codes
 
-| 命令 | 效果 |
-|---|---|
-| `check-visibility` | 查證來源已不公開的資料集並加入撤下清單，再次公開的自動項目移出；來源異常時不改清單並以 1 結束 |
-| `withdraw-dataset --dataset-id UUID` | 人工撤下一筆 catalog 中的資料集，直到 `restore-dataset` |
-| `restore-dataset --dataset-id UUID` | 從撤下清單移除一筆資料集 |
+The commands `sync`, `stage-catalog` and `profile-resources` print their result as JSON. If they fail, they
+print JSON to stderr with `error_type`, and `error_code` if the fault is a known one. They never print
+secrets, paths or texts of the catalog there.
 
-清單由 conversation API 在每個請求讀取，換版或回退都繼續套用。判定規則、排程與
-故障處理見[資料新鮮度與撤下](DATA_FRESHNESS.md)。
+| Exit code | Meaning | What to do |
+| ---: | --- | --- |
+| 0 | Done | |
+| 1, `failed` | It didn't work | Keep the output and the folder, and find the reason first |
+| 1, `partial` | `profile-resources`: some files failed | See [Look at the progress](RESOURCE_PROFILES.md#look-at-the-progress) |
+| 2, `checkpoint` | `profile-resources`: more is left to do | Run the same command again |
+| 2, with a line of usage | An option is wrong | Correct it |
 
-### timeout、readiness 與併發
-
-| 範圍 | 固定界限與含義 |
-|---|---|
-| metadata sync | 每日更新的時限見 [k3s refresh 指南](../guide/operations/nightly-refresh.md)。 |
-| 私有模型暖機 | 共用 300 秒；scope 最多 120 秒、planner 最多 180 秒 |
-| conversation turn | 每個 API worker 預設同時一輪，整輪最多 120 秒。可用[併發設定](SEARCH_CAPACITY.md#同時處理幾個搜尋)調整執行位。 |
-| backend readiness | 單次後端探測最多 25 秒，只快取成功結果 30 秒。多輪時使用獨立 readiness 請求位。 |
-| reranker 排序 | GPU 一次一個排序；請求最多等 2 秒才回 busy，API 在一輪排序共用的 8 秒期限內重問，見[兩個 release 共用 reranker](#兩個-release-共用-reranker) |
-
-process health、backend readiness、GPU residency 與完整 HTTP 搜尋各檢查不同條件。
-不要以增加 API workers、重試使用者請求或延長搜尋 timeout 來掩蓋冷啟動／ownership 問題；
-每個 process 各有 slot，增加 workers 並不維持全產品單一併發。
-
-#### 兩個 release 共用 reranker
-
-並行的兩個 release 可共用同一個推論 slot 的 reranker。每個 API 一次只排序一輪，但兩個 API 的排序可能同時到達，
-而 reranker 一次只跑一個。以下三層都有上限：短暫撞在一起的排序排隊完成，真的等不到才退回。
-
-| 層 | 行為 | 上限 |
-|---|---|---|
-| reranker | 初次等槽超過等待上限時回 HTTP 503 `{"error": "busy"}`。首次取槽後估算所有 micro-batch 的總耗時，之後每批開始前再檢查該批。預算不足時回 HTTP 504 | `LOCK_WAIT_S` 2 秒。6 秒推論預算從首次取槽起算，受 8 秒請求期限限制。取槽後啟動 9 秒 watchdog |
-| conversation API | 只有 reranker 自己的 busy 回覆可重問，暫停 0.25、0.5、1 秒。仍忙碌時保留檢索順序並回報 `rerank_busy`。逾時與其他錯誤分別回報 `rerank_timeout`、`rerank_unavailable` | 每輪排序共用 8 秒（`REQUEST_DEADLINE_S`）。暫停前後都檢查暫停後的剩餘時間，須超過 2 秒才可重問。剩餘時間無法再等槽時保留 `rerank_busy`，期限耗盡時回報 `rerank_timeout` |
-
-這些等待都在既有期限內，不延長搜尋 timeout，也不用來掩蓋冷啟動或 GPU ownership 問題。
-
-改動這些上限時，升級方式取決於程式所在的映像。
-
-| 改動 | 所在映像 | 升級方式 |
-|---|---|---|
-| API 的重問（`src/depositarai/api/worker.py`、`src/depositarai/api/retrieval/engine.py`、`src/depositarai/api/shared/backend.py`） | conversation API | 依 [k3s release 交易](../guide/operations/release.md#the-steps)核對現役 slot |
-
-同時更換 reranker 映像時，依 release 容量預檢安排 GPU 工作負載交接。
-
-## 退出碼與故障處理
-
-CLI 成功結果以 JSON 寫入 stdout；被捕捉的操作錯誤以安全摘要寫入 stderr。
-錯誤摘要可附固定的 `error_code` 與受允許的診斷欄位。秘密、catalog 文字
-和上游例外訊息都留在輸出之外，其他錯誤使用 `product_operation_failed`。
-參數錯誤或缺少必填選項時，argparse 使用一般 CLI 用法訊息，不是操作結果 JSON。
-
-| 退出碼／狀態 | 下一步 |
-|---|---|
-| `0` | 指定命令完成；`vectors-complete` 表示向量索引驗證完成 |
-| `2` 且 `status=checkpoint` | 向量預算正常停止；確認同一來源／資料與乾淨 checkpoint，再續跑 |
-| `2` 且只有 CLI 用法訊息 | 修正參數；不可當成向量 checkpoint |
-| `1`、`blocked` | 修正列出的條件，再執行檢查 |
-| `1`、`failed` | 停止後續操作，保留 stderr 與狀態目錄，先查明原因 |
-| `1`、`anomaly` | k3s visibility 的 `check-visibility` 發現過多缺漏，未改撤下清單；先確認來源狀態 |
-
-實作入口是 [CLI parser](../../src/depositarai/operations/cli.py) 與
-[operations modules](../../src/depositarai/operations/README.md)。新增或調整命令時，同步維護此頁的
-參數、副作用與退出碼；模組 ownership 與封裝規則見[共用模組與封裝邊界](MODULE_BOUNDARIES.md)。
+Other commands explain their codes where they are used:
+[`check-search-quality`](SEARCH_QUALITY.md#check-captured-replies),
+[`search-traces`](SEARCH_TRACES.md#read-a-record) and
+[`k3s-visibility`](DATA_FRESHNESS.md#if-the-check-fails).
