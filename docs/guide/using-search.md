@@ -241,6 +241,10 @@ preference also appears under **Not applied**. A message can set the
 dismisses it while keeping the search and results. Resource format labels show
 what the dataset lists.
 
+The line below a title names the publisher, the licence and the number of files.
+**No licence listed** means that the publisher gave none, so ask before you reuse
+the data. The files can include links to other sites.
+
 Cards show **CSV field preview** or a file excerpt with a source link when
 the active catalog indexes a resource profile. The CSV extraction uses the
 first row according to the selected header policy. PDF excerpts contain a
@@ -271,19 +275,23 @@ best. For those, open the original dataset page.
 ## Download the result list
 
 Above the latest results, select **Download** and choose CSV or JSON. The
-list contains dataset IDs, rank, titles, organizations, links, formats, and
-coverage status, along with the search conditions, versions, and timestamps.
+list contains dataset IDs, rank, titles, organizations, links, licences,
+formats, numbers of files and coverage status, along with the search
+conditions, versions, and timestamps.
 If you used **Load more results**, the list uses the expanded results
 already delivered to your browser. Download original files from their
 dataset pages.
 
-JSON includes `metadata` and `items` and currently uses `schema_version: 6`.
+JSON includes `metadata` and `items` and currently uses `schema_version: 7`.
 Each item includes `condition_parts`, which records confirmation for
 individual filters, and `relevance`. The relevance values are `relevant`,
 `weak`, and `not_judged`. The list includes weaker matches even when they
 are collapsed. `temporal_coverage.source` gives the source of the coverage
 period. In CSV, the corresponding field is `coverage_source`. A value of
-`title` indicates a period taken from the title.
+`title` indicates a period taken from the title. A licence that this site knows
+is in `licence.id`, such as `cc-by`, and any other is in `licence.text`, in the
+publisher's own words. CSV has the columns `licence_id` and `licence_text`. If no
+licence is listed, `licence` is `null` and both columns are empty.
 
 CSV uses UTF-8. The `record_type=metadata` row gives the search conditions
 and versions. Rows of type `dataset` contain the dataset list. Both formats

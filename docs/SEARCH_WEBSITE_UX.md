@@ -28,6 +28,10 @@ See [website branding](SEARCH_WEBSITE_BRANDING.md) for assets and
 - Indexed CSV columns and PDF excerpts include links to the source files.
   Each dataset still has one card. CSV columns use a native expandable
   section and PDFs show an excerpt. Both are presented as source material.
+- The line below the title also names the licence and the number of files, as in
+  “CC BY 4.0 · 3 個檔案”. “沒有標示授權” (No licence listed) looks the same, because
+  it is a fact and not a warning. A licence that has no name here stands in the
+  publisher's words after “授權：” (Licence:), at most 60 characters.
 - When conditions apply, the page groups cards under “符合條件” (Matches
   conditions) and “條件待確認” (Conditions unconfirmed). Each group shows its
   count and preserves the result order. Unconfirmed cards name the condition

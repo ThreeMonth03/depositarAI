@@ -1019,6 +1019,13 @@ h1[tabindex="-1"]:focus,
   overflow-wrap: anywhere;
 }
 
+/* The rank stays beside the text while both have room. */
+.card-source {
+  flex: 1 1 12rem;
+  /* Keeps "3 個檔案" together. A longer name still breaks at the end of a line. */
+  word-break: keep-all;
+}
+
 .card-rank {
   font-variant-numeric: tabular-nums;
 }

@@ -89,6 +89,7 @@ def result(index: int, score: float) -> dict:
         "resource_context": [],
         "license_id": "cc-by",
         "license_title": "Creative Commons Attribution",
+        "licence": {"id": "cc-by"},
         "metadata_created": "2026-01-01T00:00:00",
         "metadata_modified": "2026-09-10T00:00:00",
         "temporal_coverage": {

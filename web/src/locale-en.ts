@@ -95,6 +95,10 @@ const en = (site: string): Messages => ({
   notices,
   catalogSources: "Catalog sources",
   csvExcerptLabel: "CSV field preview",
+  noLicence: "No licence listed",
+  ownLicence: (text) => `Licence: ${text}`,
+  fileCount: (count) =>
+    `${String(count)}\u00a0${count === 1 ? "file" : "files"}`,
   resultFiles: "Dataset files",
   datasetInfo: "Dataset information",
   aboutResults: "About these results",

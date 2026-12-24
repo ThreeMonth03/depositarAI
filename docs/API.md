@@ -86,6 +86,13 @@ inferred value, the card uses `inferred_language` (`zho` or `eng`) and the
 website adds “推測：” (Inferred). When language is unknown, both fields are
 omitted.
 
+A card's `licence` is `{"id": "cc-by"}` for a licence that
+[choices.py](../src/depositarai/catalog/choices.py) names, `{"text": "…"}` with the
+publisher's own words for any other, and `null` if the record gives none. The words
+are not markup, and they can look like an ID. The licence filter uses the same value.
+`file_count` is the number of files and links in the record. A reply that an older
+site stored has neither field, and the page then says nothing about them.
+
 The API reads every turn from its own text, the committed state, and the
 displayed datasets. A degraded search uses the original text. On success, it
 commits a new search state with empty conditions.

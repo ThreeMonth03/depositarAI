@@ -201,6 +201,14 @@ class PublicConditionParts(PublicModel):
     extensions: ConditionPart | MISSING = MISSING
 
 
+class PublicNamedLicence(PublicModel):
+    id: CatalogLabel
+
+
+class PublicOwnLicence(PublicModel):
+    text: CatalogLabel
+
+
 class PublicCard(PublicModel):
     rank: int | MISSING = MISSING
     dataset_id: str
@@ -208,6 +216,9 @@ class PublicCard(PublicModel):
     url: str
     snippet: str
     organization_title: str
+    # Null if none is given. A reply stored by an older site has neither field.
+    licence: PublicNamedLicence | PublicOwnLicence | None | MISSING = MISSING
+    file_count: Annotated[int, Field(ge=0)] | MISSING = MISSING
     resource_formats: list[str]
     metadata_modified: str | MISSING = MISSING
     temporal_coverage: PublicCoverage

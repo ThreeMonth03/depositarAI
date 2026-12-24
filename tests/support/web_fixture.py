@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 from depositarai.api.conversation.app import create_app as gpu_app
 from depositarai.api.retrieval.index import code_area_members
+from depositarai.api.retrieval.metadata import card_licence
 from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.api.shared.config import Settings
@@ -219,6 +220,8 @@ def _catalog_report(payload, ids):
         row.update(
             dataset_id=key,
             organization_title=publisher,
+            licence=card_licence(row, CATALOG_METADATA[key]),
+            resource_count=i,
             resource_formats=[kind],
             temporal_coverage={
                 "start": year,
