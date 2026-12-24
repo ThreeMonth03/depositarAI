@@ -5,6 +5,7 @@ publicEntry:
   enabled: false
 route:
   enabled: false
+monitoring: false
 placement:
   sharedGPU: true
 # The volumes exist before.

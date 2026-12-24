@@ -1,0 +1,107 @@
+"""The page about visitor data gets what differs from site to site."""
+
+import json
+import re
+from dataclasses import replace
+
+import pytest
+
+from depositarai.website_backend.app import create_app
+from depositarai.website_backend.upstream import WebSettings
+from depositarai.website_backend.visitor_data import RecordSettings
+from tests.support.asgi_client import ASGITestClient
+from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
+
+DAYS = {
+    "questions_days": 200,
+    "access_days": 30,
+    "metrics_days": 395,
+    "countries": True,
+}
+VARIABLES = {
+    "WEB_ORIGIN": ORIGIN,
+    "WEB_UPSTREAM": SETTINGS.upstream,
+    "WEB_OPERATOR_NAME": "Example Operator",
+    "WEB_OPERATOR_EMAIL": "privacy@example.test",
+}
+
+
+def settings(monkeypatch, **variables):
+    for name, value in {**VARIABLES, **variables}.items():
+        monkeypatch.setenv(name, value)
+    return WebSettings.from_environment()
+
+
+def shown(options):
+    with ASGITestClient(create_app(options, FakeUpstream())) as client:
+        return client.get("/trace-policy.json").json()
+
+
+def test_the_operator_reaches_the_page_and_the_consent(monkeypatch):
+    options = settings(monkeypatch)
+    operator = {"name": "Example Operator", "email": "privacy@example.test"}
+    assert shown(options)["operator"] == operator
+    with ASGITestClient(create_app(options, FakeUpstream())) as client:
+        access = client.get(
+            "/api/access",
+            headers={"Accept": "application/json; depositar-access=3"},
+        ).json()
+    assert access["trace_policy"]["operator"] == operator
+    without = settings(
+        monkeypatch, WEB_OPERATOR_NAME="", WEB_OPERATOR_EMAIL=""
+    )
+    assert "operator" not in shown(without)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("WEB_OPERATOR_NAME", ""),
+        ("WEB_OPERATOR_NAME", "geheim\nx"),
+        ("WEB_OPERATOR_EMAIL", ""),
+        ("WEB_OPERATOR_EMAIL", "geheim"),
+        ("WEB_OPERATOR_EMAIL", "geheim@example.test?subject=x"),
+        ("WEB_ENTRY_KEEPS_ADDRESSES", "geheim"),
+        ("WEB_MONITORING", "geheim"),
+    ],
+)
+def test_a_wrong_setting_is_named_without_its_text(monkeypatch, name, value):
+    with pytest.raises(ValueError, match=f"^{name}: expected ") as caught:
+        settings(monkeypatch, **{name: value})
+    assert not re.search("geheim", str(caught.value))
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_the_page_learns_what_the_logs_contain(monkeypatch, on):
+    options = settings(
+        monkeypatch,
+        DEPOSITAR_APP_EVENTS_RAW_TEXT=str(int(on)),
+        WEB_ENTRY_KEEPS_ADDRESSES=str(int(on)),
+        WEB_MONITORING="0",
+    )
+    assert shown(options)["records"] == {
+        "raw_questions": on,
+        "addresses": on,
+        "monitoring": None,
+    }
+
+
+def test_the_page_follows_the_days_of_the_monitoring(tmp_path):
+    path = tmp_path / "records.json"
+    records = RecordSettings(monitoring_file=path)
+    options = replace(SETTINGS, records=records)
+    with ASGITestClient(create_app(options, FakeUpstream())) as client:
+
+        def monitoring():
+            return client.get("/trace-policy.json").json()["records"]
+
+        # A site that has never updated its monitoring keeps logs too, so the
+        # reply must not say that there is no monitoring.
+        assert "monitoring" not in monitoring()
+        for content in ("", "{}", json.dumps({**DAYS, "access_days": 0})):
+            path.write_text(content)
+            assert "monitoring" not in monitoring()
+        path.write_text(json.dumps({**DAYS, "later": 1}))
+        assert monitoring()["monitoring"] == DAYS
+        path.write_text(json.dumps({**DAYS, "questions_days": 7}))
+        assert monitoring()["monitoring"]["questions_days"] == 7

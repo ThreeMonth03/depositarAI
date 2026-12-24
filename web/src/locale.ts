@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 
+import { inUnit } from "./duration";
 import startSite from "./generated/site";
 import type { Messages } from "./locale-zh-tw";
 import zhTW from "./locale-zh-tw";
@@ -137,9 +138,5 @@ export function traceRetentionPeriod(
   ] as const;
   const [unit, length] =
     units.find(([, size]) => seconds % size === 0) ?? units[3];
-  return new Intl.NumberFormat(numberLocale, {
-    style: "unit",
-    unit,
-    unitDisplay: "long",
-  }).format(seconds / length);
+  return inUnit(numberLocale, seconds / length, unit);
 }

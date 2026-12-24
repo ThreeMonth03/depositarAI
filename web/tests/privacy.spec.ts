@@ -2,8 +2,8 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 import type { TracePolicy } from "../src/api/endpoints";
-import type { Retention } from "../src/privacy/policy";
-import { retention } from "../src/privacy/policy";
+import { inUnit } from "../src/duration";
+import { periodOfDays, retentionPeriods } from "../src/privacy/policy";
 import { anonymousAccess } from "./access-fixture";
 import { expectEnglish, switchToChinese } from "./english-fixture";
 
@@ -46,6 +46,25 @@ test("the direct privacy language link honors later explicit choices", async ({
     "資料與隱私",
   );
 });
+
+const operator = { name: "Example Operator", email: "privacy@example.test" };
+const records = {
+  raw_questions: false,
+  addresses: false,
+  monitoring: {
+    questions_days: 365,
+    access_days: 180,
+    metrics_days: 395,
+    countries: true,
+  },
+};
+const policy: TracePolicy = {
+  available: true,
+  notice_version: "search-trace-v3",
+  retention_days: 3,
+  operator,
+  records,
+};
 
 const sizes = {
   desktop: { width: 1440, height: 900 },
@@ -280,12 +299,7 @@ for (const [device, viewport] of Object.entries(sizes)) {
         if (url.pathname.startsWith("/api/")) apiRequests.push(url.pathname);
         if (url.pathname === "/trace-policy.json")
           return route.fulfill({
-            json: {
-              available: true,
-              notice_version: "search-trace-v3",
-              retention_days: 3,
-              deletion_contact: "trace-requests@example.test",
-            },
+            json: policy,
           });
         return route.continue();
       });
@@ -316,6 +330,7 @@ for (const [device, viewport] of Object.entries(sizes)) {
       await expect(page.locator('[data-retention="optInTrace"]')).toHaveCount(
         1,
       );
+      const retention = retentionPeriods(records);
       const displayed = await page
         .locator("[data-retention]")
         .evaluateAll((elements) =>
@@ -328,20 +343,14 @@ for (const [device, viewport] of Object.entries(sizes)) {
         new Set([...Object.keys(retention), "optInTrace"]),
       );
       const expected: Record<string, string> = {};
-      for (const [key, value] of Object.entries<Retention>({
+      for (const [key, value] of Object.entries({
         ...retention,
         optInTrace: { amount: 3, unit: "day" },
       })) {
-        if ("days" in value)
-          expected[key] =
-            copy.observability[key as keyof typeof copy.observability];
-        else {
-          expected[key] = new Intl.NumberFormat(locale, {
-            style: "unit",
-            unit: value.unit,
-            unitDisplay: "long",
-          }).format(value.amount);
-        }
+        const { amount, unit } = value!;
+        expected[key] =
+          copy.observability[key as keyof typeof copy.observability] ??
+          inUnit(locale, amount, unit);
       }
       for (const [key, renderedValue] of displayed) {
         expect(renderedValue, key!).toBe(expected[key!]);
@@ -431,17 +440,12 @@ for (const locale of ["en", "zh-TW"] as const) {
       page,
     }) => {
       await page.setViewportSize(sizes.mobile);
-      const policy: TracePolicy = {
-        available: true,
-        notice_version: version,
-        retention_days: 7,
-        deletion_contact: "trace-requests@example.test",
-      };
+      const shared = { ...policy, notice_version: version, retention_days: 7 };
       await page.route("**/api/access", (route) =>
-        route.fulfill({ json: { ...anonymousAccess, trace_policy: policy } }),
+        route.fulfill({ json: { ...anonymousAccess, trace_policy: shared } }),
       );
       await page.route("**/trace-policy.json", (route) =>
-        route.fulfill({ json: policy }),
+        route.fulfill({ json: shared }),
       );
       await page.goto(`/?lang=${locale}`);
       await page.locator(".trace-choice > summary").click();
@@ -473,9 +477,10 @@ for (const locale of ["en", "zh-TW"] as const) {
             : /重新排序：實際用來排序的搜尋文字/,
         ),
       ).toHaveCount(version === "search-trace-v3" ? 1 : 0);
+      await expect(privacy).toContainText(operator.name);
       await expect(
-        privacy.getByRole("link", { name: policy.deletion_contact }),
-      ).toHaveAttribute("href", `mailto:${policy.deletion_contact}`);
+        privacy.getByRole("link", { name: operator.email }),
+      ).toHaveAttribute("href", `mailto:${operator.email}`);
     });
   }
 
@@ -485,24 +490,70 @@ for (const locale of ["en", "zh-TW"] as const) {
     await page.route("**/trace-policy.json", (route) =>
       route.fulfill({
         json: {
+          ...policy,
+          operator: undefined,
           available: false,
-          notice_version: "search-trace-v3",
-          retention_days: 3,
           unavailable_reason: "deletion_contact_missing",
         },
       }),
     );
     await page.goto(`/privacy?lang=${locale}#test-records`);
-    const records = page.locator('section[aria-labelledby="test-records"]');
-    await expect(records).toBeVisible();
-    await expect(records).toContainText(
+    const section = page.locator('section[aria-labelledby="test-records"]');
+    await expect(section).toBeVisible();
+    await expect(section).toContainText(
       en ? "no deletion contact is configured" : "尚未設定刪除聯絡方式",
     );
-    await expect(records.locator('a[href^="mailto:"]')).toHaveCount(0);
-    await expect(records).toContainText(
+    await expect(section.locator('a[href^="mailto:"]')).toHaveCount(0);
+    await expect(section).toContainText(
       en
         ? "Keep your record ID. If the search has expired or you’ve reloaded the page, give the record ID to the maintainers"
         : "請記下你的紀錄編號。搜尋到期或重新整理頁面後，可以把紀錄編號交給維護者",
     );
   });
 }
+
+test("a number of days is named in the longest unit that fits", () => {
+  const names = [30, 180, 200, 365, 395, 400, 730].map((days) => {
+    const { amount, unit } = periodOfDays(days);
+    return `${amount} ${unit}`;
+  });
+  expect(names).toEqual([
+    "1 month",
+    "6 month",
+    "200 day",
+    "1 year",
+    "13 month",
+    "400 day",
+    "2 year",
+  ]);
+});
+
+const periods = {
+  "the days of its own monitoring": {
+    monitoring: { ...records.monitoring, questions_days: 200 },
+    "zh-TW": "200 天",
+    en: "200 days",
+  },
+  "that it doesn’t know the days": {
+    monitoring: undefined,
+    "zh-TW": "目前無法顯示保存期限，請稍後重新整理頁面，或來信詢問。",
+    en: "We can’t show this period at the moment. Please reload the page later, or write to us.",
+  },
+  "no period without monitoring": { monitoring: null, "zh-TW": null, en: null },
+};
+for (const [what, { monitoring, ...texts }] of Object.entries(periods))
+  for (const [language, text] of Object.entries(texts))
+    test(`the privacy page shows ${what} in ${language}`, async ({ page }) => {
+      await page.route("**/trace-policy.json", (route) =>
+        route.fulfill({
+          json: { ...policy, records: { ...records, monitoring } },
+        }),
+      );
+      await page.goto(`/privacy?lang=${language}`);
+      await expect(page.locator('[data-retention="optInTrace"]')).toHaveCount(
+        1,
+      );
+      const period = page.locator('[data-retention="qaLoki"]');
+      if (text) await expect(period).toHaveText(text);
+      else await expect(period).toHaveCount(0);
+    });

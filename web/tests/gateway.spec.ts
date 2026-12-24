@@ -177,12 +177,16 @@ test("gateway API routes stay distinct from frontend files", async ({
     headers: { "X-Depositar-Access-Version": "3" },
   });
   expect(access.status()).toBe(200);
+  // The page needs these to ask for the consent, and nothing else. The periods
+  // of the logs are only in /trace-policy.json.
   expect(await access.json()).toEqual({
     ...privateAccess,
     trace_policy: {
       available: true,
       notice_version: "search-trace-v3",
       retention_days: 3,
+      operator: { name: "Example Operator", email: "privacy@example.test" },
+      deletion_contact: "privacy@example.test",
     },
   });
   const headers = { Origin: new URL(health.url()).origin };

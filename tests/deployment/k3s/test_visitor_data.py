@@ -1,0 +1,156 @@
+"""The charts tell the website who runs the site and what its logs keep."""
+
+import json
+
+import pytest
+import yaml
+
+from depositarai.website_backend.visitor_data import (
+    EMAIL,
+    MONITORING_FILE,
+    NAME,
+    Operator,
+    RecordSettings,
+)
+from tests.deployment.k3s.test_chart import CHART, NAMESPACE, helm
+from tests.deployment.k3s.test_trial import START
+from tests.deployment.observability.test_chart import render as monitoring
+
+SWITCHES = (
+    "DEPOSITAR_APP_EVENTS_RAW_TEXT",
+    "WEB_ENTRY_KEEPS_ADDRESSES",
+    "WEB_MONITORING",
+)
+
+
+def rendered(result):
+    assert result.returncode == 0, result.stderr
+    return [item for item in yaml.safe_load_all(result.stdout) if item]
+
+
+def website(*options):
+    """Return the volumes and the container of the website."""
+    [pod] = [
+        item["spec"]["template"]["spec"]
+        for item in rendered(helm(*options))
+        if (item["kind"], item["metadata"]["name"]) == ("Deployment", "web")
+    ]
+    [container] = pod["containers"]
+    variables = {item["name"]: item["value"] for item in container["env"]}
+    return pod["volumes"], container, variables
+
+
+def records(*options):
+    return [
+        item
+        for item in rendered(monitoring(*options))
+        if item["metadata"]["name"] == "monitoring-records"
+    ]
+
+
+@pytest.mark.parametrize(
+    "name", ["張\u3000三", "O'Neil {{ .Values.site }}", "x" * 120]
+)
+def test_the_website_learns_who_runs_the_site(name):
+    _, _, variables = website("--set-string", f"operator.name={name}")
+    assert variables["WEB_OPERATOR_NAME"] == name
+    assert variables["WEB_OPERATOR_EMAIL"] == "privacy@example.test"
+    # The website must start with every name that Helm accepts.
+    assert Operator(name, "privacy@example.test").name == name
+
+
+@pytest.mark.parametrize(
+    "name", ["Ann\tLab", "Ann\nLab", "Ann\x85Lab", " Ann", "Ann ", "x" * 121]
+)
+def test_helm_and_the_website_refuse_the_same_names(name):
+    refused = helm("--set-string", f"operator.name={name}")
+    assert "/operator/name" in refused.stderr
+    with pytest.raises(ValueError, match="^WEB_OPERATOR_NAME: "):
+        Operator(name, "privacy@example.test")
+
+
+@pytest.mark.parametrize(
+    ("options", "starts"),
+    [
+        (("--set-string", "operator.name="), False),
+        (("--set-string", "operator.email="), False),
+        ((*START, "--set-string", "operator.email="), False),
+        ((*START, "--set-string", "operator.name=,operator.email="), True),
+    ],
+)
+def test_only_a_site_without_a_public_entry_can_hide_it(options, starts):
+    result = helm(*options)
+    assert (result.returncode == 0) is starts, result.stderr
+    assert starts or "set operator.name and operator.email" in result.stderr
+
+
+def test_the_chart_and_the_website_have_the_same_checks():
+    schema = json.loads((CHART / "values.schema.json").read_text())
+    fields = schema["properties"]["operator"]["properties"]
+    for name, check in (("name", NAME), ("email", EMAIL)):
+        pattern = f"^({check.pattern})?$".replace("(?:", "(")
+        assert fields[name]["pattern"] == pattern
+    refused = helm("--set-string", "operator.email=somebody")
+    assert "/operator/email" in refused.stderr
+
+
+@pytest.mark.parametrize(
+    ("option", "values"),
+    [
+        ("sourceLogExpiryReady=true", ("0", "0", "1")),
+        (
+            "rawQuestionEvents=true,sourceLogExpiryReady=true",
+            ("1", "0", "1"),
+        ),
+        ("entryPolicy.observability_access=true", ("0", "1", "1")),
+        ("entryPolicy.observability_access=false", ("0", "0", "1")),
+        ("monitoring=false", ("0", "0", "0")),
+    ],
+)
+def test_the_website_learns_what_the_logs_keep(option, values):
+    _, _, variables = website("--set", option)
+    assert tuple(variables[name] for name in SWITCHES) == values
+
+
+def test_the_website_reads_the_days_that_the_monitoring_writes(tmp_path):
+    [written] = records(
+        "--set",
+        f"productNamespace={NAMESPACE},qa.retentionDays=200,"
+        "access.retentionDays=30,collectCountry=true",
+    )
+    volumes, container, _ = website()
+    [mount] = [
+        m for m in container["volumeMounts"] if m["name"] == "monitoring"
+    ]
+    [volume] = [v for v in volumes if v["name"] == "monitoring"]
+    assert volume["configMap"] == {
+        "name": written["metadata"]["name"],
+        "optional": True,
+    }
+    assert mount["readOnly"]
+    assert mount["mountPath"] == str(MONITORING_FILE.parent)
+    assert written["metadata"]["namespace"] == NAMESPACE
+    path = tmp_path / MONITORING_FILE.name
+    path.write_text(written["data"][path.name])
+    assert RecordSettings(monitoring_file=path).public()["monitoring"] == {
+        "questions_days": 200,
+        "access_days": 30,
+        "metrics_days": 395,
+        "countries": True,
+    }
+
+
+def test_days_that_are_text_reach_the_website_as_numbers(tmp_path):
+    options = [
+        f"{layer}.retentionDays={days}"
+        for layer, days in (("qa", 200), ("access", 30), ("metrics", 90))
+    ]
+    [written] = records("--set-string", ",".join(options))
+    path = tmp_path / MONITORING_FILE.name
+    path.write_text(written["data"][path.name])
+    shown = RecordSettings(monitoring_file=path).public()["monitoring"]
+    assert [*shown.values()][:3] == [200, 30, 90]
+
+
+def test_a_monitoring_without_logs_says_nothing_about_them():
+    assert records("--set", "collectLogs=false") == []

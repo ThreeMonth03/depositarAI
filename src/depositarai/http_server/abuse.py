@@ -15,6 +15,7 @@ from queue import Full, Queue, ShutDown
 from threading import Thread
 
 from depositarai.http_server.responses import asgi_response
+from depositarai.limits import LIMITS
 
 REQUEST_ID_HEADER = "X-Request-ID"
 _REQUEST_ID = b"x-request-id"
@@ -38,7 +39,7 @@ _EVENTS = frozenset(
     }
 )
 _LOGGER = logging.getLogger("depositar.abuse")
-_KEY_LIFETIME_SECONDS = 24 * 60 * 60
+_KEY_LIFETIME_SECONDS = LIMITS["sourceKeyHours"] * 60 * 60
 _LOG_QUEUE_CAPACITY = 256
 
 

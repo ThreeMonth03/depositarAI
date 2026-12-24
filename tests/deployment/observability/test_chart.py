@@ -61,6 +61,17 @@ def render(*options, kube_version="1.34.0", namespace="depositarai-shadow"):
     )
 
 
+def chart_files(items):
+    """Return the files that the containers of the chart mount."""
+    (files,) = (
+        item["data"]
+        for item in items
+        if item["kind"] == "ConfigMap"
+        and item["metadata"]["name"] == "fixture-obs-config"
+    )
+    return files
+
+
 def workload(items, role):
     (pod,) = (
         item["spec"]["template"]["spec"]
@@ -300,9 +311,7 @@ def assert_loki_retention(test, items, layer):
 
 
 class PolicyTests(unittest.TestCase):
-    def test_documented_periods_match_public_disclosure(self):
-        public = ROOT / "web/src/privacy/observability.json"
-        self.assertEqual(json.loads(public.read_text()), POLICY)
+    def test_documents_name_the_periods_of_the_chart(self):
         chart_doc = (CHART / "README.md").read_text()
         guide = ROOT / "docs/guide/operations/visitor-data.md"
         for period, layer in (
@@ -577,12 +586,7 @@ class ChartTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         items = list(yaml.safe_load_all(result.stdout))
-        data = next(
-            item["data"]
-            for item in items
-            if item["kind"] == "ConfigMap"
-            and item["metadata"]["name"] == "fixture-obs-config"
-        )
+        data = chart_files(items)
         job = next(
             job
             for job in yaml.safe_load(data["prometheus.yaml"])[
@@ -675,7 +679,7 @@ class ChartTests(unittest.TestCase):
         )
         self.assertNotIn("k3s-image-filesystem", baseline.stdout)
 
-    def test_country_collection_changes_only_the_collector_workload(self):
+    def test_country_collection_restarts_only_the_collector(self):
         def items(*options):
             result = render(*options, namespace="fixture-observability")
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -689,7 +693,14 @@ class ChartTests(unittest.TestCase):
             "--set", "productNamespace=fixture-product,collectCountry=true"
         )
         changes = {key for key in before if before[key] != after[key]}
-        self.assertEqual(changes, {("Deployment", "fixture-obs-alloy")})
+        self.assertEqual(
+            changes,
+            {
+                ("Deployment", "fixture-obs-alloy"),
+                # The website of the site reads that there are country counts.
+                ("ConfigMap", "monitoring-records"),
+            },
+        )
         self.assertEqual(
             after.keys() - before.keys(),
             {
@@ -719,9 +730,7 @@ class ChartTests(unittest.TestCase):
             raise AssertionError(result.stderr)
         cls.manifest = result.stdout
         cls.items = list(yaml.safe_load_all(result.stdout))
-        cls.files = next(
-            item["data"] for item in cls.items if item["kind"] == "ConfigMap"
-        )
+        cls.files = chart_files(cls.items)
 
     def test_grafana_cutover_removes_existing_rows(self):
         guide = CHART.parents[2] / "docs/guide/operations/visitor-data.md"
@@ -839,9 +848,7 @@ class ChartTests(unittest.TestCase):
         ]
 
         items = deepcopy(self.items)
-        (files,) = (
-            item["data"] for item in items if item["kind"] == "ConfigMap"
-        )
+        files = chart_files(items)
         config = yaml.safe_load(files["access.yaml"])
         config["limits_config"]["retention_stream"] = stream
         files["access.yaml"] = yaml.safe_dump(config)
@@ -1215,7 +1222,7 @@ class ProductProfileTests(unittest.TestCase):
             collector["containers"][0]["env"],
             [{"name": "PRODUCT_NAMESPACE", "value": "fixture-product"}],
         )
-        files = by_kind["ConfigMap"]["data"]
+        files = chart_files(objects)
         self.assertIn(
             'names = [sys.env("PRODUCT_NAMESPACE")]', files["config.alloy"]
         )

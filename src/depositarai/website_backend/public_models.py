@@ -16,6 +16,7 @@ from depositarai.api.shared.schemas import with_choices
 from depositarai.catalog.query import MAX_TOP_K
 from depositarai.conditions.query import PLACE_KEY
 from depositarai.trace.contract import CaptureStatus, DeletionStatus
+from depositarai.website_backend.session_limits import MAX_QUESTIONS
 
 
 class PublicModel(BaseModel):
@@ -351,9 +352,33 @@ class PublicSite(PublicModel):
     name: PublicSiteName
 
 
+class PublicOperator(PublicModel):
+    name: str = Field(min_length=1)
+    email: str = Field(min_length=1)
+
+
+class PublicMonitoring(PublicModel):
+    """What the monitoring release writes for the page."""
+
+    questions_days: int = Field(ge=1)
+    access_days: int = Field(ge=1)
+    metrics_days: int = Field(ge=1)
+    countries: bool
+
+
+class PublicRecords(PublicModel):
+    raw_questions: bool
+    addresses: bool
+    # None: this site has no monitoring. Missing: the website doesn't know.
+    monitoring: PublicMonitoring | None | MISSING = MISSING
+
+
 class PublicTracePolicy(PublicTraceMetadata):
     available: bool
     site: PublicSite | MISSING = MISSING
+    operator: PublicOperator | MISSING = MISSING
+    records: PublicRecords | MISSING = MISSING
+    # Remove after 2027-01-31: open pages still read it. It is operator.email.
     deletion_contact: str | MISSING = MISSING
     unavailable_reason: (
         Literal["unavailable", "deletion_contact_missing"] | MISSING
@@ -381,7 +406,7 @@ class PublicContext(PublicModel):
 
 class PublicTurnReply(PublicModel):
     # A reply to a person in distress keeps the version, which starts at 0.
-    version: int = Field(ge=0, le=20)
+    version: int = Field(ge=0, le=MAX_QUESTIONS)
     interaction: PublicInteraction | None = None
     result: PublicTurnResult
     context_used: PublicContext
@@ -404,7 +429,7 @@ class PublicOverview(PublicModel):
 
 
 class PublicOverviewReply(PublicModel):
-    version: int = Field(ge=1, le=20)
+    version: int = Field(ge=1, le=MAX_QUESTIONS)
     overview: PublicOverview
 
 
@@ -439,7 +464,7 @@ class PublicSession(PublicModel):
     token: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
     version: Literal[0]
     expires_in: float = Field(gt=0, le=2_147_483)
-    max_turns: int = Field(ge=1, le=20)
+    max_turns: int = Field(ge=1, le=MAX_QUESTIONS)
     trace: PublicTraceStatus | MISSING = MISSING
 
 
@@ -450,7 +475,7 @@ class PublicSessionStatus(PublicModel):
 
 class PublicCommittedTurn(PublicModel):
     status: Literal["committed"]
-    version: int = Field(ge=1, le=20)
+    version: int = Field(ge=1, le=MAX_QUESTIONS)
 
 
 class PublicErrorCode(PublicModel):

@@ -1,4 +1,7 @@
 prepared: true
+operator:
+  name: Fixture Operator
+  email: privacy@example.test
 placement:
   dataNodeLabel: fixture
   gpuNodeLabel: fixture

@@ -1,4 +1,5 @@
 import choices from "./generated/choices";
+import limits from "./generated/limits";
 import type { NoticeCatalog } from "./search/notices";
 import { noticeLabels, unsetChoices } from "./search/notices";
 type ResultSuffix = (count: number) => string;
@@ -291,7 +292,7 @@ const zhTW = (site: string) => ({
   resetUnconfirmed: "無法確認新搜尋是否完成，請重試。原有對話暫時保留。",
   traceResetUnconfirmed: "目前無法確認是否已停止記錄或刪除紀錄。請重試撤回。",
   traceWithdrawalUnconfirmed: "目前無法確認是否已撤回。請重試撤回後再搜尋。",
-  turnLimit: "已完成本次搜尋的 20 輪上限，請開始新搜尋。",
+  turnLimit: `已完成本次搜尋的 ${String(limits.searchQuestions)} 輪上限，請開始新搜尋。`,
   stoppedSent: "已停止等待。這輪可能已送達，請開始新搜尋後再送出。",
   stoppedUnsent: "已停止等待。",
   previousSearchExpired: "先前的搜尋已到期，可以重新送出保留的問題。",
@@ -345,8 +346,7 @@ const zhTW = (site: string) => ({
   traceDisabled: "這次搜尋沒有提供紀錄。",
   traceRevoked: "後續提問不再記錄。",
   traceSaveFailed: "有些紀錄沒能保存。搜尋結果不受影響。",
-  traceVisitorLimit:
-    "此網段已達 24 小時的測試紀錄上限。搜尋會繼續，測試紀錄未開啟。",
+  traceVisitorLimit: `此網段已達 ${String(limits.sharingHours)} 小時的測試紀錄上限。搜尋會繼續，測試紀錄未開啟。`,
   traceNotStarted: "目前無法提供測試紀錄。搜尋會繼續，測試紀錄未開啟。",
   traceDeletionComplete: "後續提問不再記錄。已保存的紀錄已刪除。",
   traceDeletionPending: "後續提問不再記錄。紀錄還在等候刪除，可稍後查看進度。",
@@ -490,7 +490,7 @@ const zhTW = (site: string) => ({
         {
           heading: "時間和次數",
           text: [
-            "從第一次提問起，網站會保留這段搜尋 30 分鐘。你最多可以提問 20 次。",
+            `從第一次提問起，網站會保留這段搜尋 ${String(limits.searchMinutes)} 分鐘。你最多可以提問 ${String(limits.searchQuestions)} 次。`,
           ],
         },
       ],

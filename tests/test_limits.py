@@ -1,0 +1,184 @@
+"""Each limit that visitors read about has one source: ``limits.json``."""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from depositarai.limits import LIMITS
+from depositarai.operations.image_recipes import ANUBIS_IMAGE
+
+ROOT = Path(__file__).parents[1]
+CHANGED = {
+    "searchMinutes": 41,
+    "searchQuestions": 7,
+    "questionCharacters": 100,
+    "replyMinutes": 12,
+    "passHours": 25,
+    "sharingHours": 26,
+    "sharedRecords": 90,
+    "sharedRecordDays": 6,
+    "sourceKeyHours": 23,
+}
+ENTRY = "deploy/config/public-entry"
+ANTIBOT = f"{ENTRY}/antibot/abuse-control"
+MONITORING = "deploy/charts/observability/templates/workloads.yaml"
+EXPIRY = "deploy/systemd/depositarai-k3s-expiry.service"
+
+
+def test_the_server_uses_a_changed_file(tmp_path):
+    package = shutil.copytree(
+        ROOT / "src/depositarai",
+        tmp_path / "depositarai",
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+    (package / "limits.json").write_text(json.dumps({**LIMITS, **CHANGED}))
+    started = subprocess.run(
+        [sys.executable, "-m", "tests.support.limits_report"],
+        cwd=ROOT,
+        env={**os.environ, "PYTHONPATH": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert started.returncode == 0, started.stderr
+    # The lines before are the events that the website logs.
+    assert json.loads(started.stdout.splitlines()[-1]) == CHANGED
+
+
+# These files can't read the limits, so they repeat them. Each row finds one
+# place, because two in one row would hide that one of them is gone. The last
+# number says how many units of the file are one unit of the limit.
+@pytest.mark.parametrize(
+    ("limit", "path", "pattern", "factor"),
+    [
+        (
+            "passHours",
+            "deploy/k3s/chart/workloads.yaml",
+            r"COOKIE_EXPIRATION_TIME: (\d+)h",
+            1,
+        ),
+        (
+            "sourceKeyHours",
+            f"{ENTRY}/abuse.lua",
+            r'"hmac", fresh, (\d+)',
+            3600,
+        ),
+        (
+            "sourceKeyHours",
+            "deploy/edge-tls/abuse.conf",
+            r"zone=audit_keys:\S+ timeout=(\d+)h",
+            1,
+        ),
+        (
+            "abuseSampleMinutes",
+            f"{ANTIBOT}.conf.template",
+            r"zone=abuse_samples:.* timeout=(\d+)m",
+            1,
+        ),
+        (
+            "abuseSampleMinutes",
+            f"{ANTIBOT}.conf.template",
+            r"zone=abuse_log_budget:.* timeout=(\d+)m",
+            1,
+        ),
+        (
+            "abuseSampleMinutes",
+            f"{ANTIBOT}.js",
+            r"counts\.incr\(key, 1, 0, (\d+)\)",
+            60_000,
+        ),
+        (
+            "abuseCountMinutes",
+            f"{ANTIBOT}.conf.template",
+            r"zone=abuse_counts:.* timeout=(\d+)m",
+            1,
+        ),
+        (
+            "abuseBlockMinutes",
+            f"{ANTIBOT}.conf.template",
+            r"zone=abuse_blocks:.* timeout=(\d+)m",
+            1,
+        ),
+        (
+            "abuseBlockMinutes",
+            f"{ANTIBOT}.conf.template",
+            r"\$abuse_block_ttl {[^}]* default (\d+);",
+            60,
+        ),
+        (
+            "abuseBlockMinutes",
+            f"{ANTIBOT}.js",
+            r"BLOCK_MS = (\d+) \* 60 \* 1000;",
+            1,
+        ),
+        (
+            "logFiles",
+            "deploy/k3s/host/phase2.yaml",
+            r"container-log-max-files=(\d+)\n",
+            1,
+        ),
+        (
+            "logFileMebibytes",
+            "deploy/k3s/host/phase2.yaml",
+            r"container-log-max-size=(\d+)Mi\n",
+            1,
+        ),
+        ("logFileHours", EXPIRY, r"-mmin \+(\d+) ", 60),
+        *(
+            (
+                "dashboardNoteDays",
+                MONITORING,
+                rf'GF_{notes}_MAX_AGE, value: {{{{ printf "%dd" \(min (\d+) ',
+                1,
+            )
+            for notes in (
+                "ANNOTATIONS_DASHBOARD",
+                "ANNOTATIONS_API",
+                "UNIFIED_ALERTING_STATE_HISTORY_ANNOTATIONS",
+            )
+        ),
+        (
+            "alarmRecordDays",
+            MONITORING,
+            r'NOTIFICATION_LOG_RETENTION, value: "(\d+)d"',
+            1,
+        ),
+    ],
+)
+def test_other_files_repeat_the_limit(limit, path, pattern, factor):
+    found = re.findall(pattern, (ROOT / path).read_text())
+    assert found == [str(LIMITS[limit] * factor)], f"{path}: {limit}"
+
+
+def test_no_counter_of_abuse_lasts_longer_than_the_limit():
+    script = (ROOT / f"{ANTIBOT}.js").read_text()
+    rules = script.split("const rules = {\n")[1].split("};")[0]
+    windows = re.findall(r"^  \w+: \[\d+, (\d+)\],$", rules, re.M)
+    assert len(windows) == len(rules.splitlines())
+    longest = max(map(int, windows))
+    assert longest == LIMITS["abuseCountMinutes"] * 60_000
+
+
+def test_the_table_for_operators_has_the_same_numbers():
+    page = (ROOT / "docs/guide/reference/limits.md").read_text()
+    table = page.split("\n## Fixed limits\n")[1].split("\n## ")[0]
+    rows = re.findall(r"^\|[^|]+\| (\d+) ?(.*) \| `(\w+)` \|$", table, re.M)
+    assert {name: int(value) for value, _, name in rows} == LIMITS
+    units = {"": "", "character": "Characters", "MiB": "Mebibytes"}
+    units |= {unit: f"{unit.title()}s" for unit in ("minute", "hour", "day")}
+    for _, unit, name in rows:
+        assert name.endswith(units[unit.removesuffix("s")])
+
+
+def test_the_browser_check_is_the_version_that_was_read():
+    assert (LIMITS["checkMinutes"], LIMITS["referrerMinutes"]) == (30, 1)
+    assert "/anubis:v1.29.0@" in ANUBIS_IMAGE, (
+        "Anubis has checkMinutes and referrerMinutes built in. Read both in "
+        "lib/anubis.go and lib/http.go of the new version, then change this."
+    )

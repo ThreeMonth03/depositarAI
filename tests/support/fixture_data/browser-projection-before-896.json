@@ -59,6 +59,17 @@
     "available": true,
     "notice_version": true,
     "retention_days": true,
+    "operator": { "name": true, "email": true },
+    "records": {
+      "raw_questions": true,
+      "addresses": true,
+      "monitoring": {
+        "questions_days": true,
+        "access_days": true,
+        "metrics_days": true,
+        "countries": true
+      }
+    },
     "deletion_contact": true,
     "unavailable_reason": true
   },

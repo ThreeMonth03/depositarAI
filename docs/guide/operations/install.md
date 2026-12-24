@@ -194,6 +194,7 @@ Secrets and ConfigMaps, and never contains a secret itself:
 | `inputs.entryMode` | ConfigMap | The key `open` with the text `normal`. It [opens and closes the entry](alarms.md#close-or-limit-the-entry). |
 | `inputs.eligibility` | ConfigMap | The [list of withdrawn datasets](nightly-refresh.md#withdraw-a-dataset) |
 | `inputs.notice` | ConfigMap | Empty. The [notice to visitors](release.md#tell-visitors-about-the-work) goes here. |
+| `operator.name`, `operator.email` | – | Who runs the site, and the e-mail address for [questions about visitor data](visitor-data.md#what-visitors-can-read-about-it). Everybody can read both. |
 | `entryPolicy` | – | The [quotas](../reference/limits.md#quotas) |
 
 Every password and key is 64 random characters from `0` to `9` and `a` to `f`,

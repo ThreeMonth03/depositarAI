@@ -1,12 +1,11 @@
 """Project consented website turns without exposing request credentials."""
 
-import os
 import re
 import secrets
 import time
+from dataclasses import asdict
 from datetime import datetime, timezone
 
-from depositarai import private_io
 from depositarai.secrets import read_secret
 from depositarai.trace.contract import (
     CAPTURE_STATUSES,
@@ -18,10 +17,7 @@ from depositarai.trace.contract import (
     OverviewUpdate,
     validate_event,
 )
-from depositarai.website_backend.site_notice import (
-    ALLOWANCE_KEY_FILE,
-    DELETION_CONTACT_FILE,
-)
+from depositarai.website_backend.site_notice import ALLOWANCE_KEY_FILE
 from depositarai.website_backend.upstream import TURN_TIMEOUT
 
 SEARCH_FIELDS = {
@@ -111,13 +107,6 @@ def _unavailable_stages(stages):
     return [name for name in missing if not fields.get(name, False)]
 
 
-_EMAIL = re.compile(
-    r"[A-Za-z0-9_+-]+(?:\.[A-Za-z0-9_+-]+)*@"
-    r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+"
-    r"[A-Za-z]{2,63}"
-)
-
-
 def allowance_key(directory):
     """Load the operator's dedicated key, or leave public capture off."""
     try:
@@ -126,33 +115,14 @@ def allowance_key(directory):
         return None
 
 
-def _deletion_contact(directory):
-    try:
-        fd = private_io.open_directory(directory)
-        try:
-            value = (
-                private_io.read_file(
-                    fd, DELETION_CONTACT_FILE, mode=0o600, max_bytes=255
-                )
-                .decode("ascii")
-                .removesuffix("\n")
-            )
-        finally:
-            os.close(fd)
-    except (OSError, ValueError):
-        return None
-    return value if _EMAIL.fullmatch(value) else None
-
-
 class SearchTrace:
     """Keep consent fencing on the event loop and all disk IO in the sink."""
 
     def __init__(self, settings, sink):
         self.settings, self.sink = settings, sink
-        self.deletion_contact = _deletion_contact(settings.notice_root)
 
     def unavailable_reason(self, store, *, public):
-        if public and self.deletion_contact is None:
+        if public and self.settings.operator is None:
             return "deletion_contact_missing"
         if self.settings.trace_root is None or (
             public and not store.has_persistent_trace_allowances
@@ -162,6 +132,7 @@ class SearchTrace:
 
     def policy(self, store, *, replay_consent, public):
         reason = self.unavailable_reason(store, public=public)
+        operator = self.settings.operator
         return {
             "available": replay_consent and reason is None,
             "notice_version": NOTICE_VERSION
@@ -169,8 +140,11 @@ class SearchTrace:
             else LEGACY_NOTICE_VERSION,
             "retention_days": self.retention_days,
             **(
-                {"deletion_contact": self.deletion_contact}
-                if self.deletion_contact is not None
+                {
+                    "operator": asdict(operator),
+                    "deletion_contact": operator.email,
+                }
+                if operator is not None
                 else {}
             ),
             **(

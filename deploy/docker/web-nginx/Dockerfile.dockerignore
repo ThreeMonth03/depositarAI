@@ -23,7 +23,6 @@
 !web/src/generated/*.mts
 !web/src/generated/*.ts
 !web/src/generated/map-areas.json
-!web/src/privacy/*.json
 !web/src/privacy/*.ts
 !web/src/privacy/*.tsx
 !web/src/search/*.ts

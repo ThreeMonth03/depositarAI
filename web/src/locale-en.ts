@@ -1,4 +1,6 @@
+import { inUnit } from "./duration";
 import choices from "./generated/choices";
+import limits from "./generated/limits";
 import type { Messages } from "./locale-zh-tw";
 import type { NoticeCatalog } from "./search/notices";
 import { noticeLabels, unsetChoices } from "./search/notices";
@@ -14,21 +16,13 @@ const retrySearch = "Try this search again";
 function duration(value: number) {
   const divisor = value % 3600 === 0 ? 3600 : value % 60 === 0 ? 60 : 1;
   const unit = divisor === 3600 ? "hour" : divisor === 60 ? "minute" : "second";
-  return new Intl.NumberFormat("en", {
-    style: "unit",
-    unit,
-    unitDisplay: "long",
-  }).format(value / divisor);
+  return inUnit("en", value / divisor, unit);
 }
 
 function retryDuration(value: number) {
   const divisor = value < 60 ? 1 : value < 3600 ? 60 : 3600;
   const unit = divisor === 3600 ? "hour" : divisor === 60 ? "minute" : "second";
-  return new Intl.NumberFormat("en", {
-    style: "unit",
-    unit,
-    unitDisplay: "long",
-  }).format(Math.ceil(value / divisor));
+  return inUnit("en", Math.ceil(value / divisor), unit);
 }
 
 function noticePeriod(value: string) {
@@ -337,7 +331,7 @@ const en = (site: string): Messages => ({
     "We couldn’t confirm that sharing stopped or that the record was deleted. Try again.",
   traceWithdrawalUnconfirmed:
     "We couldn’t confirm that sharing stopped. Try again before searching.",
-  turnLimit: "You’ve reached the 20-question limit. Start a new search.",
+  turnLimit: `You’ve reached the ${String(limits.searchQuestions)}-question limit. Start a new search.`,
   stoppedSent:
     "Stopped waiting. Your question may have reached the server. Start a new search before sending it again.",
   stoppedUnsent: "Stopped waiting.",
@@ -402,8 +396,7 @@ const en = (site: string): Messages => ({
   traceRevoked: "Future questions won’t be recorded.",
   traceSaveFailed:
     "Some records couldn’t be saved. Your search results are unaffected.",
-  traceVisitorLimit:
-    "This network has reached the 24-hour test record limit. Your search continues with recording off.",
+  traceVisitorLimit: `This network has reached the ${String(limits.sharingHours)}-hour test record limit. Your search continues with recording off.`,
   traceNotStarted:
     "Test recording is unavailable. Your search continues with recording off.",
   traceDeletionComplete: "Sharing stopped and the saved record was deleted.",
@@ -555,7 +548,7 @@ const en = (site: string): Messages => ({
         {
           heading: "Time and number of questions",
           text: [
-            "The site keeps your search for 30 minutes from your first question. You can ask up to 20 questions in that time.",
+            `The site keeps your search for ${inUnit("en", limits.searchMinutes, "minute")} from your first question. You can ask up to ${String(limits.searchQuestions)} questions in that time.`,
           ],
         },
       ],

@@ -61,7 +61,7 @@ import {
   takeVerificationText,
 } from "./verification";
 
-export const MAX_QUERY_LENGTH = limits.queryLength;
+export const MAX_QUERY_LENGTH = limits.questionCharacters;
 
 export function queryTooLong(text: string): boolean {
   // Match the BFF's code point limits before and after NFKC and space folding.

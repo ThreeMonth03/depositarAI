@@ -3,9 +3,12 @@ import { useEffect, useLayoutEffect, useState } from "react";
 
 import type { TracePolicy } from "../api/endpoints";
 import { requestTracePolicy } from "../api/endpoints";
+import { inUnit } from "../duration";
+import limits from "../generated/limits";
 import { traceRetentionPeriod, useLocale, useMessages } from "../locale";
 import { TabbedPage } from "../tabbed-page";
-import { privacyPolicy, retention } from "./policy";
+import type { RetentionKey } from "./policy";
+import { retentionPeriods } from "./policy";
 
 export default function PrivacyPage() {
   const locale = useLocale();
@@ -52,7 +55,7 @@ export default function PrivacyPage() {
                   {entry.groups.map((group) => (
                     <DetailGroup key={group.title} {...group} />
                   ))}
-                  <Terms entry={entry} copy={copy} />
+                  <Terms entry={entry} copy={copy} policy={tracePolicy} />
                 </>
               )}
             </>
@@ -101,9 +104,9 @@ function TestRecords({
       ))}
       <h3>{copy.deletion}</h3>
       <p>{m.traceDeleteHelp}</p>
-      <DeletionContact address={policy?.deletion_contact} copy={copy} />
+      <DeletionContact operator={policy?.operator} copy={copy} />
       {policy === null && <p>{copy.tracePolicyUnavailable}</p>}
-      <Terms entry={entry} copy={copy}>
+      <Terms entry={entry} copy={copy} policy={policy}>
         {policy && (
           <div>
             <dt>{copy.traceRetention}</dt>
@@ -118,23 +121,25 @@ function TestRecords({
 }
 
 function DeletionContact({
-  address,
+  operator,
   copy,
 }: {
-  address: string | null | undefined;
+  operator: TracePolicy["operator"];
   copy: PrivacyCopy;
 }) {
   const m = useMessages();
-  const space = useLocale() === "en" ? " " : "";
+  const [space, comma] = useLocale() === "en" ? [" ", ", "] : ["", "，"];
   return (
     <p>
       {m.traceDeletionViaPrivacy}
       {space}
-      {address ? copy.contact : copy.askMaintainers}
-      {address && (
+      {operator ? copy.contact : copy.askMaintainers}
+      {operator && (
         <>
           {space}
-          <a href={`mailto:${address}`}>{address}</a>
+          {operator.name}
+          {comma}
+          <a href={`mailto:${operator.email}`}>{operator.email}</a>
         </>
       )}
     </p>
@@ -158,32 +163,36 @@ function DetailGroup({ title, items }: Group) {
 function Terms({
   entry: { access, periods },
   copy,
+  policy,
   children,
 }: {
   entry: Entry;
   copy: PrivacyCopy;
+  policy: Policy;
   children?: ReactNode;
 }) {
   const locale = useLocale();
+  const kept = retentionPeriods(policy?.records);
   function retentionLabel(key: RetentionKey) {
-    const value = retention[key];
-    const { amount, unit } = value;
-    const period = new Intl.NumberFormat(locale, {
-      style: "unit",
-      unit,
-      unitDisplay: "long",
-    }).format(amount);
-    return "days" in value ? copy.periodWithDays(period, value.days) : period;
+    const value = kept[key];
+    // Say nothing while the reply is on its way, or if nothing is kept.
+    if (value === null || (!value && policy === undefined)) return null;
+    if (!value) return copy.periodUnknown;
+    const period = inUnit(locale, value.amount, value.unit);
+    return value.days ? copy.periodWithDays(period, value.days) : period;
   }
   return (
     <dl className="page-terms">
       {children}
-      {periods.map(({ label, key }) => (
-        <div key={key}>
-          <dt>{label}</dt>
-          <dd data-retention={key}>{retentionLabel(key)}</dd>
-        </div>
-      ))}
+      {periods
+        .map(({ label, key }) => ({ label, key, text: retentionLabel(key) }))
+        .filter(({ text }) => text)
+        .map(({ label, key, text }) => (
+          <div key={key}>
+            <dt>{label}</dt>
+            <dd data-retention={key}>{text}</dd>
+          </div>
+        ))}
       <div>
         <dt>{copy.access}</dt>
         <dd>{access}</dd>
@@ -193,8 +202,6 @@ function Terms({
 }
 
 type Policy = TracePolicy | null | undefined;
-
-type RetentionKey = keyof typeof retention;
 
 type Group = { title: string; items: readonly string[] };
 
@@ -216,6 +223,7 @@ type PrivacyCopy = {
   traceRetention: string;
   tracePolicyUnavailable: string;
   periodWithDays: (period: string, days: number) => string;
+  periodUnknown: string;
   tabs: readonly {
     label: string;
     intro?: string;
@@ -234,6 +242,7 @@ const zhTW: PrivacyCopy = {
   traceRetention: "測試紀錄保存期限",
   tracePolicyUnavailable: "目前無法讀取測試紀錄的保存期限和刪除聯絡方式。",
   periodWithDays: (period, days) => `${period}（${days} 天）`,
+  periodUnknown: "目前無法顯示保存期限，請稍後重新整理頁面，或來信詢問。",
   tabs: [
     {
       label: "搜尋與回饋",
@@ -372,9 +381,9 @@ const zhTW: PrivacyCopy = {
             {
               title: "保存方式",
               items: [
-                `紀錄存放在伺服器的私有目錄，預設最多保存 ${privacyPolicy.traceSessionCap} 段搜尋。`,
+                `紀錄存放在伺服器的私有目錄，預設最多保存 ${String(limits.sharedRecords)} 段搜尋。`,
                 "保存期限從寫入第一筆紀錄時起算。測試紀錄服務運作時，會檢查並刪除到期的紀錄。",
-                "從公開入口使用時，每個來源網段每 24 小時最多開啟一段紀錄。這個次數以網段代碼計算，和紀錄分開存放。",
+                `從公開入口使用時，每個來源網段每 ${String(limits.sharingHours)} 小時最多開啟一段紀錄。這個次數以網段代碼計算，和紀錄分開存放。`,
               ],
             },
           ],
@@ -394,17 +403,17 @@ const zhTW: PrivacyCopy = {
             {
               title: "人機驗證（確認你不是自動程式）",
               items: [
-                "瀏覽器會取得一個存放驗證編號的 Cookie，有效 30 分鐘。",
-                "通過後會取得簽章通行 Cookie，有效 24 小時。裡面有驗證資訊，以及用來比對連線 IP 位址的雜湊值（由原始資料算出的代碼）。",
-                "如果驗證前的請求帶有來源頁面（你從哪一頁連過來），會另存一個最長 1 分鐘的 Cookie，讓你回來後還原這項資訊。",
-                "驗證期間，伺服器可能暫存驗證資料、IP 位址、瀏覽器識別字串（瀏覽器送出的版本和系統資訊）和來源頁面，有效 30 分鐘，通過驗證時重新起算。",
+                `瀏覽器會取得一個存放驗證編號的 Cookie，有效 ${String(limits.checkMinutes)} 分鐘。`,
+                `通過後會取得簽章通行 Cookie，有效 ${String(limits.passHours)} 小時。裡面有驗證資訊，以及用來比對連線 IP 位址的雜湊值（由原始資料算出的代碼）。`,
+                `如果驗證前的請求帶有來源頁面（你從哪一頁連過來），會另存一個最長 ${String(limits.referrerMinutes)} 分鐘的 Cookie，讓你回來後還原這項資訊。`,
+                `驗證期間，伺服器可能暫存驗證資料、IP 位址、瀏覽器識別字串（瀏覽器送出的版本和系統資訊）和來源頁面，有效 ${String(limits.checkMinutes)} 分鐘，通過驗證時重新起算。`,
                 "網站的入口（最先收到連線的服務）只把這些資料放在記憶體，不寫進磁碟。過期後幾分鐘內就會刪除，入口重新啟動時也會全部清掉。",
               ],
             },
             {
               title: "訪客額度",
               items: [
-                "網站的入口會把訪客代碼、額度群組和到期時間加密，存進你瀏覽器裡的訪客 Cookie。從發出起最長有效 24 小時。",
+                `網站的入口會把訪客代碼、額度群組和到期時間加密，存進你瀏覽器裡的訪客 Cookie。從發出起最長有效 ${String(limits.passHours)} 小時。`,
               ],
             },
             {
@@ -413,8 +422,8 @@ const zhTW: PrivacyCopy = {
                 "語言偏好：保存到你清除為止。",
                 "已關閉的公告：記在目前的分頁。",
                 "上次前往驗證的時間：記在目前的分頁，避免一直自動跳轉。",
-                "驗證前的提問，以及搜尋框裡還沒送出的文字（包括連結帶來的問題）：原文存在目前的分頁，不經遮蔽。回到搜尋頁時，網站會取出文字並清除；如果沒有回來，就留到你關閉分頁為止。已送出的提問會自動重送，還沒送出的文字則放回搜尋框。如果無法自動重送，例如超過 2 分鐘，提問也會放回搜尋框，由你決定要不要送出。",
-                "待重送標記：確保提問只會自動重送一次。裡面只有識別碼和時間，有效 2 分鐘，用過就移除。下次登記時也會清掉過期的標記。",
+                `驗證前的提問，以及搜尋框裡還沒送出的文字（包括連結帶來的問題）：原文存在目前的分頁，不經遮蔽。回到搜尋頁時，網站會取出文字並清除；如果沒有回來，就留到你關閉分頁為止。已送出的提問會自動重送，還沒送出的文字則放回搜尋框。如果無法自動重送，例如超過 ${String(limits.resendMinutes)} 分鐘，提問也會放回搜尋框，由你決定要不要送出。`,
+                `待重送標記：確保提問只會自動重送一次。裡面只有識別碼和時間，有效 ${String(limits.resendMinutes)} 分鐘，用過就移除。下次登記時也會清掉過期的標記。`,
               ],
             },
           ],
@@ -520,9 +529,9 @@ const zhTW: PrivacyCopy = {
             {
               title: "保存和清理規則",
               items: [
-                "測試站的節點（執行服務的主機）設定為每個容器最多 3 個檔案，每個 10 MiB。",
+                `測試站的節點（執行服務的主機）設定為每個容器最多 ${String(limits.logFiles)} 個檔案，每個 ${String(limits.logFileMebibytes)} MiB。`,
                 "仍在寫入的檔案依大小輪替（寫滿就換新檔），沒有固定的天數上限。",
-                "節點每天檢查產品容器的輪替封存檔，移除最後修改時間超過 24 小時的檔案。",
+                `節點每天檢查產品容器的輪替封存檔，移除最後修改時間超過 ${String(limits.logFileHours)} 小時的檔案。`,
                 "容器停止後，最後一個日誌檔不在每日清理範圍內，會留到容器被替換，或所在的 Pod（一起執行的一組容器）被移除為止。",
                 "辦公室入口的容器日誌另外依大小輪替。",
               ],
@@ -556,7 +565,7 @@ const zhTW: PrivacyCopy = {
               title: "保存方式",
               items: [
                 "統計保存在私有的 Prometheus（存放統計數字的監控系統）。空間不足時，較舊的統計會提早清除。",
-                "監控平台保留事件註記 7 天、告警通知紀錄 5 天。",
+                `監控平台最多保留事件註記 ${String(limits.dashboardNoteDays)} 天，並保留告警通知紀錄 ${String(limits.alarmRecordDays)} 天。`,
               ],
             },
           ],
@@ -601,6 +610,8 @@ const en: PrivacyCopy = {
   tracePolicyUnavailable:
     "The retention period and deletion contact are currently unavailable.",
   periodWithDays: (period, days) => `${period} (${days} days)`,
+  periodUnknown:
+    "We can’t show this period at the moment. Please reload the page later, or write to us.",
   tabs: [
     {
       label: "Searches and feedback",
@@ -740,9 +751,9 @@ const en: PrivacyCopy = {
             {
               title: "How records are kept",
               items: [
-                `The server keeps records in a private folder, up to ${privacyPolicy.traceSessionCap} search sessions by default.`,
+                `The server keeps records in a private folder, up to ${String(limits.sharedRecords)} search sessions by default.`,
                 "A record’s age counts from its first write. While the test recording service is running, it checks for expired records and deletes them.",
-                "Through the public entrance, each source network can start one recorded session every 24 hours. That count uses a network code and is kept apart from the records.",
+                `Through the public entrance, each source network can start one recorded session every ${inUnit("en", limits.sharingHours, "hour")}. That count uses a network code and is kept apart from the records.`,
               ],
             },
           ],
@@ -762,17 +773,17 @@ const en: PrivacyCopy = {
             {
               title: "Human check (confirms you are not an automated program)",
               items: [
-                "Your browser gets a cookie with a verification ID, valid for 30 minutes.",
-                "After you pass, it gets a signed pass cookie for 24 hours. The pass holds verification details and a hash (a code calculated from the original data) used to check the IP address you connect from.",
-                "If the request before the check included the page you came from (the referrer), a cookie holds it for up to one minute so it can be restored after the check.",
-                "During the check, the server can hold the challenge details, your IP address, browser identification string (the browser and system details your browser sends) and referrer for 30 minutes. The 30 minutes start again when you pass.",
+                `Your browser gets a cookie with a verification ID, valid for ${inUnit("en", limits.checkMinutes, "minute")}.`,
+                `After you pass, it gets a signed pass cookie for ${inUnit("en", limits.passHours, "hour")}. The pass holds verification details and a hash (a code calculated from the original data) used to check the IP address you connect from.`,
+                `If the request before the check included the page you came from (the referrer), a cookie holds it for up to ${inUnit("en", limits.referrerMinutes, "minute")} so it can be restored after the check.`,
+                `During the check, the server can hold the challenge details, your IP address, browser identification string (the browser and system details your browser sends) and referrer for ${inUnit("en", limits.checkMinutes, "minute")}. The ${inUnit("en", limits.checkMinutes, "minute")} start again when you pass.`,
                 "The gateway (the service that receives your connection first) holds this data only in memory and doesn’t write it to disk. It is deleted within a few minutes of expiring, and all of it is gone when the gateway restarts.",
               ],
             },
             {
               title: "Visitor quotas",
               items: [
-                "The gateway encrypts a visitor code, quota group and expiry time and stores them in a visitor cookie in your browser. The cookie is valid for up to 24 hours from issue.",
+                `The gateway encrypts a visitor code, quota group and expiry time and stores them in a visitor cookie in your browser. The cookie is valid for up to ${inUnit("en", limits.passHours, "hour")} from issue.`,
               ],
             },
             {
@@ -781,8 +792,8 @@ const en: PrivacyCopy = {
                 "Language choice: kept until you clear it.",
                 "Dismissed announcement: remembered in the current tab.",
                 "Time of the last redirect to the check: remembered in the current tab, to avoid repeated redirects.",
-                "A question from before the check, and text in the search box that you haven’t sent yet (including a question from a link): kept unmasked for the current tab. The search page reads and removes it when you return. If you don’t return, it stays until you close the tab. A question you had already sent is sent again automatically, and unsent text goes back in the search box. If the question can’t be sent again automatically, for example because more than two minutes have passed, it also goes back in the box for you to send.",
-                "Retry marker: makes sure a question is sent again automatically only once. It holds only an ID and a timestamp, is valid for two minutes and is removed when used. Expired markers are cleaned up when a new one is registered.",
+                `A question from before the check, and text in the search box that you haven’t sent yet (including a question from a link): kept unmasked for the current tab. The search page reads and removes it when you return. If you don’t return, it stays until you close the tab. A question you had already sent is sent again automatically, and unsent text goes back in the search box. If the question can’t be sent again automatically, for example because more than ${inUnit("en", limits.resendMinutes, "minute")} have passed, it also goes back in the box for you to send.`,
+                `Retry marker: makes sure a question is sent again automatically only once. It holds only an ID and a timestamp, is valid for ${inUnit("en", limits.resendMinutes, "minute")} and is removed when used. Expired markers are cleaned up when a new one is registered.`,
               ],
             },
           ],
@@ -888,9 +899,9 @@ const en: PrivacyCopy = {
             {
               title: "How long these files stay",
               items: [
-                "The test site’s nodes (the machines that run the services) are configured for up to three 10 MiB files per container.",
+                `The test site’s nodes (the machines that run the services) are configured for up to ${String(limits.logFiles)} files of ${String(limits.logFileMebibytes)} MiB per container.`,
                 "Files still being written rotate by size (a new file starts when one is full) and have no fixed age limit.",
-                "A daily cleanup deletes rotated product log files that were last modified more than 24 hours ago.",
+                `A daily cleanup deletes rotated product log files that were last modified more than ${inUnit("en", limits.logFileHours, "hour")} ago.`,
                 "When a container stops, its last log file is not covered by the daily cleanup. It stays until the container is replaced or its Pod (a group of containers that run together) is removed.",
                 "The office entrance keeps separate container logs that rotate by size.",
               ],
@@ -925,7 +936,7 @@ const en: PrivacyCopy = {
               title: "Where it is kept",
               items: [
                 "Statistics are kept in a private Prometheus store, a monitoring system for numbers collected over time. When storage runs low, older statistics are removed early.",
-                "The monitoring dashboard keeps event annotations for seven days and alert notification history for five days.",
+                `The monitoring dashboard keeps event annotations for up to ${inUnit("en", limits.dashboardNoteDays, "day")} and alert notification history for ${inUnit("en", limits.alarmRecordDays, "day")}.`,
               ],
             },
           ],

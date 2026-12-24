@@ -11,6 +11,9 @@ web:
     WEB_ORIGIN: http://127.0.0.1:18083
     WEB_NATIVE_PUBLIC_ORIGIN: https://depositarai.test
     WEB_PROJECTED_NOTICE_ROOT: /run/site-notice
+    WEB_OPERATOR_NAME: '{{ .Values.operator.name }}'
+    WEB_OPERATOR_EMAIL: '{{ .Values.operator.email }}'
+    WEB_MONITORING: '{{ ternary "1" "0" .Values.monitoring }}'
     WEB_UPSTREAM: http://conversation-api:8000
     WEB_SESSION_REDIS_HOST: session-redis
     WEB_SESSION_REDIS_PASSWORD_FILE: /run/secrets/session_redis_password
@@ -24,6 +27,7 @@ web:
     entryCredentials:
       edge-key: /run/secrets/public_edge_key
     notice: /run/site-notice
+    monitoring: /run/monitoring
 conversation-api:
   cpu: "2"
   memory: 2Gi

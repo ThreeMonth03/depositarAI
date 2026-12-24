@@ -1,5 +1,8 @@
 """Shared admission and memory limits for the private session store."""
 
+from depositarai.limits import LIMITS
+
+MAX_QUESTIONS = LIMITS["searchQuestions"]
 SESSION_CAPACITY = 1000
 # The longest texts in four-byte characters take about 17 KiB.
 MAX_SESSION_STATE_BYTES = 18 * 1024
@@ -7,7 +10,7 @@ MAX_SESSION_STATE_BYTES = 18 * 1024
 MAX_TURN_ATTEMPTS = 64
 STATE_SLOT_BYTES = 24 * 1024
 
-SNAPSHOT_TTL_SECONDS = 600
+SNAPSHOT_TTL_SECONDS = LIMITS["replyMinutes"] * 60
 SNAPSHOT_CAPACITY = 128
 MAX_SNAPSHOT_BYTES = 128 * 1024
 SNAPSHOT_SLOT_BYTES = 164 * 1024

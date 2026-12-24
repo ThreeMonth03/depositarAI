@@ -20,6 +20,7 @@ Nothing has changed, and the site runs on.
 | `k3s_certificate_preflight_blocked` | A certificate ends within 14 days, or can't be read. | [Renew it](certificates.md#renew-a-certificate). The output names the Secret, the file and the date. |
 | An image without a signature | `main` didn't build this image. | Take a commit whose run of `Container image security` is green, or run it again for this one. It builds and signs what is missing. |
 | `additional properties '…' not allowed` | The settings of the site have a name that the new version doesn't know. | [Remove the name](release.md#remove-a-value-that-the-chart-no-longer-has). |
+| `set operator.name and operator.email` | Visitors must see who runs the site and where they can write to. | [Set both](release.md#once-say-who-runs-the-site). |
 | A setting whose path isn't absolute | The refresh starts in another folder after each release, so a relative path would lead nowhere. | Write the full path into the settings of the refresh. |
 
 `refresh_unit_drift` isn't an error. The last step of the release replaces these files.

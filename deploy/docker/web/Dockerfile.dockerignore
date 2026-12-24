@@ -9,6 +9,8 @@
 !src/depositarai/__init__.py
 !src/depositarai/environment.py
 !src/depositarai/serialization.py
+!src/depositarai/limits.json
+!src/depositarai/limits.py
 !src/depositarai/site.json
 !src/depositarai/site.py
 !src/depositarai/private_files.py

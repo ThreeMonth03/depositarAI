@@ -25,12 +25,28 @@ the audit log of OpenSearch off.
 [Logs and events](../reference/logs.md#search-events) lists what an event contains.
 
 In the logs of requests, a code stands for the address of the visitor, or for the network. Only if
-you turn on `observability_access` in `entryPolicy`, the address itself is there too. Then the
-privacy page must say something else as well, so change it first.
+you turn on `observability_access` in `entryPolicy`, the address itself is there too.
 
 Each part makes this code with a random key of its own, which is only in its memory and which it
 replaces every 24 hours. **You have nothing to do for that.** Older logs stay as they are. Nobody
 can make their codes again, so they can't be compared with those of another day.
+
+## What visitors can read about it
+
+The page **Data and privacy** asks the website for whatever differs from site to site, so that no
+sentence there becomes wrong because of a setting:
+
+| What the page says | Where it comes from |
+| --- | --- |
+| Who runs the site, and the address for questions and deletions | `operator.name` and `operator.email` in the values of the site. The chart doesn't accept a public entry without them. |
+| Whether the logs also have the questions in full | `rawQuestionEvents` in the same values |
+| Whether they have network addresses | `entryPolicy.observability_access` in the same values |
+| For how many days the monitoring keeps its data, and whether it counts countries | The chart of the monitoring writes its `retentionDays` and `collectCountry` into the ConfigMap `monitoring-records` in the namespace of the site. The website reads it again for each visitor. |
+
+If this ConfigMap is missing, the page says that it can't show the periods at the moment. This
+happens when the monitoring is older than the site, so [update the
+monitoring](alarms.md#get-the-alarms-by-e-mail) first. If your site has no monitoring at all, set
+`monitoring=false`.
 
 ## See that it is deleted
 
@@ -276,9 +292,8 @@ asks for it.
    website server and has the mode 2770. In it, make the folder `records`, which belongs to the user
    of the website server and has the mode 0700. If the label of the node differs from its host name,
    set `trace.nodeHostname` to the label.
-2. Put two entries into the Secret `site-notice`, but don't type them into a command:
-   `trace-allowance-key` has 64 hexadecimal digits, and `trace-deletion-contact` is the e-mail
-   address for people who want something deleted. This address is public.
+2. Put `trace-allowance-key` with 64 hexadecimal digits into the Secret `site-notice`, but don't
+   type it into a command. People who want something deleted write to `operator.email`.
 3. Install `depositarai-trace-expiry.service.example` and its timer from `deploy/systemd`, for the
    user of the website server. `--root` is the folder `records`.
 4. Test the timer: put a made-up record that has ended and one that hasn't into the folder, and

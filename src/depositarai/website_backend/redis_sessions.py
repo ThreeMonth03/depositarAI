@@ -23,6 +23,7 @@ from depositarai.http_server.abuse import mark_event
 from depositarai.serialization import strict_json
 from depositarai.website_backend.public_models import ErrorCode
 from depositarai.website_backend.session_limits import (
+    MAX_QUESTIONS,
     MAX_SESSION_STATE_BYTES,
     MAX_SNAPSHOT_BYTES,
     MAX_TURN_ATTEMPTS,
@@ -261,7 +262,7 @@ class _Record(_RecordIdentity):
     schema_version: Literal[5] = 5
     state: SearchState
     retrieval_text: RetrievalText | None
-    version: int = Field(ge=0, le=20)
+    version: int = Field(ge=0, le=MAX_QUESTIONS)
     has_previous_results: bool
     previous_dataset_ids: tuple[DatasetId, ...] = Field(max_length=20)
     focused_dataset_id: DatasetId | None

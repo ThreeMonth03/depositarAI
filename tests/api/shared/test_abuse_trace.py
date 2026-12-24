@@ -404,7 +404,7 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
                 website(self.web_settings),
                 (
                     "depositarai.http_server.body.strict_json",
-                    "depositarai.website_backend.app.Sessions.create",
+                    "depositarai.website_backend.sessions.Sessions.create",
                     "depositarai.website_backend.app.WebsiteView.finalize_response",
                 ),
                 "/api/session",

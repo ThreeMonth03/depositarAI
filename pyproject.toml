@@ -41,7 +41,7 @@ include-package-data = false
 where = ["src"]
 
 [tool.setuptools.package-data]
-depositarai = ["site.json"]
+depositarai = ["limits.json", "site.json"]
 "depositarai.catalog.geo_data" = ["areas.json", "boundaries-0.json.gz.b85", "regions.json"]
 "depositarai.catalog.region_data" = ["places.tsv"]
 "depositarai.operations.catalog" = ["chunk_unicode.txt"]
@@ -67,7 +67,7 @@ layers = [
     "api",
     "conditions | ollama | query_text | reranker | scope",
     "catalog | eligibility | http_server",
-    "environment | model_policy | pinned_directories | private_io | secrets | site | transport",
+    "environment | limits | model_policy | pinned_directories | private_io | secrets | site | transport",
     "private_files | serialization",
 ]
 

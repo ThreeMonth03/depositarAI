@@ -1514,6 +1514,39 @@
       "title": "PublicInteraction",
       "type": "object"
     },
+    "PublicMonitoring": {
+      "additionalProperties": false,
+      "description": "What the monitoring release writes for the page.",
+      "properties": {
+        "questions_days": {
+          "minimum": 1,
+          "title": "Questions Days",
+          "type": "integer"
+        },
+        "access_days": {
+          "minimum": 1,
+          "title": "Access Days",
+          "type": "integer"
+        },
+        "metrics_days": {
+          "minimum": 1,
+          "title": "Metrics Days",
+          "type": "integer"
+        },
+        "countries": {
+          "title": "Countries",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "questions_days",
+        "access_days",
+        "metrics_days",
+        "countries"
+      ],
+      "title": "PublicMonitoring",
+      "type": "object"
+    },
     "PublicNamedLicence": {
       "additionalProperties": false,
       "properties": {
@@ -1528,6 +1561,27 @@
         "id"
       ],
       "title": "PublicNamedLicence",
+      "type": "object"
+    },
+    "PublicOperator": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "email": {
+          "minLength": 1,
+          "title": "Email",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "email"
+      ],
+      "title": "PublicOperator",
       "type": "object"
     },
     "PublicOverview": {
@@ -1667,6 +1721,35 @@
         "error"
       ],
       "title": "PublicProblem",
+      "type": "object"
+    },
+    "PublicRecords": {
+      "additionalProperties": false,
+      "properties": {
+        "raw_questions": {
+          "title": "Raw Questions",
+          "type": "boolean"
+        },
+        "addresses": {
+          "title": "Addresses",
+          "type": "boolean"
+        },
+        "monitoring": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PublicMonitoring"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "raw_questions",
+        "addresses"
+      ],
+      "title": "PublicRecords",
       "type": "object"
     },
     "PublicResourceLink": {
@@ -2049,6 +2132,12 @@
         },
         "site": {
           "$ref": "#/$defs/PublicSite"
+        },
+        "operator": {
+          "$ref": "#/$defs/PublicOperator"
+        },
+        "records": {
+          "$ref": "#/$defs/PublicRecords"
         },
         "deletion_contact": {
           "title": "Deletion Contact",

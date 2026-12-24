@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import unicodedata
 
+from depositarai.limits import LIMITS
+
 from .errors import UnsafeQueryError
 from .policy import _BIDI_CONTROLS
 
-MAX_QUERY_CHARS = 512
+MAX_QUERY_CHARS = LIMITS["questionCharacters"]
 
 
 MAX_QUERY_BYTES = 2_048

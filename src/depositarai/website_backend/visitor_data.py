@@ -1,0 +1,99 @@
+"""What the page "Data and privacy" has to know about this site.
+
+Some settings decide whether a sentence of that page is true. The page asks for
+them, because its own default would be wrong on another site.
+"""
+
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from depositarai.serialization import strict_json
+from depositarai.website_backend.public_models import PublicMonitoring
+
+# The monitoring release writes this file, and Kubernetes keeps it current.
+MONITORING_FILE = Path("/run/monitoring/records.json")
+MAX_BYTES = 1024
+# One line without control characters, and without a space at either end.
+NAME = re.compile(
+    r"[^\x00-\x20\x7f-\x9f]"
+    r"(?:[^\x00-\x1f\x7f-\x9f]{0,118}[^\x00-\x20\x7f-\x9f])?"
+)
+EMAIL = re.compile(
+    r"[A-Za-z0-9_+-]+(?:\.[A-Za-z0-9_+-]+)*@"
+    r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+"
+    r"[A-Za-z]{2,63}"
+)
+
+
+@dataclass(frozen=True)
+class Operator:
+    """Who runs the site, and where people can write to."""
+
+    name: str
+    email: str
+
+    def __post_init__(self):
+        if not NAME.fullmatch(self.name):
+            raise ValueError(
+                "WEB_OPERATOR_NAME: expected 1 to 120 characters on one line"
+            )
+        if not EMAIL.fullmatch(self.email):
+            raise ValueError("WEB_OPERATOR_EMAIL: expected an e-mail address")
+
+
+def read_operator(environment):
+    name = environment.get("WEB_OPERATOR_NAME", "")
+    email = environment.get("WEB_OPERATOR_EMAIL", "")
+    return Operator(name, email) if name or email else None
+
+
+def switch(environment, name, default="0"):
+    value = environment.get(name, default)
+    if value not in {"0", "1"}:
+        raise ValueError(f"{name}: expected 0 or 1")
+    return value == "1"
+
+
+def _monitoring(path):
+    try:
+        with path.open("rb") as handle:
+            raw = strict_json(handle.read(MAX_BYTES + 1))
+        return PublicMonitoring.model_validate(raw).model_dump()
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
+@dataclass(frozen=True)
+class RecordSettings:
+    """What the logs of this site contain, and for how long they stay."""
+
+    # The words of a question stay as they were typed, beside the masked ones.
+    raw_questions: bool = False
+    # The entry logs the network address and the browser of each request.
+    addresses: bool = False
+    # False means that somebody said that no monitoring keeps these logs.
+    monitoring: bool = True
+    monitoring_file: Path = MONITORING_FILE
+
+    @classmethod
+    def from_environment(cls, environment):
+        return cls(
+            raw_questions=switch(environment, "DEPOSITAR_APP_EVENTS_RAW_TEXT"),
+            addresses=switch(environment, "WEB_ENTRY_KEEPS_ADDRESSES"),
+            monitoring=switch(environment, "WEB_MONITORING", "1"),
+        )
+
+    def public(self):
+        """Leave ``monitoring`` out if it is on but hasn't said its days.
+
+        Logs exist then, so the page must not say that there are none.
+        """
+        value = {
+            "raw_questions": self.raw_questions,
+            "addresses": self.addresses,
+        }
+        if not self.monitoring:
+            return {**value, "monitoring": None}
+        found = _monitoring(self.monitoring_file)
+        return value if found is None else {**value, "monitoring": found}

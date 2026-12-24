@@ -1,0 +1,22 @@
+{
+  "searchMinutes": 30,
+  "searchQuestions": 20,
+  "questionCharacters": 512,
+  "resendMinutes": 2,
+  "replyMinutes": 10,
+  "passHours": 24,
+  "checkMinutes": 30,
+  "referrerMinutes": 1,
+  "sharingHours": 24,
+  "sharedRecords": 100,
+  "sharedRecordDays": 7,
+  "sourceKeyHours": 24,
+  "abuseSampleMinutes": 2,
+  "abuseCountMinutes": 3,
+  "abuseBlockMinutes": 10,
+  "logFiles": 3,
+  "logFileMebibytes": 10,
+  "logFileHours": 24,
+  "dashboardNoteDays": 7,
+  "alarmRecordDays": 5
+}

@@ -40,6 +40,15 @@ identity:
 # Full commit of the release. The API and the website report it, because an
 # image names only the commit that built it.
 sourceRevision: development
+# Who runs the site, and the e-mail address for questions about visitor data. The
+# page "Data and privacy" shows both. The public entry doesn't start without them.
+operator:
+  name: ""
+  email: ""
+# Whether a monitoring release keeps the logs of this site. If so, it tells the
+# website for how many days. Set this to false only if there is none, because the
+# page then says that nothing keeps these logs.
+monitoring: true
 # The site file of another CKAN site: --set-file site=site.json. If it is empty,
 # the images use depositar.
 site: ""
