@@ -16,10 +16,11 @@ from contextlib import suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from depositarai.operations import image_recipes
 from scripts.ci.images import registry
 
 ROOT = Path.cwd()
-DOCKERFILE = Path("deploy/docker/ci/Dockerfile")
+DOCKERFILE = Path(image_recipes.bake()["target"]["ci"]["dockerfile"])
 TOOLS = Path("scripts/ci/install/tools.env")
 OS_PACKAGES = Path("scripts/ci/install/os-packages/noble.packages")
 DOCKERIGNORE = DOCKERFILE.with_suffix(".dockerignore")

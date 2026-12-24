@@ -1,249 +1,74 @@
-"""Check the Bake definition against the current image and context recipes."""
+"""Check the list of images for what Docker accepts, but we don't want."""
 
-from __future__ import annotations
-
-import re
 import sys
-from dataclasses import dataclass
-from pathlib import Path
+from collections import Counter
 
 import yaml
 
 from depositarai.operations import dockerfile, image_recipes
-from depositarai.operations.shared.paths import repository_root
-from depositarai.serialization import strict_json
-from scripts.ci.images import image_python_lock
-from scripts.ci.runner import ci_image
 
-ROOT = repository_root()
-BAKE = "deploy/docker/bake.json"
 CHART = "deploy/k3s/chart/workloads.yaml"
-SCAN_ONLY = {"resource-extractor", "reranker-base"}
-# build-scan-image.sh checks the build context of each of these images.
-CONTEXT_ROLES = ("reranker", "web", "web-nginx")
-VARIABLES = {
-    "SOURCE_REVISION": {"default": "development"},
-    "IMAGE_TAG": {"default": "development"},
-    "EXTRACTOR_SOURCE_SHA256": {"default": "development"},
-    "CI_IMAGE_TAG": {"default": "depositarai-ci:development"},
-}
-TAG_REPOSITORIES = {
-    "conversation-api": "depositar-search-conversation",
-    "api-tests": "depositar-search-api",
-    "web": "depositar-search-web",
-    "reranker": "depositar-search-reranker",
-    "web-nginx": "depositar-search-web-nginx",
-    "opensearch-search": "depositar-opensearch-catalog",
-    "filtered-embedding": "depositar-ollama-embedding",
-    "scope-model": "depositar-ollama-gpu",
-    "session-redis": "depositar-session-redis",
-    "public-edge": "depositar-public-edge",
-    "reranker-base": "depositarai-reranker-base",
-}
-TAG_TEMPLATES = {
-    name: repository + ":${IMAGE_TAG}"
-    for name, repository in TAG_REPOSITORIES.items()
-} | {
-    "resource-extractor": (
-        "depositarai-resource-extractor:${EXTRACTOR_SOURCE_SHA256}"
-    ),
-    "ci": "${CI_IMAGE_TAG}",
-}
-PIN = re.compile(r"[^@\s]+@sha256:[0-9a-f]{64}")
+# Without base arguments, named contexts and inherited targets, only the
+# Dockerfile decides from which images a build starts.
+FIELDS = {"context", "dockerfile", "target", "platforms", "tags", "args"}
+REVISION = {"SOURCE_REVISION": "${SOURCE_REVISION}"}
 
 
-def load(root: Path) -> dict:
-    """Read the Bake file with duplicate-key detection at every level."""
-    return strict_json((root / BAKE).read_bytes())
-
-
-def chart_images(source: str) -> set[str]:
+def chart_images():
     """Return the image keys of the workloads without a pinned image."""
     keys = set()
+    source = (dockerfile.ROOT / CHART).read_text(encoding="utf-8")
     for name, workload in yaml.safe_load(source).items():
         if "image" not in workload:
             keys.add(workload.get("imageKey", name))
-        elif "imageKey" in workload or not PIN.fullmatch(workload["image"]):
-            raise ValueError(f"{name}: invalid chart image pin")
+        elif "imageKey" in workload:
+            raise ValueError(f"{name} in {CHART} has an image and an imageKey")
     return keys
 
 
-def ignore_for(root: Path, context: str, filename: str) -> str | None:
-    """Choose the Dockerfile-specific ignore before the context-root ignore."""
-    specific = str(Path(context) / filename) + ".dockerignore"
-    general = str(Path(context) / ".dockerignore")
-    return next(
-        (path for path in (specific, general) if (root / path).is_file()),
-        None,
-    )
+def target_errors(name, target):
+    """A target for the file list of an image writes no image."""
+    fields = {"output"} if name.endswith("-context") else {"tags", "args"}
+    if extra := target.keys() - (FIELDS - {"tags", "args"} | fields):
+        yield f"{name} may not have {', '.join(sorted(extra))}"
+    if target.get("platforms") != [image_recipes.PLATFORM]:
+        yield f"{name} needs the platform {image_recipes.PLATFORM}"
+    if target.get("args", REVISION) != REVISION:
+        yield f"{name} may have no argument except {REVISION}"
+    if name in image_recipes.BASE_STAGES and "args" not in target:
+        yield f"{name} needs the argument {REVISION}"
 
 
-@dataclass(frozen=True)
-class Target:
-    recipe: image_recipes.BuildRecipe
-    context_export: bool = False
-
-    def fields(self, name: str) -> dict:
-        recipe = self.recipe
-        path = Path(recipe.dockerfile).relative_to(recipe.context)
-        document = {
-            "context": recipe.context,
-            "dockerfile": path.as_posix(),
-            "platforms": [image_recipes.PLATFORM],
-        }
-        if recipe.target:
-            document["target"] = recipe.target
-        if self.context_export:
-            document["output"] = ["type=cacheonly"]
-        else:
-            document["tags"] = [TAG_TEMPLATES[name]]
-        if name in image_recipes.RECIPES or name == "api-tests":
-            document["args"] = {"SOURCE_REVISION": "${SOURCE_REVISION}"}
-        return document
-
-    def ignore(self, name: str) -> str | None:
-        if name == "ci":
-            return ci_image.DOCKERIGNORE.as_posix()
-        if self.recipe.context == ".":
-            return self.recipe.dockerfile + ".dockerignore"
-        return next(
-            (p for p in self.recipe.inputs if p.endswith("/.dockerignore")),
-            None,
-        )
+def errors():
+    """Say what is wrong in the Bake file, with the name of the entry."""
+    bake = image_recipes.bake()
+    targets = bake["target"]
+    for name, target in targets.items():
+        yield from target_errors(name, target)
+    tags = [tag for row in targets.values() for tag in row.get("tags", ())]
+    for tag, count in Counter(tags).items():
+        if count > 1:
+            yield f"{count} targets have the tag {tag}"
+    for name, recipe in image_recipes.reviewed_recipes().items():
+        if recipe["patterns"] and f"{name}-context" not in targets:
+            yield f"{name} needs a target {name}-context for its file list"
+    group, chart = {*bake["group"]["k3s"]["targets"]}, chart_images()
+    for name in sorted(chart - group):
+        yield f"the group k3s needs {name}, which is in {CHART}"
+    for name in sorted(group - chart):
+        yield f"the group k3s has {name}, which isn't in {CHART}"
+    for name in sorted(group - image_recipes.images().keys()):
+        yield f"the group k3s has {name}, but there is no such image"
 
 
-def check_fields(name: str, actual: object, expected: dict) -> None:
-    # A closed schema excludes base args, named contexts and inherited inputs,
-    # including overrides expressed as a tag or variable.
-    if not isinstance(actual, dict) or actual.keys() != expected.keys():
-        raise ValueError(f"{name}: unexpected or missing Bake target fields")
-    for key, value in expected.items():
-        if actual[key] != value:
-            raise ValueError(f"{name}: Bake {key} differs from the recipe")
-
-
-def check_stages(
-    root: Path, name: str, recipe: image_recipes.BuildRecipe
-) -> int:
-    source = (root / recipe.dockerfile).read_text(encoding="utf-8")
-    stages = dockerfile.from_stages(source)
-    selected = (
-        [stage for stage in stages if stage.alias == recipe.target]
-        if recipe.target
-        else stages[-1:]
-    )
-    if len(selected) != 1:
-        raise ValueError(f"{name}: Dockerfile stage is missing or ambiguous")
-    if (
-        name in {"web", "conversation-api"}
-        and stages[-1].alias != recipe.target
-    ):
-        raise ValueError(
-            f"{name}: selected stage differs from the caller default"
-        )
-    return selected[0].line
-
-
-def check_target(
-    root: Path, name: str, actual: object, target: Target
-) -> tuple[str, str, int]:
-    fields = target.fields(name)
-    check_fields(name, actual, fields)
-    ignore = ignore_for(root, fields["context"], fields["dockerfile"])
-    if ignore != target.ignore(name):
-        raise ValueError(
-            f"{name}: effective Docker ignore differs from recipe"
-        )
-    stage = check_stages(root, name, target.recipe)
-    return fields["context"], target.recipe.dockerfile, stage
-
-
-def check_groups(groups: object, expected: dict) -> None:
-    if not isinstance(groups, dict) or groups.keys() != expected.keys():
-        raise ValueError("Bake groups differ from the current image roles")
-    for name, members in expected.items():
-        entry = groups[name]
-        if not isinstance(entry, dict) or entry.keys() != {"targets"}:
-            raise ValueError(f"{name}: invalid Bake group")
-        targets = entry["targets"]
-        if not isinstance(targets, list) or sorted(targets) != sorted(members):
-            raise ValueError(f"{name}: Bake group must list each role once")
-
-
-def check_object(actual: object) -> None:
-    if not isinstance(actual, dict) or actual.keys() != {
-        "variable",
-        "target",
-        "group",
-    }:
-        raise ValueError(
-            "Bake requires exactly variable, target and group maps"
-        )
-    if actual["variable"] != VARIABLES:
-        raise ValueError("Bake variables differ from the reviewed defaults")
-
-
-def validate(document: dict, root: Path = ROOT) -> int:
-    """Return the target count after checking image and context lane parity."""
-    check_object(document)
-    # The container inventory projects every built row from BUILD_RECIPES.
-    builds = dict(image_recipes.BUILD_RECIPES)
-    k3s = chart_images((root / CHART).read_text(encoding="utf-8"))
-    if k3s != builds.keys() - SCAN_ONLY:
-        raise ValueError(
-            "chart image keys differ from the built scan inventory"
-        )
-
-    api = builds["conversation-api"]
-    builds["web"] = builds["web"]._replace(target="web")
-    images = {
-        **builds,
-        "api-tests": api._replace(target="tests"),
-        "ci": image_recipes.BuildRecipe(ci_image.DOCKERFILE.as_posix()),
-    }
-    targets = {name: Target(recipe) for name, recipe in images.items()}
-    targets.update(
-        (
-            f"{name}-context",
-            Target(recipe._replace(target="context-inventory"), True),
-        )
-        for name, recipe in {
-            "api": api,
-            **{role: builds[role] for role in CONTEXT_ROLES},
-        }.items()
-    )
-    actual = document["target"]
-    if not isinstance(actual, dict) or actual.keys() != targets.keys():
-        raise ValueError(
-            "Bake target IDs differ from the image and context lanes"
-        )
-    coordinates = {
-        check_target(root, name, actual[name], expected)
-        for name, expected in targets.items()
-    }
-    if len(coordinates) != len(targets):
-        raise ValueError("Bake targets overlap on an effective build stage")
-    check_groups(
-        document["group"],
-        {
-            "release": image_recipes.RECIPES.keys(),
-            "k3s": k3s,
-            "scan": builds.keys(),
-            "check": images.keys(),
-            "python-lock": image_python_lock.BUILD_PROFILES,
-        },
-    )
-    return len(targets)
-
-
-def main() -> int:
+def main():
     try:
-        count = validate(load(ROOT))
-    except (OSError, ValueError, TypeError, KeyError) as error:
-        print(f"Bake parity: {error}", file=sys.stderr)
-        return 1
-    print(f"Bake parity: {count} targets match the current recipes")
-    return 0
+        found = list(errors())
+    except (KeyError, OSError, TypeError, ValueError) as error:
+        found = [f"{type(error).__name__}: {error}"]
+    for error in found:
+        print(f"{image_recipes.BAKE}: {error}", file=sys.stderr)
+    return int(bool(found))
 
 
 if __name__ == "__main__":

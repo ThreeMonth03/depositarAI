@@ -12,6 +12,7 @@ import pytest
 
 from depositarai.operations import dockerfile, image_recipes
 from depositarai.operations.shared.paths import repository_root
+from scripts.ci.images import image_python_lock
 from scripts.ci.images.source_imports import dependencies, module_context
 
 ROOT = repository_root()
@@ -29,14 +30,12 @@ UNUSED_IMPORTS = {
 
 def _shipped_files() -> dict[str, list[str]]:
     """List the repository files in every image that ships Python."""
-    recipes = image_recipes.reviewed_recipes()
     images = {}
-    for name, build in image_recipes.BUILD_RECIPES.items():
-        inputs = recipes[name]["inputs"] if name in recipes else build.inputs
+    for name, recipe in image_recipes.reviewed_recipes().items():
         # Scripts and dependency files are used only at build time.
         shipped = [
             path
-            for path in inputs
+            for path in recipe["inputs"]
             if not path.startswith(("scripts/", "dependencies/"))
         ]
         if any(path.endswith(".py") for path in shipped):
@@ -48,8 +47,9 @@ PYTHON_IMAGES = _shipped_files()
 
 
 def _entry_module(image: str) -> str:
-    recipe = image_recipes.BUILD_RECIPES[image]
-    source = (ROOT / recipe.dockerfile).read_text(encoding="utf-8")
+    target = image_recipes.images()[image]
+    path = ROOT / target["context"] / target["dockerfile"]
+    source = path.read_text(encoding="utf-8")
     commands = [
         json.loads(line.arguments)
         for line in dockerfile.instructions(source)
@@ -132,8 +132,7 @@ def _import_image(
 
 
 def test_the_import_and_lock_checks_cover_the_same_images():
-    bake = json.loads((ROOT / "deploy/docker/bake.json").read_text())
-    assert PYTHON_IMAGES.keys() == {*bake["group"]["python-lock"]["targets"]}
+    assert PYTHON_IMAGES.keys() == image_python_lock.BUILD_PROFILES
 
 
 @pytest.mark.parametrize("image", PYTHON_IMAGES)

@@ -125,6 +125,18 @@ def base(path: str, alias: str) -> str:
     return stage.image
 
 
+def base_stage(source: str, target: str = "") -> Stage:
+    """Follow a stage, or the last one, to the image that it starts from."""
+    stages = from_stages(source)
+    named = {stage.alias: stage for stage in stages if stage.alias}
+    if target not in {"", *named}:
+        raise ValueError(f"the Dockerfile has no stage {target}")
+    stage = named[target] if target else stages[-1]
+    while stage.image.lower() in named:
+        stage = named[stage.image.lower()]
+    return stage
+
+
 def external_stages(source: str) -> tuple[Stage, ...]:
     """Require pinned external bases and declared stage references."""
     if re.search(r"^\s*#\s*escape\s*=", source, re.I | re.M):

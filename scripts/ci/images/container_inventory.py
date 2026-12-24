@@ -17,23 +17,17 @@ PIN = re.compile(r"[^@\s]+@sha256:[a-f0-9]{64}")
 
 
 def built(name, recipe):
-    path, _, target, base_stage, _ = recipe
-    line, base = 1, None
-    if alias := base_stage or target:
-        stages = dockerfile.from_stages(Path(path).read_text())
-        selected = next(stage for stage in stages if stage.alias == alias)
-        line = selected.line
-        if base_stage:
-            base = selected.image
-            if not dockerfile.PIN.fullmatch(base):
-                raise ValueError(f"{name} requires a digest-pinned base")
+    path = recipe["dockerfile"]
+    base = dockerfile.base_stage(Path(path).read_text(), recipe["target"])
+    if not dockerfile.PIN.fullmatch(base.image):
+        raise ValueError(f"{name} requires a digest-pinned base")
     return {
         "name": name,
-        "dockerfile": str(path),
-        "path": str(path),
-        "line": line,
+        "dockerfile": path,
+        "path": path,
+        "line": base.line,
         "platform": image_recipes.PLATFORM,
-        "base": base,
+        "base": base.image,
     }
 
 
@@ -85,14 +79,8 @@ def inventory():
     workloads = yaml.safe_load(CHART.read_text())
     builds = {
         name: built(name, recipe)
-        for name, recipe in image_recipes.BUILD_RECIPES.items()
+        for name, recipe in image_recipes.reviewed_recipes().items()
     }
-    if set(builds) - {"resource-extractor", "reranker-base"} != {
-        name
-        for name, workload in workloads.items()
-        if "image" not in workload and "imageKey" not in workload
-    }:
-        raise ValueError("Chart workloads and built image recipes differ")
     # CI publishes the images that have a recipe hash.
     for name, recipe in published_recipes().items():
         builds[name]["recipe"] = recipe

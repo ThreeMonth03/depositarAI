@@ -102,9 +102,14 @@ def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
         {"name": "conversation-api", "dockerfile": "deploy/api/Dockerfile"},
     ]
     recipes = {
-        "web": {"patterns": ("web/src/*",)},
-        "conversation-api": {"inputs": ("dependencies/uv.lock",)},
+        "web": {"inputs": (), "patterns": ("web/src/*",)},
+        "conversation-api": {
+            "inputs": ("dependencies/uv.lock",),
+            "patterns": (),
+        },
     }
+    for recipe in recipes.values():
+        recipe |= {"dockerfile": "Dockerfile", "ignore": ".dockerignore"}
     monkeypatch.setattr(
         ci_image_scope.container_inventory, "inventory", lambda: images
     )

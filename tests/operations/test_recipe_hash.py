@@ -22,29 +22,29 @@ LOCAL_DATA = re.compile(
 
 
 def published_files():
-    bake = json.loads((ROOT / recipe_hash.BAKE).read_bytes())
-    sealed = image_recipes.reviewed_recipes()
-    names = bake["group"]["k3s"]["targets"]
-    return {name: recipe_hash.build_files(name, sealed) for name in names}
+    recipes = image_recipes.reviewed_recipes()
+    names = image_recipes.bake()["group"]["k3s"]["targets"]
+    return {name: recipe_hash.build_files(recipes[name]) for name in names}
 
 
 @pytest.fixture
 def checkout(tmp_path, monkeypatch):
-    # Keep the sealed recipes out: their inputs would need the whole tree.
-    monkeypatch.setattr(image_recipes, "reviewed_recipes", dict)
-    bake = json.loads((ROOT / recipe_hash.BAKE).read_bytes())
+    # Keep the other images out: their inputs would need the whole tree.
+    bake = image_recipes.bake()
     bake["group"]["k3s"]["targets"] = ["session-redis"]
-    paths = recipe_hash.build_files("session-redis", {})
+    bake["target"] = {"session-redis": bake["target"]["session-redis"]}
+    paths = published_files()["session-redis"]
+    monkeypatch.setattr(image_recipes, "tracked_files", lambda: paths)
     for path in paths:
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / path, tmp_path / path)
-    (tmp_path / recipe_hash.BAKE).write_text(json.dumps(bake))
+    (tmp_path / image_recipes.BAKE).write_text(json.dumps(bake))
     monkeypatch.setattr(dockerfile, "ROOT", tmp_path)
     return tmp_path
 
 
 def change_bake(root, key, value):
-    path = root / recipe_hash.BAKE
+    path = root / image_recipes.BAKE
     bake = json.loads(path.read_bytes())
     bake["target"]["session-redis"][key] = value
     path.write_text(json.dumps(bake))
@@ -80,31 +80,26 @@ def test_tags_do_not_change_the_recipe(checkout):
 
 
 def admitted(ignore, context=""):
-    first, *rules = (ROOT / ignore).read_text().split()
-    assert first == "**"
-    assert all(re.fullmatch(r"!([\w.-]+/)*[\w.-]+", rule) for rule in rules)
-    return {context + rule[1:] for rule in rules}
+    """List the files that an ignore file names, without its folders."""
+    rules = re.findall(r"^!(.*[^/\n])$", (ROOT / ignore).read_text(), re.M)
+    return {context + rule for rule in rules}
 
 
-def test_unsealed_recipes_list_every_context_file():
-    # The four sealed recipes derive or check their inputs themselves.
-    files = published_files()
-    for name in ("filtered-embedding", "scope-model", "session-redis"):
-        file = image_recipes.BUILD_RECIPES[name].dockerfile
-        ignore = file + ".dockerignore"
-        assert files[name] == admitted(ignore) | {file, ignore}
-
-    context = "deploy/docker/opensearch/"
-    assert files["opensearch-search"] == admitted(
-        context + ".dockerignore", context
-    ) | {context + ".dockerignore", context + "Dockerfile.dockerignore"}
-
-    # The edge image stops at a stage that mounts only these files.
-    edge = image_recipes.BUILD_RECIPES["public-edge"]
-    source = (ROOT / edge.dockerfile).read_text()
-    (stage,) = re.findall(rf"AS {edge.target}\n(.*?)\nFROM ", source, re.S)
+@pytest.mark.parametrize("name", image_recipes.NAMED_INPUTS)
+def test_the_named_inputs_are_what_the_build_can_read(name):
+    recipe = image_recipes.reviewed_recipes()[name]
+    if name in {"opensearch-search", "resource-extractor"}:
+        folder = "deploy/docker/opensearch/"
+        context = folder if recipe["ignore"].startswith(folder) else ""
+        files = admitted(recipe["ignore"], context) | {recipe["ignore"]}
+        assert files == recipe_hash.build_files(recipe)
+        return
+    # These images end at a stage that mounts only these files.
+    source = (ROOT / recipe["dockerfile"]).read_text()
+    pattern = rf"AS {recipe['target']}\n(.*?)\nFROM "
+    (stage,) = re.findall(pattern, source, re.S)
     mounted = re.findall(r"type=bind,source=([^,\s]+)", stage)
-    assert sorted(mounted) == sorted(edge.inputs)
+    assert sorted(mounted) == sorted(recipe["inputs"])
     assert "COPY" not in stage
 
 
@@ -122,8 +117,6 @@ def test_published_images_contain_only_public_inputs(tmp_path):
         ["git", "ls-files", "-z"], cwd=ROOT, text=True
     ).split("\0")
     paths = set().union(*published_files().values())
-    # OpenSearch keeps its ignore file in its own build context.
-    paths.remove("deploy/docker/opensearch/Dockerfile.dockerignore")
     assert paths <= set(tracked)
     # This picture is the only input without text.
     paths.remove("web/public/social-preview.png")

@@ -7,7 +7,7 @@ import pytest
 from depositarai.operations import dockerfile, image_recipes
 from scripts.ci.images import runtime_imports
 
-WEB = image_recipes.RECIPES["web"]["dockerfile"]
+WEB = image_recipes.images()["web"]["dockerfile"]
 
 
 def _track(monkeypatch, *added):
@@ -188,9 +188,8 @@ def changed_web(tmp_path, monkeypatch):
     """Resolve only the web recipe, with an edited copy of its Dockerfile."""
     root = dockerfile.ROOT
     _track(monkeypatch)
-    monkeypatch.setattr(
-        image_recipes, "RECIPES", {"web": image_recipes.RECIPES["web"]}
-    )
+    web = {"web": image_recipes.images()["web"]}
+    monkeypatch.setattr(image_recipes, "images", lambda: web)
     for path in (WEB, WEB + ".dockerignore"):
         target = tmp_path / path
         target.parent.mkdir(parents=True, exist_ok=True)

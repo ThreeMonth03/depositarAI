@@ -9,24 +9,16 @@ would give every commit a new recipe.
 from __future__ import annotations
 
 import hashlib
-import json
 
 from depositarai.operations import dockerfile, image_recipes
 from depositarai.operations.shared.digests import canonical_json_sha256
 
-BAKE = "deploy/docker/bake.json"
 LABEL = "io.depositar.ai.recipe"
 
 
-def build_files(name, recipes):
+def build_files(recipe):
     """Name the Dockerfile, the ignore file and the inputs of a build."""
-    build = image_recipes.BUILD_RECIPES[name]
-    return {
-        build.dockerfile,
-        build.dockerfile + ".dockerignore",
-        *build.inputs,
-        *recipes.get(name, {}).get("inputs", ()),
-    }
+    return {recipe["dockerfile"], recipe["ignore"], *recipe["inputs"]}
 
 
 def source_sha256(paths):
@@ -45,17 +37,10 @@ def source_sha256(paths):
 
 def published_recipes():
     """Return the recipe hash of each image that we build and k3s runs."""
-    bake = json.loads((dockerfile.ROOT / BAKE).read_bytes())
-    sealed = image_recipes.reviewed_recipes()
+    bake = image_recipes.bake()
+    recipes = image_recipes.reviewed_recipes()
     hashes = {}
     for name in bake["group"]["k3s"]["targets"]:
-        # OpenSearch keeps its ignore file in its own build context.
-        paths = {
-            path
-            for path in build_files(name, sealed)
-            if not path.endswith("/Dockerfile.dockerignore")
-            or (dockerfile.ROOT / path).is_file()
-        }
         # The stage, platform and build arguments come from Bake.
         build = {
             key: value
@@ -63,6 +48,9 @@ def published_recipes():
             if key != "tags"
         }
         hashes[name] = canonical_json_sha256(
-            {"build": build, "source_sha256": source_sha256(paths)}
+            {
+                "build": build,
+                "source_sha256": source_sha256(build_files(recipes[name])),
+            }
         )
     return hashes
