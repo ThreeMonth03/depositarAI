@@ -113,7 +113,7 @@ one:
 2. Reciprocal rank fusion (RRF) joins the lists. It looks only at the places, so a
    dataset that stands high in both lists comes first.
 3. The reranker reads the topic and the text of up to 40 datasets, and gives each one
-   a score. The best 20 stay.
+   a score. The best 20 stay. If it runs on the CPU, it reads only 20.
 
 A dataset that only one search finds far down in its list can get lost in the second
 step. That is the reason for 40 instead of 20.

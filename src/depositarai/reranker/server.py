@@ -4,7 +4,7 @@ generation.
 Releases running side by side share a FIFO inference slot. Queueing and
 inference count against each request's deadline. An expired or disconnected
 request can hold the slot only until its current micro-batch returns. A
-process watchdog remains in place for stuck CUDA work.
+process watchdog remains in place for work that is stuck.
 """
 
 # The request handler names the type of its own server.
@@ -274,9 +274,11 @@ class Handler(BaseHTTPRequestHandler):
             raise SlotBusyError
         try:
             self._require_active(deadline)
-            # Keep ownership until this micro-batch has unwound. An
-            # executing CUDA forward cannot safely be interrupted.
-            watchdog = threading.Timer(9, os._exit, args=(70,))
+            # Keep ownership until this micro-batch has unwound. A forward
+            # cannot safely be interrupted.
+            watchdog = threading.Timer(
+                REQUEST_DEADLINE_S + 1, os._exit, args=(70,)
+            )
             watchdog.daemon = True
             watchdog.start()
             try:

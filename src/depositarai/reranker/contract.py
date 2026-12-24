@@ -3,6 +3,7 @@ metadata projection, without ML imports.
 """
 
 import math
+import os
 import re
 from hashlib import sha256
 
@@ -27,9 +28,15 @@ MODEL_DIGEST_HEADER = "X-Reranker-Model-SHA256"
 PROMPT_DIGEST_HEADER = "X-Reranker-Prompt-SHA256"
 # The private API and inference containers share the host's monotonic clock.
 DEADLINE_HEADER = "X-Reranker-Deadline-Monotonic-Ms"
-REQUEST_DEADLINE_S = 8
+# The chart tells both the reranker and the search API when there is no card,
+# because both must use the same time limit.
+DEVICE = os.environ.get("RERANKER_DEVICE", "cuda:0")
+if DEVICE not in {"cuda:0", "cpu"}:
+    raise ValueError("RERANKER_DEVICE: expected cpu or cuda:0")
+# The limit for the CPU is a guess. It leaves half of a turn to the others.
+REQUEST_DEADLINE_S = 60 if DEVICE == "cpu" else 8
 INFERENCE_BUDGET_S = 6
-# Longest wait for the one GPU slot, capped by the request deadline.
+# Longest wait for the one inference slot, capped by the request deadline.
 LOCK_WAIT_S = 2
 
 

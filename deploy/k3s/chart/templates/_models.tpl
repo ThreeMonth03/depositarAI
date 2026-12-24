@@ -46,8 +46,8 @@
 {{- if and (eq (get $model "provider") "own") (not $near) -}}
 {{- fail (printf "models.%s.provider can't be own, because its address isn't a private IP address or <service>.<namespace>.svc. Name who runs the service" $role) -}}
 {{- end -}}
-{{- else if and (eq $role "reranker") (or (eq $device "cpu") (contains "," $device)) -}}
-{{- fail (printf "models.reranker.device can't be %s, because the present image of the reranker needs exactly one card" $device) -}}
+{{- else if and (eq $role "reranker") (contains "," $device) -}}
+{{- fail (printf "models.reranker.device can't be %s, because the reranker runs on exactly one card" $device) -}}
 {{- else if and $device (ne $device "cpu") -}}
 {{- $named = $role -}}
 {{- else if and (not $device) (ne $role "embedding") -}}
@@ -94,6 +94,11 @@ Without a setting, both stay as they are.
 {{- if ne $device "cpu" -}}
 {{- $_ := set $contract "cards" $device -}}
 {{- $_ := unset $contract.env "CUDA_VISIBLE_DEVICES" -}}
+{{- else if eq $role "reranker" -}}
+{{- $_ := set $contract "threadsAsLimit" true -}}
+{{- range $program := list $contract $api -}}
+{{- $_ := set $program.env "RERANKER_DEVICE" $device -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- range $name := list "use" "api" "address" "model" "effort" -}}

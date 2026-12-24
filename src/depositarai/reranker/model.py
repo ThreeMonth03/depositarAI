@@ -1,6 +1,7 @@
-"""Pinned FP32 NVIDIA cross-encoder, fully resident on exactly one GPU."""
+"""Pinned FP32 NVIDIA cross-encoder, on exactly one GPU or on the CPU."""
 
 import hashlib
+import os
 import time
 from collections import deque
 from collections.abc import Iterable, Mapping
@@ -12,7 +13,13 @@ from pathlib import Path
 from time import perf_counter_ns
 from typing import Protocol, Self, TypedDict, Unpack, runtime_checkable
 
-from .contract import INFERENCE_BUDGET_S, MODEL_SHA256, prompt, rank_scores
+from .contract import (
+    DEVICE,
+    INFERENCE_BUDGET_S,
+    MODEL_SHA256,
+    prompt,
+    rank_scores,
+)
 
 INFERENCE_BATCH_SIZE = 4
 BATCH_TIMING_WINDOW = 32
@@ -173,10 +180,16 @@ class Ranker:
         )  # Includes local custom code; before loading it.
         torch, tokenizer_factory, model_factory = _load_dependencies()
 
-        if not torch.cuda.is_available() or torch.cuda.device_count() != 1:
-            raise RuntimeError("exactly one GPU required; no CPU fallback")
+        threads = 8
+        if DEVICE == "cpu":
+            # The chart gives the cores that the container may use.
+            threads = int(os.environ.get("OMP_NUM_THREADS", threads))
+        elif not torch.cuda.is_available() or torch.cuda.device_count() != 1:
+            raise RuntimeError(
+                "exactly one GPU required, or RERANKER_DEVICE=cpu"
+            )
         self.torch = torch
-        torch.set_num_threads(8)
+        torch.set_num_threads(threads)
         torch.set_num_interop_threads(1)
         # The snapshot supplies a BPE tokenizer JSON and needs no AutoConfig.
         self.tokenizer = tokenizer_factory.from_pretrained(
@@ -194,15 +207,16 @@ class Ranker:
                 use_safetensors=True,
             )
             .eval()
-            .to("cuda:0")
+            .to(DEVICE)
         )
         self.model.config.use_cache = False
         self.model.config.pad_token_id = self.tokenizer.pad_token_id
-        if any(str(p.device) != "cuda:0" for p in self.model.parameters()):
-            raise RuntimeError("model is not fully on GPU")
+        if any(str(p.device) != DEVICE for p in self.model.parameters()):
+            raise RuntimeError(f"model is not fully on {DEVICE}")
         self._batch_times: dict[int, deque[tuple[float, float]]] = {}
         self._request_rejected_since: float | None = None
         # Health becomes available only after CUDA/model warm-up has succeeded.
+        # On the CPU, only the start probe of the chart limits its time.
         self.rank("Where is Taipei?", ["Taipei is in Taiwan."])
         self._batch_times.clear()
 
@@ -220,7 +234,7 @@ class Ranker:
         _require_time(deadline)
         metrics = batch_metrics.get()
         mask = batch["attention_mask"] if metrics is not None else None
-        batch = {key: value.to("cuda:0") for key, value in batch.items()}
+        batch = {key: value.to(DEVICE) for key, value in batch.items()}
         _require_time(deadline)
         tick = perf_counter_ns() if hasattr(mask, "sum") else None
         try:
@@ -289,11 +303,31 @@ class Ranker:
         times.append((finished, finished - started))
         return scores
 
+    def _rank_alone(self, query, passages, deadline, batch_slot):
+        """Score one passage after the other, as long as the rest can fit.
+
+        A forward can't be interrupted, and on the CPU it takes seconds.
+        """
+        scores, started = [], 0.0
+        for passage in passages:
+            with batch_slot(deadline):
+                now = time.monotonic()
+                left = len(passages) - len(scores)
+                if not scores:
+                    started = now
+                elif now + (now - started) / len(scores) * left > deadline:
+                    raise TimeoutError("ranking budget exceeded")
+                scores += self._score_batch(query, [passage], deadline)
+        _require_time(deadline)
+        return rank_scores(scores)
+
     def rank(self, query, passages, *, deadline=None, batch_slot=nullcontext):
         """Score passages within the request's monotonic deadline."""
+        deadline = float("inf") if deadline is None else deadline
+        if DEVICE == "cpu":
+            return self._rank_alone(query, passages, deadline, batch_slot)
         scores = []
         start, batch_size = 0, INFERENCE_BATCH_SIZE
-        deadline = float("inf") if deadline is None else deadline
         started = False
         while start < len(passages):
             documents = passages[start : start + batch_size]

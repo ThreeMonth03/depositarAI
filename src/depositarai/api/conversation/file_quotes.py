@@ -24,7 +24,7 @@ from depositarai.api.shared.catalog import file_texts
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.public_values import public_value
-from depositarai.reranker.contract import MAX_CANDIDATES
+from depositarai.reranker.contract import DEVICE, MAX_CANDIDATES
 
 from . import catalog_answers, cues
 from .translation import needs_translation
@@ -39,8 +39,9 @@ REPLY_RESERVE_S = 5
 CHOICE_RESERVE_S = 8
 MAX_PASSAGES = 12
 # A call of the reranker reads twenty and takes over a second. More than four
-# calls could miss its deadline, and then the shared words choose.
-MAX_RANKED = 4 * MAX_CANDIDATES
+# calls could miss its deadline, and then the shared words choose. On the CPU,
+# one call can take most of that time.
+MAX_RANKED = (1 if DEVICE == "cpu" else 4) * MAX_CANDIDATES
 # Up to 240 characters: whole sentences if possible, or else whole words.
 _PASSAGE = re.compile(
     r"\S(?:.{58,238}(?:[。!?;]|\.(?=\s|$))|.{58,238}(?=\s|$)|.{0,239})"
