@@ -2113,13 +2113,20 @@
       "additionalProperties": false,
       "properties": {
         "notice_version": {
-          "enum": [
-            "search-trace-v1",
-            "search-trace-v2",
-            "search-trace-v3"
+          "anyOf": [
+            {
+              "enum": [
+                "search-trace-v3",
+                "search-trace-v4"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "search-trace-v2",
+              "type": "string"
+            }
           ],
-          "title": "Notice Version",
-          "type": "string"
+          "title": "Notice Version"
         },
         "retention_days": {
           "exclusiveMinimum": 0,
@@ -2129,6 +2136,17 @@
         "available": {
           "title": "Available",
           "type": "boolean"
+        },
+        "notice_versions": {
+          "items": {
+            "enum": [
+              "search-trace-v3",
+              "search-trace-v4"
+            ],
+            "type": "string"
+          },
+          "title": "Notice Versions",
+          "type": "array"
         },
         "site": {
           "$ref": "#/$defs/PublicSite"
@@ -2164,13 +2182,20 @@
       "additionalProperties": false,
       "properties": {
         "notice_version": {
-          "enum": [
-            "search-trace-v1",
-            "search-trace-v2",
-            "search-trace-v3"
+          "anyOf": [
+            {
+              "enum": [
+                "search-trace-v3",
+                "search-trace-v4"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "search-trace-v2",
+              "type": "string"
+            }
           ],
-          "title": "Notice Version",
-          "type": "string"
+          "title": "Notice Version"
         },
         "retention_days": {
           "exclusiveMinimum": 0,

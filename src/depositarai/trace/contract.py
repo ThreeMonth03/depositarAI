@@ -28,7 +28,13 @@ from depositarai.reranker.contract import validate_replay
 
 # Records last a week, so an older version needs no reader here.
 TRACE_VERSION = 7
-NOTICE_VERSION = "search-trace-v3"
+# People agree to words, and each record names the version that they read. The
+# words are in web/src/privacy/consent.ts and in the panel of the search page.
+ConsentVersion = Literal["search-trace-v3", "search-trace-v4"]
+# Remove after 2027-01-31, with "search-trace-v3" above: a page that was open
+# before the release shows these words, and sends the version that the policy
+# names.
+PREVIOUS_NOTICE_VERSION = "search-trace-v3"
 LEGACY_NOTICE_VERSION = "search-trace-v2"
 CaptureStatus = Literal[
     "disabled",
@@ -77,9 +83,7 @@ UNAVAILABLE_TRACE = [
 
 class CaptureChoice(StrictModel):
     capture: bool = False
-    notice_version: (
-        Literal["search-trace-v1", "search-trace-v2", "search-trace-v3"] | None
-    ) = None
+    notice_version: ConsentVersion | None = None
 
 
 class WithdrawChoice(StrictModel):
@@ -103,7 +107,7 @@ def utc_timestamp(value):
 
 
 class Consent(StrictModel):
-    notice_version: Literal["search-trace-v3"]
+    notice_version: ConsentVersion
     consented_at: str = Field(min_length=20, max_length=40)
 
     @field_validator("consented_at")

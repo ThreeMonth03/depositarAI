@@ -173,6 +173,7 @@ test("both pages and the record panel keep Chinese text together", async ({
   const tracePolicy = {
     available: true,
     notice_version: "search-trace-v3",
+    notice_versions: ["search-trace-v3", "search-trace-v4"],
     retention_days: 3,
   };
   // innerText uses newlines to separate blocks such as headings and paragraphs.

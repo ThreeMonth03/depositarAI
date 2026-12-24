@@ -15,7 +15,11 @@ from depositarai.api.retrieval.schemas import CatalogLabel
 from depositarai.api.shared.schemas import with_choices
 from depositarai.catalog.query import MAX_TOP_K
 from depositarai.conditions.query import PLACE_KEY
-from depositarai.trace.contract import CaptureStatus, DeletionStatus
+from depositarai.trace.contract import (
+    CaptureStatus,
+    ConsentVersion,
+    DeletionStatus,
+)
 from depositarai.website_backend.session_limits import MAX_QUESTIONS
 
 
@@ -336,9 +340,7 @@ class PublicTurnResult(PublicModel):
 
 
 class PublicTraceMetadata(PublicModel):
-    notice_version: Literal[
-        "search-trace-v1", "search-trace-v2", "search-trace-v3"
-    ]
+    notice_version: ConsentVersion | Literal["search-trace-v2"]
     retention_days: float = Field(gt=0)
 
 
@@ -375,6 +377,8 @@ class PublicRecords(PublicModel):
 
 class PublicTracePolicy(PublicTraceMetadata):
     available: bool
+    # A page offers sharing if the version of its own words is here.
+    notice_versions: list[ConsentVersion] | MISSING = MISSING
     site: PublicSite | MISSING = MISSING
     operator: PublicOperator | MISSING = MISSING
     records: PublicRecords | MISSING = MISSING

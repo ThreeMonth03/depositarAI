@@ -5,6 +5,7 @@ import { siteHref } from "../site-chrome";
 import { consent as consents } from "./consent";
 import type { Facts } from "./facts";
 import { counted } from "./facts";
+import { withName } from "./names";
 import type { Texts } from "./outline";
 import {
   DeletionOnRequest,
@@ -24,8 +25,8 @@ const operator = ({ name, email }: { name: string; email: string }) => ({
   heading: "網站經營者",
   content: (
     <p data-promise="operator">
-      本網站由 {name} 經營。如有資料或隱私方面的問題，請來信{" "}
-      <Mail address={email} />。
+      {withName(`本網站由 ${name} 經營。`)}
+      如有資料或隱私方面的問題，請來信 <Mail address={email} />。
     </p>
   ),
 });
@@ -198,7 +199,7 @@ const processing = {
 };
 
 function sharing(facts: Facts) {
-  const consent = consents["zh-TW"];
+  const consent = consents["zh-TW"](facts.operator?.name);
   return {
     id: "test-records",
     heading: "自願提供搜尋紀錄",
@@ -232,7 +233,6 @@ function sharing(facts: Facts) {
           ) : (
             "目前無法顯示保存期限和聯絡信箱，請稍後重新整理頁面。"
           )}
-          只有獲准的維護者可以查看。
         </p>
         <h3>撤回與刪除</h3>
         <p data-promise="delete-while-active">

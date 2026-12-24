@@ -50,7 +50,6 @@ from depositarai.reranker.contract import (
 )
 from depositarai.serialization import canonical_json
 from depositarai.trace.contract import (
-    NOTICE_VERSION,
     TRACE_VERSION,
     validate_event,
 )
@@ -83,6 +82,7 @@ from tests.support.dataset_fixtures import (
 )
 from tests.support.overview_fixtures import conditions, document, draft
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
+from tests.trace.fixtures import NOTICE_VERSION
 from tests.website_backend.test_website_identity import BOB, public_headers
 from tests.website_backend.test_website_overview import (
     OverviewUpstream,
@@ -474,7 +474,10 @@ class ConsentedWebsiteTests(unittest.TestCase):
             policy["trace_policy"],
             {
                 "available": True,
-                "notice_version": NOTICE_VERSION,
+                # An old page sends this one, and this page the version of
+                # its own words, if it is in the list.
+                "notice_version": "search-trace-v3",
+                "notice_versions": ["search-trace-v3", NOTICE_VERSION],
                 "retention_days": 7.0,
             },
         )
@@ -499,6 +502,24 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertNotEqual(fresh["token"], fresh["trace"]["test_session_id"])
         self.assertEqual(self.sessions.get(fresh["token"]).state.topic, "")
         self.assertIsNone(default["trace"]["test_session_id"])
+
+    def test_a_record_names_the_version_that_the_person_read(self):
+        client = self.start()
+        for version in ("search-trace-v3", NOTICE_VERSION):
+            opened = client.post(
+                "/api/session",
+                json={"capture": True, "notice_version": version},
+                headers=self.headers,
+            ).json()
+            self.assertEqual(version, opened["trace"]["notice_version"])
+            headers = {
+                **self.headers,
+                "Authorization": "Bearer " + opened["token"],
+            }
+            reply = self.turn(client, headers).json()
+            self.assertEqual(version, reply["trace"]["notice_version"])
+            consent = self.sink.events[-1]["consent"]
+            self.assertEqual(version, consent["notice_version"])
 
     def test_previous_browser_can_search_after_notice_changes(self):
         client = self.start()
@@ -1836,7 +1857,10 @@ class ConsentedWebsiteTests(unittest.TestCase):
             self.public_policy(client),
             {
                 "available": True,
-                "notice_version": NOTICE_VERSION,
+                # An old page sends this one, and this page the version of
+                # its own words, if it is in the list.
+                "notice_version": "search-trace-v3",
+                "notice_versions": ["search-trace-v3", NOTICE_VERSION],
                 "retention_days": 7.0,
                 "operator": {
                     "name": OPERATOR.name,
@@ -1918,6 +1942,13 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
 
         other_visitor = public_headers(subject=BOB)
+        # An old page refuses a reply with a version that it doesn't know.
+        value = client.post(
+            "/api/session",
+            json={"capture": True, "notice_version": "search-trace-v3"},
+            headers=other_visitor,
+        ).json()
+        self.assertEqual("search-trace-v3", value["trace"]["notice_version"])
         value, headers = self.session(client, headers=other_visitor)
         self.assertEqual(
             value["trace"],

@@ -228,7 +228,7 @@ const processing = {
 };
 
 function sharing(facts: Facts) {
-  const consent = consents.en;
+  const consent = consents.en(facts.operator?.name);
   return {
     id: "test-records",
     heading: "Share a record of a search",
@@ -266,8 +266,7 @@ function sharing(facts: Facts) {
             </>
           ) : (
             "The retention period and the contact address can’t be shown at the moment. Please reload the page later."
-          )}{" "}
-          Only maintainers with permission can read it.
+          )}
         </p>
         <h3>Withdraw and delete</h3>
         <p data-promise="delete-while-active">

@@ -28,8 +28,8 @@ import {
   decodeOverview,
   decodeReply,
   decodeResetReply,
-  decodeSession,
   decodeTraceReply,
+  openSession,
   overviewSources,
   retryWhileBusy,
   sendTurn,
@@ -588,7 +588,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   async function deliver(attempt: Attempt) {
     let current = attempt.session;
     if (!current) {
-      current = decodeSession(await requestSession(attempt.signal));
+      current = await openSession(captureChoice, attempt.signal);
       if (isStale(attempt)) return;
       startSession(attempt, current);
     }
@@ -646,23 +646,6 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       attempt.signal.aborted ||
       generation.current !== attempt.generation ||
       session.current !== attempt.session
-    );
-  }
-
-  function requestSession(signal: AbortSignal) {
-    return request<unknown>(
-      "/api/session",
-      captureChoice
-        ? {
-            capture: true,
-            notice_version:
-              accessInfo?.trace_policy?.notice_version ?? "search-trace-v2",
-          }
-        : {},
-      undefined,
-      undefined,
-      undefined,
-      signal,
     );
   }
 

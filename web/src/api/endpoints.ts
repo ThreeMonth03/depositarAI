@@ -110,6 +110,12 @@ export async function requestAccess(): Promise<Access> {
     : identity;
 }
 
+/**
+ * The version of the words that people agree to on this page. Another version
+ * of the server may not know it, and then the page doesn't offer to share.
+ */
+export const consentVersion = "search-trace-v4";
+
 export async function requestTracePolicy(): Promise<TracePolicy> {
   const value = await request<unknown>(
     "/trace-policy.json",

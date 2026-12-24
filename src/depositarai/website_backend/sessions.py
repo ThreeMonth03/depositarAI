@@ -94,6 +94,7 @@ class Session:
     # The search in force repeats words that no record may keep.
     trace_paused: bool = False
     consented_at: str | None = None
+    notice_version: str | None = None
     test_session_id: str | None = None
     trace_epoch: int = 0
     trace_attempt: int = 0
@@ -196,7 +197,13 @@ class Sessions:
                 del self.items[token]
 
     def create(
-        self, owner=None, *, network=None, capture=False, consented_at=None
+        self,
+        owner=None,
+        *,
+        network=None,
+        capture=False,
+        consented_at=None,
+        notice_version=None,
     ):
         """Create a session, or raise 429 without one.
 
@@ -229,6 +236,7 @@ class Sessions:
             network=network,
             capture_enabled=capture,
             consented_at=consented_at if capture else None,
+            notice_version=notice_version if capture else None,
             test_session_id=secrets.token_hex(16) if capture else None,
             capture_status="ready" if capture else "disabled",
         )

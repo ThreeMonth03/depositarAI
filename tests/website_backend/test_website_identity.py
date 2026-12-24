@@ -10,7 +10,6 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from depositarai.trace.contract import NOTICE_VERSION
 from depositarai.website_backend.app import create_app
 from depositarai.website_backend.identity import (
     EdgeIdentity,
@@ -22,6 +21,7 @@ from depositarai.website_backend.upstream import UpstreamError, WebSettings
 from tests.support.asgi_client import ASGITestClient
 from tests.support.public_entry.networks import CLIENT_NETWORKS, REFUSED
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
+from tests.trace.fixtures import NOTICE_VERSION
 
 KEY = "d" * 64
 ALICE, BOB = "a" * 64, "b" * 64

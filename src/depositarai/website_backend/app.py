@@ -58,7 +58,6 @@ from depositarai.http_server.responses import (
 from depositarai.http_server.views import APIView
 from depositarai.query_text import checked_query
 from depositarai.trace.contract import (
-    NOTICE_VERSION,
     CaptureChoice,
     WithdrawChoice,
 )
@@ -779,10 +778,12 @@ def _access_version(request):
     return request.headers.get("X-Depositar-Access-Version")
 
 
-def _session_open_error(request, error, trace, capture_limit):
+def _session_open_error(request, error, trace, capture_limit, notice_version):
     response = problem(error.status, error.code)
     if capture_limit is not None:
-        response.data["trace"] = trace.status(start_limit=capture_limit)
+        response.data["trace"] = trace.status(
+            start_limit=capture_limit, notice_version=notice_version
+        )
     if error.code in {"session_capacity", "session_busy"}:
         # Nothing was created: the entrance can refund its creation quota.
         proof = _refund_proof(request)
@@ -796,7 +797,7 @@ def _capture_problem(choice, settings, *, public):
         return None
     if not public and settings.trace_root is None:
         return problem(503, "capture_unavailable")
-    if choice.notice_version != NOTICE_VERSION:
+    if choice.notice_version is None:
         return problem(422, "invalid_request")
     return None
 
@@ -833,7 +834,11 @@ def _session_view(sessions, captured, backend, trace, settings, upstream):
             try:
                 if choice.capture and public:
                     opened, capture_limit = await open_shared_session(
-                        sessions, captured, access, trace
+                        sessions,
+                        captured,
+                        access,
+                        trace,
+                        choice.notice_version,
                     )
                     if opened is None:
                         store = sessions
@@ -846,10 +851,15 @@ def _session_view(sessions, captured, backend, trace, settings, upstream):
                         network=access.network,
                         capture=choice.capture,
                         consented_at=utc_now(),
+                        notice_version=choice.notice_version,
                     )
             except SessionError as error:
                 return _session_open_error(
-                    request, error, trace, capture_limit
+                    request,
+                    error,
+                    trace,
+                    capture_limit,
+                    choice.notice_version,
                 )
             token, session = opened
             reply = {
@@ -857,7 +867,11 @@ def _session_view(sessions, captured, backend, trace, settings, upstream):
                 "version": 0,
                 "expires_in": store.ttl,
                 "max_turns": store.max_turns,
-                "trace": trace.status(session, start_limit=capture_limit),
+                "trace": trace.status(
+                    session,
+                    start_limit=capture_limit,
+                    notice_version=choice.notice_version,
+                ),
             }
             if request.scope["state"].get("operator"):
                 reply["revision"] = settings.revision

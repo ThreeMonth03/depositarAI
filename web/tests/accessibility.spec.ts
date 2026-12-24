@@ -564,6 +564,7 @@ test("recording disclosure returns focus on Escape", async ({ page }) => {
         trace_policy: {
           available: true,
           notice_version: "search-trace-v3",
+          notice_versions: ["search-trace-v3", "search-trace-v4"],
           retention_days: 14,
         },
       },

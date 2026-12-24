@@ -58,6 +58,7 @@
     "site": "site",
     "available": true,
     "notice_version": true,
+    "notice_versions": true,
     "retention_days": true,
     "operator": { "name": true, "email": true },
     "records": {

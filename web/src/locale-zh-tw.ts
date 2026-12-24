@@ -2,6 +2,7 @@ import choices from "./generated/choices";
 import limits from "./generated/limits";
 import type { HelpFacts } from "./help/facts";
 import { helpPage } from "./help/zh-tw";
+import { withName } from "./privacy/names";
 import type { NoticeCatalog } from "./search/notices";
 import { noticeLabels, unsetChoices } from "./search/notices";
 type ResultSuffix = (count: number) => string;
@@ -339,7 +340,8 @@ const zhTW = (site: string) => ({
     resource_description: "摘自資源說明：",
     archived_extract: "摘自檔案內容：",
   },
-  traceRetention: (period: string) => `紀錄最多保留 ${period}。`,
+  traceRetention: (period: string) =>
+    `紀錄最多保存 ${period}，期間內可以要求刪除。`,
   traceId: (id: string) => `紀錄編號 ${id}`,
   traceConsent: "我已了解，並同意提供這次搜尋的紀錄",
   traceReady: "你已同意提供這次搜尋的紀錄。",
@@ -362,9 +364,11 @@ const zhTW = (site: string) => ({
   traceSharingSelected: "已勾選提供紀錄",
   traceStatus: "查看紀錄狀態",
   helpImprove: "協助改進搜尋",
-  traceSummary:
-    "勾選後，維護者會保存這次搜尋的提問和網站的處理過程，用來改進搜尋。",
-  traceWarning: "提問會原樣保存，請勿輸入密碼或其他機密資料。",
+  traceSummary: (operator?: string) =>
+    withName(
+      `勾選後，${operator ?? "本站維護者"} 會另外保存這次搜尋的提問和網站的處理過程，用來改進搜尋。`,
+    ),
+  traceWarning: "提問會以原文保存，請勿輸入密碼或其他機密資料。",
   traceClose: "關閉",
   traceFullDetails: "詳見資料與隱私",
   traceUnavailable: "目前無法提供搜尋紀錄。",

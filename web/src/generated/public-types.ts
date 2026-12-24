@@ -18,9 +18,10 @@ export type CanSearch = true;
 export type Turns = number | null;
 export type WindowSeconds = number | null;
 export type NoticeVersion =
-  "search-trace-v1" | "search-trace-v2" | "search-trace-v3";
+  ("search-trace-v3" | "search-trace-v4") | "search-trace-v2";
 export type RetentionDays = number;
 export type Available = boolean;
+export type NoticeVersions = ("search-trace-v3" | "search-trace-v4")[];
 export type Address = string;
 export type Zh = string;
 export type En = string;
@@ -68,7 +69,7 @@ export type Code =
   | "unavailable"
   | "upstream_unavailable";
 export type NoticeVersion1 =
-  "search-trace-v1" | "search-trace-v2" | "search-trace-v3";
+  ("search-trace-v3" | "search-trace-v4") | "search-trace-v2";
 export type RetentionDays1 = number;
 export type Enabled = boolean;
 export type TestSessionId = string | null;
@@ -364,6 +365,7 @@ export interface PublicTracePolicy {
   notice_version: NoticeVersion;
   retention_days: RetentionDays;
   available: Available;
+  notice_versions?: NoticeVersions;
   site?: PublicSite;
   operator?: PublicOperator;
   records?: PublicRecords;

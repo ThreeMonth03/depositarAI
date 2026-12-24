@@ -382,7 +382,8 @@ const en = (site: string): Messages => ({
     resource_description: "From the resource description:",
     archived_extract: "From file contents:",
   },
-  traceRetention: (period: string) => `The record is kept for up to ${period}.`,
+  traceRetention: (period: string) =>
+    `The record is kept for up to ${period}. Until then, you can ask us to delete it.`,
   traceId: (id: string) => `Record ID: ${id}`,
   traceConsent: "I understand and agree to share a record of this search",
   traceReady: "You’re sharing a record of this search.",
@@ -409,8 +410,8 @@ const en = (site: string): Messages => ({
   traceSharingSelected: "Sharing selected",
   traceStatus: "Record status",
   helpImprove: "Help improve search",
-  traceSummary:
-    "If you opt in, the maintainers save your questions in this search and how the site handled them, so they can improve results.",
+  traceSummary: (operator?: string) =>
+    `If you opt in, ${operator ?? "the operator of this site"} also saves the original words of your questions in this search and how the site handled them, to improve the results.`,
   traceWarning:
     "Questions are saved as typed. Don’t enter passwords or other secrets.",
   traceClose: "Close",

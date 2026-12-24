@@ -8,7 +8,7 @@ import type {
 } from "../src/generated/public-types";
 import { anonymousAccess, privateAccess } from "./access-fixture";
 
-const noticeVersion = "search-trace-v3";
+const noticeVersion = "search-trace-v4";
 
 function status(enabled = false): TraceStatus {
   return {
@@ -25,6 +25,10 @@ async function installAPI(page: Page) {
   const state = {
     access: privateAccess,
     available: true,
+    versions: [
+      "search-trace-v3",
+      noticeVersion,
+    ] as TracePolicy["notice_versions"],
     unavailableReason: undefined as TracePolicy["unavailable_reason"],
     operator: { name: "Example Operator", email: "privacy@example.test" },
     storeDown: "",
@@ -34,6 +38,7 @@ async function installAPI(page: Page) {
     failDelete: false,
     failWithdraw: false,
     sessionLost: false,
+    oldServer: false,
     failTurn: false,
     limitCapture: false,
     holdTurn: null as Promise<void> | null,
@@ -49,7 +54,8 @@ async function installAPI(page: Page) {
   };
   const policy = (): TracePolicy => ({
     available: state.available,
-    notice_version: noticeVersion,
+    notice_version: "search-trace-v3",
+    notice_versions: state.versions,
     retention_days: 3,
     operator: state.operator,
     unavailable_reason: state.unavailableReason,
@@ -70,6 +76,11 @@ async function installAPI(page: Page) {
     if (path === "/api/session" && request.method() === "POST") {
       const body = request.postDataJSON();
       state.sessionBodies.push(body);
+      if (state.oldServer && body.capture)
+        return route.fulfill({
+          status: 422,
+          json: { error: { code: "invalid_request" } },
+        });
       if (state.storeDown)
         return route.fulfill({
           status: 503,
@@ -227,6 +238,26 @@ test("public opt-in continues the search when the recording allowance is used", 
   await expect(page.locator(".trace-id")).toHaveCount(0);
 });
 
+test("a server that doesn’t know the words of the page still searches", async ({
+  page,
+}) => {
+  const state = await installAPI(page);
+  await page.goto("/");
+  await traceDisclosure(page).click();
+  await choice(page).check();
+  // The site goes back to its last release while this page is open.
+  state.oldServer = true;
+  await submit(page);
+  await expect(completedReplies(page)).toHaveCount(1);
+  await expect(page.getByText("目前無法提供搜尋紀錄。")).toBeVisible();
+  await expect(page.locator(".trace-id")).toHaveCount(0);
+  expect(state.sessionBodies).toEqual([
+    { capture: true, notice_version: noticeVersion },
+    {},
+  ]);
+  expect(state.turns).toHaveLength(1);
+});
+
 const openTrace = (page: Page) =>
   page.locator(".trace-choice:not([open]) > summary").click();
 
@@ -278,7 +309,7 @@ test("notice precedes the default-off choice and an ordinary session cannot opt 
   await expect(choice(page)).not.toBeChecked();
   const panel = page.locator(".trace-choice .header-panel");
   await expect(panel.locator("p").first()).toContainText("用來改進搜尋");
-  await expect(panel).toContainText("最多保留 3 天");
+  await expect(panel).toContainText("3 天");
   await expect(panel).toContainText("請勿輸入密碼或其他機密資料");
   expect(api.sessionBodies).toEqual([]);
   expect(
@@ -328,6 +359,25 @@ test("the panel leads to the address of the operator", async ({ page }) => {
     page.locator('[data-promise="delete-by-mail"]').getByRole("link"),
   ).toHaveText("privacy@example.test");
 });
+
+for (const [server, versions] of [
+  ["has no list of versions", undefined],
+  ["lists only another one", ["search-trace-v3"]],
+] as const)
+  test(`a page doesn’t offer to share if the server ${server}`, async ({
+    page,
+  }) => {
+    const api = await installAPI(page);
+    api.versions = versions && [...versions];
+    await page.goto("/");
+    await expect(
+      page.getByRole("textbox", { name: "搜尋或追問" }),
+    ).toBeEnabled();
+    await expect(traceDisclosure(page)).toHaveCount(0);
+    await submit(page, "氣候 2024 CSV");
+    await expect(completedReplies(page)).toHaveCount(1);
+    expect(api.sessionBodies).toEqual([{}]);
+  });
 
 test("consent uses the notice version and withdrawal distinguishes pending from deleted", async ({
   page,

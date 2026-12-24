@@ -5,6 +5,7 @@ import secrets
 import time
 from dataclasses import asdict
 from datetime import datetime, timezone
+from typing import get_args
 
 from depositarai.http_server.abuse import mark_event
 from depositarai.secrets import read_secret
@@ -12,9 +13,10 @@ from depositarai.trace.contract import (
     CAPTURE_STATUSES,
     DELETION_STATUSES,
     LEGACY_NOTICE_VERSION,
-    NOTICE_VERSION,
+    PREVIOUS_NOTICE_VERSION,
     TRACE_VERSION,
     UNAVAILABLE_TRACE,
+    ConsentVersion,
     OverviewUpdate,
     validate_event,
 )
@@ -138,7 +140,12 @@ class SearchTrace:
         operator = self.settings.operator
         return {
             "available": replay_consent and reason is None,
-            "notice_version": NOTICE_VERSION
+            **(
+                {"notice_versions": list(get_args(ConsentVersion))}
+                if replay_consent
+                else {}
+            ),
+            "notice_version": PREVIOUS_NOTICE_VERSION
             if replay_consent
             else LEGACY_NOTICE_VERSION,
             "retention_days": self.retention_days,
@@ -175,7 +182,7 @@ class SearchTrace:
     def release_reservation(self, session):
         self.sink.release_reservation(session.test_session_id)
 
-    def status(self, session=None, *, start_limit=None):
+    def status(self, session=None, *, start_limit=None, notice_version=None):
         if session is not None and session.test_session_id is not None:
             try:
                 value = self.sink.status(session.test_session_id)
@@ -199,9 +206,9 @@ class SearchTrace:
         return {
             "enabled": session.capture_enabled if session else False,
             "test_session_id": identifier,
-            "notice_version": NOTICE_VERSION
-            if identifier is not None or start_limit is not None
-            else LEGACY_NOTICE_VERSION,
+            "notice_version": (session and session.notice_version)
+            or notice_version
+            or LEGACY_NOTICE_VERSION,
             "retention_days": self.retention_days,
             "capture_status": start_limit
             or (session.capture_status if session else "disabled"),
@@ -244,7 +251,7 @@ class SearchTrace:
             "request_id": secrets.token_hex(16),
             "timestamp": utc_now(),
             "consent": {
-                "notice_version": NOTICE_VERSION,
+                "notice_version": session.notice_version,
                 "consented_at": session.consented_at,
             },
             "context": dict(data["context"]),
@@ -399,7 +406,7 @@ class SearchTrace:
 
 
 async def open_shared_session(
-    sessions, captured, access: AccessIdentity, trace
+    sessions, captured, access: AccessIdentity, trace, notice_version
 ):
     """Open a session that is recorded, or say why there is none."""
     network, owner = access.network, access.principal.owner
@@ -407,7 +414,11 @@ async def open_shared_session(
         return None, "unavailable"
     try:
         token, session = await captured.open(
-            owner, network=network, capture=True, consented_at=utc_now()
+            owner,
+            network=network,
+            capture=True,
+            consented_at=utc_now(),
+            notice_version=notice_version,
         )
     except SessionError as error:
         return None, (
