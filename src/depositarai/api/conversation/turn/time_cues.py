@@ -32,6 +32,12 @@ from .wording import refusal
 # Adjacent cues can rule out a bare date without proving either endpoint.
 _BOUND_CLAUSE = re.compile(rf"{DATE_CLAUSE.pattern}|\n|\bbut\b|但是?", re.I)
 _PERIOD_REPLACEMENT_PREFIX = re.compile(rf"^{PERIOD_REPLACEMENT}\b\s*", re.I)
+# In 改成2018年的資料就好, the words behind the date add nothing to it.
+_NOTHING_ELSE = re.compile(
+    r"\s*的?\s*(?:[資资]料|[數数][據据])?\s*(?:就(?:[好行]|可以))?[了吧]?"
+    r"(?:\s+(?:data|only))?(?:,?\s+please)?[\s.!。]*",
+    re.I,
+)
 _DATE_GAP = r"(?:\s|[年月]|\b(?:the|year)\b)*"
 _BOUND_LIKE_PREFIX = re.compile(
     r"(?:(?<![找看查得收])到|至|(?<![來来出源])自|[從从]|截[至止]|早[於于]|晚[於于]|最早|最晚"
@@ -139,6 +145,19 @@ def replaces_period(before):
     """Whether 改成 or "change it to" leads to the date."""
     named = _PERIOD_REPLACEMENT_PREFIX.sub("", date_edit_text(before))
     return bool(before) and not named
+
+
+def asks_only_for_period(before, after):
+    """Whether the whole message asks for the date and says nothing else.
+
+    In 只要2018年，取消就好 the last words take the year away.
+    """
+    before = before.rstrip()
+    return (
+        before[-1:].isalnum()
+        and replaces_period(before)
+        and bool(_NOTHING_ELSE.fullmatch(after))
+    )
 
 
 def near_time_bound(query, mention):

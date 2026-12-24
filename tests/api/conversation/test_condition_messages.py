@@ -13,6 +13,8 @@ SEARCH = {
     "time": {"start": "2020", "end": "2021"},
     "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]},
 }
+BIRDS = {"topic": "鳥類調查", "time": {"start": "2012", "end": "2012"}}
+EXCLUDES_YEAR = {"kind": "new_search", "roles": {"1": "exclude"}}
 # The planner can read such a message as another search or as no request.
 READINGS = (
     {"kind": "refine"},
@@ -50,6 +52,70 @@ class ConditionMessageTests(ConversationHTTPCase):
                         status, _, value = self.outcome(query)
                         self.assertEqual("ok", status, value)
                         self.assertEqual(expected, value["state"])
+
+    def offered_roles(self):
+        """Return the choices for the first condition in each question."""
+        return [
+            payload["reply_schema"]["properties"]["roles"]["properties"]["1"][
+                "enum"
+            ]
+            for name, payload, *_ in self.backend.calls
+            if name == "conversation_plan"
+        ]
+
+    def test_a_year_asked_for_alone_is_never_left_out(self):
+        for query in ("改成2018年", "只要2018年", "change it to 2018"):
+            with self.subTest(query):
+                self.backend.calls.clear()
+                self.backend.plan = EXCLUDES_YEAR
+                status, _, value = self.outcome(query, BIRDS)
+                self.assertEqual("ok", status, value)
+                self.assertEqual(
+                    {"start": "2018", "end": "2018"}, value["state"]["time"]
+                )
+                self.assertEqual([], value["notices"])
+                # Both replies are refused, and the words decide.
+                first, second = self.offered_roles()
+                self.assertNotIn("exclude", first)
+                self.assertNotIn("exclude", second)
+
+    def test_a_year_to_take_away_can_still_be_left_out(self):
+        self.backend.plan = EXCLUDES_YEAR
+        for query, year in (
+            ("只要2018年，取消就好", "2018年"),
+            ("只要2009年，移除就好", "2009年"),
+            ("只要2009年移除就好", "2009年"),
+            ("只要2015年刪掉就好", "2015年"),
+            ("只要2010年取消就好", "2010年"),
+            ("change it to 2018, no, drop it", "2018"),
+        ):
+            for state, status in (
+                (BIRDS, "ok"),
+                ({}, "clarification_required"),
+            ):
+                with self.subTest(query, state=state):
+                    self.backend.calls.clear()
+                    found, _, value = self.outcome(query, state)
+                    self.assertEqual(status, found, value)
+                    self.assertEqual(state.get("time"), value["state"]["time"])
+                    (notice,) = value["notices"]
+                    self.assertIn(year, notice)
+                    # The first reply counts.
+                    (offered,) = self.offered_roles()
+                    self.assertIn("exclude", offered)
+
+    def test_a_format_beside_a_new_year_does_not_keep_the_old_one(self):
+        self.backend.plan = {
+            "kind": "refine",
+            "roles": {"1": "include", "2": "include"},
+        }
+        status, _, value = self.outcome("只要2018年也要CSV", BIRDS)
+        self.assertEqual("ok", status, value)
+        self.assertEqual(
+            {"start": "2018", "end": "2018"}, value["state"]["time"]
+        )
+        self.assertEqual(["CSV"], value["state"]["formats"]["include"])
+        self.assertEqual([], value["notices"])
 
     def test_a_format_beside_another_waits_without_the_planner(self):
         self.backend.plan = BackendTimeout("synthetic")
