@@ -1451,7 +1451,12 @@ return held
 
     async def test_a_refused_session_leaves_the_earlier_ones(self):
         store = self.backend(network_capacity=2)
-        own = [await self.open_owned(store) for _ in range(2)]
+        own = []
+        for _ in range(2):
+            own.append(await self.open_owned(store))
+            # Redis knows only the millisecond in which a session ends. Two
+            # sessions with the same one have no order.
+            await asyncio.sleep(0.002)
         for owner in ("owner:b", "owner:c"):
             await self.open_owned(store, network="phone", owner=owner)
         with self.assertRaisesRegex(SessionError, "session_capacity"):
