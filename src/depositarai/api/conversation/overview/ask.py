@@ -3,7 +3,7 @@
 import json
 import time
 
-from depositarai.planning.model import LocalPlanner
+from depositarai.ollama import LocalPlanner
 from depositarai.serialization import strict_json
 from depositarai.site import SITE
 

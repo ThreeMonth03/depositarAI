@@ -36,7 +36,7 @@ from depositarai.api.retrieval.schemas import (
     RetrievalText,
 )
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS
-from depositarai.planning.predicates import FORMATS
+from depositarai.conditions.predicates import FORMATS
 from depositarai.secrets import read_secret
 from depositarai.trace.contract import NOTICE_VERSION
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION

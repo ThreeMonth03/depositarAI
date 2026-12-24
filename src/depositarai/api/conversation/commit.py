@@ -3,7 +3,7 @@
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
-from depositarai.planning.conditions import is_area_preference
+from depositarai.conditions.query import is_area_preference
 
 from ..shared.stages import Action, ConditionOutcome, record_planning
 from . import cues

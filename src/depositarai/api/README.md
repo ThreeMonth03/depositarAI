@@ -23,10 +23,10 @@ service-key authentication belongs to this private API.
 | [worker.py](worker.py) | Bounded retrieval, scope-model, reranker and readiness operations |
 
 Scope classification lives in [src/depositarai/scope.py](../scope.py). Shared model pins
-and request limits live in [src/depositarai/model_policy.py](../model_policy.py); condition
-planning lives in `src/depositarai/planning/`.
+and request limits live in [src/depositarai/model_policy.py](../model_policy.py); the
+rules of the conditions live in `src/depositarai/conditions/`.
 
-Requests flow from conversation to retrieval and narrow workers. Pure planning,
+Requests flow from conversation to retrieval and narrow workers. Conditions,
 HTTP, JSON and secret-file validation do not import an app factory or operator
 controller. Every search uses OpenSearch lexical and vector retrieval, with
 time/format conditions applied in the index before candidate limits. RRF

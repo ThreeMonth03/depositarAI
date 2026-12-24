@@ -6,7 +6,7 @@ from typing import Annotated, Literal, TypeVar, overload
 from pydantic import AfterValidator, Field
 
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS, literal_extension
-from depositarai.planning.conditions import (
+from depositarai.conditions.query import (
     FORMAT_SPELLINGS,
     FORMATS,
     FormatName,

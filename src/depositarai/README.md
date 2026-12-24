@@ -9,7 +9,9 @@ owns the command contracts; this page explains where implementation belongs.
 | [api/](api/README.md) | Conversation HTTP contract, internal retrieval and bounded execution workers |
 | `website_backend/` | CPU BFF: browser origin, temporary session ownership, version fencing and the private API client |
 | `http_server/` | Shared Django/DRF settings, async views and ASGI lifecycle; independent of search and operator domains |
-| `planning/` | Validated conditions, request clock, deterministic dates and model planning |
+| `conditions/` | The conditions of a search: which are valid, which datasets they match, and the clock of a request |
+| [query_text.py](query_text.py) | Check and normalize the text of a query |
+| [ollama.py](ollama.py) | The model that plans turns, translates and writes overviews |
 | `quality/` | Pure ordered-plan contracts and offline captured-response evaluation, shared by CLI and batch tools |
 | [catalog/](catalog/README.md) | Offline metadata builds, sealed bundle validation and the embedding profile |
 | [scope.py](scope.py) | Classify whether an input belongs to dataset search |
@@ -22,7 +24,7 @@ The browser calls the BFF; the BFF calls the conversation API. The API validates
 conditions and invokes the OpenSearch lexical/vector pipeline. RRF
 combines candidates before the configured reranker. Operator CLI code prepares
 and verifies these services; request handling does not import it.
-Pure planning, transport, serialization and secret-file validation must not
+Conditions, transport, serialization and secret-file validation must not
 depend on app factories or operator lifecycle code.
 
 Use explicit module imports. Package `__init__.py` files stay lightweight;
@@ -34,7 +36,7 @@ Package initializers contain documentation. Import shared HTTP interfaces from
 `depositarai.transport.http`. The secret reader performs file IO only when explicitly
 called.
 
-`tests/api/`, `tests/website_backend/`, and `tests/planning/` cover the corresponding source domains. Offline quality tests
+`tests/api/`, `tests/website_backend/`, and `tests/conditions/` cover the corresponding source domains. Offline quality tests
 live in `tests/quality/`. Operator policy and
 failure tests live in `tests/{operations,catalog,deployment}/`; isolated OSS
 runtime cases live in `tests/integration/`, and browser behavior in `web/tests/`.

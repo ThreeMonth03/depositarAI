@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from depositarai.operations.deployment import k3s_refresh_status
+from depositarai.operations.deployment.refresh import status as refresh_status
 from scripts.operations import heartbeat
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -232,15 +232,15 @@ def test_a_wrong_setting_is_reported(server, run, monkeypatch, site, code):
 
 def test_the_refresh_result_is_reported(server, run, monkeypatch, tmp_path):
     status_file = tmp_path / "last-run.json"
-    monkeypatch.setattr(k3s_refresh_status, "STATUS_FILE", status_file)
+    monkeypatch.setattr(refresh_status, "STATUS_FILE", status_file)
 
     missing = run("refresh")
     assert (missing.status, missing.code) == (1, "refresh_unavailable")
 
-    k3s_refresh_status.record({"status": "refreshed"})
+    refresh_status.record({"status": "refreshed"})
     assert run("refresh").status == 0
 
-    k3s_refresh_status.record({"status": "failed"})
+    refresh_status.record({"status": "failed"})
     failed = run("refresh")
     assert (failed.status, failed.code) == (1, "refresh_failed")
 

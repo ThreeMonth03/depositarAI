@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from depositarai.operations.deployment import k3s_refresh_record
+from depositarai.operations.deployment.refresh import record as refresh_record
 
 ACCOUNT = SimpleNamespace(
     pw_name="refresh", pw_uid=1000, pw_gid=1000, pw_dir="/home/refresh"
@@ -34,7 +34,7 @@ def process(monkeypatch):
         os, "initgroups", lambda name, gid: change("groups")([name, gid])
     )
     monkeypatch.setattr(
-        k3s_refresh_record.pwd, "getpwuid", {os.getuid(): ACCOUNT}.__getitem__
+        refresh_record.pwd, "getpwuid", {os.getuid(): ACCOUNT}.__getitem__
     )
     monkeypatch.setenv("HOME", "/root")
     return now
@@ -44,7 +44,7 @@ def test_root_has_only_the_rights_of_the_owner(process, tmp_path):
     before = dict(process)
     with (
         pytest.raises(OSError, match="refused"),
-        k3s_refresh_record.as_owner(tmp_path),
+        refresh_record.as_owner(tmp_path),
     ):
         assert process == {
             "uid": 1000,
@@ -60,11 +60,11 @@ def test_root_has_only_the_rights_of_the_owner(process, tmp_path):
 def test_a_link_doesn_t_choose_the_account(process, tmp_path):
     link = tmp_path / "link"
     link.symlink_to("/")
-    with k3s_refresh_record.as_owner(link):
+    with refresh_record.as_owner(link):
         assert process["uid"] == 1000
 
 
 def test_another_user_keeps_its_own_rights(process, tmp_path):
     process["uid"] = 1000
-    with k3s_refresh_record.as_owner(tmp_path / "missing"):
+    with refresh_record.as_owner(tmp_path / "missing"):
         assert process["gid"] == 0

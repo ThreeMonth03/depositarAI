@@ -15,6 +15,7 @@ from depositarai import private_io
 from depositarai.api.retrieval.index import IndexClient
 from depositarai.catalog import embedding, spatial
 from depositarai.catalog.index_name import catalog_index, valid_catalog_index
+from depositarai.conditions import index_filters as filters
 from depositarai.operations.catalog import (
     chunks,
     execution,
@@ -29,7 +30,6 @@ from depositarai.operations.catalog.errors import (
 )
 from depositarai.operations.catalog.transport import OFF_INDEX, _operation
 from depositarai.operations.shared.paths import repository_root
-from depositarai.planning import index_filters as filters
 from tests.catalog.test_projection import make_bundle
 
 VECTOR = [1.0] + [0.0] * 767

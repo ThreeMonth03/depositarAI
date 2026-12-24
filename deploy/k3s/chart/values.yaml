@@ -4,7 +4,7 @@ sourceLogExpiryReady: false
 rawQuestionEvents: false
 # Set a new string per Deployment name to roll its Pod template through Helm.
 restartNonce: {}
-# Populated by k3s_release from the UIDs and resource versions of mounted inputs.
+# Populated by the release from the UIDs and resource versions of mounted inputs.
 inputChecksums: {}
 # Optional egress for entry settings rendered with country observations.
 countryCollector:

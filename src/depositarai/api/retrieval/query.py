@@ -12,17 +12,17 @@ from depositarai.catalog.policy import (
     CATALOG_VIRTUAL_HOST,
 )
 from depositarai.catalog.query import normalize_query
-from depositarai.planning.conditions import (
-    compile_filters,
-    validate_conditions,
-)
-from depositarai.planning.index_filters import (
+from depositarai.conditions.index_filters import (
     FIELD,
     FIELDS,
     VECTOR_FIELD,
     VECTOR_PATH,
     VERSION,
     validate_bundle_id,
+)
+from depositarai.conditions.query import (
+    compile_filters,
+    validate_conditions,
 )
 
 

@@ -154,7 +154,7 @@ class RuntimeModelPolicyTests(unittest.TestCase):
         )
         self.assertIn(
             '"keep_alive": "10m"',
-            (ROOT / "src/depositarai/planning/model.py").read_text(),
+            (ROOT / "src/depositarai/ollama.py").read_text(),
         )
 
 

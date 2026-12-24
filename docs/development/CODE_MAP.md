@@ -20,7 +20,7 @@ this codebase.
 | Source | What to look for |
 | --- | --- |
 | [deploy/k3s/chart/workloads.yaml](../../deploy/k3s/chart/workloads.yaml) | The k3s workloads for the office origin, edge Nginx, Anubis, APISIX, and website gateway. |
-| [src/depositarai/operations/deployment/k3s_assets.py](../../src/depositarai/operations/deployment/k3s_assets.py) | Configuration rendering for the office entry and the website gateway that forwards API requests to the BFF. |
+| [src/depositarai/operations/deployment/chart_assets.py](../../src/depositarai/operations/deployment/chart_assets.py) | Configuration rendering for the office entry and the website gateway that forwards API requests to the BFF. |
 | [deploy/config/public-entry/antibot/nginx.conf.template](../../deploy/config/public-entry/antibot/nginx.conf.template) | The edge routes for browser challenges and requests forwarded to APISIX. |
 
 See [public entry and quotas](PUBLIC_ACCESS.md).
@@ -139,7 +139,7 @@ bundle can include.
 | Source | What to look for |
 | --- | --- |
 | [deploy/systemd/depositarai-k3s-refresh.timer](../../deploy/systemd/depositarai-k3s-refresh.timer) | The daily k3s refresh schedule. |
-| [src/depositarai/operations/deployment/k3s_refresh.py](../../src/depositarai/operations/deployment/k3s_refresh.py) | `prepare` checks sync changes and verifies a candidate. `promote` switches the serving Service in the quiet window and restores the previous route on failure. |
+| [src/depositarai/operations/deployment/refresh/run.py](../../src/depositarai/operations/deployment/refresh/run.py) | `prepare` checks sync changes and verifies a candidate. `promote` switches the serving Service in the quiet window and restores the previous route on failure. |
 | [scripts/operations/heartbeat.py](../../scripts/operations/heartbeat.py) | The two outside checks: the website and the nightly refresh. |
 
 See the [k3s refresh runbook](../guide/operations/nightly-refresh.md).

@@ -15,7 +15,9 @@ The CLI also syncs metadata offline and keeps receipts of each run.
 | [documents/](documents/controller.py) | Selected CSV/PDF acquisition, private content/profile caches and isolated resource extraction; no catalog activation |
 | [metadata_sync/storage.py](metadata_sync/storage.py) | Metadata/catalog private receipt IO and bundle manifests, with the existing 4 MiB record limit and `SyncError` contract |
 | [catalog/](catalog/existing_service.py) | Build a catalog on k3s: writing documents, copying vectors, checking the index and its query account |
-| [deployment/](deployment/k3s_assets.py) | k3s settings and refreshes, public entry and office HTTPS |
+| [deployment/](deployment/chart_assets.py) | The files that the chart gets, certificates, the notice, the public entry and the office HTTPS |
+| [deployment/release/](deployment/release/run.py) | A release: its settings, the checks before it, the Helm transaction and the check of the version that runs |
+| [deployment/refresh/](deployment/refresh/run.py) | The nightly refresh with its record, and the hourly check of the datasets |
 | [office_edge_config.py](deployment/office_edge_config.py), [edge_tls_ssh.py](deployment/edge_tls_ssh.py) | Office HTTPS listener configuration and reverse transport |
 | [edge_tls_assets.py](deployment/edge_tls_assets.py) | Shared mTLS settings for the k3s origin and office VM listener |
 | [public_entry/profile.py](deployment/public_entry/profile.py) | Limits of the quotas and the allowlist that a site sets in Helm |
@@ -30,13 +32,13 @@ repository and invokes `main`.
 
 | Invoked command or job | Source path |
 |---|---|
-| Refresh timer and `--rollback` | [k3s_refresh.py](deployment/k3s_refresh.py) as `depositarai k3s-refresh` |
-| Refresh record | [k3s_refresh_status.py](deployment/k3s_refresh_status.py) |
-| Catalog file for download, after a refresh | [k3s_refresh_export.py](deployment/k3s_refresh_export.py) |
+| Refresh timer and `--rollback` | [refresh/run.py](deployment/refresh/run.py) as `depositarai k3s-refresh` |
+| Refresh record | [refresh/status.py](deployment/refresh/status.py) |
+| Catalog file for download, after a refresh | [refresh/export.py](deployment/refresh/export.py) |
 | Heartbeat timers on the host and the office VM | [scripts/operations/heartbeat.py](../../../scripts/operations/heartbeat.py) |
-| Visibility timer and manual withdrawal or restoration | [k3s_visibility.py](deployment/k3s_visibility.py) as `depositarai k3s-visibility` |
-| Model storage, workload ownership and GPU preflight | [k3s_preflight.py](deployment/k3s_preflight.py) |
-| `depositarai notice --kubeconfig … --namespace … set\|show\|clear` | [cli.py](cli.py) dispatches to [k3s_notice.py](deployment/k3s_notice.py) |
+| Visibility timer and manual withdrawal or restoration | [refresh/visibility.py](deployment/refresh/visibility.py) as `depositarai k3s-visibility` |
+| Model storage, workload ownership and GPU preflight | [release/preflight.py](deployment/release/preflight.py) |
+| `depositarai notice --kubeconfig … --namespace … set\|show\|clear` | [cli.py](cli.py) dispatches to [notice.py](deployment/notice.py) |
 | Chart seed Job with `depositarai stage-catalog --existing-service …` | [cli.py](cli.py) dispatches to [catalog/existing_service.py](catalog/existing_service.py) and the shared writer |
 
 The preflight still reads Kubernetes, Docker and host ownership evidence.

@@ -28,8 +28,8 @@ The [k3s chart](k3s/chart/) runs the site.
 | OpenSearch | [OpenSearch Dockerfile](docker/opensearch/Dockerfile) | [k3s workloads](k3s/chart/workloads.yaml) and [OpenSearch configuration](config/opensearch/) | [Build the catalog](../docs/guide/operations/install.md#build-the-catalog) |
 | Document extractor | [Extractor Dockerfile](docker/extractor/Dockerfile) | One-off container job with job arguments and [logging configuration](docker/extractor/log4j2.xml) | [documents/extractor.py](../src/depositarai/operations/documents/extractor.py) builds and runs extraction |
 | Website session Redis | [Redis Dockerfile](docker/redis/Dockerfile) | [k3s workloads](k3s/chart/workloads.yaml) | [Redis settings](config/session-redis/) |
-| Public edge (APISIX, Anubis, quota Redis) | [k3s workloads](k3s/chart/workloads.yaml) | [Edge configuration](config/public-entry/) and [limits of the quotas](../src/depositarai/operations/deployment/public_entry/profile.py) | [k3s asset renderer](../src/depositarai/operations/deployment/k3s_assets.py) |
-| Office HTTPS proxy | Pinned upstream image | [VM Compose](edge-tls/vm.compose.json) and [edge configuration](edge-tls/) | [office_edge_config.py](../src/depositarai/operations/deployment/office_edge_config.py) renders the VM listener and [k3s_assets.py](../src/depositarai/operations/deployment/k3s_assets.py) renders the k3s origin |
+| Public edge (APISIX, Anubis, quota Redis) | [k3s workloads](k3s/chart/workloads.yaml) | [Edge configuration](config/public-entry/) and [limits of the quotas](../src/depositarai/operations/deployment/public_entry/profile.py) | [chart_assets.py](../src/depositarai/operations/deployment/chart_assets.py) |
+| Office HTTPS proxy | Pinned upstream image | [VM Compose](edge-tls/vm.compose.json) and [edge configuration](edge-tls/) | [office_edge_config.py](../src/depositarai/operations/deployment/office_edge_config.py) renders the VM listener and [chart_assets.py](../src/depositarai/operations/deployment/chart_assets.py) renders the k3s origin |
 
 To see how one of our images is built, with its Dockerfile, folder, build target and
 platform, give its name to this command:

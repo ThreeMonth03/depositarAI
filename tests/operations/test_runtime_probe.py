@@ -16,13 +16,13 @@ from depositarai.model_policy import (
     SCOPE_MODEL,
     SCOPE_MODEL_DIGEST,
 )
+from depositarai.ollama import LocalPlanner
 from depositarai.operations.shared import runtime_probe
 from depositarai.operations.shared.paths import repository_root
 from depositarai.operations.shared.runtime_probe import (
     ProbeTransport,
     probe_models,
 )
-from depositarai.planning.model import LocalPlanner
 from depositarai.scope import OllamaAdapterError, OllamaScopeClassifier
 from depositarai.transport.http import HTTPRequest, HTTPResponse
 

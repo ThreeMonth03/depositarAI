@@ -3,7 +3,7 @@
 import re
 
 from depositarai.catalog import spatial
-from depositarai.planning.conditions import REGION_ALIASES
+from depositarai.conditions.query import REGION_ALIASES
 
 from . import names as place_names
 

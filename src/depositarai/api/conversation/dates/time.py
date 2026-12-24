@@ -12,8 +12,8 @@ from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from depositarai.planning.clock import normalize_context
-from depositarai.planning.contract import checked_query
+from depositarai.conditions.clock import normalize_context
+from depositarai.query_text import checked_query
 
 from ...shared.schemas import StrictModel
 from .calendar_eras import FISCAL_YEAR, fiscal_year_offset, number

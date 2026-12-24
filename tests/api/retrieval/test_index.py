@@ -29,9 +29,9 @@ from depositarai.catalog.policy import (
     CATALOG_SEARCH_ROLE,
     CATALOG_VIRTUAL_HOST,
 )
-from depositarai.planning import index_filters
-from depositarai.planning.conditions import classify_parts, validate_conditions
-from depositarai.planning.predicates import project
+from depositarai.conditions import index_filters
+from depositarai.conditions.predicates import project
+from depositarai.conditions.query import classify_parts, validate_conditions
 from depositarai.transport.http import HTTPResponse
 from tests.support.dataset_fixtures import (
     CONDITIONS,

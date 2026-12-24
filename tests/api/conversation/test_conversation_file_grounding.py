@@ -7,7 +7,7 @@ from depositarai.api.conversation.file_grounding import (
     required_together,
     stated_formats,
 )
-from depositarai.planning.conditions import FORMATS, FormatName
+from depositarai.conditions.query import FORMATS, FormatName
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import PLAN
 from tests.support.dataset_fixtures import formats as format_state
@@ -58,7 +58,12 @@ class ContractTests(unittest.TestCase):
                 self.assertFalse(parse(longest + "。"), "over 512 characters")
                 self.assertFalse(parse(query(9)), "over 32 formats")
                 # Four times as many formats, within both limits.
-                self.assertLess(cost_ratio(parse, query(2), query(8)), 16)
+                ratio = cost_ratio(
+                    lambda text, ending, parse=parse: parse(text + ending),
+                    query(2),
+                    query(8),
+                )
+                self.assertLess(ratio, 16)
 
     def test_format_vocabulary_has_one_ordered_source(self):
         self.assertTrue({"CSV", "PDF", "HEIC", "WAV", "KML"} <= set(FORMATS))

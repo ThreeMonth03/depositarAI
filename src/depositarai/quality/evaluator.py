@@ -11,11 +11,11 @@ from depositarai.api.retrieval.metadata import (
     card_coverage,
     validate_temporal_coverage,
 )
-from depositarai.planning.conditions import (
+from depositarai.conditions.predicates import combine, project
+from depositarai.conditions.query import (
     classify_parts,
     supplemental_formats,
 )
-from depositarai.planning.predicates import combine, project
 from depositarai.reranker.contract import (
     REPLAY_FIELDS,
     ReplayCoverageError,

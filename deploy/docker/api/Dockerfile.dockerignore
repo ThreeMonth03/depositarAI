@@ -18,8 +18,8 @@
 !src/depositarai/catalog/geo_data/*.b85
 !src/depositarai/catalog/geo_data/*.json
 !src/depositarai/catalog/region_data/*.tsv
+!src/depositarai/conditions/*.py
 !src/depositarai/http_server/*.py
-!src/depositarai/planning/*.py
 !src/depositarai/reranker/*.py
 !src/depositarai/transport/*.py
 

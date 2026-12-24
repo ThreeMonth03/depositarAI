@@ -28,7 +28,7 @@ REVISION = "a" * 40
 INSTALLED = "b" * 40
 SLOT = "cutover.refreshSlot=0123456789abcdef"
 REPOSITORY = "https://github.com/ThreeMonth03/depositarAI.git"
-RELEASE = "python3 -B -m depositarai.operations.deployment.k3s_release shadow"
+RELEASE = "python3 -B -m depositarai.operations.deployment.release.run shadow"
 
 
 @pytest.fixture
@@ -88,10 +88,10 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
         "git rev-parse",
         "image_registry",
         "helm get values",
-        f"k3s_release --check-refresh-units {tmp_path}/refresh",
+        f"release.run --check-refresh-units {tmp_path}/refresh",
         f"git archive {INSTALLED} deploy/k3s/chart",
         f"--active-refresh-slot {tmp_path}/refresh",
-        "k3s_settings site ",
+        "release.settings site ",
         "helm template",
         "kubectl delete pod/image-pull --namespace site",
         "image-filesystem.py guard /images kubectl create",
@@ -191,8 +191,10 @@ def test_the_pod_only_downloads_the_published_images(run, tmp_path):
     assert result.returncode == 0, result.stderr
     assert "kubectl wait" in commands[-2]
     assert "kubectl delete pod/image-pull" in commands[-1]
-    assert not any("k3s_release" in line for line in commands)
-    assert any("k3s_settings --pull-only site " in line for line in commands)
+    assert not any("release.run" in line for line in commands)
+    assert any(
+        "release.settings --pull-only site " in line for line in commands
+    )
     pod = json.loads((tmp_path / "commands.log.pod").read_text())
     assert [
         (item["name"], item["image"], item["command"])
@@ -233,7 +235,7 @@ def test_a_host_with_a_refresh_timer_needs_the_refresh_root(run, tmp_path):
         ({"NOT_PUBLISHED": "1"}, "image_registry"),
         ({"REFRESH_RUNS": "1"}, "--check-refresh-units"),
         ({"PENDING": "1"}, "--active-refresh-slot"),
-        ({"NO_POLICY": "1"}, "k3s_settings site"),
+        ({"NO_POLICY": "1"}, "release.settings site"),
         ({"VALUE_REFUSED": "1"}, "helm template"),
         ({"FULL_AT": "1"}, "kubectl delete pod/image-pull"),
         ({"PULL_FAILS": "1"}, "kubectl delete pod/image-pull"),

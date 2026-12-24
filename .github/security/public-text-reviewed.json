@@ -45,7 +45,7 @@
         "c7a5f653789125bc4f6df038fee58a1305d628b50f8c3f5cac94a2325e26c20b"
       ]
     },
-    "src/depositarai/operations/deployment/k3s_assets.py": {
+    "src/depositarai/operations/deployment/chart_assets.py": {
       "private_ipv4": [
         "107dd63d460706b3bfbd0ac4b670e2e049ab41916a67683325fd1eccff47c612",
         "5fe04b183fd05ad0118c33ea6c7f2219fa6da919f3c47cd0d1e31c3ef14496e3",

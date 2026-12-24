@@ -5,8 +5,9 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from depositarai.operations.deployment import k3s_refresh, k3s_refresh_status
-from depositarai.operations.deployment.k3s_refresh_record import start_on
+from depositarai.operations.deployment.refresh import run as refresh
+from depositarai.operations.deployment.refresh import status as refresh_status
+from depositarai.operations.deployment.refresh.record import start_on
 
 START = start_on(date(2026, 12, 21))
 RUN = timedelta(minutes=70)
@@ -23,9 +24,7 @@ class Site:
         self.config = root / "refresh.json"
         self.config.write_text("{}", encoding="utf-8")
         self.monkeypatch = monkeypatch
-        monkeypatch.setattr(
-            k3s_refresh_status, "STATUS_FILE", self.status_file
-        )
+        monkeypatch.setattr(refresh_status, "STATUS_FILE", self.status_file)
 
     def set_time(self, now):
         class Clock(datetime):
@@ -33,7 +32,7 @@ class Site:
             def now(_):
                 return now
 
-        self.monkeypatch.setattr(k3s_refresh_status, "datetime", Clock)
+        self.monkeypatch.setattr(refresh_status, "datetime", Clock)
 
     def refresh(
         self, result, *, night=0, length=RUN, options=("--scheduled",)
@@ -44,16 +43,16 @@ class Site:
             return dict(result)
 
         self.set_time(START + night * DAY + length)
-        self.monkeypatch.setattr(k3s_refresh, "run", run)
+        self.monkeypatch.setattr(refresh, "run", run)
         # These results name no catalog that could be written.
         self.monkeypatch.setattr(
-            k3s_refresh.k3s_refresh_export, "write", lambda *_: None
+            refresh.refresh_export, "write", lambda *_: None
         )
-        return k3s_refresh.main([str(self.config), *options])
+        return refresh.main([str(self.config), *options])
 
     def check(self, *, night=0, minutes=150):
         self.set_time(START + night * DAY + timedelta(minutes=minutes))
-        return k3s_refresh_status.check()
+        return refresh_status.check()
 
 
 @pytest.fixture

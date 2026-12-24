@@ -25,7 +25,7 @@ find nothing outside:
 
 ```sh
 systemctl show depositaraipods.slice --property=EffectiveCPUs
-PYTHONPATH=src python3 -B -m depositarai.operations.deployment.k3s_preflight --pod-affinity \
+PYTHONPATH=src python3 -B -m depositarai.operations.deployment.release.preflight --pod-affinity \
   --runtime-endpoint "$K3S_RUNTIME_ENDPOINT" \
   --runtime-namespace "$K3S_RUNTIME_NAMESPACE" --pod-cgroup "$K3S_POD_CGROUP"
 ```

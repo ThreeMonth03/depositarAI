@@ -7,8 +7,8 @@ from datetime import date, datetime, timedelta, timezone
 from heapq import nlargest
 
 from depositarai.catalog.errors import BundleError, ProtocolError
+from depositarai.conditions.predicates import combine, date_bounds
 from depositarai.eligibility import EligibilityError
-from depositarai.planning.predicates import combine, date_bounds
 
 from ...retrieval.engine import executable_conditions, public_conditions
 from ...retrieval.index import area_members, condition_parts

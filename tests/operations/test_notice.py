@@ -258,7 +258,7 @@ class K3sNoticeTests(unittest.TestCase):
         self.assert_calls("get deployment/web", "get configmap/custom-notice")
 
     def test_only_canonical_notice_errors_expose_a_fixed_code(self):
-        from depositarai.operations.deployment import k3s_notice
+        from depositarai.operations.deployment import notice
 
         class ThirdPartyNoticeError(site_notice.NoticeError):
             pass
@@ -272,7 +272,7 @@ class K3sNoticeTests(unittest.TestCase):
         ):
             with (
                 self.subTest(error=type(error).__name__),
-                patch.object(k3s_notice, "command", side_effect=error),
+                patch.object(notice, "command", side_effect=error),
             ):
                 status, report = self.run_notice("show")
                 self.assertEqual(1, status)

@@ -25,11 +25,11 @@ MODULES = {
         "copy the metadata for a new site and create its read-only user",
     ),
     "k3s-refresh": (
-        "depositarai.operations.deployment.k3s_refresh",
+        "depositarai.operations.deployment.refresh.run",
         "refresh the catalog of the k3s site or roll it back",
     ),
     "k3s-visibility": (
-        "depositarai.operations.deployment.k3s_visibility",
+        "depositarai.operations.deployment.refresh.visibility",
         "withdraw datasets that are no longer public",
     ),
     "measure-search-capacity": (
@@ -539,11 +539,11 @@ def _print_report(report):
 
 
 def _run_k3s_notice(options):
-    from depositarai.operations.deployment import k3s_notice
+    from depositarai.operations.deployment import notice
     from depositarai.website_backend import site_notice
 
     try:
-        _print_report(k3s_notice.command(options))
+        _print_report(notice.command(options))
     except Exception as error:
         if not _handled_error(error):
             raise
@@ -580,7 +580,7 @@ def main(argv=None):
     options = arguments.parse_args(argv)
     _validate_options(arguments, options)
     if options.command == "index-tls":
-        from depositarai.operations.deployment.k3s_tls import command
+        from depositarai.operations.deployment.opensearch_tls import command
 
         return command(options)
     if options.command == "notice":

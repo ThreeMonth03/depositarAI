@@ -32,6 +32,9 @@ from depositarai.api.shared.admission import (
     Slots,
 )
 from depositarai.api.shared.schemas import StrictModel
+from depositarai.conditions.clock import normalize_context
+from depositarai.conditions.predicates import MAX_CATALOG_VALUES
+from depositarai.conditions.query import FORMATS
 from depositarai.http_server.abuse import (
     RequestAudit,
     SourcePseudonyms,
@@ -53,10 +56,7 @@ from depositarai.http_server.responses import (
     with_headers,
 )
 from depositarai.http_server.views import APIView
-from depositarai.planning.clock import normalize_context
-from depositarai.planning.conditions import FORMATS
-from depositarai.planning.contract import checked_query
-from depositarai.planning.predicates import MAX_CATALOG_VALUES
+from depositarai.query_text import checked_query
 from depositarai.secrets import read_secret
 from depositarai.trace.contract import (
     NOTICE_VERSION,

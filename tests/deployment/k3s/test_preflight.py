@@ -13,10 +13,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from depositarai.operations.deployment import k3s_preflight as preflight
-from depositarai.operations.deployment import (
-    k3s_refresh_record as refresh_record,
-)
+from depositarai.operations.deployment.refresh import record as refresh_record
+from depositarai.operations.deployment.release import preflight
 from depositarai.operations.model_integrity import (
     ModelIntegrityError,
     bounded_model_io,
@@ -297,7 +295,7 @@ class ReleaseSlotTests(unittest.TestCase):
         self.kubectl = self.enterContext(patch.object(subprocess, "run"))
         self.tls = self.enterContext(
             patch.object(
-                preflight.k3s_certificates,
+                preflight.certificates,
                 "inspect",
                 return_value={"status": "ready", "code": "ok"},
             )

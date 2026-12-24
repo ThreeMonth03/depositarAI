@@ -15,10 +15,10 @@ from depositarai.catalog.build import builder
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.codec import _json_wire_copy
 from depositarai.catalog.index_name import catalog_index
+from depositarai.conditions import index_filters as filters
+from depositarai.conditions.predicates import combine, project
+from depositarai.conditions.query import classify_parts
 from depositarai.operations.catalog import chunks, projection
-from depositarai.planning import index_filters as filters
-from depositarai.planning.conditions import classify_parts
-from depositarai.planning.predicates import combine, project
 from tests.metadata_sync.test_metadata_sync import dataset
 
 INDEX = catalog_index("a" * 64)

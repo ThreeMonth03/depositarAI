@@ -37,9 +37,9 @@ from depositarai.api.shared.config import Settings
 from depositarai.api.shared.session_cache import SIZES
 from depositarai.catalog.bundle import dated_versions
 from depositarai.catalog.query import MAX_QUERY_CHARS
-from depositarai.planning.conditions import classify_parts
-from depositarai.planning.contract import checked_query
-from depositarai.planning.predicates import combine, project
+from depositarai.conditions.predicates import combine, project
+from depositarai.conditions.query import classify_parts
+from depositarai.query_text import checked_query
 from depositarai.reranker import model
 from depositarai.reranker.contract import (
     INFERENCE_BUDGET_S,
@@ -94,7 +94,11 @@ class ResourceVersionCueTests(unittest.TestCase):
             return "上個月的版本" + "還有同一頁" * repetitions + "資料"
 
         self.assertIsNone(cues.resource_version(query(12)))
-        ratio = cost_ratio(cues.resource_version, query(4), query(12))
+        ratio = cost_ratio(
+            lambda text, ending: cues.resource_version(text + ending),
+            query(4),
+            query(12),
+        )
         self.assertLess(ratio, 10)
 
     def test_month_version_at_query_limit(self):

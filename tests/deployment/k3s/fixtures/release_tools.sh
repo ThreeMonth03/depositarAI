@@ -23,7 +23,7 @@ case $command in
       '"reranker": "reranker@sha256:same"' '"office-origin": "own@sha256:pin"'
     ;;
   'helm template '*) exit "${VALUE_REFUSED:-0}" ;;
-  *k3s_settings\ *)
+  *release.settings\ *)
     [[ $4 != --pull-only ]] || shift
     echo '{}' > "$5/settings.json"
     exit "${NO_POLICY:-0}"
@@ -47,13 +47,13 @@ case $command in
     [[ ! -e $COMMAND_LOG.pod ]] || exit "${CLEANUP_FAILS:-0}"
     ;;
   'kubectl wait '*) exit "${PULL_FAILS:-0}" ;;
-  *k3s_release\ shadow*)
+  *release.run\ shadow*)
     cp -- "${11}" "$COMMAND_LOG.values"
     printf '%s\n' "${K3S_RELEASE_REVISION-} after ${K3S_INCUMBENT_REVISION-}" \
       "${KUBECONFIG-}"
     ;;
   'id -u') echo "${CALLER_UID:-1000}" ;;
-  *k3s_release_start\ *) PYTHONPATH=$PWD/src exec "${REAL_PYTHON:?}" "$@" ;;
+  *release.start\ *) PYTHONPATH=$PWD/src exec "${REAL_PYTHON:?}" "$@" ;;
   'sudo '*) exec "$@" ;;
   'git clone '*)
     checkout=${!#}

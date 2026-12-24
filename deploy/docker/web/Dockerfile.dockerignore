@@ -12,6 +12,7 @@
 !src/depositarai/site.json
 !src/depositarai/site.py
 !src/depositarai/private_files.py
+!src/depositarai/query_text.py
 !src/depositarai/secrets.py
 !src/depositarai/transport/__init__.py
 !src/depositarai/transport/http.py
@@ -38,11 +39,10 @@
 !src/depositarai/api/shared/schemas.py
 !src/depositarai/api/shared/stages.py
 !src/depositarai/api/shared/stage_contract.py
-!src/depositarai/planning/__init__.py
-!src/depositarai/planning/clock.py
-!src/depositarai/planning/conditions.py
-!src/depositarai/planning/contract.py
-!src/depositarai/planning/predicates.py
+!src/depositarai/conditions/__init__.py
+!src/depositarai/conditions/clock.py
+!src/depositarai/conditions/predicates.py
+!src/depositarai/conditions/query.py
 !src/depositarai/reranker/__init__.py
 !src/depositarai/reranker/contract.py
 !src/depositarai/private_io.py

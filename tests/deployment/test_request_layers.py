@@ -15,12 +15,12 @@ from depositarai.api.conversation.overview.reply import OVERVIEW_DEADLINE_S
 from depositarai.api.shared import readiness
 from depositarai.api.shared.admission import SEARCH_WAIT_SECONDS
 from depositarai.operations.deployment import (
+    chart_assets,
     edge_tls_assets,
-    k3s_assets,
-    k3s_refresh,
     office_edge_config,
     tls,
 )
+from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.shared.paths import repository_root
 from depositarai.website_backend.app import OVERVIEW_WAIT_SECONDS
 from depositarai.website_backend.public_models import ErrorCode
@@ -54,9 +54,11 @@ def values(pattern, text):
 @cache
 def servers():
     """Render the servers of the site, from the website outwards."""
-    policy = k3s_assets.K3sEntryPolicy(ORIGIN, Path("/tls"), ("fd00::5/128",))
+    policy = chart_assets.K3sEntryPolicy(
+        ORIGIN, Path("/tls"), ("fd00::5/128",)
+    )
     with patch.object(tls, "certificate_serial", return_value="AA"):
-        assets = k3s_assets.render(
+        assets = chart_assets.render(
             policy,
             dns_service_ip="203.0.113.53",
             internal_cidrs=["203.0.113.0/25"],
@@ -137,12 +139,12 @@ class TimeoutTests(unittest.TestCase):
     def test_readiness(self):
         cluster = SimpleNamespace(key="fixture", deadline=math.inf)
         with (
-            patch.object(k3s_refresh, "UrllibTransport") as transport,
+            patch.object(refresh, "UrllibTransport") as transport,
             self.assertRaises(TimeoutError),
         ):
             send = transport.return_value.send
             send.side_effect = TimeoutError
-            k3s_refresh.Cluster.api_get(cluster, "192.0.2.7", "/readyz")
+            refresh.Cluster.api_get(cluster, "192.0.2.7", "/readyz")
         self.assertLess(
             readiness.WAIT_SECONDS + readiness.BACKEND_SECONDS,
             send.call_args.kwargs["timeout"],

@@ -11,7 +11,7 @@ from pathlib import Path
 from depositarai import eligibility, private_io
 from depositarai.catalog import export
 from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME
-from depositarai.operations.deployment.k3s_refresh_record import start_on
+from depositarai.operations.deployment.refresh.record import start_on
 from depositarai.serialization import strict_json
 
 # systemd stops the refresh after 76 minutes. The file takes less than a
@@ -64,15 +64,16 @@ def _attempt(config, latest_start=None, *, keep_current=False):
 
 def _write(config, *, keep_current):
     # Both modules need the refresh, which imports this one.
-    from depositarai.operations.deployment import k3s_refresh, k3s_visibility
+    from depositarai.operations.deployment.refresh import run as refresh
+    from depositarai.operations.deployment.refresh import visibility
 
     root = Path(config["root"])
     target, plain = offered(root), root / "catalog.sqlite"
     record = target.with_name("made-from")
     # A withdrawal waits for the lock, so this can't bring back its dataset.
     with private_io.locked_directory(root) as fd:
-        cluster = k3s_refresh.Cluster(config, time.monotonic() + 60)
-        active, name = k3s_visibility.routed_inputs(cluster, config, fd)
+        cluster = refresh.Cluster(config, time.monotonic() + 60)
+        active, name = visibility.routed_inputs(cluster, config, fd)
         listed = cluster.get("configmap", name)["data"][eligibility.FILE_NAME]
         withdrawn = eligibility.parse(listed.encode("ascii")).ids
         digest = hashlib.sha256(listed.encode("ascii")).hexdigest()

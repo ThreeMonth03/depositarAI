@@ -13,8 +13,8 @@ from typing import Literal, NamedTuple
 
 from depositarai.catalog.choices import CatalogField
 from depositarai.catalog.query import MAX_QUERY_CHARS
-from depositarai.planning.contract import checked_query
-from depositarai.planning.predicates import date_bounds
+from depositarai.conditions.predicates import date_bounds
+from depositarai.query_text import checked_query
 
 from ...shared.dates import Interval
 from .. import cues

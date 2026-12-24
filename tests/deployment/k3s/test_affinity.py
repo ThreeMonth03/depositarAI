@@ -9,8 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from depositarai.operations.deployment import k3s_affinity as affinity
-from depositarai.operations.deployment import k3s_preflight as preflight
+from depositarai.operations.deployment.release import affinity, preflight
 
 
 class PodAffinityTests(unittest.TestCase):

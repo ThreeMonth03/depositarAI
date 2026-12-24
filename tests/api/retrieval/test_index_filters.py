@@ -15,13 +15,13 @@ from depositarai.catalog.policy import (
     CATALOG_SEARCH_ROLE,
     CATALOG_VIRTUAL_HOST,
 )
-from depositarai.planning import index_filters as index
-from depositarai.planning.conditions import (
+from depositarai.conditions import index_filters as index
+from depositarai.conditions.predicates import project
+from depositarai.conditions.query import (
     compile_filters,
     supplemental_formats,
     validate_conditions,
 )
-from depositarai.planning.predicates import project
 from tests.support.dataset_fixtures import (
     classify,
     condition_document,

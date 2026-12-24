@@ -23,19 +23,19 @@ import yaml
 
 from depositarai.api.retrieval.index import load_binding
 from depositarai.catalog.index_name import catalog_index, scoped_query_user
+from depositarai.conditions import index_filters
 from depositarai.model_policy import SCOPE_MODEL, SCOPE_MODEL_DIGEST
 from depositarai.operations.deployment import (
-    k3s_assets,
-    k3s_certificates,
-    k3s_release,
+    certificates,
+    chart_assets,
     redis_session_assets,
     tls,
 )
 from depositarai.operations.deployment.public_entry.antibot import (
     challenge_store_secret,
 )
+from depositarai.operations.deployment.release import run as release
 from depositarai.operations.shared.paths import repository_root
-from depositarai.planning import index_filters
 from depositarai.secrets import read_secret
 from depositarai.website_backend import site_notice
 from depositarai.website_backend.origin import validate_origin
@@ -284,8 +284,8 @@ def validate(manifests, extra_schemas=None):
 
 
 def cluster_policy():
-    return k3s_assets.K3sEntryPolicy(
-        k3s_assets.ORIGIN,
+    return chart_assets.K3sEntryPolicy(
+        chart_assets.ORIGIN,
         Path("/fixture/tls"),
         ("fd00::5/128",),
     )
@@ -311,18 +311,18 @@ class AssetsTests(unittest.TestCase):
     def test_country_destination_requires_service_and_raw_access_off(self):
         marker = "    access_log /dev/stdout abuse_sampled if=$abuse_keep;\n"
         destination = "fixture-obs-country.observability.svc"
-        result = k3s_assets.enable_country_observations(marker, destination)
+        result = chart_assets.enable_country_observations(marker, destination)
         self.assertIn('1 "-";', result)
         self.assertIn("~^health: 0;", result)
         self.assertIn(
             "log_format country_observation '$country_address';", result
         )
         with self.assertRaisesRegex(ValueError, "raw_access_off"):
-            k3s_assets.enable_country_observations(
+            chart_assets.enable_country_observations(
                 "access_log /dev/stdout abuse_traffic;\n" + marker, destination
             )
         with self.assertRaisesRegex(ValueError, "service_invalid"):
-            k3s_assets.enable_country_observations(
+            chart_assets.enable_country_observations(
                 marker, destination + "; off"
             )
 
@@ -339,7 +339,7 @@ class AssetsTests(unittest.TestCase):
                 with patch.object(
                     tls, "certificate_serial", return_value="AA"
                 ):
-                    assets = k3s_assets.render(
+                    assets = chart_assets.render(
                         config,
                         dns_service_ip="203.0.113.53",
                         internal_cidrs=["203.0.113.0/25", "198.51.100.64/26"],
@@ -350,7 +350,7 @@ class AssetsTests(unittest.TestCase):
                 edge = assets["entrySettings"]["antibot-nginx.conf"]
                 self.assertIn(
                     "set $office_edge "
-                    f"{k3s_assets.OFFICE_EDGE_SERVICE}:{k3s_assets.OFFICE_EDGE_PORT};",
+                    f"{chart_assets.OFFICE_EDGE_SERVICE}:{chart_assets.OFFICE_EDGE_PORT};",
                     origin,
                 )
                 self.assertIn("proxy_pass https://$office_edge;", origin)
@@ -372,7 +372,7 @@ class AssetsTests(unittest.TestCase):
 
     def test_rendered_redis_assets_schedule_rewrite_with_aof_enabled(self):
         with patch.object(tls, "certificate_serial", return_value="AA"):
-            assets = k3s_assets.render(
+            assets = chart_assets.render(
                 cluster_policy(),
                 dns_service_ip="203.0.113.53",
                 internal_cidrs=["203.0.113.0/25"],
@@ -419,11 +419,11 @@ class AssetsTests(unittest.TestCase):
         config = example_config(
             native_gateway_subnet="198.51.100.0/29",
             native_gateway_tls=Path("/fixture/tls"),
-            public_origin=k3s_assets.ORIGIN,
+            public_origin=chart_assets.ORIGIN,
         )
         with patch.object(tls, "certificate_serial", return_value="AA"):
             started = render_public_entry(config)["apisix_routes"]
-            data = k3s_assets.render(
+            data = chart_assets.render(
                 cluster_policy(),
                 dns_service_ip="203.0.113.53",
                 internal_cidrs=["203.0.113.0/25"],
@@ -512,7 +512,7 @@ class AssetsTests(unittest.TestCase):
                 self.subTest(networks=networks),
                 self.assertRaisesRegex(ValueError, code),
             ):
-                k3s_assets.render(
+                chart_assets.render(
                     replace(cluster_policy(), trusted_proxy_cidrs=networks),
                     dns_service_ip="203.0.113.53",
                     internal_cidrs=["203.0.113.0/25"],
@@ -520,7 +520,7 @@ class AssetsTests(unittest.TestCase):
 
     def test_country_observations_render_from_cluster_policy(self):
         with patch.object(tls, "certificate_serial", return_value="AA"):
-            result = k3s_assets.render(
+            result = chart_assets.render(
                 cluster_policy(),
                 dns_service_ip="203.0.113.53",
                 internal_cidrs=["203.0.113.0/25"],
@@ -1129,7 +1129,7 @@ class HelmTests(unittest.TestCase):
         env = {item["name"]: item["value"] for item in web["env"]}
         origin = validate_origin(env["WEB_ORIGIN"])
         self.assertEqual("127.0.0.1", origin.hostname)
-        self.assertEqual(k3s_assets.ORIGIN, env["WEB_NATIVE_PUBLIC_ORIGIN"])
+        self.assertEqual(chart_assets.ORIGIN, env["WEB_NATIVE_PUBLIC_ORIGIN"])
         self.assertEqual("session-redis", env["WEB_SESSION_REDIS_HOST"])
         self.assertNotIn("hostNetwork", pod)
         volume = next(
@@ -1797,7 +1797,7 @@ class CutoverChartTests(unittest.TestCase):
         return result.stdout
 
     def test_release_check_names_every_entry_certificate(self):
-        required = k3s_certificates.references(
+        required = certificates.references(
             filter(None, yaml.safe_load_all(self.render_office()))
         )
         self.assertEqual(
@@ -1824,7 +1824,7 @@ class CutoverChartTests(unittest.TestCase):
         )
 
     def test_serving_deployments_and_refresh_slots_have_time_to_drain(self):
-        from depositarai.operations.deployment import k3s_refresh
+        from depositarai.operations.deployment.refresh import run as refresh
 
         result = self.render(
             "--set-string", "cutover.refreshSlot=0123456789abcdef"
@@ -1844,7 +1844,7 @@ class CutoverChartTests(unittest.TestCase):
         cluster.get.return_value = seed
         active = {"slot": "seed"}
         for slot in ("0123456789abcdef", "fedcba9876543210"):
-            k3s_refresh.deploy(
+            refresh.deploy(
                 cluster,
                 "catalog",
                 active,
@@ -2491,7 +2491,7 @@ class CutoverChartTests(unittest.TestCase):
         )
         self.assertEqual("ClientIP", service["sessionAffinity"])
         self.assertEqual(
-            {"clientIP": {"timeoutSeconds": k3s_release.HELM_WAIT_SECONDS}},
+            {"clientIP": {"timeoutSeconds": release.HELM_WAIT_SECONDS}},
             service["sessionAffinityConfig"],
         )
 
@@ -2563,7 +2563,7 @@ class CutoverChartTests(unittest.TestCase):
             challenge_store_secret("wrong")
         pods = {
             row["metadata"]["name"]: row["spec"]["template"]["spec"]
-            for row in k3s_release.release_workloads(
+            for row in release.release_workloads(
                 self.render_office(), NAMESPACE
             )
             if row["kind"] in {"Deployment", "StatefulSet"}
@@ -2593,8 +2593,8 @@ class CutoverChartTests(unittest.TestCase):
 
     def test_office_and_edge_input_checksums_roll_only_the_consumer(self):
         def deployments(manifest):
-            return k3s_release._deployments(
-                k3s_release.release_workloads(manifest, NAMESPACE)
+            return release._deployments(
+                release.release_workloads(manifest, NAMESPACE)
             )
 
         settings = (
@@ -2603,20 +2603,20 @@ class CutoverChartTests(unittest.TestCase):
             "countryCollector.entrySettings=fixture-country-entry",
         )
         base = deployments(self.render_office(*settings))
-        release = k3s_release.Release("fixture", NAMESPACE, "")
+        runner = release.Release("fixture", NAMESPACE, "")
         versions = {}
         original = deepcopy(base)
         metadata_output = (
             'jsonpath={.metadata.uid}{" "}{.metadata.resourceVersion}'
         )
         with patch.object(
-            release,
+            runner,
             "kube",
             side_effect=lambda _action, kind, name, *_args, **_kwargs: (
                 f"{kind}-{name} {versions.get((kind, name), 1)}".encode()
             ),
         ) as kube:
-            options = release.pin_input_checksums(original)
+            options = runner.pin_input_checksums(original)
             references = {
                 (args[1], args[2]) for args, _ in kube.call_args_list
             }
@@ -2625,21 +2625,21 @@ class CutoverChartTests(unittest.TestCase):
                 original, deployments(self.render_office(*settings, *options))
             )
             unchanged = deepcopy(base)
-            self.assertEqual(options, release.pin_input_checksums(unchanged))
+            self.assertEqual(options, runner.pin_input_checksums(unchanged))
             self.assertEqual(original, unchanged)
             switch = ("configmap", "test-entry-mode")
             self.assertIn(switch, references)
             versions[switch] = ""
             with self.assertRaisesRegex(
-                k3s_release.ReleaseError, "missing mounted input identity"
+                release.ReleaseError, "missing mounted input identity"
             ):
-                release.pin_input_checksums(deepcopy(base))
+                runner.pin_input_checksums(deepcopy(base))
             versions.clear()
             for reference in references:
                 with self.subTest(reference=reference):
                     changed = deepcopy(base)
                     versions[reference] = 2
-                    release.pin_input_checksums(changed)
+                    runner.pin_input_checksums(changed)
                     versions.clear()
                     changed_names = {
                         name
@@ -2660,8 +2660,8 @@ class CutoverChartTests(unittest.TestCase):
             self.assertEqual({("-o", metadata_output)}, secret_outputs)
 
     def test_edge_affinity_update_needs_no_extra_rollout_capacity(self):
-        rows = k3s_release.release_workloads(self.render_office(), NAMESPACE)
-        desired = k3s_release._deployments(rows)
+        rows = release.release_workloads(self.render_office(), NAMESPACE)
+        desired = release._deployments(rows)
         (service,) = (
             row["spec"]
             for row in rows
@@ -2681,7 +2681,7 @@ class CutoverChartTests(unittest.TestCase):
             b'{"items":[]}',
         ]
         with redirect_stdout(StringIO()) as output:
-            k3s_release.Release.plan(runner, desired)
+            release.Release.plan(runner, desired)
         report = json.loads(output.getvalue())
         self.assertEqual("ok", report["capacity_preflight"])
         self.assertFalse(report["office_origin_template_changed"])
@@ -2695,11 +2695,11 @@ class CutoverChartTests(unittest.TestCase):
             "--set-string",
             f"images.public-edge=example.test/edge@sha256:{'e' * 64}",
         )
-        old = k3s_release._deployments(
-            k3s_release.release_workloads(incumbent, NAMESPACE)
+        old = release._deployments(
+            release.release_workloads(incumbent, NAMESPACE)
         )
-        new = k3s_release._deployments(
-            k3s_release.release_workloads(refreshed, NAMESPACE)
+        new = release._deployments(
+            release.release_workloads(refreshed, NAMESPACE)
         )
         self.assertEqual(old["office-origin"], new["office-origin"])
         self.assertNotEqual(old["public-edge"], new["public-edge"])
@@ -2729,8 +2729,8 @@ class CutoverChartTests(unittest.TestCase):
         self,
     ):
         rendered = self.render_office()
-        new = k3s_release._deployments(
-            k3s_release.release_workloads(rendered, NAMESPACE)
+        new = release._deployments(
+            release.release_workloads(rendered, NAMESPACE)
         )
         old = deepcopy(new)
         origin = old.pop("office-origin")
@@ -2782,12 +2782,12 @@ class CutoverChartTests(unittest.TestCase):
                 )
                 with redirect_stdout(StringIO()) as output:
                     if expected == "ok":
-                        k3s_release.Release.plan(runner, new)
+                        release.Release.plan(runner, new)
                     else:
                         with self.assertRaisesRegex(
                             ValueError, "scheduler capacity"
                         ):
-                            k3s_release.Release.plan(runner, new)
+                            release.Release.plan(runner, new)
                 report = json.loads(output.getvalue())
                 self.assertEqual(expected, report["capacity_preflight"])
                 self.assertEqual(required, report["required_cpu_m"])

@@ -52,7 +52,7 @@ release and the namespace of the site.
 ```sh
 manifest=$(mktemp)
 helm get manifest "$release" --namespace "$namespace" > "$manifest" &&
-PYTHONPATH=src python3 -B -m depositarai.operations.deployment.k3s_preflight \
+PYTHONPATH=src python3 -B -m depositarai.operations.deployment.release.preflight \
   --release-tls "$manifest" --kubeconfig "$KUBECONFIG" --namespace "$namespace"
 rm -- "$manifest"
 ```

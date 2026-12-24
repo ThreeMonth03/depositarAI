@@ -14,7 +14,7 @@ from depositarai.catalog.choices import (
     CatalogField,
     CatalogGroup,
 )
-from depositarai.planning import index_filters
+from depositarai.conditions import index_filters
 from tests.support.dataset_fixtures import condition_document
 
 
@@ -51,7 +51,7 @@ def invented():
 
 
 def test_one_more_choice_filters_without_a_new_index(invented):
-    index = invented("depositarai.planning.index_filters")
+    index = invented("depositarai.conditions.index_filters")
     assert index.mapping() == index_filters.mapping()
     values = {
         "declared": {"sensor": ("radar",), "guessed_sensor": "sonar"},

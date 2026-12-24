@@ -4,8 +4,8 @@ import re
 
 from depositarai.catalog import spatial
 from depositarai.catalog.query import MAX_QUERY_CHARS
-from depositarai.planning.conditions import is_area_preference
-from depositarai.planning.contract import checked_query
+from depositarai.conditions.query import is_area_preference
+from depositarai.query_text import checked_query
 
 from .dates.calendar_ranges import excluded_range_label
 from .file_grounding import (

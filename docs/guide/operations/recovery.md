@@ -396,7 +396,7 @@ If the check is good, type `ready`:
       --set catalogStaging.embeddingCPU=2,catalogStaging.wallSeconds=36000 "$@"
   }
   chart template > "$BOOTSTRAP_RECORD/render.yaml"
-  PYTHONPATH=src python3 -B -m depositarai.operations.deployment.k3s_preflight \
+  PYTHONPATH=src python3 -B -m depositarai.operations.deployment.release.preflight \
     --release-tls "$BOOTSTRAP_RECORD/render.yaml" \
     --kubeconfig "${KUBECONFIG:?select the rehearsal kubeconfig}" --namespace "$ns" || exit 1
   chart install

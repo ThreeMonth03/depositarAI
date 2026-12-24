@@ -29,7 +29,7 @@ from depositarai.api.conversation.turn.roles import (
 )
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.catalog.choices import CHOICES
-from depositarai.planning.model import LocalPlanner
+from depositarai.ollama import LocalPlanner
 
 YILAN = "10002"
 CLOCK = {

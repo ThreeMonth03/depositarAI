@@ -1,6 +1,6 @@
 """Show what a release changes, and store the settings of the site's entry.
 
-  k3s_settings [--pull-only] NAMESPACE FOLDER [HELM_OPTION...]
+  settings [--pull-only] NAMESPACE FOLDER [HELM_OPTION...]
 
 The release script puts the installed values and the images of its commit into
 the folder. This program compares the images, renders the settings from the
@@ -19,18 +19,18 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from depositarai.operations.deployment import k3s_assets
-from depositarai.operations.deployment.k3s_release_commands import (
-    ReleaseError,
-    _require,
-    _run,
-)
+from depositarai.operations.deployment import chart_assets
 from depositarai.operations.deployment.public_entry.antibot import (
     challenge_store_secret,
 )
 from depositarai.operations.deployment.public_entry.profile import (
     PublicEntryError,
     validate_entry_policy,
+)
+from depositarai.operations.deployment.release.commands import (
+    ReleaseError,
+    _require,
+    _run,
 )
 from depositarai.serialization import canonical_json, strict_json
 
@@ -105,8 +105,8 @@ def render(namespace, values):
         for name in ("public-edge.pem", "public-entry.pem"):
             certificate = _secret_key(namespace, inputs["entryTLS"], name)
             Path(folder, name).write_bytes(certificate)
-        settings = k3s_assets.render(
-            k3s_assets.K3sEntryPolicy(
+        settings = chart_assets.render(
+            chart_assets.K3sEntryPolicy(
                 values["cutover"]["publicOrigin"],
                 Path(folder),
                 **validate_entry_policy(values["entryPolicy"]),

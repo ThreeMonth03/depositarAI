@@ -25,8 +25,9 @@ from depositarai.catalog.index_name import (
 )
 from depositarai.catalog.query import MAX_ALTERNATES, normalize_query
 from depositarai.catalog.resources import validate_resource_context
-from depositarai.planning import index_filters as filters
-from depositarai.planning.conditions import (
+from depositarai.conditions import index_filters as filters
+from depositarai.conditions.predicates import choice_state, combine, project
+from depositarai.conditions.query import (
     ADDED_FORMATS,
     classify_parts,
     is_area_preference,
@@ -35,7 +36,6 @@ from depositarai.planning.conditions import (
     supplemental_formats,
     validate_conditions,
 )
-from depositarai.planning.predicates import choice_state, combine, project
 from depositarai.private_files import is_private_file
 from depositarai.secrets import read_secret
 from depositarai.serialization import strict_json

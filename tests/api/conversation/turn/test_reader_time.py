@@ -3,15 +3,17 @@
 import importlib
 import pkgutil
 import re
+from functools import lru_cache
 from re import _constants as codes  # ty: ignore
 from re import _parser as parser  # ty: ignore
+from types import SimpleNamespace
 
 import pytest
 
 from depositarai.api import conversation
 from depositarai.api.conversation.turn.mentions import read_mentions
 from depositarai.catalog.query import MAX_QUERY_CHARS
-from depositarai.planning.contract import checked_query
+from depositarai.query_text import checked_query
 from tests.support.growth import cost_ratio
 
 # Repeated words are the worst case for a reader that can split a list or a
@@ -102,9 +104,9 @@ def test_a_pattern_does_not_retry_repeated_words(pattern):
     # Among hundreds of synonyms, every few of them are enough.
     firsts = firsts[:: 1 + len(firsts) * len(loops) // 500]
 
-    def scan(count):
+    def scan(count, ending):
         for loop in loops:
-            run = (loop + " " * loop.isascii()) * count + "!"
+            run = (loop + " " * loop.isascii()) * count + "!" + ending
             for first in firsts:
                 pattern.search(f"{first} {run}")
 
@@ -114,13 +116,25 @@ def test_a_pattern_does_not_retry_repeated_words(pattern):
         assert cost_ratio(scan, 8, 16, rounds=2) < 12
 
 
+@pytest.mark.parametrize(
+    "keep", [lambda search: search, lru_cache], ids=["plain", "cached"]
+)
+def test_a_pattern_that_reads_a_word_in_two_ways_fails(keep):
+    slow = re.compile("not (?:the |the )*all")
+    pattern = SimpleNamespace(
+        pattern=slow.pattern, flags=slow.flags, search=keep(slow.search)
+    )
+    with pytest.raises(AssertionError):
+        test_a_pattern_does_not_retry_repeated_words(pattern)
+
+
 @pytest.mark.parametrize("fragment", FRAGMENTS)
 def test_the_longest_message_is_read_in_proportion(fragment):
     clock = {"reference_date": "2026-10-21", "timezone": "Asia/Taipei"}
 
-    def message(size):
-        return checked_query((fragment * size)[: size - 1] + "!")
+    def read(size, ending):
+        message = (fragment * size)[: size - len(ending) - 1] + "!" + ending
+        return read_mentions(checked_query(message), clock)
 
-    short, long = message(MAX_QUERY_CHARS // 4), message(MAX_QUERY_CHARS)
-    ratio = cost_ratio(lambda text: read_mentions(text, clock), short, long)
+    ratio = cost_ratio(read, MAX_QUERY_CHARS // 4, MAX_QUERY_CHARS)
     assert ratio < 16

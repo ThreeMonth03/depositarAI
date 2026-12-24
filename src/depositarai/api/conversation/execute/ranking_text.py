@@ -9,7 +9,7 @@ from collections.abc import Sequence
 
 from depositarai.catalog import spatial
 from depositarai.catalog.query import MAX_QUERY_CHARS
-from depositarai.planning.conditions import is_area_preference
+from depositarai.conditions.query import is_area_preference
 
 from ...retrieval.schemas import RetrievalText
 from ..translation import needs_translation

@@ -38,10 +38,10 @@ from depositarai.catalog.bundle import (
     title_coverage,
 )
 from depositarai.catalog.errors import BundleError
+from depositarai.conditions import index_filters
+from depositarai.conditions.predicates import project
+from depositarai.conditions.query import classify_parts
 from depositarai.operations.shared.paths import repository_root
-from depositarai.planning import index_filters
-from depositarai.planning.conditions import classify_parts
-from depositarai.planning.predicates import project
 from scripts.ci.images.source_imports import from_import_module
 
 UUID_1 = "00000000-0000-4000-8000-000000000001"

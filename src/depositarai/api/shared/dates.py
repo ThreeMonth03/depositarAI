@@ -4,8 +4,8 @@ from typing import Literal
 
 from pydantic import ConfigDict, Field, model_validator
 
-from depositarai.planning.conditions import validate_conditions
-from depositarai.planning.predicates import date_bounds
+from depositarai.conditions.predicates import date_bounds
+from depositarai.conditions.query import validate_conditions
 
 from .schemas import StrictModel
 

@@ -7,7 +7,7 @@ import sys
 import time
 from hashlib import sha256
 
-from depositarai.operations.deployment.k3s_refresh_record import API, SLOT
+from depositarai.operations.deployment.refresh.record import API, SLOT
 from depositarai.serialization import canonical_json, strict_json
 
 HELM_WAIT_SECONDS = 300

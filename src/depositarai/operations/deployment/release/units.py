@@ -9,18 +9,18 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from depositarai.operations.deployment.k3s_refresh_record import (
+from depositarai.operations.deployment.opensearch_tls import read_bounded
+from depositarai.operations.deployment.refresh.record import (
     MAX_BYTES,
     NAMESPACE,
     START,
     start_on,
 )
-from depositarai.operations.deployment.k3s_release_commands import (
+from depositarai.operations.deployment.release.commands import (
     ReleaseError,
     _require,
     _run,
 )
-from depositarai.operations.deployment.k3s_tls import read_bounded
 from depositarai.serialization import strict_json
 
 SERVICE = "depositarai-k3s-refresh.service"

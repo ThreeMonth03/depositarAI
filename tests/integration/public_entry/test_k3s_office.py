@@ -16,8 +16,8 @@ from shutil import copyfile
 import pytest
 
 from depositarai.operations.deployment import (
+    chart_assets,
     edge_tls_assets,
-    k3s_assets,
     office_edge_config,
     tls,
 )
@@ -109,8 +109,8 @@ def render_edge(certs, edge_dir, edge_port, hop_port, gateway_port):
     }.items():
         (edge_dir / key).symlink_to(source)
     vm_cert = (certs / "vm/client.crt").read_text()
-    assets = k3s_assets.render(
-        k3s_assets.K3sEntryPolicy(PUBLIC_ORIGIN, edge_dir),
+    assets = chart_assets.render(
+        chart_assets.K3sEntryPolicy(PUBLIC_ORIGIN, edge_dir),
         dns_service_ip=LOOPBACK,
         internal_cidrs=[f"{ORIGIN_POD_IP}/32"],
         office_peer=LOOPBACK,
@@ -149,7 +149,7 @@ def render_edge(certs, edge_dir, edge_port, hop_port, gateway_port):
         entry["antibot-nginx.conf"]
         .replace("listen 8080;", f"listen {LOOPBACK}:{edge_port};")
         .replace(
-            f"listen {k3s_assets.OFFICE_EDGE_PORT} ssl;",
+            f"listen {chart_assets.OFFICE_EDGE_PORT} ssl;",
             f"listen {LOOPBACK}:{hop_port} ssl;",
         )
         .replace("127.0.0.1:9443", f"{LOOPBACK}:{gateway_port}")
@@ -304,7 +304,9 @@ def test_k3s_office_preserves_client_address(tmp_path):
     vm = render_vm(vm_dir, origin_port)
     # Use loopback only for transport in the fixture, with a distinct source
     # address for the origin Pod and the origin's Service hop.
-    service = f"{k3s_assets.OFFICE_EDGE_SERVICE}:{k3s_assets.OFFICE_EDGE_PORT}"
+    service = (
+        f"{chart_assets.OFFICE_EDGE_SERVICE}:{chart_assets.OFFICE_EDGE_PORT}"
+    )
     assert f"set $office_edge {service};" in origin
     origin = origin.replace(
         f"set $office_edge {service};",

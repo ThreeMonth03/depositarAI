@@ -8,11 +8,11 @@ from unittest.mock import Mock
 
 from depositarai.api.shared.stages import capture_stages, measure_model_call
 from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
-from depositarai.planning.model import OPTIONS, LocalPlanner
+from depositarai.ollama import OPTIONS, LocalPlanner
 from depositarai.transport.http import HTTPResponse
 
 
-class PlanningTransportTests(unittest.TestCase):
+class OllamaTests(unittest.TestCase):
     def transport(
         self, *, digest=PLANNER_MODEL_DIGEST, done_reason="stop", metrics=True
     ):
