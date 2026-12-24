@@ -31,7 +31,7 @@ class Text(NamedTuple):
 class Choice:
     name: CatalogField
     label: Text
-    # The list of the values in a CKAN record, or the one text in an object.
+    # The list of the values in a CKAN record, or one text, also in an object.
     source: str
     # The field with the value that the catalog derived for the others.
     derived: str = ""
@@ -39,6 +39,16 @@ class Choice:
     unknown_if_missing: bool = False
     # The names of values that the page doesn't show as they are.
     value_labels: Mapping[str, Text] = field(default_factory=dict)
+    # Values that only say that the record has none.
+    gaps: tuple[str, ...] = ()
+    # A value for several others, with the CKAN field that is true for them.
+    # Only that field adds it. A record that writes the same name has no value.
+    groups: Mapping[str, str] = field(default_factory=dict)
+    # What people also call the condition, besides its label.
+    aliases: tuple[str, ...] = ()
+    # What people write for values. The planner decides what a phrase does.
+    # A phrase without values can't be a condition, and a notice says so.
+    words: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     def values(self, record: Mapping[str, Any]) -> tuple[str, ...]:
         """Return the values of a catalog record, or else the derived one."""
@@ -57,6 +67,7 @@ CHOICES = (
         "language",
         derived="inferred_language",
         unknown_if_missing=True,
+        aliases=("语言",),
         value_labels={
             "zho": Text("中文", "Chinese"),
             "eng": Text("英文", "English"),

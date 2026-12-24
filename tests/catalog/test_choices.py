@@ -16,6 +16,7 @@ from depositarai.catalog.choices import (
 )
 from depositarai.conditions import index_filters
 from tests.support.dataset_fixtures import condition_document
+from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
 
 
 def test_the_types_name_every_choice():
@@ -38,9 +39,18 @@ def invented():
         sensor = table.Choice(
             "sensor",
             table.Text("感測器(遙測)", "Sensor (remote)"),
-            "sensor",
+            "license_title",
             derived="guessed_sensor",
             unknown_if_missing=True,
+            gaps=("no sensor",),
+            groups={"active": "emits"},
+            aliases=("instrument",),
+            words={
+                "雷達": ("radar",),
+                "NC-7 radar": ("radar",),
+                "非雷達": ("lidar", "sonar"),
+                "sundial": (),
+            },
         )
         with mock.patch.multiple(
             table,
@@ -79,7 +89,91 @@ def test_one_more_choice_filters_without_a_new_index(invented):
 
 
 @pytest.mark.parametrize(
-    "phrase", ["不限感測器(遙測)", "any sensor (remote) is fine"]
+    ("text", "emits", "values"),
+    [
+        ("radar", True, ("radar", "active")),
+        ("camera", False, ("camera",)),
+        # Only the site's own "true" puts a record in the group.
+        ("camera", "yes", ("camera",)),
+        ("no sensor", None, ()),
+        ("", None, ()),
+        (None, True, ("active",)),
+    ],
+)
+def test_a_choice_reads_one_text_its_gaps_and_its_groups(
+    invented, text, emits, values
+):
+    row = _record(1, "ships") | {"license_title": text, "emits": emits}
+    built = SealedCatalogFixture([row])
+    try:
+        loaded = invented("depositarai.catalog.bundle").CatalogBundle.load(
+            built.path, expected_manifest_sha256=built.manifest_sha256
+        )
+    finally:
+        built.close()
+    assert loaded.condition_metadata[row["id"]]["sensor"] == values
+
+
+@pytest.mark.parametrize(
+    ("message", "phrases", "included", "unused"),
+    [
+        ("雷達船隻", ["雷達"], ["radar"], []),
+        # The longer phrase wins, and one phrase may stand for two values.
+        ("非雷達船隻", ["非雷達"], ["lidar", "sonar"], []),
+        ("ships, nc 7 radars", ["nc 7 radars"], ["radar"], []),
+        # A phrase without values can't apply, so a notice names it.
+        ("sundial ships", ["sundial"], None, ["sundial"]),
+        ("sundials of radarless ships", ["sundials"], None, ["sundials"]),
+        ("「雷達」船隻", [], None, []),
+    ],
+)
+def test_the_words_of_a_choice_become_conditions(
+    invented, message, phrases, included, unused
+):
+    read = invented("depositarai.api.conversation.turn.mentions").read_mentions
+    turn = invented("depositarai.api.conversation.turn.apply")
+    wire = invented("depositarai.api.conversation.wire.types")
+    found = read(message)
+    assert [(item.field, item.text) for item in found] == [
+        ("sensor", phrase) for phrase in phrases
+    ]
+    roles = {"1": "include"} if found else {}
+    applied = turn.apply_roles(
+        wire.SearchState(), found, roles, "船隻", "new_search"
+    )
+    group = applied.state.sensor
+    assert (group and group.include) == included
+    assert all(
+        any(phrase in notice for notice in applied.notices)
+        for phrase in unused
+    )
+    assert bool(applied.notices) == bool(unused)
+
+
+@pytest.mark.parametrize(
+    ("message", "cue"),
+    [
+        # A clause of its own gives the refusal to the sensor alone.
+        ("不要 NC-7 radar，但要 PDF", ""),
+        ("PDF, but not from an NC-7 radar", ""),
+        ("no NC-7 radar, PDF", "unclear_refusal"),
+        ("不要 NC-7 radar 和 PDF", "undecided"),
+    ],
+)
+def test_the_refusal_of_a_phrase_is_none_of_a_format(invented, message, cue):
+    read = invented("depositarai.api.conversation.turn.mentions").read_mentions
+    cues = {item.field: item.cue for item in read(message)}
+    # Only the planner reads what the message says about the sensor.
+    assert cues == {"sensor": "", "formats": cue}
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "不限感測器(遙測)",
+        "any sensor (remote) is fine",
+        "any instrument is fine",
+    ],
 )
 def test_one_more_choice_reaches_the_planner(invented, phrase):
     read = invented("depositarai.api.conversation.turn.mentions").read_mentions
