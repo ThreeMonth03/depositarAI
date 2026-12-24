@@ -18,7 +18,7 @@ from depositarai.catalog.formats import EXTENSION_FORMATS
 from depositarai.planning.conditions import CHINESE_REGIONS, FORMATS
 
 from .dates.calendar_eras import NUMBER_WORD, number
-from .place_names import foreign_areas
+from .places.names import foreign_areas
 
 # Question or operation wording only: a dataset request may name a statistic
 # ("平均雨量資料") without asking for its value.

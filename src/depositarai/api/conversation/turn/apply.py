@@ -28,8 +28,12 @@ from ..notices import (
     omitted_notice,
     searched_as_text_notice,
 )
-from ..place_names import names_feature
-from ..places import _nearest_as_nearby, resolve_area, supported_anchor
+from ..places.matching import (
+    _nearest_as_nearby,
+    resolve_area,
+    supported_anchor,
+)
+from ..places.names import names_feature
 from ..wire.types import PLACE_FIELDS, LunarTime, SearchState
 from .mentions import (
     Mention,

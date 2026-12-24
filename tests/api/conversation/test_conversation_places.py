@@ -3,7 +3,7 @@
 import unicodedata
 from unittest.mock import patch
 
-from depositarai.api.conversation import places as area_planning
+from depositarai.api.conversation.places import matching as area_planning
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import TurnRequest

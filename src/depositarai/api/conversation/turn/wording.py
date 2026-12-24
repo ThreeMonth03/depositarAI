@@ -31,7 +31,7 @@ from ..file_grounding import (
     FORMAT_WORD,
     omitted_file_formats,
 )
-from ..places import _ADJACENT
+from ..places.matching import _ADJACENT
 from ..wire.file_edits import REPLACEMENT, format_word_values
 from .operands import Operand
 

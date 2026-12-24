@@ -17,7 +17,7 @@ from depositarai.planning.contract import checked_query
 from depositarai.planning.predicates import date_bounds
 
 from ...shared.dates import Interval
-from .. import cues, places
+from .. import cues
 from ..dates.calendar import calendar_text
 from ..dates.calendar_cache import parser_cache
 from ..dates.calendar_masking import (
@@ -49,6 +49,7 @@ from ..file_grounding import (
     required_together,
     split_clauses,
 )
+from ..places import matching as places
 from ..wire.condition_edits import MAX_CONDITION_YEAR, MIN_CONDITION_YEAR
 from .file_polarity import (
     continues_list,
