@@ -470,11 +470,15 @@ In text search, use `county:` plus an administrative code for an explicit
 area filter. Five digits identify a county or city. Eight digits identify a
 township, city, or district. Use `near:` plus the code to include neighbors.
 
-For questions about the contents of a displayed file, the response directs
-the user to the source file. Show related datasets if there is a searchable
-topic. A reference to “這個檔案” (this file) alone, without an identifiable
-dataset or topic, returns `clarification_required` and keeps the committed
-state.
+A question about the contents of a shown dataset can get `quotes`: up to
+three passages from its files, word for word, each with `dataset_id`,
+`dataset_title`, `file` and `text`. For a CSV file, `text` is the list of
+column names. Without a dataset in the question, the API looks into the files
+of all shown datasets. If no passage answers, `status` is `rejected` and
+`message` says so. Rows, values and calculations always lead to the source
+file. Show related datasets if there is a searchable topic. A reference to
+“這個檔案” (this file) alone, without an identifiable dataset or topic,
+returns `clarification_required` and keeps the committed state.
 
 A message that names no condition the API can read, such as “改回上一版”
 (switch back to the previous version), keeps the committed conditions.
@@ -509,7 +513,7 @@ years), that period applies.
 
 | `status` | Caller behavior |
 |---|---|
-| `ok` | Show `search.cards` and applied conditions. Zero cards can be a successful result. An answer about a shown dataset has no `search`: show `message` and `catalog_sources` instead. |
+| `ok` | Show `search.cards` and applied conditions. Zero cards can be a successful result. An answer about a shown dataset has no `search`: show `message` and `quotes`, or without quotes `catalog_sources`, instead. |
 | `clarification_required` | Show the question. The next turn is read like any other, with the returned conditions. |
 | `rejected` | Show the reason and retain the returned conditions. `distress` means that the person may want to die or to hurt themselves: show where to get help. The website's `version` then stays the same, because the turn changes nothing. |
 | `unavailable` | The turn could not finish, HTTP 503. Leave committed state intact. |
@@ -921,5 +925,5 @@ visible under the source ACLs before displaying them.
 The model helps determine intent, arrange conditions, and draft validated,
 cited overviews of returned datasets. The service can search CSV columns
 and PDF excerpts already included in the catalog. Arbitrary tools,
-free-form answers, questions about full file contents, persistent
+free-form answers, questions about the rest of a file, persistent
 conversation memory, and geographic distance filters are outside this API.

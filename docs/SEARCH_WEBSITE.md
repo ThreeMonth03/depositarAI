@@ -297,7 +297,7 @@ and session tokens out of new logging.
 
 These are the limits in the k3s chart. The backend runtime manages model and
 retrieval resources. The website excludes arbitrary
-tools and SQL, questions over PDF or CSV file contents, and spatial
+tools and SQL, questions about the rows of a file, and spatial
 distance filtering. OpenSearch applies time and format conditions before
 selecting candidates. The private API returns `filter_scope` as
 `index_prefilter` or `none`. Results can retain records with unconfirmed

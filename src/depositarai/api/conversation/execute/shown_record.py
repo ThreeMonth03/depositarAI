@@ -6,7 +6,7 @@ from depositarai.catalog.errors import BundleError
 from depositarai.conditions.clock import normalize_context
 from depositarai.eligibility import EligibilityError
 
-from .. import catalog_answers, cues
+from .. import catalog_answers, cues, file_quotes
 from ..context import TurnContext
 from ..translation import needs_translation
 from ..wire.planner_models import CatalogTurnPlan
@@ -16,6 +16,8 @@ from ..wire.types import ShownRecord, TurnRequest
 from . import periods
 
 ANSWER_TIMEOUT_S = 60
+# The catalog has no answer to the question, but a file may have one.
+OPEN_STATUSES = {"insufficient", "partial", "needs_file_contents"}
 
 
 async def answer_record_question(
@@ -24,22 +26,18 @@ async def answer_record_question(
     records: list[ShownRecord],
     rank: int | None,
 ) -> TurnResponse:
-    """Answer from the catalog, or ask which dataset the user means."""
+    """Answer from the catalog or a file, or ask which dataset is meant."""
     record = _meant_record(request, records, rank)
     turn.plan = CatalogTurnPlan(
         action="ask_about_identified_record",
         record_rank=record and record.rank,
         continue_record_question=request.record_question is not None,
     )
-    if record is None:
-        # The files of every dataset are out of reach, so do not ask which.
-        rows = cues.requests_file_rows(request.query)
-        if rows or cues.asks_file_contents(request.query):
-            return _unreadable_files(turn)
-        return _ask_which(turn)
     question = request.query
     if request.record_question:
         question = f"{request.record_question}\n{question}"
+    if record is None:
+        return await _answer_from_any(turn, records, rank, question)
     try:
         evidence = await asyncio.to_thread(
             catalog_answers.evidence,
@@ -56,9 +54,14 @@ async def answer_record_question(
         return _ask_which(turn)
     if answered is None:
         answered = await _model_answer(turn, evidence, question)
+    status, text, links = answered
+    quoted = status in OPEN_STATUSES and await file_quotes.answer(
+        turn, [record], question, about_files=status == "needs_file_contents"
+    )
     if not catalog_answers.still_eligible(turn.settings, record.dataset_id):
         return _ask_which(turn)
-    status, text, links = answered
+    if quoted:
+        return quoted
     if status == "needs_file_contents":
         return _unreadable_files(turn)
     unclear = status == "ambiguous_file"
@@ -85,6 +88,23 @@ def _meant_record(request, records, rank):
         return records[0]
     focus = request.focused_dataset_id
     return next((row for row in records if row.dataset_id == focus), None)
+
+
+async def _answer_from_any(turn, records, rank, question):
+    """Look into the files of all datasets when the message names none."""
+    if rank is not None:
+        # It names a dataset that is gone, so no other one can answer.
+        records = []
+    message = turn.request.query
+    about_files = cues.requests_file_rows(message) or cues.asks_file_contents(
+        message
+    )
+    quoted = await file_quotes.answer(
+        turn, records, question, about_files=about_files
+    )
+    if quoted:
+        return quoted
+    return _unreadable_files(turn) if about_files else _ask_which(turn)
 
 
 def _unreadable_files(turn):

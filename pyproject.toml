@@ -94,7 +94,7 @@ layers = [
 
 [[tool.importlinter.contracts]]
 id = "catalog-builder"
-name = "Serving code cannot depend on the catalog builder"
+name = "Serving code cannot depend on the programs that write the catalog"
 type = "forbidden"
 source_modules = [
     "depositarai.api",
@@ -106,7 +106,7 @@ source_modules = [
     "depositarai.trace",
     "depositarai.website_backend",
 ]
-forbidden_modules = ["depositarai.catalog.build"]
+forbidden_modules = ["depositarai.catalog.build", "depositarai.catalog.export"]
 
 [[tool.importlinter.contracts]]
 id = "host-python"

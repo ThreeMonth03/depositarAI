@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import type { ResourceContext, ResourceLink } from "../src/api/endpoints";
 import type {
+  PublicFileQuote,
   PublicSession,
   PublicVersionResource,
 } from "../src/generated/public-types";
@@ -30,6 +31,7 @@ async function mockSearch(
   context: unknown,
   versionResource?: PublicVersionResource,
   resource?: ResourceLink,
+  quotes?: PublicFileQuote[],
 ) {
   await page.route("**/api/**", (route) => {
     const request = route.request();
@@ -58,6 +60,7 @@ async function mockSearch(
               : "搜尋完成",
           },
           catalog_sources: catalogAnswer ? [catalogAnswer] : undefined,
+          quotes: catalogAnswer ? quotes : undefined,
           state: { topic: "河川水質", time: null, formats: null },
           timing_ms: { total: 10 },
           version_resource: versionResource,
@@ -131,6 +134,42 @@ test("catalog answers retain the earlier card and link to verified resources", a
   );
   await expect(page.locator(".result-card")).toHaveCount(1);
   await expect(page.locator(".turn-notice")).toHaveCount(0);
+});
+
+test("an answer from the files shows each passage as a quote", async ({
+  page,
+}, testInfo) => {
+  const attack = "水溫以溫度計量測。<img src=x onerror=alert(1)>";
+  const [table, report] = [csv, pdf].map(({ name, url, format }) => ({
+    name,
+    url,
+    format,
+  }));
+  const quotes = [
+    { file: report, text: attack, dataset_title: "河川水質資料集" },
+    { file: table, text: "測站、水溫", dataset_title: "湖泊水質資料集" },
+  ].map((quote, index) => ({ dataset_id: `${index}`, ...quote }));
+  await mockSearch(page, [], undefined, report, quotes);
+  await ask(page);
+  const query = page.getByRole("textbox", { name: "搜尋或追問" });
+  await query.fill("有水溫嗎？怎麼量的？");
+  await page.getByRole("button", { name: "送出搜尋" }).click();
+  const figures = page.getByRole("figure");
+  await expect(figures).toHaveCount(2);
+  await expect(page.getByRole("blockquote")).toHaveText([
+    attack,
+    "欄位名稱：測站、水溫",
+  ]);
+  await expect(page.locator(".turn-announcement")).toHaveText(
+    "新的回覆引用了檔案裡的 2 段文字。",
+  );
+  await expect(figures.locator("img")).toHaveCount(0);
+  await expect(figures.nth(0).getByRole("link")).toHaveAttribute(
+    "href",
+    pdf.url,
+  );
+  await expect(figures.nth(1)).toContainText("湖泊水質資料集");
+  await page.screenshot({ path: testInfo.outputPath("file-quotes.png") });
 });
 
 async function ask(page: Page, query = "河川水質") {

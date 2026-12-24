@@ -1239,6 +1239,19 @@ h1[tabindex="-1"]:focus,
   overflow-wrap: anywhere;
 }
 
+figure.resource-context,
+.resource-context blockquote {
+  margin: 0;
+}
+
+.resource-context figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  margin-block-start: var(--space-1);
+  color: var(--muted);
+}
+
 .resource-name {
   display: flex;
   align-items: baseline;

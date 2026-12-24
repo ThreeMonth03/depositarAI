@@ -144,6 +144,13 @@ class PublicResourceLink(PublicModel):
     url: str = Field(max_length=2048)
 
 
+class PublicFileQuote(PublicModel):
+    dataset_id: str
+    dataset_title: str
+    file: PublicResourceLink
+    text: str = Field(max_length=2080)
+
+
 class PublicResourceContext(PublicResourceLink):
     resource_id: Annotated[
         str, Field(pattern=r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
@@ -306,6 +313,9 @@ class PublicTurnResult(PublicModel):
     catalog_sources: (
         Annotated[list[PublicResourceLink], Field(max_length=8)] | MISSING
     ) = MISSING
+    quotes: Annotated[list[PublicFileQuote], Field(max_length=3)] | MISSING = (
+        MISSING
+    )
     version_resource: PublicVersionResource | MISSING = MISSING
     comparison_visible_count: Annotated[int, Field(ge=1, le=20)] | MISSING = (
         MISSING

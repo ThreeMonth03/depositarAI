@@ -95,6 +95,14 @@
       "notices": [true],
       "followup_notice": true,
       "catalog_sources": ["resourceLink"],
+      "quotes": [
+        {
+          "dataset_id": true,
+          "dataset_title": true,
+          "file": "resourceLink",
+          "text": true
+        }
+      ],
       "version_resource": { "name": true, "date": true, "url": true },
       "comparison_visible_count": true,
       "search_anyway": true

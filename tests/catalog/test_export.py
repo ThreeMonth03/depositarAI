@@ -9,6 +9,7 @@ import sqlite3
 import pytest
 
 from depositarai.catalog import export
+from depositarai.catalog.public_values import public_value
 from depositarai.operations.shared.paths import repository_root
 
 SKILL = repository_root() / "skills/ckan-catalog/SKILL.md"
@@ -189,7 +190,7 @@ def test_contact_persons_and_addresses_stay_out(tmp_path):
     ],
 )
 def test_phone_numbers_are_replaced(number):
-    text = export.public_value(f"Ask {number}, or write")
+    text = public_value(f"Ask {number}, or write")
 
     assert "[phone number removed], or write" in text
     assert "345" not in text
@@ -210,7 +211,7 @@ def test_phone_numbers_are_replaced(number):
     ],
 )
 def test_other_numbers_stay(text):
-    assert export.public_value(text) == text
+    assert public_value(text) == text
 
 
 def saved_contents(tmp_path, *files):

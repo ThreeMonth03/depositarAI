@@ -288,6 +288,8 @@ class ConversationFixture:
             "citations": [],
             "order": "as_selected",
         }
+        # A choice, or a function that picks from the offered passages.
+        self.file_quotes = {"status": "not_found", "passages": []}
         # The reply for a Chinese topic, which asks for English forms.
         self.english = {"topic_en": []}
         self.overview = {
@@ -305,6 +307,7 @@ class ConversationFixture:
         "conversation_translate": "translation",
         "conversation_overview": "overview",
         "conversation_catalog_answer": "catalog_answer",
+        "conversation_file_quotes": "file_quotes",
     }
 
     def record(self, operation, *details):
@@ -325,7 +328,8 @@ class ConversationFixture:
                 raise self.plan
             return planner_reply(payload, self.plan)
         if operation in self.MODEL_REPLIES:
-            return copy.deepcopy(getattr(self, self.MODEL_REPLIES[operation]))
+            reply = getattr(self, self.MODEL_REPLIES[operation])
+            return copy.deepcopy(reply(payload) if callable(reply) else reply)
         if operation == "ready":
             return {"ready": True, "documents": 5, "reranker_ready": True}
         if operation == "retrieve":

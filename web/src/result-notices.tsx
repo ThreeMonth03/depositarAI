@@ -229,7 +229,8 @@ export function TurnNotice(props: {
   result: TurnResult;
   hasEarlierResults: boolean;
 }) {
-  const { search, notices } = props.result;
+  const { search, notices, quotes } = props.result;
+  if (quotes) return <FileQuotes quotes={quotes} />;
   return (
     <>
       {!search && notices?.length ? (
@@ -241,6 +242,28 @@ export function TurnNotice(props: {
         <ConditionChanges result={props.result} className="turn-notice" />
       )}
     </>
+  );
+}
+
+// The text of a file is a stranger's: it is shown as text, never as HTML.
+function FileQuotes({ quotes }: { quotes: NonNullable<TurnResult["quotes"]> }) {
+  const m = useMessages();
+  const several = new Set(quotes.map((quote) => quote.dataset_id)).size > 1;
+  return (
+    <div className="resource-contexts">
+      {quotes.map(({ dataset_title, file, text }, index) => (
+        <figure className="resource-context" key={index}>
+          <blockquote>
+            {file.format === "CSV" && m.columnNames}
+            {text}
+          </blockquote>
+          <figcaption>
+            <ResourceLanding resource={file} />
+            {several && <span>{dataset_title}</span>}
+          </figcaption>
+        </figure>
+      ))}
+    </div>
   );
 }
 

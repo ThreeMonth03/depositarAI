@@ -357,7 +357,7 @@ where the work happens:
 | Operation | Handled by | Calls |
 | --- | --- | --- |
 | `scope` | `run` in [`src/depositarai/api/worker.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/worker.py) | The scope model |
-| `conversation_second_opinion`, `conversation_plan`, `conversation_translate`, `conversation_overview`, `conversation_catalog_answer` | `ConversationBackend.dispatch` in [`src/depositarai/api/conversation/worker.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/worker.py) | The answer model |
+| `conversation_second_opinion`, `conversation_plan`, `conversation_translate`, `conversation_overview`, `conversation_catalog_answer`, `conversation_file_quotes` | `ConversationBackend.dispatch` in [`src/depositarai/api/conversation/worker.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/worker.py) | The answer model |
 | `retrieve` | `search` in [`src/depositarai/api/retrieval/index.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/index.py) | OpenSearch and the query embedding model |
 | `rerank` | `run` in `src/depositarai/api/worker.py` | The reranker service |
 

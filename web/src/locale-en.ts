@@ -95,6 +95,7 @@ const en = (site: string): Messages => ({
   notices,
   catalogSources: "Catalog sources",
   csvExcerptLabel: "CSV field preview",
+  columnNames: "Column names: ",
   resultFiles: "Dataset files",
   datasetInfo: "Dataset information",
   aboutResults: "About these results",
@@ -484,6 +485,12 @@ const en = (site: string): Messages => ({
           ],
         },
         {
+          heading: "Ask what’s inside a dataset",
+          text: [
+            "You can ask, for example, “Does number 2 record water temperature, and how was it measured?” The answer quotes the dataset’s files. The site has only read the beginning of some PDFs and the column names of some CSV files.",
+          ],
+        },
+        {
           heading: "Download the list",
           text: [
             "Select Download to save the full list as CSV or JSON. Collapsed results are included.",
@@ -533,7 +540,7 @@ const en = (site: string): Messages => ({
         {
           heading: "What you can’t search for yet",
           text: [
-            "The site can’t search for data near a place, filter by distance or answer questions about what’s inside a file.",
+            "The site can’t search for data near a place, filter by distance, or look up and calculate values in a file.",
           ],
         },
         {
@@ -631,6 +638,8 @@ const en = (site: string): Messages => ({
   mapLoading: "Loading map…",
   selectMapAreaClear: "Clear area",
   turnNewReply: "A new reply is available.",
+  turnQuotes: (count: number) =>
+    `A new reply quotes ${String(count)} ${count === 1 ? "passage" : "passages"} from the files.`,
   turnResults: "Search results",
   turnClarification: "Refine your search",
   turnReply: "Reply",

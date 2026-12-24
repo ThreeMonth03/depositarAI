@@ -16,6 +16,7 @@ ModelStage = Literal[
     "conversation_translate",
     "conversation_overview",
     "conversation_catalog_answer",
+    "conversation_file_quotes",
 ]
 ModelMetric = Literal[
     "prompt_eval_count",

@@ -77,6 +77,7 @@ const zhTW = (site: string) => ({
   notices,
   catalogSources: "目錄來源",
   csvExcerptLabel: "CSV 欄位節錄",
+  columnNames: "欄位名稱：",
   resultFiles: "資料檔案",
   datasetInfo: "資料集資訊",
   aboutResults: "關於這次結果",
@@ -422,6 +423,12 @@ const zhTW = (site: string) => ({
           ],
         },
         {
+          heading: "問資料集裡有什麼",
+          text: [
+            "可以直接問，例如「第二筆有記錄水溫嗎？怎麼量的？」網站會引用檔案裡的原文來回答。目前只讀過部分 PDF 的開頭和部分 CSV 的欄位名稱。",
+          ],
+        },
+        {
           heading: "下載清單",
           text: [
             "按「下載」，可以把這次找到的清單存成 CSV 或 JSON。收起來的結果也會一起下載。",
@@ -469,7 +476,7 @@ const zhTW = (site: string) => ({
         {
           heading: "還不支援的搜尋",
           text: [
-            "目前無法搜尋「附近」的資料、依距離篩選，或回答檔案內文的問題。",
+            "目前無法搜尋「附近」的資料、依距離篩選，或查詢和計算檔案裡的數值。",
           ],
         },
         {
@@ -562,6 +569,8 @@ const zhTW = (site: string) => ({
   mapLoading: "載入地圖…",
   selectMapAreaClear: "清除地區",
   turnNewReply: "已有新的回覆。",
+  turnQuotes: (count: number) =>
+    `新的回覆引用了檔案裡的 ${String(count)} 段文字。`,
   turnResults: "搜尋結果",
   turnClarification: "補充搜尋條件",
   turnReply: "搜尋回覆",

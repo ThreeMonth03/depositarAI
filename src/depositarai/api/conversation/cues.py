@@ -28,7 +28,7 @@ _AGGREGATE = (
 )
 _VALUE_QUESTION = re.compile(
     r"(?:是|為|为|有)多少|多少(?:毫米|公釐|公分|公尺|公里|公斤|公噸|度|人|個|次|元|%)"
-    r"|(?:是|有)幾|幾(?:度|毫米|公釐|公分|公尺|公斤|人|個|次)"
+    r"|(?:是|有)幾|(?<!哪)幾(?:度|毫米|公釐|公分|公尺|公斤|人|個|次)"
     r"|(?:好|差|高|低|多|少)(?:還是|还是)"
     r"|(?:比較|比较|較|较|更)(?:好|佳|差|優|优|高|低|多|少|乾淨|干净|嚴重|严重)"
     r"(?=[?嗎吗呢。,]|$)"
@@ -527,6 +527,15 @@ def requests_file_rows(text):
     text = _without_quoted_text(_normalized(text)).strip()
     return bool(
         _FILE_ROWS.match(text) and not _EXPLICIT_FOLLOWUP_SEARCH.search(text)
+    )
+
+
+def needs_file_rows(text):
+    """Recognize what only the rows of a file can answer, not its text."""
+    return (
+        requests_file_rows(text)
+        or asks_direct_value(text)
+        or bool(_COMPUTATION_REQUEST.match(_normalized(text)))
     )
 
 

@@ -6,6 +6,8 @@ from pydantic import Field, PrivateAttr, field_validator, model_validator
 
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.catalog.resources import (
+    MAX_COLUMN_TOTAL_CHARS,
+    MAX_COLUMNS,
     MAX_RESOURCE_NAME_CHARS,
     MAX_URL_CHARS,
 )
@@ -31,6 +33,20 @@ class VersionResource(StrictModel):
     @classmethod
     def canonical_url(cls, value):
         return checked_resource_url(value, "invalid version resource URL")
+
+
+MAX_QUOTES = 3
+
+
+class FileQuote(StrictModel):
+    """A passage from a file, word for word, or the names of its columns."""
+
+    dataset_id: DatasetId
+    dataset_title: str = Field(max_length=250)
+    file: ResourceLink
+    text: str = Field(
+        min_length=1, max_length=MAX_COLUMN_TOTAL_CHARS + MAX_COLUMNS
+    )
 
 
 # Why a reply has no search, or a limited one.
@@ -79,6 +95,11 @@ class TurnResponse(StrictModel):
     )
     catalog_record_id: DatasetId | None = Field(
         default=None, exclude_if=lambda value: value is None
+    )
+    quotes: list[FileQuote] | None = Field(
+        default=None,
+        max_length=MAX_QUOTES,
+        exclude_if=lambda value: value is None,
     )
     version_resource: VersionResource | None = Field(
         default=None, exclude_if=lambda value: value is None
