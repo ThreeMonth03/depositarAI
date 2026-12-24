@@ -1,14 +1,12 @@
 """Verify pip-audit coverage and apply reviewed temporary risk acceptances."""
 
 import json
-import re
 import sys
-from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import tomllib
 
-from depositarai.serialization import strict_json
+from scripts.ci.source import exception_list
 
 
 def lock_pins(lock):
@@ -47,29 +45,10 @@ def audit_findings(report, expected):
     return findings
 
 
-def review_expiry(name, group, today):
-    if (
-        not re.fullmatch(r"[A-Za-z0-9-]+", group.get("owner", ""))
-        or not group.get("reason", "").strip()
-    ):
-        raise ValueError(f"{name} needs an owner and a reason.")
-    reviewed = date.fromisoformat(group["reviewed"])
-    expires = date.fromisoformat(group["expires"])
-    if reviewed > today or not timedelta(0) < expires - reviewed <= timedelta(
-        30
-    ):
-        raise ValueError(f"{name} needs a review and expiry within 30 days.")
-    if expires <= today:
-        raise ValueError(f"{name} expired on {expires}. Fix or renew it.")
-    return expires
-
-
-def acceptance_keys(packages):
-    if not packages:
-        raise ValueError(
-            "An acceptance needs exact package and advisory entries."
-        )
-    for package in packages:
+def acceptance_keys(group):
+    if not group["packages"]:
+        raise ValueError("An acceptance needs packages and their advisories.")
+    for package in group["packages"]:
         pin = (package["name"], package["version"])
         if not package["advisories"]:
             raise ValueError(f"{pin} needs exact advisory IDs.")
@@ -77,32 +56,21 @@ def acceptance_keys(packages):
             yield (*pin, advisory)
 
 
-def active_acceptances(groups, findings, today):
-    accepted = {}
-    for index, group in enumerate(groups, 1):
-        name = f"Group {index}"
-        expires = review_expiry(name, group, today)
-        for key in acceptance_keys(group["packages"]):
-            if key not in findings:
-                raise ValueError(f"Remove stale acceptance {key} from {name}.")
-            if key in accepted:
-                raise ValueError(
-                    f"Remove duplicate acceptance {key} from {name}."
-                )
-            accepted[key] = expires
-    return accepted
+def active_acceptances(path, findings):
+    """Return the accepted findings. An entry without a finding must go."""
+    listed = exception_list.read(path, acceptance_keys)
+    if unused := sorted(listed.keys() - findings.keys()):
+        raise ValueError(f"Remove the unused acceptances {unused}.")
+    return {key for key, holds in listed.items() if holds}
 
 
 def report_gate(findings, accepted, pin_count):
-    blocked = findings.keys() - accepted.keys()
+    blocked = findings.keys() - accepted
     for key, (aliases, fixes) in sorted(findings.items()):
         name, version, advisory = key
         identifiers = ", ".join([advisory, *sorted(aliases - {advisory})])
         patched = ", ".join(sorted(fixes)) or "none listed"
-        if key in accepted:
-            status = f"accepted through {accepted[key]} (exclusive)"
-        else:
-            status = "blocking"
+        status = "accepted" if key in accepted else "blocking"
         print(
             f"{name}=={version} | {identifiers} | fixes: {patched} | {status}"
         )
@@ -121,10 +89,7 @@ def main(lock_path, report_path, allowlist_path):
         findings = audit_findings(
             json.loads(Path(report_path).read_text()), pins
         )
-        groups = strict_json(Path(allowlist_path).read_bytes())
-        accepted = active_acceptances(
-            groups, findings, datetime.now(UTC).date()
-        )
+        accepted = active_acceptances(Path(allowlist_path), findings)
     except (KeyError, OSError, TypeError, ValueError) as error:
         print(f"Python audit policy: {error}", file=sys.stderr)
         return 1

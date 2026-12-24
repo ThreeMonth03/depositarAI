@@ -146,7 +146,11 @@ read it, so a new target there is built, checked and scanned.
    `templates/workloads.yaml` and `templates/network.yaml`, and its name to `images` in
    `values.schema.json`. The tests need a pin for it in `tests/deployment/k3s/values.yaml`.
 
-`make test TESTS="tests/ci tests/deployment tests/operations"` names what is missing.
+`make test TESTS="tests/ci tests/deployment tests/operations"` names what is missing. Some tests
+of the chart state how much all containers reserve together. Change the sums there.
+
+After the merge, GitHub keeps the new package private. A maintainer makes it public in the
+settings of the package, or no other machine can download the image.
 
 ### Add a check
 
@@ -228,6 +232,8 @@ and a kind that isn't in this table isn't allowed, for example `type: ignore`.
 | An old secret that is none | `.gitleaksignore` | Commit, file and line, and a comment that says what is there |
 | Old findings of ESLint | `web/eslint-suppressions.json` | Nothing new. The list only gets shorter. |
 
-When a date is over, a test fails and lists what needs a review. Look at it again. Then remove the
-exception, or write a new date and a new reason. For an image, look up its newest release and its
-other builds first, and write in the reason which version you looked at.
+When a date is over, the daily run on `main` fails, and GitHub opens the Issue "Main is failing".
+Its test lists what needs a review. A pull request fails only for a date that it changes. Look at
+the exception again. Then remove it, or write a new date and a new reason. For an image, look up
+its newest release and its other builds first, and write in the reason which version you looked
+at.

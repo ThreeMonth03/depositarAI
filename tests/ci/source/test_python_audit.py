@@ -4,16 +4,16 @@ import json
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from datetime import date
 from io import StringIO
 from pathlib import Path
+from unittest import mock
 
 from scripts.ci.source import python_audit
 
-TODAY = date(2026, 12, 17)
 ADVISORY = "PYSEC-2099-123"
 PIN = ("demo", "1.0")
 FINDINGS = {(*PIN, ADVISORY): ({"CVE-2099-1234"}, {"1.1"})}
+KEYS = FINDINGS.keys()
 
 
 def acceptance(**overrides):
@@ -57,45 +57,50 @@ class AuditCoverageTests(unittest.TestCase):
             python_audit.audit_findings(report, {PIN})
 
 
+def active(group, event="pull_request"):
+    with (
+        tempfile.TemporaryDirectory() as folder,
+        mock.patch.dict("os.environ", GITHUB_EVENT_NAME=event),
+    ):
+        path = Path(folder, "accepted.json")
+        path.write_text(json.dumps([group]))
+        return python_audit.active_acceptances(path, FINDINGS)
+
+
 class AcceptanceTests(unittest.TestCase):
     def test_new_finding_blocks_and_exact_reviewed_acceptance_passes(self):
         output = StringIO()
         with redirect_stdout(output):
-            self.assertTrue(python_audit.report_gate(FINDINGS, {}, 1))
-            accepted = python_audit.active_acceptances(
-                [acceptance()], FINDINGS, TODAY
+            self.assertTrue(python_audit.report_gate(FINDINGS, set(), 1))
+            self.assertFalse(
+                python_audit.report_gate(FINDINGS, active(acceptance()), 1)
             )
-            self.assertFalse(python_audit.report_gate(FINDINGS, accepted, 1))
         self.assertIn("fixes: 1.1 | blocking", output.getvalue())
-        self.assertIn("accepted through 2026-12-24", output.getvalue())
+        self.assertIn("fixes: 1.1 | accepted", output.getvalue())
 
-    def test_invalid_lifecycle_records_block(self):
-        cases = [
-            (acceptance(expires="2026-12-17"), "expired"),
-            (acceptance(expires="2027-01-10"), "within 30 days"),
-            (acceptance(owner=""), "owner"),
-            (acceptance(reason=""), "reason"),
-            (acceptance(packages=[]), "exact package and advisory"),
-        ]
-        for row, diagnostic in cases:
-            with self.subTest(diagnostic=diagnostic):
-                with self.assertRaisesRegex(ValueError, diagnostic):
-                    python_audit.active_acceptances([row], FINDINGS, TODAY)
+    def test_an_expired_acceptance_blocks_on_main(self):
+        expired = acceptance(reviewed="2020-01-01", expires="2020-01-20")
+        for event, accepted in (("schedule", set()), ("pull_request", KEYS)):
+            with self.subTest(event=event), redirect_stderr(StringIO()):
+                self.assertEqual(active(expired, event), accepted)
+
+    def test_an_acceptance_names_packages_and_advisories(self):
+        package = {"name": PIN[0], "version": PIN[1], "advisories": []}
+        for packages in ([], [package]):
+            with self.subTest(packages=packages):
+                with self.assertRaisesRegex(ValueError, "advisor"):
+                    active(acceptance(packages=packages))
 
     def test_different_version_or_wildcard_does_not_accept_finding(self):
         for version in ("2.0", "*"):
-            row = acceptance(
-                packages=[
-                    {
-                        "name": "demo",
-                        "version": version,
-                        "advisories": [ADVISORY],
-                    }
-                ]
-            )
+            package = {
+                "name": PIN[0],
+                "version": version,
+                "advisories": [ADVISORY],
+            }
             with self.subTest(version=version):
-                with self.assertRaisesRegex(ValueError, "stale acceptance"):
-                    python_audit.active_acceptances([row], FINDINGS, TODAY)
+                with self.assertRaisesRegex(ValueError, "Remove the unused"):
+                    active(acceptance(packages=[package]))
 
     def test_program_refuses_a_repeated_key_in_the_list(self):
         audited = {"name": "demo", "version": "1.0", "vulns": []}

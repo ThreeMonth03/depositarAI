@@ -4,11 +4,10 @@ import argparse
 import hashlib
 import json
 from collections import Counter, defaultdict
-from datetime import UTC, date, datetime
 from itertools import product
 from pathlib import Path
 
-from depositarai.serialization import strict_json
+from scripts.ci.source import exception_list
 
 ALLOWLIST = Path("scripts/ci/images/container-allowlist.json")
 GATE_SEVERITIES = {"HIGH", "CRITICAL"}
@@ -22,28 +21,6 @@ def exception_keys(group):
             group["images"], row["advisories"], row.get("files", ("",))
         ):
             yield image, *package, advisory, file
-
-
-def exceptions(path):
-    """Read the reviewed image, package, advisory and file exceptions."""
-    entries = {}
-    for group in strict_json(path.read_bytes()):
-        expiry = date.fromisoformat(group["expires"])
-        if (
-            expiry.isoformat() != group["expires"]
-            or not group["reason"].strip()
-        ):
-            raise ValueError("An allowlist group needs an ISO date and reason")
-        for key in exception_keys(group):
-            *parts, file = key
-            if not isinstance(file, str) or not all(
-                isinstance(part, str) and part.strip() for part in parts
-            ):
-                raise ValueError("Allowlist entries need an exact finding key")
-            if key in entries:
-                raise ValueError(f"Duplicate allowlist entry: {key}")
-            entries[key] = expiry
-    return entries
 
 
 def image_results(report):
@@ -68,37 +45,32 @@ def finding_key(image, result, finding):
     )
 
 
-def has_exception(key, allowlist, today):
-    expiry = allowlist.get(key)
-    return expiry is not None and expiry >= today
-
-
 def is_fixable_high_or_critical(finding):
     return finding["Severity"] in GATE_SEVERITIES and bool(
         (finding.get("FixedVersion") or "").strip()
     )
 
 
-def blocks_gate(image, result, finding, allowlist, today):
-    return is_fixable_high_or_critical(finding) and not has_exception(
-        finding_key(image, result, finding), allowlist, today
+def blocks_gate(image, result, finding, allowlist):
+    return is_fixable_high_or_critical(finding) and not allowlist.get(
+        finding_key(image, result, finding)
     )
 
 
-def actionable_report(image, report, allowlist, today):
+def actionable_report(image, report, allowlist):
     """Copy the Trivy report with only findings that block the gate."""
     results = []
     for result in image_results(report):
         findings = [
             finding
             for finding in result.get("Vulnerabilities") or ()
-            if blocks_gate(image, result, finding, allowlist, today)
+            if blocks_gate(image, result, finding, allowlist)
         ]
         results.append({**result, "Vulnerabilities": findings})
     return {**report, "Results": results}
 
 
-def evaluate(image, report, allowlist, today):
+def evaluate(image, report, allowlist):
     """Count reports and return unique fixable findings with no exception."""
     reported = Counter()
     fixable = set()
@@ -108,16 +80,14 @@ def evaluate(image, report, allowlist, today):
             reported[severity] += 1
             if is_fixable_high_or_critical(finding):
                 fixable.add(finding_key(image, result, finding))
-    blocked = {
-        key for key in fixable if not has_exception(key, allowlist, today)
-    }
+    blocked = {key for key in fixable if not allowlist.get(key)}
     return reported, fixable, blocked
 
 
-def gate(image, path, today):
+def gate(image, path):
     report = json.loads(path.read_text())
-    allowlist = exceptions(ALLOWLIST)
-    reported, fixable, blocked = evaluate(image, report, allowlist, today)
+    allowlist = exception_list.read(ALLOWLIST, exception_keys)
+    reported, fixable, blocked = evaluate(image, report, allowlist)
     print(f"### Trivy · {image}\n")
     print(f"Image: `{report['ArtifactName']}`\n")
     for severity in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"):
@@ -234,20 +204,17 @@ def main():
     sarif.add_argument("source")
     sarif.add_argument("line", type=int)
     sarif.add_argument("report", type=Path)
-    for command in (check, report_filter):
-        command.add_argument("--date", type=date.fromisoformat)
     options = parser.parse_args()
     if options.command == "sarif":
         anchor_sarif(
             options.image, options.source, options.line, options.report
         )
         return 0
-    today = options.date or datetime.now(UTC).date()
     if options.command == "gate":
-        return gate(options.image, options.report, today)
-    allowlist = exceptions(ALLOWLIST)
+        return gate(options.image, options.report)
+    allowlist = exception_list.read(ALLOWLIST, exception_keys)
     report = json.loads(options.report.read_text())
-    actionable = actionable_report(options.image, report, allowlist, today)
+    actionable = actionable_report(options.image, report, allowlist)
     options.output.write_text(json.dumps(actionable) + "\n")
     return 0
 

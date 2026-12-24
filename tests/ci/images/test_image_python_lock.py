@@ -90,13 +90,19 @@ def test_only_exact_reviewed_inherited_package_passes(tmp_path, locked):
     ]
 
 
-def test_expired_or_misplaced_review_fails(tmp_path):
+def test_expired_or_misplaced_review_fails(tmp_path, monkeypatch):
     path = tmp_path / "allowlist.json"
     today = datetime.now(UTC).date()
     write_review(path, today - timedelta(days=15))
-    with pytest.raises(ValueError, match="reranker expired on"):
-        image_python_lock.accepted_packages(path, "reranker")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+    assert image_python_lock.accepted_packages(path, "reranker") == {}
     write_review(path, today, image="gateway")
+    with pytest.raises(ValueError, match="expected an image from"):
+        image_python_lock.accepted_packages(path, "reranker")
+    write_review(path, today)
+    (group,) = json.loads(path.read_text())
+    other = {**group, "packages": ["another==2.0"]}
+    path.write_text(json.dumps([group, other]))
     with pytest.raises(ValueError, match="name each image once"):
         image_python_lock.accepted_packages(path, "reranker")
 

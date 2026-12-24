@@ -34,11 +34,11 @@ FULL_SCAN_PATHS = {
     "src/depositarai/operations/image_recipes.py",
     "src/depositarai/operations/dockerfile.py",
     "src/depositarai/operations/recipe_hash.py",
+    "scripts/ci/source/exception_list.py",
     str(container_scan.ALLOWLIST),
 }
 PYTHON_LOCK_PATHS = {
     "scripts/ci/images/python_inventory.py",
-    "scripts/ci/source/python_audit.py",
     "scripts/ci/images/image_python_lock.py",
     "scripts/ci/install/install_python_profile.py",
     str(image_python_lock.ALLOWLIST),

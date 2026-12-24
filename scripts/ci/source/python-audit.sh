@@ -28,5 +28,5 @@ if [[ "$result" -gt 1 || ! -s "$scratch/report.json" ]]; then
   echo 'pip-audit failed to produce a complete report. See its output above.' >&2
   exit 1
 fi
-PYTHONPATH=src python3 -P -S -B scripts/ci/source/python_audit.py \
+PYTHONPATH=src:. python3 -P -S -B -m scripts.ci.source.python_audit \
   "$project/uv.lock" "$scratch/report.json" scripts/ci/source/python-audit-allowlist.json

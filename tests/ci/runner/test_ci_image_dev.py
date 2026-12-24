@@ -474,7 +474,7 @@ def test_core_host_lane_uses_local_scratch(checkout):
     assert command == ["bash", "scripts/ci/ci.sh", "--local", "core-host"]
     scratch = root / "scratch"
     scratch.mkdir()
-    report = {"base": "", "commit": "", "event": ""}
+    report = {"base": "", "commit": "", "event": "schedule"}
     args = ci_image_dev.container_command(
         *(root, root / "env", scratch, "image", "core-host", command),
         temporary=scratch,
@@ -487,6 +487,7 @@ def test_core_host_lane_uses_local_scratch(checkout):
     # The variables that GitHub sets for every step. Tests detect a hosted run
     # by GITHUB_ACTIONS.
     values = dict(item.split("=", 1) for item in args if "=" in item)
+    assert values["GITHUB_EVENT_NAME"] == "schedule"
     names = ("CI", "GITHUB_ACTIONS", "GITHUB_WORKSPACE", "RUNNER_TEMP", "HOME")
     expected = ["true", None, str(root), str(scratch), ci_image_dev.CI_HOME]
     assert [values.get(name) for name in names] == expected

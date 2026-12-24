@@ -173,8 +173,6 @@ jobs:
           retention-days: 14
       - name: Enforce the fixable HIGH and CRITICAL gate
         if: ${{ !cancelled() && steps.report.outcome == 'success' }}
-        env:
-          SCAN_DATE: ${{ steps.report.outputs.scan_date }}
         run: bash scripts/ci/ci.sh scan-gate
       # This step runs only if every step above passed.
       - name: Publish the scanned image

@@ -12,14 +12,13 @@ import re
 import subprocess
 import sys
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from depositarai.serialization import strict_json
 from scripts.ci.images import python_inventory, registry
 from scripts.ci.install import install_python_profile
-from scripts.ci.source.python_audit import review_expiry
+from scripts.ci.source import exception_list
 
 ALLOWLIST = Path("scripts/ci/images/python-lock-allowlist.json")
 PROFILES = {
@@ -113,17 +112,22 @@ def pinned_packages(pins: list[str]) -> dict[str, str]:
     return package_index(rows)
 
 
+def exception_keys(group):
+    if group["image"] not in PROFILES:
+        raise ValueError(f"expected an image from {[*PROFILES]}")
+    for name, version in pinned_packages(group["packages"]).items():
+        yield group["image"], name, version
+
+
 def accepted_packages(path: Path, image: str) -> dict[str, str]:
     """Return the reviewed packages of an image that no lock names."""
-    groups = strict_json(path.read_bytes())
-    images = [group["image"] for group in groups]
-    if len(images) != len(set(images)) or not PROFILES.keys() >= {*images}:
-        raise ValueError(f"{path}: name each image once, from {[*PROFILES]}")
-    for group in groups:
-        if group["image"] == image:
-            review_expiry(image, group, datetime.now(UTC).date())
-            return pinned_packages(group["packages"])
-    return {}
+    images = [group["image"] for group in strict_json(path.read_bytes())]
+    if len(images) != len({*images}):
+        raise ValueError(f"{path}: name each image once")
+    listed = exception_list.read(path, exception_keys)
+    return package_index(
+        key[1:] for key, holds in listed.items() if holds and key[0] == image
+    )
 
 
 @dataclass

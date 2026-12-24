@@ -261,7 +261,7 @@ def check_environment(report: dict) -> dict[str, str]:
         "BASE_SHA": report["base"],
         "CI_BASE_SHA": report["base"],
         "CI_HEAD_SHA": report["commit"],
-        "CI_DEV_EVENT": report["event"],
+        "GITHUB_EVENT_NAME": report["event"],
         "CI_FULL_MAIN": os.environ.get("CI_FULL_MAIN", "true"),
         **CONTAINER_ENV,
     }
