@@ -160,22 +160,66 @@ class OwnerSessionTests(unittest.TestCase):
         store.delete(token, ALICE)
         self.assertNotIn(token, store.items)
 
-    def test_busy_sessions_count_against_owner_capacity(self):
+    def test_a_new_session_ends_the_oldest_idle_one_of_its_owner(self):
+        store = Sessions(clock=iter(range(100)).__next__)
+        other = store.create(BOB)
+        first, second = store.create(ALICE), store.create(ALICE)
+        third = store.create(ALICE)
+        self.assertEqual({other, second, third}, store.items.keys())
+        with self.assertRaises(SessionError) as caught:
+            store.get(first, ALICE)
+        self.assertEqual(
+            (410, "session_expired"),
+            (caught.exception.status, caught.exception.code),
+        )
+
+    def test_a_new_session_never_ends_a_running_search(self):
         store = Sessions()
         first = store.create(ALICE)
         store.begin(first, 0, ALICE)
         second = store.create(ALICE)
+        third = store.create(ALICE)
+        self.assertEqual({first, third}, store.items.keys())
+        store.begin(third, 0, ALICE)
         with self.assertRaises(SessionError) as caught:
             store.create(ALICE)
-        self.assertEqual(caught.exception.code, "session_capacity")
-        self.assertEqual(store.get(first, ALICE).busy, True)
+        self.assertEqual(
+            (429, "session_busy"),
+            (caught.exception.status, caught.exception.code),
+        )
+        self.assertEqual({first, third}, store.items.keys())
+        self.assertNotIn(second, store.items)
         self.assertIsNotNone(store.create(BOB))
-        store.delete(second, ALICE)
-        self.assertIsNotNone(store.create(ALICE))
 
-    def test_expiry_releases_owner_capacity_and_keeps_absolute_ttl(self):
+    def test_a_new_session_never_ends_a_recorded_search(self):
+        store = Sessions(clock=iter(range(100)).__next__)
+        recorded = store.create(ALICE, capture=True)
+        store.create(ALICE)
+        # The recorded search is the oldest, but the other one gives way.
+        second = store.create(ALICE, capture=True)
+        self.assertEqual({recorded, second}, store.items.keys())
+        with self.assertRaises(SessionError) as caught:
+            store.create(ALICE)
+        self.assertEqual("session_capacity", caught.exception.code)
+        self.assertEqual({recorded, second}, store.items.keys())
+
+    def test_a_refused_session_leaves_the_earlier_ones(self):
+        here, elsewhere = "203.0.113.0/24", "198.51.100.0/24"
+        store = Sessions(network_capacity=2)
+        own = [store.create(ALICE, network=here) for _ in range(2)]
+        for owner in (BOB, "guest:" + "c" * 64):
+            store.create(owner, network=elsewhere)
+        with self.assertRaises(SessionError) as caught:
+            store.create(ALICE, network=elsewhere)
+        self.assertEqual("session_capacity", caught.exception.code)
+        self.assertLessEqual({*own}, store.items.keys())
+        # In a full network, the ended session makes the room for the new one.
+        self.assertIsNotNone(store.create(ALICE, network=here))
+        self.assertEqual(4, len(store.items))
+
+    def test_expiry_releases_capacity_and_keeps_absolute_ttl(self):
         now = [0]
-        store = Sessions(owner_capacity=1, ttl=10, clock=lambda: now[0])
+        store = Sessions(capacity=1, ttl=10, clock=lambda: now[0])
         first = store.create(ALICE)
         now[0] = 9
         store.get(first, ALICE)
@@ -224,7 +268,7 @@ class OwnerSessionTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "session_expired")
         with self.assertRaises(SessionError) as caught:
             store.create(ALICE)
-        self.assertEqual(caught.exception.code, "session_capacity")
+        self.assertEqual(caught.exception.code, "session_busy")
         session.busy = False
         self.assertNotEqual(store.create(ALICE), token)
 
@@ -365,6 +409,33 @@ class PublicIdentityHTTPTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(self.store.get(token, "guest:" + ALICE).version, 1)
 
+    def test_a_kept_reply_is_only_for_its_own_session(self):
+        guest = "guest:" + ALICE
+        token, other = (self.store.create(guest) for _ in range(2))
+        sought = ("X-Search-Turn", "0:" + "a" * 32)
+        reply = self.turn(token, headers=[sought])
+        self.assertEqual(200, reply.status_code, reply.text)
+
+        def look_up(token, subject=ALICE):
+            return self.client.get(
+                "/api/session",
+                headers=[
+                    *public_headers(subject=subject).items(),
+                    ("Authorization", "Bearer " + token),
+                    sought,
+                ],
+            )
+
+        found = look_up(token)
+        self.assertEqual(200, found.status_code, found.text)
+        self.assertEqual(reply.json(), found.json())
+        unknown = look_up(other)
+        self.assertEqual((204, b""), (unknown.status_code, unknown.content))
+        self.assertEqual(410, look_up(token, BOB).status_code)
+        for _ in range(2):
+            self.store.create(guest)
+        self.assertEqual(410, look_up(token).status_code)
+
     def test_anonymous_access_reports_a_guest_without_login_or_logout(self):
         headers = public_headers(kind="guest", mode="anonymous")
         response = self.client.get(
@@ -438,9 +509,6 @@ class PublicIdentityHTTPTests(unittest.TestCase):
             ]
             for _ in range(2)
         ]
-        response = self.client.post("/api/session", json={}, headers=alice)
-        self.assertEqual(response.status_code, 429)
-        self.assertEqual(response.json()["error"]["code"], "session_capacity")
         self.assertEqual(
             self.client.delete(
                 "/api/session",
@@ -487,19 +555,34 @@ class PublicIdentityHTTPTests(unittest.TestCase):
         self.assertEqual(create(BOB, where="198.51.100.0/24").status_code, 200)
         self.assertEqual(len(self.store.items), 2)
 
-    def test_owner_capacity_is_enforced_before_model_calls(self):
-        for _ in range(2):
-            self.assertEqual(
-                self.client.post(
-                    "/api/session", json={}, headers=self.headers
-                ).status_code,
-                200,
+    def test_a_visitor_who_reloads_ten_times_can_search_each_time(self):
+        for _ in range(11):
+            opened = self.client.post(
+                "/api/session", json={}, headers=self.headers
             )
+            self.assertEqual(200, opened.status_code, opened.text)
+            token = opened.json()["token"]
+            reply = self.client.post(
+                "/api/turn",
+                json={"query": "氣候", "version": 0},
+                headers={**self.headers, "Authorization": "Bearer " + token},
+            )
+            self.assertEqual(200, reply.status_code, reply.text)
+        self.assertEqual(2, len(self.store.items))
+
+    def test_two_running_searches_refuse_a_third_and_refund_it(self):
+        for _ in range(2):
+            token = self.store.create("guest:" + ALICE)
+            self.store.begin(token, 0, "guest:" + ALICE)
         response = self.client.post(
-            "/api/session", json={}, headers=self.headers
+            "/api/session",
+            json={},
+            headers={**self.headers, "X-Depositar-Quota-Nonce": NONCE},
         )
-        self.assertEqual(response.status_code, 429)
-        self.assertEqual(response.json()["error"]["code"], "session_capacity")
+        self.assertEqual(429, response.status_code)
+        self.assertEqual("session_busy", response.json()["error"]["code"])
+        # Nothing was created, so the entrance may release its count.
+        self.assertEqual(PROOF, response.headers["x-depositar-quota-refund"])
         self.assertEqual(self.upstream.calls, [])
 
     def test_exact_origin_still_applies_after_authentication(self):

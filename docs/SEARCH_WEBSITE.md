@@ -80,7 +80,7 @@ credential.
 |---|---|
 | `GET /api/access` | Returns access mode, identity, and visitor quota policy. It also names the CKAN site if that isn't depositar. |
 | `POST /api/session` | Defaults to a body of `{}`. Returns a temporary `token`, initial `version=0`, `expires_in`, `max_turns`, and capture status. |
-| `GET /api/session` | Takes a temporary Bearer token and returns the caller's capture and deletion metadata. Private search uses `X-Search-Turn: <version>:<attempt>` to reconcile the original turn. The header can list up to four comma-separated candidates for the same turn. A committed turn returns the result or version only if one candidate matches. A running turn returns 429 `busy`. For an uncommitted turn, the response uses the first candidate and returns `status: "failed"` or 204 with `X-Search-Turn-Status: not_admitted`. |
+| `GET /api/session` | Takes a temporary Bearer token and returns the caller's capture and deletion metadata. The page sends `X-Search-Turn: <version>:<attempt>` to ask what became of a turn. The header can list up to four comma-separated candidates for the same turn. A committed turn returns the result or version only if one candidate matches. A running turn returns 429 `busy`. For an uncommitted turn, the response uses the first candidate and returns `status: "failed"` or 204 with `X-Search-Turn-Status: not_admitted`. |
 | `PATCH /api/session` | Takes a temporary Bearer token and accepts only `{"capture":false}`. Reports stop or deletion status and keeps the search session. Available while a turn is running. |
 | `POST /api/turn` | Takes a temporary Bearer token and the JSON below. Returns the next `version`, the `result`, and actual `context_used`. A reply with the message code `distress` keeps the `version` and has no `interaction`. |
 | `POST /api/overview` | Takes a temporary Bearer token and `{"version":N}`, where N is the latest turn's `version`. Accepts an optional `locale` (`zh-TW` or `en`), which the BFF forwards to the private API. Returns an AI overview of that turn's relevant results. Each turn allows one overview. With no relevant results, a duplicate request, or a stale version, returns `409 overview_unavailable`. `429 busy` permits a retry. The search session stays intact. |
@@ -187,12 +187,22 @@ Redis and survive a restart of the website server. Without a Redis host, as in
 tests, they live [in memory](../src/depositarai/website_backend/sessions.py) and a
 restart clears them. They expire after 30 minutes regardless of follow-ups and
 allow up to 20 turns. The site holds up to 1,000 sessions. With entry identity enabled,
-each owner can have two sessions. Anonymous access allows up to 20 sessions
-per source network. State holds search conditions such as topic, time, and
-formats. The session also keeps the message of the last search, so that
-“載入更多結果” (Load more results) follows the same rules.
+each owner can have two sessions. A third one ends the oldest of the two that has no
+running search, because a page that was loaded again can't reach its old session. If both
+are running, the website refuses with 429 `session_busy`. A search that the visitor
+shares with us stays until its record is deleted. Anonymous access allows up to
+20 sessions per source network, and a visitor's new session never ends those of others.
+State holds search conditions such as topic, time, and formats. The session also keeps
+the message of the last search, so that “載入更多結果” (Load more results) follows the
+same rules.
 The frontend keeps conversations and results in page memory alone.
 Refreshing the page starts a new search.
+
+On the site, the last reply is kept beside its session, so that a page that lost its
+connection can ask for it: 10 minutes at most, up to 128 KiB, and only the last 128
+replies of all visitors. Only the same session gets it, and it is deleted with the
+session. If it can't be kept, the search succeeds all the same, and a page that asks for
+it later learns only that the search finished.
 
 [`useSearchSession`](../web/src/search/session.ts) manages browser access
 confirmation, search messages, session versions, expiration, and reset.
@@ -219,21 +229,25 @@ nothing changes in the request, the search or the records.
 | HTTP status or condition | Client behavior |
 |---|---|
 | `/api/access` returns 401 | Shows “暫時無法確認使用狀態” (Unable to verify access right now) and offers “重新確認” (Check again). |
-| Search returns 401, 409, or 410 | Reports that the search expired or is out of sync and asks the user to start a new search. |
-| 429 `busy` | Retries automatically after `Retry-After` plus bounded jitter. Private search uses a new attempt, and the public entry refunds the busy request's quota charge. |
+| Search returns 401, 409, or 410 | Reports that the search expired or is out of sync and asks the user to start a new search. The question stays in the box. |
+| 429 `busy` | Retries automatically after `Retry-After` plus bounded jitter. Each retry is a new attempt, and the public entry refunds the busy request's quota charge. |
 | Other 429 | For session capacity, `session_busy`, rate, or quota limits, shows the cause and lets the user retry later. |
 | 400, 411, 413, 415, or 422 | Correct the request format, length, fields, or time zone. |
 | Private search disconnects or returns 502 or 503 without an error code | Shows reconnection status and checks the original turn and attempt. It fetches a committed result. If the server confirms the request was never admitted, it can retry within about 10 seconds. Starting with the first turn, retries use bounded exponential backoff and jitter. After resubmission, use the normal search deadline and keep reconciling the original attempt on another disconnect. If the BFF still reports a running turn, keep polling read-only after the retry deadline. |
 | 503 `upstream_unavailable` | Keeps existing conditions and offers a manual retry. |
 | 409 `attempt_capacity` | The attempt record for this turn is full. A manual submission can retry once in the older format. Existing attempts retain duplicate protection. |
+| Public search disconnects, times out, or gets 502, 503 `service_unavailable`, or 504 | Shows reconnection status and asks for the reply of the original attempt for up to 10 minutes, at most every 5 seconds while the site can't be reached. It never sends the search again. If the search didn't arrive, or its reply is gone, the question goes back in the box. |
 | Maintenance mode, quota, or rate limit | Shows the error and waits for the user to act. |
-| Retries exhausted or outcome unknown | A manual retry with a new attempt is available if the turn is confirmed uncommitted. If the outcome remains unknown, start a new search. |
+| Retries exhausted or outcome unknown | A manual retry with a new attempt is available if the turn is confirmed uncommitted. If the outcome remains unknown, start a new search. The question stays in the box in both cases. |
 
 The [frontend error policy](../web/src/api/errors.ts) automatically retries
 `busy` for search and AI overviews in every mode. Near the wait deadline,
 it reduces added jitter to leave time for the server-specified wait.
-The public entry reserves quota per HTTP request, so public searches
-require manual action after a disconnect, 502, or 503.
+The public entry counts each search that it receives, so the page of a public
+search only asks for the reply and leaves sending again to the visitor. It uses
+`X-Search-Turn: <version>:<attempt>`, for which the BFF keeps no list of attempts.
+If a browser closes its connection, as “停止等待” (Stop waiting) does, the BFF
+stops the search, and there is no reply to ask for.
 
 Private search POSTs that support reconnection use
 `X-Search-Turn: v2:<version>:<attempt>`. The BFF records the attempt

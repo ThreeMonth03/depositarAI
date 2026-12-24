@@ -27,7 +27,8 @@ A request passes three programs before the website sees it:
 
 A conversation ends after 30 minutes or 20 searches. A follow-up and a change of the
 conditions count as a search. The AI overview doesn't, but there is at most one for each
-search. To look at the pages costs nothing.
+search. To look at the pages costs nothing. A visitor's third conversation ends the oldest
+one that has no running search.
 
 The last row is fixed in the code. The names in the others are fields of `entryPolicy` in
 the Helm values. Without a field, its default counts. [Release](../guide/operations/release.md#the-steps)
@@ -69,7 +70,8 @@ none left, the search is refused, but it has already counted for the visitor.
 A count comes back in two cases only, because nothing has happened in them:
 
 - The site was so busy that the search never started (`busy`).
-- There was no room for another conversation (`session_capacity`).
+- There was no room for another conversation (`session_capacity`), or both conversations of
+  the visitor still ran a search (`session_busy`).
 
 To prove this, the website signs a random number that APISIX has sent along with the
 request. A browser doesn't know the key, so it can't get a search for free. Only a count that

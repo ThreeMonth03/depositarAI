@@ -19,6 +19,6 @@ digest=${digest%% *}
 # The Redis 8.4 AOF replay client uses the default ACL for writes queued
 # inside MULTI. Keep that user unable to authenticate.
 printf 'user default off resetpass ~depositar:session:* -@all +set +del +zadd +zrem +zremrangebyscore +pexpireat +lpush +rpop
-user sessions on #%s ~depositar:session:* -@all +auth +ping +eval +get +set +del +time +zadd +zrem +zcard +zremrangebyscore +pexpireat +pttl +llen +lpush +rpop
+user sessions on #%s ~depositar:session:* -@all +auth +ping +eval +get +set +del +time +zadd +zrem +zcard +zrange +zremrangebyscore +pexpireat +pttl +llen +lpush +rpop
 ' "$digest" > /tmp/users.acl
 unset password digest

@@ -176,3 +176,31 @@ test("jitter preserves a busy retry that fits the remaining budget", async ({
   await expect(page.locator(".results")).toHaveCount(1);
   expect(posts).toBe(2);
 });
+
+for (const locale of ["zh-TW", "en-US"])
+  test.describe(locale, () => {
+    test.use({ locale });
+
+    test("the countdown names the button below it", async ({ page }) => {
+      let calls = 0;
+      // The page sends again three times. Then the countdown takes longer.
+      await page.route("**/api/turn", (route) =>
+        busy(route, "busy", ++calls > 3 ? 5 : 1),
+      );
+      await page.goto("/");
+      const box = page.getByRole("textbox");
+      await box.fill("氣候");
+      await box.press("Enter");
+      const alert = page.getByRole("alert");
+      const button = alert.getByRole("button");
+      await expect(button).toBeVisible({ timeout: 15_000 });
+      const label = await button.innerText();
+      const countdown = alert.locator(".retry-countdown");
+      // Read it at once: a moment later, the second sentence stands there.
+      const counting = await countdown.innerText();
+      expect(counting).toMatch(/\d/);
+      expect(counting).toContain(label);
+      await expect(countdown).not.toHaveText(/\d/);
+      await expect(countdown).toContainText(label);
+    });
+  });

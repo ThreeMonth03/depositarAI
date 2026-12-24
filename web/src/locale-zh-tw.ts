@@ -3,6 +3,8 @@ import type { NoticeCatalog } from "./search/notices";
 import { noticeLabels } from "./search/notices";
 type ResultSuffix = (count: number) => string;
 
+const retrySearch = "重試這次搜尋";
+
 function civilDate(value: string) {
   return value
     .split("-")
@@ -281,9 +283,9 @@ const zhTW = (site: string) => ({
   stoppedUnsent: "已停止等待。",
   previousSearchExpired: "先前的搜尋已到期，可以重新送出保留的問題。",
   sessionExpired: "本次搜尋已到期，請開始新搜尋。",
-  turnUnavailable: "暫時無法完成搜尋，本輪未提交。可以重試這次搜尋。",
+  turnUnavailable: "這次搜尋沒有完成，可以重試。",
   turnResultMissing:
-    "本輪已完成，但原結果已無法取回。你可以繼續追問，或送出新問題以取得目前的搜尋結果。",
+    "本輪已完成，但原結果已無法取回。你可以繼續追問，或再送出一次問題，取得目前的搜尋結果。",
   overviewBusy: "AI 摘要目前忙碌。",
   overviewUnavailable: "這次沒有 AI 摘要。",
   retryTrackingExhausted: "本輪的自動重試紀錄已滿。你可以手動重試這次搜尋。",
@@ -291,6 +293,7 @@ const zhTW = (site: string) => ({
   searchOutOfSync: "搜尋已到期或狀態不同步，請開始新搜尋。",
   searchQuota: `目前 AI 搜尋額度已用完，請稍後再試。你仍可探索 ${site} 的公開資料。`,
   searchCapacity: "目前搜尋連線已滿，請稍後再試。",
+  searchesRunning: "先前的搜尋還在進行。等其中一個完成後再試一次。",
   rateLimit: "送出搜尋的頻率較高，請稍候再試。",
   searchBusy: "服務正在處理其他搜尋。這次沒有修改條件，請稍後再送出。",
   searchAnywayExpired: "這次的「仍要搜尋」已失效，請重新輸入搜尋。",
@@ -544,7 +547,7 @@ const zhTW = (site: string) => ({
   helpNote:
     "如果你或身邊的人需要聊聊，在臺灣可以打 1925 安心專線（24 小時，免付費）、1995 生命線或 1980 張老師。如果有立即危險，請撥 119。",
   restartKeepQuestion: "開始新搜尋並保留問題",
-  retrySearch: "重試這次搜尋",
+  retrySearch,
   areaFilter: "地區",
   mapLoading: "載入地圖…",
   selectMapAreaClear: "清除地區",
@@ -590,8 +593,8 @@ const zhTW = (site: string) => ({
   progressSearching: "正在處理你的搜尋",
   progressElapsed: (seconds: number) => `已等候 ${seconds} 秒`,
   progressStop: "停止等待",
-  retryLater: (seconds: number) => `約 ${seconds} 秒後再按「重試這次搜尋」。`,
-  retryNow: "現在可以按「重試這次搜尋」。",
+  retryLater: (seconds: number) => `約 ${seconds} 秒後再按「${retrySearch}」。`,
+  retryNow: `現在可以按「${retrySearch}」。`,
   feedbackRetry: "回饋未送出，請再試一次。",
   feedbackHelpful: "有幫助",
   feedbackNotHelpful: "沒幫助",

@@ -40,7 +40,7 @@ export type TurnSubmission = (
   top_k: number;
   timezone: string;
   version: number;
-  attempt: string | null;
+  attempt: string;
 };
 
 type TurnResponse = { reply: unknown };
@@ -165,7 +165,7 @@ async function readTurn(response: Response): Promise<TurnResponse> {
 async function readReconciliation(
   response: Response,
   version: number,
-  attempt: string | null,
+  attempt: string,
   protectedAttempt: boolean,
 ): Promise<TurnReconciliation> {
   if (response.status === 204) {
@@ -176,7 +176,7 @@ async function readReconciliation(
     return {
       uncommitted: true,
       neverAdmitted,
-      recoveryAttempt: neverAdmitted ? undefined : (attempt ?? undefined),
+      recoveryAttempt: neverAdmitted ? undefined : attempt,
     };
   }
   const turn = await readTurn(response);
@@ -220,6 +220,14 @@ function isLookupInterruption(error: unknown): boolean {
   );
 }
 
+/** The site can't be reached now, so nothing is known about the search. */
+function isEntryLost(error: unknown): boolean {
+  return (
+    isLookupInterruption(error) ||
+    (error instanceof ApiError && error.code === "service_unavailable")
+  );
+}
+
 function isSessionChanged(error: unknown): boolean {
   return (
     error instanceof ApiError &&
@@ -232,6 +240,9 @@ const SWITCH_RETRY_BUDGET_MS = 10_000;
 const SWITCH_RETRY_INITIAL_MS = 500;
 const SWITCH_RETRY_MAX_MS = 2_000;
 const TURN_LOOKUP_TIMEOUT_MS = 10_000;
+// The website keeps a reply for ten minutes.
+const REPLY_WAIT_BUDGET_MS = 600_000;
+const REPLY_WAIT_MAX_SECONDS = 5;
 export const MAX_LOOKUP_ATTEMPTS = 4;
 
 async function reconcileWhileBusy(
@@ -358,6 +369,57 @@ async function retryInterruptedTurn(
   throw new Error("turn_reconciliation_failed", { cause: turnFailure });
 }
 
+/**
+ * After a failure that says nothing about the search, ask for its reply until
+ * the website answers. It never sends again, because the public entry can have
+ * counted the search already.
+ */
+async function awaitReply(
+  reconcile: ReconcileTurn,
+  isCurrent: () => boolean,
+  onWait: (wait: TurnWait | null) => void,
+  turnFailure: unknown,
+  signal?: AbortSignal,
+): Promise<TurnReconciliation | null> {
+  if (!mayHaveCommitted(turnFailure) && !isEntryLost(turnFailure))
+    throw turnFailure;
+  let pauses = 0;
+  onWait({ kind: "reconnect" });
+  try {
+    await wait(withJitter(SWITCH_RETRY_INITIAL_MS), signal);
+    if (!isCurrent()) return null;
+    return await retryWhileBusy(
+      () => reconcile(TURN_LOOKUP_TIMEOUT_MS, turnFailure),
+      isCurrent,
+      Infinity,
+      undefined,
+      REPLY_WAIT_BUDGET_MS,
+      (error) => {
+        if (isEntryLost(error)) {
+          onWait({ kind: "reconnect" });
+          return Math.min(++pauses, REPLY_WAIT_MAX_SECONDS);
+        }
+        // The site answers again, and "busy" means that the search still runs.
+        onWait(null);
+        // A crowded entry says nothing about the search.
+        if (error instanceof ApiError && error.code === "rate_limited")
+          return error.retryAfterSeconds ?? REPLY_WAIT_MAX_SECONDS;
+        return busyRetryAfter(error);
+      },
+      signal,
+    );
+  } catch (error) {
+    if (busyRetryAfter(error) === null && !isEntryLost(error)) throw error;
+    throw new Error("turn_reconciliation_failed", { cause: error });
+  } finally {
+    onWait(null);
+  }
+}
+
+/**
+ * Send a turn and return its reply. Without `mayResend`, a turn that may have
+ * arrived is only looked up.
+ */
 export async function sendTurn(
   submission: TurnSubmission,
   token: string,
@@ -366,14 +428,12 @@ export async function sendTurn(
   recoveryAttempts: readonly string[] = [],
   busyRetries = BUSY_RETRY_ATTEMPTS,
   signal?: AbortSignal,
+  mayResend = true,
 ): Promise<TurnReconciliation | null> {
   const { attempt: firstAttempt, ...body } = submission;
   let attempt = firstAttempt;
-  let protectedAttempt = attempt !== null;
-  const headers = (id: string | null, protect = false) =>
-    id
-      ? { "X-Search-Turn": `${protect ? "v2:" : ""}${body.version}:${id}` }
-      : undefined;
+  // The website can prove for a protected attempt that it never arrived.
+  let protectedAttempt = mayResend;
   const send = async (protect: boolean) =>
     readTurn(
       await fetchApi(
@@ -382,7 +442,9 @@ export async function sendTurn(
         token,
         "POST",
         REQUEST_TIMEOUT_MS,
-        headers(attempt, protect),
+        {
+          "X-Search-Turn": `${protect ? "v2:" : ""}${body.version}:${attempt}`,
+        },
         signal,
       ),
     );
@@ -390,7 +452,7 @@ export async function sendTurn(
     protectedAttempt = false;
     return send(false);
   };
-  const lookup = async (timeoutMs: number, ids: readonly (string | null)[]) =>
+  const lookup = async (timeoutMs: number, ids: readonly string[]) =>
     readReconciliation(
       await fetchApi(
         "/api/session",
@@ -398,13 +460,9 @@ export async function sendTurn(
         token,
         "GET",
         timeoutMs,
-        ids[0] === null
-          ? undefined
-          : {
-              "X-Search-Turn": ids
-                .map((id) => `${body.version}:${id}`)
-                .join(","),
-            },
+        {
+          "X-Search-Turn": ids.map((id) => `${body.version}:${id}`).join(","),
+        },
         signal,
       ),
       body.version,
@@ -428,9 +486,9 @@ export async function sendTurn(
     let first = true;
     return await retryWhileBusy(
       async () => {
-        if (!first && attempt !== null) attempt = newTurnAttempt();
+        if (!first) attempt = newTurnAttempt();
         first = false;
-        protectedAttempt = attempt !== null;
+        protectedAttempt = mayResend;
         return send(protectedAttempt);
       },
       isCurrent,
@@ -452,7 +510,8 @@ export async function sendTurn(
     });
   } catch (error) {
     if (!isCurrent()) return null;
-    if (attempt === null) throw error;
+    if (!mayResend)
+      return await awaitReply(reconcile, isCurrent, onWait, error, signal);
     if (isSwitchFailure(error)) {
       onWait({ kind: "reconnect" });
       try {

@@ -21,6 +21,9 @@ from typing import ClassVar
 
 import pytest
 
+from depositarai.operations.deployment.public_entry.policy import (
+    QUOTA_DEFAULTS,
+)
 from depositarai.operations.image_recipes import (
     APISIX_IMAGE,
     NGINX_BASE,
@@ -1079,20 +1082,15 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
             )
         self.assertEqual(self.calls(), calls)
 
-        sessions = self.burst("session", ["alice"] * 12)
-        self.assertEqual(
-            sum(result["status"] == 200 for result in sessions), 1
+        # A new session ends Alice's oldest idle one, so only the counter of
+        # new sessions stops her. It includes the session from above.
+        sessions = Counter(
+            (result["status"], result["code"])
+            for result in self.burst("session", ["alice"] * 12)
         )
-        for result in sessions:
-            self.assertTrue(
-                result["status"] == 200
-                or (result["status"], result["code"])
-                in {
-                    (429, "session_capacity"),
-                    (429, "quota_exceeded"),
-                },
-                result,
-            )
+        refused = sessions.pop((429, "quota_exceeded"))
+        self.assertEqual(refused, 13 - QUOTA_DEFAULTS["session_limit"])
+        self.assertEqual([200], [status for status, _ in sessions], sessions)
         # One visitor cannot monopolize another guest's session allowance.
         time.sleep(1)
         self.assertEqual(self.probe("session", "bob")["status"], 200)

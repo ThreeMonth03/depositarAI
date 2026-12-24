@@ -822,7 +822,7 @@ def _session_open_error(request, error, trace, capture_limit):
     response = problem(error.status, error.code)
     if capture_limit is not None:
         response.data["trace"] = trace.status(start_limit=capture_limit)
-    if error.code == "session_capacity":
+    if error.code in {"session_capacity", "session_busy"}:
         # Nothing was created: the entrance can refund its creation quota.
         proof = _refund_proof(request)
         if proof is not None:

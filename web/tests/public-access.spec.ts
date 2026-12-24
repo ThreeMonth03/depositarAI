@@ -154,13 +154,14 @@ test("a lost search session requires reset without offering a login route in pri
   await expect(
     page.getByRole("textbox", { name: "搜尋或追問" }),
   ).toBeDisabled();
-  await page.getByRole("button", { name: "新搜尋" }).click();
+  await page.getByRole("button", { name: "＋ 新搜尋" }).click();
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
 });
 
 for (const [code, message] of [
   ["quota_exceeded", "AI 搜尋額度已用完"],
   ["session_capacity", "搜尋連線已滿"],
+  ["session_busy", "先前的搜尋還在進行"],
   ["rate_limited", "頻率較高"],
 ] as const)
   test(`${code} is explained without automatic retries or allocating a session`, async ({
@@ -450,7 +451,7 @@ test("an interrupted turn requires a new search before another model request", a
     page.getByRole("textbox", { name: "搜尋或追問" }),
   ).toBeDisabled();
   expect(turns).toBe(1);
-  await page.getByRole("button", { name: "新搜尋" }).click();
+  await page.getByRole("button", { name: "＋ 新搜尋" }).click();
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
   await submit(page);
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");

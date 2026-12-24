@@ -9,6 +9,8 @@ const secondFormat = new Intl.NumberFormat("en", {
   unitDisplay: "long",
 });
 
+const retrySearch = "Try this search again";
+
 function duration(value: number) {
   const divisor = value % 3600 === 0 ? 3600 : value % 60 === 0 ? 60 : 1;
   const unit = divisor === 3600 ? "hour" : divisor === 60 ? "minute" : "second";
@@ -327,10 +329,9 @@ const en = (site: string): Messages => ({
   previousSearchExpired:
     "Your previous search expired. You can send your saved question again.",
   sessionExpired: "This search expired. Start a new search.",
-  turnUnavailable:
-    "We couldn’t complete your search. Your question wasn’t submitted. Try again.",
+  turnUnavailable: "This search didn’t finish. You can try it again.",
   turnResultMissing:
-    "The search finished, but its original results are unavailable. You can ask a follow-up or submit a new question for current results.",
+    "The search finished, but its original results are unavailable. You can ask a follow-up, or send your question again for current results.",
   overviewBusy: "AI summaries are busy.",
   overviewUnavailable: "No AI summary for this search.",
   retryTrackingExhausted:
@@ -341,6 +342,8 @@ const en = (site: string): Messages => ({
     "This search expired or fell out of sync. Start a new search.",
   searchQuota: `The AI search limit has been reached. Try again later. You can still explore public data on ${site}.`,
   searchCapacity: "Search is at capacity. Try again in a moment.",
+  searchesRunning:
+    "Your earlier searches are still running. Try again when one of them has finished.",
   rateLimit: "You’re sending searches too quickly. Try again in a moment.",
   searchBusy:
     "Search is busy. Your filters are still in place. Try again in a moment.",
@@ -612,7 +615,7 @@ const en = (site: string): Messages => ({
   helpNote:
     "If you or someone close to you needs to talk, you can call these numbers in Taiwan: 1925 (day and night, free), 1995 Lifeline or 1980 Teacher Chang. In immediate danger, call 119.",
   restartKeepQuestion: "Start a new search and keep your question",
-  retrySearch: "Try this search again",
+  retrySearch,
   areaFilter: "Area",
   mapLoading: "Loading map…",
   selectMapAreaClear: "Clear area",
@@ -660,8 +663,8 @@ const en = (site: string): Messages => ({
   progressElapsed: (seconds) => `Elapsed time: ${seconds} s`,
   progressStop: "Stop waiting",
   retryLater: (delay) =>
-    `Choose “Retry this search” in about ${secondFormat.format(delay)}.`,
-  retryNow: "You can now choose “Retry this search”.",
+    `Choose “${retrySearch}” in about ${secondFormat.format(delay)}.`,
+  retryNow: `You can now choose “${retrySearch}”.`,
   feedbackRetry: "We couldn’t send your feedback. Please try again.",
   feedbackHelpful: "Yes",
   feedbackNotHelpful: "No",
