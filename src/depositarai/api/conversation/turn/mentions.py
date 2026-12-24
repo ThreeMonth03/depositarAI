@@ -193,14 +193,19 @@ def only_conditions(query: str, mentions: tuple[Mention, ...]) -> bool:
     return bool(mentions) and not own_words(query, mentions)
 
 
-def own_words(query: str, conditions: Sequence[Mention]) -> str:
-    """Return the message without these conditions and what connects them."""
+def words_beside(query: str, conditions: Sequence[Mention]) -> list[str]:
+    """Return the parts of the message between these conditions."""
     parts, start = [], 0
     for mention in conditions:
         if (at := query.find(mention.text, start)) >= 0:
             parts.append(query[start:at])
             start = at + len(mention.text)
-    parts.append(query[start:])
+    return [*parts, query[start:]]
+
+
+def own_words(query: str, conditions: Sequence[Mention]) -> str:
+    """Return the message without these conditions and what connects them."""
+    parts = words_beside(query, conditions)
     # Without PDF, the clause 只要 of 改找沙丘，只要 PDF says nothing.
     clauses = [re.split(r"(?<=[,，;；])", part) for part in parts]
     kept = ("".join(c for c in p if not is_connecting(c)) for p in clauses)

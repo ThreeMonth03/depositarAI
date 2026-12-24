@@ -445,7 +445,8 @@ class ConversationEngine:
                 turn.request_id,
                 error,
             )
-            roles = plain_roles(mentions[:MAX_MENTIONS], state)
+            known = mentions[:MAX_MENTIONS]
+            roles = plain_roles(turn.request.query, known, state)
             return Reply("refine", roles=roles)
         return _as_edit(reply, state, edits_only)
 

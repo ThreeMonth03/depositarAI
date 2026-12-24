@@ -305,6 +305,10 @@ def nearby_refusal(before, after, *, is_last):
     return "unclear_refusal" if doubt else ""
 
 
+def may_refuse(text):
+    return bool(_REFUSAL.search(text))
+
+
 def refuses_run(before, after, first, last):
     """Say whether a refusal of one end covers "CSV, PDF" to the other end.
 

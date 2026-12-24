@@ -191,6 +191,10 @@ If there is still no usable reply:
 | Anything else during a search | No search. The old one stays, and the page asks to try again. |
 | The first message | A plain search for the words of the message, with a note that no condition was used |
 
+A message of only conditions may contain a word that looks like a refusal. Then nothing is
+included, and only what is certainly refused is excluded. The program can't tell whether a
+language is wanted or refused, so the same holds if the message names one.
+
 ## Change something here
 
 - **A phrase isn't found.** First look whether it fits an existing field and value, and then
