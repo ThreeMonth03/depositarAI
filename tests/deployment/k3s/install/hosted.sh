@@ -10,8 +10,8 @@ checkout=${GITHUB_WORKSPACE:?}
 checks=$HOME/checks/checks/bin/python3
 
 ours() { # Run a program of the tests with the code of this checkout.
-  PYTHONPATH="$checkout/src:$checkout" "$checks" -B -m \
-    "tests.deployment.k3s.install.$1" "${@:2}"
+  (cd "$checkout" && PYTHONPATH=src "$checks" -B -m \
+    "tests.deployment.k3s.install.$1" "${@:2}")
 }
 
 follow() { # Run the commands under a heading of the handbook.
@@ -24,8 +24,9 @@ follow() { # Run the commands under a heading of the handbook.
 names() {
   export SSL_CERT_FILE=$HOME/stand-ins/trusted.pem
   follow 'Set the names'
-  # As the page says, somebody with another folder writes that.
+  # As the page says, somebody with other names writes those.
   site_folder=$(sed -n 's/^  folder: //p' "$HOME/my-site.yaml")
+  [[ ! -v other ]] || export SITE_NAMESPACE=$other HELM_RELEASE=$other
 }
 
 listeners() { # What others could reach, without the ports of k3s that the page names
@@ -48,8 +49,9 @@ open_site() {
 }
 
 machine() { # As the page says, on a machine that has nothing of the site yet
-  # The clone of the page takes this commit, as if it were on main.
+  local base new old origin=$HOME/origin.git
   cd "$checkout"
+  old=$(git merge-base HEAD~1 origin/main)
   git config user.name tests && git config user.email tests@example.invalid
   if [[ ${GITHUB_REF:?} != refs/heads/main ]]; then
     # Only main publishes images, so a branch uses those of its base.
@@ -61,8 +63,13 @@ machine() { # As the page says, on a machine that has nothing of the site yet
       > src/depositarai/operations/image_registry.py
     git commit --quiet --all --message 'Use the images of main'
   fi
-  git checkout --quiet -B main
-  git config --global url."file://$checkout".insteadOf \
+  new=$(git rev-parse HEAD)
+  # The clone of the page gets the version before, and pulls this commit after
+  # it, as if both were on main.
+  git clone --quiet --bare . "$origin"
+  git -C "$origin" symbolic-ref HEAD refs/heads/main
+  git -C "$origin" update-ref refs/heads/main "$old"
+  git config --global url."file://$origin".insteadOf \
     https://github.com/ThreeMonth03/depositarAI.git
   # The packages of the tests, for the programs of this folder
   bash scripts/ci/install/install-tool.sh uv "$HOME/checks/uv"
@@ -71,6 +78,14 @@ machine() { # As the page says, on a machine that has nothing of the site yet
   UV_PYTHON=$python bash scripts/ci/install/packages.sh "$HOME/checks" checks
   follow 'Install the programs'
   follow 'Get the code and the tools'
+  git -C "$origin" update-ref refs/heads/main "$new"
+  cd "$HOME/depositarAI"
+  git pull --quiet --ff-only
+  bash scripts/operations/k3s-release-tools.sh "$HOME/depositarai-tools"
+  # The firewall refuses everything that the page doesn't name.
+  follow 'Let the site through the firewall'
+  sudo ufw --force enable
+  sudo ufw status verbose
   follow 'Install Kubernetes'
 }
 
@@ -231,6 +246,107 @@ other_site() { # Another folder must not touch what somebody else made.
   kubectl delete namespace "$theirs"
 }
 
+never() { # Stop if this works. `!` alone would go on.
+  if "$@"; then
+    echo "This must fail: $*"
+    exit 1
+  fi
+}
+
+value() { # Read a value of the last release.
+  helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
+    jq -r "$1"
+}
+
+runs() { # Whether the site runs this version of the clone
+  local installed version
+  installed=$(value .sourceRevision)
+  version=$(git -C "$HOME/depositarAI" rev-parse "$1")
+  [[ $installed == "$version" ]]
+}
+
+index_ready() { # Whether the index gets ready within this time
+  kubectl --namespace "$SITE_NAMESPACE" wait pod/opensearch-search-0 \
+    --for=condition=Ready --timeout="$1"
+}
+
+end_certificate() { # Let the index run with a certificate that has ended.
+  local private=$site_folder/private secret
+  secret=$(value .inputs.catalogTLS)
+  openssl req -new -key "$private/index/node-key.pem" -subj /CN=opensearch-search \
+    -addext 'subjectAltName=DNS:opensearch-search,IP:127.0.0.1' |
+    openssl x509 -req -copy_extensions copy -CA "$private/index-ca/root-ca.pem" \
+      -CAkey "$private/index-ca/root-ca-key.pem" -set_serial 1 -days -1 -out "$HOME/ended.pem"
+  openssl x509 -in "$HOME/ended.pem" -noout -enddate
+  never openssl x509 -in "$HOME/ended.pem" -noout -checkend 0
+  cat "$HOME/ended.pem" > "$private/index/node.pem"
+  kubectl --namespace "$SITE_NAMESPACE" get secret "$secret" --output json |
+    jq --rawfile pem "$HOME/ended.pem" --rawfile key "$private/index/node-key.pem" \
+      '.data += ({"node.pem": $pem, "node-key.pem": $key} | map_values(@base64)) |
+        del(.metadata.uid, .metadata.resourceVersion)' |
+    kubectl replace --force -f -
+  # Kubernetes keeps the old Secret, which can't change, until it starts again.
+  sudo systemctl restart k3s
+  timeout 120 bash -c 'until kubectl get --raw /readyz; do sleep 2; done'
+  kubectl --namespace "$SITE_NAMESPACE" delete pod opensearch-search-0
+  kubectl --namespace "$SITE_NAMESPACE" wait pod/opensearch-search-0 \
+    --for=create --timeout=60s
+  kubectl --namespace "$SITE_NAMESPACE" wait pod/opensearch-search-0 \
+    --for=jsonpath='{.status.phase}'=Running --timeout=120s
+  kubectl --namespace "$SITE_NAMESPACE" exec opensearch-search-0 -- \
+    cat /usr/share/opensearch/config/node.pem | cmp - "$HOME/ended.pem"
+  never index_ready 90s
+}
+
+by_hand() { # The page for a site with the nightly refresh, where install only stops
+  names
+  end_certificate
+  follow 'Replace an ended certificate of the index' certificates.md
+  index_ready 10s
+}
+
+too_late() { # The certificate of the index has ended, and the same command helps.
+  names
+  end_certificate
+  # The site stays as it is while the next version can't start.
+  touch "$HOME/depositarAI/changed"
+  refused 'the release failed' "$HOME/my-site.yaml"
+  kubectl --namespace "$SITE_NAMESPACE" get deployment/web statefulset/opensearch-search
+  rm "$HOME/depositarAI/changed"
+  follow 'Start the installation' | tee "$HOME/too_late.log"
+  grep '^Removing the programs' "$HOME/too_late.log"
+  # The vectors were there all the time.
+  never grep '^Computing' "$HOME/too_late.log"
+  search
+}
+
+kubeconfig_end() {
+  kubectl config view --raw --output 'jsonpath={.users[0].user.client-certificate-data}' |
+    base64 -d | openssl x509 -noout -enddate
+}
+
+renew() { # The certificates of Kubernetes too, long before they end
+  local after before
+  names
+  before=$(kubeconfig_end)
+  follow 'Renew the certificates'
+  after=$(kubeconfig_end)
+  echo "$before, and now $after"
+  [[ $before != "$after" ]]
+  sudo k3s certificate check --output table
+  search
+}
+
+go_back() { # The version before runs on the same data, and then the new one again.
+  names
+  follow 'Go back to the version before'
+  runs 'main@{1}'
+  search
+  follow 'Get a new version'
+  runs main
+  search
+}
+
 lost_index() { # The index can be built again while the site is installed.
   names
   follow 'Make room for a new index' recovery.md
@@ -250,11 +366,28 @@ from_nothing() { # The same site can be made again in another folder.
 remove() { # Nothing of the site stays in the cluster, and its folder is gone.
   names
   show
-  follow 'See that the names are right' | grep -E '^depositarai '
+  follow 'See that the names are right' | grep "^$SITE_NAMESPACE "
   follow 'Delete everything'
   [[ ! -e $site_folder && ! -e $HOME/model-key.txt ]]
   kubectl get namespaces,persistentvolumes --output name | tee "$HOME/left"
-  ! grep -E 'depositarai|persistentvolume' "$HOME/left"
+  ! grep -E "$SITE_NAMESPACE|persistentvolume" "$HOME/left"
+}
+
+another_name() { # A site can have any name, for example the one of a library.
+  export other=library
+  sed --in-place -e 's|/srv/depositarai-new|/srv/library|' \
+    -e 's|fields: {}|fields: {remarks: extras.update_frequency, language: wrong.path}|' \
+    "$HOME/my-site.yaml"
+  own_folder /srv/library
+  install -m 0600 "$HOME/stand-ins/model-key.txt" "$HOME/model-key.txt"
+  names
+  follow 'Store the key'
+  follow 'Start the installation' | tee "$HOME/another_name.log"
+  # One path of the settings is right, and one leads to nothing.
+  grep -E '^remarks: ([0-9]+) of \1 datasets have a value\.$' "$HOME/another_name.log"
+  grep -E '^WARNING: 0 of [0-9]+ datasets have a value at .wrong\.path' "$HOME/another_name.log"
+  search
+  remove
 }
 
 outside() { # Only what listened before the installation may listen now.
@@ -266,7 +399,7 @@ show() {
   free -m
   df -h /
   export KUBECONFIG=$HOME/.kube/config
-  local SITE_NAMESPACE=depositarai site_folder=${site_folder-/srv/depositarai}
+  local SITE_NAMESPACE=${other-depositarai} site_folder=${site_folder-/srv/depositarai}
   kubectl get nodes,pods,pvc,pv --all-namespaces --output wide || true
   kubectl top pods --all-namespaces || true
   kubectl --namespace "$SITE_NAMESPACE" get events --sort-by .lastTimestamp | tail -40 || true
@@ -280,7 +413,7 @@ show() {
 
 trap '(($? == 0)) || show; pkill -f k3s.install.stand_ins || true' EXIT
 for step in machine stand_ins cut_install cut_vectors cut_upgrade go_on search again \
-  other_site outside lost_index from_nothing remove; do
+  other_site outside by_hand too_late renew go_back lost_index from_nothing remove another_name; do
   echo "::group::$step"
   started=$SECONDS
   ("$step")
