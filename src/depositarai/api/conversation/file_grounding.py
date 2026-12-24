@@ -40,7 +40,8 @@ _EXTENSION_LINK = r"(?:\s|[:=]|是|為|为|不是|不要|只要|要|\bis\b)*"
 _EXTENSION_VALUES = rf"{SUFFIX_MEMBER}(?:{_LIST_SEPARATOR}{SUFFIX_MEMBER})*"
 _EXTENSION_LIST = re.compile(
     rf"{_EXTENSION_WORD}(?P<link>{_EXTENSION_LINK})"
-    rf"(?P<values>{_EXTENSION_VALUES})"
+    rf"(?P<values>{_EXTENSION_VALUES})",
+    re.I,
 )
 
 
@@ -413,7 +414,7 @@ def _exclusion_clauses(text):
     if _REPLACE_FORMATS.fullmatch(text.strip(" .!?。")):
         return
     text = _QUOTED.sub(lambda title: " " * len(title[0]), text)
-    labelled = _EXTENSION_LIST.finditer(text.casefold())
+    labelled = _EXTENSION_LIST.finditer(text)
     text = _mask_spans(text, [match.span() for match in labelled])
     yield from _EXCLUSION_EDIT.finditer(text)
 

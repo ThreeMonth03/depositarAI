@@ -4,6 +4,7 @@ import unittest
 from typing import get_args
 
 from depositarai.api.conversation.file_grounding import (
+    excludes_formats,
     required_together,
     stated_formats,
 )
@@ -132,6 +133,13 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 self.assertEqual("degraded", reply["status"], reply)
                 self.assertIsNone(reply["state"]["formats"])
                 self.assertIsNone(reply["state"]["extensions"])
+
+    def test_a_suffix_list_leaves_the_next_exclusion_after_a_sharp_s(self):
+        # ß has another length in lower case that is only for comparing.
+        for street in ("Fußgängerstraße, Größe", "Boulevard"):
+            query = f"{street}, 副檔名 csv, 不要 PDF"
+            with self.subTest(query=query):
+                self.assertTrue(excludes_formats(query))
 
     def test_a_book_title_excludes_nothing(self):
         for query in ("找《CSV 格式的不要》的書目", "找〈.zip 檔排除〉的書目"):
