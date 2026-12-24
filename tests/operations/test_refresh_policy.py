@@ -74,20 +74,6 @@ class ReviewTests(unittest.TestCase):
                     )[:2],
                 )
 
-    def test_explicit_profile_changes_still_require_review(self):
-        diff = self.diff(
-            changed=[
-                {"dataset_id": DATASET_IDS[0], "fields": ["resource_context"]}
-            ]
-        )
-        self.assertEqual(
-            ("changed", None), refresh_policy.review(diff, 2, 2)[:2]
-        )
-        self.assertEqual(
-            ("paused", "refresh_profiles_changed"),
-            refresh_policy.review(diff, 2, 2, explicit_profiles=True)[:2],
-        )
-
     def test_counts_and_both_limits_include_the_exact_threshold(self):
         report = self.diff(
             added=["new"],
@@ -118,7 +104,7 @@ class ReviewTests(unittest.TestCase):
         )
         self.assertEqual(
             ("unchanged", None, {"added": 0, "missing": 3, "changed": 0}),
-            refresh_policy.review(report, 0, 0, explicit_profiles=True),
+            refresh_policy.review(report, 0, 0),
         )
 
     def test_skip_receipt_is_fresh_and_has_a_fixed_reason(self):

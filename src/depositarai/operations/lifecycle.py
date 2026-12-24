@@ -73,9 +73,6 @@ def sync_metadata(
     *,
     cache_ttl_seconds=0,
     snapshot=None,
-    profile_files=(),
-    profile_set=None,
-    profile_baseline_bundle=None,
     baseline=None,
     repo_root=ROOT,
     fetch=None,
@@ -88,9 +85,6 @@ def sync_metadata(
     """
     # A wrong option must not create the folder or use up a receipt.
     options.check_ttl(cache_ttl_seconds)
-    options.check_profile_selection(
-        profile_files, profile_set, profile_baseline_bundle
-    )
     source_revision = revision(repo_root)
     publishing = False
     report = None
@@ -133,9 +127,6 @@ def sync_metadata(
             cache,
             baseline=baseline,
             snapshot=snapshot,
-            profile_files=profile_files,
-            profile_set=profile_set,
-            profile_baseline_bundle=profile_baseline_bundle,
             ttl_seconds=cache_ttl_seconds,
             fetch=fetch,
             # With a filter, only another download can settle a difference.

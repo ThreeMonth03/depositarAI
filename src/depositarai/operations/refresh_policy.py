@@ -65,7 +65,6 @@ def review(
     max_missing,
     max_changed,
     *,
-    explicit_profiles=False,
     waived=frozenset(),
 ):
     """Decide what a sync diff against the routed bundle allows.
@@ -74,9 +73,8 @@ def review(
     doesn't accept something in vain. Missing datasets are next: a source
     outage that hides datasets must not withdraw them from search.
 
-    With automatic carry-forward, profile losses are part of the document
-    diff and count toward the same limit as other changes. Explicit profile
-    selections still pause for review when they alter existing context.
+    A lost text of a file is part of the document diff, and counts toward the
+    same limit as other changes.
 
     :param waived: Datasets that don't count toward a limit, because an
         operator accepted them or the source confirmed that they are gone.
@@ -96,14 +94,6 @@ def review(
         ),
         (len(missing) <= max_missing, "refresh_missing_limit"),
         (len(changed) <= max_changed, "refresh_changed_limit"),
-        (
-            not explicit_profiles
-            or not any(
-                "resource_context" in item["fields"]
-                for item in diff["changed"]
-            ),
-            "refresh_profiles_changed",
-        ),
     )
     for passed, reason in checks:
         if not passed:

@@ -1,4 +1,4 @@
-"""Exercise the pinned Java parsers with synthetic files in Docker."""
+"""Send synthetic files to the reader in its container."""
 
 import csv
 import hashlib
@@ -7,12 +7,9 @@ import io
 import os
 import socket
 import subprocess
-import tempfile
 import time
 import unittest
 import zlib
-from pathlib import Path
-from unittest.mock import patch
 
 import yaml
 
@@ -108,60 +105,32 @@ def csv_fixture(columns, values, encoding="utf-8"):
     return text.encode(encoding)
 
 
-def image():
-    # CI passes the ID of the image that the same job scans.
-    image_id = os.environ.get("DEPOSITAR_TEST_EXTRACTOR_IMAGE")
-    if image_id is None:
-        return extractor.build_image(ROOT)
-    return {
-        "image_id": image_id,
-        "source_sha256": extractor.source_identity(ROOT),
-        "base_image": extractor.BASE_IMAGE,
-    }
-
-
-class ExtractorRuntimeTests(unittest.TestCase):
+class ReaderFixture(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.image = image()
+        cls.container, cls.port = start_service(cls.addClassCleanup)
 
-    def setUp(self):
-        temporary = tempfile.TemporaryDirectory(prefix="extractor-fixture-")
-        self.addCleanup(temporary.cleanup)
-        self.directory = Path(temporary.name)
-        self.commands = []
-        self.native_run = extractor._run
-
-    def record_run(self, argv, **kwargs):
-        result = self.native_run(argv, **kwargs)
-        self.commands.append((list(argv), dict(kwargs), result))
-        return result
+    def ask(self, method, path, body=None):
+        return ask(self.port, method, path, body)
 
     def extract_report(
         self, raw, format, encoding="utf-8", header_policy="first_record"
     ):
-        path = self.directory / ("resource." + format.lower())
-        path.write_bytes(raw)
-        path.chmod(0o600)
-        start = len(self.commands)
-        with patch.object(extractor, "_run", side_effect=self.record_run):
-            report = extractor.extract(
-                path, format, encoding, header_policy, image=self.image
-            )
-        runs = [
-            result
-            for argv, _, result in self.commands[start:]
-            if argv[5:6] == ["run"]
-        ]
-        self.assertEqual(1, len(runs))
-        self.assertEqual(0, runs[0].returncode)
-        self.assertEqual(report, strict_json(runs[0].stdout))
+        path = f"/read/{format}/{encoding}/{header_policy}"
+        status, body = self.ask("POST", path, raw)
+        self.assertEqual(200, status)
+        report = extractor.validate_report(
+            strict_json(body),
+            expected_format=format,
+            header_policy=header_policy,
+        )
         self.assertEqual(
             hashlib.sha256(raw).hexdigest(), report["input_sha256"]
         )
-        self.assertEqual(raw, path.read_bytes())
         return report
 
+
+class ParserTests(ReaderFixture):
     def test_pdf_internal_and_repeated_nul_preserve_word_boundaries(self):
         for text, expected in (("A\x00B", "A B"), ("A\x00\x00B", "A  B")):
             with self.subTest(text=text):
@@ -361,7 +330,8 @@ def start_service(add_cleanup, parser=None):
         f"--tmpfs=/tmp:size={workload['tmp'].removesuffix('i').lower()}",
         f"--publish=127.0.0.1::{workload['port']}",
         f"--entrypoint={program}",
-        image()["image_id"],
+        # The job that builds and scans the image passes its ID.
+        os.environ["DEPOSITAR_TEST_EXTRACTOR_IMAGE"],
         *arguments,
     )
     add_cleanup(docker, "rm", "--force", container)
@@ -384,34 +354,8 @@ class LeftProcessTests(unittest.TestCase):
                 self.assertEqual("1", docker("wait", container))
 
 
-class ServiceTests(unittest.TestCase):
+class ServiceTests(ReaderFixture):
     PDF = "/read/PDF/utf-8/absent"
-
-    @classmethod
-    def setUpClass(cls):
-        cls.container, cls.port = start_service(cls.addClassCleanup)
-
-    def ask(self, method, path, body=None):
-        return ask(self.port, method, path, body)
-
-    def read(self, raw, path=PDF):
-        status, body = self.ask("POST", path, raw)
-        self.assertEqual(200, status)
-        report = extractor.validate_report(strict_json(body))
-        self.assertEqual(
-            hashlib.sha256(raw).hexdigest(), report["input_sha256"]
-        )
-        return report
-
-    def test_files_are_read_with_their_policy(self):
-        report = self.read(pdf_fixture("ALPHA BETA"))
-        self.assertEqual("ok", report["status"])
-        self.assertIn("ALPHA BETA", report["text"])
-        raw = csv_fixture(["測站", "數值"], ["臺灣", "7"], "cp950")
-        report = self.read(raw, "/read/CSV/cp950/first_record")
-        self.assertEqual(["測站", "數值"], report["columns"])
-        report = self.read(raw, "/read/CSV/cp950/absent")
-        self.assertEqual([], report["columns"])
 
     def test_a_harmful_file_does_not_stop_the_next_one(self):
         status, body = self.ask("POST", self.PDF, endless_pdf())
@@ -423,7 +367,8 @@ class ServiceTests(unittest.TestCase):
             # The parser broke, or it took too long.
             self.assertIn(status, {500, 504})
             self.assertEqual({}, answer)
-        self.assertEqual("ok", self.read(pdf_fixture("A"))["status"])
+        report = self.extract_report(pdf_fixture("A"), "PDF")
+        self.assertEqual("ok", report["status"])
         left = docker("exec", self.container, "ls", "/tmp")
         self.assertNotIn("current-file", left)
 

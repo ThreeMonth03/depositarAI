@@ -22,6 +22,5 @@ USER root
 COPY --from=downloads --chown=root:root /lib-jars/ /opt/depositarai-extractor/lib/
 COPY --from=compiler --chown=root:root /classes/ /opt/depositarai-extractor/classes/
 COPY --chown=root:root deploy/docker/extractor/log4j2.xml /opt/depositarai-extractor/log4j2.xml
-RUN --network=none test -x /usr/bin/timeout && test -x /usr/bin/prlimit && chmod -R a=rX /opt/depositarai-extractor
+RUN --network=none test -x /usr/bin/prlimit && chmod -R a=rX /opt/depositarai-extractor
 USER 1001:1001
-ENTRYPOINT ["/usr/bin/timeout", "--signal=TERM", "--kill-after=5s", "25s", "/opt/java/openjdk/bin/java", "-Xmx1400m", "-Djava.io.tmpdir=/tmp", "-Duser.home=/tmp", "-Dlog4j2.configurationFile=/opt/depositarai-extractor/log4j2.xml", "-cp", "/opt/depositarai-extractor/classes:/opt/depositarai-extractor/lib/*", "org.depositarai.extractor.Main"]

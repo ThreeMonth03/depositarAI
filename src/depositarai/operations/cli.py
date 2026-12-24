@@ -9,7 +9,6 @@ import sys
 from importlib import import_module
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
 # These commands read their own options. A module loads only when it is chosen.
 MODULES = {
     "agents": (
@@ -57,73 +56,23 @@ MODULES = {
 # diagnostic. Error owners are loaded only when their failure is encountered.
 
 
-def _lifecycle_error_policy(_owner):
+def _lifecycle_error_policy():
     from depositarai.operations import lifecycle_errors
 
     return lifecycle_errors.ProductLifecycleError, lifecycle_errors.ERROR_CODES
 
 
-def _state_error_policy(_owner):
+def _state_error_policy():
     from depositarai.operations import state
 
     return state.ProductStateError, state.ERROR_CODES
 
 
-def _document_error_policy(owner):
-    if owner == "depositarai.operations.documents.extractor":
-        from depositarai.operations.documents import extractor
-
-        return extractor.ExtractorError, extractor.ERROR_CODES
-    if owner == "depositarai.operations.documents.controller":
-        from depositarai.operations.documents import controller
-
-        return controller.ProfileError, controller.ERROR_CODES
-    if owner == "depositarai.operations.documents.batches":
-        from depositarai.operations.documents import batches
-
-        return batches.BatchError, batches.ERROR_CODES
-    if owner == "depositarai.operations.documents.derivation":
-        from depositarai.operations.documents import derivation
-
-        return derivation.DerivationError, derivation.ERROR_CODES
-    if owner == "depositarai.operations.documents.sets":
-        from depositarai.operations.documents import sets
-
-        return sets.ProfileSetError, sets.ERROR_CODES
-    from depositarai.operations.documents import enrichment
-
-    return enrichment.EnrichmentError, enrichment.ERROR_CODES
-
-
-# The literal registry is authority for both owners and commands. Resolvers use
-# static imports; an exception's metadata can never select another module.
+# Resolvers use static imports, so an exception's metadata can never select
+# another module.
 _ERROR_POLICIES = {
-    "depositarai.operations.lifecycle_errors": (None, _lifecycle_error_policy),
-    "depositarai.operations.state": (None, _state_error_policy),
-    "depositarai.operations.documents.extractor": (
-        frozenset({"profile-resources"}),
-        _document_error_policy,
-    ),
-    "depositarai.operations.documents.controller": (
-        frozenset({"profile-resources"}),
-        _document_error_policy,
-    ),
-    "depositarai.operations.documents.batches": (
-        frozenset({"profile-resources"}),
-        _document_error_policy,
-    ),
-    "depositarai.operations.documents.derivation": (
-        frozenset({"profile-resources"}),
-        _document_error_policy,
-    ),
-    "depositarai.operations.documents.sets": (
-        frozenset({"profile-resources", "sync"}),
-        _document_error_policy,
-    ),
-    "depositarai.operations.documents.enrichment": (
-        frozenset({"sync"}),
-        _document_error_policy,
-    ),
+    "depositarai.operations.lifecycle_errors": _lifecycle_error_policy,
+    "depositarai.operations.state": _state_error_policy,
 }
 
 
@@ -135,15 +84,12 @@ def _diagnostic_argument(error):
     return candidate if type(candidate) is str else None
 
 
-def _operator_error_code(error, command):
+def _operator_error_code(error):
     error_type = type(error)
     owner = error_type.__module__
     if type(owner) is not str or owner not in _ERROR_POLICIES:
         return None
-    commands, resolver = _ERROR_POLICIES[owner]
-    if commands is not None and command not in commands:
-        return None
-    canonical_type, codes = resolver(owner)
+    canonical_type, codes = _ERROR_POLICIES[owner]()
     if error_type is not canonical_type:
         return None
     candidate = _diagnostic_argument(error)
@@ -179,27 +125,6 @@ def _ttl(text):
     if fault := number_fault(value, 0, MAX_TTL_SECONDS):
         raise argparse.ArgumentTypeError(fault)
     return value
-
-
-def _profile_selection(arguments):
-    selection = arguments.add_mutually_exclusive_group()
-    selection.add_argument(
-        "--profile-file",
-        type=_existing,
-        action="append",
-        default=[],
-        help="explicit private SHA256.json resource profile; repeat up to 20",
-    )
-    selection.add_argument(
-        "--profile-set",
-        type=_existing,
-        help="frozen private resource batch profile set",
-    )
-    arguments.add_argument(
-        "--profile-baseline-bundle",
-        type=_existing,
-        help="captured metadata baseline pinned by the explicit profile set",
-    )
 
 
 def _index_tls_parser(commands):
@@ -248,55 +173,6 @@ def parser():
         commands.add_parser(name, help=description)
     _notice_parser(commands)
     _index_tls_parser(commands)
-    profiles = commands.add_parser(
-        "profile-resources",
-        help="prepare, process, derive or inspect offline CSV/PDF profiles",
-    )
-    actions = profiles.add_subparsers(dest="profile_action", required=True)
-    prepare = actions.add_parser(
-        "prepare", help="freeze an explicit resource selection"
-    )
-    prepare.add_argument("--bundle", type=Path, required=True)
-    prepare.add_argument("--expected-manifest-sha256", required=True)
-    prepare.add_argument("--state-root", type=Path, required=True)
-    prepare.add_argument("--resource-id-file", type=Path, required=True)
-    prepare.add_argument(
-        "--encoding", choices=("utf-8", "cp950", "utf-16"), default="utf-8"
-    )
-    prepare.add_argument(
-        "--header-policy",
-        choices=("first-record", "absent"),
-        default="first-record",
-        help=(
-            "explicit CSV first-row assumption; not automatic header "
-            "confirmation"
-        ),
-    )
-    run = actions.add_parser(
-        "run", help="process at most 20 pending resource files"
-    )
-    run.add_argument("--bundle", type=Path, required=True)
-    run.add_argument("--state-root", type=Path, required=True)
-    run.add_argument("--expected-plan-sha256", required=True)
-    run.add_argument("--max-resources", type=int, default=20)
-    run.add_argument("--retry-failed", action="store_true")
-    derive = actions.add_parser(
-        "derive", help="reuse verified frozen input for a new metadata plan"
-    )
-    derive.add_argument("--source-bundle", type=Path, required=True)
-    derive.add_argument("--source-state-root", type=Path, required=True)
-    derive.add_argument("--expected-source-plan-sha256", required=True)
-    derive.add_argument("--bundle", type=Path, required=True)
-    derive.add_argument("--state-root", type=Path, required=True)
-    derive.add_argument("--expected-plan-sha256", required=True)
-    derive.add_argument("--max-resources", type=int, default=20)
-    derive.add_argument("--max-bytes", type=int, default=320 * 1024**2)
-    derive.add_argument("--wall-seconds", type=int, default=300)
-    status = actions.add_parser(
-        "status", help="inspect saved resource progress"
-    )
-    status.add_argument("--state-root", type=Path, required=True)
-    status.add_argument("--expected-plan-sha256", required=True)
     sync = commands.add_parser(
         "sync", help="cache public metadata; never alter the live index"
     )
@@ -315,7 +191,6 @@ def parser():
     sync.add_argument(
         "--snapshot", type=_existing, help="absolute JSONL(.gz), no network"
     )
-    _profile_selection(sync)
     sync.add_argument("--baseline-bundle", type=_existing)
     sync.add_argument("--baseline-manifest-sha256")
     return result
@@ -334,64 +209,7 @@ def _sync_report(options):
         cache_ttl_seconds=options.cache_ttl_seconds,
         snapshot=options.snapshot,
         baseline=baseline,
-        profile_files=options.profile_file,
-        profile_set=options.profile_set,
-        profile_baseline_bundle=options.profile_baseline_bundle,
     )
-
-
-def _profile_report(options):
-    from depositarai.operations.documents import batches
-
-    if options.profile_action == "prepare":
-        return batches.prepare(
-            options.bundle,
-            options.expected_manifest_sha256,
-            options.state_root,
-            options.resource_id_file,
-            encoding=options.encoding,
-            header_policy=options.header_policy.replace("-", "_"),
-            source_root=ROOT,
-        )
-    if options.profile_action == "run":
-        return batches.run(
-            options.bundle,
-            options.state_root,
-            options.expected_plan_sha256,
-            max_resources=options.max_resources,
-            retry_failed=options.retry_failed,
-            source_root=ROOT,
-        )
-    if options.profile_action == "derive":
-        from depositarai.operations.documents import derivation
-
-        return derivation.derive(
-            options.source_bundle,
-            options.source_state_root,
-            options.expected_source_plan_sha256,
-            options.bundle,
-            options.state_root,
-            options.expected_plan_sha256,
-            max_resources=options.max_resources,
-            max_bytes=options.max_bytes,
-            wall_seconds=options.wall_seconds,
-            source_root=ROOT,
-        )
-    return batches.status(options.state_root, options.expected_plan_sha256)
-
-
-def _command_report(options):
-    if options.command == "profile-resources":
-        return _profile_report(options)
-    return _sync_report(options)
-
-
-def _exit_status(options, report):
-    if options.command == "profile-resources":
-        if options.profile_action in {"run", "derive"}:
-            return {"checkpoint": 2, "partial": 1}.get(report["status"], 0)
-        return 0
-    return int(report.get("status") == "blocked")
 
 
 def _validate_options(arguments, options):
@@ -403,8 +221,6 @@ def _validate_options(arguments, options):
         arguments.error("k3s notice requires --kubeconfig and --namespace")
     if options.command != "sync":
         return
-    if options.profile_baseline_bundle and options.profile_set is None:
-        arguments.error("--profile-baseline-bundle requires --profile-set")
     if bool(options.baseline_bundle) != bool(options.baseline_manifest_sha256):
         arguments.error(
             "--baseline-bundle and --baseline-manifest-sha256 belong together"
@@ -446,7 +262,7 @@ def _operation_failed(error):
 def _failure_report(error, command):
     report = _operation_failed(error)
     report.update(_metadata_diagnostic(error, command))
-    error_code = _operator_error_code(error, command)
+    error_code = _operator_error_code(error)
     if error_code is not None:
         report["error_code"] = error_code
     return report
@@ -496,9 +312,9 @@ def main(argv=None):
     if options.command == "notice":
         return _run_k3s_notice(options)
     try:
-        report = _command_report(options)
+        report = _sync_report(options)
         _print_report(report)
-        return _exit_status(options, report)
+        return int(report.get("status") == "blocked")
     except Exception as error:
         if not _handled_error(error):
             raise

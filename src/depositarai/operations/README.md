@@ -11,7 +11,6 @@
 | `k3s-refresh` | [deployment/refresh/run.py](deployment/refresh/run.py) |
 | `k3s-difference` | [deployment/refresh/difference.py](deployment/refresh/difference.py) |
 | `k3s-visibility` | [deployment/refresh/visibility.py](deployment/refresh/visibility.py) |
-| `profile-resources` | [documents/controller.py](documents/controller.py) |
 | `prepare-search-models` | [models/preparation.py](models/preparation.py) |
 | `edge-tls` | [deployment/edge_tls_cli.py](deployment/edge_tls_cli.py) |
 | `index-tls` | [deployment/opensearch_tls.py](deployment/opensearch_tls.py) |

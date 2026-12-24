@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import errno
-import hashlib
 import json
 import os
 import tempfile
@@ -12,7 +11,7 @@ from contextlib import redirect_stderr
 from dataclasses import replace
 from io import StringIO
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from depositarai.operations import cli, lifecycle, state
 from depositarai.operations.metadata_sync.source import MetadataSourceError
@@ -129,46 +128,6 @@ class ProductLifecycleTests(unittest.TestCase):
         self.assertEqual(first["bundle_id"], candidate["bundle_id"])
         self.assertIn("failed", {item["status"] for item in receipts})
 
-    def test_invalid_profile_set_keeps_previous_candidate_for_sync(
-        self,
-    ):
-        from depositarai.operations.documents.sets import ProfileSetError
-
-        first = self.sync()
-        invalid = self.root / ("profile-set-" + "a" * 64 + ".json")
-        invalid.write_bytes(b"{}")
-        invalid.chmod(0o600)
-        with self.assertRaises(ProfileSetError):
-            self.sync(profile_set=invalid)
-        self.assertEqual(first["bundle_id"], self.records()[0]["bundle_id"])
-
-    def test_profile_baseline_reaches_sync_without_candidate_loss(
-        self,
-    ):
-        from depositarai.operations.documents.sets import ProfileSetError
-        from depositarai.operations.metadata_sync import sync as catalog_sync
-
-        first = self.sync()
-        baseline = Path(first["bundle_path"])
-        previous = (self.state_root / "candidate.json").read_bytes()
-        invalid = self.root / ("profile-set-" + "b" * 64 + ".json")
-        invalid.write_bytes(b"{}")
-        invalid.chmod(0o600)
-        with patch.object(
-            catalog_sync, "sync", wraps=catalog_sync.sync
-        ) as sync:
-            with self.assertRaises(ProfileSetError):
-                self.sync(
-                    profile_set=invalid,
-                    profile_baseline_bundle=baseline,
-                )
-            # The wrong set is refused before a download can start.
-            sync.assert_not_called()
-        self.assertEqual(
-            previous,
-            (self.state_root / "candidate.json").read_bytes(),
-        )
-
     def test_a_folder_of_an_older_version_stays_usable(self):
         first = self.sync()
         marker = self.state_root / "product.json"
@@ -220,19 +179,9 @@ class ProductLifecycleTests(unittest.TestCase):
         self.assertEqual([], list(home.iterdir()))
 
     def test_a_wrong_option_writes_nothing(self):
-        for option, message in (
-            ({"cache_ttl_seconds": -1}, "TTL: expected 0 to 604800"),
-            (
-                {"profile_files": ["profile.json"] * 21},
-                "profile_files: expected a list of at most 20",
-            ),
-        ):
-            with (
-                self.subTest(option=option),
-                self.assertRaisesRegex(ValueError, message),
-            ):
-                self.sync(**option)
-            self.assertFalse(self.state_root.exists())
+        with self.assertRaisesRegex(ValueError, "TTL: expected 0 to 604800"):
+            self.sync(cache_ttl_seconds=-1)
+        self.assertFalse(self.state_root.exists())
 
     def test_unmarked_nonempty_directory_is_not_adopted(self):
         self.state_root.mkdir(mode=0o700)
@@ -629,7 +578,6 @@ class ProductLifecycleTests(unittest.TestCase):
             (["--cache-ttl-seconds", "geheim"], "0 to 604800, found text"),
             (["--snapshot", "/none.jsonl"], "--snapshot: can't read"),
             (["--snapshot", "/" + "a" * 300], "File name too long"),
-            (["--profile-file", "/none.json"], "--profile-file: can't"),
             (["--baseline-bundle", existing], "belong together"),
             (["--baseline-manifest-sha256", "a" * 64], "belong together"),
         ):
@@ -644,22 +592,6 @@ class ProductLifecycleTests(unittest.TestCase):
             self.assertIn(message, shown.getvalue())
             self.assertNotIn("geheim", shown.getvalue())
             sync.assert_not_called()
-
-    def test_a_wrong_profile_is_refused_before_a_request(self):
-        fetch = Mock()
-        for name in ("b" * 64, hashlib.sha256(b"{}").hexdigest()):
-            wrong = self.root.resolve() / (name + ".json")
-            wrong.write_bytes(b"{}")
-            wrong.chmod(0o600)
-            with (
-                self.subTest(name=name),
-                self.assertRaisesRegex(ValueError, "_profile_invalid"),
-            ):
-                lifecycle.sync_metadata(
-                    self.state_root, profile_files=[wrong], fetch=fetch
-                )
-        fetch.assert_not_called()
-        self.assertFalse(self.state_root.exists())
 
     def test_cli_sanitizes_query_protocol_failures_without_traceback_or_body(
         self,
@@ -684,7 +616,6 @@ class ProductLifecycleTests(unittest.TestCase):
     def test_cli_reports_fixed_codes_without_rendering_exceptions(
         self,
     ):
-        from depositarai.operations.documents.sets import ProfileSetError
         from depositarai.operations.lifecycle_errors import (
             ProductLifecycleError,
         )
@@ -693,10 +624,6 @@ class ProductLifecycleTests(unittest.TestCase):
             (
                 ProductLifecycleError("product_candidate_invalid"),
                 "product_candidate_invalid",
-            ),
-            (
-                ProfileSetError("document_profile_set_invalid"),
-                "document_profile_set_invalid",
             ),
         ):
             with self.subTest(error_type=type(error).__name__):
@@ -734,15 +661,11 @@ class ProductLifecycleTests(unittest.TestCase):
     def test_cli_rejects_spoofed_operator_diagnostics_without_rendering_values(
         self,
     ):
-        from depositarai.operations.documents.sets import ProfileSetError
         from depositarai.operations.lifecycle_errors import (
             ProductLifecycleError,
         )
 
         class LifecycleSubclassError(ProductLifecycleError):
-            pass
-
-        class ProfileSetSubclassError(ProfileSetError):
             pass
 
         class PrivateDiagnostic:
@@ -761,20 +684,18 @@ class ProductLifecycleTests(unittest.TestCase):
             ValueError("product_candidate_invalid"),
             spoofed_error("product_candidate_invalid"),
             LifecycleSubclassError("product_candidate_invalid"),
-            ProfileSetSubclassError("document_profile_set_invalid"),
             ProductLifecycleError(
                 "product_candidate_private-response-not-for-output"
-            ),
-            ProfileSetError(
-                "document_profile_private-response-not-for-output"
             ),
             ProductLifecycleError(
                 "product_candidate_invalid",
                 "private-response-not-for-output",
             ),
-            ProfileSetError(),
+            ProductLifecycleError(),
             ProductLifecycleError(PrivateDiagnostic()),
-            ProfileSetError(DiagnosticString("document_profile_set_invalid")),
+            ProductLifecycleError(
+                DiagnosticString("product_candidate_invalid")
+            ),
             ValueError("catalog_vector_inputs_changed"),
         )
         for position, error in enumerate(errors):

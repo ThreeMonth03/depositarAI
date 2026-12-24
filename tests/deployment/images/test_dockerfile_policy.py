@@ -16,8 +16,6 @@ ROOT = repository_root()
 PIN_COPIES = {
     "deploy/charts/observability/values.yaml",
     "deploy/edge-tls/vm.compose.json",
-    "src/depositarai/operations/documents/extractor.py",
-    "tests/operations/documents/test_batches.py",
 }
 
 

@@ -41,8 +41,8 @@ FULL_SCAN_PATHS = {
         "scripts/ci/images/registry.py",
     ),
 } - PYTHON_LOCK_PATHS
-# The scan job of the extractor image also runs the tests of its client. They
-# start the image with the command, user and limits of the chart.
+# The scan job of this image also runs its tests. They start the image with the
+# command, user and limits of the chart.
 EXTRACTOR_TESTS = "tests/integration/documents/test_extractor.py"
 
 

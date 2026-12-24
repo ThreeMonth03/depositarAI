@@ -168,12 +168,10 @@ repos:
               (?P=flag),?\s*["']?/dev/null(?![.\w]))
             |gh\s+release\s+download)
         types: [text]
-        # install-jars.sh checks the hash itself. The tests of source.py compare
-        # its only request, with all limits.
+        # install-jars.sh checks the hash itself.
         exclude: |
           (?x)^(scripts|tests)/ci/install/|\.md$|
-          ^deploy/docker/extractor/install-jars\.sh$|
-          ^src/depositarai/operations/documents/source\.py$
+          ^deploy/docker/extractor/install-jars\.sh$
       - id: guide-requests
         name: Requests in guides have limits and show no reply
         language: pygrep

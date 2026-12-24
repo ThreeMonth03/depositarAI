@@ -109,7 +109,7 @@ def replay_sync(responses, outer_deadline):
             ),
             patch.object(
                 cli,
-                "_command_report",
+                "_sync_report",
                 side_effect=lambda _options: sync.sync(
                     cache, retry_source=True, outer_deadline=outer_deadline
                 ),

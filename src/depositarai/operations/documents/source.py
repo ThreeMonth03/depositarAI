@@ -1,28 +1,14 @@
-"""Acquire bounded public CSV/PDF files through curl and verified private
-cache.
-"""
+"""Check the entry of a CSV or PDF file at the source, before its download."""
 
 import hashlib
-import http.client
-import io
 import math
 import re
-import subprocess
-import time
-from pathlib import Path
 from urllib.parse import urlsplit
 
-from depositarai.operations.documents import cache
-from depositarai.operations.shared.bounded_process import captured_pipes
 from depositarai.site import SITE
 
-MAX_FILE_BYTES = cache.MAX_FILE_BYTES
-MAX_HEADER_BYTES = 65536
-DEADLINE_SECONDS = 25
-CACHE_TTL_SECONDS = 24 * 60 * 60
-MAX_CAPTURE_BYTES = MAX_FILE_BYTES + MAX_HEADER_BYTES + 4096
-# curl resolves "..", and a server can decode "%2F". Either can lead to
-# another path than the one that was checked.
+# A server can resolve ".." and decode "%2F". Either can lead to another path
+# than the one that was checked.
 _OTHER_PATH = re.compile(r"(?i)\\|%5c|%2f|/(\.|%2e){1,2}(/|$)")
 
 
@@ -46,8 +32,8 @@ def _url_parts(url):
         port = parts.port
     except (UnicodeError, ValueError):
         raise SourceError("document_source_url_malformed") from None
-    # Python before 3.12 reads "+443" or non-ASCII digits as a port, which
-    # curl refuses; check the literal text instead of the interpreter.
+    # Python before 3.12 reads "+443" or non-ASCII digits as a port, so check
+    # the literal text instead.
     port_text = parts.netloc.rpartition("@")[2].rpartition("]")[2]
     if re.fullmatch(r"[0-9]*", port_text.partition(":")[2]) is None or any(
         ord(character) <= 32 or ord(character) == 127 for character in url
@@ -121,208 +107,3 @@ def source_identity(resource):
         "declared_size": size,
         "declared_last_modified": modified,
     }
-
-
-def _run(command):
-    try:
-        process = subprocess.Popen(
-            command,
-            env={
-                "PATH": "/usr/local/bin:/usr/bin:/bin",
-                "LANG": "C.UTF-8",
-                "LC_ALL": "C.UTF-8",
-            },
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            start_new_session=True,
-            umask=0o077,
-        )
-    except OSError:
-        raise SourceError("document_source_tool_unavailable") from None
-    with captured_pipes(
-        process,
-        timeout=DEADLINE_SECONDS,
-        max_bytes=MAX_CAPTURE_BYTES,
-        timeout_error=lambda: SourceError("document_source_timeout"),
-        output_error=lambda: SourceError("document_source_too_large"),
-    ) as (remaining, stdout, _stderr):
-        try:
-            status = process.wait(timeout=remaining)
-        except subprocess.TimeoutExpired:
-            raise SourceError("document_source_timeout") from None
-        return status, b"".join(stdout)
-
-
-def _header_value(headers, name, limit):
-    values = headers.get_all(name, [])
-    if not values:
-        return None
-    if len(values) != 1:
-        raise SourceError("document_source_headers_invalid")
-    value = values[0].strip()
-    if len(value) > limit or any(
-        ord(character) < 32 or ord(character) == 127 for character in value
-    ):
-        raise SourceError("document_source_headers_invalid")
-    return value
-
-
-def _complete_response(header_bytes, body):
-    """Validate final headers and complete body after HTTP 200 admission."""
-    try:
-        headers = http.client.parse_headers(
-            io.BytesIO(header_bytes + b"\r\n\r\n")
-        )
-    except (http.client.HTTPException, ValueError):
-        raise SourceError("document_source_headers_invalid") from None
-    length = _header_value(headers, "Content-Length", 20)
-    encoding = _header_value(headers, "Content-Encoding", 32)
-    transfer = _header_value(headers, "Transfer-Encoding", 32)
-    if (
-        encoding not in (None, "identity")
-        or transfer not in (None, "chunked")
-        or transfer
-        and length
-    ):
-        raise SourceError("document_source_headers_invalid")
-    if length is not None:
-        if not length.isdecimal():
-            raise SourceError("document_source_headers_invalid")
-        if int(length) > MAX_FILE_BYTES:
-            raise SourceError("document_source_too_large")
-        if int(length) != len(body):
-            raise SourceError("document_source_incomplete")
-    if len(body) > MAX_FILE_BYTES:
-        raise SourceError("document_source_too_large")
-    if not body:
-        raise SourceError("document_source_empty")
-    return body, {
-        "content_type": _header_value(headers, "Content-Type", 256) or "",
-        "etag": _header_value(headers, "ETag", 512),
-        "last_modified": _header_value(headers, "Last-Modified", 128),
-    }
-
-
-def _response(raw):
-    consumed = 0
-    for _ in range(5):
-        boundary = raw.find(b"\r\n\r\n")
-        if boundary < 0 or consumed + boundary + 4 > MAX_HEADER_BYTES:
-            raise SourceError("document_source_headers_invalid")
-        status_line, _, header_bytes = raw[:boundary].partition(b"\r\n")
-        status_match = re.fullmatch(
-            rb"HTTP/(?:1\.[01]|2|3) ([0-9]{3})(?: [^\r\n]*)?", status_line
-        )
-        if status_match is None:
-            raise SourceError("document_source_headers_invalid")
-        code = int(status_match[1])
-        consumed += boundary + 4
-        raw = raw[boundary + 4 :]
-        if 100 <= code < 200:
-            continue
-        if code != 200:
-            raise SourceError("document_source_http_failed")
-        return _complete_response(header_bytes, raw)
-    raise SourceError("document_source_headers_invalid")
-
-
-def fetch(resource):
-    """Fetch one complete allowed resource, returning bytes and safe
-    headers.
-    """
-    identity = source_identity(resource)
-    if (
-        identity["declared_size"] is not None
-        and identity["declared_size"] > MAX_FILE_BYTES
-    ):
-        raise SourceError("document_source_too_large")
-    status, raw = _run(
-        [
-            "curl",
-            "-q",
-            "--globoff",
-            "--silent",
-            "--show-error",
-            "--fail",
-            "--include",
-            "--proxy",
-            "",
-            "--noproxy",
-            "*",
-            "--proto",
-            "=https",
-            "--proto-redir",
-            "=https",
-            "--max-redirs",
-            "0",
-            "--connect-timeout",
-            "5",
-            "--max-time",
-            str(DEADLINE_SECONDS),
-            "--max-filesize",
-            str(MAX_FILE_BYTES),
-            "--header",
-            "Accept-Encoding: identity",
-            "--user-agent",
-            "depositar-resource-profile/1",
-            resource["url"],
-        ]
-    )
-    if status == 63:
-        raise SourceError("document_source_too_large")
-    if status == 28:
-        raise SourceError("document_source_timeout")
-    if status == 22:
-        raise SourceError("document_source_http_failed")
-    if status:
-        raise SourceError("document_source_fetch_failed")
-    return _response(raw)
-
-
-def acquire(cache_root, resource, *, refresh=False, now=None):
-    """Reuse a verified fresh body, or acquire and publish one complete file.
-
-    ``acquired_at`` is the original UTC epoch second on a cache hit. TTL reuse
-    does not claim that the source was checked again. Refresh replaces only the
-    source receipt; earlier content-addressed bodies remain available.
-    """
-    if type(refresh) is not bool:
-        raise SourceError("document_source_options_invalid")
-    now = int(time.time()) if now is None else now
-    if type(now) is not int or now < 0:
-        raise SourceError("document_source_clock_invalid")
-    root = Path(cache_root)
-    identity = source_identity(resource)
-    key = cache.key_for(identity)
-    try:
-        with cache.locked(root) as descriptor:
-            record = cache.load(descriptor, key, identity)
-            if record is not None and record["acquired_at"] > now:
-                raise SourceError("document_cache_clock_invalid")
-            if (
-                record is None
-                or refresh
-                or now - record["acquired_at"] >= CACHE_TTL_SECONDS
-            ):
-                hit = False
-                body, response = fetch(resource)
-                record = cache.store(
-                    descriptor, key, identity, body, response, now
-                )
-            else:
-                hit = True
-            return {
-                "local_path": root / cache.body_name(record["sha256"]),
-                "sha256": record["sha256"],
-                "bytes": record["bytes"],
-                "acquired_at": record["acquired_at"],
-                "cache_hit": hit,
-                "source_url_sha256": identity["source_url_sha256"],
-                "cache_key": key,
-                "content_type": record["content_type"],
-                "etag": record["etag"],
-                "last_modified": record["last_modified"],
-            }
-    except cache.CacheError as error:
-        raise SourceError(str(error)) from None

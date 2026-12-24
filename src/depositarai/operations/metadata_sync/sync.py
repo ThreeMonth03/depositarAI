@@ -777,64 +777,6 @@ def _stage_snapshot(
     return built, bundle_path, catalog, snapshot_path, latest
 
 
-def _profile_baseline_content(manifest, source_records_sha256):
-    value = dict(manifest)
-    value.pop("bundle_id")
-    value["builder"] = dict(value["builder"])
-    value["builder"].pop("source_sha256")
-    value["artifacts"] = dict(value["artifacts"])
-    source_artifact = dict(value["artifacts"]["source.jsonl.gz"])
-    source_artifact.pop("bytes")
-    source_artifact["sha256"] = source_records_sha256
-    value["artifacts"]["source.jsonl.gz"] = source_artifact
-    return source.canonical(value)
-
-
-@contextmanager
-def _profile_baseline(built, catalog, captured_bundle, profile_set):
-    if captured_bundle is None:
-        yield Path(built["bundle_path"]), built["manifest_sha256"], {}
-        return
-    from depositarai.operations.documents import enrichment, sets
-
-    record, _ = sets.read(profile_set)
-    manifest_sha256 = record["catalog_manifest_sha256"]
-    captured_bundle = storage.real_path(captured_bundle)
-    mismatch = enrichment.EnrichmentError(
-        "document_enrichment_source_mismatch"
-    )
-    descriptor = private_io.open_directory(captured_bundle, mode=0o500)
-    try:
-        captured_catalog = CatalogBundle.load(
-            captured_bundle, expected_manifest_sha256=manifest_sha256
-        )
-        captured = storage.read_manifest(
-            descriptor, captured_bundle, manifest_sha256, mismatch
-        )
-        metadata = storage.bundle_manifest(
-            Path(built["bundle_path"]), built["manifest_sha256"], mismatch
-        )
-        if _profile_baseline_content(
-            captured, captured_catalog.source_records_sha256
-        ) != _profile_baseline_content(
-            metadata, catalog.source_records_sha256
-        ):
-            raise mismatch
-        yield (
-            captured_bundle,
-            manifest_sha256,
-            {
-                "profile_baseline_manifest_sha256": manifest_sha256,
-                "metadata_baseline_manifest_sha256": built["manifest_sha256"],
-            },
-        )
-        storage.read_manifest(
-            descriptor, captured_bundle, manifest_sha256, mismatch
-        )
-    finally:
-        os.close(descriptor)
-
-
 def _failure_details(error):
     if isinstance(error, (source.MetadataSourceError, ObservationError)):
         code = error.code
@@ -891,22 +833,17 @@ def known_failure_diagnostic(error):
     return {}
 
 
-def _build_with_profiles(
+def _build_with_texts(
     target,
     snapshot_path,
     built,
     catalog,
-    *,
-    profile_files,
-    profile_set,
-    profile_baseline_bundle,
     routed_bundle: tuple[Path, CatalogBundle] | None,
     read_files,
     deadline,
 ):
-    if routed_bundle is None and not (
-        profile_files or profile_set is not None
-    ):
+    """Add the texts of files that the site has, and those of new files."""
+    if routed_bundle is None:
         return (
             built,
             catalog,
@@ -920,55 +857,34 @@ def _build_with_profiles(
 
     from depositarai.operations.documents import enrichment
 
-    if routed_bundle is not None:
-        context, report = enrichment.carry_forward(
-            *routed_bundle, built, catalog
+    context, report = enrichment.carry_forward(*routed_bundle, built, catalog)
+    if read_files is not None:
+        report["files"] = read_files(
+            routed_bundle,
+            built,
+            context,
+            deadline - LOCAL_BUILD_BUDGET_SECONDS,
         )
-        if read_files is not None:
-            report["files"] = read_files(
-                routed_bundle,
-                built,
-                context,
-                deadline - LOCAL_BUILD_BUDGET_SECONDS,
-            )
-            report["included_count"] = sum(map(len, context.values()))
-            report["missing_count"] = (
-                built["resource_count"] - report["included_count"]
-            )
-        enriched = (
-            target.build(
-                snapshot_path,
-                resource_context=context,
-                resource_context_is_sealed=True,
-            )
-            if context
-            else built
+        report["included_count"] = sum(map(len, context.values()))
+        report["missing_count"] = (
+            built["resource_count"] - report["included_count"]
         )
-    else:
-        # Explicit admission is per request, including metadata TTL hits.
-        with _profile_baseline(
-            built, catalog, profile_baseline_bundle, profile_set
-        ) as (profile_bundle, profile_manifest, baseline_report):
-            context, report = enrichment.load_profiles(
-                profile_files,
-                profile_bundle,
-                profile_manifest,
-                snapshot_path,
-                profile_set=profile_set,
-                deadline=deadline,
-            )
-            report.update(baseline_report)
-            enriched = target.build(snapshot_path, resource_context=context)
+    if not context:
+        return built, catalog, report
+    enriched = target.build(
+        snapshot_path,
+        resource_context=context,
+        resource_context_is_sealed=True,
+    )
     if (
         enriched["manifest"]["artifacts"]["source.jsonl.gz"]
         != built["manifest"]["artifacts"]["source.jsonl.gz"]
     ):
-        raise enrichment.EnrichmentError("document_enrichment_source_mismatch")
-    if enriched is not built:
-        catalog = CatalogBundle.load(
-            Path(enriched["bundle_path"]),
-            expected_manifest_sha256=enriched["manifest_sha256"],
-        )
+        raise storage.SyncError("The records changed between the two builds.")
+    catalog = CatalogBundle.load(
+        Path(enriched["bundle_path"]),
+        expected_manifest_sha256=enriched["manifest_sha256"],
+    )
     return enriched, catalog, report
 
 
@@ -993,8 +909,6 @@ def _select_candidate(
             cache_hit, latest, snapshot_path, _, catalog = candidate
             if cache_hit:
                 cache_used_at = source.operator_time()
-                # Rebuild the metadata baseline before applying this run's
-                # profile selection.
                 built = target.build(snapshot_path)
                 catalog = CatalogBundle.load(
                     Path(built["bundle_path"]),
@@ -1097,9 +1011,6 @@ def sync(
     ttl_seconds=0,
     force=False,
     fetch=None,
-    profile_files=(),
-    profile_set=None,
-    profile_baseline_bundle=None,
     carry_profiles=False,
     read_files=None,
     retry_source=False,
@@ -1113,13 +1024,8 @@ def sync(
     options.check_ttl(ttl_seconds)
     if type(force) is not bool:
         raise storage.SyncError("force is outside its bounded policy")
-    options.check_profile_selection(
-        profile_files,
-        profile_set,
-        profile_baseline_bundle,
-        carry_profiles,
-        baseline,
-    )
+    if carry_profiles and baseline is None:
+        raise storage.SyncError("carry_profiles: expected a baseline")
     if snapshot is not None and fetch is not None:
         raise storage.SyncError(
             "offline snapshot and network fetch are mutually exclusive"
@@ -1170,17 +1076,14 @@ def sync(
                     force,
                 )
             )
-            built, catalog, profile_report = _build_with_profiles(
+            built, catalog, profile_report = _build_with_texts(
                 cache_root,
                 snapshot_path,
                 built,
                 catalog,
-                profile_files=profile_files,
-                profile_set=profile_set,
-                profile_baseline_bundle=profile_baseline_bundle,
-                routed_bundle=routed_bundle,
-                read_files=read_files,
-                deadline=deadline,
+                routed_bundle,
+                read_files,
+                deadline,
             )
             latest = {
                 **latest,

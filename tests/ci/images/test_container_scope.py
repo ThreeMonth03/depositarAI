@@ -65,9 +65,9 @@ class ScopeTests(unittest.TestCase):
                 "tests/integration/documents/test_extractor.py",
                 {"resource-extractor"},
             ),
-            # The extractor client imports this shared module.
+            # The test of the image imports this module.
             (
-                "src/depositarai/operations/shared/bounded_process.py",
+                "src/depositarai/operations/documents/extractor.py",
                 {"resource-extractor"},
             ),
             (

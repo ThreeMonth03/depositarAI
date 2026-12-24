@@ -1,13 +1,11 @@
 """Native CLI startup and selected-command dependency boundaries."""
 
-import io
 import json
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 from depositarai.operations.shared.paths import repository_root
@@ -89,7 +87,6 @@ class CLIStartupTests(unittest.TestCase):
             (["up-private"], 2),
             (["notice", "show"], 2),
             (["sync"], 2),
-            (["profile-resources", "derive"], 2),
             (["--", "edge-tls"], 2),
         ):
             with self.subTest(arguments=arguments):
@@ -105,7 +102,7 @@ class CLIStartupTests(unittest.TestCase):
                 )
                 if expected_code == 0:
                     self.assertIn("usage: depositarai.py", report["out"])
-                    self.assertIn("profile-resources", report["out"])
+                    self.assertIn("k3s-refresh", report["out"])
                     self.assertEqual("", report["err"])
                 else:
                     self.assertEqual("", report["out"])
@@ -163,463 +160,33 @@ class CLIStartupTests(unittest.TestCase):
                 )
 
 
-class ResourceBatchCLITests(unittest.TestCase):
-    def test_root_run_is_rejected_before_state_or_resource_operations(self):
-        from unittest.mock import patch
-
-        from depositarai.operations import cli
-        from depositarai.operations.documents import batches, extractor, source
-
-        identities = {
-            "getuid": 1001,
-            "getgid": 1002,
-            "geteuid": 1003,
-            "getegid": 1004,
-        }
-        for zero in (*identities, "all"):
-            values = {
-                name: (
-                    lambda value=0 if zero in (name, "all") else value: value
-                )
-                for name, value in identities.items()
-            }
-            output, errors = io.StringIO(), io.StringIO()
-            with (
-                self.subTest(zero=zero),
-                patch.multiple(extractor.os, **values),
-                patch.object(batches, "_state") as state,
-                patch.object(extractor, "build_image") as build,
-                patch.object(source, "acquire") as acquire,
-                patch.object(cli, "_sync_report") as runtime,
-                redirect_stdout(output),
-                redirect_stderr(errors),
-            ):
-                code = cli.main(
-                    [
-                        "profile-resources",
-                        "run",
-                        "--bundle",
-                        "/private/never-read-bundle",
-                        "--state-root",
-                        "/private/never-read-state",
-                        "--expected-plan-sha256",
-                        "a" * 64,
-                    ]
-                )
-            self.assertEqual(1, code)
-            self.assertEqual("", output.getvalue())
-            self.assertEqual(
-                {
-                    "schema_version": 1,
-                    "status": "failed",
-                    "code": "product_operation_failed",
-                    "error_type": "ExtractorError",
-                    "active_changed": False,
-                    "error_code": (
-                        "document_extractor_operator_must_be_nonroot"
-                    ),
-                },
-                json.loads(errors.getvalue()),
-            )
-            for operation in (state, build, acquire, runtime):
-                operation.assert_not_called()
-            self.assertNotIn("/private/", errors.getvalue())
-
-    def test_extractor_diagnostic_is_limited_to_exact_type_command_and_code(
-        self,
-    ):
-        from depositarai.operations import cli
-        from depositarai.operations.documents import extractor
-
-        class OtherExtractorError(extractor.ExtractorError):
-            pass
-
-        code = "document_extractor_operator_must_be_nonroot"
-        self.assertEqual(
-            code,
-            cli._operator_error_code(
-                extractor.ExtractorError(code), "profile-resources"
-            ),
-        )
-        for error, command in (
-            (OtherExtractorError(code), "profile-resources"),
-            (
-                extractor.ExtractorError("/private/resource token=secret"),
-                "profile-resources",
-            ),
-            (extractor.ExtractorError(code), "sync"),
-        ):
-            with self.subTest(error=type(error).__name__, command=command):
-                self.assertIsNone(cli._operator_error_code(error, command))
-
-    def invoke(self, arguments, action, result, *, owner=None):
-        from unittest.mock import patch
-
-        from depositarai.operations import cli
-        from depositarai.operations.documents import batches
-
-        owner = batches if owner is None else owner
-        output = io.StringIO()
-        with (
-            patch.object(owner, action, return_value=result) as called,
-            patch.object(
-                cli, "_sync_report", side_effect=AssertionError("runtime")
-            ),
-            redirect_stdout(output),
-        ):
-            code = cli.main(["profile-resources", *arguments])
-        self.assertEqual(result, json.loads(output.getvalue()))
-        return code, called
-
-    def test_prepare_is_config_free_and_forwards_explicit_selection_policy(
-        self,
-    ):
-        from depositarai.operations import cli
-
-        code, called = self.invoke(
-            [
-                "prepare",
-                "--bundle",
-                "/private/bundle",
-                "--expected-manifest-sha256",
-                "a" * 64,
-                "--state-root",
-                "/private/profiles",
-                "--resource-id-file",
-                "/private/selection.json",
-                "--encoding",
-                "cp950",
-                "--header-policy",
-                "absent",
-            ],
-            "prepare",
-            {"status": "prepared", "plan_sha256": "b" * 64},
-        )
-        self.assertEqual(0, code)
-        called.assert_called_once_with(
-            Path("/private/bundle"),
-            "a" * 64,
-            Path("/private/profiles"),
-            Path("/private/selection.json"),
-            encoding="cp950",
-            header_policy="absent",
-            source_root=cli.ROOT,
-        )
-
-    def test_run_distinguishes_checkpoint_completion_and_partial_outcomes(
-        self,
-    ):
-        from depositarai.operations import cli
-
-        for status, expected in (
-            ("checkpoint", 2),
-            ("completed", 0),
-            ("partial", 1),
-        ):
-            with self.subTest(status=status):
-                code, called = self.invoke(
-                    [
-                        "run",
-                        "--bundle",
-                        "/private/bundle",
-                        "--state-root",
-                        "/private/profiles",
-                        "--expected-plan-sha256",
-                        "b" * 64,
-                        "--max-resources",
-                        "7",
-                        "--retry-failed",
-                    ],
-                    "run",
-                    {"status": status},
-                )
-                self.assertEqual(expected, code)
-                called.assert_called_once_with(
-                    Path("/private/bundle"),
-                    Path("/private/profiles"),
-                    "b" * 64,
-                    max_resources=7,
-                    retry_failed=True,
-                    source_root=cli.ROOT,
-                )
-
-    def test_status_does_not_start_processing_or_require_a_bundle(self):
-        code, called = self.invoke(
-            [
-                "status",
-                "--state-root",
-                "/private/profiles",
-                "--expected-plan-sha256",
-                "b" * 64,
-            ],
-            "status",
-            {"status": "checkpoint", "pending_count": 3},
-        )
-        self.assertEqual(0, code)
-        called.assert_called_once_with(Path("/private/profiles"), "b" * 64)
-
-    def test_derive_forwards_frozen_identities_and_limits_without_config(self):
-        from depositarai.operations import cli
-        from depositarai.operations.documents import derivation
-
-        arguments = [
-            "derive",
-            "--source-bundle",
-            "/private/source-bundle",
-            "--source-state-root",
-            "/private/source-profiles",
-            "--expected-source-plan-sha256",
-            "a" * 64,
-            "--bundle",
-            "/private/target-bundle",
-            "--state-root",
-            "/private/target-profiles",
-            "--expected-plan-sha256",
-            "b" * 64,
-            "--max-resources",
-            "7",
-            "--max-bytes",
-            "4096",
-            "--wall-seconds",
-            "60",
-        ]
-        for status, expected in (
-            ("checkpoint", 2),
-            ("completed", 0),
-            ("partial", 1),
-        ):
-            with self.subTest(status=status):
-                code, called = self.invoke(
-                    arguments,
-                    "derive",
-                    {"status": status},
-                    owner=derivation,
-                )
-                self.assertEqual(expected, code)
-                called.assert_called_once_with(
-                    Path("/private/source-bundle"),
-                    Path("/private/source-profiles"),
-                    "a" * 64,
-                    Path("/private/target-bundle"),
-                    Path("/private/target-profiles"),
-                    "b" * 64,
-                    max_resources=7,
-                    max_bytes=4096,
-                    wall_seconds=60,
-                    source_root=cli.ROOT,
-                )
-
-    def test_derivation_failure_exposes_only_a_closed_diagnostic(self):
-        from unittest.mock import patch
-
-        from depositarai.operations import cli
-        from depositarai.operations.documents import derivation
-
-        output, errors = io.StringIO(), io.StringIO()
-        with (
-            patch.object(
-                cli,
-                "_profile_report",
-                side_effect=derivation.DerivationError(
-                    "document_derivation_cache_invalid"
-                ),
-            ),
-            redirect_stdout(output),
-            redirect_stderr(errors),
-        ):
-            code = cli.main(
-                [
-                    "profile-resources",
-                    "derive",
-                    "--source-bundle",
-                    "/private/source-bundle",
-                    "--source-state-root",
-                    "/private/source-profiles",
-                    "--expected-source-plan-sha256",
-                    "a" * 64,
-                    "--bundle",
-                    "/private/target-bundle",
-                    "--state-root",
-                    "/private/target-profiles",
-                    "--expected-plan-sha256",
-                    "b" * 64,
-                ]
-            )
-        self.assertEqual(1, code)
-        self.assertEqual("", output.getvalue())
-        report = json.loads(errors.getvalue())
-        self.assertEqual(
-            "document_derivation_cache_invalid", report["error_code"]
-        )
-        self.assertFalse(report["active_changed"])
-        self.assertNotIn("/private/", errors.getvalue())
-
-    def test_explicit_and_active_profile_selections_are_mutually_exclusive(
-        self,
-    ):
-
-        from depositarai.operations import cli
-
-        profile_set = ["--profile-set", EXISTING]
-        profile_file = ["--profile-file", EXISTING]
-        carry = ["--carry-active-profiles"]
-        for command, selection in (
-            ("sync", profile_set + profile_file),
-            ("sync", carry),
-        ):
-            with (
-                self.subTest(command=command, selection=selection),
-                redirect_stderr(io.StringIO()),
-            ):
-                with self.assertRaises(SystemExit) as caught:
-                    cli.parser().parse_args(
-                        [
-                            command,
-                            "--state-root",
-                            "/private/state",
-                            *selection,
-                        ]
-                    )
-                self.assertEqual(2, caught.exception.code)
-
-    def assert_lifecycle_profile_dispatch(self, command, action, *options):
-        from unittest.mock import patch
-
-        from depositarai.operations import cli, lifecycle
-
-        with (
-            patch.object(
-                lifecycle, action, return_value={"status": "ready"}
-            ) as run,
-            redirect_stdout(io.StringIO()),
-        ):
-            self.assertEqual(
-                0,
-                cli.main(
-                    [
-                        command,
-                        "--state-root",
-                        "/private/state",
-                        "--profile-set",
-                        EXISTING,
-                        *options,
-                    ]
-                ),
-            )
-        self.assertEqual(
-            Path(EXISTING),
-            run.call_args.kwargs["profile_set"],
-        )
-        self.assertEqual([], run.call_args.kwargs["profile_files"])
-        return run.call_args.kwargs
-
-    def test_profile_set_reaches_each_existing_lifecycle_owner(self):
-        for command, action in (("sync", "sync_metadata"),):
-            with self.subTest(command=command):
-                self.assert_lifecycle_profile_dispatch(command, action)
-
-    def test_profile_baseline_reaches_each_existing_lifecycle_owner(self):
-        for command, action in (("sync", "sync_metadata"),):
-            with self.subTest(command=command):
-                forwarded = self.assert_lifecycle_profile_dispatch(
-                    command,
-                    action,
-                    "--profile-baseline-bundle",
-                    EXISTING,
-                )
-                self.assertEqual(
-                    Path(EXISTING),
-                    forwarded["profile_baseline_bundle"],
-                )
-
-    def test_profile_baseline_requires_a_set_before_lifecycle_dispatch(self):
-        from unittest.mock import patch
-
-        from depositarai.operations import cli, lifecycle
-
-        for command, action in (("sync", "sync_metadata"),):
-            for selection in ([], ["--profile-file", EXISTING]):
-                with (
-                    self.subTest(command=command, selection=selection),
-                    patch.object(lifecycle, action) as run,
-                    redirect_stderr(io.StringIO()),
-                ):
-                    with self.assertRaises(SystemExit) as caught:
-                        cli.main(
-                            [
-                                command,
-                                "--state-root",
-                                "/private/state",
-                                "--profile-baseline-bundle",
-                                EXISTING,
-                                *selection,
-                            ]
-                        )
-                    self.assertEqual(2, caught.exception.code)
-                    run.assert_not_called()
-
-
 class OperatorErrorOwnerTests(unittest.TestCase):
     def owners(self):
-        from depositarai.operations import lifecycle_errors
-        from depositarai.operations.documents import (
-            batches,
-            controller,
-            derivation,
-            extractor,
-            sets,
-        )
+        from depositarai.operations import lifecycle_errors, state
 
         return (
             (
                 lifecycle_errors.ProductLifecycleError,
                 "product_candidate_invalid",
-                None,
             ),
-            (
-                extractor.ExtractorError,
-                "document_extractor_operator_must_be_nonroot",
-                "profile-resources",
-            ),
-            (
-                controller.ProfileError,
-                "document_state_busy",
-                "profile-resources",
-            ),
-            (
-                batches.BatchError,
-                "document_batch_plan_changed",
-                "profile-resources",
-            ),
-            (
-                derivation.DerivationError,
-                "document_derivation_identity_changed",
-                "profile-resources",
-            ),
-            (sets.ProfileSetError, "document_profile_set_invalid", "sync"),
+            (state.ProductStateError, "product_operation_busy"),
         )
 
-    def test_fixed_owners_keep_their_exact_class_and_command_boundaries(self):
+    def test_fixed_owners_keep_their_exact_class(self):
         from depositarai.operations import cli
 
-        for error_type, code, command in self.owners():
+        for error_type, code in self.owners():
             with self.subTest(owner=error_type.__module__):
-                for allowed in (command,) if command else ("notice", "sync"):
-                    self.assertEqual(
-                        code,
-                        cli._operator_error_code(error_type(code), allowed),
-                    )
-                if command:
-                    self.assertIsNone(
-                        cli._operator_error_code(error_type(code), "notice")
-                    )
+                self.assertEqual(
+                    code, cli._operator_error_code(error_type(code))
+                )
 
     def test_matching_module_and_name_or_inheritance_do_not_grant_ownership(
         self,
     ):
         from depositarai.operations import cli
 
-        for error_type, code, command in self.owners():
+        for error_type, code in self.owners():
             for base, owner in (
                 (ValueError, error_type.__module__),
                 (error_type, error_type.__module__),
@@ -631,11 +198,7 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                     forged = type(
                         error_type.__name__, (base,), {"__module__": owner}
                     )
-                    self.assertIsNone(
-                        cli._operator_error_code(
-                            forged(code), command or "notice"
-                        )
-                    )
+                    self.assertIsNone(cli._operator_error_code(forged(code)))
 
     def test_only_one_exact_public_string_argument_can_be_a_diagnostic(self):
         from depositarai.operations import cli
@@ -652,7 +215,7 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                 )
 
         private = "private-error-detail-fixture"
-        for error_type, code, command in self.owners():
+        for error_type, code in self.owners():
             for arguments in (
                 (),
                 (private,),
@@ -663,9 +226,7 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                     owner=error_type.__module__, arity=len(arguments)
                 ):
                     self.assertIsNone(
-                        cli._operator_error_code(
-                            error_type(*arguments), command or "notice"
-                        )
+                        cli._operator_error_code(error_type(*arguments))
                     )
 
     def test_unknown_or_nonexact_module_metadata_is_never_an_import_target(
@@ -711,150 +272,7 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                     side_effect=AssertionError("import tripwire"),
                 ) as dynamic,
             ):
-                diagnostic = cli._operator_error_code(error, "notice")
+                diagnostic = cli._operator_error_code(error)
             self.assertIsNone(diagnostic)
             direct.assert_not_called()
             dynamic.assert_not_called()
-
-
-class ExtractorDiagnosticCLITests(unittest.TestCase):
-    CODES = frozenset(
-        {
-            "document_extractor_build_failed",
-            "document_extractor_cleanup_failed",
-            "document_extractor_command_failed",
-            "document_extractor_command_timeout",
-            "document_extractor_image_invalid",
-            "document_extractor_input_changed",
-            "document_extractor_input_invalid",
-            "document_extractor_inspect_failed",
-            "document_extractor_operator_must_be_nonroot",
-            "document_extractor_output_limit",
-            "document_extractor_report_invalid",
-            "document_extractor_settings_invalid",
-            "document_extractor_source_invalid",
-        }
-    )
-
-    def invoke_failure(self, error, command):
-        from unittest.mock import patch
-
-        from depositarai.operations import cli
-        from depositarai.operations.documents import batches
-
-        arguments = [
-            "profile-resources",
-            "run",
-            "--bundle",
-            "/private/never-read-bundle",
-            "--state-root",
-            "/private/never-read-state",
-            "--expected-plan-sha256",
-            "a" * 64,
-        ]
-        owner, action = batches, "run"
-        if command == "sync":
-            arguments = ["sync", "--state-root", "/private/never-read-state"]
-            owner, action = cli, "_sync_report"
-        output, errors = io.StringIO(), io.StringIO()
-        with (
-            patch.object(owner, action, side_effect=error),
-            redirect_stdout(output),
-            redirect_stderr(errors),
-        ):
-            status = cli.main(arguments)
-        return status, output.getvalue(), errors.getvalue()
-
-    def assert_failure(self, error, code=None, command="profile-resources"):
-        status, output, errors = self.invoke_failure(error, command)
-        expected = {
-            "schema_version": 1,
-            "status": "failed",
-            "code": "product_operation_failed",
-            "error_type": type(error).__name__,
-            "active_changed": False,
-        }
-        if code is not None:
-            expected["error_code"] = code
-        self.assertEqual(1, status)
-        self.assertEqual("", output)
-        self.assertEqual(expected, json.loads(errors))
-        for private in ("/private/", "example.test", "raw-docker-output"):
-            self.assertNotIn(private, errors)
-
-    def test_registered_codes_are_exact_reviewed_literals(self):
-        from depositarai.operations.documents import extractor
-
-        self.assertEqual(self.CODES, extractor.ERROR_CODES)
-
-    def test_fixed_codes_reach_actual_cli_failure_json_and_exit(self):
-        from depositarai.operations.documents import extractor
-
-        for code in sorted(self.CODES):
-            with self.subTest(code=code):
-                self.assert_failure(extractor.ExtractorError(code), code)
-
-    def test_unknown_text_arguments_and_noncanonical_types_stay_private(self):
-        from depositarai.operations.documents import extractor
-
-        class DerivedExtractorError(extractor.ExtractorError):
-            pass
-
-        class HostileText(str):
-            def __eq__(self, other):
-                raise AssertionError("must not compare nonexact strings")
-
-            def __hash__(self):
-                raise AssertionError("must not hash nonexact strings")
-
-            def __str__(self):
-                raise AssertionError("must not stringify exception arguments")
-
-        code = "document_extractor_command_timeout"
-        forged = type(
-            "ExtractorError", (ValueError,), {"__module__": extractor.__name__}
-        )
-        foreign = type(
-            "ExtractorError",
-            (extractor.ExtractorError,),
-            {"__module__": "untrusted.fixture"},
-        )
-        for error in (
-            extractor.ExtractorError("document_extractor_unknown"),
-            extractor.ExtractorError("/private/resource token=secret"),
-            extractor.ExtractorError("https://example.test/private"),
-            extractor.ExtractorError("raw-docker-output token=secret"),
-            extractor.ExtractorError(),
-            extractor.ExtractorError(code, "/private/extra-argument"),
-            extractor.ExtractorError(None),
-            extractor.ExtractorError(HostileText(code)),
-            DerivedExtractorError(code),
-            forged(code),
-            foreign(code),
-        ):
-            with self.subTest(error_type=type(error).__name__):
-                self.assert_failure(error)
-
-    def test_wrong_command_keeps_fixed_extractor_codes_generic(self):
-        from depositarai.operations.documents import extractor
-
-        for code in sorted(self.CODES):
-            with self.subTest(code=code):
-                self.assert_failure(
-                    extractor.ExtractorError(code), command="sync"
-                )
-
-    def test_synthetic_nul_report_preserves_its_fixed_cli_diagnostic(self):
-        from depositarai.operations.documents import extractor
-        from tests.operations.documents.test_extractor import report
-
-        value = report()
-        value["text"] = "station\x00value"
-        with self.assertRaises(extractor.ExtractorError) as caught:
-            extractor.validate_report(value)
-        self.assertEqual(
-            "document_extractor_report_invalid", str(caught.exception)
-        )
-        self.assert_failure(
-            caught.exception, "document_extractor_report_invalid"
-        )

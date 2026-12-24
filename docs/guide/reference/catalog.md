@@ -81,50 +81,10 @@ The nightly refresh reads [some new files each
 night](../operations/nightly-refresh.md#files-of-new-datasets). It keeps the contents that
 the catalog of the site already has, as long as the entry of the file doesn't change.
 
-For a catalog that you build yourself, you do this by hand. The result stays on your
-disk, because no command brings it into a site. You need [the
-tools](../operations/install.md#get-the-code-and-the-tools), Docker, and the bundle from
-[the next section](#build-one-yourself). `$private_dir` is a folder that belongs only
-to you.
-
-1. Write the IDs of the files into `resource-ids.json`, as a JSON list. The folder needs
-   the mode 0700 and the file the mode 0600.
-2. Make a plan. It downloads nothing yet, and prints `plan_sha256`:
-
-    ```sh
-    python3 scripts/depositarai.py profile-resources prepare \
-      --bundle "$bundle_path" --expected-manifest-sha256 "$manifest_sha256" \
-      --state-root "$private_dir/profiles" \
-      --resource-id-file "$private_dir/resource-input/resource-ids.json"
-    ```
-
-    For files in Big5, add `--encoding cp950`. If the first line has no names, add
-    `--header-policy absent`.
-
-3. Read the files. Each run takes up to 20 of them and ends with 2 while some are left,
-   so repeat it until it ends with 0:
-
-    ```sh
-    python3 scripts/depositarai.py profile-resources run \
-      --bundle "$bundle_path" --state-root "$private_dir/profiles" \
-      --expected-plan-sha256 "$plan_sha256"
-    ```
-
-4. Build a bundle with the contents. `profile_set_file` stands in the output of the last
-   run, and `snapshot_path` in that of the first `sync`:
-
-    ```sh
-    python3 scripts/depositarai.py sync --state-root "$private_dir/sync" \
-      --snapshot "$snapshot_path" --profile-set "$private_dir/profiles/$profile_set_file"
-    ```
-
-A plan belongs to one bundle. For newer metadata, make a new plan in a new folder.
-`profile-resources derive` then takes over what hasn't changed. The options of all
-commands are in `--help`.
-
 A bundle holds the contents of at most three files for each dataset: up to 32 column
 names of a CSV file, and up to 8,192 characters of a PDF file. The program that reads
-the files is in `deploy/docker/extractor`.
+the files is in `deploy/docker/extractor`. A bundle that you [build
+yourself](#build-one-yourself) has no contents.
 
 ## Build one yourself
 
@@ -136,7 +96,7 @@ python3 scripts/depositarai.py sync --state-root "$private_dir/sync"
 ```
 
 You need [the tools](../operations/install.md#get-the-code-and-the-tools) and a checkout without local
-changes. The folder must lie outside the repository, and nobody else may read it. The
+changes. `$private_dir` is a folder outside the repository that nobody else may read. The
 download takes some minutes.
 
 The output is JSON:
@@ -188,16 +148,16 @@ or template needs a
 
 ## Codes
 
-`sync`, `profile-resources` and the refresh print JSON. If they fail,
-`error_code` says why, and the last good result stays.
+`sync` and the refresh print JSON. If they fail, `error_code` says why, and the last
+good result stays.
 
 ### Exit codes
 
 | Exit code | Meaning | What to do |
 | ---: | --- | --- |
 | 0 | It worked. | |
-| 1 | It failed (`failed`), or some files couldn't be read (`partial`). | Keep the output, and find the reason first. |
-| 2 | More files are left (`checkpoint`), or an option is wrong. | Run the same command again, or correct the option. |
+| 1 | It failed (`failed`). | Keep the output, and find the reason first. |
+| 2 | An option is wrong. | Correct the option. |
 
 ### If the download fails
 
@@ -222,19 +182,6 @@ file `sync-failure-….json` in the folder keeps the details. For `install`, the
 `candidate_publish_started: true`, the fault happened while the result was written, for
 example because the disk was full. Repair that, and run `sync` again before you use a
 bundle.
-
-### If a file can't be read
-
-| Code | Meaning |
-| --- | --- |
-| `document_source_http_failed`, `…_timeout`, `…_incomplete` | The download failed. |
-| `document_source_too_large`, `…_empty` | It has more than 16 MiB, or nothing in it. |
-| `document_source_url_unsupported` | Only direct HTTPS links to files of the source site are allowed. |
-| `document_source_url_malformed`, `…_headers_invalid`, `…_metadata_invalid` | The link, the answer or the entry is unusual. |
-| `empty_text`, `unsupported_format`, `parse_error` | The PDF file has no text, the file isn't what its entry says, or it is damaged. |
-
-`--retry-failed` tries the downloads again, up to three times for each file. Any other
-error stops the run, because it can come from your disk or the network.
 
 ### If the hourly check fails
 
