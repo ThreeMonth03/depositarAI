@@ -262,23 +262,20 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       await submit(page, "只要 CSV");
       await pendingTurn;
       await page.clock.runFor(5000);
-      const expiryMessage = "本次搜尋已到期，請開始新搜尋。";
+      const expiryMessage = "先前的搜尋已到期，可以重新送出保留的問題。";
       const expired = page.getByRole("alert");
       await expect(expired.locator("p").first()).toHaveText(expiryMessage);
       await expect(page.locator(".transcript")).not.toContainText(
         /河川水質|只要 CSV/,
       );
       await expect(page.locator(".result-card")).toHaveCount(0);
-      await expect(
-        page.getByRole("textbox", { name: "搜尋或追問" }),
-      ).toBeDisabled();
+      const input = page.getByRole("textbox", { name: "搜尋或追問" });
+      await expect(input).toBeDisabled();
 
       release();
-      const reset = expired.getByRole("button", { name: "新搜尋" });
-      await expect(reset).toBeEnabled();
-      await expect(
-        page.getByRole("banner").getByRole("button", { name: "新搜尋" }),
-      ).toHaveCount(0);
+      await expect(input).toBeEnabled();
+      await expect(input).toHaveValue("只要 CSV");
+      await expect(page.getByRole("button", { name: "新搜尋" })).toHaveCount(0);
       await expect(expired.locator("p").first()).toHaveText(expiryMessage);
       await expect(page.locator(".message")).toHaveCount(0);
       await expect(page.locator(".result-card")).toHaveCount(0);
@@ -286,9 +283,7 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       await help.getByRole("link", { name: "條件與格式" }).click();
       await expect(conditions).not.toContainText("當作今天");
       await back.click();
-      await expect(
-        page.getByRole("textbox", { name: "搜尋或追問" }),
-      ).toBeDisabled();
+      await expect(input).toHaveValue("只要 CSV");
       await expect(
         page.getByRole("link", { name: "免費登入", exact: true }),
       ).toHaveCount(0);
@@ -299,12 +294,8 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
         "POST /api/turn",
       ]);
 
-      await reset.click();
-      await expect(page.getByRole("alert")).toHaveCount(0);
-      await expect(
-        page.getByRole("textbox", { name: "搜尋或追問" }),
-      ).toBeEnabled();
       await submit(page, "氣候");
+      await expect(page.getByRole("alert")).toHaveCount(0);
       await expect(page.locator(".message")).toHaveCount(2);
       await expect(page.locator(".result-card")).toHaveCount(1);
       await helpLink.click();
@@ -345,6 +336,72 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
 type Result = Reply["result"];
 
 // A valid, exportable reply, so a later turn shows the existing snapshot rule.
+for (const next of ["reply", "message"] as const)
+  test(`a session past its end accepts no ${next} before its timer fires`, async ({
+    page,
+  }) => {
+    const opened = new Date("2026-10-16T12:00:00Z");
+    await page.clock.install({ time: opened });
+    let release = () => {};
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const turns: { token?: string; version: number; query: string }[] = [];
+    let sessions = 0;
+    await page.route("**/api/access", (route) =>
+      route.fulfill({ json: privateAccess }),
+    );
+    await page.route("**/api/session", (route) =>
+      route.fulfill({
+        json: {
+          token: `late-timer-${++sessions}`,
+          version: 0,
+          expires_in: 1800,
+          max_turns: 20,
+        } satisfies PublicSession,
+      }),
+    );
+    await page.route("**/api/turn", async (route) => {
+      const { version, query } = route.request().postDataJSON();
+      const token = route.request().headers().authorization;
+      turns.push({ token, version, query });
+      if (next === "reply" && version === 1) await hold;
+      await route.fulfill({ json: reply(version + 1, "2026-10-16") });
+    });
+    // The clock of a computer that slept moves on, but its timers don't.
+    const wake = () =>
+      page.clock.setSystemTime(new Date(opened.getTime() + 3_600_000));
+    const cards = page.locator(".result-card");
+    const input = page.getByRole("textbox", { name: "搜尋或追問" });
+
+    await page.goto("/");
+    await submit(page, "河川水質");
+    await expect(cards).toHaveCount(1);
+    await expect(input).toBeEnabled();
+    if (next === "reply") {
+      await submit(page, "只要 CSV");
+      await expect.poll(() => turns.length).toBe(2);
+      await wake();
+      release();
+    } else {
+      await wake();
+      await submit(page, "只要 CSV");
+    }
+    await expect(
+      page.getByText("先前的搜尋已到期，可以重新送出保留的問題。"),
+    ).toBeVisible();
+    await expect(input).toHaveValue("只要 CSV");
+    await expect(cards).toHaveCount(0);
+    expect(turns).toHaveLength(next === "reply" ? 2 : 1);
+    await page.getByRole("button", { name: "送出搜尋" }).click();
+    await expect(cards).toHaveCount(1);
+    expect(turns.at(-1)).toEqual({
+      token: "Bearer late-timer-2",
+      version: 0,
+      query: "只要 CSV",
+    });
+  });
+
 function appliedReply(
   version: number,
   time: { start: string; end: string },
