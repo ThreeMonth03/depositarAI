@@ -10,6 +10,7 @@ It takes about ten minutes, and visitors see the maintenance page while it runs.
 | Understand how a release ended | [How it ended](#how-it-ended) |
 | Find out why it doesn't start | [Why a release refuses to start](#why-a-release-refuses-to-start) |
 | Go on after your connection broke | [If your shell was closed](#if-your-shell-was-closed) |
+| Announce the work to visitors | [Tell visitors about the work](#tell-visitors-about-the-work) |
 | Change a setting | [Change a setting](#change-a-setting) |
 | Remove an old setting | [Remove a value that the chart no longer has](#remove-a-value-that-the-chart-no-longer-has) |
 | Restart one part | [Restart one part](#restart-one-part) |
@@ -150,6 +151,26 @@ gh api 'repos/{owner}/{repo}/deployments' -f "ref=$COMMIT" -f environment=live \
 ```
 
 You can delete an old checkout in `/var/lib/depositarai-release` when no unit names it.
+
+## Tell visitors about the work
+
+A notice at the top of the website can announce the work. It appears within about a minute, and goes
+away by itself at the end. `kubeconfig` is the file of the
+[user of the nightly refresh](nightly-refresh.md#rights-in-the-cluster), who may change the notice:
+
+```sh
+python3 scripts/depositarai.py notice --kubeconfig "$kubeconfig" --namespace "$SITE_NAMESPACE" \
+  set --start 2030-01-15T21:30:00+08:00 --end 2030-01-15T22:00:00+08:00 \
+  --kind scheduled --text "系統更新期間將暫停搜尋。"
+```
+
+`--kind degraded` says that the service is reduced. The end may be 30 days away, and the text may have
+120 characters. To see or remove the notice, write `show` or `clear` in place of `set` and its options.
+A notice doesn't stop any search. Only the [maintenance page](#2-show-the-maintenance-page) does.
+
+A visitor whose page is open can go on after the release. A conversation lasts 30 minutes from its
+start, and the restart doesn't change that. If a release changes what is saved of a conversation, all
+of them end, and the page offers a new search.
 
 ## How it ended
 

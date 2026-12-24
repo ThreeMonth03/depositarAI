@@ -20,7 +20,7 @@ the code, use the page [Follow one search](../guide/reading-the-code.md).
 | `scripts/` | Programs that you start by hand or that CI starts. `scripts/depositarai.py` has the commands of the site. |
 | `dependencies/` | The versions of all Python packages |
 | `skills/` | A skill with which coding agents search a catalog |
-| `docs/` | `docs/guide/` is the handbook, which is also a website, and `docs/theme/` has a few templates for that website. `docs/development/` is for maintainers, such as the page [Only on our own machine](TEST_SITE_MACHINE.md), and [Settings](../REFERENCE.md) lists the values of a site. |
+| `docs/` | `docs/guide/` is the handbook, which is also a website, and `docs/theme/` has a few templates for that website. `docs/development/` is for maintainers, such as the page [Our own site](OUR_SITE.md), and [Settings](../REFERENCE.md) lists the values of a site. |
 
 ## Files at the top level
 

@@ -100,7 +100,8 @@ the plug-in. The rule lets only the three model Pods and the plug-in ask for a G
 the host, such as its folders or its network, is only for the plug-in. The cluster refuses all
 other Pods that ask for one of these.
 
-**Network.** Only the machine with the [office entry](office-entry.md)
+**Network.** Only the [office
+VM](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#prepare-the-network)
 may reach the port of the site. The namespaces of the site and of the monitoring
 allow no connections to the outside. They can only ask the DNS server of the
 cluster, which passes questions on. That is why `kube-system` may reach the
@@ -189,10 +190,10 @@ Secrets and ConfigMaps, and never contains a secret itself:
 | `inputs.sessionsCredentials` | Secret | `session_redis_password` |
 | `inputs.entryCredentials` | Secret | `edge-key`, `redis-password`, `guest-session-secret` and `antibot-signing-key` |
 | `inputs.entryTLS`, `inputs.gatewayTLS` | Secret | The [certificates inside the site](certificates.md#create-the-certificates-inside-the-site) |
-| `cutover.office.tls` | Secret | The [certificates of the office listener](certificates.md#create-the-certificates-of-the-office-entry) |
+| `cutover.office.tls` | Secret | The [certificates of the listener](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#certificates-of-the-office-vm), and three files [from inside the site](certificates.md#create-the-certificates-inside-the-site) |
 | `inputs.entryMode` | ConfigMap | The key `open` with the text `normal`. It [opens and closes the entry](alarms.md#close-or-limit-the-entry). |
 | `inputs.eligibility` | ConfigMap | The [list of withdrawn datasets](nightly-refresh.md#withdraw-a-dataset) |
-| `inputs.notice` | ConfigMap | Empty. The [notice to visitors](office-entry.md#show-a-notice) goes here. |
+| `inputs.notice` | ConfigMap | Empty. The [notice to visitors](release.md#tell-visitors-about-the-work) goes here. |
 | `entryPolicy` | – | The [quotas](../reference/limits.md#quotas) |
 
 Every password and key is 64 random characters from `0` to `9` and `a` to `f`,
@@ -200,7 +201,7 @@ without a line break. Make a new one for each, and don't put it in a command, a
 log or Git. The settings of the entry, of the website gateway and of both Redis
 stores are missing here on purpose:
 [the release writes them](release.md#change-a-setting). It does so only for a site with an
-office entry, and this page builds no other kind.
+office VM, and this page builds no other kind.
 
 Set `route.enabled` to `false`. Of `images`, fill in only `office-origin`. The release looks
 up all others.
@@ -502,11 +503,11 @@ Write the two names into `inputs.queryBinding` and `inputs.queryCredentials`.
    `cutover.enabled`, `cutover.gpuEnabled` and `cutover.redisEnabled`, and set
    `cutover.refreshSlot=seed`, `cutover.publicOrigin` and `cutover.nodeName`. Keep
    the claim of the index.
-2. [Prepare the office entry](office-entry.md), up to the values of the listener. Then
-   [start the site without visitors](office-entry.md#check-the-listener-without-visitors).
-   This is the first release. It
-   checks the images, the certificates, the disk and the free CPU and memory
-   before it changes anything. See
+2. [Prepare the office VM](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#prepare-the-network),
+   up to the values of the listener. Then
+   [start the site without visitors](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#check-the-listener-without-visitors).
+   This is the first release. It checks the images, the certificates, the disk and the
+   free CPU and memory before it changes anything. See
    [why a release refuses to start](release.md#why-a-release-refuses-to-start).
 3. Look at the site from the host. Open a way to it, and keep the command
     running:
@@ -553,9 +554,9 @@ Write the two names into `inputs.queryBinding` and `inputs.queryCredentials`.
     bash scripts/operations/k3s-release.sh "$HELM_RELEASE" "$SITE_NAMESPACE" "" -f "$SITE_VALUES"
     ```
 
-7. [Set up the VM](office-entry.md#set-up-the-vm). This lets visitors in, but only after your
+7. [Set up the VM](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#set-up-the-vm). This lets visitors in, but only after your
    script `office_retention_steps` has checked step 5 again, and the log of the VM too. Then
-   [search through the entry](office-entry.md#search-through-the-entry).
+   [search like a visitor](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#search-like-a-visitor).
 
 To see the site in the browser of your own computer, set `product_ssh` to the SSH
 name of the host and `loopback_ipv4` to the loopback address in numbers. Then open
@@ -657,8 +658,8 @@ Pods of the models, or [go back](release.md#go-back).
    [Set up the deletion](visitor-data.md#set-up-the-deletion) has passed.
 4. [The two checks from outside](#set-up-the-checks-from-outside)
 
-Then [search through the entry](office-entry.md#search-through-the-entry) in a real
-browser. The installation is done when the search shows results, both checks from
+Then [search like a visitor](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#search-like-a-visitor).
+The installation is done when the search shows results, both checks from
 outside say `ok`, and the first two nights of the refresh worked.
 
 ### Set up the checks from outside
@@ -668,7 +669,7 @@ fails, [Alarms](alarms.md#checks-from-outside) says what to do.
 
 | Check | Runs on | What it reports |
 | --- | --- | --- |
-| `depositar-office-vm` | Office VM | Whether the website works through the office entry: `/healthz`, the home page, and the scripts and styles on it |
+| `depositar-office-vm` | Office VM | Whether the website works through the office VM: `/healthz`, the home page, and the scripts and styles on it |
 | `depositar-k3s-refresh` | Site host | Whether the nightly refresh did its work |
 
 Both machines run the same script, `scripts/operations/heartbeat.py`, from a

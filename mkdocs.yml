@@ -27,16 +27,17 @@ nav:
       - Is It for You?: is-it-for-you.md
       - How It Works: architecture.md
       - Try It on Your Machine: try-it.md
-  - Operations:
+  - Run the Site:
       - Look After the Site: operations.md
       - Alarms: operations/alarms.md
+      - Messages and Codes: operations/messages.md
       - Release: operations/release.md
       - Nightly Refresh: operations/nightly-refresh.md
+      - Visitor Data: operations/visitor-data.md
       - Recovery: operations/recovery.md
       - Certificates: operations/certificates.md
       - Update k3s: operations/k3s-update.md
-      - Office Entry: operations/office-entry.md
-      - Visitor Data: operations/visitor-data.md
+  - Set Up a Site:
       - Install the Site: operations/install.md
       - Another CKAN Site: operations/another-ckan-site.md
   - Change the Code:

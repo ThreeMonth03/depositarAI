@@ -344,7 +344,7 @@ class EdgeTransportTests(unittest.TestCase):
 
 class VmRunbookTests(unittest.TestCase):
     def test_vm_deployments_share_retention_gate(self):
-        guide = repository_root() / "docs/guide/operations/office-entry.md"
+        guide = repository_root() / "docs/development/OUR_SITE.md"
         page = guide.read_text()
 
         def blocks(heading):
