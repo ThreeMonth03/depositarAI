@@ -50,6 +50,7 @@ def invented():
                 "NC-7 radar": ("radar",),
                 "非雷達": ("lidar", "sonar"),
                 "sundial": (),
+                "emitting": ("active",),
             },
         )
         with mock.patch.multiple(
@@ -148,6 +149,62 @@ def test_the_words_of_a_choice_become_conditions(
         for phrase in unused
     )
     assert bool(applied.notices) == bool(unused)
+
+
+RADARS = {"a": ("radar", "active"), "b": ("lidar", "active"), "c": None}
+
+
+@pytest.mark.parametrize(
+    ("message", "roles", "sensors", "included"),
+    [
+        ("emitting radar", ("include", "include"), RADARS, ["radar"]),
+        # The planner may give the two phrases different roles.
+        ("only emitting radar", ("only", "include"), RADARS, ["radar"]),
+        # This radar isn't active, so the visitor wants either of them.
+        (
+            "emitting radar",
+            ("include", "include"),
+            {"a": ("radar",), "b": ("active",)},
+            ["active", "radar"],
+        ),
+        # Both find the same datasets, so neither is narrower.
+        (
+            "emitting radar",
+            ("include", "include"),
+            {"a": ("radar", "active")},
+            ["active", "radar"],
+        ),
+        # No dataset has a radar, or the labels are missing.
+        (
+            "emitting radar",
+            ("include", "include"),
+            {"b": ("lidar", "active")},
+            ["active", "radar"],
+        ),
+        ("emitting radar", ("include", "include"), {}, ["active", "radar"]),
+        ("emitting radar", ("include", "exclude"), RADARS, ["active"]),
+    ],
+)
+def test_a_narrower_phrase_wins_over_its_group(
+    invented, message, roles, sensors, included
+):
+    read = invented("depositarai.api.conversation.turn.mentions").read_mentions
+    turn = invented("depositarai.api.conversation.turn.apply")
+    rules = invented("depositarai.api.conversation.turn.roles")
+    wire = invented("depositarai.api.conversation.wire.types")
+    message = message.replace("radar", "NC-7 radar")
+    roles = dict(zip("12", roles, strict=True))
+    labels = {
+        key: {"sensor": values} if values else {}
+        for key, values in sensors.items()
+    }
+    found = rules.narrowed(read(message), roles, labels)
+    applied = turn.apply_roles(
+        wire.SearchState(), found, roles, "ships", "new_search"
+    )
+    assert applied.state.sensor.include == included
+    # Both phrases count as used, because the narrower one fulfils both.
+    assert applied.notices == ()
 
 
 @pytest.mark.parametrize(

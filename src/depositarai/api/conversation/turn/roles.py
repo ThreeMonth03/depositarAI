@@ -4,7 +4,9 @@ Each enum starts with the value that changes nothing. The planner reads only
 the prompt, so the order of the values does not change its choice.
 """
 
-from depositarai.catalog.choices import CATALOG_FIELDS
+from dataclasses import replace
+
+from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES
 from depositarai.conditions.predicates import date_bounds
 
 from .mentions import Mention, numbered
@@ -46,6 +48,8 @@ _CUE_ROLES = {
 }
 
 
+# Only a group, such as "open", has datasets of other values in it.
+_GROUPED = {choice.name: choice for choice in CHOICES if choice.groups}
 # The planner must read these words, because the code does not.
 UNREAD_CUES = {
     "unclear_bound",
@@ -99,6 +103,38 @@ def plain_roles(mentions, state) -> dict[str, str]:
             offered = {"include"}
         roles[key] = offered.pop() if len(offered) == 1 else "unsure"
     return roles
+
+
+def narrowed(mentions, roles, labels) -> tuple[Mention, ...]:
+    """Let the narrower of two phrases win: 可以商用的 CC BY 資料 means CC BY.
+
+    The values of one condition mean "or", so the wider phrase would bring
+    back every open licence. It takes the values of the narrower one, which
+    already fulfils it. A phrase that finds no dataset decides nothing.
+    """
+    found = {
+        item: {
+            key
+            for key, row in labels.items()
+            if not {*item.values}.isdisjoint(_GROUPED[item.field].values(row))
+        }
+        for number, item in numbered(mentions).items()
+        if item.field in _GROUPED
+        and roles.get(number) in {"include", "also", "only"}
+    }
+    values = {}
+    for item in sorted(found, key=lambda item: len(found[item])):
+        within = (
+            value
+            for other in values
+            if other.field == item.field and set() < found[other] < found[item]
+            for value in values[other]
+        )
+        values[item] = tuple(within) or item.values
+    return tuple(
+        replace(item, values=values.get(item, item.values))
+        for item in mentions
+    )
 
 
 def keeps(state, mention: Mention) -> bool:
