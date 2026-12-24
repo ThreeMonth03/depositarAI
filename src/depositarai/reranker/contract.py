@@ -15,6 +15,8 @@ MODEL_SHA256 = (
 )
 MAX_CANDIDATES = 20
 MAX_REPLAY_CANDIDATES = 2 * MAX_CANDIDATES
+# This limits the question too. limits.json has the real one, but this image
+# doesn't get that file, because each change of it would build the image again.
 MAX_PASSAGE_CHARS = 8192
 PASSAGE_VERSION = 1
 MAX_REQUEST_BYTES = 1024 * 1024
@@ -29,12 +31,6 @@ REQUEST_DEADLINE_S = 8
 INFERENCE_BUDGET_S = 6
 # Longest wait for the one GPU slot, capped by the request deadline.
 LOCK_WAIT_S = 2
-# Provisional floor on this model revision's logit. In a 12-query offline
-# calibration, queries with relevant datasets peaked at 0.33..11.1, while
-# topics absent from the catalog or filtered down to unrelated datasets peaked
-# at -4.1..-16.8. Recalibrate with human relevance judgments and whenever
-# MODEL_REVISION changes.
-RELEVANCE_FLOOR = -2.0
 
 
 def passage(card):
@@ -78,17 +74,12 @@ def validate_request(value):
     if type(value) is not dict or set(value) != {"query", "passages"}:
         raise ValueError("invalid ranking request")
     query, passages = value["query"], value["passages"]
-    if type(query) is not str or not 1 <= len(query) <= 512:
-        raise ValueError("invalid ranking query")
     if type(passages) is not list or not 1 <= len(passages) <= MAX_CANDIDATES:
         raise ValueError("invalid ranking candidates")
-    for text, maximum in [
-        (query, 512),
-        *((text, MAX_PASSAGE_CHARS) for text in passages),
-    ]:
+    for text in (query, *passages):
         if (
             type(text) is not str
-            or not 1 <= len(text) <= maximum
+            or not 1 <= len(text) <= MAX_PASSAGE_CHARS
             or "\x00" in text
         ):
             raise ValueError("invalid ranking text")

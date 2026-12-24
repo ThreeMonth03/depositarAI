@@ -161,7 +161,7 @@ class ContractTests(unittest.TestCase):
             ("a", ["a"] * 21),
             ("a", ["a" * 8193]),
             ("a", ["\ud800"]),
-            ("a" * 513, ["a"]),
+            ("a" * 8193, ["a"]),
             (True, ["a"]),
         ):
             with self.assertRaises((ValueError, UnicodeError)):
