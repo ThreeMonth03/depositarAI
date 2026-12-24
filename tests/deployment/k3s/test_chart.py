@@ -1040,6 +1040,10 @@ class HelmTests(unittest.TestCase):
                 pod["volumes"],
             )
             (container,) = pod["containers"]
+            # A file can't fill the node with processes.
+            self.assertEqual(
+                ["/usr/bin/prlimit", "--nproc=128"], container["command"][:2]
+            )
             self.assertEqual(
                 [{"name": "NVIDIA_VISIBLE_DEVICES", "value": "void"}],
                 container["env"],
