@@ -34,23 +34,11 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Read Dependabot commit authors
-        if: >-
-          github.event.pull_request.user.login == 'dependabot[bot]' &&
-          startsWith(github.event.pull_request.head.ref, 'dependabot/')
+      - name: Check the sections and the closing words
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        shell: bash
-        run: |
-          set -o pipefail
-          gh api --paginate --jq '.' \
-            "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$HEAD_SHA?per_page=100" \
-            | jq -sc -f scripts/ci/github/dependabot-commits.jq \
-            > "$RUNNER_TEMP/dependabot-commits.json"
-      - name: Check the pull request metadata
-        env:
-          DEPENDABOT_COMMITS_PATH: ${{ runner.temp }}/dependabot-commits.json
-          REQUIRE_PR_COMMIT_RANGE: '1'
         run: bash scripts/ci/ci.sh contribution
+      - name: Install verified Gitleaks
+        run: bash scripts/ci/install/install-gitleaks.sh "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Look for private details in the title and description
+        run: bash scripts/ci/ci.sh public-description

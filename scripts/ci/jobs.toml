@@ -49,10 +49,10 @@ scope = "pull_request"
 environment = "ci-image"
 workflow = "ci"
 job = "lint"
-step = "Scan public text in added PR lines"
+step = "Look for private details in the new commits"
 command = '''
 base=${BASE_SHA:-$(git merge-base refs/remotes/origin/main HEAD)}
-python3 -I -S -B scripts/ci/github/contribution.py --diff "$base" "$(git rev-parse HEAD)"
+bash scripts/ci/source/public-text.sh "$base" HEAD
 '''
 container = false
 scope = "pull_request"
@@ -62,7 +62,7 @@ environment = "ci-image"
 workflow = "ci"
 job = "lint"
 step = "Scan the reachable Git history for secrets"
-command = "python3 -I -S -B scripts/ci/source/secret_scan.py"
+command = "bash scripts/ci/source/secret-scan.sh"
 container = false
 
 # The hosted workflow uses run-as-ci-user.sh for privileges and coverage
@@ -332,9 +332,19 @@ hosted = "Downloaded GitHub SARIF artifacts"
 [jobs.contribution]
 workflow = "contribution"
 job = "description"
-step = "Check the pull request metadata"
-# PR_EVENT names a saved event, to check a description before it is published.
-command = 'python3 -I -S -B scripts/ci/github/contribution.py ${PR_EVENT:+--repository ThreeMonth03/depositarAI --event "$PR_EVENT"}'
+step = "Check the sections and the closing words"
+command = 'python3 -I -B scripts/ci/github/contribution.py "$GITHUB_EVENT_PATH"'
+container = false
+hosted = "GitHub pull request metadata"
+
+[jobs.public-description]
+workflow = "contribution"
+job = "description"
+step = "Look for private details in the title and description"
+command = '''
+text=$(jq -r '.pull_request | .title, .body // ""' "$GITHUB_EVENT_PATH")
+bash scripts/ci/source/public-text.sh <<< "$text"
+'''
 container = false
 hosted = "GitHub pull request metadata"
 

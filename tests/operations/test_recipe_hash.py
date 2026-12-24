@@ -2,6 +2,7 @@
 
 import gzip
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -11,7 +12,6 @@ import pytest
 
 from depositarai.operations import dockerfile, image_recipes, recipe_hash
 from depositarai.operations.shared.paths import repository_root
-from scripts.ci.source import public_text
 
 ROOT = repository_root()
 REDIS = "deploy/docker/redis/Dockerfile"
@@ -108,16 +108,16 @@ def test_unsealed_recipes_list_every_context_file():
     assert "COPY" not in stage
 
 
-def public_lines(path):
+def public_text(path):
     raw = (ROOT / path).read_bytes()
     if path.endswith(".b85"):
         raw = b85decode(raw.strip())
     if raw.startswith(b"\x1f\x8b"):
         raw = gzip.decompress(raw)
-    return enumerate(raw.decode("utf-8").splitlines(), 1)
+    return raw.decode("utf-8")
 
 
-def test_published_images_contain_only_public_inputs():
+def test_published_images_contain_only_public_inputs(tmp_path):
     tracked = subprocess.check_output(
         ["git", "ls-files", "-z"], cwd=ROOT, text=True
     ).split("\0")
@@ -127,15 +127,13 @@ def test_published_images_contain_only_public_inputs():
     assert paths <= set(tracked)
     # This picture is the only input without text.
     paths.remove("web/public/social-preview.png")
-    lines = [
-        (path, number, line)
-        for path in sorted(paths)
-        for number, line in public_lines(path)
-    ]
-    reviewed = public_text.load_reviewed()
-    assert not list(public_text.added_line_issues(lines, reviewed))
-    assert not [
-        f"{path}:{number}"
-        for path, number, line in lines
-        if LOCAL_DATA.search(line)
-    ]
+    texts = {path: public_text(path) for path in paths}
+    assert not [path for path in texts if LOCAL_DATA.search(texts[path])]
+    for path, text in texts.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text)
+    for name in ("gitleaks", "public-text"):
+        rules = ROOT / f".github/security/{name}.toml"
+        scan = [os.environ.get("GITLEAKS_BINARY", "gitleaks"), "dir", "."]
+        scan += ["--config", rules, "--redact", "--verbose", "--no-banner"]
+        subprocess.run(scan, cwd=tmp_path, check=True)

@@ -80,7 +80,7 @@ jobs:
       - name: Scan the reachable Git history for secrets
         id: secret-scan
         run: bash scripts/ci/ci.sh secret-scan
-      - name: Scan public text in added PR lines
+      - name: Look for private details in the new commits
         id: public-diff
         if: github.event_name == 'pull_request'
         run: bash scripts/ci/ci.sh public-diff

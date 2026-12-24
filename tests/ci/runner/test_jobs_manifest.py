@@ -51,7 +51,7 @@ CONTROL_STEPS = {
     "Select full mode outside main pushes",
     "Select affected specialist gate",
     "Require successful container security checks",
-    "Read Dependabot commit authors",
+    "Install verified Gitleaks",
 }
 # These checks need no Docker and no CI image: they use the plain runner,
 # because the image would only add a pull and a package token. Every other
@@ -65,6 +65,7 @@ RUNNER_CHECKS = {
     "inventory",
     "main-alert",
     "partition-container-sarif",
+    "public-description",
     "verify-main-tree",
 }
 # This job repeats every step of the scan job with permission to publish.
