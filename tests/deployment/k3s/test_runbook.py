@@ -14,7 +14,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from depositarai.operations.deployment.k3s_refresh_record import start_on
+from depositarai.operations.deployment.refresh.record import start_on
 from depositarai.operations.shared.paths import repository_root
 from depositarai.secrets import read_secret
 

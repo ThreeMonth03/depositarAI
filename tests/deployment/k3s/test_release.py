@@ -15,7 +15,7 @@ from tempfile import TemporaryDirectory
 from threading import Event
 from unittest.mock import MagicMock, call, patch
 
-from depositarai.operations.deployment.k3s_refresh_record import (
+from depositarai.operations.deployment.refresh.record import (
     START,
     start_on,
 )

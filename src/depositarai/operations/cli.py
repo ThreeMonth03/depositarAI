@@ -25,11 +25,11 @@ MODULES = {
         "copy the metadata for a new site and create its read-only user",
     ),
     "k3s-refresh": (
-        "depositarai.operations.deployment.k3s_refresh",
+        "depositarai.operations.deployment.refresh.run",
         "refresh the catalog of the k3s site or roll it back",
     ),
     "k3s-visibility": (
-        "depositarai.operations.deployment.k3s_visibility",
+        "depositarai.operations.deployment.refresh.visibility",
         "withdraw datasets that are no longer public",
     ),
     "measure-search-capacity": (

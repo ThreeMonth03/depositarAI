@@ -1824,7 +1824,7 @@ class CutoverChartTests(unittest.TestCase):
         )
 
     def test_serving_deployments_and_refresh_slots_have_time_to_drain(self):
-        from depositarai.operations.deployment import k3s_refresh
+        from depositarai.operations.deployment.refresh import run as refresh
 
         result = self.render(
             "--set-string", "cutover.refreshSlot=0123456789abcdef"
@@ -1844,7 +1844,7 @@ class CutoverChartTests(unittest.TestCase):
         cluster.get.return_value = seed
         active = {"slot": "seed"}
         for slot in ("0123456789abcdef", "fedcba9876543210"):
-            k3s_refresh.deploy(
+            refresh.deploy(
                 cluster,
                 "catalog",
                 active,

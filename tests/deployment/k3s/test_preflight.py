@@ -13,9 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from depositarai.operations.deployment import (
-    k3s_refresh_record as refresh_record,
-)
+from depositarai.operations.deployment.refresh import record as refresh_record
 from depositarai.operations.deployment.release import preflight
 from depositarai.operations.model_integrity import (
     ModelIntegrityError,

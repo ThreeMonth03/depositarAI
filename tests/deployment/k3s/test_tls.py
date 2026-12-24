@@ -11,11 +11,8 @@ from unittest.mock import Mock, call
 import pytest
 
 from depositarai.operations import cli
-from depositarai.operations.deployment import (
-    k3s_certificates,
-    k3s_refresh,
-    k3s_tls,
-)
+from depositarai.operations.deployment import k3s_certificates, k3s_tls
+from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.release import preflight
 from depositarai.operations.shared import tls
 
@@ -316,10 +313,10 @@ def test_refresh_checks_all_ca_and_served_certificates(
         ssl.PEM_cert_to_DER_cert(pem.decode("ascii"))
         for pem in (expiring, long)
     ]
-    monkeypatch.setattr(k3s_refresh, "OpenSearchClient", factory)
+    monkeypatch.setattr(refresh, "OpenSearchClient", factory)
 
     with pytest.raises(k3s_certificates.CertificateRefusalError) as error:
-        k3s_refresh.check_refresh_tls(cluster, cfg)
+        refresh.check_refresh_tls(cluster, cfg)
     factory.assert_called_once_with(DNS, bundle, "a" * 64, deadline=1)
     assert cluster.mock_calls == [call.peer("opensearch-search")]
     client.peer_certificates.assert_called_once_with()

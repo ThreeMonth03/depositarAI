@@ -37,8 +37,8 @@ from depositarai.operations.catalog import (
     writer,
 )
 from depositarai.operations.catalog import errors as catalog_errors
-from depositarai.operations.deployment import k3s_refresh as refresh
-from depositarai.operations.deployment.k3s_refresh_record import start_on
+from depositarai.operations.deployment.refresh import run as refresh
+from depositarai.operations.deployment.refresh.record import start_on
 from depositarai.operations.deployment.release import preflight
 from depositarai.operations.metadata_sync import storage, sync
 from depositarai.operations.shared.paths import repository_root
@@ -358,8 +358,8 @@ class RefreshFixture(unittest.TestCase):
         self.time = self.use_patch(refresh, "time", wraps=time)
         self.time.monotonic.side_effect = lambda: self.tick
         self.time.sleep.side_effect = self.advance
-        self.use_patch(refresh.k3s_refresh_export, "time", self.time)
-        self.use_patch(refresh.k3s_refresh_export, "datetime", self.clock)
+        self.use_patch(refresh.refresh_export, "time", self.time)
+        self.use_patch(refresh.refresh_export, "datetime", self.clock)
         self.use_patch(sync, "sync", self.sync_bundle)
         self.use_patch(transport.ssl, "SSLContext")
         self.use_patch(
@@ -784,7 +784,7 @@ class RefreshFixture(unittest.TestCase):
         with (
             patch.object(sys, "argv", ["k3s-refresh", str(path), *args]),
             patch.object(
-                refresh.k3s_refresh_status,
+                refresh.refresh_status,
                 "STATUS_FILE",
                 self.root / "last-run.json",
             ),
@@ -894,7 +894,7 @@ class RefreshTests(RefreshFixture):
 
     def downloaded(self):
         """Return the datasets of the file that visitors can download."""
-        path = refresh.k3s_refresh_export.offered(self.root)
+        path = refresh.refresh_export.offered(self.root)
         self.assertEqual(
             {path.name, "made-from"},
             {row.name for row in path.parent.iterdir()},
@@ -931,7 +931,7 @@ class RefreshTests(RefreshFixture):
         self.assertEqual(before - {withdrawn}, self.downloaded())
 
     def test_the_hourly_check_replaces_only_an_outdated_file(self):
-        module = refresh.k3s_refresh_export
+        module = refresh.refresh_export
         self.set_window()
         self.run_cli()
         config, file = self.root / "config.json", module.offered(self.root)
@@ -966,7 +966,7 @@ class RefreshTests(RefreshFixture):
         self.assertIn("k3s_refresh_catalog_file_failed", stderr.getvalue())
 
     def test_a_late_refresh_leaves_no_time_for_the_file(self):
-        module = refresh.k3s_refresh_export
+        module = refresh.refresh_export
         config = self.root / "config"
         config.write_text(json.dumps({"root": str(self.root)}))
         older = module.offered(self.root)
@@ -1003,12 +1003,12 @@ class RefreshTests(RefreshFixture):
         with redirect_stderr(StringIO()) as stderr:
             code, result = self.run_cli()
         self.assertEqual((0, "refreshed"), (code, result["status"]))
-        offered = refresh.k3s_refresh_export.offered(self.root)
+        offered = refresh.refresh_export.offered(self.root)
         self.assertFalse(offered.exists())
         self.assertIn("k3s_refresh_catalog_file_failed", stderr.getvalue())
 
     def test_a_failed_catalog_file_keeps_the_refresh_result(self):
-        exporter = refresh.k3s_refresh_export.export
+        exporter = refresh.refresh_export.export
         self.use_patch(exporter, "export", side_effect=OSError)
         self.set_window()
         stderr = StringIO()

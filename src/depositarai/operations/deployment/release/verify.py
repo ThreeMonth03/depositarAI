@@ -10,12 +10,12 @@ from pathlib import Path
 from socket import SHUT_RDWR
 from threading import Timer
 
-from depositarai.operations.deployment.k3s_refresh_record import (
+from depositarai.operations.deployment.k3s_tls import read_bounded
+from depositarai.operations.deployment.refresh.record import (
     API,
     MAX_BYTES,
     as_owner,
 )
-from depositarai.operations.deployment.k3s_tls import read_bounded
 from depositarai.operations.deployment.release.commands import (
     ReleaseCommands,
     ReleaseError,

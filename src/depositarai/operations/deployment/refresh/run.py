@@ -30,13 +30,10 @@ from depositarai.operations.catalog.transport import (
     MAX_CA_BYTES,
     OpenSearchClient,
 )
-from depositarai.operations.deployment import (
-    k3s_certificates,
-    k3s_refresh_export,
-    k3s_refresh_status,
-    k3s_tls,
-)
-from depositarai.operations.deployment.k3s_refresh_record import (
+from depositarai.operations.deployment import k3s_certificates, k3s_tls
+from depositarai.operations.deployment.refresh import export as refresh_export
+from depositarai.operations.deployment.refresh import status as refresh_status
+from depositarai.operations.deployment.refresh.record import (
     API,
     MAX_BYTES,
     NAMESPACE,
@@ -990,7 +987,7 @@ def main(argv=None):
     if not args.preflight:
         result = {**result, **progress.details()}
     if args.scheduled:
-        result = k3s_refresh_status.record(result)
+        result = refresh_status.record(result)
     print(json.dumps(result), flush=True)
-    k3s_refresh_export.write(args.config, result)
+    refresh_export.write(args.config, result)
     return exit_code or int(result["status"] in {"failed", "paused"})

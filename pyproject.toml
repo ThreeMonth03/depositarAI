@@ -199,8 +199,8 @@ source_modules = [
     "depositarai.operations.deployment.k3s_assets",
     "depositarai.operations.deployment.k3s_notice",
     "depositarai.operations.deployment.release.preflight",
-    "depositarai.operations.deployment.k3s_refresh",
-    "depositarai.operations.deployment.k3s_visibility",
+    "depositarai.operations.deployment.refresh.run",
+    "depositarai.operations.deployment.refresh.visibility",
     "depositarai.operations.refresh_policy",
     "depositarai.website_backend.site_notice",
 ]

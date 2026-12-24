@@ -88,9 +88,11 @@ def check_website():
 def check_refresh():
     """Read the result that the last scheduled refresh left on this host."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-    from depositarai.operations.deployment import k3s_refresh_status
+    from depositarai.operations.deployment.refresh import (
+        status as refresh_status,
+    )
 
-    return k3s_refresh_status.check()
+    return refresh_status.check()
 
 
 CHECKS = {"refresh": check_refresh, "website": check_website}

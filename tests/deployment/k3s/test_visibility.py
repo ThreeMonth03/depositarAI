@@ -14,11 +14,9 @@ from unittest.mock import call, patch
 
 from depositarai import eligibility, private_io
 from depositarai.operations import withdrawals
-from depositarai.operations.deployment import (
-    k3s_refresh,
-    k3s_refresh_export,
-)
-from depositarai.operations.deployment import k3s_visibility as watchdog
+from depositarai.operations.deployment.refresh import export as refresh_export
+from depositarai.operations.deployment.refresh import run as refresh
+from depositarai.operations.deployment.refresh import visibility as watchdog
 from depositarai.operations.metadata_sync import visibility
 from depositarai.operations.shared.paths import repository_root
 
@@ -46,7 +44,7 @@ class VisibilityTests(unittest.TestCase):
         self.calls = []
         self.enterContext(patch.object(private_io, "locked_directory"))
         self.enterContext(
-            patch.object(k3s_refresh, "Cluster", return_value=self.cluster)
+            patch.object(refresh, "Cluster", return_value=self.cluster)
         )
         self.enterContext(
             patch.object(
@@ -60,7 +58,7 @@ class VisibilityTests(unittest.TestCase):
         )
         self.sleep = self.enterContext(patch.object(withdrawals.time, "sleep"))
         self.write_file = self.enterContext(
-            patch.object(k3s_refresh_export, "_write")
+            patch.object(refresh_export, "_write")
         )
 
     def patch_configmap(self, *args, body):
@@ -130,7 +128,7 @@ class VisibilityTests(unittest.TestCase):
 
     def test_a_changed_list_replaces_the_file_for_download(self):
         root = self.enterContext(TemporaryDirectory())
-        file = k3s_refresh_export.offered(root)
+        file = refresh_export.offered(root)
         file.parent.mkdir(parents=True)
 
         def run(command, *arguments):
@@ -365,7 +363,7 @@ class VisibilityTests(unittest.TestCase):
             target=lambda *_args: ("uid", "192.0.2.1"),
             key="fixture-key",
         )
-        k3s_refresh.deploy(
+        refresh.deploy(
             cluster,
             "new-catalog",
             {"slot": "seed"},

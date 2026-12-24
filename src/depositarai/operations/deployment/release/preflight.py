@@ -10,11 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from depositarai import private_io
-from depositarai.operations.deployment import (
-    k3s_certificates,
-    k3s_refresh_record,
-    k3s_tls,
-)
+from depositarai.operations.deployment import k3s_certificates, k3s_tls
+from depositarai.operations.deployment.refresh import record as refresh_record
 from depositarai.operations.deployment.release.affinity import check_affinity
 from depositarai.operations.shared import persistent_usage
 from depositarai.operations.shared.gpu_identity import GPU_UUID
@@ -391,10 +388,10 @@ def main(argv=None):
 
 def _active_refresh_slot(root):
     try:
-        with k3s_refresh_record.as_owner(root):
+        with refresh_record.as_owner(root):
             fd = private_io.open_directory(root)
             try:
-                state = k3s_refresh_record.read_record(fd)
+                state = refresh_record.read_record(fd)
             finally:
                 os.close(fd)
         if "pending" not in state:
@@ -427,7 +424,7 @@ def _refresh_slot_matches(workloads, root, get_resource):
     slot = _active_refresh_slot(root)
     if slot is None:
         return False
-    api, label = k3s_refresh_record.API, k3s_refresh_record.SLOT
+    api, label = refresh_record.API, refresh_record.SLOT
     try:
         [candidate] = [
             row

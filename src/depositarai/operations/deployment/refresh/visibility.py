@@ -10,10 +10,8 @@ from pathlib import Path
 from depositarai import eligibility, private_io
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.operations import withdrawals
-from depositarai.operations.deployment import (
-    k3s_refresh,
-    k3s_refresh_export,
-)
+from depositarai.operations.deployment.refresh import export as refresh_export
+from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.metadata_sync import visibility
 from depositarai.serialization import strict_json
 
@@ -26,29 +24,25 @@ def routed_inputs(cluster, config, fd):
     try:
         journal = strict_json(
             private_io.read_file(
-                fd, k3s_refresh.STATE, mode=0o600, max_bytes=32768
+                fd, refresh.STATE, mode=0o600, max_bytes=32768
             )
         )
     except FileNotFoundError:
         active = {**config["seed"], "slot": "seed"}
-        service = cluster.get("service", k3s_refresh.API)
+        service = cluster.get("service", refresh.API)
     else:
-        k3s_refresh.check("pending" not in journal)
+        refresh.check("pending" not in journal)
         active = journal["active"]
         service = cluster.service(journal["service_uid"])
-    k3s_refresh.check(
-        service["spec"]["selector"][k3s_refresh.SLOT] == active["slot"]
-    )
-    k3s_refresh.check(
-        cluster.endpoints(k3s_refresh.API) == [cluster.target(active)]
-    )
-    spec = cluster.get("deployment", k3s_refresh.name(active["slot"]))["spec"]
+    refresh.check(service["spec"]["selector"][refresh.SLOT] == active["slot"])
+    refresh.check(cluster.endpoints(refresh.API) == [cluster.target(active)])
+    spec = cluster.get("deployment", refresh.name(active["slot"]))["spec"]
     pod = spec["template"]["spec"]
     [api] = pod["containers"]
     [mount] = [
         item for item in api["volumeMounts"] if item["name"] == "eligibility"
     ]
-    k3s_refresh.check(
+    refresh.check(
         mount["mountPath"] == str(eligibility.CONTAINER_ROOT)
         and mount.get("readOnly") is True
         and not (mount.keys() & {"subPath", "subPathExpr"})
@@ -59,7 +53,7 @@ def routed_inputs(cluster, config, fd):
     manifest = cluster.version(service["spec"]["clusterIP"])[
         "catalog_manifest_sha256"
     ]
-    k3s_refresh.check(manifest == active["manifest"])
+    refresh.check(manifest == active["manifest"])
     return active, volume["configMap"]["name"]
 
 
@@ -68,9 +62,7 @@ def catalog_datasets(active):
         Path(active["bundle_path"]),
         expected_manifest_sha256=active["manifest"],
     )
-    k3s_refresh.check(
-        bundle.bundle_id == active["bundle_id"] and bundle.documents
-    )
+    refresh.check(bundle.bundle_id == active["bundle_id"] and bundle.documents)
     return {row["dataset_id"]: row["name"] for row in bundle.documents}
 
 
@@ -162,7 +154,7 @@ def run(config, command, dataset_id=None):
     if command != CHECK:
         withdrawals.validate_dataset_id(dataset_id)
     with private_io.locked_directory(Path(config["root"])) as fd:
-        cluster = k3s_refresh.Cluster(
+        cluster = refresh.Cluster(
             config, time.monotonic() + withdrawals.CHECK_SECONDS + 45
         )
         active, name = routed_inputs(cluster, config, fd)
@@ -176,7 +168,7 @@ def run(config, command, dataset_id=None):
         )
         if datasets != previous.datasets:
             # A withdrawn dataset must not stay in the file for download.
-            k3s_refresh_export.offered(config["root"]).unlink(missing_ok=True)
+            refresh_export.offered(config["root"]).unlink(missing_ok=True)
         return {
             "status": status,
             "eligibility": publish(
@@ -220,5 +212,5 @@ def main():
         file=sys.stderr if failed else sys.stdout,
     )
     if report["status"] != "skipped":
-        k3s_refresh_export.replace_outdated(args.config)
+        refresh_export.replace_outdated(args.config)
     return int(failed)
