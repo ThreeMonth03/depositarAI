@@ -7,7 +7,6 @@ it as a quote.
 """
 
 import asyncio
-import json
 import logging
 import re
 import time
@@ -19,16 +18,13 @@ from pydantic import Field
 
 from depositarai.api.retrieval.schemas import ResourceLink
 from depositarai.api.shared.admission import Busy
+from depositarai.api.shared.answer_model import ask
 from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.api.shared.catalog import file_texts
-from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.schemas import StrictModel
-from depositarai.api.shared.stages import measure_model_call
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.public_values import public_value
-from depositarai.ollama import LocalPlanner
 from depositarai.reranker.contract import MAX_CANDIDATES
-from depositarai.serialization import strict_json
 
 from . import catalog_answers, cues
 from .translation import needs_translation
@@ -192,18 +188,7 @@ def generate(payload):
         "type": "integer",
         "enum": [row["number"] for row in payload["passages"]],
     }
-    model = LocalPlanner(ModelTransport("answer", keep_alive=-1))
-    result = measure_model_call(
-        OPERATION,
-        model.generate,
-        PROMPT,
-        json.dumps(payload, ensure_ascii=False),
-        schema,
-        think="low",
-    )
-    if result["status"] != "ok":
-        raise ValueError("incomplete choice of passages")
-    reply = strict_json(result["visible_output"].encode())
+    reply = ask(OPERATION, PROMPT, payload, schema)
     return Choice.model_validate(reply).model_dump()
 
 

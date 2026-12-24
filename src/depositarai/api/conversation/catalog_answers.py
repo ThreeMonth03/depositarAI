@@ -2,7 +2,6 @@
 
 import asyncio
 import contextlib
-import json
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -23,6 +22,7 @@ from depositarai.api.retrieval.metadata import (
 )
 from depositarai.api.retrieval.ranking import score_bands
 from depositarai.api.retrieval.schemas import Conditions, ResourceLink
+from depositarai.api.shared.answer_model import ReplyError, ask
 from depositarai.api.shared.catalog import (
     catalog_display_metadata,
     public_keys,
@@ -30,16 +30,12 @@ from depositarai.api.shared.catalog import (
     withdrawals,
 )
 from depositarai.api.shared.identifiers import verified_public_keys
-from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.schemas import StrictModel
-from depositarai.api.shared.stages import record_model_call
 from depositarai.catalog.bundle import dated_versions
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.resources import MAX_RESOURCE_NAME_CHARS, resource_url
 from depositarai.conditions.predicates import date_bounds
 from depositarai.eligibility import EligibilityError
-from depositarai.ollama import LocalPlanner
-from depositarai.serialization import strict_json
 
 from . import cues
 from .dates.calendar import calendar_text
@@ -419,19 +415,11 @@ def generate(payload):
         "type": "integer",
         "enum": list(range(1, len(payload["resources"]) + 1)),
     }
-    model = LocalPlanner(ModelTransport("answer", keep_alive=-1))
-    result = model.generate(
-        PROMPT, json.dumps(payload, ensure_ascii=False), schema, think="low"
-    )
-    record_model_call("conversation_catalog_answer", result)
-    if result["status"] == "ok":
-        try:
-            return Selection.model_validate(
-                strict_json(result["visible_output"].encode())
-            ).model_dump()
-        except ValueError:
-            pass
-    return {}
+    try:
+        reply = ask("conversation_catalog_answer", PROMPT, payload, schema)
+        return Selection.model_validate(reply).model_dump()
+    except (ReplyError, ValidationError):
+        return {}
 
 
 def _verified(output, offered):

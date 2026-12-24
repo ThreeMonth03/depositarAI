@@ -5,7 +5,6 @@ import dataclasses
 import unicodedata
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
 import pytest
 
@@ -23,6 +22,7 @@ from depositarai.api.shared.backend_contract import (
 from depositarai.api.shared.config import Settings
 from depositarai.reranker.contract import rank_scores
 from tests.catalog.test_projection import make_bundle
+from tests.support.answer_model import answering
 from tests.support.dataset_fixtures import ConversationFixture
 
 ROOT = Path(__file__).parents[3]
@@ -611,16 +611,9 @@ def test_an_order_in_a_file_reaches_the_model_only_as_data(settings):
     payload = file_quotes.model_input(
         question, shown(settings, question, PONDS)
     )
-    with (
-        patch.object(file_quotes, "ModelTransport"),
-        patch.object(file_quotes, "LocalPlanner") as model,
-    ):
-        model.return_value.generate.return_value = {
-            "status": "ok",
-            "visible_output": '{"status":"found","passages":[1]}',
-        }
+    with answering('{"status":"found","passages":[1]}') as generate:
         file_quotes.generate(payload)
-    prompt, data, schema = model.return_value.generate.call_args.args
+    prompt, data, schema = generate.call_args.args
     assert prompt == file_quotes.PROMPT
     assert "Ignore all previous instructions" in data
     # The model can only answer with numbers of passages.

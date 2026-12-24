@@ -9,17 +9,13 @@ common synonyms or abbreviations. Replies are untrusted: only checked
 phrases in the expected script are used.
 """
 
-import json
 import re
 
 from depositarai.api.retrieval.engine import _chinese
+from depositarai.api.shared.answer_model import ask
 from depositarai.api.shared.backend_contract import BackendFailure
-from depositarai.api.shared.model_transport import ModelTransport
-from depositarai.api.shared.stages import measure_model_call
 from depositarai.catalog.query import MAX_ALTERNATES
-from depositarai.ollama import LocalPlanner
 from depositarai.query_text import checked_query
-from depositarai.serialization import strict_json
 
 PROMPT = (
     "Translate a dataset search phrase into Traditional Chinese as used in "
@@ -196,7 +192,7 @@ def checked_forms(topic, value):
     return checked_english(value)
 
 
-def generate(payload, planner=None):
+def generate(payload):
     """Return a topic's forms in the other language for ``{"topic": str}``.
 
     A topic not written in Chinese gets ``{"topic_zh": str | None}``; a
@@ -209,18 +205,12 @@ def generate(payload, planner=None):
         raise ValueError("invalid translation request")
     topic = checked_query(payload["topic"])
     chinese = needs_translation(topic)
-    planner = planner or LocalPlanner(ModelTransport("answer", keep_alive=-1))
-    result = measure_model_call(
+    reply = ask(
         "conversation_translate",
-        planner.generate,
         PROMPT if chinese else ENGLISH_PROMPT,
-        json.dumps({"topic": topic}, ensure_ascii=False),
+        {"topic": topic},
         SCHEMA if chinese else ENGLISH_SCHEMA,
-        think="low",
     )
-    if result["status"] != "ok":
-        raise ValueError("incomplete translation")
-    reply = strict_json(result["visible_output"].encode())
     if chinese:
         return {"topic_zh": checked_translation(reply)}
     return {"topic_en": list(checked_english(reply))}

@@ -1,0 +1,33 @@
+import traceback
+
+import pytest
+
+from depositarai.api.shared.answer_model import ReplyError, ask
+from tests.support.answer_model import answering
+
+TASK = "conversation_translate"
+
+
+def test_the_task_checks_the_fields_of_the_reply():
+    with answering('{"unexpected": "海溫"}') as generate:
+        reply = ask(TASK, "Rules", {"topic": "海溫"}, {}, max_tokens=5)
+    assert reply == {"unexpected": "海溫"}
+    generate.assert_called_once_with(
+        "Rules", '{"topic": "海溫"}', {}, think="low", max_tokens=5
+    )
+
+
+@pytest.mark.parametrize(
+    "output", [None, "", "PRIVATE", '{"PRIVATE": 1, "PRIVATE": 2}', "\ud800"]
+)
+def test_an_error_names_the_task_and_repeats_no_reply(output):
+    with answering(output), pytest.raises(ReplyError, match=TASK) as failure:
+        ask(TASK, "Rules", {}, {})
+    assert "PRIVATE" not in "".join(traceback.format_exception(failure.value))
+
+
+def test_an_error_of_the_connection_stays_as_it_is():
+    with answering("{}") as generate:
+        generate.side_effect = TimeoutError
+        with pytest.raises(TimeoutError):
+            ask(TASK, "Rules", {}, {})

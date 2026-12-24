@@ -24,15 +24,18 @@ def plan(payload):
     return {"reply": result["visible_output"]}
 
 
+MODEL_TASKS = {
+    second_opinion.OPERATION: second_opinion.generate,
+    "conversation_plan": plan,
+    "conversation_translate": translation.generate,
+    "conversation_overview": overview.generate,
+    "conversation_catalog_answer": catalog_answers.generate,
+    file_quotes.OPERATION: file_quotes.generate,
+}
+
+
 class ConversationBackend(RetrievalBackend):
-    operations = RetrievalBackend.operations | {
-        "conversation_second_opinion",
-        "conversation_plan",
-        "conversation_translate",
-        "conversation_overview",
-        "conversation_catalog_answer",
-        "conversation_file_quotes",
-    }
+    operations = RetrievalBackend.operations | MODEL_TASKS.keys()
 
     def __init__(self, *, settings: Settings | None = None, **kwargs):
         super().__init__(**kwargs)
@@ -41,17 +44,7 @@ class ConversationBackend(RetrievalBackend):
     def dispatch(self, operation, payload):
         if operation not in ConversationBackend.operations:
             raise ValueError("unsupported operation")
-        if operation == "conversation_second_opinion":
-            return second_opinion.generate(payload)
-        if operation == "conversation_plan":
-            return plan(payload)
-        if operation == "conversation_translate":
-            return translation.generate(payload)
-        if operation == "conversation_catalog_answer":
-            return catalog_answers.generate(payload)
-        if operation == "conversation_file_quotes":
-            return file_quotes.generate(payload)
-        if operation == "conversation_overview":
-            return overview.generate(payload)
+        if task := MODEL_TASKS.get(operation):
+            return task(payload)
         settings = self._settings or Settings.from_environment()
         return retrieval_run(operation, payload, settings)

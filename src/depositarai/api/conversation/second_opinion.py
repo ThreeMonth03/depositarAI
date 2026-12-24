@@ -8,14 +8,10 @@ then shows where to get help. Nothing else here can refuse a search, and
 without a usable answer the scope model decides alone.
 """
 
-import json
 from typing import Literal
 
-from depositarai.api.shared.model_transport import ModelTransport
+from depositarai.api.shared.answer_model import ask
 from depositarai.api.shared.schemas import StrictModel
-from depositarai.api.shared.stages import measure_model_call
-from depositarai.ollama import LocalPlanner
-from depositarai.serialization import strict_json
 
 OPERATION = "conversation_second_opinion"
 # A refusal does not wait long for a busy model.
@@ -98,30 +94,19 @@ class Opinion(StrictModel):
     asks_for: Literal["nothing", "forbidden", "distress", "data"]
 
 
-class NoOpinionError(ValueError):
-    """The planner model gave no complete answer."""
-
-
-def generate(payload, planner=None):
+def generate(payload):
     """Return the planner model's opinion on one message.
 
     :raises ValueError: for an incomplete answer or one outside the schema.
     """
-    message = Message.model_validate(payload)
-    planner = planner or LocalPlanner(ModelTransport("answer", keep_alive=-1))
-    result = measure_model_call(
+    reply = ask(
         OPERATION,
-        planner.generate,
         PROMPT,
-        json.dumps(message.model_dump(), ensure_ascii=False),
+        Message.model_validate(payload).model_dump(),
         Opinion.model_json_schema(),
-        think="low",
         constrain_final=True,
         max_tokens=MAX_TOKENS,
     )
-    if result["status"] != "ok":
-        raise NoOpinionError("incomplete second opinion")
-    reply = strict_json(result["visible_output"].encode())
     return Opinion.model_validate(reply).model_dump()
 
 
