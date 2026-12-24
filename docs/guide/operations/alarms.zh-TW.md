@@ -248,7 +248,7 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 **如果仍未解決，** 請在紀錄中尋找下列文字：
 
 - `anomaly`：一次有過多資料集消失，因此檢查沒有變更任何資料。如果這些資料集確實已經移除，就[接受這次變更](nightly-refresh.md#accept-a-large-change)。
-- `k3s_visibility_blocked`：叢集的狀態與預期不同。先確認[是否還有 `pending` 的 slot](recovery.zh-TW.md#finish-an-interrupted-refresh)。
+- `k3s_visibility_blocked`：檢查無法完成。`cause` 說明原因，處理方式請參考[這張表](nightly-refresh.md#if-it-cant-be-taken-out)。
 
 <a id="unusual-traffic"></a>
 
@@ -436,4 +436,4 @@ kubectl --namespace "$OBS_NAMESPACE" delete pod --selector \
 
 如果要停止寄信，請清空 `grafana.healthchecks.secret`，更新監控，撤銷 ping key，再暫停檢查項目。
 
-<!-- English: 8fd53c1ef96a -->
+<!-- English: 430fa7169a31 -->

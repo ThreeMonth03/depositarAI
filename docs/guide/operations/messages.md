@@ -74,6 +74,8 @@ limit.
 | `quota_redis_disk_capacity` | `quota-redis-0` | There isn't enough room on the volume, so Redis doesn't start. [The data of the site](recovery.md#the-data-of-the-site) has two ways out. |
 | `Can't handle RDB format version` | Both | An older Redis can't read the files of a newer one. Go back to the newer image. |
 | `trace_prune_skipped` | `depositarai-trace-expiry.service` | The folder with the shared searches has something in it that doesn't belong there. [Look at it today](visitor-data.md#let-visitors-share-a-search). |
+| `k3s_visibility_blocked` | `depositarai-k3s-visibility.service`, or the command that takes out a dataset | The dataset can still be found. `cause` says what stopped the program, and [this table](nightly-refresh.md#if-it-cant-be-taken-out) says what to do. |
+| `withdrawal_already_manual` | The command that takes out a dataset | An earlier command has taken the dataset out, and visitors don't find it any more. You have nothing to do. |
 | `product_operation_recovery_required` | Command `sync` | An earlier `sync` was cut off. Keep its folder as it is, and run `sync` again with a new `--state-root`. |
 | `site_notice_k3s_target_invalid` | Command `notice` | The site runs with another ConfigMap than `inputs.notice` names, or with none. [Release](release.md#the-steps) again. |
 

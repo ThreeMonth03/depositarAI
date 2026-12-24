@@ -1,6 +1,7 @@
 """Exercise the k3s writer through its ConfigMap and source boundaries."""
 
 import json
+import re
 import runpy
 import subprocess
 import sys
@@ -11,6 +12,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import call, patch
+
+import pytest
 
 from depositarai import eligibility, private_io
 from depositarai.operations import withdrawals
@@ -410,3 +413,122 @@ class VisibilityTests(unittest.TestCase):
         self.assertEqual(
             "conversation-api-new", volumes[1]["configMap"]["name"]
         )
+
+
+# What kubectl prints, from a server that refuses each request.
+REFUSED = "The connection to the server 127.0.0.1:6443 was refused - did you"
+UNREACHABLE = "Unable to connect to the server: dial tcp 127.0.0.1:6443: "
+LOGGED_OUT = "error: You must be logged in to the server (Unauthorized)"
+EXPIRED = "Unable to connect to the server: x509: certificate has expired"
+NO_FILE = "error: stat /fixture/kubeconfig: no such file or directory"
+FORBIDDEN = "Error from server (Forbidden): unknown"
+# The answer names the user, and a name can look like another cause.
+FORBIDDEN_NAME = FORBIDDEN + ' User "x509:fixture" cannot get services'
+NOT_FOUND = "Error from server (NotFound): the server could not find it"
+
+
+@pytest.fixture
+def withdraw(tmp_path, monkeypatch, capsys):
+    """Return a function that breaks one thing and runs the command."""
+    root, tools = tmp_path / "root", tmp_path / "bin"
+    root.mkdir(mode=0o700)
+    tools.mkdir()
+    key, config = tmp_path / "key", tmp_path / "config.json"
+    monkeypatch.setenv("PATH", f"{tools}:/usr/bin:/bin")
+
+    def run(
+        answer="", *, record=None, missing=None, dataset_id=IDS[0], **settings
+    ):
+        key.write_text("a" * 64)
+        key.chmod(0o600)
+        files = {"root": str(root), "api_key": str(key), "kubeconfig": "k"}
+        config.write_text(json.dumps({"seed": {}} | files | settings))
+        if record is not None:
+            (root / refresh.STATE).write_text(json.dumps(record))
+            (root / refresh.STATE).chmod(0o600)
+        kubectl = tools / "kubectl"
+        kubectl.write_text(f"#!/bin/sh\necho '{answer}' >&2\nexit 1\n")
+        kubectl.chmod(0o700)
+        if missing:
+            (tmp_path / missing).unlink()
+        arguments = [str(config), watchdog.WITHDRAW]
+        arguments += ["--dataset-id", dataset_id]
+        monkeypatch.setattr(sys, "argv", ["k3s-visibility", *arguments])
+        assert watchdog.main() == 1
+        line, *others = capsys.readouterr().err.splitlines()
+        assert all("k3s_refresh_catalog_file_failed" in row for row in others)
+        return json.loads(line.removeprefix("<3>"))
+
+    return run
+
+
+@pytest.mark.parametrize(
+    ("broken", "stage", "cause"),
+    [
+        ({"missing": "config.json"}, "config", "settings_unreadable"),
+        ({"root": None}, "config", "settings_unreadable"),
+        (
+            {"root": None, "dataset_id": "wrong"},
+            "config",
+            "settings_unreadable",
+        ),
+        ({"root": "/fixture"}, "initialize", "refresh_root_unusable"),
+        ({"root": __file__}, "initialize", "refresh_root_unusable"),
+        ({"missing": "key"}, "read_key", "api_key_unreadable"),
+        ({"record": {"pending": {}}}, "verify_active", "slot_pending"),
+        ({"record": {}}, "verify_active", "site_differs_from_record"),
+        ({"answer": REFUSED}, "verify_active", "kubernetes_unreachable"),
+        ({"answer": UNREACHABLE}, "verify_active", "kubernetes_unreachable"),
+        ({"answer": LOGGED_OUT}, "verify_active", "kubeconfig_unusable"),
+        ({"answer": EXPIRED}, "verify_active", "kubeconfig_unusable"),
+        ({"answer": NO_FILE}, "verify_active", "kubeconfig_unusable"),
+        ({"answer": FORBIDDEN}, "verify_active", "kubernetes_right_missing"),
+        (
+            {"answer": FORBIDDEN_NAME},
+            "verify_active",
+            "kubernetes_right_missing",
+        ),
+        ({"answer": NOT_FOUND}, "verify_active", "kubectl_failed"),
+        ({"missing": "bin/kubectl"}, "verify_active", "kubectl_failed"),
+    ],
+)
+def test_a_failed_withdrawal_names_its_cause(withdraw, broken, stage, cause):
+    report = withdraw(**broken)
+    assert (report["status"], report["reason"]) == (
+        "failed",
+        "k3s_visibility_blocked",
+    )
+    assert (report["stage"], report["cause"]) == (stage, cause)
+    assert "nightly-refresh.md#if-it-cant-be-taken-out" in report["next_step"]
+
+
+def test_a_damaged_catalog_is_a_cause_too(withdraw, tmp_path, monkeypatch):
+    active = {
+        "bundle_path": str(tmp_path / "bundle"),
+        "bundle_id": "fixture",
+        "manifest": "0" * 64,
+    }
+    Path(active["bundle_path"]).mkdir()
+    listed = {eligibility.FILE_NAME: eligibility.encode(0, {}).decode()}
+    monkeypatch.setattr(watchdog, "routed_inputs", lambda *_: (active, "list"))
+    monkeypatch.setattr(refresh.Cluster, "get", lambda *_: {"data": listed})
+    older = refresh_export.offered(tmp_path / "root")
+    older.parent.mkdir(parents=True)
+    older.touch()
+    report = withdraw()
+    assert (report["stage"], report["cause"]) == (
+        "read_catalog",
+        "catalog_unreadable",
+    )
+    # Nobody knows whether it fits the catalog, so nobody can download it.
+    assert not older.exists()
+
+
+def test_the_handbook_has_an_answer_for_each_cause():
+    causes = {*watchdog.CAUSES.values(), "slot_pending", "kubectl_failed"}
+    causes |= {cause for _, cause in watchdog.KUBECTL_CAUSES}
+    page = repository_root() / "docs/guide/operations/nightly-refresh.md"
+    row = re.compile(
+        r"^\| `(\w+)` \| \w[^|]+ \| [\w\[`][^|]+ \|$", re.MULTILINE
+    )
+    assert causes - set(row.findall(page.read_text())) == set()

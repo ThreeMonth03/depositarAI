@@ -234,7 +234,7 @@ error stops the run, because it can come from your disk or the network.
 | `checked` | All was checked. |
 | `incomplete` | There were too many to ask. The clear answers count, and the next check goes on. |
 | `anomaly` | More datasets are missing than 20 or 2% of the catalog, whichever is more. This looks like a fault at the source, so nothing was changed. |
-| `failed` | The source didn't answer (`withdrawal_source_unavailable`), or the cluster isn't as expected (`k3s_visibility_blocked`). |
+| `failed` | The source didn't answer (`withdrawal_source_unavailable`), or something on the site stopped the check (`k3s_visibility_blocked`). [`cause` says what](../operations/nightly-refresh.md#if-it-cant-be-taken-out). |
 | `skipped` | The refresh or another check is running. |
 
 After `anomaly`, look at the source. If the datasets are really gone, you can

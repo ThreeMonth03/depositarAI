@@ -57,8 +57,11 @@ def _attempt(config, latest_start=None, *, keep_current=False):
     except Exception as error:  # noqa: BLE001
         # An older file can have datasets that the source has deleted since.
         # The hourly visibility check writes a new one.
-        offered(config["root"]).unlink(missing_ok=True)
         detail = type(error).__name__
+        try:
+            offered(config["root"]).unlink(missing_ok=True)
+        except OSError as refused:
+            detail += f" older_file_not_deleted {type(refused).__name__}"
         print(f"k3s_refresh_catalog_file_failed {detail}", file=sys.stderr)
 
 

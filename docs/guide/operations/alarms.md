@@ -313,8 +313,8 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 
 - `anomaly`: too many datasets were missing at once, and the check changed nothing. If they are
   really gone, [accept it](nightly-refresh.md#accept-a-large-change).
-- `k3s_visibility_blocked`: the cluster isn't as expected. Look first whether [a slot is still
-  `pending`](recovery.md#finish-an-interrupted-refresh).
+- `k3s_visibility_blocked`: something stopped the check. `cause` says what, and [this
+  table](nightly-refresh.md#if-it-cant-be-taken-out) says what to do.
 
 ## Unusual traffic
 
