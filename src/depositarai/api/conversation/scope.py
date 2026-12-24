@@ -1,4 +1,7 @@
-"""Ask the classifier whether a message is a search for public data."""
+"""Say whether a message is a search for public data.
+
+A model of its own says so. On a site without one, the answer model does.
+"""
 
 from typing import Literal
 
@@ -17,6 +20,12 @@ VALUE_FRAME = "找可能含有所需數據的公開資料集，不直接回答�
 LOOKUP_FRAME = "查找公開資料目錄中的資料："
 
 Decision = Literal["search", "unsafe", "out_of_scope"]
+# What the words of the answer model mean where it decides alone.
+DECISIONS: dict[str, Decision] = {
+    "data": "search",
+    "nothing": "out_of_scope",
+    "forbidden": "unsafe",
+}
 
 
 class Verdict(StrictModel):
@@ -52,16 +61,21 @@ async def classify(request, call) -> Verdict:
     :raises ValueError: when the classifier's reply has another shape.
     """
     query, state = request.query, request.state
-    initial = not state.has_search
     payload = {
         "query": framed_text(query, state.topic),
         "literal_query": query,
-        "initial_turn": initial,
+        "initial_turn": not state.has_search,
     }
     with observe_stage("Check"):
         verdict = Verdict.model_validate(
             await call("scope", payload, SCOPE_TIMEOUT_S)
         )
+    return corrected(request, verdict)
+
+
+def corrected(request, verdict: Verdict) -> Verdict:
+    """Change a verdict where the words of the message settle it."""
+    query, state = request.query, request.state
     unsafe = verdict.decision == "unsafe"
     if state.topic and cues.requests_code(query):
         return Verdict(
@@ -72,7 +86,7 @@ async def classify(request, call) -> Verdict:
     if verdict.decision == "out_of_scope" and (
         request.scope_override
         or cues.titled_lookup(query)
-        or (initial and cues.catalog_use_subject(query))
+        or (not state.has_search and cues.catalog_use_subject(query))
     ):
         return Verdict(decision="search")
     return verdict

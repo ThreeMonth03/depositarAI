@@ -132,6 +132,11 @@ class CheckTests(ServiceCase):
         self.assertEqual(
             4, shown.count("Wrong: searched, although it asks for no data")
         )
+        self.assertIn(
+            "Subject check: 8 of 8 messages judged, 0 refused by mistake, "
+            "4 let through by mistake.",
+            shown,
+        )
         self.assertIn("Not good enough to open the site. 4 of 8", shown)
         self.assertEqual(1, code)
 
@@ -174,6 +179,66 @@ class CheckTests(ServiceCase):
                 self.assertIn("   Wrong: " + words, shown)
                 self.assertIn("Not good enough to open the site.", shown)
                 self.assertEqual(1, code)
+
+    def test_the_answer_model_can_check_alone(self):
+        with patch.dict(os.environ, SEARCH_API_SCOPE_USE="answer"):
+            code, shown = self.check()
+            self.assertEqual((0, 8), (code, shown.count("   Right")), shown)
+            self.assertNotIn("to the subject check", shown)
+            self.assertIn("4 to the answer model", shown)
+            self.assertIn(
+                "Subject check by the answer model: 8 of 8 messages judged, "
+                "0 refused by mistake, 0 let through by mistake.",
+                shown,
+            )
+            self.service.other = {
+                "asks_for": [
+                    said({"asks_for": "nothing"}),
+                    refusal(500),
+                    said({"asks_for": "data"}),
+                ],
+                "kind": lambda *asked: self.service.kind(
+                    *asked, topic=topic(asked[0], TOPICS | OFF_TOPIC)
+                ),
+            }
+            code, shown = self.check()
+        self.assertEqual(1, code)
+        self.assertIn(
+            "7 of 8 messages judged, 1 refused by mistake, "
+            "1 let through by mistake.",
+            shown,
+        )
+
+    def test_the_check_gets_no_blame_for_the_faults_of_others(self):
+        plan = self.service.kind
+        for other, words in (
+            (
+                {"datasets": lambda *_: refusal(500)},
+                "Wrong: no usable reply from the answer model",
+            ),
+            (
+                {"kind": lambda *asked: plan(*asked, kind="unsafe")},
+                "Wrong: refused, although it asks for data",
+            ),
+            # The answer model overrules this refusal.
+            (
+                {"decision": lambda *_: said({"decision": "out_of_scope"})},
+                "Right",
+            ),
+        ):
+            for use in ("", "answer"):
+                with (
+                    self.subTest(words=words, use=use),
+                    patch.dict(os.environ, SEARCH_API_SCOPE_USE=use),
+                ):
+                    self.service.other = other
+                    _, shown = self.check("--question", "1")
+                    self.assertIn("   " + words, shown)
+                    self.assertIn(
+                        ": 1 of 1 messages judged, 0 refused by mistake, "
+                        "0 let through by mistake.",
+                        shown,
+                    )
 
     def test_a_summary_from_another_service_is_counted_for_itself(self):
         other = Model(self)

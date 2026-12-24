@@ -66,6 +66,17 @@ def server(role):
     return f"{host}:{port or (443 if scheme == 'https' else 80)}"
 
 
+def checked_by_answer_model():
+    """Whether the answer model checks the messages, without a scope model.
+
+    :raises SetupError: for another value than the chart writes.
+    """
+    use = os.environ.get("SEARCH_API_SCOPE_USE", "")
+    if use not in {"", "answer"}:
+        raise SetupError("SEARCH_API_SCOPE_USE: expected answer or nothing")
+    return bool(use)
+
+
 @dataclass(frozen=True)
 class ModelService:
     """Where the model of one role answers, from the settings of the chart.

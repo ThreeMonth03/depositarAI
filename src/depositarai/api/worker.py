@@ -34,6 +34,7 @@ from .shared.backend_contract import (
     current_deadline,
 )
 from .shared.catalog import public_keys, sealed_bundle, withdrawals
+from .shared.model_service import checked_by_answer_model
 from .shared.model_slots import send_model
 from .shared.model_transport import ModelTransport
 from .shared.peers import service_address
@@ -175,6 +176,30 @@ def _valid_batch_metrics(row):
     )
 
 
+def _check_model(role, name, digest):
+    """Ask Ollama whether it has the model that this version expects.
+
+    :raises SetupError: when Ollama has another model.
+    """
+    transport = ModelTransport(role)
+    if not transport.pinned:
+        return  # A check every few seconds would use up a quota.
+    response = transport.send(
+        HTTPRequest("GET", OLLAMA_BASE_URL + "/api/tags", ()),
+        timeout=3,
+        max_bytes=128 * 1024,
+    )
+    data = strict_json(response.body)
+    if response.status != 200 or not any(
+        model.get("name") == name and model.get("digest") == digest
+        for model in data.get("models", [])
+    ):
+        raise setup_faults.SetupError(
+            f"model identity mismatch: Ollama for {role} has no "
+            f"{name} with the digest {digest}"
+        )
+
+
 def _ready(settings):
     """Check required catalog and models before optional reranker health."""
     from .retrieval.index import search
@@ -195,32 +220,10 @@ def _ready(settings):
             raise setup_faults.SetupError(
                 "required vector recall unavailable, check the embedding"
             )
-    for role, model_name, model_digest in (
-        (
-            "scope",
-            OllamaScopeClassifier.model,
-            OllamaScopeClassifier.model_digest,
-        ),
-        ("answer", PLANNER_MODEL, PLANNER_MODEL_DIGEST),
-    ):
-        transport = ModelTransport(role)
-        if not transport.pinned:
-            continue  # A check every few seconds would use up a quota.
-        response = transport.send(
-            HTTPRequest("GET", OLLAMA_BASE_URL + "/api/tags", ()),
-            timeout=3,
-            max_bytes=128 * 1024,
-        )
-        data = strict_json(response.body)
-        if response.status != 200 or not any(
-            model.get("name") == model_name
-            and model.get("digest") == model_digest
-            for model in data.get("models", [])
-        ):
-            raise setup_faults.SetupError(
-                f"model identity mismatch: Ollama for {role} has no "
-                f"{model_name} with the digest {model_digest}"
-            )
+    if not checked_by_answer_model():
+        scope = OllamaScopeClassifier
+        _check_model("scope", scope.model, scope.model_digest)
+    _check_model("answer", PLANNER_MODEL, PLANNER_MODEL_DIGEST)
     result = {"ready": True, "documents": len(bundle.documents)}
     if settings.rerank_enabled:
         result["reranker_ready"] = False

@@ -108,7 +108,7 @@ class PlaceTests(ModelsCase):
                     name
                     for name in environment(found["conversation-api"])
                     if re.fullmatch(
-                        r"SEARCH_API_.*_(API|ADDRESS|MODEL|EFFORT)", name
+                        r"SEARCH_API_.*_(USE|API|ADDRESS|MODEL|EFFORT)", name
                     )
                 ],
             )
@@ -344,6 +344,46 @@ class SummaryTests(ModelsCase):
             (
                 "models.summary.address needs https://",
                 outside("summary", address="http://models.example/v1"),
+            ),
+        ):
+            with self.subTest(options=options):
+                self.assert_refused(reason, *options)
+
+
+class SubjectCheckTests(ModelsCase):
+    """The answer model does the subject check."""
+
+    ALONE = setting("scope", use="answer")
+
+    def test_nothing_is_started_for_the_check(self):
+        before, after = render(), render(*self.ALONE)
+        self.assertEqual(
+            {"scope-model"},
+            containers(before).keys() - containers(after).keys(),
+        )
+        self.assertNotIn("scope-model", after)
+        api = environment(containers(after)["conversation-api"])
+        self.assertEqual("answer", api["SEARCH_API_SCOPE_USE"])
+        result = validate(after)
+        self.assertEqual(0, result.returncode, result.stdout)
+
+    def test_the_card_of_the_answer_model_can_be_named(self):
+        """The check has none, so Kubernetes chooses no card."""
+        text = render(*self.ALONE, *on_cards(roles=("answer", "reranker")))
+        self.assertNotIn("nvidia.com/gpu", text)
+
+    def test_only_the_check_can_use_the_answer_model(self):
+        for reason, options in (
+            ("at '/models/answer/use'", setting("answer", use="answer")),
+            ("at '/models/summary/use'", outside("summary", use="answer")),
+            ("at '/models/scope/use'", setting("scope", use="summary")),
+            (
+                "models.scope uses the answer model, so leave out address",
+                outside("scope", use="answer"),
+            ),
+            (
+                "models.scope uses the answer model, so leave out device",
+                (*self.ALONE, *setting("scope", device="0")),
             ),
         ):
             with self.subTest(options=options):

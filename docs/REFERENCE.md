@@ -57,6 +57,7 @@ the first six rows, except for the labels and `catalogDownload`, which its site 
 | `SEARCH_API_RERANK_CANDIDATES` | `10`, chart `20` | How many results the reranker sorts, 1 to 20 |
 | `SEARCH_API_TURN_SLOTS` | `1` | Searches at the same time, 1 to 4 (`aiConcurrency.max_inflight_turns`) |
 | `SEARCH_API_SCOPE_SLOTS`, `SEARCH_API_ANSWER_SLOTS` | `1` | Calls to each language model at the same time, 1 or 2 (`aiConcurrency`) |
+| `SEARCH_API_SCOPE_USE` | none | `answer` if the answer model does [the subject check](#let-the-answer-model-do-the-subject-check) (`models.scope.use`) |
 | `SEARCH_API_ANSWER_*`, `SEARCH_API_SCOPE_*` and `SEARCH_API_SUMMARY_*` with `API`, `ADDRESS`, `MODEL` and `EFFORT`, and `SEARCH_API_RERANKER_ADDRESS` | our own models in the cluster | [Another place for a model](#models) (`models`) |
 
 ## Variables of the website server
@@ -128,6 +129,22 @@ cluster, they open its whole namespace, so give the models a namespace of their 
 the internet, they open its port to all public addresses, because Kubernetes can't allow a host by
 its name. The embedding always stays in the site.
 
+### Let the answer model do the subject check
+
+A model of its own checks whether a message asks for data. Without a card for it, the answer model
+can do this alone:
+
+```yaml
+models:
+  scope: {use: answer}
+```
+
+The answer model judges every message anyway, so this costs no extra call. A refused message can
+still be searched with one click, except for one about private persons, harm or secrets. If the
+answer model gives no usable reply, nothing is searched, and the page asks the visitor to try again.
+Nobody has measured how well this works without a model of its own. [The test of the
+models](#test-the-models) gives a first impression.
+
 ### Take another model for the summary
 
 The answer model also writes the AI summary. With `models.summary`, a service of its own writes it,
@@ -198,27 +215,28 @@ kubectl -n "$SITE_NAMESPACE" exec deployment/conversation-api -- \
 
 For each question you see whether the reply was right, the time, the calls and the tokens. At the end
 stands `Good enough to open the site` or `Not good enough to open the site`. One wrong reply of eight
-is allowed.
+is allowed. The line before it, `Subject check`, says how many messages this check refused or let
+through by mistake.
 
 The nightly refresh starts a second search API with another name, such as
 `conversation-api-0123456789abcdef`. If the first one is gone, `kubectl -n "$SITE_NAMESPACE" get
 deployments` shows the name to use.
 
 The test finds a model that can't do the work. It doesn't measure how good the results are, and it
-leaves out the reranker. With a limited account, `--question 1` asks only one question with 5 calls,
-and `--pause 60` waits a minute between two questions.
+leaves out the reranker. With a limited account, `--question 1` asks only one question, with 4 or 5
+calls, and `--pause 60` waits a minute between two questions.
 
 ### How much quota a search needs
 
 | Model | Calls for each search |
 |---|---|
 | Answer model | 4. One more if the search quotes files, and one more if the first plan can't be read |
-| Subject check | 1, or 2 before it refuses a question |
+| Subject check | 1, or 2 before it refuses a question. None with `use: answer`. |
 | Model for the summary, if you set one | 1. The answer model then needs one less. |
 
 A free account often allows about a hundred calls a day and a few thousand tokens a minute, for
-example at [Groq](https://console.groq.com/docs/rate-limits). If both models use it, a search takes
-at least 5 calls, so that is enough for this test, but only for about 20 searches a day. A public
+example at [Groq](https://console.groq.com/docs/rate-limits). If one service does all of it, a search
+takes 4 or 5 calls, so that is enough for this test, but only for about 20 searches a day. A public
 site needs a paid account, with a limit for the cost that you set at the service. The
 [quotas of the public entry](guide/reference/limits.md#quotas) keep single visitors from using it up.
 
@@ -286,7 +304,7 @@ key (HTTP 401)`. The test shows it after `Why:`.
 |---|---|
 | `refused the key` | Compare the Secret with the key of the service. After a change, [restart the search API](guide/operations/release.md#restart-one-part). |
 | `refused the model or the form of the request` | Look up the name of the model, and whether it can reply in a JSON schema. |
-| `has no quota left` | Raise the limit at the service. Until then, visitors get a plain search. If the subject check is the one without quota, they get no results, only a message that the search doesn't work at the moment. If it is the model for the summary, they get the results without a summary. |
+| `has no quota left` | Raise the limit at the service. Until then, visitors get a plain search. If the model that does the subject check is the one without quota, they get no results, only a message that the search doesn't work at the moment. If it is the model for the summary, they get the results without a summary. |
 | `has no such address or model`, `doesn't reply in the OpenAI format` | Look up the address and the name of the model. For most services, the address ends in `/v1`. |
 | `the model refused to answer` | This can happen with a single question. If the test shows it, take another model. |
 | No reason, but `no usable reply` | The model is too slow or broke off its reply. Try a lower `effort`. |

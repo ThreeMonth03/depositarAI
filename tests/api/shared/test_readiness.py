@@ -3,6 +3,7 @@
 import asyncio
 import copy
 import json
+import os
 import unittest
 from contextlib import suppress
 from pathlib import Path
@@ -16,6 +17,7 @@ from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.readiness import CACHE_SECONDS, BackendReadiness
+from depositarai.api.shared.setup_faults import SetupError
 from depositarai.catalog.errors import BundleError
 from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from depositarai.reranker.contract import MODEL_REVISION
@@ -353,6 +355,20 @@ class WorkerReadinessTests(unittest.TestCase):
             worker.run("ready", {}, self.settings)
         self.assertEqual(self.query.call_count, 2)
         self.health.assert_not_called()
+
+    def test_a_site_without_a_scope_model_becomes_ready(self):
+        with patch.dict(os.environ, SEARCH_API_SCOPE_USE="answer"):
+            self.assertTrue(worker.run("ready", {}, self.settings)["ready"])
+        self.assertEqual([call("answer")], self.models.call_args_list)
+
+    def test_a_wrong_setting_for_the_check_is_named_without_its_text(self):
+        with (
+            patch.dict(os.environ, SEARCH_API_SCOPE_USE="geheim"),
+            self.assertRaises(SetupError) as raised,
+        ):
+            worker.run("ready", {}, self.settings)
+        self.assertIn("SEARCH_API_SCOPE_USE", str(raised.exception))
+        self.assertNotIn("geheim", str(raised.exception))
 
     def test_reranker_failure_remains_an_explicit_optional_degradation(self):
         self.health.return_value.send.side_effect = TimeoutError("PRIVATE")

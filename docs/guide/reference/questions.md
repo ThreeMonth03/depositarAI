@@ -244,6 +244,11 @@ searched, and the page asks for a description of the data:
 If the scope model allows a search, only `distress` stops it. Without an answer in
 time, the scope model decides alone.
 
+A site can [do without the scope model][use answer]. Then `nothing` and `forbidden` refuse,
+and without an answer in time, the page asks the visitor to try again. Some messages are
+searched in spite of `nothing`, for example one that has the ID, the DOI or a name such as
+`river-water` of a dataset in the catalog, or that asks for a title in quotes.
+
 The text and the phone numbers for `distress` stand in both locale files, as
 `distressMessage` and `helpLines`. No model writes them. Look at the website of each
 service before you change a number or its hours. In the logs,
@@ -284,3 +289,4 @@ with the real one, and compare how many end with the right search:
 [choices.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/choices.py
 [file_quotes.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/file_quotes.py
 [turn_roles.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/evaluation/turn_roles.py
+[use answer]: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#let-the-answer-model-do-the-subject-check

@@ -3,7 +3,7 @@
 # folder has all other settings with their comments.
 
 # The CKAN site whose datasets people search. The keys are explained in
-# docs/guide/operations/another-ckan-site.md. For data.depositar.io, delete this part.
+# docs/guide/operations/another-ckan-site.md. Left out: data.depositar.io.
 site:
   address: https://ckan.example.org
   name: {zh: 開放資料, en: Open Data}
@@ -11,31 +11,41 @@ site:
   types: []
   fields: {}
 
-# A folder on a disk of this machine, for all data and passwords of the site
+# A folder on a disk of this machine, for all data and passwords of the site.
+# The command install doesn't start without it.
 storage:
   folder: /srv/depositarai
 
-# Nobody but this machine can open the site.
+# Nobody but this machine can open the site. Left out: the chart asks for the
+# settings of the entry for visitors.
 publicEntry: {enabled: false}
-# No program of ours collects the logs. The privacy page says so.
+# No program of ours collects the logs. The privacy page says so. Left out: the page
+# says that they are collected.
 monitoring: false
 
-# Two language models, here from a service in the format of the OpenAI API. The key
+# The language models, here from one service in the format of the OpenAI API. The key
 # is in the Secret model-key. docs/REFERENCE.md#models has the other ways, such as
 # a card in this machine.
 models:
-  answer: &service
+  # Reads each question and writes the AI summary. Left out: our own model, on two
+  # NVIDIA cards.
+  answer:
     api: openai
     address: https://models.example/v1
     model: name-of-the-model
     keySecret: model-key
     provider: Example Ltd.
-  scope: *service
-  # The reranker sorts the results again. It needs an NVIDIA card: {device: "0"}
+  # Checks whether a message asks for data, here with the model of answer. Left out:
+  # our own model for it, on an NVIDIA card.
+  scope: {use: answer}
+  # Sorts the results again, and chooses the datasets for the AI summary. Left out:
+  # our own model, on an NVIDIA card. With false, there is no AI summary.
   reranker: {enabled: false}
+  # summary: a service of its own for the AI summary. Left out: the model of answer.
+  # embedding: finds texts with the same meaning. Left out: our own model, on the CPU.
 
-# CPU and memory that stay free for each part. These are smaller than the defaults,
-# for a machine with 16 GB. A part may use more, up to its limit.
+# CPU and memory that stay free for each part. A part may use more, up to its limit.
+# These fit a machine with 16 GB. Left out: larger numbers, which don't fit there.
 requests:
   web: {cpu: 250m, memory: 256Mi}
   web-nginx: {cpu: 50m, memory: 64Mi}

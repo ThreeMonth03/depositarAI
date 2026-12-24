@@ -169,16 +169,35 @@ async def condition_metadata(settings, identifiers):
     }
 
 
-async def looked_up(settings, message, shown):
-    """Return the shown datasets that the visitor asked for by their ID."""
-    if not message or not shown:
-        return []
+async def _public_keys(settings, message):
     try:
         index = await asyncio.to_thread(public_keys, settings)
         withdrawn = withdrawals(settings).ids
     except (BundleError, EligibilityError, OSError):
+        return ()
+    return verified_public_keys(index, message, withdrawn)
+
+
+async def named(settings, message):
+    """Return the datasets that a message names, without asking a model.
+
+    The name of a dataset can also be a word or a number of any sentence, so
+    only one with a mark such as "-" counts, or an ID.
+    """
+    return list(
+        dict.fromkeys(
+            key.dataset_id
+            for key in await _public_keys(settings, message)
+            if key.kind != "slug" or re.search("[-_/]", key.value)
+        )
+    )
+
+
+async def looked_up(settings, message, shown):
+    """Return the shown datasets that the visitor asked for by their ID."""
+    if not message or not shown:
         return []
-    keys = verified_public_keys(index, message, withdrawn)
+    keys = await _public_keys(settings, message)
     found = dict.fromkeys(key.dataset_id for key in keys)
     found = [key for key in found if key in shown]
     # The answer to a single ID leads the page. If it doesn't, the message

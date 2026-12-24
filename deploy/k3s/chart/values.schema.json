@@ -30,6 +30,7 @@
       "additionalProperties": false,
       "required": ["api"],
       "properties": {
+        "use": {"enum": ["", "answer"]},
         "api": {"enum": ["ollama", "openai"]},
         "address": {"$ref": "#/definitions/address"},
         "model": {"type": "string", "pattern": "^[A-Za-z0-9_.:/@-]{0,200}$"},
@@ -74,11 +75,16 @@
       "additionalProperties": false,
       "required": ["answer", "scope", "reranker", "embedding"],
       "properties": {
-        "answer": {"$ref": "#/definitions/languageModel"},
+        "answer": {
+          "allOf": [{"$ref": "#/definitions/languageModel"}],
+          "properties": {"use": false}
+        },
         "scope": {"$ref": "#/definitions/languageModel"},
         "summary": {
           "allOf": [{"$ref": "#/definitions/languageModel"}],
-          "properties": {"api": {"const": "openai"}, "device": {"const": ""}}
+          "properties": {
+            "use": false, "api": {"const": "openai"}, "device": {"const": ""}
+          }
         },
         "reranker": {
           "type": "object",

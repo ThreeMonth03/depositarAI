@@ -123,6 +123,15 @@ def test_the_chart_and_the_website_have_the_same_checks():
             outside("scope", address=OLLAMA),
             {"answer": None, "scope": "Example"},
         ),
+        # The answer model does the subject check.
+        (
+            setting("scope", use="answer"),
+            {"answer": None, "scope": None},
+        ),
+        (
+            (*outside("answer"), *setting("scope", use="answer")),
+            {"answer": "Example", "scope": "Example"},
+        ),
         (
             outside("summary", provider="O'Neil {{ .Values.site }}"),
             {
