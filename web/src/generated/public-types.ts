@@ -175,6 +175,10 @@ export type Title = string;
 export type Url = string;
 export type Snippet = string;
 export type OrganizationTitle = string;
+export type Licence = PublicNamedLicence | PublicOwnLicence | null;
+export type Id1 = string;
+export type Text9 = string;
+export type FileCount = number;
 export type ResourceFormats = string[];
 export type MetadataModified = string;
 export type Start3 = string | null;
@@ -187,7 +191,7 @@ export type Source = "metadata" | "title";
 export type CoverageCounties = string[];
 export type Source1 =
   "remarks" | "process_step" | "resource_description" | "archived_extract";
-export type Text9 = string;
+export type Text10 = string;
 /**
  * @maxItems 150
  */
@@ -240,7 +244,7 @@ export type Extensions = "match" | "unknown";
 export type Publisher = "match" | "unknown";
 export type DataType = "match" | "unknown";
 export type Language1 = "match" | "unknown";
-export type Licence = "match" | "unknown";
+export type Licence1 = "match" | "unknown";
 /**
  * @maxItems 20
  */
@@ -250,7 +254,7 @@ export type Count1 = number;
 export type Publisher1 = PublicFacet[];
 export type DataType1 = PublicFacet[];
 export type Language2 = PublicFacet[];
-export type Licence1 = PublicFacet[];
+export type Licence2 = PublicFacet[];
 export type Warnings = (
   | "condition_filter_unavailable"
   | "unknown_condition_results_retained"
@@ -310,7 +314,7 @@ export type MinYear = number;
 export type MaxYear = number;
 export type Version3 = number;
 export type Status5 = "ok" | "none";
-export type Text10 = string;
+export type Text11 = string;
 /**
  * @minItems 1
  * @maxItems 3
@@ -542,6 +546,8 @@ export interface PublicCard {
   url: Url;
   snippet: Snippet;
   organization_title: OrganizationTitle;
+  licence?: Licence;
+  file_count?: FileCount;
   resource_formats: ResourceFormats;
   metadata_modified?: MetadataModified;
   temporal_coverage: PublicCoverage;
@@ -553,6 +559,12 @@ export interface PublicCard {
   resource_context: ResourceContext;
   condition_status: ConditionStatus;
   condition_parts: PublicConditionParts;
+}
+export interface PublicNamedLicence {
+  id: Id1;
+}
+export interface PublicOwnLicence {
+  text: Text9;
 }
 export interface PublicCoverage {
   start: Start3;
@@ -568,7 +580,7 @@ export interface PublicCardPresentation {
 }
 export interface PublicCardSummary {
   source: Source1;
-  text: Text9;
+  text: Text10;
 }
 export interface PublicResourceLink {
   name: Name;
@@ -599,13 +611,13 @@ export interface PublicConditionParts {
   publisher?: Publisher;
   data_type?: DataType;
   language?: Language1;
-  licence?: Licence;
+  licence?: Licence1;
 }
 export interface PublicFacets {
   publisher?: Publisher1;
   data_type?: DataType1;
   language?: Language2;
-  licence?: Licence1;
+  licence?: Licence2;
 }
 export interface PublicFacet {
   value: Value4;
@@ -681,7 +693,7 @@ export interface PublicOverview {
   sentences: Sentences;
 }
 export interface PublicOverviewSentence {
-  text: Text10;
+  text: Text11;
   sources: Sources;
 }
 export const PUBLIC_WARNINGS: Readonly<PublicSearch["warnings"]> = ["condition_filter_unavailable","unknown_condition_results_retained","file_browse_verification_unavailable","rerank_fallback","vector_recall_unavailable"];

@@ -46,6 +46,7 @@ CHANGES = (
     "A notice names the words that a turn only searched for as text. Another "
     "says that a message left the search as it was.",
     "Licence filters and facets, with a value for all open licences.",
+    "Cards carry their licence and number of files.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 
