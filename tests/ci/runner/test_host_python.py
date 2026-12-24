@@ -1,13 +1,19 @@
-"""Guard the CI image launchers that run outside the pinned image."""
+"""Check the programs that start with the host's Python."""
 
 import ast
+import re
+import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 from depositarai.operations.shared.paths import repository_root
 from scripts.ci.images.source_imports import dependencies
 
 ROOT = repository_root()
-ENTRY_POINTS = ("ci_image_dev", "ci_image_graph", "ci_image")
+ENTRY_POINTS = ("ci_image_dev", "ci_image_graph", "ci_image", "ci_image_run")
+PACKAGES = {*sys.stdlib_module_names, "depositarai", "scripts"}
 NEWER_IMPORTS = {
     "asyncio.TaskGroup",
     "asyncio.timeout",
@@ -47,5 +53,53 @@ def test_ci_image_host_imports_support_python39():
                 name == newer or name.startswith(newer + ".")
                 for newer in NEWER_IMPORTS
             ), f"{source} imports {name}, which requires Python newer than 3.9"
+            assert name.partition(".")[0] in PACKAGES, f"{source}: {name}"
             pending.extend(checkout_sources(name))
             pending.extend(checkout_sources(f"scripts.ci.{name}"))
+
+
+LAUNCHER = "scripts/depositarai.py"
+
+
+def host_programs():
+    """List what the units, the release, make and the operator pages start."""
+    scripts = ROOT.glob("scripts/operations/*.py")
+    programs = {str(path.relative_to(ROOT)) for path in scripts}
+    for pattern in (
+        "deploy/**/*.service*",
+        "scripts/operations/*.sh",
+        "scripts/ci/runner/ci-image.sh",
+        "docs/guide/operations/*.md",
+    ):
+        for source in ROOT.glob(pattern):
+            text = source.read_text(encoding="utf-8")
+            programs.update(
+                re.findall(r"-m ((?:depositarai|scripts)(?:\.\w+)+)", text),
+                re.findall(r"(?:deploy|scripts)/[\w/-]+\.py", text),
+                re.findall(LAUNCHER + " [a-z][a-z0-9-]+", text),
+            )
+    # The launcher needs a command. This one has its own Python environment.
+    return sorted(programs - {LAUNCHER, LAUNCHER + " search-traces"})
+
+
+@pytest.mark.parametrize("program", host_programs())
+def test_host_program_starts_without_installed_packages(program, tmp_path):
+    name, *command = program.split()
+    arguments = ["-c", f"import {name}"]
+    if command:
+        arguments = [ROOT / name, *command, "--help"]
+    elif name.endswith(".py"):
+        load = "import runpy, sys; runpy.run_path(sys.argv[1])"
+        arguments = ["-c", load, ROOT / name]
+    # Units and the release start these files without our package.
+    alone = name.startswith(("deploy/", "scripts/operations/"))
+    result = subprocess.run(
+        [sys.executable, "-S", "-B", *arguments],
+        cwd=tmp_path,
+        env={} if alone else {"PYTHONPATH": f"{ROOT / 'src'}:{ROOT}"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
