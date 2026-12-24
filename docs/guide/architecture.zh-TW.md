@@ -38,7 +38,7 @@
 
 ## 你的提問會送到哪裡
 
-**提問只留在網站自己的機器上。** 所有模型都在這台機器上執行。網站不使用其他公司的 AI 服務，也沒有其他公司統計訪客的使用情形。
+**提問只留在網站自己的機器上。** 所有模型都在這台機器上執行，也沒有其他公司統計訪客的使用情形。網站維護者也可以改用[其他公司的 AI 服務](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#use-a-service-on-the-internet)。這時提問會傳送給該服務，而且網站的「資料與隱私」必須註明服務的名稱。
 
 瀏覽器裡的網頁只與網站伺服器連線，無法直接連到搜尋功能或模型。網站的網路規則也只允許各個部分連到必要的對象。第一次搜尋之前，瀏覽器會先計算一道簡短的題目，用來阻擋大量提問的自動程式。
 
@@ -96,4 +96,4 @@
 - [各個部分持有的密碼，以及可以互相連線的部分](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#passwords-and-network-rules)（英文）
 - [網站的日常維運](operations.zh-TW.md)
 
-<!-- English: 2720601ed355 -->
+<!-- English: a216c5b45ed4 -->

@@ -207,6 +207,10 @@ office VM, and this page builds no other kind.
 Set `route.enabled` to `false`. Of `images`, fill in only `office-origin`. The release looks
 up all others.
 
+The models run on the cards of this machine. To use a service on the internet, another machine or
+the CPU for one of them, set
+[`models`](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#models).
+
 `refresh.user` is the Kubernetes user of the
 [nightly refresh](nightly-refresh.md#rights-in-the-cluster). Fill it in now, so that you
 don't need another release for it.
@@ -568,6 +572,9 @@ ssh -N -L "$loopback_ipv4:18083:$loopback_ipv4:18083" "$product_ssh"
 ```
 
 ### Check the models on the GPUs
+
+This check needs the scope model, the answer model and the reranker in this cluster. If one of them
+runs elsewhere, [test the models](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#test-the-models) instead.
 
 Do this after the first release, and after work on the GPUs or on k3s. First compare the
 cards. The scope model has one, the answer model two and the reranker one. No other
