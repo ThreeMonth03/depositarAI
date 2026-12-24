@@ -4,6 +4,7 @@ import re
 import unicodedata
 
 from depositarai.catalog.formats import EXTENSION_FORMATS, literal_extension
+from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.query import FORMAT_SPELLINGS, FORMATS
 
 from .dates.calendar import calendar_text
@@ -20,7 +21,6 @@ from .wire.file_edits import (
     specifies_spreadsheet,
 )
 
-_MAX_FORMAT_TEXT_CHARS = 512
 MAX_FORMAT_CANDIDATES = 32
 
 
@@ -40,7 +40,8 @@ _EXTENSION_LINK = r"(?:\s|[:=]|是|為|为|不是|不要|只要|要|\bis\b)*"
 _EXTENSION_VALUES = rf"{SUFFIX_MEMBER}(?:{_LIST_SEPARATOR}{SUFFIX_MEMBER})*"
 _EXTENSION_LIST = re.compile(
     rf"{_EXTENSION_WORD}(?P<link>{_EXTENSION_LINK})"
-    rf"(?P<values>{_EXTENSION_VALUES})"
+    rf"(?P<values>{_EXTENSION_VALUES})",
+    re.I,
 )
 
 
@@ -127,10 +128,10 @@ _FORMAT_CANDIDATE = re.compile(
 
 
 def _bounded_format_text(text):
-    if len(text) > _MAX_FORMAT_TEXT_CHARS:
+    if len(text) > MAX_QUERY_CHARS:
         return None
     text = unicodedata.normalize("NFKC", text)
-    if len(text) > _MAX_FORMAT_TEXT_CHARS:
+    if len(text) > MAX_QUERY_CHARS:
         return None
     for count, _ in enumerate(_FORMAT_CANDIDATE.finditer(text), 1):
         if count > MAX_FORMAT_CANDIDATES:
@@ -413,7 +414,7 @@ def _exclusion_clauses(text):
     if _REPLACE_FORMATS.fullmatch(text.strip(" .!?。")):
         return
     text = _QUOTED.sub(lambda title: " " * len(title[0]), text)
-    labelled = _EXTENSION_LIST.finditer(text.casefold())
+    labelled = _EXTENSION_LIST.finditer(text)
     text = _mask_spans(text, [match.span() for match in labelled])
     yield from _EXCLUSION_EDIT.finditer(text)
 

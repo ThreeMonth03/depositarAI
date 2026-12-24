@@ -30,6 +30,7 @@ from depositarai.api.conversation.wire.public_replies import (
 )
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
+from depositarai.api.retrieval.results import _card
 from depositarai.api.retrieval.schemas import (
     Card,
     RetrievalResponse,
@@ -61,6 +62,7 @@ from depositarai.website_backend.sessions import (
 from depositarai.website_backend.stores import session_store
 from depositarai.website_backend.upstream import UpstreamError
 from depositarai.website_backend.visitor_data import Operator
+from tests.support import dataset_fixtures
 from tests.support.session_cache_fixture import GenerationCacheFixture
 from tests.support.web_support import (
     ORIGIN,
@@ -313,22 +315,8 @@ def _results():
             "cards": [
                 Card.model_validate(
                     {
+                        **_card(dataset_fixtures.result(1, 1.0), 1),
                         "dataset_id": "00000000-0000-4000-8000-000000000001",
-                        "rank": 1,
-                        "title": "河川資料",
-                        "url": "https://example.test/dataset",
-                        "snippet": "資料",
-                        "organization_title": "測試",
-                        "resource_formats": ["CSV"],
-                        "licence": {"id": "cc-by"},
-                        "file_count": 1,
-                        "metadata_modified": "2025-01-01",
-                        "temporal_coverage": {
-                            "start": None,
-                            "end": None,
-                            "status": "absent",
-                        },
-                        "resource_context": [],
                         "condition_status": "not_checked",
                     }
                 )
@@ -348,7 +336,7 @@ def _full_results():
                 "rank": rank,
                 "dataset_id": dataset_id,
                 "url": f"https://example.test/dataset/{dataset_id}",
-                "snippet": "河川測站監測資料。水位與水質定期更新。" * 105,
+                "snippet": "河川測站監測資料。水位與水質定期更新。" * 103,
             }
         )
     return RetrievalResponse.model_validate(

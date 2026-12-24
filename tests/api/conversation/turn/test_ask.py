@@ -531,6 +531,7 @@ def test_message_bounds_the_shown_titles():
             "bridge inspections",
             ("bridge inspections or tunnel leaks"),
         ),
+        ("Straße, rain and wind", "rain", "rain and wind"),
         # Both parts are there, or the other one is no subject.
         ("夜市與廟會", "夜市與廟會", "夜市與廟會"),
         ("夜市與廟會", "夜市 廟會", "夜市 廟會"),

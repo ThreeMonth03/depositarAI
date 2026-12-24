@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import UUID
 
-from depositarai.catalog.build import identity
+from depositarai.catalog import policy
 from depositarai.operations import cli
 from depositarai.operations.metadata_sync import source, sync
 from tests.metadata_sync.test_source import Response, dataset, wire
@@ -84,10 +84,11 @@ def replay_sync(responses, outer_deadline):
         # Use the retry-enabled sync from staging and the CLI's real output
         # and exit handling.
         with (
-            # Keep the recorded bundle and receipt IDs stable across
-            # source edits. The catalog tests verify the real source closure.
+            # A new recipe version leaves the recorded IDs as they are.
             patch.object(
-                identity, "source_digest", return_value=FIXTURE_BUILDER_SHA256
+                policy,
+                "recipe_source_identity",
+                return_value=FIXTURE_BUILDER_SHA256,
             ),
             patch.object(source, "_PageConnection", replay.connect),
             patch.object(

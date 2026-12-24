@@ -46,7 +46,6 @@ from depositarai.conditions.query import (
     is_area_preference,
     validate_conditions,
 )
-from depositarai.reranker.contract import RELEVANCE_FLOOR
 
 from .metadata import (
     MAX_CARD_LANGUAGES,
@@ -63,23 +62,13 @@ from .metadata import (
 # plus grade-0 promotions subject to the baseline grade-0 rate, visible
 # anchor coverage and notice constraints. Refit on all development pools
 # for serving. A different model revision needs its own calibration.
-RELEVANCE_FLOOR_OFFSET = -8.0
+CALIBRATED_RELEVANCE_FLOOR = -10.0
 RELEVANCE_MARGIN = 8.0
-CALIBRATED_RELEVANCE_FLOOR = RELEVANCE_FLOOR + RELEVANCE_FLOOR_OFFSET
 
 
-def relevance_cutoff(best_score, provisional_floor):
-    """Return the calibrated cutoff for the full scored candidate pool."""
-    return max(
-        provisional_floor + RELEVANCE_FLOOR_OFFSET,
-        best_score - RELEVANCE_MARGIN,
-    )
-
-
-def _matches_cutoff(relevant, weaker, cutoff):
-    return all(score >= cutoff for score in relevant) and all(
-        score < cutoff for score in weaker
-    )
+def relevance_cutoff(best_score):
+    """Return the lowest score of a relevant dataset in this search."""
+    return max(CALIBRATED_RELEVANCE_FLOOR, best_score - RELEVANCE_MARGIN)
 
 
 def valid_relevance_prefix(scores, count, cutoff=None):
@@ -87,15 +76,16 @@ def valid_relevance_prefix(scores, count, cutoff=None):
     if count is None or not 0 <= count <= len(scores):
         return False
     relevant, weaker = scores[1:count], scores[count:]
+    if count == 0 and cutoff is None:
+        # Even the best score of the search was below the floor.
+        cutoff = CALIBRATED_RELEVANCE_FLOOR
     if cutoff is not None:
-        return _matches_cutoff(relevant, weaker, cutoff)
-    if _matches_cutoff(relevant, weaker, RELEVANCE_FLOOR):
-        return True
-    if count == 0:
-        return False
+        return all(score >= cutoff for score in relevant) and all(
+            score < cutoff for score in weaker
+        )
     # Archived and serialized cards can omit the pool's best score. Check
     # the lowest possible cutoff and that one cutoff could separate the bands.
-    lowest = relevance_cutoff(max(scores), RELEVANCE_FLOOR)
+    lowest = relevance_cutoff(max(scores))
     return all(score >= lowest for score in relevant) and (
         not relevant or not weaker or max(weaker) < min(relevant)
     )

@@ -370,11 +370,11 @@ def _own_topic(raw, query, subject, mentions):
 def _with_both_parts(topic, query, mentions):
     """Add the part that the planner left out of 河川水質與地下水水質."""
     query = unicodedata.normalize("NFKC", query)
-    start = query.casefold().find(topic.casefold())
-    if start < 0:
+    # A position in query.casefold() can be another letter here: ß becomes ss.
+    found = re.search(re.escape(topic), query, re.I)
+    if not found:
         return topic
-    end = start + len(topic)
-    whole = start, end
+    whole = start, end = found.span()
     before = _PART_BEFORE.search(query[:start])
     after = _PART_AFTER.match(query[end:])
     if before and _is_subject(before["part"], mentions):

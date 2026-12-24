@@ -17,16 +17,11 @@ def _make_manifest(
     dataset_ids: Sequence[str],
     resource_count: int,
     counters: Mapping[str, Any],
-    recipe_version: Optional[int],
 ) -> tuple[dict[str, Any], bytes, str]:
     ids_payload = b"".join(
         identifier.encode("ascii") + b"\n" for identifier in dataset_ids
     )
-    producer = (
-        identity.source_digest()
-        if recipe_version is None
-        else catalog_policy.recipe_source_identity(recipe_version)
-    )
+    producer = catalog_policy.recipe_source_identity(identity.RECIPE_VERSION)
     core: dict[str, Any] = {
         "schema_version": 1,
         "bundle_format": "depositar-public-metadata-v3",
@@ -133,7 +128,7 @@ def build_bundle(
 
     Callers may supply already normalized profiles from a verified bundle.
     These entries still undergo schema validation and candidate binding.
-    The retiring Compose producer uses the legacy source identity by default.
+    If a caller names a recipe version, it must be the one of this program.
     An embedding pipeline can bind its identity to the sealed source artifact.
     """
     identity.validate_recipe_version(recipe_version)
@@ -198,7 +193,7 @@ def build_bundle(
                 expanded_bytes,
             )
         manifest, manifest_bytes, bundle_digest = _make_manifest(
-            artifacts, dataset_ids, resource_count, counters, recipe_version
+            artifacts, dataset_ids, resource_count, counters
         )
         storage._write_plain(
             staging_descriptor, policy.MANIFEST_NAME, manifest_bytes

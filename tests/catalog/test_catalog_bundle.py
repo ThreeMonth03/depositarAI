@@ -1,15 +1,11 @@
-import ast
 import contextlib
 import errno
 import gzip
 import hashlib
-import importlib.machinery
-import importlib.util
 import io
 import json
 import os
 import stat
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -38,11 +34,10 @@ from depositarai.catalog.bundle import (
     title_coverage,
 )
 from depositarai.catalog.errors import BundleError
+from depositarai.catalog.policy import recipe_source_identity
 from depositarai.conditions import index_filters
 from depositarai.conditions.predicates import project
 from depositarai.conditions.query import classify_parts
-from depositarai.operations.shared.paths import repository_root
-from scripts.ci.images.source_imports import from_import_module
 
 UUID_1 = "00000000-0000-4000-8000-000000000001"
 UUID_2 = "00000000-0000-4000-8000-000000000002"
@@ -76,35 +71,6 @@ EXPECTED_FESS_FIELDS = {
     "resource_count",
     "resource_context",
 }
-
-EXPECTED_BUILDER_SOURCES = {
-    "src/depositarai/__init__.py",
-    "src/depositarai/private_files.py",
-    "src/depositarai/serialization.py",
-    "src/depositarai/site.py",
-    "src/depositarai/catalog/__init__.py",
-    "src/depositarai/catalog/codec.py",
-    "src/depositarai/catalog/errors.py",
-    "src/depositarai/catalog/policy.py",
-    "src/depositarai/catalog/formats.py",
-    "src/depositarai/catalog/metadata.py",
-    "src/depositarai/catalog/resources.py",
-    "src/depositarai/catalog/build/__init__.py",
-    "src/depositarai/catalog/build/__main__.py",
-    "src/depositarai/catalog/build/builder.py",
-    "src/depositarai/catalog/build/cli.py",
-    "src/depositarai/catalog/build/codec.py",
-    "src/depositarai/catalog/build/identity.py",
-    "src/depositarai/catalog/build/normalize.py",
-    "src/depositarai/catalog/regions.py",
-    "src/depositarai/catalog/geometry_limits.py",
-    "src/depositarai/catalog/spatial.py",
-    "src/depositarai/catalog/build/policy.py",
-    "src/depositarai/catalog/build/snapshot.py",
-    "src/depositarai/catalog/build/storage.py",
-}
-GAZETTEER = "src/depositarai/catalog/region_data/places.tsv"
-SITE_FILE = "src/depositarai/site.json"
 
 
 def _dataset(identifier=UUID_1, slug="dataset-one"):
@@ -1813,7 +1779,7 @@ class CatalogBundleTests(unittest.TestCase):
         )
         self.assertEqual(
             manifest["builder"]["source_sha256"],
-            identity.source_digest(),
+            recipe_source_identity(identity.RECIPE_VERSION),
         )
         expected_ids = (UUID_1 + "\n").encode("ascii")
         self.assertEqual(
@@ -1872,230 +1838,6 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertRegex(summary["bundle_id"], r"^[0-9a-f]{64}$")
         self.assertRegex(summary["manifest_sha256"], r"^[0-9a-f]{64}$")
         self.assertNotIn("documents", summary)
-
-    def copied_builder_sources(self):
-        root = self.base / "builder-source"
-        source_root = repository_root()
-        for name in EXPECTED_BUILDER_SOURCES | {
-            GAZETTEER,
-            SITE_FILE,
-            *spatial.TABLE_FILES,
-        }:
-            destination = root / name
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_bytes((source_root / name).read_bytes())
-        return root
-
-    @staticmethod
-    def isolated_source_digest(root):
-        script = (
-            "import sys\n"
-            "sys.path.insert(0, sys.argv[1] + '/src')\n"
-            "from depositarai.catalog.build.identity import source_digest\n"
-            "print(source_digest())\n"
-        )
-        return subprocess.run(
-            [sys.executable, "-I", "-S", "-B", "-c", script, str(root)],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-
-    def test_builder_identity_binds_every_source_in_the_closed_recipe(self):
-        root = self.copied_builder_sources()
-        hashes = {
-            name: hashlib.sha256((root / name).read_bytes()).hexdigest()
-            for name in EXPECTED_BUILDER_SOURCES
-            | {GAZETTEER, SITE_FILE, *spatial.TABLE_FILES}
-        }
-        payload = json.dumps(
-            hashes,
-            ensure_ascii=False,
-            allow_nan=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
-        expected = hashlib.sha256(payload).hexdigest()
-        result = self.isolated_source_digest(root)
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(expected + "\n", result.stdout)
-        for name in sorted(
-            EXPECTED_BUILDER_SOURCES
-            | {GAZETTEER, SITE_FILE, *spatial.TABLE_FILES}
-        ):
-            with self.subTest(source=name):
-                path = root / name
-                original = path.read_bytes()
-                comment = b"" if name == SITE_FILE else b"# Changed input."
-                path.write_bytes(original + b"\n" + comment + b"\n")
-                try:
-                    result = self.isolated_source_digest(root)
-                    self.assertEqual(0, result.returncode, result.stderr)
-                    self.assertNotEqual(expected + "\n", result.stdout)
-                finally:
-                    path.write_bytes(original)
-
-    def test_builder_identity_rejects_missing_and_unlisted_source_files(self):
-        root = self.copied_builder_sources()
-        required = root / "src/depositarai/catalog/build/normalize.py"
-        original = required.read_bytes()
-        required.unlink()
-        result = self.isolated_source_digest(root)
-        self.assertNotEqual(0, result.returncode)
-        self.assertEqual("", result.stdout)
-        required.write_bytes(original)
-        for name in ("unlisted.py", "nested/unlisted.py"):
-            with self.subTest(source=name):
-                unknown = root / "src/depositarai/catalog/build" / name
-                unknown.parent.mkdir(exist_ok=True)
-                unknown.write_text("# Untracked recipe input.\n")
-                try:
-                    result = self.isolated_source_digest(root)
-                    self.assertNotEqual(0, result.returncode)
-                    self.assertEqual("", result.stdout)
-                finally:
-                    unknown.unlink()
-
-    @staticmethod
-    def builder_source_modules():
-        sources = {}
-        packages = set()
-        for path in EXPECTED_BUILDER_SOURCES:
-            name = path[:-3].removeprefix("src/").replace("/", ".")
-            if name.endswith(".__init__"):
-                name = name.removesuffix(".__init__")
-                packages.add(name)
-            sources[name] = path
-        return sources, packages
-
-    @staticmethod
-    def dynamic_import_aliases(tree):
-        return {
-            alias.asname or alias.name
-            for node in ast.walk(tree)
-            if isinstance(node, ast.ImportFrom)
-            for alias in node.names
-            if (node.module, alias.name)
-            in {("importlib", "import_module"), ("builtins", "__import__")}
-        }
-
-    def assert_not_dynamic_import_call(self, node, dynamic_imports, module):
-        function = node.func
-        self.assertFalse(
-            isinstance(function, ast.Name)
-            and function.id in dynamic_imports | {"__import__"},
-            (module, node.lineno),
-        )
-        self.assertFalse(
-            isinstance(function, ast.Attribute)
-            and function.attr in {"import_module", "__import__"},
-            (module, node.lineno),
-        )
-
-    @staticmethod
-    def imported_module_names(node, package, packages):
-        if isinstance(node, ast.Import):
-            return [alias.name for alias in node.names]
-        if not isinstance(node, ast.ImportFrom):
-            return []
-        name = from_import_module(node, package)
-        imports = [name]
-        if name in packages:
-            imports.extend(name + "." + alias.name for alias in node.names)
-        return imports
-
-    def assert_stdlib_import(self, name, module, stdlib_paths):
-        top_level = name.split(".", 1)[0]
-        self.assertIn(top_level, sys.stdlib_module_names, (module, name))
-        spec = importlib.util.find_spec(top_level)
-        self.assertIsNotNone(spec, (module, name))
-        if spec.origin in ("built-in", "frozen"):
-            return
-        origin = Path(spec.origin).resolve()
-        expected = importlib.machinery.PathFinder.find_spec(
-            top_level, stdlib_paths
-        )
-        self.assertIsNotNone(expected, (module, name))
-        self.assertEqual(
-            Path(expected.origin).resolve(), origin, (module, name)
-        )
-        self.assertFalse(
-            {"site-packages", "dist-packages"} & set(origin.parts),
-            (module, name),
-        )
-
-    def sealed_module_dependencies(
-        self, tree, module, sources, packages, stdlib_paths
-    ):
-        dependencies = set()
-        package = module if module in packages else module.rpartition(".")[0]
-        dynamic_imports = self.dynamic_import_aliases(tree)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call):
-                self.assert_not_dynamic_import_call(
-                    node, dynamic_imports, module
-                )
-            for name in self.imported_module_names(node, package, packages):
-                if name == "depositarai" or name.startswith("depositarai."):
-                    self.assertIn(name, sources, (module, name))
-                    parts = name.split(".")
-                    dependencies.update(
-                        ".".join(parts[:count])
-                        for count in range(1, len(parts) + 1)
-                    )
-                else:
-                    self.assert_stdlib_import(name, module, stdlib_paths)
-        return dependencies
-
-    @staticmethod
-    def reachable_modules(graph, entry):
-        pending = [entry]
-        closure = set()
-        while pending:
-            module = pending.pop()
-            if module not in closure:
-                closure.add(module)
-                pending.extend(graph[module] - closure)
-        return closure
-
-    def test_builder_imports_match_sealed_stdlib_recipe(
-        self,
-    ):
-        root = repository_root()
-        sources, packages = self.builder_source_modules()
-        # An uninstalled interpreter can load its stdlib from the build tree.
-        # Isolated mode and -S exclude checkout, user and site paths.
-        probe = subprocess.check_output(
-            [
-                sys.executable,
-                "-I",
-                "-S",
-                "-B",
-                "-c",
-                "import json\nimport sys\nprint(json.dumps(sys.path))",
-            ],
-            text=True,
-        )
-        stdlib_paths = json.loads(probe)
-        graph = {
-            module: self.sealed_module_dependencies(
-                ast.parse((root / path).read_bytes()),
-                module,
-                sources,
-                packages,
-                stdlib_paths,
-            )
-            for module, path in sources.items()
-        }
-        closure = self.reachable_modules(
-            graph, "depositarai.catalog.build.__main__"
-        )
-        self.assertEqual(
-            set(identity.SOURCE_FILES)
-            - {GAZETTEER, SITE_FILE, *spatial.TABLE_FILES},
-            {sources[name] for name in closure},
-        )
 
     def test_deterministic_across_input_order_and_idempotent(self):
         first = _dataset(UUID_1, "one")

@@ -12,7 +12,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from depositarai import private_io
-from depositarai.catalog.build import builder, identity
+from depositarai.catalog import policy
+from depositarai.catalog.build import builder
 from depositarai.operations.documents import (
     batches,
     cache,
@@ -106,8 +107,8 @@ class DerivationTests(unittest.TestCase):
         output = self.root / "bundles"
         output.mkdir(mode=0o700, exist_ok=True)
         with patch.object(
-            identity,
-            "source_digest",
+            policy,
+            "recipe_source_identity",
             return_value=builder_source or source_hash * 64,
         ):
             result = builder.build_bundle(path, output)

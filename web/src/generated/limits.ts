@@ -19,5 +19,8 @@ export default {
   "logFileMebibytes": 10,
   "logFileHours": 24,
   "dashboardNoteDays": 7,
-  "alarmRecordDays": 5
+  "alarmRecordDays": 5,
+  "mapBoxDegrees": 10,
+  "lookupAttempts": 4,
+  "columnCharacters": 2048
 };

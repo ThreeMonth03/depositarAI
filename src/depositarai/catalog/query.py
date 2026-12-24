@@ -12,7 +12,7 @@ from .policy import _BIDI_CONTROLS
 MAX_QUERY_CHARS = LIMITS["questionCharacters"]
 
 
-MAX_QUERY_BYTES = 2_048
+MAX_QUERY_BYTES = 4 * MAX_QUERY_CHARS
 
 
 MAX_QUERY_TERMS = 64
@@ -27,7 +27,12 @@ MAX_ALTERNATES = 3
 _QUERY_OPERATOR_WORDS = frozenset(("AND", "OR", "NOT", "TO"))
 
 
-def normalize_query(value: str, *, truncate_terms: bool = False) -> str:
+def normalize_query(value: str) -> str:
+    """Return the first 64 words of a text, without any search operator.
+
+    :raises UnsafeQueryError: when no word is left, or when the text is too
+        long or has invisible characters.
+    """
     if not isinstance(value, str):
         raise UnsafeQueryError("query must be text")
     normalized = unicodedata.normalize("NFKC", value)
@@ -55,13 +60,10 @@ def normalize_query(value: str, *, truncate_terms: bool = False) -> str:
         else " "
         for character in normalized
     )
-    terms = literal.split()
     terms = [
         term.casefold() if term in _QUERY_OPERATOR_WORDS else term
-        for term in terms
+        for term in literal.split()[:MAX_QUERY_TERMS]
     ]
-    if truncate_terms:
-        terms = terms[:MAX_QUERY_TERMS]
-    if not terms or len(terms) > MAX_QUERY_TERMS:
-        raise UnsafeQueryError("query term count is outside its cap")
+    if not terms:
+        raise UnsafeQueryError("query has no words")
     return " ".join(terms)

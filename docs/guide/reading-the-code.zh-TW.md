@@ -56,7 +56,8 @@
 | 在 OpenSearch 同時進行兩種搜尋，並用條件篩選 | `retrieve_with_embedding` | [pipeline.py] |
 | 合併兩份結果 | `_reciprocal_rank_fusion` | [pipeline.py] |
 | 重排模型為每個資料集評分 | `rerank_candidates` | [retrieval engine.py] |
-| 決定卡片的順序 | `ordered_rows` | [ranking.py] |
+| 搜尋 API 主要依分數排序 | `ordered_rows` | [ranking.py] |
+| 網站伺服器把符合所有條件的資料集移到前面 | `_as_shown` | [website turn.py] |
 
 最後，網站伺服器移除瀏覽器不需要的欄位（[public_reply.py] 的 `browser_turn`），網頁再顯示卡片。細節請見[結果如何排序和摘要](reference/results.md)。
 
@@ -93,7 +94,7 @@
 | 結果裡有其他年份的資料集 | [predicates.py] 的 `_time_state` | `tests/conditions` |
 | 正常的問題被婉拒 | [engine.py] 的 `_judge` | `tests/api/conversation/test_second_opinion.py` |
 | 少了某個資料集 | [pipeline.py] 的 `_retrieve_with_embedding` | `tests/api/retrieval` |
-| 順序不合理 | [retrieval engine.py] 的 `rerank_candidates` | `tests/api/retrieval` |
+| 順序不合理 | 最後一次排序是 [website turn.py] 的 `_as_shown`，前一次是 [ranking.py] 的 `ordered_rows`。分數來自 [retrieval engine.py] 的 `rerank_candidates`。 | `tests/website_backend/test_website.py`、`tests/api/retrieval` |
 | 出現「本輪以原文搜尋」，條件沒有套用 | [engine.py] 的 `_run`。紀錄檔中的 `conversation_degraded` 會寫出原因。 | `tests/api/conversation/test_degraded_search.py` |
 | 沒有摘要，或某一句沒有說明內容 | [sentences.py] 的 `checked_sentences`。紀錄檔中的 `overview_validation` 會寫出原因。 | `tests/api/conversation/test_overview.py` |
 | 出現錯誤訊息 | [這次請求的紀錄](reference/logs.md#follow-one-request) | |
@@ -114,14 +115,16 @@
 python - <<'END'
 from depositarai.api.conversation.turn.mentions import read_mentions
 for mention in read_mentions("找 2016 年臺南的水質資料，只要 CSV"):
-    print(mention)
+    print(mention.field, mention.text, mention.values)
 END
 ```
 
-你應該會看到三行，第一行是年份：
+你應該會看到以下三行：
 
 ```text
-Mention(field='time', text='2016 年', values=('2016', '2016'), cue='', run=0)
+time 2016 年 ('2016', '2016')
+place 臺南 ('county:67000',)
+formats CSV ('CSV',)
 ```
 
 ### 在搜尋途中暫停
@@ -141,8 +144,8 @@ Mention(field='time', text='2016 年', values=('2016', '2016'), cue='', run=0)
     ```text
     (Pdb) p request.query
     '改找去年'
-    (Pdb) p mentions
-    (Mention(field='time', text='去年', values=('2025', '2025'), cue='', run=0),)
+    (Pdb) p [(m.text, m.values) for m in mentions]
+    [('去年', ('2025', '2025'))]
     (Pdb) p state.time
     Interval(start='2022', end='2022', role='coverage')
     ```
@@ -213,4 +216,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [http.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/http.conf
 [abuse.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/abuse.conf
 
-<!-- English: e5ac580903b1 -->
+<!-- English: 4fefc364164d -->

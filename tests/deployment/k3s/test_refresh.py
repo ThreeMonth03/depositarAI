@@ -23,7 +23,7 @@ import pytest
 
 from depositarai import eligibility, private_io
 from depositarai.api.retrieval.index import load_binding
-from depositarai.catalog import embedding
+from depositarai.catalog import embedding, policy
 from depositarai.catalog.build import identity
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.index_name import scoped_query_user
@@ -263,7 +263,7 @@ class ClusterCallTests(unittest.TestCase):
 
 class RefreshFixture(unittest.TestCase):
     document_count = 8
-    seed_recipe_version: int | None = identity.RECIPE_VERSION
+    seed_producer = policy.recipe_source_identity(identity.RECIPE_VERSION)
     record_seed_embedding = True
 
     def setUp(self):
@@ -275,15 +275,16 @@ class RefreshFixture(unittest.TestCase):
         self.rows = [dataset(i) for i in range(1, self.document_count + 1)]
         self.extent(EXTENT_A)
         self.sync = sync.sync
-        seed = self.sync_bundle(
-            storage.CatalogTarget(
-                cache,
-                self.seed_recipe_version,
-                chunks.embedding_identity({})
-                if self.record_seed_embedding
-                else None,
-            )
+        target = storage.CatalogTarget(
+            cache,
+            embedding_identity=chunks.embedding_identity({})
+            if self.record_seed_embedding
+            else None,
         )
+        with patch.object(
+            policy, "recipe_source_identity", return_value=self.seed_producer
+        ):
+            seed = self.sync_bundle(target)
         bundle = self.bundle
         self.seed = ShadowIndex(bundle)
         proof = writer.write_documents(
@@ -1864,7 +1865,7 @@ class RefreshTests(RefreshFixture):
 
 class LegacyRecipeRefreshTests(RefreshFixture):
     document_count = 20
-    seed_recipe_version = None
+    seed_producer = "c" * 64
     record_seed_embedding = False
 
     def test_legacy_recipe_stages_new_slot_with_full_vector_reuse(self):

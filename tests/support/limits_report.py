@@ -4,6 +4,7 @@ import json
 import re
 
 from depositarai.http_server import abuse
+from depositarai.limits import LIMITS
 from depositarai.operations.deployment.public_entry.identity import (
     render_identity_policy,
 )
@@ -16,27 +17,35 @@ from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
 
 
 def replies():
-    """Open a search, and ask one question that is as long as it may be."""
+    """Ask a question that is too long, and then as many as the site takes."""
     origin = {"Origin": ORIGIN}
+    limit = LIMITS["questionCharacters"]
     with ASGITestClient(create_app(SETTINGS, FakeUpstream())) as client:
         session = client.post("/api/session", json={}, headers=origin).json()
         policy = client.get("/trace-policy.json").json()
-        longest = 0
-        for characters in (99, 100, 101):
-            reply = client.post(
+
+        def ask(characters, version):
+            return client.post(
                 "/api/turn",
-                json={"query": "水" * characters, "version": 0},
+                json={"query": "水" * characters, "version": version},
                 headers={
                     **origin,
                     "Authorization": "Bearer " + session["token"],
-                    "X-Search-Turn": f"0:{characters:032x}",
+                    "X-Search-Turn": f"{version}:{characters:032x}",
                 },
-            )
-            longest = characters if reply.status_code != 422 else longest
+            ).status_code
+
+        assert ask(limit + 1, 0) == 422
+        questions = 0
+        while ask(limit, questions) == 200:
+            questions += 1
+        # The page shows this code as "you've reached the limit".
+        assert ask(limit, questions) == 410
+        assert questions == session["max_turns"]
     return {
         "searchMinutes": round(session["expires_in"] / 60),
-        "searchQuestions": session["max_turns"],
-        "questionCharacters": longest,
+        "searchQuestions": questions,
+        "questionCharacters": limit,
         "sharedRecordDays": policy["retention_days"],
     }
 

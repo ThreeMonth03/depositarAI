@@ -48,7 +48,6 @@ from depositarai.reranker.contract import (
     MODEL_ID,
     MODEL_REVISION,
     PASSAGE_VERSION,
-    RELEVANCE_FLOOR,
     REQUEST_DEADLINE_S,
     passage,
     replay_release_id,
@@ -815,7 +814,7 @@ class RetrievalEngine:
                 # Host tools also import retrieval helpers without Pydantic.
                 from .schemas import relevance_cutoff
 
-                cutoff = relevance_cutoff(max(scores), RELEVANCE_FLOOR)
+                cutoff = relevance_cutoff(max(scores))
                 result["_scores"] = {
                     found.rows[i]["dataset_id"]: score
                     for i, score in enumerate(scores)

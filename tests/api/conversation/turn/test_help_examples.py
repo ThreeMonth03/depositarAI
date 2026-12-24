@@ -1,12 +1,15 @@
-"""The page Help tells people how to write a condition. Each one must work."""
+"""Help and the handbook show how a condition is read. All examples work."""
 
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from depositarai.api.conversation.places.matching import resolve_area
 from depositarai.api.conversation.turn.mentions import read_mentions
+from tests.support.handbook import commands_under
 
 HELP = Path(__file__).parents[4] / "web/src/help"
 CLOCK = {
@@ -71,3 +74,17 @@ def test_the_first_example_has_all_three_conditions(file):
     example = re.search(r'const example =\s+"([^"]+)"', page)
     found = read_mentions(example.group(1), CLOCK)
     assert {item.field for item in found} == {"time", "place", "formats"}
+
+
+@pytest.mark.parametrize(
+    ("page", "heading"),
+    [
+        ("reading-the-code.md", "See what the program reads"),
+        ("reading-the-code.zh-TW.md", "看程式讀出哪些條件"),
+    ],
+)
+def test_the_handbook_shows_what_its_example_prints(page, heading):
+    command = commands_under(f"../{page}", heading)
+    program = re.fullmatch("python - <<'END'\n(.*)END\n", command, re.S)[1]
+    printed = subprocess.check_output([sys.executable, "-c", program])
+    assert printed.decode() == commands_under(f"../{page}", heading, "text")
