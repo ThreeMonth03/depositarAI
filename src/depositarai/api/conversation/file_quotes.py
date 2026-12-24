@@ -210,8 +210,8 @@ def generate(payload):
 async def answer(turn, records, question, *, about_files):
     """Quote the files of the shown datasets, if they answer the question.
 
-    :param about_files: whether only the files can answer. Then the reply
-        also says that no answer was found.
+    :param about_files: whether the catalog has no answer. Then the reply
+        also says that the files have none, and has no quotes.
     :return: ``None`` if the caller has to answer without the files.
     """
     if cues.needs_file_rows(question):

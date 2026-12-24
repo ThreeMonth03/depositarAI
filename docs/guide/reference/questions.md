@@ -211,11 +211,13 @@ from the entry of the dataset, and [file_quotes.py] also looks into the
 4. The page shows these passages as quotes, each with a link to its file. If the entry has an
    answer too, they stand below it.
 
-So the model writes no word of the answer. If only a file can have the answer and no passage
-has it, the page says that it found none. It adds that only the beginning of each file was
-read, and that the site doesn't look up or calculate values. A question for rows, values or
-calculations leads to the file itself. If the question names no dataset, all datasets on the
-page count. If the model fails or is too slow, the page shows the answer from the entry alone.
+So the model writes no word of the answer. If neither the entry nor a passage has the answer,
+the page says that it found none. If the model fails or is too slow, the page shows the answer
+from the entry alone.
+
+A question for rows, values or calculations leads to the file itself.
+
+If the question names no dataset, all datasets on the page count.
 
 If the entry answers with a size, a date or a version, nobody looks into the files.
 「第二筆的授權是什麼」 (what is the licence of number 2) gets no quote either, because a report

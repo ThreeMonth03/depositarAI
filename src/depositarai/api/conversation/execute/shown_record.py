@@ -18,6 +18,10 @@ from . import periods
 ANSWER_TIMEOUT_S = 60
 # A file may answer the question, or say more than the catalog does.
 OPEN_STATUSES = {"described", "insufficient", "partial", "needs_file_contents"}
+NOTHING_IN_FILES = (
+    "檔案裡我們讀過的部分也找不到答案。",
+    "We found no answer in the parts of its files that we have read either.",
+)
 
 
 async def answer_record_question(
@@ -162,10 +166,15 @@ async def _catalog_and_files(turn, record, evidence, question):
     status, text, links = answered
     if status not in OPEN_STATUSES:
         return answered, None
+    described = status == "described"
     quoted = await file_quotes.answer(
-        turn, [record], question, about_files=status == "needs_file_contents"
+        turn, [record], question, about_files=not described
     )
-    if quoted and status == "described":
+    if status in {"insufficient", "partial"} and quoted and not quoted.quotes:
+        # Neither the catalog nor the files have the answer.
+        nothing = NOTHING_IN_FILES[needs_translation(turn.request.query)]
+        return (status, f"{text}\n{nothing}", links), None
+    if quoted and described:
         both = f"{text}\n{quoted.message}"
         update = {"message": both, "catalog_sources": links}
         quoted = quoted.model_copy(update=update)

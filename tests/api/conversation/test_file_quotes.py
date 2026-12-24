@@ -307,9 +307,44 @@ def test_an_unusable_choice_keeps_the_present_answer(ask, choice):
     assert reply.quotes is None
 
 
+@pytest.mark.parametrize(
+    ("query", "evidence", "nothing"),
+    [
+        (
+            QUESTION,
+            "目錄資料不足以確認所問細節",
+            "\n檔案裡我們讀過的部分也找不到答案。",
+        ),
+        (
+            "Does the first dataset mention otters?",
+            "The catalog has limited evidence",
+            "\nWe found no answer in the parts of its files that we have read "
+            "either.",
+        ),
+    ],
+)
+def test_the_page_says_that_the_files_have_no_answer_either(
+    ask, query, evidence, nothing
+):
+    reply = ask(query, NOTHING, status="insufficient")
+    assert (reply.status, reply.quotes) == ("ok", None)
+    assert evidence in reply.message
+    assert reply.message.endswith(nothing)
+    assert reply.catalog_sources
+
+    def broken(_):
+        raise BackendTimeout("PRIVATE")
+
+    # Nobody has read the files, so the page can't say it.
+    for choice in (broken, pick(status="needs_rows")):
+        failed = ask(query, choice, status="insufficient")
+        assert failed.message == reply.message.removesuffix(nothing)
+    # This dataset has no text of its files.
+    reply = ask(query, NOTHING, status="insufficient", datasets=[TRAILS])
+    assert nothing not in reply.message
+
+
 def test_the_catalog_answers_what_it_can(ask):
-    reply = ask(QUESTION, NOTHING, status="insufficient")
-    assert "目錄資料不足以確認所問細節" in reply.message
     # Without a file in the question, the site still asks which one.
     reply = ask(
         "Which file of the first dataset has images?",
