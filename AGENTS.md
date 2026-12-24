@@ -29,8 +29,13 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for Issue, sub-issue and PR examples,
   The coordinator reviews the pins and upstream changes, checks advisories for
   security PRs, and adds the required PR sections. Link security updates to
   #811 and scheduled updates to #894. The coordinator squash-merges after
-  required CI passes and records test-site acceptance before merging any
-  container image or model runtime update, including reranker changes.
+  required CI passes.
+- Accept an image update after its merge, because the site runs only images that
+  `main` built and signed. A general image (nginx, Redis, OpenSearch, API) goes
+  with the next release. A model image (Ollama, reranker, embedding) gets a release of
+  its own and must give the same answers before and after it. Until then, the PR
+  says that it waits for acceptance; add the result there. If it fails, go back
+  to the previous release and revert the update on `main`.
 
 ## Implement and adjust
 

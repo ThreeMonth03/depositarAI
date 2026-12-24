@@ -68,9 +68,9 @@ make release ARGS="--pull-only $SITE"
 
 **Look:** are these the images and settings that you expect to change?
 
-If the image of a model changes, keep some of its answers for step 4. Ask the model itself
-through `kubectl port-forward`, because the site doesn't show its answers. For a language
-model, use temperature 0 and a fixed seed. For `filtered-embedding`, see
+If the image of a model changes, release it without other changes, and keep some of its
+answers for step 4. Ask the model itself through `kubectl port-forward`, because the site
+doesn't show its answers. For a language model, use temperature 0 and a fixed seed. For `filtered-embedding`, see
 [After a change of the embedding image](#after-a-change-of-the-embedding-image).
 
 ### 2. Show the maintenance page
