@@ -379,8 +379,11 @@ hosted = "GitHub container registry"
 [jobs.verify-main-tree]
 workflow = "verify-main-tree"
 job = "verify-main-tree"
-step = "Verify the squash merge tree against ready CI"
-command = "python3 -B -m scripts.ci.github.verify_main_tree"
+step = "Compare the commit with its tested pull request"
+command = '''
+if bash scripts/ci/github/tested-before-merge.sh; then mode=light; else mode=full; fi
+echo "mode=$mode" | tee -a "$GITHUB_OUTPUT"
+'''
 container = false
 hosted = "GitHub merged pull request and ready CI run records"
 
@@ -388,7 +391,7 @@ hosted = "GitHub merged pull request and ready CI run records"
 workflow = "issue-reports"
 job = "main-alert"
 step = "Update the main failure Issue"
-command = "/usr/bin/python3 -B -m scripts.ci.github.main_alert"
+command = "bash scripts/ci/github/main-alert.sh"
 container = false
 hosted = "GitHub workflow completion and issue update"
 

@@ -11,14 +11,12 @@ from pathlib import Path
 
 import yaml
 
-from scripts.ci.github import main_workflows
 from scripts.ci.images import container_inventory, container_scope
 from scripts.ci.runner.ci_job import manifest
 
 WORKFLOWS = Path(".github/workflows")
-FULL_PUSH_WORKFLOWS = {
-    Path(path).stem for path in main_workflows.FULL_PUSH_GATES
-}
+# After a merge, these repeat nothing that the pull request has tested.
+FULL_PUSH_WORKFLOWS = {"ci"}
 
 
 @cache

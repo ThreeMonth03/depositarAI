@@ -192,7 +192,7 @@ checks in `web/tests/accessibility.spec.ts`.
   "Development" on the page). It must be the same as in your text.
 
 We merge with squash, and the
-[merge helper](docs/guide/development.md#coordinator-merge-helper) does it in the right
+[merge script](docs/guide/development.md#merge-a-pull-request) does it in the right
 order. Force-push only to your own branch, before it is merged, and with
 `--force-with-lease`.
 

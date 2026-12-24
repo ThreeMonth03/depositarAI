@@ -4,7 +4,7 @@ on:
   # The job checks out only the default branch and reads only API metadata.
   # Review by 2027-01-22.
   workflow_run: # zizmor: ignore[dangerous-triggers]
-    workflows: [CI, Container image security, Contribution, Main push]
+    workflows: [CI, Container image security, Main push]
     types: [completed]
     branches: [main]
 
@@ -34,5 +34,8 @@ jobs:
           persist-credentials: false
       - name: Update the main failure Issue
         env:
+          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
+          WORKFLOW_NAME: ${{ github.event.workflow.name }}
+          WORKFLOW_PATH: ${{ github.event.workflow.path }}
         run: bash scripts/ci/ci.sh main-alert

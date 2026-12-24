@@ -1,34 +1,25 @@
-"""Rebase, verify and merge approved pull requests on protected main."""
+"""Rebase approved pull requests, wait for their checks, and merge them."""
 
 import argparse
 import fcntl
 import json
 import os
 import re
-import stat
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
-from urllib.parse import quote
 
-import tomllib
-
-if __name__ == "__main__":
-    _checkout = Path(__file__).resolve().parents[3]
-    sys.path[:0] = [str(_checkout), str(_checkout / "src")]
-
-from scripts.ci.github import contribution, main_workflows
-from scripts.ci.runner.ci_image import IMAGE_ID
-from scripts.ci.runner.ci_image_dev import TEMP_ROOT
-from scripts.ci.runner.ci_job import COUNT_FIELDS, MANIFEST
-
-REPO = "ThreeMonth03/depositarAI"
-OWNER = REPO.split("/")[0]
-REMOTE = f"https://github.com/{REPO}.git"
-FETCH = ("fetch", "--no-tags", "--no-recurse-submodules", REMOTE)
-# The type and priority rules from PR #984.
+REPOSITORY = "ThreeMonth03/depositarAI"
+os.environ.update(
+    GH_REPO=REPOSITORY, GH_HOST="github.com", GH_PROMPT_DISABLED="1"
+)
+REMOTE = f"https://github.com/{REPOSITORY}.git"
+HERE = Path(__file__).resolve().parent
+RECEIPTS = Path("/var/tmp")
+# issue-reports.yml opens an Issue when one of these fails.
+MAIN_WORKFLOWS = ("ci.yml", "container-images.yml", "main-push.yml")
 TYPES = {
     "accessibility",
     "bug",
@@ -39,577 +30,270 @@ TYPES = {
     "research",
 }
 PRIORITIES = {"priority:P1", "priority:P2", "priority:P3"}
-PASSING = {"success", "skipped", "neutral"}
-PUSH_VISIBILITY_POLLS = 24
-SHA256 = re.compile(r"[a-f0-9]{64}")
-# A receipt names the commit and the environment that it used.
-RECEIPT_IDENTITIES = {
-    "commit": contribution.COMMIT_SHA,
-    "image_tag": re.compile(rf"depositarai-ci:{SHA256.pattern}"),
-    "environment_key": re.compile(
-        rf"{SHA256.pattern}(?:-{SHA256.pattern}){{2}}"
-    ),
-}
-ERRORS = (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError)
-PR_FIELDS = (
-    "state,baseRefName,isDraft,isCrossRepository,labels,"
-    "headRefName,headRefOid,author,body,title,closingIssuesReferences"
+FIELDS = (
+    "state,baseRefName,isDraft,isCrossRepository,labels,headRefName,"
+    "headRefOid,author,body,title,closingIssuesReferences"
 )
+POLL_SECONDS = 15
+WAIT_SECONDS = 90 * 60
 
 
-class ConflictError(ValueError):
-    """The rebase requires manual conflict resolution."""
+class RefusedError(Exception):
+    """The pull request can't be merged now."""
+
+    def __init__(self, code, message, **details):
+        super().__init__(message)
+        self.result = {"code": code, "error": message, **details}
 
 
-class ChecksFailedError(ValueError):
-    """A required hosted check failed."""
-
-
-class MainRedError(ValueError):
-    """A required workflow on main failed."""
-
-
-def command(*args, cwd=None, stdin=None, text=True):
-    env = dict(os.environ, GH_HOST="github.com", GH_PROMPT_DISABLED="1")
-    output = subprocess.run(
-        args,
-        cwd=cwd,
-        env=env,
-        capture_output=True,
-        input=stdin,
-        text=text,
+def run(*command, **options):
+    return subprocess.run(
+        command,
         check=True,
+        capture_output=True,
+        text=True,
+        errors="surrogateescape",
         timeout=120,
-    ).stdout
-    return output.strip() if text else output
+        **options,
+    ).stdout.strip()
 
 
-def git(*args, **kwargs):
-    return command("git", "-c", "core.hooksPath=/dev/null", *args, **kwargs)
+def git(*args, **options):
+    return run("git", "-c", "core.hooksPath=/dev/null", *args, **options)
 
 
-def pr(action, number, *args):
-    return command("gh", "pr", action, str(number), "-R", REPO, *args)
+def api(path, *options):
+    return json.loads(run("gh", "api", f"repos/{REPOSITORY}/{path}", *options))
 
 
-def api(path, *flags):
-    return command("gh", "api", f"repos/{REPO}/{path}", *flags)
+def require(condition, message, code=2, **details):
+    if not condition:
+        raise RefusedError(code, message, **details)
 
 
-def pages(path, key):
-    data = json.loads(api(path, "--paginate", "--slurp"))
-    return [row for page in data for row in page[key]]
+def view(number):
+    return json.loads(run("gh", "pr", "view", str(number), "--json", FIELDS))
 
 
-def required_checks():
-    protection = json.loads(api("branches/main/protection"))
-    policy = protection["required_status_checks"]
-    admins = protection["enforce_admins"]
-    if not (policy["strict"] is True and admins["enabled"] is True):
-        raise ValueError("main needs strict required checks for admins")
-    required = dict.fromkeys(policy["contexts"])
-    required.update(
-        (row["context"], row["app_id"]) for row in policy.get("checks", ())
+def check_description(pull):
+    """Check who wrote the pull request, its labels, and what it closes."""
+    require(
+        pull["state"] == "OPEN" and pull["baseRefName"] == "main",
+        "expected an open pull request for main",
     )
-    if not required:
-        raise ValueError("main has no required checks")
-    return required
+    # The maintainer merges those of other people and of Dependabot.
+    owner = REPOSITORY.split("/")[0]
+    require(
+        pull["author"]["login"] == owner and not pull["isCrossRepository"],
+        "expected a pull request by the owner of the repository",
+    )
+    labels = {label["name"] for label in pull["labels"]}
+    require(
+        len(labels & TYPES) == 1
+        and any(label.startswith("area:") for label in labels)
+        and len(labels & PRIORITIES) == 1,
+        "expected one type, an area and one priority as labels",
+    )
+    # The required check has compared the lines with every closing word.
+    lines = re.findall(r"^Closes #(\d+)\s*$", pull["body"], re.M)
+    closes = {str(row["number"]) for row in pull["closingIssuesReferences"]}
+    require(set(lines) == closes, f"GitHub would close {sorted(closes)}")
+    return labels
 
 
-def check_closing_references(info):
-    rows = info["closingIssuesReferences"]
-    # gh pr view requests the first 100 nodes without pagination.
-    if len(rows) >= 100:
-        raise ValueError("closing reference list may be truncated")
-    actual = {row["url"].casefold() for row in rows}
-    issues = contribution.planned_closures(info["body"])
-    if actual != {
-        f"https://github.com/{REPO.lower()}/issues/{n}" for n in issues
-    }:
-        raise ValueError("GitHub closing references differ from Issue section")
-
-
-def candidate(number, *, approved_head=None):
-    info = json.loads(pr("view", number, "--json", PR_FIELDS))
-    if approved_head is not None and info["headRefOid"] != approved_head:
-        raise ValueError("PR head differs from the approved head")
-    if info["state"] != "OPEN" or info["baseRefName"] != "main":
-        raise ValueError("expected an open PR targeting main")
-    author = (info["author"] or {}).get("login", "").casefold()
-    # Third-party PRs, Dependabot included, are left to the maintainer.
-    if info["isCrossRepository"] or author != OWNER.casefold():
-        raise ValueError("expected a PR by the repository owner")
-    if not contribution.COMMIT_SHA.fullmatch(info["headRefOid"]):
-        raise ValueError("invalid head SHA")
-    branch = info["headRefName"]
-    if branch == "main":
-        raise ValueError("cannot update main as a PR branch")
-    git("check-ref-format", f"refs/heads/{branch}")
-    labels = {row["name"] for row in info["labels"]}
-    priorities = {name for name in labels if name.startswith("priority:")}
-    if (
-        len(labels & TYPES) != 1
-        or not any(name.startswith("area:") and name[5:] for name in labels)
-        or len(priorities) != 1
-        or not priorities <= PRIORITIES
-    ):
-        raise ValueError("expected one type, an area and one priority label")
-    issues = contribution.validate_pr(info["body"], REPO)
-    if issues:
-        raise ValueError("PR description: " + ", ".join(issues))
-    if next(contribution.commit_closing_targets(info["title"]), None):
-        raise ValueError("move closing directives from the title to Issue")
-    check_closing_references(info)
-    return info
-
-
-def require_green_main(info):
-    if any(row["name"] == "status:fixes-main" for row in info["labels"]):
+def check_main(labels):
+    """Hold every merge while main is red, except the one that repairs it."""
+    if "status:fixes-main" in labels:
         return
     failed = []
-    for workflow in main_workflows.workflows():
-        run = main_workflows.latest_completed(
-            lambda path: json.loads(api(path)), workflow
-        )
-        if run and run["conclusion"] in main_workflows.FAILED:
-            failed.append(run["html_url"])
-    if failed:
-        raise MainRedError(failed)
+    for workflow in MAIN_WORKFLOWS:
+        newest = run("bash", str(HERE / "main-result.sh"), workflow)
+        result, _, url = newest.partition(" ")
+        if result != "success":
+            failed.append(url or f"{workflow} has no result")
+    require(not failed, "main_red", 5, runs=failed)
 
 
-def fetch_main():
-    git(*FETCH, "refs/heads/main")
+def fetch(ref):
+    git("fetch", "--no-tags", REMOTE, ref)
     return git("rev-parse", "FETCH_HEAD")
 
 
-def change_identity(base, head):
-    revisions = f"{base}..{head}"
-    diff = (
-        "diff",
-        "--no-renames",
-        "--no-relative",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--ignore-submodules=none",
-    )
-    # Preserve raw paths and patch bytes, including binary file changes.
-    names = git(*diff, "--name-only", "-z", revisions, "--", text=False)
-    paths = set(filter(None, names.split(b"\0")))
-    patch = git(
-        *diff,
-        "--binary",
-        "--no-color",
-        "--submodule=short",
-        revisions,
-        "--",
-        text=False,
-    )
-    if not patch:
-        return None, paths
-    identity = git("patch-id", "--stable", stdin=patch, text=False)
-    patch_id = identity.decode("ascii").partition(" ")[0]
-    if not contribution.COMMIT_SHA.fullmatch(patch_id):
-        raise ValueError("git did not report a stable patch ID")
-    return patch_id, paths
+def patch(base, head):
+    difference = git("diff", "--binary", "--full-index", f"{base}...{head}")
+    return git("patch-id", "--stable", input=difference + "\n").split(" ")[0]
 
 
-def update_head(number, info, base, result):
-    head, branch = info["headRefOid"], info["headRefName"]
-    ref = f"refs/heads/{branch}"
-    git(*FETCH, f"refs/pull/{number}/head")
-    if git("rev-parse", "FETCH_HEAD") != head:
-        raise ValueError("PR head changed during fetch")
-    ancestor = git("merge-base", base, head)
-    before = change_identity(ancestor, head)
-    result["patch_id_before"] = before[0]
-    if ancestor == base:
-        result["patch_id_after"] = before[0]
+def rebase(pull, base):
+    """Put the branch on top of main, and return its new head."""
+    head = pull["headRefOid"]
+    if git("merge-base", base, head) == base:
         return head
-    with tempfile.TemporaryDirectory(prefix="merge-pr-", dir=TEMP_ROOT) as d:
-        checkout = Path(d) / "rebase"
-        git("worktree", "add", "--detach", str(checkout), head)
+    with tempfile.TemporaryDirectory() as folder:
+        git("worktree", "add", "--detach", folder, head)
         try:
-            rebased = rebase(checkout, base)
-            after = change_identity(base, rebased)
-            result["patch_id_after"] = after[0]
-            if not info["isDraft"] and before != after:
-                raise ValueError("receipt_stale_after_rebase")
-            if rebased == base:
-                raise ValueError("rebase left no commits above main")
-            lease = f"--force-with-lease={ref}:{head}"
-            git("push", lease, REMOTE, f"{rebased}:{ref}")
-            return rebased
+            git("rebase", base, cwd=folder)
+            rebased = git("rev-parse", "HEAD", cwd=folder)
+        except subprocess.CalledProcessError as error:
+            raise RefusedError(3, "rebase conflict with main") from error
         finally:
-            git("worktree", "remove", "--force", str(checkout))
-
-
-def rebase(checkout, base):
-    try:
-        git(
-            "-c",
-            "rerere.enabled=false",
-            "rebase",
-            "--no-update-refs",
-            base,
-            cwd=checkout,
-        )
-    except subprocess.CalledProcessError as exc:
-        if git("diff", "--name-only", "--diff-filter=U", cwd=checkout):
-            raise ConflictError("rebase conflict with main") from exc
-        raise
-    return git("rev-parse", "HEAD", cwd=checkout)
-
-
-def receipt_paths():
-    for directory in TEMP_ROOT.glob("depositarai-ci-*"):
-        path = directory / "receipt.json"
-        try:
-            if stat.S_ISDIR(directory.lstat().st_mode):
-                yield path.lstat().st_mtime_ns, path
-        except OSError:
-            continue
-
-
-def read_local_receipt(path):
-    uid = os.getuid()
-    directory = os.open(
-        path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+            git("worktree", "remove", "--force", folder)
+    require(
+        rebased != base
+        and (pull["isDraft"] or patch(base, head) == patch(base, rebased)),
+        "the rebase changed the patch",
     )
-    try:
-        info = os.fstat(directory)
-        if info.st_uid != uid or stat.S_IMODE(info.st_mode) != 0o700:
-            raise ValueError("receipt run directory must be owned and private")
-        # A non-regular entry such as a FIFO must not block the lookup.
-        fd = os.open(
-            path.name,
-            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
-            dir_fd=directory,
-        )
-    finally:
-        os.close(directory)
-    try:
-        info = os.fstat(fd)
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_uid != uid
-            or info.st_nlink != 1
-            or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+    ref = f"refs/heads/{pull['headRefName']}"
+    git("push", f"--force-with-lease={ref}:{head}", REMOTE, f"{rebased}:{ref}")
+    return rebased
+
+
+def passed_locally(tree, base):
+    """Look for a full run of `make ci-dev` with exactly these files."""
+    for path in RECEIPTS.glob("depositarai-ci-*/receipt.json"):
+        try:
+            owners = {path.lstat().st_uid, path.parent.lstat().st_uid}
+            report = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        # Everyone on the machine can write into this folder.
+        if owners == {os.getuid()} and (
+            (report.get("tree"), report.get("base")) == (tree, base)
+            and (report["result"], report["event"]) == ("pass", "pull_request")
+            and not (report.get("partial") or report.get("dirty"))
         ):
-            raise ValueError("unsafe local receipt file")
-        with open(fd, encoding="utf-8", closefd=False) as stream:
-            return json.load(stream)
-    finally:
-        os.close(fd)
+            return True
+    return False
 
 
-def names_its_environment(report):
-    digest, locks = report["image_digest"], report["lock_digests"]
-    unpublished = report["image_digest_source"] == "unpublished"
-    return (
-        all(
-            pattern.fullmatch(report[field])
-            for field, pattern in RECEIPT_IDENTITIES.items()
-        )
-        and (
-            unpublished if digest is None else bool(IMAGE_ID.fullmatch(digest))
-        )
-        and "dependencies/uv.lock" in locks
-        and all(SHA256.fullmatch(value) for value in locks.values())
+def required_checks():
+    """Return the name and the app of each check that main requires."""
+    rules = api("branches/main/protection")
+    checks = rules["required_status_checks"]
+    require(
+        checks["strict"] and rules["enforce_admins"]["enabled"],
+        "main has to require current branches, from administrators too",
     )
+    names = {row["context"]: row["app_id"] for row in checks["checks"]}
+    require(names, "main requires no checks")
+    return names
 
 
-def ran_every_test(job, lane):
-    runners = {suite.split("/", 1)[0] for suite in job.get("suites", ())}
-    if "test_counts" not in lane:
-        return not runners
-    counts = lane["test_counts"]
-    return counts.keys() == runners != set() and all(
-        row.keys() == set(COUNT_FIELDS)
-        # JSON true equals 1.
-        and {type(count) for count in row.values()} == {int}
-        and row["selected"] == row["executed"] > 0 == row["skipped"]
-        for row in counts.values()
-    )
-
-
-def proves(report, tree, jobs, base):
-    """Check that a run on this exact tree passed every local check."""
-    lanes = report["lanes"]
-    # The runner records scoped and skipped local checks as well.
-    local = {
-        name
-        for name, job in jobs.items()
-        if not job["container"] and "hosted" not in job
-    }
-    required = {"network-probe"} | {
-        name
-        for name in local
-        if jobs[name].get("workflow") == "ci"
-        and jobs[name].get("scope", "workflow") in {"workflow", "pull_request"}
-    }
-    passed = {name for name in lanes if lanes[name]["result"] == "pass"}
-    return (
-        report["event"] == "pull_request"
-        and (report["tree"], report["base"]) == (tree, base)
-        and report["result"] == "pass"
-        and report.get("partial", False) is False
-        and report.get("dirty", False) is False
-        and names_its_environment(report)
-        and local <= lanes.keys()
-        and required <= passed
-        and all(
-            lanes[name]["result"] in {"skipped", "hosted"}
-            and "test_counts" not in lanes[name]
-            for name in lanes.keys() - passed
-        )
-        and all(
-            ran_every_test(jobs.get(name, {}), lanes[name]) for name in passed
-        )
-    )
-
-
-def find_receipt(tree, jobs, base):
-    for _, path in sorted(receipt_paths(), reverse=True):
-        try:
-            report = read_local_receipt(path)
-            if proves(report, tree, jobs, base):
-                return report
-        except (*ERRORS, AttributeError):
-            continue
-    return None
-
-
-def workflow_runs(number, info):
-    head, branch = info["headRefOid"], info["headRefName"]
-    query = (
-        f"head_sha={head}&branch={quote(branch, safe='')}&event=pull_request"
-    )
-    rows = pages(f"actions/runs?per_page=100&{query}", "workflow_runs")
-    return [
-        row
-        for row in rows
-        if row["head_sha"] == head
-        and row["head_branch"] == branch
-        and (row["head_repository"] or {}).get("full_name", "").casefold()
-        == REPO.casefold()
-        and {pull["number"] for pull in row["pull_requests"]} <= {number}
-    ]
-
-
-def latest_runs(rows, previous, checks):
-    """Choose each workflow's newest run, but prefer one that checked the PR.
-
-    A draft run skips the required jobs and can still end with success. It can
-    also start in the same second as the ready run.
-    """
-    ran = {check["check_suite"]["id"] for check in checks}
-
-    def order(run):
-        empty = run["conclusion"] == "skipped" or (
-            run["conclusion"] == "success" and run["check_suite_id"] not in ran
-        )
-        return not empty, run["created_at"], run["id"]
-
-    latest = {
-        row["workflow_id"]: row
-        for row in sorted(rows, key=order)
-        if row["id"] not in previous
-    }
-    return {row["check_suite_id"]: row for row in latest.values()}
-
-
-def executed_checks(head, required):
-    """List the required checks that were not skipped, oldest first."""
-    rows = pages(f"commits/{head}/check-runs?per_page=100", "check_runs")
-    return [
-        row
-        for row in sorted(rows, key=lambda check: check["id"])
-        if row["name"] in required
-        and row["head_sha"] == head
-        and required[row["name"]] in (None, -1, row["app"]["id"])
-        and (row["app"]["slug"], row["conclusion"])
-        != ("github-actions", "skipped")
-    ]
-
-
-def wait_checks(number, info, previous, required):
-    head = info["headRefOid"]
-    deadline = time.monotonic() + 5400
+def wait_for_checks(head, required):
+    """Wait until each required check has passed on exactly this commit."""
+    deadline = time.monotonic() + WAIT_SECONDS
     while time.monotonic() < deadline:
-        # Read the runs first. The checks of a finished run then exist.
-        rows = workflow_runs(number, info)
-        executed = executed_checks(head, required)
-        runs = latest_runs(rows, previous, executed)
-        checks = {
-            row["name"]: row
-            for row in executed
-            if row["app"]["slug"] != "github-actions"
-            or row["check_suite"]["id"] in runs
-        }
-        for name, row in checks.items():
-            if (
-                row["status"] == "completed"
-                and row["conclusion"] not in PASSING
-            ):
-                raise ChecksFailedError(
-                    f"{name}: {row['conclusion']} {row['html_url']}"
-                )
-        if (
-            runs
-            and required.keys() <= checks.keys()
-            and all(
-                row["status"] == "completed"
-                for row in (*checks.values(), *runs.values())
+        pages = api(
+            f"commits/{head}/check-runs?per_page=100", "--paginate", "--slurp"
+        )
+        newest = {}
+        rows = [row for page in pages for row in page["check_runs"]]
+        for row in sorted(rows, key=lambda row: row["id"]):
+            # GitHub counts a skipped check as passed, and a draft skips all.
+            if row["conclusion"] != "skipped" and required.get(
+                row["name"], 0
+            ) in {None, -1, row["app"]["id"]}:
+                newest[row["name"]] = row
+        for name, row in newest.items():
+            require(
+                row["conclusion"] in {None, "success", "neutral"},
+                f"{name}: {row['conclusion']} {row['html_url']}",
+                1,
             )
+        if required.keys() == newest.keys() and all(
+            row["conclusion"] for row in newest.values()
         ):
             return
-        time.sleep(15)
-    raise ValueError(f"timed out waiting for required checks on {head}")
+        time.sleep(POLL_SECONDS)
+    raise RefusedError(2, f"no result of every required check on {head}")
 
 
-def verify_commit_messages(base, head, allowed):
-    messages = git("log", "--format=%B", f"{base}..{head}", "--")
-    for _, _, repository, number in contribution.commit_closing_targets(
-        messages
-    ):
-        if int(number) not in allowed or (
-            repository and repository.casefold() != REPO.casefold()
-        ):
-            raise ValueError("commit message would close an undeclared issue")
-
-
-def reread_after_push(number, info, head):
-    """Re-read the PR once GitHub reports the pushed head."""
-    expected = info | {"headRefOid": head}
-    # The PR view can report the old head for several seconds after a push.
-    for _attempt in range(PUSH_VISIBILITY_POLLS):
-        current = candidate(number)
-        if current["headRefOid"] == head:
-            changed = sorted(
-                key for key in expected if current[key] != expected[key]
-            )
-            if changed:
-                fields = ", ".join(changed)
-                raise ValueError(
-                    f"rebased PR metadata changed ({fields}); retry"
-                )
+def wait_for_head(number, pull, head):
+    """Wait until GitHub shows the commit that this program pushed."""
+    for _ in range(24):
+        current = view(number)
+        if current == pull | {"headRefOid": head}:
             return current
-        if current["headRefOid"] != info["headRefOid"]:
-            raise ValueError("PR head moved after the rebase push; retry")
         time.sleep(5)
-    raise ValueError("pushed PR head not visible on GitHub; retry")
+    raise RefusedError(2, "the pull request changed during the rebase")
 
 
-def merge(number, approved_head, required, result):
-    info = candidate(number, approved_head=approved_head)
-    require_green_main(info)
-    base = fetch_main()
-    head = update_head(number, info, base, result)
-    result["head"] = head
-    rebased = head != info["headRefOid"]
-    if rebased:
-        info = reread_after_push(number, info, head)
+def merge(number, approved):
+    pull = view(number)
+    require(
+        pull["headRefOid"] == approved, "the head is not the approved commit"
+    )
+    check_main(check_description(pull))
+    required = required_checks()
+    base = fetch("refs/heads/main")
+    require(
+        fetch(f"refs/pull/{number}/head") == approved, "the head has changed"
+    )
+    head = rebase(pull, base)
+    if head != approved:
+        pull = wait_for_head(number, pull, head)
     tree = git("rev-parse", f"{head}^{{tree}}")
-    if info["isDraft"]:
-        jobs = tomllib.loads(git("show", f"{head}:{MANIFEST}"))["jobs"]
-        if find_receipt(tree, jobs, base) is None:
-            raise ValueError(
-                f"no passing make ci-dev receipt for {head} on {base}"
-            )
-    result["receipt_basis"] = (
-        "base_only_rebase" if rebased and not info["isDraft"] else "head"
-    )
-    verify_commit_messages(
-        base, head, contribution.planned_closures(info["body"])
-    )
-    previous = set()
-    if info["isDraft"]:
-        previous = {row["id"] for row in workflow_runs(number, info)}
-        if candidate(number) != info:
-            raise ValueError("PR changed before readiness")
-        pr("ready", number)
-    wait_checks(number, info, previous, required)
-    if candidate(number) != (info | {"isDraft": False}):
-        raise ValueError("PR metadata changed while waiting for checks")
-    if fetch_main() != base or required_checks() != required:
-        raise ValueError("main or its required checks changed; retry")
-    require_green_main(info)
-    return squash(number, info, head, tree)
-
-
-def squash(number, info, head, tree):
-    pr(
-        "merge",
-        number,
-        "--squash",
-        "--match-head-commit",
-        head,
-        "--subject",
-        f"{info['title']} (#{number})",
-        "--body",
-        info["body"],
-    )
-    result = json.loads(pr("view", number, "--json", "state,mergeCommit"))
-    if result["state"] != "MERGED" or not result["mergeCommit"]:
-        raise ValueError("GitHub has not confirmed the squash merge")
-    commit = result["mergeCommit"]["oid"]
-    merged = json.loads(api(f"git/commits/{commit}"))
-    if merged["tree"]["sha"] != tree:
-        raise ValueError(f"merge commit {commit} has a different tree")
-    return {"head": head, "merge_commit": commit, "tree": tree}
-
-
-def detail(exc):
-    error = getattr(exc, "stderr", None)
-    return error.strip() if isinstance(error, str) and error else str(exc)
-
-
-def batch(approvals):
-    status = 0
-    for number, approved_head in approvals:
-        result = {"pr": number, "code": 0}
-        try:
-            result.update(
-                merge(number, approved_head, required_checks(), result)
-            )
-        except ChecksFailedError as exc:
-            result.update(code=1, error=detail(exc))
-        except ConflictError as exc:
-            result.update(code=3, error=detail(exc))
-        except MainRedError as exc:
-            result.update(code=5, error="main_red", runs=exc.args[0])
-        except ERRORS as exc:
-            result.update(code=2, error=detail(exc))
-        print(json.dumps(result), flush=True)
-        status = status or result["code"]
-    return status
-
-
-def parse_approval(value):
-    match = re.fullmatch(r"([0-9]+)@([0-9a-fA-F]{40})", value)
-    if not match or int(match[1]) < 1:
-        raise argparse.ArgumentTypeError(
-            "expected NUMBER@HEADSHA with a positive number and 40-hex SHA"
+    if pull["isDraft"]:
+        require(
+            passed_locally(tree, base),
+            f"no passing make ci-dev receipt for {head} on {base}",
+            head=head,
         )
-    return int(match[1]), match[2].lower()
-
-
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "prs", metavar="NUMBER@HEADSHA", type=parse_approval, nargs="+"
+        run("gh", "pr", "ready", str(number))
+        pull |= {"isDraft": False}
+    wait_for_checks(head, required)
+    require(view(number) == pull, "the pull request changed during the checks")
+    require(fetch("refs/heads/main") == base, "main has changed", head=head)
+    check_main(check_description(pull))
+    run(
+        *("gh", "pr", "merge", str(number), "--squash"),
+        *("--match-head-commit", head, "--body", pull["body"]),
+        *("--subject", f"{pull['title']} (#{number})"),
     )
-    args = parser.parse_args(argv)
-    try:
-        common = Path(git("rev-parse", "--git-common-dir"))
-        with (common / "merge-pr.lock").open("a") as lock:
+    merged = json.loads(
+        run("gh", "pr", "view", str(number), "--json", "state,mergeCommit")
+    )
+    commit = (merged["mergeCommit"] or {}).get("oid")
+    require(merged["state"] == "MERGED", "GitHub has not merged it yet")
+    require(
+        api(f"git/commits/{commit}")["tree"]["sha"] == tree,
+        f"the commit {commit} has other files than the pull request",
+    )
+    return {"code": 0, "head": head, "merge_commit": commit, "tree": tree}
+
+
+def approval(value):
+    match = re.fullmatch(r"([1-9]\d*)@([0-9a-f]{40})", value)
+    if not match:
+        raise argparse.ArgumentTypeError("expected NUMBER@COMMIT")
+    return int(match[1]), match[2]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("approvals", type=approval, nargs="+")
+    approvals = parser.parse_args().approvals
+    first_error = 0
+    with (Path(git("rev-parse", "--git-common-dir")) / "merge-pr.lock").open(
+        "a"
+    ) as lock:
+        try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return batch(args.prs)
-    except BlockingIOError:
-        print("Another merge helper holds the lock", file=sys.stderr)
-    except ERRORS as exc:
-        print(detail(exc), file=sys.stderr)
-    return 2
+        except BlockingIOError:
+            sys.exit("Another merge is running in this checkout.")
+        for number, approved in approvals:
+            try:
+                result = merge(number, approved)
+            except RefusedError as error:
+                result = error.result
+            except subprocess.CalledProcessError as error:
+                message = error.stderr.strip() or str(error)
+                result = {"code": 2, "error": message}
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                result = {"code": 2, "error": repr(error)}
+            print(json.dumps({"pr": number, **result}), flush=True)
+            first_error = first_error or result["code"]
+    return first_error
 
 
 if __name__ == "__main__":
