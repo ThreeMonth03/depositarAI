@@ -24,6 +24,7 @@ from depositarai.scope import OllamaScopeClassifier
 from depositarai.serialization import strict_json
 from depositarai.transport.http import HTTPRequest, UrllibTransport
 
+from .shared import setup_faults
 from .shared.backend import LocalBackend
 from .shared.backend_contract import (
     BackendBusy,
@@ -83,7 +84,8 @@ def run(operation, payload, settings):
 
         return search(payload, settings)
     if operation == "ready":
-        return _ready(settings)
+        with setup_faults.noted("not ready"):
+            return _ready(settings)
     raise ValueError("unknown worker operation")
 
 
@@ -178,7 +180,9 @@ def _ready(settings):
             settings,
         )
         if report.get("vector_fallback"):
-            raise ValueError("required vector recall unavailable")
+            raise setup_faults.SetupError(
+                "required vector recall unavailable, check the embedding"
+            )
     for role, model_name, model_digest in (
         (
             "scope",
@@ -199,7 +203,10 @@ def _ready(settings):
             and model.get("digest") == model_digest
             for model in data.get("models", [])
         ):
-            raise ValueError("model identity mismatch")
+            raise setup_faults.SetupError(
+                f"model identity mismatch: Ollama for {role} has no "
+                f"{model_name} with the digest {model_digest}"
+            )
     result = {"ready": True, "documents": len(bundle.documents)}
     if settings.rerank_enabled:
         result["reranker_ready"] = False

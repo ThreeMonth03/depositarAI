@@ -14,6 +14,7 @@ from pathlib import Path
 
 from depositarai import eligibility
 from depositarai.api.shared.identifiers import MAX_PUBLIC_KEYS
+from depositarai.api.shared.setup_faults import SetupError
 from depositarai.catalog import embedding, spatial
 from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.codec import _json_wire_copy
@@ -71,30 +72,32 @@ def load_binding(path, bundle):
     )
     try:
         if not is_private_file(os.fstat(fd), (0o400, 0o600)):
-            raise ValueError("untrusted index binding")
+            raise SetupError("index binding: expected a file with mode 0600")
         raw = os.read(fd, 4097)
         if len(raw) > 4096:
-            raise ValueError("binding size cap")
+            raise SetupError("index binding: expected at most 4096 bytes")
         value = strict_json(raw)
     finally:
         os.close(fd)
-    if (
-        type(value) is not dict
-        or set(value)
-        != {
-            "index",
-            "username",
-            "manifest_sha256",
-            "bundle_id",
-            "projection_schema",
-        }
-        or not valid_catalog_index(value["index"], bundle.bundle_id)
-        or value["username"] != scoped_query_user(value["index"])
-        or value["manifest_sha256"] != bundle.manifest_sha256
-        or value["bundle_id"] != bundle.bundle_id
-        or value["projection_schema"] != filters.VERSION
-    ):
-        raise ValueError("index binding mismatch")
+    expected = {
+        "manifest_sha256": bundle.manifest_sha256,
+        "bundle_id": bundle.bundle_id,
+        "projection_schema": filters.VERSION,
+    }
+    keys = {"index", "username", *expected}
+    if type(value) is not dict or value.keys() != keys:
+        raise SetupError(
+            f"index binding: expected the keys {', '.join(sorted(keys))}"
+        )
+    for key, wanted in expected.items():
+        if value[key] != wanted:
+            raise SetupError(f"index binding: {key}: expected {wanted}")
+    if not valid_catalog_index(value["index"], bundle.bundle_id):
+        raise SetupError("index binding: index: expected one of this bundle")
+    if value["username"] != scoped_query_user(value["index"]):
+        raise SetupError(
+            "index binding: username: expected the index's query user"
+        )
     return value
 
 
