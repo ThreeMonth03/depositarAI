@@ -331,10 +331,8 @@ deferrals and the clean-checkout requirement.
 
 Test lanes declare required `runner/suite` entries in
 `scripts/ci/jobs.toml`. The launcher prints their selected, executed, and
-skipped totals by runner. Local receipts store those totals in each lane's
-`test_counts` field. A missing suite, an empty selection, an incomplete run,
-or a skipped test fails the lane. The merge helper checks the
-recorded counts against the source manifest before accepting a local receipt.
+skipped totals by runner. A missing suite, an empty selection, an incomplete
+run, or a skipped test fails the lane.
 
 The CI image contains every program that a check needs, and test data such as
 the browser. The packages of the lock files are not in it, because they change

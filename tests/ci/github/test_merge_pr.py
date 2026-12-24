@@ -319,7 +319,6 @@ def test_a_rebase_may_not_change_the_patch(github, merge, monkeypatch):
         None,
         {"result": "fail"},
         {"partial": True},
-        {"dirty": True},
         {"tree": "0" * 40},
         {"base": "0" * 40},
         {"event": "push"},

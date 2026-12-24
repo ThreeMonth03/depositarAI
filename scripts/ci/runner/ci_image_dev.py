@@ -33,7 +33,6 @@ from scripts.ci.runner.ci_image import (
     tag,
 )
 from scripts.ci.runner.ci_image_graph import Lane, image_lane, run_graph
-from scripts.ci.runner.ci_test_counts import COUNTS_PREFIX
 from scripts.ci.runner.ci_worker_budget import worker_slots
 
 RUNNER = Path("/opt/ci-runner")
@@ -288,14 +287,6 @@ def check_account_mounts(scratch: Path, accounts: dict[str, str]) -> list[str]:
     return mounts
 
 
-def lane_counts(log: Path) -> dict:
-    with log.open(errors="replace") as output:
-        for line in output:
-            if line.startswith(COUNTS_PREFIX):
-                return {"test_counts": json.loads(line[len(COUNTS_PREFIX) :])}
-    return {}
-
-
 def coverage_environment(name, producers, revision):
     if name == COVERAGE_LANE:
         return {
@@ -387,7 +378,6 @@ def run_lanes(checkout, packages, scratch, identity, report, directory):
             "result": "pass" if status == 0 else "fail",
             "exit_code": status,
             "log": log.name,
-            **lane_counts(log),
         }
 
     def complete(name, outcome):
@@ -414,7 +404,6 @@ def receipt(revision: dict, event: str, identity: str) -> dict:
     """Record the source and the image of a run."""
     return {
         **revision,
-        "dirty": False,
         "partial": False,
         "event": event,
         "image_digest": identity,

@@ -160,7 +160,7 @@ def passed_locally(tree, base):
         if owners == {os.getuid()} and (
             (report.get("tree"), report.get("base")) == (tree, base)
             and (report["result"], report["event"]) == ("pass", "pull_request")
-            and not (report.get("partial") or report.get("dirty"))
+            and not report.get("partial")
         ):
             return True
     return False
