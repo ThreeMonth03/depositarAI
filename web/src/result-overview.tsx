@@ -6,6 +6,18 @@ import { cardAnchor } from "./result-cards";
 import type { OverviewView } from "./search/messages";
 import { AnswerFeedback } from "./search-feedback";
 
+/** Open what hides a card, so that the browser can scroll to it. */
+function unfold(id: string) {
+  let parent = document.getElementById(id)?.parentElement;
+  for (; parent; parent = parent.parentElement) {
+    if (parent instanceof HTMLDetailsElement) parent.open = true;
+    else if (parent.hidden)
+      document
+        .querySelector<HTMLElement>(`[aria-controls="${parent.id}"]`)
+        ?.click();
+  }
+}
+
 // Model text is rendered as text; citations come only from checked sources.
 // eslint-disable-next-line complexity
 export function OverviewPanel({
@@ -109,17 +121,7 @@ export function OverviewPanel({
                               cards[rank - 1]?.title ?? "",
                             )}
                             onClick={() => {
-                              const target = document.getElementById(
-                                cardAnchor(anchor, rank),
-                              );
-                              for (
-                                let parent = target?.parentElement;
-                                parent;
-                                parent = parent.parentElement
-                              ) {
-                                if (parent instanceof HTMLDetailsElement)
-                                  parent.open = true;
-                              }
+                              unfold(cardAnchor(anchor, rank));
                             }}
                           >
                             {rank}

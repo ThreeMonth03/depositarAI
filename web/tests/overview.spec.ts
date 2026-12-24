@@ -267,6 +267,22 @@ test("the page, the summary and a follow-up count the cards alike", async ({
   );
 });
 
+test("a source link shows its card under the other possible matches", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await ask(page, unconfirmedFirst);
+  const citation = overview(page).locator("a.overview-cite").nth(1);
+  const card = page.locator((await citation.getAttribute("href"))!);
+  const toggle = page.getByRole("button", { name: /^查看其他/ });
+  await expect(card).toBeHidden();
+  await citation.click();
+  await expect(card).toBeInViewport();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await citation.click();
+  await expect(card).toBeInViewport();
+});
+
 test("a public overview that stays busy can be retried by hand", async ({
   page,
 }) => {
