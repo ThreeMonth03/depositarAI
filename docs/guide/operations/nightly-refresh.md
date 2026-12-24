@@ -185,11 +185,6 @@ bash scripts/operations/k3s-release.sh "$HELM_RELEASE" "$SITE_NAMESPACE" "" \
   --set-string "refresh.user=$refresh_user"
 ```
 
-**A site with an older refresh** has the name in `refresh.capacityReader`,
-`eligibility.writer` and `notice.writer`. The user gets all rights from these too, so leave
-them. The charts of older releases refuse `refresh.user`. So
-[add it](release.md#change-a-setting) only when you no longer need to go back to one of them.
-
 Then check each right. Set `list_name` to the ConfigMap in `inputs.eligibility`, and
 `notice_name` to the one in `inputs.notice`:
 

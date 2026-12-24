@@ -218,6 +218,21 @@ def test_a_missing_value_stops_the_release_and_is_named(site, capsys):
             site[0](capsys, missing=output)
 
 
+@pytest.mark.parametrize(
+    "name", ["refresh.capacityReader", "eligibility.writer", "notice.writer"]
+)
+def test_an_old_name_of_the_refresh_user_stops_the_release(
+    site, folder, capsys, name
+):
+    part, field = name.split(".")
+    installed = {"images": {}, part: {field: "fixture"}}
+    (folder / "installed.json").write_text(json.dumps(installed))
+    with pytest.raises(ValueError, match=f"^refresh.user must .* {name}$"):
+        site[0](capsys)
+    assert not (folder / "settings.json").exists()
+    assert site[0](capsys, refresh={"user": "fixture"})[1]
+
+
 @pytest.mark.skipif(not shutil.which("helm"), reason="needs Helm")
 def test_helm_merges_the_options(tmp_path):
     installed = tmp_path / "installed.json"

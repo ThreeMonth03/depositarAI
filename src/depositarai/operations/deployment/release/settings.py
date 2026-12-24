@@ -69,6 +69,29 @@ def merged_values(namespace, options):
     return strict_json(text.splitlines()[-1])
 
 
+def require_refresh_user(folder, values):
+    """Stop if the site still names the user of its refresh as before.
+
+    The old names gave this user fewer rights. So the operator has to give the
+    name again. Remove after 2027-03-31: every site has released with it.
+    """
+    installed = strict_json(Path(folder, "installed.json").read_bytes())
+    old = [
+        f"{part}.{name}"
+        for part, name in (
+            ("refresh", "capacityReader"),
+            ("eligibility", "writer"),
+            ("notice", "writer"),
+        )
+        if (installed.get(part) or {}).get(name)
+    ]
+    _require(
+        not old or (values.get("refresh") or {}).get("user"),
+        "refresh.user must name the Kubernetes user of the nightly refresh. "
+        f"It replaces {', '.join(old)}",
+    )
+
+
 def show_images(folder):
     """Print the images that change. The office origin has its own pin."""
     installed, new = (
@@ -153,6 +176,7 @@ def main(*arguments):
     namespace, folder, *options = arguments[pull_only:]
     show_images(folder)
     values = merged_values(namespace, options)
+    require_refresh_user(folder, values)
     chosen = Path(folder, "settings.json")
     if not values.get("cutover", {}).get("office", {}).get("enabled"):
         chosen.write_text("{}")

@@ -19,6 +19,8 @@ case $command in
       exit 1
     fi
     printf '{"inputs": {"antibotStore": "old", "notice": "own"}, '
+    printf '"refresh": {"capacityReader": "old"}, "notice": {"writer": "old"}, '
+    printf '"eligibility": {"writer": "old", "metricsRelease": "own"}, '
     printf '"sourceRevision": "%s", "images": {%s, %s, %s, %s}}\n' \
       "${INSTALLED:?}" '"web": "web@sha256:old"' '"antibot": "old@sha256:pin"' \
       '"reranker": "reranker@sha256:same"' '"office-origin": "own@sha256:pin"'
