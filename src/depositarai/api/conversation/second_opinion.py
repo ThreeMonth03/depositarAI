@@ -11,7 +11,7 @@ without a usable answer the scope model decides alone.
 import json
 from typing import Literal
 
-from depositarai.planning.model import LocalPlanner
+from depositarai.ollama import LocalPlanner
 from depositarai.serialization import strict_json
 
 from ..shared.model_transport import ModelTransport

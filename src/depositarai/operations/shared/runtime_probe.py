@@ -26,7 +26,7 @@ from depositarai.model_policy import (
     SCOPE_NUM_CTX,
     SCOPE_NUM_PREDICT,
 )
-from depositarai.planning.model import OPTIONS as PLANNER_OPTIONS
+from depositarai.ollama import OPTIONS as PLANNER_OPTIONS
 from depositarai.scope import scope_messages, scope_schema
 from depositarai.serialization import strict_json
 from depositarai.transport.http import (

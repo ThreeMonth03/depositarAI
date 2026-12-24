@@ -4,7 +4,7 @@ from typing import Literal, get_args
 
 from pydantic import Field, PrivateAttr, field_validator, model_validator
 
-from depositarai.planning.contract import checked_query
+from depositarai.query_text import checked_query
 
 from ...shared.schemas import StrictModel
 from .notice_codes import FixedCode, coded

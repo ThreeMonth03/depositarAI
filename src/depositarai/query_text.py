@@ -1,4 +1,4 @@
-"""Validate and normalize user queries before planning or retrieval."""
+"""Validate and normalize the text of a query before anything reads it."""
 
 from __future__ import annotations
 

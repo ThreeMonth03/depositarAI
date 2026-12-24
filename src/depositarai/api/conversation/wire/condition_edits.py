@@ -5,7 +5,7 @@ from typing import Annotated, Any, Literal
 from pydantic import Field, field_validator, model_validator
 
 from depositarai.catalog.choices import CatalogGroup
-from depositarai.planning.contract import checked_query
+from depositarai.query_text import checked_query
 
 from ...retrieval.schemas import QueryContext, RetrievalText
 from ...shared.dates import Interval

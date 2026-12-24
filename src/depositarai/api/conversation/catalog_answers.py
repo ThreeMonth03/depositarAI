@@ -26,7 +26,7 @@ from depositarai.catalog.bundle import dated_versions
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.resources import MAX_RESOURCE_NAME_CHARS, resource_url
 from depositarai.eligibility import EligibilityError
-from depositarai.planning.model import LocalPlanner
+from depositarai.ollama import LocalPlanner
 from depositarai.planning.predicates import date_bounds
 from depositarai.serialization import strict_json
 

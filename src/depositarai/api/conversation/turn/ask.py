@@ -10,8 +10,8 @@ from os.path import commonprefix
 from typing import Any
 
 from depositarai.catalog.choices import CHOICES
-from depositarai.planning.contract import checked_query
-from depositarai.planning.model import LocalPlanner
+from depositarai.ollama import LocalPlanner
+from depositarai.query_text import checked_query
 from depositarai.serialization import strict_json
 
 from ...shared.schemas import StrictModel

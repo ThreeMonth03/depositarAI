@@ -13,8 +13,8 @@ import json
 import re
 
 from depositarai.catalog.query import MAX_ALTERNATES
-from depositarai.planning.contract import checked_query
-from depositarai.planning.model import LocalPlanner
+from depositarai.ollama import LocalPlanner
+from depositarai.query_text import checked_query
 from depositarai.serialization import strict_json
 
 from ..retrieval.engine import _chinese

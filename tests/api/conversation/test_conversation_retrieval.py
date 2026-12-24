@@ -38,8 +38,8 @@ from depositarai.api.shared.session_cache import SIZES
 from depositarai.catalog.bundle import dated_versions
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.planning.conditions import classify_parts
-from depositarai.planning.contract import checked_query
 from depositarai.planning.predicates import combine, project
+from depositarai.query_text import checked_query
 from depositarai.reranker import model
 from depositarai.reranker.contract import (
     INFERENCE_BUDGET_S,

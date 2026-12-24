@@ -2,7 +2,7 @@
 
 import re
 
-from depositarai.planning.contract import checked_query
+from depositarai.query_text import checked_query
 
 from ..wire.notice_codes import NoticeText, coded
 from .calendar_masking import without_quoted_titles, without_titles

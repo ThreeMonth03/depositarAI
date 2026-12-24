@@ -55,8 +55,8 @@ from depositarai.http_server.responses import (
 from depositarai.http_server.views import APIView
 from depositarai.planning.clock import normalize_context
 from depositarai.planning.conditions import FORMATS
-from depositarai.planning.contract import checked_query
 from depositarai.planning.predicates import MAX_CATALOG_VALUES
+from depositarai.query_text import checked_query
 from depositarai.secrets import read_secret
 from depositarai.trace.contract import (
     NOTICE_VERSION,

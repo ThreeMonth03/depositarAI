@@ -10,7 +10,7 @@ from depositarai.planning.conditions import (
     checked_map_area,
     is_map_area,
 )
-from depositarai.planning.contract import checked_query
+from depositarai.query_text import checked_query
 
 from ...retrieval.schemas import (
     CatalogConditions,

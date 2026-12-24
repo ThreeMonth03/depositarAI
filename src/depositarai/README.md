@@ -9,7 +9,9 @@ owns the command contracts; this page explains where implementation belongs.
 | [api/](api/README.md) | Conversation HTTP contract, internal retrieval and bounded execution workers |
 | `website_backend/` | CPU BFF: browser origin, temporary session ownership, version fencing and the private API client |
 | `http_server/` | Shared Django/DRF settings, async views and ASGI lifecycle; independent of search and operator domains |
-| `planning/` | Validated conditions, request clock, deterministic dates and model planning |
+| `planning/` | The conditions of a search: which are valid, which datasets they match, and the clock of a request |
+| [query_text.py](query_text.py) | Check and normalize the text of a query |
+| [ollama.py](ollama.py) | The model that plans turns, translates and writes overviews |
 | `quality/` | Pure ordered-plan contracts and offline captured-response evaluation, shared by CLI and batch tools |
 | [catalog/](catalog/README.md) | Offline metadata builds, sealed bundle validation and the embedding profile |
 | [scope.py](scope.py) | Classify whether an input belongs to dataset search |

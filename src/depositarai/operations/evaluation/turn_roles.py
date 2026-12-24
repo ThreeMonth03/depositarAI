@@ -37,8 +37,8 @@ from depositarai.api.retrieval.schemas import QueryContext
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.query import MAX_QUERY_CHARS
-from depositarai.planning.contract import checked_query
-from depositarai.planning.model import LocalPlanner
+from depositarai.ollama import LocalPlanner
+from depositarai.query_text import checked_query
 from depositarai.serialization import strict_json
 
 

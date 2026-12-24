@@ -64,7 +64,7 @@ The [technical reference](REFERENCE.md#variables-of-the-website-server) lists th
 settings. [WebSettings](../src/depositarai/website_backend/upstream.py) checks
 them when the program starts.
 
-The runtime assigns model roles. [LocalPlanner](../src/depositarai/planning/model.py)
+The runtime assigns model roles. [LocalPlanner](../src/depositarai/ollama.py)
 defines `num_ctx=16384`, `num_predict=2048`, `temperature=0`, and `seed=11`.
 The [conversation worker](../src/depositarai/api/conversation/worker.py) specifies
 `think=low` and model residency. Change parameters at their owning component

@@ -1,6 +1,6 @@
 """Run the conversation's model calls in the private worker process."""
 
-from depositarai.planning.model import LocalPlanner
+from depositarai.ollama import LocalPlanner
 
 from ..retrieval.worker import RetrievalBackend
 from ..retrieval.worker import run as retrieval_run

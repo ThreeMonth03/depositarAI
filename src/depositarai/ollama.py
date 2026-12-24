@@ -1,4 +1,7 @@
-"""Bounded native Ollama planner; the worker owns transport and deadlines."""
+"""Ask the model that plans turns, translates and writes overviews.
+
+The worker owns the transport and the deadlines.
+"""
 
 import hashlib
 import json
