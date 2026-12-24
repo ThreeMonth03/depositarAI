@@ -134,6 +134,7 @@ export function useSearchSession(showHelp: boolean) {
   const traceGeneration = useRef(0);
   const overviewTargets = useRef(new Map<string, OverviewTarget>());
   const expiry = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const expiresAt = useRef(Infinity);
   const timezone =
     Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Taipei";
 
@@ -263,8 +264,14 @@ export function useSearchSession(showHelp: boolean) {
       return;
     }
     const ownerGeneration = generation.current;
+    const lastMessageId = nextMessageId.current;
     void claimReplay(pending).then((claimed) => {
-      if (generation.current !== ownerGeneration) return;
+      // A search sent by hand in the meantime replaces this one.
+      if (
+        generation.current !== ownerGeneration ||
+        nextMessageId.current !== lastMessageId
+      )
+        return;
       if (claimed && location.pathname === "/") {
         replayVerifiedQuery(pending.query);
       } else restoreDraft(pending.query);
@@ -348,6 +355,7 @@ export function useSearchSession(showHelp: boolean) {
     overviewTargets.current.clear();
     if (expiry.current) clearTimeout(expiry.current);
     expiry.current = null;
+    expiresAt.current = Infinity;
     cancelVerificationTimer();
     clearVerificationText();
     setVerification(null);
@@ -557,6 +565,7 @@ export function useSearchSession(showHelp: boolean) {
     searchAnyway?: string,
   ) {
     const text = localize(query);
+    if (endIfDue(edit ? undefined : text)) return undefined;
     if (!canSubmit(text, edit !== undefined || searchAnyway !== undefined))
       return undefined;
     if (queryTooLong(text)) {
@@ -638,6 +647,7 @@ export function useSearchSession(showHelp: boolean) {
   }
 
   function isStale(attempt: Attempt) {
+    endIfDue();
     return (
       attempt.signal.aborted ||
       generation.current !== attempt.generation ||
@@ -668,7 +678,18 @@ export function useSearchSession(showHelp: boolean) {
     setHasSession(true);
     setTrace(opened.trace ?? null);
     checkCapture(opened.trace);
-    expiry.current = setTimeout(expireSession, opened.expires_in * 1000);
+    const lifetime = opened.expires_in * 1000;
+    expiresAt.current = Date.now() + lifetime;
+    expiry.current = setTimeout(expireSession, lifetime);
+  }
+
+  /** A background tab or a sleeping computer can hold the timer back. */
+  function endIfDue(question?: string) {
+    if (Date.now() < expiresAt.current) return false;
+    // One more click sends the question as a new search.
+    if (question) stoppedDraft.current ??= { text: question };
+    expireSession();
+    return true;
   }
 
   function checkCapture(status: TraceStatus | undefined) {
@@ -688,7 +709,7 @@ export function useSearchSession(showHelp: boolean) {
 
   function expireSession() {
     const held = maintenanceDraft.current;
-    const retained = stoppedDraft.current;
+    const retained = stoppedDraft.current ?? pendingTurn.current?.draft;
     clearSession();
     if (held) {
       maintenanceDraft.current = held;
@@ -886,14 +907,18 @@ export function useSearchSession(showHelp: boolean) {
     setOverview(id, { state: "loading" });
     try {
       const sent = await retryWhileBusy(
-        () =>
-          request<unknown>(
+        () => {
+          // A newer version ends the offer of a summary for this one.
+          if (target.session.version !== target.version)
+            throw new Error("overview_superseded");
+          return request<unknown>(
             "/api/overview",
             { version: target.version, locale },
             target.session.token,
             "POST",
             55_000,
-          ),
+          );
+        },
         isCurrent,
         BUSY_RETRY_ATTEMPTS,
       );

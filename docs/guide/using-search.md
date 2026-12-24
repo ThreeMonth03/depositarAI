@@ -202,10 +202,14 @@ a notice above the list. Open **About these results** for details.
 
 Clearly related datasets appear first. The site collapses weaker matches by
 default. Use the toggle to show or hide them. Expanded cards carry a **Less
-relevant** label and keep their original rank and condition group. When there
-are no clearly relevant results, the site suggests trying a different keyword
-and keeps weaker results available below. The ranking model can misjudge
-relevance. Printing preserves the current expanded or collapsed state.
+relevant** label. When there are no clearly relevant results, the site
+suggests trying a different keyword and keeps weaker results available below.
+The ranking model can misjudge relevance. Printing preserves the current
+expanded or collapsed state.
+
+Each card has a number. The summary and the downloaded list use the same
+numbers, and you can use them in a follow-up, such as “Is the second one a
+CSV file?”
 
 **Help** explains data sources, place-name matching, and date definitions.
 Retrieval applies time and format conditions at the index and verifies them

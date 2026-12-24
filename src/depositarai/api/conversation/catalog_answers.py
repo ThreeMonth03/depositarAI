@@ -711,23 +711,7 @@ def order_by_recency(search):
     order = sorted(first, key=date_rank, reverse=True) + sorted(
         rest, key=date_rank, reverse=True
     )
-    return _reorder_cards(search, order)
-
-
-def _reorder_cards(search, order):
-    cards = [
-        search.cards[index].model_copy(update={"rank": rank})
-        for rank, index in enumerate(order, 1)
-    ]
-    scores = search.rerank_scores
-    return search.model_copy(
-        update={
-            "cards": cards,
-            "rerank_scores": None
-            if scores is None
-            else [scores[i] for i in order],
-        }
-    )
+    return search.reordered(order)
 
 
 def order_as_shown(search, shown):
@@ -748,7 +732,7 @@ def order_as_shown(search, shown):
             places.get(key, len(places)),
         )
 
-    return _reorder_cards(search, sorted(range(len(search.cards)), key=place))
+    return search.reordered(sorted(range(len(search.cards)), key=place))
 
 
 def order_by_area(search, matched):
@@ -774,7 +758,7 @@ def order_by_area(search, matched):
         for _, group in groupby(range(len(search.cards)), key=band)
         for index in sorted(group, key=in_area, reverse=True)
     ]
-    return _reorder_cards(search, order)
+    return search.reordered(order)
 
 
 async def publish_area_preference(search, result, preferred_area_matches):

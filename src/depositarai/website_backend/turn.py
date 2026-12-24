@@ -38,6 +38,31 @@ class WebsiteResponse(Response):
         super().__init__(data, status=status, headers=headers)
 
 
+def _as_shown(result):
+    """Put the cards in the order of the page, so that all count alike.
+
+    First come the relevant cards that meet every condition, then the other
+    relevant ones, then the copies that the page folds. Weaker cards follow.
+    """
+    if (search := result.search) is None:
+        return result
+    cards, count = search.cards, search.relevant_count
+    relevant = sorted(
+        range(len(cards) if count is None else count),
+        key=lambda index: (
+            cards[index].condition_status != "match",
+            cards[index].condition_parts.get("place") == "unknown",
+        ),
+    )
+    first, copies, seen = [], [], set()
+    for index in relevant:
+        key = (cards[index].presentation or {}).get("duplicate_key")
+        (copies if key and key in seen else first).append(index)
+        seen.add(key)
+    order = [*first, *copies, *range(len(relevant), len(cards))]
+    return result.model_copy(update={"search": search.reordered(order)})
+
+
 def _settle(session, result, turn):
     if result.reason == "distress":
         # The next turn starts where this one did, and a lost reply can be
@@ -116,11 +141,10 @@ def _commit_catalog_turn(session, result, query):
 
 
 def _overview_cards(search):
-    relevant = search.cards[: search.relevant_count]
     organizations = Counter()
-    selected = set()
-    # Confirmed records take a publisher's places before unconfirmed ones.
-    for card in sorted(relevant, key=lambda c: c.condition_status != "match"):
+    selected = []
+    # In the order of the page, confirmed records take a publisher's places.
+    for card in search.cards[: search.relevant_count]:
         title = unicodedata.normalize("NFKC", card.organization_title)
         organization = (
             ("id", card.organization_id)
@@ -129,8 +153,8 @@ def _overview_cards(search):
         )
         organizations[organization] += 1
         if organizations[organization] <= _MAX_SOURCES_PER_ORGANIZATION:
-            selected.add(card.dataset_id)
-    return [card for card in relevant if card.dataset_id in selected]
+            selected.append(card)
+    return selected
 
 
 def _overview_request(search, query, submitted_query):
@@ -186,8 +210,10 @@ async def admitted_turn(
         trace_options = (
             {"capture_replay": True} if snapshot is not None else {}
         )
-        result = await upstream.turn(
-            data, client, network, score_session, **trace_options
+        result = _as_shown(
+            await upstream.turn(
+                data, client, network, score_session, **trace_options
+            )
         )
         if event is not None:
             event.returned(result)

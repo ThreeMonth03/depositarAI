@@ -405,9 +405,9 @@ class WebOverviewTests(unittest.TestCase):
                 self.assertEqual(200, response.status_code, response.text)
                 request = self.upstream.overviews[-1]
                 self.assertEqual(
-                    [IDS[i] for i in (0, 1, 3, 4)], request["dataset_ids"]
+                    [IDS[i] for i in (0, 1, 4, 3)], request["dataset_ids"]
                 )
-                self.assertEqual([1, 2, 4], request["confirmed_sources"])
+                self.assertEqual([1, 2, 3], request["confirmed_sources"])
                 self.assertEqual(
                     [{"text": text, "sources": [1, 4, 5]}],
                     response.json()["overview"]["sentences"],
@@ -417,7 +417,7 @@ class WebOverviewTests(unittest.TestCase):
         search = self.result.search
         for version, (statuses, expected, confirmed) in enumerate(
             (
-                (("unknown", "unknown", "match"), (0, 2), [2]),
+                (("unknown", "unknown", "match"), (2, 0), [1]),
                 (("unknown", "match", "match"), (1, 2), [1, 2]),
             )
         ):
@@ -463,6 +463,7 @@ class WebOverviewTests(unittest.TestCase):
             )
             for i, identifier in enumerate(ids)
         ]
+        search.rerank_scores = None
         for version, (query, count, expected) in enumerate(
             (
                 ("Coastal surveys", 8, [1, 2, 6, 7, 8]),

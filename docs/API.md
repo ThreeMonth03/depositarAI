@@ -338,7 +338,8 @@ list without them.
 - Relevant datasets come before weaker ones. When the reranker scored only one
   of the two searches, a displayed card can therefore move down or leave.
 - The API searches for the first displayed dataset by its ID. When a message
-  names two datasets by ID, the second one can leave.
+  names two datasets by ID, the second one can leave. So can a named dataset
+  that doesn't confirm a condition, because the page lists it later.
 
 The BFF checks the requested turn against the session's current turn.
 A conflict returns HTTP 409 `session_changed`. When the edit includes an
@@ -599,6 +600,11 @@ candidate needs at least −10.0 and must be within 8.0 of the highest score
 in that turn. A verified exact lookup or supporting topic evidence can also
 make the first card relevant. Within a group, confirmed condition matches
 precede unconfirmed results. The remaining order follows the reranker.
+
+The website server puts the relevant cards in the order of its page: the
+confirmed ones, then the others, then the copies that the page folds. The
+numbers on the cards, the sources of the summary, a follow-up about “the
+second one” and the test captures all count in that order.
 
 `relevant_count` is the number of relevant returned cards. The first
 `relevant_count` cards are relevant, followed by weaker results. The cutoff

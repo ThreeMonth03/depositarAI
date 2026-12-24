@@ -71,6 +71,7 @@ _TOPICS = {
 _FILE_QUESTIONS = {
     "請列出這份 CSV 檔案第 20 列到第 35 列",
     "裡面有寫到怎麼用 pandas 嗎?",
+    "第二筆是什麼格式？",
 }
 # Neutral words: only this fixture takes them for a person in distress.
 DISTRESS_QUERY = "求助測試"
@@ -456,6 +457,7 @@ def conversation():
     titles = {row["dataset_id"]: row["title"] for row in rows}
     shown = replace(
         catalog,
+        documents=rows,
         condition_metadata={
             key: {"title": titles.get(key, key), **metadata.get(key, {})}
             for key in titles | metadata
@@ -485,6 +487,10 @@ def conversation():
                 patch(
                     "depositarai.api.conversation.catalog_answers.sealed_bundle",
                     return_value=shown,
+                ),
+                patch(
+                    "depositarai.api.conversation.catalog_answers.catalog_display_metadata",
+                    return_value={key: {"resources": ()} for key in titles},
                 ),
                 patch(
                     "depositarai.api.conversation.periods.sealed_bundle",

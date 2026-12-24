@@ -74,6 +74,8 @@ for (const [device, viewport] of Object.entries({
       const cards = page.locator(".results").last().locator(".result-card");
       await expect(cards).toHaveCount(5);
       const titles = await cards.locator("h3").allInnerTexts();
+      // The website writes a summary only for the newest message.
+      await expect(overview(page)).toContainText("颱風路徑的觀測紀錄");
       const english = colorScheme === "dark";
       await ask(
         page,
@@ -211,6 +213,75 @@ for (const access of [privateAccess, anonymousAccess])
     ).toHaveCount(0);
     expect(calls).toBe(2);
   });
+
+test("a busy overview ends when a newer message is answered", async ({
+  page,
+}) => {
+  const versions: number[] = [];
+  let refuse = () => {};
+  const answered = new Promise<void>((resolve) => {
+    refuse = resolve;
+  });
+  await page.route("**/api/overview", async (route) => {
+    versions.push(route.request().postDataJSON().version);
+    await answered;
+    await busyOverview(route);
+  });
+  await page.goto("/");
+  await ask(page, "颱風路徑");
+  await expect.poll(() => versions).toEqual([1]);
+  await ask(page, "請用目前的主題幫我想一個咖啡店名");
+  await expect(page.locator(".turn-notice")).toBeVisible();
+  refuse();
+  await expect(overview(page)).toContainText("這次沒有 AI 摘要。");
+  expect(versions).toEqual([1]);
+});
+
+// The first dataset of this search doesn't confirm the format.
+const unconfirmedFirst = "颱風路徑 CSV";
+
+test("the page, the summary and a follow-up count the cards alike", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await ask(page, unconfirmedFirst);
+  const cards = page.locator(".result-card");
+  const citations = overview(page).locator("a.overview-cite");
+  await expect(citations).toHaveText(["1", "2"]);
+  await page.getByRole("button", { name: /^查看其他/ }).click();
+  await expect(cards.locator(".card-rank")).toHaveText([
+    "01",
+    "02",
+    "03",
+    "04",
+    "05",
+  ]);
+  await expect(cards.nth(0)).toContainText("第 2 個氣候資料集");
+  await expect(cards.nth(1)).toContainText("第 1 個氣候資料集");
+  await expect(citations.nth(1)).toHaveAccessibleName(
+    "來源：第 2 筆「第 1 個氣候資料集」",
+  );
+  await ask(page, "第二筆是什麼格式？");
+  await expect(page.locator(".assistant").last()).toContainText(
+    "第 1 個氣候資料集",
+  );
+});
+
+test("a source link shows its card under the other possible matches", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await ask(page, unconfirmedFirst);
+  const citation = overview(page).locator("a.overview-cite").nth(1);
+  const card = page.locator((await citation.getAttribute("href"))!);
+  const toggle = page.getByRole("button", { name: /^查看其他/ });
+  await expect(card).toBeHidden();
+  await citation.click();
+  await expect(card).toBeInViewport();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await citation.click();
+  await expect(card).toBeInViewport();
+});
 
 test("a public overview that stays busy can be retried by hand", async ({
   page,

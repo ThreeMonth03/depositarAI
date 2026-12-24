@@ -604,6 +604,77 @@ for (const blocked of ["storage disabled", "query write quota"]) {
   });
 }
 
+/** The page can be ready before the browser grants the lock for the replay. */
+async function holdReplay(page: Page) {
+  await page.addInitScript(() => {
+    const { locks } = navigator;
+    const claim = locks.request.bind(locks);
+    const granted = new Promise((resolve) => {
+      window.addEventListener("grant-replay", resolve);
+    });
+    Object.assign(locks, {
+      request: async (...args: Parameters<typeof claim>) => {
+        await granted;
+        const claimed: unknown = await claim(...args);
+        document.documentElement.dataset.replay = "decided";
+        return claimed;
+      },
+    });
+  });
+  return async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event("grant-replay")));
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-replay",
+      "decided",
+    );
+  };
+}
+
+test("a query that comes back leaves the text that the visitor is typing", async ({
+  page,
+}) => {
+  const decideReplay = await holdReplay(page);
+  await stubVerification(page);
+  const turns = await refuseFirstSession(page);
+  await page.goto("/");
+  const visit = page.waitForRequest("**/verify");
+  await search(page, "驗證前的查詢");
+  await visit;
+  await expect(page).toHaveURL(/\/$/);
+  await input(page).fill("正在寫的下一題");
+  // Another copy of this tab has sent the query.
+  await page.evaluate(() => localStorage.clear());
+  await decideReplay();
+  await expect(page.getByRole("button", { name: "送出搜尋" })).toBeEnabled();
+  await expect(input(page)).toHaveValue("正在寫的下一題");
+  expect(turns).toEqual([]);
+});
+
+test("a search by hand replaces a query that is still on its way back", async ({
+  page,
+}) => {
+  const decideReplay = await holdReplay(page);
+  await stubVerification(page);
+  const turns = await refuseFirstSession(page);
+  await page.route("**/api/turn", (route) => {
+    turns.push(route.request().postDataJSON().query);
+    return reply(route, turns.length);
+  });
+  await page.goto("/");
+  const visit = page.waitForRequest("**/verify");
+  await search(page, "驗證前的查詢");
+  await visit;
+  await expect(page).toHaveURL(/\/$/);
+  await expect(input(page)).toBeEnabled();
+  await search(page, "手動送出的查詢");
+  await expect(page.locator(".assistant")).toHaveCount(1);
+  await decideReplay();
+  await expect(input(page)).toBeEnabled();
+  await search(page, "接著追問");
+  await expect(page.locator(".assistant").last()).toContainText(replyMessage);
+  await expect.poll(() => turns).toEqual(["手動送出的查詢", "接著追問"]);
+});
+
 test("the same-origin opener copy cannot submit a second replay", async ({
   page,
   context,

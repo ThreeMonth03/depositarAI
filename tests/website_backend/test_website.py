@@ -585,6 +585,67 @@ class WebHTTPTests(unittest.TestCase):
             self.assertEqual(IDS[1], calls[2]["focused_dataset_id"])
             self.assertIn("2025-12", third.json()["result"]["message"]["text"])
 
+    def test_the_second_one_is_the_second_card_of_the_page(self):
+        backend = ConversationFixture()
+        call = backend.call
+
+        async def scored(operation, payload, timeout):
+            if operation == "rerank":
+                scores = [5.0 - i for i in range(len(payload["passages"]))]
+                return ranked_with_digests(scores)
+            return await call(operation, payload, timeout)
+
+        engine = ConversationEngine(
+            Settings(
+                "a" * 40, "b" * 64, Path("/catalog"), Path("/unused"), True, 20
+            ),
+            backend,
+        )
+        replies = []
+
+        async def run(payload, *_args, **_kwargs):
+            replies.append(
+                await engine.turn(TurnRequest.model_validate(payload), "test")
+            )
+            return replies[-1]
+
+        records = [result(index, 1.0) for index in range(1, 6)]
+        bundle = SimpleNamespace(
+            documents=records,
+            condition_metadata={
+                row["dataset_id"]: {"title": row["title"]} for row in records
+            },
+        )
+        answers = "depositarai.api.conversation.catalog_answers"
+        with (
+            patch.object(backend, "call", side_effect=scored),
+            patch.object(self.upstream, "turn", side_effect=run),
+            patch(f"{answers}.sealed_bundle", return_value=bundle),
+            patch(
+                f"{answers}.catalog_display_metadata",
+                return_value={
+                    row["dataset_id"]: {"resources": ()} for row in records
+                },
+            ),
+        ):
+            shown = self.turn(query="找 CSV 的氣候資料").json()["result"]
+            backend.plan = {"kind": "record_question"}
+            answer = self.turn(query="第二筆是什麼格式？", version=1)
+        # The first card of the search doesn't confirm the format.
+        self.assertEqual(
+            ["unknown", "match"],
+            [card.condition_status for card in replies[0].search.cards[:2]],
+        )
+        cards = shown["search"]["cards"]
+        self.assertEqual(
+            [IDS[1], IDS[2], IDS[3], IDS[4], IDS[0]],
+            [card["dataset_id"] for card in cards],
+        )
+        self.assertEqual([1, 2, 3, 4, 5], [card["rank"] for card in cards])
+        self.assertEqual(IDS[2], replies[1].catalog_record_id)
+        text = answer.json()["result"]["message"]["text"]
+        self.assertIn(cards[1]["title"], text)
+
     def test_unsupported_notice_and_kept_conditions_reach_the_browser(self):
         backend = ConversationFixture()
         backend.plan = {**PLAN, "topic": "河岸護欄"}
