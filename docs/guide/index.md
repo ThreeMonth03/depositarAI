@@ -7,6 +7,8 @@ and links to the page of each one. The datasets come from
 
 ![The page after a search for historical maps and old photos of Tainan, with a summary, filters and the first dataset](images/results.png)
 
+The search page is in Chinese here. **English** at the top changes its language.
+
 **There is no public search page yet.** The site still runs as a private test. You can
 [open it on your own machine](https://github.com/ThreeMonth03/depositarAI/blob/main/README.md#look-at-it-in-five-minutes)
 in five minutes, with a few invented datasets.
@@ -35,9 +37,10 @@ in five minutes, with a few invented datasets.
 | You want to | Page |
 | --- | --- |
 | Find data, narrow a search, and read the results | [Search datasets](using-search.md) |
-| Run a site of your own, or look after one | [Run the site](operations.md), [中文](operations/daily.zh-TW.md) |
-| Understand the parts of the system, and why it is built like this | [Architecture](architecture.md), [中文](architecture.zh-TW.md) |
-| Find your way through the code, if you know FastAPI | [Reading the code](reading-the-code.md), [中文](reading-the-code.zh-TW.md) |
+| Run a site of your own | [Install the site](operations/install.md) |
+| Look after a site that runs | [Look after the site](operations.md) |
+| Understand the parts of the system, and why it is built like this | [Architecture](architecture.md) |
+| Find your way through the code, if you know FastAPI | [Reading the code](reading-the-code.md) |
 | Change the code or this handbook | [Development](development.md) |
 
 depositar AI is an independent project, and depositar doesn't run or endorse it. The code

@@ -130,10 +130,11 @@ doesn't show why something is refused, write the reason down.
   progress belong in pull requests. How it was before is in Git.
 - If something doesn't work or has a limit that the reader will meet, say so in the guide.
 - Write documentation and code comments in English. The product UI keeps the
-  zh-TW and en locales. Two guides also have a Chinese version, whose name ends
-  with `.zh-TW.md`. Change both versions in the same PR. The page for the daily work
-  of an operator is only in Chinese. See the [documentation index](docs/README.md)
-  and [where things are](docs/development/REPOSITORY_LAYOUT.md).
+  zh-TW and en locales. The most important pages of the handbook also exist in Chinese:
+  `page.zh-TW.md` is the translation of `page.md`. Change both in the same PR, as
+  [Chinese pages](docs/guide/development.md#chinese-pages) says.
+- The [documentation index](docs/README.md) lists the pages, and
+  [where things are](docs/development/REPOSITORY_LAYOUT.md) the folders.
 
 MkDocs builds the [handbook website](https://www.threemonth03.com/depositarAI/) from
 `docs/guide/`. Write its pages for people who run or change a site of their own. What is

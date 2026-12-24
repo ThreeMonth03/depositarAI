@@ -1,7 +1,5 @@
 # Architecture
 
-[中文版](architecture.zh-TW.md)
-
 depositar AI helps people find public datasets in the
 [depositar](https://data.depositar.io) catalog. A visitor describes the data
 they need in their own words. The site turns that description into search
@@ -106,11 +104,12 @@ cards. The second asks for the AI overview of those cards.
    a one-click "search anyway" option. If the answer model finds that the
    person writes about hurting themselves, the site shows a fixed text with
    phone numbers for help instead of a search.
-8. The answer model proposes a plan in a fixed JSON format: a new search or a
-   refinement, the topic, and any time, place or format conditions. The API
-   checks the proposal against the text and the catalog. It drops a condition
-   it cannot confirm and adds a notice. In a few cases, such as conflicting
-   conditions, it asks a short question instead of searching.
+8. A program finds the times, places, formats and other conditions in the text
+   and numbers them. The answer model never writes a condition. It says whether
+   the text starts a new search or changes the one before, names the topic, and
+   says what each number does, such as "must match" or "leave out". If a
+   condition is unclear or contradicts another one, it isn't used, and a notice
+   names it. If nobody could tell what data is wanted, the site asks.
 9. The API commits the checked conditions into a new search state.
 10. Retrieval runs two searches in OpenSearch: keyword search (BM25) and vector
     search over embeddings. Both apply the same time, format and withdrawal
@@ -266,8 +265,9 @@ release downloads them to the node. Model files come from a local model cache,
 so serving needs no access to a model registry. The daily refresh and
 the hourly withdrawal check run as systemd timers on the host.
 
-For installation, upgrades, recovery and the refresh schedule, see
-[deployment and operations](operations.md).
+[Look after the site](operations.md) has the daily work,
+[install the site](operations/install.md) the first start, and
+[nightly refresh](operations/nightly-refresh.md) the schedule.
 
 ## Design decisions
 

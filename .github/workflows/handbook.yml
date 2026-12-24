@@ -8,7 +8,7 @@ on:
     paths:
       - docs/guide/**
       - docs/theme/**
-      - mkdocs.yml
+      - mkdocs*.yml
       - dependencies/**
       - scripts/ci/source/build-handbook.sh
       - .github/workflows/handbook.yml

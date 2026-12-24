@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+{#- Like the one of MkDocs. It also tells search engines which pages exist in both languages. As
+    links in the pages, that would start a script of the theme that looks for more sitemaps. -#}
+{% set other = config.extra.other_language %}
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+{%- for file in pages if file.page.canonical_url and not file.page.meta.untranslated %}
+  <url>
+    <loc>{{ file.page.canonical_url | e }}</loc>
+    {%- if " " ~ file.src_uri ~ " " in config.extra.translated %}
+    <xhtml:link rel="alternate" hreflang="{{ config.theme.language }}" href="{{ file.page.canonical_url | e }}"/>
+    <xhtml:link rel="alternate" hreflang="{{ other.code }}" href="{{ (other.site ~ file.page.url) | e }}"/>
+    {%- endif %}
+  </url>
+{%- endfor %}
+</urlset>

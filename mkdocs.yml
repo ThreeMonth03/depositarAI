@@ -5,16 +5,25 @@ site_description: >-
 site_url: https://www.threemonth03.com/depositarAI/
 repo_url: https://github.com/ThreeMonth03/depositarAI
 docs_dir: docs/guide
+# These pages make the Chinese site. See build-handbook.sh.
+exclude_docs: "*.zh-TW.md"
 extra_css: [extra.css]
 extra:
   home_title: "depositar AI: find public datasets in your own words"
+  # The theme shows its place for a language button. Our alternate.html fills it.
+  alternate: true
+  other_language:
+    name: 中文
+    code: zh-TW
+    path: zh-TW/
+    site: https://www.threemonth03.com/depositarAI/zh-TW/
+  translated: !ENV [HANDBOOK_TRANSLATED, ""]
 
 nav:
   - Home: index.md
   - Search Datasets: using-search.md
   - Operations:
-      - Run the Site: operations.md
-      - 每天的維運: operations/daily.zh-TW.md
+      - Look After the Site: operations.md
       - Alarms: operations/alarms.md
       - Release: operations/release.md
       - Nightly Refresh: operations/nightly-refresh.md
@@ -26,9 +35,7 @@ nav:
       - Install the Site: operations/install.md
       - Another CKAN Site: operations/another-ckan-site.md
   - Architecture: architecture.md
-  - 系統架構: architecture.zh-TW.md
   - Reading the Code: reading-the-code.md
-  - 讀程式碼: reading-the-code.zh-TW.md
   - Development: development.md
   - Build Style: build-style.md
   - Code Map: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CODE_MAP.md
@@ -63,12 +70,17 @@ markdown_extensions:
   # right after a list with points continue that list.
   - pymdownx.superfences
   - sane_lists
+  # A Chinese heading gets an address with its words, the same as on GitHub.
+  - toc:
+      slugify: !!python/object/apply:pymdownx.slugs.slugify {kwds: {case: lower}}
 
 plugins:
   - search:
       lang: [zh, en]
       # The plugin writes U+200B between Chinese words, so split there too.
       separator: '[\s\u200b\-]+'
+      # The Chinese labels of the theme bring a filter that hides English words.
+      pipeline: [stopWordFilter]
 
 validation:
   nav:

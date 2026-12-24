@@ -131,6 +131,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
     def test_only_explicitly_unrelated_paths_skip_specialist_builds(self):
         cases = (
             (["README.md", "docs/guide/architecture.md"], {"docs"}),
+            (["mkdocs.zh-TW.yml"], {"docs", "private-website"}),
             (
                 ["web/src/App.tsx", "web/package-lock.json"],
                 WEBSITE_AND_SPECS,

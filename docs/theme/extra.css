@@ -2,3 +2,9 @@
 [data-md-color-scheme="slate"][data-md-color-primary] {
   --md-typeset-a-color: #7ba6f5;
 }
+
+/* The language button is a word, not an icon. */
+.handbook-language {
+  font-size: 0.7rem;
+  line-height: 1.2rem;
+}

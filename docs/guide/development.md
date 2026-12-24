@@ -433,8 +433,11 @@ parity or describe intended differences in the PR.
 
 Full PR runs combine line coverage from `core-host`, `core-host-api`,
 `core-host-contracts` and `k3s-offline`. Open the CI run summary for total coverage and the percentage of executable
-changed lines covered. The run also provides a Cobertura XML artifact. The
-report has no minimum coverage threshold.
+changed lines covered. The run also provides a Cobertura XML artifact.
+
+The job fails if tests run less than 80% of these changed lines. Only Python lines that
+can run count, without tests, fixtures and generated files. So a change of Markdown alone
+passes. The total has no minimum.
 
 To collect coverage locally, activate the
 [Python environment](#set-up-the-python-checkout), set `COVERAGE_FILE` to a
@@ -652,13 +655,22 @@ bash scripts/ci/install/packages.sh /absolute/private/depositarai docs
 /absolute/private/depositarai/docs/bin/python -m mkdocs serve
 ```
 
-Open the local preview URL printed by MkDocs. The site reloads after Markdown
-edits. If developing over SSH, forward the port printed by MkDocs and keep
+Open the local preview URL printed by MkDocs. It shows the English pages and reloads
+after Markdown edits. If developing over SSH, forward the port printed by MkDocs and keep
 the preview server bound to loopback.
 
-Update the `mkdocs.yml` navigation when adding a page. Then commit and run
-`make ci-dev LANES=docs`, which fails on warnings about pages, settings, and
-links.
+To see both languages and the button between them, build the website as CI does, and open
+<http://127.0.0.1:8000>:
+
+```sh
+PATH="/absolute/private/depositarai/docs/bin:$PATH" \
+  bash scripts/ci/source/build-handbook.sh /tmp/handbook
+python3 -m http.server --bind 127.0.0.1 --directory /tmp/handbook 8000
+```
+
+A new page needs a line in the menus of `mkdocs.yml` and `mkdocs.zh-TW.yml`, also if it
+is only in English. Then commit and run `make ci-dev LANES=docs`, which fails on warnings
+about pages, settings, and links.
 
 People read these pages on the website and on GitHub, and they must work in both:
 
@@ -670,9 +682,28 @@ People read these pages on the website and on GitHub, and they must work in both
   line after it. Three are enough for GitHub, but on the website the numbers would start
   again at 1. The hook `guide-lists` in the `lint` lane checks this.
 
-If the name of a page ends with `.zh-TW.md`, the website marks it as Chinese, and the
-labels around the text are Chinese too. The folder `docs/theme/` does that, and sets the
-title of the first page.
+### Chinese pages
+
+The button **中文** on the website leads to the same page in Chinese. If `page.md` has a
+translation, it is `page.zh-TW.md` in the same folder. If it has none, the Chinese website
+shows the English text, and a note says so.
+
+- Give both pages the same headings in the same order. If a link leads to one of them, put
+  the English anchor above the Chinese heading, such as
+  `<a id="names-in-the-commands"></a>`.
+- Write each paragraph in one line. A line break between two Chinese characters shows as a
+  space, on the website and on GitHub.
+- From a Chinese page, link to the Chinese file of a page if there is one.
+- **The last line of a translation names the English text that it was made from.** When you
+  change the English page, change the Chinese one too. The build then prints the new last
+  line. If you don't write Chinese, leave the translation as it is. It then tells its readers
+  that the English page is newer, and the build prints a warning but doesn't fail.
+
+To see what has changed since a translation, take the number in its last line:
+
+```sh
+git diff NUMBER HEAD:docs/guide/architecture.md
+```
 
 ### Publish the handbook
 
@@ -730,6 +761,6 @@ Store raw measurements, model experiments, and operations receipts outside
 Git in private storage. Use shareable synthetic test fixtures. Keep real
 configuration, keys, models, and indexes out of Git and documentation output.
 
-See [deployment and operations](operations.md) for deployment,
+See [install the site](operations/install.md) for deployment,
 [architecture](architecture.md) for component boundaries, and
 [search datasets](using-search.md) for product use.

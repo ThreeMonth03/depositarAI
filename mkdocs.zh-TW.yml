@@ -1,0 +1,41 @@
+# The Chinese handbook. Everything that isn't here comes from mkdocs.yml.
+INHERIT: mkdocs.yml
+site_name: depositar AI 手冊
+site_description: >-
+  depositar AI 讓你以日常用語搜尋公開資料集。本手冊說明如何搜尋資料、在自己的
+  機器上執行網站，以及修改程式。
+site_url: https://www.threemonth03.com/depositarAI/zh-TW/
+docs_dir: !ENV HANDBOOK_CHINESE
+# A Chinese page without an English one must fail the build.
+exclude_docs: ""
+extra:
+  home_title: depositar AI：以日常用語搜尋公開資料集
+  other_language:
+    name: English
+    code: en
+    path: ../
+    site: https://www.threemonth03.com/depositarAI/
+
+nav:
+  - 首頁: index.md
+  - 搜尋資料集: using-search.md
+  - 維運:
+      - 日常維運: operations.md
+      - 告警: operations/alarms.md
+      - 發行新版: operations/release.md
+      - 每晚更新: operations/nightly-refresh.md
+      - 修復: operations/recovery.md
+      - 憑證: operations/certificates.md
+      - 更新 k3s: operations/k3s-update.md
+      - 辦公室入口: operations/office-entry.md
+      - 訪客資料: operations/visitor-data.md
+      - 安裝: operations/install.md
+      - 接另一個 CKAN 網站: operations/another-ckan-site.md
+  - 系統架構: architecture.md
+  - 讀程式碼: reading-the-code.md
+  - 開發: development.md
+  - 建置規則: build-style.md
+  - 程式地圖: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CODE_MAP.md
+
+theme:
+  language: zh-TW
