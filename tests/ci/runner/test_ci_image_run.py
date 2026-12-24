@@ -1,5 +1,6 @@
 """Check how make test and make format run commands in the CI image."""
 
+import shutil
 import subprocess
 from pathlib import Path
 from unittest.mock import Mock
@@ -99,6 +100,24 @@ def test_pictures_are_copied_with_their_folders(tmp_path, monkeypatch):
     ci_image_run.copy_pictures(tmp_path / "shots")
     copy = tmp_path / "shots/ui-preview/home.png"
     assert copy.read_bytes() == b"picture"
+
+
+def test_a_failed_browser_check_leaves_no_old_pictures(tmp_path):
+    for name in (ci_image_run.WEB_SPEC, "scripts/ci/install/tools.env"):
+        (tmp_path / name).parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / name, tmp_path / name)
+    old = tmp_path / "web/test-results/home.png"
+    browsers = tmp_path / "web/node_modules/playwright-core/browsers.json"
+    for path in (old, browsers):
+        path.parent.mkdir(parents=True)
+        path.write_text('{"browsers": []}')
+    command = ("bash", ci_image_run.WEB_SPEC)
+    done = subprocess.run(
+        command, cwd=tmp_path, capture_output=True, text=True
+    )
+    assert done.returncode == 1
+    assert "Playwright expects Chromium" in done.stderr
+    assert not old.exists()
 
 
 def test_make_test_names_a_missing_file(monkeypatch, capsys):
