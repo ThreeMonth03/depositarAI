@@ -684,6 +684,26 @@ class WorkflowSyntaxTests(unittest.TestCase):
                     results = {**ready, need: "skipped"}
                     self.assertFalse(accepts(job, results, event=event))
 
+    def test_scans_may_be_skipped_only_without_a_selected_image(self):
+        job = required_check("Container image security")
+        passed = dict.fromkeys(job_needs(job), "success")
+        matrices = (("scan", "images"), ("release-images", "releases"))
+        for (need, output), images, result in product(
+            matrices,
+            ("[]", "", '[{"name":"web"}]'),
+            ("skipped", "cancelled", "failure"),
+        ):
+            with self.subTest(need=need, images=images, result=result):
+                outputs = {"images": "[]", "releases": "[]", output: images}
+                self.assertEqual(
+                    (images, result) == ("[]", "skipped"),
+                    accepts(job, {**passed, need: result}, outputs=outputs),
+                )
+        for need in ("inventory", "chart-config"):
+            with self.subTest(need=need):
+                results = {**passed, need: "skipped"}
+                self.assertFalse(accepts(job, results))
+
     def test_only_an_unaffected_pull_request_may_skip_the_website_suites(self):
         job = required_check("private-website")
         passed = dict.fromkeys(job_needs(job), "success")

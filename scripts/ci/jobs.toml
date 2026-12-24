@@ -317,7 +317,14 @@ hosted = "GitHub container registry"
 workflow = "container-images"
 job = "container-image-security"
 step = "Require the chart and selected image scans"
-command = "/usr/bin/python3 -B scripts/ci/images/container_security.py"
+command = '''
+echo "Inventory: $INVENTORY_RESULT. Charts: $CHART_RESULT."
+[[ "$INVENTORY_RESULT $CHART_RESULT" == 'success success' ]]
+for scans in "$SCAN_RESULT $SELECTED_IMAGES" "$RELEASE_RESULT $RELEASE_IMAGES"; do
+  echo "Scans and their images: $scans"
+  [[ "$scans" == 'success '* || "$scans" == 'skipped []' ]]
+done
+'''
 container = false
 hosted = "GitHub image scan job results"
 
