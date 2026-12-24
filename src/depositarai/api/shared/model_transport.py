@@ -14,8 +14,10 @@ from depositarai.serialization import strict_json
 from depositarai.transport.http import HTTPResponse, UrllibTransport
 
 from .backend_contract import current_deadline
+from .model_service import ModelService
 from .model_slots import send_model
 from .peers import service_address
+from .setup_faults import noted
 
 
 class ModelTransport:
@@ -34,8 +36,16 @@ class ModelTransport:
         # Only an explicit production factory opts into dedicated residency.
         self.role = role
         self.keep_alive = keep_alive
-        self.origin = service_address(role + "-model", 11434)
+        self.service = ModelService.from_environment(role)
+        self.origin = self.service.address or service_address(
+            role + "-model", 11434
+        )
         self.transport = UrllibTransport()
+
+    @property
+    def pinned(self):
+        """Whether this is our own model, on Ollama and with its digest."""
+        return not self.service.model
 
     def send(self, request, *, timeout, max_bytes):
         parsed = urllib.parse.urlsplit(request.url)
@@ -47,22 +57,11 @@ class ModelTransport:
             not in {("GET", "/api/tags"), ("POST", "/api/chat")}
         ):
             raise ValueError("unapproved model operation")
+        if not self.pinned:
+            return self._ask_service(request, timeout, max_bytes)
         body = request.body
         if self.keep_alive == -1 and request.method == "POST":
-            if not isinstance(body, bytes) or len(body) > MAX_REQUEST_BYTES:
-                raise ValueError("invalid model request size")
-            payload = strict_json(body)
-            if type(payload) is not dict:
-                raise ValueError("invalid model request shape")
-            payload["keep_alive"] = -1
-            body = json.dumps(
-                payload,
-                ensure_ascii=False,
-                allow_nan=False,
-                separators=(",", ":"),
-            ).encode()
-            if len(body) > MAX_REQUEST_BYTES:
-                raise ValueError("invalid model request size")
+            body = _resident(body)
         upstream = dataclasses.replace(
             request, url=self.origin + parsed.path, body=body
         )
@@ -88,3 +87,39 @@ class ModelTransport:
         return HTTPResponse(
             result.status, result.headers, result.body, request.url
         )
+
+    def _ask_service(self, request, timeout, max_bytes):
+        """Ask once. Another try could use up the quota of the operator."""
+        if request.method != "POST":
+            raise ValueError("unapproved model operation")
+        asked = strict_json(request.body)
+        with noted(f"{self.role} model"):
+            upstream = self.service.request(asked)
+            response = send_model(
+                self.role,
+                self.transport,
+                upstream,
+                timeout=timeout,
+                max_bytes=max_bytes,
+                # Another call may have got the pause while this one waited.
+                before=self.service.check_pause,
+            )
+            body = self.service.reply(asked, response)
+        headers = (("Content-Type", "application/json"),)
+        return HTTPResponse(200, headers, body, request.url)
+
+
+def _resident(body):
+    """Ask Ollama to keep the model in memory after this request."""
+    if not isinstance(body, bytes) or len(body) > MAX_REQUEST_BYTES:
+        raise ValueError("invalid model request size")
+    payload = strict_json(body)
+    if type(payload) is not dict:
+        raise ValueError("invalid model request shape")
+    payload["keep_alive"] = -1
+    body = json.dumps(
+        payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+    ).encode()
+    if len(body) > MAX_REQUEST_BYTES:
+        raise ValueError("invalid model request size")
+    return body

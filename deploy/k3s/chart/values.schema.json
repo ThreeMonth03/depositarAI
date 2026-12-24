@@ -2,7 +2,40 @@
   "$schema": "https://json-schema.org/draft-07/schema#",
   "type": "object",
   "additionalProperties": false,
-  "required": ["aiConcurrency"],
+  "required": ["aiConcurrency", "models", "limits"],
+  "definitions": {
+    "amounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cpu": {"type": "string", "pattern": "^[1-9][0-9]*m?$"},
+        "memory": {"type": "string", "pattern": "^[1-9][0-9]*[MG]i$"}
+      }
+    },
+    "address": {
+      "type": "string",
+      "pattern": "^(https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_.~-]+)*/?)?$"
+    },
+    "device": {
+      "type": ["string", "integer"],
+      "minimum": 0,
+      "pattern": "^(cpu|all|([0-9]+|GPU-[0-9a-f-]{36})(,([0-9]+|GPU-[0-9a-f-]{36}))*)?$"
+    },
+    "languageModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["api"],
+      "properties": {
+        "api": {"enum": ["ollama", "openai"]},
+        "address": {"$ref": "#/definitions/address"},
+        "model": {"type": "string", "pattern": "^[A-Za-z0-9_.:/@-]{0,200}$"},
+        "effort": {"type": "string", "pattern": "^[a-z]{0,20}$"},
+        "keySecret": {"type": "string", "pattern": "^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$"},
+        "provider": {"type": "string", "pattern": "^[^\\n\\r\\t]{0,60}$"},
+        "device": {"$ref": "#/definitions/device"}
+      }
+    }
+  },
   "properties": {
     "prepared": {},
     "sourceLogExpiryReady": {},
@@ -29,20 +62,43 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "dataNodeLabel": {}, "gpuNodeLabel": {}, "gpuRuntimeClass": {},
-        "sharedGPU": {"type": "boolean"}
+        "dataNodeLabel": {}, "gpuNodeLabel": {}, "gpuRuntimeClass": {}
+      }
+    },
+    "models": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["answer", "scope", "reranker", "embedding"],
+      "properties": {
+        "answer": {"$ref": "#/definitions/languageModel"},
+        "scope": {"$ref": "#/definitions/languageModel"},
+        "reranker": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "address": {"$ref": "#/definitions/address"},
+            "device": {"$ref": "#/definitions/device"}
+          }
+        },
+        "embedding": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "device": {"$ref": "#/definitions/device"}
+          }
+        }
       }
     },
     "requests": {
       "type": "object",
-      "additionalProperties": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "cpu": {"type": "string", "pattern": "^[1-9][0-9]*m?$"},
-          "memory": {"type": "string", "pattern": "^[1-9][0-9]*[MG]i$"}
-        }
-      }
+      "additionalProperties": {"$ref": "#/definitions/amounts"}
+    },
+    "limits": {
+      "type": "object",
+      "propertyNames": {
+        "enum": ["answer-model", "scope-model", "reranker", "filtered-embedding"]
+      },
+      "additionalProperties": {"$ref": "#/definitions/amounts"}
     },
     "identity": {
       "type": "object",

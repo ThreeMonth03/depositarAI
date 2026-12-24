@@ -199,6 +199,7 @@ class WorkerReadinessTests(unittest.TestCase):
             payload["query"], count=1, conditions=payload["conditions"]
         )
         self.models = self.patch("depositarai.api.worker.ModelTransport")
+        self.models.return_value.pinned = True
         self.models.return_value.send.return_value = SimpleNamespace(
             status=200,
             body=json.dumps(
@@ -290,6 +291,11 @@ class WorkerReadinessTests(unittest.TestCase):
             self.models.call_args_list, [call("scope"), call("answer")]
         )
         self.peer.assert_called_once_with("reranker", 8001)
+
+    def test_a_model_elsewhere_is_not_asked_so_no_quota_is_used(self):
+        self.models.return_value.pinned = False
+        self.assertTrue(worker.run("ready", {}, self.settings)["ready"])
+        self.models.return_value.send.assert_not_called()
 
     def test_either_index_probe_failure_stops_before_models_and_health(self):
         for results in ([ValueError("PRIVATE")], [{}, ValueError("PRIVATE")]):

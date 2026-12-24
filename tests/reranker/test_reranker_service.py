@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import http.client
 import json
+import os
 import tempfile
 import threading
 import time
@@ -650,6 +651,19 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
         deadline = self.ranker._score_batch.call_args.args[2]
         self.assertIsNotNone(deadline)
         self.assertLessEqual(deadline, time.monotonic() + 1)
+
+    async def test_a_reranker_elsewhere_has_another_clock(self):
+        """Its machine started earlier, so our deadline would be over there."""
+        there = Mock(wraps=time, monotonic=lambda: time.monotonic() + 1e6)
+        address = {"SEARCH_API_RERANKER_ADDRESS": self.origin + "/"}
+        with (
+            patch("depositarai.reranker.server.time", there),
+            patch("depositarai.reranker.model.time", there),
+        ):
+            with self.assertRaises(BackendTimeout):
+                await self.rerank()
+            with patch.dict(os.environ, address):
+                self.assertEqual([1, 0], (await self.rerank())["order"])
 
     async def test_ranking_crosses_the_backend_boundary(self):
         observed_prompt = "e" * 64

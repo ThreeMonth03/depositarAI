@@ -27,6 +27,7 @@ ROLE_MODULES = {
         "depositarai.api.retrieval.engine",
         "depositarai.api.retrieval.worker",
         "depositarai.api.retrieval.pipeline",
+        "depositarai.operations.shared.check_models",
         "depositarai.operations.shared.runtime_probe",
         "depositarai.secrets",
     ),

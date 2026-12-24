@@ -356,6 +356,9 @@ class OllamaScopeClassifier:
     ) -> None:
         self._transport = transport or UrllibTransport()
         self._clock = clock
+        # The operator can choose another model. Then no digest is known, and
+        # its counts of tokens don't belong to our context.
+        self._pinned = getattr(self._transport, "pinned", True)
         parsed = urllib.parse.urlsplit(OLLAMA_BASE_URL)
         try:
             address = ipaddress.ip_address(parsed.hostname or "")
@@ -505,7 +508,8 @@ class OllamaScopeClassifier:
             raise OllamaAdapterError("clock_failure") from None
         if not math.isfinite(started):
             raise OllamaAdapterError("clock_failure")
-        self._verify_digest(started)
+        if self._pinned:
+            self._verify_digest(started)
         request = HTTPRequest(
             method="POST",
             url=OLLAMA_BASE_URL + "/api/chat",
@@ -558,6 +562,11 @@ class OllamaScopeClassifier:
             or len(thinking_bytes) > MAX_THINKING_UTF8_BYTES
         ):
             raise OllamaAdapterError("upstream_response_too_large")
+        if self._pinned:
+            self._check_counts(envelope)
+        return content
+
+    def _check_counts(self, envelope):
         eval_count = envelope.get("eval_count")
         if (
             isinstance(eval_count, bool)
@@ -574,7 +583,6 @@ class OllamaScopeClassifier:
             > self.num_ctx
         ):
             raise OllamaAdapterError("context_budget_exceeded")
-        return content
 
     def classify(self, query: str, *, initial_turn: bool = False) -> str:
         return self.assess(query, initial_turn=initial_turn)["decision"]

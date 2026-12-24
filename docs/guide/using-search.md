@@ -98,7 +98,8 @@ The site's **Help** page says how many questions you can ask in an hour.
 
 ## What happens to your question
 
-Your question stays on the site's own machine. No other company gets it.
+Your question stays on the site's own machine. No other company gets it, unless the site's page
+**Data and privacy** names an AI service.
 
 The site keeps your questions, your filters and the results that you open for one year, to make
 the search better. Before that, it masks e-mail addresses, telephone numbers and Taiwanese ID

@@ -9,8 +9,8 @@ Chinese or English, for example:
 
 It lists the datasets that fit, says in a short summary what they contain, and links to the page
 of each one. It also finds datasets that say the same in other words or in the other language,
-and it marks what it couldn't confirm. All its models run on the site's own machine, so no
-question goes to an AI service of another company.
+and it marks what it couldn't confirm. By default, all its models run on the site's own machine, so
+no question goes to an AI service of another company.
 
 ![The page in Chinese after a search for historical maps and old photos of Tainan, with a summary, filters and the first dataset](docs/guide/images/results.png)
 

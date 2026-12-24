@@ -6,8 +6,11 @@ publicEntry:
 route:
   enabled: false
 monitoring: false
-placement:
-  sharedGPU: true
+# All three on the same card. Set placement.gpuNodeLabel for them too.
+models:
+  answer: {device: all}
+  scope: {device: all}
+  reranker: {device: all}
 # The volumes exist before.
 storage:
   className: ""

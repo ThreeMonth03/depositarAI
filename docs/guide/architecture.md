@@ -59,8 +59,9 @@ word.
 
 ## Where your question goes
 
-**It stays on the site's own machine.** All models run there. The site uses no AI service of
-another company, and no other company counts its visitors.
+**It stays on the site's own machine.** All models run there, and no other company counts the
+visitors. An operator can [choose an AI service of another company](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#use-a-service-on-the-internet)
+instead. Then that service gets the questions, and the site's page **Data and privacy** must name it.
 
 The page in your browser talks only to the website server. It can't reach the search or the
 models, because the network of a site lets each part talk only to the parts that it needs. Before

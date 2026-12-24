@@ -37,7 +37,7 @@ called_by_name=(
   "AuditLogHandler,handleError"                                                   # logging
   "do_GET,do_POST,handle_error,log_message,send_error"                            # http.server
   "handle_data,handle_endtag,handle_startendtag,handle_starttag"                  # html.parser
-  "http_open,redirect_request"                                                    # urllib.request
+  "http_open,https_open,redirect_request"                                         # urllib.request
   "__getattr__"                                                                   # Python, for a missing name of a module
   "publisher_shape"                                                               # where tests of the shape rules start
 )

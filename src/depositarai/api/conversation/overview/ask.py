@@ -165,7 +165,7 @@ def generate(payload, planner=None, settings=None):
 
     tick = time.perf_counter()
     sentences = checked_sentences(
-        _draft(result),
+        draft(result),
         datasets,
         request.query,
         english=english,
@@ -182,7 +182,7 @@ def _elapsed(tick):
     return round((time.perf_counter() - tick) * 1000, 3)
 
 
-def _draft(result):
+def draft(result):
     try:
         value = strict_json(result["visible_output"].encode())
         if (

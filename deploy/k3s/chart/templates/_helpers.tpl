@@ -33,10 +33,11 @@
 {{- fail "countryCollector requires cutover, the observability namespace and release, and the entry ConfigMap" -}}
 {{- end -}}
 {{- end -}}
-{{- if and (or (not .Values.publicEntry.enabled) .Values.placement.sharedGPU) (or .Values.route.enabled $country.namespace .Values.cutover.office.enabled .Values.cutover.office.precheck) -}}
-{{- fail "the route, the office entry and countryCollector require publicEntry.enabled=true and placement.sharedGPU=false" -}}
+{{- if and (not .Values.publicEntry.enabled) (or .Values.route.enabled $country.namespace .Values.cutover.office.enabled .Values.cutover.office.precheck) -}}
+{{- fail "the route, the office entry and countryCollector require publicEntry.enabled=true" -}}
 {{- end -}}
 {{- include "shadow.checkCutover" . }}
+{{- include "shadow.checkModels" . }}
 {{- range $key := list "uid" "gid" "bundle" "manifest" "embeddingManifest" -}}
   {{- $value := get $.Values.identity $key -}}
   {{- if has $key (list "uid" "gid") -}}
@@ -187,8 +188,13 @@ timeoutSeconds: 5
 {{- $root := .root -}}
 {{- $name := .name -}}
 {{- $c := .contract }}
-{{- $gpu := and $c.gpu (not $root.Values.placement.sharedGPU) }}
-{{- $request := default dict (get $root.Values.requests $name) }}
+{{- range $resource, $quantity := default dict (get $root.Values.limits $name) }}
+{{- $_ := set $c $resource $quantity }}
+{{- end }}
+{{- $request := dict "cpu" ($c.cpuRequest | default $c.cpu) "memory" $c.memory }}
+{{- range $resource, $quantity := default dict (get $root.Values.requests $name) }}
+{{- $_ := set $request $resource $quantity }}
+{{- end }}
 {{- range $resource, $quantity := $request }}
 {{- $limit := toString (get $c $resource) }}
 {{- if gt (include "shadow.amount" $quantity | int) (include "shadow.amount" $limit | int) }}
@@ -223,10 +229,10 @@ timeoutSeconds: 5
       {{- end }}
   {{- end }}
   env:
-    {{- if $c.gpu }}
+    {{- if or $c.gpu $c.cards }}
     - {name: NVIDIA_DRIVER_CAPABILITIES, value: "compute,utility"}
-    {{- if not $gpu }}
-    - {name: NVIDIA_VISIBLE_DEVICES, value: "all"}
+    {{- with $c.cards }}
+    - {name: NVIDIA_VISIBLE_DEVICES, value: {{ . | quote }}}
     {{- end }}
     {{- else }}
     - {name: NVIDIA_VISIBLE_DEVICES, value: "void"}
@@ -237,15 +243,15 @@ timeoutSeconds: 5
     {{- end }}
   resources:
     requests:
-      cpu: {{ $request.cpu | default $c.cpuRequest | default $c.cpu | quote }}
-      memory: {{ $request.memory | default $c.memory }}
-      {{- if $gpu }}
+      cpu: {{ $request.cpu | quote }}
+      memory: {{ $request.memory }}
+      {{- if $c.gpu }}
       nvidia.com/gpu: {{ $c.gpu }}
       {{- end }}
     limits:
       cpu: {{ $c.cpu | quote }}
       memory: {{ $c.memory }}
-      {{- if $gpu }}
+      {{- if $c.gpu }}
       nvidia.com/gpu: {{ $c.gpu }}
       {{- end }}
   securityContext:

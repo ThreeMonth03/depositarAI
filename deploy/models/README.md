@@ -11,7 +11,10 @@ code. You need no GPU and no Ollama for it.
 | `embedding` | Embedding model, `embeddinggemma-2:270m-q8-local` | [Google](https://huggingface.co/google/embeddinggemma-2), in [this text-only file](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/blob/6ea3e3a309d12a4779cfda98b8c19800d2d5da71/embeddinggemma-2-Q8_0.gguf) |
 | `reranker` | Reranker, `llama-nemotron-rerank-1b-v2` | [NVIDIA](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/tree/828765652b05bd439c9789d2a6d093db1caa1443) |
 
-**You can't start a whole site yet.** We haven't published the file of the scope model.
+**You can't start a whole site yet.** We haven't published the file of the scope model. A
+[service or a model of your own](../../docs/REFERENCE.md#models) can do the work of the scope model
+and of the answer model, and then you don't need the folder `api`. But nobody has tried a whole site
+that way.
 
 **Licences.** This repository contains no weights. Each model has its own licence, which you must
 follow when you use it or pass it on. [serving-manifest.json](serving-manifest.json) names them.

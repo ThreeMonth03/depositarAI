@@ -22,10 +22,24 @@ placement:
   dataNodeLabel: ""
   gpuNodeLabel: ""
   gpuRuntimeClass: nvidia
-  # The three GPU models share all cards of the node, without the NVIDIA device
-  # plug-in. Kubernetes then doesn't count the cards or keep others away, so this
-  # is only for a site without visitors from outside.
-  sharedGPU: false
+# Where each model runs: docs/REFERENCE.md#models. As it stands, the chart starts
+# our own four, the embedding on the CPU and the others on cards that the NVIDIA
+# device plug-in hands out.
+#
+# api: ollama (our own model) or openai (any service with the format of the
+#   OpenAI API). Only openai has model, effort, keySecret (a Secret with the entry
+#   "key") and provider (who gets the questions, for the privacy page).
+# address: the chart starts nothing and the search asks there.
+# device: cpu, all, or the cards: "0", "0,1" or "GPU-<uuid>". Kubernetes then
+#   doesn't count the cards or keep other programs away from them.
+models:
+  answer: {api: ollama, address: "", model: "", effort: "", keySecret: "", provider: "", device: ""}
+  scope: {api: ollama, address: "", model: "", effort: "", keySecret: "", provider: "", device: ""}
+  reranker: {address: "", device: ""}
+  embedding: {device: ""}
+# The most CPU and memory that a model may use, instead of those in
+# workloads.yaml: {answer-model: {cpu: "16", memory: 32Gi}}
+limits: {}
 # CPU and memory that Kubernetes keeps free for a container, by its name in
 # workloads.yaml: {reranker: {cpu: 250m, memory: 4Gi}}. The limits stay as they are,
 # and the chart refuses more than the limit. Without cutover.gpuEnabled and

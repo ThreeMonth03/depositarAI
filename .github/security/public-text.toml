@@ -90,6 +90,10 @@ description = "Services inside the cluster, which the charts name."
 regexes = ['''^(?:antibot|anubis-observer|conversation-api|opensearch-search|public-edge|public-entry|web|web-nginx):''']
 
 [[rules.allowlists]]
+description = "Made-up models in another namespace, in a test and the guide."
+regexes = ['''^(?:ollama|reranker)\.models\.svc(?:\.cluster\.local)?:\d+$''']
+
+[[rules.allowlists]]
 description = "Every address of the container itself."
 regexes = ['''^0\.0\.0\.0:''']
 

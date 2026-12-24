@@ -178,7 +178,9 @@ class ModelSlots:
             "embedding": ModelSlot(1),
         }
 
-    def exchange(self, role, request, *, timeout, max_bytes, deadline):
+    def exchange(
+        self, role, request, *, timeout, max_bytes, deadline, before=None
+    ):
         if held_model.get() is not None:
             raise RuntimeError("nested model slot")
         slot = self._slots[role]
@@ -193,6 +195,8 @@ class ModelSlots:
             token = held_model.set(role)
             started = time.monotonic()
             try:
+                if before:
+                    before()
                 return _exchange(
                     role,
                     lease,
@@ -200,7 +204,7 @@ class ModelSlots:
                     max_bytes,
                     deadline,
                     expires,
-                    self.drain_seconds,
+                    0 if _elsewhere(request) else self.drain_seconds,
                 )
             finally:
                 held_model.reset(token)
@@ -212,6 +216,15 @@ class ModelSlots:
                         round((started - arrived) * 1000, 3),
                         round((time.monotonic() - started) * 1000, 3),
                     )
+
+
+def _elsewhere(request):
+    """Whether a service in the OpenAI format works on this request.
+
+    A slot protects our own GPU. What such a service still computes after we
+    hang up can't occupy one.
+    """
+    return request.url.endswith("/chat/completions")
 
 
 def _terminal(role, request, response):
@@ -281,7 +294,7 @@ def _exchange(
         response = UrllibTransport(on_connect=connected).send(
             request, timeout=timeout + drain_seconds, max_bytes=max_bytes
         )
-        confirmed = _terminal(role, request, response)
+        confirmed = _elsewhere(request) or _terminal(role, request, response)
         deadline.remaining()
         if time.monotonic() >= expires:
             raise BackendTimeout("model exchange deadline exceeded")
@@ -301,11 +314,20 @@ def _exchange(
     return response
 
 
-def send_model(role, transport, request, *, timeout, max_bytes):
+def send_model(role, transport, request, *, timeout, max_bytes, before=None):
+    """Send a request when a slot is free.
+
+    :param before: called after the wait. It can still stop the request.
+    """
     slots = current_model_slots.get()
     deadline = current_deadline.get()
     if slots is None or deadline is None:
         return transport.send(request, timeout=timeout, max_bytes=max_bytes)
     return slots.exchange(
-        role, request, timeout=timeout, max_bytes=max_bytes, deadline=deadline
+        role,
+        request,
+        timeout=timeout,
+        max_bytes=max_bytes,
+        deadline=deadline,
+        before=before,
     )

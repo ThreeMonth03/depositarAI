@@ -1,6 +1,7 @@
 """Single bounded operation; model text and exceptions never leave it."""
 
 import json
+import os
 import time
 
 from depositarai.api.shared.identifiers import verified_public_keys
@@ -39,6 +40,15 @@ from .shared.peers import service_address
 from .shared.stages import MAX_MODEL_CALLS, current_trace
 
 
+def _reranker():
+    """Return where the reranker answers, and whether it shares our clock.
+
+    A deadline of our clock means nothing to a reranker on another machine.
+    """
+    address = os.environ.get("SEARCH_API_RERANKER_ADDRESS", "").rstrip("/")
+    return address or service_address("reranker", 8001), not address
+
+
 def run(operation, payload, settings):
     if operation not in LocalBackend.operations:
         raise ValueError("unsupported operation")
@@ -46,8 +56,13 @@ def run(operation, payload, settings):
         if not settings.rerank_enabled:
             raise ValueError("reranker is disabled")
         _, passages = validate_request(payload)
-        url = service_address("reranker", 8001) + "/rerank"
+        origin, same_clock = _reranker()
+        url = origin + "/rerank"
         deadline = current_deadline.get() or CallDeadline(REQUEST_DEADLINE_S)
+        headers = (("Content-Type", "application/json"),)
+        if same_clock:
+            expires = str(int(deadline.expires * 1000))
+            headers += ((DEADLINE_HEADER, expires),)
         tick = time.perf_counter()
         try:
             response = send_model(
@@ -56,10 +71,7 @@ def run(operation, payload, settings):
                 HTTPRequest(
                     "POST",
                     url,
-                    (
-                        ("Content-Type", "application/json"),
-                        (DEADLINE_HEADER, str(int(deadline.expires * 1000))),
-                    ),
+                    headers,
                     json.dumps(
                         payload, ensure_ascii=False, allow_nan=False
                     ).encode(),
@@ -192,6 +204,8 @@ def _ready(settings):
         ("answer", PLANNER_MODEL, PLANNER_MODEL_DIGEST),
     ):
         transport = ModelTransport(role)
+        if not transport.pinned:
+            continue  # A check every few seconds would use up a quota.
         response = transport.send(
             HTTPRequest("GET", OLLAMA_BASE_URL + "/api/tags", ()),
             timeout=3,
@@ -211,7 +225,7 @@ def _ready(settings):
     if settings.rerank_enabled:
         result["reranker_ready"] = False
         try:
-            url = service_address("reranker", 8001) + "/healthz"
+            url = _reranker()[0] + "/healthz"
             response = UrllibTransport().send(
                 HTTPRequest("GET", url, ()),
                 timeout=2,
