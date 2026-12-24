@@ -11,6 +11,7 @@ from collections import Counter
 from concurrent.futures import Future
 from contextlib import nullcontext, suppress
 from datetime import date
+from functools import partial
 from itertools import zip_longest
 from threading import Thread
 
@@ -44,7 +45,6 @@ from depositarai.conditions.query import (
 from depositarai.eligibility import EligibilityError
 from depositarai.reranker.contract import (
     LOCK_WAIT_S,
-    MAX_CANDIDATES,
     MODEL_ID,
     MODEL_REVISION,
     PASSAGE_VERSION,
@@ -58,7 +58,7 @@ from depositarai.reranker.contract import (
 )
 
 from .pins import _exact_title, _literal, _verified_conditions, exact_pin
-from .ranking import ordered_rows
+from .ranking import merged_ranking, ordered_rows, ranking_calls
 from .results import RANKING, ValidatedSearch, add_card_area
 
 # True while a plain search runs: CPU retrieval in its own slots, never the
@@ -142,47 +142,6 @@ def alternate_queries(request):
     for form in map(normalize_query, forms):
         texts.setdefault(form.casefold(), form)
     return [text for text in texts.values() if text is not None]
-
-
-def ranking_calls(texts):
-    """Split rows into reranker calls: one query text and at most
-    ``MAX_CANDIDATES`` passages each.
-
-    :param texts: the query text that ranks each row (see ranking_queries).
-    :return: ``(text, row indices)`` for each call, texts in the order of
-        their first row and each text's rows in retrieval order.
-    """
-    calls = []
-    for text in dict.fromkeys(texts):
-        group = [i for i, value in enumerate(texts) if value == text]
-        calls.extend(
-            (text, group[start : start + MAX_CANDIDATES])
-            for start in range(0, len(group), MAX_CANDIDATES)
-        )
-    return calls
-
-
-def merged_ranking(parts, count):
-    """Combine the rankings of disjoint row groups into one.
-
-    The reranker scores each passage on its own, so scores from separate
-    calls compare directly.
-
-    :param parts: ``(row indices, order, scores)`` for each call.
-    :param count: the number of rows, all covered by the parts.
-    :return: the order and per-row scores; a single call from a reranker
-        that predates scores keeps its order and returns ``None`` scores.
-    :raises ValueError: when separate calls lack scores to compare.
-    """
-    if len(parts) == 1:
-        return parts[0][1:]
-    if any(scores is None for _, _, scores in parts):
-        raise ValueError("rankings without scores cannot be merged")
-    scores = [0.0] * count
-    for indices, _, values in parts:
-        for index, value in zip(indices, values, strict=True):
-            scores[index] = value
-    return sorted(range(count), key=lambda i: (-scores[i], i)), scores
 
 
 async def rank_when_free(attempt, deadline):
@@ -440,7 +399,7 @@ def _replay_evidence(result, settings):
     }
 
 
-def _record_rank_group(replay, rows, group, payload, sent):
+def _record_rank_group(replay, rows, group, payload, sent, versions):
     text = payload["query"]
     query = {"text": text, "sha256": text_sha256(text)}
     queries = replay["queries"]
@@ -461,6 +420,7 @@ def _record_rank_group(replay, rows, group, payload, sent):
         }
         for i, document in zip(group, payload["passages"], strict=True)
     )
+    replay["versions"].update(versions)
 
 
 def _verified_subject(request, result, first, rows, literal_query):
@@ -759,25 +719,69 @@ class RetrievalEngine:
             versions,
         )
 
-    async def _rank_groups(
-        self, request, rows, rank, remaining, identity, reuse, inputs
+    async def rank_passages(
+        self, texts, passages, call, deadline, session=None, record=None
     ):
-        parts, learned = [], {}
-        for text, group in ranking_calls(ranking_queries(request, rows)):
-            remaining()
-            payload = {
-                "query": text,
-                "passages": [passage(rows[i]) for i in group],
-            }
-            order, scores, sent, versions = await self._rank_group(
-                payload, rank, learned, identity, reuse
+        """Rank passages, each with its own query text.
+
+        All calls share one request deadline, within which a reranker busy
+        with another client is asked again (see rank_when_free).
+
+        :param texts: the query text that ranks each passage.
+        :param record: a function that is told the input of each call.
+        :return: the order and the scores (see merged_ranking).
+        :raises Busy, BackendFailure, ValueError, TypeError: if there is no
+            ranking. The caller then keeps its own order.
+        """
+        async with (
+            self.rerank_slots.claim() if self.rerank_slots else nullcontext()
+        ):
+            identity = self._score_cache_identity(session)
+            ranking_deadline = min(
+                time.monotonic() + REQUEST_DEADLINE_S, deadline
             )
-            if inputs is not None:
-                _record_rank_group(inputs, rows, group, payload, sent)
-                inputs["versions"].update(versions)
-            parts.append((group, order, scores))
-        remaining()
-        return parts, learned
+
+            def remaining():
+                left = ranking_deadline - time.monotonic()
+                if left <= 0:
+                    raise BackendTimeout("rerank deadline")
+                return left
+
+            async def rank(payload):
+                value = await rank_when_free(
+                    lambda left: call("rerank", payload, left),
+                    ranking_deadline,
+                )
+                remaining()
+                digests = (
+                    value.pop("_reranker_digests", None)
+                    if value is not None
+                    else None
+                )
+                order, scores = validate_ranking(
+                    value, len(payload["passages"])
+                )
+                self.reranker_scores = scores is not None
+                return order, scores, tuple(digests) if digests else None
+
+            reuse = self.reranker_scores is True
+            parts, learned = [], {}
+            for text, group in ranking_calls(texts):
+                remaining()
+                payload = {
+                    "query": text,
+                    "passages": [passages[i] for i in group],
+                }
+                order, scores, sent, versions = await self._rank_group(
+                    payload, rank, learned, identity, reuse
+                )
+                if record is not None:
+                    record(group, payload, sent, versions)
+                parts.append((group, order, scores))
+            remaining()
+            ranking = merged_ranking(parts, len(passages))
+            self.session_cache.put("score", session, learned)
+            return ranking
 
     async def rerank_candidates(
         self, request, result, found, call, deadline, session
@@ -787,62 +791,26 @@ class RetrievalEngine:
         Rows ranked with different query texts (see ranking_queries) are
         merged by score. The relevance band uses the best score across all
         groups before truncation. An older reranker leaves relevance
-        unknown. All calls share one request deadline, within which a
-        reranker busy with another client is asked again (see
-        rank_when_free).
+        unknown.
         """
         if not self.settings.rerank_enabled or not found.rows or _PLAIN.get():
             return found
         stage_status("rerank", "unmeasured")
         result["rerank_status"] = "fallback"
+        capture = result["_rerank_capture"]
+        clock = time.monotonic()
         try:
-            async with (
-                self.rerank_slots.claim()
-                if self.rerank_slots
-                else nullcontext()
-            ):
-                identity = self._score_cache_identity(session)
-                clock = time.monotonic()
-                ranking_deadline = min(clock + REQUEST_DEADLINE_S, deadline)
-
-                def remaining():
-                    left = ranking_deadline - time.monotonic()
-                    if left <= 0:
-                        raise BackendTimeout("rerank deadline")
-                    return left
-
-                async def rank(payload):
-                    value = await rank_when_free(
-                        lambda left: call("rerank", payload, left),
-                        ranking_deadline,
-                    )
-                    remaining()
-                    digests = (
-                        value.pop("_reranker_digests", None)
-                        if value is not None
-                        else None
-                    )
-                    order, scores = validate_ranking(
-                        value, len(payload["passages"])
-                    )
-                    self.reranker_scores = scores is not None
-                    return order, scores, tuple(digests) if digests else None
-
-                reuse = self.reranker_scores is True
-                parts, learned = await self._rank_groups(
-                    request,
-                    found.rows,
-                    rank,
-                    remaining,
-                    identity,
-                    reuse,
-                    result["_rerank_capture"],
-                )
-                result["timing_ms"]["rerank"] = round(
-                    (time.monotonic() - clock) * 1000, 3
-                )
-                order, scores = merged_ranking(parts, len(found.rows))
-                self.session_cache.put("score", session, learned)
+            order, scores = await self.rank_passages(
+                ranking_queries(request, found.rows),
+                [passage(row) for row in found.rows],
+                call,
+                deadline,
+                session,
+                capture and partial(_record_rank_group, capture, found.rows),
+            )
+            result["timing_ms"]["rerank"] = round(
+                (time.monotonic() - clock) * 1000, 3
+            )
             if scores is not None:
                 # Host tools also import retrieval helpers without Pydantic.
                 from .schemas import relevance_cutoff

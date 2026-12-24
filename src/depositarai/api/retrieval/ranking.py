@@ -1,7 +1,9 @@
-"""Order cards within relevance bands using verified condition evidence."""
+"""Split and join calls to the reranker, and order cards by its scores."""
 
 from collections.abc import Mapping
 from typing import TypeVar
+
+from depositarai.reranker.contract import MAX_CANDIDATES
 
 # A 0.30-logit window includes the 0.261 gap between the top river scores
 # in #1052's English trace and excludes the 0.484 gap from the last soil
@@ -9,6 +11,47 @@ from typing import TypeVar
 RERANK_TIE_GAP = 0.30
 
 Candidate = TypeVar("Candidate")
+
+
+def ranking_calls(texts):
+    """Split rows into reranker calls: one query text and at most
+    ``MAX_CANDIDATES`` passages each.
+
+    :param texts: the query text that ranks each row (see ranking_queries).
+    :return: ``(text, row indices)`` for each call, texts in the order of
+        their first row and each text's rows in retrieval order.
+    """
+    calls = []
+    for text in dict.fromkeys(texts):
+        group = [i for i, value in enumerate(texts) if value == text]
+        calls.extend(
+            (text, group[start : start + MAX_CANDIDATES])
+            for start in range(0, len(group), MAX_CANDIDATES)
+        )
+    return calls
+
+
+def merged_ranking(parts, count):
+    """Combine the rankings of disjoint row groups into one.
+
+    The reranker scores each passage on its own, so scores from separate
+    calls compare directly.
+
+    :param parts: ``(row indices, order, scores)`` for each call.
+    :param count: the number of rows, all covered by the parts.
+    :return: the order and per-row scores; a single call from a reranker
+        that predates scores keeps its order and returns ``None`` scores.
+    :raises ValueError: when separate calls lack scores to compare.
+    """
+    if len(parts) == 1:
+        return parts[0][1:]
+    if any(scores is None for _, _, scores in parts):
+        raise ValueError("rankings without scores cannot be merged")
+    scores = [0.0] * count
+    for indices, _, values in parts:
+        for index, value in zip(indices, values, strict=True):
+            scores[index] = value
+    return sorted(range(count), key=lambda i: (-scores[i], i)), scores
 
 
 def score_bands(scores: Mapping[Candidate, float]) -> dict[Candidate, int]:
