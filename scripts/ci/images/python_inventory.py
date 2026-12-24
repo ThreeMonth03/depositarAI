@@ -1,11 +1,10 @@
-"""Record package inventories for staged environments and built images."""
+"""Print the packages of the Python that runs this, and its marker values."""
 
 import json
 import os
 import platform
 import sys
 from importlib.metadata import distributions
-from pathlib import Path
 
 
 def python_inventory() -> dict:
@@ -35,17 +34,5 @@ def python_inventory() -> dict:
     }
 
 
-def main() -> None:
-    if sys.argv[1:] == ["--python"]:
-        print(json.dumps(python_inventory()))
-        return
-    entries = {
-        str(path.parent): json.loads(path.read_text())
-        for path in sorted(Path.cwd().glob("**/packages.json"))
-        if "node_modules" not in path.parts
-    }
-    Path("inventory.json").write_text(json.dumps(entries, indent=2) + "\n")
-
-
 if __name__ == "__main__":
-    main()
+    print(json.dumps(python_inventory()))

@@ -17,9 +17,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from depositarai.serialization import strict_json
-from scripts.ci.images import registry
+from scripts.ci.images import python_inventory, registry
 from scripts.ci.install import install_python_profile
-from scripts.ci.runner import ci_image_inventory
 from scripts.ci.source.python_audit import review_expiry
 
 ALLOWLIST = Path("scripts/ci/images/python-lock-allowlist.json")
@@ -165,7 +164,7 @@ def compare(
 
 
 def read_image(image: str, interpreter: str) -> dict:
-    source = Path(ci_image_inventory.__file__).read_text()
+    source = Path(python_inventory.__file__).read_text()
     output = subprocess.run(
         [
             "docker",
@@ -181,7 +180,6 @@ def read_image(image: str, interpreter: str) -> dict:
             "-I",
             "-B",
             "-",
-            "--python",
         ],
         input=source,
         capture_output=True,
