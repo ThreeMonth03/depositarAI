@@ -465,9 +465,9 @@ function contrast(first: string, second: string) {
   return (Math.max(light, dark) + 0.05) / (Math.min(light, dark) + 0.05);
 }
 
-async function chipContrast(chip: Locator) {
-  await expect(chip).toBeVisible();
-  const { color, background } = await chip.evaluate((element) => ({
+async function textContrast(control: Locator) {
+  await expect(control).toBeVisible();
+  const { color, background } = await control.evaluate((element) => ({
     color: getComputedStyle(element).color,
     background: getComputedStyle(element).backgroundColor,
   }));
@@ -475,7 +475,7 @@ async function chipContrast(chip: Locator) {
 }
 
 for (const colorScheme of ["light", "dark"] as const) {
-  test(`weaker and applied condition chip contrast in ${colorScheme} mode`, async ({
+  test(`chip, filter and focused map zoom contrast in ${colorScheme} mode`, async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme });
@@ -484,13 +484,13 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page
       .getByRole("button", { name: "查看其他 3 筆可能相關的結果" })
       .click();
-    await chipContrast(page.locator(".weak-label").first());
+    await textContrast(page.locator(".weak-label").first());
     await ask(page, "只要 CSV");
     const control = page.getByRole("button", {
       name: "修改條件：CSV",
       exact: true,
     });
-    await chipContrast(
+    await textContrast(
       page.locator(".condition-chip").filter({ has: control }),
     );
     await expect(control).toHaveAccessibleName("修改條件：CSV");
@@ -513,6 +513,11 @@ for (const colorScheme of ["light", "dark"] as const) {
     });
     expect(contrast(border, canvas)).toBeGreaterThanOrEqual(3);
     expect(contrast(border, tint)).toBeGreaterThanOrEqual(3);
+
+    await mapTrigger(page).click();
+    const zoom = findMap(page).getByRole("button", { name: "放大地圖" });
+    await zoom.focus();
+    await textContrast(zoom);
   });
 }
 

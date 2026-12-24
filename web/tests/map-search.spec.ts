@@ -302,6 +302,9 @@ for (const [device, viewport] of Object.entries({
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(viewport.width);
+      await expect(
+        panel(page).getByRole("button", { name: "放大地圖" }),
+      ).toHaveCSS("width", device === "mobile" ? "44px" : "30px");
       await panel(page).screenshot({
         path: `${prefix}-panel.png`,
         animations: "disabled",

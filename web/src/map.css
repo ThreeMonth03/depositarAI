@@ -51,18 +51,20 @@
   fill: var(--map-selection);
 }
 
-.map-canvas .leaflet-bar {
+/* Leaflet's styles load after this file. With one class more, our rules win,
+   also while a zoom button has the focus. */
+.map-viewport .map-canvas .leaflet-bar {
   border: 1px solid var(--line-strong);
 }
 
-.map-canvas .leaflet-bar a {
+.map-viewport .map-canvas .leaflet-bar a {
   border-color: var(--line-strong);
   background: var(--surface);
   color: var(--ink);
 }
 
 .map-canvas .leaflet-bar a.leaflet-disabled {
-  background: var(--subtle);
+  background: var(--tint);
   color: var(--muted);
 }
 
@@ -116,7 +118,7 @@
     min-height: 2rem;
   }
 
-  .map-canvas .leaflet-bar a {
+  .map-viewport .map-canvas .leaflet-bar a {
     width: var(--target);
     height: var(--target);
     line-height: var(--target);
