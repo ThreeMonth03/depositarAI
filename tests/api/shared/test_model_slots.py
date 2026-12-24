@@ -6,6 +6,8 @@ from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import pytest
+
 from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.backend import (
     BackendFailure,
@@ -31,6 +33,48 @@ ROLES = {
     "retrieve": "embedding",
     "ready": "embedding",
 }
+
+
+@pytest.mark.parametrize(
+    ("addresses", "shared"),
+    [
+        ({}, set()),
+        # The path is part of the format, not of the server.
+        (
+            {
+                "ANSWER": "http://ollama.test:11434/v1",
+                "SCOPE": "http://Ollama.test:11434",
+            },
+            {"answer", "scope"},
+        ),
+        (
+            {"ANSWER": "https://A.test/v1", "SCOPE": "https://a.test:443/"},
+            {"answer", "scope"},
+        ),
+        (
+            {"ANSWER": "http://a.test/v1", "SCOPE": "https://a.test/v1"},
+            set(),
+        ),
+        (
+            {
+                "ANSWER": "http://ollama.test:11434/v1",
+                "SCOPE": "http://ollama.test:11435/v1",
+            },
+            set(),
+        ),
+    ],
+)
+def test_each_server_has_one_slot(monkeypatch, addresses, shared):
+    for role, address in addresses.items():
+        monkeypatch.setenv(f"SEARCH_API_{role}_ADDRESS", address)
+    slots = ModelSlots(answer=2, scope=1)._slots
+    roles = {"answer", "scope", "rerank", "embedding"}
+    assert slots.keys() == roles
+    assert len(set(slots.values())) == len(roles) - max(0, len(shared) - 1)
+    assert len({slots[role] for role in shared}) == bool(shared)
+    # The settings of the answer model decide how many calls share it.
+    assert slots["scope"].capacity == (2 if "scope" in shared else 1)
+    assert slots["answer"].capacity == 2
 
 
 class FakeRunnerBackend(LocalBackend):

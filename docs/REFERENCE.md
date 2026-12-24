@@ -128,6 +128,14 @@ cluster, they open its whole namespace, so give the models a namespace of their 
 the internet, they open its port to all public addresses, because Kubernetes can't allow a host by
 its name. The embedding always stays in the site.
 
+### Models at the same address
+
+Requests to models at the same host and port wait in one line. Otherwise they would wait inside the
+server, where the search can't give each visitor a fair turn. `aiConcurrency.answer_slots` says how
+many of them run at once, one by default. If the server can work on two, set `answer_slots` and
+`answer_ollama_parallel` to 2. Use the same host name in each entry, because the search can't know
+that two names lead to the same server.
+
 ### Use a model on your own Ollama
 
 A model of your own runs on Ollama, and the search uses its `/v1`:

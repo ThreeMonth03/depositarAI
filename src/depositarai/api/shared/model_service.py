@@ -53,6 +53,19 @@ _REFUSALS = {
 }
 
 
+def server(role):
+    """Return the host and port where a role's model answers.
+
+    It is empty for a model that the chart starts.
+    """
+    address = os.environ.get(f"SEARCH_API_{role.upper()}_ADDRESS", "")
+    parts = re.match(r"(https?)://([^/:]+)(?::0*([0-9]+))?", address.lower())
+    if not parts:
+        return ""
+    scheme, host, port = parts.groups()
+    return f"{host}:{port or (443 if scheme == 'https' else 80)}"
+
+
 @dataclass(frozen=True)
 class ModelService:
     """Where the model of one role answers, from the settings of the chart.

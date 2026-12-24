@@ -6,6 +6,7 @@ import logging
 import os
 import tempfile
 import threading
+import time
 import traceback
 import unittest
 from collections import deque
@@ -393,6 +394,58 @@ class OneRealModel(ConversationFixture):
         if operation != self.operation:
             return await super().call(operation, payload, timeout)
         return await self.models.call(operation, payload, min(timeout, SHORT))
+
+
+class ServersTests(ServiceCase):
+    """Two roles, and the server or servers where their models answer."""
+
+    def ask_both(self, calls):
+        async def both():
+            return await asyncio.gather(
+                asyncio.to_thread(call, "scope", 5, calls),
+                asyncio.to_thread(call, "conversation_plan", 5, calls),
+            )
+
+        verdict, plan = asyncio.run(both())
+        self.assertEqual({"decision": "search"}, verdict)
+        self.assertEqual(PLAN, json.loads(plan["reply"]))
+
+    def reply(self, body):
+        if "decision" in json.dumps(body["response_format"]):
+            return completion('{"decision":"search"}')
+        return planned()
+
+    def test_two_roles_on_one_server_take_turns(self):
+        calls = backend()
+        line = calls.model_slots._slots["answer"]
+        seen = []
+
+        def reply_to(body):
+            until = time.monotonic() + 5
+            while not (seen or line._waiting()) and time.monotonic() < until:
+                time.sleep(0.01)
+            seen.append((len(self.service.requests), bool(line._waiting())))
+            return self.reply(body)
+
+        with patch.object(self.service, "reply_to", reply_to):
+            self.ask_both(calls)
+        # The second one waits while the first is with the server.
+        self.assertEqual([(1, True), (2, False)], seen)
+
+    def test_two_servers_work_at_the_same_time(self):
+        other = Service(self)
+        together = threading.Barrier(2)
+
+        def reply_to(body):
+            together.wait(5)
+            return self.reply(body)
+
+        with (
+            patch.dict(os.environ, other.settings("scope")),
+            patch.object(self.service, "reply_to", reply_to),
+            patch.object(other, "reply_to", reply_to),
+        ):
+            self.ask_both(backend())
 
 
 class SiteMessageTests(ServiceCase, ConversationHTTPCase):
