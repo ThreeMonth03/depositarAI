@@ -81,8 +81,7 @@ To renew only the certificates, `systemctl restart k3s` does it all.
 4. The refresh has [a kubeconfig of its own](nightly-refresh.md#rights-in-the-cluster), and k3s
     doesn't renew that one either. If this shows a date before your next update, make a new one
     for the same user. If it shows no date, there is no certificate in it. In a new shell,
-    [Prepare](release.md#prepare) sets `REFRESH_ROOT` and `as_refresh`, with the commit that
-    runs:
+    set the [names in the commands](../operations.md#names-in-the-commands) first:
 
     ```bash
     REFRESH_KUBECONFIG=$REFRESH_ROOT/kubeconfig

@@ -8,7 +8,7 @@ depositar AI 協助你尋找公開的研究資料。你可以用日常用語描�
 
 一般的搜尋框只尋找你輸入的詞。depositar AI 還能找到以其他說法或另一種語言描述的資料集，也能理解「2015 到 2020 年」和「只要 CSV」。
 
-資料集來自公開的研究資料目錄 [depositar](https://data.depositar.io)。depositar AI 是獨立的專案，由 [GitHub 上的 ThreeMonth03](https://github.com/ThreeMonth03) 維護，並非由 depositar 經營或背書。
+資料集來自公開的研究資料集目錄 [depositar](https://data.depositar.io)。depositar AI 是獨立的專案，由 [GitHub 上的 ThreeMonth03](https://github.com/ThreeMonth03) 維護，並非由 depositar 經營或背書。
 
 ## 你現在可以做什麼
 
@@ -17,7 +17,7 @@ depositar AI 協助你尋找公開的研究資料。你可以用日常用語描�
 ## 接下來看哪一頁
 
 - **你想找資料。** [搜尋資料](using-search.zh-TW.md)說明如何提問，以及結果的可信度。
-- **你經營資料目錄。** [適合你的單位嗎？](is-it-for-you.zh-TW.md)說明訪客能得到什麼、需要哪些設備，以及目前的限制。[運作方式](architecture.zh-TW.md)以一個問題說明網站如何運作。
+- **你經營資料集目錄。** [適合你的單位嗎？](is-it-for-you.zh-TW.md)說明訪客能得到什麼、需要哪些設備，以及目前的限制。[運作方式](architecture.zh-TW.md)以一個問題說明網站如何運作。
 - **你負責維運網站。** 請從[日常維運](operations.zh-TW.md)開始。
 - **你想修改程式碼。** 請從[第一次修改程式](development.md)（英文）開始。
 

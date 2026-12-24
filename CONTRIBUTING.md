@@ -28,7 +28,7 @@ short:
 
 1. Change the code, and the page in `docs/guide/` that describes it.
 2. Run the tests that fit your change, for example `make test TESTS=tests/website_backend`.
-3. Run `make format`.
+3. Let the tools correct the format, as in [Send it in](docs/guide/development.md#send-it-in).
 4. Open the pull request, and name the Issue in it.
 
 These three points save you a second round:
@@ -39,7 +39,7 @@ These three points save you a second round:
 - Say what you didn't test.
 
 [STYLE.md](STYLE.md) says how we write code. You don't have to learn it by heart, because
-`make format` and the checks take care of most of it.
+the tools and the checks take care of most of it.
 
 ## What happens next
 

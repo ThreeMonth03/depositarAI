@@ -44,7 +44,7 @@ nav:
       - API: reference/api.md
       - 問題如何解讀: reference/questions.md
       - 結果如何排序和摘要: reference/results.md
-      - 資料目錄: reference/catalog.md
+      - 資料集目錄: reference/catalog.md
       - 限制和容量: reference/limits.md
       - 紀錄和事件: reference/logs.md
       - 評估搜尋品質: reference/quality.md

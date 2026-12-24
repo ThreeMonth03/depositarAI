@@ -93,8 +93,9 @@ the folders of the two CAs, and `NEW_FILES` is an empty folder with mode 0700.
       office-hop-ca.pem=hop/ca.pem hop/office-origin-hop.{pem,key}
     ```
 
-4. Do [a release](release.md#the-steps), with these names in steps 1 and 3. Leave the maintenance
-    page on until it has ended, because the parts refuse each other while they restart:
+4. Do [a release](release.md#the-steps), with these names in both commands with `make release`.
+    Leave the maintenance page on until it has ended, because the parts refuse each other while they
+    restart:
 
     ```sh
     make release ARGS="$SITE --set-string \

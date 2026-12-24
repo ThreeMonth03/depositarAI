@@ -106,7 +106,7 @@ show the cases that are known already. `make test TESTS=…` runs them.
 
 | What you see | Look here first | Tests |
 | --- | --- | --- |
-| Another year, place or format than the visitor wrote | `read_mentions` in [mentions.py] | `tests/api/conversation/turn/test_mentions.py` |
+| Above the results, another year, place or format than the visitor wrote | `read_mentions` in [mentions.py] | `tests/api/conversation/turn/test_mentions.py` |
 | The right condition, but it replaced another one or was left out | `apply_roles` in [apply.py], then the prompt in [ask.py] | `tests/api/conversation/turn` |
 | A dataset of another year in the list | `_time_state` in [predicates.py] | `tests/conditions` |
 | A normal question was refused | `_judge` in [engine.py] | `tests/api/conversation/test_second_opinion.py` |

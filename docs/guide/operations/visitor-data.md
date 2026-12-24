@@ -50,7 +50,8 @@ monitoring](alarms.md#get-the-alarms-by-e-mail) first. If your site has no monit
 
 ## See that it is deleted
 
-Look once a month, and after each restart of the machine. Run these commands on the host:
+Look once a month, and after each restart of the machine. Run these commands on the host, with the
+[names in the commands](../operations.md#names-in-the-commands):
 
 ```sh
 systemctl list-timers 'depositarai-*'
@@ -215,7 +216,7 @@ Nothing is deleted while the machine is off, so old data must go before visitors
 logs are collected again. k3s starts everything by itself. So do the first two steps before you turn
 the machine off, or as soon as you see that it was off:
 
-1. Show the [maintenance page](release.md#2-show-the-maintenance-page).
+1. Show the [maintenance page](release.md#show-the-maintenance-page).
 2. Stop the program that collects the logs. `OBS_NAMESPACE` is the namespace of the monitoring:
 
     ```sh

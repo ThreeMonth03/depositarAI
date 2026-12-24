@@ -8,17 +8,14 @@ the site](../operations.md#an-alarm-came) lists them all by urgency.
 ## What to do first
 
 1. Open the site and search for something. Then you know what visitors see.
-2. Look at the Pods on the host. `SITE_NAMESPACE` is one of the [names in the
-    commands](../operations.md#names-in-the-commands):
-
-    ```sh
-    kubectl --namespace "$SITE_NAMESPACE" get pods
-    ```
-
-    Every Pod should be `Running`, with two equal numbers under `READY`. A finished Job shows
-    `Completed`.
-
-3. If somebody released or repaired something today, ask that person before you change anything.
+2. If somebody has released or repaired something in the last 24 hours, call that person before you
+   change anything. If nobody answers and visitors see something wrong, go on.
+3. Look at the clock. Between 19:25 and 20:48 UTC, which is 3:25 to 4:48 in Taiwan, the nightly
+   refresh runs, so change nothing on the host. If visitors see something wrong, [show the
+   maintenance page](release.md#show-the-maintenance-page) and wait until it has ended.
+4. Go to the section with the name of your alarm. The command after **First** is the first one to
+   type: on the office VM for `depositar-office-vm`, and on the host for all others. There, set the
+   [names in the commands](../operations.md#names-in-the-commands) before.
 
 ## Checks from outside
 
@@ -32,53 +29,78 @@ on it. It takes the same way as a visitor.
 
 **Is it urgent?** Yes. Visitors probably can't use the site either.
 
-**First,** let the VM try again, and read the reason. Do this on the VM, with the account that owns
-the timer. It is one of those that `ls /var/lib/systemd/linger` lists:
+**First,** log in to the office VM with an account that may use `sudo`, and read what the last checks
+have found. There is a new line every five minutes:
 
 ```sh
 check=website
-systemctl --user start "depositarai-heartbeat@$check.service"
-journalctl --user -u "depositarai-heartbeat@$check.service" -n 5 -o cat
+sudo journalctl --no-pager -n 3 _SYSTEMD_USER_UNIT="depositarai-heartbeat@$check.service"
 ```
 
 | `code` | What to do |
 | --- | --- |
-| `ok` | It was short, and `UP` comes by itself. |
-| `health_failed`, `homepage_failed` or `asset_failed` | The website answers, but not with a working page. If somebody released today, [go back](release.md#go-back). If the maintenance page shows and nobody works on the site, [take it off](release.md#5-take-the-page-off). |
+| `ok` in the last line | It was short, and `UP` comes by itself. |
+| No line from the last ten minutes | The VM or the timer was off, and the website may be well. [Turn the timer on](install.md#set-up-the-checks-from-outside). |
+| `health_failed`, `homepage_failed` or `asset_failed` | The website answers, but not with a working page. If you see the maintenance page, first [find out why](#why-is-the-maintenance-page-on). If somebody has released in the last 24 hours, [go back](release.md#go-back). Otherwise, begin with step 2 below. |
 | `SSLCertVerificationError` | [See whether the certificate of the address has ended](certificates.md#see-what-expires). |
 | Another name of an error | Nothing answered in time, or the answer was cut off. Go on below. |
 
 **If that doesn't help,** find the place where the way ends:
 
-1. Look at the proxy on the VM:
+1. **The proxy on the VM:**
 
     ```sh
     docker ps --all --filter name=depositar-office-edge
     ```
 
-    `STATUS` must begin with `Up`. If it doesn't, read the end of its log with
-    `docker logs --tail 20` and the name from the last column. [Set up the
-    VM](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#set-up-the-vm)
-    says how to start it. If the VM uses an [SSH
-    tunnel](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#use-a-tunnel),
-    look at this on the host too. It must print `active`, with the account that runs the tunnel:
+    `STATUS` must begin with `Up`. If it doesn't, start the proxy with `docker start` and the name
+    from the last column. If it ends again, `docker logs --tail 20` with this name shows why. If
+    the list is empty, [set up the VM
+    again](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#set-up-the-vm).
+
+2. **The tunnel,** if the VM uses
+    [one](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#use-a-tunnel).
+    Look at it on the host, with the account that runs it. `ls /var/lib/systemd/linger` lists the
+    accounts that it can be:
 
     ```sh
     systemctl --user is-active depositar-edge-tls-reverse.service
     ```
 
-2. If the VM shows its own error page with 502 or 504, the host doesn't answer. Look at the Pods
-   `office-origin`, `public-edge` and `web-nginx`.
-3. If the host was off, go on with [After a restart of the
-   machine](recovery.md#after-a-restart-of-the-machine).
+    This must print `active`. If it doesn't, `systemctl --user restart` with the same name starts
+    the tunnel again, and `journalctl --user -n 20 -u` with it shows why it ended. You can start the
+    proxy and the tunnel at any time, also during the refresh.
+
+3. **The programs on the host.** If the VM shows its own error page with 502 or 504, the host
+   doesn't answer. If it was off, do [After a restart of the
+   machine](recovery.md#after-a-restart-of-the-machine). Otherwise, find [the Pod that isn't
+   ready](#search-workload-has-unready-or-missing-pods), above all `office-origin`, `public-edge`
+   or `web-nginx`.
+
+#### Why is the maintenance page on?
+
+Leave it on until you know. After a failed repair or a restart of the machine, it is there for a
+reason, and the [site record](recovery.md#the-site-record) should say which one. If it doesn't, look
+at when the page came, and whether the host has restarted since:
+
+```sh
+ls -l "$EDGE_TLS_VM_DIR/maintenance"    # on the office VM: who has put it there, and when
+uptime --since                          # on the host: when it started
+```
+
+After a restart, [these checks](recovery.md#after-a-restart-of-the-machine) come first. After a
+repair or a release, ask the person who did it. If you reach nobody, do [the checks after a
+repair](recovery.md#when-you-are-done), and only then take the page off.
 
 ### depositar-k3s-refresh
 
 **What it means.** The nightly refresh didn't do its work, or it waits for you. The site still shows
 the catalog of the last good night.
 
-**Is it urgent?** No, the next day is enough. If you know a dataset that must disappear, you can
-[take it out](nightly-refresh.md#withdraw-a-dataset) without the refresh.
+**Is it urgent?** Today, but visitors notice nothing. Look at it before the next refresh starts at
+19:30 UTC, which is 3:30 in Taiwan. If [a slot is still
+`pending`](recovery.md#finish-an-interrupted-refresh), that refresh doesn't start, and neither does a
+release.
 
 **First,** read the result and the log on the host:
 
@@ -96,7 +118,7 @@ also says what to do.
 | `code` | What to do |
 | --- | --- |
 | `refresh_failed` | The last run failed, or it waits for you. The table that you have just read has the reasons. |
-| `refresh_overdue` | No run has ended for 26 hours. Look at the timer with `as_refresh systemctl --user list-timers --all`, after [Prepare](release.md#prepare). If its next run isn't at 19:30 UTC, [install it again](release.md#6-finish). |
+| `refresh_overdue` | No run has ended for 26 hours. This is normal if you turned the timer off last night. Otherwise, look at the timer with `as_refresh systemctl --user list-timers --all`. If its next run isn't at 19:30 UTC, [install it again](release.md#finish). |
 | `refresh_stale` | No run has worked for 50 hours. Read `reason` of each night. |
 | `refresh_unavailable` | The file with the result is missing or damaged. If the log says `k3s_refresh_status_write_failed`, the refresh couldn't write it. See that [its folder](install.md#refresh-status-folder) belongs to the account of the refresh. |
 
@@ -106,7 +128,7 @@ A run by hand doesn't end this alarm. Only the next good night does.
 
 Do this after a release, a repair or a restart. On the VM, use the commands of
 [depositar-office-vm](#depositar-office-vm). On the host, use the same ones, but begin with
-`check=refresh`. A good answer looks like this:
+`check=refresh`. Wait for a line that is newer than your work. It should end like this:
 
 ```json
 {"check": "website", "code": "ok", "delivery": "delivered"}
@@ -153,19 +175,41 @@ e-mail says which one.
 **Is it urgent?** Yes, if it lasts for more than some minutes. After a restart, it is normal for a
 short time.
 
-**First,** ask why the Pod waits, and how the one before ended. `pod` is its name:
+**First,** set the [names in the commands](../operations.md#names-in-the-commands) on the host, and
+find the Pod that isn't ready. Then ask why it waits, and how the one before ended:
 
 ```sh
+kubectl --namespace "$SITE_NAMESPACE" get pods
+pod=    # its name
 kubectl --namespace "$SITE_NAMESPACE" describe pod "$pod"
 kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 ```
 
-The end of the first output has the reason: no room, a missing image or volume, or a check that
+The end of the second output has the reason: no room, a missing image or volume, or a check that
 fails.
 
-**If that doesn't help:** if it began with a release, [go back](release.md#go-back). If a disk is
-full, [make room](recovery.md#full-storage). If all Pods are ready and the alarm stays, the
-monitoring can't read their state, so look at its own Pods.
+**From 19:25 to 20:48 UTC,** which is 3:25 to 4:48 in Taiwan, only look. The nightly refresh runs
+then, and a new `conversation-api` Pod may just be starting. If visitors are affected, [show the
+maintenance page](release.md#show-the-maintenance-page) until the refresh has ended.
+
+**If that doesn't help:**
+
+- If it began with a release, [go back](release.md#go-back).
+- If a disk is full, [make room](recovery.md#full-storage).
+- If all Pods are ready and the alarm stays, the monitoring can't read their state, so look at its
+  own Pods.
+- In all other cases, do [the steps before a repair](recovery.md#before-you-repair-something), and
+    delete the Pod. The cluster starts a new one with the same data:
+
+    ```sh
+    kubectl --namespace "$SITE_NAMESPACE" delete pod "$pod"
+    ```
+
+    If the new one isn't ready after ten minutes, leave the maintenance page on. For
+    `conversation-api`, go back to [the catalog of the day
+    before](recovery.md#leave-a-wrong-catalog). For `opensearch-search`, the index may be damaged.
+    To [build it again](recovery.md#rebuild-from-empty-storage) takes days, so read the log with a
+    second person first.
 
 ### Half or more of edge turn responses are 5xx
 
@@ -174,8 +218,8 @@ night, two such answers can be enough.
 
 **Is it urgent?** Yes, if your own search fails too.
 
-**First,** search on the site. If it fails, look at the Pods as in [What to do
-first](#what-to-do-first), also at those of the models. If one isn't ready, go on as
+**First,** search on the site. If it fails, [list the Pods](../operations.md#is-the-site-well), and
+look also at those of the models. If one isn't ready, go on as
 [above](#search-workload-has-unready-or-missing-pods).
 
 **If that doesn't help,** take the `X-Request-ID` of a failed search, and [follow
@@ -190,7 +234,8 @@ do without it. They show results only for the words.
 **Is it urgent?** Yes, act now. Visitors still get results, but worse ones, and it doesn't end by
 itself if the model hangs.
 
-**First,** count the reasons:
+**First,** count the reasons, with the [names in the
+commands](../operations.md#names-in-the-commands) on the host:
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
@@ -257,12 +302,19 @@ unit=depositarai-k3s-visibility.service
 sudo journalctl --since "6 hours ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 ```
 
-If it has nothing from the last two hours, the timer is off, so [install it
-again](release.md#6-finish). If the source doesn't answer, wait.
+If the source doesn't answer, wait. If the log has nothing from the last two hours, the timer is
+off. This turns it on:
 
-**If that doesn't help,** look for `anomaly` in the log. Then too many datasets were missing at
-once, and the check changed nothing. If they are really gone, [accept
-it](nightly-refresh.md#accept-a-large-change).
+```sh
+as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
+```
+
+**If that doesn't help,** look for one of these in the log:
+
+- `anomaly`: too many datasets were missing at once, and the check changed nothing. If they are
+  really gone, [accept it](nightly-refresh.md#accept-a-large-change).
+- `k3s_visibility_blocked`: the cluster isn't as expected. Look first whether [a slot is still
+  `pending`](recovery.md#finish-an-interrupted-refresh).
 
 ## Unusual traffic
 
@@ -318,7 +370,7 @@ kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
 | `null` | The site is closed. The home page answers with 503. |
 
 Afterwards, look at the site through its public address. For planned work, use the [maintenance
-page](release.md#2-show-the-maintenance-page) instead, because it says that somebody works on the
+page](release.md#show-the-maintenance-page) instead, because it says that somebody works on the
 site.
 
 `tightened` works only if `entryPolicy` has `tightened_quotas`, so prepare it before you need it. It
