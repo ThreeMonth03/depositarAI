@@ -36,6 +36,13 @@ grafana:
   provisionAbuseAlerts: false
   # Optional external rules ConfigMap. Mutually exclusive with bundled rules.
   alertRulesConfigMap: ""
+  # Where the alarms go. Empty shows them only in Grafana.
+  healthchecks:
+    # Secret whose key ping-key holds the ping key of the Healthchecks project.
+    secret: ""
+    # A NetworkPolicy can't name a host. https://healthchecks.io/ipv4.txt lists
+    # the addresses of hc-ping.com.
+    addresses: [159.69.66.229, 176.9.71.146, 178.63.26.145, 188.40.122.95]
   quotaGiB: 2
 
 images:

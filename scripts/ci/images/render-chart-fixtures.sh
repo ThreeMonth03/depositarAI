@@ -51,5 +51,6 @@ if [[ ${3:-} == --yaml ]]; then
   k3s k3s-trace "${cutover_args[@]}" \
     --set trace.enabled=true,trace.expiryReady=true --set-string trace.hostPath=/example/trace
   observability obs-product-health fixture-observability "$k3s_schema_version" \
-    --set 'productNamespace=fixture-product,productHealth.secretNames={fixture-tls}'
+    --set 'productNamespace=fixture-product,productHealth.secretNames={fixture-tls}' \
+    --set-string grafana.healthchecks.secret=fixture-healthchecks
 fi

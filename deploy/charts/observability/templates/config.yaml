@@ -29,6 +29,10 @@ data:
   product-health-alerts.yaml: |
     {{- .Files.Get "files/product-health-alerts.yaml" | nindent 4 }}
   {{- end }}
+  {{- if .Values.grafana.healthchecks.secret }}
+  notifications.yaml: |
+    {{- .Files.Get "files/notifications.yaml" | nindent 4 }}
+  {{- end }}
   prometheus.yaml: |
     global:
       scrape_interval: 15s

@@ -1,5 +1,6 @@
 """Exercise the product's event schemas through the rendered Alloy pipeline."""
 
+import asyncio
 import json
 import os
 import re
@@ -12,10 +13,14 @@ from io import StringIO
 from pathlib import Path
 from socket import SOCK_DGRAM, socket
 from string import Template
+from unittest.mock import patch
 from urllib.parse import urlencode
 
 import yaml
 
+from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.wire.types import TurnRequest
+from depositarai.api.shared.config import Settings
 from depositarai.http_server.app_events import (
     AppEventSink,
     InteractionEvent,
@@ -25,6 +30,7 @@ from depositarai.operations.deployment.chart_assets import (
     enable_country_observations,
 )
 from tests.deployment.observability.test_chart import (
+    CHART,
     HELM,
     assert_loki_retention,
     assert_prometheus_retention,
@@ -40,6 +46,8 @@ from tests.integration.observability.test_abuse_alerts import (
     request,
 )
 from tests.integration.public_entry.test_challenge_edge import render_plan
+from tests.support.conversation_http import CLOCK
+from tests.support.dataset_fixtures import ConversationFixture
 
 PROMTOOL = shutil.which("promtool")
 EDGE_TOTALS = {
@@ -82,6 +90,38 @@ def app_records(source, events):
     with sink.running():
         sink.queue.join()
     return [json.loads(line) for line in output.getvalue().splitlines()]
+
+
+class SilentAnswerModel(ConversationFixture):
+    async def call(self, operation, payload, timeout):
+        if operation in {"conversation_plan", "conversation_second_opinion"}:
+            async with asyncio.timeout(timeout):
+                await asyncio.Future()
+        return await super().call(operation, payload, timeout)
+
+
+def search_record(backend, status):
+    """Search once, and return what the website writes into its log."""
+    settings = Settings(
+        "a" * 40, "b" * 64, Path("/catalog"), Path("/unused"), True, 20
+    )
+    question = "氣候"
+    conversation = "depositarai.api.conversation"
+    with (
+        patch(f"{conversation}.engine.PLAN_TIMEOUT_S", 0.01),
+        patch(f"{conversation}.second_opinion.SECOND_OPINION_TIMEOUT_S", 0.01),
+    ):
+        reply = asyncio.run(
+            ConversationEngine(settings, backend).turn(
+                TurnRequest(query=question, context=CLOCK), "3" * 32
+            )
+        )
+    event = TurnEvent("3" * 32, "4" * 64, question)
+    event.returned(reply)
+    record = app_records("bff", [event])[0]
+    if record["status"] != status:
+        raise AssertionError(f"{record['status']} instead of {status}")
+    return record
 
 
 def edge_record(config, name, **fields):
@@ -416,6 +456,53 @@ class ProducerCollectorTests(unittest.TestCase):
         )
         result = command(PROMTOOL, "test", "rules", str(path))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_a_model_that_hangs_raises_the_alarm_for_plain_results(self):
+        fixture = self.rendered_fixture()
+        file = yaml.safe_load(
+            (CHART / "files/product-health-alerts.yaml").read_text()
+        )
+        rule = next(
+            rule
+            for rule in file["groups"][0]["rules"]
+            if rule["uid"] == "depositar-plain-results"
+        )
+        silent = SilentAnswerModel()
+        plain = search_record(silent, "degraded")
+        # The scope model can still refuse a question.
+        silent.scope = {"decision": "out_of_scope"}
+        refused = search_record(silent, "rejected")
+        found = search_record(ConversationFixture(), "ok")
+        # A change of conditions works without the answer model.
+        edit = found | {"input_kind": "condition_edit"}
+        minute = 60 * SECOND
+        # Minutes before the end. A quiet hour, then midday: twelve searches
+        # work, and then the answer model hangs.
+        records = [
+            *((m, plain) for m in (58, 55)),
+            *((m, found) for m in range(18, 30)),
+            *((m, plain) for m in range(1, 13)),
+            *((m, edit) for m in range(1, 30)),
+            *((m, refused) for m in range(1, 13)),
+        ]
+        fixture.push(
+            [
+                (fixture.end - m * minute + i, record)
+                for i, (m, record) in enumerate(records)
+            ],
+            "web",
+        )
+
+        def value(minutes):
+            rows = fixture.query(rule, fixture.end - minutes * minute)
+            return [count for _, count in rows]
+
+        # All records have arrived when the newest one counts.
+        fixture.wait_for(lambda: value(0) == [12])
+        # Two searches, both with plain results.
+        self.assertEqual(value(50), [])
+        # Three and more, but most searches still work.
+        self.assertEqual(value(9), [])
 
     def test_edge_turn_metric_counts_only_outer_edge_completions(self):
         fixture = self.rendered_fixture()

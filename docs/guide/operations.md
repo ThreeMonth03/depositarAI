@@ -30,7 +30,8 @@ visitor → office VM → host with k3s: entry → website server → search API
 - A **slot** is one copy of the catalog with its own index and its own search API. The
   nightly refresh builds a new one and then moves the searches to it. The first slot is
   called `seed`.
-- **Healthchecks** and **Grafana** write to you when something is wrong.
+- **Healthchecks** writes to you when something is wrong. It hears from the office VM, from
+  the host, and from **Grafana**, which watches the site from inside.
 
 [System architecture](architecture.md)
 explains the parts.

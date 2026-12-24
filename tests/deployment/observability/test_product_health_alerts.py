@@ -270,7 +270,13 @@ class ProductHealthAlertTests(unittest.TestCase):
             if item["kind"] == "ConfigMap" and mount["subPath"] in item["data"]
         ]
         group = yaml.safe_load(data)["groups"][0]
-        self.rules = {rule["uid"]: rule for rule in group["rules"]}
+        # The rule for plain results reads logs. Loki runs it in
+        # tests/integration/observability.
+        self.rules = {
+            rule["uid"]: rule
+            for rule in group["rules"]
+            if rule["uid"] != "depositar-plain-results"
+        }
         self.interval = group["interval"]
 
     def run_fixture(self, tests):

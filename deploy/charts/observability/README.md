@@ -4,7 +4,8 @@ For k3s product collection, install a separate release in a private
 observability namespace. The product namespace has a default-deny egress
 policy. The observability namespace also denies egress by default. The chart
 allows cluster DNS, specific release service ports, Alloy's access to the
-Kubernetes API, and the optional conversation API scrape. The chart uses
+Kubernetes API, the optional conversation API scrape, and Grafana's reports
+to Healthchecks if they are on. The chart uses
 ClusterIP services and accepts ingress from its own release pods.
 Use authenticated Kubernetes port forwarding for Grafana access or have the
 administrator provision an authenticated private route. Grafana access
@@ -125,6 +126,21 @@ is empty.
   acceptance evidence. Sites that manage their own rule file can use
   `grafana.alertRulesConfigMap` with bundled rules disabled.
 
+## Where the alarms go
+
+Without further settings, alarms show only in Grafana, and the notes that Helm
+prints say so. To get them by e-mail, set `grafana.healthchecks.secret` to a
+Secret with the ping key of a Healthchecks project.
+[The guide](../../../docs/guide/operations/alarms.md#get-the-alarms-by-e-mail)
+has the steps, and says what leaves the site.
+
+Grafana then reports each rule to the check that has the `uid` of the rule as
+its slug. A rule that is always active is its sign of life. All of this is in
+`files/notifications.yaml`, and there is no program behind it. It replaces the
+notification policy that somebody made on Grafana's page. The setting can't be
+combined with `grafana.alertRulesConfigMap`, which takes the whole folder that
+these files are in.
+
 ## Product certificates and search availability
 
 Enable `productHealth.secretNames` with the Secret names referenced by the
@@ -151,8 +167,16 @@ The named OpenSearch StatefulSet and conversation API Deployment report
 whether their expected and observed Pods are Ready. A separate rule
 evaluates the share of HTTP 5xx responses among the public edge's observed
 2xx, 3xx and 5xx turn completions over two minutes. It uses the existing
-edge audit records independently of raw access collection. Both search
+edge audit records independently of raw access collection. Both of these
 rules require two minutes of persistence and evaluate every 30 seconds.
+
+One more rule reads the search records in the Q&A Loki. It fires when at least
+three searches, and at least half of all that weren't refused, showed plain
+results in the last 30 minutes.
+[The guide](../../../docs/guide/operations/alarms.md#many-searches-show-only-plain-results)
+says why. If the collector stops, this rule and the one about 5xx see no
+searches and stay quiet. This rule also stays quiet if the site records no
+searches (`DEPOSITAR_APP_EVENTS=0`).
 
 ## k3s image filesystem
 

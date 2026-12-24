@@ -653,7 +653,7 @@ Pods of the models, or [go back](release.md#go-back).
 1. [The nightly refresh](nightly-refresh.md#turn-it-on-for-the-first-time)
 2. [The hourly check for datasets that are no longer public](nightly-refresh.md#withdraw-a-dataset)
 3. [The monitoring](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md)
-   with its [alarms](alarms.md). It may collect the logs of visitors only if the test in
+   with its [alarms](alarms.md#get-the-alarms-by-e-mail). It may collect the logs of visitors only if the test in
    [Set up the deletion](visitor-data.md#set-up-the-deletion) has passed.
 4. [The two checks from outside](#set-up-the-checks-from-outside)
 
@@ -717,7 +717,17 @@ systemd timer of an ordinary account, every five minutes.
    ```
 
 5. Copy `depositarai-heartbeat@.service` and `depositarai-heartbeat@.timer` from
-   `deploy/systemd` to `~/.config/systemd/user/`. Then turn on the timer:
+   `deploy/systemd` to `~/.config/systemd/user/`. If other machines use the same home
+   folder, each of them starts the timer too when you log in there, and reports a
+   failure. So let the check run only on this one:
+
+   ```sh
+   mkdir -p ~/.config/systemd/user/depositarai-heartbeat@.service.d
+   printf '[Unit]\nConditionHost=%s\n' "$(hostname)" \
+     > ~/.config/systemd/user/depositarai-heartbeat@.service.d/this-host.conf
+   ```
+
+   Then turn on the timer:
 
    ```sh
    systemctl --user daemon-reload

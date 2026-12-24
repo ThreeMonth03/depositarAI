@@ -52,6 +52,15 @@ spec:
               app.kubernetes.io/component: metrics
       ports:
         - {port: 9090, protocol: TCP}
+  {{- if .Values.grafana.healthchecks.secret }}
+    - to:
+        {{- range .Values.grafana.healthchecks.addresses }}
+        - ipBlock:
+            cidr: {{ printf "%s/32" . | quote }}
+        {{- end }}
+      ports:
+        - {port: 443, protocol: TCP}
+  {{- end }}
 {{- if .Values.collectLogs }}
 ---
 apiVersion: networking.k8s.io/v1
