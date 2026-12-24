@@ -1,4 +1,4 @@
-"""Exercise the profile selection, source exception, and pip hash check."""
+"""Install an exported list of packages, and refuse another hash."""
 
 import hashlib
 import os
@@ -12,23 +12,14 @@ import pytest
 from scripts.ci.install import install_python_profile as installer
 
 
-@pytest.mark.parametrize(
-    ("python", "mode"),
-    (
-        ("/usr/bin/python3", ["--locked", "--python", "/usr/bin/python3"]),
-        (None, ["--frozen"]),
-    ),
-)
-def test_export_locks_an_interpreter_or_keeps_all_markers(
-    tmp_path, monkeypatch, python, mode
-):
+def test_export_keeps_all_markers(tmp_path, monkeypatch):
     run = mock.Mock()
     monkeypatch.setattr(installer.subprocess, "run", run)
     path = tmp_path / "requirements.txt"
-    installer.export("/tools/uv", python, ["api", "web"], path)
+    installer.export("/tools/uv", ["api", "web"], path)
     command = ["/tools/uv", "export", "--offline", "--no-python-downloads"]
     command += ["--project", str(installer.PROJECT), "--quiet", "--no-header"]
-    command += ["--no-annotate", *mode, "--only-group", "api"]
+    command += ["--no-annotate", "--frozen", "--only-group", "api"]
     command += ["--only-group", "web", "-o", str(path)]
     run.assert_called_once_with(command, check=True)
 
@@ -110,30 +101,15 @@ def test_install_export_replaces_existing_wheel_code_and_metadata(
     assert output.strip() == "2.0 None ['2.0']"
 
 
-def test_tampered_hash_refused_even_in_existing_prefix(tmp_path, wheel_env):
+def test_another_hash_is_refused(tmp_path, wheel_env):
     requirements = wheel_requirements(tmp_path, "1.0")
-    installer.pip_install(wheel_env, requirements)
-    subprocess.run(
-        [
-            wheel_env,
-            "-I",
-            "-B",
-            installer.__file__,
-            "--verify",
-            str(requirements),
-        ],
-        check=True,
-    )
-
     requirements.write_text(f"profile-demo==1.0 --hash=sha256:{'0' * 64}\n")
-    with pytest.raises(subprocess.CalledProcessError):
-        installer.pip_install(wheel_env, requirements)
-
-
-def test_inventory_detects_missing_pin(tmp_path):
-    requirements = tmp_path / "requirements.txt"
-    requirements.write_text(
-        "profile-inventory-demo==1.0 ; python_version >= '3.9'\n"
+    command = [wheel_env, "-I", "-B", installer.__file__, "--install-export"]
+    result = subprocess.run(
+        [*command, str(requirements)],
+        capture_output=True,
+        text=True,
+        check=False,
     )
-    with pytest.raises(ValueError, match="expected profile-inventory-demo"):
-        installer.verify_inventory(requirements)
+    assert result.returncode
+    assert "DO NOT MATCH THE HASHES" in result.stderr

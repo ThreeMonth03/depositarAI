@@ -162,9 +162,9 @@ def test_lock_export_requires_exact_pins(tmp_path, line):
 def test_lock_packages_evaluates_the_frozen_export_per_image(monkeypatch):
     exports = []
 
-    def export(uv, python, groups, path):
+    def export(uv, groups, path):
         # A frozen export keeps every marker for the image to evaluate.
-        assert (uv, python, groups) == ("/tools/uv", None, ["api", "web"])
+        assert (uv, groups) == ("/tools/uv", ["api", "web"])
         exports.append(path)
         path.write_text("app-core==2.1 ; python_version == '3.13'\n")
 
