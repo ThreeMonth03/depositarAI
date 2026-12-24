@@ -13,9 +13,10 @@ if [[ -n "$DOCKERFILE" ]]; then
   image=$(cat "$RUNNER_TEMP/image.id")
   [[ "$image" =~ ^sha256:[0-9a-f]{64}$ ]]
 fi
+# container_scan.py refuses a report without packages, so the report lists them.
 "$trivy" image --cache-dir "$RUNNER_TEMP/trivy-cache" \
   --image-src "$source" --platform "$IMAGE_PLATFORM" --scanners vuln \
-  --no-progress --timeout 18m --ignorefile '' --list-all-pkgs=false \
+  --no-progress --timeout 18m --ignorefile '' --list-all-pkgs \
   --format json --output "$report.json" "$image"
 
 if [[ "$IMAGE_NAME" == observability-python ]]; then
