@@ -254,9 +254,100 @@ class PlaceTests(ModelsCase):
             with self.subTest(options=options):
                 self.assert_refused(reason, *options)
 
+    def test_a_model_can_have_the_name_of_an_interface(self):
+        roles = ("answer", "scope", "summary")
+        text = render(
+            *(part for r in roles for part in outside(r, model="ollama"))
+        )
+        shown = environment(containers(text)["conversation-api"])
+        for role in roles:
+            with self.subTest(role=role):
+                name = f"SEARCH_API_{role.upper()}_MODEL"
+                self.assertEqual("ollama", shown.get(name))
+
     def test_a_model_elsewhere_lets_the_others_keep_counted_cards(self):
         text = render(*outside("answer"))
         self.assertIn("nvidia.com/gpu", text)
+
+
+class SummaryTests(ModelsCase):
+    """A service of its own that writes the summary."""
+
+    def test_only_the_search_and_the_website_learn_of_it(self):
+        before = render()
+        after = render(*outside("summary", keySecret="summary-key"))
+        for kind in ("Deployment", "StatefulSet", "Service"):
+            self.assertEqual(
+                objects(before, kind).keys(), objects(after, kind).keys()
+            )
+        self.assertEqual(
+            {"conversation-api-to-summary-address"},
+            objects(after, "NetworkPolicy").keys()
+            - objects(before, "NetworkPolicy").keys(),
+        )
+        new = {
+            name: {
+                variable: value
+                for variable, value in environment(container).items()
+                if environment(containers(before)[name]).get(variable) != value
+            }
+            for name, container in containers(after).items()
+        }
+        self.assertEqual(
+            {
+                "conversation-api": {
+                    "SEARCH_API_SUMMARY_API": "openai",
+                    "SEARCH_API_SUMMARY_ADDRESS": "https://models.example/v1",
+                    "SEARCH_API_SUMMARY_MODEL": "some-model",
+                },
+                "web": {"WEB_SUMMARY_PROVIDER": "Example"},
+            },
+            {name: variables for name, variables in new.items() if variables},
+        )
+        result = validate(after)
+        self.assertEqual(0, result.returncode, result.stdout)
+
+    def test_its_key_reaches_the_search(self):
+        text = render(*outside("summary", keySecret="summary-key"))
+        [api] = [
+            pod
+            for pod in pods(text)
+            if pod["containers"][0]["name"] == "conversation-api"
+        ]
+        [volume] = [
+            volume
+            for volume in api["volumes"]
+            if volume.get("secret", {}).get("secretName") == "summary-key"
+        ]
+        [mount] = [
+            mount
+            for mount in api["initContainers"][0]["volumeMounts"]
+            if mount["name"] == volume["name"]
+        ]
+        self.assertEqual("/projected/summary_model_key", mount["mountPath"])
+        self.assertIn(
+            "/run/secrets/summary_model_key",
+            [m["mountPath"] for m in api["containers"][0]["volumeMounts"]],
+        )
+
+    def test_it_needs_an_address_of_its_own(self):
+        for reason, options in (
+            (
+                "at '/models/summary/api'",
+                setting(
+                    "summary", api="ollama", address="http://172.20.0.4:11434"
+                ),
+            ),
+            ("at '/models/summary/device'", outside("summary", device="0")),
+            ("models.summary: api openai needs", outside("summary", model="")),
+            ("but address is empty", outside("summary", address="")),
+            (
+                "models.summary.address needs https://",
+                outside("summary", address="http://models.example/v1"),
+            ),
+        ):
+            with self.subTest(options=options):
+                self.assert_refused(reason, *options)
 
 
 class AddressTests(ModelsCase):

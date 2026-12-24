@@ -1,4 +1,4 @@
-"""Ask the answer model what each useful dataset holds."""
+"""Ask a model what each useful dataset holds."""
 
 import json
 import time
@@ -151,7 +151,7 @@ def generate(payload, planner=None, settings=None):
     )
     timing = {"overview_metadata": _elapsed(tick)}
 
-    planner = planner or LocalPlanner(ModelTransport("answer", keep_alive=-1))
+    planner = planner or LocalPlanner(ModelTransport("summary", keep_alive=-1))
     result = measure_model_call(
         "conversation_overview",
         planner.generate,

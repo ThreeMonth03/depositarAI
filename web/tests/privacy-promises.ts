@@ -65,30 +65,46 @@ export const promisedWords = {
   },
 };
 
-const rowsInChinese = {
-  answer: [
-    "理解提問並撰寫 AI 摘要",
-    "提問的原文；目前搜尋的主題、條件和列出的資料集標題；找到的資料集的公開資訊，包括部分檔案內容",
-  ],
-  scope: [
-    "判斷提問是否與資料有關",
-    "提問的原文；目前搜尋的主題；資料集的公開資訊",
-  ],
-};
-const rowsInEnglish = {
-  answer: [
-    "Understanding your question and writing the AI summary",
-    "The original words of your question; the subject, filters and listed titles of your search so far; public information about the datasets found, including parts of their files",
-  ],
-  scope: [
-    "Checking whether your question is about data",
-    "The original words of your question; the subject of your search so far; public information about datasets",
-  ],
+const sentInChinese =
+  "提問的原文；目前搜尋的主題、條件和列出的資料集標題；找到的資料集的公開資訊，包括部分檔案內容";
+const sentInEnglish =
+  "The original words of your question; the subject, filters and listed titles of your search so far; public information about the datasets found, including parts of their files";
+
+/** For each work of a service, the first and the last cell of its row. */
+export const wordsOfWork = {
+  "zh-TW": {
+    answer: ["理解提問並撰寫 AI 摘要", sentInChinese],
+    question: ["理解提問", sentInChinese],
+    summary: [
+      "撰寫 AI 摘要",
+      "提問的原文，或目前搜尋的主題和條件；找到的資料集的公開資訊，包括部分檔案內容",
+    ],
+    scope: [
+      "判斷提問是否與資料有關",
+      "提問的原文；目前搜尋的主題；資料集的公開資訊",
+    ],
+  },
+  en: {
+    answer: [
+      "Understanding your question and writing the AI summary",
+      sentInEnglish,
+    ],
+    question: ["Understanding your question", sentInEnglish],
+    summary: [
+      "Writing the AI summary",
+      "The original words of your question, or the subject and filters of your search so far; public information about the datasets found, including parts of their files",
+    ],
+    scope: [
+      "Checking whether your question is about data",
+      "The original words of your question; the subject of your search so far; public information about datasets",
+    ],
+  },
 };
 
 /**
  * The words for a site that uses a service outside, by who runs it. The rows
- * are those of its own table, and "total" is the one in the table of all data.
+ * say who does which work, in the order of the table, and "total" is the row in
+ * the table of all data.
  */
 export const wordsWithService = {
   "zh-TW": [
@@ -105,7 +121,7 @@ export const wordsWithService = {
         "outside-without-address":
           "傳送的內容不包含你的 IP 位址、Cookie 和瀏覽器的版本資訊。提問不會先遮蔽，其中的電子郵件、電話號碼等內容也會一併傳送。",
       },
-      rows: rowsInChinese,
+      rows: [["answer", "Example Models"]],
       total: [
         "傳送給外部 AI 服務的內容",
         "由 Example Models 決定",
@@ -122,7 +138,7 @@ export const wordsWithService = {
         "rules-of-the-service":
           "對方如何使用這些內容，以及保存多久，依範例 大學的規定辦理。刪除網站上的紀錄時，不會一併刪除對方保存的內容。",
       },
-      rows: rowsInChinese,
+      rows: [["scope", "範例 大學"]],
       total: ["傳送給外部 AI 服務的內容", "由範例 大學決定", "範例 大學"],
     },
     {
@@ -136,7 +152,10 @@ export const wordsWithService = {
         "rules-of-the-service":
           "對方如何使用這些內容，以及保存多久，依 Example Models 和範例 大學的規定辦理。刪除網站上的紀錄時，不會一併刪除對方保存的內容。",
       },
-      rows: rowsInChinese,
+      rows: [
+        ["answer", "Example Models"],
+        ["scope", "範例 大學"],
+      ],
       total: [
         "傳送給外部 AI 服務的內容",
         "由 Example Models 和範例 大學決定",
@@ -151,8 +170,77 @@ export const wordsWithService = {
           "搜尋在我們管理的伺服器上執行。理解提問和撰寫 AI 摘要時，會使用範例 大學的 AI 服務。對方會收到你的提問原文、搜尋的主題和條件，以及資料集的公開資訊。",
         ],
       },
-      rows: rowsInChinese,
+      rows: [
+        ["answer", "範例 大學"],
+        ["scope", "範例 大學"],
+      ],
       total: ["傳送給外部 AI 服務的內容", "由範例 大學決定", "範例 大學"],
+    },
+    {
+      summary: "範例 大學",
+      words: {
+        "outside-service": [
+          "搜尋在我們管理的伺服器上執行。撰寫 AI 摘要時，會使用範例 大學的 AI 服務。對方會收到你的提問原文，或搜尋的主題和條件，以及資料集的公開資訊。",
+        ],
+      },
+      rows: [["summary", "範例 大學"]],
+      total: ["傳送給外部 AI 服務的內容", "由範例 大學決定", "範例 大學"],
+    },
+    {
+      // The site's own machines write the summary.
+      answer: "Example Models",
+      summary: null,
+      words: {
+        "outside-service": [
+          "搜尋和 AI 摘要都在我們管理的伺服器上執行。理解提問時，會使用 Example Models 的 AI 服務。對方會收到你的提問原文、搜尋的主題和條件，以及資料集的公開資訊。",
+        ],
+      },
+      rows: [["question", "Example Models"]],
+      total: [
+        "傳送給外部 AI 服務的內容",
+        "由 Example Models 決定",
+        "Example Models",
+      ],
+    },
+    {
+      answer: "Example Models",
+      summary: "範例 大學",
+      scope: "範例 大學",
+      words: {
+        "outside-service": [
+          "搜尋在我們管理的伺服器上執行。理解提問時，會使用 Example Models 的 AI 服務。對方會收到你的提問原文、搜尋的主題和條件，以及資料集的公開資訊。",
+          "撰寫 AI 摘要時，會使用範例 大學的 AI 服務。對方會收到你的提問原文，或搜尋的主題和條件，以及資料集的公開資訊。",
+          "判斷提問是否與資料有關時，會使用範例 大學的 AI 服務。對方會收到你的提問原文、搜尋的主題，以及資料集的公開資訊。",
+        ],
+        "rules-of-the-service":
+          "對方如何使用這些內容，以及保存多久，依 Example Models 和範例 大學的規定辦理。刪除網站上的紀錄時，不會一併刪除對方保存的內容。",
+      },
+      rows: [
+        ["question", "Example Models"],
+        ["summary", "範例 大學"],
+        ["scope", "範例 大學"],
+      ],
+      total: [
+        "傳送給外部 AI 服務的內容",
+        "由 Example Models 和範例 大學決定",
+        "Example Models 和範例 大學",
+      ],
+    },
+    {
+      // One service with two models. The words are those for one model.
+      answer: "Example Models",
+      summary: "Example Models",
+      words: {
+        "outside-service": [
+          "搜尋在我們管理的伺服器上執行。理解提問和撰寫 AI 摘要時，會使用 Example Models 的 AI 服務。對方會收到你的提問原文、搜尋的主題和條件，以及資料集的公開資訊。",
+        ],
+      },
+      rows: [["answer", "Example Models"]],
+      total: [
+        "傳送給外部 AI 服務的內容",
+        "由 Example Models 決定",
+        "Example Models",
+      ],
     },
   ],
   en: [
@@ -169,7 +257,7 @@ export const wordsWithService = {
         "outside-without-address":
           "Your IP address, your cookies and the version of your browser are not sent. The question isn’t masked first, so any email address or phone number in it is sent too.",
       },
-      rows: rowsInEnglish,
+      rows: [["answer", "Example Models"]],
       total: [
         "Content sent to outside AI services",
         "Decided by Example Models",
@@ -183,7 +271,7 @@ export const wordsWithService = {
           "The search and the AI summary run on servers that we manage. The site also uses the AI service of Example University to check whether your question is about data. This service gets the original words of your question, the subject of your search, and public information about datasets.",
         ],
       },
-      rows: rowsInEnglish,
+      rows: [["scope", "Example University"]],
       total: [
         "Content sent to outside AI services",
         "Decided by Example University",
@@ -201,7 +289,10 @@ export const wordsWithService = {
         "rules-of-the-service":
           "The rules of Example Models and Example University decide how this content is used there and how long it is kept. If a record of this site is deleted, that deletes nothing there.",
       },
-      rows: rowsInEnglish,
+      rows: [
+        ["answer", "Example Models"],
+        ["scope", "Example University"],
+      ],
       total: [
         "Content sent to outside AI services",
         "Decided by Example Models and Example University",
@@ -216,11 +307,67 @@ export const wordsWithService = {
           "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question and to write the AI summary. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.",
         ],
       },
-      rows: rowsInEnglish,
+      rows: [
+        ["answer", "Example Models"],
+        ["scope", "Example Models"],
+      ],
       total: [
         "Content sent to outside AI services",
         "Decided by Example Models",
         "Example Models",
+      ],
+    },
+    {
+      summary: "Example University",
+      words: {
+        "outside-service": [
+          "The search runs on servers that we manage. The site also uses the AI service of Example University to write the AI summary. This service gets the original words of your question, or the subject and filters of your search, and public information about datasets.",
+        ],
+      },
+      rows: [["summary", "Example University"]],
+      total: [
+        "Content sent to outside AI services",
+        "Decided by Example University",
+        "Example University",
+      ],
+    },
+    {
+      // The site's own machines write the summary.
+      answer: "Example Models",
+      summary: null,
+      words: {
+        "outside-service": [
+          "The search and the AI summary run on servers that we manage. The site also uses the AI service of Example Models to understand your question. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.",
+        ],
+      },
+      rows: [["question", "Example Models"]],
+      total: [
+        "Content sent to outside AI services",
+        "Decided by Example Models",
+        "Example Models",
+      ],
+    },
+    {
+      answer: "Example Models",
+      summary: "Example University",
+      scope: "Example Models",
+      words: {
+        "outside-service": [
+          "The search runs on servers that we manage. The site also uses the AI service of Example Models to understand your question. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.",
+          "The site also uses the AI service of Example University to write the AI summary. This service gets the original words of your question, or the subject and filters of your search, and public information about datasets.",
+        ],
+        "rules-of-the-service":
+          "The rules of Example Models and Example University decide how this content is used there and how long it is kept. If a record of this site is deleted, that deletes nothing there.",
+      },
+      rows: [
+        ["question", "Example Models"],
+        ["summary", "Example University"],
+        ["scope", "Example Models"],
+      ],
+      total: [
+        "Content sent to outside AI services",
+        "Decided by Example Models and Example University",
+        "Example Models and Example University",
       ],
     },
   ],

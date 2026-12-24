@@ -241,6 +241,9 @@ The Helm value `aiConcurrency` has five numbers:
 | `scope_slots`, `scope_ollama_parallel` | Requests to the scope model: sent, and computed |
 | `answer_slots`, `answer_ollama_parallel` | Requests to the answer model: sent, and computed |
 
+Requests to models [at the same address][same address] wait in one line, and `answer_slots`
+counts for all of them.
+
 **Higher numbers don't make a full GPU faster.** Two searches then take the time from
 each other, and both get slower. More people need more GPUs. After a change of the
 hardware, try it in this order:
@@ -261,3 +264,5 @@ the API asks again until `REQUEST_DEADLINE_S` is over, and then goes on with the
 the two searches. The reply has one of the warnings `rerank_busy`, `rerank_timeout` or
 `rerank_unavailable`. A few of these during a release are normal. If they stay, look at
 the GPU.
+
+[same address]: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#models-at-the-same-address

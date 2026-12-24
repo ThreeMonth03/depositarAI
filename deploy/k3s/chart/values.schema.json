@@ -76,6 +76,10 @@
       "properties": {
         "answer": {"$ref": "#/definitions/languageModel"},
         "scope": {"$ref": "#/definitions/languageModel"},
+        "summary": {
+          "allOf": [{"$ref": "#/definitions/languageModel"}],
+          "properties": {"api": {"const": "openai"}, "device": {"const": ""}}
+        },
         "reranker": {
           "type": "object",
           "additionalProperties": false,

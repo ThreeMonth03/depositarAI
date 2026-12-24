@@ -57,7 +57,7 @@ the first six rows, except for the labels and `catalogDownload`, which its site 
 | `SEARCH_API_RERANK_CANDIDATES` | `10`, chart `20` | How many results the reranker sorts, 1 to 20 |
 | `SEARCH_API_TURN_SLOTS` | `1` | Searches at the same time, 1 to 4 (`aiConcurrency.max_inflight_turns`) |
 | `SEARCH_API_SCOPE_SLOTS`, `SEARCH_API_ANSWER_SLOTS` | `1` | Calls to each language model at the same time, 1 or 2 (`aiConcurrency`) |
-| `SEARCH_API_ANSWER_*`, `SEARCH_API_SCOPE_*` with `API`, `ADDRESS`, `MODEL` and `EFFORT`, and `SEARCH_API_RERANKER_ADDRESS` | our own models in the cluster | [Another place for a model](#models) (`models`) |
+| `SEARCH_API_ANSWER_*`, `SEARCH_API_SCOPE_*` and `SEARCH_API_SUMMARY_*` with `API`, `ADDRESS`, `MODEL` and `EFFORT`, and `SEARCH_API_RERANKER_ADDRESS` | our own models in the cluster | [Another place for a model](#models) (`models`) |
 
 ## Variables of the website server
 
@@ -128,6 +128,39 @@ cluster, they open its whole namespace, so give the models a namespace of their 
 the internet, they open its port to all public addresses, because Kubernetes can't allow a host by
 its name. The embedding always stays in the site.
 
+### Take another model for the summary
+
+The answer model also writes the AI summary. With `models.summary`, a service of its own writes it,
+for example a larger model:
+
+```yaml
+models:
+  summary:
+    api: openai
+    address: https://models.example/v1
+    model: the-name-of-a-larger-model
+    keySecret: summary-model-key
+    provider: Example Models Ltd.
+```
+
+It takes the settings of the table above. The chart starts no model for it, so it always needs
+`api: openai` and an address, also for [a model on your own Ollama](#use-a-model-on-your-own-ollama).
+The service gets the question, or the subject and filters of the search, and public information about
+up to five datasets, including passages from their files. If it isn't your own service, the page
+**Data and privacy** names it and says what it gets.
+
+If your site runs an older version, bring it to this one first, and add `summary` in a second
+release. A page that is still open from the older version doesn't know this entry, and can say that
+no question goes to an outside service.
+
+### Models at the same address
+
+Requests to models at the same host and port wait in one line. Otherwise they would wait inside the
+server, where the search can't give each visitor a fair turn. `aiConcurrency.answer_slots` says how
+many of them run at once, one by default. If the server can work on two, set `answer_slots` and
+`answer_ollama_parallel` to 2. Use the same host name in each entry, because the search can't know
+that two names lead to the same server.
+
 ### Use a model on your own Ollama
 
 A model of your own runs on Ollama, and the search uses its `/v1`:
@@ -181,6 +214,7 @@ and `--pause 60` waits a minute between two questions.
 |---|---|
 | Answer model | 4. One more if the search quotes files, and one more if the first plan can't be read |
 | Subject check | 1, or 2 before it refuses a question |
+| Model for the summary, if you set one | 1. The answer model then needs one less. |
 
 A free account often allows about a hundred calls a day and a few thousand tokens a minute, for
 example at [Groq](https://console.groq.com/docs/rate-limits). If both models use it, a search takes
@@ -252,7 +286,7 @@ key (HTTP 401)`. The test shows it after `Why:`.
 |---|---|
 | `refused the key` | Compare the Secret with the key of the service. After a change, [restart the search API](guide/operations/release.md#restart-one-part). |
 | `refused the model or the form of the request` | Look up the name of the model, and whether it can reply in a JSON schema. |
-| `has no quota left` | Raise the limit at the service. Until then, visitors get a plain search. If the subject check is the one without quota, they get no results, only a message that the search doesn't work at the moment. |
+| `has no quota left` | Raise the limit at the service. Until then, visitors get a plain search. If the subject check is the one without quota, they get no results, only a message that the search doesn't work at the moment. If it is the model for the summary, they get the results without a summary. |
 | `has no such address or model`, `doesn't reply in the OpenAI format` | Look up the address and the name of the model. For most services, the address ends in `/v1`. |
 | `the model refused to answer` | This can happen with a single question. If the test shows it, take another model. |
 | No reason, but `no usable reply` | The model is too slow or broke off its reply. Try a lower `effort`. |

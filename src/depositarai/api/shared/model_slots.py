@@ -14,6 +14,7 @@ from depositarai.serialization import strict_json
 from depositarai.transport.http import UrllibTransport
 
 from .backend_contract import BackendBusy, BackendTimeout, current_deadline
+from .model_service import server
 
 LOGGER = logging.getLogger(__name__)
 # The caller still returns on its original deadline. This extra bounded read
@@ -171,12 +172,10 @@ class ModelSlots:
         self.drain_seconds = (
             DRAIN_SECONDS if max(turns, scope, answer) > 1 else 0
         )
-        self._slots = {
-            "scope": ModelSlot(scope),
-            "answer": ModelSlot(answer),
-            "rerank": ModelSlot(1),
-            "embedding": ModelSlot(1),
-        }
+        # The first role of a server sets the size of its slot.
+        self._slots = _one_per_server(
+            answer=answer, summary=answer, scope=scope, rerank=1, embedding=1
+        )
 
     def exchange(
         self, role, request, *, timeout, max_bytes, deadline, before=None
@@ -216,6 +215,19 @@ class ModelSlots:
                         round((started - arrived) * 1000, 3),
                         round((time.monotonic() - started) * 1000, 3),
                     )
+
+
+def _one_per_server(**sizes):
+    """Give each server one slot, also if several roles use it.
+
+    Otherwise their requests would wait inside the server, where our order
+    of turns counts for nothing.
+    """
+    servers = {}
+    return {
+        role: servers.setdefault(server(role) or role, ModelSlot(size))
+        for role, size in sizes.items()
+    }
 
 
 def _elsewhere(request):

@@ -18,6 +18,7 @@ from tests.deployment.k3s.test_models import outside, setting
 from tests.deployment.k3s.test_my_site import START
 from tests.deployment.observability.test_chart import render as monitoring
 
+OLLAMA = "http://ollama.models.svc:11434/v1"
 SWITCHES = (
     "DEPOSITAR_APP_EVENTS_RAW_TEXT",
     "WEB_ENTRY_KEEPS_ADDRESSES",
@@ -110,11 +111,7 @@ def test_the_chart_and_the_website_have_the_same_checks():
             {"answer": None, "scope": None},
         ),
         (
-            outside(
-                "scope",
-                address="http://ollama.models.svc:11434/v1",
-                provider="own",
-            ),
+            outside("scope", address=OLLAMA, provider="own"),
             {"answer": None, "scope": None},
         ),
         (
@@ -123,8 +120,23 @@ def test_the_chart_and_the_website_have_the_same_checks():
         ),
         # A service in the cluster can pass the questions on.
         (
-            outside("scope", address="http://ollama.models.svc:11434/v1"),
+            outside("scope", address=OLLAMA),
             {"answer": None, "scope": "Example"},
+        ),
+        (
+            outside("summary", provider="O'Neil {{ .Values.site }}"),
+            {
+                "answer": None,
+                "scope": None,
+                "summary": "O'Neil {{ .Values.site }}",
+            },
+        ),
+        (
+            (
+                *outside("answer"),
+                *outside("summary", address=OLLAMA, provider="own"),
+            ),
+            {"answer": "Example", "scope": None, "summary": None},
         ),
     ],
 )
@@ -133,7 +145,7 @@ def test_the_website_learns_who_gets_the_questions(options, named):
     assert read_services(variables) == {"ai_services": named}
 
 
-@pytest.mark.parametrize("role", ["answer", "scope"])
+@pytest.mark.parametrize("role", ["answer", "scope", "summary"])
 @pytest.mark.parametrize(
     ("provider", "reason"),
     [("", "but provider is empty"), ("own", "provider can't be own")],

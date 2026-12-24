@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -13,6 +14,7 @@ from depositarai.operations.shared import check_models
 from depositarai.operations.shared.paths import repository_root
 from tests.api.shared.test_model_service import (
     SECRET,
+    Answer,
     Service,
     ServiceCase,
     completion,
@@ -172,6 +174,43 @@ class CheckTests(ServiceCase):
                 self.assertIn("   Wrong: " + words, shown)
                 self.assertIn("Not good enough to open the site.", shown)
                 self.assertEqual(1, code)
+
+    def test_a_summary_from_another_service_is_counted_for_itself(self):
+        other = Model(self)
+        with patch.dict(os.environ, other.settings("summary")):
+            code, shown = self.check("--question", "1")
+            self.assertEqual(0, code, shown)
+            self.assertEqual(4, len(self.service.requests))
+            self.assertEqual(1, len(other.requests))
+            self.assertIn("3 to the answer model", shown)
+            self.assertIn("1 to the summary model", shown)
+            self.assertIn("answer model read 2700 tokens and wrote", shown)
+            self.assertIn("summary model read 900 tokens and wrote", shown)
+            other.other = {"datasets": lambda *_: refusal(500)}
+            _, shown = self.check("--question", "1")
+        self.assertIn("no usable reply from the summary model", shown)
+
+    def test_a_service_can_report_no_tokens(self):
+        def without_usage(text, schema):
+            reply = json.loads(self.service.datasets(text, schema).body)
+            del reply["usage"]
+            return Answer(body=json.dumps(reply).encode())
+
+        silent = {"datasets": without_usage}
+        self.service.other = silent
+        _, shown = self.check("--question", "1")
+        self.assertIn(
+            "the answer model read 2700 tokens and wrote 2100 in the calls "
+            "that reported them",
+            shown,
+        )
+        other = Model(self)
+        self.service.other, other.other = {}, silent
+        with patch.dict(os.environ, other.settings("summary")):
+            code, shown = self.check("--question", "1")
+        self.assertIn("answer model read 2700 tokens and wrote 2100;", shown)
+        self.assertIn("the summary model reported no tokens\n", shown)
+        self.assertEqual(0, code)
 
     def test_a_summary_can_use_its_own_words(self):
         for number, contains in (

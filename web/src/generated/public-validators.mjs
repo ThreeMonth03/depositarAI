@@ -1116,6 +1116,80 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																		}
 																		var valid6 = _errs33 === errors;
 																	} else var valid6 = true;
+																	if (valid6) {
+																		if (data10.summary !== void 0) {
+																			let data13 = data10.summary;
+																			const _errs39 = errors;
+																			const _errs40 = errors;
+																			let valid9 = false;
+																			const _errs41 = errors;
+																			if (errors === _errs41) {
+																				if (typeof data13 === "string") {
+																					if (func1(data13) < 1) {
+																						const err13 = {
+																							instancePath: instancePath + "/ai_services/summary",
+																							schemaPath: "#/$defs/PublicServices/properties/summary/anyOf/0/minLength",
+																							keyword: "minLength",
+																							params: { limit: 1 },
+																							message: "must NOT have fewer than 1 characters"
+																						};
+																						if (vErrors === null) vErrors = [err13];
+																						else vErrors.push(err13);
+																						errors++;
+																					}
+																				} else {
+																					const err14 = {
+																						instancePath: instancePath + "/ai_services/summary",
+																						schemaPath: "#/$defs/PublicServices/properties/summary/anyOf/0/type",
+																						keyword: "type",
+																						params: { type: "string" },
+																						message: "must be string"
+																					};
+																					if (vErrors === null) vErrors = [err14];
+																					else vErrors.push(err14);
+																					errors++;
+																				}
+																			}
+																			var _valid3 = _errs41 === errors;
+																			valid9 = valid9 || _valid3;
+																			const _errs43 = errors;
+																			if (data13 !== null) {
+																				const err15 = {
+																					instancePath: instancePath + "/ai_services/summary",
+																					schemaPath: "#/$defs/PublicServices/properties/summary/anyOf/1/type",
+																					keyword: "type",
+																					params: { type: "null" },
+																					message: "must be null"
+																				};
+																				if (vErrors === null) vErrors = [err15];
+																				else vErrors.push(err15);
+																				errors++;
+																			}
+																			var _valid3 = _errs43 === errors;
+																			valid9 = valid9 || _valid3;
+																			if (!valid9) {
+																				const err16 = {
+																					instancePath: instancePath + "/ai_services/summary",
+																					schemaPath: "#/$defs/PublicServices/properties/summary/anyOf",
+																					keyword: "anyOf",
+																					params: {},
+																					message: "must match a schema in anyOf"
+																				};
+																				if (vErrors === null) vErrors = [err16];
+																				else vErrors.push(err16);
+																				errors++;
+																				validate23.errors = vErrors;
+																				return false;
+																			} else {
+																				errors = _errs40;
+																				if (vErrors !== null) {
+																					if (_errs40) vErrors.length = _errs40;
+																					else vErrors = null;
+																				}
+																			}
+																			var valid6 = _errs39 === errors;
+																		} else var valid6 = true;
+																	}
 																}
 															}
 														} else {
@@ -1133,7 +1207,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												} else var valid0 = true;
 												if (valid0) {
 													if (data.deletion_contact !== void 0) {
-														const _errs39 = errors;
+														const _errs45 = errors;
 														if (typeof data.deletion_contact !== "string") {
 															validate23.errors = [{
 																instancePath: instancePath + "/deletion_contact",
@@ -1144,11 +1218,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 															}];
 															return false;
 														}
-														var valid0 = _errs39 === errors;
+														var valid0 = _errs45 === errors;
 													} else var valid0 = true;
 													if (valid0) {
 														if (data.unavailable_reason !== void 0) {
-															const _errs41 = errors;
+															const _errs47 = errors;
 															if (typeof data.unavailable_reason !== "string") {
 																validate23.errors = [{
 																	instancePath: instancePath + "/unavailable_reason",
@@ -1159,7 +1233,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																}];
 																return false;
 															}
-															var valid0 = _errs41 === errors;
+															var valid0 = _errs47 === errors;
 														} else var valid0 = true;
 													}
 												}
@@ -4362,6 +4436,80 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																		}
 																		var valid6 = _errs33 === errors;
 																	} else var valid6 = true;
+																	if (valid6) {
+																		if (data10.summary !== void 0) {
+																			let data13 = data10.summary;
+																			const _errs39 = errors;
+																			const _errs40 = errors;
+																			let valid9 = false;
+																			const _errs41 = errors;
+																			if (errors === _errs41) {
+																				if (typeof data13 === "string") {
+																					if (func1(data13) < 1) {
+																						const err13 = {
+																							instancePath: instancePath + "/ai_services/summary",
+																							schemaPath: "#/$defs/PublicServices/properties/summary/anyOf/0/minLength",
+																							keyword: "minLength",
+																							params: { limit: 1 },
+																							message: "must NOT have fewer than 1 characters"
+																						};
+																						if (vErrors === null) vErrors = [err13];
+																						else vErrors.push(err13);
+																						errors++;
+																					}
+																				} else {
+																					const err14 = {
+																						instancePath: instancePath + "/ai_services/summary",
+																						schemaPath: "#/$defs/PublicServices/properties/summary/anyOf/0/type",
+																						keyword: "type",
+																						params: { type: "string" },
+																						message: "must be string"
+																					};
+																					if (vErrors === null) vErrors = [err14];
+																					else vErrors.push(err14);
+																					errors++;
+																				}
+																			}
+																			var _valid3 = _errs41 === errors;
+																			valid9 = valid9 || _valid3;
+																			const _errs43 = errors;
+																			if (data13 !== null) {
+																				const err15 = {
+																					instancePath: instancePath + "/ai_services/summary",
+																					schemaPath: "#/$defs/PublicServices/properties/summary/anyOf/1/type",
+																					keyword: "type",
+																					params: { type: "null" },
+																					message: "must be null"
+																				};
+																				if (vErrors === null) vErrors = [err15];
+																				else vErrors.push(err15);
+																				errors++;
+																			}
+																			var _valid3 = _errs43 === errors;
+																			valid9 = valid9 || _valid3;
+																			if (!valid9) {
+																				const err16 = {
+																					instancePath: instancePath + "/ai_services/summary",
+																					schemaPath: "#/$defs/PublicServices/properties/summary/anyOf",
+																					keyword: "anyOf",
+																					params: {},
+																					message: "must match a schema in anyOf"
+																				};
+																				if (vErrors === null) vErrors = [err16];
+																				else vErrors.push(err16);
+																				errors++;
+																				validate42.errors = vErrors;
+																				return false;
+																			} else {
+																				errors = _errs40;
+																				if (vErrors !== null) {
+																					if (_errs40) vErrors.length = _errs40;
+																					else vErrors = null;
+																				}
+																			}
+																			var valid6 = _errs39 === errors;
+																		} else var valid6 = true;
+																	}
 																}
 															}
 														} else {
@@ -4379,7 +4527,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												} else var valid0 = true;
 												if (valid0) {
 													if (data.deletion_contact !== void 0) {
-														const _errs39 = errors;
+														const _errs45 = errors;
 														if (typeof data.deletion_contact !== "string") {
 															validate42.errors = [{
 																instancePath: instancePath + "/deletion_contact",
@@ -4390,11 +4538,11 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 															}];
 															return false;
 														}
-														var valid0 = _errs39 === errors;
+														var valid0 = _errs45 === errors;
 													} else var valid0 = true;
 													if (valid0) {
 														if (data.unavailable_reason !== void 0) {
-															const _errs41 = errors;
+															const _errs47 = errors;
 															if (typeof data.unavailable_reason !== "string") {
 																validate42.errors = [{
 																	instancePath: instancePath + "/unavailable_reason",
@@ -4405,7 +4553,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																}];
 																return false;
 															}
-															var valid0 = _errs41 === errors;
+															var valid0 = _errs47 === errors;
 														} else var valid0 = true;
 													}
 												}

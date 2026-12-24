@@ -28,6 +28,16 @@ class ModelTransportTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 service_address("scope-model", 11434)
 
+    def test_without_a_setting_the_summary_goes_to_our_answer_model(self):
+        with patch(
+            "depositarai.api.shared.model_transport.service_address",
+            return_value="http://172.20.0.2:11434",
+        ) as address:
+            transport = ModelTransport("summary")
+        address.assert_called_once_with("answer-model", 11434)
+        # It then also waits in the line of this model.
+        self.assertEqual("answer", transport.role)
+
     def test_transport_cannot_rewrite_arbitrary_urls_or_enable_pull(self):
         with patch(
             "depositarai.api.shared.model_transport.service_address",

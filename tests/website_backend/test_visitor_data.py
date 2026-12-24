@@ -69,6 +69,7 @@ def test_the_operator_reaches_the_page_and_the_consent(monkeypatch):
         ("WEB_MONITORING", "geheim"),
         ("WEB_ANSWER_PROVIDER", "geheim\nx"),
         ("WEB_SCOPE_PROVIDER", " geheim"),
+        ("WEB_SUMMARY_PROVIDER", "geheim\nx"),
     ],
 )
 def test_a_wrong_setting_is_named_without_its_text(monkeypatch, name, value):
@@ -108,6 +109,23 @@ def test_the_page_learns_who_gets_the_questions(
 ):
     options = settings(
         monkeypatch, WEB_ANSWER_PROVIDER=answer, WEB_SCOPE_PROVIDER=scope
+    )
+    assert shown(options).get("ai_services") == named
+
+
+@pytest.mark.parametrize(
+    ("summary", "named"),
+    [
+        ("own", {"answer": "Example", "scope": None, "summary": None}),
+        ("Other", {"answer": "Example", "scope": None, "summary": "Other"}),
+        ("", None),
+    ],
+)
+def test_the_page_learns_who_writes_the_summary(monkeypatch, summary, named):
+    options = settings(
+        monkeypatch,
+        WEB_ANSWER_PROVIDER="Example",
+        WEB_SUMMARY_PROVIDER=summary,
     )
     assert shown(options).get("ai_services") == named
 

@@ -4,8 +4,9 @@ import { Limit, Table, Value } from "../page-parts";
 import { siteHref } from "../site-chrome";
 import { consent as consents } from "./consent";
 import type { Facts, Service } from "./facts";
-import { counted, once } from "./facts";
+import { counted, providers } from "./facts";
 import type { Texts } from "./outline";
+import type { Work } from "./parts";
 import {
   DeletionOnRequest,
   Details,
@@ -250,10 +251,7 @@ const processing = ({ services, operator: contact }: Facts) => ({
     ),
 });
 
-const named = (services: Service[]) =>
-  once(services)
-    .map(({ provider }) => provider)
-    .join(" and ");
+const named = (services: Service[]) => providers(services).join(" and ");
 
 const outsideInShort = (services: Service[]) => (
   <>
@@ -265,20 +263,39 @@ const outsideInShort = (services: Service[]) => (
   </>
 );
 
+const forQuestions = {
+  gets: "the original words of your question, the subject and the filters of your search",
+  sent: "The original words of your question; the subject, filters and listed titles of your search so far; public information about the datasets found, including parts of their files",
+};
 const outside = {
-  answer: {
-    ours: "The search runs on servers that we manage. ",
-    inShort: (provider: string) =>
-      `The site also uses the AI service of ${provider} to understand your question and to write the AI summary. This service gets the original words of your question, the subject and the filters of your search, and public information about datasets.`,
-    purpose: "Understanding your question and writing the AI summary",
-    sent: "The original words of your question; the subject, filters and listed titles of your search so far; public information about the datasets found, including parts of their files",
-  },
-  scope: {
-    ours: "The search and the AI summary run on servers that we manage. ",
-    inShort: (provider: string) =>
-      `The site also uses the AI service of ${provider} to check whether your question is about data. This service gets the original words of your question, the subject of your search, and public information about datasets.`,
-    purpose: "Checking whether your question is about data",
-    sent: "The original words of your question; the subject of your search so far; public information about datasets",
+  search: "The search runs on servers that we manage. ",
+  searchAndSummary:
+    "The search and the AI summary run on servers that we manage. ",
+  inShort: (provider: string, { use, gets }: Work) =>
+    `The site also uses the AI service of ${provider} to ${use}. This service gets ${gets}, and public information about datasets.`,
+  works: {
+    answer: {
+      ...forQuestions,
+      use: "understand your question and to write the AI summary",
+      purpose: "Understanding your question and writing the AI summary",
+    },
+    question: {
+      ...forQuestions,
+      use: "understand your question",
+      purpose: "Understanding your question",
+    },
+    summary: {
+      use: "write the AI summary",
+      gets: "the original words of your question, or the subject and filters of your search",
+      purpose: "Writing the AI summary",
+      sent: "The original words of your question, or the subject and filters of your search so far; public information about the datasets found, including parts of their files",
+    },
+    scope: {
+      use: "check whether your question is about data",
+      gets: "the original words of your question, the subject of your search",
+      purpose: "Checking whether your question is about data",
+      sent: "The original words of your question; the subject of your search so far; public information about datasets",
+    },
   },
 };
 

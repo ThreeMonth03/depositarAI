@@ -26,7 +26,7 @@ class ModelTransport:
     """
 
     def __init__(self, role, *, keep_alive=None):
-        if role not in {"scope", "answer"}:
+        if role not in {"scope", "answer", "summary"}:
             raise ValueError("invalid model role")
         if keep_alive is not None and (
             type(keep_alive) is not int or keep_alive != -1
@@ -34,9 +34,13 @@ class ModelTransport:
             raise ValueError("invalid model residency policy")
         # Readiness transports retain their original request bytes.
         # Only an explicit production factory opts into dedicated residency.
-        self.role = role
         self.keep_alive = keep_alive
         self.service = ModelService.from_environment(role)
+        if role == "summary" and not self.service.address:
+            # Without a model of its own, the answer model writes it.
+            role = "answer"
+            self.service = ModelService.from_environment(role)
+        self.role = role
         self.origin = self.service.address or service_address(
             role + "-model", 11434
         )

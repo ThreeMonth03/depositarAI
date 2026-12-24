@@ -146,8 +146,9 @@ after it was withdrawn, and a relevant dataset stands before a weaker one.
 
 ## The AI summary
 
-The answer model gets the first relevant datasets, at most five. It chooses up to
-three and writes one short explanation for each. A program writes the rest:
+The answer model, or [a model of its own for the summary][summary model], gets the first
+relevant datasets, at most five. It chooses up to three and writes one short explanation for
+each. A program writes the rest:
 
 ```text
 〈河川水質監測〉收錄全臺主要河川每月的採樣結果（2015–2020 年，CSV）。
@@ -166,7 +167,7 @@ A program checks each explanation before it is shown:
 - Its numbers, formats and names in another script also stand in the record. If one
   doesn't, the text ends before it.
 
-The text of a record can influence the summary, because the answer model reads it. And the
+The text of a record can influence the summary, because the model reads it. And the
 program can't tell whether a true number describes the right thing. So the page asks the
 reader to check the original record before quoting.
 
@@ -208,3 +209,4 @@ There is no summary at all if no dataset is relevant, if the model takes longer 
 [predicates.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/conditions/predicates.py
 [ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py
 [sentences.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/sentences.py
+[summary model]: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#take-another-model-for-the-summary

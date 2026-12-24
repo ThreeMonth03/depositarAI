@@ -1878,6 +1878,18 @@
             }
           ],
           "title": "Scope"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Summary"
         }
       },
       "required": [
