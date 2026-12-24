@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Save the images and npm packages of the website for later jobs, or load them.
 set -euo pipefail
 shopt -s inherit_errexit
 : "${RUNNER_TEMP:?}" "${GITHUB_RUN_ID:?}"

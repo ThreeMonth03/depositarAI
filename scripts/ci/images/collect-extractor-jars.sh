@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copy the JAR files out of the new extractor image, for the cache of the next build.
 set -euo pipefail
 : "${RUNNER_TEMP:?}"
 jar_cache="$RUNNER_TEMP/extractor-jar-cache"

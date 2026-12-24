@@ -75,7 +75,8 @@ def arguments(argv: list[str]) -> argparse.Namespace:
         prog="ci-image.sh",
         description="Build and use the pinned Linux amd64 CI environment.",
         epilog=(
-            "Run checks with make ci-dev. "
+            "make test, make format and make ci-dev start test, format and "
+            "dev. Only GitHub starts publish. "
             "CI_IMAGE_CACHE selects the folder of the locked packages "
             "(default: a private directory under /var/tmp)."
         ),

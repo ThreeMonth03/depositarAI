@@ -252,6 +252,17 @@ repos:
         files: ^\.github/
         types: [yaml]
 
+      - id: shell-header
+        name: Shell scripts in scripts/ say what they do in their second line
+        language: pygrep
+        args: [--multiline, --negate]
+        entry: '\A#![^\n]*\n# (?!shellcheck )\S'
+        files: ^scripts/
+        types: [shell]
+        # A change of these two builds the images of the site again. Their
+        # comments come with the next change that does so anyway.
+        exclude: ^scripts/ci/install/install-(npm|os-packages)\.sh$
+
       # Dockerfiles. tests/deployment/images/test_dockerfile_policy.py checks the
       # digests of the base images.
       - id: dockerfile-folder

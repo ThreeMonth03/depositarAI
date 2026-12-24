@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Split the scan results into two uploads, because GitHub takes at most 20 runs in one.
 set -euo pipefail
 shopt -s nullglob
 

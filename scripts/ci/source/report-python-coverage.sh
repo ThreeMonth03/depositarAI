@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Combine the test coverage, and fail if less than 80% of the changed lines ran.
 set -euo pipefail
 : "${BASE_SHA:?}" "${RUNNER_TEMP:?}"
 

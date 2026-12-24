@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Build an image for its scan, and compare its context and Python packages with their lists.
 set -euo pipefail
 : "${IMAGE_NAME:?}" "${RUNNER_TEMP:?}"
 options=()

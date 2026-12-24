@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Apply a changed rule of Ruff, ESLint or Prettier to the whole repository.
 set -euo pipefail
 
 status=$(git status --porcelain)

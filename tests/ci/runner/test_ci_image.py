@@ -332,6 +332,42 @@ def test_invalid_arguments(argv):
     assert error.value.code == 2
 
 
+def test_the_help_names_every_action(capsys):
+    with pytest.raises(SystemExit):
+        ci_image.arguments(["--help"])
+    text = capsys.readouterr().out.replace(",", " ").replace(".", " ").split()
+    actions = {"test", "format", "dev", "publish", "keys", "tag", "build"}
+    assert actions <= set(text)
+
+
+@pytest.mark.parametrize("action", ["dev", "test", "publish"])
+@pytest.mark.parametrize("option", ["-h", "--help"])
+def test_help_comes_before_the_action(tmp_path, action, option):
+    # A slot would be a new folder, and the login needs these variables.
+    slots = tmp_path / "slots"
+    docker = tmp_path / "docker"
+    docker.write_text(f"#!/bin/sh\ntouch {tmp_path}/started\nexit 1\n")
+    docker.chmod(0o755)
+    done = subprocess.run(
+        ["bash", "scripts/ci/runner/ci-image.sh", action, option],
+        cwd=ci_image.ROOT,
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "CI_DEV_SLOT_DIR": str(slots),
+            "IMAGE_KEY": "a" * 64,
+            "GITHUB_REPOSITORY_OWNER": "example",
+            "GITHUB_ACTOR": "example",
+            "GITHUB_TOKEN": "none",
+            "GITHUB_REF": "refs/pull/1/merge",
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert (done.returncode, done.stdout[:7]) == (0, "usage: ")
+    assert list(tmp_path.iterdir()) == [docker]
+
+
 @pytest.mark.parametrize("snapshot", [True, False])
 def test_network_probe_mounts_have_no_nested_targets(monkeypatch, snapshot):
     scratch = Path("/ci-scratch")
