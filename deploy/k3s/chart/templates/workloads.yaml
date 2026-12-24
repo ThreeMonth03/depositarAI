@@ -5,7 +5,7 @@
   "scope-model" (list "scope-model") "answer-model" (list "answer-model")
   "reranker" (list "reranker") "filtered-embedding" (list "filtered-embedding")
   "web-nginx" (list "web-nginx") "session-redis" (list "session-redis")
-  "quota-redis" (list "quota-redis")
+  "quota-redis" (list "quota-redis") "resource-extractor" (list "resource-extractor")
   "public-edge" (list "public-edge" "public-entry" "antibot")
   "opensearch-search" (list "opensearch-search" "ollama-embedding") }}
 {{- include "shadow.placeModels" (dict "models" .Values.models "contracts" $contracts "groups" $groups) }}
@@ -70,7 +70,7 @@ metadata:
   labels:
     {{- include "shadow.selector" $group | nindent 4 }}
 spec:
-  {{- $replicas := 1 }}
+  {{- $replicas := ternary 0 1 (eq true $primary.onDemand) }}
   {{- if $cutover.enabled }}
   {{- if or (and (or $primary.gpu $primary.cards) (not $cutover.gpuEnabled)) (and (has $group (list "session-redis" "quota-redis")) (not $cutover.redisEnabled)) }}
   {{- $replicas = 0 }}
@@ -136,9 +136,9 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
-        runAsUser: {{ $.Values.identity.uid }}
-        runAsGroup: {{ $.Values.identity.gid }}
-        fsGroup: {{ $.Values.identity.gid }}
+        runAsUser: {{ $primary.uid | default $.Values.identity.uid }}
+        runAsGroup: {{ $primary.uid | default $.Values.identity.gid }}
+        fsGroup: {{ $primary.uid | default $.Values.identity.gid }}
         {{- if $trace }}
         fsGroupChangePolicy: OnRootMismatch
         {{- end }}
@@ -294,7 +294,7 @@ spec:
         {{- include "shadow.input" (dict "root" $ "key" $key) | nindent 8 }}
         {{- end }}
         {{- end }}
-{{- if and (ne $group "office-origin") (or (ne $group "public-edge") (not $cutover.enabled) $office) }}
+{{- if and (ne $group "office-origin") (not $primary.onDemand) (or (ne $group "public-edge") (not $cutover.enabled) $office) }}
 ---
 apiVersion: v1
 kind: Service

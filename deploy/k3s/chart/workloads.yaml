@@ -313,6 +313,26 @@ antibot:
     entryCredentials:
       antibot-signing-key: /run/secrets/antibot-signing-key
 
+# Reads files of new datasets for the nightly refresh, which starts it for some
+# minutes. The files come from strangers, so this Pod gets no network, no secret and
+# a user that no other Pod has. The monitoring runs as 65532.
+resource-extractor:
+  onDemand: true
+  uid: 65531
+  cpu: "2"
+  cpuRequest: 100m
+  memory: 2Gi
+  memoryRequest: 512Mi
+  port: 8002
+  http: /healthz
+  tmp: 128Mi
+  command:
+    - /opt/java/openjdk/bin/java
+    - -Xmx64m
+    - -cp
+    - /opt/depositarai-extractor/classes:/opt/depositarai-extractor/lib/*
+    - org.depositarai.extractor.Service
+
 office-origin:
   # The workload uses a separate pin of the public-edge image recipe.
   imageKey: public-edge

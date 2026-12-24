@@ -676,6 +676,7 @@ class BuildIdentityTests(unittest.TestCase):
         "deploy/docker/extractor/Dockerfile",
         "deploy/docker/extractor/Dockerfile.dockerignore",
         "deploy/docker/extractor/Main.java",
+        "deploy/docker/extractor/Service.java",
         "deploy/docker/extractor/log4j2.xml",
         "deploy/docker/extractor/install-jars.sh",
         "deploy/docker/extractor/jars.lock",

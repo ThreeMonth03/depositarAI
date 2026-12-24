@@ -14,8 +14,8 @@ RUN --mount=type=bind,from=extractor-jar-cache,target=/jar-cache \
 
 FROM temurin-base AS compiler
 COPY --from=downloads /lib-jars/ /lib-jars/
-COPY deploy/docker/extractor/Main.java /source/Main.java
-RUN --network=none javac --release 21 -proc:none -encoding UTF-8 -cp '/lib-jars/*' -d /classes /source/Main.java
+COPY deploy/docker/extractor/Main.java deploy/docker/extractor/Service.java /source/
+RUN --network=none javac --release 21 -proc:none -encoding UTF-8 -cp '/lib-jars/*' -d /classes /source/Main.java /source/Service.java
 
 FROM temurin-base
 USER root

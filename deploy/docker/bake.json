@@ -2,7 +2,6 @@
   "variable": {
     "SOURCE_REVISION": { "default": "development" },
     "IMAGE_TAG": { "default": "development" },
-    "EXTRACTOR_SOURCE_SHA256": { "default": "development" },
     "CI_IMAGE_TAG": { "default": "depositarai-ci:development" }
   },
   "group": {
@@ -10,7 +9,7 @@
       "targets": [
         "conversation-api", "web", "reranker", "web-nginx",
         "opensearch-search", "filtered-embedding", "scope-model",
-        "session-redis", "public-edge"
+        "session-redis", "public-edge", "resource-extractor"
       ]
     }
   },
@@ -92,7 +91,7 @@
       "context": ".",
       "dockerfile": "deploy/docker/extractor/Dockerfile",
       "platforms": ["linux/amd64"],
-      "tags": ["depositarai-resource-extractor:${EXTRACTOR_SOURCE_SHA256}"]
+      "tags": ["depositarai-resource-extractor:${IMAGE_TAG}"]
     },
     "reranker-base": {
       "context": ".",
