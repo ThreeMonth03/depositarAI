@@ -910,7 +910,7 @@ class ColleagueSearchTests(unittest.TestCase):
         class SearchWithExtents(RetrievalEngine):
             def __init__(self, *args):
                 super().__init__(*args)
-                self._facet_metadata = metadata
+                self.facet_metadata = metadata
 
         with patch(
             "depositarai.api.conversation.engine.RetrievalEngine",

@@ -1,0 +1,158 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
+import type { Card } from "../src/api/endpoints";
+import { fixture, reply, results, sampleCards } from "./english-fixture";
+
+const texts = {
+  "zh-TW": {
+    input: "搜尋或追問",
+    facts: [
+      "CC BY · 3 個檔案",
+      "沒有標示授權 · 1 個檔案",
+      "政府資料開放授權條款 · 0 個檔案",
+      "其他授權 · 2 個檔案",
+      "授權：<b>Terms</b> of the station · 2 個檔案",
+    ],
+  },
+  en: {
+    input: "Search or ask a follow-up",
+    facts: [
+      "CC BY · 3 files",
+      "No licence listed · 1 file",
+      "Taiwan OGDL · 0 files",
+      "Another licence · 2 files",
+      "Licence: <b>Terms</b> of the station · 2 files",
+    ],
+  },
+};
+type Language = keyof typeof texts;
+
+const given: Partial<Card>[] = [
+  { licence: { id: "cc-by" }, file_count: 3 },
+  { licence: null, file_count: 1 },
+  { licence: { id: "twogd" }, file_count: 0 },
+  { licence: { id: "other" }, file_count: 2 },
+  { licence: { text: "<b>Terms</b> of the station" }, file_count: 2 },
+];
+
+const bylines = (page: Page) => page.locator(".results .card-source");
+
+async function show(page: Page, language: Language, changes: Partial<Card>[]) {
+  const cards = sampleCards(changes.length).map((card, index) => ({
+    ...card,
+    ...changes[index],
+  }));
+  await fixture(page, (route) =>
+    reply(route, results({ cards, relevant_count: cards.length - 1 })),
+  );
+  await page.goto(`/?lang=${language}`);
+  const input = page.getByRole("textbox", { name: texts[language].input });
+  await input.fill("River water quality");
+  await input.press("Enter");
+  await page.locator(".more-results > button").click();
+  await expect(bylines(page)).toHaveCount(cards.length);
+}
+
+for (const language of ["zh-TW", "en"] as const)
+  test(`each card names the licence and the number of files in ${language}`, async ({
+    page,
+  }) => {
+    await show(page, language, given);
+    await expect(bylines(page)).toHaveText(
+      texts[language].facts.map(
+        (facts) => `River Monitoring Center · ${facts}`,
+      ),
+    );
+    await expect(bylines(page).locator("b")).toHaveCount(0);
+  });
+
+test("a long licence text is shortened", async ({ page }) => {
+  await show(page, "en", [
+    { licence: { text: "Terms ".repeat(80).trim() }, file_count: 1 },
+    { licence: { text: "水".repeat(60) }, file_count: 1 },
+  ]);
+  await expect(bylines(page)).toHaveText([
+    `River Monitoring Center · Licence: ${"Terms ".repeat(10).trim()}… · 1 file`,
+    `River Monitoring Center · Licence: ${"水".repeat(60)} · 1 file`,
+  ]);
+});
+
+test("words of a publisher never pass as a licence that the site knows", async ({
+  page,
+}) => {
+  await show(page, "en", [
+    { licence: { text: "cc-by" }, file_count: 1 },
+    { licence: { text: "open" }, file_count: 1 },
+    { licence: { text: "cc-zero" }, file_count: 1 },
+    // An open page can be older than the name of a licence.
+    { licence: { id: "newer-licence" }, file_count: 1 },
+  ]);
+  await expect(bylines(page)).toHaveText(
+    ["cc-by", "open", "cc-zero", "newer-licence"].map(
+      (text) => `River Monitoring Center · Licence: ${text} · 1 file`,
+    ),
+  );
+});
+
+test("a missing fact is left out, and only null means no licence", async ({
+  page,
+}) => {
+  await show(page, "en", [
+    { licence: undefined, file_count: undefined },
+    { licence: undefined, file_count: 2 },
+    { licence: null, file_count: undefined },
+  ]);
+  await expect(bylines(page)).toHaveText([
+    "River Monitoring Center",
+    "River Monitoring Center · 2 files",
+    "River Monitoring Center · No licence listed",
+  ]);
+});
+
+test("the site sends both facts with a search", async ({ page }) => {
+  await page.goto("/?lang=zh-TW");
+  const input = page.getByRole("textbox", { name: texts["zh-TW"].input });
+  await input.fill("樣本觀測");
+  await input.press("Enter");
+  await expect(bylines(page)).toContainText([
+    " · CC BY · 1 個檔案",
+    " · CC BY-NC-SA · 2 個檔案",
+    " · 沒有標示授權 · 3 個檔案",
+  ]);
+});
+
+for (const language of ["zh-TW", "en"] as const)
+  for (const width of [390, 1280])
+    for (const colorScheme of ["light", "dark"] as const)
+      test(`facts beside many chips: ${language} ${width} ${colorScheme}`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+        const full: Partial<Card> = {
+          organization_title:
+            language === "en"
+              ? "Center for Geographic Information Science, Research Center for Humanities"
+              : "中央研究院人文社會科學研究中心地理資訊科學研究專題中心",
+          resource_formats: ["CSV", "GEOJSON", "KML", "PDF", "SHP", "XLSX"],
+          coverage_counties: ["63000", "65000", "10002"],
+          language: ["zho", "eng"],
+        };
+        await show(page, language, [
+          { ...given[0], ...full },
+          given[1],
+          { ...given[2], organization_title: "" },
+          { ...given[4], ...full },
+        ]);
+        const wide = await page.evaluate(
+          () => document.documentElement.scrollWidth,
+        );
+        expect(wide).toBeLessThanOrEqual(width);
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        await page.locator(".results").screenshot({
+          path: `test-results/ui-preview/card-facts-${language}-${width}-${colorScheme}.png`,
+          animations: "disabled",
+          style: ".composer { visibility: hidden }",
+        });
+      });

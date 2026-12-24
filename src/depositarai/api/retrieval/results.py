@@ -21,6 +21,8 @@ from depositarai.catalog.resources import (
 from .metadata import (
     bounded_text,
     card_coverage,
+    card_licence,
+    validate_card_licence,
     validate_card_presentation,
     validate_published_languages,
     validate_temporal_coverage,
@@ -78,6 +80,7 @@ METADATA_FIELDS = (
 _RESULT_FIELDS = frozenset(
     (
         *METADATA_FIELDS,
+        "licence",
         "temporal_coverage",
         "resource_context",
         "rank_fusion_score",
@@ -137,6 +140,7 @@ def _positive_score(value: Any) -> bool:
 def _copy_catalog_context(row):
     try:
         context = {
+            "licence": validate_card_licence(row["licence"]),
             "temporal_coverage": validate_temporal_coverage(
                 row["temporal_coverage"]
             ),
@@ -294,6 +298,8 @@ def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:
         "url": row["url"],
         "snippet": _card_snippet(row["notes"]),
         "organization_title": row["organization_title"],
+        "licence": validate_card_licence(row["licence"]),
+        "file_count": row["resource_count"],
         "resource_formats": list(row["resource_formats"]),
         "metadata_modified": row["metadata_modified"],
         "temporal_coverage": dict(row["temporal_coverage"]),
@@ -322,6 +328,7 @@ def catalog_card(document, metadata, rank):
     """Render a directly selected sealed record in the normal card shape."""
     row = {
         **document,
+        "licence": card_licence(document, metadata),
         "temporal_coverage": card_coverage(metadata),
         "language": list(metadata.get("language", ())),
         "resource_context": _json_wire_copy(document["resource_context"]),

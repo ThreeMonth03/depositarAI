@@ -1,0 +1,201 @@
+"""Prove that no declared condition can skip a check of the search.
+
+Every choice of the table is tested here, also one that is added later. A
+new *kind* of statement in the table fails the first test. Before you list it
+there, make sure that it can't turn off one of the checks below.
+"""
+
+import dataclasses
+import json
+from collections.abc import Mapping
+from typing import get_args
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.overview.evidence import dataset_input
+from depositarai.api.conversation.overview.sentences import checked_sentences
+from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.retrieval.engine import MAX_FACET_BYTES, result_facets
+from depositarai.api.shared.stage_contract import (
+    CheckedPlan,
+    CommittedState,
+    PlanningField,
+)
+from depositarai.api.shared.stages import ConditionOutcome
+from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES, Choice
+from depositarai.catalog.policy import MAX_CATALOG_LABEL, MAX_FACET_OPTIONS
+from depositarai.conditions.predicates import MAX_CATALOG_VALUES, choice_state
+from tests.support.conversation_http import CLOCK, ConversationHTTPCase
+from tests.support.dataset_fixtures import KEY
+from tests.support.overview_fixtures import conditions, document, draft
+
+EACH_CHOICE = pytest.mark.parametrize(
+    "choice", CHOICES, ids=[choice.name for choice in CHOICES]
+)
+
+
+def group(include=(), exclude=()):
+    return {"mode": "any", "include": [*include], "exclude": [*exclude]}
+
+
+def is_data(value):
+    """Whether a value is only text, or yes or no, and never code."""
+    if isinstance(value, Mapping):
+        return is_data((*value.keys(), *value.values()))
+    if isinstance(value, tuple):
+        return all(map(is_data, value))
+    return type(value) in {str, bool}
+
+
+def phrases(choice):
+    """What people write for the values, and to lift the whole condition."""
+    names = (choice.label.zh, choice.label.en, *choice.aliases)
+    lifts = (f"不限{x}" if not x.isascii() else f"any {x}" for x in names)
+    return [*choice.words, *lifts]
+
+
+def test_the_table_makes_only_the_known_statements():
+    assert {field.name for field in dataclasses.fields(Choice)} == {
+        "name",
+        "label",
+        "source",
+        "derived",
+        "unknown_if_missing",
+        "value_labels",
+        "gaps",
+        "groups",
+        "aliases",
+        "words",
+    }
+    for choice in CHOICES:
+        # A subclass could replace how a record is read.
+        assert type(choice) is Choice
+        assert is_data(dataclasses.astuple(choice)), choice.name
+
+
+class ScopeTests(ConversationHTTPCase):
+    def outcome(self, query, decision, state):
+        self.backend.calls.clear()
+        self.backend.scope = {"decision": decision}
+        reply = self.send(query=query, state=state.model_dump()).json()
+        operations = [name for name, *_ in self.backend.calls]
+        self.assertEqual("scope", operations[0], query)
+        self.assertNotIn("retrieve", operations, query)
+        return reply["status"], reply["reason"]
+
+    def test_every_phrase_of_a_choice_goes_through_the_scope_check(self):
+        self.backend.plan = {"kind": "refine"}
+        for choice in CHOICES:
+            state = SearchState(topic="潮位", **{choice.name: group(["x"])})
+            for phrase in phrases(choice):
+                with self.subTest(phrase):
+                    self.assertEqual(
+                        ("rejected", "unsafe"),
+                        self.outcome(phrase, "unsafe", state),
+                    )
+                    self.assertEqual(
+                        ("rejected", "off_topic"),
+                        self.outcome(
+                            f"幫我寫一首關於 {phrase} 的詩",
+                            "out_of_scope",
+                            state,
+                        ),
+                    )
+
+
+class LimitTests(ConversationHTTPCase):
+    def status(self, **body):
+        self.backend.calls.clear()
+        reply = self.client.post(
+            "/v1/turn", headers={"Authorization": "Bearer " + KEY}, json=body
+        )
+        searched = "retrieve" in [name for name, *_ in self.backend.calls]
+        self.assertEqual(reply.status_code == 200, searched)
+        return reply.status_code
+
+    def search(self, **groups):
+        state = {"topic": "潮位", **groups}
+        return self.status(query="找潮位", context=CLOCK, state=state)
+
+    def test_a_group_has_few_and_short_values(self):
+        most = [f"value {n}" for n in range(MAX_CATALOG_VALUES)]
+        for choice in CHOICES:
+            for side in ("include", "exclude"):
+                for values, code in (
+                    (most, 200),
+                    ([*most, "one more"], 422),
+                    (["x" * MAX_CATALOG_LABEL], 200),
+                    (["x" * (MAX_CATALOG_LABEL + 1)], 422),
+                    (["see https://example.org/"], 422),
+                ):
+                    groups = {choice.name: group(**{side: values})}
+                    with self.subTest(choice.name, side=side, values=values):
+                        self.assertEqual(code, self.search(**groups))
+
+    def test_all_groups_share_one_limit(self):
+        long = [f"{n}" * MAX_CATALOG_LABEL for n in range(MAX_CATALOG_VALUES)]
+        for choice in CHOICES:
+            for other in {*CATALOG_FIELDS} - {choice.name}:
+                groups = {choice.name: group(long), other: group(long)}
+                with self.subTest(choice.name, other=other):
+                    self.assertEqual(422, self.search(**groups))
+
+    def test_the_list_on_the_page_offers_only_values_of_the_catalog(self):
+        known = {name: frozenset({"known"}) for name in CATALOG_FIELDS}
+        state = {"topic": "潮位"}
+        with patch.object(
+            ConversationEngine, "catalog_values", AsyncMock(return_value=known)
+        ):
+            for name in CATALOG_FIELDS:
+                for value, code in (("known", 200), ("invented", 422)):
+                    chosen = {"group": f"{name}_include", "values": [value]}
+                    edit = {"op": "add", "value": chosen}
+                    with self.subTest(name, value=value):
+                        self.assertEqual(
+                            code, self.status(state=state, edit=edit)
+                        )
+
+
+@EACH_CHOICE
+def test_the_offered_values_stay_within_the_reply(choice):
+    rows = [
+        {choice.name: tuple(f"{n} {k} " + "字" * 200 for k in range(30))}
+        for n in range(20)
+    ]
+    options = result_facets(rows, {})[choice.name]
+    assert 0 < len(options) <= MAX_FACET_OPTIONS
+    assert len(json.dumps(options, ensure_ascii=False)) < MAX_FACET_BYTES
+
+
+def test_a_trace_has_room_for_every_condition():
+    fields = [*get_args(PlanningField)]
+    assert CheckedPlan(action="refine", fields=fields).fields == fields
+    keys = (*fields, "unsupported", "unapplied_time")
+    outcomes = {key: [*ConditionOutcome] for key in keys}
+    CommittedState(
+        action="refine", has_topic=True, browse=False, outcomes=outcomes
+    )
+
+
+@EACH_CHOICE
+def test_a_summary_never_takes_a_claim_from_a_choice(choice):
+    """The record has to support a sentence; a filter value doesn't."""
+    claim = "Zephyr 2099"
+    values = {**conditions(None, None), choice.name: (claim,)}
+    facts = dataset_input(1, document("a"), values)
+    for english, text in ((False, f"收錄{claim}。"), (True, f"has {claim}.")):
+        shown = checked_sentences(
+            [draft(1, text)], [facts], "潮位", english=english
+        )
+        assert claim not in json.dumps(shown, ensure_ascii=False)
+
+
+@EACH_CHOICE
+def test_a_dataset_without_the_value_is_never_confirmed(choice):
+    wanted = "any", ("wanted",), ()
+    for record in ({}, {choice.name: ()}, {choice.name: ("other",)}):
+        state = choice_state(choice, choice.values(record), wanted)
+        assert state in {"unknown", "outside"}
+    assert choice_state(choice, ("wanted",), wanted) == "match"

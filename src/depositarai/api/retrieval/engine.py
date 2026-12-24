@@ -529,7 +529,7 @@ class RetrievalEngine:
         # ranks starts a new process, so it starts with an empty cache.
         self.session_cache = SessionCache()
         self.reranker_scores = None
-        self._facet_metadata = None
+        self.facet_metadata = None
         self._facet_preload: asyncio.Task | None = None
         # Separate, so plain searches never take an admitted turn's room.
         self.plain_slots = Slots(PLAIN_SEARCH_SLOTS)
@@ -553,7 +553,7 @@ class RetrievalEngine:
         # default executor so event-loop shutdown can also finish.
         try:
             Thread(target=self._read_facets, args=(read,), daemon=True).start()
-            self._facet_metadata = await asyncio.wrap_future(read)
+            self.facet_metadata = await asyncio.wrap_future(read)
         except Exception:  # noqa: BLE001
             # Optional labels stay absent for the rest of this process.
             pass
@@ -569,13 +569,13 @@ class RetrievalEngine:
 
     @property
     def supports_place(self):
-        metadata = self._facet_metadata
+        metadata = self.facet_metadata
         return bool(metadata and "extent" in next(iter(metadata.values())))
 
     async def preferred_area_matches(self, key, identifiers):
         from .index import code_area_members, place_state
 
-        metadata = self._facet_metadata
+        metadata = self.facet_metadata
         if metadata is None:
             try:
                 bundle = await asyncio.to_thread(
@@ -1074,7 +1074,7 @@ class RetrievalEngine:
 
     def add_facets(self, result):
         """Count labels from the preloaded metadata for the final card IDs."""
-        labels = self._facet_metadata
+        labels = self.facet_metadata
         if labels is None:
             return
         applied = result["applied_conditions"] or {}
@@ -1090,7 +1090,7 @@ class RetrievalEngine:
         states = result.get("_condition_states", {})
         parts = result.get("_condition_parts", {})
         result["cards"] = found.cards()
-        metadata = self._facet_metadata or {}
+        metadata = self.facet_metadata or {}
         for card, row in zip(result["cards"], found.rows, strict=True):
             identifier = card["dataset_id"]
             if organization := row["organization_id"]:

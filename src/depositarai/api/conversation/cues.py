@@ -143,12 +143,16 @@ _STATISTIC = re.compile(
     re.IGNORECASE,
 )
 
+_INSIDE_A_FILE = (
+    r"[檔档]案(?:的?(?:內容|内容)|[內内中裡里])"
+    r"|\b(?:inside|in)\s+(?:this|that|the)\s+file\b"
+)
 _FILE_INTERIOR = re.compile(
-    r"[裡裏里][面頭头]|(?:[檔档]案|資料集?|资料集?)的?(?:內容|内容)"
-    r"|(?:[檔档]案|資料集|资料集)[內内中裡里]"
+    rf"{_INSIDE_A_FILE}|[裡裏里][面頭头]|(?:資料集?|资料集?)的?(?:內容|内容)"
+    r"|(?:資料集|资料集)[內内中裡里]"
     r"|(?:資料|资料)[裡裏里]"
     r"|(?:資料|资料|數據|数据)的(?:數值|数值|欄位|栏位)"
-    r"|\b(?:inside|in)\s+(?:it|(?:this|that|the)\s+(?:file|dataset))\b",
+    r"|\b(?:inside|in)\s+(?:it|(?:this|that|the)\s+dataset)\b",
     re.IGNORECASE,
 )
 _DATASET_REFERENCE = re.compile(
@@ -593,6 +597,12 @@ def asks_file_contents(text):
         (shown and (intent or _STATISTIC.search(text)))
         or (dataset and (intent or _FILE_PRESENCE.match(text, dataset.end())))
     )
+
+
+def asks_inside_a_file(text):
+    """Whether a question names the inside of a file, as in 檔案裡有提到."""
+    text = _without_quoted_text(_normalized(text))
+    return bool(re.search(_INSIDE_A_FILE, text, re.IGNORECASE))
 
 
 def _without_quoted_text(text):

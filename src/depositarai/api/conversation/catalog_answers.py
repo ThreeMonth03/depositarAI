@@ -32,10 +32,12 @@ from depositarai.serialization import strict_json
 
 from ..retrieval.metadata import (
     MISSING_LINK,
+    NO_LICENCE,
     SUMMARY_LABELS,
     catalog_comparison_key,
     derived_summary,
     file_urls,
+    licence_line,
 )
 from ..retrieval.ranking import score_bands
 from ..retrieval.schemas import Conditions, ResourceLink
@@ -48,6 +50,7 @@ from .dates.time import (
     resolve_relative,
 )
 from .file_grounding import stated_formats
+from .turn.wording import names_choice
 from .wire.notice_codes import coded
 from .wire.public_replies import MESSAGES
 from .wire.turn_replies import VersionResource
@@ -288,7 +291,22 @@ def _project(document, entries):
     return tuple(_resource(url, row, legacy) for row in entries)
 
 
+def asks_licence(question):
+    """Whether the catalog answers, and no text in a file does.
+
+    A question about the inside of a file is about the file.
+    """
+    return names_choice(question, "licence") and not cues.asks_inside_a_file(
+        question
+    )
+
+
 def evidence(settings, identifier, question):
+    """Return the entry of a dataset, and its files, the best ones first.
+
+    The third part is what the card says of the licence, if the question is
+    about it.
+    """
     for document, metadata in _catalog_rows(settings, (identifier,)):
         rows = _project(document, metadata["resources"])
         terms = search_terms(question)
@@ -298,10 +316,16 @@ def evidence(settings, identifier, question):
         return (
             document,
             derived_summary(document, metadata),
+            _licence(settings, document) if asks_licence(question) else None,
             ordered[:MAX_EVIDENCE],
             rows,
         )
     return None
+
+
+def _licence(settings, document):
+    rows = sealed_bundle(settings).condition_metadata
+    return licence_line(document, rows[document["dataset_id"]])
 
 
 def still_eligible(settings, identifier):
@@ -491,7 +515,7 @@ def _render_resource(number, row, fields, lang):
 
 def render_period_answer(evidence, matches, english):
     """Cite only resources verified for the requested period."""
-    document, summary, _, resources = evidence
+    resources = evidence[-1]
     lang = int(english)
     selected = [(row, (field,)) for row, field in matches[:MAX_CITATIONS]]
     message = (
@@ -499,7 +523,7 @@ def render_period_answer(evidence, matches, english):
         "Catalog resources for the requested period",
     )[lang]
     rows, links = _render_selection(selected, resources, lang)
-    return _record_text(document, summary, message, rows, lang), links
+    return _record_text(evidence, message, rows, lang), links
 
 
 def _labels(name):
@@ -606,7 +630,8 @@ def _select_resources(output, evidence_rows, all_rows, question, lang):
     return status, message, selected[:MAX_CITATIONS]
 
 
-def _record_text(document, summary, message, rows, lang):
+def _record_text(evidence, message, rows, lang):
+    document, summary, licence, *_ = evidence
     lines = [f"《{document['title']}》"]
     if notes := _compact(document["notes"], 320):
         lines.append(
@@ -615,6 +640,8 @@ def _record_text(document, summary, message, rows, lang):
     if summary:
         label = SUMMARY_LABELS[summary["source"]][lang]
         lines.append(f"{label} — {summary['text']}")
+    if licence:
+        lines.append(licence[lang])
     return "\n".join([*lines, message, *rows])
 
 
@@ -637,7 +664,7 @@ def _render_selection(selected, all_rows, lang):
 
 def render_answer(output, evidence, question, english):
     """Render verified record text and citations to resources with URLs."""
-    document, summary, offered, resources = evidence
+    *_, licence, offered, resources = evidence
     lang = int(english)
     if not offered:
         message = (
@@ -645,17 +672,30 @@ def render_answer(output, evidence, question, english):
             "The catalog has no verifiable resource entries.",
         )[lang]
         return (
-            "insufficient",
-            _record_text(document, summary, message, (), lang),
+            "answer" if licence else "insufficient",
+            _record_text(evidence, message, (), lang),
             [],
         )
+    if licence and output.get("status") == "needs_file_contents":
+        output = {}
     status, message, selected = _select_resources(
         output, offered, resources, question, lang
     )
     if status == "needs_file_contents":
         return status, "", []
+    if status == "insufficient" and licence not in (None, NO_LICENCE):
+        message = (
+            "除了授權，目錄沒有其他能回答這個問題的資料。以下是可核對的資源。",
+            "Besides the licence, the catalog has nothing that answers this "
+            "question. These resource entries can be verified.",
+        )[lang]
     rows, links = _render_selection(selected, resources, lang)
-    return status, _record_text(document, summary, message, rows, lang), links
+    return (
+        # With this status, nobody looks for another licence in the files.
+        "answer" if licence else status,
+        _record_text(evidence, message, rows, lang),
+        links,
+    )
 
 
 def resource_links(settings, cards, name, query):

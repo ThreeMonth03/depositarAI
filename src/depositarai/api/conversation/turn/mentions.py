@@ -84,6 +84,7 @@ from .wording import (
     YEARLESS,
     adds_period,
     bound_noun,
+    choice_words,
     era_forms,
     is_connecting,
     keeps_value,
@@ -192,14 +193,19 @@ def only_conditions(query: str, mentions: tuple[Mention, ...]) -> bool:
     return bool(mentions) and not own_words(query, mentions)
 
 
-def own_words(query: str, conditions: Sequence[Mention]) -> str:
-    """Return the message without these conditions and what connects them."""
+def words_beside(query: str, conditions: Sequence[Mention]) -> list[str]:
+    """Return the parts of the message between these conditions."""
     parts, start = [], 0
     for mention in conditions:
         if (at := query.find(mention.text, start)) >= 0:
             parts.append(query[start:at])
             start = at + len(mention.text)
-    parts.append(query[start:])
+    return [*parts, query[start:]]
+
+
+def own_words(query: str, conditions: Sequence[Mention]) -> str:
+    """Return the message without these conditions and what connects them."""
+    parts = words_beside(query, conditions)
     # Without PDF, the clause 只要 of 改找沙丘，只要 PDF says nothing.
     clauses = [re.split(r"(?<=[,，;；])", part) for part in parts]
     kept = ("".join(c for c in p if not is_connecting(c)) for p in clauses)
@@ -270,17 +276,19 @@ def _found(text, context):
     operands = written_operands(text)
     unquoted = cues._without_quoted_text(text)
     files = [item for item in operands if item.field != "time"]
+    # The NC in CC BY-NC-SA is no file format.
+    chosen = [_Found(*item) for item in choice_words(unquoted)]
     # Excel 試算表 is more specific than 試算表, so the longer name wins.
-    files = _unread(_longest([*files, *tool_operands(unquoted)]), ())
+    files = _unread(_longest([*files, *tool_operands(unquoted)]), chosen)
     dates = [_with_year_part(text, m) for m in operands if m.field == "time"]
     kept = [_Found(*item, cue="keep") for item in kept_fields(unquoted)]
     times = _times(_without_files(text, files), dates, context)
     places_named = _named_places(text, unquoted)
-    refused = [*times, *places_named]
+    refused = [*times, *places_named, *_apart(text, chosen, files)]
     # 沿用原本的年份 names the period in force, and no year.
     found = [*times, *_files(text, files, refused)]
     found = [item for item in found if item.values or _unread([item], kept)]
-    found += _unread(_other_conditions(unquoted), found)
+    found += _unread([*chosen, *_other_conditions(unquoted)], found)
     named = _unread(places_named, [*found, *kept])
     lifted = lifted_fields(unquoted, [item.span for item in named])
     found += named
@@ -293,6 +301,23 @@ def _found(text, context):
     found += kept
     found = [_without_owned_doubt(text, item, found) for item in found]
     return found + _without_values(unknown_limits(unquoted), found, "other")
+
+
+def _apart(text, chosen, files):
+    """In 不要 CC BY，但要 PDF, a refusal of CC BY is no refusal of PDF.
+
+    In "no CC BY, PDF" only the planner can tell what the comma separates.
+    """
+    for item in chosen:
+        gaps = [
+            text[min(item.span[1], last) : max(item.span[0], first)]
+            for first, last in (file.span for file in files)
+        ]
+        if all(
+            DATE_CLAUSE.search(gap) and not separates_values(gap.strip())
+            for gap in gaps
+        ):
+            yield item._replace(cue="exclude")
 
 
 def _without_owned_doubt(text, item, found):

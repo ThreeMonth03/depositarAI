@@ -613,6 +613,25 @@
           "title": "Organization Title",
           "type": "string"
         },
+        "licence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PublicNamedLicence"
+            },
+            {
+              "$ref": "#/$defs/PublicOwnLicence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Licence"
+        },
+        "file_count": {
+          "minimum": 0,
+          "title": "File Count",
+          "type": "integer"
+        },
         "resource_formats": {
           "items": {
             "type": "string"
@@ -907,6 +926,16 @@
           "pattern": "^[0-9a-f]{64}$",
           "title": "Language Exclude",
           "type": "string"
+        },
+        "licence_include": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Licence Include",
+          "type": "string"
+        },
+        "licence_exclude": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Licence Exclude",
+          "type": "string"
         }
       },
       "title": "PublicConditionIds",
@@ -970,6 +999,14 @@
           ],
           "title": "Language",
           "type": "string"
+        },
+        "licence": {
+          "enum": [
+            "match",
+            "unknown"
+          ],
+          "title": "Licence",
+          "type": "string"
         }
       },
       "title": "PublicConditionParts",
@@ -1001,6 +1038,17 @@
           "default": null
         },
         "language": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "licence": {
           "anyOf": [
             {
               "$ref": "#/$defs/CatalogGroup"
@@ -1136,6 +1184,17 @@
           "default": null
         },
         "language": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "licence": {
           "anyOf": [
             {
               "$ref": "#/$defs/CatalogGroup"
@@ -1374,6 +1433,13 @@
           },
           "title": "Language",
           "type": "array"
+        },
+        "licence": {
+          "items": {
+            "$ref": "#/$defs/PublicFacet"
+          },
+          "title": "Licence",
+          "type": "array"
         }
       },
       "title": "PublicFacets",
@@ -1446,6 +1512,22 @@
         "cards"
       ],
       "title": "PublicInteraction",
+      "type": "object"
+    },
+    "PublicNamedLicence": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "PublicNamedLicence",
       "type": "object"
     },
     "PublicOverview": {
@@ -1522,6 +1604,22 @@
         "sources"
       ],
       "title": "PublicOverviewSentence",
+      "type": "object"
+    },
+    "PublicOwnLicence": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "PublicOwnLicence",
       "type": "object"
     },
     "PublicPrincipal": {
@@ -1836,6 +1934,17 @@
           "default": null
         },
         "language": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "licence": {
           "anyOf": [
             {
               "$ref": "#/$defs/CatalogGroup"

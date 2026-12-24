@@ -205,6 +205,8 @@ export function sampleCards(count: number): Card[] {
     title: index === 0 ? datasetTitle : `Water quality station ${index + 1}`,
     url: `https://example.test/dataset/water-${index}`,
     organization_title: "River Monitoring Center",
+    licence: index % 2 ? null : { id: "cc-by" },
+    file_count: index + 1,
     snippet:
       index === 0
         ? "Overview of river monitoring station observations, with repeated measurements and notes about sample collection. Researchers can compare public records by their station locations and dates, and download the original observations as a CSV file."

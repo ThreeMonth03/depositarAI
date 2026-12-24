@@ -3,11 +3,13 @@
 import importlib
 import json
 import sys
+from itertools import product
 from typing import get_args
 from unittest import mock
 
 import pytest
 
+from depositarai.api.retrieval.engine import result_facets
 from depositarai.catalog.choices import (
     CATALOG_FIELDS,
     CHOICES,
@@ -15,7 +17,10 @@ from depositarai.catalog.choices import (
     CatalogGroup,
 )
 from depositarai.conditions import index_filters
-from tests.support.dataset_fixtures import condition_document
+from depositarai.conditions.predicates import project
+from depositarai.conditions.query import classify_parts
+from tests.support.dataset_fixtures import condition_document, formats
+from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
 
 
 def test_the_types_name_every_choice():
@@ -38,9 +43,19 @@ def invented():
         sensor = table.Choice(
             "sensor",
             table.Text("感測器(遙測)", "Sensor (remote)"),
-            "sensor",
+            "license_title",
             derived="guessed_sensor",
             unknown_if_missing=True,
+            gaps=("no sensor",),
+            groups={"active": "emits"},
+            aliases=("instrument",),
+            words={
+                "雷達": ("radar",),
+                "NC-7 radar": ("radar",),
+                "非雷達": ("lidar", "sonar"),
+                "sundial": (),
+                "emitting": ("active",),
+            },
         )
         with mock.patch.multiple(
             table,
@@ -79,7 +94,156 @@ def test_one_more_choice_filters_without_a_new_index(invented):
 
 
 @pytest.mark.parametrize(
-    "phrase", ["不限感測器(遙測)", "any sensor (remote) is fine"]
+    ("text", "emits", "values"),
+    [
+        ("radar", True, ("radar", "active")),
+        ("camera", False, ("camera",)),
+        # Only the site's own "true" puts a record in the group.
+        ("camera", "yes", ("camera",)),
+        ("no sensor", None, ()),
+        ("", None, ()),
+        (None, True, ("active",)),
+    ],
+)
+def test_a_choice_reads_one_text_its_gaps_and_its_groups(
+    invented, text, emits, values
+):
+    row = _record(1, "ships") | {"license_title": text, "emits": emits}
+    built = SealedCatalogFixture([row])
+    try:
+        loaded = invented("depositarai.catalog.bundle").CatalogBundle.load(
+            built.path, expected_manifest_sha256=built.manifest_sha256
+        )
+    finally:
+        built.close()
+    assert loaded.condition_metadata[row["id"]]["sensor"] == values
+
+
+@pytest.mark.parametrize(
+    ("message", "phrases", "included", "unused"),
+    [
+        ("雷達船隻", ["雷達"], ["radar"], []),
+        # The longer phrase wins, and one phrase may stand for two values.
+        ("非雷達船隻", ["非雷達"], ["lidar", "sonar"], []),
+        ("ships, nc 7 radars", ["nc 7 radars"], ["radar"], []),
+        # A phrase without values can't apply, so a notice names it.
+        ("sundial ships", ["sundial"], None, ["sundial"]),
+        ("sundials of radarless ships", ["sundials"], None, ["sundials"]),
+        ("「雷達」船隻", [], None, []),
+    ],
+)
+def test_the_words_of_a_choice_become_conditions(
+    invented, message, phrases, included, unused
+):
+    read = invented("depositarai.api.conversation.turn.mentions").read_mentions
+    turn = invented("depositarai.api.conversation.turn.apply")
+    wire = invented("depositarai.api.conversation.wire.types")
+    found = read(message)
+    assert [(item.field, item.text) for item in found] == [
+        ("sensor", phrase) for phrase in phrases
+    ]
+    roles = {"1": "include"} if found else {}
+    applied = turn.apply_roles(
+        wire.SearchState(), found, roles, "船隻", "new_search"
+    )
+    group = applied.state.sensor
+    assert (group and group.include) == included
+    assert all(
+        any(phrase in notice for notice in applied.notices)
+        for phrase in unused
+    )
+    assert bool(applied.notices) == bool(unused)
+
+
+@pytest.mark.parametrize("message", ["不要雷達", "雷達", "雷達，2019 年"])
+def test_without_the_planner_a_phrase_does_nothing(invented, message):
+    read = invented("depositarai.api.conversation.turn.mentions").read_mentions
+    rules = invented("depositarai.api.conversation.turn.roles")
+    wire = invented("depositarai.api.conversation.wire.types")
+    roles = rules.plain_roles(message, read(message), wire.SearchState())
+    assert {*roles.values()} == {"unsure"}
+
+
+RADARS = {"a": ("radar", "active"), "b": ("lidar", "active"), "c": None}
+
+
+@pytest.mark.parametrize(
+    ("message", "roles", "sensors", "included"),
+    [
+        ("emitting radar", ("include", "include"), RADARS, ["radar"]),
+        # The planner may give the two phrases different roles.
+        ("only emitting radar", ("only", "include"), RADARS, ["radar"]),
+        # This radar isn't active, so the visitor wants either of them.
+        (
+            "emitting radar",
+            ("include", "include"),
+            {"a": ("radar",), "b": ("active",)},
+            ["active", "radar"],
+        ),
+        # Both find the same datasets, so neither is narrower.
+        (
+            "emitting radar",
+            ("include", "include"),
+            {"a": ("radar", "active")},
+            ["active", "radar"],
+        ),
+        # No dataset has a radar, or the labels are missing.
+        (
+            "emitting radar",
+            ("include", "include"),
+            {"b": ("lidar", "active")},
+            ["active", "radar"],
+        ),
+        ("emitting radar", ("include", "include"), {}, ["active", "radar"]),
+        ("emitting radar", ("include", "exclude"), RADARS, ["active"]),
+    ],
+)
+def test_a_narrower_phrase_wins_over_its_group(
+    invented, message, roles, sensors, included
+):
+    read = invented("depositarai.api.conversation.turn.mentions").read_mentions
+    turn = invented("depositarai.api.conversation.turn.apply")
+    rules = invented("depositarai.api.conversation.turn.roles")
+    wire = invented("depositarai.api.conversation.wire.types")
+    message = message.replace("radar", "NC-7 radar")
+    roles = dict(zip("12", roles, strict=True))
+    labels = {
+        key: {"sensor": values} if values else {}
+        for key, values in sensors.items()
+    }
+    found = rules.narrowed(read(message), roles, labels)
+    applied = turn.apply_roles(
+        wire.SearchState(), found, roles, "ships", "new_search"
+    )
+    assert applied.state.sensor.include == included
+    # Both phrases count as used, because the narrower one fulfils both.
+    assert applied.notices == ()
+
+
+@pytest.mark.parametrize(
+    ("message", "cue"),
+    [
+        # A clause of its own gives the refusal to the sensor alone.
+        ("不要 NC-7 radar，但要 PDF", ""),
+        ("PDF, but not from an NC-7 radar", ""),
+        ("no NC-7 radar, PDF", "unclear_refusal"),
+        ("不要 NC-7 radar 和 PDF", "undecided"),
+    ],
+)
+def test_the_refusal_of_a_phrase_is_none_of_a_format(invented, message, cue):
+    read = invented("depositarai.api.conversation.turn.mentions").read_mentions
+    cues = {item.field: item.cue for item in read(message)}
+    # Only the planner reads what the message says about the sensor.
+    assert cues == {"sensor": "", "formats": cue}
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "不限感測器(遙測)",
+        "any sensor (remote) is fine",
+        "any instrument is fine",
+    ],
 )
 def test_one_more_choice_reaches_the_planner(invented, phrase):
     read = invented("depositarai.api.conversation.turn.mentions").read_mentions
@@ -95,6 +259,80 @@ def test_one_more_choice_reaches_the_planner(invented, phrase):
     assert message["conditions"] == {
         "1": {"field": "dataset sensor (remote)", "phrase": phrase}
     }
+
+
+def test_the_open_licences_are_those_that_the_site_marks():
+    rows = [
+        {"license_id": "cc-by", "isopen": True},
+        {"license_id": "cc-by-nc-sa", "isopen": False},
+        # The site can add a licence, and the product follows its mark.
+        {"license_id": "new-licence", "isopen": True},
+        {"license_id": "other", "isopen": False},
+        {"license_id": "notspecified", "isopen": False},
+        {},
+    ]
+    named = {"license_id": "notspecified", "license_title": ""}
+    built = SealedCatalogFixture(
+        [_record(n, f"d-{n}") | named | row for n, row in enumerate(rows)]
+    )
+    built.close()
+    values = [
+        built.bundle.condition_metadata[row["dataset_id"]]["licence"]
+        for row in sorted(
+            built.bundle.documents, key=lambda row: row["dataset_id"]
+        )
+    ]
+    assert values == [
+        ("cc-by", "open"),
+        ("cc-by-nc-sa",),
+        ("new-licence", "open"),
+        ("other",),
+        (),
+        (),
+    ]
+    wanted = {"licence": formats(["open"])}
+    documents = [condition_document() | {"licence": one} for one in values]
+    found = [classify_parts(project(row), wanted) for row in documents]
+    assert [parts["licence"] for parts in found] == [
+        *("match", "outside", "match", "outside", "unknown", "unknown")
+    ]
+    # The list on the page never offers "not specified".
+    options = result_facets(documents, {})["licence"]
+    assert {option["value"]: option["count"] for option in options} == {
+        "open": 2,
+        "cc-by": 1,
+        "cc-by-nc-sa": 1,
+        "new-licence": 1,
+        "other": 1,
+    }
+
+
+@pytest.mark.parametrize(
+    ("choice", "group", "mark"),
+    [
+        pytest.param(choice, *names, id=f"{choice.name}-{names[0]}")
+        for choice in CHOICES
+        for names in choice.groups.items()
+    ],
+)
+def test_a_record_cannot_claim_the_name_of_a_group(choice, group, mark):
+    wide = "".join(chr(ord(letter) + 0xFEE0) for letter in group)
+    marks = (False, None, "true", True)
+    texts = (group, f" {group} ", wide, "a-plain-value")
+    rows = [
+        _record(n, f"d-{n}") | {choice.source: text, mark: marked}
+        for n, (text, marked) in enumerate(product(texts, marks))
+    ]
+    built = SealedCatalogFixture(rows)
+    built.close()
+    found = sorted(built.bundle.condition_metadata.items())
+    values = [record[choice.name] for _, record in found]
+    # Only the mark of the site adds the group, and it adds it once.
+    assert values == [
+        *(((), (), (), (group,)) * 3),
+        *(("a-plain-value",),) * 3,
+        ("a-plain-value", group),
+    ]
 
 
 def test_a_derived_value_only_fills_a_gap():

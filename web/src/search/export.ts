@@ -31,6 +31,9 @@ type ExportItem = {
   metadata_modified: string;
   // By the reranker's relevance floor; not_judged when it gave no scores.
   relevance: "relevant" | "weak" | "not_judged";
+  // Null if none is given. A reply stored by an older site has neither field.
+  licence?: Card["licence"];
+  file_count?: number;
 };
 
 export type ResultExportSnapshot = {
@@ -40,7 +43,8 @@ export type ResultExportSnapshot = {
     // 4: each item's relevance to the description.
     // 5: coverage source, metadata or the period the title names.
     // 6: optional opaque catalog identifier in browser exports.
-    schema_version: 6;
+    // 7: each item's licence and number of files.
+    schema_version: 7;
     scope: "displayed_top_k";
     turn_version: number;
     requested_top_k: number;
@@ -102,6 +106,14 @@ function parts(value: Card["condition_parts"]): Card["condition_parts"] {
     result[field] = label;
   }
   return result;
+}
+
+/** Keep the ID of a known licence apart from the words of a publisher. */
+function licence(value: Card["licence"]): Card["licence"] {
+  if (!value) return value;
+  return "id" in value
+    ? { id: text(value.id, 512) }
+    : { text: text(value.text, 512) };
 }
 
 function endpoint(value: unknown): string | null {
@@ -269,11 +281,13 @@ export function createResultExport(
             : index < relevant
               ? "relevant"
               : "weak",
+        licence: licence(card.licence),
+        file_count: card.file_count,
       };
     });
     return {
       metadata: {
-        schema_version: 6,
+        schema_version: 7,
         scope: "displayed_top_k",
         turn_version: reply.version,
         requested_top_k: requestedTopK,
@@ -321,6 +335,9 @@ const CSV_FIELDS = [
   "metadata_modified",
   "relevance",
   "coverage_source",
+  "licence_id",
+  "licence_text",
+  "file_count",
 ] as const;
 
 function csvCell(value: string | number | null): string {
@@ -382,6 +399,8 @@ export function serializeResultExport(
     condition_parts: parts(item.condition_parts),
     metadata_modified: item.metadata_modified,
     relevance: item.relevance,
+    licence: item.licence,
+    file_count: item.file_count,
   }));
   let content: string;
   if (format === "json") {
@@ -411,6 +430,9 @@ export function serializeResultExport(
         item.metadata_modified,
         item.relevance,
         item.temporal_coverage.source,
+        item.licence && "id" in item.licence ? item.licence.id : null,
+        item.licence && "text" in item.licence ? item.licence.text : null,
+        item.file_count ?? null,
       ]),
     ];
     content =

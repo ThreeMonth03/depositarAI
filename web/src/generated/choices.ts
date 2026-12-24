@@ -4,7 +4,8 @@ export default {
     "catalogNames": {
       "publisher": "發布者",
       "data_type": "資料類型",
-      "language": "語言"
+      "language": "語言",
+      "licence": "授權"
     },
     "valueLabels": {
       "publisher": {},
@@ -17,6 +18,18 @@ export default {
         "nan": "閩南語",
         "nut": "儂語",
         "lha": "拉哈語"
+      },
+      "licence": {
+        "open": "開放（可商用）",
+        "cc-by": "CC BY",
+        "cc-by-sa": "CC BY-SA",
+        "cc-by-nc-sa": "CC BY-NC-SA",
+        "cc-zero": "CC0 1.0",
+        "pd": "公眾領域",
+        "twogd": "政府資料開放授權條款",
+        "odc-odbl": "ODbL 1.0",
+        "gfdl": "GFDL",
+        "other": "其他授權"
       }
     }
   },
@@ -24,7 +37,8 @@ export default {
     "catalogNames": {
       "publisher": "Publisher",
       "data_type": "Data type",
-      "language": "Language"
+      "language": "Language",
+      "licence": "Licence"
     },
     "valueLabels": {
       "publisher": {},
@@ -37,6 +51,18 @@ export default {
         "nan": "Southern Min",
         "nut": "Nung",
         "lha": "Laha"
+      },
+      "licence": {
+        "open": "Open (commercial use allowed)",
+        "cc-by": "CC BY",
+        "cc-by-sa": "CC BY-SA",
+        "cc-by-nc-sa": "CC BY-NC-SA",
+        "cc-zero": "CC0 1.0",
+        "pd": "Public domain",
+        "twogd": "Taiwan OGDL",
+        "odc-odbl": "ODbL 1.0",
+        "gfdl": "GFDL",
+        "other": "Another licence"
       }
     }
   }

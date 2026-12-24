@@ -253,20 +253,28 @@ _EVERY = (
 )
 # 限制都取消 lifts every limit, but 格式限制都取消 lifts only one.
 _EACH = rf"(?:{_LIMIT}\s*(?:全部|全都|都)|\bno\s+{_LIMIT})"
+
+
+def _phrase(text):
+    """Match a text of the choices. In English it can be a plural."""
+    words = r"[\s-]+".join(map(re.escape, re.split(r"[\s-]+", text)))
+    if not text.isascii():
+        return words
+    return rf"(?<![a-z0-9_]){words}s?(?![a-z0-9_])"
+
+
 LimitField = Literal[
     "time", "formats", "extensions", "place", CatalogField, "all"
 ]
 _NAMES: dict[LimitField, str] = {
     **{
-        choice.name: rf"(?:{re.escape(choice.label.zh)}"
-        rf"|(?<!\w){re.escape(choice.label.en)}s?(?!\w))"
+        choice.name: "|".join(map(_phrase, (*choice.aliases, *choice.label)))
         for choice in CHOICES
     },
     "time": rf"(?:{_TIME_SCOPE}|什[麼么][時时][候间間]|哪一?年"
     r"|\b(?:periods?|anytime)\b)",
     "formats": _FORMAT_SCOPE,
     "extensions": _EXTENSION_WORD,
-    "language": r"(?:[語语]言|\blanguages?\b)",
     "place": rf"(?:{_WHOLE}|不限[範范][圍围]|(?<!\w)[範范][圍围](?=不限)"
     r"|地[區区點点方]|[區区]域|[縣县]市|哪[裡里兒儿]"
     r"|\b(?:areas?|regions?|locations?|places?|count(?:y|ies)|anywhere)\b)",
@@ -533,6 +541,33 @@ def language_values(query):
             if name.search(query, start, end)
         )
         yield (start, end), codes
+
+
+_CHOICE_WORDS: list[tuple[str, CatalogField, tuple[str, ...]]] = [
+    (word, choice.name, values)
+    for choice in CHOICES
+    for word, values in choice.words.items()
+]
+# The longest one wins, so CC BY-NC-SA is not CC BY.
+_CHOICE_WORDS.sort(key=lambda item: -len(item[0]))
+_CHOICE_WORD = re.compile(
+    "|".join(f"({_phrase(word)})" for word, *_ in _CHOICE_WORDS), re.I
+)
+
+
+def choice_words(query):
+    """Yield each phrase that names values of a choice."""
+    for match in _CHOICE_WORD.finditer(query):
+        for found, (_, name, values) in zip(match.groups(), _CHOICE_WORDS):
+            if found:
+                yield match.span(), name, values
+
+
+def names_choice(text, name: CatalogField):
+    """Whether a text names this choice, as in 授權, or one of its values."""
+    return bool(re.search(_NAMES[name], text, re.I)) or any(
+        found == name for _, found, _ in choice_words(text)
+    )
 
 
 def latest_words(query):

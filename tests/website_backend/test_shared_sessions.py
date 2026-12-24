@@ -87,9 +87,9 @@ class SessionSchemaTests(unittest.TestCase):
         fingerprint = sha256(json.dumps(fields, sort_keys=True).encode())
         self.assertEqual(
             (
-                30,
-                "f1fd00b762d85950352f38da6b239041"
-                "2cea7d06b444cd53405b068db7d893ef",
+                31,
+                "5b7bd78009853e5da73ec9e47ef75e1f"
+                "e30add05fd82597704e011b8fbcfdb23",
             ),
             (CONVERSATION_CONTRACT_VERSION, fingerprint.hexdigest()),
             "Add an entry to CHANGES in transport/version.py. Review the "
@@ -321,6 +321,8 @@ def _results():
                         "snippet": "資料",
                         "organization_title": "測試",
                         "resource_formats": ["CSV"],
+                        "licence": {"id": "cc-by"},
+                        "file_count": 1,
                         "metadata_modified": "2025-01-01",
                         "temporal_coverage": {
                             "start": None,

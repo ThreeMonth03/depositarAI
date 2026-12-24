@@ -78,6 +78,9 @@ const zhTW = (site: string) => ({
   catalogSources: "目錄來源",
   csvExcerptLabel: "CSV 欄位節錄",
   columnNames: "欄位名稱：",
+  noLicence: "沒有標示授權",
+  ownLicence: (text: string) => `授權：${text}`,
+  fileCount: (count: number) => `${String(count)}\u00a0個檔案`,
   resultFiles: "資料檔案",
   datasetInfo: "資料集資訊",
   aboutResults: "關於這次結果",
@@ -419,7 +422,7 @@ const zhTW = (site: string) => ({
         {
           heading: "縮小範圍",
           text: [
-            "可以接著問，例如「只看 2022 年」。也可以用結果上方的工具列，調整時間、地區、格式、發布者、資料類型和語言。",
+            "可以接著問，例如「只看 2022 年」。也可以用結果上方的工具列，調整時間、地區、格式、發布者、資料類型、語言和授權。",
           ],
         },
         {

@@ -8,8 +8,9 @@ import type {
   ResourceLink,
 } from "./api/endpoints";
 import { safeDatasetUrl } from "./api/endpoints";
-import { languageLabel } from "./condition-tools";
+import { languageLabel, valueLabel } from "./condition-tools";
 import { useMessages } from "./locale";
+import type { Messages } from "./locale-zh-tw";
 import { areaLabel } from "./map-area";
 import type { AppliedConditions } from "./result-conditions";
 import {
@@ -139,6 +140,39 @@ function ResourcePreview({
 
 export function cardAnchor(anchor: string, rank: number): string {
   return `result-${anchor}-${String(rank)}`;
+}
+
+const MAX_LICENCE_LENGTH = 60;
+
+function licenceText(
+  licence: NonNullable<Card["licence"]>,
+  m: Messages,
+): string {
+  if ("id" in licence) {
+    const name = valueLabel("licence", licence.id);
+    // A page that is still open after a release may not know the name.
+    return name === licence.id ? m.ownLicence(name) : name;
+  }
+  const letters = Array.from(licence.text);
+  // The words of a publisher don't always say that they are a licence.
+  return m.ownLicence(
+    letters.length > MAX_LICENCE_LENGTH
+      ? letters.slice(0, MAX_LICENCE_LENGTH).join("").trimEnd() + "…"
+      : licence.text,
+  );
+}
+
+/** Who publishes the dataset, under which licence, and how much there is. */
+function CardSource({ card }: { card: Card }) {
+  const m = useMessages();
+  const { licence, file_count: files } = card;
+  const facts = [card.organization_title || m.siteName];
+  // Only null means that no licence is given. A reply that an older site
+  // stored has neither fact.
+  if (licence !== undefined)
+    facts.push(licence ? licenceText(licence, m) : m.noLicence);
+  if (files !== undefined) facts.push(m.fileCount(files));
+  return <span className="card-source">{facts.join("\u00a0· ")}</span>;
 }
 
 function DatasetChip({
@@ -271,7 +305,7 @@ export function ResultCard({
         )}
       </Heading>
       <div className="card-byline">
-        <span>{card.organization_title || m.siteName}</span>
+        <CardSource card={card} />
         <span className="card-marks">
           {weak && <span className="weak-label">{m.weakerLabel}</span>}
           <span className="card-rank">{String(rank).padStart(2, "0")}</span>
