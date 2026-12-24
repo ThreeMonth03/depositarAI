@@ -1,33 +1,29 @@
-# Recovery
+# Repair
 
-This page is for the times when the site doesn't do what it should. First find
-your case:
+Something is broken, and visitors or the next night will notice it. If an e-mail brought you here,
+read its part in [Alarms](alarms.md) first. Otherwise, find your case:
 
 | What happened | Go to |
 | --- | --- |
-| The new version of the site has a problem. | [Going back to the version before](release.md#go-back) |
-| The nightly refresh stopped in the middle, and its record has a `pending` slot. | [Finish an interrupted refresh](#finish-an-interrupted-refresh) |
-| The refresh worked, but the new catalog is wrong. | [Leave a wrong catalog](#leave-a-wrong-catalog) |
+| The new version has a problem. | [Go back](release.md#go-back) |
 | The machine was off. | [After a restart of the machine](#after-a-restart-of-the-machine) |
-| A disk or a store is full. | [Full storage](#full-storage) |
-| The index is damaged, or the disk is gone. | [Rebuild from empty storage](#rebuild-from-empty-storage) |
-| A certificate ended. | [Certificates](certificates.md#renew-a-certificate) |
-| A command failed, and you don't know what it means. | [What to do first](alarms.md#what-to-do-first) |
+| The refresh was cut off, and its record has a `pending` slot. | [Finish an interrupted refresh](#finish-an-interrupted-refresh) |
+| The refresh worked, but the new catalog is wrong. | [Leave a wrong catalog](#leave-a-wrong-catalog) |
+| A disk is full, or Redis doesn't start. | [Full storage](#full-storage) |
+| The index is damaged, or the disk is gone. | [Start from nothing](#rebuild-from-empty-storage) |
+| A certificate has ended. | [Renew it](certificates.md#renew-a-certificate) |
 
 ## Before you repair something
 
-If visitors still get good results, there is no hurry. Do these steps in this order
-before you change anything:
+If visitors still get good results, there is no hurry. Do these steps in this order, but not [while
+the refresh works](../operations.md#what-runs-when):
 
-1. Set the names of [Prepare](release.md#prepare), with the commit that the site runs
-   now, and [save what is running](#see-what-is-running).
-2. Show [the maintenance page](release.md#2-show-the-maintenance-page) on the office
-   VM. Open the public address, and go on only when you see the page there.
-3. Wait two and a half minutes. A search that has already started can take two
-   minutes, and it should still end well.
-4. Turn off the timer of the nightly refresh. Wait until the second command prints
-    `inactive` or `failed`, and until the list has no Job `catalog-staging` that still
-    runs:
+1. Set the names of [Prepare](release.md#prepare), with the commit that the site runs now.
+2. [Take the site lease, and show the maintenance page](release.md#2-show-the-maintenance-page).
+   Open the public address. **Go on only if** you see the page there.
+3. [Save what is running](#see-what-is-running), and wait two and a half minutes. A search that has
+   already started can take two minutes.
+4. Turn off the timer of the refresh:
 
     ```sh
     as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
@@ -35,44 +31,40 @@ before you change anything:
     kubectl --namespace "$SITE_NAMESPACE" get jobs
     ```
 
-5. Take the site lease, so that nobody else changes the site at the same time.
-6. <a id="hold-the-lock"></a>Hold the lock on the refresh root in a second window. It
-    stays yours until you press Ctrl+C:
+    Wait until the second command prints `inactive` or `failed`, and until no Job `catalog-staging`
+    runs any more.
+
+5. <a id="hold-the-lock"></a>Hold the lock of the refresh in a second window, until you press
+   Ctrl+C:
 
     ```sh
     sudo flock --exclusive --nonblock "$REFRESH_ROOT" sleep infinity
     ```
 
-    If this ends at once, somebody else has the lock. Most often it is the hourly check
-    for withdrawn datasets. It starts at five past every hour and can take 21 minutes.
-    Wait for it, and never delete a file to get around it.
-
-    A release and every `k3s-refresh` or `k3s-visibility` command take this lock
-    themselves. Let go of it just before you run one of them.
-
-Stay away from 19:25–20:48 UTC, when the refresh works.
+    If this ends at once, another program has the lock. Usually it is the hourly check, which starts
+    at five past and can take 21 minutes. Wait for it, and never delete a file to get around it. A
+    release and the commands `k3s-refresh` and `k3s-visibility` take this lock themselves, so let go
+    of it before you run one of them.
 
 ### When you are done
 
-Go back in the other order. The page stays on until steps 1 and 2 have passed:
-
 1. [Compare what is running](#see-what-is-running) with what you saved.
-2. Let go of the lock, and [check the route](nightly-refresh.md#check-it-without-running-it).
-   The command passes only if the searches go to the right catalog, exactly one API
-   answers them, and that API is ready.
-3. Take the page off, and search through the public address. Then
-   [read the check](alarms.md#read-both-checks) of the office VM. It must say `ok`.
-4. Turn the timer on, and give back the lease.
+2. Let go of the lock, and [check the refresh](nightly-refresh.md#check-it-without-running-it). This
+   passes only if the searches go to the right catalog, and exactly one API answers them.
+3. Take the maintenance page off, and search at once. If there are no results, show the page again.
+4. [Read the check](alarms.md#read-both-checks) of the office VM. It must say `ok`.
+5. Turn on the timer of the refresh, and give back the lease with `exec 8<&-`:
 
-**If one of these steps fails, show the page again, and leave the timer off.**
+    ```sh
+    as_refresh systemctl --user enable --now depositarai-k3s-refresh.timer
+    ```
 
-The check of the nightly refresh can still fail now, because it shows how the last night
-ended. Only the next night can change that. Look at it after the next refresh.
+**If a step fails, show the page again, and leave the timer off.** The alarm of the refresh can stay
+until the next good night, because it shows how the last one ended.
 
 ### See what is running
 
-This shows the releases of the site, the slot of the catalog, and whether an API behind
-it is ready:
+This shows the releases of the site, the slot of the catalog, and whether an API behind it is ready:
 
 ```sh
 helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
@@ -82,7 +74,7 @@ kubectl --namespace "$SITE_NAMESPACE" get endpointslices \
   -l kubernetes.io/service-name=conversation-api
 ```
 
-Before a repair, also save which API gets the searches. In the shell of the repair:
+Before a repair, also save which API gets the searches:
 
 ```bash
 serving_api() {
@@ -99,391 +91,178 @@ SAVED_API=$(mktemp)
 serving_api | tee "$SAVED_API"
 ```
 
-It prints the ID of the Service, its whole selector, and the labels of each Pod that it
-leads to. After the repair, compare:
+It prints the ID of the Service, its whole selector, and the labels of each Pod that it leads to.
+After the repair, compare it in the same shell:
 
 ```bash
 serving_api | diff "$SAVED_API" - && echo "The same API gets the searches."
 ```
 
-**Stop if** the last line is missing. The check of the refresh looks only at the slot, so
-it doesn't see when another line of the selector has changed. There are two exceptions. If
-the repair moved the searches to another slot on purpose, only the name of the slot may
-differ. If you built the site again, there is nothing to compare.
+**Stop if** the last line is missing. Only if you moved the searches to another slot on purpose, the
+name of the slot may differ. If you built the site again, there is nothing to compare.
 
-### The site record
+## After a restart of the machine
 
-Keep these facts in a private place that doesn't depend on the site. Without them,
-you can't tell what "as before" means:
+k3s starts everything by itself, and some minutes later visitors can search. **So show the
+[maintenance page](release.md#2-show-the-maintenance-page) before you turn the machine off, or as
+soon as you see that it was off.** Leave it on until the first four of these are done:
 
-- the commit and the Helm revision of the last good release, and the file with the
-  values
-- the digests of the images and models
-- the whole selector of the Service `conversation-api` and the labels of its Pods. Only
-  the slot in them changes, with each new catalog.
-- the ConfigMap with the read-only user
-- which volume belongs to which claim, above all those of the index and of both
-  Redis stores
-- where the lock file of the site lease and the settings of the refresh are
+1. [What is too old is deleted](visitor-data.md#after-a-time-offline). This comes first, because old
+   data must not be used or collected again.
+2. The node is `Ready`, and all Pods are `Running` with two equal numbers.
+3. The claims of the index and of both Redis stores have the same volumes as before.
+4. [What is running](#see-what-is-running) is what you wrote down in the [site
+   record](#the-site-record), and the [check of the
+   refresh](nightly-refresh.md#check-it-without-running-it) passes.
+5. Take the page off, and search at once. If there are no results, show it again. [The
+   check](alarms.md#read-both-checks) of the office VM must say `ok`.
 
-The code comes from the public repository, and everything else can be
-[built again](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md).
-There is no backup.
+If the machine went down during a refresh, also look for a `pending` slot, as in the next part. If
+you had turned off the timer of the refresh, turn it on now.
 
 ## Finish an interrupted refresh
 
-The refresh builds a new copy of the catalog, called a slot, and then moves the
-searches to it. If it stops between the two, its record keeps the new slot as
-`pending`. Then the next refresh doesn't start, and a release refuses.
+The refresh builds a new copy of the catalog, called a slot, and then moves the searches to it. If
+it stops between the two, its record keeps the new slot as `pending`. Until you clear this, no
+refresh and no release starts. This shows whether there is one:
 
-[Prepare the repair](#before-you-repair-something), but don't hold the lock: this
-command takes it. `REFRESH_CONFIG` is the
-[settings file of the refresh](nightly-refresh.md#check-it-without-running-it):
+```sh
+sudo jq '{active: .active.slot, previous: .previous.slot, pending: .pending.slot}' \
+  "$REFRESH_ROOT/refresh.json"
+```
+
+If `pending` isn't `null`, do [the steps before a repair](#before-you-repair-something). Don't hold
+the lock, because the next command takes it. `REFRESH_CONFIG` is the [settings file of the
+refresh](nightly-refresh.md#check-it-without-running-it):
 
 ```sh
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --rollback
 ```
 
-It moves the searches back to the old catalog, starts the old search API again if
-it was off, checks its version and its answer, and removes the `pending` entry. All
-is well if it prints `rolled_back`. Then [finish the repair](#when-you-are-done). If it
-fails, the entry stays. Read `stage` and `exception` in the output, fix the cause, and run
-it again.
+It moves the searches back to the old catalog and checks that it answers. **If it prints
+`rolled_back`,** [finish the repair](#when-you-are-done). If not, read `stage` and `exception`,
+repair the cause, and run it again.
 
 ## Leave a wrong catalog
 
-After the switch, no command goes back to the catalog of the day before. Often you
-don't need to:
+Often you don't need to go back:
 
-- If single datasets must not appear, [withdraw them](nightly-refresh.md#withdraw-a-dataset).
-  That works within minutes.
-- If the mistake came from the source, the next refresh reads the source again.
-- If the mistake came with a new version of the code, release a corrected version
-  and wait for the next refresh.
+- A few datasets must not appear: [take them out](nightly-refresh.md#withdraw-a-dataset). This works
+  within minutes.
+- The source had a mistake: the next refresh reads it again.
+- A new version of the code made the mistake: release a corrected one, and wait for the next
+  refresh.
 
-If the site can't stay like this, the slot of the day before still exists until the
-next refresh. Going back is work by hand, so
-[prepare the repair](#before-you-repair-something).
+If the site can't stay like this, the slot of the day before still exists until the next refresh. No
+command goes back to it, so this is work by hand:
 
-**Stop if** one of these is missing: the old bundle, its index, its claim, its
-read-only user with the rights for that index, or its API. Then
-[rebuild](#rebuild-from-empty-storage) instead.
-
-Afterwards, the selector of the Service, the record of the refresh and
-`cutover.refreshSlot` in the Helm values must all name that slot. If one of them
-differs, the next release refuses. Then [finish the repair](#when-you-are-done).
-
-## After a restart of the machine
-
-k3s starts everything by itself. When the models are in the GPUs again, after some minutes,
-visitors can search. **So show the [maintenance page](release.md#2-show-the-maintenance-page)
-before you turn the machine off, or as soon as you see that it was off.** It stays on until
-the first four of these checks are done:
-
-1. [What is too old is deleted](visitor-data.md#after-a-time-offline), and the timers for it
-   are on. This comes first, because old data must not be used or collected again.
-2. The node is `Ready`, and all Pods are `Running` and ready.
-3. The claims of the index and of both Redis stores are bound to the same volumes
-   as before.
-4. [The version, the catalog and the selector](#see-what-is-running) are those of
-   the site record, and the
-   [check of the refresh](nightly-refresh.md#check-it-without-running-it) passes.
-5. Take the page off. A search through the office VM shows results, and
-   [the check of the office VM](alarms.md#read-both-checks) says `ok`.
-
-Only then turn on the timer of the refresh, if you had stopped it. If the machine
-went down during a refresh, look for a `pending` slot
-[as above](#finish-an-interrupted-refresh), and look at the check of the refresh after the
-next night.
+1. Do [the steps before a repair](#before-you-repair-something). Look at the old slot with
+   `sudo jq .previous "$REFRESH_ROOT/refresh.json"`. **Stop if** its bundle, its index, its claim,
+   its read-only user or its API is gone. Then only [Start from
+   nothing](#rebuild-from-empty-storage) is left.
+2. Write the old slot into the selector of the Service `conversation-api`, the record of the
+   refresh, and `cutover.refreshSlot` in the Helm values. All three must name the same one, or the
+   next release refuses.
+3. [Finish the repair](#when-you-are-done).
 
 ## Full storage
 
 ### The disk with the images
 
-The [alarm](alarms.md#k3s-image-filesystem-at-75-percent) comes at 75 % and at 80 %.
-From 80 %, a release refuses to start. Above that, k3s starts to delete images that
-no Pod uses, and those are the ones that you need for going back.
+From 80 percent on, a release refuses to start. A little above that, k3s deletes images that no Pod
+uses, and you need those to go back. So don't release and don't import images until there is room.
 
-1. Don't release and don't import images until there is room.
-2. Find out which disk it is. `findmnt --target` shows it for the folder with the
-   images, which is `/var/lib/rancher/k3s` unless the settings of k3s say
-   otherwise. It isn't always the disk of `/`.
-3. Set `CHECK_ROOT` to a folder on that disk and go down one level at a time with
-   `du -x -h -d 1 -- "$CHECK_ROOT"`. Look at old build and test caches, downloaded
-   models that nobody uses, old catalogs, and logs.
-4. Delete only what can be made again. Keep the images of the version before.
+1. Measure as a release does. This fails at 80 percent or more. `K3S_IMAGE_STORE` is the folder with
+   the images, `/var/lib/rancher/k3s` if your settings of k3s don't say otherwise:
 
-Measure again with the command that a release uses. It fails at 80 % or more, and
-when it can't measure:
+    ```sh
+    python3 -I -B deploy/charts/observability/files/image-filesystem.py check "$K3S_IMAGE_STORE"
+    ```
 
-```sh
-python3 -I -B deploy/charts/observability/files/image-filesystem.py check "$K3S_IMAGE_STORE"
-```
+2. `findmnt --target "$K3S_IMAGE_STORE"` shows which disk it is. Set `CHECK_ROOT` to a folder on it,
+   and go down one level at a time:
+
+    ```sh
+    du -x -h -d 1 -- "$CHECK_ROOT"
+    ```
+
+3. Look for old caches of builds and tests, models that nobody uses, old catalogs, and logs. Delete
+   only what can be made again, and keep the images of the version before.
 
 ### The data of the site
 
-This shows how much a volume uses. Run it as root on the host, and set `data_path`
-to the folder of the volume:
+As root on the host, look at how much a volume uses. `data_path` is its folder:
 
 ```sh
 du -sh "$data_path"
 df -h "$data_path"
 ```
 
-| Data | Limit | What happens when it is full |
+| Data | Limit | When it is full |
 |---|---:|---|
-| Quotas (`quota-redis`) | 512 MiB in total to start and to rewrite, 112 MiB for one file | Redis doesn't start, or the entry refuses new searches because it can't count them. |
-| Running searches (`session-redis`) | 512 MiB. Nothing enforces it. | New searches fail when the disk is full. |
-| Model files | 64 GiB | [The check](install.md#check-a-shared-host) refuses another copy above 95 % and warns above 80 %. |
-| Folder of `sync` (`--state-root`) | 16 MiB and 128 receipts | `sync` stops with `product_operation_failed` and the `error_type` `ValueError`. Other faults look the same, so count the `op-*` files in the folder. |
-| Searches that visitors shared | 100 MiB | No new ones are stored. The search still works. |
+| Quotas (`quota-redis`) | 512 MiB to start and to rewrite its file, 112 MiB for one file | Redis doesn't start, or the entry refuses new searches. |
+| Open conversations (`session-redis`) | 512 MiB. Nothing enforces it. | New searches fail when the disk is full. |
+| Model files | 64 GiB | [The check](install.md#check-a-shared-host) warns above 80 % and refuses another copy above 95 %. |
+| Folder of `sync` (`--state-root`) | 16 MiB and 128 receipts | `sync` stops with `product_operation_failed` and `ValueError`. |
+| Searches that visitors shared | 100 MiB | No new ones are stored. The search goes on. |
 
-**If a Redis store grows,** its automatic rewrite probably fails. Redis writes every
-change to a file and makes a new, small file from time to time: once an hour, and
-when the file has at least 64 MiB and has doubled. After two hours without a new
-file, the Pod isn't ready any more. Read its log. Never
-delete one of the files under a running Redis. If `quota-redis` doesn't start any
-more, you have two ways:
+**If a Redis store grows,** it can't write its new, smaller file, which it does once an hour. Its
+log says why. Never delete a file under a running Redis.
 
-- Start with an empty volume. All visitors get their full quota again. Nothing else is
-  lost.
-- Keep the counts: stop the entry, copy the files to another disk, let a second
-  Redis with the same version rewrite the copy, check the counts, and put the
-  result back.
+**If `quota-redis` doesn't start any more,** give it an empty volume. Everybody then has the full
+quota again, and nothing else is lost.
 
-**If `session-redis` lost its data,** its log has one of these lines. In both cases, look
-first whether it has the right volume:
+**If `session-redis` has lost its data,** first see whether it has the right volume. [Messages and
+codes](messages.md#a-line-in-a-log) explains the lines in its log.
 
-| Line in the log | What it means |
+## What can't come back
+
+There is no backup, because almost everything can be made again. When a disk is gone, you lose this:
+
+| What | What it means for you |
 | --- | --- |
-| `session_redis_empty_volume` | The volume is empty. This is normal on a new site. On any other, the running searches are gone, and visitors start again. |
-| `session_redis_log_missing` | The volume has files, but not the ones that Redis needs. It doesn't start. If the right files can't be found, give it an empty volume. |
+| Models, images, code | Nothing is lost. They come from the internet again, which takes hours. |
+| Catalog and index | Nothing is lost. The site reads the source again and computes everything, which also takes hours. |
+| Datasets that you took out by hand | They come back into the search, if they are still public at the source. So keep a list. |
+| Open conversations and quotas | Visitors start again, with the full quota. |
+| Searches that visitors shared | They are gone. |
+| Logs and numbers of the monitoring | They are gone, for up to 13 months back. |
+| The database of k3s, with all Secrets | You make all Secrets again. The copy from an [update of k3s](k3s-update.md#3-change-the-version) doesn't help, because it is on the same disk and you delete it after a week. |
+| The private keys of your CAs | You make new CAs, and all certificates again. Only a copy in another safe place prevents that. |
+| Settings of the site and of the refresh | You write them again. Without your notes, this is the hard part. |
+
+### The site record
+
+Write these down now, in a private place that doesn't depend on the site. They also tell you what
+"as before" means after a repair:
+
+- the commit and the Helm revision of the last good release, and the file with the values
+- the digests of the images and models
+- the selector of the Service `conversation-api`, and the labels of its Pods
+- the ConfigMap with the read-only user
+- which volume belongs to which claim, above all those of the index and of both Redis stores
+- where the lock file of the site lease and the settings of the refresh are
+- the datasets that you took out by hand
 
 ## Rebuild from empty storage
 
-This is the installation without the preparation of the host. You need the commit
-from the site record. Everything else is made again: models, catalog, certificates
-and secrets. Running searches, quotas and passed browser checks are gone, and
-visitors simply start again.
+You need the site record. If the machine or its disk is new, start with [Prepare the
+host](install.md#prepare-the-host) and [Get the tools](install.md#get-the-tools). If k3s still runs,
+you don't need these two.
 
-1. [Prepare the repair](#before-you-repair-something). The maintenance page stays on
-   until the end.
-2. Check that the Service `conversation-api` no longer exists in the namespace. The
-   build refuses to start next to a running site.
-3. [Create new volumes](install.md#create-the-volumes). Don't write over the old
-   ones as long as they may help to find the cause.
-4. [Write the settings and secrets](install.md#write-the-settings-and-secrets) from
-   the values in the site record.
-5. [Build the catalog](install.md#build-the-catalog) and
-   [start the site](install.md#start-the-site). If the office VM still runs, leave out its
-   setup, and keep its page on.
-6. Give the refresh a new, empty folder, and
-   [set it up](nightly-refresh.md#turn-it-on-for-the-first-time) with the numbers of the new
-   catalog. The old record doesn't fit any more.
-7. Check that [old data is deleted](visitor-data.md#set-up-the-deletion), because the
-   volumes are new. Then take the page off, and search for something through the public
-   address.
-
-## Practise a rebuild
-
-You can build a second index next to the live site. It has its own namespace and its
-own volumes, and no visitor sees it. It shows you whether your notes are complete
-and how long the build takes. It uses the embedding model of the live site, so
-searches can get slower meanwhile.
-
-You need 32 GiB for the index and 2 GiB for the work, both with 50,000 free inodes,
-and 1.5 CPU cores and 10 GiB of memory for OpenSearch and the Job. Plan eight hours.
-They must end before 19:25 UTC.
-
-### Check that the time is enough
-
-Run this in the shell before the practice. It defines `phase2_window`, which fails
-if a step doesn't fit before the next refresh. Its three numbers are the seconds for
-the step, for checking it and for undoing it. `mutate` checks the time and then runs
-a command. Undoing is always allowed.
-
-```bash
-set -euo pipefail
-export KUBECONFIG="$HOME/.kube/config"
-umask 077
-phase2_window() {
-  local now opens clock reserve=0 seconds
-  local day=86400 refresh_start=$((19 * 3600 + 25 * 60))
-  local refresh_end=$((20 * 3600 + 48 * 60))
-  if (( $# != 3 )); then
-    printf '%s\n' 'Provide rollout, verification and rollback seconds.' >&2
-    return 1
-  fi
-  for seconds in "$@"; do
-    if [[ ! $seconds =~ ^[1-9][0-9]{0,4}$ ]]; then
-      printf '%s\n' 'Each phase needs a positive budget in seconds.' >&2
-      return 1
-    fi
-    reserve=$((reserve + seconds))
-  done
-  now=$(date -u +%s) || return 1
-  opens=$(date -ud '2026-12-15 04:30 UTC' +%s) || return 1
-  clock=$((now % day))
-  if (( now < opens || (clock >= refresh_start && clock < refresh_end) )); then
-    printf '%s\n' 'The maintenance window is closed.' >&2
-    return 1
-  fi
-  if (( reserve >= (refresh_start - clock + day) % day )); then
-    printf '%s\n' 'Rollout, verification and rollback must finish before 19:25 UTC.' >&2
-    return 1
-  fi
-}
-mutate() {
-  phase2_window "${@:1:3}" || return 1
-  shift 3
-  "$@"
-}
-```
-
-### Run the practice
-
-1. [Copy the metadata](install.md#copy-the-metadata) as for an installation.
-2. Set `REHEARSAL_NS=depositarai-bootstrap-drill`. Write a file `REHEARSAL_INPUTS`
-   with the volumes and claims for that namespace: the index
-   (`data-index-opensearch-search-0`), the code, the bundle, the word lists and the
-   work folder. Every volume needs a new name and a folder of its own, with the owner and
-   the mode from [Create the volumes](install.md#create-the-volumes). The file also
-   has the settings, the certificates and the administrator's Secret for this
-   OpenSearch.
-3. Write a file `REHEARSAL_VALUES` with the names of these objects, the node labels,
-   the digests of the same images as on the live site, and
-   `identity.embeddingManifest`.
-4. Set `SITE_LEASE` to the lock file of the site, and `LIVE_REFRESH_ROOT` to the
-   folder of the live refresh. Nobody else may hold one of the two locks.
-5. Run the block. It installs the Job and then waits for you. Read `render.yaml`: every
-   object must be in the namespace of the practice, and none may be a route. In a second
-   terminal,
-   [check the certificate and the administrator](install.md#check-the-certificate-and-the-administrator)
-   with the names of the practice.
-
-**Stop with Ctrl+C if** that check fails, or if one of these is true later. Search the live
-site for the same things at least 20 times before you start, and again and again while the
-Job runs:
-
-- one search in a hundred fails, or one percentage point more than before
-- a search takes 25 percent or 250 ms longer than before
-- the site runs another version than before
-- a disk or the free CPUs come near their limit
-- you can't measure one of these
-
-If the check is good, type `ready`:
-
-```bash
-(
-  set -euo pipefail
-  ns=depositarai-bootstrap-drill
-  live=depositarai-shadow
-  k() { kubectl --request-timeout=30s -n "$ns" "$@"; }
-  exec 8<"$SITE_LEASE" 9<"$LIVE_REFRESH_ROOT"
-  flock -xn 8
-  flock -xn 9
-  phase2_window 36500 120 900
-  kubectl create namespace "$ns"
-  k create -f "$REHEARSAL_INPUTS"
-  chart() {
-    local action=$1
-    shift
-    helm "$action" bootstrap deploy/k3s/chart -n "$ns" \
-      -f deploy/k3s/values-shadow-cpu.yaml -f "$REHEARSAL_VALUES" \
-      -f "$BOOTSTRAP_RECORD/catalog-values.json" \
-      --set catalogStaging.enabled=true,route.enabled=false,storage.index=32Gi \
-      --set catalogStaging.allowRoutedBootstrap=true,catalogStaging.useLiveEmbedding=true \
-      --set catalogStaging.embeddingCPU=2,catalogStaging.wallSeconds=36000 "$@"
-  }
-  chart template > "$BOOTSTRAP_RECORD/render.yaml"
-  PYTHONPATH=src python3 -B -m depositarai.operations.deployment.release.preflight \
-    --release-tls "$BOOTSTRAP_RECORD/render.yaml" \
-    --kubeconfig "${KUBECONFIG:?select the rehearsal kubeconfig}" --namespace "$ns" || exit 1
-  chart install
-  kubectl -n "$ns" rollout status statefulset/opensearch-search --timeout=5m
-  settings=$(k get job/catalog-staging -o json |
-    jq -er '.spec.template.spec.volumes[] | select(.name=="settings").configMap.name')
-  k get "configmap/$settings" -o json |
-    jq -er '.data["inputs.json"]' > "$BOOTSTRAP_RECORD/inputs.json"
-  expected=$(jq -er '.embedding.services["ollama-embedding"].image' \
-    "$BOOTSTRAP_RECORD/inputs.json")
-  actual=$(kubectl -n "$live" get deployment/filtered-embedding -o json |
-    jq -er '.spec.template.spec.containers[] | select(.name=="filtered-embedding").image')
-  test "$actual" = "$expected"
-  read -r -p 'Type ready after TLS, admin and live health checks pass: ' approval
-  test "$approval" = ready
-  phase2_window 36200 120 900
-  policy=bootstrap-drill-to-embedding
-  kubectl -n "$live" create -f - <<EOF
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: $policy
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/name: depositarai-shadow
-      app.kubernetes.io/component: filtered-embedding
-  policyTypes: [Ingress]
-  ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: $ns
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: depositarai-shadow
-              app.kubernetes.io/component: catalog-staging
-      ports: [{port: 11434, protocol: TCP}]
-EOF
-  cleanup() {
-    local status=0
-    kubectl --request-timeout=45s -n "$live" delete networkpolicy "$policy" \
-      --ignore-not-found || status=1
-    if ! k get job/catalog-staging -o json | jq -e '.status.completionTime' >/dev/null; then
-      k patch job/catalog-staging --type merge -p '{"spec":{"suspend":true}}' || status=1
-      kubectl -n "$ns" wait --for=delete pod -l job-name=catalog-staging \
-        --field-selector=status.phase!=Failed --timeout=120s \
-        || test -z "$(k get pods -l job-name=catalog-staging -o name \
-          --field-selector=status.phase!=Failed)" || status=1
-    fi
-    return "$status"
-  }
-  trap cleanup EXIT
-  trap 'exit 130' INT TERM
-  chart upgrade --set catalogStaging.suspend=false
-  deadline=$((SECONDS + 36200))
-  while (( SECONDS < deadline )); do
-    condition=$(k get job/catalog-staging -o json |
-      jq -r '.status.conditions[]? | select(.status=="True") | .type')
-    if grep -qx Complete <<< "$condition"; then break; fi
-    if grep -Exq 'Failed|FailureTarget' <<< "$condition"; then
-      k logs job/catalog-staging -c catalog-staging > "$BOOTSTRAP_RECORD/stage.json"
-      exit 1
-    fi
-    sleep 15
-  done
-  grep -qx Complete <<< "$condition"
-  k logs job/catalog-staging -c catalog-staging > "$BOOTSTRAP_RECORD/stage.json"
-  jq -e --slurpfile expected "$BOOTSTRAP_RECORD/inputs.json" '
-    .status == "vectors-complete" and .known_id_hit and .write_block and
-    .manifest_sha256 == $expected[0].manifest_sha256 and
-    .document_count == $expected[0].document_count and
-    .computed_documents == .document_count and .reused_documents == 0 and
-    .vector_chunk_count == $expected[0].vector_chunk_count
-  ' "$BOOTSTRAP_RECORD/stage.json"
-  cleanup
-  trap - EXIT
-)
-```
-
-The block holds both locks until it ends. So the hourly check for withdrawn datasets can't
-run, and after three hours
-[its alarm](alarms.md#dataset-visibility-check-stale) comes. That is normal here.
-
-When it ends, also after Ctrl+C, the block stops the Job and removes the rule that let it use
-the live embedding model. Check that both have happened, that the site runs the same version
-as before, and that a search is as fast as before.
-
-Then write down how long each part took. The practice index and its volumes
-stay until you delete the namespace and the folders.
+1. If the office VM still runs, show its [maintenance page](release.md#2-show-the-maintenance-page).
+   It stays on until the end.
+2. If k3s still runs, do [the other steps before a repair](#before-you-repair-something), and check
+   that the Service `conversation-api` no longer exists. The build refuses to start beside a running
+   site.
+3. [Create new volumes](install.md#create-the-volumes). Don't write over the old ones as long as
+   they may help you to find the cause.
+4. [Write the settings and Secrets](install.md#write-the-settings-and-secrets) from the site record.
+5. [Build the catalog](install.md#build-the-catalog), and [start the
+   site](install.md#start-the-site).
+6. Give the refresh a new, empty folder, and [turn it on as for the first
+   time](nightly-refresh.md#turn-it-on-for-the-first-time). The old record doesn't fit any more.
+7. Take the datasets of your list [out of the search](nightly-refresh.md#withdraw-a-dataset) again.
+8. Check that [old data is deleted](visitor-data.md#set-up-the-deletion), because the volumes are
+   new.
+9. Take the page off, and search at once. If there are no results, show it again.

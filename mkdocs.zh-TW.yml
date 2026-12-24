@@ -28,7 +28,7 @@ nav:
       - 日常維運: operations.md
       - 告警: operations/alarms.md
       - 訊息與代碼: operations/messages.md
-      - 發行新版: operations/release.md
+      - 發行與退回: operations/release.md
       - 每晚更新: operations/nightly-refresh.md
       - 訪客資料: operations/visitor-data.md
       - 修復: operations/recovery.md

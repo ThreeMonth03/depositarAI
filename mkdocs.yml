@@ -31,10 +31,10 @@ nav:
       - Look After the Site: operations.md
       - Alarms: operations/alarms.md
       - Messages and Codes: operations/messages.md
-      - Release: operations/release.md
+      - New Version and Way Back: operations/release.md
       - Nightly Refresh: operations/nightly-refresh.md
       - Visitor Data: operations/visitor-data.md
-      - Recovery: operations/recovery.md
+      - Repair: operations/recovery.md
       - Certificates: operations/certificates.md
       - Update k3s: operations/k3s-update.md
   - Set Up a Site:

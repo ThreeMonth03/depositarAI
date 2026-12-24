@@ -3,10 +3,10 @@
 Look here when a command, a log or a web page shows a message that you don't understand. Search this
 page for a part of the message, because names and numbers in it can differ.
 
-Three other pages explain their own results: [Release the site](release.md#how-it-ended) for a
-release that has ended, [Nightly refresh](nightly-refresh.md#see-whether-it-worked) for `status` and
-`reason`, and [The catalog](../reference/catalog.md#if-the-download-fails) for the
-`error_code` of `sync`.
+Three other pages explain their own results: [A new version](release.md#how-it-ended) for a release
+that has ended, [The nightly refresh](nightly-refresh.md#see-whether-it-worked) for `status` and
+`reason`, and [The catalog](../reference/catalog.md#if-the-download-fails) for the `error_code` of
+`sync`.
 
 ## A release refuses to start
 
@@ -57,8 +57,8 @@ reference](../reference/api.md#when-it-fails).
 
 **The limit ends at the next full hour,** for everybody at the same time. `retry_after_seconds` in
 the answer says how long that is. If your site has set `quota_window_seconds`, the time is as long
-as it says. New conversations have limits of their own with the same codes. [Limits
-and capacity](../reference/limits.md#limits-that-you-can-change) has them, and says how to change a
+as it says. New conversations have limits of their own with the same codes. [Limits and
+capacity](../reference/limits.md#limits-that-you-can-change) has them, and says how to change a
 limit.
 
 ## A line in a log
@@ -71,4 +71,24 @@ limit.
 | `quota_redis_disk_capacity` | `quota-redis-0` | There isn't enough room on the volume, so Redis doesn't start. [The data of the site](recovery.md#the-data-of-the-site) has two ways out. |
 | `Can't handle RDB format version` | Both | An older Redis can't read the files of a newer one. Go back to the newer image. |
 | `trace_prune_skipped` | `depositarai-trace-expiry.service` | The folder with the shared searches has something in it that doesn't belong there. [Look at it today](visitor-data.md#let-visitors-share-a-search). |
+| `product_operation_recovery_required` | Command `sync` | An earlier `sync` was cut off. Keep its folder as it is, and run `sync` again with a new `--state-root`. |
 | `site_notice_k3s_target_invalid` | Command `notice` | The site runs with another ConfigMap than `inputs.notice` names, or with none. [Release](release.md#the-steps) again. |
+
+## A check from outside
+
+The [two checks](alarms.md#checks-from-outside) print one line. `code` is the result, and `delivery`
+says whether the report reached Healthchecks:
+
+| Value | What it means, and what to do |
+| --- | --- |
+| `code`: `health_failed`, `homepage_failed`, `asset_failed`, or a name that starts with `refresh_` | See [the alarm](alarms.md#checks-from-outside). |
+| `code`: `StalledError` | The check took longer than a minute. Look for a slow name lookup, network or website. |
+| `code`: `IncompleteRead` | A page was cut off, or has more than 4 MiB. |
+| `code`: `KeyError` or `AttributeError` | In the settings file, `HEARTBEAT_SITE` is missing or doesn't start with `https://`. |
+| `code`: another name of an error | The VM couldn't read the website. Look at the name lookup, the certificate, `HEARTBEAT_CA` and the network. |
+| `delivery`: `rejected` | Healthchecks doesn't know this Ping URL, or got too many reports. |
+| `delivery`: `FileNotFoundError`, `PermissionError` or `ValueError` | The file with the Ping URL is missing, others can read it, or it has something else in it. |
+| `delivery`: another name of an error | The machine couldn't reach Healthchecks. Look at its network. |
+
+If a check goes down and up every few minutes, its timer also runs on another machine with the same
+home folder. Let it [run on one only](install.md#set-up-the-checks-from-outside).

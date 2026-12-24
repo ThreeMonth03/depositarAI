@@ -1,7 +1,7 @@
 # Deployment assets
 
 The site is one Helm release. [Install the site](../docs/guide/operations/install.md)
-has the steps, and [Recovery](../docs/guide/operations/recovery.md#the-site-record)
+has the steps, and [Repair](../docs/guide/operations/recovery.md#the-site-record)
 says what to write down.
 
 [`edge-tls/`](edge-tls/) has the files of the

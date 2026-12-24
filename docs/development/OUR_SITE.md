@@ -57,9 +57,8 @@ work, at least 20 times. Stop and undo the last step if one of these is true:
 - Of the CPUs 0–15, less than 80 percent are idle, or 10 percentage points less than before.
   `LC_ALL=C mpstat -P 0-15 1 60` measures this for a minute.
 
-The commands in [Check that the time is
-enough](../guide/operations/recovery.md#check-that-the-time-is-enough) stop a step that doesn't fit.
-After work on the GPUs or on k3s, [check the
+The commands in [Check that the time is enough](#check-that-the-time-is-enough) stop a step that
+doesn't fit. After work on the GPUs or on k3s, [check the
 models](../guide/operations/install.md#check-the-models-on-the-gpus).
 
 ### Folders for temporary files
@@ -560,6 +559,238 @@ the tool itself failed, which says nothing about the site. Each run makes a fold
 of each search and `summary.json`. With the `interaction_request_id` in it, you can [follow the
 click through the logs](../guide/operations/alarms.md#follow-one-request).
 
+## Write down each release
+
+The record of a release on GitHub is public. The weekly cleanup of the images reads it to see which
+ones the site may still need. So write it down after each release and each way back, with the names
+of [Prepare](../guide/operations/release.md#prepare):
+
+```sh
+gh api 'repos/{owner}/{repo}/deployments' -f "ref=$COMMIT" -f environment=live \
+  -F auto_merge=false -F 'required_contexts[]' --jq .id
+```
+
+### Old images in the registry
+
+The workflow `Old images` lists every week which images nobody needs any more. It deletes them only
+if the repository variable `DELETE_OLD_IMAGES` is `true`. Before you set it, run the workflow by
+hand and read the list. No running Pod may use one of these digests:
+
+```sh
+gh workflow run old-images.yml
+gh run watch    # choose the run
+gh run view --log    # choose it again
+gh variable set DELETE_OLD_IMAGES --body true
+```
+
+The workflow keeps:
+
+- what is younger than 14 days or has no tag
+- the newest five versions of each package
+- the images of all commits on `main` since the oldest release that the site may still need: those
+  of the last 30 days, and always the running one and the one before
+- all versions of `public-edge`, because `images.office-origin` can stay on an old one for months
+- the CI image of `main`, and the signature of every image that stays
+
+## Practise a rebuild
+
+You can build a second index next to the live site. It has its own namespace and its own volumes,
+and no visitor sees it. It shows you whether your notes are complete and how long the build takes.
+It uses the embedding model of the live site, so searches can get slower meanwhile.
+
+You need 32 GiB for the index and 2 GiB for the work, both with 50,000 free inodes, and 1.5 CPU
+cores and 10 GiB of memory for OpenSearch and the Job. Plan eight hours. They must end before 19:25
+UTC.
+
+### Check that the time is enough
+
+Run this in the shell before the practice. It defines `phase2_window`, which fails if a step doesn't
+fit before the next refresh. Its three numbers are the seconds for the step, for checking it and for
+undoing it. `mutate` checks the time and then runs a command. Undoing is always allowed.
+
+```bash
+set -euo pipefail
+export KUBECONFIG="$HOME/.kube/config"
+umask 077
+phase2_window() {
+  local now opens clock reserve=0 seconds
+  local day=86400 refresh_start=$((19 * 3600 + 25 * 60))
+  local refresh_end=$((20 * 3600 + 48 * 60))
+  if (( $# != 3 )); then
+    printf '%s\n' 'Provide rollout, verification and rollback seconds.' >&2
+    return 1
+  fi
+  for seconds in "$@"; do
+    if [[ ! $seconds =~ ^[1-9][0-9]{0,4}$ ]]; then
+      printf '%s\n' 'Each phase needs a positive budget in seconds.' >&2
+      return 1
+    fi
+    reserve=$((reserve + seconds))
+  done
+  now=$(date -u +%s) || return 1
+  opens=$(date -ud '2026-12-15 04:30 UTC' +%s) || return 1
+  clock=$((now % day))
+  if (( now < opens || (clock >= refresh_start && clock < refresh_end) )); then
+    printf '%s\n' 'The maintenance window is closed.' >&2
+    return 1
+  fi
+  if (( reserve >= (refresh_start - clock + day) % day )); then
+    printf '%s\n' 'Rollout, verification and rollback must finish before 19:25 UTC.' >&2
+    return 1
+  fi
+}
+mutate() {
+  phase2_window "${@:1:3}" || return 1
+  shift 3
+  "$@"
+}
+```
+
+### Run the practice
+
+1. [Copy the metadata](../guide/operations/install.md#copy-the-metadata) as for an installation.
+2. Set `REHEARSAL_NS=depositarai-bootstrap-drill`. Write a file `REHEARSAL_INPUTS` with the volumes
+   and claims for that namespace: the index (`data-index-opensearch-search-0`), the code, the
+   bundle, the word lists and the work folder. Every volume needs a new name and a folder of its
+   own, with the owner and the mode from [Create the
+   volumes](../guide/operations/install.md#create-the-volumes). The file also has the settings, the
+   certificates and the administrator's Secret for this OpenSearch.
+3. Write a file `REHEARSAL_VALUES` with the names of these objects, the node labels, the digests of
+   the same images as on the live site, and `identity.embeddingManifest`.
+4. Set `SITE_LEASE` to the lock file of the site, and `LIVE_REFRESH_ROOT` to the folder of the live
+   refresh. Nobody else may hold one of the two locks.
+5. Run the block. It installs the Job and then waits for you. Read `render.yaml`: every object must
+   be in the namespace of the practice, and none may be a route. In a second terminal, [check the
+   certificate and the
+   administrator](../guide/operations/install.md#check-the-certificate-and-the-administrator) with
+   the names of the practice.
+
+**Stop with Ctrl+C if** that check fails, or if one of these is true later. Search the live site for
+the same things at least 20 times before you start, and again and again while the Job runs:
+
+- one search in a hundred fails, or one percentage point more than before
+- a search takes 25 percent or 250 ms longer than before
+- the site runs another version than before
+- a disk or the free CPUs come near their limit
+- you can't measure one of these
+
+If the check is good, type `ready`:
+
+```bash
+(
+  set -euo pipefail
+  ns=depositarai-bootstrap-drill
+  live=depositarai-shadow
+  k() { kubectl --request-timeout=30s -n "$ns" "$@"; }
+  exec 8<"$SITE_LEASE" 9<"$LIVE_REFRESH_ROOT"
+  flock -xn 8
+  flock -xn 9
+  phase2_window 36500 120 900
+  kubectl create namespace "$ns"
+  k create -f "$REHEARSAL_INPUTS"
+  chart() {
+    local action=$1
+    shift
+    helm "$action" bootstrap deploy/k3s/chart -n "$ns" \
+      -f deploy/k3s/values-shadow-cpu.yaml -f "$REHEARSAL_VALUES" \
+      -f "$BOOTSTRAP_RECORD/catalog-values.json" \
+      --set catalogStaging.enabled=true,route.enabled=false,storage.index=32Gi \
+      --set catalogStaging.allowRoutedBootstrap=true,catalogStaging.useLiveEmbedding=true \
+      --set catalogStaging.embeddingCPU=2,catalogStaging.wallSeconds=36000 "$@"
+  }
+  chart template > "$BOOTSTRAP_RECORD/render.yaml"
+  PYTHONPATH=src python3 -B -m depositarai.operations.deployment.release.preflight \
+    --release-tls "$BOOTSTRAP_RECORD/render.yaml" \
+    --kubeconfig "${KUBECONFIG:?select the rehearsal kubeconfig}" --namespace "$ns" || exit 1
+  chart install
+  kubectl -n "$ns" rollout status statefulset/opensearch-search --timeout=5m
+  settings=$(k get job/catalog-staging -o json |
+    jq -er '.spec.template.spec.volumes[] | select(.name=="settings").configMap.name')
+  k get "configmap/$settings" -o json |
+    jq -er '.data["inputs.json"]' > "$BOOTSTRAP_RECORD/inputs.json"
+  expected=$(jq -er '.embedding.services["ollama-embedding"].image' \
+    "$BOOTSTRAP_RECORD/inputs.json")
+  actual=$(kubectl -n "$live" get deployment/filtered-embedding -o json |
+    jq -er '.spec.template.spec.containers[] | select(.name=="filtered-embedding").image')
+  test "$actual" = "$expected"
+  read -r -p 'Type ready after TLS, admin and live health checks pass: ' approval
+  test "$approval" = ready
+  phase2_window 36200 120 900
+  policy=bootstrap-drill-to-embedding
+  kubectl -n "$live" create -f - <<EOF
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: $policy
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: depositarai-shadow
+      app.kubernetes.io/component: filtered-embedding
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: $ns
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: depositarai-shadow
+              app.kubernetes.io/component: catalog-staging
+      ports: [{port: 11434, protocol: TCP}]
+EOF
+  cleanup() {
+    local status=0
+    kubectl --request-timeout=45s -n "$live" delete networkpolicy "$policy" \
+      --ignore-not-found || status=1
+    if ! k get job/catalog-staging -o json | jq -e '.status.completionTime' >/dev/null; then
+      k patch job/catalog-staging --type merge -p '{"spec":{"suspend":true}}' || status=1
+      kubectl -n "$ns" wait --for=delete pod -l job-name=catalog-staging \
+        --field-selector=status.phase!=Failed --timeout=120s \
+        || test -z "$(k get pods -l job-name=catalog-staging -o name \
+          --field-selector=status.phase!=Failed)" || status=1
+    fi
+    return "$status"
+  }
+  trap cleanup EXIT
+  trap 'exit 130' INT TERM
+  chart upgrade --set catalogStaging.suspend=false
+  deadline=$((SECONDS + 36200))
+  while (( SECONDS < deadline )); do
+    condition=$(k get job/catalog-staging -o json |
+      jq -r '.status.conditions[]? | select(.status=="True") | .type')
+    if grep -qx Complete <<< "$condition"; then break; fi
+    if grep -Exq 'Failed|FailureTarget' <<< "$condition"; then
+      k logs job/catalog-staging -c catalog-staging > "$BOOTSTRAP_RECORD/stage.json"
+      exit 1
+    fi
+    sleep 15
+  done
+  grep -qx Complete <<< "$condition"
+  k logs job/catalog-staging -c catalog-staging > "$BOOTSTRAP_RECORD/stage.json"
+  jq -e --slurpfile expected "$BOOTSTRAP_RECORD/inputs.json" '
+    .status == "vectors-complete" and .known_id_hit and .write_block and
+    .manifest_sha256 == $expected[0].manifest_sha256 and
+    .document_count == $expected[0].document_count and
+    .computed_documents == .document_count and .reused_documents == 0 and
+    .vector_chunk_count == $expected[0].vector_chunk_count
+  ' "$BOOTSTRAP_RECORD/stage.json"
+  cleanup
+  trap - EXIT
+)
+```
+
+The block holds both locks until it ends. So the hourly check for withdrawn datasets can't run, and
+after three hours [its alarm](../guide/operations/alarms.md#dataset-visibility-check-stale) comes.
+That is normal here.
+
+When it ends, also after Ctrl+C, the block stops the Job and removes the rule that let it use the
+live embedding model. Check that both have happened, that the site runs the same version as before,
+and that a search is as fast as before.
+
+Then write down how long each part took. The practice index and its volumes stay until you delete
+the namespace and the folders.
+
 ## Leftovers
 
 | What | When it goes away |
@@ -579,3 +810,57 @@ searches is a user unit, read it with `systemctl --user cat` as its account:
 
 There must be three units and three paths. If none of them has `/releases/` or `/release-tools/` in
 it, delete both folders and this section.
+
+### The search user of the first installation
+
+Do this once, after the first release of a commit from December 25, 2026 or later. The installation
+used to make a search user with a fixed name. Today every index has one of its own, and nothing else
+deletes the old one.
+
+Set the names of [Prepare](../guide/operations/release.md#prepare), take the site lease, and set
+`REFRESH_CONFIG` to the [settings file of the
+refresh](../guide/operations/nightly-refresh.md#check-it-without-running-it). This deletes the user
+and its role:
+
+```bash
+peer=$(kubectl --namespace "$SITE_NAMESPACE" get pod opensearch-search-0 \
+  --output 'jsonpath={.status.podIP}')
+as_refresh python3 -B - "$REFRESH_CONFIG" "$peer" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+from depositarai.operations.catalog.transport import OLD_USER_PATHS, OpenSearchClient
+from depositarai.secrets import read_secret
+
+settings = json.loads(Path(sys.argv[1]).read_text())
+client = OpenSearchClient(
+    sys.argv[2],
+    Path(settings["ca"]).read_bytes(),
+    read_secret(Path(settings["admin_password"])),
+)
+for path in OLD_USER_PATHS:
+    print(client.request("DELETE", path)[0])
+PY
+```
+
+It prints three numbers. 200 means deleted, and 404 means that there was nothing to delete. Then
+search on the site, and give back the lease.
+
+### Going back to a commit from before the end of 2026
+
+<!-- Remove after 2027-03-31: nobody goes back that far any more. -->
+
+- If the commit has no `scripts/operations/k3s-release-tools.sh`, this host can't release it any
+  more. Undo the change on `main` and release that. Until then, you can [go back by
+  hand](../guide/operations/release.md#go-back-by-hand).
+- If its `deploy/k3s/chart/values.yaml` has an `antibotStore`, it needs a Secret whose name newer
+  releases don't keep. Take the newest one, and add it to `ARGS` in steps 1 and 3 as
+  `--set inputs.antibotStore=` and the name without `secret/`:
+
+    ```sh
+    kubectl --namespace "$SITE_NAMESPACE" get secrets --sort-by .metadata.creationTimestamp \
+      --output name | grep antibot-store
+    ```
+
+  Older releases made these Secrets. You can delete one when no revision in `helm history` needs it.

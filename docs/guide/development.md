@@ -470,7 +470,7 @@ every commit keeps its run.
 | `main-push.yml` | `main` | Publishes the CI image |
 | `handbook.yml` | `main`, when the handbook changed, and by hand on `main` | [Publishes the handbook](#publish-the-handbook) |
 | `issue-reports.yml` | After each run on `main` | Updates the Issue about failing checks |
-| `old-images.yml` | Every Monday, and by hand on `main` | Lists or deletes [image versions that nobody needs](operations/release.md#old-images-in-the-registry) |
+| `old-images.yml` | Every Monday, and by hand on `main` | Lists or deletes [image versions that nobody needs](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#old-images-in-the-registry) |
 
 The other two files, `ci-image.yml` and `verify-main-tree.yml`, are steps that
 these workflows share.

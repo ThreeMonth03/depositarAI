@@ -193,7 +193,7 @@ local volume for it that stays (`Retain`) and belongs to this node, and bind it 
 claim in the observability namespace. The sidecar reads only how full the disk is.
 The value counts the space that is reserved for root as used, like the check before a
 release. If Grafana shows No Data, look at the claim, the sidecar and the Prometheus
-target. [Recovery](../../../docs/guide/operations/recovery.md#the-disk-with-the-images)
+target. [Repair](../../../docs/guide/operations/recovery.md#the-disk-with-the-images)
 says what to do when the disk gets full.
 
 ## Certificates of k3s
