@@ -13,10 +13,10 @@ import pytest
 from depositarai.operations import cli
 from depositarai.operations.deployment import (
     k3s_certificates,
-    k3s_preflight,
     k3s_refresh,
     k3s_tls,
 )
+from depositarai.operations.deployment.release import preflight
 from depositarai.operations.shared import tls
 
 DNS = "index.depositarai.test"
@@ -224,7 +224,7 @@ def test_release_preflight(ca, tmp_path, monkeypatch, capsys):
             else original(argv, **kwargs)
         )
 
-    monkeypatch.setattr(k3s_preflight.subprocess, "run", execute)
+    monkeypatch.setattr(preflight.subprocess, "run", execute)
     args = [
         "--release-tls",
         str(path),
@@ -237,7 +237,7 @@ def test_release_preflight(ca, tmp_path, monkeypatch, capsys):
         secret = as_secret(**{"root-ca.pem": certificate})
         secret["data"]["password"] = "%%%"
         result.stdout = json.dumps(secret).encode()
-        assert k3s_preflight.main(args) == status
+        assert preflight.main(args) == status
         report = json.loads(capsys.readouterr().out)
         if status:
             assert report["findings"][0]["secret"] == "fixture-index-tls"

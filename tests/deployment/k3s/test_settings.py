@@ -7,10 +7,10 @@ from base64 import b64encode
 
 import pytest
 
-from depositarai.operations.deployment import (
-    k3s_release_commands,
-    k3s_settings,
+from depositarai.operations.deployment.release import (
+    commands as release_commands,
 )
+from depositarai.operations.deployment.release import settings
 from depositarai.operations.shared.tls import openssl
 
 PASSWORD = "7" * 64
@@ -92,14 +92,14 @@ def site(monkeypatch, folder):
         data = objects.get(name[0])
         return json.dumps({"data": data}).encode() if data else b""
 
-    monkeypatch.setattr(k3s_settings, "_run", kubectl)
+    monkeypatch.setattr(settings, "_run", kubectl)
 
     def render(capsys, *options, missing=None, **changes):
         empty["output"] = missing
         stored.clear()
         values = VALUES | changes
-        monkeypatch.setattr(k3s_settings, "merged_values", lambda *_: values)
-        k3s_settings.main(*options, "site", folder)
+        monkeypatch.setattr(settings, "merged_values", lambda *_: values)
+        settings.main(*options, "site", folder)
         values = json.loads((folder / "settings.json").read_text())
         rows = [row for objects in stored for row in objects["items"]]
         items = {row["metadata"]["name"]: row for row in rows}
@@ -188,17 +188,17 @@ def test_the_changes_are_shown_without_the_password(site, capsys):
 def test_the_program_prints_which_value_is_wrong(
     site, folder, monkeypatch, policy, message
 ):
-    fake = k3s_settings._run
+    fake = settings._run
 
     def run(tool, *arguments, **options):
         if tool == "helm":
             return json.dumps(VALUES | {"entryPolicy": policy}).encode()
         return fake(tool, *arguments, **options)
 
-    monkeypatch.setattr(k3s_release_commands, "_run", run)
+    monkeypatch.setattr(release_commands, "_run", run)
     monkeypatch.setattr("sys.argv", ["k3s-settings", "site", str(folder)])
     with pytest.raises(SystemExit) as stopped:
-        runpy.run_path(k3s_settings.__file__, run_name="__main__")
+        runpy.run_path(settings.__file__, run_name="__main__")
     assert str(stopped.value) == (
         f"k3s_settings_failed (public_entry_{message})"
     )
@@ -238,10 +238,10 @@ def test_helm_merges_the_options(tmp_path):
     )
     (tmp_path / "images.json").write_text("{}")
     options = ("-f", installed, "--set", "entryPolicy.quota_global=900")
-    assert k3s_settings.merged_values("site", options) == {
+    assert settings.merged_values("site", options) == {
         "entryPolicy": {"quota_global": 900, "session_limit": 60}
     }
     # Without an office entry, the site keeps the names that it has.
-    k3s_settings.main("site", tmp_path, *options)
+    settings.main("site", tmp_path, *options)
     assert (tmp_path / "settings.json").read_text() == "{}"
     assert not (tmp_path / "objects.json").exists()

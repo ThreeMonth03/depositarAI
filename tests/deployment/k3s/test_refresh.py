@@ -37,9 +37,9 @@ from depositarai.operations.catalog import (
     writer,
 )
 from depositarai.operations.catalog import errors as catalog_errors
-from depositarai.operations.deployment import k3s_preflight
 from depositarai.operations.deployment import k3s_refresh as refresh
 from depositarai.operations.deployment.k3s_refresh_record import start_on
+from depositarai.operations.deployment.release import preflight
 from depositarai.operations.metadata_sync import storage, sync
 from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import canonical_json
@@ -1024,9 +1024,9 @@ class RefreshTests(RefreshFixture):
     def test_capacity_receipt_precedes_first_kubectl_mutation(self):
         kube = self.use_candidate_rollout(ready_after=1)
         capacity = self.use_patch(
-            refresh.k3s_capacity,
+            refresh.capacity,
             "evaluate_capacity",
-            wraps=refresh.k3s_capacity.evaluate_capacity,
+            wraps=refresh.capacity.evaluate_capacity,
         )
         events = Mock()
         events.attach_mock(kube, "kubectl")
@@ -1542,7 +1542,7 @@ class RefreshTests(RefreshFixture):
         def active_slot():
             output = StringIO()
             with redirect_stdout(output):
-                status = k3s_preflight.main(
+                status = preflight.main(
                     ["--active-refresh-slot", str(self.root)]
                 )
             return status, json.loads(output.getvalue())
@@ -1553,7 +1553,7 @@ class RefreshTests(RefreshFixture):
                     1,
                     {
                         "status": "blocked",
-                        "code": k3s_preflight.REFRESH_SLOT_REFUSAL,
+                        "code": preflight.REFRESH_SLOT_REFUSAL,
                     },
                 ),
                 active_slot(),

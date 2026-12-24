@@ -739,7 +739,7 @@ something, write down who uses what, and let this command compare it with what y
 need. It only reads. If it doesn't exit with 0, don't start.
 
 ```sh
-PYTHONPATH=src python3 -B -m depositarai.operations.deployment.k3s_preflight \
+PYTHONPATH=src python3 -B -m depositarai.operations.deployment.release.preflight \
   "$K3S_EVIDENCE" --private-refusal "$K3S_REFUSAL"
 ```
 

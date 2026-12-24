@@ -121,7 +121,7 @@ or the release refuses them:
    ```sh
    PRECHECK_DIR=$(mktemp -d) &&
    echo '{}' | tee "$PRECHECK_DIR/installed.json" > "$PRECHECK_DIR/images.json" &&
-   PYTHONPATH=src python3 -B -m depositarai.operations.deployment.k3s_settings \
+   PYTHONPATH=src python3 -B -m depositarai.operations.deployment.release.settings \
      depositarai-shadow "$PRECHECK_DIR" -f "$CUTOVER_VALUES" -f "$OFFICE_PRECHECK_VALUES" \
      --set cutover.office.enabled=true && echo "The settings are in the cluster."
    ```

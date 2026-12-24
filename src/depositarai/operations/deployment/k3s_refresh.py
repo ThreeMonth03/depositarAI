@@ -31,7 +31,6 @@ from depositarai.operations.catalog.transport import (
     OpenSearchClient,
 )
 from depositarai.operations.deployment import (
-    k3s_capacity,
     k3s_certificates,
     k3s_refresh_export,
     k3s_refresh_status,
@@ -46,8 +45,9 @@ from depositarai.operations.deployment.k3s_refresh_record import (
     read_record,
     start_on,
 )
-from depositarai.operations.deployment.k3s_release_commands import kubectl_wait
-from depositarai.operations.deployment.k3s_release_verify import (
+from depositarai.operations.deployment.release import capacity
+from depositarai.operations.deployment.release.commands import kubectl_wait
+from depositarai.operations.deployment.release.verify import (
     read_routed_version,
     version_matches,
 )
@@ -672,7 +672,7 @@ def prepare(cluster, cfg, state, save, schedule, progress):
         result = prepare_catalog(
             cluster, cfg, state, save, revision, schedule, progress
         )
-    except k3s_capacity.SchedulerCapacityError:
+    except capacity.SchedulerCapacityError:
         raise
     except Exception as error:
         if time.monotonic() >= cluster.deadline:
@@ -705,7 +705,7 @@ def prepare_catalog(cluster, cfg, state, save, revision, schedule, progress):
         }
     progress.stage = "scheduler_capacity"
     generation = uuid4().hex[:16]
-    spec, capacity = k3s_capacity.refresh_capacity(
+    spec, headroom = capacity.refresh_capacity(
         cluster, NAMESPACE, name(active["slot"]), name(generation)
     )
     state["day"] = schedule.prepare_end.date().isoformat()
@@ -729,8 +729,8 @@ def prepare_catalog(cluster, cfg, state, save, revision, schedule, progress):
     if decision != "changed":
         return {"status": decision, "reason": reason, "diff": counts}
     progress.stage = "scheduler_capacity"
-    progress.capacity = k3s_capacity.capacity_counts(capacity)
-    if capacity["reasons"]:
+    progress.capacity = capacity.capacity_counts(headroom)
+    if headroom["reasons"]:
         raise RefreshDeferredError("scheduler_capacity")
     progress.stage = "prepare_candidate"
     candidate = candidate_release(cache, report, revision, generation)
@@ -967,7 +967,7 @@ def main(argv=None):
             result = run(config, rollback=args.rollback, progress=progress)
     except (
         k3s_certificates.CertificateRefusalError,
-        k3s_capacity.SchedulerCapacityError,
+        capacity.SchedulerCapacityError,
     ) as error:
         result = error.report
         exit_code = 1

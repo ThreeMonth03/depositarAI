@@ -118,7 +118,7 @@ This gives the timers of the refresh and of the hourly check the new version, tu
 on, and prints when the refresh runs next:
 
 ```sh
-as_refresh python3 -B -m depositarai.operations.deployment.k3s_release --refresh-units
+as_refresh python3 -B -m depositarai.operations.deployment.release.run --refresh-units
 ```
 
 If something doesn't fit, it stops and leaves the timer of the refresh off, and sometimes
@@ -213,7 +213,7 @@ revisions, and each release and each way back counts as one.
    helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --revision "$GOOD_REVISION"
    helm get manifest "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --revision "$GOOD_REVISION"
    kubectl --namespace "$SITE_NAMESPACE" get service conversation-api -o yaml
-   as_refresh python3 -B -m depositarai.operations.deployment.k3s_preflight --active-refresh-slot "$REFRESH_ROOT"
+   as_refresh python3 -B -m depositarai.operations.deployment.release.preflight --active-refresh-slot "$REFRESH_ROOT"
    ```
 
    Set `GOOD_API_IMAGE` to `images.conversation-api` in the values, `GOOD_COMMIT` to
@@ -425,7 +425,7 @@ the file to the command of step 6:
 ```sh
 COMPARISON_RESULT=/var/tmp/embedding-comparison-$COMMIT.txt
 chmod 0644 "$COMPARISON_RESULT"
-as_refresh python3 -B -m depositarai.operations.deployment.k3s_release --refresh-units \
+as_refresh python3 -B -m depositarai.operations.deployment.release.run --refresh-units \
   "$COMPARISON_RESULT"
 ```
 

@@ -28,13 +28,13 @@ from depositarai.model_policy import SCOPE_MODEL, SCOPE_MODEL_DIGEST
 from depositarai.operations.deployment import (
     k3s_assets,
     k3s_certificates,
-    k3s_release,
     redis_session_assets,
     tls,
 )
 from depositarai.operations.deployment.public_entry.antibot import (
     challenge_store_secret,
 )
+from depositarai.operations.deployment.release import run as release
 from depositarai.operations.shared.paths import repository_root
 from depositarai.secrets import read_secret
 from depositarai.website_backend import site_notice
@@ -2491,7 +2491,7 @@ class CutoverChartTests(unittest.TestCase):
         )
         self.assertEqual("ClientIP", service["sessionAffinity"])
         self.assertEqual(
-            {"clientIP": {"timeoutSeconds": k3s_release.HELM_WAIT_SECONDS}},
+            {"clientIP": {"timeoutSeconds": release.HELM_WAIT_SECONDS}},
             service["sessionAffinityConfig"],
         )
 
@@ -2563,7 +2563,7 @@ class CutoverChartTests(unittest.TestCase):
             challenge_store_secret("wrong")
         pods = {
             row["metadata"]["name"]: row["spec"]["template"]["spec"]
-            for row in k3s_release.release_workloads(
+            for row in release.release_workloads(
                 self.render_office(), NAMESPACE
             )
             if row["kind"] in {"Deployment", "StatefulSet"}
@@ -2593,8 +2593,8 @@ class CutoverChartTests(unittest.TestCase):
 
     def test_office_and_edge_input_checksums_roll_only_the_consumer(self):
         def deployments(manifest):
-            return k3s_release._deployments(
-                k3s_release.release_workloads(manifest, NAMESPACE)
+            return release._deployments(
+                release.release_workloads(manifest, NAMESPACE)
             )
 
         settings = (
@@ -2603,20 +2603,20 @@ class CutoverChartTests(unittest.TestCase):
             "countryCollector.entrySettings=fixture-country-entry",
         )
         base = deployments(self.render_office(*settings))
-        release = k3s_release.Release("fixture", NAMESPACE, "")
+        runner = release.Release("fixture", NAMESPACE, "")
         versions = {}
         original = deepcopy(base)
         metadata_output = (
             'jsonpath={.metadata.uid}{" "}{.metadata.resourceVersion}'
         )
         with patch.object(
-            release,
+            runner,
             "kube",
             side_effect=lambda _action, kind, name, *_args, **_kwargs: (
                 f"{kind}-{name} {versions.get((kind, name), 1)}".encode()
             ),
         ) as kube:
-            options = release.pin_input_checksums(original)
+            options = runner.pin_input_checksums(original)
             references = {
                 (args[1], args[2]) for args, _ in kube.call_args_list
             }
@@ -2625,21 +2625,21 @@ class CutoverChartTests(unittest.TestCase):
                 original, deployments(self.render_office(*settings, *options))
             )
             unchanged = deepcopy(base)
-            self.assertEqual(options, release.pin_input_checksums(unchanged))
+            self.assertEqual(options, runner.pin_input_checksums(unchanged))
             self.assertEqual(original, unchanged)
             switch = ("configmap", "test-entry-mode")
             self.assertIn(switch, references)
             versions[switch] = ""
             with self.assertRaisesRegex(
-                k3s_release.ReleaseError, "missing mounted input identity"
+                release.ReleaseError, "missing mounted input identity"
             ):
-                release.pin_input_checksums(deepcopy(base))
+                runner.pin_input_checksums(deepcopy(base))
             versions.clear()
             for reference in references:
                 with self.subTest(reference=reference):
                     changed = deepcopy(base)
                     versions[reference] = 2
-                    release.pin_input_checksums(changed)
+                    runner.pin_input_checksums(changed)
                     versions.clear()
                     changed_names = {
                         name
@@ -2660,8 +2660,8 @@ class CutoverChartTests(unittest.TestCase):
             self.assertEqual({("-o", metadata_output)}, secret_outputs)
 
     def test_edge_affinity_update_needs_no_extra_rollout_capacity(self):
-        rows = k3s_release.release_workloads(self.render_office(), NAMESPACE)
-        desired = k3s_release._deployments(rows)
+        rows = release.release_workloads(self.render_office(), NAMESPACE)
+        desired = release._deployments(rows)
         (service,) = (
             row["spec"]
             for row in rows
@@ -2681,7 +2681,7 @@ class CutoverChartTests(unittest.TestCase):
             b'{"items":[]}',
         ]
         with redirect_stdout(StringIO()) as output:
-            k3s_release.Release.plan(runner, desired)
+            release.Release.plan(runner, desired)
         report = json.loads(output.getvalue())
         self.assertEqual("ok", report["capacity_preflight"])
         self.assertFalse(report["office_origin_template_changed"])
@@ -2695,11 +2695,11 @@ class CutoverChartTests(unittest.TestCase):
             "--set-string",
             f"images.public-edge=example.test/edge@sha256:{'e' * 64}",
         )
-        old = k3s_release._deployments(
-            k3s_release.release_workloads(incumbent, NAMESPACE)
+        old = release._deployments(
+            release.release_workloads(incumbent, NAMESPACE)
         )
-        new = k3s_release._deployments(
-            k3s_release.release_workloads(refreshed, NAMESPACE)
+        new = release._deployments(
+            release.release_workloads(refreshed, NAMESPACE)
         )
         self.assertEqual(old["office-origin"], new["office-origin"])
         self.assertNotEqual(old["public-edge"], new["public-edge"])
@@ -2729,8 +2729,8 @@ class CutoverChartTests(unittest.TestCase):
         self,
     ):
         rendered = self.render_office()
-        new = k3s_release._deployments(
-            k3s_release.release_workloads(rendered, NAMESPACE)
+        new = release._deployments(
+            release.release_workloads(rendered, NAMESPACE)
         )
         old = deepcopy(new)
         origin = old.pop("office-origin")
@@ -2782,12 +2782,12 @@ class CutoverChartTests(unittest.TestCase):
                 )
                 with redirect_stdout(StringIO()) as output:
                     if expected == "ok":
-                        k3s_release.Release.plan(runner, new)
+                        release.Release.plan(runner, new)
                     else:
                         with self.assertRaisesRegex(
                             ValueError, "scheduler capacity"
                         ):
-                            k3s_release.Release.plan(runner, new)
+                            release.Release.plan(runner, new)
                 report = json.loads(output.getvalue())
                 self.assertEqual(expected, report["capacity_preflight"])
                 self.assertEqual(required, report["required_cpu_m"])

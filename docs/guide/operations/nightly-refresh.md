@@ -94,7 +94,7 @@ The site must run already. Do these steps in this order, with your own account:
 8. **The timers.** This installs the units and turns on the timer of the refresh:
 
    ```sh
-   as_refresh "$REFRESH_PYTHON" -B -m depositarai.operations.deployment.k3s_release --refresh-units \
+   as_refresh "$REFRESH_PYTHON" -B -m depositarai.operations.deployment.release.run --refresh-units \
      "$REFRESH_PYTHON" "$REFRESH_CONFIG"
    ```
 

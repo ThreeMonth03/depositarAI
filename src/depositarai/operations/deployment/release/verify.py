@@ -15,16 +15,16 @@ from depositarai.operations.deployment.k3s_refresh_record import (
     MAX_BYTES,
     as_owner,
 )
-from depositarai.operations.deployment.k3s_release_commands import (
+from depositarai.operations.deployment.k3s_tls import read_bounded
+from depositarai.operations.deployment.release.commands import (
     ReleaseCommands,
     ReleaseError,
     _api_container,
     _require,
 )
-from depositarai.operations.deployment.k3s_release_units import (
+from depositarai.operations.deployment.release.units import (
     installed_refresh,
 )
-from depositarai.operations.deployment.k3s_tls import read_bounded
 from depositarai.secrets import read_secret
 from depositarai.serialization import strict_json
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION

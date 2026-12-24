@@ -117,8 +117,8 @@ source_modules = [
     "depositarai.operations.deployment.edge_tls_cli",
     "depositarai.operations.deployment.edge_tls_ssh_stdio",
     "depositarai.operations.deployment.k3s_notice",
-    "depositarai.operations.deployment.k3s_preflight",
-    "depositarai.operations.deployment.k3s_release_start",
+    "depositarai.operations.deployment.release.preflight",
+    "depositarai.operations.deployment.release.start",
     "depositarai.operations.deployment.k3s_tls",
     "depositarai.operations.deployment.tls",
     "depositarai.operations.image_recipes",
@@ -188,7 +188,7 @@ type = "protected"
 protected_modules = [
     "depositarai.operations.deployment.public_entry.profile",
 ]
-allowed_importers = ["depositarai.operations.deployment.k3s_settings"]
+allowed_importers = ["depositarai.operations.deployment.release.settings"]
 
 [[tool.importlinter.contracts]]
 id = "site-programs"
@@ -198,7 +198,7 @@ source_modules = [
     "depositarai.operations.catalog.existing_service",
     "depositarai.operations.deployment.k3s_assets",
     "depositarai.operations.deployment.k3s_notice",
-    "depositarai.operations.deployment.k3s_preflight",
+    "depositarai.operations.deployment.release.preflight",
     "depositarai.operations.deployment.k3s_refresh",
     "depositarai.operations.deployment.k3s_visibility",
     "depositarai.operations.refresh_policy",

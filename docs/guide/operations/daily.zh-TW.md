@@ -102,7 +102,7 @@ journalctl --user -u depositarai-k3s-refresh.service --since "3 days ago"
 7. **收尾。** 這會把每晚更新的排程開回來：
 
    ```sh
-   as_refresh python3 -B -m depositarai.operations.deployment.k3s_release --refresh-units
+   as_refresh python3 -B -m depositarai.operations.deployment.release.run --refresh-units
    ```
 
    最後還站台鎖，並照 [Finish](release.md#6-finish) 記下這次發行。

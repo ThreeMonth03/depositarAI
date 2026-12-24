@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run a release as root from a checkout that only root can change.
 #   k3s-release-checkout.sh COMMIT REPOSITORY ARGUMENT...
-# The unit of the release gets this text from k3s_release_start.py. Nothing
+# The unit of the release gets this text from release/start.py. Nothing
 # from the commit runs before the check that main contains it.
 set -euo pipefail
 

@@ -10,19 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from depositarai import private_io
-from depositarai.operations.deployment import (
-    k3s_refresh_export,
-    k3s_release_units,
-)
-from depositarai.operations.deployment.k3s_capacity import (
-    evaluate_capacity,
-    replica_set_owners,
-    scale_down_targets,
-)
-from depositarai.operations.deployment.k3s_preflight import (
-    read_release_workloads,
-    release_workloads,
-)
+from depositarai.operations.deployment import k3s_refresh_export
 from depositarai.operations.deployment.k3s_refresh_record import (
     API,
     MAX_BYTES,
@@ -30,7 +18,14 @@ from depositarai.operations.deployment.k3s_refresh_record import (
     as_owner,
     read_record,
 )
-from depositarai.operations.deployment.k3s_release_commands import (
+from depositarai.operations.deployment.k3s_tls import read_bounded
+from depositarai.operations.deployment.release import units as release_units
+from depositarai.operations.deployment.release.capacity import (
+    evaluate_capacity,
+    replica_set_owners,
+    scale_down_targets,
+)
+from depositarai.operations.deployment.release.commands import (
     COMMAND_TIMEOUT_GRACE,
     HELM_COMMAND_SECONDS,
     HELM_WAIT_SECONDS,
@@ -44,20 +39,23 @@ from depositarai.operations.deployment.k3s_release_commands import (
     _template,
     kubectl_wait,
 )
-from depositarai.operations.deployment.k3s_release_slot import (
+from depositarai.operations.deployment.release.preflight import (
+    read_release_workloads,
+    release_workloads,
+)
+from depositarai.operations.deployment.release.slot import (
     RENDER_SECONDS,
     SYNC_SECONDS,
     SlotSync,
     _api_selector,
     _slot,
 )
-from depositarai.operations.deployment.k3s_release_verify import (
+from depositarai.operations.deployment.release.verify import (
     ENDPOINT_MARGIN,
     VERSION_SECONDS,
     RoutedVerification,
     _check_version,
 )
-from depositarai.operations.deployment.k3s_tls import read_bounded
 from depositarai.operations.shared import source_identity
 from depositarai.serialization import strict_json
 
@@ -772,14 +770,14 @@ def _print_receipt(**fields):
 def _check_refresh_units(refresh_root):
     """Refuse a running refresh, and name the units that will change."""
     with as_owner(refresh_root):
-        python, config = k3s_release_units.installed_refresh()
-        k3s_release_units.require_absolute_paths(
+        python, config = release_units.installed_refresh()
+        release_units.require_absolute_paths(
             strict_json(read_bounded(config, MAX_BYTES))
         )
-        k3s_release_units.require_stopped_refresh()
-        drift = k3s_release_units.unit_drift(
-            k3s_release_units.user_unit_directory(),
-            k3s_release_units.render_units(Path.cwd(), python, config),
+        release_units.require_stopped_refresh()
+        drift = release_units.unit_drift(
+            release_units.user_unit_directory(),
+            release_units.render_units(Path.cwd(), python, config),
         )
     print(json.dumps({"refresh_unit_drift": drift}))
 
@@ -787,18 +785,18 @@ def _check_refresh_units(refresh_root):
 def _release_refresh_units(*paths):
     checkout = Path.cwd()
     if len(paths) < 2:
-        paths = (*k3s_release_units.installed_refresh(), *paths)
+        paths = (*release_units.installed_refresh(), *paths)
     python, config, *comparison = map(Path, paths)
-    rendered = k3s_release_units.render_units(checkout, python, config)
+    rendered = release_units.render_units(checkout, python, config)
     _require(python.is_file() and os.access(python, os.X_OK), "refresh Python")
     binding = strict_json(config.read_bytes())
-    k3s_release_units.require_absolute_paths(binding)
-    directory = k3s_release_units.user_unit_directory()
+    release_units.require_absolute_paths(binding)
+    directory = release_units.user_unit_directory()
     revision = source_identity.require_clean_revision(checkout)
     active = _refresh_active(binding["root"], seed=binding["seed"])
     _require(active["revision"] == revision, "refresh binding revision")
-    k3s_release_units.require_vector_comparison(binding, *comparison)
-    status, next_elapse = k3s_release_units.install_units(directory, rendered)
+    release_units.require_vector_comparison(binding, *comparison)
+    status, next_elapse = release_units.install_units(directory, rendered)
     print(f"refresh_units={status}")
     _print_receipt(
         refresh_source_revision=revision,

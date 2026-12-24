@@ -1,6 +1,6 @@
 """Show what a release changes, and store the settings of the site's entry.
 
-  k3s_settings [--pull-only] NAMESPACE FOLDER [HELM_OPTION...]
+  settings [--pull-only] NAMESPACE FOLDER [HELM_OPTION...]
 
 The release script puts the installed values and the images of its commit into
 the folder. This program compares the images, renders the settings from the
@@ -20,17 +20,17 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from depositarai.operations.deployment import k3s_assets
-from depositarai.operations.deployment.k3s_release_commands import (
-    ReleaseError,
-    _require,
-    _run,
-)
 from depositarai.operations.deployment.public_entry.antibot import (
     challenge_store_secret,
 )
 from depositarai.operations.deployment.public_entry.profile import (
     PublicEntryError,
     validate_entry_policy,
+)
+from depositarai.operations.deployment.release.commands import (
+    ReleaseError,
+    _require,
+    _run,
 )
 from depositarai.serialization import canonical_json, strict_json
 

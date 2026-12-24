@@ -15,7 +15,7 @@ from depositarai.operations.deployment import (
     k3s_refresh_record,
     k3s_tls,
 )
-from depositarai.operations.deployment.k3s_affinity import check_affinity
+from depositarai.operations.deployment.release.affinity import check_affinity
 from depositarai.operations.shared import persistent_usage
 from depositarai.operations.shared.gpu_identity import GPU_UUID
 from depositarai.operations.shared.paths import paths_overlap

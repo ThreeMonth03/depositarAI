@@ -24,7 +24,7 @@ RESTORE = "restore-dataset"
 
 def routed_inputs(cluster, config, fd):
     try:
-        refresh = strict_json(
+        journal = strict_json(
             private_io.read_file(
                 fd, k3s_refresh.STATE, mode=0o600, max_bytes=32768
             )
@@ -33,9 +33,9 @@ def routed_inputs(cluster, config, fd):
         active = {**config["seed"], "slot": "seed"}
         service = cluster.get("service", k3s_refresh.API)
     else:
-        k3s_refresh.check("pending" not in refresh)
-        active = refresh["active"]
-        service = cluster.service(refresh["service_uid"])
+        k3s_refresh.check("pending" not in journal)
+        active = journal["active"]
+        service = cluster.service(journal["service_uid"])
     k3s_refresh.check(
         service["spec"]["selector"][k3s_refresh.SLOT] == active["slot"]
     )

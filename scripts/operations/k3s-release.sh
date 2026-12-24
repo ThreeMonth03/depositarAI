@@ -33,8 +33,8 @@ cleanup() { # A Pod that stays behind doesn't fail the release.
     --request-timeout=60s || true
 }
 
-preflight=(python3 -B -m depositarai.operations.deployment.k3s_preflight)
-transaction=(python3 -B -m depositarai.operations.deployment.k3s_release)
+preflight=(python3 -B -m depositarai.operations.deployment.release.preflight)
+transaction=(python3 -B -m depositarai.operations.deployment.release.run)
 arguments=("$@") pull_only=
 [[ ${1-} != --pull-only ]] || { pull_only=1 && shift; }
 release=${1:?release name} namespace=${2:?namespace}
@@ -44,7 +44,7 @@ shift 3
 if [[ -n $refresh_root && -z ${STATE_DIRECTORY-} ]]; then
   user=$(id -u)
   [[ $user != 0 ]] || stop 'Start the release as yourself, not as root.'
-  exec python3 -B -m depositarai.operations.deployment.k3s_release_start \
+  exec python3 -B -m depositarai.operations.deployment.release.start \
     "${arguments[@]}"
 fi
 export KUBECONFIG=${KUBECONFIG:?} K3S_IMAGE_STORE=${K3S_IMAGE_STORE:?}
@@ -86,7 +86,7 @@ if [[ -z $pull_only && -n $refresh_root ]]; then
   slot_check=(--refresh-root "$refresh_root")
 fi
 
-python3 -B -m depositarai.operations.deployment.k3s_settings \
+python3 -B -m depositarai.operations.deployment.release.settings \
   ${pull_only:+--pull-only} "$namespace" "$work" "$@"
 set -- "$@" -f "$work/settings.json"
 # This stops, also with --pull-only, if the chart refuses a stored value.

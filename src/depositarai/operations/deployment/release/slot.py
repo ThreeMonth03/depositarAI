@@ -6,9 +6,8 @@ from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from depositarai.operations.deployment.k3s_preflight import release_workloads
 from depositarai.operations.deployment.k3s_refresh_record import API, SLOT
-from depositarai.operations.deployment.k3s_release_commands import (
+from depositarai.operations.deployment.release.commands import (
     HELM_COMMAND_SECONDS,
     HELM_WAIT_SECONDS,
     WAIT,
@@ -17,6 +16,9 @@ from depositarai.operations.deployment.k3s_release_commands import (
     _deployments,
     _require,
     _status,
+)
+from depositarai.operations.deployment.release.preflight import (
+    release_workloads,
 )
 
 RENDER_SECONDS = 90
