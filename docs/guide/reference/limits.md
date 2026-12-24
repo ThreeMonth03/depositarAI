@@ -1,0 +1,238 @@
+# Limits and capacity
+
+The models can do only a few searches at a time. This page explains what happens when
+more people come, how visitors are counted, and how you find out what your hardware
+can do. Two tables have the limits that visitors and operators ask about most:
+[those that are fixed](#fixed-limits) and
+[those that you can change](#limits-that-you-can-change).
+
+## When many people search
+
+```mermaid
+flowchart LR
+    V[Visitor] --> W[Website server]
+    W --> Q[Line in the search API]
+    Q -->|a place is free| G[Search with the models]
+    Q -->|line full, or waited too long| P[Plain search on the CPU]
+    P -->|no place left| B[busy: the page tries again]
+```
+
+1. **The search runs** at once if a place is free.
+2. **It waits** if all places are taken. The line is short, and each visitor and each
+   network can have only one search in it. One place is kept for the private entry.
+3. **It becomes a plain search** if the line is full or the wait was too long. The API
+   then looks for the words as they were typed, without conditions, reranker or
+   summary. The page says so, and the reply has the status `degraded`.
+4. **It is refused** with 429 and `busy` if there is no room for a plain search either.
+   The page tries again by itself a few times, and then shows a button.
+
+A change in the condition bar, or a search that the visitor wants in spite of a refusal,
+never becomes a plain search, because
+a plain search has no conditions. They go from step 2 to step 4.
+
+The AI summary has a short line of its own, so a slow summary doesn't hold up the next
+search.
+
+## Fixed limits
+
+An operator can't change these, because the chart has no setting for them. The page about
+privacy tells visitors most of these numbers.
+
+| Limit | Value |
+| --- | --- |
+| A conversation ends after this time, counted from its start | 30 minutes |
+| Questions and changed filters in one conversation | 20 |
+| Length of a question | 512 characters |
+| The pass from the puzzle is valid for | 24 hours |
+| Time to solve the puzzle | 30 minutes |
+| A cookie remembers the page that the visitor came from, during the puzzle, for | 1 minute |
+| After the puzzle, the page sends the question again by itself within | 2 minutes |
+| If the connection breaks, the page can still fetch the reply for | 10 minutes |
+| A network can share one new search for our tests in | 24 hours |
+| Shared searches that are kept at the same time | 100 |
+| A shared search is deleted after | 7 days |
+| The logs show the same network under the same code for at most | 24 hours |
+| Similar requests are counted together, for a sample in the log, for | 2 minutes |
+| Unusual requests of a browser are counted for at most | 3 minutes |
+| After too many of them, the browser is blocked for | 10 minutes |
+| Log files that each container keeps | 3 |
+| Size of one log file | 10 MiB |
+| Once a day, the node deletes finished log files that are older than | 24 hours |
+| Notes in the charts of the monitoring are deleted after | 7 days |
+| The record of sent alarms is deleted after | 5 days |
+
+You write the number and the size of the log files into the configuration of k3s when you
+[install the site](../operations/install.md). Keep these values, because visitors are told
+them.
+
+## Limits that you can change
+
+| Limit | Default | Setting |
+| --- | --- | --- |
+| Searches of one visitor in an hour | 20 | `entryPolicy.quota_per_guest` |
+| Searches of one network in an hour | 60 | `entryPolicy.quota_per_network` |
+| Searches of everybody in an hour | 300 | `entryPolicy.quota_global` |
+| New conversations of one visitor in an hour | 10 | `entryPolicy.session_limit` |
+| New conversations of one network in an hour | 40 | `entryPolicy.session_per_network` |
+| New conversations of everybody in an hour | 1000 | `entryPolicy.session_global` |
+| The monitoring keeps its measurements for | 395 days | `metrics.retentionDays` |
+| It keeps questions and answers for | 365 days | `qa.retentionDays` |
+| It keeps the requests with address and browser for | 180 days | `access.retentionDays` |
+
+The settings of the monitoring are in
+[its own chart](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md).
+You can only make these three periods shorter.
+
+### Quotas
+
+The table above has the quotas of the public entry. Each search counts three times: for
+the visitor, for the network, and for everybody together. New conversations are counted
+in the same way. When a quota is used up, the reply has the error code
+`guest_quota_exceeded`, `pool_quota_exceeded` or `global_quota_exceeded`.
+
+To change them, write the fields into the Helm values and
+[release](../operations/release.md#the-steps):
+
+```yaml
+entryPolicy:
+  quota_per_guest: 40
+  quota_per_network: 150
+  quota_global: 600
+```
+
+The numbers must fit together: a visitor may not have more than the network, and a
+network not more than a quarter of everybody. If they don't fit, the release stops and
+names the field.
+
+- The windows are `quota_window_seconds` and `session_window_seconds`. They start at
+  fixed times for everybody, for example at each full hour.
+- `tightened_quotas` is a second set of smaller numbers for bad days. You can
+  [switch to it](../operations/alarms.md#close-or-limit-the-entry) without a release.
+
+### What counts
+
+A follow-up and a change of the conditions count as a search. A summary doesn't, but
+there is at most one for each search. A search also counts if it fails or gives only
+plain results, because the counting happens before it runs.
+
+A count comes back only if nothing has happened: the site was too busy to start the
+search (`busy`), or there was no room for the conversation (`session_capacity`,
+`session_busy`).
+
+If the counts in Redis can't be reached, nobody can search, because there would be no
+limit. Redis writes each count to the disk before it answers, so a restart loses
+nothing.
+
+## Who counts as one visitor
+
+A visitor is a browser that has solved a small puzzle.
+
+1. Anubis gives the browser a pass that is valid for a day.
+2. APISIX makes an identity from the pass and puts it into an encrypted cookie. If the
+   cookie is deleted, the same pass gives the same identity again.
+3. The website server ties each conversation to this identity. So nobody can read a
+   conversation with a copied token alone.
+
+Without pass and cookie, the entry answers `403 challenge_required`, and the page leads
+to the puzzle.
+
+A network is the first part of the address: a `/24` for IPv4 and a `/48` for IPv6. That
+is about one school, office or home. Redis stores no address, only a value that is made
+from it with a secret.
+
+The address comes from the connection, or from a proxy that the settings name. Such a
+proxy must write the header `X-Real-IP` itself and replace what the browser sent there.
+The proxy of the [office entry](../operations/office-entry.md) does this. From any other
+sender, the entry ignores this header.
+
+## Limits in the code
+
+These limits protect the machine. A change of them needs a new release. The files are in
+`src/depositarai/`.
+
+| Constant | What it limits | File |
+| --- | --- | --- |
+| `SEARCH_WAITING`, `SEARCH_WAIT_SECONDS` | Places in the line, and the longest wait | `api/shared/admission.py` |
+| `PLAIN_SEARCH_SLOTS` | Plain searches at the same time | `api/shared/admission.py` |
+| `SESSION_CAPACITY` | Conversations at the same time | `website_backend/session_limits.py` |
+| `TURN_DEADLINE_S` | One search, with the wait | `api/conversation/context.py` |
+| `TURN_TIMEOUT` | How long the website server waits for the search API | `website_backend/upstream.py` |
+| `OVERVIEW_WAITING`, `OVERVIEW_WAIT_SECONDS` | The line for the summary | `website_backend/app.py` |
+| `REQUEST_DEADLINE_S` | The reranker, with all its attempts | `reranker/contract.py` |
+
+The time limits lie inside each other, so that the inner program always gives up first
+and can still answer. `tests/deployment/test_request_layers.py` checks this for the
+search API, the website server, the proxies and the page.
+
+## Measure it
+
+Do this only on a site that you may load, while nobody else uses it:
+
+```sh
+python3 scripts/depositarai.py measure-search-capacity \
+  --origin "$test_origin" --overview --output "$capacity_report"
+```
+
+First, more and more visitors search without a break. Then one visitor floods the site
+while another one searches normally. The command says beforehand how long this can
+take, and stops after too many unexpected errors.
+
+| In the report | What it tells you |
+| --- | --- |
+| `completed_per_minute` | How many full searches the site can do |
+| `latency_seconds` | How long they took, with the wait: the middle one (`p50`), 95 of 100 (`p95`), and the longest |
+| `degraded_ratio`, `rejected_429_ratio` | How many got plain results, and how many were refused |
+| `slowest_stage` | The step to look at first |
+| `flood.probe` | What the normal visitor got during the flood |
+
+The quotas count here too. To see the time of each step, use the private address of the
+website with `--url`, and add `--private-diagnostics`. When you compare two versions,
+start both with an empty cache.
+
+### Where the time goes
+
+`timing_ms` in the reply of the search API has the milliseconds of each step:
+
+| Step | What runs |
+| --- | --- |
+| `queue` | Nothing. The search waits. |
+| `scope`, `conversation_second_opinion` | Two models judge whether this is a search for data. |
+| `conversation_plan` | The answer model reads the topic and the kind of the message. |
+| `conversation_translate` | The answer model translates the topic. |
+| `search_retrieve` | The search by words and the search by meaning |
+| `search_condition_states` | The conditions are checked against the catalog. |
+| `search_rerank` | The reranker scores the datasets. |
+
+The API keeps scores of the reranker for each conversation. So a follow-up about the
+same topic is faster than the first search.
+
+## Let more searches run at once
+
+The Helm value `aiConcurrency` has five numbers:
+
+| Value | How many at once |
+| --- | --- |
+| `max_inflight_turns` | Searches in the API |
+| `scope_slots`, `scope_ollama_parallel` | Requests to the scope model: sent, and computed |
+| `answer_slots`, `answer_ollama_parallel` | Requests to the answer model: sent, and computed |
+
+**Higher numbers don't make a full GPU faster.** Two searches then take the time from
+each other, and both get slower. More people need more GPUs. After a change of the
+hardware, try it in this order:
+
+1. Raise only `max_inflight_turns`, [release](../operations/release.md#the-steps), and
+   measure.
+2. Raise both numbers of one model together, and measure again. The model loads again,
+   so searches stop for a moment.
+3. If it got slower, go back in the opposite order.
+
+Keep one worker process for the API. A second one would have a line of its own, and both
+would send searches to the same GPU.
+
+### When two versions share the reranker
+
+During a release, the old and the new search API use the same reranker. If it is busy,
+the API asks again until `REQUEST_DEADLINE_S` is over, and then goes on with the order of
+the two searches. The reply has one of the warnings `rerank_busy`, `rerank_timeout` or
+`rerank_unavailable`. A few of these during a release are normal. If they stay, look at
+the GPU.

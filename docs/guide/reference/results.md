@@ -1,0 +1,201 @@
+# How results are ordered and summed up
+
+This page answers two questions: why is this dataset in the list, and why does it
+stand in this place? The last part does the same for the AI summary. The
+[conditions](questions.md) and the topic are known at this point.
+
+## When a dataset fits
+
+For each condition, a dataset gets one of three answers:
+
+| Answer | What happens |
+| --- | --- |
+| It fits (`match`) | The dataset stays in the list. |
+| It doesn't fit (`outside`) | The dataset is left out. |
+| It can't be known (`unknown`) | It stands behind those that fit, and its card says "Unconfirmed". |
+
+We keep the unknown ones, because publishers often leave out the period or the
+format. A visitor who misses them would never learn that they exist.
+
+### Formats
+
+Somebody searches for CSV. A dataset has this format if one of its files shows it
+in one of these ways:
+
+| Evidence | Example | What doesn't count |
+| --- | --- | --- |
+| The format in the catalog | `CSV`, `.csv`, `text/csv` | Words that name no format, such as `DATA`, lists such as `CSV, PDF`, and packed files such as `CSV.GZ` |
+| The ending of the file name in the link | `report.pdf` | Links to a record, such as DOI and handle links, and links to web archives |
+| The content, if it was [read](catalog.md#contents-of-csv-and-pdf-files) | CSV and PDF only | |
+
+One file can have two formats. An entry `SHP` with the file `roads.zip` fits a
+search for SHP and one for ZIP. If the catalog says CSV and the file is
+`report.pdf`, both count too, unless the MIME type or the content also says PDF.
+
+An ending counts only if we can trust the name. That is always so for files that
+were uploaded to the catalog site. For other links, it must be the ending of a known
+file format, because `index.php` or `zenodo.1234567` says nothing about the data.
+
+To exclude CSV, every file of the dataset must be known. One unknown file is enough
+for "can't be known".
+
+### Years
+
+The search looks at three places, in this order:
+
+1. **The period in the catalog.** A year stays a year, and a missing end stays
+   missing.
+2. **The title,** only if the catalog has neither a start nor an end. Only years of
+   the Taiwanese calendar count there, such as 「111年度」 for 2022.
+3. **The names of the files,** only if the period says that the dataset doesn't fit.
+
+A period only has to overlap. Data from 2020 to 2025 fits a search for 2024.
+
+**What the names of the files change.** Suppose that the catalog says March 2023 for a
+dataset, but one of its files is called `water_2024.csv`:
+
+| Search | Answer | Why |
+| --- | --- | --- |
+| 2023 | It fits. | The period says so. |
+| 2024 | It can't be known. | The period says no, but a file has this year in its name. Perhaps nobody has corrected the period since. So we keep the dataset, marked "Unconfirmed". |
+| 2015 | It doesn't fit. | Neither the period nor a file has this year. |
+
+A file name alone is never enough for "It fits", because it can also be the year in which
+a report was published.
+
+In doubt, a title gives no period. This is so if the number could be a count, as in
+「創校110年」 (110 years since the foundation), if the years have a gap, or if the
+title also names another year. Also, the year in a title is often that of the project,
+and the data can be older.
+
+In file names, a year is a number of four digits that stands alone, from 1950 to the
+year after the last change of the dataset. So `v2023a` and `20240320` don't count.
+
+## Two searches, one list
+
+One search looks for the same words, and the other for a similar meaning. Both use
+the same conditions, and both leave out withdrawn datasets. Then the two lists become
+one:
+
+1. Each search returns its 20 best datasets for each wording of the topic.
+2. Reciprocal rank fusion (RRF) joins the lists. It looks only at the places, so a
+   dataset that stands high in both lists comes first.
+3. The reranker reads the topic and the text of up to 40 datasets, and gives each one
+   a score. The best 20 stay.
+
+A dataset that only one search finds far down in its list can get lost in the second
+step. That is the reason for 40 instead of 20.
+
+If the search by meaning is too slow, the search by words goes on alone. If the
+reranker fails or is too slow, the order of the second step stays. The reply of the
+search API says so in `warnings` and `rerank_status`.
+
+Without a topic, for example after `PDF` alone, there is nothing to compare. Then the
+datasets that were updated last come first.
+
+## Why the topic is translated
+
+A Chinese question and an English description share no words, and the reranker also
+gives such a pair a much lower score. So the answer model first translates the topic.
+Both searches run with each wording, and each dataset is scored with the wording in its
+own language.
+
+A Chinese topic gets one English translation and at most two synonyms. The synonyms
+only find datasets and never score them, because a wrong one could push the wrong
+dataset to the top. If the translation fails or takes too long, the search goes on
+with the words of the visitor.
+
+A translation can be wrong, above all for the names of small places. This makes the
+results worse, but it never changes the topic or the conditions that the visitor sees.
+
+## What counts as relevant
+
+A dataset is relevant if its score passes two limits: a fixed one, and one relative to
+the best score of this search. The constants `CALIBRATED_RELEVANCE_FLOOR` and
+`RELEVANCE_MARGIN` in [schemas.py] set them.
+
+The cards then stand in this order:
+
+1. A dataset that the visitor named by its title or its ID
+2. Relevant datasets that fit all conditions
+3. Relevant datasets of which something isn't known
+4. Copies of a dataset that stands above
+5. The weaker ones. The page hides them behind a button, and nothing is removed.
+
+`relevant_count` in the reply says how many cards are relevant. It is `null` if there
+were no scores.
+
+Scores that are almost equal count as one group, so that a small difference doesn't
+put an unconfirmed dataset above a confirmed one.
+
+## Load more
+
+"Load more results" repeats the search with the same words and conditions and asks for
+more cards. The cards on the page keep their order, and the new ones follow. Two
+exceptions are possible: a card leaves the list if it isn't found again, for example
+after it was withdrawn, and a relevant dataset stands before a weaker one.
+
+## The AI summary
+
+The answer model gets the first relevant datasets, at most five. It chooses up to
+three and writes one short explanation for each. A program writes the rest:
+
+```text
+〈河川水質監測〉收錄全臺主要河川每月的採樣結果（2015–2020 年，CSV）。
+ title          explanation                  period and formats
+```
+
+So the title, the period and the formats always come from the catalog, and each
+sentence names its source.
+
+### What is checked
+
+A program checks each explanation before it is shown:
+
+- It describes one of the datasets in the list, in the language of the answer.
+- It has no contact details, links or markup, and no title of another dataset.
+- Its numbers, formats and names in another script also stand in the record. If one
+  doesn't, the text ends before it.
+
+The text of a record can influence the summary, because the answer model reads it. And the
+program can't tell whether a true number describes the right thing. So the page asks the
+reader to check the original record before quoting.
+
+### Why a sentence is missing
+
+For each summary, the search API writes a line `overview_validation` with the
+reasons:
+
+| Reason | Meaning |
+| --- | --- |
+| `sentence_limit` | More than three datasets fit. |
+| `no_match` | The model says that the dataset is about something else. |
+| `invalid_sources` | The dataset isn't in the list or was described already. |
+| `invalid_text` | The explanation is missing or didn't pass the checks. |
+| `wrong_language` | The explanation isn't in the language of the answer. |
+
+After the last two reasons, the page still shows the dataset, but only with its title
+and facts. A [shared search](logs.md#shared-searches) also shows
+`no_confirmed_source`: there were conditions, and no dataset met all of them.
+
+There is no summary at all if no dataset is relevant, if the model takes longer than
+30 seconds, or if the search ran without the answer model.
+
+## Change something
+
+| You want to change | File | After it |
+| --- | --- | --- |
+| Which formats and endings are known | [formats.py] | Build a [new catalog](catalog.md#change-how-it-is-built). |
+| How years are read from titles and file names | [bundle.py] | Build a new catalog. |
+| When a period or a format fits | [predicates.py] | Build a new catalog. |
+| How the lists are joined | [pipeline.py] | [Measure the results](quality.md). |
+| What counts as relevant | [schemas.py] | Measure the results. A new version of the reranker needs new limits. |
+| What the summary says | [ask.py], [sentences.py] | `make test TESTS=tests/api/conversation/test_overview.py`, then read real summaries. |
+
+[schemas.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/schemas.py
+[pipeline.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/pipeline.py
+[formats.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/formats.py
+[bundle.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/bundle.py
+[predicates.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/conditions/predicates.py
+[ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py
+[sentences.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/sentences.py

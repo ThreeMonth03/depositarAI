@@ -1,0 +1,259 @@
+# Logs and events
+
+The website server and the search API write one line of JSON to stdout for everything
+that happens. This page explains how you follow one search through these lines, what
+the fields mean, and which words of a visitor are kept. How long the lines are kept is
+in [Visitor data](../operations/visitor-data.md).
+
+## Follow one request
+
+Every reply has the header `X-Request-ID`. The entry, the website server and the search
+API write the same ID into their lines, so you can put one search together from all of
+them. On a site with k3s,
+[Follow one request](../operations/alarms.md#follow-one-request) has the commands.
+
+Each program writes two kinds of lines:
+
+- **Request lines** say that a request came and how it ended. They never contain a
+  question.
+- **Search events** say what somebody looked for and whether the search found it.
+
+A third record exists only if a visitor agrees to it: a
+[shared search](#shared-searches), with everything that happened inside.
+
+## Request lines
+
+Each line has `event`, `route`, `status`, `duration_ms` and `request_id`. One request
+can have several lines. `request` comes at the end of each request, and the others only
+if something special happened:
+
+| `event` | Meaning |
+| --- | --- |
+| `request` | The request is done. |
+| `queue` | A search had to wait. |
+| `busy` | There was no place left, and the reply is 429. |
+| `degraded` | The search became a [plain search](limits.md#when-many-people-search). |
+| `rate_limit` | A visitor or a network already had a search in the line. |
+| `quota` | The conversation or its searches are used up. |
+| `cancel` | The visitor left before the reply. |
+| `redis_health` | The store of the conversations was checked or isn't reachable. |
+| `upstream_503` | The search API answered 503 before it had read the request. |
+| `challenge` | The entry asked whether the visitor has a pass. |
+
+The programs of the entry write lines of the same kind. There, `challenge_passed`,
+`challenge_failed`, `challenge_retry` and `challenge_rejected` tell how the puzzle for
+the browser ended.
+
+In a request line, `source` is a code for the network of the visitor, and groups its
+lines. It is no address, but a value that is made with a random key. The key exists only
+in memory and changes after a day at the latest, and each program has its own. So the
+code helps only within one day and one program. In a [search event](#search-events), a
+field with the same name means something else: which program wrote the line.
+
+If a program stops with an error, a line has `exception` with the kind of the error.
+The code is in [abuse.py].
+
+## Search events
+
+Somebody asks `2020 年以後的水質 CSV，寄到 ann@example.org` (CSV files about water
+quality since 2020, to be sent to an address). The website server writes this line,
+here without some of its fields:
+
+```json
+{
+  "schema_version": 1,
+  "source": "bff",
+  "timestamp": "2026-12-24T03:42:07.271+00:00",
+  "event": "turn",
+  "request_id": "5f0c9a4be1d24c7a8b7a90f3f6f3c1de",
+  "turn_version": 1,
+  "question_analysis": "2020 年以後的水質 CSV,寄到 [EMAIL]",
+  "status": "ok",
+  "applied_conditions": {
+    "time": {"start": "2020-01-01", "end": null},
+    "formats": {"mode": "any", "include": ["CSV"], "exclude": []}
+  },
+  "relevant_count": 1,
+  "duration_ms": 5310.4
+}
+```
+
+In a search event, `source` is the program that wrote it: `bff` for the website server
+and `api` for the search API. It isn't the code of a network, as in a request line. Both
+programs write a `turn` for each search. Only the website server knows what the visitor
+did afterwards, and writes `result_click` and `feedback`.
+
+### Fields of `turn`
+
+| Field | Meaning |
+| --- | --- |
+| `session_id`, `turn_version` | The conversation, and the number of the answer in it. Nobody can open the conversation with this ID. |
+| `input_kind` | `text`, or `condition_edit` for a change in the condition bar |
+| `question_analysis` | The question, masked |
+| `question_raw` | The question as it was typed, only if you turned it on |
+| `status`, `reason` | As in the [API](api.md#what-comes-back). Also `error`, with the code as the reason, and `cancelled`. |
+| `scope_outcome` | `search`, `catalog_metadata` for an answer about one dataset, `out_of_scope` or `unsafe` |
+| `scope_verdict`, `second_opinion` | Only from the API: what the scope model and the answer model said |
+| `scope_override` | The visitor searched in spite of a refusal. |
+| `plan_action` | `new_search`, `refine`, `ask_about_identified_record` or `needs_file_contents` |
+| `applied_conditions` | The conditions of the search |
+| `dataset_ids` | The results. The website server lists them in the order of the page. |
+| `relevant_count` | How many of them [count as relevant](results.md#what-counts-as-relevant) |
+| `timing_ms`, `duration_ms` | Milliseconds for [each step](limits.md#where-the-time-goes), and for the whole request |
+
+If `scope_verdict` isn't `search` but `status` is `ok`, the answer model or the visitor
+has turned a refusal into a search.
+
+### Clicks and ratings
+
+| Field | Meaning |
+| --- | --- |
+| `session_id`, `turn_version` | The answer that the results belong to |
+| `action` | `result_click`, `helpful`, `not_helpful` or `not_relevant` |
+| `dataset_id`, `rank` | The dataset and its place on the page. Both are `null` for a rating of the whole answer. |
+| `previous_action` | The rating from before, if the visitor changed it |
+
+### Other lines
+
+- `model_exchange` has the waiting time and the working time of one call to a model. The
+  API writes it only if more than one search can
+  [run at once](limits.md#let-more-searches-run-at-once).
+- `overview_validation` says why sentences of a summary are
+  [missing](results.md#why-a-sentence-is-missing).
+- `app_event_drops` counts lost events. A search never waits for its log line. If too
+  many wait to be written, the next ones are lost.
+
+## Which words are kept
+
+- **Masked.** `[EMAIL]`, `[PHONE]` and `[TAIWAN_ID]` take the place of e-mail
+  addresses, telephone numbers and Taiwanese identity numbers. This finds the usual
+  ways to write them. It doesn't find names or street addresses.
+- **Only after a check.** The answer model first judges whether the writer may be in
+  distress. If so, neither program writes a `turn` line. If the model hasn't answered,
+  for example because the site was busy, the question and the conditions are `null`.
+- **After a refusal.** If a visitor searches in spite of a refusal and no model has
+  judged the words, they stay out of the line. Later lines of the conversation can
+  still have the years or formats that came from them.
+
+Two variables change what is written. Give both programs the same values:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `DEPOSITAR_APP_EVENTS` | `1` | `0` writes no search events. |
+| `DEPOSITAR_APP_EVENTS_RAW_TEXT` | `0` | `1` also writes the question as it was typed. |
+
+On a site with the Helm chart, `rawQuestionEvents` sets the second one. It works only
+after you have [set up the deletion](../operations/visitor-data.md#set-up-the-deletion).
+The code is in [app_events.py].
+
+## Count with them
+
+- **Searches of visitors:** take the lines with `source=bff`. Those with `source=api`
+  are the same searches seen from inside.
+- **One search in both programs:** join the lines by `request_id`.
+- **Clicks and ratings of an answer:** join by `session_id` and `turn_version`.
+- **Ratings:** only the last one counts. So add one for each `action`, and take one away
+  for each `previous_action`.
+
+With the [monitoring chart], Loki stores these lines, and Grafana shows the counts.
+
+## Shared searches
+
+A result alone rarely shows why a search went wrong. So a visitor can agree that we keep
+one conversation, with everything that the site did in it. This is off until you
+[turn it on](../operations/visitor-data.md#let-visitors-share-a-search).
+
+### What a visitor sees
+
+1. Before the first search, the visitor opens "Help improve search" and agrees. The text
+   says how long the record is kept. A conversation that has begun can't be shared any
+   more.
+2. The page shows a random ID for the record. Nobody can open or delete a record with it
+   over the network.
+3. "Stop sharing and delete this record" ends the recording at once and deletes the
+   record shortly afterwards. The page says that it is deleted only when it is.
+4. After the conversation has ended or the page was loaded again, the page can't delete
+   the record any more. Then the visitor writes to the address on the privacy page and
+   names the ID, and you delete the record. Without a request, a timer deletes it when
+   its time is over.
+
+Sharing never changes the results. Each network can start one shared conversation a day.
+Deleting the record or the cookie doesn't change that.
+
+### What a record contains
+
+A record is a folder with one file for each message:
+
+- the message as it was typed, without anything masked, and the conditions before and
+  after it
+- what both searches found, the order of the reranker, and which conditions each dataset
+  met
+- for each step, whether it ran, failed or was skipped, and how long it took
+- for each sentence of the summary, why it was kept or dropped
+- the versions of the code and the catalog
+
+It never contains cookies, keys or network addresses. But a visitor can have typed
+anything, so treat each record as private. A message about distress isn't recorded.
+
+### Read a record
+
+Run the commands as the user of the website server, with the
+[tools](../operations/install.md#get-the-tools) of the version that is running.
+`trace_root` is the folder `records` inside `trace.hostPath` of your Helm values, and
+`record_id` is a `test_session_id` from the output of `inspect`. It is the ID that the
+visitor saw:
+
+```sh
+python3 scripts/depositarai.py search-traces inspect --root "$trace_root"
+python3 scripts/depositarai.py search-traces replay --root "$trace_root" --session "$record_id"
+```
+
+`inspect` lists the records, their end and what is missing in them. `replay` prints a
+table with the first step that failed, for each message. It says where something broke,
+not whether the result was good.
+
+| Other commands | What they do |
+| --- | --- |
+| `export --session ID --output DIRECTORY` | Copies one record into a new folder that only you can read |
+| `quality` | Compares a record with [what you expect](quality.md#check-replies) |
+| `delete --session ID` | Deletes one record |
+| `prune` | Deletes all records whose time is over. The website server and a timer on the host do this by themselves. |
+
+A record is `complete` only after the website server that wrote it has stopped. Don't
+restart the site for that. If a command fails, it prints `trace_operation_failed` and
+ends with 2. Often the folder has other rights than it should. Look at the folder, but
+don't loosen its rights.
+
+The tools read only the format of their own version. For an older record, use the code
+that wrote it. Deleting works with every format.
+
+### What you must delete yourself
+
+**The timer deletes only records in `trace_root`.** Everything that you make from a
+record also has the words of a visitor, and nothing deletes it for you:
+
+- the output folders of `export` and `quality`, and all copies of them
+- the plan for `quality`, because it repeats the messages
+- what is left of a command that failed or was stopped
+
+Delete all of this before the record ends, and at once if the visitor takes it back. The
+commands print the end as `expires_at`. Make no backup.
+
+### Limits of a record
+
+`TraceLimits` in [limits.py] has all limits and their defaults. The website server reads
+them from variables with the same names, such as `WEB_TRACE_TTL_SECONDS`. The chart uses
+the defaults. If you start the website server with other values, write them into a JSON
+file with the mode 0600, and give it to the commands with `--limits`.
+
+Nothing is cut off to fit. If a message is too big, some steps are left out, and the
+record says so. If it is still too big, the message is missing, and the record has a
+gap.
+
+The public entry counts the shared conversations of each network under names that are made
+with `trace-allowance-key`. If you replace this key, all networks may share again at once.
+
+[abuse.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/http_server/abuse.py
+[app_events.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/http_server/app_events.py
+[limits.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/trace/limits.py
+[monitoring chart]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md

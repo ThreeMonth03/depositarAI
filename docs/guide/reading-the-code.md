@@ -1,483 +1,249 @@
-# Reading the code
+# Follow one search
 
-This guide is for developers who know Python and FastAPI but have not used
-Django, Django REST Framework (DRF) or ADRF. It maps familiar FastAPI ideas
-onto this codebase. It then walks from the smallest endpoint to a full search
-turn, and shows how to stop inside a request with a debugger.
+This page follows one question through the code, from the search box to the
+answer. It is for developers who want to know which function does what, or why a
+search went wrong. You should know Python. [How it works](architecture.md)
+explains the same way without code, and why it is built like this.
 
-The code has two Python services. The *BFF* (backend for frontend) is the
-website's own server. The *Conversation API* is the private search service
-behind it. Read the [architecture](architecture.md) first for the big picture,
-then read this page with the code open beside you.
+## One search, step by step
 
-## Before you start
+Our example is 「找 2016 年臺南的水質資料，只要 CSV」, which means "find water
+quality data of Tainan from 2016, only CSV". Two programs handle it:
 
-Set up a Python environment with the
-[development guide](development.md#set-up-the-python-checkout). Everything on
-this page runs in-process. You need no models, GPU, Docker or running site.
+- The **website server** talks to the browser and remembers the search. Its code
+  is in `src/depositarai/website_backend`. Logs and older texts call it BFF.
+- The **search API** reads the question and finds the datasets. Its code is in
+  `src/depositarai/api`. Logs and older texts call it Conversation API.
 
-Code links point to the `main` branch on GitHub. When a section names a class
-or function, search the file for it; that works even after lines move.
+### From the page to the search API
 
-## Five terms first
+The page sends the sentence to the website server. The server adds the conditions
+that are already in force and passes everything on.
 
-| Term | Meaning |
-| --- | --- |
-| ASGI | The interface between an async Python server and a web app. The app is an async callable, `app(scope, receive, send)`. A FastAPI app is an ASGI app, and so are both services here. |
-| URLconf | Django's route table: a list named `urlpatterns` of `path("route", view)` entries. |
-| Class-based view | A class whose methods are named after HTTP methods, such as `get` and `post`. `as_view()` turns the class into the function Django calls. Django creates a new instance for every request. |
-| DRF `APIView` | A class-based view that parses the JSON body into `request.data` and renders `Response(data)` as JSON. |
-| ADRF | A small library that lets DRF view methods be `async def`. |
-
-This project uses only a thin slice of Django. There is no `manage.py`, no
-`DJANGO_SETTINGS_MODULE`, no database, no ORM models, no migrations and no
-admin site. Instead,
-[`src/depositarai/http_server/settings.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/http_server/settings.py)
-calls `settings.configure()` once, from code. Its `INSTALLED_APPS` list is
-empty, and it sets no `DATABASES`.
-
-## FastAPI ideas in this project
-
-| In FastAPI | Here | Where to look |
+| What happens | Function | File |
 | --- | --- | --- |
-| `app = FastAPI()` | `application([...])` builds a Django ASGI app with its own route table. | `application` in [`src/depositarai/http_server/application.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/http_server/application.py) |
-| The `app.get("/healthz")` route decorator | `path("healthz", Health.as_view())` in the list passed to `application`. | `create_app` in each service's `app.py` |
-| A path operation function | A method named after the HTTP verb on a view class, such as `async def get(self, request)`. | Any view class |
-| `methods=["GET"]` | `http_method_names = ["get"]` on the class. Other methods get `405`. | Any view class |
-| A Pydantic body parameter | An explicit `Model.model_validate(request.data)` at the top of the method. | `SessionView.post` |
-| `return {...}` | `return Response({...})` | Any view class |
-| `response_model=` | The BFF's `WebsiteView.finalize_response` passes every reply through a public Pydantic model. | [`src/depositarai/website_backend/public_reply.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_reply.py) |
-| `HTTPException` and exception handlers | `handle_exception` on a shared base view. | `PrivateView`, `WebsiteView` |
-| `Depends(...)` | Arguments to `as_view(...)`, or variables captured by a view defined inside a function. | [Dependencies](#dependencies-without-depends) |
-| `request.state` | `request.scope["state"]`, filled by ASGI middleware before Django runs. | `BoundaryMiddleware`, `WebBoundary` |
-| `app.add_middleware(...)` | An ASGI class that wraps the app returned by `create_app`. | `BoundaryMiddleware`, `WebBoundary` |
-| `lifespan=` | The `lifespan=` argument to `application(...)`. | `create_app` |
-| `TestClient(app)` | `ASGITestClient(app)` | [`tests/support/asgi_client.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/asgi_client.py) |
-| `uvicorn main:app` | `uvicorn depositarai.website_backend.app:create_app --factory`. With `--factory`, uvicorn calls `create_app()` to get the app. | [BFF Dockerfile](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/docker/web/Dockerfile), [API Dockerfile](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/docker/api/Dockerfile) |
-| Automatic `/docs` and `/openapi.json` | None. Both return `404`. The [Conversation API reference](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/API.md) is written by hand. | `test_retired_contracts_and_raw_model_endpoints_are_absent` |
+| The visitor sends a question | `submit`, `deliver` | [session.ts] |
+| The page opens a session if there is none, and sends `POST /api/turn` | `sendTurn` | [turn.ts] |
+| The website server checks where the request comes from | `WebBoundary` | [website app.py] |
+| It loads the session | `TurnView.post`, `_turn` | [website app.py] |
+| It adds the conditions in force | `_upstream_turn` | [website app.py] |
+| It sends `POST /v1/turn` to the search API | `admitted_turn`, `Upstream.turn` | [website turn.py], [upstream.py] |
 
-Validation and serialization use Pydantic throughout. The code has no DRF
-serializers and no Django ORM models.
+The search API remembers nothing. It gets the conditions in force with every
+question and returns the new ones, and the website server stores them.
 
-### The two services
+### From the sentence to the conditions
 
-| Service | App factory | Routes |
-| --- | --- | --- |
-| BFF | `create_app` in [`src/depositarai/website_backend/app.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/app.py) | `healthz`, `api/access`, `trace-policy.json`, `api/session`, `api/turn`, `api/overview`, `api/interactions` |
-| Conversation API | `create_app` in [`src/depositarai/api/conversation/app.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/app.py) | `healthz`, `metrics`, `v1/version`, `v1/eligibility`, `readyz`, `v1/turn`, `v1/overview` |
+A program finds the conditions in the sentence and numbers them:
 
-Each route table is a plain list near the end of its file. Start there.
-
-## The smallest endpoint: `/healthz`
-
-The Conversation API's route table looks like this:
-
-```python
-# src/depositarai/api/conversation/app.py, in create_app()
-app = application(
-    [
-        path("healthz", Health.as_view()),
-        path("metrics", eligibility_metrics, {"settings": settings}),
-        path("v1/version", Version.as_view(service_settings=settings)),
-        # …
-    ],
-    lifespan=lifespan,
-    failure_response=internal_error,
-)
-return BoundaryMiddleware(
-    app, key_file=settings.key_file, max_body_bytes=16 * 1024
-)
+```text
+1 = 2016 年 (time)   2 = 臺南 (place)   3 = CSV (format)
 ```
 
-The view itself is four lines:
+The answer model then gives each number a role, such as "must match" or "remove",
+and names the topic, 水質 (water quality). It never writes a year, a place or a
+format, so it can't invent one.
 
-```python
-class Health(PrivateView):
-    http_method_names: ClassVar[list[str]] = ["get"]
+| What happens | Function | File |
+| --- | --- | --- |
+| The search API checks its key | `BoundaryMiddleware` | [middleware.py] |
+| The question waits for a free place | `ConversationEngine.turn` | [engine.py] |
+| A program finds the conditions | `read_mentions` | [mentions.py] |
+| Two models say whether this is a search for data | `classify`, `asks_for` | [scope.py], [second_opinion.py] |
+| The answer model gives the roles and the topic | `planner_request`, `read_reply` | [ask.py] |
+| A program changes the search | `apply_roles` | [apply.py] |
 
-    async def get(self, _request):
-        return Response({"status": "ok"})
+`ConversationEngine._planned` calls the last four in this order.
+[How a question is read](reference/questions.md) explains the rules behind them.
+
+### From the conditions to the cards
+
+The search API looks for datasets in two ways at the same time: by the same words
+and by a similar meaning. It joins the two lists, and the reranker puts the best
+ones first.
+
+| What happens | Function | File |
+| --- | --- | --- |
+| The topic is translated, because some datasets are described only in English | `topic_forms` | [engine.py] |
+| The search starts | `execute_search`, `RetrievalEngine.search` | [search.py], [retrieval engine.py] |
+| Both searches run in OpenSearch, with the conditions as filters | `retrieve_with_embedding` | [pipeline.py] |
+| The two lists become one | `_reciprocal_rank_fusion` | [pipeline.py] |
+| The reranker scores each dataset | `rerank_candidates` | [retrieval engine.py] |
+| The cards get their order | `ordered_rows` | [ranking.py] |
+
+The website server then removes all fields that the browser doesn't need
+(`browser_turn` in [public_reply.py]), and the page shows the cards.
+[How results are ordered and summed up](reference/results.md) has the details.
+
+### The AI summary
+
+If at least one card is relevant, the page sends a second request,
+`POST /api/overview`. So nobody waits for the summary to see the cards.
+
+| What happens | Function | File |
+| --- | --- | --- |
+| The page asks for the summary | `loadOverview` | [session.ts] |
+| The website server names the datasets on the page | `admitted_overview` | [website turn.py] |
+| The answer model describes up to three of them | `generate` | [overview ask.py] |
+| A program checks each sentence and adds title, period and formats | `checked_sentences` | [sentences.py] |
+
+### Calls to the models
+
+All calls to a model or to OpenSearch go through `backend.call(name, …)`. Look for
+the name to find the other side:
+
+| Name | Goes to | Function |
+| --- | --- | --- |
+| `scope` | Scope model | `run` in [worker.py] |
+| `conversation_…` | Answer model | `ConversationBackend.dispatch` in [conversation worker.py] |
+| `retrieve` | OpenSearch and the embedding model | `search` in [index.py] |
+| `rerank` | Reranker | `run` in [worker.py] |
+
+## Why did a search go wrong?
+
+Find what you see on the page, and start with the function beside it. The tests
+show the cases that are known already. `make test TESTS=…` runs them.
+
+| What you see | Look here first | Tests |
+| --- | --- | --- |
+| Another year, place or format than the visitor wrote | `read_mentions` in [mentions.py] | `tests/api/conversation/turn/test_mentions.py` |
+| The right condition, but it replaced another one or was left out | `apply_roles` in [apply.py], then the prompt in [ask.py] | `tests/api/conversation/turn` |
+| A dataset of another year in the list | `_time_state` in [predicates.py] | `tests/conditions` |
+| A normal question was refused | `_judge` in [engine.py] | `tests/api/conversation/test_second_opinion.py` |
+| A dataset is missing | `_retrieve_with_embedding` in [pipeline.py] | `tests/api/retrieval` |
+| A strange order | `rerank_candidates` in [retrieval engine.py] | `tests/api/retrieval` |
+| "I searched using your original words", without conditions | `_run` in [engine.py]. The log has `conversation_degraded` with the cause. | `tests/api/conversation/test_degraded_search.py` |
+| No summary, or a sentence without an explanation | `checked_sentences` in [sentences.py]. The log has `overview_validation` with the reasons. | `tests/api/conversation/test_overview.py` |
+| An error message | The [log lines of this request](reference/logs.md#follow-one-request) | |
+
+**Replaced or left out?** After a follow-up, the page says what the message did, for
+example "Added: CSV. Removed: PDF." In the reply of the search API, `changes` has the
+same as `added`, `removed` and `kept`. If a condition was replaced, the old one stands
+under `removed` and the new one under `added`. One that was left out stands in none of the
+three. A notice names it instead, for example with "Filters not applied: …".
+
+If the visitor shared the search with us, its record shows what each step got and
+returned. [Shared searches](reference/logs.md#shared-searches) says how to read it.
+
+## Try it yourself
+
+You need the [Python environment](development.md#set-up-the-python-checkout), but
+no model and no running site.
+
+### See what the program reads
+
+This prints the conditions that the program finds in a sentence:
+
+```sh
+python - <<'END'
+from depositarai.api.conversation.turn.mentions import read_mentions
+for mention in read_mentions("找 2016 年臺南的水質資料，只要 CSV"):
+    print(mention)
+END
 ```
 
-Read its base classes from the bottom up:
+You should see three lines. The first one is the year:
 
-| Class | File | What it adds |
-| --- | --- | --- |
-| Django `View` | Django | `as_view()` and method dispatch |
-| DRF `APIView` | DRF | `request.data`, `Response` rendering, `handle_exception` |
-| ADRF `AsyncAPIView` | ADRF | `async def` view methods |
-| `APIView` | [`src/depositarai/http_server/views.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/http_server/views.py) | JSON only. No DRF authentication, permission or throttle classes. |
-| `PrivateView` | `src/depositarai/api/conversation/app.py` | Turns DRF errors, such as `405`, into the private error format |
-| `Health` | `src/depositarai/api/conversation/app.py` | The `GET` handler |
-
-The shared `APIView` turns DRF's own security features off:
-
-```python
-class APIView(AsyncAPIView):
-    authentication_classes = ()
-    permission_classes = ()
-    throttle_classes = ()
-    parser_classes = (JSONParser,)
-    renderer_classes = (JSONRenderer,)
-    # …
+```text
+Mention(field='time', text='2016 年', values=('2016', '2016'), cue='', run=0)
 ```
 
-The checks still happen, but earlier: an ASGI wrapper checks credentials and
-body limits before Django sees the request.
+### Stop inside a search
 
-### What happens to one `GET /healthz`
+The tests run the real search API and replace only the models and OpenSearch. So
+you can stop in the middle of a request:
 
-1. uvicorn calls the object that `create_app` returned: a `BoundaryMiddleware`
-   from [`src/depositarai/api/shared/middleware.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/middleware.py).
-2. `BoundaryMiddleware` gives the request an ID in `scope["state"]["request_id"]`.
-   It rejects query strings and malformed bodies. It checks the service API
-   key on every path except `/healthz` and `/metrics`.
-3. `Application` in `src/depositarai/http_server/application.py` passes the request to
-   Django's ASGI handler.
-4. `ApplicationMiddleware`, the only Django middleware, sets `request.urlconf`
-   to this application's own route table.
-5. Django matches `healthz` and calls the function that `Health.as_view()`
-   returned. That function creates a new `Health` instance.
-6. DRF's dispatch picks the `get` method for a `GET` request and awaits it.
-7. `JSONRenderer` renders `{"status": "ok"}`.
+1. Add a line `breakpoint()` in `ConversationEngine._planned`, before
+   `edits_only = …`.
+2. Run a test in which somebody asks for last year instead of 2022:
 
-Why does each application keep its own URLconf? Django normally reads one
-global route table, `ROOT_URLCONF`. Here that setting points at an empty table,
-and `ApplicationMiddleware` swaps in the calling application's routes on each
-request. Two applications in one process, as in the tests, therefore never
-overwrite each other's routes.
+    ```sh
+    python -m pytest tests/api/conversation/test_conversation_condition_edits.py \
+      -k test_relative_time_switch
+    ```
 
-### Next: `/v1/version`
+3. The test stops there. `p` prints a value, `n` runs the next line, `s` goes into
+   a function, and `c` continues:
 
-`Version` shows how a view receives what it needs:
+    ```text
+    (Pdb) p request.query
+    '改找去年'
+    (Pdb) p mentions
+    (Mention(field='time', text='去年', values=('2025', '2025'), cue='', run=0),)
+    (Pdb) p state.time
+    Interval(start='2022', end='2022', role='coverage')
+    ```
 
-```python
-class Version(PrivateView):
-    http_method_names: ClassVar[list[str]] = ["get"]
-    # Not ``settings``: DRF views read their framework settings from it.
-    service_settings: Settings | None = None
-
-    async def get(self, request):
-        settings = self.service_settings
-        # …
-        return Response(
-            {
-                "revision": settings.revision,
-                "catalog_manifest_sha256": settings.manifest_sha256,
-                # …
-            }
-        )
-```
-
-The route passes `Version.as_view(service_settings=settings)`. Django copies
-each keyword onto every new instance. `as_view()` accepts only names that
-already exist on the class, which is why the class declares
-`service_settings = None`. The name is not `settings` because DRF views already
-use that attribute for DRF's own configuration. Unlike `/healthz`, this route
-needs the service API key.
-
-To watch both endpoints, run
-`test_public_liveness_and_authenticated_current_endpoints` in
-[`tests/api/conversation/test_conversation_boundary.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/test_conversation_boundary.py).
-See [trace a request with a test](#trace-a-request-with-a-test) for how.
-
-## Dependencies without `Depends`
-
-FastAPI resolves dependencies on every request. This codebase wires them once,
-when `create_app` builds the routes. It uses two styles:
-
-- **`as_view` arguments.** `Turn.as_view(engine=engine, events=events, ...)`
-  sets class attributes that `Turn` declares as `None`.
-- **Closures.** A view class defined inside a function can use that function's
-  variables. The BFF defines `TurnView` inside `create_app`, and
-  `SessionView` inside `_session_view(sessions, captured, backend, trace,
-  settings, upstream)`.
-
-`create_app` also takes the main dependencies as optional arguments. The BFF's
-is `create_app(settings=None, upstream=None, sessions=None, trace_sink=None)`.
-The Conversation API's is `create_app(settings=None, backend=None, queue=None)`.
-Tests pass fakes through them, the way FastAPI tests use
-`app.dependency_overrides`.
-
-Per-request data comes from `request.scope["state"]`, like Starlette's
-`request.state`. The ASGI wrapper fills it before Django runs:
-
-| Key | Set by | Holds |
-| --- | --- | --- |
-| `request_id` | `RequestAudit` in [`src/depositarai/http_server/abuse.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/http_server/abuse.py) | The correlation ID for logs and error replies |
-| `access`, `owner`, `public_entry` | `WebBoundary._admit` in `src/depositarai/website_backend/app.py` | The checked visitor identity and entry type (BFF only) |
-| `edge_identity`, `key_file` | `WebBoundary._admit` and `WebBoundary._serve` | The edge identity checker and the service key file, used to shape some replies (BFF only) |
-
-## The full CRUD endpoint: `/api/session`
-
-`/api/session` is the only endpoint that uses all four methods. It manages the
-browser's search session.
-
-| Method | What it does | Session store call | Caller in [`session.ts`](https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/search/session.ts) |
-| --- | --- | --- | --- |
-| `POST` | Opens a session. The body can opt in to a search trace, a voluntary test record. | `open` | `deliver`, before the first turn |
-| `GET` | Reports the trace status. With an `X-Search-Turn` header, it recovers the reply of a turn whose response was lost. | `read`, or `reconcile` in `_session_status` | `pollTraceStatus`; `sendTurn` in `web/src/api/turn.ts` for recovery |
-| `PATCH` | Withdraws trace consent. The only accepted body is `{"capture": false}`. | `read`, then `trace.withdraw` | `withdrawCapture` |
-| `DELETE` | Clears the session for a new search. | `clear` in `_reset_session` | `reset` |
-
-The view is built by `_session_view` in `src/depositarai/website_backend/app.py`. Here is its
-`POST` method, trimmed:
-
-```python
-async def post(self, request):
-    choice = CaptureChoice.model_validate(request.data)
-    # …
-    access = request.scope["state"]["access"]
-    store = captured if choice.capture else sessions
-    # …
-    try:
-        if choice.capture and public:
-            # …
-        else:
-            opened = await store.open(
-                access.principal.owner,
-                network=access.network,
-                capture=choice.capture,
-                consented_at=utc_now(),
-            )
-    except SessionError as error:
-        return _session_open_error(
-            request, error, trace, capture_limit
-        )
-    token, session = opened
-    reply = {
-        "token": token,
-        "version": 0,
-        "expires_in": store.ttl,
-        "max_turns": store.max_turns,
-        "trace": trace.status(session, start_limit=capture_limit),
-    }
-    # …
-    return Response(reply)
-```
-
-Read it in five parts:
-
-1. **Validate the body.** `CaptureChoice` lives in
-   [`src/depositarai/trace/contract.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/trace/contract.py).
-   It extends `StrictModel` from
-   [`src/depositarai/api/shared/schemas.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/schemas.py),
-   which forbids unknown fields and type coercion. An invalid body raises
-   Pydantic's `ValidationError`. `WebsiteView.handle_exception` turns that into
-   `422` with the code `invalid_request`.
-2. **Read the visitor.** `request.scope["state"]["access"]` is the identity
-   that `WebBoundary` checked. The session belongs to
-   `access.principal.owner`, so another visitor's token does not work.
-3. **Choose the store.** Opted-in sessions can use a separate store,
-   `captured`. Skip that branch on a first reading.
-4. **Open the session.** `store.open(...)` returns a random token and a new
-   `Session`. A full store raises `SessionError`, which becomes an error reply.
-5. **Reply.** `WebsiteView.finalize_response` looks up
-   `public_reply["POST"]`, which is `"session"`. It validates the reply against
-   `PublicSession` in
-   [`src/depositarai/website_backend/public_models.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_models.py)
-   and keeps only its fields. This is the closest match to FastAPI's
-   `response_model`.
-
-The other methods are short. `get` calls `_session_status`, `patch` validates
-`WithdrawChoice` and withdraws consent, and `delete` calls `_reset_session`,
-which calls `sessions.clear(...)`. These three read the session token from
-the `Authorization: Bearer` header with `_token(request)`.
-
-### Where sessions live
-
-`_session_store(settings)` picks the store when the app starts:
-
-| Store | File | Used when |
-| --- | --- | --- |
-| `Sessions` | [`src/depositarai/website_backend/sessions.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/sessions.py) | No Redis host is configured, as in tests. Sessions live in process memory. |
-| `RedisSessions` | [`src/depositarai/website_backend/redis_sessions.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/redis_sessions.py) | The deployed site. Sessions live in Redis and survive a BFF restart. |
-
-`RedisSessions` extends `Sessions` and keeps the same async methods: `open`,
-`read`, `reconcile`, `turn`, `overview` and `clear`. Read the in-memory class
-first; it is the simpler of the two. `SessionTests` in
-[`tests/website_backend/test_website.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/test_website.py)
-shows its rules. For example, `test_turn_limit_stale_version_and_busy` shows how
-a stale turn number, a busy session and the turn limit are rejected.
-
-On the browser side, `useSearchSession` in `session.ts` makes these calls
-through the `request` helper in
-[`web/src/api/http.ts`](https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/http.ts).
-
-## Follow a search turn
-
-A turn crosses both services. Read it in two halves. The
-[architecture page](architecture.md#what-happens-when-someone-searches) explains
-what each step means; this section shows where it happens.
-
-### In the BFF
-
-| Step | Function | File |
-| --- | --- | --- |
-| 1. Receive `POST /api/turn` | `TurnView.post`, defined inside `create_app` | `src/depositarai/website_backend/app.py` |
-| 2. Validate the body as a typed turn or a condition edit | `_user_turn` | `src/depositarai/website_backend/app.py` |
-| 3. Mark the session busy and check `version` | `_turn`, which enters `sessions.turn(...)` | `src/depositarai/website_backend/app.py` |
-| 4. Build the private request from the saved state | `_upstream_turn` | `src/depositarai/website_backend/app.py` |
-| 5. Call the API, then save the result in the session | `admitted_turn`, then `_commit` | [`src/depositarai/website_backend/turn.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/turn.py) |
-| 6. Send `POST /v1/turn` with the service API key | `Upstream.turn`, then `Upstream._post` | [`src/depositarai/website_backend/upstream.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/upstream.py) |
-| 7. Shape the browser reply | `WebsiteView.finalize_response`, then `browser_turn` | `src/depositarai/website_backend/app.py`, `src/depositarai/website_backend/public_reply.py` |
-
-Step 4 builds a `TurnRequest`, a Pydantic model that the Conversation API
-defines. The BFF imports it, so both sides validate the same shape.
-
-### In the Conversation API
-
-| Step | Function | File |
-| --- | --- | --- |
-| 8. Check the service API key | `BoundaryMiddleware` | `src/depositarai/api/shared/middleware.py` |
-| 9. Validate and run the request | `Turn`, through `SlotSearch.post`, then `Turn.run` | `src/depositarai/api/conversation/app.py` |
-| 10. Wait for a place in the fair queue, or fall back to a plain search | `ConversationEngine.turn`, then `_admit_turn` and `_run` | [`src/depositarai/api/conversation/engine.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/engine.py) |
-| 11. Find and number the conditions in the message | `_planned`, then `read_mentions` | [`src/depositarai/api/conversation/turn/mentions.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/mentions.py) |
-| 12. Check the scope, then ask the answer model for a role per number | `_judge` with `classify` and `asks_for`, then `_propose` with `planner_request` and `read_reply` | [`src/depositarai/api/conversation/scope.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/scope.py), [`src/depositarai/api/conversation/turn/ask.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py) |
-| 13. Apply the roles to the saved conditions | `_commit`, then `apply_roles` | [`src/depositarai/api/conversation/turn/apply.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py) |
-| 14. Run the search | `execute_search` | [`src/depositarai/api/conversation/execute/search.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/search.py) |
-| 15. Retrieve, filter, rerank and build cards | `RetrievalEngine.search` | [`src/depositarai/api/retrieval/engine.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/engine.py) |
-| 16. Run keyword and vector search, then merge them with reciprocal rank fusion (RRF) | `retrieve_with_embedding`, then `_reciprocal_rank_fusion` | [`src/depositarai/api/retrieval/pipeline.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/pipeline.py) |
-| 17. Return the reply | `SlotSearch.respond` | `src/depositarai/api/conversation/app.py` |
-
-Two patterns make this path easier to follow.
-
-**Stage names.** Planning code marks its stages with `observe_stage("Read")`,
-`"Check"`, `"Propose"` and `"Commit"`. Retrieval uses `"retrieval"` and `"rrf"`.
-Search for these strings to find each stage.
-
-**Backend calls.** Every model or index call goes through
-`backend.call(operation, payload, timeout)`. `LocalBackend.call` in
-[`src/depositarai/api/shared/backend.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/backend.py)
-runs the work in a thread pool under a deadline. The operation name tells you
-where the work happens:
-
-| Operation | Handled by | Calls |
-| --- | --- | --- |
-| `scope` | `run` in [`src/depositarai/api/worker.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/worker.py) | The scope model |
-| `conversation_second_opinion`, `conversation_plan`, `conversation_translate`, `conversation_overview`, `conversation_catalog_answer`, `conversation_file_quotes` | `ConversationBackend.dispatch` in [`src/depositarai/api/conversation/worker.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/worker.py) | The answer model |
-| `retrieve` | `search` in [`src/depositarai/api/retrieval/index.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/index.py) | OpenSearch and the query embedding model |
-| `rerank` | `run` in `src/depositarai/api/worker.py` | The reranker service |
-
-Start at `ConversationEngine.turn` and follow only the methods it calls. Open
-a helper function when a step needs it. The page
-[How a message becomes search conditions](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CONVERSATION_PLANNING.md)
-explains steps 11 to 13 with an example.
-
-The overview takes a shorter path: `OverviewView` in the BFF, then
-`admitted_overview` in `src/depositarai/website_backend/turn.py`, then the `Overview` view and
-`OverviewEngine.overview` in the API. The model call and the sentences live
-in [`src/depositarai/api/conversation/overview/`](https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/api/conversation/overview).
+4. Remove the line again.
 
 ## Add an endpoint
 
-A new public endpoint, such as `/api/example`, needs a change in each of these
-places:
+A new address such as `/api/example` needs a change in five places:
 
-1. [`website_backend/app.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/app.py): write the
-   view, add its `path(...)` in `create_app`, and add the path to `_WEB_ROUTES`.
-   A path that isn't in `_WEB_ROUTES` gets `404`. For a `GET`, also add the path to
-   `access_check` in `_admit`. Browsers send no `Origin` header with a `GET` to their
-   own site, and without the header only the paths listed there get past the `403`.
-   Give this exception only to a view that changes nothing.
-2. [`public_models.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_models.py): describe
-   the reply. Add the model to `PUBLIC_RESPONSES` in
-   [`public_reply.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_reply.py), and set
-   `public_reply` on the view.
-3. [`edge_assets.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/edge_assets.py): add a
-   `route(...)`. Without it the edge answers `404`, although the tests of the
-   website server pass.
-4. [`http.conf`](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/http.conf) and
-   [`abuse.conf`](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/abuse.conf): give the path a class for the logs.
-5. [`endpoints.ts`](https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/endpoints.ts): call it from the page.
+1. [website app.py]: write the view, add its `path(…)` in `create_app`, and add the
+   address to `_WEB_ROUTES`. If it answers `GET`, add it to `access_check` too, but
+   only if it changes nothing.
+2. [public_models.py] and [public_reply.py]: describe the reply, add it to
+   `PUBLIC_RESPONSES`, and set `public_reply` on the view.
+3. [edge_assets.py]: add a `route(…)`. Without it, the tests of the website server
+   pass, but the public site answers 404.
+4. [http.conf] and [abuse.conf]: give the address a class for the logs.
+5. [endpoints.ts]: call it from the page.
 
-After step 2, generate the TypeScript types of the page again:
-
-```sh
-PYTHONPATH=src python3 -B -m scripts.ci.web.export_web_schema |
-  (cd web && node generate-contract.js /dev/stdin)
-```
-
-At the end, run the tests below. Some of them hold a list of all routes and reply
-fields, and they fail until you add yours:
+Then renew the TypeScript types with `make format`, and run the tests. Some of them
+have a list of all addresses, and fail until yours is in it:
 
 ```sh
 make test TESTS="tests/website_backend tests/deployment/public_entry"
 ```
 
-If it also needs the Conversation API, add the view and `path(...)` in
-[`conversation/app.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/app.py), the path in
-`ROUTE_CLASSES` in
-[`middleware.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/middleware.py), and the call in
-[`upstream.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/upstream.py).
+If the search API needs a new address too, add it in [API app.py], in
+`ROUTE_CLASSES` in [middleware.py], and in [upstream.py].
 
-## Trace a request with a test
+## If you know FastAPI
 
-The tests build the real ASGI apps in-process and replace only the slow or
-external parts. `PublicReplyTests.setUp` in `tests/website_backend/test_website.py`
-builds the BFF like this:
+Both programs use Django with Django REST Framework, but only for requests and
+replies. There is no database, no `manage.py` and no admin page. Start with
+`create_app` near the end of [website app.py] or [API app.py].
 
-```python
-self.store, self.upstream = Sessions(), PublicReplyUpstream()
-self.client = ASGITestClient(create_app(settings, self.upstream, self.store))
-# …
-session = self.client.post("/api/session", json={}, headers=self.origin)
-```
+| FastAPI | Here |
+| --- | --- |
+| The decorator `app.get("/healthz")` | `path("healthz", Health.as_view())` in `create_app` |
+| A function for a request | A method named after the HTTP method, such as `async def get(self, request)` |
+| A Pydantic model as argument | `Model.model_validate(request.data)` at the start of the method |
+| `response_model=` | `public_reply` on the view, checked in `finalize_response` |
+| `Depends(…)` | Arguments of `as_view(…)`, or variables of `create_app` |
+| `request.state` | `request.scope["state"]` |
+| `HTTPException` | `problem(status, code)` in [website app.py] |
+| `TestClient(app)` | `ASGITestClient(app)` in `tests/support` |
+| `/docs` | [The API](reference/api.md), written by hand |
 
-`PublicReplyUpstream` is a fake Conversation API client, and `Sessions()` is
-the in-memory store. `ASGITestClient` starts the app's lifespan and sends
-requests through HTTPX's `ASGITransport`, so no server or network is involved.
-
-From the repository root, with your environment active, run one test. `-k`
-selects tests by name:
-
-```sh
-python -m pytest tests/website_backend/test_website.py -k test_new_session_uses_public_fields
-```
-
-`test_new_session_uses_public_fields` checks that the `POST /api/session` reply
-has exactly the public fields `token`, `version`, `expires_in`, `max_turns` and
-`trace`.
-
-To stop inside the view, add a `breakpoint()` call to `SessionView.post` in
-`src/depositarai/website_backend/app.py`, right after the `CaptureChoice.model_validate` line. Run the
-same command. `setUp` opens a session, so pytest pauses there, turns off
-output capture and opens the Python debugger:
-
-```text
-(Pdb) p choice
-CaptureChoice(capture=False, notice_version=None)
-(Pdb) p sorted(request.scope["state"])
-['access', 'edge_identity', 'key_file', 'owner', 'public_entry', 'request_id']
-(Pdb) c
-```
-
-`p` prints a value, `n` runs the next line, `s` steps into a call and `c`
-continues. Remove the `breakpoint()` call before you commit.
-
-The same method works on the Conversation API. `ConversationHTTPFixture` in
-[`tests/support/dataset_fixtures.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/dataset_fixtures.py)
-builds it with a fake model backend. The
-[code map](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CODE_MAP.md#conversation-tests)
-lists test modules for each part of a turn.
-
-## A reading order
-
-1. **`/healthz`** in the Conversation API: routing, views and the ASGI wrapper.
-2. **`/v1/version`**: how a view receives settings.
-3. **`/api/session`**: validation, request state, public replies and the
-   session stores.
-4. **A search turn**: both halves, using the tables above.
-5. **`src/depositarai/conditions/` and `src/depositarai/catalog/`**: what a condition may be,
-   which datasets it matches, and the catalog bundle reader. These change less often than
-   the request path.
-6. **k3s and Helm last**: [`deploy/k3s/chart/`](https://github.com/ThreeMonth03/depositarAI/tree/main/deploy/k3s/chart)
-   and [Look after the site](operations.md).
-
-### Where not to start
-
-`src/depositarai/operations/` holds deployment, catalog and refresh tooling, and
-`scripts/ci/` holds the CI scripts. Both change often. Leave them until you
-need to change a deployment or a check.
-
-[Handbook home](index.md) · [Architecture](architecture.md) · [Development](development.md)
+[session.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/search/session.ts
+[turn.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/turn.ts
+[endpoints.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/endpoints.ts
+[website app.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/app.py
+[website turn.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/turn.py
+[upstream.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/upstream.py
+[public_models.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_models.py
+[public_reply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_reply.py
+[API app.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/app.py
+[middleware.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/middleware.py
+[worker.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/worker.py
+[conversation worker.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/worker.py
+[engine.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/engine.py
+[mentions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/mentions.py
+[scope.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/scope.py
+[second_opinion.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/second_opinion.py
+[ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
+[apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
+[search.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/search.py
+[overview ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py
+[sentences.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/sentences.py
+[retrieval engine.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/engine.py
+[pipeline.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/pipeline.py
+[ranking.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/ranking.py
+[index.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/index.py
+[predicates.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/conditions/predicates.py
+[edge_assets.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/edge_assets.py
+[http.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/http.conf
+[abuse.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/abuse.conf

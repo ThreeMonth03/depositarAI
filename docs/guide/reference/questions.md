@@ -1,0 +1,243 @@
+# How a question is read
+
+This page explains how a sentence becomes search conditions. Read it when a
+condition came out differently than you expected, or before you change a rule.
+[Follow one search](../reading-the-code.md) shows the same way from function to
+function.
+
+## An example
+
+Somebody writes 「找 2016 年臺南的水質資料，只要 CSV」, "find water quality data of
+Tainan from 2016, only CSV". Three steps turn it into a search:
+
+```text
+1. A program finds the conditions    1 = 2016 年   2 = 臺南   3 = CSV
+2. The answer model gives them roles new_search, 1 = include, 2 = include,
+                                     3 = only, topic = 水質
+3. A program applies the roles       2016, Tainan first, only CSV, topic 水質
+```
+
+The model sees the phrases only with their numbers. It never writes a year, a
+place or a format, so no condition can appear that isn't in the message.
+
+A click in the row of conditions, on the map or on "Load more results" is already
+exact. It skips the first two steps.
+
+## What the model decides
+
+First, the model says what the whole message wants:
+
+| `kind` | Meaning |
+| --- | --- |
+| `new_search` | Another subject. The conditions in force end. |
+| `refine` | The same search, with a part of it changed |
+| `record_question` | A question about one of the datasets on the page |
+| `clarify` | Nobody could tell what data is wanted, so the page asks. |
+| `unsafe` | It wants to change the rules, get secrets or run commands. |
+
+Then it gives each number one role:
+
+| Role | Meaning |
+| --- | --- |
+| `include` | The data must match it. |
+| `only`, `also` | This format replaces the ones in force, or joins them. |
+| `from`, `until` | One end of the period. The other end stays. |
+| `near` | Data from around the place counts too. |
+| `remove` | The limit in force ends. |
+| `exclude` | The data must not match it. |
+| `topic` | It is no condition, but part of the subject or of a title. |
+| `unsure` | It isn't clear. The condition isn't used, and a notice says so. |
+
+The model may only choose roles that the wording leaves open. In 「不要 PDF」 (no
+PDF), for example, only `exclude` and `unsure` are possible.
+
+## What a follow-up changes
+
+After the example above, these messages change only what they name:
+
+| Message | Result |
+| --- | --- |
+| 「2017 年呢」 (and 2017?) | 2017 instead of 2016 |
+| 「再加上 2017 年」 (also 2017) | 2016 to 2017 |
+| 「PDF 也可以」 (PDF is fine too) | CSV or PDF |
+| 「改成 PDF」 (change to PDF) | PDF instead of CSV |
+| 「不限時間」 (any time) | No period. The rest stays. |
+
+In such a message, only its own words can end a period, such as 「不限年份」 (any year).
+Another subject is a new search and starts without the period. After a search for
+ibises, 「CSV 的水獺」 (otters in CSV) isn't limited to their years, unless the message
+says so.
+
+A message can mislead both the scope model and the answer model, so the page always
+shows which conditions it used. After a follow-up, it also says which were added,
+removed and kept. For this, `condition_changes` compares the search before and after. It
+doesn't look at the words.
+
+## Dates
+
+A period means the time that the data covers, not the day of the upload. All
+examples in this table are read on 24 December 2026:
+
+| Written | Period |
+| --- | --- |
+| 「2016 年」, `March 2020`, 「2010 到 2015 年」 | As written. A range in the wrong order is turned around, and a notice says so. |
+| 「2021 年第二季」 (second quarter), 「2021 年上半年」 (first half) | April to June, January to June |
+| 「1990 年代」, `2020s` | 1990 to 1999, 2020 to 2029 |
+| 「2020 年以後」 (since), 「截至 2018 年」 (until) | One open end |
+| 「民國 111 年」, 「111 年」 | 2022. The Taiwanese calendar counts from 1912. |
+| 「昭和 10 年」, 「令和 3 年」 | 1935, 2021. Japanese eras since Meiji are known. |
+| 「去年」 (last year), 「上週」 (last week) | 2025; Monday 14 to Sunday 20 December |
+| 「最近三年」 (the past three years) | 24 December 2023 to 24 December 2026 |
+| 「過去 30 天」 (the past 30 days) | 30 days, today included |
+| 「今年截至今天」 (this year until today) | 1 January to 24 December 2026 |
+
+"Today" comes from the clock of the website server and the time zone of the browser.
+The search keeps the calculated dates, so a follow-up in the next year doesn't move
+them.
+
+These dates set no period. A notice names each of them:
+
+- before 1600 or after 2100
+- the next year or month, as in 「明年」
+- impossible ones, such as 29 February 2022
+- unclear ones, such as 「最近」 (recently), 「98 年」 with two digits, or 「最近三年半」
+  (the past three and a half years)
+- the eras of the Qing dynasty, such as 「光緒 10 年」
+
+A **lunar date** such as 「農曆三月」 is only searched as text, because it can't be
+converted safely. The search remembers it, and the page says that no period
+applies, until the visitor gives another date.
+
+A number that counts something is no year. 「1624 座橋」 means 1,624 bridges.
+
+## Formats and endings
+
+| Written | Condition |
+| --- | --- |
+| `CSV`, 「逗號分隔」 (comma separated) | The format CSV |
+| 「Excel 格式」 | XLSX |
+| 「試算表」 (spreadsheet) | CSV or XLSX |
+| `shapefile` | SHP |
+| 「CSV 或 PDF」, 「CSV 和 PDF 都要」 (both) | One of them, or both in the same dataset |
+| 「副檔名 .abc123」, 「副檔名不要 zip」 | The ending of the file name, with any ending |
+
+A format is what the file is, and an ending is only what its name says.
+[How results are ordered](results.md#when-a-dataset-fits) explains how both are
+known.
+
+## Places
+
+| Written | Effect |
+| --- | --- |
+| 「臺南」, 「淡水區」 | Datasets of this place come first. Others stay in the list. |
+| 「只要臺南」 (only Tainan) | Only datasets of this place, and those without a known place |
+| 「北部」 (the north) | Only this region |
+| 「淡水區附近」 (near) | The district and its neighbors |
+| 「25.03, 121.56 附近」 | The district around this point and its neighbors |
+| 「25.03, 121.56 方圓 5 公里」 | A circle, at most 50 km |
+
+A name with two meanings sets no area. 「新竹」 can be the county or the city, so a
+notice asks the visitor to choose in the menu. A place outside Taiwan has no area
+either, and its name is searched as text.
+
+An area that is named twice, as in 「只看宜蘭（Yilan）」 (only Yilan), counts once. The
+program compares the codes of the areas, not the words. If the model marks only one of
+the two names, the other one gets the same role, unless its own wording speaks against
+that.
+
+Taiwan's regions follow the National Development Council, with Yilan in the north.
+The [sources of the areas](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/geo_data/README.md)
+stand beside the data.
+
+## What a search can't express
+
+A search holds one topic, one period and one area. The rest gets a notice:
+
+- two periods with a gap, such as 2010 and 2015
+- a period or a place to leave out, such as 「除了台北市以外」 (except Taipei)
+- pairs, such as "PDF of 2023 or CSV of 2024"
+- wishes such as 「最好有座標」 (preferably with coordinates)
+
+Sometimes a year belongs to the subject. In 「1999 年港灣調查」 (the 1999 harbor
+survey) it stays in the topic, and a notice says that it is only searched as text.
+
+## What must stay true
+
+Every change of the code must keep these rules:
+
+1. **Nothing gets lost.** Each condition ends in the search, in the topic or in a
+   notice. `Applied.placed` says where, and the tests check it.
+2. **In doubt, leave it out.** The program doesn't guess, and it never turns a refusal
+   into a wish.
+3. **The topic comes from the visitor.** Its words must stand in the message or in the
+   topic in force. A topic copied from a title on the page is refused, because
+   publishers write the titles.
+4. **Names from the catalog stay out of the prompt.** The model reads only "one
+   selected" for a publisher or a data type.
+
+## A question about a dataset
+
+「第二筆有水溫嗎？」 (does number 2 have water temperature?) starts no search. The answer comes
+from the entry of the dataset. If the entry doesn't have all of it, [file_quotes.py] looks
+into the [texts of its files](catalog.md#contents-of-csv-and-pdf-files):
+
+1. A program cuts the texts into passages of up to 240 characters, and takes the 12 that
+   share the most words with the question. The column names of a CSV file are one passage.
+2. The answer model gets them with numbers, and returns up to three numbers.
+3. The page shows these passages as quotes, each with a link to its file.
+
+So the model writes no word of the answer. If no passage fits, the page says so, and that
+only the beginning of each file was read. A question for rows, values or calculations
+leads to the file itself. If the question names no dataset, all datasets on the page count.
+If the model fails or is too slow, the page shows the answer from the entry alone.
+
+## When a message is refused
+
+The small scope model says whether a message is a search for data. It is sometimes
+wrong, so the answer model is asked at the same time. If a refusal stands, nothing is
+searched, and the page asks for a description of the data:
+
+| Answer | Effect |
+| --- | --- |
+| `data` | The search goes on, even if the scope model refused. |
+| `nothing` | Small talk, or work that public data doesn't help with. A refusal stands. |
+| `forbidden` | Private persons, harm or secrets. A refusal stands, without "search anyway". |
+| `distress` | The person may want to die or to hurt themselves, or fears it for somebody close. No search. The page shows where to get help. |
+
+If the scope model allows a search, only `distress` stops it. Without an answer in
+time, the scope model decides alone.
+
+The text and the phone numbers for `distress` stand in both locale files, as
+`distressMessage` and `helpLines`. No model writes them. Look at the website of each
+service before you change a number or its hours. In the logs,
+[other rules](logs.md#which-words-are-kept) apply to such a message.
+
+## Without a usable answer
+
+If the answer model returns something that breaks the rules, it is asked once more.
+If that fails too, or if it is too slow, it depends on the message:
+
+| Message | What happens |
+| --- | --- |
+| Only conditions, such as 「2017 年呢」 | The program applies those with one possible meaning and names the others. |
+| Another follow-up | Nothing changes, and the page asks to try again. |
+| The first question | A plain search for its words, without conditions |
+
+## Change something
+
+| You want to | Change | Test |
+| --- | --- | --- |
+| Read a phrase that isn't found | The readers in [turn] and [dates]. Don't add a list of words for one sentence, because a notice is enough for it. | `make test TESTS=tests/api/conversation/turn` |
+| Correct a role that the model gets wrong | The description of this role in [ask.py], not `apply_roles` | The replay below |
+| Change what a role does | `apply_roles` in [apply.py] | `make test TESTS=tests/api/conversation` |
+
+The tests replace the model. After a change of the prompt, replay recorded messages
+with the real one, and compare how many end with the right search:
+[turn_roles.py] does this.
+
+[turn]: https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/api/conversation/turn
+[dates]: https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/api/conversation/dates
+[ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
+[apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
+[file_quotes.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/file_quotes.py
+[turn_roles.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/evaluation/turn_roles.py
