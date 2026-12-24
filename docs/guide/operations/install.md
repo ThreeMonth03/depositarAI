@@ -14,7 +14,10 @@ Some things don't work yet, so this site is for trying and not for visitors:
 - **No AI summary without a graphics card.** The reranker chooses the datasets for it, and needs a
   card from NVIDIA.
 - **Unknown quality.** We have measured the search only with our own models and with depositar. We
-  don't know how well it works with other models or without the reranker.
+  don't know how well it works with other models or without the reranker. Nobody has measured how
+  well one model alone recognizes messages that don't ask for data.
+  [The test of the models](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#test-the-models)
+  gives a first impression.
 
 ## What you need
 
@@ -102,8 +105,9 @@ One file has all settings of your site:
    [Use another CKAN site](another-ckan-site.md) explains the five keys. If your site uses other
    field names than CKAN itself, the page also shows how to name them.
 3. Under `models`, write the address, the name of the model and who runs the service. The model
-   must be able to reply in a JSON schema. The page **Data and privacy** of your site names the
-   service and says what it gets.
+   must be able to reply in a JSON schema. It does all the work of a language model here, and the
+   comments in the file say which other entries there are. The page **Data and privacy** of your
+   site names the service and says what it gets.
 4. Write the key of the service into a file that only you can read:
 
     ```sh
