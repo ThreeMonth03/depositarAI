@@ -5,6 +5,7 @@
 
 | Command | Code |
 | --- | --- |
+| `agents` | [agents/cli.py](agents/cli.py) |
 | `install` | [deployment/install/run.py](deployment/install/run.py) |
 | `sync` | [lifecycle.py](lifecycle.py) and [metadata_sync/](metadata_sync/sync.py) |
 | `k3s-refresh` | [deployment/refresh/run.py](deployment/refresh/run.py) |

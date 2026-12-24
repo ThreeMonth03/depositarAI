@@ -1,0 +1,22 @@
+[
+  {
+    "title": "各里路燈每月用電量（虛構）",
+    "note": "各里路燈每個月的用電度數，附路燈的盞數與燈具種類。",
+    "url": "https://example.org/dataset/street-lights"
+  },
+  {
+    "title": "公園樹木調查（虛構）",
+    "note": "公園內每棵樹的樹種、樹高、胸徑與調查日期。",
+    "url": "https://example.org/dataset/park-trees"
+  },
+  {
+    "title": "Rainfall at school weather stations (invented)",
+    "note": "Hourly rainfall in millimetres at 12 schools from 2015 to 2020.",
+    "url": "https://example.org/dataset/school-rainfall"
+  },
+  {
+    "title": "Noise beside railway lines (invented)",
+    "note": "Hourly noise in decibels at 40 stations beside railway lines.",
+    "url": "https://example.org/dataset/railway-noise"
+  }
+]

@@ -44,6 +44,7 @@ where = ["src"]
 depositarai = ["limits.json", "site.json"]
 "depositarai.catalog.geo_data" = ["areas.json", "boundaries-0.json.gz.b85", "regions.json"]
 "depositarai.catalog.region_data" = ["places.tsv"]
+"depositarai.operations.agents" = ["datasets.json"]
 "depositarai.operations.catalog" = ["chunk_unicode.txt"]
 "depositarai.operations.deployment.public_entry" = ["identity.lua", "quota_refund.lua", "quota_response.lua"]
 
@@ -86,7 +87,7 @@ containers = ["depositarai.operations"]
 # ":" lets the names of one layer import each other.
 layers = [
     "cli",
-    "deployment | evaluation",
+    "agents | deployment | evaluation",
     "lifecycle",
     "catalog : documents : metadata_sync : models",
     "shared",

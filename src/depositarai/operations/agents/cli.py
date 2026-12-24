@@ -1,0 +1,286 @@
+"""Check and try your own agents and tools. Only the last two need a model.
+
+    check FILE                     read the settings and load the classes
+    tool FILE NAME INPUT           use one tool; INPUT is JSON
+    ask FILE MESSAGE --agent NAME --replies REPLIES
+                                   play a whole answer; you are the model
+    ask FILE MESSAGE               ask the models of the site
+    choose FILE MESSAGES           count how often the model finds the agent
+
+FILE is the settings file in YAML. Your Python files lie beside it.
+"""
+
+import argparse
+import asyncio
+import json
+import logging
+import sys
+import time
+from collections import Counter
+from dataclasses import replace
+from pathlib import Path
+
+import yaml
+from pydantic import ValidationError
+
+from depositarai.api.conversation.agents.answer import (
+    MAX_RESULTS_CHARS,
+    NoAnswerError,
+    chosen,
+)
+from depositarai.api.conversation.agents.load import load
+from depositarai.api.conversation.agents.use_tool import use_tool
+from depositarai.api.conversation.context import TurnContext
+from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.wire.agent_settings import (
+    SEARCH,
+    SettingsError,
+    checked_settings,
+    faults,
+)
+from depositarai.api.conversation.wire.types import TurnRequest
+from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.shared import setup_faults
+from depositarai.api.shared.backend_contract import BackendFailure
+from depositarai.api.shared.config import Settings
+from depositarai.catalog.query import MAX_QUERY_CHARS
+from depositarai.extension import List, Table
+from depositarai.operations.shared.check_models import NO_CATALOG, Models
+
+from .trial import Trial, print_json, with_invented_datasets
+
+_SITE = Settings("development", NO_CATALOG, Path("/"), Path("/"))
+_NO_MODEL = (
+    "There is no usable reply from the models. SEARCH_API_ANSWER_API, "
+    "_ADDRESS and _MODEL name the one that answers, and the same with SCOPE "
+    "the one that checks each message. Without such a model, set "
+    "SEARCH_API_SCOPE_USE=answer."
+)
+
+
+def _read_yaml(path, form):
+    """:param form: the Python type that the file has to contain."""
+    try:
+        value = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError) as error:
+        raise SettingsError(f"can't read {path}: {error}") from None
+    except yaml.YAMLError as error:
+        mark = getattr(error, "problem_mark", None)
+        line = f"line {mark.line + 1}: " if mark else ""
+        raise SettingsError(
+            f"{path}: {line}this is not YAML. Check the indentation, and put "
+            "a text with a colon or a # in quotes"
+        ) from None
+    if type(value) is not form:
+        expected = "a list" if form is list else "names, each with a colon"
+        raise SettingsError(f"{path}: expected {expected}")
+    return value
+
+
+def _check_name(name, known):
+    if name not in known:
+        names = ", ".join(known) or "none"
+        raise SettingsError(f"{name} is none of these: {names}")
+
+
+def _request(message, agent=None):
+    try:
+        return TurnRequest(query=message, agent=agent)
+    except ValidationError:
+        raise SettingsError(
+            f"a message has 1 to {MAX_QUERY_CHARS} visible characters: "
+            f"{message[:40]}"
+        ) from None
+
+
+def _turn(message, models=None):
+    now = time.monotonic()
+    return TurnContext(
+        _SITE,
+        models,
+        RetrievalEngine(models, _SITE),
+        _request(message),
+        "try",
+        arrived=now,
+        started=now,
+    )
+
+
+def check(extensions):
+    for name, tool in extensions.tools.items():
+        fields = ", ".join(tool.form["properties"])
+        print(f"tool {name}: {tool.code.purpose}")
+        print(f"   The model fills in: {fields or 'nothing, without Input'}")
+    for name, agent in extensions.agents.items():
+        given = agent.settings
+        print(f"agent {name}: {given.title.zh}, {given.title.en}")
+        print(f"   It gets a message when: {given.when}")
+        print(f"   Its tools: {', '.join(given.tools) or 'none'}")
+    print(f"For each message, the {extensions.chooser} chooses the agent.")
+    print("The settings are right.")
+    return 0
+
+
+def try_tool(extensions, name, text):
+    _check_name(name, extensions.tools)
+    try:
+        given = json.loads(text)
+    except ValueError as error:
+        raise SettingsError(f"the input is not JSON: {error}") from None
+    step, display = asyncio.run(
+        use_tool(_turn(name), extensions, name, given, MAX_RESULTS_CHARS)
+    )
+    print_json("The model reads", step.error or step.result)
+    if step.error:
+        return 1
+    if display is None:
+        print("The page doesn't show it.")
+    else:
+        _print_page(display)
+    return 0
+
+
+def ask(extensions, message, agent, replies):
+    if agent:
+        _check_name(agent, extensions.agents)
+        # As if the visitor had chosen it.
+        extensions = replace(extensions, chooser="visitor")
+    elif extensions.chooser == "visitor":
+        raise SettingsError("name an agent with --agent, as the visitor does")
+    models = Trial(_read_yaml(replies, list) if replies else None)
+    engine = ConversationEngine(_SITE, models, extensions=extensions)
+    reply = asyncio.run(engine.turn(_request(message, agent), "try"))
+    if reply.answer:
+        print(f"page: {reply.message}")
+        for display in reply.answer.displays:
+            _print_page(display)
+        return 0
+    if models.silent and not replies:
+        print(_NO_MODEL)
+        return 1
+    print("No agent answers, so the site goes on without one:")
+    if reply.status == "rejected":
+        print(f"page: {reply.message}")
+    else:
+        print("It searches the catalog for the message.")
+    return 1
+
+
+def _print_page(display):
+    if isinstance(display, Table):
+        rows = [display.columns, *display.rows]
+    elif isinstance(display, List):
+        rows = [(item.text, item.note, item.url) for item in display.items]
+    else:
+        rows = [[display.text]]
+    for row in rows:
+        print(f"page:    {' | '.join(filter(None, row))}")
+
+
+def choose(extensions, path):
+    wanted = _read_yaml(path, dict)
+    # An operator can measure the model before it may choose on the site.
+    extensions = replace(extensions, chooser="model")
+    counts = {name: Counter() for name in (*extensions.agents, SEARCH)}
+    for name, messages in wanted.items():
+        _check_name(name, counts)
+        if type(messages) is not list:
+            raise SettingsError(f"{path}: {name}: expected a list of messages")
+        for message in messages:
+            turn = _turn(str(message), Models())
+            try:
+                got = asyncio.run(chosen(turn, extensions))
+            except (BackendFailure, TimeoutError):
+                print(_NO_MODEL)
+                return 1
+            counts[name]["right" if got == name else "missed"] += 1
+            if got != name:
+                counts[got]["wrong"] += 1
+                print(f"{got} gets this, but {name} should: {message}")
+    for name, count in counts.items():
+        print(
+            f"{name}: {count['right']} right, {count['missed']} missed, "
+            f"{count['wrong']} that belong elsewhere"
+        )
+    return int(any(count["missed"] for count in counts.values()))
+
+
+def _parser():
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, others in (
+        ("check", ()),
+        ("tool", ("name", "input")),
+        ("ask", ("message",)),
+        ("choose", ("messages",)),
+    ):
+        command = commands.add_parser(name)
+        command.add_argument("file", type=Path)
+        for other in others:
+            command.add_argument(other)
+        if name == "ask":
+            command.add_argument("--agent", help="skip the choice")
+            command.add_argument(
+                "--replies", type=Path, help="what the model says, as YAML"
+            )
+    return parser
+
+
+def _explain(what, error):
+    """Print why something failed. The log of the site has only its kind."""
+    print(f"why: {what}: {_reason(error)}")
+
+
+def _reason(error):
+    if isinstance(error, ValidationError):
+        return f"{error.title}.{faults(error)[0]}"
+    if isinstance(error, NoAnswerError):
+        why = error.__cause__
+        return f"{error}: {_reason(why)}" if why else f"{error}"
+    if isinstance(error, TimeoutError):
+        return "it took too long"
+    return f"{type(error).__name__}: {error}"
+
+
+def _show_setup_faults():
+    """Print what is wrong with the models that the operator has named."""
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(logging.Formatter("why: %(message)s"))
+    logging.basicConfig(handlers=[handler], level=logging.CRITICAL, force=True)
+    setup_faults.LOGGER.setLevel(logging.WARNING)
+
+
+def _run(options):
+    # The classes of the operator are in files beside the settings.
+    sys.path.insert(0, str(options.file.resolve().parent))  # noqa: TID251
+    settings = checked_settings(_read_yaml(options.file, dict))
+    extensions = with_invented_datasets(load(settings))
+    extensions = replace(extensions, explain=_explain)
+    if options.command == "check":
+        return check(extensions)
+    if options.command == "tool":
+        return try_tool(extensions, options.name, options.input)
+    if options.command == "ask":
+        return ask(extensions, options.message, options.agent, options.replies)
+    return choose(extensions, Path(options.messages))
+
+
+def main(arguments=None):
+    parser = _parser()
+    options = parser.parse_args(arguments)
+    if options.command == "ask" and options.replies and not options.agent:
+        parser.error("--replies needs --agent")
+    _show_setup_faults()
+    try:
+        return _run(options)
+    except SettingsError as error:
+        for mistake in error.mistakes:
+            print(f"wrong: {mistake}")
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

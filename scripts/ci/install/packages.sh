@@ -50,7 +50,7 @@ for name in "${@:2}"; do
       uv pip install --python "$directory/dev" --no-deps --no-build-isolation --editable .
       ;;
     docs) python_packages docs ;;
-    release) python_packages api-test ;;
+    release) python_packages api api-test ;;
     web) npm_packages web ;;
     jscpd) npm_packages scripts/ci/source/jscpd ;;
     *)
