@@ -48,12 +48,12 @@ class TraceStore:
             "writer_id": self.generation,
         }
 
-    def _read(self, fd, identifier, *, expired=False):
+    def _read(self, fd, identifier):
         owned = files.inventory(
             fd, self.limits.max_turns, self.limits.max_event_bytes
         )
         manifest = files.read_manifest(fd, identifier, self.limits.max_turns)
-        if not expired and manifest["expires_at"] <= self.clock():
+        if manifest["expires_at"] <= self.clock():
             raise ValueError("trace_expired")
         if ".unsealed.json" in owned:
             marker = strict_json(
@@ -89,7 +89,9 @@ class TraceStore:
             if identifier == ".trace.lock":
                 continue
             with files.child(root, identifier) as fd:
-                _, owned = self._read(fd, identifier, expired=True)
+                owned = files.inventory(
+                    fd, self.limits.max_turns, self.limits.max_event_bytes
+                )
                 total += sum(info.st_size for info in owned.values())
             count += 1
         return total, count

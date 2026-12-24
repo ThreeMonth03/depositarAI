@@ -238,6 +238,31 @@ class StoreTests(unittest.TestCase):
             bounded.append(event(identifier=OTHER)), "total_limit"
         )
 
+    def test_a_damaged_record_counts_but_does_not_stop_new_ones(self):
+        def size(identifier):
+            folder = self.root / identifier
+            return sum(path.stat().st_size for path in folder.iterdir())
+
+        self.store.append(event(identifier=OTHER))
+        needed = size(OTHER)
+        self.store.delete(OTHER)
+        self.store.append(event())
+        (self.root / IDENTIFIER / "manifest.json").write_text("{")
+        needed += size(IDENTIFIER)
+        for limits, status in (
+            ({"max_sessions": 1}, "session_limit"),
+            ({"max_total_bytes": needed - 1}, "total_limit"),
+            ({"max_total_bytes": needed}, "captured"),
+        ):
+            with self.subTest(limits=limits):
+                store = TraceStore(
+                    self.root,
+                    replace(TraceLimits(), **limits),
+                    clock=lambda: self.now[0],
+                )
+                self.assertEqual(status, store.append(event(identifier=OTHER)))
+                store.delete(OTHER)
+
     def test_gap_persists_without_payload_and_prevents_sealing(self):
         self.store.append(event())
         self.store.gap(IDENTIFIER, 2, "projection_invalid")
