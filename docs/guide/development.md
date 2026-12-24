@@ -360,7 +360,7 @@ specs that you name in Chromium, or all of them with `TESTS=web/tests`. `SHOTS`
 names a folder for the pictures that they take:
 
 ```sh
-make test TESTS=web/tests/privacy.spec.ts SHOTS=/tmp/shots
+make test TESTS=web/tests/privacy.spec.ts SHOTS="$(mktemp -d)"
 ```
 
 The specs use a small built-in server with the response headers of the nginx
@@ -652,9 +652,10 @@ Python 3.10 or newer in a folder outside the repository.
 
 ```sh
 bash scripts/ci/install/packages.sh /absolute/private/depositarai docs
-/absolute/private/depositarai/docs/bin/python -m mkdocs serve
+TMPDIR=$(mktemp -d) /absolute/private/depositarai/docs/bin/python -m mkdocs serve
 ```
 
+`TMPDIR` is a new folder, because a package loads its cache from there without a check.
 Open the local preview URL printed by MkDocs. It shows the English pages and reloads
 after Markdown edits. If developing over SSH, forward the port printed by MkDocs and keep
 the preview server bound to loopback.
@@ -663,9 +664,10 @@ To see both languages and the button between them, build the website as CI does,
 <http://127.0.0.1:8000>:
 
 ```sh
+preview=$(mktemp -d)
 PATH="/absolute/private/depositarai/docs/bin:$PATH" \
-  bash scripts/ci/source/build-handbook.sh /tmp/handbook
-python3 -m http.server --bind 127.0.0.1 --directory /tmp/handbook 8000
+  bash scripts/ci/source/build-handbook.sh "$preview/handbook"
+python3 -m http.server --bind 127.0.0.1 --directory "$preview/handbook" 8000
 ```
 
 A new page needs a line in the menus of `mkdocs.yml` and `mkdocs.zh-TW.yml`, also if it

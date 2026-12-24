@@ -1,9 +1,8 @@
 {{- /*
 One user runs the nightly refresh, checks every hour which datasets are public,
-and shows the notice. Older sites have its name in refresh.capacityReader.
+and shows the notice.
 */ -}}
-{{- $refresh := .Values.refresh | default dict }}
-{{- with $refresh.user | default $refresh.capacityReader }}
+{{- with (.Values.refresh | default dict).user }}
 {{- $name := printf "%s-refresh" $.Release.Name }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole

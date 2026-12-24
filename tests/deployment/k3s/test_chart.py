@@ -857,16 +857,19 @@ class HelmTests(unittest.TestCase):
                 binding["subjects"],
             )
 
-    def test_stored_names_of_the_refresh_user_give_the_same_rights(self):
-        stored = helm(
-            "--set-string",
-            "refresh.capacityReader=fixture-refresh,"
-            "eligibility.writer=fixture-refresh,"
-            "notice.writer=fixture-refresh",
-        )
-        self.assertEqual(0, stored.returncode, stored.stderr)
-        renamed = helm("--set-string", "refresh.user=fixture-refresh")
-        self.assertEqual(renamed.stdout, stored.stdout)
+    def test_no_older_name_gives_an_account_the_rights_of_the_refresh(self):
+        for name in (
+            "refresh.capacityReader",
+            "eligibility.writer",
+            "notice.writer",
+        ):
+            with self.subTest(name=name):
+                old = ("--set-string", f"{name}=fixture-reader")
+                refused = helm(*old)
+                self.assertNotEqual(0, refused.returncode)
+                self.assertIn("additional properties", refused.stderr)
+                unchecked = helm(*old, "--skip-schema-validation")
+                self.assertEqual(self.render, unchecked.stdout)
 
     def test_offline_validation_uses_pinned_schemas(self):
         schema_dir = DEPLOY / "k3s/schemas"

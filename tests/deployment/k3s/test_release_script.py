@@ -114,6 +114,9 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
     values = json.loads((tmp_path / "commands.log.values").read_text())
     assert values["images"] == {"office-origin": "own@sha256:pin"}
     assert values["inputs"] == {"notice": "own"}
+    assert values["eligibility"] == {"metricsRelease": "own"}
+    assert values["refresh"] == {}
+    assert "notice" not in values
     assert f"images.json --set-string {SLOT} -f " in commands[-2]
     assert f"{REVISION} after {INSTALLED}\n/kubeconfig\n" in result.stdout
 

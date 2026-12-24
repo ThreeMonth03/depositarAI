@@ -456,11 +456,15 @@ image that made the vectors of the index. If another image runs, step 6 refuses 
 the timer.
 
 Compute the vectors of the same texts before and after the release, and compare them.
-Write the result and the full digests of both images into one file in `/var/tmp`. Then add
-the file to the command of step 6:
+Write the result and the full digests of both images into this new file:
 
 ```sh
-COMPARISON_RESULT=/var/tmp/embedding-comparison-$COMMIT.txt
+COMPARISON_RESULT=$(mktemp /var/tmp/embedding-comparison.XXXXXX) && echo "$COMPARISON_RESULT"
+```
+
+Then add the file to the command of step 6:
+
+```sh
 chmod 0644 "$COMPARISON_RESULT"
 as_refresh python3 -B -m depositarai.operations.deployment.release.run --refresh-units \
   "$COMPARISON_RESULT"

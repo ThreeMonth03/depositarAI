@@ -3,6 +3,8 @@
 import os
 import subprocess
 
+import pytest
+
 from depositarai.operations.shared.paths import repository_root
 
 SCRIPT = repository_root() / "scripts/ci/source/build-handbook.sh"
@@ -56,6 +58,18 @@ def test_a_translation_that_is_behind_gets_a_note_and_a_warning(tmp_path):
     new = (built / "new.md").read_text()
     assert new.startswith("---\nuntranslated: true\n") and "# New" in new
     assert not list(built.rglob("*.zh-TW.md"))
+
+
+@pytest.mark.parametrize("already_there", ["folder", "link"])
+def test_the_website_goes_only_into_a_new_folder(tmp_path, already_there):
+    folder = tmp_path / ("site" if already_there == "folder" else "other")
+    folder.mkdir()
+    if already_there == "link":
+        (tmp_path / "site").symlink_to(folder)
+    with pytest.raises(subprocess.CalledProcessError):
+        build(tmp_path, {"a.md": "# A\n"})
+    assert not any(folder.iterdir())
+    assert not any((tmp_path / "built").iterdir())
 
 
 def test_links_between_chinese_pages_work_on_the_website(tmp_path):

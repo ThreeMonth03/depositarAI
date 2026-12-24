@@ -18,7 +18,9 @@ digest=$(printf '%s' "$password" | sha256sum)
 digest=${digest%% *}
 # The Redis 8.4 AOF replay client uses the default ACL for writes queued
 # inside MULTI. Keep that user unable to authenticate.
+# A name from ZRANGE is enough to read or end a session. The website lists the
+# sessions of one visitor, and must never list those of all.
 printf 'user default off resetpass ~depositar:session:* -@all +set +del +zadd +zrem +zremrangebyscore +pexpireat +lpush +rpop
-user sessions on #%s ~depositar:session:* -@all +auth +ping +eval +get +set +del +time +zadd +zrem +zcard +zrange +zremrangebyscore +pexpireat +pttl +llen +lpush +rpop
+user sessions on #%s ~depositar:session:* -@all +auth +ping +eval +get +set +del +time +zadd +zrem +zcard +zremrangebyscore +pexpireat +pttl +llen +lpush +rpop (%%R~depositar:session:owner:* +zrange)
 ' "$digest" > /tmp/users.acl
 unset password digest

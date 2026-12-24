@@ -76,14 +76,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "writer": {}, "metricsNamespace": {}, "metricsRelease": {}
-      }
-    },
-    "notice": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "writer": {}
+        "metricsNamespace": {}, "metricsRelease": {}
       }
     },
     "trace": {
@@ -166,8 +159,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "user": {"type": "string"},
-        "capacityReader": {"type": "string", "description": "Old name of user"}
+        "user": {"type": "string"}
       }
     },
     "aiConcurrency": {
