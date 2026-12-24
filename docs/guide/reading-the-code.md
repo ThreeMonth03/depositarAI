@@ -69,7 +69,8 @@ ones first.
 | Both searches run in OpenSearch, with the conditions as filters | `retrieve_with_embedding` | [pipeline.py] |
 | The two lists become one | `_reciprocal_rank_fusion` | [pipeline.py] |
 | The reranker scores each dataset | `rerank_candidates` | [retrieval engine.py] |
-| The cards get their order | `ordered_rows` | [ranking.py] |
+| The search API sorts the datasets, mainly by their scores | `ordered_rows` | [ranking.py] |
+| The website server puts the ones that fit all conditions first | `_as_shown` | [website turn.py] |
 
 The website server then removes all fields that the browser doesn't need
 (`browser_turn` in [public_reply.py]), and the page shows the cards.
@@ -111,7 +112,7 @@ show the cases that are known already. `make test TESTS=…` runs them.
 | A dataset of another year in the list | `_time_state` in [predicates.py] | `tests/conditions` |
 | A normal question was refused | `_judge` in [engine.py] | `tests/api/conversation/test_second_opinion.py` |
 | A dataset is missing | `_retrieve_with_embedding` in [pipeline.py] | `tests/api/retrieval` |
-| A strange order | `rerank_candidates` in [retrieval engine.py] | `tests/api/retrieval` |
+| A strange order | `_as_shown` in [website turn.py], which sorts last, then `ordered_rows` in [ranking.py]. The scores come from `rerank_candidates` in [retrieval engine.py]. | `tests/website_backend/test_website.py`, `tests/api/retrieval` |
 | "I searched using your original words", without conditions | `_run` in [engine.py]. The log has `conversation_degraded` with the cause. | `tests/api/conversation/test_degraded_search.py` |
 | No summary, or a sentence without an explanation | `checked_sentences` in [sentences.py]. The log has `overview_validation` with the reasons. | `tests/api/conversation/test_overview.py` |
 | An error message | The [log lines of this request](reference/logs.md#follow-one-request) | |
@@ -138,14 +139,16 @@ This prints the conditions that the program finds in a sentence:
 python - <<'END'
 from depositarai.api.conversation.turn.mentions import read_mentions
 for mention in read_mentions("找 2016 年臺南的水質資料，只要 CSV"):
-    print(mention)
+    print(mention.field, mention.text, mention.values)
 END
 ```
 
-You should see three lines. The first one is the year:
+You should see these three lines:
 
 ```text
-Mention(field='time', text='2016 年', values=('2016', '2016'), cue='', run=0)
+time 2016 年 ('2016', '2016')
+place 臺南 ('county:67000',)
+formats CSV ('CSV',)
 ```
 
 ### Stop inside a search
@@ -168,8 +171,8 @@ you can stop in the middle of a request:
     ```text
     (Pdb) p request.query
     '改找去年'
-    (Pdb) p mentions
-    (Mention(field='time', text='去年', values=('2025', '2025'), cue='', run=0),)
+    (Pdb) p [(m.text, m.values) for m in mentions]
+    [('去年', ('2025', '2025'))]
     (Pdb) p state.time
     Interval(start='2022', end='2022', role='coverage')
     ```

@@ -332,11 +332,14 @@ in [errors.ts] and [session.ts].
 website server and the search API must have the same one, so they are always released
 together. To change a field:
 
-1. Change the types.
-2. Add a line to `CHANGES` in [version.py]. The number follows from it.
-3. Run `make test TESTS=tests/website_backend/test_shared_sessions.py`. It fails until you
+1. Change the types. For a card, these are `Card` in [schemas.py] and `_card` in
+   [results.py], which fills it.
+2. If the browser needs the field, add it in [public_models.py] too, for a card to
+   `PublicCard`. The website server leaves out a field that isn't there, without an error.
+3. Add a line to `CHANGES` in [version.py]. The number follows from it.
+4. Run `make test TESTS=tests/website_backend/test_shared_sessions.py`. It fails until you
    also update the number and the fingerprint of the fields there.
-4. Run `make format`, which writes the types for the page again.
+5. Run `make format`, which writes the types for the page again.
 
 A page that is still open after a release reads the replies of the newer site. So you can
 add fields, warnings and reasons at any time. A field that goes or changes its meaning
@@ -349,4 +352,7 @@ must stay for one more release.
 [public-schema.json]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/generated/public-schema.json
 [errors.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/errors.ts
 [session.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/search/session.ts
+[schemas.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/schemas.py
+[results.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/results.py
+[public_models.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_models.py
 [version.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/transport/version.py

@@ -199,9 +199,18 @@ If you can't find the reason, ask in the pull request.
 | How the page looks or reacts | `web/src/` | `make test TESTS=web/tests/NAME.spec.ts` |
 | How a question is read | [How a question is read](reference/questions.md#change-something) | `make test TESTS=tests/api/conversation` |
 | Which results come first | [How results are ordered](reference/results.md#change-something) | `make test TESTS=tests/api/retrieval` |
+| Which fields a card has | [When the format changes](reference/api.md#when-the-format-changes) | `make test TESTS="tests/api/retrieval tests/website_backend"` |
 | How the catalog is built | [The catalog](reference/catalog.md#change-how-it-is-built) | `make test TESTS=tests/catalog` |
 | What the website server does | `src/depositarai/website_backend/` | `make test TESTS=tests/website_backend` |
 | A page of this handbook | `docs/guide/` | `make ci-dev LANES="docs lint"` |
+
+One test of the page, `gateway.spec.ts`, needs nginx in a container. `make test` refuses it, and
+GitHub runs it in the check `private-website-nginx`. If you have Docker, you can run this check
+yourself, but never on a machine that runs a site:
+
+```sh
+CI_DEV_DOCKER=1 make ci-dev LANES=private-website-nginx
+```
 
 To find out which function does something, read [Follow one search](reading-the-code.md).
 The [map of the folders] says where a new file goes, [STYLE.md] how we write code, and
