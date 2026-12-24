@@ -91,7 +91,8 @@ error type and message. Don't add an option that only one caller needs.
 If a person can set the value, the message names it and says what was expected.
 Print what was found only if it is a number or a digest, because any text can
 be a secret or a private address. A check with many conditions needs one message
-for each part, or a person has to try them all.
+for each part, or a person has to try them all. Ruff refuses more than 14
+conditions in one test (`PLR0916`).
 
 ## Comments and docstrings
 
