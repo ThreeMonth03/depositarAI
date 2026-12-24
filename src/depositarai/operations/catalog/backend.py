@@ -1,14 +1,58 @@
-"""Load the catalog bundle for a k3s build."""
+"""Describe a sealed catalog and the services that build its index."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
+from depositarai.catalog.build.identity import RECIPE_VERSION
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.operations.catalog import errors
-from depositarai.operations.metadata_sync import source as metadata_source
+from depositarai.operations.catalog import chunks
 from depositarai.operations.metadata_sync import storage
-from depositarai.operations.shared import source_identity
+
+
+def candidate(report, revision):
+    """Return what a build has to know about the catalog of a download."""
+    bundle = CatalogBundle.load(
+        Path(report["bundle_path"]),
+        expected_manifest_sha256=report["manifest_sha256"],
+        expected_recipe_version=RECIPE_VERSION,
+    )
+    return {
+        "bundle_id": bundle.bundle_id,
+        "manifest": bundle.manifest_sha256,
+        "bundle_path": report["bundle_path"],
+        "revision": revision,
+        "documents": len(bundle.documents),
+        "chunks": sum(
+            len(chunks.split(row["content"])) for row in bundle.documents
+        ),
+        "known_id": bundle.documents[0]["dataset_id"],
+    }
+
+
+def service(candidate, *, active, state, password, ca, embedding, peers):
+    """Name everything that the build of one index depends on.
+
+    :param active: the catalog whose vectors can be used again, or None
+    :param peers: the addresses of the index and of the embedding
+    """
+    index, model = peers
+    return {
+        "active": active,
+        "index_peer": index,
+        "embedding_peer": model,
+        "revision": candidate["revision"],
+        "project": "opensearch-search",
+        "bundle": candidate["bundle_path"],
+        "manifest_sha256": candidate["manifest"],
+        "state": str(state),
+        "password": str(password),
+        "ca": str(ca),
+        "embedding": embedding,
+        "document_count": candidate["documents"],
+        "vector_chunk_count": candidate["chunks"],
+        "known_id": candidate["known_id"],
+    }
 
 
 def service_context(service, *, expected_recipe_version: int | None = None):
@@ -24,14 +68,3 @@ def service_context(service, *, expected_recipe_version: int | None = None):
         "compose": service["embedding"],
         "root": Path(service["state"]),
     }
-
-
-def prepare(*, repo_root, existing_service):
-    """Verify the mounted source and load the bundle for a Kubernetes Job."""
-    with existing_service.open("rb") as stream:
-        service = metadata_source.strict_json(stream.read(16385))
-    if not source_identity.verify_archive_revision(
-        repo_root, service["revision"], service["source_archive_sha256"]
-    ):
-        raise errors.CatalogBuildError("catalog_shadow_source_mismatch")
-    return service_context(service)

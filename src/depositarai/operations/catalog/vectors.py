@@ -1,6 +1,5 @@
 """Build one catalog index on k3s and record its completion."""
 
-import socket
 import time
 
 from depositarai import private_io
@@ -15,7 +14,7 @@ from depositarai.operations.catalog import (
     writer,
 )
 from depositarai.operations.catalog.errors import CatalogBuildError
-from depositarai.operations.catalog.transport import HOST, OpenSearchClient
+from depositarai.operations.catalog.transport import OpenSearchClient
 
 MIN_BUILD_SECONDS = 2400
 COMPLETION = "catalog-build.json"
@@ -78,7 +77,6 @@ def build(context, *, wall_seconds=7200, outer_deadline=None):
 
 def _build(context, seconds, outer_deadline):
     service = context["service"]
-    bootstrap = _bootstrap(service)
     identity = _inputs(context)
     digest = execution.digest_record(identity)
     try:
@@ -90,10 +88,9 @@ def _build(context, seconds, outer_deadline):
     admin, ca = connection.materials(context)
     deadline = min(time.monotonic() + seconds, outer_deadline or float("inf"))
     index = identity["index"]
-    active = service.get("active")
-    peer = service["index_peer"] if active else HOST
-    donor, over_limit = _donor(context, peer, ca, admin, deadline, bootstrap)
-    misses = _admit(bundle, donor, service, bootstrap)
+    peer = service["index_peer"]
+    donor, over_limit = _donor(context, peer, ca, admin, deadline)
+    misses = _admit(bundle, donor, service)
 
     def client():
         return OpenSearchClient(
@@ -102,7 +99,6 @@ def _build(context, seconds, outer_deadline):
             admin,
             deadline=deadline,
             shadow_index=index,
-            pinned_service=active is not None,
         )
 
     result, blocked = _write(
@@ -137,41 +133,12 @@ def _build(context, seconds, outer_deadline):
     return {**completion, "passes_this_invocation": int(existing is None)}
 
 
-def _bootstrap(service):
-    enabled = service.get("bootstrap", False)
-    override = service.get("allow_routed_bootstrap", False)
-    if (
-        type(enabled) is not bool
-        or type(override) is not bool
-        or (override and not enabled)
-        or enabled is not (service.get("active") is None)
-    ):
-        raise CatalogBuildError("catalog_shadow_bootstrap_options_invalid")
-    if not enabled or override:
-        return enabled
-    # ClusterIP DNS persists while a routed API is restarting. Require a
-    # working cluster resolver before accepting absence of the route Service.
-    try:
-        socket.getaddrinfo("kubernetes.default.svc.cluster.local.", 443)
-    except OSError:
-        raise CatalogBuildError("catalog_shadow_routing_unverified") from None
-    try:
-        socket.getaddrinfo(
-            "conversation-api.depositarai-shadow.svc.cluster.local.", 8000
-        )
-    except socket.gaierror as error:
-        if error.errno == socket.EAI_NONAME:
-            return True
-        raise CatalogBuildError("catalog_shadow_routing_unverified") from None
-    raise CatalogBuildError("catalog_shadow_routed_catalog_exists")
-
-
-def _donor(context, peer, ca, admin, deadline, bootstrap):
+def _donor(context, peer, ca, admin, deadline):
     bundle = context["bundle"]
     current = chunks.embedding_identity(context["compose"])
     if bundle.embedding_identity not in (None, current):
         raise CatalogBuildError("catalog_vector_inputs_changed")
-    if bootstrap:
+    if context["service"]["active"] is None:
         return (lambda *_: None), 0
     return reuse.routed_lookup(
         OpenSearchClient(peer, ca, admin, deadline=deadline),
@@ -181,10 +148,10 @@ def _donor(context, peer, ca, admin, deadline, bootstrap):
     )
 
 
-def _admit(bundle, donor, service, bootstrap):
+def _admit(bundle, donor, service):
     if len(bundle.documents) != service["document_count"]:
         raise CatalogBuildError("catalog_shadow_baseline_mismatch")
-    if bootstrap:
+    if service["active"] is None:
         return len(bundle.documents)
     # The routed vectors are in memory, so a hit here stays a hit.
     misses = sum(

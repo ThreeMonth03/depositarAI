@@ -104,14 +104,6 @@ def _chart_embedding(workloads, values, workload):
 def _chart_profile(workloads, values):
     # The chart shares workload contracts across its shadow and cutover modes.
     # Answer and reranking select their identities in the product runtime.
-    stage = values["catalogStaging"]
-    if stage["enabled"]:
-        workload = (
-            "filtered-embedding"
-            if stage["useLiveEmbedding"]
-            else "ollama-embedding"
-        )
-        return [_chart_embedding(workloads, values, workload)]
     scope_name, scope_digest = workloads["scope-model"]["exec"][-2:]
     pins = [
         ("scope", scope_name, scope_digest),
@@ -130,35 +122,14 @@ def workloads():
 
 
 @pytest.mark.parametrize(
-    ("overlays", "overrides"),
+    "overrides",
     [
-        pytest.param([], {}, id="gpu-shadow"),
-        pytest.param([], {"cutover": {"enabled": True}}, id="cutover"),
-        pytest.param(
-            [
-                K3S / "values-shadow-cpu.yaml",
-                K3S_FIXTURES / "values-staging.yaml",
-            ],
-            {},
-            id="staging-sidecar",
-        ),
-        pytest.param(
-            [
-                K3S / "values-shadow-cpu.yaml",
-                K3S_FIXTURES / "values-staging.yaml",
-            ],
-            {
-                "catalogStaging": {
-                    "allowRoutedBootstrap": True,
-                    "useLiveEmbedding": True,
-                }
-            },
-            id="staging-live-embedding",
-        ),
+        pytest.param({}, id="gpu-shadow"),
+        pytest.param({"cutover": {"enabled": True}}, id="cutover"),
     ],
 )
-def test_k3s_serving_profile(records, workloads, overlays, overrides):
-    files = [CHART / "values.yaml", K3S_FIXTURES / "values.yaml", *overlays]
+def test_k3s_serving_profile(records, workloads, overrides):
+    files = [CHART / "values.yaml", K3S_FIXTURES / "values.yaml"]
     values = _model_values(*map(_read_yaml, files), overrides)
     _check_profile(_chart_profile(workloads, values), records)
 

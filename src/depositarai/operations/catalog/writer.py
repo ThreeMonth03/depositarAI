@@ -287,16 +287,11 @@ def slot_embedding(context, deadline):
         )
 
     manifest = embedding.catalog_manifest(context["compose"])
-    if service.get("bootstrap") is True:
-        # Previously rendered staging Jobs give the sidecar one CPU.
-        num_thread = service.get("embedding_cpu", 1)
-        _require(
-            type(num_thread) is int and 1 <= num_thread <= 3,
-            "catalog_shadow_embedding_cpu_invalid",
-        )
-        return SlotEmbedding(
-            request, manifest, num_thread=num_thread, max_inputs=8
-        )
+    if service["active"] is None:
+        # The first build has every vector to compute. So small requests end
+        # within their 180 seconds, also on a machine with few cores.
+        cores = min(embedding.DEFAULT_NUM_THREADS, os.cpu_count() or 1)
+        return SlotEmbedding(request, manifest, num_thread=cores, max_inputs=8)
     return SlotEmbedding(request, manifest)
 
 

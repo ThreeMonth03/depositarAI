@@ -242,23 +242,19 @@ class OpenSearchClient:
         budget_seconds=TOTAL_SECONDS,
         deadline=None,
         shadow_index=None,
-        pinned_service=False,
         retired_index=None,
     ):
         self._shadow_index = shadow_index
         self._retired_index = retired_index
-        if shadow_index is not None and (
-            not re.fullmatch(DIRECT_INDEX, shadow_index)
-            or (peer != HOST and not pinned_service)
+        if shadow_index is not None and not re.fullmatch(
+            DIRECT_INDEX, shadow_index
         ):
             raise TransportError("catalog_transport_peer_invalid")
         if retired_index is not None and not re.fullmatch(
             DIRECT_INDEX, retired_index
         ):
             raise TransportError("catalog_transport_operation_invalid")
-        self._peer = (
-            HOST if shadow_index is not None and peer == HOST else _peer(peer)
-        )
+        self._peer = _peer(peer)
         if (
             type(ca_pem) is not bytes
             or not 1 <= len(ca_pem) <= MAX_CA_BYTES

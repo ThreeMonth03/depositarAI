@@ -2,10 +2,8 @@
 output.
 """
 
-import hashlib
 import re
 import subprocess
-import tarfile
 from pathlib import Path
 
 MAX_OUTPUT_BYTES = 64 * 1024
@@ -73,40 +71,3 @@ def require_clean_revision(repo_root: Path, runner=None) -> str:
     ):
         raise ValueError("product_source_dirty")
     return revision
-
-
-def _matches_archive_file(
-    source: tarfile.TarFile, member: tarfile.TarInfo, path: Path
-) -> bool:
-    contents = source.extractfile(member) if member.isfile() else None
-    if contents is None:
-        return False
-    with contents:
-        return path.read_bytes() == contents.read()
-
-
-def verify_archive_revision(root, revision, expected_sha256):
-    """Match a source mount to an independently pinned Git archive."""
-    archive = root / ".source.tar"
-    with archive.open("rb") as stream:
-        if (
-            hashlib.file_digest(stream, "sha256").hexdigest()
-            != expected_sha256
-        ):
-            return False
-        stream.seek(0)
-        with tarfile.open(fileobj=stream, mode="r:") as source:
-            if source.pax_headers.get("comment") != revision:
-                return False
-            paths = set(root.rglob("*")) - {archive}
-            for member in source:
-                path = root / member.name
-                if path not in paths or path.is_symlink():
-                    return False
-                paths.remove(path)
-                if member.isdir():
-                    if not path.is_dir():
-                        return False
-                elif not _matches_archive_file(source, member, path):
-                    return False
-            return not paths
