@@ -482,14 +482,16 @@ def test_long_texts_go_to_the_model_in_small_requests(
     assert {body["options"]["num_thread"] for body in server.inputs} == {2}
 
 
-def test_a_refresh_keeps_its_own_requests_to_the_model(server):
+def test_a_refresh_sends_small_requests_too(server):
     texts = ["title: example | text: chunk"] * 9
     service = {"active": True, "embedding_peer": PEERS[1]}
     context = {"service": service, "compose": IMAGES}
     embed = writer.slot_embedding(context, float("inf"))
     assert len(list(embed(texts))) == 9
-    [body] = server.inputs
-    assert body == embedding.request_payload(texts, truncate=True)
+    assert server.inputs == [
+        embedding.request_payload(group, truncate=True)
+        for group in (texts[:8], texts[8:])
+    ]
 
 
 @pytest.mark.parametrize(

@@ -23,7 +23,6 @@ CATALOG_MANIFEST = "x-depositar-embedding-manifest-sha256"
 API_MANIFEST = "SEARCH_API_EMBEDDING_MANIFEST_SHA256"
 DIMENSIONS = 768
 DEFAULT_NUM_THREADS = 8
-MAX_EMBED_INPUTS = 128
 QUERY_PREFIX = "task: search result | query: "
 DOCUMENT_TEMPLATE = "title: {title} | text: {content}"
 
