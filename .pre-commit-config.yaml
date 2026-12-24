@@ -65,6 +65,14 @@ repos:
         entry: \A#![^\n]*(python[\d.]*|sh)\b
         types: [text]
         exclude: \.(py|sh|bash)$
+      - id: english-pages
+        name: Pages in docs/ are in English, except those that end in .zh-TW.md
+        language: pygrep
+        # Chinese characters in a heading, as the bytes of UTF-8. In the text,
+        # they can be an example of a search.
+        entry: ^#+ .*[\xe4-\xe9][\x80-\xbf][\x80-\xbf]
+        files: ^docs/.*\.md$
+        exclude: \.zh-TW\.md$
       - id: programs-in-files
         name: Programs of more than five lines have their own file
         language: pygrep
