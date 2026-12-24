@@ -63,9 +63,9 @@ A test compares that file with this table.
 | Notes in the charts of the monitoring are deleted after, at the latest | 7 days | `dashboardNoteDays` |
 | The record of sent alarms is deleted after | 5 days | `alarmRecordDays` |
 
-You write the number and the size of the log files into the configuration of k3s when you
-[install the site](../operations/install.md). Keep these values, because visitors are told
-them.
+You write the number and the size of the log files into the configuration of k3s before you
+[open the site to visitors](../operations/open-to-visitors.md#limit-the-logs-of-the-machine). Keep
+these values, because visitors are told them.
 
 ### Limits for the speed
 

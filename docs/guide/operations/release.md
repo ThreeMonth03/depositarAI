@@ -246,6 +246,10 @@ If the release command itself doesn't work, [go back by hand](#go-back-by-hand).
 
 ## Change a setting
 
+**Did `install` make your site?** Then change its settings file, and [start the command
+again](install.md#change-a-setting-or-the-version). The rest of this section is for a site that you
+release with `make release`.
+
 The site keeps its settings from release to release. To change one, add a Helm option to `ARGS` in
 both commands with `make release`: `--set` for one value, or a file:
 
@@ -556,7 +560,8 @@ doesn't need them.
 **On a host without a refresh,** the refresh root is empty, and the release runs as you. Set
 `K3S_IMAGE_STORE`, and a `KUBECONFIG` that can read nodes and Secrets, list all Pods, and create and
 delete Pods in the namespace of the site. `make` drops an empty argument, so run the script itself.
-For the first release, add your values:
+[`install`](install.md) does all of this for you. `SITE_VALUES` is a file with the settings that you
+change:
 
 ```sh
 RELEASE_TOOLS=    # the absolute path of a directory for the tools

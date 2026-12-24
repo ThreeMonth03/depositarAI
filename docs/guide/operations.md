@@ -121,6 +121,9 @@ REFRESH_ROOT=    # the folder with the record of the nightly refresh
 SITE_LEASE=      # the lock file of the site lease, one and the same for all of you
 ```
 
+If [`install`](operations/install.md) made your site, `SITE_NAMESPACE` and `HELM_RELEASE` are both
+`depositarai`, unless you chose other names.
+
 Any empty file can be `SITE_LEASE`, if all of you can read it. Type `REFRESH_ROOT` yourself. Don't
 copy it from the settings of the refresh, because your shell would run what is in that file.
 

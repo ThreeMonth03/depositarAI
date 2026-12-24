@@ -33,7 +33,7 @@ sudo journalctl --no-pager -n 3 _SYSTEMD_USER_UNIT="depositarai-heartbeat@$check
 | `code` | 處理方式 |
 | --- | --- |
 | 最後一行是 `ok` | 問題只短暫發生，`UP` 的信會自動寄出。 |
-| 最近十分鐘沒有新的一行 | VM 或檢查的排程曾經停止，網站本身可能正常。[重新啟用排程](install.md#set-up-the-checks-from-outside)。 |
+| 最近十分鐘沒有新的一行 | VM 或檢查的排程曾經停止，網站本身可能正常。[重新啟用排程](open-to-visitors.md#set-up-the-checks-from-outside)。 |
 | `health_failed`、`homepage_failed` 或 `asset_failed` | 網站有回應，但頁面不正常。如果出現維護頁，先[查明原因](#why-is-the-maintenance-page-on)。如果最近 24 小時內發行過新版，就[退回舊版](release.md#go-back)。其他情形從下列第 2 步開始。 |
 | `SSLCertVerificationError` | [確認網址的憑證是否已經到期](certificates.md#see-what-expires)。 |
 | 其他錯誤名稱 | 網站沒有在時限內回應，或回應中斷。繼續下列步驟。 |
@@ -94,7 +94,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 | `refresh_failed` | 最近一次更新失敗，或正在等待你確認。原因列在前述頁面的表格中。 |
 | `refresh_overdue` | 已有 26 小時沒有任何更新結束。如果你在前一晚停止了排程，屬於正常情形。否則用 `as_refresh systemctl --user list-timers --all` 檢查排程。如果下次執行的時間不是 19:30 UTC，也就是臺灣時間凌晨 3:30，就[重新安裝排程](release.md#finish)。 |
 | `refresh_stale` | 已有 50 小時沒有成功的更新。查看每晚紀錄中的 `reason`。 |
-| `refresh_unavailable` | 存放結果的檔案遺失或損壞。如果紀錄中有 `k3s_refresh_status_write_failed`，代表更新無法寫入這個檔案。確認[該資料夾](install.md#refresh-status-folder)屬於執行更新的帳號。 |
+| `refresh_unavailable` | 存放結果的檔案遺失或損壞。如果紀錄中有 `k3s_refresh_status_write_failed`，代表更新無法寫入這個檔案。確認[該資料夾](nightly-refresh.md#the-folder-for-the-result)屬於執行更新的帳號。 |
 
 手動執行更新無法解除這個告警，必須等到下一次排定的更新成功。
 
@@ -334,7 +334,7 @@ request_lines conversation-api conversation-api
 
 ## 以電子郵件接收告警
 
-Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Healthchecks 已有[兩項從外部進行的檢查](install.md#set-up-the-checks-from-outside)。完成下列設定之前，告警只會顯示在 Grafana 中。
+Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Healthchecks 已有[兩項從外部進行的檢查](open-to-visitors.md#set-up-the-checks-from-outside)。完成下列設定之前，告警只會顯示在 Grafana 中。
 
 每個告警都有自己的檢查項目，因為 Healthchecks 只在狀態改變時寄信。如果所有告警共用一個項目，30 天後才到期的憑證就會遮蓋後續的其他告警。免費帳號可以建立 20 個項目，告警使用 12 個，從外部進行的檢查使用 2 個。
 
@@ -436,4 +436,4 @@ kubectl --namespace "$OBS_NAMESPACE" delete pod --selector \
 
 如果要停止寄信，請清空 `grafana.healthchecks.secret`，更新監控，撤銷 ping key，再暫停檢查項目。
 
-<!-- English: 5f9fa7e01c6a -->
+<!-- English: 8fd53c1ef96a -->

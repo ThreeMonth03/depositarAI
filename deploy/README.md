@@ -13,8 +13,8 @@ where.
 | [models/](models/README.md) | Source, licence and digests of the models, and how to get their files |
 | [systemd/](systemd/) | The timers of the machine |
 
-`k3s/values-trial.yaml` is for trying the site on one machine. The command and the page for that
-don't exist yet. They are part of [#1239](https://github.com/ThreeMonth03/depositarAI/issues/1239).
+`k3s/my-site.yaml` has the settings that a new site needs. Copy it, and give the copy to the command
+[`install`](../docs/guide/operations/install.md#install).
 
 **Addresses in the pages.** `web/index.html` and `security.txt` contain an example address. Nginx
 replaces it with the address of the site. When you change the contact in `security.txt`, also look

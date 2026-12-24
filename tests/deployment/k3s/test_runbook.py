@@ -1,25 +1,18 @@
 """Exercise the documented k3s maintenance guard with a fixed UTC clock."""
 
 import ast
-import base64
-import hashlib
-import json
-import os
 import re
 import shlex
-import shutil
 import subprocess
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from depositarai.operations.deployment.refresh.record import start_on
 from depositarai.operations.shared.paths import repository_root
-from depositarai.secrets import read_secret
+from tests.support.handbook import commands_under
 
 ROOT = repository_root()
-PAGES = ROOT / "docs/guide/operations"
 # Map any approved direct operator command's repository path to its rationale.
 # The release transaction's guarded restoration uses saved annotations.
 DIRECT_RESTART_ALLOWLIST: dict[str, str] = {}
@@ -93,12 +86,6 @@ def read_fixture(name):
     return (FIXTURES / name).read_text(encoding="utf-8")
 
 
-def handbook_commands(page, heading):
-    """Return the first commands under this heading of an operations page."""
-    _, section = (PAGES / page).read_text().split(f"# {heading}\n", 1)
-    return re.search(r"^ *```(?:ba)?sh\n(.*?)```$", section, re.M | re.S)[1]
-
-
 def run_at(now, shell):
     epoch = int(datetime.fromisoformat(f"{now}+00:00").timestamp())
     return subprocess.run(
@@ -114,194 +101,6 @@ def run_at(now, shell):
         timeout=5,
         check=False,
     )
-
-
-class ApiKeyTests(unittest.TestCase):
-    def setUp(self):
-        temporary = TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
-        self.keys = self.root / "keys"
-        self.keys.mkdir(mode=0o700)
-        self.key = self.keys / "api_key"
-
-    def create(self):
-        return subprocess.run(
-            [
-                "bash",
-                "-c",
-                handbook_commands("install.md", "Create the API key"),
-            ],
-            cwd=ROOT,
-            env={
-                **os.environ,
-                "API_KEY_FILE": str(self.key),
-                "PATH": f"{self.root}:{os.environ['PATH']}",
-            },
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-
-    def test_creates_a_valid_key_once(self):
-        created = self.create()
-        self.assertEqual(0, created.returncode, created.stderr)
-        value = read_secret(self.key)
-        self.assertNotIn(value, created.stdout + created.stderr)
-        self.assertNotEqual(0, self.create().returncode)
-        self.assertEqual(value, read_secret(self.key))
-        self.assertEqual([self.key], list(self.keys.iterdir()))
-
-    def test_does_not_follow_an_existing_link(self):
-        target = self.root / "target"
-        self.key.symlink_to(target)
-        self.assertNotEqual(0, self.create().returncode)
-        self.assertFalse(target.exists())
-        self.assertEqual([self.key], list(self.keys.iterdir()))
-
-    def test_refuses_an_incomplete_key(self):
-        openssl = self.root / "openssl"
-        for status in (0, 1):
-            with self.subTest(status=status):
-                openssl.write_text(
-                    f'#!/bin/sh\nprintf abc >"$4"\nexit {status}\n'
-                )
-                openssl.chmod(0o700)
-                self.assertNotEqual(0, self.create().returncode)
-                self.assertEqual([], list(self.keys.iterdir()))
-
-
-class RebuildInputTests(unittest.TestCase):
-    def setUp(self):
-        temporary = TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
-        self.dictionary = self.root / "dictionary"
-        templates = ROOT / "deploy/config/opensearch"
-        shutil.copytree(templates / "dictionary", self.dictionary)
-        self.settings = {
-            name: (templates / name).read_text()
-            for name in ("opensearch.yml", "roles.yml", "roles_mapping.yml")
-        }
-        self.users = (templates / "internal_users.yml.in").read_text()
-        self.admin_hash = "$2y$12$" + "a" * 53
-        kubectl = self.root / "kubectl"
-        kubectl.write_text('#!/bin/sh\ncat "$INPUTS/$4.json"\n')
-        kubectl.chmod(0o700)
-
-    def check(self):
-        users = self.users.replace("__ADMIN_HASH__", self.admin_hash)
-        encoded_users = base64.b64encode(users.encode()).decode()
-        for kind, data in (
-            ("configmap", self.settings),
-            ("secret", {"internal_users.yml": encoded_users}),
-        ):
-            (self.root / f"{kind}.json").write_text(json.dumps({"data": data}))
-        return subprocess.run(
-            [
-                "bash",
-                "-c",
-                handbook_commands(
-                    "install.md", "Fill in the settings of OpenSearch"
-                ),
-            ],
-            cwd=ROOT,
-            env={
-                **os.environ,
-                "PATH": f"{self.root}:{os.environ['PATH']}",
-                "INPUTS": str(self.root),
-                "DICTIONARY_DIR": str(self.dictionary),
-                "STAGING_NAMESPACE": "fixture",
-                "SETTINGS_CONFIGMAP": "settings",
-                "TLS_SECRET": "tls",
-            },
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-
-    def assert_refused(self):
-        result = self.check()
-        self.assertNotEqual(0, result.returncode)
-        self.assertNotIn("All files match.", result.stdout)
-
-    def test_accepts_the_checkout_files_without_printing_the_hash(self):
-        result = self.check()
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertTrue(result.stdout.endswith("All files match.\n"))
-        self.assertNotIn(self.admin_hash, result.stdout + result.stderr)
-
-    def test_accepts_the_administrator_that_the_guide_creates(self):
-        htpasswd = self.root / "htpasswd"
-        htpasswd.write_text(
-            '#!/bin/sh\n[ "$*" = "-niBC 12 admin" ] || exit 1\n'
-            '[ "$(wc -c)" = 64 ] || exit 1\n'
-            f"printf 'admin:%s\\n\\n' '{self.admin_hash}'\n"
-        )
-        htpasswd.chmod(0o700)
-        password, users = self.root / "password", self.root / "users"
-        commands = handbook_commands(
-            "install.md", "Create the administrator of the index"
-        )
-
-        def create():
-            return subprocess.run(
-                ["bash", "-c", commands],
-                cwd=ROOT,
-                env={
-                    **os.environ,
-                    "PATH": f"{self.root}:{os.environ['PATH']}",
-                    "SHADOW_ADMIN_FILE": str(password),
-                    "INDEX_USERS_FILE": str(users),
-                },
-                capture_output=True,
-                text=True,
-                timeout=10,
-                check=False,
-            )
-
-        created = create()
-        self.assertEqual(0, created.returncode, created.stderr)
-        value = read_secret(password)
-        self.assertNotIn(value, created.stdout + created.stderr)
-        self.users = users.read_text()
-        self.assertEqual(0, self.check().returncode)
-        for existing in (password, users):
-            password.unlink(missing_ok=True)
-            users.unlink(missing_ok=True)
-            existing.write_text("earlier")
-            stopped = create()
-            self.assertEqual(1, stopped.returncode)
-            self.assertIn(f"{existing} exists already", stopped.stderr)
-            self.assertEqual("earlier", existing.read_text())
-            self.assertFalse(password.exists() and users.exists())
-
-    def test_refuses_an_old_dictionary_that_matches_its_own_list(self):
-        old = self.dictionary / "synonym.txt"
-        listed = self.dictionary / "SHA256SUMS"
-        before = hashlib.sha256(old.read_bytes()).hexdigest()
-        old.write_text("old => older\n")
-        after = hashlib.sha256(old.read_bytes()).hexdigest()
-        listed.write_text(listed.read_text().replace(before, after))
-        self.assert_refused()
-
-    def test_refuses_changed_security_files(self):
-        for name in self.settings:
-            with self.subTest(name=name):
-                original = self.settings[name]
-                self.settings[name] += "extra: true\n"
-                self.assert_refused()
-                self.settings[name] = original
-        original = self.users
-        self.users = original.replace("reserved: true", "reserved: false")
-        self.assert_refused()
-        self.users = original
-        for value in ("$2y$10$" + "a" * 53, "__ADMIN_HASH__", ""):
-            with self.subTest(admin_hash=value):
-                self.admin_hash = value
-                self.assert_refused()
 
 
 class RunbookTests(unittest.TestCase):
@@ -348,7 +147,7 @@ class RunbookTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.guard = handbook_commands(
+        cls.guard = commands_under(
             "../../development/OUR_SITE.md", "Check that the time is enough"
         )
 
@@ -398,7 +197,7 @@ class RunbookTests(unittest.TestCase):
                 self.assertEqual("", result.stdout)
 
     def test_recovery_identity_reads_the_recorded_release_and_route(self):
-        recipe = handbook_commands("recovery.md", "See what is running")
+        recipe = commands_under("recovery.md", "See what is running")
         stubs = """
 set -e
 HELM_RELEASE=fixture-release

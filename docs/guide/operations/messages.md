@@ -92,4 +92,4 @@ says whether the report reached Healthchecks:
 | `delivery`: another name of an error | The machine couldn't reach Healthchecks. Look at its network. |
 
 If a check goes down and up every few minutes, its timer also runs on another machine with the same
-home folder. Let it [run on one only](install.md#set-up-the-checks-from-outside).
+home folder. Let it [run on one only](open-to-visitors.md#set-up-the-checks-from-outside).

@@ -1,794 +1,256 @@
 # Install the site
 
-This page goes from an empty host to the first search. The whole site is one Helm
-release on a k3s cluster with a single node. See
-[what the product needs](../is-it-for-you.md#what-it-needs)
-for the hardware.
-
-Plan about four days. For most of that time the machine works alone. First it turns the
-description of every dataset into vectors on the CPU. Later you wait two days to see that old
-logs are really deleted, and only then the first visitor may come in.
-
-1. [Prepare the host](#prepare-the-host), with root access
-2. [Get the tools](#get-the-tools)
-3. [Create the volumes](#create-the-volumes)
-4. [Write the settings and secrets](#write-the-settings-and-secrets)
-5. [Build the catalog](#build-the-catalog)
-6. [Start the site](#start-the-site)
-7. [Turn on what runs by itself](#turn-on-what-runs-by-itself)
-
-If the site should search another CKAN site than depositar, first read
-[Use another CKAN site](another-ckan-site.md). Such a site can't renew its catalog by
-itself yet.
-
-Use the same commit of `main` for all steps, in a checkout without local changes.
-Write down that commit, the names of the volumes and Secrets, and where the
-values file is. You need them for every [recovery](recovery.md#the-site-record).
-
-Set these names in every shell that you use. `kubectl` and `helm` don't work without the
-first one, and [Names in the commands](../operations.md#names-in-the-commands) shows how
-you get this file:
-
-```sh
-export KUBECONFIG=         # an administrator's kubeconfig
-export K3S_IMAGE_STORE=    # a folder on the disk with the images of k3s
-HELM_RELEASE=shadow
-SITE_NAMESPACE=depositarai-shadow
-STAGING_NAMESPACE=$SITE_NAMESPACE
-SITE_VALUES=               # your file with the settings
-site_account=              # the account of the site, see below
-```
-
-## Prepare the host
-
-**k3s.** Install k3s `v1.36.7+k3s1` with one node, and turn two of its parts off
-in its settings: `disable: [servicelb, local-storage]`. The site uses only volumes
-that you create yourself. If the cluster already exists, list its volumes first
-and check that none of them needs the local-path provisioner. Then remove that
-provisioner, its ClusterRole and the StorageClass `local-path`.
-
-**Namespaces and node labels.** Create the namespaces `depositarai-shadow` for the site
-and `depositarai-gpu-plugin` for the part that hands out the GPUs. The chart accepts no
-other name for the first one. Give the node the label `depositarai-data` with a value of
-your choice, and write the same value into `placement.dataNodeLabel` later.
-
-**The account of the site.** Take an ordinary account of the host. The Pods run with its
-UID and GID, so write these into `identity.uid` and `identity.gid` later. The volumes
-belong to it, and it runs the [nightly refresh](nightly-refresh.md). Let its timers run
-without a login:
-
-```sh
-loginctl enable-linger "$site_account"
-```
-
-<a id="refresh-status-folder"></a>
-
-**Folder for the result of the refresh.** Everybody may read it, because it holds only a
-status and two times:
-
-```sh
-install -d -m 0755 -o "$site_account" /var/lib/depositarai-refresh-status
-```
-
-**Logs.** Add `container-log-max-size=10Mi` and `container-log-max-files=3` to
-`kubelet-arg` in the settings of k3s, and restart it. The node must be Ready
-again, and the kubelet's `configz` must show `containerLogMaxSize=10Mi` and
-`containerLogMaxFiles=3`. Try it once: let a Pod in a namespace for tests write more than
-30 MiB, and look into `/var/log/pods`. There may be three files at most. Then delete the
-Pod, and install `depositarai-k3s-expiry.service` and its
-timer from `deploy/systemd` as system units. They delete rotated log files after
-a day.
-
-**GPUs.** Install the NVIDIA driver and the NVIDIA container runtime. Then prepare what
-the plug-in needs. It hands the cards out to the Pods:
-
-- the UUIDs of the four cards, separated by commas (their numbers can change after a restart), under the key `uuid` in the
-  ConfigMap `depositarai-gpu-handoff` of the namespace `depositarai-gpu-plugin`
-- the node labels `depositarai-gpu-handoff=approved` and
-  `depositarai-gpu-product=approved`
-- its own image on the node, because it never downloads it
-
-If others use the machine too, check that no program holds the cards.
-`nvidia-smi` shows only programs that compute, so also look for open files with
-`lsof` or `fuser` on the `/dev/nvidia*` devices, as root. **Stop if** one card is in use, or
-if you can't see the programs of all users.
-
-Then apply the four files in
-[`deploy/k3s/gpu/`](https://github.com/ThreeMonth03/depositarAI/tree/main/deploy/k3s/gpu):
-the rule about which Pods may use a GPU, the RuntimeClass, the network rule, and
-the plug-in. The rule lets only the three model Pods and the plug-in ask for a GPU. Access to
-the host, such as its folders or its network, is only for the plug-in. The cluster refuses all
-other Pods that ask for one of these.
-
-**Network.** Only the [office
-VM](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#prepare-the-network)
-may reach the port of the site. The namespaces of the site and of the monitoring
-allow no connections to the outside. They can only ask the DNS server of the
-cluster, which passes questions on. That is why `kube-system` may reach the
-outside. Check that the rules work: a Pod in the namespace of the site must not
-reach an outside address.
-
-## Get the tools
-
-You need git, jq, `kubectl`, `htpasswd` (in the package `apache2-utils` or `httpd-tools`),
-and a Python 3.13 with the packages of this repository.
-[Set up the Python checkout](../development.md#set-up-the-python-checkout) explains the last
-one. In the examples, `python3` is the Python of that environment.
-
-Install Helm and the GitHub CLI in the versions that the commit pins:
-
-```sh
-RELEASE_TOOLS=    # the absolute path of a directory for the tools
-bash scripts/operations/k3s-release-tools.sh "$RELEASE_TOOLS"
-export PATH="$RELEASE_TOOLS/tools/bin:$PATH"
-```
-
-Keep the checkout, the Python environment, the SSH keys and all secrets on a disk
-of the host. If they are on network storage, everybody who controls that storage
-also controls the site.
-
-## Create the volumes
-
-| Claim | What is in it | Size |
-| --- | --- | ---: |
-| `inputs.modelCache` | The [model files](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md), in the folders `api`, `embedding` and `reranker` | 64 GiB at most |
-| `inputs.catalogBundle` | The sealed files of the catalog | small |
-| `inputs.catalogDictionary` | The word lists of the search engine | small |
-| `data-index-opensearch-search-0` | The search index | 32 GiB |
-| `data-sessions-session-redis-0` | Running searches | 512 MiB |
-| `data-quota-quota-redis-0` | Quotas | 512 MiB |
-| The cache of the refresh | Catalogs of the last nights. See [The nightly refresh](nightly-refresh.md). | – |
-| `catalogStaging.sourceClaim` | The code that builds the catalog. Only for [that step](#build-the-catalog). | small |
-| `catalogStaging.workClaim` | Vectors that are ready, so that a stopped build can go on. Only for that step. | 2 GiB |
-
-[`deploy/k3s/shadow-volume.yaml.in`](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/k3s/shadow-volume.yaml.in)
-is the template of one claim and its volume. Fill in the name of the claim
-(`SHADOW_CLAIM`), its size (`SHADOW_CAPACITY`), a new name for the volume
-(`SHADOW_PV`), a folder that exists (`SHADOW_PATH`) and the name of the node
-(`SHADOW_NODE_HOSTNAME`). If the release is in another namespace, change both
-`namespace` fields.
-
-A volume of this kind belongs to one claim and one node, has no storage class,
-and stays when somebody deletes the claim. So set `storage.className` to an empty
-text in the values. Kubernetes doesn't check the size of a
-folder. So check the free space, the free inodes and the quota of the disk
-yourself, and never use a folder inside that of another volume.
-
-The Pods run with the UID of the account of the site. So every folder of a volume, and
-everything that you copy into it, must belong to this account:
-
-```sh
-sudo chown -R "$site_account:" "$volume_folder"
-```
-
-The Job that builds the catalog refuses its work folder if others can open it. Set `WORK_DIR`
-to the folder of the volume `catalogStaging.workClaim`:
-
-```sh
-sudo chmod 0700 "$WORK_DIR"
-```
-
-On a machine that you share with others,
-[check that nobody uses the disk or the cards](#check-a-shared-host) before you
-copy the models.
-
-## Write the settings and secrets
-
-The settings are Helm values. Copy
-[`deploy/k3s/chart/values.yaml`](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/k3s/chart/values.yaml)
-to a private file and fill it in. The
-[reference](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#settings)
-explains each value. Set `prepared: true` when everything is there. The file names
-Secrets and ConfigMaps, and never contains a secret itself:
-
-| Value | Kind | What to put in it |
-| --- | --- | --- |
-| `inputs.catalogTLS` | Secret | The [certificates of the index](certificates.md#create-the-certificates-of-the-index), and `internal_users.yml` with the [administrator of the index](#create-the-administrator-of-the-index) |
-| `inputs.catalogSettings` | ConfigMap | `opensearch.yml`, `roles.yml` and `roles_mapping.yml` from `deploy/config/opensearch` |
-| `catalogStaging.credentials` | Secret | `opensearch_admin_password`, the [administrator's password](#create-the-administrator-of-the-index). Only for building the catalog. |
-| `inputs.queryBinding`, `inputs.queryCredentials` | ConfigMap, Secret | You create them [after the build](#create-the-read-only-user). |
-| `inputs.sessionsCredentials` | Secret | `session_redis_password` |
-| `inputs.entryCredentials` | Secret | `edge-key`, `redis-password`, `guest-session-secret` and `antibot-signing-key` |
-| `inputs.entryTLS`, `inputs.gatewayTLS` | Secret | The [certificates inside the site](certificates.md#create-the-certificates-inside-the-site) |
-| `cutover.office.tls` | Secret | The [certificates of the listener](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#certificates-of-the-office-vm), and three files [from inside the site](certificates.md#create-the-certificates-inside-the-site) |
-| `inputs.entryMode` | ConfigMap | The key `open` with the text `normal`. It [opens and closes the entry](alarms.md#close-or-limit-the-entry). |
-| `inputs.eligibility` | ConfigMap | The [list of withdrawn datasets](nightly-refresh.md#withdraw-a-dataset) |
-| `inputs.notice` | ConfigMap | Empty. The [notice to visitors](release.md#tell-visitors-about-the-work) goes here. |
-| `operator.name`, `operator.email` | – | Who runs the site, and the e-mail address for [questions about visitor data](visitor-data.md#what-visitors-can-read-about-it). Everybody can read both. |
-| `entryPolicy` | – | The [quotas](../reference/limits.md#quotas) |
-
-Every password and key is 64 random characters from `0` to `9` and `a` to `f`,
-without a line break. Make a new one for each, and don't put it in a command, a
-log or Git. The settings of the entry, of the website gateway and of both Redis
-stores are missing here on purpose:
-[the release writes them](release.md#change-a-setting). It does so only for a site with an
-office VM, and this page builds no other kind.
-
-Set `route.enabled` to `false`. Of `images`, fill in only `office-origin`. The release looks
-up all others.
-
-The models run on the cards of this machine. To use a service on the internet, another machine or
-the CPU for one of them, set
-[`models`](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#models).
-
-`refresh.user` is the Kubernetes user of the
-[nightly refresh](nightly-refresh.md#rights-in-the-cluster). Fill it in now, so that you
-don't need another release for it.
-
-### Create the API key
-
-The website and the search API share one key. If the site has one already, use it.
-Otherwise use a folder that only you can open, and set `API_KEY_FILE` to a new
-name in it. The command writes the key to a temporary file and checks it. Then it
-gives it the final name, but only if nothing has that name yet.
-
-```bash
-(
-  set -euo pipefail
-  new_key=$(mktemp "$API_KEY_FILE.new.XXXXXX")
-  trap 'rm -f -- "$new_key"' EXIT
-  openssl rand -hex -out "$new_key" 32
-  PYTHONPATH=src python3 -B -c 'import pathlib, sys; from depositarai.secrets import read_secret
-read_secret(pathlib.Path(sys.argv[1]))' "$new_key"
-  ln -T -- "$new_key" "$API_KEY_FILE"
-)
-```
-
-If the command was cut off, delete any leftover `.new.` file. Then run it again if
-`API_KEY_FILE` doesn't exist. Keep the file, because releases and the nightly
-refresh read the same key.
-
-### Create the administrator of the index
-
-OpenSearch has one administrator. The build of the catalog and the nightly refresh use it.
-In a folder that only you can open, set `SHADOW_ADMIN_FILE` to a new name for the password,
-and `INDEX_USERS_FILE` to `internal_users.yml`, the list of users with a hash of the
-password. If one of the two exists already, this stops and changes nothing:
-
-```bash
-(
-  set -euo pipefail -o noclobber
-  umask 077
-  for file in "$SHADOW_ADMIN_FILE" "$INDEX_USERS_FILE"; do
-    [[ ! -e "$file" ]] || { echo "$file exists already" >&2; exit 1; }
-  done
-  password=$(openssl rand -hex 32)
-  hash=$(printf %s "$password" | htpasswd -niBC 12 admin | cut -d: -f2)
-  printf %s "$password" > "$SHADOW_ADMIN_FILE"
-  printf 's|__ADMIN_HASH__|%s|\n' "$hash" |
-    sed --file=- deploy/config/opensearch/internal_users.yml.in > "$INDEX_USERS_FILE"
-)
-```
-
-Keep the file with the password. You need it again after the build, and for the nightly
-refresh.
-
-### Look at the result without a cluster
-
-This prints what Helm would create, and changes nothing. Try it with the values
-of the tests, and then with your own file:
-
-```sh
-helm template shadow deploy/k3s/chart --namespace depositarai-shadow \
-  --kube-version 1.36.0 --values tests/deployment/k3s/values.yaml \
-  --set route.enabled=false
-```
-
-## Build the catalog
-
-The catalog is a copy of the metadata of all public datasets, and a search index
-with their vectors. A Job in the cluster builds the index. It computes all vectors
-on the CPU, so it doesn't need the GPUs. No site may run in the namespace yet: the Job
-refuses to start if the Service `conversation-api` exists.
-
-### Copy the metadata
-
-This copies the code of your commit, downloads the metadata, seals it, and writes down the
-numbers that the Job checks later. You need three empty folders that you can write to, with mode 0700:
-
-- `STAGING_SOURCE_DIR` for the code. It is the folder of the volume
-  `catalogStaging.sourceClaim`, and it belongs to you until the next step.
-- `BOOTSTRAP_CACHE` for the download
-- `BOOTSTRAP_RECORD` for the results
-
-Set `BOOTSTRAP_EMBEDDING_MANIFEST` to `identity.embeddingManifest` from your
-values file. If the code in the checkout has local changes or a value is wrong, the command
-stops before it writes or downloads anything. Until the next step, you can run it again with
-the same folders.
-
-```bash
-(
-  set -euo pipefail
-  umask 077
-  source=$(python3 scripts/depositarai.py first-catalog download \
-    --code "$STAGING_SOURCE_DIR" --cache "$BOOTSTRAP_CACHE" \
-    --embedding-manifest "$BOOTSTRAP_EMBEDDING_MANIFEST")
-  jq . <<< "$source" > "$BOOTSTRAP_RECORD/source.json"
-  jq .values <<< "$source" > "$BOOTSTRAP_RECORD/catalog-values.json"
-)
-```
-
-`catalog-values.json` has the values for the next steps. The Job can read neither the code
-nor the catalog yet, because only you can. So copy the catalog to the volume of
-`inputs.catalogBundle`, whose folder is `BUNDLE_DIR`, and give both to the account of the
-site:
-
-```sh
-sudo cp -a -- "$(jq -r .bundle_path "$BOOTSTRAP_RECORD/source.json")/." "$BUNDLE_DIR/"
-sudo chown -R "$site_account:" "$STAGING_SOURCE_DIR" "$BUNDLE_DIR"
-```
-
-### Fill in the settings of OpenSearch
-
-1. Copy everything in `deploy/config/opensearch/dictionary` to the volume
-   `inputs.catalogDictionary`.
-2. Set `DICTIONARY_DIR` to the folder of that volume, `STAGING_NAMESPACE` to the
-    namespace, and `SETTINGS_CONFIGMAP` and `TLS_SECRET` to the names in
-    `inputs.catalogSettings` and `inputs.catalogTLS`. Then compare everything with
-    the checkout:
-
-    ```bash
-    (
-      set -euo pipefail
-      templates=$PWD/deploy/config/opensearch
-      (cd "$DICTIONARY_DIR" &&
-        sha256sum --strict --check "$templates/dictionary/SHA256SUMS")
-      for file in opensearch.yml roles.yml roles_mapping.yml; do
-        kubectl -n "$STAGING_NAMESPACE" get configmap "$SETTINGS_CONFIGMAP" -o json |
-          jq -j --arg file "$file" '.data[$file]' | cmp - "$templates/$file"
-      done
-      kubectl -n "$STAGING_NAMESPACE" get secret "$TLS_SECRET" -o json |
-        jq -j '.data["internal_users.yml"] | @base64d' |
-        sed -E -e 's|__ADMIN_HASH__|not set|' \
-          -e 's|^  hash: "\$2[aby]\$12\$[./A-Za-z0-9]{53}"$|  hash: "__ADMIN_HASH__"|' |
-        cmp - "$templates/internal_users.yml.in"
-      echo "All files match."
-    )
-    ```
-
-Go on only if the last line is `All files match.` The one line that may differ is
-`hash` in `internal_users.yml`. A wrong word list may cause no error later, but it
-changes how text is split into words.
-
-### Install the Job
-
-Look up the images of your commit. The command checks that `main` signed them:
-
-```sh
-PYTHONPATH=src python3 -B -m depositarai.operations.image_registry > "$BOOTSTRAP_RECORD/images.json"
-```
-
-This installs only OpenSearch and the Job, and the Job doesn't start yet. The settings at
-the end come last, so that your values can't change them:
-
-```sh
-staging() {
-  helm "$1" "$HELM_RELEASE" deploy/k3s/chart --namespace "$SITE_NAMESPACE" \
-    -f deploy/k3s/values-shadow-cpu.yaml -f "$SITE_VALUES" \
-    -f "$BOOTSTRAP_RECORD/catalog-values.json" -f "$BOOTSTRAP_RECORD/images.json" \
-    --set catalogStaging.enabled=true,route.enabled=false,storage.index=32Gi \
-    --set catalogStaging.wallSeconds=36000,catalogStaging.suspend="$2"
-}
-staging install true
-```
-
-`wallSeconds` is how long one run may take. Ten hours is the most. With three CPU cores
-the build does about 1,700 vectors in an hour, so a full catalog needs more than one run.
-`allowRoutedBootstrap` and `useLiveEmbedding` stay `false`. They are for
-[practising next to a live site](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#practise-a-rebuild).
-
-Save the settings of the Job. You need them to accept its result, and later for the
-[nightly refresh](nightly-refresh.md#turn-it-on-for-the-first-time):
-
-```sh
-settings=$(kubectl -n "$STAGING_NAMESPACE" get job/catalog-staging -o json |
-  jq -er '.spec.template.spec.volumes[] | select(.name=="settings").configMap.name')
-kubectl -n "$STAGING_NAMESPACE" get "configmap/$settings" -o json |
-  jq -er '.data["inputs.json"]' > "$BOOTSTRAP_RECORD/inputs.json"
-```
-
-### Check the certificate and the administrator
-
-In one terminal, open a way to OpenSearch:
-
-```sh
-kubectl -n "$STAGING_NAMESPACE" port-forward --address 127.0.0.1 service/opensearch-search 19200:9200
-```
-
-In another one, set `STAGING_SECRET` to the name in `catalogStaging.credentials`
-and `SHADOW_CA_FILE` to the `root-ca.pem` that the Job uses:
-
-```bash
-(
-  set +x
-  set -euo pipefail
-  password=$(kubectl -n "$STAGING_NAMESPACE" get secret "$STAGING_SECRET" \
-    -o go-template='{{index .data "opensearch_admin_password"}}' | base64 --decode)
-  [[ "$password" =~ ^[a-f0-9]{64}$ ]]
-  auth_host=opensearch-search
-  auth_address="$auth_host:9200:127.0.0.1:19200"
-  auth_url="https://$auth_host:9200/_plugins/_security/authinfo"
-  printf 'machine %s login admin password %s\n' "$auth_host" "$password" | \
-    curl --disable --fail --silent --show-error --max-time 10 --max-filesize 1048576 \
-    --noproxy '*' --proto '=https' --cacert "$SHADOW_CA_FILE" --netrc-file /dev/stdin \
-    --connect-to "$auth_address" --url "$auth_url" \
-    | jq -e '.user_name == "admin" and (.roles | index("all_access") != null)' >/dev/null
-) && echo "The administrator can log in."
-```
-
-### Start the Job
-
-**Stop if** one of these is true:
-
-- The Pod `opensearch-search-0` isn't ready.
-- `kubectl -n "$STAGING_NAMESPACE" get pvc` shows a claim that isn't `Bound`, or one that is
-  bound to a volume that isn't meant for it.
-- The last check didn't print `The administrator can log in.` It is silent when it fails.
-
-Otherwise end the first command, and start the Job:
-
-```sh
-staging upgrade false
-```
-
-When the Job has ended, save its result, and compare it with the settings:
-
-```sh
-kubectl -n "$STAGING_NAMESPACE" logs job/catalog-staging -c catalog-staging \
-  > "$BOOTSTRAP_RECORD/stage.json"
-jq -e --slurpfile expected "$BOOTSTRAP_RECORD/inputs.json" '
-  .status == "vectors-complete" and .known_id_hit and .write_block and
-  .manifest_sha256 == $expected[0].manifest_sha256 and
-  .document_count == $expected[0].document_count and
-  .computed_documents == .document_count and .reused_documents == 0 and
-  .vector_chunk_count == $expected[0].vector_chunk_count
-' "$BOOTSTRAP_RECORD/stage.json"
-```
-
-**Go on only if this prints `true`.** Then every dataset is in the index, all vectors were
-computed, and nobody can write to the index any more.
-
-If it prints `false`, or if the Job stopped earlier, keep the volumes. The finished vectors
-are on them. Delete the Job, wait until its Pod is gone, and run
-`staging upgrade true`. Check the certificate and the administrator again, and start the
-Job. It goes on where it stopped.
-
-### Create the read-only user
-
-The search API may only read this one index. This step creates its user and
-password, and checks that the user can search the index but can't write, can't
-read another index and can't use the administrator's functions.
-
-| Name | Value |
+This page takes you from an empty machine to the first search in your own CKAN catalog. You
+need no experience with Kubernetes. Afterwards, only this machine can open the site.
+
+Some things don't work yet, so this site is for trying and not for visitors:
+
+- **No refresh at night.** New datasets of your catalog appear only when you
+  [copy the metadata again](#copy-the-metadata-again).
+- **No visitors.** [Open the site to visitors](open-to-visitors.md) says what is missing for that.
+  For example, visitors have to come through a second machine.
+- **No contents of files.** The search knows the titles and descriptions, but not what stands in
+  the CSV and PDF files.
+- **No AI summary without a graphics card.** The reranker chooses the datasets for it, and needs a
+  card from NVIDIA.
+- **Unknown quality.** We have measured the search only with our own models and with depositar. We
+  don't know how well it works with other models or without the reranker.
+
+## What you need
+
+| Part | Amount |
 | --- | --- |
-| `STAGE_RESULT` | The file with the result of the Job, `stage.json` |
-| `STAGE_OS_UID` | The UID of the Pod `opensearch-search-0` |
-| `SEALED_BUNDLE` | The folder `bundle_path` from `source.json` |
-| `SHADOW_CA_FILE` | `root-ca.pem` of the index |
-| `SHADOW_ADMIN_FILE` | The [administrator's password](#create-the-administrator-of-the-index) |
-| `API_KEY_FILE` | The [API key](#create-the-api-key) |
-| `QUERY_ROOT` | The absolute path of a folder for the results. Use the same one if you run the step again. |
-| `QUERY_BINDING_CM`, `QUERY_CREDENTIALS_SECRET` | New names for the two objects |
+| Machine | Linux on x86-64, with 4 cores and 16 GB of memory. We test the steps on Ubuntu 24.04. Nothing else should run on it. |
+| Disk | 60 GB free. The programs take about 15 GB of it. |
+| Rights | An ordinary account that may use `sudo` |
+| Language models | The address, the model name and the key of a service in the format of the OpenAI API. The search sends every question there. You can also run [models of your own](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#use-a-model-on-your-own-ollama). |
+| Catalog | A CKAN site with at most 10,000 public datasets, which this machine can reach over `https` |
 
-Run it on the node, while no Job and nobody else writes to the index:
+You don't need a graphics card. With one from NVIDIA, you can
+[run some models on this machine](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#choose-the-card-or-the-cpu).
 
-```bash
-(
-  set -euo pipefail
-  umask 077
-  peer=$(kubectl -n "$SITE_NAMESPACE" get pod opensearch-search-0 -o json |
-    jq -er --arg uid "$STAGE_OS_UID" '
-      select(.metadata.uid == $uid and .metadata.deletionTimestamp == null
-             and .status.phase == "Running") | .status.podIP')
-  mkdir -p -m 0700 "$QUERY_ROOT"
-  flock -n "$QUERY_ROOT/provision.lock" \
-    python3 scripts/depositarai.py first-catalog create-user "$peer" \
-    --stage-result "$STAGE_RESULT" --bundle "$SEALED_BUNDLE" --ca "$SHADOW_CA_FILE" \
-    --admin-password "$SHADOW_ADMIN_FILE" --api-key "$API_KEY_FILE" \
-    --folder "$QUERY_ROOT" | tee "$QUERY_ROOT/access-proof.json"
-  kubectl create configmap "$QUERY_BINDING_CM" --dry-run=client --output=json \
-    --from-file=binding.json="$QUERY_ROOT/binding.json" |
-    kubectl -n "$SITE_NAMESPACE" apply --server-side -f -
-  kubectl create secret generic "$QUERY_CREDENTIALS_SECRET" --dry-run=client --output=json \
-    --from-file=api_key="$API_KEY_FILE" \
-    --from-file=index_query_password="$QUERY_ROOT/index-query-password" |
-    kubectl -n "$SITE_NAMESPACE" apply --server-side -f -
-)
-```
+Your own work takes about an hour. After that, the machine computes the vectors that find
+descriptions with the same meaning. In our test with four cores, it computed one in a second. Most
+datasets need one to three, so 5,000 datasets take about three hours.
 
-If the step breaks off, run it again with the same `QUERY_ROOT`. It deletes a half-finished
-user and starts over, and it keeps the parts that are finished.
+## Prepare the machine
 
-Write the two names into `inputs.queryBinding` and `inputs.queryCredentials`.
+Kubernetes opens the ports 6443 and 10250 (TCP) and 8472 (UDP) of the machine to the network.
+Close them in the firewall if other people can reach this machine.
 
-## Start the site
-
-1. In your values file, set `catalogStaging.enabled` to `false`. Only the build needed
-   it. Copy `identity.bundle` and `identity.manifest` from `catalog-values.json`. Turn on
-   `cutover.enabled`, `cutover.gpuEnabled` and `cutover.redisEnabled`, and set
-   `cutover.refreshSlot=seed`, `cutover.publicOrigin` and `cutover.nodeName`. Keep
-   the claim of the index.
-2. [Prepare the office VM](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#prepare-the-network),
-   up to the values of the listener. Then
-   [start the site without visitors](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#check-the-listener-without-visitors).
-   This is the first release. It checks the images, the certificates, the disk and the
-   free CPU and memory before it changes anything. See
-   [why a release refuses to start](messages.md#a-release-refuses-to-start).
-3. Look at the site from the host. Open a way to it, and keep the command
-    running:
-
-    ```sh
-    kubectl --namespace "$SITE_NAMESPACE" port-forward --address 127.0.0.1 \
-      deployment/web-nginx 18083:8080
-    ```
-
-    In another terminal, check the health and the home page:
-
-    ```sh
-    (
-      set -e
-      status=$(curl --disable --fail --silent --show-error --max-time 5 --noproxy '*' \
-        --output /dev/null --write-out '%{http_code}' http://127.0.0.1:18083/healthz)
-      test "$status" = 200
-
-      python3 - <<'PYTHON'
-    from contextlib import closing
-    from http.client import HTTPConnection
-
-    with closing(HTTPConnection("127.0.0.1", 18083, timeout=5)) as conn:
-        conn.request("GET", "/")
-        with conn.getresponse() as response:
-            if response.status != 200:
-                raise SystemExit("loopback home page request failed")
-            if b'<div id="root"></div>' not in response.read(1024**2):
-                raise SystemExit("loopback home page check failed")
-    PYTHON
-    ) && echo "The site answers."
-    ```
-
-4. [Check the models on the GPUs](#check-the-models-on-the-gpus).
-5. **Make sure that old data is deleted.** Do [Set up the deletion](visitor-data.md#set-up-the-deletion)
-   now, for everything except the log of the VM, which doesn't exist yet. The test of the
-   monitoring takes two days. Until it has passed, nobody may come in, and nothing may
-   collect logs except for the test.
-6. **Stop if** one of these steps doesn't end as it should. Otherwise open the listener for
-    the office VM: set `cutover.office.enabled` to `true` in your values, and release again.
-    There is no refresh yet, so its place in the command is empty:
-
-    ```sh
-    bash scripts/operations/k3s-release.sh "$HELM_RELEASE" "$SITE_NAMESPACE" "" -f "$SITE_VALUES"
-    ```
-
-7. [Set up the VM](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#set-up-the-vm). This lets visitors in, but only after your
-   script `office_retention_steps` has checked step 5 again, and the log of the VM too. Then
-   [search like a visitor](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#search-like-a-visitor).
-
-To see the site in the browser of your own computer, set `product_ssh` to the SSH
-name of the host and `loopback_ipv4` to the loopback address in numbers. Then open
-`http://127.0.0.1:18083` there:
+### Install the programs
 
 ```sh
-ssh -N -L "$loopback_ipv4:18083:$loopback_ipv4:18083" "$product_ssh"
+sudo apt-get update
+sudo apt-get install --yes apache2-utils curl git jq openssl
 ```
 
-### Check the models on the GPUs
+### Get the code and the tools
 
-This check needs the scope model, the answer model and the reranker in this cluster. If one of them
-runs elsewhere, [test the models](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#test-the-models) instead.
-
-Do this after the first release, and after work on the GPUs or on k3s. First compare the
-cards. The scope model has one, the answer model two and the reranker one. No other
-program may use them. Then run this. It makes both language models answer, asks the search
-API for its version and state, and lets the reranker sort one text. After the first night,
-the searches may go to a slot. Then write `deployment/conversation-api-<slot>` instead:
-
-```bash
-timeout -k 2s "$((GPU_GATE_SECONDS + 2))s" \
-  kubectl -n depositarai-shadow exec -i deployment/conversation-api -- \
-  timeout -k 2s "${GPU_GATE_SECONDS}s" python -B - "$GPU_WARMUP_SECONDS" \
-  "$EXPECTED_API_SHA" "$EXPECTED_MANIFEST" "$EXPECTED_DOCUMENTS" <<'PY'
-import json
-from pathlib import Path
-import sys
-import time
-from urllib.request import build_opener, ProxyHandler, Request
-
-from depositarai.api.shared.peers import service_address
-from depositarai.model_policy import OLLAMA_BASE_URL
-from depositarai.operations.shared.runtime_probe import ProbeTransport, probe_models
-from depositarai.reranker.contract import validate_order
-from depositarai.secrets import read_secret
-from depositarai.transport.http import HTTPRequest
-
-budget, revision, manifest, documents = sys.argv[1:]
-deadline = time.monotonic() + 45
-pending = {"scope", "planner"}
-tags = HTTPRequest("GET", OLLAMA_BASE_URL + "/api/tags", ())
-while pending:
-    for role in tuple(pending):
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise SystemExit("Ollama /api/tags readiness timed out")
-        try:
-            reply = ProbeTransport(role).send(
-                tags, timeout=min(2, remaining), max_bytes=128 * 1024
-            )
-        except OSError:
-            continue
-        if reply.status == 200:
-            pending.remove(role)
-    if pending:
-        time.sleep(1)
-
-warm = probe_models(budget_seconds=int(budget), parallel=True)
-print(json.dumps(warm, sort_keys=True))
-if warm["status"] != "ready":
-    raise SystemExit("scope or answer warmup failed")
-
-opener = build_opener(ProxyHandler({}))
-headers = {"Authorization": "Bearer " + read_secret(Path("/run/secrets/api_key"))}
-
-def request(url, timeout, *, headers=None, body=None):
-    with opener.open(Request(url, data=body, headers=headers or {}), timeout=timeout) as reply:
-        return json.loads(reply.read(16384))
-
-api = "http://127.0.0.1:8000"
-version = request(api + "/v1/version", 5, headers=headers)
-if (version["revision"], version["catalog_manifest_sha256"]) != (revision, manifest):
-    raise SystemExit("API commit or catalog identity mismatch")
-ready = request(api + "/readyz", 30, headers=headers)
-if ready != {"ready": True, "documents": int(documents), "reranker_ready": True}:
-    raise SystemExit("catalog, embedding or reranker readiness failed")
-reranker = service_address("reranker", 8001)
-body = json.dumps({"query": "Taipei", "passages": ["Taipei is in Taiwan."]}).encode()
-validate_order(request(reranker + "/rerank", 10, body=body,
-                       headers={"Content-Type": "application/json"}), 1)
-print("private API and reranker ready")
-PY
-```
-
-| Name | What it is |
-| --- | --- |
-| `GPU_GATE_SECONDS` | The time for everything together |
-| `GPU_WARMUP_SECONDS` | The time in which both models must load, at most 300 |
-| `EXPECTED_API_SHA` | The commit of the running release |
-| `EXPECTED_MANIFEST`, `EXPECTED_DOCUMENTS` | The catalog and its number of datasets |
-
-**Go on only if** the last line is `private API and reranker ready`. If not, look at the
-Pods of the models, or [go back](release.md#go-back).
-
-## Turn on what runs by itself
-
-1. [The nightly refresh](nightly-refresh.md#turn-it-on-for-the-first-time)
-2. [The hourly check for datasets that are no longer public](nightly-refresh.md#withdraw-a-dataset)
-3. [The monitoring](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md)
-   with its [alarms](alarms.md#get-the-alarms-by-e-mail). It may collect the logs of visitors only if the test in
-   [Set up the deletion](visitor-data.md#set-up-the-deletion) has passed.
-4. [The two checks from outside](#set-up-the-checks-from-outside)
-
-Then [search like a visitor](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#search-like-a-visitor).
-The installation is done when the search shows results, both checks from
-outside say `ok`, and the first two nights of the refresh worked.
-
-### Set up the checks from outside
-
-Two checks at Healthchecks.io watch the site from outside the cluster. If one
-fails, [Alarms](alarms.md#checks-from-outside) says what to do.
-
-| Check | Runs on | What it reports |
-| --- | --- | --- |
-| `depositar-office-vm` | Office VM | Whether the website works through the office VM: `/healthz`, the home page, and the scripts and styles on it |
-| `depositar-k3s-refresh` | Site host | Whether the nightly refresh did its work |
-
-Both machines run the same script, `scripts/operations/heartbeat.py`, from a
-systemd timer of an ordinary account, every five minutes.
-
-1. In Healthchecks, create the two checks. Set the period to **5 minutes** and the
-   grace time to **10 minutes**, and check who gets the messages.
-2. On both machines, log in as the account that will own the timer. Name the
-    check, create the folders, and let the timer run while nobody is logged in.
-    On the VM, set `check` to `website`:
-
-    ```sh
-    check=refresh
-    umask 077
-    mkdir -p ~/.config/depositarai ~/.config/systemd/user
-    loginctl enable-linger
-    ```
-
-3. In the same shell, write the Ping URL to its own file. Type the command, paste
-    the URL, press Enter and then Ctrl+D. The URL is a secret, because anyone who
-    has it can send false reports. Keep it out of the settings file, which systemd
-    can copy into its log.
-
-    ```sh
-    cat > ~/.config/depositarai/heartbeat-$check.url
-    ```
-
-    Both forms of Ping URL work: `https://hc-ping.com/<uuid>` and
-    `https://hc-ping.com/<ping-key>/<name>`.
-
-4. Write the settings file. On the host, `heartbeat-refresh.env` in the same
-    folder needs one line:
-
-    ```sh
-    HEARTBEAT_SCRIPT=/absolute/path/to/checkout/scripts/operations/heartbeat.py
-    ```
-
-    On the VM, copy `scripts/operations/heartbeat.py` from the same source version
-    to a private folder. The website check needs no other file from the checkout.
-    Then write `heartbeat-website.env`. Leave out `HEARTBEAT_CA` if the system
-    already trusts the website's certificate.
-
-    ```sh
-    HEARTBEAT_SCRIPT=/absolute/path/to/heartbeat.py
-    HEARTBEAT_SITE=<public_origin of the site, starting with https://>
-    HEARTBEAT_CA=/absolute/path/to/office-ca.crt
-    ```
-
-5. Copy `depositarai-heartbeat@.service` and `depositarai-heartbeat@.timer` from
-    `deploy/systemd` to `~/.config/systemd/user/`. If other machines use the same home
-    folder, each of them starts the timer too when you log in there, and reports a
-    failure. So let the check run only on this one:
-
-    ```sh
-    mkdir -p ~/.config/systemd/user/depositarai-heartbeat@.service.d
-    printf '[Unit]\nConditionHost=%s\n' "$(hostname)" \
-      > ~/.config/systemd/user/depositarai-heartbeat@.service.d/this-host.conf
-    ```
-
-    Then turn on the timer:
-
-    ```sh
-    systemctl --user daemon-reload
-    systemctl --user enable --now "depositarai-heartbeat@$check.timer"
-    ```
-
-6. [Read both checks](alarms.md#read-both-checks), and confirm in Healthchecks that
-   both signals arrived. Until the first night is over, the refresh check fails with
-   `refresh_unavailable`. That shows you that the message reaches you, and the
-   message that it works again follows after that night.
-
-To use another Ping URL, write the file again. The next run uses it. To update
-the script on the VM, copy the new file over the old one.
-
-## Check a shared host
-
-If other people use the same machine, a copy of the models can fill their disk, or
-a Pod can take a card that they use. Kubernetes can't see who uses a card outside of it. Before you copy models, move a GPU or stop
-something, write down who uses what, and let this command compare it with what you
-need. It only reads. If it doesn't exit with 0, don't start.
+The last command downloads the versions of Python, Helm and the GitHub program that the
+installation uses:
 
 ```sh
-PYTHONPATH=src python3 -B -m depositarai.operations.deployment.release.preflight \
-  "$K3S_EVIDENCE" --private-refusal "$K3S_REFUSAL"
+git clone https://github.com/ThreeMonth03/depositarAI.git ~/depositarAI
+cd ~/depositarAI
+bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
 ```
 
-`K3S_EVIDENCE` is a JSON file with mode 0600, in a folder with mode 0700. Fill it
-in at most two minutes before. The refusal goes to a new file, `K3S_REFUSAL`, and
-names the program, the team, the card and the folder that are in the way.
+### Install Kubernetes
 
-| Field | What to write |
+k3s is a small Kubernetes for one machine. The first command downloads it and compares it with
+the checksum in this repository. The last three give your account the access to it, and a
+folder for all data of the site:
+
+```sh
+bash scripts/ci/install/install-tool.sh k3s ~/depositarai-tools/k3s
+sudo install ~/depositarai-tools/k3s/k3s /usr/local/bin/
+sudo INSTALL_K3S_SKIP_DOWNLOAD=true ~/depositarai-tools/k3s/install-k3s.sh \
+  --disable servicelb,local-storage,traefik
+mkdir -p ~/.kube
+sudo install -m 0600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/config
+sudo install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" /srv/depositarai
+```
+
+### Set the names
+
+Do this now, and again in every new shell:
+
+```sh
+export PATH=~/depositarai-tools/tools/bin:$PATH
+export KUBECONFIG=~/.kube/config
+export SITE_NAMESPACE=depositarai HELM_RELEASE=depositarai
+site_folder=/srv/depositarai
+```
+
+The last two lines name the site in Kubernetes and the folder with all its data. If your site has
+another folder or [another namespace](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#the-settings-of-a-new-site),
+write it here.
+
+## Write the settings
+
+One file has all settings of your site:
+
+1. Copy the example, and open the copy in an editor. Each part of it says what it is for.
+
+    ```sh
+    cp ~/depositarAI/deploy/k3s/my-site.yaml ~/my-site.yaml
+    nano ~/my-site.yaml
+    ```
+
+2. Under `site`, write the address and the names of your catalog.
+   [Use another CKAN site](another-ckan-site.md) explains the five keys. If your site uses other
+   field names than CKAN itself, the page also shows how to name them.
+3. Under `models`, write the address, the name of the model and who runs the service. The model
+   must be able to reply in a JSON schema. The page **Data and privacy** of your site names the
+   service and says what it gets.
+4. Write the key of the service into a file that only you can read:
+
+    ```sh
+    (umask 077 && nano ~/model-key.txt)
+    ```
+
+    Then store it in Kubernetes, because the settings contain no secrets.
+
+### Store the key
+
+```sh
+kubectl create namespace "$SITE_NAMESPACE"
+kubectl --namespace "$SITE_NAMESPACE" create secret generic model-key \
+  --from-file=key="$HOME/model-key.txt"
+```
+
+## Install
+
+The computing of the vectors stops if you close the shell. So start the command in `tmux`, or
+stay logged in:
+
+### Start the installation
+
+```sh
+cd ~/depositarAI
+python3 scripts/depositarai.py install ~/my-site.yaml
+```
+
+The command makes the passwords and certificates, downloads the programs, copies the metadata of
+your catalog and computes the vectors. Then it starts the site. If it stops for any reason, start
+it again: it goes on where it was.
+
+**It worked if** the last lines are `The site runs` and the command for the next step.
+
+## Open the site
+
+### Open a way to the site
+
+Only this machine can reach the site, and only while this command runs:
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" port-forward --address=127.0.0.1 \
+  deployment/web-nginx 18083:8080
+```
+
+If the machine has no browser, open the same way from your own computer. Write your name for the
+machine in place of `my-machine`:
+
+```sh
+ssh -N -L 127.0.0.1:18083:127.0.0.1:18083 my-machine
+```
+
+### Search
+
+1. Go to `http://127.0.0.1:18083`.
+2. Ask in one sentence for something that your catalog has, for example
+   `Which datasets are about street lights?`. Use the subject of a dataset that you know.
+3. The first answer can take a minute. You see how the site understood the question, and a list of
+   datasets below. Yours should be among the first ten.
+
+If the results don't fit the questions, the models may be too weak.
+[Test the models](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#test-the-models)
+asks them eight invented questions and explains what the answers mean.
+
+## Change a setting or the version
+
+There is one command for everything. Change `~/my-site.yaml`, and start `install` again. It
+changes only what is different and keeps the catalog. The site doesn't answer for a minute.
+
+For a new version of the code, get it first:
+
+```sh
+cd ~/depositarAI
+git pull --ff-only
+bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
+python3 scripts/depositarai.py install ~/my-site.yaml
+```
+
+A change under `site` copies the metadata again. So does a new version that reads the metadata in
+another way. The vectors are then computed again, and the site keeps the old catalog until they
+are ready.
+
+Start the command at least every ten months, because the certificates inside the site are valid
+for one year. It replaces them in the last 60 days.
+
+### Copy the metadata again
+
+Delete the note about the last copy, and start `install`:
+
+```sh
+rm "$site_folder/catalog.json"
+python3 scripts/depositarai.py install ~/my-site.yaml
+```
+
+This computes all vectors again.
+
+## If something goes wrong
+
+The command changes nothing before its first checks have passed. Its last line says why it
+stopped.
+
+| Message | What to do |
 | --- | --- |
-| `version` | 1 |
-| `gpus` | The UUIDs of all cards that the plug-in may hand out |
-| `roots` | The real paths of the folders to protect: the model files, the catalogs and everything that the site writes. Resolve claims, Docker volumes and links to the real folder first. |
-| `inventory` | One list each for `kubernetes`, `docker` and `host`, with the time (`observed_at`, in seconds since 1970), `complete` and `workloads`. A workload has `id`, `workload` (its name), `team`, `gpu_uuids` and `mounts`. Include Pods that wait and folders that are mounted read-only. Set `complete` to true only if you could see everything. |
-| `cache` | The target folder `root` with its `device` and `inode`, the account that writes (`writer_uid`, `writer_gid`), what is stored elsewhere (`other_bytes`), and each new copy in `copies` with `bytes`, `inodes` and `count`. Count copies that exist at the same time. |
-| `quota` | `observed_at`, and for `user`, `group` and `project` the used amount and both limits of `bytes` and `inodes`. Write null for a limit only if you know that there is none. |
+| `values don't meet the specifications of the schema` | The lines after it name the setting that is wrong. |
+| `the Secret model-key has no key` | [Store the key](#store-the-key) again, with the name that stands in the settings. |
+| `the namespace … has things of others` | This folder didn't make what is in the namespace, so the command doesn't touch it. Use the folder of that site, or another machine. |
+| `… must be empty, or made for this namespace and cluster` | The folder has other files, or belongs to another site. Only the folder `models` may be there before. If it is the folder of this site, and only Kubernetes is new, run `printf new > "$site_folder/mark"`. |
+| `Another install works in this folder` | The command runs in another shell, or the release of a run that was killed hasn't ended. Wait a few minutes, and start it again. |
+| `… is a link` | The command writes only into real folders. Move the files to the place of the link. If your models are on another disk, mount it at the folder `models` instead. Links deeper in `models` stay as they are, but the site can follow them only inside this folder. |
+| `the nightly refresh is on` | Write the [folder of the refresh](nightly-refresh.md#turn-it-on-for-the-first-time) into `refresh.root` of your settings. Without it, a release would show your visitors an old catalog. If the release stops afterwards, [How it ended](release.md#how-it-ended) says how to go on. |
+| `invalid secret` | Somebody changed this password, or others can read the file. Put the old file back, with the mode 0600. |
+| `the cluster must be this one machine` | Start the command on the machine that runs Kubernetes. The site needs a cluster with one machine. |
+| `CKAN certificate verification failed` | This machine doesn't trust the certificate of your catalog. |
+| `This checkout has local changes` | The site runs only published code. `git status` shows what is different. |
+| `The index … is there, but … doesn't have all files about it` | Somebody deleted a part of the folder `build`. [Build the index again](recovery.md#the-index-is-gone-or-damaged). |
+| Another message of the release | [Messages and codes](messages.md#a-release-refuses-to-start) explains it. |
 
-It refuses if somebody uses one of the cards or folders, if a list is not complete
-or too old, if the models would take more than 95 % of 64 GiB, or if less than
-1 GiB would stay free. Above 80 % it warns.
+If the site says that it searched with your original words, a model didn't answer. This shows why:
 
-## Commands of this repository
+```sh
+kubectl --namespace "$SITE_NAMESPACE" logs deployment/conversation-api --tail=50
+```
 
-`scripts/depositarai.py` has the commands for operators: the notice to visitors,
-certificates, summaries of files, and copying the metadata without a site.
-`python3 scripts/depositarai.py --help` lists them.
+## Remove the site
 
-`sync` copies the metadata and doesn't touch the site. It needs a private folder
-outside the repository, which you name with `--state-root`. See
-[its options](../reference/catalog.md#build-one-yourself).
-With `--snapshot`, it reads a copy that you checked before, without the network.
-Use a local disk for the folder. On network storage, locks and writes can fail.
+This deletes everything for good, also the passwords and the catalog. [Set the
+names](#set-the-names) of the site that you want to remove.
+
+### See that the names are right
+
+```sh
+kubectl get namespace --selector "depositarai-folder=$(cat "$site_folder/mark")"
+```
+
+**Go on only if** it shows the namespace that you have set. Otherwise the folder belongs to
+another site.
+
+### Delete everything
+
+If another disk is mounted at the folder `models`, unmount it first, or you lose the models on it.
+
+```sh
+kubectl delete namespace "$SITE_NAMESPACE"
+kubectl delete persistentvolume --ignore-not-found \
+  "$SITE_NAMESPACE"-{models,catalog,dictionary,index,sessions,quota}
+sudo rm -r "$site_folder"
+rm -f ~/model-key.txt
+```
+
+To remove Kubernetes too, run `k3s-uninstall.sh`.

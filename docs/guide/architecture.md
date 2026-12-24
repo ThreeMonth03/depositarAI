@@ -26,7 +26,8 @@ Suppose that somebody writes:
    one, and a dataset that is near the top of both comes first.
 5. **It puts the best 40 in a better order.** Another model, the reranker, reads the question
    together with each of these datasets and says how well they fit. This is more exact than the
-   search before, but too slow for the whole catalog.
+   search before, but too slow for the whole catalog. A site without a graphics card can leave this
+   step out. Then it has no summary either, because only datasets that fit well get into one.
 6. **It shows the list.** Datasets that clearly fit come first, and the weaker ones are behind
    a button. If a dataset doesn't say which years it covers, it stays in the list with the mark
    "Unconfirmed".
@@ -119,7 +120,7 @@ says where each one comes from.
 This section is for developers.
 
 - **The models run on the site's own machine**, because the questions of visitors shouldn't go
-  to somebody else. That is why a site needs graphics cards.
+  to somebody else. That is why our site needs graphics cards.
 - **A model can't invent a filter,** because a program finds the years, places and formats in the
   sentence. The model only decides what each of them is for. It can still misread the sentence,
   so the page always shows which filters it used.

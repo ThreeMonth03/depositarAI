@@ -207,10 +207,8 @@ room for three catalogs: the first one, the one in use, and the new one.
 
 The refresh [copies the vectors](../reference/catalog.md#change-how-it-is-built) of all datasets
 that haven't changed. It can't do that when the model for the vectors changes, or the rules that
-make the search text. Then the site needs a new first catalog. Its build doesn't start beside a
-running site, so visitors see the maintenance page for hours. [Practise it
-first](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#practise-a-rebuild),
-and then [build it again](recovery.md#rebuild-from-empty-storage).
+make the search text. Then the site needs a new first catalog, and visitors see the maintenance page
+for hours while you [build it again](recovery.md#rebuild-from-empty-storage).
 
 A record of more than 1 MiB doesn't get into the catalog. The result names up to 20 of them in
 `oversized_record_ids`. If more than 5 records can't be used, and more than 2 % of all, the refresh
@@ -218,18 +216,24 @@ fails.
 
 ## Turn it on for the first time
 
-**Not yet for another CKAN site than depositar.** The timers don't get its [site
-file](another-ckan-site.md), so both would ask depositar.
+**Not yet for every site.** The timers always ask depositar, and look for the site in the namespace
+`depositarai-shadow`. So a site with [another catalog](another-ckan-site.md) or another namespace
+can't have a refresh yet.
 
 The site must run already. Do these steps in this order, with your own account:
 
-1. **The account.** The refresh runs as the [account of the site](install.md#prepare-the-host),
-   whose UID is in `identity.uid`.
+1. **The account.** The refresh runs as the account of the site, whose UID is in `identity.uid`. This
+    is the one that started `install`. Let its timers run without a login:
+
+    ```sh
+    loginctl enable-linger "$site_account"
+    ```
+
 2. **Two folders.** One is the refresh root, for the record and the settings, with mode 0700. In it,
    `cache` is the folder of a volume of its own, because the search API reads the catalogs from
    there. Give `cache` a limit on the disk: a quota, or a file system in a file of fixed size that
    is mounted before the refresh starts. The other one is the [folder for the
-   result](install.md#refresh-status-folder). All of them belong to the account of the site.
+   result](#the-folder-for-the-result). All of them belong to the account of the site.
 3. **The programs.** Set the [names in the commands](../operations.md#names-in-the-commands), and
     take the version that runs with `git switch --detach "$COMMIT"`. Then do [See what would
     change](release.md#see-what-would-change). This makes the checkout and the Python for the
@@ -270,9 +274,17 @@ The site must run already. Do these steps in this order, with your own account:
 
 **Don't release before the first night is over.** The first run writes the record that a release
 with a refresh needs. Without the record, the release refuses to start. From then on, every release
-names the refresh root.
+names the refresh root. In the settings file of `install`, this is `refresh.root`.
 
 Look at the result after each of the first two nights.
+
+### The folder for the result
+
+Everybody may read this folder, because it holds only a status and two times:
+
+```sh
+sudo install -d -m 0755 -o "$site_account" /var/lib/depositarai-refresh-status
+```
 
 ### Rights in the cluster
 
@@ -323,13 +335,12 @@ for verb in get patch; do may "$verb" configmaps; may "$verb" secrets; done
 ### The settings
 
 The refresh account must be able to read all files that the settings name, and nobody else. So give
-it copies of the [API key](install.md#create-the-api-key), of the administrator's password for the
-index, and of the CA of the index. These names are those of the
-[installation](install.md#create-the-read-only-user):
+it copies of the API key, of the administrator's password for the index, and of the CA of the index.
+Set `site_folder` to `storage.folder` of your settings:
 
 ```sh
-for file in "$API_KEY_FILE" "$SHADOW_ADMIN_FILE" "$SHADOW_CA_FILE"; do
-  sudo install -m 0600 -o "$site_account" -- "$file" "$REFRESH_ROOT/"
+for file in api_key index-admin index-ca/root-ca.pem; do
+  sudo install -m 0600 -o "$site_account" -- "$site_folder/private/$file" "$REFRESH_ROOT/"
 done
 ```
 
@@ -342,12 +353,19 @@ paths in it are absolute:
 | `cache_claim` | The claim whose volume is `cache` |
 | `kubeconfig` | The file in `REFRESH_KUBECONFIG` |
 | `api_key`, `admin_password`, `ca` | The three copies |
-| `embedding` | The part `embedding` of `inputs.json`, which you saved when you [built the catalog](install.md#install-the-job) |
-| `seed` | The first catalog: `bundle_id`, `manifest`, `vectors_sha256` and `documents` from the result of [the build](install.md#build-the-catalog), `revision` for the commit of the running API, and `bundle_path` |
+| `embedding`, `seed` | How the vectors were computed, and what the first catalog is. The next command prints both. |
 
-`bundle_path` is the folder of the volume `inputs.catalogBundle`, the `BUNDLE_DIR` of the
-installation. It belongs to the account of the site already. Don't write the folder in
-`BOOTSTRAP_CACHE`, because only you can read that one.
+#### Read what the installation wrote down
+
+`COMMIT` must be the version that the site runs now:
+
+```sh
+first=$site_folder/build/$(jq -r .bundle_id "$site_folder/catalog.json")
+jq --arg revision "$COMMIT" --slurpfile service "$first/service.json" \
+  --slurpfile build "$first/catalog-build.json" \
+  '{embedding: $service[0].embedding, seed: {bundle_id, bundle_path, manifest, documents,
+    $revision, vectors_sha256: $build[0].vectors_sha256}}' "$site_folder/catalog.json"
+```
 
 ### Write down the image of the vectors
 
@@ -365,7 +383,8 @@ as_refresh cat "$REFRESH_ROOT/compared-embedding-digest"
 ```
 
 **Stop if** the last command shows another digest than
-`embedding.services["ollama-embedding"].image` in `inputs.json`. That image built the index.
+`embedding.services["ollama-embedding"].image` in the settings of the refresh. That image built the
+index.
 
 ### Prepare the list
 

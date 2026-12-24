@@ -59,7 +59,51 @@ work, at least 20 times. Stop and undo the last step if one of these is true:
 
 The commands in [Check that the time is enough](#check-that-the-time-is-enough) stop a step that
 doesn't fit. After work on the GPUs or on k3s, [check the
-models](../guide/operations/install.md#check-the-models-on-the-gpus).
+models](#check-the-models-on-the-gpus).
+
+### Check that the time is enough
+
+Run this in the shell before such work. It defines `phase2_window`, which fails if a step doesn't
+fit before the next refresh. Its three numbers are the seconds for the step, for checking it and for
+undoing it. `mutate` checks the time and then runs a command. Undoing is always allowed.
+
+```bash
+set -euo pipefail
+export KUBECONFIG="$HOME/.kube/config"
+umask 077
+phase2_window() {
+  local now opens clock reserve=0 seconds
+  local day=86400 refresh_start=$((19 * 3600 + 25 * 60))
+  local refresh_end=$((20 * 3600 + 48 * 60))
+  if (( $# != 3 )); then
+    printf '%s\n' 'Provide rollout, verification and rollback seconds.' >&2
+    return 1
+  fi
+  for seconds in "$@"; do
+    if [[ ! $seconds =~ ^[1-9][0-9]{0,4}$ ]]; then
+      printf '%s\n' 'Each phase needs a positive budget in seconds.' >&2
+      return 1
+    fi
+    reserve=$((reserve + seconds))
+  done
+  now=$(date -u +%s) || return 1
+  opens=$(date -ud '2026-12-15 04:30 UTC' +%s) || return 1
+  clock=$((now % day))
+  if (( now < opens || (clock >= refresh_start && clock < refresh_end) )); then
+    printf '%s\n' 'The maintenance window is closed.' >&2
+    return 1
+  fi
+  if (( reserve >= (refresh_start - clock + day) % day )); then
+    printf '%s\n' 'Rollout, verification and rollback must finish before 19:25 UTC.' >&2
+    return 1
+  fi
+}
+mutate() {
+  phase2_window "${@:1:3}" || return 1
+  shift 3
+  "$@"
+}
+```
 
 ### Folders for temporary files
 
@@ -90,6 +134,143 @@ rsync -aHAXx -- "$RUN_DIR/" "$ARCHIVE_DIR/" &&
   archive_delta=$(rsync -aHAXxni --checksum -- "$RUN_DIR/" "$ARCHIVE_DIR/") &&
   test -z "$archive_delta"
 ```
+
+### Check a shared host
+
+If other people use the same machine, a copy of the models can fill their disk, or a Pod can take a
+card that they use. Kubernetes can't see who uses a card outside of it. Before you copy models, move
+a GPU or stop something, write down who uses what, and let this command compare it with what you
+need. It only reads. If it doesn't exit with 0, don't start.
+
+```sh
+PYTHONPATH=src python3 -B -m depositarai.operations.deployment.release.preflight \
+  "$K3S_EVIDENCE" --private-refusal "$K3S_REFUSAL"
+```
+
+`K3S_EVIDENCE` is a JSON file with mode 0600, in a folder with mode 0700. Fill it in at most two
+minutes before. The refusal goes to a new file, `K3S_REFUSAL`, and names the program, the team, the
+card and the folder that are in the way.
+
+| Field | What to write |
+| --- | --- |
+| `version` | 1 |
+| `gpus` | The UUIDs of all cards that the plug-in may hand out |
+| `roots` | The real paths of the folders to protect: the model files, the catalogs and everything that the site writes. Resolve claims, Docker volumes and links to the real folder first. |
+| `inventory` | One list each for `kubernetes`, `docker` and `host`, with the time (`observed_at`, in seconds since 1970), `complete` and `workloads`. A workload has `id`, `workload` (its name), `team`, `gpu_uuids` and `mounts`. Include Pods that wait and folders that are mounted read-only. Set `complete` to true only if you could see everything. |
+| `cache` | The target folder `root` with its `device` and `inode`, the account that writes (`writer_uid`, `writer_gid`), what is stored elsewhere (`other_bytes`), and each new copy in `copies` with `bytes`, `inodes` and `count`. Count copies that exist at the same time. |
+| `quota` | `observed_at`, and for `user`, `group` and `project` the used amount and both limits of `bytes` and `inodes`. Write null for a limit only if you know that there is none. |
+
+It refuses if somebody uses one of the cards or folders, if a list is not complete or too old, if
+the models would take more than 95 % of 64 GiB, or if less than 1 GiB would stay free. Above 80 % it
+warns.
+
+## Hand out the graphics cards
+
+A plug-in hands our four cards to the Pods of the models, so that Kubernetes counts them. A site
+with the setting `device` for each model [doesn't need it](../REFERENCE.md#models).
+
+Install the NVIDIA driver and the NVIDIA container runtime. Then prepare what the plug-in needs:
+
+- the namespace `depositarai-gpu-plugin`
+- in it, the ConfigMap `depositarai-gpu-handoff`. Its key `uuid` has the UUIDs of the cards,
+  separated by commas. Their numbers can change after a restart.
+- the node labels `depositarai-gpu-handoff=approved` and `depositarai-gpu-product=approved`
+- the image of the plug-in on the machine, because it never downloads it
+
+If others use the machine too, check that no program holds the cards. `nvidia-smi` shows only
+programs that compute, so also look for open files with `lsof` or `fuser` on the `/dev/nvidia*`
+devices, as root. **Stop if** one card is in use, or if you can't see the programs of all users.
+
+Then apply the four files in [`deploy/k3s/gpu/`](../../deploy/k3s/gpu): the rule about which Pods
+may use a GPU, the RuntimeClass, the network rule, and the plug-in. The rule lets only the three
+model Pods and the plug-in ask for a GPU. Access to the machine, such as its folders or its network,
+is only for the plug-in. The cluster refuses all other Pods that ask for one of these.
+
+### Check the models on the GPUs
+
+This check needs the scope model, the answer model and the reranker in this cluster. If one of them
+runs elsewhere, [test the models](../REFERENCE.md#test-the-models) instead.
+
+Do this after the first release, and after work on the GPUs or on k3s. First compare the cards. The
+scope model has one, the answer model two and the reranker one. No other program may use them. Then
+run this. It makes both language models answer, asks the search API for its version and state, and
+lets the reranker sort one text. After the first night, the searches may go to a slot. Then write
+`deployment/conversation-api-<slot>` instead:
+
+```bash
+timeout -k 2s "$((GPU_GATE_SECONDS + 2))s" \
+  kubectl -n "$SITE_NAMESPACE" exec -i deployment/conversation-api -- \
+  timeout -k 2s "${GPU_GATE_SECONDS}s" python -B - "$GPU_WARMUP_SECONDS" \
+  "$EXPECTED_API_SHA" "$EXPECTED_MANIFEST" "$EXPECTED_DOCUMENTS" <<'PY'
+import json
+from pathlib import Path
+import sys
+import time
+from urllib.request import build_opener, ProxyHandler, Request
+
+from depositarai.api.shared.peers import service_address
+from depositarai.model_policy import OLLAMA_BASE_URL
+from depositarai.operations.shared.runtime_probe import ProbeTransport, probe_models
+from depositarai.reranker.contract import validate_order
+from depositarai.secrets import read_secret
+from depositarai.transport.http import HTTPRequest
+
+budget, revision, manifest, documents = sys.argv[1:]
+deadline = time.monotonic() + 45
+pending = {"scope", "planner"}
+tags = HTTPRequest("GET", OLLAMA_BASE_URL + "/api/tags", ())
+while pending:
+    for role in tuple(pending):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise SystemExit("Ollama /api/tags readiness timed out")
+        try:
+            reply = ProbeTransport(role).send(
+                tags, timeout=min(2, remaining), max_bytes=128 * 1024
+            )
+        except OSError:
+            continue
+        if reply.status == 200:
+            pending.remove(role)
+    if pending:
+        time.sleep(1)
+
+warm = probe_models(budget_seconds=int(budget), parallel=True)
+print(json.dumps(warm, sort_keys=True))
+if warm["status"] != "ready":
+    raise SystemExit("scope or answer warmup failed")
+
+opener = build_opener(ProxyHandler({}))
+headers = {"Authorization": "Bearer " + read_secret(Path("/run/secrets/api_key"))}
+
+def request(url, timeout, *, headers=None, body=None):
+    with opener.open(Request(url, data=body, headers=headers or {}), timeout=timeout) as reply:
+        return json.loads(reply.read(16384))
+
+api = "http://127.0.0.1:8000"
+version = request(api + "/v1/version", 5, headers=headers)
+if (version["revision"], version["catalog_manifest_sha256"]) != (revision, manifest):
+    raise SystemExit("API commit or catalog identity mismatch")
+ready = request(api + "/readyz", 30, headers=headers)
+if ready != {"ready": True, "documents": int(documents), "reranker_ready": True}:
+    raise SystemExit("catalog, embedding or reranker readiness failed")
+reranker = service_address("reranker", 8001)
+body = json.dumps({"query": "Taipei", "passages": ["Taipei is in Taiwan."]}).encode()
+validate_order(request(reranker + "/rerank", 10, body=body,
+                       headers={"Content-Type": "application/json"}), 1)
+print("private API and reranker ready")
+PY
+```
+
+| Name | What it is |
+| --- | --- |
+| `GPU_GATE_SECONDS` | The time for everything together |
+| `GPU_WARMUP_SECONDS` | The time in which both models must load, at most 300 |
+| `EXPECTED_API_SHA` | The commit of the running release |
+| `EXPECTED_MANIFEST`, `EXPECTED_DOCUMENTS` | The catalog and its number of datasets |
+
+**Go on only if** the last line is `private API and reranker ready`. If not, look at the Pods of the
+models, or [go back](../guide/operations/release.md#go-back).
 
 ## Prepare the network
 
@@ -168,8 +349,8 @@ The listener is the Deployment `office-origin`. Fill in `cutover.office` in the 
 | `clientFingerprints` | The SHA-256 of the VM's certificate: `openssl x509 -in client.crt -outform DER \| sha256sum` |
 | `tls` | The Secret with the certificates |
 
-Also set `images.office-origin` to the full name of the `public-edge` image with its digest, as in
-`images.json` from [the installation](../guide/operations/install.md#install-the-job). A release
+Also set `images.office-origin` to the full name of the `public-edge` image with its digest. [Turn on
+the entry](../guide/operations/open-to-visitors.md#turn-on-the-entry) shows how you find it. A release
 never changes this image by itself. Only one listener can hold the port, so the entry is down for a
 moment whenever the listener gets a new Pod.
 
@@ -189,6 +370,8 @@ entry](../guide/operations/certificates.md#create-the-certificates-inside-the-si
     ```yaml
     cutover:
       office:
+        precheck: true
+        enabled: false
         vmCIDR: 127.0.0.1/32
         clientFingerprints: [<SHA-256 of the test client certificate>]
         tls: <name of the test Secret>
@@ -204,29 +387,16 @@ entry](../guide/operations/certificates.md#create-the-certificates-inside-the-si
     kubectl cluster-info && kubectl get nodes,namespaces
     ```
 
-3. Write the settings of the entry into the cluster. A release does this itself only when
-    `cutover.office.enabled` is true, and here it is still false. **Go on only if** the last line
-    appears:
-
-    ```sh
-    PRECHECK_DIR=$(mktemp -d) &&
-    echo '{}' | tee "$PRECHECK_DIR/installed.json" > "$PRECHECK_DIR/images.json" &&
-    PYTHONPATH=src python3 -B -m depositarai.operations.deployment.release.settings \
-      depositarai-shadow "$PRECHECK_DIR" -f "$SITE_VALUES" -f "$OFFICE_PRECHECK_VALUES" \
-      --set cutover.office.enabled=true && echo "The settings are in the cluster."
-    ```
-
-4. Release, and open a way to the listener:
+3. Release, and open a way to the listener:
 
     ```bash
     bash scripts/operations/k3s-release.sh shadow depositarai-shadow "" \
-      -f "$SITE_VALUES" -f "$OFFICE_PRECHECK_VALUES" -f "$PRECHECK_DIR/settings.json" \
-      --set cutover.office.precheck=true,cutover.office.enabled=false || exit 1
+      -f "$SITE_VALUES" -f "$OFFICE_PRECHECK_VALUES" || exit 1
     kubectl -n depositarai-shadow port-forward --address 127.0.0.1 \
       deployment/office-origin 18443:8443
     ```
 
-5. In a second terminal, set `PUBLIC_ORIGIN` to the address of the site and the other names to the
+4. In a second terminal, set `PUBLIC_ORIGIN` to the address of the site and the other names to the
     files of the test:
 
     ```bash
@@ -589,205 +759,6 @@ The workflow keeps:
   of the last 30 days, and always the running one and the one before
 - all versions of `public-edge`, because `images.office-origin` can stay on an old one for months
 - the CI image of `main`, and the signature of every image that stays
-
-## Practise a rebuild
-
-You can build a second index next to the live site. It has its own namespace and its own volumes,
-and no visitor sees it. It shows you whether your notes are complete and how long the build takes.
-It uses the embedding model of the live site, so searches can get slower meanwhile.
-
-You need 32 GiB for the index and 2 GiB for the work, both with 50,000 free inodes, and 1.5 CPU
-cores and 10 GiB of memory for OpenSearch and the Job. Plan eight hours. They must end before 19:25
-UTC.
-
-### Check that the time is enough
-
-Run this in the shell before the practice. It defines `phase2_window`, which fails if a step doesn't
-fit before the next refresh. Its three numbers are the seconds for the step, for checking it and for
-undoing it. `mutate` checks the time and then runs a command. Undoing is always allowed.
-
-```bash
-set -euo pipefail
-export KUBECONFIG="$HOME/.kube/config"
-umask 077
-phase2_window() {
-  local now opens clock reserve=0 seconds
-  local day=86400 refresh_start=$((19 * 3600 + 25 * 60))
-  local refresh_end=$((20 * 3600 + 48 * 60))
-  if (( $# != 3 )); then
-    printf '%s\n' 'Provide rollout, verification and rollback seconds.' >&2
-    return 1
-  fi
-  for seconds in "$@"; do
-    if [[ ! $seconds =~ ^[1-9][0-9]{0,4}$ ]]; then
-      printf '%s\n' 'Each phase needs a positive budget in seconds.' >&2
-      return 1
-    fi
-    reserve=$((reserve + seconds))
-  done
-  now=$(date -u +%s) || return 1
-  opens=$(date -ud '2026-12-15 04:30 UTC' +%s) || return 1
-  clock=$((now % day))
-  if (( now < opens || (clock >= refresh_start && clock < refresh_end) )); then
-    printf '%s\n' 'The maintenance window is closed.' >&2
-    return 1
-  fi
-  if (( reserve >= (refresh_start - clock + day) % day )); then
-    printf '%s\n' 'Rollout, verification and rollback must finish before 19:25 UTC.' >&2
-    return 1
-  fi
-}
-mutate() {
-  phase2_window "${@:1:3}" || return 1
-  shift 3
-  "$@"
-}
-```
-
-### Run the practice
-
-1. [Copy the metadata](../guide/operations/install.md#copy-the-metadata) as for an installation.
-2. Set `REHEARSAL_NS=depositarai-bootstrap-drill`. Write a file `REHEARSAL_INPUTS` with the volumes
-   and claims for that namespace: the index (`data-index-opensearch-search-0`), the code, the
-   bundle, the word lists and the work folder. Every volume needs a new name and a folder of its
-   own, with the owner and the mode from [Create the
-   volumes](../guide/operations/install.md#create-the-volumes). The file also has the settings, the
-   certificates and the administrator's Secret for this OpenSearch.
-3. Write a file `REHEARSAL_VALUES` with the names of these objects, the node labels, the digests of
-   the same images as on the live site, and `identity.embeddingManifest`.
-4. Set `SITE_LEASE` to the lock file of the site, and `LIVE_REFRESH_ROOT` to the folder of the live
-   refresh. Nobody else may hold one of the two locks.
-5. Run the block. It installs the Job and then waits for you. Read `render.yaml`: every object must
-   be in the namespace of the practice, and none may be a route. In a second terminal, [check the
-   certificate and the
-   administrator](../guide/operations/install.md#check-the-certificate-and-the-administrator) with
-   the names of the practice.
-
-**Stop with Ctrl+C if** that check fails, or if one of these is true later. Search the live site for
-the same things at least 20 times before you start, and again and again while the Job runs:
-
-- one search in a hundred fails, or one percentage point more than before
-- a search takes 25 percent or 250 ms longer than before
-- the site runs another version than before
-- a disk or the free CPUs come near their limit
-- you can't measure one of these
-
-If the check is good, type `ready`:
-
-```bash
-(
-  set -euo pipefail
-  ns=depositarai-bootstrap-drill
-  live=depositarai-shadow
-  k() { kubectl --request-timeout=30s -n "$ns" "$@"; }
-  exec 8<"$SITE_LEASE" 9<"$LIVE_REFRESH_ROOT"
-  flock -xn 8
-  flock -xn 9
-  phase2_window 36500 120 900
-  kubectl create namespace "$ns"
-  k create -f "$REHEARSAL_INPUTS"
-  chart() {
-    local action=$1
-    shift
-    helm "$action" bootstrap deploy/k3s/chart -n "$ns" \
-      -f deploy/k3s/values-shadow-cpu.yaml -f "$REHEARSAL_VALUES" \
-      -f "$BOOTSTRAP_RECORD/catalog-values.json" \
-      --set catalogStaging.enabled=true,route.enabled=false,storage.index=32Gi \
-      --set catalogStaging.allowRoutedBootstrap=true,catalogStaging.useLiveEmbedding=true \
-      --set catalogStaging.embeddingCPU=2,catalogStaging.wallSeconds=36000 "$@"
-  }
-  chart template > "$BOOTSTRAP_RECORD/render.yaml"
-  PYTHONPATH=src python3 -B -m depositarai.operations.deployment.release.preflight \
-    --release-tls "$BOOTSTRAP_RECORD/render.yaml" \
-    --kubeconfig "${KUBECONFIG:?select the rehearsal kubeconfig}" --namespace "$ns" || exit 1
-  chart install
-  kubectl -n "$ns" rollout status statefulset/opensearch-search --timeout=5m
-  settings=$(k get job/catalog-staging -o json |
-    jq -er '.spec.template.spec.volumes[] | select(.name=="settings").configMap.name')
-  k get "configmap/$settings" -o json |
-    jq -er '.data["inputs.json"]' > "$BOOTSTRAP_RECORD/inputs.json"
-  expected=$(jq -er '.embedding.services["ollama-embedding"].image' \
-    "$BOOTSTRAP_RECORD/inputs.json")
-  actual=$(kubectl -n "$live" get deployment/filtered-embedding -o json |
-    jq -er '.spec.template.spec.containers[] | select(.name=="filtered-embedding").image')
-  test "$actual" = "$expected"
-  read -r -p 'Type ready after TLS, admin and live health checks pass: ' approval
-  test "$approval" = ready
-  phase2_window 36200 120 900
-  policy=bootstrap-drill-to-embedding
-  kubectl -n "$live" create -f - <<EOF
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: $policy
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/name: depositarai-shadow
-      app.kubernetes.io/component: filtered-embedding
-  policyTypes: [Ingress]
-  ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: $ns
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: depositarai-shadow
-              app.kubernetes.io/component: catalog-staging
-      ports: [{port: 11434, protocol: TCP}]
-EOF
-  cleanup() {
-    local status=0
-    kubectl --request-timeout=45s -n "$live" delete networkpolicy "$policy" \
-      --ignore-not-found || status=1
-    if ! k get job/catalog-staging -o json | jq -e '.status.completionTime' >/dev/null; then
-      k patch job/catalog-staging --type merge -p '{"spec":{"suspend":true}}' || status=1
-      kubectl -n "$ns" wait --for=delete pod -l job-name=catalog-staging \
-        --field-selector=status.phase!=Failed --timeout=120s \
-        || test -z "$(k get pods -l job-name=catalog-staging -o name \
-          --field-selector=status.phase!=Failed)" || status=1
-    fi
-    return "$status"
-  }
-  trap cleanup EXIT
-  trap 'exit 130' INT TERM
-  chart upgrade --set catalogStaging.suspend=false
-  deadline=$((SECONDS + 36200))
-  while (( SECONDS < deadline )); do
-    condition=$(k get job/catalog-staging -o json |
-      jq -r '.status.conditions[]? | select(.status=="True") | .type')
-    if grep -qx Complete <<< "$condition"; then break; fi
-    if grep -Exq 'Failed|FailureTarget' <<< "$condition"; then
-      k logs job/catalog-staging -c catalog-staging > "$BOOTSTRAP_RECORD/stage.json"
-      exit 1
-    fi
-    sleep 15
-  done
-  grep -qx Complete <<< "$condition"
-  k logs job/catalog-staging -c catalog-staging > "$BOOTSTRAP_RECORD/stage.json"
-  jq -e --slurpfile expected "$BOOTSTRAP_RECORD/inputs.json" '
-    .status == "vectors-complete" and .known_id_hit and .write_block and
-    .manifest_sha256 == $expected[0].manifest_sha256 and
-    .document_count == $expected[0].document_count and
-    .computed_documents == .document_count and .reused_documents == 0 and
-    .vector_chunk_count == $expected[0].vector_chunk_count
-  ' "$BOOTSTRAP_RECORD/stage.json"
-  cleanup
-  trap - EXIT
-)
-```
-
-The block holds both locks until it ends. So the hourly check for withdrawn datasets can't run, and
-after three hours [its alarm](../guide/operations/alarms.md#dataset-visibility-check-stale) comes.
-That is normal here.
-
-When it ends, also after Ctrl+C, the block stops the Job and removes the rule that let it use the
-live embedding model. Check that both have happened, that the site runs the same version as before,
-and that a search is as fast as before.
-
-Then write down how long each part took. The practice index and its volumes stay until you delete
-the namespace and the folders.
 
 ## Leftovers
 

@@ -15,7 +15,7 @@ from depositarai.website_backend.visitor_data import (
 )
 from tests.deployment.k3s.test_chart import CHART, NAMESPACE, helm
 from tests.deployment.k3s.test_models import outside, setting
-from tests.deployment.k3s.test_trial import START
+from tests.deployment.k3s.test_my_site import START
 from tests.deployment.observability.test_chart import render as monitoring
 
 SWITCHES = (

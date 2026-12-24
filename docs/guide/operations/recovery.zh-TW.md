@@ -9,7 +9,7 @@
 | 更新中斷，而且更新的狀態檔 `refresh.json` 中有 `pending` 的 slot | [完成中斷的更新](#finish-an-interrupted-refresh) |
 | 更新成功，但新的資料集目錄有誤 | [停用有誤的資料集目錄](#leave-a-wrong-catalog) |
 | 磁碟已滿，或 Redis 無法啟動 | [儲存空間不足](#full-storage) |
-| 索引損壞 | [從零重建](#rebuild-from-empty-storage) |
+| 索引損壞 | [重新建立索引](#the-index-is-gone-or-damaged) |
 | 磁碟損壞或遺失 | 先查看[無法復原的內容](#what-cant-come-back)，再[從零重建](#rebuild-from-empty-storage) |
 | 憑證已經到期 | [更換憑證](certificates.md#renew-a-certificate)（英文） |
 
@@ -27,10 +27,9 @@
     ```sh
     as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
     as_refresh systemctl --user is-active depositarai-k3s-refresh.service
-    kubectl --namespace "$SITE_NAMESPACE" get jobs
     ```
 
-    等到第二個指令顯示 `inactive` 或 `failed`，而且沒有任何 `catalog-staging` 工作仍在執行，再繼續下一步。
+    等到第二個指令顯示 `inactive` 或 `failed`，再繼續下一步。
 
 5. <a id="hold-the-lock"></a>在另一個視窗持有更新鎖，直到按下 Ctrl+C 為止。它與站台鎖不同，用來避免更新在修復期間執行：
 
@@ -183,7 +182,7 @@ df -h "$data_path"
 |---|---:|---|
 | 搜尋額度（`quota-redis`） | 啟動和重寫檔案時為 512 MiB，單一檔案為 112 MiB | Redis 無法啟動，或入口拒絕新的搜尋。 |
 | 進行中的搜尋（`session-redis`） | 512 MiB，但系統不會強制限制 | 磁碟已滿時，新的搜尋會失敗。 |
-| 模型檔案 | 64 GiB | 超過 80% 時，[檢查程式](install.md#check-a-shared-host)會提出警告。超過 95% 時，會拒絕再複製一份。 |
+| 模型檔案 | 64 GiB | 超過 80% 時，[檢查程式](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#check-a-shared-host)會提出警告。超過 95% 時，會拒絕再複製一份。 |
 | `sync` 的資料夾（`--state-root`） | 16 MiB 和 128 份收據 | `sync` 會停止，並顯示 `product_operation_failed` 和 `ValueError`。 |
 | 訪客提供的搜尋紀錄 | 100 MiB | 不再儲存新的紀錄，搜尋不受影響。 |
 
@@ -197,7 +196,7 @@ df -h "$data_path"
 
 ## 無法復原的內容
 
-網站沒有備份，因為幾乎所有內容都可以重新產生，但與[安裝](install.md)一樣需要數天。磁碟遺失時的影響如下：
+網站沒有備份，因為[安裝指令](install.md)可以重新產生幾乎所有內容，但需要數小時到數天。磁碟遺失時的影響如下：
 
 | 內容 | 影響 |
 | --- | --- |
@@ -227,20 +226,56 @@ df -h "$data_path"
 - 手動移除的資料集
 - 有人正在變更網站時：由誰持有站台鎖，以及顯示維護頁的原因
 
+<a id="the-index-is-gone-or-damaged"></a>
+
+## 索引遺失或損壞
+
+索引可以用主機上現有的資料重新建立。完成之前，網站找不到任何資料集。這個方法適用於以 `install` 安裝、而且沒有每晚更新的網站。如果有每晚更新，最新的資料集目錄存放在更新的資料夾中，請改為[從零重建](#rebuild-from-empty-storage)。
+
+<a id="make-room-for-a-new-index"></a>
+
+### 準備新的索引資料夾
+
+下列指令會保留損壞的索引，並建立一個空的資料夾。`site_folder` 是設定檔中的 `storage.folder`：
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" scale statefulset/opensearch-search --replicas=0
+kubectl --namespace "$SITE_NAMESPACE" wait --for=delete pod/opensearch-search-0 --timeout=5m
+mv "$site_folder/index" "$site_folder/index.$(date +%F-%H%M)"
+mkdir -m 0700 "$site_folder/index"
+kubectl --namespace "$SITE_NAMESPACE" scale statefulset/opensearch-search --replicas=1
+kubectl --namespace "$SITE_NAMESPACE" rollout status statefulset/opensearch-search --timeout=10m
+```
+
+接著再次[執行安裝指令](install.md#start-the-installation)（英文）。它會發現索引不存在，重新計算向量，並讓網站改用新的索引。
+
 <a id="rebuild-from-empty-storage"></a>
 
 ## 從零重建
 
-開始之前，請先取得網站紀錄，並預留[約四天](install.md)。如果主機或磁碟是新的，還要先完成[安裝](install.md#prepare-the-host)的 Prepare the host 和 Get the tools 兩節（英文）。如果 k3s 仍在執行，則不需要這兩節。
+這個方法會在新的資料夾中重新建立整個網站。開始之前，請先取得網站紀錄，並預留計算向量的時間。所需的時間見安裝頁的[準備事項](install.md#what-you-need)（英文）。
 
 1. 如果辦公室 VM 仍在執行，就顯示[維護頁](release.md#show-the-maintenance-page)，直到最後一步。
-2. 如果 k3s 仍在執行，就完成[修復之前的其他步驟](#before-you-repair-something)，並確認 Service `conversation-api` 已經不存在。如果網站仍在執行，建立索引的工作會拒絕開始。
-3. [建立新的磁碟區](install.md#create-the-volumes)。如果舊的磁碟區仍有助於找出原因，就不要覆寫。
-4. 依照網站紀錄[寫入設定和 Secret](install.md#write-the-settings-and-secrets)。
-5. [建立資料集目錄](install.md#build-the-catalog)，再[啟動網站](install.md#start-the-site)。
-6. 為更新準備一個空的資料夾，並[依照首次啟用的步驟設定](nightly-refresh.md#turn-it-on-for-the-first-time)，因為舊的 `refresh.json` 已經不適用。
-7. 再次[移除清單上的資料集](nightly-refresh.md#withdraw-a-dataset)。
-8. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
-9. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
+2. 如果主機或磁碟是新的，請先[準備主機](install.md#prepare-the-machine)（英文）。如果 k3s 仍在執行，則改為完成[修復之前的其他步驟](#before-you-repair-something)，並以 `kubectl get persistentvolumes` 查看磁碟區。**網站的磁碟區政策都是 `Retain`，才能繼續**，因為這樣磁碟上的資料才會保留。接著移除舊的網站，並建立新的資料夾。指令中的名稱是 `install` 所取的名稱。如果您的名稱不同，請改用您的名稱：
 
-<!-- English: 35eafc99c3f5 -->
+    ```sh
+    helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
+    kubectl --namespace "$SITE_NAMESPACE" delete pvc --ignore-not-found models catalog dictionary \
+      data-{index-opensearch-search,sessions-session-redis,quota-quota-redis}-0
+    kubectl delete persistentvolume --ignore-not-found \
+      "$SITE_NAMESPACE"-{models,catalog,dictionary,index,sessions,quota}
+    kubectl label namespace "$SITE_NAMESPACE" depositarai-folder-
+    sudo install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" /srv/depositarai-new
+    (umask 077 && printf new > /srv/depositarai-new/mark)
+    ```
+
+    舊網站的 Secret 會留在 namespace 中。最後一個指令讓新的資料夾仍可接管這個 namespace。如果網站有每晚更新，也請刪除 `cache_claim` 所指的 claim 及其磁碟區。
+
+3. 依照網站紀錄填寫設定檔。`storage.folder` 填入新的資料夾，`refresh.root` 暫時留空。如果網站執行我們自己的模型，請把[模型檔案](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md)（英文）放進該資料夾的 `models`。
+4. 以新的資料夾[設定名稱](install.md#set-the-names)（英文），再[執行安裝指令](install.md#start-the-installation)（英文）。
+5. 為更新準備一個空的資料夾，並[依照首次啟用的步驟設定](nightly-refresh.md#turn-it-on-for-the-first-time)，因為舊的 `refresh.json` 已經不適用。
+6. 再次[移除清單上的資料集](nightly-refresh.md#withdraw-a-dataset)。
+7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
+8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
+
+<!-- English: 723456e24c24 -->

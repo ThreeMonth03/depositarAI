@@ -1,16 +1,16 @@
 # Use another CKAN site
 
-The address and the names of the site stand in `src/depositarai/site.json`. For
-another site, write a file like this one. All five keys are required:
+Without a setting, the site searches data.depositar.io. For another catalog, write its address and
+the names of its fields into the part `site` of your [settings](install.md#write-the-settings). All
+five keys are required:
 
-```json
-{
-  "address": "https://ckan.example.org/data",
-  "name": {"zh": "開放資料", "en": "Open Data"},
-  "filter": "organization:parks",
-  "types": ["info"],
-  "fields": {"keywords": "keywords.en", "start_time": "coverage_start"}
-}
+```yaml
+site:
+  address: https://ckan.example.org/data
+  name: {zh: 開放資料, en: Open Data}
+  filter: "organization:parks"
+  types: [info]
+  fields: {keywords: keywords.en, start_time: coverage_start}
 ```
 
 | Key | Meaning |
@@ -30,23 +30,12 @@ site uses the same name:
 - A date keeps the year, month and day.
 - The year 1 means that there is no date.
 
-Give the file to the chart with `--set-file site=site.json`. Commands on the
-host read its content from the variable `DEPOSITAR_SITE`:
+If a key is wrong, `install` stops before it changes anything. The message names the
+key and what it should be. After a change of these keys, `install` copies all metadata
+again and computes the vectors again.
 
-```sh
-DEPOSITAR_SITE=$(cat site.json) python3.13 -B scripts/depositarai.py sync ...
-```
-
-Both must get the same file. The API refuses a catalog whose links belong to
-another address. A wrong file stops every program at the start, and the message
-names each wrong key and what it should be. After any change in the file, give
-`sync` a new, empty cache folder. It refuses the old one, because the records in
-it were read with the old file.
-
-The nightly refresh and the hourly visibility check run as systemd units, and
-they need the variable too. `make release` writes these units without it, and
-replaces changes made by hand. So don't turn on these two timers for another site.
-This is open work in
+The nightly refresh and the hourly check for withdrawn datasets don't know these keys
+yet. So don't turn on their two timers for another site. This is open work in
 [#1239](https://github.com/ThreeMonth03/depositarAI/issues/1239).
 
 A record that the catalog can't read is skipped, for example because it is too
@@ -56,6 +45,19 @@ counts such records and says why. If there are more than 5 and more than 2 % of
 all records, the download stops, because the table probably misses a field. A
 record that isn't public always stops it. CKAN doesn't show such records to
 anonymous readers, so something is wrong at the source.
+
+### Give the keys to another command
+
+Commands such as [`sync`](../reference/catalog.md#build-one-yourself) read the same
+five keys as JSON from the variable `DEPOSITAR_SITE`. After any change of the keys, give
+`sync` a new, empty folder. It refuses the old one, because the records in it were read
+with the old keys.
+
+```sh
+export DEPOSITAR_SITE='{"address": "https://ckan.example.org/data",
+  "name": {"zh": "開放資料", "en": "Open Data"}, "filter": "organization:parks",
+  "types": ["info"], "fields": {"keywords": "keywords.en", "start_time": "coverage_start"}}'
+```
 
 ## Known limits
 

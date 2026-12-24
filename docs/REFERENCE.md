@@ -8,10 +8,29 @@ You set up a site with the values of its [Helm chart](../deploy/k3s/chart/values
 The comments there explain each switch. The chart turns the values into the
 variables of the two programs, so you rarely set a variable yourself.
 
+## The settings of a new site
+
+[my-site.yaml](../deploy/k3s/my-site.yaml) has the settings that a new site needs. The command
+`install` reads it, and it can have every other value of the chart too:
+
+| Value | What to give it |
+|---|---|
+| `site` | [Your CKAN site](guide/operations/another-ckan-site.md), as five keys or as a text in JSON. Without it, the site searches data.depositar.io. |
+| `storage.folder` | An empty folder of this machine for all data and passwords. The chart then makes the volumes in it. |
+| `models` | [Where the models run](#models) |
+| `publicEntry.enabled` | `false` until you [open the site to visitors](guide/operations/open-to-visitors.md) |
+| `monitoring` | `false` as long as no monitoring collects the logs. The privacy page says so. |
+| `requests` | The CPU and memory that stay free for each part. A smaller machine needs smaller numbers. |
+| `refresh.root` | The folder of the [nightly refresh](guide/operations/nightly-refresh.md#turn-it-on-for-the-first-time), once it is on |
+
+`install` calls the namespace and the Helm release `depositarai`. For other names, set the variables
+`SITE_NAMESPACE` and `HELM_RELEASE` before you start it.
+
 ## Chart values without a default
 
 The chart refuses to render without the ones that the site needs, and names the
-missing one. All objects are in the namespace of the site.
+missing one. All objects are in the namespace of the site. `install` makes everything in
+the first six rows, except for the labels and `catalogDownload`, which its site doesn't need.
 
 | Value | What to give it |
 |---|---|
@@ -26,9 +45,6 @@ missing one. All objects are in the namespace of the site.
 | `cutover.publicOrigin`, `cutover.nodeName` | The HTTPS address of the site and the name of its node |
 | `cutover.office.*` | The [office VM](development/OUR_SITE.md#set-up-the-listener-on-the-host) |
 | `trace.hostPath`, `trace.nodeHostname` | Only if visitors may [share their searches](guide/reference/logs.md#shared-searches) |
-
-`catalogStaging` is only for [building the index](guide/operations/install.md#build-the-catalog)
-on an empty volume.
 
 ## Variables of the search API
 
@@ -63,8 +79,9 @@ Both programs read their service key from `/run/secrets/api_key`, take
 ## Models
 
 A search uses four models: the subject check, the answer model, the reranker and the embedding.
-Without a setting, the first three run on NVIDIA cards of the cluster, and the embedding on the
-CPU. This section is for operators who want something else.
+Without a setting, the first three run on NVIDIA cards of the cluster, [which a plug-in hands
+out](development/OUR_SITE.md#hand-out-the-graphics-cards), and the embedding on the CPU. This section
+is for operators who want something else.
 
 ### Use a service on the internet
 
@@ -176,7 +193,8 @@ again before that.
 
 ### Choose the card or the CPU
 
-For a model that the chart starts, `device` says where it runs:
+For a model that the chart starts, `device` says where it runs. [Get its
+files](../deploy/models/README.md) first:
 
 ```yaml
 models:
@@ -187,7 +205,7 @@ models:
 
 | `device` | Meaning |
 |---|---|
-| empty | The plug-in of Kubernetes gives the model whole cards of its own: two for the answer model, one for each of the others. |
+| empty | The [plug-in](development/OUR_SITE.md#hand-out-the-graphics-cards) of Kubernetes gives the model whole cards of its own: two for the answer model, one for each of the others. |
 | `"0"`, `"1,2"`, `GPU-…` | The cards with these numbers or names, as `nvidia-smi -L` lists them. Several models can share one. |
 | `all` | All cards. For the reranker, this works only on a machine with one card. |
 | `cpu` | No card. The present image of the reranker can't do this. |
@@ -206,8 +224,14 @@ a list for it.
 
 What isn't called a guess was measured, on GTX 1080 Ti cards. Together the first three need about
 25 GB, so one card with 24 GB is too small for them. Without any card, the subject check and the
-answer model need a service, and the reranker a card on another machine. `limits` changes the most CPU
-and memory that a model may use.
+answer model need a service, and you [turn the reranker off](#do-without-the-reranker). `limits`
+changes the most CPU and memory that a model may use.
+
+### Do without the reranker
+
+`models.reranker.enabled: false` starts no reranker. The results then keep the order of the index,
+and none of them is marked as a weak match. There is also no AI summary, because only datasets that
+the reranker found relevant get into one. We haven't measured how much worse the results are.
 
 ### Several services behind one address
 

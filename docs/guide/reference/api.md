@@ -313,7 +313,7 @@ The replies leave out what only operators need, such as the versions of the code
 time of each step. [public-schema.json] describes them, and `make format` writes the
 TypeScript types from it.
 
-**On your own site,** open the [way from the host](../operations/install.md#start-the-site)
+**On your own site,** open the [way to the site](../operations/install.md#open-a-way-to-the-site)
 with `kubectl port-forward`, and put `http://127.0.0.1:18083` into `site`. This way needs
 no puzzle, so keep it on this machine. There, `/_depositar_operator/api/turn` in place of
 `/api/turn` gives the full reply. The public entry never offers this address.

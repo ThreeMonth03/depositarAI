@@ -23,6 +23,10 @@ another one 7 days before. With 14 days or less left, a release refuses to start
 nightly refresh refuses too. The [e-mails for k3s](k3s-update.md#the-alarm) come 90 and 14 days
 before the end.
 
+**Did `install` make your site?** Then the certificates of the entry, the website and the index are
+valid for a year, and each run of the command replaces those that end within 60 days. You need the
+commands on this page only for the listener and the address of the office VM.
+
 ## See what expires
 
 Run this on the host, in a checkout of the code. [Look after the
@@ -175,7 +179,8 @@ with Helm](release.md#restart-one-part). For `conversation-api-<slot>`, delete t
 
 ## Make the first certificates
 
-A new site needs these before its first start. The folder around the new ones must have mode 0700.
+[`install`](install.md) makes these, and keeps them in the folder `private` of the site. Make them
+yourself only if you don't use it. The folder around the new ones must have mode 0700.
 
 ### Create the certificates of the index
 
@@ -206,5 +211,6 @@ PYTHONPATH=src python3 -m depositarai.operations.deployment.tls \
 | `inputs.gatewayTLS` | `ca.pem`, `native-gateway.pem`, `native-gateway.key` | |
 | `cutover.office.tls` | | `ca.pem` under the name `office-hop-ca.pem`, `office-origin-hop.pem`, `office-origin-hop.key` |
 
-`cutover.office.tls` also needs the [files of the office
+Nobody makes the Secret of `cutover.office.tls` for you. After `install`, its files from `hop` are in
+`private/hop`. It also needs the [files of the office
 VM](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#certificates-of-the-office-vm).

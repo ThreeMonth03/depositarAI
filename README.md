@@ -42,6 +42,7 @@ The [handbook](https://www.threemonth03.com/depositarAI/) is in English and Chin
 | --- | --- |
 | Find data, and know how far to trust the results | [Search for data](docs/guide/using-search.md) |
 | Decide whether your data catalog should try this | [Is it for you?](docs/guide/is-it-for-you.md) |
+| Try it with your own CKAN catalog | [Install the site](docs/guide/operations/install.md) |
 | Know what happens to a question, and which models read it | [How it works](docs/guide/architecture.md) |
 | Look after a site | [The work of an operator](docs/guide/operations.md) |
 | Change the code | [Make your first change](docs/guide/development.md), [contributing](CONTRIBUTING.md) |

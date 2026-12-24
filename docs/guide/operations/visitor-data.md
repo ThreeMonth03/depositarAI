@@ -58,7 +58,7 @@ Look once a month, and after each restart of the machine. Run these commands on 
 ```sh
 systemctl list-timers 'depositarai-*'
 kubectl --namespace "$SITE_NAMESPACE" get pods session-redis-0 quota-redis-0
-sudo find /var/log/pods -path '/var/log/pods/depositarai-*' -name '*.log.*' -mtime +2
+sudo find /var/log/pods -path '/var/log/pods/depositarai*' -name '*.log.*' -mtime +2
 ```
 
 1. `depositarai-k3s-expiry.timer` must have run in the last 24 hours, and have a next time. If
@@ -317,8 +317,9 @@ passed, keep the site closed, collect no logs except for the test in step 3, and
 `rawQuestionEvents` (questions in full) and shared searches off.
 
 1. **Logs of the Pods.** Set the two values for k3s, and install `depositarai-k3s-expiry.timer`, as
-   in [Prepare the host](install.md#prepare-the-host). When you have tried both, set
-   `sourceLogExpiryReady=true`. Without it, the chart doesn't accept questions in full.
+   in [Limit the logs of the machine](open-to-visitors.md#limit-the-logs-of-the-machine). When you
+   have tried both, set `sourceLogExpiryReady=true`. Without it, the chart doesn't accept questions
+   in full.
 2. **Redis.** There is nothing to install. Two hours after the start, both Pods must be ready, as in
    [See that it is deleted](#see-that-it-is-deleted). Delete old copies of their files yourself,
    such as `dump.rdb` or a copy from a move.

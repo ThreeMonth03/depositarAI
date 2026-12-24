@@ -40,6 +40,7 @@ nav:
   - Set Up a Site:
       - Install the Site: operations/install.md
       - Another CKAN Site: operations/another-ckan-site.md
+      - Open It to Visitors: operations/open-to-visitors.md
   - Change the Code:
       - Make Your First Change: development.md
       - Follow One Search: reading-the-code.md

@@ -1,8 +1,10 @@
 # Get the model files
 
-A site needs four models. This page says where they come from and how you put them into the
-folders of `inputs.modelCache`. The commands check every file against a digest in the source
-code. You need no GPU and no Ollama for it.
+You need this page only if one of our models should run on your own machine. It says where the four
+models come from, and how you put them into folders. The command
+[`install`](../../docs/guide/operations/install.md) gets the embedding model by itself, and expects
+the others in the folder `models` of `storage.folder`. The commands here check every file against a
+digest in the source code. You need no GPU and no Ollama for them.
 
 | Folder | Model | Source |
 | --- | --- | --- |
@@ -11,10 +13,10 @@ code. You need no GPU and no Ollama for it.
 | `embedding` | Embedding model, `embeddinggemma-2:270m-q8-local` | [Google](https://huggingface.co/google/embeddinggemma-2), in [this text-only file](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/blob/6ea3e3a309d12a4779cfda98b8c19800d2d5da71/embeddinggemma-2-Q8_0.gguf) |
 | `reranker` | Reranker, `llama-nemotron-rerank-1b-v2` | [NVIDIA](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/tree/828765652b05bd439c9789d2a6d093db1caa1443) |
 
-**You can't start a whole site yet.** We haven't published the file of the scope model. A
-[service or a model of your own](../../docs/REFERENCE.md#models) can do the work of the scope model
-and of the answer model, and then you don't need the folder `api`. But nobody has tried a whole site
-that way.
+**You can't get the scope model.** We haven't published its file. A [service or a model of your
+own](../../docs/REFERENCE.md#models) can do its work and that of the answer model, and then you don't
+need the folder `api`. You can also [do without the
+reranker](../../docs/REFERENCE.md#do-without-the-reranker).
 
 **Licences.** This repository contains no weights. Each model has its own licence, which you must
 follow when you use it or pass it on. [serving-manifest.json](serving-manifest.json) names them.
