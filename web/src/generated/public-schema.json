@@ -1379,6 +1379,35 @@
       "title": "PublicFacets",
       "type": "object"
     },
+    "PublicFileQuote": {
+      "additionalProperties": false,
+      "properties": {
+        "dataset_id": {
+          "title": "Dataset Id",
+          "type": "string"
+        },
+        "dataset_title": {
+          "title": "Dataset Title",
+          "type": "string"
+        },
+        "file": {
+          "$ref": "#/$defs/PublicResourceLink"
+        },
+        "text": {
+          "maxLength": 2080,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dataset_id",
+        "dataset_title",
+        "file",
+        "text"
+      ],
+      "title": "PublicFileQuote",
+      "type": "object"
+    },
     "PublicHealth": {
       "additionalProperties": false,
       "properties": {
@@ -2169,6 +2198,14 @@
           },
           "maxItems": 8,
           "title": "Catalog Sources",
+          "type": "array"
+        },
+        "quotes": {
+          "items": {
+            "$ref": "#/$defs/PublicFileQuote"
+          },
+          "maxItems": 3,
+          "title": "Quotes",
           "type": "array"
         },
         "version_resource": {

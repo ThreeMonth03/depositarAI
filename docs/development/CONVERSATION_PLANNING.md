@@ -153,6 +153,28 @@ model is asked about the same message at the same time, in
 
 A message that fools both models only searches public data, like any other.
 
+## Questions about the contents of files
+
+「第二筆有水溫嗎？怎麼量的？」 (does number 2 have water temperature, and how was it measured?) is
+a `record_question`. The catalog entry is asked first, as before. If it doesn't have the whole
+answer, [file_quotes.py](../../src/depositarai/api/conversation/file_quotes.py) looks into the
+[texts of the files](RESOURCE_PROFILES.md#what-gets-into-the-catalog):
+
+1. It cuts the texts into passages of up to 240 characters, and takes the 12 that share the most
+   words with the question. The column names of a CSV file are one passage.
+2. The answer model gets these passages with numbers, and returns up to three numbers.
+3. The page shows those passages as quotes, each with a link to its file.
+
+- The model writes no word of the answer. An order in the text of a file can at worst make it pick
+  a wrong passage.
+- If no passage answers, the page says so, and that only the beginning of each file was read.
+- Questions for rows, values, calculations or comparisons get no quote. The page sends the reader
+  to the file.
+- If the question names no dataset, the passages come from all datasets on the screen, and each
+  quote names its own.
+- If the model fails or the turn runs out of time, the page shows the answer that it would give
+  without the files.
+
 ## Messages that are only conditions
 
 「2016 年呢」 (and 2016?) or 「只要 CSV」 (only CSV) have nothing left but linking words when the

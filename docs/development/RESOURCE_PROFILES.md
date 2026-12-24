@@ -138,6 +138,10 @@ A summary changes only what can be found. The period, the place and the formats 
 come from its entry at the source. A dataset with a CSV and a PDF file matches “CSV”, also if only
 the PDF file was read. A search can't ask for single lines of a table.
 
+A question about a shown dataset can also be
+[answered with quotes](CONVERSATION_PLANNING.md#questions-about-the-contents-of-files) from these
+texts.
+
 ## Change the code
 
 The program that reads the files is in `deploy/docker/extractor`, and the commands in

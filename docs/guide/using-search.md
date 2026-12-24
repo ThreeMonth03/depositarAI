@@ -311,7 +311,7 @@ results in place.
 | A last-updated date | Use a coverage period if it matches your intent. |
 | A numerical answer, comparison, or file calculation | Describe the data that would answer your question. Open **About these results** for details and use the source files for calculations. |
 | Location exclusions, language requests, or preferences in a query | Review **Not applied** under **About these results**. Supported conditions, such as CSV, still apply. |
-| A request about a specific result's file contents | Describe the desired data to find datasets. Open the source file to inspect or calculate from it. |
+| What a dataset contains, such as "Does number 2 record water temperature?" | Read the quoted passages. The site has read only the beginning of some PDF files and the column names of some CSV files, so open the file to be sure. |
 | An unrelated task such as writing a program | Change the request to a topic for dataset search. |
 
 | What the page reports | Next step |

@@ -327,7 +327,8 @@ function SearchApp() {
     } else if (inDistress(latest.result)) {
       announcement = helpText(m);
     } else {
-      announcement = m.turnNewReply;
+      const quotes = latest.result?.quotes;
+      announcement = quotes ? m.turnQuotes(quotes.length) : m.turnNewReply;
     }
     // "Load more" keeps the line, which was read out with the first results.
     if (latest.result && !latest.expandedResults)

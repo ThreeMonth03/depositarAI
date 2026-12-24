@@ -24,7 +24,8 @@ in five minutes, with a few invented datasets.
 
 - **It searches mainly descriptions, not the files themselves.** It knows the title, the
   text, the publisher and the file formats of each dataset. For some datasets it also knows
-  the column names of a CSV file or a part of a PDF, and then it names the file.
+  the column names of a CSV file or a part of a PDF, and then it names the file. Ask what is
+  in a dataset on the page, and it quotes these texts.
 - **It doesn't calculate.** To compare numbers or to look up a row, open the file yourself.
 - **You can't come back to a search later.** After 30 minutes, or when you load the page
   again, you start over. So save the links that you need.

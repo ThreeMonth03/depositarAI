@@ -278,6 +278,13 @@ export type FollowupNotice =
  * @maxItems 8
  */
 export type CatalogSources = PublicResourceLink[];
+export type DatasetId1 = string;
+export type DatasetTitle = string;
+export type Text10 = string;
+/**
+ * @maxItems 3
+ */
+export type Quotes = PublicFileQuote[];
 export type Name3 = string;
 export type Date2 = string;
 export type Url4 = string;
@@ -306,7 +313,7 @@ export type MinYear = number;
 export type MaxYear = number;
 export type Version3 = number;
 export type Status5 = "ok" | "none";
-export type Text10 = string;
+export type Text11 = string;
 /**
  * @minItems 1
  * @maxItems 3
@@ -411,6 +418,7 @@ export interface PublicTurnResult {
   notices?: Notices;
   followup_notice?: FollowupNotice;
   catalog_sources?: CatalogSources;
+  quotes?: Quotes;
   version_resource?: PublicVersionResource;
   comparison_visible_count?: ComparisonVisibleCount;
   search_anyway?: SearchAnyway;
@@ -628,6 +636,12 @@ export interface PublicConditionCounts {
 export interface PublicTiming {
   total?: Total;
 }
+export interface PublicFileQuote {
+  dataset_id: DatasetId1;
+  dataset_title: DatasetTitle;
+  file: PublicResourceLink;
+  text: Text10;
+}
 export interface PublicVersionResource {
   name: Name3;
   date: Date2;
@@ -670,7 +684,7 @@ export interface PublicOverview {
   sentences: Sentences;
 }
 export interface PublicOverviewSentence {
-  text: Text10;
+  text: Text11;
   sources: Sources;
 }
 export const PUBLIC_WARNINGS: Readonly<PublicSearch["warnings"]> = ["condition_filter_unavailable","unknown_condition_results_retained","file_browse_verification_unavailable","rerank_fallback","vector_recall_unavailable"];

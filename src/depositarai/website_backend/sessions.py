@@ -45,15 +45,23 @@ class CommittedTurn(StrictModel):
 
     def dataset_ids(self) -> list[str]:
         result = self.result
-        if self.catalog_record_id is None and (
-            result.get("reason") == "catalog_metadata"
-            or result.get("catalog_sources")
+        quotes = result.get("quotes") or []
+        if not isinstance(quotes, list):
+            raise ValueError("invalid saved quotes")
+        if (
+            self.catalog_record_id is None
+            and not quotes
+            and (
+                result.get("reason") == "catalog_metadata"
+                or result.get("catalog_sources")
+            )
         ):
             # Older snapshots excluded the private record ID.
             raise ValueError("missing saved catalog source")
         ids = (
             [] if self.catalog_record_id is None else [self.catalog_record_id]
         )
+        ids.extend(quote["dataset_id"] for quote in quotes)
         if (search := result.get("search")) is not None:
             if not isinstance(search, dict) or not isinstance(
                 search.get("cards"), list

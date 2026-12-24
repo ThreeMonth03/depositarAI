@@ -55,6 +55,7 @@ from .wire.types import ShownRecord
 
 MAX_EVIDENCE = 12
 MAX_CITATIONS = 8
+UNNAMED = "目錄未標示名稱"
 _DATE = re.compile(
     r"(?<!\d)(?P<year>(?:19|20)\d{2})"
     r"(?P<sep>[-_./年])?(?P<month>0?[1-9]|1[0-2])"
@@ -188,7 +189,8 @@ def _compact(value, limit):
     return " ".join(value.split())[:limit] if isinstance(value, str) else ""
 
 
-def _terms(text):
+def search_terms(text):
+    """Return the words of a text, and each pair of Chinese characters."""
     words = _WORD.findall(unicodedata.normalize("NFKC", text).casefold())
     return set(words).union(
         pair
@@ -224,7 +226,7 @@ def filename_version(name, legacy_date=None):
 
 
 def _resource(dataset_url, entry, legacy):
-    name = _compact(entry["name"], MAX_RESOURCE_NAME_CHARS) or "目錄未標示名稱"
+    name = _compact(entry["name"], MAX_RESOURCE_NAME_CHARS) or UNNAMED
     fmt = _compact(entry["format"], 40)
     has_file_url = bool(file_urls(entry))
     link = None
@@ -289,7 +291,7 @@ def _project(document, entries):
 def evidence(settings, identifier, question):
     for document, metadata in _catalog_rows(settings, (identifier,)):
         rows = _project(document, metadata["resources"])
-        terms = _terms(question)
+        terms = search_terms(question)
         ordered = sorted(
             rows, key=lambda row: _relevance(row, terms), reverse=True
         )
@@ -330,10 +332,10 @@ def unlinked_version_notice(version):
 
 def _relevance(row, terms):
     return (
-        3 * len(terms & _terms(row.name))
-        + len(terms & _terms(row.description))
-        + 3 * len(terms & _terms(row.format))
-        + 2 * len(terms & _terms(row.version_date or ""))
+        3 * len(terms & search_terms(row.name))
+        + len(terms & search_terms(row.description))
+        + 3 * len(terms & search_terms(row.format))
+        + 2 * len(terms & search_terms(row.version_date or ""))
     )
 
 
@@ -544,11 +546,11 @@ def _ambiguous_format(question, selection, selected, resources):
         return []
     if _named_resource(question, candidates) == selected[0][0]:
         return []
-    terms = _terms(question) - _terms(next(iter(formats)))
+    terms = search_terms(question) - search_terms(next(iter(formats)))
     named = [
         row
         for row in candidates
-        if terms & _terms(row.name + " " + (row.version_date or ""))
+        if terms & search_terms(row.name + " " + (row.version_date or ""))
     ]
     return [] if named == [selected[0][0]] else candidates
 
@@ -658,7 +660,7 @@ def render_answer(output, evidence, question, english):
 
 def resource_links(settings, cards, name, query):
     """Link the files of each card in one canonical format."""
-    wanted = _terms(query)
+    wanted = search_terms(query)
     matches = {}
     for document, metadata in _catalog_rows(
         settings, (card.dataset_id for card in cards)
@@ -802,7 +804,7 @@ def _with_subject(cards, matched, text):
         card.dataset_id
         for card in cards
         if card.dataset_id in matched
-        and (found := _terms(f"{card.title} {card.snippet}"))
+        and (found := search_terms(f"{card.title} {card.snippet}"))
         and any(2 * len(terms & found) >= len(terms) for terms in subjects)
     }
 
@@ -810,7 +812,7 @@ def _with_subject(cards, matched, text):
 def _subject_terms(text):
     return {
         term
-        for term in _terms(_GENERIC_TERMS.sub(" ", text))
+        for term in search_terms(_GENERIC_TERMS.sub(" ", text))
         if not _HAN.fullmatch(term) or len(term) == 2
     }
 

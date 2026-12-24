@@ -45,6 +45,7 @@ CHANGES = (
     "cards stay in place.",
     "A notice names the words that a turn only searched for as text. Another "
     "says that a message left the search as it was.",
+    "A reply about shown datasets can quote their files.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 

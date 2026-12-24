@@ -15,6 +15,7 @@ from depositarai.api.shared.catalog_limits import DISPLAY_STRING_LIMITS
 from depositarai.api.shared.identifiers import public_key_index
 from depositarai.catalog.bundle import (
     MAX_ARTIFACT_EXPANDED_BYTES,
+    RESOURCE_CONTEXT_NAME,
     CatalogBundle,
     _read_manifest,
     _secure_gzip_lines,
@@ -146,6 +147,25 @@ def catalog_display_metadata(path, manifest_sha256):
 
 
 @lru_cache(maxsize=1)
+def file_texts(path, manifest_sha256):
+    """Read what the refresh found in the files of each dataset.
+
+    The first question about a file pays for it. It takes about 70 MiB.
+    """
+    rows = _verified_rows(path, manifest_sha256, RESOURCE_CONTEXT_NAME)
+    return MappingProxyType(
+        {
+            row["dataset_id"]: tuple(
+                (item["context"], item["index_text"])
+                for item in row["resources"]
+            )
+            for row in rows
+            if row["resources"]
+        }
+    )
+
+
+@lru_cache(maxsize=1)
 def _public_keys(settings):
     bundle = sealed_bundle(settings)
     rows = _verified_rows(
@@ -188,6 +208,7 @@ def clear():
     with _bundle_lock:
         _cached.clear()
     catalog_display_metadata.cache_clear()
+    file_texts.cache_clear()
     with _public_key_lock:
         _public_keys.cache_clear()
     with _withdrawal_lock:
