@@ -1274,9 +1274,9 @@ def _choice_labels(corpus, document, source, choice):
         # The document has a checked copy of a single text.
         values = [document[choice.source.replace(".", "_")]]
         declared = [declared]
-    clean = _source_condition_labels(declared).difference(choice.gaps)
-    marks = choice.groups.items()
-    groups = (group for group, mark in marks if source.get(mark) is True)
+    own = choice.groups
+    clean = _source_condition_labels(declared).difference(choice.gaps, own)
+    groups = (group for group in own if source.get(own[group]) is True)
     return (*(value for value in values if value in clean), *groups)
 
 

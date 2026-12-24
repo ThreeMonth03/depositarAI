@@ -44,6 +44,7 @@ class Choice:
     # Values that only say that the record has none.
     gaps: tuple[str, ...] = ()
     # A value for several others, with the CKAN field that is true for them.
+    # Only that field adds it. A record that writes the same name has no value.
     groups: Mapping[str, str] = field(default_factory=dict)
     # What people also call the condition, besides its label.
     aliases: tuple[str, ...] = ()

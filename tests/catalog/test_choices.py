@@ -3,6 +3,7 @@
 import importlib
 import json
 import sys
+from itertools import product
 from typing import get_args
 from unittest import mock
 
@@ -304,6 +305,34 @@ def test_the_open_licences_are_those_that_the_site_marks():
         "new-licence": 1,
         "other": 1,
     }
+
+
+@pytest.mark.parametrize(
+    ("choice", "group", "mark"),
+    [
+        pytest.param(choice, *names, id=f"{choice.name}-{names[0]}")
+        for choice in CHOICES
+        for names in choice.groups.items()
+    ],
+)
+def test_a_record_cannot_claim_the_name_of_a_group(choice, group, mark):
+    wide = "".join(chr(ord(letter) + 0xFEE0) for letter in group)
+    marks = (False, None, "true", True)
+    texts = (group, f" {group} ", wide, "a-plain-value")
+    rows = [
+        _record(n, f"d-{n}") | {choice.source: text, mark: marked}
+        for n, (text, marked) in enumerate(product(texts, marks))
+    ]
+    built = SealedCatalogFixture(rows)
+    built.close()
+    found = sorted(built.bundle.condition_metadata.items())
+    values = [record[choice.name] for _, record in found]
+    # Only the mark of the site adds the group, and it adds it once.
+    assert values == [
+        *(((), (), (), (group,)) * 3),
+        *(("a-plain-value",),) * 3,
+        ("a-plain-value", group),
+    ]
 
 
 def test_a_derived_value_only_fills_a_gap():
