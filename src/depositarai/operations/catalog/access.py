@@ -319,6 +319,15 @@ def _verify(client, bundle, index, root, fd, password, user, *, created):
     return _proof(bundle, index, evidence, created=created)
 
 
+def remove_user(client, index):
+    """Delete the user of this index with its role, whatever exists of it."""
+    for kind in reversed(KINDS):
+        path = SECURITY_PATH + kind + "/" + scoped_query_user(index)
+        status, _ = client.request("DELETE", path)
+        if status not in {200, 404}:
+            raise AccessError("catalog_access_removal_failed")
+
+
 def provision_access(client, bundle, index, private_root):
     """Create one query identity, or verify an exact completed no-op rerun.
 

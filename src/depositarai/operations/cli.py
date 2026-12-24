@@ -20,6 +20,10 @@ MODULES = {
         "depositarai.operations.deployment.edge_tls_cli",
         "configure the HTTPS proxy and the tunnel of the office VM",
     ),
+    "first-catalog": (
+        "depositarai.operations.first_catalog",
+        "copy the metadata for a new site and create its read-only user",
+    ),
     "k3s-refresh": (
         "depositarai.operations.deployment.k3s_refresh",
         "refresh the catalog of the k3s site or roll it back",
@@ -72,6 +76,7 @@ _CATALOG_ACCESS_CODES = frozenset(
         "catalog_access_privilege_probe_failed",
         "catalog_access_provision_failed",
         "catalog_access_recovery_required",
+        "catalog_access_removal_failed",
         "catalog_access_search_incomplete",
         "catalog_access_secret_changed",
         "catalog_access_secret_invalid",

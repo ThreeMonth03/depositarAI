@@ -26,6 +26,7 @@ from depositarai.api.retrieval.index import load_binding
 from depositarai.catalog import embedding
 from depositarai.catalog.build import identity
 from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.index_name import scoped_query_user
 from depositarai.operations.catalog import (
     access,
     chunks,
@@ -1535,9 +1536,7 @@ class RefreshTests(RefreshFixture):
             "true",
             active_index.definition["settings"]["index"]["blocks.write"],
         )
-        self.assertIn(
-            refresh.scoped_query_user(active_index.index), self.users
-        )
+        self.assertIn(scoped_query_user(active_index.index), self.users)
 
     def test_release_preflight_consumes_the_refresh_journal(self):
         def active_slot():
