@@ -78,21 +78,13 @@ def run_repository_job(name, **variables):
     )
 
 
-OTHER_REPOSITORY = """{
-  "repository": {"full_name": "other/name"},
-  "pull_request": {"body": ""}
-}"""
-
-
-@pytest.mark.parametrize("source", ["{", OTHER_REPOSITORY])
-def test_an_unusable_saved_event_fails(tmp_path, source):
+def test_a_description_that_nobody_can_read_fails(tmp_path):
     event = tmp_path / "event.json"
-    event.write_text(source)
+    event.write_text("{")
     result = run_repository_job(
-        "contribution", PR_EVENT=str(event), GITHUB_REPOSITORY=""
+        "public-description", GITHUB_EVENT_PATH=str(event)
     )
-    assert result.returncode == 2
-    assert "event_invalid" in result.stdout
+    assert result.returncode != 0
 
 
 def test_the_docs_build_uses_and_removes_a_temporary_folder(tmp_path):

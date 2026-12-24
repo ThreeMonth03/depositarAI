@@ -49,10 +49,10 @@ scope = "pull_request"
 environment = "ci-image"
 workflow = "ci"
 job = "lint"
-step = "Scan public text in added PR lines"
+step = "Look for private details in the new commits"
 command = '''
 base=${BASE_SHA:-$(git merge-base refs/remotes/origin/main HEAD)}
-python3 -I -S -B scripts/ci/github/contribution.py --diff "$base" "$(git rev-parse HEAD)"
+bash scripts/ci/source/public-text.sh "$base" HEAD
 '''
 container = false
 scope = "pull_request"
@@ -62,7 +62,7 @@ environment = "ci-image"
 workflow = "ci"
 job = "lint"
 step = "Scan the reachable Git history for secrets"
-command = "python3 -I -S -B scripts/ci/source/secret_scan.py"
+command = "bash scripts/ci/source/secret-scan.sh"
 container = false
 
 # The hosted workflow uses run-as-ci-user.sh for privileges and coverage
@@ -317,7 +317,14 @@ hosted = "GitHub container registry"
 workflow = "container-images"
 job = "container-image-security"
 step = "Require the chart and selected image scans"
-command = "/usr/bin/python3 -B scripts/ci/images/container_security.py"
+command = '''
+echo "Inventory: $INVENTORY_RESULT. Charts: $CHART_RESULT."
+[[ "$INVENTORY_RESULT $CHART_RESULT" == 'success success' ]]
+for scans in "$SCAN_RESULT $SELECTED_IMAGES" "$RELEASE_RESULT $RELEASE_IMAGES"; do
+  echo "Scans and their images: $scans"
+  [[ "$scans" == 'success '* || "$scans" == 'skipped []' ]]
+done
+'''
 container = false
 hosted = "GitHub image scan job results"
 
@@ -332,9 +339,19 @@ hosted = "Downloaded GitHub SARIF artifacts"
 [jobs.contribution]
 workflow = "contribution"
 job = "description"
-step = "Check the pull request metadata"
-# PR_EVENT names a saved event, to check a description before it is published.
-command = 'python3 -I -S -B scripts/ci/github/contribution.py ${PR_EVENT:+--repository ThreeMonth03/depositarAI --event "$PR_EVENT"}'
+step = "Check the sections and the closing words"
+command = 'python3 -I -B scripts/ci/github/contribution.py "$GITHUB_EVENT_PATH"'
+container = false
+hosted = "GitHub pull request metadata"
+
+[jobs.public-description]
+workflow = "contribution"
+job = "description"
+step = "Look for private details in the title and description"
+command = '''
+text=$(jq -r '.pull_request | .title, .body // ""' "$GITHUB_EVENT_PATH")
+bash scripts/ci/source/public-text.sh <<< "$text"
+'''
 container = false
 hosted = "GitHub pull request metadata"
 
@@ -379,8 +396,11 @@ hosted = "GitHub container registry"
 [jobs.verify-main-tree]
 workflow = "verify-main-tree"
 job = "verify-main-tree"
-step = "Verify the squash merge tree against ready CI"
-command = "python3 -B -m scripts.ci.github.verify_main_tree"
+step = "Compare the commit with its tested pull request"
+command = '''
+if bash scripts/ci/github/tested-before-merge.sh; then mode=light; else mode=full; fi
+echo "mode=$mode" | tee -a "$GITHUB_OUTPUT"
+'''
 container = false
 hosted = "GitHub merged pull request and ready CI run records"
 
@@ -388,7 +408,7 @@ hosted = "GitHub merged pull request and ready CI run records"
 workflow = "issue-reports"
 job = "main-alert"
 step = "Update the main failure Issue"
-command = "/usr/bin/python3 -B -m scripts.ci.github.main_alert"
+command = "bash scripts/ci/github/main-alert.sh"
 container = false
 hosted = "GitHub workflow completion and issue update"
 

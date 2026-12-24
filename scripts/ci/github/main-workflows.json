@@ -1,6 +1,0 @@
-{
-  "ci.yml": "CI",
-  "container-images.yml": "Container image security",
-  "contribution.yml": "Contribution",
-  "main-push.yml": "Main push"
-}

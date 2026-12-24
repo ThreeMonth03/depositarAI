@@ -58,6 +58,13 @@ repos:
         entry: Put CI helpers in scripts/ci/ and logic in the package.
         files: ^scripts/[^/]+$
         exclude: ^scripts/depositarai\.py$
+      - id: only-files
+        name: The repository has no symbolic links and no submodules
+        # Gitleaks and the reviews see only the name behind them.
+        language: fail
+        entry: Copy the file, or install the package.
+        types: []
+        types_or: [symlink, directory]
       - id: script-endings
         name: Scripts end in .py, .sh or .bash, so that the linters find them
         language: pygrep
@@ -128,8 +135,7 @@ repos:
         exclude: |
           (?x)^tests/|^scripts/(
             depositarai|operations/heartbeat|
-            ci/github/(contribution|merge_pr|old_images)|
-            ci/images/runtime_imports|ci/source/secret_scan|
+            ci/github/old_images|ci/images/runtime_imports|
             ci/runner/(ci_image|ci_job|unittest_proof)
           )\.py$
 
@@ -329,10 +335,15 @@ repos:
           (^|/)[^/]*(allowlist|reviewed|baseline|suppressions?|waivers?|
             exceptions?|ignored)([-_.][^/]*)?\.(json|toml|ya?ml|txt)$
         exclude: |
-          (?x)^(\.github/security/(gitleaks|public-text)-reviewed\.json|
+          (?x)^(\.gitleaksignore|
             scripts/ci/images/(container|chart-config|python-lock)-allowlist\.json|
             scripts/ci/source/python-audit-allowlist\.json|
             web/eslint-suppressions\.json)$
+      - id: gitleaks-reviews
+        name: Only one line of one old commit is no secret, by the general rule
+        language: pygrep
+        entry: ^(?!\#|$|[0-9a-f]{40}:[^:]+:generic-api-key:\d+$)
+        files: ^\.gitleaksignore$
       - id: hadolint-rules
         name: Hadolint ignores only DL3008
         language: pygrep

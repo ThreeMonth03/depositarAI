@@ -229,30 +229,19 @@ the PR. In both cases, CodeQL runs, and the `Main push` workflow publishes the
 CI image and saves its environment. Every other run on `main` that needs a new
 CI image waits up to 14 minutes for that workflow.
 
-`scripts/ci/github/verify_main_tree.py` makes the choice from GitHub's own records.
+`scripts/ci/github/tested-before-merge.sh` makes the choice from GitHub's records.
 It selects a light run when all of these are true:
 
-- The push added one commit to the previous `main`, and GitHub links that
-  commit to one merged PR.
-- The new commit, the PR head, and the commit that the PR's `validate` job
-  checked out contain exactly the same files (the same Git tree).
-- On that PR head, the newest runs of CI and Container image security passed
-  before the merge. These are the workflows that a light run shortens. An
-  older passing run does not count, and a rerun counts from the time it
-  restarted.
-- The PR is the only one ever opened from its branch, so the runs can only
-  belong to it.
-- The PR always targeted the same base branch. A stacked PR gets a full run,
-  because GitHub moves it to `main` when the PR below it merges.
+- The commit is the squash merge of one PR for `main`.
+- The commit and the last commit of the PR contain exactly the same files, and
+  the PR already contained everything from `main`.
+- Every check that a light run skips has passed on the last commit of the PR.
+- That commit belongs to no other PR, and the PR always had the same base
+  branch. A stacked PR gets a full run, because GitHub moves it to `main` when
+  the PR below it merges.
 
-If the merge helper rebased the PR first, the PR head is the rebased commit.
-Only hosted runs on that commit count. PRs merged on the GitHub website
-follow the same rules.
-
-If a record is missing, unclear, or unavailable, everything runs. A full run
-after a merge is therefore not a failure. The `verify-main-tree` job log
-gives the reason. If that job itself fails, the push stays red until someone
-reruns the failed workflows.
+If a record is missing or unclear, everything runs. A full run after a merge is
+therefore not a failure.
 
 The nightly run always checks everything, including image builds and
 vulnerability scans, because new vulnerabilities can appear without a code
@@ -497,74 +486,41 @@ non-PR events, missing or mismatched SHAs, invalid diffs, and unknown paths
 all keep the full workflow. A change to the classifier itself runs the full
 workflow. Measure the time savings on a later fixture-only PR.
 
-### Coordinator merge helper
+### Merge a pull request
 
 ```sh
-python3 -B scripts/ci/github/merge_pr.py NUMBER@HEADSHA [NUMBER@HEADSHA ...]
+python3 scripts/ci/github/merge_pr.py NUMBER@COMMIT [NUMBER@COMMIT ...]
 ```
 
-Use this command from a trusted clone with Python 3.11 or newer and
-authenticated GitHub CLI. Pass one approved PR or a batch in merge order.
-Use the full 40-character hexadecimal SHA you reviewed for each PR. If a PR's
-live head differs when its turn comes, the helper stops processing that PR
-before rebasing, marking it ready, or merging it.
-Share one clone for the queue lock and coordinate edits and reruns.
-The helper checks that the repository owner wrote the PR, then its labels,
-contribution body and GitHub's closing references against standalone
-`Closes #123` lines in the Issue section. It refuses third-party PRs,
-Dependabot included; the maintainer handles those.
+The maintainer merges with this script instead of the button on the website. It
+needs Python 3.11 or newer and the GitHub CLI, and works in any clone. `COMMIT`
+is the full SHA that you reviewed. For each PR, the script does this:
 
-Before rebasing and again before squashing, the helper looks for the latest
-success, failure, or timeout from a push or scheduled run on `main` for each
-workflow in `scripts/ci/github/main-workflows.json`. For the newest 100 runs per event
-type, it checks runs from newest to oldest and walks back through earlier
-attempts when the latest attempt is inconclusive. If that page yields no
-decisive result, it looks for older runs whose latest attempt is decisive.
-A failure or timeout holds the PR with `main_red` and the failing run URLs
-in the JSON `runs` list. The PR that restores `main` may carry
-`status:fixes-main` to bypass this gate.
-Keep that list and the alert workflow's trigger in sync with required jobs
-when branch protection changes.
+1. It refuses a PR that has another head, that someone else or Dependabot
+   wrote, that has no type, area or priority, or that would close other Issues
+   than its lines `Closes #123` say.
+2. It holds the PR while a workflow fails on `main`. Only a PR with the label
+   `status:fixes-main` may pass.
+3. If `main` has moved on, it rebases the branch. The patch must stay the same.
+   A conflict leaves the branch as it was.
+4. It marks a draft as ready, if a full `make ci-dev` has passed on exactly
+   these files and this `main`. The script finds that result only on the same
+   machine.
+5. It waits until every check that `main` requires has passed on this commit.
+6. It makes sure that neither the PR nor `main` has changed in the meantime.
+   Then it squashes, and compares the files of the new commit with the PR.
 
-Use the helper to mark a draft ready. It requires a passing `make ci-dev`
-receipt for the exact head tree and current comparison base. If the helper
-publishes a rebased draft and reports a missing receipt, fetch that draft
-head from the JSON `head` field and run `make ci-dev` in the worker checkout.
-Review the new head and pass its SHA when you repeat the merge command. The
-receipt is advisory because workers and the coordinator share the same account.
-
-A ready PR can rebase onto current `main` using its readiness approval.
-The helper compares the stable Git patch ID and the set of changed paths
-between each head and its merge base. When both match, the helper pushes
-the rebased head with a lease and waits for its hosted checks. A difference
-returns code 2 with `receipt_stale_after_rebase` before publishing the
-rebase. Return the PR to draft before preparing and checking a changed patch.
-If the helper pushes a rebase and you need to retry a ready PR, pass the
-SHA from its JSON `head` field. The patch ID and changed paths have already
-been checked, so you can reuse the review. For any other head change, review
-the new head and run local CI before retrying with its SHA.
-
-The helper waits for the required hosted checks on the verified head, pins
-the squash merge to that SHA, and confirms the merge tree. The JSON line
-for each PR records `patch_id_before` and `patch_id_after` as they become
-available. It records the accepted `receipt_basis` as `head` when the helper
-checks a draft receipt or the ready head is already current. A ready PR
-rebased with the same change reports `base_only_rebase`. It needs no new
-local receipt because the hosted checks run again on the rebased head.
-After merging, verify the closing references and the merge commit's workflow
-results. Check the results for that exact commit SHA and confirm the required
-workflows that run on `main` have passed.
-
-The batch continues after a refusal or failure, then exits with the first
-nonzero result or 0 when all PRs merge.
+For each PR it prints one line of JSON. After a rebase, `head` in that line is
+the new commit. Use it if you have to start the script again. The next PR in
+the list gets its turn even if one fails.
 
 | Code | Result |
 | --- | --- |
-| 0 | Merged and tree verified |
-| 1 | A required hosted check failed |
-| 2 | Invalid usage, gate refusal, or merge verification failure |
-| 3 | Rebase conflict, with the branch untouched |
-| 5 | `main_red`. Hold the PR until the required workflows recover |
+| 0 | Merged, with the files that were checked |
+| 1 | A required check failed |
+| 2 | Refused, or something unexpected happened. `error` says what |
+| 3 | The rebase has a conflict |
+| 5 | `main_red`: a workflow fails on `main`. `runs` has the links |
 
 ### Dependency security updates
 

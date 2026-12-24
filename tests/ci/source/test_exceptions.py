@@ -16,7 +16,6 @@ import yaml
 from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import strict_json
 from scripts.ci.images import container_inventory
-from scripts.ci.source import public_text
 from scripts.ci.source.python_audit import review_expiry
 
 ROOT = repository_root()
@@ -190,19 +189,6 @@ def test_container_exceptions_name_images_that_we_ship():
     shipped = {row["name"] for row in container_inventory.inventory()}
     groups = json.loads((ROOT / CONTAINER_LIST).read_text())
     assert shipped >= {name for group in groups for name in group["images"]}
-
-
-def test_public_text_reviews_still_match_a_line():
-    unused = [
-        (path, category, digest)
-        for path, category, digest in public_text.load_reviewed()
-        if not any(
-            public_text.line_digest(line) == digest
-            and category in public_text.categories(line)
-            for line in (ROOT / path).read_text().split("\n")
-        )
-    ]
-    assert not unused
 
 
 def test_ruff_file_exceptions_are_narrow_and_still_match():

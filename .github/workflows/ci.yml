@@ -80,7 +80,7 @@ jobs:
       - name: Scan the reachable Git history for secrets
         id: secret-scan
         run: bash scripts/ci/ci.sh secret-scan
-      - name: Scan public text in added PR lines
+      - name: Look for private details in the new commits
         id: public-diff
         if: github.event_name == 'pull_request'
         run: bash scripts/ci/ci.sh public-diff
@@ -263,8 +263,6 @@ jobs:
       - name: Require every core job
         if: always()
         env:
-          # verify_main_tree.py reads the tested commit from this job's log.
-          EXPECTED_SHA: ${{ github.sha }}
           RESULTS: ${{ join(needs.*.result) }}
         run: |
           case "$GITHUB_EVENT_NAME $RESULTS" in

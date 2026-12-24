@@ -1,0 +1,9 @@
+# Findings in old commits that are no secrets. The history can't change, so
+# each line stays valid. Only the general rule of Gitleaks may have a line here.
+
+# The name of an argument.
+b234b97f2b8eddc61b8fc006bc79f3184c85c69c:search/catalog_admin.py:generic-api-key:159
+# Digests of public model files.
+b234b97f2b8eddc61b8fc006bc79f3184c85c69c:search/reranker/model.py:generic-api-key:13
+b234b97f2b8eddc61b8fc006bc79f3184c85c69c:search/reranker/model.py:generic-api-key:14
+b234b97f2b8eddc61b8fc006bc79f3184c85c69c:search/reranker/model.py:generic-api-key:15

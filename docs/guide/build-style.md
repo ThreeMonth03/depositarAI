@@ -469,6 +469,11 @@ have a list of its own that nobody knows. The hooks at the end of
   entry names exact versions, an `owner`, the `reviewed` date, a `reason` and an
   `expires` date within 30 days of the review. To renew an entry, review it
   again and write a new reason. An entry that matches nothing fails, too.
+- **Values in public text.** `.github/security/public-text.toml` has them in
+  groups, each with its reason. An entry for certain files fails when they no
+  longer need it.
+- **Old secrets that are none.** `.gitleaksignore` names a commit, a file and a
+  line, and a comment says what is there.
 - **Old ESLint findings.** `web/eslint-suppressions.json` only gets shorter. An
   entry can't move to another file, unless Git sees that the file was renamed.
 

@@ -4,6 +4,7 @@ import ast
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -16,7 +17,6 @@ from unittest.mock import patch
 import yaml
 
 from depositarai.operations.shared.paths import repository_root
-from scripts.ci.github.verify_main_tree import READY_GATES
 from scripts.ci.images import registry
 from scripts.ci.runner import ci_image_scope
 from tests.support.ci_workflow import workflow_program
@@ -383,19 +383,24 @@ class WorkflowSyntaxTests(unittest.TestCase):
                 condition, r"\b(always|cancelled|failure|success)\("
             )
 
-    def test_light_runs_skip_only_verified_gates(self) -> None:
-        callers = {
-            path.name
-            for path in WORKFLOWS.glob("*.yml")
-            if "main-mode" in workflow_jobs(path.stem)
-        }
-        self.assertEqual(READY_GATES.keys(), callers)
-        for workflow, gates in READY_GATES.items():
-            jobs = workflow_jobs(workflow.removesuffix(".yml"))
-            names = [job.get("name", key) for key, job in jobs.items()]
-            for gate in gates:
-                with self.subTest(workflow=workflow, gate=gate):
-                    self.assertTrue(any(gate in name for name in names))
+    def test_light_runs_skip_only_verified_jobs(self) -> None:
+        source = (
+            ROOT / "scripts/ci/github/tested-before-merge.sh"
+        ).read_text()
+        (names,) = re.findall(r"(?ms)^checks=\((.*?)\)$", source)
+        checks = shlex.split(names)
+        self.assertIn("Container image security", checks)
+        checks.remove("Container image security")
+        jobs = workflow_jobs("ci")
+        verified = {"main-mode"}
+        for check in checks:
+            (job,) = (
+                key
+                for key, job in jobs.items()
+                if job.get("name", key).endswith((check, f"|| '{check}' }}}}"))
+            )
+            verified |= {job} | job_ancestors(jobs, job)
+        self.assertEqual({"dependency-review"}, jobs.keys() - verified)
 
     def test_push_mode_callers_use_the_shared_verifier(self) -> None:
         for name in FULL_PUSH_WORKFLOWS | {"container-images"}:
@@ -439,7 +444,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertEqual("bash scripts/ci/ci.sh verify-main-tree", step["run"])
         self.assertEqual(
             {
-                "CI_BASE_SHA": "${{ github.event.before }}",
+                "GH_REPO": "${{ github.repository }}",
                 "GH_TOKEN": "${{ github.token }}",
             },
             step["env"],
@@ -584,6 +589,16 @@ class WorkflowSyntaxTests(unittest.TestCase):
                     expected += ("edited", "labeled", "unlabeled")
                 self.assertCountEqual(expected, options.get("types", []))
 
+    def test_a_label_on_a_merged_pull_request_starts_no_check(self) -> None:
+        for workflow, event, options, definition in pull_request_workflows():
+            if "labeled" not in options.get("types", []):
+                continue
+            for name, job in definition["jobs"].items():
+                with self.subTest(workflow=workflow, event=event, job=name):
+                    self.assertIn(
+                        "github.event.pull_request.state == 'open'", job["if"]
+                    )
+
     def test_pull_request_concurrency_separates_draft_and_ready(self) -> None:
         suffix = (
             "${{ github.event_name == 'pull_request' && "
@@ -678,6 +693,26 @@ class WorkflowSyntaxTests(unittest.TestCase):
                 with self.subTest(event=event, need=need):
                     results = {**ready, need: "skipped"}
                     self.assertFalse(accepts(job, results, event=event))
+
+    def test_scans_may_be_skipped_only_without_a_selected_image(self):
+        job = required_check("Container image security")
+        passed = dict.fromkeys(job_needs(job), "success")
+        matrices = (("scan", "images"), ("release-images", "releases"))
+        for (need, output), images, result in product(
+            matrices,
+            ("[]", "", '[{"name":"web"}]'),
+            ("skipped", "cancelled", "failure"),
+        ):
+            with self.subTest(need=need, images=images, result=result):
+                outputs = {"images": "[]", "releases": "[]", output: images}
+                self.assertEqual(
+                    (images, result) == ("[]", "skipped"),
+                    accepts(job, {**passed, need: result}, outputs=outputs),
+                )
+        for need in ("inventory", "chart-config"):
+            with self.subTest(need=need):
+                results = {**passed, need: "skipped"}
+                self.assertFalse(accepts(job, results))
 
     def test_only_an_unaffected_pull_request_may_skip_the_website_suites(self):
         job = required_check("private-website")
@@ -1152,9 +1187,6 @@ class CiWorkflowTests(unittest.TestCase):
                         self.assertIs(options["persist-credentials"], False)
                     checks = "bash scripts/ci/ci.sh" in str(steps)
                     self.assertTrue(checkouts or not checks)
-        # verify_main_tree.py reads this value from the log of the job.
-        gate = required_check("validate")["steps"][0]
-        self.assertEqual("${{ github.sha }}", gate["env"]["EXPECTED_SHA"])
 
     def test_website_suites_use_the_same_run_fixture_artifact(self):
         jobs = workflow_jobs("ci")

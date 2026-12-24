@@ -124,30 +124,25 @@ Issues, pull requests and commits are public. Leave out private addresses, host 
 e-mail addresses, passwords, and anything that visitors have typed. Use
 `depositarai.test` in examples.
 
-The workflow `Contribution` checks each pull request for private IPv4 addresses, e-mail
-addresses and host names with a port. It also checks the headings and the closing words.
-It can't see whether the work is right. If it reports a line of
-source code that is fine, add it to
-[`public-text-reviewed.json`](.github/security/public-text-reviewed.json), with the
-file, the category, the SHA-256 of the line without its line ending, and your reason.
+The workflow `Contribution` checks the headings and the closing words of each pull
+request. It can't see whether the work is right. It also looks for secrets, private IPv4
+addresses, e-mail addresses and host names with a port. `make ci-dev` looks for the same
+in your new commits and their messages. A value that a later commit takes out again
+stays in the history, so remove it from the commit that brought it in. If a value is
+fine, allow it in [`public-text.toml`](.github/security/public-text.toml), in the group
+with the reason that fits.
 
-To check a draft and your own lines before you publish them:
-
-```sh
-DEPOSITAR_PUBLIC_TEXT_DENY_LIST="$local_deny_list" \
-  python3 -I -S -B scripts/ci/github/contribution.py --text "$draft_file" --diff "$base" "$head"
-```
-
-`local_deny_list` is a file of your own outside the repository, with one text per line
-that must never be published. Leave out `--diff` to check only the draft. The same
-program checks an Issue or a pull request that you saved as an event of GitHub:
+To check a draft before you publish it, install
+[Gitleaks](https://github.com/gitleaks/gitleaks#installing) and run:
 
 ```sh
-python3 -I -S -B scripts/ci/github/contribution.py \
-  --kind issue --repository ThreeMonth03/depositarAI --input "$issue_event"
+python3 scripts/ci/github/contribution.py draft.md
+bash scripts/ci/source/public-text.sh < draft.md
 ```
 
-For a pull request, use `--kind pull_request --event "$pr_event"`.
+You may know names that must never be published. Write them into a file outside the
+repository, one per line, and give its path in `DEPOSITAR_PUBLIC_TEXT_DENY_LIST`. The
+second command then looks for them, too.
 
 ## Adopting a trained model
 
@@ -192,7 +187,7 @@ checks in `web/tests/accessibility.spec.ts`.
   "Development" on the page). It must be the same as in your text.
 
 We merge with squash, and the
-[merge helper](docs/guide/development.md#coordinator-merge-helper) does it in the right
+[merge script](docs/guide/development.md#merge-a-pull-request) does it in the right
 order. Force-push only to your own branch, before it is merged, and with
 `--force-with-lease`.
 
