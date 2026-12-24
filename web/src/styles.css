@@ -996,7 +996,7 @@ h1[tabindex="-1"]:focus,
   text-decoration-thickness: 1px;
 }
 
-.card-title a span {
+.card-title a [aria-hidden="true"] {
   margin-inline-start: var(--space-2);
   color: var(--accent);
   font-size: var(--text-sm);
@@ -1172,6 +1172,12 @@ h1[tabindex="-1"]:focus,
 .show-more-results {
   display: block;
   margin: var(--space-2) auto 0;
+}
+
+.end-of-list {
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+  text-align: center;
 }
 
 .resource-contexts {

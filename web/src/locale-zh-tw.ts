@@ -156,6 +156,7 @@ const zhTW = (site: string) => ({
   mapResultCounts: (box: boolean, visible: number, unknown: number) =>
     `本輪結果 · ${box ? "框選範圍內" : "縣市範圍內"} ${visible} 筆 · 位置未知 ${unknown} 筆`,
   loadMoreResults: "載入更多結果",
+  endOfList: "清單到這裡結束。",
   noConfirmedConditions: "沒有結果能確認符合條件",
   unconfirmedConditions: "列出的資料仍待確認是否符合條件",
   insufficientVisibleEvidence: "顯示的資料都缺少足夠資訊。",

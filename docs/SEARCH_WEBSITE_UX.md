@@ -21,7 +21,10 @@ See [website branding](SEARCH_WEBSITE_BRANDING.md) for assets and
   none fall below the relevance threshold. The button also appears when
   relevance was unevaluated and all 10 slots were filled. Loading more reruns
   the search with the applied conditions, displays up to 20 results, and
-  counts toward the search quota.
+  counts toward the search quota. Without the button, the latest list ends
+  with “清單到這裡結束。” (That’s the end of the list.). The page leaves this
+  sentence out if the list may be incomplete: after plain results or a search
+  by keyword only, and after a follow-up that failed or was stopped.
 - Each card shows the title, original description, provider, formats, and
   dataset link. Readers can expand long descriptions and collapse results
   from earlier turns. The full results stay in page memory.

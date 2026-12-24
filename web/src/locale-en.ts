@@ -179,6 +179,7 @@ const en = (site: string): Messages => ({
   mapResultCounts: (box: boolean, visible: number, unknown: number) =>
     `${visible} in the ${box ? "drawn area" : "selected city or county"} · ${unknown} with unknown locations`,
   loadMoreResults: "Load more results",
+  endOfList: "That’s the end of the list.",
   noConfirmedConditions: "No results could be confirmed against the filters",
   unconfirmedConditions: "These results may match your filters",
   insufficientVisibleEvidence:

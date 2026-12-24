@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { fixture, reply, results, sampleCards } from "./english-fixture";
@@ -9,12 +9,14 @@ const labels = {
     input: "搜尋或追問",
     disclosure: "查看其他 2 筆可能相關的結果",
     load: "載入更多結果",
+    end: "清單到這裡結束。",
   },
   en: {
     query: "River water quality",
     input: "Search or ask a follow-up",
     disclosure: "Show 2 more possible matches",
     load: "Load more results",
+    end: "That’s the end of the list.",
   },
 };
 type Locale = keyof typeof labels;
@@ -63,8 +65,10 @@ for (const { name, count, relevant, visible } of [
           exact: true,
         }),
       ).toBeEnabled();
+      await expect(searchResults).not.toContainText(labels["zh-TW"].end);
     } else {
       await expect(searchResults.locator(".show-more-results")).toHaveCount(0);
+      await expect(searchResults).toContainText(labels["zh-TW"].end);
     }
   });
 }
@@ -117,3 +121,80 @@ for (const locale of ["zh-TW", "en"] as const) {
     }
   }
 }
+
+test("only the last list says that it has ended", async ({ page }) => {
+  await showResults(page, "en", 3, 3);
+  const end = page.getByText(labels.en.end);
+  await expect(end).toHaveCount(1);
+  const input = page.getByRole("textbox", { name: labels.en.input });
+  await input.fill("Air quality");
+  await input.press("Enter");
+  await expect(page.locator(".message.assistant")).toHaveCount(2);
+  await expect(end).toHaveCount(1);
+});
+
+for (const { name, answer, stop, cards } of [
+  {
+    name: "plain results",
+    answer: (route: Route) =>
+      reply(route, {
+        ...results({ cards: sampleCards(2), relevant_count: null }),
+        status: "degraded",
+        message: { code: "degraded", params: {} },
+      }),
+    cards: 2,
+  },
+  {
+    name: "results found by keyword only",
+    answer: (route: Route) =>
+      reply(
+        route,
+        results({
+          cards: sampleCards(2),
+          relevant_count: 2,
+          warnings: ["vector_recall_unavailable"],
+        }),
+      ),
+    cards: 2,
+  },
+  {
+    name: "a failed follow-up",
+    answer: (route: Route) =>
+      route.fulfill({ status: 500, json: { error: "internal" } }),
+    cards: 3,
+  },
+  {
+    name: "a stopped follow-up",
+    answer: () => Promise.resolve(),
+    stop: true,
+    cards: 3,
+  },
+]) {
+  test(`the list doesn't say that it has ended after ${name}`, async ({
+    page,
+  }) => {
+    await showResults(page, "en", 3, 3);
+    const end = page.getByText(labels.en.end);
+    await expect(end).toBeVisible();
+    await page.route("**/api/turn", answer);
+    const input = page.getByRole("textbox", { name: labels.en.input });
+    await input.fill("Air quality");
+    await input.press("Enter");
+    if (stop) await page.getByRole("button", { name: "Stop waiting" }).click();
+    await expect(page.locator(".search-progress")).toHaveCount(0);
+    // A failed or stopped follow-up leaves the older list open.
+    await expect(
+      page.locator(".results").last().locator(".result-card:visible"),
+    ).toHaveCount(cards);
+    await expect(end).toHaveCount(0);
+  });
+}
+
+test("a search without results has no list that could end", async ({
+  page,
+}) => {
+  await showResults(page, "en", 0, 0);
+  await expect(page.locator(".message.assistant")).toHaveCount(1);
+  await expect(page.locator(".results")).toHaveCount(1);
+  await expect(page.getByText(labels.en.end)).toHaveCount(0);
+});

@@ -16,7 +16,8 @@ latest turn has 10 cards and every card meets the relevance threshold, or if
 the turn had no relevance assessment. This runs a search with the same
 conditions and expands the list to up to 20 results. It uses one search from
 your quota. The page shows progress and placeholders while it waits for the
-dataset cards.
+dataset cards. If a complete list has nothing more to load, the page says that
+it has ended.
 
 **Help** opens a separate page about asking questions, filters, and search
 limits. **Data and privacy** in the footer explains what the site records, for

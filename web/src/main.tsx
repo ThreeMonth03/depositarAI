@@ -576,6 +576,10 @@ function SearchApp() {
                                     }
                                   : undefined
                               }
+                              isSettled={
+                                source === latest &&
+                                source.result.status === "ok"
+                              }
                               showMore={
                                 source.id === conditionTurn?.id &&
                                 source.result.status === "ok" &&
