@@ -593,18 +593,25 @@ def retain_candidate(
         save()
 
 
+def retired_slot(cfg, state):
+    """Name the slot that the next candidate replaces, but never the seed."""
+    previous = state.get("previous")
+    if (
+        not previous
+        or previous["slot"] == "seed"
+        or release_index(previous) == release_index(cfg["seed"])
+    ):
+        return None
+    return previous["slot"]
+
+
 def retire(cluster, cfg, state, root, progress):
-    previous, active = state.get("previous"), state["active"]
-    if not previous or previous["slot"] == "seed":
+    if (slot := retired_slot(cfg, state)) is None:
         return
+    previous, active = state["previous"], state["active"]
     index = release_index(previous)
-    if index == release_index(cfg["seed"]):
-        return
-    check(
-        previous["slot"] != active["slot"] and index != release_index(active)
-    )
+    check(slot != active["slot"] and index != release_index(active))
     cluster.verify_route(active, state["service_uid"])
-    slot = previous["slot"]
     prior = progress.idle_api
     if previous.get("idle_retry"):
         # Keep cleanup marked failed until foreground deletion verifies drain.
@@ -681,7 +688,11 @@ def prepare_catalog(cluster, cfg, state, save, revision, schedule, progress):
     progress.stage = "scheduler_capacity"
     generation = uuid4().hex[:16]
     spec, headroom = capacity.refresh_capacity(
-        cluster, NAMESPACE, name(active["slot"]), name(generation)
+        cluster,
+        NAMESPACE,
+        name(active["slot"]),
+        name(generation),
+        retired_slot(cfg, state),
     )
     state["day"] = schedule.prepare_end.date().isoformat()
     save()

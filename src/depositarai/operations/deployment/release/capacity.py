@@ -5,6 +5,8 @@ import re
 from fractions import Fraction
 from subprocess import SubprocessError
 
+from depositarai.operations.deployment.refresh.record import SLOT
+
 GPU = "nvidia.com/gpu"
 RESOURCES = ("cpu", "memory", GPU)
 MIB = 1024**2
@@ -386,14 +388,23 @@ class SchedulerCapacityError(Exception):
         }
 
 
-def refresh_capacity(cluster, namespace, active, candidate):
-    """Read scheduler capacity for the candidate's inherited Pod template."""
+def refresh_capacity(cluster, namespace, active, candidate, retired):
+    """Read scheduler capacity for the candidate's inherited Pod template.
+
+    The refresh deletes the retired slot before it starts the candidate.
+    """
     try:
+        pods = [
+            pod
+            for pod in cluster.get("pods", "--all-namespaces")["items"]
+            if retired is None
+            or pod["metadata"].get("labels", {}).get(SLOT) != retired
+        ]
         spec = cluster.get("deployment", active)["spec"]
         spec["replicas"] = 1
         report = evaluate_capacity(
             cluster.get("nodes"),
-            cluster.get("pods", "--all-namespaces"),
+            {"items": pods},
             namespace,
             {candidate: spec},
             {

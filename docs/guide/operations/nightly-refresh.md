@@ -308,6 +308,12 @@ The site must run already. Do these steps in this order, with your own account:
 with a refresh needs. Without the record, the release refuses to start. From then on, every release
 names the refresh root. In the settings file of `install`, this is `refresh.root`.
 
+**After the first night, release once more.** The same commit is enough. The first search API,
+`conversation-api`, belongs to the chart, and only a release stops it. Until then it keeps the
+two CPU cores that the second night needs. On a host with just enough room, that night ends
+with `deferred`. Later, each refresh first deletes the API that was replaced the night
+before, and then starts a new one.
+
 Look at the result after each of the first two nights.
 
 ### The folder for the result
