@@ -6,6 +6,7 @@ import time
 from dataclasses import asdict
 from datetime import datetime, timezone
 
+from depositarai.http_server.abuse import mark_event
 from depositarai.secrets import read_secret
 from depositarai.trace.contract import (
     CAPTURE_STATUSES,
@@ -17,6 +18,8 @@ from depositarai.trace.contract import (
     OverviewUpdate,
     validate_event,
 )
+from depositarai.website_backend.identity import AccessIdentity
+from depositarai.website_backend.sessions import SessionError
 from depositarai.website_backend.site_notice import ALLOWANCE_KEY_FILE
 from depositarai.website_backend.upstream import TURN_TIMEOUT
 
@@ -393,3 +396,45 @@ class SearchTrace:
             "capture": {"complete": not gaps, "gaps": gaps},
             "unavailable_trace": missing,
         }
+
+
+async def open_shared_session(
+    sessions, captured, access: AccessIdentity, trace
+):
+    """Open a session that is recorded, or say why there is none."""
+    network, owner = access.network, access.principal.owner
+    if network is None or trace.unavailable_reason(sessions, public=True):
+        return None, "unavailable"
+    try:
+        token, session = await captured.open(
+            owner, network=network, capture=True, consented_at=utc_now()
+        )
+    except SessionError as error:
+        return None, (
+            "session_limit"
+            if error.code == "session_capacity"
+            else "unavailable"
+        )
+    except Exception:  # noqa: BLE001
+        # Any capture-session failure returns a fixed unavailable status.
+        return None, "unavailable"
+
+    admitted = False
+    try:
+        limit = trace.reserve(session)
+        if limit is not None:
+            return None, limit
+        admitted = await sessions.claim_trace_slot(network)
+        if not admitted:
+            return None, "visitor_limit"
+    except SessionError as error:
+        if error.code == "session_store_unavailable":
+            raise
+        mark_event("redis_health")
+        return None, "unavailable"
+    finally:
+        if not admitted:
+            # The provisional token was never returned and has no turns.
+            trace.release_reservation(session)
+            captured.delete(token, owner)
+    return (token, session), None

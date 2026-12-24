@@ -66,7 +66,6 @@ from depositarai.trace.worker import TraceSink
 
 from .identity import (
     QUOTA_REFUND,
-    AccessIdentity,
     EdgeIdentity,
     private_edge_peer,
 )
@@ -88,7 +87,7 @@ from .session_limits import MAX_QUESTIONS
 from .sessions import CommittedTurn, SessionError
 from .site_notice import public_notice
 from .stores import capture_store, session_store
-from .trace import SearchTrace, utc_now
+from .trace import SearchTrace, open_shared_session, utc_now
 from .turn import WebsiteResponse, admitted_overview, admitted_turn
 from .upstream import Upstream, UpstreamError, WebSettings
 
@@ -780,45 +779,6 @@ def _access_version(request):
     return request.headers.get("X-Depositar-Access-Version")
 
 
-async def _capture_session(sessions, captured, access: AccessIdentity, trace):
-    network, owner = access.network, access.principal.owner
-    if network is None or trace.unavailable_reason(sessions, public=True):
-        return None, "unavailable"
-    try:
-        token, session = await captured.open(
-            owner, network=network, capture=True, consented_at=utc_now()
-        )
-    except SessionError as error:
-        return None, (
-            "session_limit"
-            if error.code == "session_capacity"
-            else "unavailable"
-        )
-    except Exception:  # noqa: BLE001
-        # Any capture-session failure returns a fixed unavailable status.
-        return None, "unavailable"
-
-    admitted = False
-    try:
-        limit = trace.reserve(session)
-        if limit is not None:
-            return None, limit
-        admitted = await sessions.claim_trace_slot(network)
-        if not admitted:
-            return None, "visitor_limit"
-    except SessionError as error:
-        if error.code == "session_store_unavailable":
-            raise
-        mark_event("redis_health")
-        return None, "unavailable"
-    finally:
-        if not admitted:
-            # The provisional token was never returned and has no turns.
-            trace.release_reservation(session)
-            captured.delete(token, owner)
-    return (token, session), None
-
-
 def _session_open_error(request, error, trace, capture_limit):
     response = problem(error.status, error.code)
     if capture_limit is not None:
@@ -872,7 +832,7 @@ def _session_view(sessions, captured, backend, trace, settings, upstream):
             capture_limit = None
             try:
                 if choice.capture and public:
-                    opened, capture_limit = await _capture_session(
+                    opened, capture_limit = await open_shared_session(
                         sessions, captured, access, trace
                     )
                     if opened is None:
