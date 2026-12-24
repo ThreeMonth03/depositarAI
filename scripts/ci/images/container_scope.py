@@ -6,7 +6,6 @@ import os
 import re
 import subprocess
 from fnmatch import fnmatchcase
-from modulefinder import ModuleFinder
 from pathlib import Path
 
 import yaml
@@ -18,32 +17,30 @@ from scripts.ci.images import (
     container_scan,
     image_python_lock,
 )
+from scripts.ci.images.source_imports import imported_files
 
 FULL_SCAN_PATHS = {
     ".github/workflows/container-images.yml",
-    "scripts/ci/images/container_inventory.py",
     image_recipes.BAKE,
     "scripts/ci/images/build-scan-image.sh",
     "scripts/ci/images/check-image-context.sh",
-    "scripts/ci/images/image_context.py",
-    "scripts/ci/images/container_scan.py",
     "scripts/ci/images/scan-container-image.sh",
     "scripts/ci/images/container_scope.py",
     "scripts/ci/install/install-tool.sh",
     "scripts/ci/install/install-common.sh",
     "scripts/ci/install/tools.env",
-    "scripts/ci/images/registry.py",
-    "src/depositarai/operations/image_recipes.py",
-    "src/depositarai/operations/dockerfile.py",
-    "src/depositarai/operations/recipe_hash.py",
-    "scripts/ci/source/exception_list.py",
     str(container_scan.ALLOWLIST),
+    # The programs that list, build, check and scan each image.
+    *imported_files(
+        "scripts/ci/images/container_inventory.py",
+        "scripts/ci/images/container_scan.py",
+        "scripts/ci/images/image_context.py",
+        "scripts/ci/images/registry.py",
+    ),
 }
 PYTHON_LOCK_PATHS = {
-    "scripts/ci/images/python_inventory.py",
-    "scripts/ci/images/image_python_lock.py",
-    "scripts/ci/install/install_python_profile.py",
     str(image_python_lock.ALLOWLIST),
+    *imported_files("scripts/ci/images/image_python_lock.py"),
 }
 # The scan job of the extractor image also runs the tests of its client. They
 # start the image with the command, user and limits of the chart.
@@ -79,13 +76,7 @@ def image_changed(image, paths, old_pins, recipes):
 
 def extractor_test_paths():
     """Return the tests, the chart they read and the modules they import."""
-    checkout = Path.cwd()
-    finder = ModuleFinder(path=[str(checkout), str(checkout / "src")])
-    finder.run_script(EXTRACTOR_TESTS)
-    files = [vars(module)["__file__"] for module in finder.modules.values()]
-    return {str(container_inventory.CHART)} | {
-        str((checkout / file).relative_to(checkout)) for file in files if file
-    }
+    return {str(container_inventory.CHART), *imported_files(EXTRACTOR_TESTS)}
 
 
 def required_images(images, paths, old_pins=None):

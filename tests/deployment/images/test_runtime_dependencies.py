@@ -12,7 +12,8 @@ import tomllib
 from depositarai.operations import dockerfile as dockerfile_parser
 from depositarai.operations import image_recipes
 from depositarai.operations.shared.paths import repository_root
-from scripts.ci.images.image_context import api_import_files
+from scripts.ci.images.image_context import API_PROGRAM
+from scripts.ci.images.source_imports import imported_files
 
 ROOT = repository_root()
 API_DOCKERFILE = "deploy/docker/api/Dockerfile"
@@ -145,7 +146,7 @@ class RuntimeDependencyTests(unittest.TestCase):
         self,
     ):
         recipe = image_recipes.reviewed_recipes()["conversation-api"]
-        self.assertEqual(set(), api_import_files() - recipe["inputs"])
+        self.assertEqual(set(), imported_files(API_PROGRAM) - recipe["inputs"])
         for source in (
             "src/depositarai/api/retrieval/__init__.py",
             "src/depositarai/api/retrieval/engine.py",

@@ -44,3 +44,21 @@ def dependencies(tree, package):
 def source_dependencies(path):
     _, package = module_context(path.relative_to(ROOT))
     return dependencies(ast.parse(path.read_text(encoding="utf-8")), package)
+
+
+def imported_files(*programs):
+    """Return the programs, and each file of the checkout that they import."""
+    modules = {
+        module_context(path.relative_to(ROOT))[0]: path
+        for folder in ("scripts", "src", "tests")
+        for path in (ROOT / folder).rglob("*.py")
+    }
+    pending = {module_context(program)[0] for program in programs}
+    reached = set()
+    while pending:
+        name = pending.pop()
+        reached.add(name)
+        # Importing a module also runs the packages around it.
+        found = {name.rpartition(".")[0], *source_dependencies(modules[name])}
+        pending.update((found & modules.keys()) - reached)
+    return {modules[name].relative_to(ROOT).as_posix() for name in reached}

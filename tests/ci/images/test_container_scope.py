@@ -140,6 +140,16 @@ class ScopeTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.selected(path), self.names)
 
+    def test_a_helper_of_the_scan_programs_selects_the_whole_inventory(self):
+        for path in (
+            "scripts/ci/images/source_imports.py",
+            "scripts/ci/source/exception_list.py",
+            "src/depositarai/operations/recipe_hash.py",
+            "src/depositarai/serialization.py",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.selected(path), self.names)
+
     def test_cli_rejects_stale_scope_paths(self):
         stderr = StringIO()
         with (
