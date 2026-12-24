@@ -2,6 +2,7 @@
 
 import json
 import os
+from typing import get_args
 from unittest.mock import ANY, patch
 
 import pytest
@@ -14,7 +15,7 @@ from depositarai.api.conversation import (
     worker,
 )
 from depositarai.api.shared import model_transport
-from depositarai.api.shared.stages import capture_stages
+from depositarai.api.shared.stages import ModelStage, capture_stages
 from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from depositarai.ollama import OPTIONS, LocalPlanner
 from depositarai.transport.http import HTTPResponse
@@ -134,6 +135,10 @@ TASKS = {
         {"status": "found", "passages": [2]},
     ),
 }
+
+
+def test_a_measurement_knows_every_task():
+    assert worker.MODEL_TASKS.keys() == set(get_args(ModelStage))
 
 
 @pytest.mark.parametrize("task", TASKS.values(), ids=TASKS)

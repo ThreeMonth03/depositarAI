@@ -25,6 +25,7 @@ from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.api.shared.session_cache import SIZES
 from depositarai.api.shared.stages import capture_stages
 from depositarai.reranker.contract import rank_scores
+from tests.support.answer_model import answering
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import (
     IDS,
@@ -497,20 +498,15 @@ def test_topic_translation_propagates_cancellation():
 class TranslationWorkerTests(unittest.TestCase):
     REQUEST: ClassVar[dict[str, str]] = {"topic": "coral reef survey"}
 
-    def generate(self, output, payload=REQUEST):
-        planner = Mock()
-        planner.generate.return_value = output
-        value = translation.generate(payload, planner)
-        return value, planner.generate.call_args
+    def generate(self, output, payload=REQUEST, **counts):
+        with answering(output, **counts) as generate:
+            value = translation.generate(payload)
+        return value, generate.call_args
 
     def test_one_short_generation_reads_the_topic_as_data(self):
         with capture_stages(True, metrics=True) as trace:
             value, call = self.generate(
-                {
-                    "status": "ok",
-                    "visible_output": '{"topic_zh": " 珊瑚礁\u3000調查 "}',
-                    "eval_count": 19,
-                }
+                '{"topic_zh": " 珊瑚礁\u3000調查 "}', eval_count=19
             )
         calls = trace.turn_data()["model_calls"]["conversation_translate"]
         self.assertEqual(19, calls[0]["eval_count"])
@@ -524,31 +520,20 @@ class TranslationWorkerTests(unittest.TestCase):
     def test_output_that_is_not_chinese_is_none(self):
         for text in ("coral reef survey", "/null", "PM2.5", "珊瑚\u200b礁"):
             with self.subTest(text=text):
-                value, _ = self.generate(
-                    {
-                        "status": "ok",
-                        "visible_output": json.dumps({"topic_zh": text}),
-                    }
-                )
+                value, _ = self.generate(json.dumps({"topic_zh": text}))
                 self.assertEqual({"topic_zh": None}, value)
 
     def test_invalid_requests_and_outputs_raise(self):
-        complete = {"status": "ok", "visible_output": '{"topic_zh": "珊瑚礁"}'}
+        complete = '{"topic_zh": "珊瑚礁"}'
         for payload, output in (
             ({}, complete),
             ({"topic": ""}, complete),
             ({"topic": 1}, complete),
             ({"topic": "reef", "state": {}}, complete),
-            (self.REQUEST, {"status": "incomplete", "visible_output": ""}),
-            (self.REQUEST, {"status": "ok", "visible_output": "珊瑚礁"}),
-            (
-                self.REQUEST,
-                {"status": "ok", "visible_output": '{"topic_zh": 1}'},
-            ),
-            (
-                self.REQUEST,
-                {"status": "ok", "visible_output": '{"zh": "珊瑚礁"}'},
-            ),
+            (self.REQUEST, None),
+            (self.REQUEST, "珊瑚礁"),
+            (self.REQUEST, '{"topic_zh": 1}'),
+            (self.REQUEST, '{"zh": "珊瑚礁"}'),
         ):
             with (
                 self.subTest(payload=payload, output=output),
@@ -572,11 +557,7 @@ class TranslationWorkerTests(unittest.TestCase):
         ):
             with self.subTest(output=output):
                 value, call = self.generate(
-                    {
-                        "status": "ok",
-                        "visible_output": json.dumps({"topic_en": output}),
-                    },
-                    {"topic": "海水表面溫度"},
+                    json.dumps({"topic_en": output}), {"topic": "海水表面溫度"}
                 )
                 self.assertEqual({"topic_en": expected}, value)
                 prompt, message, schema = call.args
@@ -592,24 +573,13 @@ class TranslationWorkerTests(unittest.TestCase):
             '{"topic_zh": "海溫"}',
         ):
             with self.subTest(output=output), self.assertRaises(ValueError):
-                self.generate(
-                    {"status": "ok", "visible_output": output},
-                    {"topic": "海水表面溫度"},
-                )
+                self.generate(output, {"topic": "海水表面溫度"})
 
     def test_the_worker_dispatches_to_the_answer_model(self):
-        with (
-            patch.object(translation, "ModelTransport") as transport,
-            patch.object(translation, "LocalPlanner") as model,
-        ):
-            model.return_value.generate.return_value = {
-                "status": "ok",
-                "visible_output": '{"topic_zh": "珊瑚礁"}',
-            }
+        with answering('{"topic_zh": "珊瑚礁"}'):
             self.assertEqual(
                 {"topic_zh": "珊瑚礁"},
                 ConversationBackend().dispatch(
                     "conversation_translate", {"topic": "coral reef"}
                 ),
             )
-        transport.assert_called_once_with("answer", keep_alive=-1)

@@ -146,10 +146,9 @@ class BackendDispatchTests(unittest.TestCase):
 
     def test_conversation_plan_keeps_settings_and_retrieval_unloaded(self):
         module = importlib.import_module("depositarai.api.conversation.worker")
+        plan = Mock(return_value={"kind": "clarify"})
         with (
-            patch.object(
-                module, "plan", return_value={"kind": "clarify"}
-            ) as plan,
+            patch.dict(module.MODEL_TASKS, conversation_plan=plan),
             patch.object(module, "retrieval_run") as retrieval,
             patch.object(module.Settings, "from_environment") as settings,
         ):
@@ -164,8 +163,10 @@ class BackendDispatchTests(unittest.TestCase):
     def test_conversation_delegation_preserves_allowlist(self):
         module = importlib.import_module("depositarai.api.conversation.worker")
         backend = module.ConversationBackend()
+        task = Mock()
+        tasks = dict.fromkeys(module.MODEL_TASKS, task)
         with (
-            patch.object(module, "plan") as plan,
+            patch.dict(module.MODEL_TASKS, tasks),
             patch.object(
                 module, "retrieval_run", return_value={"ok": True}
             ) as retrieval,
@@ -173,12 +174,12 @@ class BackendDispatchTests(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 backend.dispatch("execute-command", {})
-            plan.assert_not_called()
             retrieval.assert_not_called()
             self.assertEqual({"ok": True}, backend.dispatch("retrieve", {}))
             retrieval.assert_called_once_with(
                 "retrieve", {}, settings.return_value
             )
+        task.assert_not_called()
 
 
 class SealedBundleTests(unittest.TestCase):
