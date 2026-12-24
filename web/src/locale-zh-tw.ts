@@ -3,6 +3,8 @@ import type { NoticeCatalog } from "./search/notices";
 import { noticeLabels } from "./search/notices";
 type ResultSuffix = (count: number) => string;
 
+const retrySearch = "重試這次搜尋";
+
 function civilDate(value: string) {
   return value
     .split("-")
@@ -545,7 +547,7 @@ const zhTW = (site: string) => ({
   helpNote:
     "如果你或身邊的人需要聊聊，在臺灣可以打 1925 安心專線（24 小時，免付費）、1995 生命線或 1980 張老師。如果有立即危險，請撥 119。",
   restartKeepQuestion: "開始新搜尋並保留問題",
-  retrySearch: "重試這次搜尋",
+  retrySearch,
   areaFilter: "地區",
   mapLoading: "載入地圖…",
   selectMapAreaClear: "清除地區",
@@ -591,8 +593,8 @@ const zhTW = (site: string) => ({
   progressSearching: "正在處理你的搜尋",
   progressElapsed: (seconds: number) => `已等候 ${seconds} 秒`,
   progressStop: "停止等待",
-  retryLater: (seconds: number) => `約 ${seconds} 秒後再按「重試這次搜尋」。`,
-  retryNow: "現在可以按「重試這次搜尋」。",
+  retryLater: (seconds: number) => `約 ${seconds} 秒後再按「${retrySearch}」。`,
+  retryNow: `現在可以按「${retrySearch}」。`,
   feedbackRetry: "回饋未送出，請再試一次。",
   feedbackHelpful: "有幫助",
   feedbackNotHelpful: "沒幫助",

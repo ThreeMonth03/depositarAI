@@ -9,6 +9,8 @@ const secondFormat = new Intl.NumberFormat("en", {
   unitDisplay: "long",
 });
 
+const retrySearch = "Try this search again";
+
 function duration(value: number) {
   const divisor = value % 3600 === 0 ? 3600 : value % 60 === 0 ? 60 : 1;
   const unit = divisor === 3600 ? "hour" : divisor === 60 ? "minute" : "second";
@@ -613,7 +615,7 @@ const en = (site: string): Messages => ({
   helpNote:
     "If you or someone close to you needs to talk, you can call these numbers in Taiwan: 1925 (day and night, free), 1995 Lifeline or 1980 Teacher Chang. In immediate danger, call 119.",
   restartKeepQuestion: "Start a new search and keep your question",
-  retrySearch: "Try this search again",
+  retrySearch,
   areaFilter: "Area",
   mapLoading: "Loading map…",
   selectMapAreaClear: "Clear area",
@@ -661,8 +663,8 @@ const en = (site: string): Messages => ({
   progressElapsed: (seconds) => `Elapsed time: ${seconds} s`,
   progressStop: "Stop waiting",
   retryLater: (delay) =>
-    `Choose “Retry this search” in about ${secondFormat.format(delay)}.`,
-  retryNow: "You can now choose “Retry this search”.",
+    `Choose “${retrySearch}” in about ${secondFormat.format(delay)}.`,
+  retryNow: `You can now choose “${retrySearch}”.`,
   feedbackRetry: "We couldn’t send your feedback. Please try again.",
   feedbackHelpful: "Yes",
   feedbackNotHelpful: "No",
