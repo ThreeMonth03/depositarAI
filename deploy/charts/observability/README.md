@@ -167,8 +167,16 @@ The named OpenSearch StatefulSet and conversation API Deployment report
 whether their expected and observed Pods are Ready. A separate rule
 evaluates the share of HTTP 5xx responses among the public edge's observed
 2xx, 3xx and 5xx turn completions over two minutes. It uses the existing
-edge audit records independently of raw access collection. Both search
+edge audit records independently of raw access collection. Both of these
 rules require two minutes of persistence and evaluate every 30 seconds.
+
+One more rule reads the search records in the Q&A Loki. It fires when at least
+three searches, and at least half of all that weren't refused, showed plain
+results in the last 30 minutes.
+[The guide](../../../docs/guide/operations/alarms.md#many-searches-show-only-plain-results)
+says why. If the collector stops, this rule and the one about 5xx see no
+searches and stay quiet. This rule also stays quiet if the site records no
+searches (`DEPOSITAR_APP_EVENTS=0`).
 
 ## k3s image filesystem
 

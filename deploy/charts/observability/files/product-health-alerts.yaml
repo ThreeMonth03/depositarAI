@@ -78,3 +78,36 @@ groups:
         annotations:
           summary: Check public entry failures and the search upstreams.
           runbook_url: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/alarms.md#half-or-more-of-edge-turn-responses-are-5xx
+      - uid: depositar-plain-results
+        title: Many searches show only plain results
+        condition: A
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        data:
+          - refId: A
+            datasourceUid: observability-qa
+            relativeTimeRange: {from: 1800, to: 0}
+            model:
+              refId: A
+              queryType: instant
+              # Three searches, and half of those that needed the answer model.
+              # A change of conditions doesn't. A refusal says nothing about it,
+              # because the scope model can refuse while the answer model hangs.
+              expr: >-
+                sum(count_over_time({job="web",event="turn"}
+                | json kind="input_kind", status="status" | kind="text"
+                | status="degraded" [30m])) >= 3
+                and
+                sum(count_over_time({job="web",event="turn"}
+                | json kind="input_kind", status="status" | kind="text"
+                | status="degraded" [30m]))
+                / sum(count_over_time({job="web",event="turn"}
+                | json kind="input_kind", status="status" | kind="text"
+                | status=~"ok|clarification_required|degraded" [30m]))
+                >= 0.5
+        labels:
+          severity: critical
+        annotations:
+          summary: Check the answer model, and whether too many people search at once.
+          runbook_url: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/alarms.md#many-searches-show-only-plain-results

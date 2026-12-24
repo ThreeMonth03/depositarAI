@@ -11,6 +11,7 @@ begins and with `UP` when it is over, and then comes its name. If you get no e-m
 | [Grafana](#grafana) | Healthchecks | No. But the alarms below can't reach you. |
 | [Search workload has unready or missing Pods](#search-workload-has-unready-or-missing-pods) | Grafana | Yes. The search fails or finds less. |
 | [Half or more of edge turn responses are 5xx](#half-or-more-of-edge-turn-responses-are-5xx) | Grafana | Yes. Searches fail. |
+| [Many searches show only plain results](#many-searches-show-only-plain-results) | Grafana | Yes. The results are worse, and conditions in the text don't count. |
 | [Product certificate expires within 30 days](#product-certificate-expires-within-30-days), or 7 days | Grafana | Not yet |
 | [k3s image filesystem at 75 percent](#k3s-image-filesystem-at-75-percent), or 80 percent | Grafana | Not yet |
 | [Dataset visibility check stale](#dataset-visibility-check-stale) | Grafana | No. But a dataset that was made private may still be found. |
@@ -201,6 +202,45 @@ see that.
 2. Look at the Pods as [above](#search-workload-has-unready-or-missing-pods), also at
    those of the models.
 
+### Many searches show only plain results
+
+The answer model reads what a visitor wants. If it doesn't answer, the search goes on
+without it. The visitor sees results for the words as typed, and a note that the conditions
+in the text don't count. The status is 200, so the alarm about 5xx doesn't see it.
+
+This alarm comes when both are true for the last 30 minutes:
+
+- At least three searches ended this way. Two in a quiet hour can be bad luck.
+- At least half of all searches ended this way. When many people search at once, some get
+  plain results because the line is full. Then most still work. Questions that the site
+  refuses are left out, because another model can refuse them while the answer model hangs.
+
+If the model hangs, every new search ends this way. With steady traffic, half is reached
+after 15 minutes. At night the alarm waits for the third search. Two things don't count,
+because they don't end in plain results: a visitor who leaves before the answer, and a
+follow-up question, which fails with 503.
+
+1. Search for something yourself. An answer without the note means that the model works
+   again.
+2. Count the reasons:
+
+   ```sh
+   kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
+     --selector app.kubernetes.io/component=conversation-api |
+     grep -o 'conversation_degraded.*' | grep -o 'cause=[^"]*' | sort | uniq -c
+   ```
+
+3. `waiting line full` and `waited too long` mean that searches wait in line. If there is
+   no other reason, too many people search at once, and it ends by itself. If you see
+   `BackendTimeout` or anything else too, the model is the reason for both.
+4. Look at the Pod of the model. If it hangs, delete it, and the cluster starts a new one.
+   For some minutes until the model is in the GPU again, all searches show plain results.
+
+   ```sh
+   kubectl --namespace "$SITE_NAMESPACE" get pods --selector app.kubernetes.io/component=answer-model
+   kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/component=answer-model
+   ```
+
 ## Alarms that leave you time
 
 ### Product certificate expires within 30 days
@@ -356,7 +396,7 @@ Until you set this up, the alarms show only in Grafana.
 
 Each alarm gets its own check, because Healthchecks writes only when a check changes. With
 one check for all, a certificate that ends in 30 days would hide everything after it. A free
-account has 20 checks. This takes 11, and the checks from outside take 2.
+account has 20 checks. This takes 12, and the checks from outside take 2.
 
 ### Set it up
 
@@ -390,7 +430,7 @@ You need the names of the namespace and the Helm release of the monitoring in
    unset api_key
    ```
 
-   You should see 11 lines with 201, or with 200 for a check that was there already. The
+   You should see 12 lines with 201, or with 200 for a check that was there already. The
    numbers are the time in seconds that a check may stay silent: a year for an alarm, and
    5 minutes for the sign of life, with 10 more as grace. Now revoke the API key in
    Healthchecks.

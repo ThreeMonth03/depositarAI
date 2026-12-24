@@ -89,6 +89,7 @@ class AbuseAlertFixture:
         self.loki = self.start_loki(root / "access")
         self.alloy = loopback_port()
         self.metrics = loopback_port()
+        self.qa = None
         if collector is None:
             pipeline = self.alert_pipeline()
             receivers = "[loki.process.access.receiver]"
@@ -234,9 +235,12 @@ loki.source.api "fixture" {{
 
     def query(self, rule, when):
         model = next(d for d in rule["data"] if d["refId"] == "A")
-        self.case.assertEqual(model["datasourceUid"], "observability-access")
+        port = {
+            "observability-access": self.loki,
+            "observability-qa": self.qa,
+        }[model["datasourceUid"]]
         params = urlencode({"query": model["model"]["expr"], "time": when})
-        status, raw = request(self.loki, "/loki/api/v1/query?" + params)
+        status, raw = request(port, "/loki/api/v1/query?" + params)
         self.case.assertEqual(status, 200, raw)
         return [
             (row["metric"], int(row["value"][1]))

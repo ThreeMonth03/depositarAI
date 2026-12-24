@@ -128,6 +128,7 @@ journalctl --user -u depositarai-k3s-refresh.service --since "3 days ago"
 | [Grafana](alarms.md#grafana) | 15 分鐘沒有 Grafana 的消息。它停了、沒在檢查，或是信送不出去。修好以前，下面的告警都不會寄來。 | 當天處理，這段時間自己多看網站 |
 | [Search workload has unready…](alarms.md#search-workload-has-unready-or-missing-pods) | 搜尋的程式沒有就緒。剛重開機時，幾分鐘內會自己好。 | 急 |
 | [Half or more of edge turn responses…](alarms.md#half-or-more-of-edge-turn-responses-are-5xx) | 搜尋的回應有一半以上是伺服器錯誤（5xx）。用別種方式失敗的搜尋不算在內。 | 急 |
+| [Many searches show only plain results](alarms.md#many-searches-show-only-plain-results) | 半小時內至少有三次搜尋，而且至少一半，沒有用到回答模型，只用原文去找。被拒絕的問題不算。模型可能卡住了，也可能是太多人同時搜尋。 | 急 |
 | [`depositar-k3s-refresh`](alarms.md#depositar-k3s-refresh) | 昨晚的更新失敗、停下來等你看、太晚或根本沒跑，或是超過 50 小時沒有成功 | 隔天處理 |
 | [Dataset visibility check stale](alarms.md#dataset-visibility-check-stale) | 三小時沒檢查到哪些資料集已經下架 | 當天處理 |
 | [Product certificate expires…](alarms.md#product-certificate-expires-within-30-days) | 憑證快過期。剩 14 天時就不能發行，每晚的更新也會停。 | 剩 30 天的信：兩週內。剩 7 天的信：今天 |
@@ -153,7 +154,7 @@ Grafana 的告警，信的最後面 **Last Ping Body** 底下還有一行字：
 [Set it up](alarms.md#set-it-up)：
 
 1. 在 Healthchecks 的專案設定裡建立兩把金鑰：API key 和 ping key。
-2. 用 API key 一次建好 11 個檢查：每個告警一個，再加上 Grafana 自己和試寄用的。做完就撤銷這把
+2. 用 API key 一次建好 12 個檢查：每個告警一個，再加上 Grafana 自己和試寄用的。做完就撤銷這把
    API key。
 3. 把 ping key 放進 k3s 的 Secret，不要寫進設定檔。
 4. 在監控的設定檔寫上這個 Secret 的名稱，拿站台鎖，再用 Helm 更新監控。網站不會停。
