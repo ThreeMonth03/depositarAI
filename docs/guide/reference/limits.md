@@ -65,6 +65,29 @@ You write the number and the size of the log files into the configuration of k3s
 [install the site](../operations/install.md). Keep these values, because visitors are told
 them.
 
+### Limits for the speed
+
+Each part in front of the website also limits how much comes in at once. An address is
+often a whole school or office, so ten browsers behind one address can open the site at
+the same time:
+
+| Part and what it counts | From one address | From everybody |
+| --- | --- | --- |
+| Office VM, connections | 16 | 4,096 |
+| Office VM, requests | 30 per second, 90 at once, 16 at the same time | |
+| Office VM, scripts and styles | 30 per second, 200 at once, 128 at the same time | 512 at the same time |
+| Listener on the host, connections | | 48 |
+| Browser check, connections | 12 | 16 |
+| Browser check, requests | 20 per second, 40 at once | 100 per second, 100 at once |
+| Browser check, new searches, overviews, conversations and ratings | 2 per second, 6 at once | |
+| Browser check, scripts and styles | 20 per second, 120 at once | 50 per second, 120 at once, 12 at the same time |
+| Browser check, the catalog file | 2 per minute, 2 more at once, 1 at the same time | 4 at the same time |
+| APISIX, requests to the API | 10 per second, 40 at once, from one network | |
+
+The website server works on 32 requests at a time. A search may take 130 seconds, and
+each part outside waits ten seconds longer than the one behind it. A request may have
+4 KiB, and its headers two places of 8 KiB.
+
 ## Limits that you can change
 
 | Limit | Default | Setting |
@@ -142,7 +165,7 @@ from it with a secret.
 
 The address comes from the connection, or from a proxy that the settings name. Such a
 proxy must write the header `X-Real-IP` itself and replace what the browser sent there.
-The proxy of the [office entry](../operations/office-entry.md) does this. From any other
+The proxy on our own [office VM](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#set-up-the-vm) does this. From any other
 sender, the entry ignores this header.
 
 ## Limits in the code

@@ -13,9 +13,8 @@ replaces a Pod that fails.
 | [k3s](https://github.com/k3s-io/k3s/releases) or [Kubernetes](https://kubernetes.io/releases/patch-releases/) closes a security hole that concerns the site | Update soon. |
 | Kubernetes ends the support for your minor version. For 1.36, this is on June 28, 2027. | [Change to the next minor version](#change-to-the-next-minor-version) before that day. |
 
-Plan an hour, and don't start between 17:45 and 20:48 UTC, as for a
-[release](release.md#the-steps). The Pods go on running while k3s is stopped, but visitors see
-the maintenance page.
+Plan an hour. [What runs when](../operations.md#what-runs-when) has the times in which you must not
+start. The Pods go on running while k3s is stopped, but visitors see the maintenance page.
 
 ## 1. Get the new version
 
@@ -46,8 +45,9 @@ sha256sum --check --ignore-missing sha256sum-amd64.txt
 ## 3. Change the version
 
 Work as root in the folder with the download. Set `K3S_BACKUP` to a path on this machine that
-doesn't exist yet. It gets the old program and a copy of k3s's database. **The copy contains
-all Secrets of the site,** so only root may read it.
+doesn't exist yet. It gets the old program and a copy of k3s's database, which you need only to
+go back. It is no backup, because it is lost together with the disk. **The copy contains all
+Secrets of the site,** so only root may read it.
 
 ```sh
 mkdir -m 0700 "$K3S_BACKUP" &&

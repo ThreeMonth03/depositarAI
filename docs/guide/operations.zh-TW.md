@@ -1,6 +1,6 @@
 # 網站的日常維運
 
-本頁說明維運網站時經常進行的工作：確認網站狀態、確認每晚的更新是否成功、發行新版、退回舊版，以及處理告警。較少進行的工作另有專頁，例如[安裝](operations/install.md)、[憑證](operations/certificates.md)和[修復](operations/recovery.md)，這些頁面目前只有英文版。
+本頁說明維運網站時經常進行的工作：確認網站狀態、確認每晚的更新是否成功、發行新版、退回舊版，以及處理告警。較少進行的工作另有專頁，例如[安裝](operations/install.md)、[憑證](operations/certificates.md)和[修復](operations/recovery.md)。網站保存哪些訪客資料，以及如何刪除，請見[訪客資料](operations/visitor-data.md)。這些頁面目前只有英文版。
 
 ## 網站的組成
 
@@ -21,7 +21,7 @@
 | Healthchecks | 外部服務，會在發生問題時寄信通知你。辦公室 VM、主機和 Grafana 都向它回報狀態。 |
 | Grafana | 從網站內部監看搜尋、憑證和磁碟的程式。 |
 
-各部分的作用請見[系統架構](architecture.zh-TW.md)。
+各部分的作用請見[運作方式](architecture.zh-TW.md)。
 
 ## 確認網站狀態
 
@@ -41,30 +41,50 @@ kubectl --namespace "$SITE_NAMESPACE" get pods
 
 ## 確認每晚的更新是否成功
 
-更新在每天臺灣時間凌晨 3:30 開始，約 4:40 切換到新資料，最晚在 4:48 結束。
-
-請查看 `/var/lib/depositarai-refresh-status/last-run.json` 中的 `status`，並以 `ended_at` 的結束時間確認這是昨晚的結果。`last_success_at` 是最近一次成功的時間。`status` 有下列幾種：
+更新每晚執行一次，時間請見[自動執行的時間](#what-runs-when)。請查看 `/var/lib/depositarai-refresh-status/last-run.json` 中的 `status`，並以 `ended_at` 的結束時間確認這是昨晚的結果。`last_success_at` 是最近一次成功的時間。`status` 有下列幾種：
 
 | 結果 | 意思 | 處理方式 |
 | --- | --- | --- |
 | `refreshed` | 搜尋已切換到新的資料。 | 無須處理。 |
 | `unchanged` | 來源沒有影響搜尋的變更。 | 無須處理。 |
 | `deferred` | 時間或主機資源不足，因此當晚沒有切換，網站繼續使用舊資料。 | `last_success_at` 在 50 小時以內時，無須處理。超過 50 小時或沒有時間時，請查明原因。 |
+| `skipped` | 當晚的第一次更新在初期中斷。更新每天只會開始一次。 | 與 `deferred` 相同。 |
 | `paused` | 一次變更的資料過多，或向量模型已經更換。更新已暫停，等待你確認。 | 請確認來源是否確實大幅變更，或是下載的資料有誤。如果變更屬實，請[接受這次變更](operations/nightly-refresh.md#accept-a-large-change)。 |
 | `failed` | 更新發生錯誤，或沒有在預定的時間開始。網站繼續使用舊資料。 | 請查看紀錄，找出更新停在哪個步驟。 |
 
-`refreshed` 和 `unchanged` 都代表更新成功。這個檔案不包含失敗的原因，原因記錄在更新的紀錄中：`stage` 是停止的步驟，`reason` 或 `exception` 是失敗的原因。請使用執行更新的帳號查看紀錄：
+`refreshed` 和 `unchanged` 都代表更新成功。這個檔案不包含失敗的原因，原因記錄在更新的紀錄中：`stage` 是停止的步驟，`reason` 或 `exception` 是失敗的原因。無論更新以哪個帳號執行，都可以用下列指令查看紀錄：
 
 ```sh
-journalctl --user -u depositarai-k3s-refresh.service --since "3 days ago"
+unit=depositarai-k3s-refresh.service
+sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 ```
 
 更新失敗時，網站仍會正常運作，只是資料較舊，因此可以等到隔天再處理。
 
+<a id="what-runs-when"></a>
+
+## 自動執行的時間
+
+| 工作 | 臺灣時間 | UTC | 內容 |
+| --- | --- | --- | --- |
+| 每晚的更新 | 3:30–4:48 | 19:30–20:48 | 取得新的資料目錄，約在臺灣時間 4:40 將搜尋切換過去。 |
+| 每小時的檢查 | 每小時的第 5 分鐘 | 相同 | 將已經不公開的資料集移出搜尋，最多需要 21 分鐘。 |
+| 外部檢查 | 每五分鐘 | 相同 | 辦公室 VM 檢查網站能否開啟，主機檢查最近一次更新的結果。 |
+| 刪除舊的紀錄 | 每天午夜，以主機的時鐘為準 | 相同 | 刪除[容器的舊紀錄](operations/visitor-data.md#what-is-kept-and-for-how-long)。 |
+| 清理舊的映像 | 星期一 14:17 | 星期一 6:17 | GitHub 會找出本專案的映像庫中已經沒有任何版本需要的映像，不使用主機的資源。 |
+
+在下列時間，請勿變更網站：
+
+| 臺灣時間 | UTC | 請勿進行的工作 |
+| --- | --- | --- |
+| 1:45–3:25 | 17:45–19:25 | 開始發行或更新 k3s。發行之後可能需要退回舊版，而且必須在每晚的更新之前完成。修復也必須在 3:25 之前結束。 |
+| 3:25–4:48 | 19:25–20:48 | 發行、修復或測試。 |
+| 每小時的前十分鐘 | 相同 | 開始發行，因為此時每小時的檢查正在使用更新鎖。 |
+
 ## 變更網站之前
 
 1. **一次只由一人變更。** 請先取得站台鎖。它的位置記錄在你們自己的維運筆記中。
-2. **避開更新的時間。** 臺灣時間凌晨 3:25 到 4:48 之間，請勿變更主機。發行需要預留更多時間。
+2. **避開不可變更的時間。** 這些時間列在[自動執行的時間](#what-runs-when)。
 3. **先顯示維護頁。** 變更完成後，請關閉維護頁並立即搜尋一次。如果沒有結果，請重新顯示維護頁。
 
 <a id="names-in-the-commands"></a>
@@ -76,15 +96,16 @@ journalctl --user -u depositarai-k3s-refresh.service --since "3 days ago"
 | 名稱 | 意思 |
 | --- | --- |
 | `SITE_NAMESPACE` | 網站在 k3s 中的命名空間，即 `depositarai-shadow`。 |
+| `KUBECONFIG` | `kubectl` 和 `helm` 連線到叢集時使用的檔案。k3s 會將管理者使用的檔案寫入 `/etc/rancher/k3s/k3s.yaml`。 |
 | `HELM_RELEASE` | 網站在 Helm 中的發行名稱，可用 `helm list --namespace "$SITE_NAMESPACE"` 查詢。 |
 | `REFRESH_ROOT` | 存放每晚更新紀錄的資料夾。 |
 | `EDGE_TLS_VM_DIR` | 辦公室 VM 上，執行中的 proxy 所使用的資料夾。 |
 
-`as_refresh` 會以執行更新的帳號執行指令，定義請見 [Prepare](operations/release.md#prepare)。
+`as_refresh` 會以執行更新的帳號執行指令，也就是 `REFRESH_ROOT` 資料夾的擁有者。定義請見 [Prepare](operations/release.md#prepare)。
 
 ## 發行新版
 
-發行約需十分鐘，期間訪客會看到維護頁。請勿在臺灣時間凌晨 1:45 到 4:48 之間開始，並避開每小時的前十分鐘。原因、完整步驟和各種結果的處理方式，請見 [Release the site](operations/release.md#the-steps)。步驟摘要如下：
+發行約需十分鐘，期間訪客會看到維護頁。選擇時間之前，請先查看[自動執行的時間](#what-runs-when)。原因、完整步驟和各種結果的處理方式，請見 [Release the site](operations/release.md#the-steps)。步驟摘要如下：
 
 1. **準備。** 請依照 [Prepare](operations/release.md#prepare) 取得最新的 `main`，並設定該節列出的名稱，例如 `SITE` 和 `as_refresh`。
 2. **確認變更的內容。** 這個步驟不會變更網站，只會列出將更換的映像和設定。如果出現預期之外的項目，請先停止並查明原因：
@@ -136,7 +157,7 @@ journalctl --user -u depositarai-k3s-refresh.service --since "3 days ago"
 
 所有告警都由 Healthchecks 以電子郵件寄出。主旨以 `DOWN` 開頭代表發生問題，以 `UP` 開頭代表問題已經解除，其後是告警的名稱。告警解除之前，不會再寄出第二封信。
 
-收到告警時，請先開啟網站並搜尋一次，以判斷問題的影響。
+收到告警時，請先開啟網站並搜尋一次，以判斷問題的影響。如果出現不熟悉的錯誤代碼或訊息，請在[訊息與代碼](operations/messages.md)中查詢，該頁目前只有英文版。
 
 | 處理時限 | 信件主旨 | 意思 |
 | --- | --- | --- |
@@ -175,4 +196,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 
 測試方法請見 [Send a test alarm](operations/alarms.md#send-a-test-alarm)。請在 Grafana 按 **Test**，你會收到 `DOWN | Test alarm`。接著請在 Healthchecks 按 **Ping Now!**，收到 `UP | Test alarm` 後，測試才算完成。如果省略這個步驟，下次測試時不會寄出電子郵件。
 
-<!-- English: 8dd63427b82c -->
+<!-- English: b1790fff5c8c -->

@@ -1,0 +1,74 @@
+# Messages and codes
+
+Look here when a command, a log or a web page shows a message that you don't understand. Search this
+page for a part of the message, because names and numbers in it can differ.
+
+Three other pages explain their own results: [Release the site](release.md#how-it-ended) for a
+release that has ended, [Nightly refresh](nightly-refresh.md#see-whether-it-worked) for `status` and
+`reason`, and [The catalog](../reference/catalog.md#if-the-download-fails) for the
+`error_code` of `sync`.
+
+## A release refuses to start
+
+Nothing has changed, and the site runs on.
+
+| The output names | What it means | What to do |
+| --- | --- | --- |
+| The timer, the service or the lock of the refresh | The refresh is on or still runs. Or the hourly check for withdrawn datasets has the lock: it starts at five past and can take 21 minutes. | Turn the timer off, wait until both have ended, and start again. |
+| `k3s_release_refresh_slot_mismatch` | The record of the refresh, the settings and the Service `conversation-api` name different slots. | If the record has a `pending` slot, [finish the refresh](recovery.md#finish-an-interrupted-refresh). Otherwise, find out which of the three is wrong. |
+| `"capacity_preflight": "refused"` | The machine has no room for an old and a new Pod side by side. | Read `reasons`. With `cpu` or `memory`, compare `required_cpu_m` and `required_memory_mi` with what is free. With `pending_pods`, find out why a Pod of the site doesn't start. With `gpu_surge` or `gpu_capacity`, another Pod uses the GPU. |
+| `k3s_certificate_preflight_blocked` | A certificate ends within 14 days, or can't be read. | [Renew it](certificates.md#renew-a-certificate). The output names the Secret, the file and the date. |
+| An image without a signature | `main` didn't build this image. | Take a commit whose run of `Container image security` is green, or run it again for this one. It builds and signs what is missing. |
+| `additional properties '…' not allowed` | The settings of the site have a name that the new version doesn't know. | [Remove the name](release.md#remove-a-value-that-the-chart-no-longer-has). |
+| A setting whose path isn't absolute | The refresh starts in another folder after each release, so a relative path would lead nowhere. | Write the full path into the settings of the refresh. |
+
+`refresh_unit_drift` isn't an error. The last step of the release replaces these files.
+
+## The entry answers with an error
+
+Each part in front of the website can refuse a request itself. Somebody who opens a page sees an
+error page. A program gets JSON with `error.code`:
+
+| Status and code | Who answers | What it means, and what to do |
+| --- | --- | --- |
+| 403 `challenge_required` | Browser check | The browser hasn't passed the check yet. The page does this by itself, but a program can't. |
+| 403 `forbidden` | Listener on the host | It doesn't accept the office VM. Compare its certificate and its address with `clientFingerprints` and `vmCIDR` in `cutover.office`. |
+| 421 `misdirected_request` | Any | Somebody asked for another host name than the one in `cutover.publicOrigin`. |
+| 429 `rate_limited`, or 429 without a code | Browser check, or the office VM | Too many requests at once from one address. `retry_after_seconds` says how long to wait. |
+| 404 `not_found` | Any | There is no page at this address. Nothing is broken. |
+| 429 `guest_quota_exceeded`, `pool_quota_exceeded`, `global_quota_exceeded` | Quotas | Too many searches in this hour. See [which limit it was](#a-quota-is-used-up). |
+| 500 | Any | Something broke inside this part. The entry usually shows it as 503. Look at the log of the part. |
+| 502 `bad_gateway`, 504 `gateway_timeout` | Listener, or the office VM | The next part doesn't answer, or not in time. If the site works on the host itself, look at the network between the two machines. |
+| 503 `service_unavailable` | Browser check | The next part doesn't answer. See which [Pod isn't ready](alarms.md#what-to-do-first). |
+| 503 `public_entry_maintenance` | Browser check, or the office VM | Somebody closed the site on purpose. |
+
+To see which part a request reached, [follow it through the logs](alarms.md#follow-one-request). You
+need its ID for that. The page doesn't show it. In the developer tools of the browser, it is the
+header `X-Request-ID` of the answer. The codes of the website and of the search are in the [API
+reference](../reference/api.md#when-it-fails).
+
+### A quota is used up
+
+| Code | Whose searches | Usual limit in one hour | Setting in `entryPolicy` |
+| --- | --- | --- | --- |
+| `guest_quota_exceeded` | This visitor | 20 | `quota_per_guest` |
+| `pool_quota_exceeded` | Everybody in the same network, for example a school | 60 | `quota_per_network` |
+| `global_quota_exceeded` | All visitors together | 300 | `quota_global` |
+
+**The limit ends at the next full hour,** for everybody at the same time. `retry_after_seconds` in
+the answer says how long that is. If your site has set `quota_window_seconds`, the time is as long
+as it says. New conversations have limits of their own with the same codes. [Limits
+and capacity](../reference/limits.md#limits-that-you-can-change) has them, and says how to change a
+limit.
+
+## A line in a log
+
+| Message | Where | What it means, and what to do |
+| --- | --- | --- |
+| `session_redis_empty_volume` | `session-redis-0` | The volume is empty. This is normal on a new site. On any other, see whether it is the right volume. If it is, the open conversations are lost, and visitors start again. |
+| `session_redis_log_missing` | `session-redis-0` | The volume has files, but not the ones that Redis needs, so it doesn't start. See whether it is the right volume. If the files can't be found, give it an empty one. |
+| `redis_aof_rewrite_unconfirmed` | `session-redis-0`, `quota-redis-0` | Redis couldn't write its new file, and tries again after a minute. If this goes on for two hours, the Pod isn't ready any more. See whether the [disk is full](recovery.md#the-data-of-the-site). |
+| `quota_redis_disk_capacity` | `quota-redis-0` | There isn't enough room on the volume, so Redis doesn't start. [The data of the site](recovery.md#the-data-of-the-site) has two ways out. |
+| `Can't handle RDB format version` | Both | An older Redis can't read the files of a newer one. Go back to the newer image. |
+| `trace_prune_skipped` | `depositarai-trace-expiry.service` | The folder with the shared searches has something in it that doesn't belong there. [Look at it today](visitor-data.md#let-visitors-share-a-search). |
+| `site_notice_k3s_target_invalid` | Command `notice` | The site runs with another ConfigMap than `inputs.notice` names, or with none. [Release](release.md#the-steps) again. |

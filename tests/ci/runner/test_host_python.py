@@ -70,6 +70,7 @@ def host_programs():
         "scripts/operations/*.sh",
         "scripts/ci/runner/ci-image.sh",
         "docs/guide/operations/*.md",
+        "docs/development/OUR_SITE.md",
     ):
         for source in ROOT.glob(pattern):
             text = source.read_text(encoding="utf-8")

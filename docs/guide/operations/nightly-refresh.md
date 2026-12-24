@@ -176,7 +176,7 @@ refresh_user=$(as_refresh kubectl --kubeconfig "$REFRESH_KUBECONFIG" auth whoami
 This name must be in `refresh.user` in the values of the site. The chart then gives the user
 the rights to build a new search API, move the Service to it and delete the old one, to see
 how much room the node has, and to change the [list of withdrawn datasets](#prepare-the-list)
-and the [notice](office-entry.md#show-a-notice). If the name isn't there yet, release it now.
+and the [notice](release.md#tell-visitors-about-the-work). If the name isn't there yet, release it now.
 The site has no refresh yet, so the place of the refresh root in the command is empty, and
 the release [runs as you](release.md#what-the-host-needs):
 

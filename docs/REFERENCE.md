@@ -20,11 +20,11 @@ missing one. All objects are in the namespace of the site.
 | `inputs.modelCache`, `catalogBundle`, `catalogDictionary`, `catalogDownload` | Names of PersistentVolumeClaims. Without `catalogDownload`, visitors can't download the catalog file. |
 | `inputs.*Credentials`, `inputs.*TLS` | Names of Secrets. The file names in them are in [workloads.yaml](../deploy/k3s/chart/workloads.yaml). |
 | `inputs.catalogSettings`, `queryBinding`, `eligibility`, `notice`, `entryMode` | Names of ConfigMaps |
-| `inputs.entrySettings`, `gatewaySettings`, `sessionsSettings`, and `cutover.office.settings` | Nothing on a site with an office entry: [the release](guide/operations/release.md#the-steps) writes them. |
+| `inputs.entrySettings`, `gatewaySettings`, `sessionsSettings`, and `cutover.office.settings` | Nothing on a site with an office VM: [the release](guide/operations/release.md#the-steps) writes them. |
 | `entryPolicy` | The [quotas of the public entry](guide/reference/limits.md#quotas) |
 | `refresh.user` | The Kubernetes user of the nightly refresh. The chart gives it its rights. |
 | `cutover.publicOrigin`, `cutover.nodeName` | The HTTPS address of the site and the name of its node |
-| `cutover.office.*` | Address, port, VM and certificates of the [office entry](guide/operations/office-entry.md) |
+| `cutover.office.*` | The [office VM](development/OUR_SITE.md#set-up-the-listener-on-the-host) |
 | `trace.hostPath`, `trace.nodeHostname` | Only if visitors may [share their searches](guide/reference/logs.md#shared-searches) |
 
 `catalogStaging` is only for [building the index](guide/operations/install.md#build-the-catalog)
@@ -52,7 +52,7 @@ on an empty volume.
 | `WEB_NATIVE_PUBLIC_ORIGIN` | none | HTTPS address of the public entry in front of the website |
 | `WEB_EDGE_SECRET_FILE` | none | Key that proves that a request came through the public entry. It ties a session to its visitor. |
 | `WEB_SESSION_REDIS_HOST`, `WEB_SESSION_REDIS_PASSWORD_FILE` | none | Redis for the sessions. Without it they are in memory and end with the process. |
-| `WEB_PROJECTED_NOTICE_ROOT` | none | Folder with the [notice of the site](guide/operations/office-entry.md#show-a-notice) |
+| `WEB_PROJECTED_NOTICE_ROOT` | none | Folder with the [notice of the site](guide/operations/release.md#tell-visitors-about-the-work) |
 | `WEB_TRACE_ROOT`, other `WEB_TRACE_*` | off | [Shared searches](guide/reference/logs.md#limits-of-a-record) and their limits |
 
 Both programs read their service key from `/run/secrets/api_key`, take

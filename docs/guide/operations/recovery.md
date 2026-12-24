@@ -188,7 +188,7 @@ the first four of these checks are done:
 4. [The version, the catalog and the selector](#see-what-is-running) are those of
    the site record, and the
    [check of the refresh](nightly-refresh.md#check-it-without-running-it) passes.
-5. Take the page off. A search through the office entry shows results, and
+5. Take the page off. A search through the office VM shows results, and
    [the check of the office VM](alarms.md#read-both-checks) says `ok`.
 
 Only then turn on the timer of the refresh, if you had stopped it. If the machine
@@ -281,8 +281,8 @@ visitors simply start again.
    [set it up](nightly-refresh.md#turn-it-on-for-the-first-time) with the numbers of the new
    catalog. The old record doesn't fit any more.
 7. Check that [old data is deleted](visitor-data.md#set-up-the-deletion), because the
-   volumes are new. Then take the page off and
-   [search through the entry](office-entry.md#search-through-the-entry).
+   volumes are new. Then take the page off, and search for something through the public
+   address.
 
 ## Practise a rebuild
 

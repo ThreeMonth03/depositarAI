@@ -27,13 +27,14 @@ nav:
   - 維運:
       - 日常維運: operations.md
       - 告警: operations/alarms.md
+      - 訊息與代碼: operations/messages.md
       - 發行新版: operations/release.md
       - 每晚更新: operations/nightly-refresh.md
+      - 訪客資料: operations/visitor-data.md
       - 修復: operations/recovery.md
       - 憑證: operations/certificates.md
       - 更新 k3s: operations/k3s-update.md
-      - 辦公室入口: operations/office-entry.md
-      - 訪客資料: operations/visitor-data.md
+  - 架設網站:
       - 安裝: operations/install.md
       - 接另一個 CKAN 網站: operations/another-ckan-site.md
   - 修改程式:

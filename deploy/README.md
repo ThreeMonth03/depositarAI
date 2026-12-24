@@ -4,9 +4,9 @@ The site is one Helm release. [Install the site](../docs/guide/operations/instal
 has the steps, and [Recovery](../docs/guide/operations/recovery.md#the-site-record)
 says what to write down.
 
-For office HTTPS, follow the
-[VM edge setup](../docs/guide/operations/office-entry.md) to forward traffic
-to the product host. To work on the pages, open the website
+[`edge-tls/`](edge-tls/) has the files of the
+[office VM](../docs/development/OUR_SITE.md) in front of our own site. To work
+on the pages, open the website
 [with example data](../docs/guide/try-it.md).
 
 ## Deployment components

@@ -4,6 +4,8 @@ This page has what you do regularly: see whether the site is well and whether th
 refresh worked, release a new version, go back to the old one, and answer an alarm. What
 you do rarely has its own pages, such as [installing](operations/install.md),
 [certificates](operations/certificates.md) and [repairs](operations/recovery.md).
+[Visitor data](operations/visitor-data.md) says what the site keeps about people, and how you
+delete it.
 
 ## How the site is built
 
@@ -24,7 +26,7 @@ on the host: entry → website server → search API → index and models
 | Healthchecks | A service outside that writes to you when something is wrong. The office VM, the host and Grafana report to it. |
 | Grafana | The program that watches the search, the certificates and the disk from inside |
 
-[Architecture](architecture.md) explains the parts.
+[How it works](architecture.md) explains the parts.
 
 ## Is the site well?
 
@@ -48,37 +50,55 @@ host looks at how the last refresh ended. If something is wrong, you get an e-ma
 
 ## Did the nightly refresh work?
 
-It starts at 19:30 UTC every day, which is 3:30 in the morning in Taiwan. It moves to the new
-catalog at about 20:40, and always ends by 20:48.
-
-Look at `status` in `/var/lib/depositarai-refresh-status/last-run.json`. Look at `ended_at`
-too, which is when it ended, so that you know that this was last night. `last_success_at` is
-the last time that it worked:
+It runs every night, and [What runs when](#what-runs-when) has the times. Look at `status`
+in `/var/lib/depositarai-refresh-status/last-run.json`. Look at `ended_at` too, which is
+when it ended, so that you know that this was last night. `last_success_at` is the last
+time that it worked:
 
 | Result | What it means | What to do |
 | --- | --- | --- |
 | `refreshed` | The searches use the new catalog. | Nothing |
 | `unchanged` | Nothing changed at the source that matters for the search. | Nothing |
 | `deferred` | There wasn't enough time or room, so the site keeps the old catalog tonight. | Nothing, if `last_success_at` is less than 50 hours old. If it is older or empty, find out why. |
+| `skipped` | A first run of that night was cut off early. The refresh starts only once a day. | The same as with `deferred` |
 | `paused` | Very much changed at once, or the model for the vectors is another one. The refresh waits for you. | Find out whether the source really changed that much, or whether the download went wrong. If the change is real, [accept it](operations/nightly-refresh.md#accept-a-large-change). |
 | `failed` | Something broke, or the refresh didn't start on time. The site keeps the old catalog. | Read the log to see where it stopped. |
 
 `refreshed` and `unchanged` both mean that it worked. The file doesn't say why something
 failed, but the log does: `stage` is the step where it stopped, and `reason` or `exception`
-is the cause. Read it with the account that runs the refresh:
+is the cause. This shows the log, whichever account runs the refresh:
 
 ```sh
-journalctl --user -u depositarai-k3s-refresh.service --since "3 days ago"
+unit=depositarai-k3s-refresh.service
+sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 ```
 
-A failed refresh never stops the site. The catalog is only a little older, so it can
-wait until the next day.
+A failed refresh never stops the site. The catalog is only a little older, so it can wait
+until the next day.
+
+## What runs when
+
+| What | UTC | Taiwan | What it does |
+| --- | --- | --- | --- |
+| Nightly refresh | 19:30–20:48 | 3:30–4:48 | It gets the new catalog, and moves the searches to it at about 20:40, which is 4:40 in Taiwan. |
+| Hourly check | Five past every hour | The same | It takes datasets out of the search that are no longer public. This can take 21 minutes. |
+| Checks from outside | Every five minutes | The same | The office VM opens the website, and the host looks at how the last refresh ended. |
+| Deletion of old logs | Every day at midnight, by the clock of the host | The same | It deletes [old logs of the containers](operations/visitor-data.md#what-is-kept-and-for-how-long). |
+| Cleanup of old images | Monday, 6:17 | Monday, 14:17 | GitHub looks for images in the registry of this project that no release needs. It uses nothing on the host. |
+
+At these times, leave the site alone:
+
+| UTC | Taiwan | What you must not do |
+| --- | --- | --- |
+| 17:45–19:25 | 1:45–3:25 | Start a release or an update of k3s. You may have to go back, and that must end before the refresh. A repair must end by 19:25 too. |
+| 19:25–20:48 | 3:25–4:48 | Release, repair or test anything |
+| The first ten minutes of an hour | The same | Start a release, because the hourly check then has the lock |
 
 ## Before you change the site
 
 1. **One person at a time.** Take the site lease. Your private notes say where it is.
-2. **Not during the refresh.** Leave the host alone from 19:25 to 20:48 UTC, which is 3:25
-   to 4:48 in Taiwan. A release needs even more room before it.
+2. **Choose the time.** [What runs when](#what-runs-when) has the hours in which you must
+   leave the site alone.
 3. **The page first.** Show the maintenance page before you change something. When you are
    done, take it off and search at once. If there are no results, show it again.
 
@@ -89,19 +109,21 @@ Many commands on the pages for operators use the same names. Set them once in yo
 | Name | What it is |
 | --- | --- |
 | `SITE_NAMESPACE` | The namespace of the site in k3s, `depositarai-shadow` |
+| `KUBECONFIG` | The file that lets `kubectl` and `helm` into the cluster. k3s writes one for administrators to `/etc/rancher/k3s/k3s.yaml`. |
 | `HELM_RELEASE` | The name of the Helm release. `helm list --namespace "$SITE_NAMESPACE"` shows it. |
 | `REFRESH_ROOT` | The folder with the record of the nightly refresh |
 | `EDGE_TLS_VM_DIR` | On the office VM, the folder of the running proxy |
 
-`as_refresh` runs a command with the account of the refresh.
+`as_refresh` runs a command with the account of the refresh, which owns the folder
+`REFRESH_ROOT`.
 [Prepare](operations/release.md#prepare) defines it.
 
 ## Release a new version
 
-It takes about ten minutes, and visitors see the maintenance page meanwhile. Don't start
-between 17:45 and 20:48 UTC, nor in the first ten minutes of an hour.
-[Release the site](operations/release.md#the-steps) has the reasons, all steps, and what to
-do about each result. In short:
+It takes about ten minutes, and visitors see the maintenance page meanwhile. Look at [What
+runs when](#what-runs-when) before you choose a time. [Release the
+site](operations/release.md#the-steps) has the reasons, all steps, and what to do about
+each result. In short:
 
 1. **Prepare.** Get the newest `main` as in [Prepare](operations/release.md#prepare), and set
    the names there, such as `SITE` and `as_refresh`.
@@ -167,7 +189,9 @@ Every alarm is an e-mail from Healthchecks. `DOWN` at the start of the subject m
 something is wrong, and `UP` that it is over. Then comes the name of the alarm. While an
 alarm lasts, no second e-mail comes.
 
-Open the site and search for something first, to see how much visitors notice.
+Open the site and search for something first, to see how much visitors notice. If you see an
+error code or a message that you don't know, look it up in
+[Messages and codes](operations/messages.md).
 
 | When to act | Subject of the e-mail | What it means |
 | --- | --- | --- |

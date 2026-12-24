@@ -9,7 +9,7 @@
 | Deploy with k3s and Helm | [Install the site](guide/operations/install.md), [release](guide/operations/release.md), [nightly refresh](guide/operations/nightly-refresh.md) |
 | Look after a site every day | [Look after the site](guide/operations.md), [中文](guide/operations.zh-TW.md) |
 | Find out what an alarm means | [Alarms](guide/operations/alarms.md) |
-| Repair the site or build it again | [Recovery](guide/operations/recovery.md), [certificates](guide/operations/certificates.md), [model storage and recovery](MODEL_STORAGE_AND_RECOVERY.md) |
+| Repair the site or build it again | [Recovery](guide/operations/recovery.md), [certificates](guide/operations/certificates.md), [messages and codes](guide/operations/messages.md), [model storage and recovery](MODEL_STORAGE_AND_RECOVERY.md) |
 | Know what happens to a question, and which parts a site has | [How it works](guide/architecture.md), [中文](guide/architecture.zh-TW.md) |
 | Learn to read and trace the code, coming from FastAPI | [Follow one search](guide/reading-the-code.md), [中文](guide/reading-the-code.zh-TW.md) |
 | Change code, run checks, and edit documentation | [Development guide](guide/development.md) |
