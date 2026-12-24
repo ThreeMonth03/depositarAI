@@ -30,6 +30,8 @@ from .wording import is_connecting
 MAX_TOPIC_CHARS = 256
 MAX_SHOWN_RECORDS = 20
 MAX_TITLE_CHARS = 128
+# Enough for the last three years of ten. The first value changes nothing.
+MOVED_YEARS = 0, *range(-10, 0), *range(1, 11)
 _WORD = re.compile(r"[a-z0-9]+|[^\W\d_a-z]")
 _JOIN = r"\s*(?:以及|[和與与及跟或、/&]|\b(?:and|or)\b)\s*"
 _PART_BEFORE = re.compile(
@@ -144,6 +146,13 @@ in ODS, only the organic ones
 那宜蘭呢
 {"kind":"refine","roles":{"1":"include"},"topic":null}
 """
+# Sent only when the message can move the period in force.
+MOVE = """
+The reply also has move: the years by which this message moves the start (from)
+and the end (to) of the period in force, or 0. After a search for 2014～2019,
+"no 2019" is {"from":0,"to":-1}, and "前四年就好" is {"from":0,"to":-2}.
+The topic leaves such words out.
+"""
 # Sent only when the last turn left a question about a dataset open.
 OPEN_QUESTION = """
 The input also has open_question. It is what the user asked about one of the
@@ -171,6 +180,7 @@ class Reply:
     topic: str | None = None
     roles: dict[str, str] = field(default_factory=dict)
     record: int | None = None
+    move: dict[str, int] | None = None
 
 
 class ForeignTopicError(ValueError):
@@ -259,7 +269,11 @@ def reply_schema(
         if shown:
             number = choice(tuple(shown)[:MAX_SHOWN_RECORDS], "integer")
             fields["record"] = {"anyOf": [{"type": "null"}, number]}
-        return _object({**fields, "roles": _object(roles), "topic": topic})
+        fields["roles"] = _object(roles)
+        if _movable(state, mentions):
+            years = choice(MOVED_YEARS, "integer")
+            fields["move"] = _object({"from": years, "to": years})
+        return _object({**fields, "topic": topic})
 
     topic = {"type": "string", "minLength": 1, "maxLength": MAX_TOPIC_CHARS}
     needed = {"refine": state.has_search, "record_question": shown}
@@ -275,6 +289,13 @@ def reply_schema(
     others = tuple(kind for kind in kinds if kind not in SEARCH_KINDS)
     searches = tuple(kind for kind in kinds if kind in SEARCH_KINDS)
     return {"anyOf": [reply(others, optional), reply(searches, topic)]}
+
+
+def _movable(state, mentions):
+    """Whether years can move the period; a wanted date sets it instead."""
+    dates = [item for item in mentions if item.field == "time"]
+    cues = {item.cue for item in dates if item.values or item.cue == "keep"}
+    return bool(state.time) and cues <= {"exclude", "remove"}
 
 
 def _object(properties):
@@ -463,6 +484,7 @@ class PlannerRequest(StrictModel):
     # The model answers the same question in the same way, so a second try
     # tells it what was wrong with the first one.
     second_try: bool = False
+    movable: bool = False
 
 
 def planner_request(
@@ -479,12 +501,14 @@ def planner_request(
         reply_schema=reply_schema(state, mentions, shown, order, allowed),
         open_question=open_question is not None,
         doubted=allowed == OVERRULED_KINDS,
+        movable=_movable(state, mentions),
     )
 
 
 def generate(planner: LocalPlanner, request: PlannerRequest) -> dict[str, Any]:
     """Return the planner's raw result for one turn."""
-    notes = OPEN_QUESTION * request.open_question
+    notes = MOVE * request.movable
+    notes += OPEN_QUESTION * request.open_question
     notes += DOUBTED * request.doubted
     notes += SECOND_TRY * request.second_try
     return planner.generate(

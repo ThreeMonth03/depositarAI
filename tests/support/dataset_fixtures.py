@@ -62,6 +62,8 @@ def planner_reply(payload, plan):
     reply = {"topic": None, **plan, "roles": roles}
     if "record" in fields:
         reply.setdefault("record", None)
+    if "move" in fields:
+        reply.setdefault("move", {"from": 0, "to": 0})
     return {"reply": json.dumps(reply, ensure_ascii=False)}
 
 

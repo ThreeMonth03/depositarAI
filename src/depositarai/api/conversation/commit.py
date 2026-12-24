@@ -108,6 +108,8 @@ def turn_notices(
         if place == "state"
     ]
     notices = [*applied.notices, *_unread_clauses(query, mentions)]
+    if applied.unmoved and not applied.notices:
+        notices.append(condition_notices.omitted_notice([query]))
     lunar = applied.state.unapplied_time
     if lunar and lunar != previous.unapplied_time:
         notices.append(MESSAGES["lunar_time_unapplied"])

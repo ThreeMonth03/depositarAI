@@ -183,6 +183,41 @@ class ConditionMessageTests(ConversationHTTPCase):
                 self.assertEqual("2016", value["state"]["time"]["start"])
                 self.assertEqual(SEARCH["formats"], value["state"]["formats"])
 
+    def test_a_message_can_move_the_period_by_years(self):
+        for query, topic, roles in (
+            ("再往後兩年", None, {"後兩年": "unsure"}),
+            ("make it run two years longer", SEARCH["topic"], {}),
+        ):
+            for kind in ("refine", "new_search"):
+                with self.subTest(query, kind=kind):
+                    self.backend.plan = {
+                        "kind": kind,
+                        "topic": topic,
+                        "roles": roles,
+                        "move": {"from": 0, "to": 2},
+                    }
+                    status, _, value = self.outcome(query)
+                    self.assertEqual("ok", status, value)
+                    period = {"start": "2020", "end": "2023"}
+                    expected = SearchState.model_validate(
+                        {**SEARCH, "time": period}
+                    ).model_dump()
+                    self.assertEqual(expected, value["state"])
+                    self.assertEqual([], value["notices"])
+
+    def test_a_move_that_the_period_does_not_allow_is_named(self):
+        self.backend.plan = {
+            "kind": "refine",
+            "topic": SEARCH["topic"],
+            "move": {"from": 0, "to": 2},
+        }
+        state = {**SEARCH, "time": {"start": "2020", "end": None}}
+        query = "make it run two years longer"
+        status, _, value = self.outcome(query, state)
+        self.assertEqual("ok", status, value)
+        self.assertEqual(state["time"], value["state"]["time"])
+        self.assertEqual([f"未套用的條件：{query}。"], value["notices"])
+
     def test_a_subject_that_ends_the_conditions_says_so(self):
         for query, topic in (
             ("只看高山的", "高山"),

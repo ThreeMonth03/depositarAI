@@ -8,6 +8,7 @@ import pytest
 
 from depositarai.api.conversation.turn.ask import (
     DOUBTED,
+    MOVE,
     OPEN_QUESTION,
     PROMPT,
     SECOND_TRY,
@@ -31,6 +32,7 @@ from depositarai.api.conversation.wire_types import SearchState
 from depositarai.planning.model import LocalPlanner
 
 YILAN = "10002"
+STAYS = {"from": 0, "to": 0}
 CLOCK = {
     "reference_time": "2025-06-18T09:00:00+08:00",
     "timezone": "Asia/Taipei",
@@ -124,6 +126,8 @@ def test_first_value_of_every_enum_changes_nothing():
     mentions = read_mentions("2016年以後 花蓮 CSV .gpx 不限時間 不要 PDF")
     schema = reply_schema(IBIS, mentions, {})
     assert {values[0] for values in enums(schema)} == {"clarify", "unsure"}
+    moved = reply_schema(IBIS, read_mentions("CSV"), {})
+    assert {values[0] for values in enums(moved)} == {"clarify", "unsure", 0}
 
 
 def test_order_hook_reaches_every_enum_without_changing_its_members():
@@ -205,7 +209,8 @@ def test_only_a_search_without_conditions_must_name_a_topic(
 ):
     mentions = read_mentions(query)
     roles = {str(n): "unsure" for n in range(1, len(mentions) + 1)}
-    text = json.dumps({"kind": kind, "roles": roles, "topic": topic})
+    raw = {"kind": kind, "roles": roles, "topic": topic, "move": STAYS}
+    text = json.dumps(raw)
     if accepted:
         assert read_reply(text, query, IBIS, mentions, {}).kind == kind
     else:
@@ -255,8 +260,10 @@ def replied(query, state=FROGS, shown=SHOWN, *, own_topic=False, **reply):
     """Read a reply whose roles are numbered in the order given."""
     if isinstance(roles := reply.get("roles"), list):
         reply["roles"] = {str(n): role for n, role in enumerate(roles, 1)}
-    text = json.dumps(reply, ensure_ascii=False)
     mentions = read_mentions(query)
+    if "move" in branches(reply_schema(state, mentions, shown))[0]:
+        reply.setdefault("move", STAYS)
+    text = json.dumps(reply, ensure_ascii=False)
     return read_reply(text, query, state, mentions, shown, own_topic=own_topic)
 
 
@@ -490,12 +497,47 @@ def test_the_topic_has_both_parts_of_the_subject(query, topic, searched):
     assert reply.topic == searched
 
 
+@pytest.mark.parametrize(
+    ("query", "state", "asked"),
+    [
+        ("make it two years longer", IBIS, True),
+        ("再往後兩年", IBIS, True),
+        ("不要 2009 年", IBIS, True),
+        ("drop 2009", IBIS, True),
+        # The role of a wanted date sets the period.
+        ("改成 2012 年", IBIS, False),
+        ("到 2012 年，不要 2009 年", IBIS, False),
+        # The words alone keep the period.
+        ("年份照舊，也要 CSV", IBIS, False),
+        ("make it two years longer", FROGS, False),
+        ("make it two years longer", SearchState(), False),
+    ],
+)
+def test_only_a_period_without_a_new_date_can_move(query, state, asked):
+    planner = Mock(spec_set=LocalPlanner)
+    request = planner_request(query, state, read_mentions(query), {})
+    generate(planner, request)
+    ((prompt, _, schema), _) = planner.generate.call_args
+    assert prompt == PROMPT + MOVE * asked
+    assert all(("move" in one) == asked for one in branches(schema))
+
+
+def test_a_reply_moves_the_period_by_whole_years_within_reach():
+    move = {"from": 7, "to": 0}
+    plan = {"kind": "refine", "roles": {}, "topic": "朱鷺"}
+    query = "just the last three"
+    assert replied(query, IBIS, {}, **plan, move=move).move == move
+    for wrong in ({"from": 11, "to": 0}, {"from": 1}, {"from": 1.5, "to": 0}):
+        with pytest.raises(ValueError, match="schema"):
+            replied(query, IBIS, {}, **plan, move=wrong)
+
+
 def test_a_second_try_says_what_was_wrong():
     planner = Mock(spec_set=LocalPlanner)
     request = planner_request("蛙類", IBIS, (), {})
     generate(planner, request.model_copy(update={"second_try": True}))
     ((prompt, message, _), _) = planner.generate.call_args
-    assert prompt == PROMPT + SECOND_TRY
+    assert prompt == PROMPT + MOVE + SECOND_TRY
     assert message == request.message
 
 
@@ -519,7 +561,7 @@ def test_asks_through_the_planner_with_a_constrained_reply(question):
     assert generate(planner, request) is planner.generate.return_value
     ((prompt, message, schema), options) = planner.generate.call_args
     # The prompt explains an open question only in the turn that has one.
-    assert prompt == PROMPT + (OPEN_QUESTION if question else "")
+    assert prompt == PROMPT + MOVE + (OPEN_QUESTION if question else "")
     assert json.loads(message)["message"] == "也要 CSV"
     assert json.loads(message).get("open_question") == question
     assert schema == reply_schema(IBIS, mentions, SHOWN)

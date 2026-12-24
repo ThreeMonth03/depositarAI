@@ -2,7 +2,7 @@
 
 import re
 import unicodedata
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
 from functools import partial
@@ -66,6 +66,8 @@ class Applied:
     placed: dict[str, Placement]
     # Without a subject or a condition, there is nothing to search for.
     needs_topic: bool = False
+    # The period in force cannot move as the message asks.
+    unmoved: bool = False
 
 
 def apply_roles(
@@ -74,6 +76,7 @@ def apply_roles(
     roles: dict[str, str],
     topic: str | None,
     kind: str,
+    move: Mapping[str, int] | None = None,
 ) -> Applied:
     """Commit the roles that the wording and the state can express.
 
@@ -82,11 +85,19 @@ def apply_roles(
     slots = numbered([_located(item, state, kind) for item in mentions])
     if kind not in SEARCH_KINDS:
         return _applied(state, slots, roles, {}, needs_topic=True)
+    held, moved = state.time, move and any(move.values())
+    if moved:
+        state = state.updated({"time": _moved(held, move)})
     topic = unicodedata.normalize("NFKC", topic or "")
+    if moved and topic:  # The planner may write the new period into it.
+        dates = [m for m in read_mentions(topic) if m.field == "time"]
+        topic = _without_conditions(topic, dates, [state.topic], state.topic)
     topic = _without_waivers(topic, slots, roles, state.topic)
     settled = _settled_roles(slots, roles, state, topic)
     base, applied = _base(state, kind, slots, settled)
     draft, edited = _with_conditions(base, slots, settled)
+    if draft.time and base.time not in (None, held):
+        edited += _moving(slots, draft.time)
     loose = {} if draft.has_map_area else _loose_places(slots, settled, edited)
     subject = _subject(topic, slots, settled, loose, state.topic)
     if loose or any(slots[key].field == "place" for key in edited):
@@ -98,7 +109,32 @@ def apply_roles(
         return _applied(state, slots, roles, {}, needs_topic=True)
     in_force = _edited_placements(draft, slots, applied + edited, roles)
     kept = _placements(draft, slots, settled, in_force, loose)
-    return _applied(draft, slots, roles, kept)
+    stuck = bool(moved) and base.time == draft.time == held
+    return replace(_applied(draft, slots, roles, kept), unmoved=stuck)
+
+
+def _moved(period, move):
+    """Move the ends by whole years, or neither when one of them cannot."""
+
+    def later(end, years):
+        return f"{int(end[:4]) + years}{end[4:]}" if years else end
+
+    start, end = (period.start, move["from"]), (period.end, move["to"])
+    try:
+        return Interval(start=later(*start), end=later(*end))
+    except (TypeError, ValueError):  # An open end, or no year is left.
+        return period
+
+
+def _moving(slots, period):
+    """Find the phrases that a move has used: 往後兩年 or 不要 2019 年."""
+    first, last = (period.start or "0")[:4], (period.end or "9")[:4]
+    return [
+        key
+        for key, item in slots.items()
+        if item.field == "time"
+        and not any(not day or first <= day[:4] <= last for day in item.values)
+    ]
 
 
 def _subject(topic, slots, settled, loose, current):

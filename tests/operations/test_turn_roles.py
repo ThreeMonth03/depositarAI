@@ -37,6 +37,7 @@ REPLIES = (
         "roles": {"1": "remove"},
         "topic": None,
         "record": None,
+        "move": {"from": 0, "to": 0},
     },
 )
 

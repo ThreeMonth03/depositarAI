@@ -48,6 +48,97 @@ def run(query, roles, topic=None, kind="refine", state=None):
     return apply_roles(previous, mentions, numbered, topic, kind)
 
 
+def moved(query, start, end, move, roles=(), kind="refine", topics=()):
+    """Move the ends of a period in force by the given years."""
+    period = {"start": start, "end": end}
+    subject, topic = topics or ("朱鷺", None)
+    state = SearchState.model_validate({"topic": subject, "time": period})
+    numbered = {str(n): role for n, role in enumerate(roles, 1)}
+    mentions = read_mentions(query, CLOCK)
+    years = dict(zip(("from", "to"), move))
+    return apply_roles(state, mentions, numbered, topic, kind, years)
+
+
+@pytest.mark.parametrize(
+    ("query", "period", "move", "roles", "time"),
+    [
+        ("two years longer", ("2004", "2009"), (0, 2), [], "2004/2011"),
+        ("再往後兩年", ("2004", "2009"), (0, 2), ["unsure"], "2004/2011"),
+        ("only the last three", ("2004", "2013"), (7, 0), [], "2011/2013"),
+        ("不要 2009 年", ("2004", "2009"), (0, -1), ["exclude"], "2004/2008"),
+        ("end a year later", (None, "2009"), (0, 1), [], "None/2010"),
+        (
+            "a year later",
+            ("2004-03", "2009-02"),
+            (1, 1),
+            [],
+            "2005-03/2010-02",
+        ),
+    ],
+)
+def test_a_move_changes_only_the_period(query, period, move, roles, time):
+    applied = moved(query, *period, move, roles)
+    assert conditions(applied.state) == {"time": time}
+    assert applied.state.topic == "朱鷺"
+    assert not applied.notices
+    assert not applied.unmoved
+    assert set(applied.placed.values()) <= {"state"}
+
+
+@pytest.mark.parametrize(
+    ("period", "move"),
+    [
+        (("2004", None), (0, 2)),
+        ((None, "2009"), (1, 0)),
+        (("2004", "2009"), (6, 0)),
+        (("2004", "2009"), (0, -6)),
+        (("2004-02-29", "2009"), (1, 0)),
+        # One end alone would be another period than the one asked for.
+        (("2004", None), (1, 1)),
+    ],
+)
+def test_a_period_that_cannot_move_stays_and_says_so(period, move):
+    applied = moved("往後兩年", *period, move, ["unsure"])
+    assert conditions(applied.state) == {"time": "/".join(map(str, period))}
+    assert applied.unmoved
+    assert applied.notices == ("未套用的條件：後兩年。",)
+
+
+def test_an_excluded_year_inside_the_moved_period_is_not_applied():
+    applied = moved("不要 2006 年", "2004", "2009", (0, -1), ["exclude"])
+    assert conditions(applied.state) == {"time": "2004/2008"}
+    assert applied.notices == ("未套用的條件：排除 2006 年。",)
+
+
+def test_a_new_subject_ends_the_period_instead_of_moving_it():
+    topics = "朱鷺", "水獺"
+    applied = moved("找水獺", "2004", "2009", (0, 2), [], "new_search", topics)
+    assert conditions(applied.state) == {}
+    assert not applied.unmoved
+
+
+@pytest.mark.parametrize(
+    ("subject", "topic", "searched"),
+    [
+        ("路燈", "路燈 2004～2011 年", "路燈"),
+        ("路燈", "路燈 後兩年", "路燈"),
+        ("street lights", "street lights 2004-2011", "street lights"),
+        ("street lights", "LED street lights until 2011", "LED street lights"),
+        # This year is in the subject, not in the period.
+        ("1999 年的地震", "1999 年的地震", "1999 年的地震"),
+        ("路燈", "2004～2011 年", "路燈"),
+    ],
+)
+def test_the_topic_does_not_repeat_a_moved_period(subject, topic, searched):
+    topics = subject, topic
+    applied = moved(
+        "再往後兩年", "2004", "2009", (0, 2), ["topic"], topics=topics
+    )
+    assert applied.state.topic == searched
+    assert conditions(applied.state) == {"time": "2004/2011"}
+    assert not applied.notices
+
+
 def conditions(state):
     """Shorten the state for the tables below."""
     short = {}

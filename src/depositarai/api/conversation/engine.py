@@ -534,7 +534,12 @@ class ConversationEngine:
         request, previous = turn.request, turn.request.state
         with observe_stage("Commit"):
             applied = apply_roles(
-                state, mentions, reply.roles, reply.topic, reply.kind
+                state,
+                mentions,
+                reply.roles,
+                reply.topic,
+                reply.kind,
+                reply.move,
             )
             if applied.needs_topic:
                 return _missing_topic(turn, applied)
@@ -594,7 +599,8 @@ def _as_edit(reply, state, edits_only):
     if reply.kind not in SEARCH_KINDS or _names_topic(reply):
         return reply
     topic = None if edits_only else reply.topic
-    changes = edits_only or {*reply.roles.values()} - {"unsure"}
+    moves = any((reply.move or {}).values())
+    changes = edits_only or moves or {*reply.roles.values()} - {"unsure"}
     refines = topic is None and state.has_search and changes
     return replace(
         reply, kind="refine" if refines else reply.kind, topic=topic
