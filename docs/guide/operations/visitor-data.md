@@ -202,7 +202,9 @@ from the beginning.
 
 An open page ignores what a newer site adds to its replies. If the release brings a new kind
 of condition, the search already applies it, but the row of conditions shows it only after
-loading the page again.
+loading the page again. A release also replaces the files of the page. So the page loads the
+map and the English texts right after the first result. Without the map, visitors can still
+choose a county or type coordinates.
 
 There is room for 1,000 conversations at a time. After that, new visitors see that the
 site is full.

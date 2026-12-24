@@ -23,7 +23,7 @@ async function showFilters(page: Page) {
   if (await more.isVisible()) await more.click();
 }
 
-test("loads the map only when the results Area panel opens", async ({
+test("draws the map only when the results Area panel opens", async ({
   page,
   baseURL,
 }) => {
@@ -45,12 +45,17 @@ test("loads the map only when the results Area panel opens", async ({
   await expect(
     page.getByRole("button", { name: "地圖範圍", exact: true }),
   ).toHaveCount(0);
+  expect(mapAssets).toEqual([]);
   await query(page, "北部的地圖土壤樣本");
   await expect(area(page)).toBeEnabled();
   await expect(
     page.locator(".composer-area button", { hasText: /地區|地圖/ }),
   ).toHaveCount(0);
-  expect(mapAssets).toEqual([]);
+  // The program of the map comes early, but not the large base map.
+  await expect
+    .poll(() => mapAssets)
+    .toEqual(expect.arrayContaining([expect.stringMatching(/\.js$/)]));
+  expect(mapAssets.join()).not.toContain("basemap");
   await area(page).press("Enter");
   await expect(boxButton(page)).toBeEnabled();
   await expect(map(page).locator(".map-selection").first()).toBeVisible();
@@ -70,6 +75,73 @@ test("loads the map only when the results Area panel opens", async ({
   await expect(panel(page)).toHaveCount(0);
   expect(thirdParty).toEqual([]);
 });
+
+const laterParts = /\/assets\/(?:map-canvas|locale-en)-.*\.(?:js|css)$/;
+
+test("a release after the first result takes no part of the page away", async ({
+  page,
+}) => {
+  const loaded = new Set<string>();
+  page.on("requestfinished", (request) => {
+    if (laterParts.test(request.url())) loaded.add(request.url());
+  });
+  await page.goto("/");
+  await query(page, "北部的地圖土壤樣本");
+  await expect.poll(() => loaded.size).toBe(3);
+  await page.route(laterParts, (route) => route.fulfill({ status: 404 }));
+  await area(page).press("Enter");
+  await expect(map(page).locator(".map-selection").first()).toBeVisible();
+  await page.getByRole("button", { name: "English" }).click();
+  await expect(
+    page.getByRole("button", { name: "Area", exact: true }),
+  ).toBeVisible();
+});
+
+for (const state of ["complete", "interactive"])
+  test(`a missing map leaves the results of a page that is ${state}`, async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    let loads = 0;
+    page.on("request", (request) => {
+      if (request.isNavigationRequest()) loads++;
+    });
+    const missing = new Set<string>();
+    await page.route(laterParts, (route) => {
+      missing.add(route.request().url());
+      return route.fulfill({ status: 404 });
+    });
+    // An image that never arrives keeps the page from being complete.
+    await page.route("**/never.svg", () => {});
+    if (state === "interactive")
+      await page.addInitScript(() => {
+        new Image().src = "/never.svg";
+      });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await query(page, "北部的地圖土壤樣本");
+    const card = latest(page).locator(".result-card").first();
+    await expect(card).toBeVisible();
+    // The page asks for these files before anybody opens the map.
+    await expect.poll(() => missing.size).toBe(3);
+    expect(await page.evaluate(() => document.readyState)).toBe(state);
+    // A page that takes itself for broken loads again within three seconds.
+    await page.waitForTimeout(3500);
+    expect(loads).toBe(1);
+    await expect(page.locator(".start-notice")).toBeHidden();
+
+    await area(page).press("Enter");
+    await expect(panel(page).locator(".map-load-status")).toHaveText(
+      "地圖無法載入。仍可選縣市或輸入座標。",
+    );
+    await expect(card).toBeVisible();
+    await panel(page).getByLabel("縣市").selectOption({ label: "臺北市" });
+    await apply(page).click();
+    await expect(
+      latest(page).getByRole("button", { name: "移除條件：臺北市" }),
+    ).toBeVisible();
+    expect(errors).toEqual([]);
+  });
 
 test("drawing applies to the current result and keeps the two result groups", async ({
   page,

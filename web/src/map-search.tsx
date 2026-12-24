@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 
+import { loadMap } from "./later-parts";
 import { localize, useMessages } from "./locale";
 import type { Bounds } from "./map-area";
 import {
@@ -23,7 +24,15 @@ import {
 
 import "./map.css";
 
-const MapCanvas = lazy(() => import("./map-canvas"));
+const MapCanvas = lazy(() => loadMap().catch(() => ({ default: MissingMap })));
+
+/** Say that the map is missing. The counties and coordinates still work. */
+function MissingMap({ onReady }: { onReady: (status: "error") => void }) {
+  useEffect(() => {
+    onReady("error");
+  }, [onReady]);
+  return <></>;
+}
 
 const counties = Object.entries(areas).filter(([code]) => code.length === 5);
 const coordinates = ["west", "south", "east", "north"] as const;

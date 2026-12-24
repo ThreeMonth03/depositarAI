@@ -547,6 +547,10 @@ test("browser downloads the displayed snapshot without API, storage or link fetc
   const calls = await mockWebsite(page);
   await page.goto("/");
   await ask(page);
+  // The page loads the map and the English texts after the first result.
+  await expect
+    .poll(() => network.filter((url) => /map-canvas|locale-en/.test(url)))
+    .toHaveLength(3);
   const before = [...calls];
   const beforeNetwork = [...network];
   const json = await download(page, "JSON", info);

@@ -20,7 +20,7 @@ function show(next: Locale, texts: typeof zhTW) {
   messages = catalog(site.name[next === "en" ? "en" : "zh"]);
 }
 
-function loadEnglish() {
+export function loadEnglish() {
   englishCatalog ??= import("./locale-en")
     .then((module) => module.default)
     .catch((error) => {
