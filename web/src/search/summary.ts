@@ -39,9 +39,9 @@ export function resultSections(search: Search, comparisonVisibleCount = 0) {
   }
   const duplicates = groupDuplicates(cards, [
     ...primary,
-    ...weaker,
     ...pending,
     ...noLocation,
+    ...weaker,
   ]);
   const representatives = (indexes: number[]) =>
     indexes.filter((index) => duplicates.has(index));

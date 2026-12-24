@@ -489,6 +489,42 @@ class WebOverviewTests(unittest.TestCase):
                     self.upstream.overviews[-1]["dataset_ids"],
                 )
 
+    def test_folded_copies_come_last_among_relevant_and_weaker_cards(self):
+        search = self.result.search
+        ids = [*IDS, "00000000-0000-0000-0000-000000000008"]
+        search.cards = [
+            search.cards[0].model_copy(
+                update={
+                    "rank": rank,
+                    "dataset_id": identifier,
+                    "presentation": key and {"duplicate_key": key * 64},
+                }
+            )
+            for rank, (identifier, key) in enumerate(
+                zip(ids, ("a", "a", None, "b", "a", "b", None, "c")), 1
+            )
+        ]
+        search.rerank_scores = None
+        for version, (relevant, expected) in enumerate(
+            (
+                (3, (1, 3, 2, 4, 7, 8, 5, 6)),
+                (0, (1, 3, 4, 7, 8, 2, 5, 6)),
+                (None, (1, 3, 4, 7, 8, 2, 5, 6)),
+            )
+        ):
+            with self.subTest(relevant=relevant):
+                search.relevant_count = relevant
+                reply = self.turn(version, "Coastal surveys")
+                self.assertEqual(200, reply.status_code, reply.text)
+                cards = reply.json()["result"]["search"]["cards"]
+                self.assertEqual(
+                    [ids[rank - 1] for rank in expected],
+                    [card["dataset_id"] for card in cards],
+                )
+                self.assertEqual(
+                    [*range(1, 9)], [card["rank"] for card in cards]
+                )
+
     def test_private_publisher_ids_are_negotiated_and_empty_ids_are_omitted(
         self,
     ):
