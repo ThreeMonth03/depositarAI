@@ -89,11 +89,11 @@ fi
 python3 -B -m depositarai.operations.deployment.k3s_settings \
   ${pull_only:+--pull-only} "$namespace" "$work" "$@"
 set -- "$@" -f "$work/settings.json"
+# This stops, also with --pull-only, if the chart refuses a stored value.
+helm template "$release" deploy/k3s/chart "${scope[@]}" "$@" > "$work/release.yaml"
 pull_images
 [[ -z $pull_only ]] || exit 0
 
-helm template "$release" deploy/k3s/chart "${scope[@]}" "$@" \
-  > "$work/release.yaml"
 "${preflight[@]}" --release-tls "$work/release.yaml" --kubeconfig "$KUBECONFIG" \
   "${scope[@]}" "${slot_check[@]}"
 guard "${transaction[@]}" "$release" "$namespace" "$refresh_root" \

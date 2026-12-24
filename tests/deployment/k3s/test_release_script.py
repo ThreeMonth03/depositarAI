@@ -92,11 +92,11 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
         f"git archive {INSTALLED} deploy/k3s/chart",
         f"--active-refresh-slot {tmp_path}/refresh",
         "k3s_settings site ",
+        "helm template",
         "kubectl delete pod/image-pull --namespace site",
         "image-filesystem.py guard /images kubectl create",
         "kubectl create --namespace site",
         "kubectl wait pod/image-pull --namespace site",
-        "helm template",
         "--kubeconfig /kubeconfig --namespace site --refresh-root "
         f"{tmp_path}/refresh",
         "image-filesystem.py guard /images python3",
@@ -203,6 +203,12 @@ def test_the_pod_only_downloads_the_published_images(run, tmp_path):
     ]
 
 
+def test_the_preview_stops_at_a_value_that_the_chart_refuses(run):
+    result, commands = run("--pull-only", VALUE_REFUSED="1")
+    assert result.returncode == 1
+    assert commands[-1].startswith("helm template")
+
+
 def test_a_site_without_refresh_needs_no_slot(run):
     result, commands = run(root="", NO_VALUES="release: not found")
     assert result.returncode == 0, result.stderr
@@ -228,6 +234,7 @@ def test_a_host_with_a_refresh_timer_needs_the_refresh_root(run, tmp_path):
         ({"REFRESH_RUNS": "1"}, "--check-refresh-units"),
         ({"PENDING": "1"}, "--active-refresh-slot"),
         ({"NO_POLICY": "1"}, "k3s_settings site"),
+        ({"VALUE_REFUSED": "1"}, "helm template"),
         ({"FULL_AT": "1"}, "kubectl delete pod/image-pull"),
         ({"PULL_FAILS": "1"}, "kubectl delete pod/image-pull"),
         ({"EXPIRED": "1"}, "kubectl delete pod/image-pull"),

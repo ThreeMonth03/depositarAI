@@ -22,6 +22,7 @@ case $command in
       "${INSTALLED:?}" '"web": "web@sha256:old"' '"antibot": "old@sha256:pin"' \
       '"reranker": "reranker@sha256:same"' '"office-origin": "own@sha256:pin"'
     ;;
+  'helm template '*) exit "${VALUE_REFUSED:-0}" ;;
   *k3s_settings\ *)
     [[ $4 != --pull-only ]] || shift
     echo '{}' > "$5/settings.json"
