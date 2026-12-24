@@ -192,6 +192,18 @@ for `LANES`. So the programs in `scripts/ci/runner/` that `make` starts must run
 machine, both are you. `private_files.py` refuses files of another user, so a test that gives it
 a file of the repository passes for you and fails on GitHub. Copy the file to `tmp_path` first.
 
+**Where to look.** These files in `scripts/ci/runner/` choose and run the checks:
+
+| Question | File |
+| --- | --- |
+| Why was a check skipped? | `changed-scope.py` for one job of the workflow `CI`, `ci_image_scope.py` for all checks of `make ci-dev` |
+| What does `make ci-dev` do, and what is in its receipt? | `ci_image_dev.py`. The order of the checks is in `ci_image_graph.py`, their share of the CPUs in `ci_worker_budget.py`. |
+| What do `make test` and `make format` do? | `ci_image_run.py` |
+| How does the CI image start, and with which packages? | `ci_image.py` |
+| Why does a run wait? | `ci-image.sh`, which all three commands start first |
+| What does a check get that needs Docker? | `ci_dev_containers.py` |
+| Which tests belong to which job? | `run-pytest.sh` |
+
 ### Coverage
 
 The check `python-coverage` compares the changed lines with `main` and needs 80% of them to be
