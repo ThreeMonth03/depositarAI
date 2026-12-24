@@ -2,7 +2,6 @@
 
 import gzip
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -127,6 +126,6 @@ def test_published_images_contain_only_public_inputs(tmp_path):
         (tmp_path / path).write_text(text)
     for name in ("gitleaks", "public-text"):
         rules = ROOT / f".github/security/{name}.toml"
-        scan = [os.environ.get("GITLEAKS_BINARY", "gitleaks"), "dir", "."]
+        scan = ["gitleaks", "dir", "."]
         scan += ["--config", rules, "--redact", "--verbose", "--no-banner"]
         subprocess.run(scan, cwd=tmp_path, check=True)

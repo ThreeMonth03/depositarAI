@@ -109,9 +109,27 @@ def test_a_text_with_a_private_value_is_refused(value):
 def test_other_text_passes(text):
     result = script("public-text.sh", input=text)
     assert result.returncode == 0, result.stdout + result.stderr
-    # It passes because Gitleaks says so.
-    refused = os.environ | {"GITLEAKS_BINARY": "false"}
-    assert script("public-text.sh", input=text, env=refused).returncode == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "message"),
+    [
+        (3, 1, "Allow a value in .github/security/public-text.toml"),
+        (1, 2, "install-tool.sh gitleaks DIRECTORY"),
+        (127, 2, "install-tool.sh gitleaks DIRECTORY"),
+    ],
+)
+def test_only_a_finding_is_a_reason_to_allow_a_value(
+    tmp_path, monkeypatch, status, code, message
+):
+    stand_in = tmp_path / "gitleaks"
+    stand_in.write_text(f"#!/bin/sh\nexit {status}\n")
+    stand_in.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    result = script("public-text.sh", input="Hello")
+    assert result.returncode == code
+    assert message in result.stderr
+    assert ("Allow a value" in result.stderr) == (code == 1)
 
 
 def test_new_commits_are_read_with_their_messages(repository):

@@ -8,9 +8,6 @@ bash install-test-engine.sh /usr/local/bin --cli-only
 for plugin in buildx compose; do
   bash install-tool.sh "$plugin" /usr/local/lib/docker/cli-plugins
 done
-for tool in actionlint hadolint helm kubeconform lychee trivy; do
+for tool in actionlint gitleaks hadolint helm kubeconform luacheck lychee trivy uv; do
   bash install-tool.sh "$tool" /usr/local/bin
 done
-bash install-gitleaks.sh /usr/local/bin
-bash install-luacheck.sh /usr/local/bin
-bash install-uv.sh /usr/local/bin

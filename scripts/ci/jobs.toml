@@ -330,7 +330,7 @@ job = "description"
 step = "Look for private details in the title and description"
 command = '''
 text=$(jq -r '.pull_request | .title, .body // ""' "$GITHUB_EVENT_PATH")
-bash scripts/ci/source/public-text.sh <<< "$text"
+PATH=$RUNNER_TEMP:$PATH bash scripts/ci/source/public-text.sh <<< "$text"
 '''
 container = false
 hosted = "GitHub pull request metadata"

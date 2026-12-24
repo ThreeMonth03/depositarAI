@@ -378,7 +378,6 @@ def run_command(
         "RUNNER_TEMP": str(scratch),
         "TMPDIR": str(temporary or scratch),
         "GITHUB_WORKSPACE": str(checkout),
-        "GITLEAKS_BINARY": "/usr/local/bin/gitleaks",
         **(extra_env or {}),
     }
     for key, value in environment.items():

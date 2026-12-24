@@ -19,8 +19,18 @@ fi
 found=0
 
 scan() {
-  "${GITLEAKS_BINARY:-gitleaks}" "$@" --ignore-gitleaks-allow --redact \
-    --verbose --no-banner --log-level warn || found=1
+  local status=0
+  gitleaks "$@" --ignore-gitleaks-allow --redact --verbose --no-banner \
+    --log-level warn --exit-code 3 || status=$?
+  case $status in
+    0) ;;
+    3) found=1 ;;
+    *)
+      echo 'Gitleaks did not run. Install the version of CI, and put its folder into PATH:' >&2
+      echo '  bash scripts/ci/install/install-tool.sh gitleaks DIRECTORY' >&2
+      exit 2
+      ;;
+  esac
 }
 
 denied() {

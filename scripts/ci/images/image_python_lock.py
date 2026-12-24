@@ -232,7 +232,7 @@ def scan() -> bool:
         raise ValueError(f"{name}: expected a built image ID")
     if PROFILES[name][1]:
         subprocess.run(
-            ["bash", "scripts/ci/install/install-uv.sh", str(tools)],
+            ["bash", "scripts/ci/install/install-tool.sh", "uv", str(tools)],
             check=True,
         )
         os.environ["PATH"] = str(tools) + os.pathsep + os.environ["PATH"]

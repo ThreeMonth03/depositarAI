@@ -374,7 +374,8 @@ def test_scan_verifies_the_built_image_id(
     monkeypatch.setenv("IMAGE_NAME", name)
     assert image_python_lock.scan()
     scan_env.verify.assert_called_once_with(name, IMAGE)
-    command = ["bash", "scripts/ci/install/install-uv.sh", str(tools)]
+    installer = "scripts/ci/install/install-tool.sh"
+    command = ["bash", installer, "uv", str(tools)]
     installs = [mock.call(command, check=True)] if installs_uv else []
     assert scan_env.run.mock_calls == installs
     prefix = str(tools) + os.pathsep if installs_uv else ""

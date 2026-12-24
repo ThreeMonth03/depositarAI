@@ -43,6 +43,31 @@ def test_an_unknown_tool_creates_nothing(tmp_path):
     assert not target.exists()
 
 
+@pytest.mark.parametrize("tool", ["gitleaks", "luacheck", "uv"])
+@pytest.mark.parametrize("machine", ["x86_64", "aarch64"])
+def test_a_damaged_or_foreign_tool_is_not_installed(tmp_path, tool, machine):
+    curl = 'touch "$0-called"\nwhile [ "$1" != --output ]; do shift; done\n'
+    for name, body in (
+        ("curl", curl + 'echo damaged > "$2"'),
+        ("uname", f'[ "$1" = -s ] && echo Linux || echo {machine}'),
+    ):
+        (tmp_path / name).write_text(f"#!/bin/sh\n{body}\n")
+        (tmp_path / name).chmod(0o755)
+    target = tmp_path / "tools"
+    result = subprocess.run(
+        ["bash", ROOT / "scripts/ci/install/install-tool.sh", tool, target],
+        env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    downloaded = machine == "x86_64"
+    assert (tmp_path / "curl-called").exists() == downloaded
+    assert ("SHA256" in result.stderr) == downloaded
+    assert not target.exists() or not list(target.iterdir())
+
+
 def test_downloader_refuses_extra_arguments(tmp_path, monkeypatch):
     stub = tmp_path / "curl"
     stub.write_text("#!/bin/sh\ntouch curl-called\n")
