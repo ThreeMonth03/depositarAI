@@ -253,7 +253,7 @@ const zhTW = (site: string) => ({
   matchFormats: "符合方式",
   anyFormat: "任一格式",
   allFormats: "所有格式",
-  searchPublisher: "搜尋發布者",
+  searchOptions: (name: string) => `搜尋${name}`,
   selectionLimit: "已達選取上限。",
   moreFilters: "更多篩選",
   timeFilter: "時間",

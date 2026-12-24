@@ -2,7 +2,7 @@ import { inUnit } from "../duration";
 import { Limit, Table, Value } from "../page-parts";
 import { linkToSearch } from "../search/link";
 import type { HelpFacts, HelpPage } from "./facts";
-import { catalogAddress, skillAddress, wholeUnits } from "./facts";
+import { catalogAddress, choiceNames, skillAddress, wholeUnits } from "./facts";
 
 const example = "找 2024 年臺北市的河川水質監測資料，只要 CSV";
 
@@ -79,7 +79,8 @@ const conditions = (clock?: string) => ({
         寫成「可以商用」時，網站會尋找採用開放授權的資料集。許多資料集沒有標示授權，使用前請在原始資料頁確認授權條款。
       </p>
       <p>
-        條件列也可以依發布者、資料類型、語言和授權篩選，或在地圖上框選地區。目前無法排除某個地點，也無法指定與某地的距離，例如「淡水區五公里內」。
+        條件列也可以依{choiceNames.zh}
+        篩選，或在地圖上框選地區。目前無法排除某個地點，也無法指定與某地的距離，例如「淡水區五公里內」。
       </p>
     </>
   ),

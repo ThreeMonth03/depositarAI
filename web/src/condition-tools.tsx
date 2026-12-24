@@ -38,7 +38,11 @@ export function valueLabel(field: CatalogField, value: string): string {
 
 export const languageLabel = (value: string) => valueLabel("language", value);
 
-// The API sums the compact JSON size of the three catalog groups.
+// A list shows this many values of one line without scrolling. Only a longer
+// one needs a box to find a value.
+const VALUES_IN_VIEW = 6;
+
+// The API sums the compact JSON size of all catalog groups.
 const MAX_CATALOG_CONDITION_BYTES = 3_500;
 
 function catalogConditionBytes(
@@ -162,6 +166,8 @@ function YearEditor({
   );
 }
 
+const searchForm = (text: string) => text.normalize("NFKC").toLowerCase();
+
 function ValueEditor({
   state,
   tools,
@@ -187,14 +193,16 @@ function ValueEditor({
   const available = field
     ? (facets?.[field] ?? [])
     : tools.formats.map((value) => ({ value, count: null }));
+  // A checked value stays in the list, because it counts whatever is typed.
+  const matches = (value: string) =>
+    [value, field ? valueLabel(field, value) : ""].some((text) =>
+      searchForm(text).includes(searchForm(lookup.trim())),
+    );
   const options = available.filter(
     ({ value }) =>
       !other.includes(value) &&
       (initial.id || !current.includes(value)) &&
-      value
-        .normalize("NFKC")
-        .toLowerCase()
-        .includes(lookup.trim().normalize("NFKC").toLowerCase()),
+      (values.includes(value) || matches(value)),
   );
   const retained =
     initial.id && field
@@ -285,9 +293,9 @@ function ValueEditor({
           </label>
         )}
       </div>
-      {field === "publisher" && (
+      {field && available.length > VALUES_IN_VIEW && (
         <label className="facet-search">
-          {m.searchPublisher}
+          {m.searchOptions(name)}
           <input
             type="search"
             value={lookup}

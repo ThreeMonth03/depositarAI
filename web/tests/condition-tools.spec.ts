@@ -6,6 +6,7 @@ import { expect, test } from "@playwright/test";
 
 import type { Reply } from "../src/api/endpoints";
 import type { ConditionEdit } from "../src/api/turn";
+import choices from "../src/generated/choices";
 import { anonymousAccess } from "./access-fixture";
 
 const toolbar = (page: Page) =>
@@ -268,6 +269,10 @@ test("catalog languages use the same labels on cards and facet options", async (
       menu.getByRole("checkbox", { name: `${label} 1 筆`, exact: true }),
     ).toBeVisible();
   }
+  // The box looks for what people read, not for the code behind it.
+  const box = toolbar(page).getByRole("searchbox");
+  await box.fill("荷蘭");
+  await expect(menu.getByRole("checkbox")).toHaveCount(1);
   await menu
     .getByRole("checkbox", { name: "荷蘭文 1 筆", exact: true })
     .check();
@@ -866,11 +871,7 @@ test("catalog filters show exact counts and combine with time and format", async
   await firstSearch(page, "樣本觀測");
 
   await byName(page, "發布者").press("Enter");
-  const search = toolbar(page).getByRole("searchbox", { name: "搜尋發布者" });
-  await expect(search).toBeFocused();
   await expect(toolbar(page).getByRole("checkbox")).toHaveCount(3);
-  await search.fill("氣候");
-  await expect(toolbar(page).getByRole("checkbox")).toHaveCount(1);
   await toolbar(page)
     .getByRole("checkbox", { name: "測試氣候中心 2 筆" })
     .check();
@@ -1069,6 +1070,68 @@ for (const [locale, name, open, chip, possible, unknown, missing, messages] of [
     }
   });
 }
+
+test("the page needs no line of its own for a condition of the table", async ({
+  page,
+}) => {
+  // No condition is special: only the length of a list decides about its box.
+  const lists = { publisher: 6, data_type: 7, language: 6, licence: 7 };
+  expect(Object.keys(lists)).toEqual(Object.keys(choices.zh.catalogNames));
+  await page.route("**/api/turn", async (route) => {
+    const response = await route.fetch();
+    const reply: Reply = await response.json();
+    reply.result.search!.facets = Object.fromEntries(
+      Object.entries(lists).map(([field, length]) => [
+        field,
+        Array.from({ length }, (_, index) => ({
+          value: `測試值 ${index + 1}`,
+          count: 1,
+        })),
+      ]),
+    );
+    await route.fulfill({ response, json: reply });
+  });
+  await firstSearch(page, "樣本觀測");
+  for (const [field, length] of Object.entries(lists)) {
+    const name = choices.zh.catalogNames[field as keyof typeof lists];
+    await revealFilters(page);
+    await byName(page, name).click();
+    const list = toolbar(page).getByRole("group", { name: `要包含的${name}` });
+    await expect(list.getByRole("checkbox")).toHaveCount(length);
+    // The box comes as soon as a list is too long to be seen as a whole.
+    const long = length > 6;
+    expect(
+      await list.evaluate((node) => node.scrollHeight > node.clientHeight),
+    ).toBe(long);
+    const box = toolbar(page).getByRole("searchbox");
+    await expect(box).toHaveCount(long ? 1 : 0);
+    if (!long) continue;
+    await expect(box).toHaveAccessibleName(`搜尋${name}`);
+    await expect(box).toBeFocused();
+    await box.fill("值 3");
+    await expect(list.getByRole("checkbox")).toHaveCount(1);
+    await expect(box).toBeVisible();
+    // A checked value counts, so another word may not hide it.
+    await list.getByRole("checkbox").check();
+    await box.fill("值 5");
+    await expect(list.getByRole("checkbox")).toHaveCount(2);
+    await expect(list.getByRole("checkbox", { checked: true })).toHaveCount(1);
+  }
+
+  const zh = Object.values(choices.zh.catalogNames);
+  const en = Object.values(choices.en.catalogNames).map((name) =>
+    name.toLowerCase(),
+  );
+  for (const [locale, names] of [
+    ["zh-TW", `${zh.slice(0, -1).join("、")}和${zh.at(-1)}`],
+    ["en", `${en.slice(0, -1).join(", ")} or ${en.at(-1)}`],
+  ]) {
+    await page.goto(`/help?lang=${locale}#conditions`);
+    await expect(
+      page.locator('section[aria-labelledby="conditions"]'),
+    ).toContainText(names);
+  }
+});
 
 for (const [device, viewport] of Object.entries({
   desktop: { width: 1280, height: 900 },

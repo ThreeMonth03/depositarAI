@@ -277,7 +277,7 @@ const en = (site: string): Messages => ({
   matchFormats: "Match",
   anyFormat: "Any format",
   allFormats: "All formats",
-  searchPublisher: "Find a publisher",
+  searchOptions: (name: string) => `Search ${name.toLowerCase()} options`,
   selectionLimit: "Selection limit reached.",
   moreFilters: "More filters",
   timeFilter: "Time",

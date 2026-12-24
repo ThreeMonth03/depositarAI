@@ -2,7 +2,7 @@ import { inUnit } from "../duration";
 import { Limit, Table, Value } from "../page-parts";
 import { linkToSearch } from "../search/link";
 import type { HelpFacts, HelpPage } from "./facts";
-import { catalogAddress, skillAddress, wholeUnits } from "./facts";
+import { catalogAddress, choiceNames, skillAddress, wholeUnits } from "./facts";
 
 const example =
   "Find Taipei City river water quality monitoring data for 2024, CSV only.";
@@ -86,10 +86,9 @@ const conditions = (clock?: string) => ({
         data.
       </p>
       <p>
-        In the filter bar, you can also filter by publisher, data type, language
-        or licence, or draw an area on the map. The site can’t leave out a
-        place, and it can’t measure a distance from one, as in “within 5 km of
-        Hualien”.
+        In the filter bar, you can also filter by {choiceNames.en}, or draw an
+        area on the map. The site can’t leave out a place, and it can’t measure
+        a distance from one, as in “within 5 km of Hualien”.
       </p>
     </>
   ),

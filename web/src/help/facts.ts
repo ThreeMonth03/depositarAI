@@ -1,3 +1,4 @@
+import choices from "../generated/choices";
 import type { PageGroup } from "../tabbed-page";
 
 /** What the texts of Help have to know about this site and this search. */
@@ -11,6 +12,16 @@ export type HelpFacts = {
 
 /** Help in one language. */
 export type HelpPage = (facts: HelpFacts) => PageGroup[];
+
+/** Name the choices of the filter bar, so that a new one appears by itself. */
+export const choiceNames = {
+  zh: new Intl.ListFormat("zh-TW", { type: "conjunction" }).format(
+    Object.values(choices.zh.catalogNames),
+  ),
+  en: new Intl.ListFormat("en-GB", { type: "disjunction" }).format(
+    Object.values(choices.en.catalogNames).map((name) => name.toLowerCase()),
+  ),
+};
 
 /** Split a period into its largest whole unit, such as 7200 into 2 hours. */
 export function wholeUnits(seconds: number) {
