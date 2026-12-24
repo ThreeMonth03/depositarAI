@@ -334,4 +334,9 @@ page starts a new search. You can keep two searches open, and a third one ends
 the older of the two. To keep your findings, download the result list or save
 links to the original dataset pages.
 
+To send a search to somebody, select **Copy link** below your first question.
+Whoever opens the link finds the question in the search box and only has to
+send it. The link has no follow-ups and no filters, and the results can be
+different later. Anybody who has the link can read the question.
+
 [Handbook home](index.md) · [Architecture](architecture.md)

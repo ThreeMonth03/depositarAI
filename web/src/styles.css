@@ -1080,6 +1080,51 @@ h1[tabindex="-1"]:focus,
   margin-block-start: var(--space-2);
 }
 
+.copy-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  /* The tall button reaches into the padding, so that the bubble stays low. */
+  margin-block: calc(-1 * var(--space-1)) calc(-1 * var(--space-2));
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.copy-link span:not(:empty) {
+  margin-inline-start: var(--space-2);
+}
+
+.copy-link button {
+  min-height: var(--target);
+  padding-inline: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+}
+
+.copy-link button:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.copy-link label {
+  flex-basis: 100%;
+  margin-block-end: var(--space-2);
+}
+
+.copy-link input {
+  display: block;
+  width: 100%;
+  min-height: var(--target);
+  margin-block-start: var(--space-1);
+  padding-inline: var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+}
+
 .more-results-toggle {
   margin-inline: auto;
   border-radius: var(--radius-pill);

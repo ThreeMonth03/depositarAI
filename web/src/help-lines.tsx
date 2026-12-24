@@ -32,6 +32,11 @@ export function namesSubject(text: string): boolean {
   );
 }
 
+/** Whether this question brings the help lines, above its reply or as one. */
+export function bringsHelp(question: SearchMessage, reply?: SearchMessage) {
+  return namesSubject(question.text) || inDistress(reply?.result);
+}
+
 /** Find the reply that the line stands above. Only the last typed message
  * counts: a click goes on with its search. Without a reply yet, there can be
  * an error, and `isNew` is for a screen reader, which hears the line once. */

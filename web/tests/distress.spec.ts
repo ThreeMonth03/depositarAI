@@ -69,8 +69,27 @@ for (const [language, copy] of Object.entries(languages)) {
 test("a wrong reply leads to the search with one click", async ({ page }) => {
   await page.goto("/?lang=zh-TW");
   await ask(page, "求助測試");
-  await page.getByRole("button", { name: "我是要找資料集" }).click();
+  const search = page.getByRole("button", { name: "我是要找資料集" });
+  await expect(search).toBeVisible();
+  // Nobody is asked to share such a message.
+  await expect(page.getByRole("button", { name: "複製連結" })).toHaveCount(0);
+  await search.click();
   await expect(page.locator(".results")).toHaveCount(1, { timeout: 15_000 });
+});
+
+test("no link is offered for a question that brings the help lines", async ({
+  page,
+}) => {
+  await page.goto("/?lang=en");
+  const copy = page.getByRole("button", { name: "Copy link" });
+  await ask(page, "suicide rates by county");
+  await expect(lastReply(page).locator(".help-note + .results")).toHaveCount(1);
+  await expect(copy).toHaveCount(0);
+  // The line moves on with the next question, but the first one stays as it is.
+  await ask(page, "typhoon tracks");
+  await expect(page.locator(".message.assistant")).toHaveCount(2);
+  await expect(page.locator(".help-note")).toHaveCount(0);
+  await expect(copy).toHaveCount(0);
 });
 
 test("a search works before and after the reply", async ({ page }) => {

@@ -1,0 +1,189 @@
+import type { Browser, Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
+import { anonymousAccess, privateAccess } from "./access-fixture";
+import { fixture, reply } from "./english-fixture";
+
+const texts = {
+  "zh-TW": {
+    question: "宜蘭 2024 年的水質 & 空氣（100%）#1 + C++？",
+    input: "搜尋或追問",
+    copy: "複製連結",
+    copied: "已複製，連結裡有這個問題。",
+    byHand: "瀏覽器不讓網站複製，請自己複製這個連結：",
+  },
+  en: {
+    question: "Water quality in Yilan & “PM2.5”, 50% + more #1?",
+    input: "Search or ask a follow-up",
+    copy: "Copy link",
+    copied: "Copied. The link contains this question.",
+    byHand: "Your browser doesn’t let the site copy. Copy this link yourself:",
+  },
+};
+type Language = keyof typeof texts;
+
+const box = (page: Page, language: Language = "zh-TW") =>
+  page.getByRole("textbox", { name: texts[language].input });
+
+async function search(page: Page, language: Language, question: string) {
+  await box(page, language).fill(question);
+  await box(page, language).press("Enter");
+}
+
+const linkTo = (question: string) =>
+  `/#${new URLSearchParams({ q: question }).toString()}`;
+
+/** Open the link as somebody else, and note each search that is sent. */
+async function openElsewhere(
+  browser: Browser,
+  link: string,
+  options: { locale: string; viewport: { width: number; height: number } },
+) {
+  const context = await browser.newContext(options);
+  const page = await context.newPage();
+  const searches: string[] = [];
+  await page.route("**/api/**", (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === "/api/access")
+      return route.fulfill({ json: privateAccess });
+    searches.push(pathname);
+    return route.abort();
+  });
+  await page.goto(link);
+  return { context, page, searches };
+}
+
+for (const language of ["zh-TW", "en"] as const)
+  for (const viewport of [
+    { width: 1280, height: 800 },
+    { width: 390, height: 844 },
+  ])
+    test(`a copied link brings the question: ${language}, ${viewport.width} px`, async ({
+      page,
+      context,
+      browser,
+      baseURL,
+    }) => {
+      const { question, copy, copied } = texts[language];
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      await page.setViewportSize(viewport);
+      await fixture(page, (route) => reply(route));
+      await page.goto(`/?lang=${language}`);
+      await search(page, language, question);
+      await expect(page.locator(".results")).toHaveCount(1);
+      await search(page, language, "CSV");
+      await expect(page.locator(".message.user")).toHaveCount(2);
+      const button = page.getByRole("button", { name: copy, exact: true });
+      await expect(button).toHaveCount(1);
+      await button.click();
+      await expect(page.getByText(copied)).toBeVisible();
+      const link = await page.evaluate(() => navigator.clipboard.readText());
+      expect(link).toMatch(new RegExp(`^${baseURL}/#q=[^\\s]+$`));
+
+      const other = await openElsewhere(browser, link, {
+        locale: language,
+        viewport,
+      });
+      await expect(box(other.page, language)).toBeEnabled();
+      await expect(box(other.page, language)).toHaveValue(question);
+      await expect(other.page).toHaveURL(`${baseURL}/`);
+      expect(other.searches).toEqual([]);
+      await other.context.close();
+    });
+
+test("the page shows the link if the browser refuses to copy it", async ({
+  page,
+  baseURL,
+}) => {
+  await page.addInitScript(() => {
+    navigator.clipboard.writeText = () =>
+      Promise.reject(new DOMException("refused", "NotAllowedError"));
+  });
+  await fixture(page, (route) => reply(route));
+  await page.goto("/");
+  await search(page, "zh-TW", "河川水質");
+  await page.getByRole("button", { name: "複製連結" }).click();
+  const link = page.getByRole("textbox", { name: texts["zh-TW"].byHand });
+  await expect(link).toBeFocused();
+  await expect(link).toHaveValue(baseURL + linkTo("河川水質"));
+  expect(
+    await link.evaluate((field: HTMLInputElement) =>
+      field.value.slice(field.selectionStart!, field.selectionEnd!),
+    ),
+  ).toBe(await link.inputValue());
+});
+
+for (const way of ["by itself", "by hand"] as const)
+  test(`the question survives the check for browsers, started ${way}`, async ({
+    page,
+  }) => {
+    const question = texts["zh-TW"].question;
+    const calls: string[] = [];
+    await page.route("**/verify*", (route) =>
+      route.fulfill({
+        status: 302,
+        headers: { Location: "/", "Set-Cookie": "passed=yes; Path=/" },
+      }),
+    );
+    await page.route("**/api/**", (route) => {
+      calls.push(new URL(route.request().url()).pathname);
+      return route.request().headers().cookie?.includes("passed=yes")
+        ? route.fulfill({ json: anonymousAccess })
+        : route.fulfill({
+            status: 403,
+            json: {
+              error: {
+                code: "challenge_required",
+                verification_path: "/verify",
+              },
+            },
+          });
+    });
+    if (way === "by hand")
+      // The page goes to the check by itself only once in ten minutes.
+      await page.addInitScript(() => {
+        sessionStorage.setItem(
+          "depositar.verification.redirectedAt",
+          String(Date.now()),
+        );
+      });
+    await page.goto(linkTo(question));
+    if (way === "by hand") {
+      await expect(box(page)).toHaveValue(question);
+      await page.getByRole("button", { name: "重新驗證" }).click();
+    }
+    await expect(box(page)).toBeEnabled();
+    await expect(box(page)).toHaveValue(question);
+    await expect(page).toHaveURL(/\/$/);
+    expect(calls).toEqual(["/api/access", "/api/access"]);
+  });
+
+test("a link fills in at most what a search may have, and only as text", async ({
+  page,
+}) => {
+  const markup = `<img src=x onerror="document.title='run'">`;
+  await fixture(page, (route) => reply(route));
+  await page.goto(linkTo(markup + "水".repeat(600)));
+  await expect(box(page)).toHaveValue(
+    markup + "水".repeat(512 - markup.length),
+  );
+  await expect(page.locator("#query-length-error")).toHaveCount(0);
+  await expect(page.locator("img[src=x]")).toHaveCount(0);
+  await expect(page).not.toHaveTitle("run");
+});
+
+test("a link that is opened in a tab with a search fills the box there", async ({
+  page,
+}) => {
+  await fixture(page, (route) => reply(route));
+  await page.goto("/?lang=zh-TW");
+  await search(page, "zh-TW", "河川水質");
+  await expect(page.locator(".results")).toHaveCount(1);
+  await page.evaluate((address) => {
+    location.hash = address.slice(1);
+  }, linkTo("宜蘭的空氣品質"));
+  await expect(box(page)).toHaveValue("宜蘭的空氣品質");
+  await expect(page).toHaveURL(/\/\?lang=zh-TW$/);
+  await expect(page.locator(".results")).toHaveCount(1);
+  await expect(page.locator(".message.user")).toHaveCount(1);
+});

@@ -165,6 +165,10 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   const verifyAccess = useEffectEvent(() => {
     requireVerification(messages.length > 0);
   });
+  const verifyAutomatically = useEffectEvent((attempt: Verification) => {
+    verificationTimer.current = null;
+    if (location.pathname === "/") navigateToVerification(attempt, true);
+  });
   const replayVerifiedQuery = useEffectEvent((query: string) => {
     void submit(query, undefined, undefined, true);
   });
@@ -228,9 +232,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     if (showHelp || verification?.phase !== "automatic") return undefined;
     verificationTimer.current = window.setTimeout(
       () => {
-        verificationTimer.current = null;
-        if (location.pathname === "/")
-          navigateToVerification(verification, true);
+        verifyAutomatically(verification);
       },
       verification.query ? 1400 : 0,
     );
@@ -301,7 +303,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   function navigateToVerification(
     attempt: Verification,
     automatic: boolean,
-    typed?: string,
+    typed = boxText(),
   ) {
     const text = attempt.query
       ? { query: attempt.query }
@@ -321,20 +323,15 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     verificationTimer.current = null;
   }
 
-  function retryVerification(typed: string) {
-    if (verification?.phase === "required")
-      navigateToVerification(verification, false, typed);
-    else if (!verification && access === "verify")
-      navigateToVerification(
-        { phase: "required", interrupted: false, condition: false },
-        false,
-        typed,
-      );
+  function retryVerification() {
+    const required = { interrupted: false, condition: false, ...verification };
+    if (verification ? verification.phase === "required" : access === "verify")
+      navigateToVerification({ ...required, phase: "required" }, false);
   }
 
   function confirmVerification() {
     if (verification?.phase === "storage-unavailable")
-      navigateToVerification({ ...verification, query: undefined }, false);
+      navigateToVerification({ ...verification, query: undefined }, false, "");
   }
 
   function cancelVerification() {
