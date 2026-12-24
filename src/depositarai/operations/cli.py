@@ -20,9 +20,9 @@ MODULES = {
         "depositarai.operations.deployment.edge_tls_cli",
         "configure the HTTPS proxy and the tunnel of the office VM",
     ),
-    "first-catalog": (
-        "depositarai.operations.first_catalog",
-        "copy the metadata for a new site and create its read-only user",
+    "install": (
+        "depositarai.operations.deployment.install.run",
+        "install the site on this machine, or give it new settings",
     ),
     "k3s-difference": (
         "depositarai.operations.deployment.refresh.difference",
@@ -51,84 +51,6 @@ MODULES = {
 }
 # Only exact operator-owned exception classes and fixed literals may add a
 # diagnostic. Error owners are loaded only when their failure is encountered.
-
-_CATALOG_BUILD_CODES = frozenset(
-    {
-        "catalog_shadow_baseline_mismatch",
-        "catalog_shadow_bootstrap_options_invalid",
-        "catalog_shadow_cache_miss_limit",
-        "catalog_shadow_embedding_cpu_invalid",
-        "catalog_shadow_source_mismatch",
-        "catalog_shadow_known_id_unverified",
-        "catalog_shadow_routed_catalog_exists",
-        "catalog_shadow_routing_unverified",
-        "catalog_shadow_write_block_unverified",
-        "catalog_vector_budget_invalid",
-        "catalog_vector_completion_evidence_missing",
-        "catalog_vector_inputs_changed",
-        "catalog_vector_reuse_evidence_invalid",
-    }
-)
-_CATALOG_ACCESS_CODES = frozenset(
-    {
-        "catalog_access_binding_changed",
-        "catalog_access_binding_invalid",
-        "catalog_access_bundle_invalid",
-        "catalog_access_identity_invalid",
-        "catalog_access_identity_recovery_required",
-        "catalog_access_permissions_changed",
-        "catalog_access_privilege_probe_failed",
-        "catalog_access_provision_failed",
-        "catalog_access_recovery_required",
-        "catalog_access_removal_failed",
-        "catalog_access_search_incomplete",
-        "catalog_access_secret_changed",
-        "catalog_access_secret_invalid",
-        "catalog_access_transport_failed",
-    }
-)
-
-_CATALOG_PROJECTION_CODES = frozenset(
-    {
-        "catalog_projection_bundle_invalid",
-        "catalog_projection_capture_invalid",
-        "catalog_projection_chunk_content_invalid",
-        "catalog_projection_document_changed",
-        "catalog_projection_county_changed",
-        "catalog_projection_resource_context_changed",
-        "catalog_projection_document_invalid",
-        "catalog_projection_index_changed",
-        "catalog_projection_index_invalid",
-        "catalog_projection_inventory_changed",
-        "catalog_projection_inventory_incomplete",
-        "catalog_projection_mapping_changed",
-        "catalog_projection_partial_search",
-        "catalog_projection_partial_shards",
-        "catalog_projection_request_failed",
-        "catalog_projection_response_invalid",
-        "catalog_projection_transport_failed",
-        "catalog_projection_vector_invalid",
-        "catalog_projection_vector_mapping_invalid",
-        "catalog_projection_vectors_incomplete",
-    }
-)
-
-
-def _catalog_error_policy(owner):
-    if owner == "depositarai.operations.catalog.errors":
-        from depositarai.operations.catalog.errors import (
-            DIRECT_WRITE_CODES,
-            CatalogBuildError,
-        )
-
-        return CatalogBuildError, _CATALOG_BUILD_CODES | DIRECT_WRITE_CODES
-    if owner == "depositarai.operations.catalog.access":
-        from depositarai.operations.catalog.access import AccessError
-
-        return AccessError, _CATALOG_ACCESS_CODES
-    from depositarai.operations.catalog.projection import ProjectionError
-
-    return ProjectionError, _CATALOG_PROJECTION_CODES
 
 
 def _lifecycle_error_policy(_owner):
@@ -172,9 +94,6 @@ def _document_error_policy(owner):
 # The literal registry is authority for both owners and commands. Resolvers use
 # static imports; an exception's metadata can never select another module.
 _ERROR_POLICIES = {
-    "depositarai.operations.catalog.errors": (None, _catalog_error_policy),
-    "depositarai.operations.catalog.access": (None, _catalog_error_policy),
-    "depositarai.operations.catalog.projection": (None, _catalog_error_policy),
     "depositarai.operations.lifecycle_errors": (None, _lifecycle_error_policy),
     "depositarai.operations.state": (None, _state_error_policy),
     "depositarai.operations.documents.extractor": (
@@ -395,11 +314,6 @@ def parser():
     _profile_selection(sync)
     sync.add_argument("--baseline-bundle", type=_existing)
     sync.add_argument("--baseline-manifest-sha256")
-    stage = commands.add_parser(
-        "stage-catalog", help="stage a catalog through an existing service"
-    )
-    stage.add_argument("--existing-service", type=Path, required=True)
-    stage.add_argument("--wall-seconds", type=int, default=7200)
     return result
 
 
@@ -473,8 +387,6 @@ def _exit_status(options, report):
         if options.profile_action in {"run", "derive"}:
             return {"checkpoint": 2, "partial": 1}.get(report["status"], 0)
         return 0
-    if report.get("status") == "checkpoint":
-        return 2
     return int(report.get("status") == "blocked")
 
 
@@ -561,16 +473,6 @@ def _run_k3s_notice(options):
     return 0
 
 
-def _existing_service_report(options):
-    from depositarai.operations.catalog.existing_service import stage
-
-    return stage(
-        repo_root=ROOT,
-        existing_service=options.existing_service,
-        wall_seconds=options.wall_seconds,
-    )
-
-
 def _run_module(command, arguments):
     sys.argv = [f"{sys.argv[0]} {command}", *arguments]
     return import_module(MODULES[command][0]).main()
@@ -590,11 +492,7 @@ def main(argv=None):
     if options.command == "notice":
         return _run_k3s_notice(options)
     try:
-        report = (
-            _existing_service_report(options)
-            if options.command == "stage-catalog"
-            else _command_report(options)
-        )
+        report = _command_report(options)
         _print_report(report)
         return _exit_status(options, report)
     except Exception as error:

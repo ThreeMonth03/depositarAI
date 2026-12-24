@@ -1,0 +1,633 @@
+"""Build the first catalog with an index and a model at the HTTP boundary."""
+
+import copy
+import json
+import os
+import subprocess
+from base64 import b64decode
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from unittest.mock import DEFAULT, patch
+from urllib.parse import urlsplit
+
+import pytest
+
+from depositarai.catalog import embedding
+from depositarai.catalog.embedding import CATALOG_MANIFEST, MODEL_DIGEST
+from depositarai.operations.catalog import (
+    access,
+    chunks,
+    reuse,
+    transport,
+    vectors,
+    writer,
+)
+from depositarai.operations.deployment.install import catalog
+from depositarai.operations.deployment.refresh import run as refresh
+from depositarai.operations.metadata_sync import sync
+from depositarai.transport.http import HTTPResponse, UrllibTransport
+from tests.catalog.test_access import AccessClient
+from tests.catalog.test_direct_writer import VECTOR, ShadowIndex
+from tests.catalog.test_transport import Response
+from tests.support.handbook import commands_under
+from tests.support.sealed_catalog_fixture import _record
+
+PEERS = ("172.30.0.2", "172.30.0.4")
+REVISION = "a" * 40
+
+
+def images(letter):
+    """Describe the program that computes the vectors in the cluster."""
+    model = {
+        "image": "ollama/ollama@sha256:" + letter * 64,
+        "environment": {"DEPOSITAR_EMBEDDING_MODEL": embedding.MODEL},
+    }
+    services = {"ollama-embedding": model}
+    return {CATALOG_MANIFEST: MODEL_DIGEST, "services": services}
+
+
+IMAGES, OTHER_IMAGES = images("a"), images("b")
+
+
+class Users(AccessClient):
+    """Let the read-only user search the documents of the index."""
+
+    def query_user_response(self, method, path, credentials):
+        status, body = super().query_user_response(method, path, credentials)
+        if status == 200:
+            body["hits"]["total"]["value"] = self.count
+        return status, body
+
+
+class Server:
+    """Play OpenSearch and the program that computes the vectors."""
+
+    def __init__(self, bundle):
+        self.index = ShadowIndex(bundle)
+        self.users = Users(len(bundle.documents), index=self.index.index)
+        self.deleted = 0
+        self.inputs = []
+
+    def send(self, request, **_options):
+        assert request.url.startswith(f"http://{PEERS[1]}:11434/api/")
+        if request.url.endswith("/api/tags"):
+            tag = {"name": embedding.MODEL, "digest": MODEL_DIGEST}
+            value = {"models": [tag]}
+        else:
+            body = json.loads(request.body)
+            self.inputs.append(body)
+            vectors_ = [VECTOR] * len(body["input"])
+            value = {"model": embedding.MODEL, "embeddings": vectors_}
+        return HTTPResponse(200, (), json.dumps(value).encode(), request.url)
+
+    def connect(self, peer, *, context, timeout):
+        assert peer == PEERS[0] and context.check_hostname and timeout > 0
+        return Wire(self)
+
+    def answer(self, method, path, payload, name, password, *, ndjson):
+        if name != "admin":
+            user = {"username": name, "password": password}
+            return self.users.request(method, path, payload, **user)
+        if path.startswith(access.SECURITY_PATH):
+            return self.users.request(method, path, payload)
+        if method == "DELETE":
+            self.deleted += 1
+            self.index.definition, self.index.documents = None, {}
+            return 200, {"acknowledged": True}
+        return self.index.request(method, path, payload, ndjson=ndjson)
+
+    def changes(self):
+        """Return the calls that change the index."""
+        words = ("/_bulk", "/_refresh", "/_block/write")
+        return [path for _, path in self.index.calls if path.endswith(words)]
+
+
+class Wire:
+    def __init__(self, server):
+        self.server = server
+        self.sock = self
+
+    def request(self, method, path, *, body, headers):
+        ndjson = headers["Content-Type"] == "application/x-ndjson"
+        payload = body and (body.decode() if ndjson else json.loads(body))
+        user = b64decode(headers["Authorization"].split()[1]).decode()
+        status, value = self.server.answer(
+            method, path, payload, *user.split(":"), ndjson=ndjson
+        )
+        self.response = Response(json.dumps(value).encode(), status=status)
+
+    def getresponse(self):
+        return self.response
+
+    def settimeout(self, timeout):
+        assert timeout > 0
+
+    def abort(self):
+        raise AssertionError("unexpected HTTP timeout")
+
+    def finish(self):
+        pass
+
+
+@pytest.fixture
+def folder(tmp_path):
+    (tmp_path / "private/index-ca").mkdir(parents=True, mode=0o700)
+    for name in ("catalog", "build"):
+        (tmp_path / name).mkdir(mode=0o700)
+    tmp_path.chmod(0o700)
+    (tmp_path / "private").chmod(0o700)
+    admin = tmp_path / "private/index-admin"
+    admin.write_text("a" * 64)
+    admin.chmod(0o600)
+    (tmp_path / "private/index-ca/root-ca.pem").write_text("fixture CA")
+    return tmp_path
+
+
+@pytest.fixture
+def snapshot(tmp_path_factory):
+    """Let the download read these records instead of a CKAN site."""
+    file = tmp_path_factory.mktemp("source") / "snapshot.jsonl"
+
+    def use(rows):
+        file.write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+    def offline(target, *, force, retry_source):
+        assert force and retry_source
+        return sync.sync(target, snapshot=file)
+
+    use([_record(number, f"set-{number}") for number in range(1, 13)])
+    with patch.object(catalog, "sync", side_effect=offline) as copy:
+        copy.use = use
+        yield copy
+
+
+@pytest.fixture
+def record(folder, snapshot):
+    return catalog.download(folder, REVISION, MODEL_DIGEST)
+
+
+@pytest.fixture
+def server(folder, record):
+    server = Server(_context(folder, record)["bundle"])
+    with (
+        patch.object(transport.ssl, "SSLContext"),
+        patch.object(
+            transport,
+            "_PinnedHTTPSConnection",
+            side_effect=lambda *args, **options: server.connect(
+                *args, **options
+            ),
+        ),
+        patch.object(
+            UrllibTransport,
+            "send",
+            side_effect=lambda *args, **options: server.send(*args, **options),
+        ),
+    ):
+        yield server
+
+
+def _context(folder, record):
+    service = catalog.backend.service(
+        record,
+        active=None,
+        state=folder,
+        password="",
+        ca="",
+        embedding=IMAGES,
+        peers=PEERS,
+    )
+    return catalog.backend.service_context(service)
+
+
+def build(folder, record, embedding=IMAGES, searched=None):
+    """Build the catalog, and return its work folder and its last record."""
+    catalog.build(folder, record, PEERS, embedding, searched)
+    work = folder / "build" / record["bundle_id"]
+    return work, json.loads((work / vectors.COMPLETION).read_text())
+
+
+def password(work):
+    return (work / access.SECRET_NAME).read_text().strip()
+
+
+@contextmanager
+def before_each_change(keep):
+    """Call `keep` before a program changes a file name or a folder."""
+
+    def step(real):
+        def wrapped(*args, **options):
+            keep()
+            return real(*args, **options)
+
+        return wrapped
+
+    names = ("mkdir", "rename", "replace", "link", "unlink")
+    with patch.multiple(os, **{name: step(vars(os)[name]) for name in names}):
+        yield
+
+
+def copied(folder, kept, states):
+    """Copy the folder with its hard links, as an early end leaves it."""
+    state = kept / str(len(states))
+    subprocess.run(["cp", "-a", folder, state], check=True)
+    return state
+
+
+def restore(folder, state):
+    # A finished catalog is read-only.
+    subprocess.run(["chmod", "-R", "u+w", folder], check=True)
+    for name in ("catalog", "build", catalog.RECORD):
+        subprocess.run(["rm", "-rf", folder / name], check=True)
+        if (state / name).exists():
+            subprocess.run(["cp", "-a", state / name, folder], check=True)
+
+
+@pytest.fixture
+def kept(tmp_path_factory):
+    return tmp_path_factory.mktemp("states")
+
+
+def test_a_copy_of_the_metadata_goes_on_from_every_step(
+    folder, snapshot, kept
+):
+    states = []
+    with before_each_change(
+        lambda: states.append(copied(folder, kept, states))
+    ):
+        record = catalog.download(folder, REVISION, MODEL_DIGEST)
+    assert len(states) > 10
+    for state in states:
+        restore(folder, state)
+        again = catalog.download(folder, REVISION, MODEL_DIGEST)
+        assert again["bundle_id"] == record["bundle_id"]
+
+
+def test_a_build_goes_on_from_every_step(folder, record, server, kept):
+    states = []
+    send = server.answer
+
+    def keep():
+        files = copied(folder, kept, states)
+        index, users = vars(server.index), vars(server.users)
+        states.append((files, copy.deepcopy((index, users))))
+
+    def answer(*args, **options):
+        keep()
+        return send(*args, **options)
+
+    server.answer = answer
+    with before_each_change(keep):
+        build(folder, record)
+    server.answer = send
+    assert len(states) > 40
+    for files, (index, users) in states:
+        restore(folder, files)
+        vars(server.index).update(index)
+        vars(server.users).update(users)
+        work, done = build(folder, record)
+        assert done["status"] == "vectors-complete" and not server.deleted
+        assert server.users.password == password(work)
+        assert len(server.index.documents) == 12
+
+
+def test_a_repair_goes_on_from_every_step(folder, record, server, kept):
+    """A run ended when the binding had two names, and the next one too."""
+    work, _ = build(folder, record)
+    os.link(work / access.BINDING_NAME, work / f".record-{'0' * 32}")
+    states = []
+
+    def keep():
+        files = copied(folder, kept, states)
+        states.append((files, copy.deepcopy(vars(server.users))))
+
+    with before_each_change(keep):
+        build(folder, record)
+    assert len(states) > 5
+    for files, users in states:
+        restore(folder, files)
+        vars(server.users).update(users)
+        work, _ = build(folder, record)
+        assert server.users.password == password(work)
+
+
+def test_the_first_build_ends_with_a_read_only_user(folder, record, server):
+    work, done = build(folder, record)
+    assert done["status"] == "vectors-complete"
+    assert tuple(
+        done[key]
+        for key in ("document_count", "computed_documents", "reused_documents")
+    ) == (12, 12, 0)
+    assert done["known_id_hit"] and done["write_block"]
+    assert server.users.password == password(work)
+    binding = json.loads((work / access.BINDING_NAME).read_text())
+    assert binding["index"] == server.index.index
+
+
+def test_a_second_build_changes_nothing(folder, record, server):
+    build(folder, record)
+    server.index.calls.clear()
+    server.users.calls.clear()
+    # A new image computes the same vectors, so a finished index stays.
+    build(folder, record, OTHER_IMAGES)
+    assert not server.changes() and not server.users.admin_writes()
+    assert not server.deleted and len(server.inputs) == 2
+
+
+def test_a_stopped_build_goes_on(folder, record, server):
+    server.index.interrupted = True
+    with pytest.raises(ValueError, match="transport_failed"):
+        build(folder, record)
+    written = len(server.index.documents)
+    assert 0 < written < 12
+    server.index.interrupted = False
+    _, done = build(folder, record)
+    assert done["written_this_invocation"] == 12 - written
+    assert done["computed_documents"] == 12
+
+
+def test_a_long_build_says_how_far_it_is(folder, record, server, capsys):
+    real = vectors.build
+    checkpoint = {"status": "checkpoint", "done_count": 7}
+    with patch.object(
+        vectors, "build", side_effect=[checkpoint, DEFAULT], wraps=real
+    ) as run:
+        build(folder, record)
+    assert run.call_count == 2
+    said = capsys.readouterr().out.splitlines()[-2:]
+    assert said[0].startswith("Computing 12 vectors for 12 datasets.")
+    assert said[1] == "7 datasets are done."
+
+
+def test_vectors_of_two_images_never_share_an_index(folder, record, server):
+    server.index.interrupted = True
+    with pytest.raises(ValueError, match="transport_failed"):
+        build(folder, record)
+    server.index.interrupted = False
+    _, done = build(folder, record, OTHER_IMAGES)
+    assert server.deleted == 1
+    assert done["written_this_invocation"] == 12
+
+
+def test_a_lost_index_is_built_again(folder, record, server):
+    build(folder, record)
+    server.index.definition, server.index.documents = None, {}
+    server.users.values.clear()
+    server.users.password = None
+    work, done = build(folder, record)
+    assert done["written_this_invocation"] == 12
+    assert server.users.password == password(work)
+
+
+def test_an_index_of_unknown_origin_stays(folder, record, server):
+    work, _ = build(folder, record)
+    (work / catalog.SERVICE).unlink()
+    server.index.calls.clear()
+    with pytest.raises(ValueError, match="Nothing was changed"):
+        build(folder, record)
+    assert not server.changes() and not server.deleted
+
+
+@pytest.mark.parametrize("image", [IMAGES, OTHER_IMAGES])
+@pytest.mark.parametrize("damage", [None, ""])
+def test_a_finished_index_stays_without_its_record(
+    folder, record, server, image, damage
+):
+    work, _ = build(folder, record)
+    (work / vectors.COMPLETION).unlink()
+    if damage is not None:
+        (work / vectors.COMPLETION).touch(mode=0o600)
+    server.index.calls.clear()
+    _, done = build(folder, record, image)
+    assert not server.deleted and not server.changes()
+    # The index itself was read again, down to its last vector.
+    assert done["status"] == "vectors-complete"
+
+
+def test_a_finished_index_is_looked_at_again(folder, record, server):
+    build(folder, record)
+    server.users.count = 11
+    with pytest.raises(access.AccessError, match="search_incomplete"):
+        build(folder, record)
+
+
+@pytest.mark.parametrize(
+    "lost",
+    [
+        [access.BINDING_NAME],
+        [access.BINDING_NAME, access.SECRET_NAME],
+        [vectors.COMPLETION],
+        [catalog.SERVICE],
+    ],
+)
+def test_the_index_of_the_running_site_never_changes(
+    folder, record, server, lost
+):
+    work, _ = build(folder, record)
+    for name in lost:
+        (work / name).unlink()
+    server.index.calls.clear()
+    server.users.calls.clear()
+    with pytest.raises(ValueError, match="Nothing was changed"):
+        build(folder, record, OTHER_IMAGES, record["bundle_id"])
+    assert not server.deleted and not server.changes()
+    assert not server.users.admin_writes()
+
+
+def test_the_lost_index_of_a_running_site_is_built_again(
+    folder, record, server
+):
+    build(folder, record)
+    server.index.definition, server.index.documents = None, {}
+    server.users.values.clear()
+    build(folder, record, searched=record["bundle_id"])
+    assert len(server.index.documents) == 12
+
+
+def test_a_user_of_unknown_origin_stays(folder, record, server):
+    work, _ = build(folder, record)
+    (work / access.BINDING_NAME).unlink()
+    (work / access.SECRET_NAME).unlink()
+    server.users.calls.clear()
+    with pytest.raises(access.AccessError, match="recovery_required"):
+        build(folder, record)
+    assert not server.users.admin_writes()
+
+
+@pytest.mark.parametrize("kind", access.KINDS)
+def test_a_half_made_user_is_made_again(folder, record, server, kind):
+    server.users.fail_put = kind
+    with pytest.raises(access.AccessError, match="provision_failed"):
+        build(folder, record)
+    server.users.fail_put = None
+    work, _ = build(folder, record)
+    assert server.users.password == password(work)
+
+
+def test_long_texts_go_to_the_model_in_small_requests(
+    folder, snapshot, request
+):
+    row = _record(0, "long")
+    row["notes"] = "雨" * 8000
+    snapshot.use([row])
+    record = request.getfixturevalue("record")
+    server = request.getfixturevalue("server")
+    with patch.object(os, "cpu_count", return_value=2):
+        build(folder, record)
+    assert [len(body["input"]) for body in server.inputs] == [8, 3]
+    assert {body["options"]["num_thread"] for body in server.inputs} == {2}
+
+
+def test_a_refresh_keeps_its_own_requests_to_the_model(server):
+    texts = ["title: example | text: chunk"] * 9
+    service = {"active": True, "embedding_peer": PEERS[1]}
+    context = {"service": service, "compose": IMAGES}
+    embed = writer.slot_embedding(context, float("inf"))
+    assert len(list(embed(texts))) == 9
+    [body] = server.inputs
+    assert body == embedding.request_payload(texts, truncate=True)
+
+
+@pytest.mark.parametrize(
+    ("change", "code"),
+    [
+        ({"chunks": 13}, "catalog_shadow_baseline_mismatch"),
+        ({"documents": 13}, "catalog_shadow_baseline_mismatch"),
+        ({"known_id": "x"}, "catalog_projection_inventory_incomplete"),
+        (None, "catalog_shadow_write_block_unverified"),
+    ],
+)
+def test_only_a_whole_index_counts_as_finished(
+    folder, record, server, change, code
+):
+    if change is None:
+        server.index.persist_block = False
+    with pytest.raises(ValueError, match=code):
+        build(folder, record | (change or {}))
+    assert not list(folder.rglob(vectors.COMPLETION))
+
+
+def test_the_metadata_is_copied_once(folder, record, snapshot):
+    assert record["documents"] == record["chunks"] == 12
+    # The time of the copy isn't part of the revision.
+    assert catalog.download(folder, "b" * 40, MODEL_DIGEST) == record
+    assert snapshot.call_count == 1
+
+
+def test_another_site_gets_a_cache_of_its_own(folder, record, snapshot):
+    snapshot.use([_record(1, "other")])
+    with patch.dict(os.environ, DEPOSITAR_SITE="{}"):
+        other = catalog.download(folder, REVISION, MODEL_DIGEST)
+    assert other["documents"] == 1
+    assert len(list((folder / "catalog").iterdir())) == 2
+
+
+def test_the_nightly_refresh_can_go_on_from_here(folder, record, server):
+    """The handbook reads the first catalog of the refresh from the folder."""
+    build(folder, record)
+    command = commands_under(
+        "nightly-refresh.md", "Read what the installation wrote down"
+    )
+    read = subprocess.run(
+        ["bash", "-euc", command],
+        env={
+            **os.environ,
+            "site_folder": str(folder),
+            "COMMIT": record["revision"],
+        },
+        capture_output=True,
+        check=True,
+    )
+    first = json.loads(read.stdout)
+    seed = first["seed"]
+    root = folder / "refresh"
+    root.mkdir(mode=0o700)
+    key = root / "key"
+    key.write_text("a" * 64)
+    key.chmod(0o600)
+    cfg = {
+        "root": str(root),
+        "kubeconfig": "fixture",
+        "api_key": str(key),
+        **first,
+    }
+    assert refresh_once(cfg, seed)["status"] == "unchanged"
+    bundle = _context(folder, record)["bundle"]
+    donor, _ = reuse.routed_lookup(
+        server.index,
+        bundle,
+        dict(seed, slot="seed"),
+        chunks.embedding_identity(cfg["embedding"]),
+    )
+    for row in bundle.documents:
+        assert donor(row["dataset_id"], chunks.split(row["content"]))
+
+
+def refresh_once(cfg, seed):
+    """Run a refresh on a cluster that serves the seed, without new data."""
+    slot = refresh.name("seed")
+    reranker = {"name": "SEARCH_API_RERANK_ENABLED", "value": "1"}
+    pod = {"containers": [{"name": "api", "env": [reranker]}]}
+    deployment = {
+        "metadata": {"name": slot},
+        "spec": {"template": {"spec": pod}},
+    }
+    amounts = {"cpu": "2", "memory": "2Gi"}
+    node = {"metadata": {"name": "n"}, "status": {"allocatable": amounts}}
+    selector = {refresh.SLOT: "seed"}
+    resources = {
+        ("service", refresh.API): {
+            "metadata": {"uid": "api-service"},
+            "spec": {"selector": selector, "clusterIP": "192.0.2.2"},
+        },
+        ("deployment", slot): deployment,
+        ("deployments",): {"items": [deployment]},
+        ("nodes",): {"items": [node]},
+        ("pods", "--all-namespaces"): {"items": []},
+    }
+    target = ("fixture-api", "192.0.2.3")
+    version = {
+        "revision": seed["revision"],
+        "catalog_manifest_sha256": seed["manifest"],
+    }
+
+    def ready(request, **_options):
+        url = urlsplit(request.url)
+        assert (url.hostname, url.path) == ("192.0.2.2", "/readyz")
+        answer = {"ready": True, "documents": seed["documents"]}
+        body = json.dumps({**answer, "reranker_ready": True}).encode()
+        return HTTPResponse(200, (), body, request.url)
+
+    same = {"status": "no_search_change"}
+    same |= {"added": [], "missing": [], "changed": []}
+    tls = {"status": "ready", "code": "ok", "findings": []}
+    with (
+        patch.object(refresh, "datetime") as clock,
+        patch.object(
+            refresh.Cluster,
+            "get",
+            side_effect=lambda *what, **_options: resources[what],
+        ),
+        patch.object(refresh.Cluster, "target", return_value=target),
+        patch.object(refresh.Cluster, "endpoints", return_value=[target]),
+        patch.object(refresh, "check_refresh_tls", return_value=(None, tls)),
+        patch.object(refresh, "read_routed_version", return_value=version),
+        patch.object(UrllibTransport, "send", side_effect=ready),
+        patch.object(
+            refresh.source_identity,
+            "require_clean_revision",
+            return_value=seed["revision"],
+        ),
+        patch.object(
+            refresh.sync,
+            "sync",
+            return_value={"diff": same, "source_count_checks": [{}]},
+        ) as copy,
+    ):
+        clock.now.return_value = datetime(
+            2026, 12, 17, 19, 30, tzinfo=timezone.utc
+        )
+        report = refresh.run(cfg)
+    baseline = (seed["bundle_path"], seed["manifest"])
+    assert copy.call_args.kwargs["baseline"] == baseline
+    return report

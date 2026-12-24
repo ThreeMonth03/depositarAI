@@ -57,7 +57,7 @@ FILES = {
         for number, job in enumerate(DOCKER_JOBS)
     },
     # jobs.toml names this module as a unittest suite of the API image.
-    "tests/catalog/test_existing_service.py": (None, PASSING),
+    "tests/deployment/images/test_api_start.py": (None, PASSING),
 }
 
 

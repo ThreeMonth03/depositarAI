@@ -138,6 +138,31 @@ def test_the_changes_are_shown_before_a_release(site, capsys):
     )
 
 
+def test_a_site_without_visitors_gets_the_inner_settings(site, capsys):
+    render, _ = site
+    named = render(capsys)[1]["inputs"]
+    inputs = {"entryTLS": "entry-tls"}
+    items, values, shown = render(capsys, inputs=inputs, cutover={})
+    # They are the same as those of a site with an office VM.
+    del named["entrySettings"]
+    assert values == {"inputs": named}
+    assert set(named.values()) == set(items)
+    assert "+ gateway-settings, which is new\n" in shown
+
+
+def test_the_check_without_visitors_needs_the_whole_entry(site, capsys):
+    open_to_all = site[0](capsys)
+    office = VALUES["cutover"]["office"] | {"enabled": False, "precheck": True}
+    cutover = VALUES["cutover"] | {"office": office}
+    assert site[0](capsys, cutover=cutover)[:2] == open_to_all[:2]
+
+
+def test_named_settings_of_a_site_without_visitors_stay(site, capsys):
+    inputs = {"entryTLS": "entry-tls", "gatewaySettings": "own"}
+    items, values, _ = site[0](capsys, inputs=inputs, cutover={})
+    assert (items, values) == ({}, {})
+
+
 @pytest.mark.parametrize(
     ("policy", "message"),
     [
@@ -231,6 +256,22 @@ def test_an_old_name_of_the_refresh_user_stops_the_release(
         site[0](capsys)
     assert not (folder / "settings.json").exists()
     assert site[0](capsys, refresh={"user": "fixture"})[1]
+
+
+@pytest.mark.skipif(not shutil.which("helm"), reason="needs Helm")
+def test_the_values_of_a_chart_can_come_first(tmp_path):
+    chart, given = tmp_path / "chart", tmp_path / "given.yaml"
+    chart.mkdir()
+    (chart / "values.yaml").write_text("size: 1\ncolour: red\n")
+    schema = '{"properties": {"size": {"type": "integer"}}}'
+    (chart / "values.schema.json").write_text(schema)
+    files = sorted(chart.iterdir())
+    given.write_text("size: 2\n")
+    merged = settings.merged_values("site", ("-f", given), *files)
+    assert merged == {"size": 2, "colour": "red"}
+    given.write_text("size: large\n")
+    with pytest.raises(ValueError, match="helm template failed"):
+        settings.merged_values("site", ("-f", given), *files)
 
 
 @pytest.mark.skipif(not shutil.which("helm"), reason="needs Helm")

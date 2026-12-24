@@ -8,7 +8,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/install-common.sh"
 usage='Usage: install-tool.sh TOOL DIRECTORY'
 tool=${1:?$usage}
 directory=${2:?$usage}
-tools='actionlint|buildx|chromium|compose|gh|gitleaks|hadolint|helm|k3s-schemas|kubeconform|luacheck|lychee|node|observability-fixtures|python|trivy|uv'
+tools='actionlint|buildx|chromium|compose|gh|gitleaks|hadolint|helm|k3s|kubeconform|luacheck|lychee|node|observability-fixtures|python|trivy|uv'
 if [[ ! "$tool" =~ ^($tools)$ ]]; then
   printf 'Unknown tool: %s. Use one of %s.\n' "$tool" "$tools" >&2
   exit 2
@@ -74,10 +74,10 @@ PROGRAM
     [[ "$reported" == "Python $python_version" ]]
     install_tree
     ;;
-  k3s-schemas)
-    download_verified "$k3s_schema_url/job-batch-v1.json" "$k3s_job_sha256" "$scratch/job-batch-v1.json"
-    download_verified "$k3s_schema_url/configmap-v1.json" "$k3s_configmap_sha256" "$scratch/configmap-v1.json"
-    install -m 0644 -- "$scratch"/*.json "$destination/"
+  k3s)
+    download_verified "$k3s_url" "$k3s_sha256" "$scratch/k3s"
+    download_verified "$k3s_script_url" "$k3s_script_sha256" "$scratch/install-k3s.sh"
+    install -m 0755 -- "$scratch"/{k3s,install-k3s.sh} "$destination/"
     ;;
   observability-fixtures)
     download_verified "$alloy_url" "$alloy_sha256" "$scratch/alloy.zip"

@@ -31,7 +31,6 @@ EXCEPTIONS = {
     "scripts/ci/images/check-api-image.sh": (
         "tests.deployment.edge_tls.test_runtime_tls_defaults",
         "tests.deployment.images.test_api_start",
-        "tests.catalog.test_existing_service",
     ),
     # The browser lane starts both fixture applications through Uvicorn.
     "scripts/ci/web/web-browser.sh": (

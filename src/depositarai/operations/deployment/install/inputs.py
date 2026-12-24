@@ -1,0 +1,212 @@
+"""Make each file and object that the chart needs, unless it exists.
+
+The folder `private` holds the passwords and the CAs, so that a new cluster on
+this machine gets the same ones.
+"""
+
+import os
+import secrets
+import shutil
+import subprocess
+from base64 import b64encode
+from datetime import datetime, timedelta, timezone
+from functools import partial
+
+from depositarai import eligibility, private_io
+from depositarai.catalog import embedding
+from depositarai.operations.catalog.access import BINDING_NAME, SECRET_NAME
+from depositarai.operations.deployment import opensearch_tls, tls
+from depositarai.operations.deployment.release.settings import get, stored
+from depositarai.operations.models.preparation import import_embedding
+from depositarai.operations.shared.paths import repository_root
+from depositarai.operations.shared.tls import expiry
+from depositarai.secrets import read_secret
+
+ROOT = repository_root()
+OPENSEARCH = ROOT / "deploy/config/opensearch"
+EMBEDDING = (
+    "https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/"
+    "6ea3e3a309d12a4779cfda98b8c19800d2d5da71/embeddinggemma-2-Q8_0.gguf"
+)
+LISTS = {
+    "eligibility": "eligibility",
+    "notice": "notice",
+    "entryMode": "entry-mode",
+}
+VOLUMES = ("models", "catalog", "dictionary", "index", "sessions", "quota")
+# The inputs of the chart that are Secrets, and their files in `private`.
+SECRETS = {
+    "catalogTLS": [
+        "index-ca/root-ca.pem",
+        "index/node.pem",
+        "index/node-key.pem",
+        "internal_users.yml",
+    ],
+    "sessionsCredentials": ["session_redis_password"],
+    "gatewayTLS": [
+        "site/ca.pem",
+        "site/native-gateway.pem",
+        "site/native-gateway.key",
+    ],
+    "entryCredentials": [
+        "antibot-signing-key",
+        "edge-key",
+        "guest-session-secret",
+        "redis-password",
+    ],
+    "entryTLS": [
+        "site/ca.pem",
+        "site/public-edge.pem",
+        "site/public-edge.key",
+        "site/public-entry.pem",
+        "site/public-entry.key",
+        "office-hop-ca.pem",
+        "hop/public-edge-hop.pem",
+        "hop/public-edge-hop.key",
+    ],
+}
+PASSWORDS = ("api_key", "index-admin", *SECRETS["sessionsCredentials"])
+PASSWORDS += (*SECRETS["entryCredentials"],)
+# Each certificate that a run finds within its last days is replaced.
+RENEW = timedelta(days=60)
+
+
+def write(path, text):
+    """Write a file that only this user can read, in one step."""
+    folder = private_io.open_directory(path.parent)
+    try:
+        private_io.write_file(
+            folder, path.name, text.encode(), replace=True, max_bytes=2**20
+        )
+    finally:
+        os.close(folder)
+
+
+def make_files(folder):
+    """Make the folders, the passwords, the certificates and the model."""
+    private = folder / "private"
+    for path in (private, folder / "build", *(folder / v for v in VOLUMES)):
+        path.mkdir(mode=0o700, exist_ok=True)
+    for name in PASSWORDS:
+        if not (private / name).exists():
+            write(private / name, secrets.token_hex(32))
+        try:
+            read_secret(private / name)
+        except ValueError as error:
+            raise ValueError(f"{private / name}: {error}") from None
+    users = private / "internal_users.yml"
+    if not users.exists():
+        write(users, _index_users((private / "index-admin").read_text()))
+    _certificates(private)
+    write(private / "office-hop-ca.pem", (private / "hop/ca.pem").read_text())
+    words = OPENSEARCH / "dictionary"
+    shutil.copytree(words, folder / "dictionary", dirs_exist_ok=True)
+    # The folder `models` can have files of the operator beside this model.
+    model, file = folder / "models/embedding", folder / "build/embedding.gguf"
+    if not model.exists():
+        _make(model, _download_embedding, file)
+    file.unlink(missing_ok=True)
+
+
+def _make(folder, fill, *source):
+    """Fill the folder beside its place, so that a half one is never there."""
+    new = folder.with_name(f".{folder.name}.new")
+    shutil.rmtree(new, ignore_errors=True)
+    fill(*source, new)
+    shutil.rmtree(folder, ignore_errors=True)
+    new.rename(folder)
+
+
+def _index_users(password):
+    """Name the administrator of the index with a hash of the password."""
+    line = subprocess.run(
+        ["htpasswd", "-niBC", "12", "admin"],
+        input=password,
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stdout
+    template = (OPENSEARCH / "internal_users.yml.in").read_text()
+    return template.replace("__ADMIN_HASH__", line.strip().split(":", 1)[1])
+
+
+def _certificates(private):
+    """Issue the certificates that are missing or end soon."""
+    index = partial(
+        opensearch_tls.issue_node,
+        dns_name="opensearch-search",
+        loopback_ip="127.0.0.1",
+    )
+    issue = partial(tls.issue_generation, days=365)
+    site = partial(issue, peers=tls.NATIVE_PEERS)
+    hop = partial(issue, peers=tls.OFFICE_HOP_PEERS)
+    for name, library, issue, file in (
+        ("index", opensearch_tls, index, "node.pem"),
+        ("site", tls, site, "public-entry.pem"),
+        ("hop", tls, hop, "public-edge-hop.pem"),
+    ):
+        ca, folder = private / f"{name}-ca", private / name
+        if not ca.exists():
+            _make(ca, library.create_ca)
+        if folder.exists():
+            left = expiry((folder / file).read_bytes())
+            left -= datetime.now(timezone.utc)
+            if left > RENEW:
+                continue
+        _make(folder, issue, ca)
+
+
+def _download_embedding(file, folder):
+    """Download the one model that every site runs itself."""
+    download = ROOT / "scripts/ci/install/install-common.sh"
+    if not file.exists():
+        print("Downloading the embedding model, 0.3 GB.", flush=True)
+        subprocess.run(
+            ["bash", download, EMBEDDING, embedding.WEIGHTS_DIGEST, file],
+            env={**os.environ, "DOWNLOAD_MAX_SECONDS": "7200"},
+            check=True,
+        )
+    folder.mkdir(mode=0o700)
+    import_embedding(file, folder)
+
+
+def secret(key, files):
+    """Return a Secret for an input of the chart, with these files."""
+    data = {name: b64encode(files[name].read_bytes()) for name in files}
+    data = {name: data[name].decode() for name in data}
+    return {**stored(key.lower(), data), "kind": "Secret"}
+
+
+def objects(folder):
+    """Return each object that never changes, by its input of the chart."""
+    names = ("opensearch.yml", "roles.yml", "roles_mapping.yml")
+    settings = {name: (OPENSEARCH / name).read_text() for name in names}
+    rows = {"catalogSettings": stored("catalogsettings", settings)}
+    for key, paths in SECRETS.items():
+        files = [folder / "private" / path for path in paths]
+        rows[key] = secret(key, {file.name: file for file in files})
+    return rows
+
+
+def reader(folder, record):
+    """Return what the search API needs to read the index of this catalog."""
+    work = folder / "build" / record["bundle_id"]
+    binding = {BINDING_NAME: (work / BINDING_NAME).read_text()}
+    files = {"api_key": folder / "private/api_key"}
+    files["index_query_password"] = work / SECRET_NAME
+    return {
+        "queryBinding": stored("querybinding", binding),
+        "queryCredentials": secret("queryCredentials", files),
+    }
+
+
+def lists(namespace):
+    """Return the missing ones of what only an operator changes later."""
+    empty = {eligibility.FILE_NAME: eligibility.encode(0, {}).decode()}
+    data = {"eligibility": empty, "entryMode": {"open": "normal"}}
+    kind = {"apiVersion": "v1", "kind": "ConfigMap"}
+    return {
+        key: {**kind, "metadata": {"name": name}, "data": data.get(key, {})}
+        for key, name in LISTS.items()
+        if not get(namespace, "configmap", name, output="name")
+    }
