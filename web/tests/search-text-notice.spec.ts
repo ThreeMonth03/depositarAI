@@ -1,0 +1,96 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
+const latest = (page: Page) => page.locator(".message.assistant").last();
+
+async function ask(page: Page, query: string) {
+  const composer = page.getByRole("textbox");
+  await composer.fill(query);
+  await composer.press("Enter");
+  await expect(page.locator(".message.user").last()).toContainText(query);
+  await expect(composer).toBeEnabled();
+}
+
+const copy = {
+  "zh-TW": {
+    first: "找日本的潮位資料，只要 CSV",
+    searched:
+      "「日本」只當成搜尋文字，沒有當成篩選條件。要用來篩選，請用條件列。",
+    place: "地區",
+    overlooked: "改找沙丘，格式照舊",
+    unchanged:
+      "這次輸入沒有改變搜尋，主題和條件都和剛才一樣。想找別的主題，請按「新搜尋」再輸入。",
+    button: "新搜尋",
+    alone: "2021 年 2 月 29 日，不要臺北市",
+    waiting: [
+      "未套用的條件：2021 年 2 月 29 日。",
+      "未套用的條件：排除臺北市。目前不支援排除地點，結果可能包含這些地點。",
+    ],
+  },
+  en: {
+    first: "Find Japan tide levels, CSV only",
+    searched:
+      "“Japan” was only searched as text, not used as a filter. To filter by it, use the filter bar.",
+    place: "Area",
+    overlooked: "Look for sand dunes instead, keep the format",
+    unchanged:
+      "This message didn’t change the search: the topic and the filters are the same as before. To look for something else, start a new search.",
+    button: "New search",
+    alone: "2021-02-29, not in Taipei City",
+    waiting: [
+      "Filters not applied: 2021-02-29.",
+      "Filters not applied: exclude Taipei City. Location exclusions aren’t supported. Results may include these places.",
+    ],
+  },
+};
+
+for (const [locale, words] of Object.entries(copy)) {
+  test(`says what a message did not do to the search (${locale})`, async ({
+    page,
+  }) => {
+    const picture = async (name: string) => {
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        const notice = latest(page).locator(".result-notices .turn-notice");
+        await notice.scrollIntoViewIfNeeded();
+        await page.screenshot({
+          path: `test-results/ui-preview/${name}-${locale}-${width}.png`,
+          animations: "disabled",
+        });
+        const { scrollWidth, clientWidth } = await page.evaluate(
+          () => document.documentElement,
+        );
+        expect(scrollWidth).toBe(clientWidth);
+      }
+    };
+    const notices = latest(page).locator(".result-notices .turn-notice");
+    await page.goto(`/?lang=${locale}`);
+    await ask(page, words.first);
+    await expect(notices).toHaveText([words.searched]);
+    // The notice sends the reader to this row.
+    await expect(
+      latest(page)
+        .locator(".condition-tools")
+        .getByRole("button", { name: words.place }),
+    ).toBeVisible();
+    await picture("searched-as-text");
+
+    await ask(page, words.overlooked);
+    await expect(notices).toHaveText([words.unchanged]);
+    await expect(
+      page.getByRole("button", { name: words.button }).first(),
+    ).toBeVisible();
+    await picture("search-unchanged");
+  });
+
+  test(`names the conditions that wait for a subject (${locale})`, async ({
+    page,
+  }) => {
+    await page.goto(`/?lang=${locale}`);
+    await ask(page, words.alone);
+    await expect(page.locator(".results")).toHaveCount(0);
+    await expect(latest(page).locator(".turn-notice")).toHaveText(
+      words.waiting,
+    );
+  });
+}

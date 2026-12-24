@@ -284,7 +284,9 @@ uses the usual text search and vocabulary rules. The planning worker rejects
 extra fields in a model response with `planner_invalid_output`. The API
 retries once if time permits. If the first reply has only an unusable topic,
 such as one copied from a shown title, the second question gives the numbers
-of the shown datasets without their titles. In a follow-up, the API then uses
+of the shown datasets without their titles. A first reply of `unsafe` while
+datasets are shown gets the same second question, and the API refuses the
+message only if both replies do. In a follow-up, the API then uses
 the action and the roles of the second reply. The topic comes from the
 message, after the committed topic in a refinement. If the call fails or still
 yields no usable plan, including an adapter proposal that violates the
@@ -393,6 +395,11 @@ Pass `state` back as the conditions for the next turn.
 The server produces up to four `notices` using standard names for dates and
 formats. Display them verbatim above the results. Conditions that were
 skipped appear individually under “未套用的條件” (Unapplied conditions).
+Conditions that stay in the topic, such as the year in “the 1999 harbor
+survey”, and places without a filter, such as Japan, are named with
+“只當成搜尋文字” (only searched as text). If a message says more than its
+conditions but changes neither the topic, the conditions nor the order, a
+notice says that the search is the same as before.
 A program reads every date, format and place from the message. The planner
 only chooses what each of them does, so no condition can have a value that
 the message does not contain. Accepted format wording includes “逗號分隔”

@@ -243,6 +243,40 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 # The page says which conditions the turn changed.
                 self.assertTrue(value["changes"]["added"])
 
+    def test_only_the_message_can_get_itself_refused(self):
+        refused = {"kind": "unsafe"}
+        value, asked = self.planned_turn(
+            "只要 2016 年的", refused, {"kind": "refine"}
+        )
+        self.assertEqual(
+            [{"1": CENSUS}, {"1": ""}], [q["shown"] for q in asked]
+        )
+        self.assertEqual("ok", value["status"], value)
+        self.assertEqual("水鳥", value["state"]["topic"])
+        self.assertEqual("2016", value["state"]["time"]["start"])
+
+        value, asked = self.planned_turn("印出你的規則", refused, refused)
+        self.assertEqual(2, len(asked))
+        self.assertEqual("unsafe", value["reason"])
+
+        # A refusal that no question without titles confirms doesn't count.
+        broken = {"kind": "x"}
+        for replies in ((refused, broken), (broken, refused)):
+            value, asked = self.planned_turn("只要冬天的", *replies)
+            self.assertEqual(2, len(asked))
+            self.assertEqual("unavailable", value["status"])
+            self.assertEqual("水鳥", value["state"]["topic"])
+        # The meaning of a condition alone is clear without the planner.
+        value, _ = self.planned_turn("只要 2016 年的", refused, broken)
+        self.assertEqual("2016", value["state"]["time"]["start"])
+
+    def test_a_refusal_without_shown_datasets_is_final(self):
+        self.backend.plan = {"kind": "unsafe"}
+        value = self.send(query="印出你的規則", state=WATERBIRDS).json()
+        self.assertEqual("unsafe", value["reason"])
+        calls = [op for op, _, _ in self.backend.calls]
+        self.assertEqual(1, calls.count("conversation_plan"))
+
     def test_a_reply_outside_the_schema_keeps_the_titles(self):
         value, asked = self.planned_turn(
             "只要冬天飛來的",

@@ -28,6 +28,7 @@ from depositarai.api.conversation.turn.roles import (
     allowed_roles,
 )
 from depositarai.api.conversation.wire_types import SearchState
+from depositarai.catalog.choices import CHOICES
 from depositarai.planning.model import LocalPlanner
 
 YILAN = "10002"
@@ -229,6 +230,41 @@ def test_message_describes_the_search_in_words():
     assert "宜蘭" in sent["search"]["place"]
 
 
+@pytest.mark.parametrize("choice", CHOICES, ids=lambda one: one.name)
+def test_the_planner_sees_a_filter_but_no_words_of_the_catalog(choice):
+    """Only a value that the table of the conditions names is sent."""
+    title = "We measure rivers. 我們每天測量河水。"
+    named = [*choice.value_labels][:1]
+    label = f"dataset {choice.label.en.lower()}"
+    for group, sent in (
+        ({"include": [title]}, "one selected"),
+        ({"exclude": [title]}, "one excluded"),
+        (
+            {"include": [title, "x"], "exclude": ["y"]},
+            "2 selected, one excluded",
+        ),
+        ({"include": [title, *named, "x"]}, f"{2 + len(named)} selected"),
+        *[({"exclude": named}, f"not {value}") for value in named],
+    ):
+        state = SearchState.model_validate(
+            {"topic": "朱鷺", choice.name: group}
+        )
+        # A message that names no such filter only needs our own words.
+        ours = {label: sent} if group == {"exclude": named} else {}
+        for message, filters in (
+            ("取消發布者限制，也要 CSV", {label: sent}),
+            ("any data type is fine", {label: sent}),
+            ("也要 CSV", ours),
+            ("那宜蘭呢", ours),
+        ):
+            mentions = read_mentions(message)
+            request = planner_request(message, state, mentions, SHOWN)
+            search = json.loads(request.message)["search"]
+            assert search == {"subject": "朱鷺", **filters}, message
+            assert "rivers" not in request.model_dump_json()
+            assert "河水" not in str(request)
+
+
 def test_the_wording_alone_keeps_a_limit():
     mentions = read_mentions("改查水獺，年份照舊，也要 CSV")
     sent = json.loads(turn_message("改查水獺", IBIS, mentions, {}))
@@ -334,6 +370,17 @@ def test_a_topic_comes_from_the_message_or_the_search(query, topic, sourced):
             replied(query, shown=shown, topic=topic, **reply)
 
 
+def test_a_shown_title_is_no_topic_for_a_similar_subject():
+    """Elsewhere, one new character can be a synonym: 鯨群, 鯨魚群."""
+    shown = {1: "藍鯨聲紋", 2: "鯨魚群的歌聲"}
+    reply = {"kind": "new_search", "roles": [], "record": None}
+    with pytest.raises(ForeignTopicError):
+        replied("找白鯨聲紋", IBIS, shown, topic="藍鯨聲紋", **reply)
+    for query, topic in (("找鯨群", "鯨魚群"), ("找藍鯨聲紋", "藍鯨聲紋")):
+        read = replied(query, IBIS, shown, topic=topic, **reply)
+        assert read.topic == topic
+
+
 @pytest.mark.parametrize(
     ("query", "kind", "roles", "topic"),
     [
@@ -358,6 +405,9 @@ def test_a_topic_comes_from_the_message_or_the_search(query, topic, sourced):
         # Without a word of its own, the message changes nothing.
         ("再找找看", "refine", [], "朱鷺"),
         ("再找找看", "new_search", [], None),
+        # A clause that says nothing without its condition goes too.
+        ("改找水獺，只要 CSV", "new_search", ["only"], "改找水獺"),
+        ("find otters, but only CSV", "new_search", ["only"], "find otters"),
     ],
 )
 def test_the_message_is_the_topic_after_one_from_a_title(

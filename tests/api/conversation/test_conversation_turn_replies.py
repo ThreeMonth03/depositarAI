@@ -233,7 +233,11 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     else None,
                     value.get("followup_notice"),
                 )
-                self.assertEqual([], value["notices"])
+                # Otherwise the page says that nothing changed.
+                self.assertEqual(
+                    [] if show_notice else [MESSAGES["search_unchanged"]],
+                    value["notices"],
+                )
 
     def test_an_explicit_code_request_stays_refused(self):
         for query, decision, reason in (

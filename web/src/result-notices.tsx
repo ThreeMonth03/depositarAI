@@ -44,8 +44,25 @@ function conditionCaption(
     : m.unconfirmedConditions;
 }
 
+function NoticeLines({
+  notices = [],
+  className = "turn-notice",
+}: {
+  notices?: TurnResult["notices"];
+  className?: string;
+}) {
+  const m = useMessages();
+  return notices.map((notice, index) => (
+    <p className={className} key={index}>
+      {renderNotice(notice, m.notices)}
+    </p>
+  ));
+}
+
 const CONDITION_NOTICE_CODES = new Set([
+  "search_unchanged",
   "range_corrected",
+  "searched_as_text",
   "ambiguous_place",
   "no_preferred_area_match",
 ]);
@@ -81,11 +98,7 @@ export function ResultNotices({
 
   return (
     <div className="result-notices">
-      {visibleNotices.map((notice, index) => (
-        <p className="turn-notice" key={index}>
-          {renderNotice(notice, m.notices)}
-        </p>
-      ))}
+      <NoticeLines notices={visibleNotices} />
       {label && !dismissed && (
         <div className="conditions place-exclusion-notice">
           <span className="condition-chip condition-control">
@@ -180,11 +193,7 @@ function AboutResult({
             </>
           ) : null}
           {lunar && <p>{m.lunarQuery(lunar.text)}</p>}
-          {result.notices?.map((notice, index) => (
-            <p className="calendar-note" key={index}>
-              {renderNotice(notice, m.notices)}
-            </p>
-          ))}
+          <NoticeLines notices={result.notices} className="calendar-note" />
           {unconfirmed && (
             <p>
               {counts?.match === 0
@@ -218,10 +227,15 @@ export function TurnNotice(props: {
   result: TurnResult;
   hasEarlierResults: boolean;
 }) {
+  const { search, notices } = props.result;
   return (
     <>
-      <ReplyNotice {...props} />
-      {!props.result.search && (
+      {!search && notices?.length ? (
+        <NoticeLines notices={notices} />
+      ) : (
+        <ReplyNotice {...props} />
+      )}
+      {!search && (
         <ConditionChanges result={props.result} className="turn-notice" />
       )}
     </>

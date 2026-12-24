@@ -520,6 +520,11 @@ _NOTICE_PARAMS = {
     "place_exclusion_unapplied": {
         "labels": [{"kind": "excluded", "value": "Taipei"}]
     },
+    "searched_as_text": {
+        "labels": [
+            {"kind": "literal", "value": word} for word in ("1999", "Japan")
+        ]
+    },
     "range_corrected": {"start": "2020", "end": "2024"},
     "calendar_converted": {"value": "109", "date": "2020", "inferred": True},
     "ambiguous_place": {

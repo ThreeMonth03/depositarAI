@@ -2,6 +2,7 @@
 
 from unittest.mock import patch
 
+from depositarai.api.conversation.public_replies import MESSAGES
 from depositarai.api.conversation.wire_types import SearchState
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.shared.backend import BackendTimeout
@@ -19,6 +20,8 @@ READINGS = (
     {"error": "planner_incomplete"},
     BackendTimeout("synthetic"),
 )
+MAP = "bbox:121.0000000,24.0000000,122.0000000,25.0000000"
+ON_MAP = {"place": MAP, "place_source": "map"}
 YEARS = (
     "2016 年",
     "2016 年呢",
@@ -182,6 +185,94 @@ class ConditionMessageTests(ConversationHTTPCase):
                 self.assertEqual("河川水位", value["state"]["topic"])
                 self.assertEqual("2016", value["state"]["time"]["start"])
                 self.assertEqual(SEARCH["formats"], value["state"]["formats"])
+
+    def test_a_period_in_the_topic_is_no_silent_filter(self):
+        for query, words in (
+            ("八掌溪淤沙2015到2020年", "2015到2020年"),
+            ("the 1999 harbor survey", "1999"),
+        ):
+            with self.subTest(query):
+                self.backend.plan = {
+                    "kind": "new_search",
+                    "topic": query,
+                    "roles": {"1": "topic"},
+                }
+                status, _, value = self.outcome(query, state={})
+                self.assertEqual("ok", status, value)
+                self.assertEqual(query, value["state"]["topic"])
+                self.assertIsNone(value["state"]["time"])
+                (notice,) = value["notice_details"]["notices"]
+                self.assertEqual("searched_as_text", notice["code"])
+                self.assertEqual(
+                    [{"kind": "literal", "value": words}],
+                    notice["params"]["labels"],
+                )
+
+    def test_a_message_without_effect_says_so(self):
+        """The planner overlooks a new subject, or there is nothing to do."""
+        said = [MESSAGES["search_unchanged"]]
+        for query, plan, notices in (
+            ("改找沙丘遷移，沿用剛才的年份", {}, said),
+            ("look for sand dunes instead, same years", {}, said),
+            ("改找沙丘", {"topic": "河川水位"}, said),
+            # The search has all that these messages say.
+            ("河川水位", {"topic": "河川水位"}, []),
+            ("CSV", {"roles": {"1": "only"}}, []),
+            ("年份照舊", {}, []),
+            # These change the search.
+            ("改找沙丘", {"kind": "new_search", "topic": "沙丘"}, []),
+            ("只要沙丘那邊 2016 年的", {"roles": {"1": "include"}}, []),
+        ):
+            with self.subTest(query, plan=plan):
+                self.backend.plan = {"kind": "refine", **plan}
+                status, _, value = self.outcome(query)
+                self.assertEqual("ok", status, value)
+                self.assertEqual(notices, value["notices"])
+
+    @patch.object(RetrievalEngine, "supports_place", True)
+    def test_a_new_area_on_the_map_is_an_effect(self):
+        self.backend.plan = {"kind": "refine", "topic": "河川水位"}
+        for state, notices in (
+            (SEARCH, []),
+            ({**SEARCH, **ON_MAP}, [MESSAGES["search_unchanged"]]),
+        ):
+            with self.subTest(place=state.get("place")):
+                value = self.send(
+                    query="用這張地圖", state=state, map_area=MAP
+                ).json()
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(MAP, value["state"]["place"])
+                self.assertEqual(notices, value["notices"])
+
+    @patch.object(RetrievalEngine, "supports_place", True)
+    def test_every_ambiguous_place_waits_for_a_subject(self):
+        self.backend.plan = {"kind": "clarify"}
+        names = ["中山區", "中正區", "信義區", "東區", "西區"]
+        status, reason, value = self.outcome("，".join(names), state={})
+        self.assertEqual(
+            ("clarification_required", "missing_topic"), (status, reason)
+        )
+        self.assertEqual(
+            names,
+            [
+                notice["params"]["value"]
+                for notice in value["notice_details"]["notices"]
+            ],
+        )
+
+    def test_a_new_order_is_an_effect(self):
+        self.backend.plan = {"kind": "refine", "roles": {"1": "include"}}
+        _, _, value = self.outcome("隨便，最新的就好", {"topic": "河川水位"})
+        self.assertEqual("河川水位", value["state"]["topic"])
+        self.assertEqual([], value["notices"])
+        self.assertEqual(MESSAGES["recency_order"], value["followup_notice"])
+
+    def test_another_notice_explains_a_message_without_effect(self):
+        self.backend.plan = {"kind": "refine", "roles": {"1": "unsure"}}
+        status, _, value = self.outcome("改找沙丘，2016 年")
+        self.assertEqual("ok", status)
+        (notice,) = value["notices"]
+        self.assertIn("2016", notice)
 
     def test_a_subject_that_ends_the_conditions_says_so(self):
         for query, topic in (

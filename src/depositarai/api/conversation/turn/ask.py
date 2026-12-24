@@ -63,6 +63,8 @@ _FIELD_NAMES = {
     "all": "every limit",
     "other": "other condition",
 }
+# The conditions whose values the table doesn't name in our own words.
+_CATALOG_VALUES = {item.name for item in CHOICES if not item.value_labels}
 
 PROMPT = """\
 You read one message sent to a search engine for public datasets. A program
@@ -196,7 +198,7 @@ def turn_message(
             key: {"field": _FIELD_NAMES[mention.field], "phrase": mention.text}
             for key, mention in _slots(mentions, state).items()
         },
-        "search": _search_in_force(state) if state.has_search else None,
+        "search": _in_force(state, mentions) if state.has_search else None,
         "shown": {
             str(number): title[:MAX_TITLE_CHARS]
             for number, title in islice(shown.items(), MAX_SHOWN_RECORDS)
@@ -216,7 +218,8 @@ def _slots(mentions, state):
     return {key: item for key, item in slots.items() if not keeps(state, item)}
 
 
-def _search_in_force(state):
+def _in_force(state, mentions):
+    named = _CATALOG_VALUES & {mention.field for mention in mentions}
     period = state.time and period_label(state.time.start, state.time.end)
     lunar = state.unapplied_time and state.unapplied_time.text
     search = {
@@ -226,11 +229,32 @@ def _search_in_force(state):
         "file suffix": _file_label(state.extensions),
         "place": state.place and area_label(state.place),
         **{
-            _FIELD_NAMES[choice.name]: _file_label(getattr(state, choice.name))
+            _FIELD_NAMES[choice.name]: _choice_label(
+                choice, getattr(state, choice.name), named
+            )
             for choice in CHOICES
         },
     }
     return {name: value for name, value in search.items() if value}
+
+
+def _choice_label(choice, group, named):
+    """Tell the values in our own words, and never those of the catalog.
+
+    Of a filter with other values, the planner only needs to know that it is
+    set, and only when the message lifts or keeps such a filter.
+    """
+    values = {*group.include, *group.exclude} if group else set()
+    if values <= {*choice.value_labels}:
+        return _file_label(group)
+    if not named:
+        return None
+    sides = (group.include, "selected"), (group.exclude, "excluded")
+    return ", ".join(
+        f"{len(values) if values[1:] else 'one'} {side}"
+        for values, side in sides
+        if values
+    )
 
 
 def _file_label(group):
@@ -312,8 +336,9 @@ def read_reply(
     if raw["topic"] is not None:
         raw["topic"] = checked_query(raw["topic"])
         given = query, state.topic
+        titles = [_words(title) for title in shown.values()]
         if raw["kind"] in SEARCH_KINDS and not _taken_from(
-            _words(raw["topic"]), _words(*given), _words(*shown.values())
+            _words(raw["topic"]), _words(*given), titles
         ):
             raise ForeignTopicError("the topic is not in the message")
         if raw["kind"] in SEARCH_KINDS:
@@ -427,11 +452,14 @@ def _taken_from(topic, given, shown):
     Chinese and English.
     """
     new = _new(topic, given)
+    if new and topic in shown:
+        return False
     # The word "in" or a single Han character is in many titles.
     titles = [
         word
         for word in new
-        if word in shown and (len(word) > 3 or not word.isascii())
+        if any(word in title for title in shown)
+        and (len(word) > 3 or not word.isascii())
     ]
     copied = len(titles) > 1 or any(word.isascii() for word in titles)
     return not copied and 2 * len(new) <= len(topic)

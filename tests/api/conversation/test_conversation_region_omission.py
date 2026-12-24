@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from depositarai.api.retrieval.engine import RetrievalEngine
 from tests.support.conversation_http import CLOCK, ConversationHTTPCase
-from tests.support.dataset_fixtures import KEY, PLAN
+from tests.support.dataset_fixtures import KEY, PLAN, searched_as_text
 
 # Directions outside the catalog regions: a query with the written name,
 # the subject, the written name and the reported name.
@@ -53,7 +53,7 @@ class RegionOmissionTests(ConversationHTTPCase):
                     [{"kind": "category", "value": f"region {region}"}],
                     notice["params"]["labels"],
                 )
-                self.assertIn(f"：{written}。", notice["text"])
+                self.assertEqual(searched_as_text(written), notice["text"])
 
     def test_direction_lists_name_every_member(self):
         for written, names in LISTS:
@@ -62,9 +62,7 @@ class RegionOmissionTests(ConversationHTTPCase):
                 self.assertEqual(
                     " ".join([*names, "蛾類紀錄"]), reply["state"]["topic"]
                 )
-                self.assertEqual(
-                    [f"未套用的條件：{'、'.join(names)}。"], reply["notices"]
-                )
+                self.assertEqual([searched_as_text(*names)], reply["notices"])
 
     def test_format_edit_keeps_a_listed_preference(self):
         # The topic of a format edit is no new area list.

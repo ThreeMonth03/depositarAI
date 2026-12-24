@@ -47,7 +47,14 @@ const notices: NoticeCatalog = {
   conditions_omitted: ({ labels, explanation }) =>
     `Filters not applied: ${noticeLabels(labels, texts()).join(", ")}.` +
     (explanation ? " This filter isn’t supported." : ""),
-  place_exclusion_unapplied: () => texts().exclusionUnsupported,
+  place_exclusion_unapplied: ({ labels }) =>
+    `Filters not applied: ${noticeLabels(labels, texts()).join(", ")}. ${texts().exclusionUnsupported}`,
+  searched_as_text: ({ labels }) => {
+    const names = noticeLabels(labels, texts()).map((name) => `“${name}”`);
+    return names.length > 1
+      ? `${names.join(", ")} were only searched as text, not used as filters. To filter by them, use the filter bar.`
+      : `${names[0]} was only searched as text, not used as a filter. To filter by it, use the filter bar.`;
+  },
   range_corrected: ({ start, end }) =>
     `Changed the date range to ${start === end ? start : `${start}–${end}`}.`,
   calendar_converted: ({ value, date }) =>
@@ -66,6 +73,8 @@ const notices: NoticeCatalog = {
     "No result has confirmed coverage of the preferred area.",
   recency_order: () =>
     "Within each relevance group, results are ordered by latest coverage date, or latest update if no coverage date is available.",
+  search_unchanged: () =>
+    "This message didn’t change the search: the topic and the filters are the same as before. To look for something else, start a new search.",
   value_not_answered: () =>
     "Relevant datasets may contain the values you need. Open a dataset to check its original values.",
   lunar_time_unapplied: () =>

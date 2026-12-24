@@ -28,6 +28,7 @@ from .changes import conditions
 from .commit import (
     CommittedTurn,
     executed_plan,
+    pack_notices,
     record_commit,
     turn_notices,
 )
@@ -505,17 +506,19 @@ class ConversationEngine:
                     own_topic=own_topic,
                 )
             except ForeignTopicError:
-                # The title may have steered the rest of the reply too, so
-                # the second question only numbers the datasets. Its topic
-                # often lacks the old subject or the new words, so the
-                # message is the topic.
-                shown = dict.fromkeys(titles, "")
-                own_topic = state.has_search
-                continue
+                pass
             except (ValueError, TypeError, KeyError):
                 continue
-            record_planning("Propose", _ACTIONS[reply.kind])
-            return reply
+            else:
+                # Only the message can get itself refused, not a title.
+                if reply.kind != "unsafe" or not any(shown.values()):
+                    record_planning("Propose", _ACTIONS[reply.kind])
+                    return reply
+            # A title may have steered the whole reply, so the second question
+            # only numbers the datasets. Its topic often lacks the old subject
+            # or the new words, so the message is the topic.
+            shown = dict.fromkeys(titles, "")
+            own_topic = state.has_search
         raise PlanUnavailableError("unreadable reply")
 
     async def _ask(self, turn, question, timeout):
@@ -543,8 +546,7 @@ class ConversationEngine:
                 mention.field
                 if mention.field not in {"all", "other"}
                 else "unsupported"
-                for mention, place in zip(mentions, applied.placed.values())
-                if place in {"notice", "text"}
+                for mention in applied.named
             ]
             record_planning(
                 "Check",
@@ -559,7 +561,7 @@ class ConversationEngine:
         return CommittedTurn(
             plan,
             applied.state,
-            turn_notices(request.query, state, mentions, applied),
+            turn_notices(request.query, previous, mentions, applied),
             omitted,
             latest_first="order" in applied.placed.values(),
             translate=translate,
@@ -585,7 +587,7 @@ def _missing_topic(turn, applied: Applied):
         "clarification_required",
         MESSAGES["missing_topic"],
         reason="missing_topic",
-        notices=list(applied.notices),
+        notices=pack_notices(applied.notices),
     )
 
 

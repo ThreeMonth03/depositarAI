@@ -16,7 +16,7 @@ from ..calendar_ranges import (
 )
 from ..civil_dates import date_edit_text, stated_month_ranges
 from ..file_grounding import excludes_formats, split_clauses
-from .file_polarity import file_polarity
+from .file_polarity import UNNEEDED, file_polarity
 from .wording import refusal
 
 # Adjacent cues can rule out a bare date without proving either endpoint.
@@ -198,10 +198,12 @@ def _excluded_ranges(query):
 
 def _excluded_date(query, mention):
     start, end = mention.span
-    around = query[:start], query[end:]
+    before, after = around = query[:start], query[end:]
+    # A date that is not necessary is not needed either.
+    unneeded = re.sub(UNNEEDED, "not needed", after, flags=re.I)
     if (
         excludes_period(*around)
-        or file_polarity(*around) == "exclude"
+        or file_polarity(before, unneeded) == "exclude"
         or refusal(*around) == "exclude"
     ):
         return True

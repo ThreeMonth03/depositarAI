@@ -58,6 +58,8 @@ _LEAD = re.compile(
     rf"(?:對|对|副[檔档]名|格式|{_RESTRICTION_ZH})\s*)*$",
     re.I,
 )
+# A format that is not necessary loses its limit, but no file is unwanted.
+UNNEEDED = r"(?:(?:isn|aren)[’']t|not)\s+(?:required|necessary)|unnecessary"
 _TAIL = re.compile(
     r"^\s*(?:(?:files?|formats?|suffix|extension|filters?)\s+|"
     r"[檔档]案?|文[件檔档]|格式|副[檔档]名)*\s*"
@@ -67,15 +69,16 @@ _TAIL = re.compile(
     r"(?:(?:can|should|must)\s+be\s+|(?:is|are)\s+)?"
     rf"\b(?:please\s+(?:{_WITHDRAW_VERBS}|drop|clear)|"
     r"removed|dropped|withdrawn|lifted|cancel(?:l)?ed|cleared|"
-    r"(?:\w+\s+)*?come\s+off|no\s+longer\s+(?:needed|required|wanted))\b|"
+    r"(?:\w+\s+)*?come\s+off|no\s+longer\s+(?:needed|required|wanted)|"
+    rf"{UNNEEDED})\b|"
     r"(?:[從从](?:接[受纳納]|允[許许]|包含)的副[檔档]名)?"
     rf"(?:的\s*)?(?:(?:[檔档]案|文件)?格式\s*)?"
     rf"(?:[篩筛][選选]|{_RESTRICTION_ZH})?\s*(?:[請请]\s*)?"
     rf"(?:{_WITHDRAW_CHINESE}|不要了|不用了))|"
     r"(?P<negative>\b(?:(?:is|are|to\s+be)\s+)?"
-    r"(?:not\s+(?:needed|required|wanted|included|necessary)|excluded|"
-    r"unnecessary|left\s+out|omitted|out)\b|(?:isn|aren)[’']t\s+(?:needed|"
-    r"required|wanted|necessary)\b|(?:的\s*)?(?:[請请]\s*)?(?:先|就|也|都)?"
+    r"(?:not\s+(?:needed|wanted|included)|excluded|left\s+out|omitted|out)\b|"
+    r"(?:isn|aren)[’']t\s+(?:needed|wanted)\b|"
+    r"(?:的\s*)?(?:[請请]\s*)?(?:先|就|也|都)?"
     r"(?:不[用要必選选]|不需要|除外|免用|排除|剔除)"
     r"(?=\s*(?:[嗎吗呢吧]\s*)?(?:$|\.(?!\w)|[,，、;；。!?！？)）]))|"
     r"[以之]外))",

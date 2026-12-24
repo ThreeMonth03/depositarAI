@@ -26,6 +26,7 @@ from ..notices import (
     ambiguous_place_notice,
     excluded_places_notice,
     omitted_notice,
+    searched_as_text_notice,
 )
 from ..place_names import names_feature
 from ..places import _nearest_as_nearby, resolve_area, supported_anchor
@@ -47,9 +48,9 @@ _EXCEPT = re.compile(
     re.I,
 )
 _OUTSIDE = re.compile(r"^\s*[以之]外(?:的)?")
-# "order" sorts the results without limiting them. A notice names two more:
-# "text" looks for a place in the topic, because no filter can hold it, and
-# "ended" ends the limit to a value that the search cannot exclude.
+# "order" sorts the results without limiting them. A notice names the rest:
+# "topic" and "text" only look for the phrase, "text" because no filter can
+# hold the place, and "ended" ends a limit that the search cannot exclude.
 Placement = Literal["state", "topic", "text", "ended", "order", "notice"]
 _NOT_EXCLUDED = {"time", "place"}
 # The topic keeps the phrase, even when its role is not applied.
@@ -64,6 +65,8 @@ class Applied:
     notices: tuple[str, ...]
     # The one place that accounts for each numbered mention.
     placed: dict[str, Placement]
+    # The mentions that a notice names.
+    named: tuple[Mention, ...]
     # Without a subject or a condition, there is nothing to search for.
     needs_topic: bool = False
 
@@ -195,14 +198,14 @@ def _located(mention, state, kind):
 
 
 def _applied(state, slots, roles, kept, *, needs_topic=False):
-    """Name every mention that neither the search nor the topic kept."""
+    """Name every mention that no condition or order holds."""
     placed = {key: kept.get(key, "notice") for key in slots}
     left = {
         key: mention
         for key, mention in slots.items()
-        if kept.get(key, "notice") in {"text", "ended", "notice"}
+        if not _shown(state, mention, placed[key])
     }
-    notices, omitted, places = (), [], []
+    notices, omitted, places, searched = (), [], [], []
     for key, mention in left.items():
         excluded = mention.cue != "refused_twice" and "exclude" in {
             mention.cue,
@@ -211,13 +214,27 @@ def _applied(state, slots, roles, kept, *, needs_topic=False):
         if mention.field == "place" and len(mention.values) > 1:
             codes = [value.partition(":")[2] for value in mention.values]
             notices = (*notices, ambiguous_place_notice(mention.text, codes))
+        elif placed[key] in {"text", "topic"}:
+            searched.append(mention.text)
         elif mention.field == "place" and excluded:
             places.append(mention.text)
         else:
             omitted.append(("排除 " if excluded else "") + mention.text)
-    named = omitted_notice(omitted), excluded_places_notice(places)
-    notices = *notices, *filter(None, named)
-    return Applied(state, notices, placed, needs_topic)
+    others = (
+        searched_as_text_notice(searched),
+        omitted_notice(omitted),
+        excluded_places_notice(places),
+    )
+    notices = *notices, *filter(None, others)
+    return Applied(state, notices, placed, tuple(left.values()), needs_topic)
+
+
+def _shown(state, mention, place):
+    """Whether a condition or the order of the results has the mention."""
+    if place in {"text", "topic"}:
+        # In "PDF readers as PDF", the second PDF filters by the first too.
+        return bool(mention.values) and holds(state, mention)
+    return place in {"state", "order"}
 
 
 def _loose_places(slots, settled, edited):

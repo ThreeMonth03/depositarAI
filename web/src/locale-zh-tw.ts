@@ -33,7 +33,13 @@ const notices: NoticeCatalog = {
   conditions_omitted: ({ labels, explanation }) =>
     `未套用的條件：${noticeLabels(labels, texts()).join("、")}。` +
     (explanation ? "目前無法依此篩選，未套用。" : ""),
-  place_exclusion_unapplied: () => texts().exclusionUnsupported,
+  place_exclusion_unapplied: ({ labels }) =>
+    `未套用的條件：${noticeLabels(labels, texts()).join("、")}。${texts().exclusionUnsupported}`,
+  searched_as_text: ({ labels }) =>
+    noticeLabels(labels, texts())
+      .map((name) => `「${name}」`)
+      .join("、") +
+    "只當成搜尋文字，沒有當成篩選條件。要用來篩選，請用條件列。",
   range_corrected: ({ start, end }) =>
     start && end ? "已改為 " + civilRange(start, end) + "。" : undefined,
   calendar_converted: ({ value, date, inferred }) =>
@@ -50,6 +56,8 @@ const notices: NoticeCatalog = {
   no_preferred_area_match: () => "沒有結果可確認涵蓋優先指定的地區。",
   recency_order: () =>
     "同一關聯程度內，依資料涵蓋的最新日期排序。缺少涵蓋日期時用最後更新日期，沒有日期的資料集排在後面。",
+  search_unchanged: () =>
+    "這次輸入沒有改變搜尋，主題和條件都和剛才一樣。想找別的主題，請按「新搜尋」再輸入。",
   value_not_answered: () =>
     "相關資料集可能含有你要的數據，可開啟資料集頁面查閱原始數值。",
   lunar_time_unapplied: () =>

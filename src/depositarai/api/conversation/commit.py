@@ -17,7 +17,8 @@ from .notice_codes import join_notices
 from .planner_models import PlaceEdit, SearchAction, TurnPlan
 from .public_replies import MESSAGES
 from .turn.apply import Applied
-from .turn.mentions import Mention
+from .turn.mentions import Mention, own_words
+from .turn.wording import is_connecting
 from .wire_types import PLACE_FIELDS, SearchState
 
 MAX_NOTICES = 4
@@ -116,7 +117,18 @@ def turn_notices(
             notices += reading_notices(mention.text, _YEARS)
     if cues.is_value_question(query):
         notices.append(MESSAGES["value_not_answered"])
+    if not notices and _is_without_effect(query, previous, mentions, applied):
+        notices.append(MESSAGES["search_unchanged"])
     return pack_notices(notices)
+
+
+def _is_without_effect(query, previous, mentions, applied):
+    """Whether the search stays as it was, although the message says more."""
+    if applied.state != previous or "order" in applied.placed.values():
+        return False
+    # The planner can overlook 沙丘 in 改找沙丘，年份照舊.
+    rest = own_words(query, mentions).replace(previous.topic, "")
+    return not is_connecting(rest)
 
 
 def _unread_clauses(query, mentions):

@@ -5,20 +5,30 @@ import re
 from dataclasses import replace
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
+from depositarai.api.conversation import changes
 from depositarai.api.conversation.turn.apply import apply_roles, without_area
-from depositarai.api.conversation.turn.mentions import Mention, read_mentions
+from depositarai.api.conversation.turn.ask import read_reply
+from depositarai.api.conversation.turn.mentions import (
+    MAX_MENTIONS,
+    Mention,
+    committed_year,
+    numbered,
+    read_mentions,
+)
 from depositarai.api.conversation.turn.roles import (
     KINDS,
     ROLES,
     SEARCH_KINDS,
     allowed_roles,
+    keeps,
 )
 from depositarai.api.conversation.wire_types import SearchState
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.planning.predicates import date_bounds
+from tests.support.dataset_fixtures import searched_as_text
 
 YILAN = "10002"
 HUALIEN = "10015"
@@ -314,7 +324,7 @@ def test_a_place_that_no_filter_holds_is_looked_up_in_the_text(
     assert applied.state.place is None
     assert applied.state.time == SearchState.model_validate(IBIS).time
     assert {*applied.placed.values()} == {"text"}
-    assert applied.notices == (f"未套用的條件：{notice}。",)
+    assert applied.notices == (searched_as_text(*notice.split("、")),)
 
 
 def test_the_next_place_replaces_the_one_in_the_text():
@@ -381,7 +391,25 @@ def test_one_unused_condition_does_not_hold_back_the_others():
 def test_topic_keeps_only_its_own_phrases(query, roles, topic, expected):
     applied = run(query, roles, topic, "new_search")
     assert applied.state.topic == expected
-    assert applied.notices == ()
+    named = [searched_as_text("2006年")] if roles == ["topic"] else []
+    assert [*applied.notices] == named
+
+
+@pytest.mark.parametrize(
+    ("query", "words"),
+    [
+        ("八掌溪淤沙2015到2020年", ["2015到2020年"]),
+        ("Bajhang silt 2015-2020", ["2015-2020"]),
+        ("1999 集集地震", ["1999"]),
+        ("CSV parser", ["CSV"]),
+        ("英文資料的 PDF 閱讀器", ["英文資料", "PDF"]),
+        ("不限時間", ["不限時間"]),
+    ],
+)
+def test_words_that_only_name_the_subject_are_no_silent_filter(query, words):
+    applied = run(query, ["topic"] * len(words), query, "new_search")
+    assert applied.state == SearchState(topic=query)
+    assert applied.notices == (searched_as_text(*words),)
 
 
 @pytest.mark.parametrize(
@@ -594,7 +622,10 @@ def test_mentions_beyond_the_numbered_ones_are_disclosed():
     applied = apply_roles(
         SearchState(), mentions, roles, " ".join(years[:12]), "new_search"
     )
-    assert applied.notices == ("未套用的條件：2002年、2003年。",)
+    assert applied.notices == (
+        searched_as_text(*years[:12]),
+        "未套用的條件：2002年、2003年。",
+    )
 
 
 TIMES = (
@@ -983,6 +1014,110 @@ def test_every_mention_has_exactly_one_place(turn):
         elif applied.placed[number] == "topic":
             assert role == "topic" or runs_on(mention, topic)
         check_place(applied.placed[number], mention, applied.state)
+
+
+def shown_as_filter(state, mention):
+    """Whether the condition row has the value of the mention.
+
+    "Since 2009" names 2009, although it has no end.
+    """
+    condition = getattr(state, mention.field, None)
+    if condition is None:
+        return False
+    if mention.field == "time":
+        ends = enumerate((condition.start, condition.end))
+        return ends_match(state, mention, [side for side, end in ends if end])
+    return bool({*mention.values} & {*condition.include, *condition.exclude})
+
+
+def check_visible(state, mentions, applied):
+    """A condition shows each mention, or the reply names it.
+
+    Only a lift and a "keep" may do nothing without a word: 不限時間 and
+    年份照舊 when no period is in force.
+    """
+    texts = "".join(applied.notices).casefold()
+    assert all(mention.text.casefold() in texts for mention in applied.named)
+    # The trace counts these.
+    named = {(mention.field, mention.text) for mention in applied.named}
+    fields = {
+        field
+        for search in (state, applied.state)
+        for field, *_ in changes.conditions(search)
+    }
+    for mention, place in zip(mentions, applied.placed.values(), strict=True):
+        if (mention.field, mention.text) in named:
+            continue
+        if place == "topic":
+            assert shown_as_filter(applied.state, mention)
+        elif mention.cue in {"any", "keep"}:
+            assert place == "state"
+        elif place != "order":
+            # The search has the condition, or lost it in this turn.
+            assert place == "state"
+            assert fields & {mention.field, "unapplied_time"}
+
+
+def test_a_name_that_is_also_a_filter_needs_no_notice():
+    pdf = Mention("formats", "PDF", ("PDF",))
+    roles = {"1": "topic", "2": "only"}
+    applied = apply_roles(
+        SearchState(), (pdf, pdf), roles, "PDF readers", "new_search"
+    )
+    assert applied.placed == {"1": "topic", "2": "state"}
+    assert (applied.notices, applied.named) == ((), ())
+
+
+@example(
+    (
+        SearchState(),
+        (Mention("time", "2015到2020年", ("2015", "2020")),),
+        {"1": "topic"},
+        "八掌溪淤沙2015到2020年",
+        "new_search",
+    )
+)
+@EXAMPLES
+@given(turns())
+def test_every_numbered_mention_is_visible(turn):
+    """This says nothing about words that no reader numbers.
+
+    In 二〇一五到二〇二〇年, only the second year has a number.
+    """
+    state, mentions, *reply = turn
+    check_visible(state, mentions, apply_roles(state, mentions, *reply))
+
+
+@st.composite
+def messages(draw):
+    """Write a message and answer it as the schema permits."""
+    written = [text for values in VALUES.values() for text, _ in values]
+    written += [mention.text for field in OTHERS.values() for mention in field]
+    words = st.sampled_from([*written, *("朱鷺", "ibis", "水獺") * 4])
+    parts = draw(st.lists(words, min_size=1, max_size=5))
+    query = draw(st.sampled_from(("", " ", "，", "的", "和"))).join(parts)
+    state = draw(STATES)
+    mentions = read_mentions(query, CLOCK, committed_year(state.time))
+    roles = {
+        key: draw(st.sampled_from(allowed_roles(mention, state)))
+        for key, mention in numbered(mentions[:MAX_MENTIONS]).items()
+        if not keeps(state, mention)
+    }
+    kinds = SEARCH_KINDS if state.has_search else ("new_search",)
+    return query, state, mentions, roles, draw(st.sampled_from(kinds))
+
+
+@EXAMPLES
+@given(messages(), st.booleans())
+def test_a_topic_from_the_message_hides_no_mention(message, own_topic):
+    """The topic is the message, or what the code leaves of it."""
+    query, state, mentions, roles, kind = message
+    reply = {"kind": kind, "roles": roles, "topic": query}
+    read = read_reply(
+        json.dumps(reply), query, state, mentions, {}, own_topic=own_topic
+    )
+    applied = apply_roles(state, mentions, read.roles, read.topic, read.kind)
+    check_visible(state, mentions, applied)
 
 
 @EXAMPLES

@@ -71,6 +71,7 @@ FixedCode = Literal[
     "distress",
     "unsafe",
     "missing_topic",
+    "search_unchanged",
     "file_contents_unavailable",
     "preference_unapplied",
     "no_preferred_area_match",
@@ -86,7 +87,14 @@ FixedCode = Literal[
 
 PublicNotice = (
     Coded[FixedCode, NoticeRecord]
-    | Coded[Literal["conditions_omitted", "place_exclusion_unapplied"], Labels]
+    | Coded[
+        Literal[
+            "conditions_omitted",
+            "place_exclusion_unapplied",
+            "searched_as_text",
+        ],
+        Labels,
+    ]
     | Coded[Literal["range_corrected"], Bounds]
     | Coded[Literal["calendar_converted"], Conversion]
     | Coded[Literal["ambiguous_place"], PlaceChoice]

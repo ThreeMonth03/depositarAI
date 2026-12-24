@@ -104,6 +104,7 @@ export type Code1 =
   | "distress"
   | "unsafe"
   | "missing_topic"
+  | "search_unchanged"
   | "file_contents_unavailable"
   | "preference_unapplied"
   | "no_preferred_area_match"
@@ -116,7 +117,8 @@ export type Code1 =
   | "degraded"
   | "plan_unavailable";
 export type Text1 = string;
-export type Code2 = "conditions_omitted" | "place_exclusion_unapplied";
+export type Code2 =
+  "conditions_omitted" | "place_exclusion_unapplied" | "searched_as_text";
 export type Kind2 = "literal" | "excluded" | "category";
 export type Value = string;
 /**
