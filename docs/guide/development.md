@@ -51,9 +51,9 @@ Pinned operator and image launchers continue to use their own source trees.
 
 ## Find the relevant source and tests
 
-Follow the [code map](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CODE_MAP.md)
-to follow a query from the browser to ranked results and an AI overview,
-then trace how the serving catalog is built and refreshed.
+[Follow one search](reading-the-code.md) shows which file does what, from the browser to
+the results and the AI overview. [The catalog](reference/catalog.md) explains how the
+catalog is built and refreshed.
 
 | Change | Source | Tests |
 |---|---|---|
@@ -394,7 +394,7 @@ Pytest runs in up to four processes. Set `PYTEST_WORKERS` to use fewer in
 
 For candidate search evaluation, use the release on the k3s test site.
 Replay saved captures with the
-[offline quality tools](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SEARCH_QUALITY.md).
+[offline quality tools](reference/quality.md).
 
 When adding or moving runtime modules, check source inputs, Docker `COPY`,
 per-image ignore files, and imports inside the target images. Keep host
@@ -754,13 +754,13 @@ infrastructure identifiers, private data, and evaluation content.
 Give readers their task, prerequisites, and next step. Document commands and
 recovery in operations guides, and responsibilities and trade-offs in
 architecture pages. Keep progress, test statistics, and release acceptance in
-PRs and CI. Use `docs/REFERENCE.md` to index technical contracts and runbooks,
-and Git history to find retired procedures.
+PRs and CI. The reference pages in `docs/guide/reference/` explain how the parts work.
+Use Git history to find retired procedures.
 
 Store raw measurements, model experiments, and operations receipts outside
 Git in private storage. Use shareable synthetic test fixtures. Keep real
 configuration, keys, models, and indexes out of Git and documentation output.
 
 See [install the site](operations/install.md) for deployment,
-[architecture](architecture.md) for component boundaries, and
+[how it works](architecture.md) for the parts of a site, and
 [search datasets](using-search.md) for product use.

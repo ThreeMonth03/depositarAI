@@ -10,15 +10,15 @@ it is really deleted. Do the setup before the first visitor comes in.
 | A conversation: the questions, the conditions and the results | Session Redis | 30 minutes after it starts. The file on the disk still has it until Redis writes a new one, about an hour later. |
 | How often a visitor or a network has searched | Quota Redis | Until the counter ends, and then in the file for about an hour |
 | A browser check, with the network address and the start of the browser's name | Memory of Anubis, never on the disk | At most 35 minutes after it was opened or passed |
-| A search that the visitor [shares with us](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SEARCH_TRACES.md) | A folder of its own | 7 days. An hourly timer deletes it. |
+| A search that the visitor [shares with us](../reference/logs.md#shared-searches) | A folder of its own | 7 days. An hourly timer deletes it. |
 | Each search, click and rating as an event. The question in it is masked, or also in full if you turn that on. | Logs of the Pods | Until the log has been replaced: three files of 10 MiB for each container |
 | | Monitoring (Loki) | 1 year (365 days) |
 | Requests with network address and browser, if you turn that on, and signs of abuse | Logs of the Pods, and of the office VM | Three files of 10 MiB for each container |
 | | Monitoring (Loki) | 6 months (180 days) |
 | Numbers without persons: searches, errors, times, countries | Monitoring (Prometheus) | 13 months (395 days) |
 
-If a disk of the monitoring gets full, old data goes earlier. [App
-events](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/app-events.md)
+If a disk of the monitoring gets full, old data goes earlier. [Logs
+and events](../reference/logs.md#search-events)
 lists what an event contains, and the
 [monitoring chart](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md#data-and-storage)
 where it is stored.
@@ -145,7 +145,7 @@ you can't tell when that is, delete it at once. When you turn the sharing off ag
 back to an older version, leave the timer on until the folder is empty.
 
 What visitors see, how they take back a record, and the limits are in
-[shared searches](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SEARCH_TRACES.md).
+[shared searches](../reference/logs.md#shared-searches).
 
 ## Take a part away for good
 

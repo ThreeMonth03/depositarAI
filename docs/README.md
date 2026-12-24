@@ -11,7 +11,7 @@
 | Find out what an alarm means | [Alarms](guide/operations/alarms.md) |
 | Repair the site or build it again | [Recovery](guide/operations/recovery.md), [certificates](guide/operations/certificates.md), [model storage and recovery](MODEL_STORAGE_AND_RECOVERY.md) |
 | Know what happens to a question, and which parts a site has | [How it works](guide/architecture.md), [中文](guide/architecture.zh-TW.md) |
-| Learn to read and trace the code, coming from FastAPI | [Reading the code](guide/reading-the-code.md), [中文](guide/reading-the-code.zh-TW.md) |
+| Learn to read and trace the code, coming from FastAPI | [Follow one search](guide/reading-the-code.md), [中文](guide/reading-the-code.zh-TW.md) |
 | Change code, run checks, and edit documentation | [Development guide](guide/development.md) |
 
 These guides are also a website: <https://www.threemonth03.com/depositarAI/>. See how to

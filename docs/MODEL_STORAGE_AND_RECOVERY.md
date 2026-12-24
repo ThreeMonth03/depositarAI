@@ -2,7 +2,7 @@
 
 Keep models, the catalog, private configuration, and keys outside Git. See
 [Install the site](guide/operations/install.md) for the inputs of a site and
-the [catalog cache reference](development/CATALOG_CACHE.md) for catalog reuse.
+the [catalog cache reference](guide/reference/catalog.md#change-how-it-is-built) for catalog reuse.
 
 ## Backup policy
 
@@ -65,7 +65,7 @@ in one pull request:
 3. A new embedding needs a new index, because old and new vectors can't be
    compared. [Build the catalog](guide/operations/install.md#build-the-catalog) again.
 4. For the reranker, calibrate the
-   [relevance cutoffs](API.md#result-relevance) again.
+   [relevance cutoffs](guide/reference/results.md#what-counts-as-relevant) again.
 5. Compare the search quality before and after. For a model that you trained,
    follow the [rules for adopting it](../CONTRIBUTING.md#adopting-a-trained-model).
 

@@ -47,7 +47,7 @@ Use `depositarai.api.shared.schemas.StrictModel`,
 `depositarai.api.shared.admission.FairQueue` and `Slots`, `depositarai.transport.http`,
 `depositarai.serialization.strict_json` and `depositarai.secrets.read_secret` as their
 canonical owners. Retired module paths have no forwarding packages. Catalog
-source identity is handled by the [catalog recipe](../../../docs/development/CATALOG_CACHE.md),
+source identity is handled by the [catalog recipe](../../../docs/guide/reference/catalog.md#change-how-it-is-built),
 not by maintaining another API version.
 
 API behavior and HTTP boundary tests live in [tests/api/](../../../tests/api/).
@@ -57,6 +57,6 @@ Nginx, BFF and API together. The groups in
 [dependencies/pyproject.toml](../../../dependencies/pyproject.toml) pin what each image
 installs.
 
-The private wire contract is [API.md](../../../docs/API.md). Browser sessions and
-website settings are documented in [SEARCH_WEBSITE.md](../../../docs/SEARCH_WEBSITE.md).
+[The API](../../../docs/guide/reference/api.md) describes the requests of the search API
+and of the website.
 For the deployment, see [release](../../../docs/guide/operations/release.md).

@@ -692,4 +692,4 @@ the same time.
   fit into one.
 
 How many searches a visitor may make is another limit. See
-[public access](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PUBLIC_ACCESS.md).
+[the quotas](../reference/limits.md#quotas).

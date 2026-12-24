@@ -45,7 +45,7 @@ The [handbook](https://www.threemonth03.com/depositarAI/) is in English and Chin
 | Know what happens to a question, and which models read it | [How it works](docs/guide/architecture.md) |
 | Look after a site | [The work of an operator](docs/guide/operations.md) |
 | Change the code | [Development guide](docs/guide/development.md), [contributing](CONTRIBUTING.md) |
-| Look up a setting or an interface | [Technical reference](docs/REFERENCE.md) |
+| Look up an interface, a rule or a setting | [The API](docs/guide/reference/api.md) and the pages beside it, [settings](docs/REFERENCE.md) |
 
 ## Data source and licence
 

@@ -39,10 +39,18 @@ nav:
       - Visitor Data: operations/visitor-data.md
       - Install the Site: operations/install.md
       - Another CKAN Site: operations/another-ckan-site.md
-  - Reading the Code: reading-the-code.md
-  - Development: development.md
-  - Build Style: build-style.md
-  - Code Map: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CODE_MAP.md
+  - Change the Code:
+      - Development: development.md
+      - Follow One Search: reading-the-code.md
+      - Build Style: build-style.md
+  - Reference:
+      - The API: reference/api.md
+      - How a Question Is Read: reference/questions.md
+      - How Results Are Ordered: reference/results.md
+      - The Catalog: reference/catalog.md
+      - Limits and Capacity: reference/limits.md
+      - Logs and Events: reference/logs.md
+      - Measuring Quality: reference/quality.md
 
 theme:
   name: material

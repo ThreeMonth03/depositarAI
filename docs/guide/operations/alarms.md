@@ -50,7 +50,7 @@ the alarm, so that a short restart stays quiet.
    change anything.
 4. If a command failed, keep its output, the commit and the folder that you gave it
    with `--state-root`. Look up the `error_code` in the
-   [exit codes](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#exit-codes).
+   [exit codes](../reference/catalog.md#codes).
    `product_operation_recovery_required` means that an earlier `sync` was cut off.
    Keep its folder as it is, and run `sync` again with a new `--state-root`. The live
    site doesn't use this folder.
