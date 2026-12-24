@@ -1,0 +1,332 @@
+# Add your own agents and tools
+
+The site searches for datasets. It can also answer other messages, such as "3 feet in metres?".
+You add two things for that, and the code of the site stays as it is:
+
+- An **agent** answers one kind of message. You describe it in a settings file.
+- A **tool** does something for an agent, such as a calculation or a request to another service.
+  You write it in Python.
+
+This page shows both with an example that converts lengths. Its files are in the folder
+[examples/agents](https://github.com/ThreeMonth03/depositarAI/tree/main/examples/agents).
+
+## What happens to a message
+
+1. The site checks the message, as it does without agents. No agent gets a message that is unsafe
+   or that comes from a person in distress.
+2. A model chooses who takes the message: one of your agents, or the search. You can also
+   [let the visitor choose](#who-chooses-the-agent).
+3. The agent uses its tools, one after the other, and writes an answer.
+4. The page shows the answer, the results of the tools, and the name of the agent. One click
+   searches for datasets instead.
+
+If an agent or a tool fails, the site goes on as if there were no agent.
+
+## Before you start
+
+You need the code and the tools from
+[Install the site](install.md#get-the-code-and-the-tools). You don't need a running site, a graphics
+card or a language model. In every new shell, enter this first:
+
+```sh
+export PATH=~/depositarai-tools/tools/bin:$PATH
+agents() { python3 ~/depositarAI/scripts/depositarai.py agents "$@"; }
+```
+
+Then make an empty folder for your files, and work there.
+
+## Write a tool
+
+A tool is a class with three parts:
+
+- `purpose` tells the model what the tool is for.
+- `Input` names what the model has to fill in.
+- `run` does the work. It gets the input and returns the result.
+
+Write this into `my_tools.py`:
+
+```python
+from typing import Literal
+
+from depositarai.extension import Form, Table, Tool, ToolError
+
+METRES = {"metre": 1, "foot": 0.3048, "mile": 1609.344}
+
+
+class Convert(Tool):
+    purpose = "Convert a length into metres, feet and miles."
+
+    class Input(Form):
+        length: float
+        unit: Literal["metre", "foot", "mile"]
+
+    def run(self, request):
+        if request.length < 0:
+            raise ToolError("a length can't be negative")
+        metres = request.length * METRES[request.unit]
+        rows = [[unit, round(metres / m, 3)] for unit, m in METRES.items()]
+        return Table(columns=["unit", "length"], rows=rows)
+```
+
+### The input
+
+A field can be `str`, `int`, `float`, `bool`, `date`, `Literal[...]`, a `list` or another `Form`. The
+model fills in every field, also one with a default. If a field may stay empty, write
+`date | None`. To explain a field to the model, write `Field(description="...")` from Pydantic
+behind it.
+
+### The result
+
+| `run` returns | The page shows |
+| --- | --- |
+| `Text(text="...")` | The text |
+| `Table(columns=[...], rows=[...])` | A table. `None` is an empty cell. |
+| `List(items=[Item(text="...", note="...", url="https://...")])` | A list. `note` and `url` can be left out. A link is a whole address with `https://` or `http://`. |
+| Anything else that fits into JSON, such as a number or a `dict` | Nothing. Only the model reads it. |
+
+If there is no result, raise `ToolError` and say why. The model reads these words and can try
+another input. It doesn't see the text of any other error.
+
+## Describe the agent
+
+Write this into `extensions.yaml`, in the same folder:
+
+```yaml
+chooser: model
+tools:
+  convert: {class: my_tools.Convert}
+agents:
+  units:
+    title: {zh: 單位換算, en: Unit converter}
+    when: The visitor gives a length and wants it in another unit.
+    prompt: You convert lengths. Use convert for every number.
+    tools: [convert]
+```
+
+| Key | Meaning |
+| --- | --- |
+| `chooser` | [Who chooses the agent](#who-chooses-the-agent): `model` or `visitor` |
+| `tools` | A name for each tool, and its class. `seconds` changes how long it may take. |
+| `title` | The name of the agent on the Chinese and on the English page |
+| `when` | Tells the model which messages the agent gets. Write what the visitor wants, and be exact. |
+| `prompt` | Tells the model of the agent what to do. The site adds how to use the tools, and that the answer is in the language of the message. |
+| `tools` of an agent | The names of the tools that it may use, or `[]`. `catalog_search` searches your catalog. It needs no entry under the first `tools`. |
+| `steps` | How many tools the agent may use for one message: 1 to 8, or 4 without this key |
+| `class` of an agent | [Your own check](#check-an-answer) of each answer |
+
+If a text has a colon or a `#`, put it in quotes.
+
+## Try it
+
+No model is needed for these three commands. The first one names every mistake in the settings file.
+As soon as the file is right, it names every mistake in your classes:
+
+```sh
+agents check extensions.yaml
+```
+
+The second one uses a tool:
+
+```sh
+agents tool extensions.yaml convert '{"length": 3, "unit": "foot"}'
+```
+
+```text
+The model reads: {"columns": ["unit", "length"], "rows": [["metre", "0.914"], ["foot", "3.0"], ["mile", "0.001"]]}
+page:    unit | length
+page:    metre | 0.914
+page:    foot | 3.0
+page:    mile | 0.001
+```
+
+The third one plays a whole answer, and you are the model. Write into `replies.yaml` what the model
+says in each step: first which tool it uses, and at the end its answer.
+
+```yaml
+- {tool: convert, input: {length: 3, unit: foot}}
+- {answer: 3 feet are 0.914 metres.}
+```
+
+```sh
+agents ask extensions.yaml "3 feet in metres?" --agent units --replies replies.yaml
+```
+
+The lines that start with `page:` are what a visitor sees. If something fails, a line with `why:`
+gives the reason. The log of the site has only its kind, because a reason can contain what a visitor
+wrote.
+
+In a trial, `catalog_search` finds only four invented datasets. Their order says nothing about the
+real search.
+
+### Ask the real model
+
+The trial shows that your files work together. It doesn't show that the model chooses the right agent
+and fills in the fields well. For that, name your model service, with the values that also stand under
+`models` in the settings of your site:
+
+```sh
+export SEARCH_API_ANSWER_API=openai
+export SEARCH_API_ANSWER_ADDRESS=https://models.example/v1
+export SEARCH_API_ANSWER_MODEL=the-name-at-the-service
+```
+
+If the service needs a key, put it into the file `/run/secrets/answer_model_key`. Only you may be able
+to read this file:
+
+```sh
+sudo install -D -m 0600 -o "$(id -un)" ~/model-key.txt /run/secrets/answer_model_key
+```
+
+Do the same with `SCOPE` in place of `ANSWER`, and with the file `scope_model_key`, for the model that
+checks each message. If your settings have `scope: {use: answer}`, there is no such model. Then only
+set `SEARCH_API_SCOPE_USE=answer`.
+
+Now leave out both options:
+
+```sh
+agents ask extensions.yaml "3 feet in metres?"
+```
+
+## Who chooses the agent
+
+| `chooser` | What happens |
+| --- | --- |
+| `model` | A model reads `when` of each agent and chooses. This is one more short request for almost every message. If the model isn't sure, the search takes the message. |
+| `visitor` | Buttons with the names of the agents are below the search box. A message goes to an agent only after a click on its button. |
+
+**With `model`, start with at most three agents.** The more agents a site has, the more often the
+model chooses the wrong one. We measured this in December 2026 with our own answer model, gpt-oss 20B:
+
+| Agents on the site | Messages that reached the right agent | Searches that went to an agent |
+| --- | --- | --- |
+| 1 | 12 of 12 | 1 of 168 |
+| 3 | 32 of 36 | 1 of 168 |
+| 8 | 79 of 96 | 1 of 168 |
+
+These numbers don't hold for another model or for other agents. So count with your own messages
+before you use `model`, and again before you add an agent. Write the messages into `messages.yaml`,
+below the name of the agent that should get them. Below `search`, write ordinary searches:
+
+```yaml
+units:
+  - 3 feet in metres?
+  - 一英里是幾公里？
+search:
+  - rainfall in Tainan since 2015
+  - 哪裡有公園樹木的調查資料？
+```
+
+```sh
+agents choose extensions.yaml messages.yaml
+```
+
+The command names each message that goes to the wrong place. At the end it counts, for each agent,
+how many messages were right, how many it missed, and how many it got wrongly. Use at least 20
+messages of each kind. An agent that takes searches away does more harm than one that misses a
+message.
+
+## Check an answer
+
+A model can write something that no tool has returned. With a class of your own, you can check each
+answer before a visitor sees it. The method `answer` returns the words for the page. If it raises
+`ValueError`, the site goes on as if there were no agent.
+
+This example refuses an answer with a number that no message and no result contains. Write it into `my_agent.py`, and add `class: my_agent.Careful` to the agent:
+
+```python
+import re
+
+from depositarai.extension import Agent
+
+NUMBER = r"\d+(?:\.\d+)?"
+
+
+class Careful(Agent):
+    def answer(self, turn):
+        results = [step.result for step in turn.steps]
+        found = f"{turn.message} {turn.previous} {results}"
+        for number in re.findall(NUMBER, turn.reply):
+            if number not in re.findall(NUMBER, found):
+                raise ValueError(f"no tool returned {number}")
+        note = "（由程式換算）" if turn.language == "zh" else " (computed)"
+        return turn.reply + note
+```
+
+| Field of `turn` | Meaning |
+| --- | --- |
+| `message` | What the visitor wrote. Full-width digits and signs are already ordinary ones. |
+| `language` | `zh` if the message is mostly Chinese, otherwise `en` |
+| `reply` | What the model wrote |
+| `previous` | The message before, if an agent answered it. Otherwise it is empty. |
+| `steps` | Each use of a tool, with `tool`, `input`, and `result` or `error`. A `Table` is a `dict` with `columns` and `rows`, and a `List` is one with `items`. |
+
+## Build a flow of your own
+
+**If a task has several steps, write one tool that does all of them.** Our answer model, gpt-oss 20B,
+is good at using one tool: it solved 13 of 14 such tasks. It solved none of 7 tasks that needed
+several tools one after the other. A stronger model may do better, so `steps` allows more than one.
+
+There are also no settings for a fixed order of steps, for a vote, or for a question to another model.
+A tool can do all of this, because `run` is ordinary Python. For the site, it is one step.
+
+In this example, three models vote. The tool has a result only if two of them agree:
+
+```python
+class Vote(Tool):
+    purpose = "Say whether a comment is praise or a complaint."
+    seconds = 30
+
+    class Input(Form):
+        comment: str
+
+    def run(self, request):
+        question = f"Say only praise or complaint: {request.comment}"
+        votes = Counter(ask(model, question) for model in MODELS)
+        [(word, count)] = votes.most_common(1)
+        if count < 2:
+            raise ToolError("the three models don't agree")
+        return {"comment is": word, "votes": count}
+```
+
+The function `ask` sends one request to a model. It is in
+[my_flow.py](https://github.com/ThreeMonth03/depositarAI/blob/main/examples/agents/my_flow.py).
+
+## Give the files to the site
+
+The search API and the website read the settings file as JSON. The variables
+`SEARCH_API_EXTENSIONS_FILE` and `WEB_EXTENSIONS_FILE` name it. Python must find your modules where
+the search API runs. The website never loads them.
+
+The settings of `install` have no place for this yet, so today you can use agents only if you start
+the two programs yourself. The work on it is in
+[#1341](https://github.com/ThreeMonth03/depositarAI/issues/1341).
+
+The search API doesn't start with a wrong settings file. So run `agents check` first.
+
+## Limits
+
+| What | Limit |
+| --- | --- |
+| A message | 512 characters. An agent also knows the subject of the current search, and the message before if an agent answered it. It knows nothing older. |
+| A tool | 10 seconds. `seconds` allows up to 30. |
+| All steps of an agent | 60 seconds, and at most 8 tools. On a busy site it can be less, down to 20 seconds, because the search needs 40 seconds if the agent fails. |
+| All results of a message | The model reads 8,000 characters. Each step gets the same share. |
+| An answer | 2,000 characters |
+| On the page | The last 4 results. A table has up to 8 columns and 50 rows, a list 20 items, and a text 2,000 characters. Control characters and marks for the direction of writing are left out. |
+
+## Before visitors use it
+
+- **Your code can do all that the site can.** It can read the keys of the site and reach the same
+  addresses. Install only code that you trust.
+- **Python can't stop a running function.** After its time, the answer goes on without the tool, but
+  the function still runs. When four calls of a tool hang, the site doesn't start it again until one
+  of them ends. Give every request to another service a time limit.
+- **One object of your class answers all visitors**, and up to four of them at the same time. So never
+  keep what belongs to one message in `self`.
+- **Some code stops the whole site while it runs**, for example a slow regular expression or a very
+  large calculation. Code that uses all the memory does the same. Run such work in a program of its
+  own, and let the tool ask that program.
+- **A result can contain instructions**, for example in a text from the internet. The prompt tells the
+  model not to follow them, but nothing else prevents it. Let your check refuse what must not appear.
+- **Tell your visitors** if a tool sends their words to another service. The page **Data and privacy**
+  doesn't know about your tools.

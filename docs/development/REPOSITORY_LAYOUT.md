@@ -13,6 +13,7 @@ together, read [Follow one search](../guide/reading-the-code.md).
 | `deploy/` | Images, Helm charts, timers, and [settings without secrets](../../deploy/README.md) |
 | `scripts/` | Programs that you start by hand or that CI starts. `scripts/depositarai.py` has the commands of the site. |
 | `dependencies/` | The versions of all Python packages |
+| `examples/` | Files to start from. `examples/agents/` has an agent with its tools. |
 | `skills/` | A skill with which coding agents search a catalog |
 | `docs/guide/` | The handbook, which is also a website. `docs/theme/` has a few templates for it. |
 | `docs/development/` | This page, [MAINTAINING](MAINTAINING.md), [BUILD](BUILD.md), and [our own site](OUR_SITE.md) |
@@ -27,6 +28,7 @@ In `src/depositarai/`, a folder imports only from those below it in this table. 
 | `quality/` | Comparing the answers of the site with what you expected |
 | `api/` | The search API. `conversation/` reads a message and answers it, and `retrieval/` searches the index. |
 | `conditions/`, `reranker/` | The conditions of a search, and how a dataset is compared with them. The service that sorts the results. |
+| `extension.py` | [All that the agents and tools of an operator may import](../guide/operations/your-own-agents.md). A change here breaks their code. |
 | `catalog/`, `http_server/` | Building, checking and reading the catalog file. What both web servers share. |
 | `transport/` and single files | Requests, settings, secrets and private files |
 

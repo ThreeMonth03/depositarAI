@@ -92,8 +92,10 @@ def host_programs():
                 re.findall(r"(?:deploy|scripts)/[\w/-]+\.py", text),
                 re.findall(LAUNCHER + " [a-z][a-z0-9-]+", text),
             )
-    # The launcher needs a command. This one has its own Python environment.
-    return sorted(programs - {LAUNCHER, LAUNCHER + " search-traces"})
+    # The launcher needs a command. The others have packages: search-traces an
+    # environment of its own, and agents the tools of the install page.
+    others = {LAUNCHER, f"{LAUNCHER} agents", f"{LAUNCHER} search-traces"}
+    return sorted(programs - others)
 
 
 @pytest.mark.parametrize("program", host_programs())

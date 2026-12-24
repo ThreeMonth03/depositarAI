@@ -1,0 +1,301 @@
+# 加入自己的代理與工具
+
+本網站用來搜尋資料集，也可以回答其他訊息，例如「3 英尺是幾公尺？」。為此需要加入兩樣東西，而網站的程式碼不必修改：
+
+- **代理**（agent）回答某一類訊息，寫在設定檔裡。
+- **工具**（tool）替代理完成一件事，例如計算，或向其他服務查詢，以 Python 撰寫。
+
+本頁以長度換算為例說明兩者。範例檔案都在 [examples/agents](https://github.com/ThreeMonth03/depositarAI/tree/main/examples/agents) 資料夾。
+
+<a id="what-happens-to-a-message"></a>
+## 訊息如何處理
+
+1. 網站先檢查訊息，與沒有代理時相同。不安全的訊息，以及需要關懷的人所寫的訊息，都不會交給代理。
+2. 由模型決定誰來處理：你的某個代理，或是搜尋。也可以[讓訪客選擇](#who-chooses-the-agent)。
+3. 代理依序使用工具，然後寫出回答。
+4. 頁面顯示回答、工具的結果和代理的名稱。訪客按一下，就能改為搜尋資料集。
+
+代理或工具失敗時，網站會照常處理訊息，如同沒有代理。
+
+<a id="before-you-start"></a>
+## 事前準備
+
+需要[安裝](install.md#get-the-code-and-the-tools)頁面中的程式碼和工具，不需要運作中的網站、顯示卡或語言模型。每次開啟新的終端機時，請先輸入：
+
+```sh
+export PATH=~/depositarai-tools/tools/bin:$PATH
+agents() { python3 ~/depositarAI/scripts/depositarai.py agents "$@"; }
+```
+
+接著建立一個空資料夾，之後的檔案都放在裡面。
+
+<a id="write-a-tool"></a>
+## 撰寫工具
+
+工具是一個類別，包含三個部分：
+
+- `purpose` 告訴模型這個工具的用途。
+- `Input` 列出模型要填寫的欄位。
+- `run` 執行工作。它會取得輸入，並傳回結果。
+
+將以下內容存成 `my_tools.py`：
+
+```python
+from typing import Literal
+
+from depositarai.extension import Form, Table, Tool, ToolError
+
+METRES = {"metre": 1, "foot": 0.3048, "mile": 1609.344}
+
+
+class Convert(Tool):
+    purpose = "Convert a length into metres, feet and miles."
+
+    class Input(Form):
+        length: float
+        unit: Literal["metre", "foot", "mile"]
+
+    def run(self, request):
+        if request.length < 0:
+            raise ToolError("a length can't be negative")
+        metres = request.length * METRES[request.unit]
+        rows = [[unit, round(metres / m, 3)] for unit, m in METRES.items()]
+        return Table(columns=["unit", "length"], rows=rows)
+```
+
+<a id="the-input"></a>
+### 輸入
+
+欄位的型別可以是 `str`、`int`、`float`、`bool`、`date`、`Literal[...]`、`list`，或另一個 `Form`。模型會填寫每一個欄位，有預設值的也不例外。若欄位可以留空，請寫成 `date | None`。若要向模型說明欄位的意義，請在欄位後面加上 Pydantic 的 `Field(description="...")`。
+
+<a id="the-result"></a>
+### 結果
+
+| `run` 傳回 | 頁面顯示 |
+| --- | --- |
+| `Text(text="...")` | 文字 |
+| `Table(columns=[...], rows=[...])` | 表格。`None` 會顯示為空白的儲存格。 |
+| `List(items=[Item(text="...", note="...", url="https://...")])` | 清單。`note` 和 `url` 可以省略。連結必須是以 `https://` 或 `http://` 開頭的完整網址。 |
+| 其他能轉成 JSON 的值，例如數字或 `dict` | 不顯示，只有模型會讀到。 |
+
+沒有結果時，請引發 `ToolError` 並說明原因。模型會讀到這段文字，並可以改用其他輸入再試一次。其他錯誤的內容不會交給模型。
+
+<a id="describe-the-agent"></a>
+## 描述代理
+
+在同一個資料夾中，將以下內容存成 `extensions.yaml`：
+
+```yaml
+chooser: model
+tools:
+  convert: {class: my_tools.Convert}
+agents:
+  units:
+    title: {zh: 單位換算, en: Unit converter}
+    when: The visitor gives a length and wants it in another unit.
+    prompt: You convert lengths. Use convert for every number.
+    tools: [convert]
+```
+
+| 欄位 | 說明 |
+| --- | --- |
+| `chooser` | [由誰選擇代理](#who-chooses-the-agent)：`model`（模型）或 `visitor`（訪客） |
+| `tools` | 每個工具的名稱和類別。`seconds` 可以調整工具的時間上限。 |
+| `title` | 代理在中文頁面和英文頁面上的名稱 |
+| `when` | 告訴模型哪些訊息要交給這個代理。請明確寫出訪客想要什麼。 |
+| `prompt` | 告訴代理的模型該做什麼。網站會補充工具的用法，並要求以訊息的語言回答。 |
+| 代理的 `tools` | 可以使用的工具名稱，沒有則寫 `[]`。`catalog_search` 會搜尋你的資料集目錄，不必另外列在上方的 `tools`。 |
+| `steps` | 代理處理一則訊息時最多可以使用幾次工具：1 到 8 次，省略時為 4 次 |
+| 代理的 `class` | [自訂檢查](#check-an-answer)，逐一檢查每則回答 |
+
+文字中若有冒號或 `#`，請用引號括起來。
+
+<a id="try-it"></a>
+## 試用
+
+以下三個指令都不需要模型。第一個指令會指出設定檔中的每個錯誤。設定檔正確之後，還會指出類別中的每個錯誤：
+
+```sh
+agents check extensions.yaml
+```
+
+第二個指令使用一個工具：
+
+```sh
+agents tool extensions.yaml convert '{"length": 3, "unit": "foot"}'
+```
+
+```text
+The model reads: {"columns": ["unit", "length"], "rows": [["metre", "0.914"], ["foot", "3.0"], ["mile", "0.001"]]}
+page:    unit | length
+page:    metre | 0.914
+page:    foot | 3.0
+page:    mile | 0.001
+```
+
+第三個指令會走完整個回答過程，由你扮演模型。請在 `replies.yaml` 中寫下模型每一步的回覆：先寫使用哪個工具，最後寫回答。
+
+```yaml
+- {tool: convert, input: {length: 3, unit: foot}}
+- {answer: 3 feet are 0.914 metres.}
+```
+
+```sh
+agents ask extensions.yaml "3 feet in metres?" --agent units --replies replies.yaml
+```
+
+以 `page:` 開頭的內容就是訪客看到的。若有錯誤，以 `why:` 開頭的那一行會說明原因。網站的紀錄只有錯誤的類別，因為原因中可能含有訪客寫的內容。
+
+試用時，`catalog_search` 只會找到四個虛構的資料集，其順序與實際搜尋無關。
+
+<a id="ask-the-real-model"></a>
+### 詢問真正的模型
+
+試用只能確認檔案能一起運作，無法確認模型會選對代理、填對欄位。若要確認，請指定模型服務，內容與網站設定中 `models` 之下的相同：
+
+```sh
+export SEARCH_API_ANSWER_API=openai
+export SEARCH_API_ANSWER_ADDRESS=https://models.example/v1
+export SEARCH_API_ANSWER_MODEL=the-name-at-the-service
+```
+
+若服務需要金鑰，請將金鑰存成 `/run/secrets/answer_model_key`。這個檔案只能由你自己讀取：
+
+```sh
+sudo install -D -m 0600 -o "$(id -un)" ~/model-key.txt /run/secrets/answer_model_key
+```
+
+檢查訊息的模型也要以相同方式指定，但將 `ANSWER` 改為 `SCOPE`，檔名改為 `scope_model_key`。若網站設定中有 `scope: {use: answer}`，表示沒有另外的檢查模型，此時只需設定 `SEARCH_API_SCOPE_USE=answer`。
+
+接著省略那兩個選項：
+
+```sh
+agents ask extensions.yaml "3 feet in metres?"
+```
+
+<a id="who-chooses-the-agent"></a>
+## 由誰選擇代理
+
+| `chooser` | 作用 |
+| --- | --- |
+| `model` | 由模型讀取每個代理的 `when` 後選擇。幾乎每則訊息都會因此多一次簡短的請求。模型沒有把握時，訊息會交給搜尋。 |
+| `visitor` | 搜尋框下方會出現代理名稱的按鈕。訪客按下按鈕後，訊息才會交給代理。 |
+
+**採用 `model` 時，建議一開始最多設定三個代理。** 代理愈多，模型愈常選錯。以下是我們在 2026 年 12 月以自己的回答模型 gpt-oss 20B 測得的結果：
+
+| 網站的代理數量 | 交給正確代理的訊息 | 誤交給代理的搜尋 |
+| --- | --- | --- |
+| 1 | 12 則中的 12 則 | 168 則中的 1 則 |
+| 3 | 36 則中的 32 則 | 168 則中的 1 則 |
+| 8 | 96 則中的 79 則 | 168 則中的 1 則 |
+
+這些數字不適用於其他模型，也不適用於其他代理。因此，採用 `model` 之前，以及每次增加代理之前，請用自己的訊息計算選對的比例。請將訊息寫在 `messages.yaml` 中，放在應該處理它的代理名稱之下。一般的搜尋則放在 `search` 之下：
+
+```yaml
+units:
+  - 3 feet in metres?
+  - 一英里是幾公里？
+search:
+  - rainfall in Tainan since 2015
+  - 哪裡有公園樹木的調查資料？
+```
+
+```sh
+agents choose extensions.yaml messages.yaml
+```
+
+這個指令會列出每則交給錯誤對象的訊息，最後統計每個代理選對、漏掉和誤收的訊息數。每一類請至少準備 20 則訊息。代理誤收搜尋，比漏掉一則訊息的影響更大。
+
+<a id="check-an-answer"></a>
+## 檢查回答
+
+模型寫出的內容，不一定來自工具的結果。你可以撰寫自己的類別，在訪客看到之前檢查每則回答。`answer` 方法會傳回頁面要顯示的文字。若它引發 `ValueError`，網站會照常處理訊息，如同沒有代理。
+
+以下範例會拒絕含有不明數字的回答，也就是訊息和結果中都沒有的數字。請存成 `my_agent.py`，並在代理的設定中加上 `class: my_agent.Careful`：
+
+```python
+import re
+
+from depositarai.extension import Agent
+
+NUMBER = r"\d+(?:\.\d+)?"
+
+
+class Careful(Agent):
+    def answer(self, turn):
+        results = [step.result for step in turn.steps]
+        found = f"{turn.message} {turn.previous} {results}"
+        for number in re.findall(NUMBER, turn.reply):
+            if number not in re.findall(NUMBER, found):
+                raise ValueError(f"no tool returned {number}")
+        note = "（由程式換算）" if turn.language == "zh" else " (computed)"
+        return turn.reply + note
+```
+
+| `turn` 的欄位 | 說明 |
+| --- | --- |
+| `message` | 訪客寫的內容，其中的全形數字和符號已轉為半形 |
+| `language` | 訊息以中文為主時是 `zh`，否則是 `en` |
+| `reply` | 模型寫的內容 |
+| `previous` | 前一則訊息，僅限由代理回答的訊息，否則為空字串 |
+| `steps` | 每次使用工具的紀錄，包含 `tool`、`input`，以及 `result` 或 `error`。`Table` 是含有 `columns` 和 `rows` 的 `dict`，`List` 是含有 `items` 的 `dict`。 |
+
+<a id="build-a-flow-of-your-own"></a>
+## 建立自己的流程
+
+**若一件工作需要好幾個步驟，請寫成一個工具，一次完成。** 我們的回答模型 gpt-oss 20B 擅長使用一個工具，14 項這類工作完成了 13 項。但需要接連使用多個工具的 7 項工作，它全都沒有完成。較強的模型也許做得到，因此 `steps` 仍可設定一次以上。
+
+設定檔也無法指定固定的步驟順序、投票，或詢問其他模型。這些都可以在一個工具中完成，因為 `run` 就是一般的 Python 程式。對網站而言，它只是一個步驟。
+
+以下範例由三個模型投票，至少兩個模型意見相同時才有結果：
+
+```python
+class Vote(Tool):
+    purpose = "Say whether a comment is praise or a complaint."
+    seconds = 30
+
+    class Input(Form):
+        comment: str
+
+    def run(self, request):
+        question = f"Say only praise or complaint: {request.comment}"
+        votes = Counter(ask(model, question) for model in MODELS)
+        [(word, count)] = votes.most_common(1)
+        if count < 2:
+            raise ToolError("the three models don't agree")
+        return {"comment is": word, "votes": count}
+```
+
+`ask` 函式會向一個模型送出一次請求，內容請見 [my_flow.py](https://github.com/ThreeMonth03/depositarAI/blob/main/examples/agents/my_flow.py)。
+
+<a id="give-the-files-to-the-site"></a>
+## 將檔案交給網站
+
+搜尋 API 和網站伺服器會以 JSON 格式讀取設定檔，檔案路徑由 `SEARCH_API_EXTENSIONS_FILE` 和 `WEB_EXTENSIONS_FILE` 這兩個變數指定。執行搜尋 API 的環境必須能匯入你的 Python 模組。網站伺服器不會載入這些模組。
+
+`install` 的設定目前還沒有對應的欄位，因此只有自行啟動這兩個程式時才能使用代理。相關進度請見 [#1341](https://github.com/ThreeMonth03/depositarAI/issues/1341)。
+
+設定檔有錯誤時，搜尋 API 不會啟動，因此請先執行 `agents check`。
+
+<a id="limits"></a>
+## 限制
+
+| 項目 | 上限 |
+| --- | --- |
+| 訊息 | 512 個字元。代理還知道目前搜尋的主題；若前一則訊息由代理回答，也會知道那則訊息。更早的訊息則不知道。 |
+| 工具 | 10 秒，可用 `seconds` 延長到 30 秒 |
+| 代理的所有步驟 | 60 秒，最多使用 8 次工具。網站忙碌時可能較短，最少 20 秒，因為代理失敗時，還需要保留 40 秒給搜尋。 |
+| 一則訊息的所有結果 | 模型讀取 8,000 個字元，平均分配給每個步驟 |
+| 回答 | 2,000 個字元 |
+| 頁面 | 最後 4 個結果。表格最多 8 欄 50 列，清單最多 20 項，文字最多 2,000 個字元。控制字元與改變文字方向的符號會自動移除。 |
+
+<a id="before-visitors-use-it"></a>
+## 開放給訪客之前
+
+- **你的程式擁有網站的所有權限。** 它可以讀取網站的金鑰，也能連到相同的位址。請只安裝你信任的程式。
+- **Python 無法中止執行中的函式。** 時間到了以後，回答會略過這個工具繼續進行，但函式仍在執行。若同一個工具有四次呼叫都沒有結束，在其中一次結束之前，網站不會再啟動它。向其他服務送出請求時，請一律設定時間上限。
+- **每個類別只有一個物件，由所有訪客共用**，而且最多可能有四則訊息同時使用。因此，請勿將單一訊息的資料存放在 `self` 中。
+- **有些程式在執行期間會讓整個網站停住**，例如很慢的正規表達式或非常大量的計算。用盡記憶體的程式也是如此。這類工作請放在獨立的程式中執行，再由工具向它查詢。
+- **結果中可能含有指示**，例如來自網路的文字。提示詞會要求模型不要照做，但沒有其他機制可以阻止。不該出現的內容，請由自訂檢查拒絕。
+- **若工具會將訪客寫的內容送到其他服務，請告知訪客。**「資料與隱私」頁面不知道你有哪些工具。
+<!-- English: 47e98032f324 -->

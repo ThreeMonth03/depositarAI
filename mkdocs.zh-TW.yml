@@ -37,6 +37,7 @@ nav:
   - 架設網站:
       - 安裝: operations/install.md
       - 接另一個 CKAN 網站: operations/another-ckan-site.md
+      - 自己的代理與工具: operations/your-own-agents.md
       - 開放給訪客: operations/open-to-visitors.md
   - 修改程式:
       - 第一次修改: development.md
