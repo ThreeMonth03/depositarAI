@@ -1,5 +1,8 @@
 # Search for data
 
+**There is no public site yet.** This page describes the search of our private test. You can
+[try the website on your own machine](try-it.md) with invented datasets.
+
 Write what data you need, in Chinese or English. One sentence can hold the topic, the place,
 the years and the file format:
 
@@ -8,6 +11,9 @@ the years and the file format:
 The site lists up to ten datasets that fit, each with its publisher, its licence and the number
 of its files. Select a title to open the page of the dataset on depositar, where you find the
 files and the terms of use.
+
+The site keeps your questions for one year, and only its maintainers and the administrators of
+the server can read them. [What happens to your question](#what-happens-to-your-question) says more.
 
 ## Narrow the results
 
@@ -20,8 +26,8 @@ and **Format**. The rest of your search stays as it is.
 | All years again | "remove the time filter" |
 | Another topic | "search for land use instead", or select **New search** |
 
-**A place works differently from a year or a format.** If you only name it, its datasets come
-first, and others follow. To see nothing else, write "only":
+**A place works differently from a year or a format.** If you only name a city or a county, its
+datasets come first, and others follow. To see nothing else, write "only":
 
 | Write | What you see |
 | --- | --- |
@@ -32,10 +38,10 @@ first, and others follow. To see nothing else, write "only":
 
 | Filter | What you can write | Good to know |
 | --- | --- | --- |
-| Years | "from 2015 to 2020", "since 2020", "before 1900", "last year" | These are the years that the data covers, not the date of the upload. |
-| Places in Taiwan | "Taipei City", "northern Taiwan", "near Hualien", "within 5 km of 25.05, 121.5" | "Near" works with cities and counties. For a place in another country, draw a box on the map under **Area**. |
+| Years | "from 2015 to 2020", "since 2020", "before 1900", "last year" | These are the years that the data covers, not the date of the upload. A dataset from 2018 fits "from 2015 to 2020" too. |
+| Places in Taiwan | "Taipei City", "northern Taiwan", "near Hualien", "within 5 km of 25.05, 121.5" | With "northern Taiwan" or "near Hualien", you see only datasets from that area. "Near" works with cities and counties, but not with districts. For a place in another country, draw a box on the map under **Area**. |
 | Formats | "CSV only", "CSV or JSON", "no PDF", "file extension .gpkg" | "CSV only" means at least one CSV file, and "no PDF" leaves out every dataset that has a PDF file. |
-| Licences | "for commercial use", "CC BY" | "For commercial use" finds all licences that depositar marks as open. |
+| Licences | "for commercial use", "CC BY" | "For commercial use" finds datasets with an open licence. depositar decides which licences are open. |
 
 The page shows the filters above the results, so you can check whether it understood you.
 
@@ -86,7 +92,7 @@ river, but not how warm it was yesterday.
 
 ## Keep and share your results
 
-**The site keeps your search for 30 minutes from the first question.** You can ask up to 20
+**You can go on with a search for 30 minutes from its first question.** You can ask up to 20
 questions in it, and each changed filter counts as one. When you load the page again, the
 results are gone. So save what you need:
 
@@ -110,7 +116,8 @@ If you turn on **Help improve search**, the site also saves your next search in 
 without masking anything. It deletes this record after seven days at the latest, and you can
 withdraw it earlier.
 
-The site's page **Data and privacy** has all the details and is binding.
+An operator can choose to keep the questions without masking anything. The site's page **Data and
+privacy** says so then. It has all the details and is binding.
 
 ## Get the whole catalog
 

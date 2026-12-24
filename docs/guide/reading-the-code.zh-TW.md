@@ -1,13 +1,13 @@
 # 跟著一次搜尋讀程式碼
 
-這一頁跟著一個問題走過整套程式，從搜尋框一直到答案。如果你想知道哪個函式負責哪件事，或想找出一次搜尋錯在哪裡，請讀這一頁。你需要懂 Python。[運作方式](architecture.zh-TW.md)說明同一段過程，但不談程式碼，並解釋為什麼這樣設計。
+本頁以一個問題為例，說明從輸入到顯示結果，程式依序執行哪些函式。適合想了解各個函式的作用，或想找出搜尋為何出錯的開發者，並且需要懂 Python。[運作方式](architecture.zh-TW.md)說明同一段過程，但不談程式碼，並解釋為什麼這樣設計。
 
 ## 一次搜尋的每一步
 
 我們用「找 2016 年臺南的水質資料，只要 CSV」當例子。處理它的有兩個程式：
 
-- **網站伺服器**負責和瀏覽器往來，並記住這次搜尋。程式碼在 `src/depositarai/website_backend`，紀錄檔和較早的文字稱它為 BFF。
-- **搜尋 API** 負責讀懂問題、找出資料集。程式碼在 `src/depositarai/api`，紀錄檔和較早的文字稱它為 Conversation API。
+- **網站伺服器**負責和瀏覽器往來，並記住這次搜尋。程式碼在 `src/depositarai/website_backend`，紀錄檔和較舊的文件稱它為 BFF。
+- **搜尋 API** 負責讀懂問題、找出資料集。程式碼在 `src/depositarai/api`，紀錄檔和較舊的文件稱它為 Conversation API。
 
 ### 從網頁到搜尋 API
 
@@ -88,14 +88,14 @@
 
 | 你看到的情況 | 先看這裡 | 測試 |
 | --- | --- | --- |
-| 年份、地點或格式和訪客寫的不同 | [mentions.py] 的 `read_mentions` | `tests/api/conversation/turn/test_mentions.py` |
+| 結果上方顯示的年份、地點或格式，和訪客寫的不同 | [mentions.py] 的 `read_mentions` | `tests/api/conversation/turn/test_mentions.py` |
 | 條件讀對了，卻取代了別的條件，或沒有套用 | [apply.py] 的 `apply_roles`，再看 [ask.py] 裡的提示詞 | `tests/api/conversation/turn` |
 | 結果裡有其他年份的資料集 | [predicates.py] 的 `_time_state` | `tests/conditions` |
 | 正常的問題被婉拒 | [engine.py] 的 `_judge` | `tests/api/conversation/test_second_opinion.py` |
 | 少了某個資料集 | [pipeline.py] 的 `_retrieve_with_embedding` | `tests/api/retrieval` |
 | 順序不合理 | [retrieval engine.py] 的 `rerank_candidates` | `tests/api/retrieval` |
 | 出現「本輪以原文搜尋」，條件沒有套用 | [engine.py] 的 `_run`。紀錄檔中的 `conversation_degraded` 會寫出原因。 | `tests/api/conversation/test_degraded_search.py` |
-| 沒有摘要，或摘要只列出標題 | [sentences.py] 的 `checked_sentences`。紀錄檔中的 `overview_validation` 會寫出原因。 | `tests/api/conversation/test_overview.py` |
+| 沒有摘要，或某一句沒有說明內容 | [sentences.py] 的 `checked_sentences`。紀錄檔中的 `overview_validation` 會寫出原因。 | `tests/api/conversation/test_overview.py` |
 | 出現錯誤訊息 | [這次請求的紀錄](reference/logs.md#follow-one-request) | |
 
 **是取代，還是沒有套用？** 每次追問之後，網頁會列出這次的變動，例如「新增：CSV。移除：PDF。」搜尋 API 的回覆也在 `changes` 中以 `added`、`removed` 和 `kept` 列出相同的內容。如果條件被取代，原來的條件會列在 `removed`，新的條件會列在 `added`。沒有套用的條件不在這三項之中，而是由網頁上的提示說明，例如「未套用的條件：…」。
@@ -213,4 +213,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [http.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/http.conf
 [abuse.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/abuse.conf
 
-<!-- English: d6cf9bbaf7e0 -->
+<!-- English: 9f5326805bb8 -->
