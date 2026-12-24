@@ -32,7 +32,7 @@ from depositarai.api.shared.catalog import (
 from depositarai.api.shared.identifiers import verified_public_keys
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.schemas import StrictModel
-from depositarai.api.shared.stages import record_model_call
+from depositarai.api.shared.stages import measure_model_call
 from depositarai.catalog.bundle import dated_versions
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.resources import MAX_RESOURCE_NAME_CHARS, resource_url
@@ -420,10 +420,14 @@ def generate(payload):
         "enum": list(range(1, len(payload["resources"]) + 1)),
     }
     model = LocalPlanner(ModelTransport("answer", keep_alive=-1))
-    result = model.generate(
-        PROMPT, json.dumps(payload, ensure_ascii=False), schema, think="low"
+    result = measure_model_call(
+        "conversation_catalog_answer",
+        model.generate,
+        PROMPT,
+        json.dumps(payload, ensure_ascii=False),
+        schema,
+        think="low",
     )
-    record_model_call("conversation_catalog_answer", result)
     if result["status"] == "ok":
         try:
             return Selection.model_validate(
