@@ -41,9 +41,8 @@ nav:
       - Install the Site: operations/install.md
       - Another CKAN Site: operations/another-ckan-site.md
   - Change the Code:
-      - Development: development.md
+      - Make Your First Change: development.md
       - Follow One Search: reading-the-code.md
-      - Build Style: build-style.md
   - Reference:
       - The API: reference/api.md
       - How a Question Is Read: reference/questions.md

@@ -41,8 +41,10 @@ if something special happened:
 | `challenge` | The entry asked whether the visitor has a pass. |
 
 The programs of the entry write lines of the same kind. There, `challenge_passed`,
-`challenge_failed`, `challenge_retry` and `challenge_rejected` tell how the puzzle for
-the browser ended.
+`challenge_failed`, `challenge_retry`, `challenge_rejected` and `challenge_error` tell how
+the puzzle for the browser ended. `deny` means that the entry refused the request, and
+`unavailable` that the program behind it didn't answer. If the connection ended before a
+reply, `status` is empty.
 
 In a request line, `source` is a code for the network of the visitor, and groups its
 lines. It is no address, but a value that is made with a random key. The key exists only
@@ -52,6 +54,9 @@ field with the same name means something else: which program wrote the line.
 
 If a program stops with an error, a line has `exception` with the kind of the error.
 The code is in [abuse.py].
+
+**Who may read them.** Only the people who run the site or handle an incident. They read
+them on the machine or in the monitoring, and nowhere else.
 
 ## Search events
 

@@ -38,9 +38,8 @@ nav:
       - 安裝: operations/install.md
       - 接另一個 CKAN 網站: operations/another-ckan-site.md
   - 修改程式:
-      - 開發: development.md
+      - 第一次修改: development.md
       - 跟著一次搜尋讀程式碼: reading-the-code.md
-      - 建置規則: build-style.md
   - 參考:
       - API: reference/api.md
       - 問題如何解讀: reference/questions.md

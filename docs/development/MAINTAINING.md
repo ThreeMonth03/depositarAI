@@ -276,7 +276,7 @@ line, move the logic to a place where it can.
 | `main-push.yml` | `main` | Publishes the CI image |
 | `handbook.yml` | `main`, when the handbook changed | [Publishes the handbook](#publish-the-handbook) |
 | `issue-reports.yml` | After each run on `main` | Updates the Issue about failing checks |
-| `old-images.yml` | Every Monday | Lists [images that nobody needs](../guide/operations/release.md#old-images-in-the-registry) |
+| `old-images.yml` | Every Monday | Lists [images that nobody needs](OUR_SITE.md#old-images-in-the-registry) |
 
 A draft starts nothing. A new push cancels the run of the push before it, except on `main`.
 

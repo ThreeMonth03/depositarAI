@@ -1,66 +1,60 @@
 # Where things are
 
-This page helps you to find a file, and to choose the place for a new one. To follow one search through
-the code, use the page [Follow one search](../guide/reading-the-code.md).
+This page helps you to find a file, and to choose the place for a new one. To see how the parts work
+together, read [Follow one search](../guide/reading-the-code.md).
 
 ## The folders
 
 | Folder | What is in it |
 | --- | --- |
 | `web/` | The page in the browser, with React and TypeScript. Its tests are in `web/tests/`. |
-| `src/depositarai/` | All Python programs of the site ([overview](../../src/depositarai/README.md)) |
-| `src/depositarai/website_backend/` | The website server. The browser talks only to it. |
-| `src/depositarai/api/` | The search API: understanding a message, searching, and the AI overview ([overview](../../src/depositarai/api/README.md)) |
-| `src/depositarai/conditions/` | The conditions of a search, such as dates, places and formats, and how a dataset is compared with them |
-| `src/depositarai/catalog/` | The catalog file: building, checking and reading it ([overview](../../src/depositarai/catalog/README.md)) |
-| `src/depositarai/reranker/` | The service that sorts the results |
-| `src/depositarai/operations/` | The programs of an operator: copying metadata, filling the index, releases, certificates ([overview](../../src/depositarai/operations/README.md)) |
-| `tests/` | The Python tests, mostly in the same folders as the code. Tests in `tests/integration/` start real services. |
-| `deploy/` | Images, Helm charts, timers, and settings without secrets ([overview](../../deploy/README.md)) |
+| `src/depositarai/` | All Python code of the site. The next table explains its folders. |
+| `tests/` | The Python tests, mostly in the same folders as the code. Those in `tests/integration/` start real services. |
+| `deploy/` | Images, Helm charts, timers, and [settings without secrets](../../deploy/README.md) |
 | `scripts/` | Programs that you start by hand or that CI starts. `scripts/depositarai.py` has the commands of the site. |
 | `dependencies/` | The versions of all Python packages |
 | `skills/` | A skill with which coding agents search a catalog |
-| `docs/` | `docs/guide/` is the handbook, which is also a website, and `docs/theme/` has a few templates for that website. `docs/development/` is for maintainers, such as the page [Our own site](OUR_SITE.md), and [Settings](../REFERENCE.md) lists the values of a site. |
+| `docs/guide/` | The handbook, which is also a website. `docs/theme/` has a few templates for it. |
+| `docs/development/` | This page, [MAINTAINING](MAINTAINING.md), [BUILD](BUILD.md), and [our own site](OUR_SITE.md) |
 
-## Files at the top level
+In `src/depositarai/`, a folder imports only from those below it in this table. CI checks this.
 
-**The top level is only for files that a tool or a platform expects there.** Everything else goes into a
+| Folder | What is in it |
+| --- | --- |
+| `operations/` | The [commands of an operator](../../src/depositarai/operations/README.md): copying metadata, filling the index, releases, certificates |
+| `website_backend/` | The website server. The browser talks only to it. |
+| `trace/` | Searches that visitors share with us |
+| `quality/` | Comparing the answers of the site with what you expected |
+| `api/` | The search API. `conversation/` reads a message and answers it, and `retrieval/` searches the index. |
+| `conditions/`, `reranker/` | The conditions of a search, and how a dataset is compared with them. The service that sorts the results. |
+| `catalog/`, `http_server/` | Building, checking and reading the catalog file. What both web servers share. |
+| `transport/` and single files | Requests, settings, secrets and private files |
+
+## The top level
+
+The top level is only for files that a tool or a platform expects there. Everything else goes into a
 folder.
-
-Git and GitHub:
 
 | File | What it does | Why it is here |
 | --- | --- | --- |
-| `.github/` | CI, Dependabot, and the forms for Issues and pull requests | GitHub reads the CI and Dependabot files only there. |
-| `.gitignore`, `.gitattributes` | Which files stay out of Git, and which are binary or generated | They count only for their own folder and what is below it. |
-| `.git-blame-ignore-revs` | Lists commits that only moved or formatted code, so that `git blame` shows who really wrote a line | GitHub reads it only here. |
+| `README.md`, `CONTRIBUTING.md`, `SECURITY.md` | What this is, how to send a change, how to report a security problem | GitHub shows them or links to them. |
+| `AGENTS.md` | Rules for coding agents | They look for it here. |
+| `STYLE.md` | How we write code and pages | No tool needs it here. It is next to `CONTRIBUTING.md`, because the same people read both. |
+| `Makefile` | The commands `make …` | `make` looks in the folder where you type it. |
+| `pyproject.toml` | The Python package, and the settings of pytest, coverage, the type check and the import rules | These tools look in the folder where they start. |
+| `conftest.py` | Settings and checks for all Python tests | pytest reads it for every test below it. |
+| `ruff.toml`, `eslint.config.mjs`, `.editorconfig` | Rules for Python, for JavaScript outside `web/`, and for shell scripts | The tools look in the folder of each file and then upwards. |
+| `.hadolint.yaml`, `.yamllint.yml` | Rules for Dockerfiles and YAML files | The tools look in the folder where they start. |
+| `.pre-commit-config.yaml`, `mkdocs.yml` | The checks before each commit, and the menu of the handbook | Both tools look here. |
+| `.github/` | CI, Dependabot, and the forms for Issues and pull requests | GitHub reads them only there. |
+| `.gitignore`, `.gitattributes`, `.gitleaksignore` | What stays out of Git, which files are binary or generated, and old secrets that are none | Git and Gitleaks look here. |
+| `.git-blame-ignore-revs` | Commits that only moved or formatted code, so that `git blame` shows who really wrote a line | GitHub reads it only here. |
 
-GitHub uses the last one by itself. For your own Git, type this once:
+For your own Git, turn the last one on once:
 
 ```sh
 git config blame.ignoreRevsFile .git-blame-ignore-revs
 ```
-
-Settings that a tool finds by itself, so that your editor, pre-commit and CI use the same ones:
-
-| File | What it does | Why it is here |
-| --- | --- | --- |
-| `Makefile` | The commands `make …` | `make` looks in the folder where you type it. |
-| `pyproject.toml` | The Python package, and the settings of pytest, coverage, the type check and the import rules | These tools look in the folder where they start. |
-| `conftest.py` | Settings and checks for all Python tests | pytest reads it for every test below it. It would also find it in `tests/`, but the file looks for `scripts/ci/jobs.toml` next to itself. |
-| `ruff.toml`, `eslint.config.mjs`, `.editorconfig` | Rules for Python, for JavaScript outside `web/`, and for shell scripts | The tools look in the folder of each file and then upwards. Here, one file is enough for all folders. |
-| `.hadolint.yaml`, `.yamllint.yml` | Rules for Dockerfiles and YAML files | The tools look in the folder where they start. |
-| `.pre-commit-config.yaml` | The checks before each commit | pre-commit looks for it at the top of the repository. |
-| `mkdocs.yml` | The menu and the look of the handbook | MkDocs looks in the folder where it starts. |
-
-Pages for people:
-
-| File | What it does | Why it is here |
-| --- | --- | --- |
-| `README.md` | What this is, and where to start | GitHub shows it on the first page. |
-| `CONTRIBUTING.md`, `SECURITY.md` | How to send a change or report a security problem | GitHub links to them where people need them. It would also find them in `docs/`. |
-| `AGENTS.md` | Rules for coding agents | They look for it at the top of the repository. |
-| `STYLE.md` | How we write code and pages | No tool needs it here. It is next to `CONTRIBUTING.md`, because the same people read both. |
 
 ## Where a new file goes
 
@@ -99,7 +93,3 @@ it helps to know them:
   files whose content decides how a catalog looks. If the result changes,
   [raise `RECIPE_VERSION`](../guide/reference/catalog.md#change-how-it-is-built). Never give an old catalog a
   new version to avoid building it.
-- **The old name.** Change all callers and delete it. We keep no second path to the same module.
-
-Before you join two similar functions, check that both trust the same input and fail in the same way.
-[STYLE.md](../../STYLE.md#shared-rules) says when to share.
