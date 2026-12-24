@@ -754,13 +754,15 @@ def _validate_source_and_corpus(
 ) -> tuple[str, list[Mapping[str, Any]]]:
     source_id = source.get("id") if isinstance(source, Mapping) else None
     if (
-        not isinstance(source, Mapping)
-        or not isinstance(source_id, str)
+        not isinstance(source_id, str)
         or DATASET_ID_RE.fullmatch(source_id.casefold()) is None
         or source.get("private") is not False
         or source.get("state") != "active"
         or source.get("type") != "dataset"
-        or not isinstance(corpus, Mapping)
+    ):
+        raise BundleError("catalog source record is invalid")
+    if (
+        not isinstance(corpus, Mapping)
         or set(corpus)
         - {
             "inferred_language",
@@ -780,16 +782,13 @@ def _validate_source_and_corpus(
         or not _exact_int(corpus.get("resource_count"), maximum=256)
         or corpus["resource_count"] != len(corpus["resources"])
     ):
-        raise BundleError("catalog source or corpus semantics are invalid")
+        raise BundleError("catalog corpus record is invalid")
     source_resources = source.get("resources")
     if source_resources is None:
         source_resources = []
     if (
         not isinstance(source_resources, list)
-        or len(source_resources) > 256
-        or not all(
-            isinstance(resource, Mapping) for resource in source_resources
-        )
+        or not all(isinstance(entry, Mapping) for entry in source_resources)
         or len(source_resources) != corpus["resource_count"]
     ):
         raise BundleError("catalog source and corpus resource counts disagree")

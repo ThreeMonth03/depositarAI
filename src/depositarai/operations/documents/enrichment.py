@@ -106,7 +106,6 @@ def _profile_fields(profile, manifest_sha256=None):
             "complete",
         }
         or manifest_sha256 not in (None, origin["catalog_manifest_sha256"])
-        or type(origin["complete"]) is not bool
         or origin["complete"] is not True
         or any(
             type(origin[key]) is not str
@@ -126,7 +125,10 @@ def _profile_fields(profile, manifest_sha256=None):
         or not 1 <= origin["bytes"] <= source.MAX_FILE_BYTES
         or type(origin["acquired_at"]) is not int
         or origin["acquired_at"] < 0
-        or type(tool) is not dict
+    ):
+        raise EnrichmentError("document_enrichment_provenance_invalid")
+    if (
+        type(tool) is not dict
         or set(tool) != {"image_id", "source_sha256"}
         or type(tool["source_sha256"]) is not str
         or _SHA256.fullmatch(tool["source_sha256"]) is None
