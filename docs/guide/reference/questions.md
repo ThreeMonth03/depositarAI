@@ -200,23 +200,33 @@ Every change of the code must keep these rules:
 ## A question about a dataset
 
 「第二筆有水溫嗎？」 (does number 2 have water temperature?) starts no search. The answer comes
-from the entry of the dataset. If the entry doesn't have all of it, [file_quotes.py] looks
-into the [texts of its files](catalog.md#contents-of-csv-and-pdf-files):
+from the entry of the dataset, and [file_quotes.py] also looks into the
+[texts of its files](catalog.md#contents-of-csv-and-pdf-files):
 
-1. A program cuts the texts into passages of up to 240 characters, and takes the 12 that
-   share the most words with the question. The column names of a CSV file are one passage.
-2. The answer model gets them with numbers, and returns up to three numbers.
-3. The page shows these passages as quotes, each with a link to its file.
+1. A program cuts the texts into passages of up to 240 characters. The column names of a CSV
+   file are one passage. The 80 that share the most words with the question go on.
+2. The reranker takes the 12 that fit the question best. It reads both languages. If it is
+   off, busy or too slow, the shared words decide.
+3. The answer model gets them with numbers, and returns up to three numbers.
+4. The page shows these passages as quotes, each with a link to its file. If the entry has an
+   answer too, they stand below it.
 
-So the model writes no word of the answer. If no passage fits, the page says so, and that
-only the beginning of each file was read. A question for rows, values or calculations
-leads to the file itself. If the question names no dataset, all datasets on the page count.
-If the model fails or is too slow, the page shows the answer from the entry alone.
+So the model writes no word of the answer. If neither the entry nor a passage has the answer,
+the page says that it found none. If the model fails or is too slow, the page shows the answer
+from the entry alone.
 
-「第二筆的授權是什麼」 (what is the licence of number 2) gets no quote, because a report among
-the files can have a licence of its own. The answer is the licence of the entry, as on the card.
-Only a question about the inside of a file, such as 「檔案裡有寫授權嗎」 (does the file name a
-licence), is answered from the files.
+A sentence can state a number, so 「有幾個測站？」 (how many stations are there?) can get a quote.
+A question for rows, an average or a comparison leads to the file itself.
+
+A number in the message decides which dataset is meant, whatever the model says: 「第二筆」,
+"dataset 2", "#2" or "in number 2". The model decides about "station number 2", because that
+can be something else. If the question names no dataset, all datasets on the page count.
+
+If the entry answers with a size, a date or a version, nobody looks into the files.
+「第二筆的授權是什麼」 (what is the licence of number 2) gets no quote either, because a report
+among the files can have a licence of its own. The answer is the licence of the entry, as on the
+card. Only a question about the inside of a file, such as 「檔案裡有寫授權嗎」 (does the file name
+a licence), is answered from the files.
 
 ## When a message is refused
 

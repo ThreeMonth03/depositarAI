@@ -230,9 +230,9 @@ export function TurnNotice(props: {
   hasEarlierResults: boolean;
 }) {
   const { search, notices, quotes } = props.result;
-  if (quotes) return <FileQuotes quotes={quotes} />;
   return (
     <>
+      {quotes && <FileQuotes quotes={quotes} />}
       {!search && notices?.length ? (
         <NoticeLines notices={notices} />
       ) : (

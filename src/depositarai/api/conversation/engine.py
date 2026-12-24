@@ -363,7 +363,14 @@ class ConversationEngine:
             raise
         if reply.kind == "unsafe":
             return _rejected(turn, reply.kind)
-        if reply.kind == "record_question":
+        # Asking what the files say isn't a change of the search.
+        about_files = (
+            reply.kind == "refine"
+            and records
+            and not mentions
+            and cues.asks_file_contents(request.query)
+        )
+        if reply.kind == "record_question" or about_files:
             # The planner may take another card than the one in 第二筆.
             rank = cues.stated_rank(request.query) or reply.record
             return await answer_record_question(turn, request, records, rank)

@@ -136,7 +136,7 @@ test("catalog answers retain the earlier card and link to verified resources", a
   await expect(page.locator(".turn-notice")).toHaveCount(0);
 });
 
-test("an answer from the files shows each passage as a quote", async ({
+test("an answer shows each passage from the files as a quote", async ({
   page,
 }, testInfo) => {
   const attack = "水溫以溫度計量測。<img src=x onerror=alert(1)>";
@@ -169,6 +169,12 @@ test("an answer from the files shows each passage as a quote", async ({
     pdf.url,
   );
   await expect(figures.nth(1)).toContainText("湖泊水質資料集");
+  // The answer of the catalog names its files with numbers.
+  await expect(page.getByText("[1] 河川水質.csv")).toBeVisible();
+  await expect(page.getByLabel("目錄來源").getByRole("link")).toHaveAttribute(
+    "href",
+    pdf.url,
+  );
   await page.screenshot({ path: testInfo.outputPath("file-quotes.png") });
 });
 

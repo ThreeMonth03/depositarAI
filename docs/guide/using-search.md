@@ -73,11 +73,11 @@ and read the page of a dataset before you cite it.
 ## Ask what is inside a dataset
 
 You can ask about a dataset in the list, for example: "Does number 2 record water temperature,
-and how was it measured?" The page then quotes up to three passages from its files, word for
-word, with links to the files.
+and how was it measured?" The page then shows what the catalog says about it, and quotes up to
+three passages from its files, word for word, with links to the files.
 
 We have read only the beginning of some PDF files and the names of the columns in some CSV
-files. If no passage fits, the page says so, but the answer can still be in the file. To look
+files. If nothing fits, the page says so, but the answer can still be in the file. To look
 up, calculate or compare values, open the file yourself.
 
 ## If you find too little

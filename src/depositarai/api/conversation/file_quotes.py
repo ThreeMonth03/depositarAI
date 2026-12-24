@@ -12,6 +12,7 @@ import logging
 import re
 import time
 from collections import Counter
+from operator import itemgetter
 from typing import Annotated, Literal
 
 from pydantic import Field
@@ -26,6 +27,7 @@ from depositarai.api.shared.stages import measure_model_call
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.public_values import public_value
 from depositarai.ollama import LocalPlanner
+from depositarai.reranker.contract import MAX_CANDIDATES
 from depositarai.serialization import strict_json
 
 from . import catalog_answers, cues
@@ -37,7 +39,12 @@ OPERATION = "conversation_file_quotes"
 TIMEOUT_S = 20
 # Left of the turn, so that the answer without the files still goes out.
 REPLY_RESERVE_S = 5
+# Left of that for the model. A slower reranker gives way to the shared words.
+CHOICE_RESERVE_S = 8
 MAX_PASSAGES = 12
+# A call of the reranker reads twenty and takes over a second. More than four
+# calls could miss its deadline, and then the shared words choose.
+MAX_RANKED = 4 * MAX_CANDIDATES
 # Up to 240 characters: whole sentences if possible, or else whole words.
 _PASSAGE = re.compile(
     r"\S(?:.{58,238}(?:[。!?;]|\.(?=\s|$))|.{58,238}(?=\s|$)|.{0,239})"
@@ -82,7 +89,10 @@ class Choice(StrictModel):
 
 
 def passages(settings, records, question):
-    """Return the passages of the shown datasets that fit a question best."""
+    """Return the passages that share the most words with a question first.
+
+    Each comes with its place in the texts of the shown datasets.
+    """
     files = file_texts(settings.bundle_path, settings.manifest_sha256)
     asked = catalog_answers.search_terms(question)
     found = []
@@ -116,8 +126,45 @@ def passages(settings, records, question):
             -sum(1 / common[word] for word in found[index][0]),
             found[index][1],
         ),
-    )[:MAX_PASSAGES]
-    return [found[index][2] for index in sorted(best)]
+    )[:MAX_RANKED]
+    return [(index, found[index][2]) for index in best]
+
+
+async def best_passages(turn, records, question):
+    """Return up to 12 passages for a question, in the order of the texts.
+
+    The reranker chooses them, because it also reads a question in another
+    language than the file. Without it, the shared words choose.
+    """
+    offered = await asyncio.to_thread(
+        passages, turn.settings, records, question
+    )
+    if turn.settings.rerank_enabled and len(offered) > MAX_PASSAGES:
+        try:
+            order, _ = await turn.retrieval.rank_passages(
+                [question] * len(offered),
+                [f"{_name(quote)}\n{quote.text}" for _, quote in offered],
+                turn.call,
+                turn.deadline - REPLY_RESERVE_S - CHOICE_RESERVE_S,
+            )
+            offered = [offered[index] for index in order]
+        except (BackendFailure, Busy, TypeError, ValueError) as error:
+            _log_failure(turn, error, "rerank")
+    chosen = sorted(offered[:MAX_PASSAGES], key=itemgetter(0))
+    return [quote for _, quote in chosen]
+
+
+def _name(quote):
+    return f"{quote.file.name} ({quote.file.format})"
+
+
+def _log_failure(turn, error, stage):
+    LOGGER.warning(
+        "conversation_file_quotes_failed request_id=%s kind=%s stage=%s",
+        turn.request_id,
+        type(error).__name__,
+        stage,
+    )
 
 
 def model_input(question, offered):
@@ -127,7 +174,7 @@ def model_input(question, offered):
             {
                 "number": number,
                 "dataset": quote.dataset_title,
-                "file": f"{quote.file.name} ({quote.file.format})",
+                "file": _name(quote),
                 "text": quote.text,
             }
             for number, quote in enumerate(offered, 1)
@@ -163,8 +210,8 @@ def generate(payload):
 async def answer(turn, records, question, *, about_files):
     """Quote the files of the shown datasets, if they answer the question.
 
-    :param about_files: whether only the files can answer. Then the reply
-        also says that the text doesn't mention something.
+    :param about_files: whether the catalog has no answer. Then the reply
+        also says that the files have none, and has no quotes.
     :return: ``None`` if the caller has to answer without the files.
     """
     if cues.needs_file_rows(question):
@@ -172,9 +219,7 @@ async def answer(turn, records, question, *, about_files):
     left = turn.deadline - time.monotonic() - REPLY_RESERVE_S
     try:
         async with asyncio.timeout(min(TIMEOUT_S, left)):
-            offered = await asyncio.to_thread(
-                passages, turn.settings, records, question
-            )
+            offered = await best_passages(turn, records, question)
             if not offered:
                 return None
             choice = Choice.model_validate(
@@ -192,11 +237,7 @@ async def answer(turn, records, question, *, about_files):
         TimeoutError,
         ValueError,
     ) as error:
-        LOGGER.warning(
-            "conversation_file_quotes_failed request_id=%s kind=%s",
-            turn.request_id,
-            type(error).__name__,
-        )
+        _log_failure(turn, error, OPERATION)
         return None
     found = choice.status == "found"
     if not found and not (choice.status == "not_found" and about_files):
@@ -223,7 +264,8 @@ def _reply(turn, passages, *, found):
         "ok" if found else "rejected",
         text,
         reason="catalog_metadata" if found else "file_contents_unavailable",
-        catalog_sources=[] if several else list(files.values()),
+        # Each quote links its own file.
+        catalog_sources=[] if several or found else list(files.values()),
         catalog_record_id=None if several else identifier,
         quotes=passages if found else None,
     )
@@ -239,13 +281,14 @@ def _message(title, found, english):
                 "beginning of each file."
             )
         return (
-            f"{lead}The parts we have read don’t mention this. We have read "
-            "only the beginning of each file, so open the files to be sure."
+            f"{lead}We found no answer in the parts we have read. We have "
+            "read only the beginning of each file, and we don’t look up or "
+            "calculate values. Open the files to be sure."
         )
     lead = f"《{title}》" if title else "這些資料集"
     if found:
         return f"{lead}的檔案裡有這些相關段落。我們只讀過每個檔案的開頭。"
     return (
-        f"{lead}我們讀過的部分沒有提到這件事。"
-        "每個檔案只讀了開頭，想確定請開啟檔案。"
+        f"在{lead}的檔案裡，我們讀過的部分找不到答案。"
+        "每個檔案只讀了開頭，本站也不會查詢或計算數值。想確定請開啟檔案。"
     )

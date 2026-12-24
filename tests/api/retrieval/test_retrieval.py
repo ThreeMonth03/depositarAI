@@ -18,10 +18,9 @@ from depositarai.api import worker
 from depositarai.api.retrieval.engine import (
     RetrievalEngine,
     rank_when_free,
-    ranking_calls,
 )
 from depositarai.api.retrieval.pins import catalog_time
-from depositarai.api.retrieval.ranking import ordered_rows
+from depositarai.api.retrieval.ranking import ordered_rows, ranking_calls
 from depositarai.api.retrieval.schemas import (
     Conditions,
     RetrievalRequest,

@@ -26,16 +26,20 @@ _AGGREGATE = (
     r"(?:平均|總和|总和|加總|加总|合計|合计|中位數|中位数|"
     r"最大值|最小值|標準差|筆數|數量|次數|比例|比率|百分比|佔比)"
 )
-_VALUE_QUESTION = re.compile(
+# A sentence of a report can state such a number.
+_NUMBER_QUESTION = (
     r"(?:是|為|为|有)多少|多少(?:毫米|公釐|公分|公尺|公里|公斤|公噸|度|人|個|次|元|%)"
     r"|(?:是|有)幾|(?<!哪)幾(?:度|毫米|公釐|公分|公尺|公斤|人|個|次)"
+    r"|\bhow\s+(?:much|many)\b"
+)
+_VALUE_QUESTION = re.compile(
+    rf"{_NUMBER_QUESTION}"
     r"|(?:好|差|高|低|多|少)(?:還是|还是)"
     r"|(?:比較|比较|較|较|更)(?:好|佳|差|優|优|高|低|多|少|乾淨|干净|嚴重|严重)"
     r"(?=[?嗎吗呢。,]|$)"
     r"|(?:做|取|求|算|計算|计算|算出|統計|统计)(?:一下)?"
     rf"{_AGGREGATE}"
     r"|(?:平均|加總|加总)起來|(?:列出|找出|標出)(?:哪些)?(?:異常|异常)"
-    r"|\bhow\s+(?:much|many)\b"
     r"|\bwhat\s+(?:is|was|were|are)\s+the\s+"
     r"(?:average|mean|total|median|maximum|minimum)\b"
     r"|\bwhich\b[^?]{0,60}\b(?:better|worse|higher|lower|cleaner)\b"
@@ -125,11 +129,20 @@ _ORDINALS = ("first", "second", "third", "fourth", "fifth")
 # The position of one dataset. 第一個檔案 is a file of a dataset instead.
 _RESULT_RANK = re.compile(
     rf"第\s*(?P<han>{NUMBER_WORD})\s*"
-    r"(?:[筆笔張张]"
-    r"|[個个份項项]\s*(?:結果|结果|資料|资料|(?=[是的有呢在誰谁]|[^\w\s]|$)))"
+    r"(?:[筆笔]"
+    r"|[張张個个份項项]\s*(?:卡片|結果|结果|資料|资料|(?=[是的有呢在誰谁]|[^\w\s]|$)))"
     rf"|\b(?P<word>{'|'.join(_ORDINALS)})\s+(?:one\b|{_RESULT})"
     rf"|\b(?P<nth>\d{{1,2}})(?:st|nd|rd|th)\s+(?:one\b|{_RESULT})"
-    rf"|\b{_RESULT}\s*(?:#|no\.|number\b)?\s*(?P<number>\d{{1,2}})\b",
+    # "record 2 owls" counts owls.
+    rf"|\b(?!record\s*\d){_RESULT}"
+    r"\s*(?:#|no\.|number\b)?\s*(?P<number>\d{1,2})\b",
+    re.IGNORECASE,
+)
+# "number 5" alone is a dataset, unless a noun stands before it, as in
+# "station number 5", or it begins a name, as in "No. 3 Reservoir".
+_PLAIN_RANK = re.compile(
+    r"(?P<alone>(?:^|[,;:.!?]|\b(?:in|of|from|for|about|to|does|is|has|what))"
+    r"\s*)?(?:\bnumber|\bno\.|#)\s*(?P<number>\d{1,2})\b(?!\s+(?-i:[A-Z]))",
     re.IGNORECASE,
 )
 # Statistic or comparison wording: about one shown result, it asks about
@@ -536,10 +549,13 @@ def requests_file_rows(text):
 
 def needs_file_rows(text):
     """Recognize what only the rows of a file can answer, not its text."""
+    text = _without_quoted_text(_normalized(text))
+    if not re.search(_AGGREGATE, text):
+        text = re.sub(_NUMBER_QUESTION, " ", text, flags=re.IGNORECASE)
     return (
         requests_file_rows(text)
         or asks_direct_value(text)
-        or bool(_COMPUTATION_REQUEST.match(_normalized(text)))
+        or bool(_COMPUTATION_REQUEST.match(text))
     )
 
 
@@ -552,16 +568,21 @@ def titled_lookup(query):
 
 
 def stated_rank(text):
-    """Return the position in 第二筆 or "the second result", if only one."""
+    """Return the position in 第二筆 or "number 2", if only one."""
+    text = _without_quoted_text(text)
     try:
         ranks = {
             _ORDINALS.index(match["word"].casefold()) + 1
             if match["word"]
             else number(match["han"] or match["nth"] or match["number"])
-            for match in _RESULT_RANK.finditer(_without_quoted_text(text))
+            for match in _RESULT_RANK.finditer(text)
         }
     except ValueError:  # 第二十十筆 is no number.
         return None
+    if not ranks:
+        plain = [*_PLAIN_RANK.finditer(text)]
+        if len(plain) == 1 and plain[0]["alone"] is not None:
+            return number(plain[0]["number"])
     return ranks.pop() if len(ranks) == 1 else None
 
 
