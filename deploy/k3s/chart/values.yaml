@@ -28,7 +28,8 @@ placement:
 #
 # api: ollama (our own model) or openai (any service with the format of the
 #   OpenAI API). Only openai has model, effort, keySecret (a Secret with the entry
-#   "key") and provider (who gets the questions, for the privacy page).
+#   "key") and provider (who gets the questions, for the page "Data and privacy",
+#   or own if the service runs on your own machines).
 # address: the chart starts nothing and the search asks there.
 # device: cpu, all, or the cards: "0", "0,1" or "GPU-<uuid>". Kubernetes then
 #   doesn't count the cards or keep other programs away from them.

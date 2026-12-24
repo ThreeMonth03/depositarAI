@@ -2,9 +2,9 @@ import type { ReactNode } from "react";
 
 import { inUnit } from "../duration";
 import { traceRetentionPeriod, useLocale, useMessages } from "../locale";
-import { Value } from "../page-parts";
-import type { Facts } from "./facts";
-import { periodOfDays } from "./facts";
+import { Table, Value } from "../page-parts";
+import type { Facts, Service } from "./facts";
+import { once, periodOfDays } from "./facts";
 
 /** What only some readers need. It opens in print and for a text search. */
 export function Details({
@@ -71,6 +71,45 @@ export function SharedDays({ days }: { days: number }) {
 export function Mail({ address }: { address: string }) {
   return <a href={`mailto:${address}`}>{address}</a>;
 }
+
+type Outside = {
+  services: Service[];
+  /** The words of one language for each work that a service can do. */
+  words: Record<
+    Service["work"],
+    {
+      /** What stays on our servers, if this is the only work outside. */
+      ours: string;
+      inShort: (provider: string) => string;
+      purpose: string;
+      sent: string;
+    }
+  >;
+};
+
+/** Say for each service outside what it does and gets. */
+export const OutsideInShort = ({ services, words }: Outside) =>
+  once(services).map(({ work, provider }, index) => (
+    <p key={work} data-promise="outside-service">
+      {index === 0 && words[work].ours}
+      {words[work].inShort(provider)}
+    </p>
+  ));
+
+/** List exactly what is sent, for each work that a service outside does. */
+export const SentOutside = ({
+  head,
+  services,
+  words,
+}: Outside & { head: string[] }) => (
+  <Table
+    head={head}
+    rows={services.map(({ work, provider }) => {
+      const { purpose, sent } = words[work];
+      return [purpose, provider, sent];
+    })}
+  />
+);
 
 export function List({ items }: { items: readonly string[] }) {
   return (

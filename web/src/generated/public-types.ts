@@ -33,6 +33,8 @@ export type QuestionsDays = number;
 export type AccessDays = number;
 export type MetricsDays = number;
 export type Countries = boolean;
+export type Answer = string | null;
+export type Scope = string | null;
 export type DeletionContact = string;
 export type UnavailableReason = "unavailable" | "deletion_contact_missing";
 export type Start = string;
@@ -97,7 +99,7 @@ export type Status1 = "failed" | "cleared";
 export type Status2 = "committed";
 export type Version1 = number;
 export type Version2 = number;
-export type Answer = string;
+export type Answer1 = string;
 /**
  * @maxItems 20
  */
@@ -369,6 +371,7 @@ export interface PublicTracePolicy {
   site?: PublicSite;
   operator?: PublicOperator;
   records?: PublicRecords;
+  ai_services?: PublicServices;
   deletion_contact?: DeletionContact;
   unavailable_reason?: UnavailableReason;
 }
@@ -397,6 +400,15 @@ export interface PublicMonitoring {
   access_days: AccessDays;
   metrics_days: MetricsDays;
   countries: Countries;
+}
+/**
+ * The name of the service outside that answers for each model.
+ *
+ * None: the model runs on the site's own machines.
+ */
+export interface PublicServices {
+  answer: Answer;
+  scope: Scope;
 }
 export interface PublicSiteNotice {
   start: Start;
@@ -443,7 +455,7 @@ export interface PublicTurnReply {
   condition_tools?: PublicConditionTools;
 }
 export interface PublicInteraction {
-  answer: Answer;
+  answer: Answer1;
   cards: Cards;
 }
 export interface PublicTurnResult {

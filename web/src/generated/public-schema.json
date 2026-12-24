@@ -1851,6 +1851,42 @@
       "title": "PublicSearch",
       "type": "object"
     },
+    "PublicServices": {
+      "additionalProperties": false,
+      "description": "The name of the service outside that answers for each model.\n\nNone: the model runs on the site's own machines.",
+      "properties": {
+        "answer": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Answer"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Scope"
+        }
+      },
+      "required": [
+        "answer",
+        "scope"
+      ],
+      "title": "PublicServices",
+      "type": "object"
+    },
     "PublicSession": {
       "additionalProperties": false,
       "properties": {
@@ -2156,6 +2192,9 @@
         },
         "records": {
           "$ref": "#/$defs/PublicRecords"
+        },
+        "ai_services": {
+          "$ref": "#/$defs/PublicServices"
         },
         "deletion_contact": {
           "title": "Deletion Contact",

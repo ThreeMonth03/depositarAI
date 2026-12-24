@@ -42,17 +42,13 @@ sentence there becomes wrong because of a setting:
 | Whether the logs also have the questions in full | `rawQuestionEvents` in the same values |
 | Whether they have network addresses | `entryPolicy.observability_access` in the same values |
 | For how many days the monitoring keeps its data | The chart of the monitoring writes its `retentionDays` and `collectCountry` into the ConfigMap `monitoring-records` in the namespace of the site. The website reads it again for each visitor. |
+| Whether [an AI service outside](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#use-a-service-on-the-internet) gets the questions, and who runs it | `models.answer.provider` and `models.scope.provider` in the same values. The chart doesn't accept a service without its provider. |
 | Whether it counts countries | It does if `collectCountry` is on there, and also if `observability_access` is on. With addresses in the logs, the monitoring counts the countries from them. |
 
 If this ConfigMap is missing, the page says that it can't show the periods at the moment, or
 whether countries are counted. This happens when the monitoring is older than the site, so [update
 the monitoring](alarms.md#get-the-alarms-by-e-mail) first. If your site has no monitoring at all,
 set `monitoring=false`.
-
-**One setting isn't on the page yet.** If
-[a service on the internet](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#use-a-service-on-the-internet)
-answers instead of your own model, the page still says that no question goes to an outside AI
-service. Don't open such a site to visitors before the page names the service.
 
 ## See that it is deleted
 
@@ -192,7 +188,8 @@ record](../reference/logs.md#read-a-record).
 
 ### Answer the person
 
-- **Deleted:** say so when the last step above is done.
+- **Deleted:** say so when the last step above is done. If your site uses an AI service outside, say
+  also that this service may have received the question too, and that you can't delete it there.
 - **Not found:** say that no search fits these words and this time. Other words or a more exact time
   can help, because we keep neither an account nor the network address with a search.
 - **Refused:** say so. The privacy page doesn't promise a reason.

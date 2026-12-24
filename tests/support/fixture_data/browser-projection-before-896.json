@@ -71,6 +71,7 @@
         "countries": true
       }
     },
+    "ai_services": { "answer": true, "scope": true },
     "deletion_contact": true,
     "unavailable_reason": true
   },

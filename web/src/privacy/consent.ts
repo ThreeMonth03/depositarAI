@@ -1,4 +1,4 @@
-import { withName } from "./names";
+import { withNames } from "./names";
 
 /**
  * The words that visitors agree to, beside those of the panel on the search
@@ -7,9 +7,7 @@ import { withName } from "./names";
  */
 export const consent = {
   "zh-TW": (operator = "本站維護者") => ({
-    purpose: withName(
-      `勾選後，${operator} 會另外保存你這次搜尋的提問和網站的處理過程，用來找出搜尋出錯或不足的地方，並改進網站。只有獲准的維護者可以查看。不勾選也能照常搜尋。`,
-    ),
+    purpose: withNames`勾選後，${operator} 會另外保存你這次搜尋的提問和網站的處理過程，用來找出搜尋出錯或不足的地方，並改進網站。只有獲准的維護者可以查看。不勾選也能照常搜尋。`,
     contents:
       "提問會以原文保存。網站只統一全形、半形等字元寫法，並刪去多餘的空白，不會遮蔽任何內容，包括地址和認證資料。請勿輸入密碼或其他機密資料。紀錄以隨機編號標示，但內容仍可能讓人認出你。",
     included: [

@@ -207,7 +207,13 @@ class ServiceCallTests(ServiceCase):
         ):
             self.assertEqual("/v1/chat/completions", path)
             self.assertEqual(f"Bearer {SECRET}", headers["Authorization"])
-            self.assertNotIn("urllib", headers["User-Agent"])
+            # The page "Data and privacy" says that a service learns neither
+            # the address nor the browser of a visitor.
+            self.assertEqual("depositarAI", headers["User-Agent"])
+            sent = {name.lower() for name in headers}
+            transport = {"accept", "accept-encoding", "connection", "host"}
+            content = {"authorization", "content-length", "content-type"}
+            self.assertLessEqual(sent, {"user-agent"} | transport | content)
             roles = [message["role"] for message in body.pop("messages")]
             self.assertEqual(["system", "user"], roles)
             form = body.pop("response_format")

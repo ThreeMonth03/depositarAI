@@ -655,6 +655,8 @@ def website(origin=None, api=None):
             "WEB_ORIGIN": "http://127.0.0.1:8080",
             "WEB_UPSTREAM": "http://conversation-api:8000",
             "SOURCE_REVISION": "a" * 40,
+            "WEB_ANSWER_PROVIDER": "own",
+            "WEB_SCOPE_PROVIDER": "own",
         },
     ):
         settings = WebSettings.from_environment()

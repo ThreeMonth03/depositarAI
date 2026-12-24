@@ -81,10 +81,11 @@ models:
     provider: Example Models Ltd.
 ```
 
-The service then gets the questions of your visitors, the subject of their search so far, the
-descriptions of the datasets that they find, and passages from the files. Visitors have to know
-that before they ask, so your privacy page must name the service. If it only does the subject check
-(`models.scope`, with the same settings), it gets only the question and the subject of the search.
+The service then gets the questions of your visitors, the subject of their search so far, and public
+information about the datasets that they find, including passages from the files. Visitors have to
+know that before they ask, so the page **Data and privacy** then names the service and says what it
+gets. If it only does the subject check (`models.scope`, with the same settings), it gets the
+question, the subject of the search and public information about datasets, but no files.
 
 1. Put the key into a file with one line, and the file into a Secret:
 
@@ -103,7 +104,7 @@ that before they ask, so your privacy page must name the service. If it only doe
 | `model` | The name of the model there. It must be able to reply in a JSON schema. |
 | `effort` | How long the model may think: `low`, `medium`, or empty if it doesn't know this setting |
 | `keySecret` | The Secret with the entry `key`. Leave it empty if the service needs none. |
-| `provider` | Who runs the service. The chart refuses `openai` without it, so that nobody forgets the privacy page. |
+| `provider` | Who runs the service, as the page **Data and privacy** shows it to visitors. The chart refuses `openai` without it. For a service on your own machines, write `own`. |
 
 The network rules let the search reach a private IPv4 address only at its port. For a service in the
 cluster, they open its whole namespace, so give the models a namespace of their own. For a name on
@@ -120,8 +121,11 @@ models:
     api: openai
     address: http://ollama.models.svc:11434/v1
     model: my-subject-check
-    provider: Our own server
+    provider: own
 ```
+
+`own` is a promise to your visitors: this service runs on your own machines and passes no question
+on. The chart accepts it only with a private IPv4 address or a service in the cluster.
 
 - Set `OLLAMA_CONTEXT_LENGTH` in that Ollama. Its default can be 4,096 tokens. That is enough for the
   subject check, but the answer model needs 16,384.
@@ -213,7 +217,7 @@ place. Run it only inside the cluster, with the newest version pinned by its dig
 admin page. It doesn't start without a key of its own, `LITELLM_MASTER_KEY`. Put the same key into
 the Secret that `keySecret` names. The keys of the vendors stay with LiteLLM. Set `num_retries: 0`,
 because each new try uses quota, and `drop_params: true`, because not every vendor knows `effort`. In
-`provider`, name the vendors, not LiteLLM.
+`provider`, name the vendors, not LiteLLM, and never write `own`.
 
 ### If something goes wrong
 

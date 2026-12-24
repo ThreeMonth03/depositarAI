@@ -902,7 +902,7 @@ OVERVIEW_WAITING = 4
 OVERVIEW_WAIT_SECONDS = 15
 
 
-def _trace_policy_view(sessions, trace, records):
+def _trace_policy_view(sessions, trace, settings):
     class TracePolicyView(WebsiteView):
         http_method_names: ClassVar[list[str]] = ["get"]
         public_reply: ClassVar[dict[str, str]] = {"GET": "tracePolicy"}
@@ -910,7 +910,8 @@ def _trace_policy_view(sessions, trace, records):
         async def get(self, request):
             public = request.scope["state"]["public_entry"]
             policy = trace.policy(sessions, replay_consent=True, public=public)
-            value = {"records": await asyncio.to_thread(records.public)}
+            records = await asyncio.to_thread(settings.records.public)
+            value = {"records": records, **settings.services}
             return Response({**policy, **value, **site.PUBLIC})
 
     return TracePolicyView
@@ -1044,9 +1045,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                 path("api/access", AccessView.as_view()),
                 path(
                     "trace-policy.json",
-                    _trace_policy_view(
-                        sessions, trace, settings.records
-                    ).as_view(),
+                    _trace_policy_view(sessions, trace, settings).as_view(),
                 ),
                 path(
                     "api/session",

@@ -32,6 +32,9 @@
 {{- if and (ne $model.api "openai") (not $near) -}}
 {{- fail (printf "models.%s.address must be a private IP address or <service>.<namespace>.svc, because this service asks nobody for a key" $role) -}}
 {{- end -}}
+{{- if and (eq (get $model "provider") "own") (not $near) -}}
+{{- fail (printf "models.%s.provider can't be own, because its address isn't a private IP address or <service>.<namespace>.svc. Name who runs the service" $role) -}}
+{{- end -}}
 {{- else if and (eq $role "reranker") (or (eq $device "cpu") (contains "," $device)) -}}
 {{- fail (printf "models.reranker.device can't be %s, because the present image of the reranker needs exactly one card" $device) -}}
 {{- else if and $device (ne $device "cpu") -}}

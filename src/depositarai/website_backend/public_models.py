@@ -375,6 +375,16 @@ class PublicRecords(PublicModel):
     monitoring: PublicMonitoring | None | MISSING = MISSING
 
 
+class PublicServices(PublicModel):
+    """The name of the service outside that answers for each model.
+
+    None: the model runs on the site's own machines.
+    """
+
+    answer: str | None = Field(min_length=1)
+    scope: str | None = Field(min_length=1)
+
+
 class PublicTracePolicy(PublicTraceMetadata):
     available: bool
     # A page offers sharing if the version of its own words is here.
@@ -382,6 +392,8 @@ class PublicTracePolicy(PublicTraceMetadata):
     site: PublicSite | MISSING = MISSING
     operator: PublicOperator | MISSING = MISSING
     records: PublicRecords | MISSING = MISSING
+    # Missing: the website doesn't know whether a service outside answers.
+    ai_services: PublicServices | MISSING = MISSING
     # Remove after 2027-01-31: open pages still read it. It is operator.email.
     deletion_contact: str | MISSING = MISSING
     unavailable_reason: (

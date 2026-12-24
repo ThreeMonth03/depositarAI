@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 import type { TracePolicy } from "../src/api/endpoints";
 import { periodOfDays } from "../src/privacy/facts";
-import { promisedWords } from "./privacy-promises";
+import { promisedWords, wordsWithService } from "./privacy-promises";
 
 const operator = { name: "Example Operator", email: "privacy@example.test" };
 const monitoring = {
@@ -20,6 +20,7 @@ const policy: TracePolicy = {
   retention_days: 3,
   operator,
   records,
+  ai_services: { answer: null, scope: null },
 };
 const locales = ["zh-TW", "en"] as const;
 
@@ -71,16 +72,35 @@ const addressesKept = {
 const countriesUnknown = {
   "country-counts country-totals-only": "country-counts country-counts-unknown",
 };
+const servicesUnknown = {
+  "processing no-outside-service":
+    "processing outside-service-unknown,processing no-advertising",
+  "sessions search-expires":
+    "sessions search-expires,ai-services outside-service-unknown",
+};
+const outsideService = {
+  "processing no-outside-service":
+    "processing outside-service,processing outside-service-rules,processing no-advertising",
+  "test-records ordinary-record-anyway":
+    "test-records ordinary-record-anyway,test-records sent-outside-anyway",
+  "sessions search-expires": [
+    "sessions search-expires",
+    "ai-services what-goes-outside",
+    "ai-services outside-without-address",
+    "ai-services rules-of-the-service",
+  ].join(),
+};
 const nothingKnown = {
   instead: {
     ...originalsKept,
     ...addressesKept,
     ...countriesUnknown,
+    ...servicesUnknown,
     "essentials operator": "",
     "deletion deletion-on-request": "",
     "test-records delete-by-mail": "test-records delete-without-address",
   },
-  unknown: 2,
+  unknown: 4,
 };
 
 type Site = {
@@ -146,6 +166,19 @@ const sites: Record<string, Site> = {
       "test-records delete-by-mail": "test-records delete-without-address",
     },
   },
+  "whose answers come from outside": {
+    answer: { ai_services: { answer: "Example Models", scope: null } },
+    instead: outsideService,
+  },
+  "whose questions are checked outside": {
+    answer: { ai_services: { answer: null, scope: "Example Models" } },
+    instead: outsideService,
+  },
+  "that doesn’t know who answers": {
+    answer: { ai_services: undefined },
+    instead: servicesUnknown,
+    unknown: 2,
+  },
   "that doesn’t answer": {
     answer: null,
     ...nothingKnown,
@@ -167,6 +200,14 @@ async function openPage(
   await page.goto(`/privacy?lang=${locale}`);
   await expect(page.locator("h2#all-data")).toBeVisible();
 }
+
+/** Read the rows of the only table in a section. */
+const cells = (page: Page, section: string) =>
+  page
+    .locator(`section[aria-labelledby="${section}"] tbody tr`)
+    .evaluateAll((rows) =>
+      rows.map((row) => [...row.children].map((cell) => cell.textContent)),
+    );
 
 for (const [site, { answer, instead = {}, unknown = 0 }] of Object.entries(
   sites,
@@ -204,6 +245,27 @@ for (const locale of locales) {
       await expect
         .soft(page.locator(`[data-promise="${name}"]`))
         .toHaveText(words);
+  });
+
+  test(`a service outside is named with what it gets in ${locale}`, async ({
+    page,
+  }) => {
+    for (const site of wordsWithService[locale]) {
+      const { answer = null, scope = null, words, rows, total } = site;
+      await openPage(page, { ai_services: { answer, scope } }, locale);
+      for (const [name, text] of Object.entries(words))
+        await expect
+          .soft(page.locator(`[data-promise="${name}"]`))
+          .toHaveText(text);
+      const expected = Object.entries({ answer, scope })
+        .filter(([, provider]) => provider)
+        .map(([work, provider]) => {
+          const [purpose, sent] = rows[work as keyof typeof rows];
+          return [purpose, provider, sent];
+        });
+      expect.soft(await cells(page, "ai-services")).toEqual(expected);
+      expect.soft(await cells(page, "all-data")).toContainEqual(total);
+    }
   });
 
   test(`a site without monitoring claims nothing about it in ${locale}`, async ({
