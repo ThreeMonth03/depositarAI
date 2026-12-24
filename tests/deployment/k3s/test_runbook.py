@@ -349,7 +349,7 @@ class RunbookTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.guard = handbook_commands(
-            "recovery.md", "Check that the time is enough"
+            "../../development/OUR_SITE.md", "Check that the time is enough"
         )
 
     def test_forward_mutation_obeys_the_window_and_total_budget(self):

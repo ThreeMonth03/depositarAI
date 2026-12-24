@@ -137,7 +137,7 @@ also controls the site.
 | `data-index-opensearch-search-0` | The search index | 32 GiB |
 | `data-sessions-session-redis-0` | Running searches | 512 MiB |
 | `data-quota-quota-redis-0` | Quotas | 512 MiB |
-| The cache of the refresh | Catalogs of the last nights. See [Nightly refresh](nightly-refresh.md). | – |
+| The cache of the refresh | Catalogs of the last nights. See [The nightly refresh](nightly-refresh.md). | – |
 | `catalogStaging.sourceClaim` | The code that builds the catalog. Only for [that step](#build-the-catalog). | small |
 | `catalogStaging.workClaim` | Vectors that are ready, so that a stopped build can go on. Only for that step. | 2 GiB |
 
@@ -370,7 +370,7 @@ staging install true
 `wallSeconds` is how long one run may take. Ten hours is the most. With three CPU cores
 the build does about 1,700 vectors in an hour, so a full catalog needs more than one run.
 `allowRoutedBootstrap` and `useLiveEmbedding` stay `false`. They are for
-[practising next to a live site](recovery.md#practise-a-rebuild).
+[practising next to a live site](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#practise-a-rebuild).
 
 Save the settings of the Job. You need them to accept its result, and later for the
 [nightly refresh](nightly-refresh.md#turn-it-on-for-the-first-time):
@@ -508,7 +508,7 @@ Write the two names into `inputs.queryBinding` and `inputs.queryCredentials`.
    [start the site without visitors](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#check-the-listener-without-visitors).
    This is the first release. It checks the images, the certificates, the disk and the
    free CPU and memory before it changes anything. See
-   [why a release refuses to start](release.md#why-a-release-refuses-to-start).
+   [why a release refuses to start](messages.md#a-release-refuses-to-start).
 3. Look at the site from the host. Open a way to it, and keep the command
     running:
 

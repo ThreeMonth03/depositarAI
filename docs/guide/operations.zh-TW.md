@@ -1,6 +1,6 @@
 # 網站的日常維運
 
-本頁說明維運網站時經常進行的工作：確認網站狀態、確認每晚的更新是否成功、發行新版、退回舊版，以及處理告警。較少進行的工作另有專頁，例如[安裝](operations/install.md)、[憑證](operations/certificates.md)和[修復](operations/recovery.md)。網站保存哪些訪客資料，以及如何刪除，請見[訪客資料](operations/visitor-data.md)。這些頁面目前只有英文版。
+本頁說明維運網站時經常進行的工作：確認網站狀態、確認每晚的更新是否成功、發行新版、退回舊版，以及處理告警。較少進行的工作另有專頁，例如[修復](operations/recovery.zh-TW.md)、[安裝](operations/install.md)和[憑證](operations/certificates.md)。網站保存哪些訪客資料，以及如何刪除，詳見[訪客資料](operations/visitor-data.md)。除了修復，這些頁面目前只有英文版。
 
 ## 網站的組成
 
@@ -21,38 +21,38 @@
 | Healthchecks | 外部服務，會在發生問題時寄信通知你。辦公室 VM、主機和 Grafana 都向它回報狀態。 |
 | Grafana | 從網站內部監看搜尋、憑證和磁碟的程式。 |
 
-各部分的作用請見[運作方式](architecture.zh-TW.md)。
+各部分的作用詳見[運作方式](architecture.zh-TW.md)。
 
 ## 確認網站狀態
 
-請開啟網站並搜尋一次，這是最可靠的檢查。接著請執行下列兩個指令：
+請開啟網站並搜尋一次，這是最可靠的檢查。接著執行下列兩個指令：
 
 ```sh
 cat /var/lib/depositarai-refresh-status/last-run.json
 kubectl --namespace "$SITE_NAMESPACE" get pods
 ```
 
-- 第一個指令顯示最近一次更新的結果，說明請見下一節。
+- 第一個指令顯示最近一次更新的結果，說明見下一節。
 - 第二個指令列出所有 Pod。`STATUS` 應為 `Running`，`READY` 的兩個數字應相同。已經結束的工作會顯示 `Completed`，屬於正常情形。
 
-除非另有說明，本頁的指令都在主機上執行。請使用你自己的帳號，並先切換到程式碼的資料夾。`SITE_NAMESPACE` 的意思請見[指令中的名稱](#names-in-the-commands)。
+除非另有說明，本頁的指令都在主機上執行。請使用你自己的帳號，並先切換到程式碼的資料夾。`SITE_NAMESPACE` 的意思見[指令中的名稱](#names-in-the-commands)。
 
 另外有兩個程式每五分鐘自動檢查一次：辦公室 VM 檢查網站能否開啟，主機檢查最近一次更新是否成功。發現問題時，你會收到電子郵件。
 
 ## 確認每晚的更新是否成功
 
-更新每晚執行一次，時間請見[自動執行的時間](#what-runs-when)。請查看 `/var/lib/depositarai-refresh-status/last-run.json` 中的 `status`，並以 `ended_at` 的結束時間確認這是昨晚的結果。`last_success_at` 是最近一次成功的時間。`status` 有下列幾種：
+更新每晚執行一次，時間見[自動執行的時間](#what-runs-when)。請查看 `/var/lib/depositarai-refresh-status/last-run.json` 中的 `status`，並以 `ended_at` 的結束時間確認這是昨晚的結果。`last_success_at` 是最近一次成功的時間。`status` 有下列幾種：
 
 | 結果 | 意思 | 處理方式 |
 | --- | --- | --- |
 | `refreshed` | 搜尋已切換到新的資料。 | 無須處理。 |
 | `unchanged` | 來源沒有影響搜尋的變更。 | 無須處理。 |
-| `deferred` | 時間或主機資源不足，因此當晚沒有切換，網站繼續使用舊資料。 | `last_success_at` 在 50 小時以內時，無須處理。超過 50 小時或沒有時間時，請查明原因。 |
+| `deferred` | 時間或主機資源不足，因此當晚沒有切換，網站繼續使用舊資料。 | `last_success_at` 在 50 小時以內時，無須處理。超過 50 小時或沒有時間時，須查明原因。 |
 | `skipped` | 當晚的第一次更新在初期中斷。更新每天只會開始一次。 | 與 `deferred` 相同。 |
-| `paused` | 一次變更的資料過多，或向量模型已經更換。更新已暫停，等待你確認。 | 請確認來源是否確實大幅變更，或是下載的資料有誤。如果變更屬實，請[接受這次變更](operations/nightly-refresh.md#accept-a-large-change)。 |
-| `failed` | 更新發生錯誤，或沒有在預定的時間開始。網站繼續使用舊資料。 | 請查看紀錄，找出更新停在哪個步驟。 |
+| `paused` | 一次變更的資料過多，或向量模型已經更換。更新已暫停，等待你確認。 | 確認來源是否確實大幅變更，或是下載的資料有誤。如果變更屬實，就[接受這次變更](operations/nightly-refresh.md#accept-a-large-change)。 |
+| `failed` | 更新發生錯誤，或沒有在預定的時間開始。網站繼續使用舊資料。 | 查看紀錄，找出更新停在哪個步驟。 |
 
-`refreshed` 和 `unchanged` 都代表更新成功。這個檔案不包含失敗的原因，原因記錄在更新的紀錄中：`stage` 是停止的步驟，`reason` 或 `exception` 是失敗的原因。無論更新以哪個帳號執行，都可以用下列指令查看紀錄：
+`refreshed` 和 `unchanged` 都代表更新成功。這個檔案不包含失敗的原因，原因記錄在更新的紀錄中：[`stage`](operations/nightly-refresh.md#see-whether-it-worked) 是停止的步驟，`reason` 或 `exception` 是失敗的原因。無論更新以哪個帳號執行，都可以用下列指令查看紀錄：
 
 ```sh
 unit=depositarai-k3s-refresh.service
@@ -73,9 +73,9 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 | 刪除舊的紀錄 | 每天午夜，以主機的時鐘為準 | 相同 | 刪除[容器的舊紀錄](operations/visitor-data.md#what-is-kept-and-for-how-long)。 |
 | 清理舊的映像 | 星期一 14:17 | 星期一 6:17 | GitHub 會找出本專案的映像庫中已經沒有任何版本需要的映像，不使用主機的資源。 |
 
-在下列時間，請勿變更網站：
+在下列時間，不可變更網站：
 
-| 臺灣時間 | UTC | 請勿進行的工作 |
+| 臺灣時間 | UTC | 不可進行的工作 |
 | --- | --- | --- |
 | 1:45–3:25 | 17:45–19:25 | 開始發行或更新 k3s。發行之後可能需要退回舊版，而且必須在每晚的更新之前完成。修復也必須在 3:25 之前結束。 |
 | 3:25–4:48 | 19:25–20:48 | 發行、修復或測試。 |
@@ -83,9 +83,9 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 ## 變更網站之前
 
-1. **一次只由一人變更。** 請先取得站台鎖。它的位置記錄在你們自己的維運筆記中。
+1. **一次只由一人變更。** 先取得站台鎖。它的位置記錄在你們自己的維運筆記中，指令見[發行的第二個步驟](operations/release.md#2-show-the-maintenance-page)。
 2. **避開不可變更的時間。** 這些時間列在[自動執行的時間](#what-runs-when)。
-3. **先顯示維護頁。** 變更完成後，請關閉維護頁並立即搜尋一次。如果沒有結果，請重新顯示維護頁。
+3. **先顯示維護頁。** 變更完成後，關閉維護頁並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
 <a id="names-in-the-commands"></a>
 
@@ -99,28 +99,29 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 | `KUBECONFIG` | `kubectl` 和 `helm` 連線到叢集時使用的檔案。k3s 會將管理者使用的檔案寫入 `/etc/rancher/k3s/k3s.yaml`。 |
 | `HELM_RELEASE` | 網站在 Helm 中的發行名稱，可用 `helm list --namespace "$SITE_NAMESPACE"` 查詢。 |
 | `REFRESH_ROOT` | 存放每晚更新紀錄的資料夾。 |
+| `SITE_LEASE` | 站台鎖使用的檔案。可以使用任何空白檔案，但所有維運人員都必須能讀取。 |
 | `EDGE_TLS_VM_DIR` | 辦公室 VM 上，執行中的 proxy 所使用的資料夾。 |
 
-`as_refresh` 會以執行更新的帳號執行指令，也就是 `REFRESH_ROOT` 資料夾的擁有者。定義請見 [Prepare](operations/release.md#prepare)。
+`as_refresh` 會以執行更新的帳號執行指令，也就是 `REFRESH_ROOT` 資料夾的擁有者。定義見 [Prepare](operations/release.md#prepare)。
 
 ## 發行新版
 
-發行約需十分鐘，期間訪客會看到維護頁。選擇時間之前，請先查看[自動執行的時間](#what-runs-when)。原因、完整步驟和各種結果的處理方式，請見 [Release the site](operations/release.md#the-steps)。步驟摘要如下：
+發行約需十分鐘，期間訪客會看到維護頁。選擇時間之前，請先查看[自動執行的時間](#what-runs-when)。原因、完整步驟和各種結果的處理方式，詳見 [A new version, and the way back](operations/release.md#the-steps)。步驟摘要如下：
 
-1. **準備。** 請依照 [Prepare](operations/release.md#prepare) 取得最新的 `main`，並設定該節列出的名稱，例如 `SITE` 和 `as_refresh`。
-2. **確認變更的內容。** 這個步驟不會變更網站，只會列出將更換的映像和設定。如果出現預期之外的項目，請先停止並查明原因：
+1. **準備。** 依照 [Prepare](operations/release.md#prepare) 取得最新的 `main`，並設定該節列出的名稱，例如 `SITE` 和 `as_refresh`。
+2. **確認變更的內容。** 這個步驟不會變更網站，只會列出將更換的映像和設定。如果出現預期之外的項目，就先停止並查明原因：
 
     ```sh
     make release ARGS="--pull-only $SITE"
     ```
 
-3. **取得站台鎖，並顯示維護頁。** 請在辦公室 VM 上執行下列指令，以顯示維護頁：
+3. **取得站台鎖，並顯示維護頁。** 在辦公室 VM 上執行下列指令，以顯示維護頁：
 
     ```sh
     echo unknown >"$EDGE_TLS_VM_DIR/maintenance"
     ```
 
-    請用瀏覽器開啟網站，確認出現維護頁後再繼續。
+    用瀏覽器開啟網站，確認出現維護頁後再繼續。
 
 4. **停止更新的排程，然後發行。** 最後出現 `release_receipt` 即代表成功：
 
@@ -129,10 +130,10 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
     make release ARGS="$SITE"
     ```
 
-    發行失敗時，程式通常會自動退回舊版。請查看最後一行訊息，並依照 [How it ended](operations/release.md#how-it-ended) 處理。
+    發行失敗時，程式通常會自動退回舊版。此時須查看最後一行訊息，並依照 [How it ended](operations/release.md#how-it-ended) 處理。
 
-5. **比較模型的回答。** 只有更換模型的映像時，才需要這個步驟。請以相同的問題詢問發行前後的模型，並比較回答。發行前的回答須在第 2 步先行保存，做法請見 [See what would change](operations/release.md#1-see-what-would-change)。
-6. **關閉維護頁，並立即搜尋一次。** 如果沒有結果，請重新顯示維護頁，並退回舊版。關閉維護頁的指令同樣在辦公室 VM 上執行：
+5. **比較模型的回答。** 只有更換模型的映像時，才需要這個步驟。以相同的問題詢問發行前後的模型，並比較回答。發行前的回答須在第 2 步先行保存，做法見 [See what would change](operations/release.md#1-see-what-would-change)。
+6. **關閉維護頁，並立即搜尋一次。** 如果沒有結果，就重新顯示維護頁，並退回舊版。關閉維護頁的指令同樣在辦公室 VM 上執行：
 
     ```sh
     rm -- "$EDGE_TLS_VM_DIR/maintenance"
@@ -144,56 +145,56 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
     as_refresh python3 -B -m depositarai.operations.deployment.release.run --refresh-units
     ```
 
-    最後請歸還站台鎖，並依照 [Finish](operations/release.md#6-finish) 記錄這次發行。
+    最後歸還站台鎖，並依照 [Finish](operations/release.md#6-finish) 記錄這次發行。
 
 ## 退回舊版
 
 步驟與發行相同，但第 1 步改用較舊的 commit。退回後同樣需要搜尋一次，並記錄這次發行。
 
-- 如果問題出在**資料**而不是程式，請見 [Leave a wrong catalog](operations/recovery.md#leave-a-wrong-catalog)。
+- 如果問題出在**資料**而不是程式，做法見[離開錯誤的目錄](operations/recovery.zh-TW.md#leave-a-wrong-catalog)。
 - 只有在發行指令本身無法使用時，才需要[使用 Helm 手動退回](operations/release.md#go-back-by-hand)。
 
 ## 處理告警
 
 所有告警都由 Healthchecks 以電子郵件寄出。主旨以 `DOWN` 開頭代表發生問題，以 `UP` 開頭代表問題已經解除，其後是告警的名稱。告警解除之前，不會再寄出第二封信。
 
-收到告警時，請先開啟網站並搜尋一次，以判斷問題的影響。如果出現不熟悉的錯誤代碼或訊息，請在[訊息與代碼](operations/messages.md)中查詢，該頁目前只有英文版。
+收到告警時，請先開啟網站並搜尋一次，以判斷問題的影響。如果出現不熟悉的錯誤代碼或訊息，可以在[訊息與代碼](operations/messages.md)中查詢，該頁目前只有英文版。
 
 | 處理時限 | 信件主旨 | 意思 |
 | --- | --- | --- |
-| **立即處理** | [`depositar-office-vm`](operations/alarms.md#depositar-office-vm) | 從辦公室無法開啟網站。 |
-| **立即處理** | [Search workload has unready…](operations/alarms.md#search-workload-has-unready-or-missing-pods) | 搜尋所需的程式尚未就緒。如果程式剛重新啟動，幾分鐘內會自行恢復。 |
-| **立即處理** | [Half or more of edge turn responses…](operations/alarms.md#half-or-more-of-edge-turn-responses-are-5xx) | 至少一半的搜尋回應是伺服器錯誤（5xx）。其他類型的失敗不計入。 |
-| **立即處理** | [Many searches show only plain results](operations/alarms.md#many-searches-show-only-plain-results) | 半小時內，至少有三次搜尋未能使用回答模型，而且占需要該模型的搜尋一半以上。模型可能停止回應，也可能是同時搜尋的人數過多。 |
-| **當天處理** | [Grafana](operations/alarms.md#grafana) | 已有 15 分鐘沒有收到 Grafana 的回報。修復之前，Grafana 的告警都不會寄出，請自行查看網站是否正常。 |
-| **當天處理** | [Dataset visibility check stale](operations/alarms.md#dataset-visibility-check-stale) | 已有三小時沒有檢查哪些資料集不再公開。 |
-| **隔天處理** | [`depositar-k3s-refresh`](operations/alarms.md#depositar-k3s-refresh) | 最近一次更新失敗、暫停等待確認、延遲或沒有執行，或是已有 50 小時沒有成功的更新。 |
-| **視情況** | [Product certificate expires…](operations/alarms.md#product-certificate-expires-within-30-days) | 網站的憑證即將到期。剩 30 天時，請在兩週內處理。剩 7 天時，請當天處理。不到 14 天時，無法發行，每晚的更新也會停止。 |
-| **視情況** | [k3s certificate ends…](operations/k3s-update.md#the-alarm) | k3s 本身的憑證即將到期。剩 90 天時，請在幾週內安排一小時處理。剩 14 天時，請在幾天內處理。到期後無法發行，每晚的更新也會停止。更新或重新啟動 k3s 時，憑證會自動換新。 |
-| **視情況** | [k3s image filesystem…](operations/alarms.md#k3s-image-filesystem-at-75-percent) | 存放映像的磁碟空間不足。使用量達 75% 時，請在幾天內處理。達 80% 時，請當天處理，並且不要匯入映像或發行。 |
-| **視情況** | [Sustained public entry…](operations/alarms.md#sustained-public-entry-admission-rejections) | 請求過快或過多，入口已拒絕其中一部分，被拒絕的人需要自行重試。請確認他們是否為真正的訪客。 |
-| **通常無須處理** | [Public entry abuse signal](operations/alarms.md#public-entry-abuse-signal) | 有人以異常的方式搜尋，入口不一定會阻擋。信中的 `rule` 說明異常的類型。 |
+| **立即處理** | [`depositar-office-vm`](operations/alarms.zh-TW.md#depositar-office-vm) | 從辦公室無法開啟網站。 |
+| **立即處理** | [Search workload has unready…](operations/alarms.zh-TW.md#search-workload-has-unready-or-missing-pods) | 搜尋所需的程式尚未就緒。如果程式剛重新啟動，幾分鐘內會自行恢復。 |
+| **立即處理** | [Half or more of edge turn responses…](operations/alarms.zh-TW.md#half-or-more-of-edge-turn-responses-are-5xx) | 至少一半的搜尋回應是伺服器錯誤（5xx）。其他類型的失敗不計入。 |
+| **立即處理** | [Many searches show only plain results](operations/alarms.zh-TW.md#many-searches-show-only-plain-results) | 半小時內，至少有三次搜尋未能使用回答模型，而且占需要該模型的搜尋一半以上。模型可能停止回應，也可能是同時搜尋的人數過多。 |
+| **當天處理** | [Grafana](operations/alarms.zh-TW.md#grafana) | 已有 15 分鐘沒有收到 Grafana 的回報。修復之前，Grafana 的告警都不會寄出，因此須自行查看網站是否正常。 |
+| **當天處理** | [Dataset visibility check stale](operations/alarms.zh-TW.md#dataset-visibility-check-stale) | 已有三小時沒有檢查哪些資料集不再公開。 |
+| **隔天處理** | [`depositar-k3s-refresh`](operations/alarms.zh-TW.md#depositar-k3s-refresh) | 最近一次更新失敗、暫停等待確認、延遲或沒有執行，或是已有 50 小時沒有成功的更新。 |
+| **視情況** | [Product certificate expires…](operations/alarms.zh-TW.md#product-certificate-expires-within-30-days) | 網站的憑證即將到期。剩 30 天時，在兩週內處理。剩 7 天時，當天處理。不到 14 天時，無法發行，每晚的更新也會停止。 |
+| **視情況** | [k3s certificate ends…](operations/k3s-update.md#the-alarm) | k3s 本身的憑證即將到期。剩 90 天時，在幾週內安排一小時處理。剩 14 天時，在幾天內處理。到期後無法發行，每晚的更新也會停止。更新或重新啟動 k3s 時，憑證會自動換新。 |
+| **視情況** | [k3s image filesystem…](operations/alarms.zh-TW.md#k3s-image-filesystem-at-75-percent) | 存放映像的磁碟空間不足。使用量達 75% 時，在幾天內處理。達 80% 時，當天處理，並且不要匯入映像或發行。 |
+| **視情況** | [Sustained public entry…](operations/alarms.zh-TW.md#sustained-public-entry-admission-rejections) | 請求過快或過多，入口已拒絕其中一部分，被拒絕的人需要自行重試。確認他們是否為真正的訪客。 |
+| **通常無須處理** | [Public entry abuse signal](operations/alarms.zh-TW.md#public-entry-abuse-signal) | 有人以異常的方式搜尋，入口不一定會阻擋。信中的 `rule` 說明異常的類型。 |
 
 Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字：
 
 | 文字 | 意思 |
 | --- | --- |
 | `active` | 告警已經發生。 |
-| `no measurement` | 無法取得測量值，因此不能確定網站是否正常。請先檢查網站，再檢查監控的 Pod。 |
+| `no measurement` | 無法取得測量值，因此不能確定網站是否正常。先檢查網站，再檢查監控的 Pod。 |
 | `over` | 告警已經解除。 |
-| `over`，但主旨為 `DOWN` | 網站沒有問題。這個告警已有一年沒有變化，而 Healthchecks 最多只等待一年。請在該告警的頁面按 **Ping Now!**。 |
+| `over`，但主旨為 `DOWN` | 網站沒有問題。這個告警已有一年沒有變化，而 Healthchecks 最多只等待一年。在該告警的頁面按 **Ping Now!** 即可。 |
 
-開始修復之前，請顯示維護頁、停止更新的排程，並取得站台鎖。順序和原因請見 [Before you repair something](operations/recovery.md#before-you-repair-something)。
+開始修復之前，請先取得站台鎖，再顯示維護頁，並停止更新的排程。完整步驟和原因詳見[修復之前](operations/recovery.zh-TW.md#before-you-repair-something)。
 
 ### 設定並測試告警
 
-完成設定之前，Grafana 的告警只會顯示在 Grafana 中，不會寄出電子郵件。設定只需要進行一次，指令請見 [Set it up](operations/alarms.md#set-it-up)：
+完成設定之前，Grafana 的告警只會顯示在 Grafana 中，不會寄出電子郵件。設定只需要進行一次，指令見[設定步驟](operations/alarms.zh-TW.md#set-it-up)：
 
 1. 在 Healthchecks 的專案設定中，建立 API key 和 ping key 兩把金鑰。
-2. 使用 API key 一次建立 12 個檢查：每個告警各一個，另外兩個分別用於 Grafana 本身和測試。完成後，請撤銷這把 API key。
+2. 使用 API key 一次建立 12 個檢查：每個告警各一個，另外兩個分別用於 Grafana 本身和測試。完成後，撤銷這把 API key。
 3. 將 ping key 存入 k3s 的 Secret，不要寫入設定檔。
 4. 在監控的設定檔中填入這個 Secret 的名稱，取得站台鎖，再以 Helm 更新監控。期間網站仍可正常使用。
 
-測試方法請見 [Send a test alarm](operations/alarms.md#send-a-test-alarm)。請在 Grafana 按 **Test**，你會收到 `DOWN | Test alarm`。接著請在 Healthchecks 按 **Ping Now!**，收到 `UP | Test alarm` 後，測試才算完成。如果省略這個步驟，下次測試時不會寄出電子郵件。
+測試方法見[傳送測試告警](operations/alarms.zh-TW.md#send-a-test-alarm)。在 Grafana 按 **Test** 後，你會收到 `DOWN | Test alarm`。接著在 Healthchecks 按 **Ping Now!**，收到 `UP | Test alarm` 後，測試才算完成。如果省略這個步驟，下次測試時不會寄出電子郵件。
 
-<!-- English: b1790fff5c8c -->
+<!-- English: 5f787d1fc8d0 -->

@@ -65,8 +65,8 @@ time that it worked:
 | `failed` | Something broke, or the refresh didn't start on time. The site keeps the old catalog. | Read the log to see where it stopped. |
 
 `refreshed` and `unchanged` both mean that it worked. The file doesn't say why something
-failed, but the log does: `stage` is the step where it stopped, and `reason` or `exception`
-is the cause. This shows the log, whichever account runs the refresh:
+failed, but the log does: [`stage`](operations/nightly-refresh.md#see-whether-it-worked) is the step where it
+stopped, and `reason` or `exception` is the cause. This shows the log, whichever account runs the refresh:
 
 ```sh
 unit=depositarai-k3s-refresh.service
@@ -96,7 +96,8 @@ At these times, leave the site alone:
 
 ## Before you change the site
 
-1. **One person at a time.** Take the site lease. Your private notes say where it is.
+1. **One person at a time.** Take the site lease. Your private notes say where it is, and
+   [this step of a release](operations/release.md#2-show-the-maintenance-page) has the commands.
 2. **Choose the time.** [What runs when](#what-runs-when) has the hours in which you must
    leave the site alone.
 3. **The page first.** Show the maintenance page before you change something. When you are
@@ -112,6 +113,7 @@ Many commands on the pages for operators use the same names. Set them once in yo
 | `KUBECONFIG` | The file that lets `kubectl` and `helm` into the cluster. k3s writes one for administrators to `/etc/rancher/k3s/k3s.yaml`. |
 | `HELM_RELEASE` | The name of the Helm release. `helm list --namespace "$SITE_NAMESPACE"` shows it. |
 | `REFRESH_ROOT` | The folder with the record of the nightly refresh |
+| `SITE_LEASE` | The lock file of the site lease. It can be any empty file that everybody who looks after the site can read. |
 | `EDGE_TLS_VM_DIR` | On the office VM, the folder of the running proxy |
 
 `as_refresh` runs a command with the account of the refresh, which owns the folder
@@ -121,8 +123,8 @@ Many commands on the pages for operators use the same names. Set them once in yo
 ## Release a new version
 
 It takes about ten minutes, and visitors see the maintenance page meanwhile. Look at [What
-runs when](#what-runs-when) before you choose a time. [Release the
-site](operations/release.md#the-steps) has the reasons, all steps, and what to do about
+runs when](#what-runs-when) before you choose a time. [A new version, and the way
+back](operations/release.md#the-steps) has the reasons, all steps, and what to do about
 each result. In short:
 
 1. **Prepare.** Get the newest `main` as in [Prepare](operations/release.md#prepare), and set
@@ -217,8 +219,8 @@ An alarm of Grafana has one more line at the end of the e-mail, under **Last Pin
 | `over` | The alarm is over. |
 | `over`, but the subject says `DOWN` | Nothing is wrong. This alarm has been quiet for a year, and Healthchecks doesn't wait longer. Click **Ping Now!** on its page. |
 
-Before you repair something, show the maintenance page, turn off the timer of the refresh
-and take the site lease.
+Before you repair something, take the site lease, show the maintenance page, and turn off the
+timer of the refresh.
 [Before you repair something](operations/recovery.md#before-you-repair-something) has the
 order and the reasons.
 
