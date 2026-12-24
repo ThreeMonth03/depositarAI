@@ -13,7 +13,7 @@ from depositarai.website_backend.session_limits import REDIS_CONTAINER_MEMORY
 from scripts.ci.images.registry import pull_images
 
 
-def _mount(source, target, *, read_only=True):
+def bind_mount(source, target, *, read_only=True):
     return {
         "type": "bind",
         "source": str(source),
@@ -24,7 +24,7 @@ def _mount(source, target, *, read_only=True):
 
 
 def password_mount(root):
-    return _mount(root / "sessions/password", redis.SECRET_TARGET)
+    return bind_mount(root / "sessions/password", redis.SECRET_TARGET)
 
 
 def _service(root):
@@ -49,9 +49,11 @@ def _service(root):
         "networks": ["private"],
         "volumes": [
             password_mount(root),
-            _mount(directory / "start.sh", redis.ENTRYPOINT[1]),
-            _mount(directory / "redis.conf", "/run/session-store/redis.conf"),
-            _mount(directory / "data", "/data", read_only=False),
+            bind_mount(directory / "start.sh", redis.ENTRYPOINT[1]),
+            bind_mount(
+                directory / "redis.conf", "/run/session-store/redis.conf"
+            ),
+            bind_mount(directory / "data", "/data", read_only=False),
         ],
         "healthcheck": {
             "test": redis.HEALTH,

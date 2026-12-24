@@ -3,7 +3,6 @@
 import json
 import tempfile
 import unittest
-from datetime import date
 from pathlib import Path
 
 import yaml
@@ -72,14 +71,9 @@ class InventoryTests(unittest.TestCase):
                     rows[image["line"] - 1].split()[:2],
                 )
 
-    def test_policy_entries_use_inventory_names(self):
-        names = {item["name"] for item in container_inventory.inventory()}
-        policy = container_scan.exceptions(container_scan.ALLOWLIST)
-        self.assertLessEqual({key[0] for key in policy}, names)
-
 
 class PolicyTests(unittest.TestCase):
-    def test_new_fixable_high_findings_block_and_exceptions_expire(self):
+    def test_new_fixable_high_findings_and_expired_exceptions_block(self):
         base = {
             "PkgName": "lib",
             "InstalledVersion": "1.0",
@@ -110,22 +104,20 @@ class PolicyTests(unittest.TestCase):
             ],
         }
         accepted = ("web", "debian", "lib", "1.0", "CVE-2099-1234", "")
-        expiry = date(2026, 12, 15)
-        before = container_scan.evaluate(
-            "web", report, {accepted: expiry}, expiry
+        counts, fixable, blocked = container_scan.evaluate(
+            "web", report, {accepted: True}
         )
-        counts, fixable, blocked = before
         self.assertEqual(counts, {"HIGH": 3, "CRITICAL": 1, "MEDIUM": 1})
         self.assertEqual(len(fixable), 2)
         self.assertEqual(len(blocked), 1)
         self.assertNotIn(accepted, blocked)
 
         _, _, expired = container_scan.evaluate(
-            "web", report, {accepted: expiry}, date(2026, 12, 16)
+            "web", report, {accepted: False}
         )
         self.assertEqual(expired, fixable)
         _, _, other_image = container_scan.evaluate(
-            "conversation-api", report, {accepted: expiry}, expiry
+            "conversation-api", report, {accepted: True}
         )
         self.assertEqual(len(other_image), 2)
 
@@ -168,9 +160,8 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(files=files):
                 group = {"images": ["web"], "packages": [{**package, **files}]}
                 keys = container_scan.exception_keys(group)
-                today = date(2026, 12, 15)
                 _, _, found = container_scan.evaluate(
-                    "web", report, dict.fromkeys(keys, today), today
+                    "web", report, dict.fromkeys(keys, True)
                 )
                 self.assertEqual(blocked, {key[-1] for key in found})
 
@@ -198,24 +189,22 @@ class PolicyTests(unittest.TestCase):
             "ArtifactType": "container_image",
             "Results": [result],
         }
-        expiry = date(2026, 12, 15)
-        policy = {container_scan.finding_key("web", result, high): expiry}
+        accepted = container_scan.finding_key("web", result, high)
         original = json.dumps(report)
-        for image, today, findings in (
-            ("web", expiry, [critical]),
-            ("web", date(2026, 12, 16), [high, critical]),
-            ("other-image", expiry, [high, critical]),
+        for image, holds, findings in (
+            ("web", True, [critical]),
+            ("web", False, [high, critical]),
+            ("other-image", True, [high, critical]),
         ):
-            with self.subTest(image=image, today=today):
+            policy = {accepted: holds}
+            with self.subTest(image=image, holds=holds):
                 filtered = container_scan.actionable_report(
-                    image, report, policy, today
+                    image, report, policy
                 )
                 self.assertEqual(
                     filtered["Results"][0]["Vulnerabilities"], findings
                 )
-                _, _, blockers = container_scan.evaluate(
-                    image, report, policy, today
-                )
+                _, _, blockers = container_scan.evaluate(image, report, policy)
                 self.assertEqual(
                     blockers,
                     {
@@ -226,40 +215,6 @@ class PolicyTests(unittest.TestCase):
                     },
                 )
         self.assertEqual(json.dumps(report), original)
-
-    def test_exception_requires_expiry_and_justification(self):
-        waiver = {
-            "images": ["web"],
-            "expires": "2026-12-15",
-            "reason": "Awaiting a tested package update.",
-            "packages": [
-                {
-                    "type": "debian",
-                    "name": "lib",
-                    "version": "1.0",
-                    "advisories": ["CVE-2099-1234"],
-                },
-            ],
-        }
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "allowlist.json"
-            path.write_text(json.dumps([waiver]))
-            self.assertEqual(len(container_scan.exceptions(path)), 1)
-            for invalid in (
-                [dict(waiver, reason=" ")],
-                [dict(waiver, expires="tomorrow")],
-                [waiver, waiver],
-            ):
-                path.write_text(json.dumps(invalid))
-                with self.assertRaises(ValueError):
-                    container_scan.exceptions(path)
-            path.write_text(
-                json.dumps([waiver]).replace(
-                    '"expires"', '"expires": "2099-01-01", "expires"'
-                )
-            )
-            with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
-                container_scan.exceptions(path)
 
     def test_sarif_rejects_an_unexpected_version_or_tool(self):
         with tempfile.TemporaryDirectory() as tmp:

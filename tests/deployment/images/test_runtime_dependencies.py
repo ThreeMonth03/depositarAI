@@ -86,7 +86,8 @@ class RuntimeDependencyTests(unittest.TestCase):
     ) -> None:
         recipes = {
             recipe["dockerfile"]: recipe["inputs"]
-            for recipe in image_recipes.reviewed_recipes().values()
+            for name, recipe in image_recipes.reviewed_recipes().items()
+            if name not in image_recipes.NAMED_INPUTS
         }
         for image in RUNTIME_DOCKERFILES:
             with self.subTest(image=image):

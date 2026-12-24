@@ -3,11 +3,9 @@
 import argparse
 import json
 from collections import Counter
-from datetime import UTC, date, datetime
 from pathlib import Path
 
-from depositarai.serialization import strict_json
-from scripts.ci.images.container_scan import has_exception
+from scripts.ci.source import exception_list
 
 ALLOWLIST = Path("scripts/ci/images/chart-config-allowlist.json")
 REGISTRY_RULE = "KSV-0125"
@@ -23,24 +21,6 @@ def exception_keys(group):
             )
         for profile in row["profiles"]:
             yield profile, rule, row["message"], image
-
-
-def exceptions(path):
-    entries = {}
-    for group in strict_json(path.read_bytes()):
-        expiry = date.fromisoformat(group["expires"])
-        if (
-            expiry.isoformat() != group["expires"]
-            or not group["reason"].strip()
-        ):
-            raise ValueError("A chart exception needs an ISO date and reason")
-        for key in exception_keys(group):
-            if not all(part.strip() for part in key[:3]):
-                raise ValueError("Chart exceptions need an exact finding key")
-            if key in entries:
-                raise ValueError(f"Duplicate chart exception: {key}")
-            entries[key] = expiry
-    return entries
 
 
 def reported_image(finding):
@@ -67,14 +47,14 @@ def findings(report):
             yield (profile, rule, finding["Message"], image), finding
 
 
-def gate(report, allowlist, today):
+def gate(report, allowlist):
     counts = Counter()
     blocked = []
     unmatched = set(allowlist)
     for key, finding in findings(report):
         counts[finding["Severity"]] += 1
         unmatched.discard(key)
-        if not has_exception(key, allowlist, today):
+        if not allowlist.get(key):
             profile, rule, _, _ = key
             line = finding["CauseMetadata"].get("StartLine")
             blocked.append((profile, rule, line or 0))
@@ -102,8 +82,7 @@ def main():
     options = parser.parse_args()
     return gate(
         json.loads(options.report.read_text()),
-        exceptions(ALLOWLIST),
-        datetime.now(UTC).date(),
+        exception_list.read(ALLOWLIST, exception_keys),
     )
 
 

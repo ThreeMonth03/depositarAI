@@ -13,6 +13,7 @@ from depositarai.operations.deployment.public_entry.identity import (
 )
 from depositarai.operations.image_recipes import ANUBIS_IMAGE, NGINX_BASE
 from depositarai.operations.shared.container_logging import logging_config
+from scripts.ci.web.web_sessions import bind_mount
 from tests.support import public_entry_modes as modes
 
 NETWORK = "antibot-gateway"
@@ -39,16 +40,6 @@ def pinned_edge(subnet):
     return str(lower), str(network.broadcast_address - 1)
 
 
-def _mount(source, target, *, read_only=True):
-    return {
-        "type": "bind",
-        "source": str(source),
-        "target": target,
-        "read_only": read_only,
-        "bind": {"create_host_path": False},
-    }
-
-
 def _native_antibot(config, result):
     # The challenge HTTP service listens only inside the edge namespace.
     # The edge derives the challenge header from a successful auth_request.
@@ -60,7 +51,9 @@ def _native_antibot(config, result):
     anubis["environment"]["POLICY_FNAME"] = "/etc/anubis/policy.yaml"
     anubis["volumes"][0]["target"] = "/etc/anubis/policy.yaml"
     edge["volumes"].extend(
-        _mount(config.native_gateway_tls / name, f"{tls.MOUNT_ROOT}/{name}")
+        bind_mount(
+            config.native_gateway_tls / name, f"{tls.MOUNT_ROOT}/{name}"
+        )
         for name in generation_files("public-edge")
     )
 
@@ -128,18 +121,18 @@ def _compose_antibot(config, *, uid, gid):
                     f"/tmp:rw,noexec,nosuid,size=16m,uid={uid},gid={gid}"
                 ],
                 "volumes": [
-                    _mount(
+                    bind_mount(
                         root / "antibot-nginx.conf", "/etc/nginx/nginx.conf"
                     ),
-                    _mount(
+                    bind_mount(
                         root / "antibot-errors.conf",
                         "/etc/nginx/antibot-errors.conf",
                     ),
-                    _mount(
+                    bind_mount(
                         root / "antibot-request.js",
                         "/etc/nginx/antibot-request.js",
                     ),
-                    _mount(root / "abuse.js", "/etc/nginx/abuse.js"),
+                    bind_mount(root / "abuse.js", "/etc/nginx/abuse.js"),
                 ],
                 "ports": [
                     {
@@ -194,11 +187,11 @@ def _compose_antibot(config, *, uid, gid):
                     "GOMAXPROCS": "1",
                 },
                 "volumes": [
-                    _mount(
+                    bind_mount(
                         root / "antibot-policy.yaml",
                         "/run/antibot/policy.yaml",
                     ),
-                    _mount(
+                    bind_mount(
                         config.antibot_signing_key_file,
                         "/run/secrets/antibot-signing-key",
                     ),
@@ -229,6 +222,6 @@ def _compose_antibot(config, *, uid, gid):
     if getattr(config, "tightened_quotas", None):
         edge = result["services"]["public-edge"]
         edge["volumes"].append(
-            _mount(config.state_root / modes.STATE_DIRECTORY, modes.MOUNT)
+            bind_mount(config.state_root / modes.STATE_DIRECTORY, modes.MOUNT)
         )
     return result

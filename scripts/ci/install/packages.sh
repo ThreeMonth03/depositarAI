@@ -8,6 +8,9 @@ mode=()
 if [[ ${1:-} == --check ]]; then
   mode=(--check --offline)
   shift
+  if [[ ! " ${*:2}" =~ ^(\ (checks|docs|release))+$ ]]; then
+    echo '--check compares only the packages checks, docs and release.' >&2; exit 2
+  fi
 fi
 directory=$(realpath -m -- "${1:?Usage: packages.sh [--check] DIRECTORY NAME...}")
 # shellcheck source=scripts/ci/install/tools.env
@@ -16,7 +19,10 @@ source scripts/ci/install/tools.env
 export PATH="$directory/uv:$PATH" UV_LINK_MODE=copy
 found=$(uv --version 2> /dev/null || true)
 if [[ $found != "uv $uv_version "* ]]; then
-  bash scripts/ci/install/install-uv.sh "$directory/uv"
+  if ((${#mode[@]})); then
+    echo "uv $uv_version isn't in $directory. The command without --check installs it." >&2; exit 1
+  fi
+  bash scripts/ci/install/install-tool.sh uv "$directory/uv"
 fi
 
 python_packages() {

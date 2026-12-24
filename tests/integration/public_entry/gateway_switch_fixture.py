@@ -13,6 +13,7 @@ from depositarai import private_io
 from depositarai.operations.deployment import tls
 from depositarai.operations.shared.container_logging import logging_config
 from depositarai.website_backend.origin import OPERATOR_PREFIX
+from scripts.ci.web.web_sessions import bind_mount
 from tests.support.public_entry_antibot import generation_files
 from tests.support.public_entry_gateway import PRIVATE_LISTENER_ALIAS
 
@@ -23,16 +24,6 @@ def _port():
     with socket() as listener:
         listener.bind(("127.0.0.1", 0))
         return listener.getsockname()[1]
-
-
-def _mount(source, target):
-    return {
-        "type": "bind",
-        "source": str(source),
-        "target": target,
-        "read_only": True,
-        "bind": {"create_host_path": False},
-    }
 
 
 class GatewaySwitchFixture:
@@ -123,10 +114,10 @@ class GatewaySwitchFixture:
                 "daemon off;",
             ],
             "volumes": [
-                _mount(self.routes, ROUTE_ROOT),
-                _mount(self.downloads, "/download"),
+                bind_mount(self.routes, ROUTE_ROOT),
+                bind_mount(self.downloads, "/download"),
                 *[
-                    _mount(directory / name, f"{tls.MOUNT_ROOT}/{name}")
+                    bind_mount(directory / name, f"{tls.MOUNT_ROOT}/{name}")
                     for name in generation_files("native-gateway")
                 ],
             ],

@@ -221,7 +221,7 @@ job = "inventory"
 step = "Select deployment images"
 command = 'python3 -B -m scripts.ci.images.container_scope --skipped-sarif "$RUNNER_TEMP/skipped.sarif" >> "$GITHUB_OUTPUT"'
 container = false
-local = { command = 'GITHUB_EVENT_NAME="$CI_DEV_EVENT" python3 -B -m scripts.ci.images.container_scope --local-comparison --skipped-sarif "$RUNNER_TEMP/skipped.sarif"' }
+local = { command = 'python3 -B -m scripts.ci.images.container_scope --local-comparison --skipped-sarif "$RUNNER_TEMP/skipped.sarif"' }
 
 [jobs.release-select]
 workflow = "container-images"
@@ -279,7 +279,7 @@ job = "scan"
 step = "Enforce the fixable HIGH and CRITICAL gate"
 command = '''
 /usr/bin/python3 -B -m scripts.ci.images.container_scan gate "$IMAGE_NAME" \
-  "$RUNNER_TEMP/scan/$IMAGE_NAME.json" --date "$SCAN_DATE" >> "$GITHUB_STEP_SUMMARY"
+  "$RUNNER_TEMP/scan/$IMAGE_NAME.json" >> "$GITHUB_STEP_SUMMARY"
 '''
 container = true
 hosted = "Hosted image scan results"
@@ -330,7 +330,7 @@ job = "description"
 step = "Look for private details in the title and description"
 command = '''
 text=$(jq -r '.pull_request | .title, .body // ""' "$GITHUB_EVENT_PATH")
-bash scripts/ci/source/public-text.sh <<< "$text"
+PATH=$RUNNER_TEMP:$PATH bash scripts/ci/source/public-text.sh <<< "$text"
 '''
 container = false
 hosted = "GitHub pull request metadata"

@@ -127,10 +127,30 @@ image.
   Import Linter in `pyproject.toml`. It can import only what stands below it.
 - **A value of the chart:** into `values.yaml` and `values.schema.json` in `deploy/k3s/chart`.
   Helm refuses a name that the schema doesn't have.
-- **An image:** a folder with both files, an entry in `bake.json` and in
-  `src/depositarai/operations/image_recipes.py`, and the folder in `.github/dependabot.yml`. If
-  the site runs it, add it to `scripts/ci/images/container_inventory.py`, so that it is scanned.
-- **A check:** see below.
+- **An image or a check:** see below.
+
+### Add an image
+
+`bake.json` is the only list of our images. The scans, the hash of an image and `make ci-dev`
+read it, so a new target there is built, checked and scanned.
+
+1. Make the folder `deploy/docker/NAME/` with both files, and add it to
+   `.github/dependabot.yml`.
+2. Add the target `NAME` to `bake.json`, with the fields that the others have. If its
+   `Dockerfile.dockerignore` admits all files of a type, add the target `NAME-context` too, as
+   for `web`. It lists the files that Docker gets, and a check compares them.
+3. If Python is in the image, add it to `PROFILES` in
+   `scripts/ci/images/image_python_lock.py`. The scan then compares its packages with our lock.
+4. If the site runs it, add it to the group `k3s` in `bake.json`, and to the chart in
+   `deploy/k3s/chart`: the container to `workloads.yaml`, its Pod and what it may reach to
+   `templates/workloads.yaml` and `templates/network.yaml`, and its name to `images` in
+   `values.schema.json`. The tests need a pin for it in `tests/deployment/k3s/values.yaml`.
+
+`make test TESTS="tests/ci tests/deployment tests/operations"` names what is missing. Some tests
+of the chart state how much all containers reserve together. Change the sums there.
+
+After the merge, GitHub keeps the new package private. A maintainer makes it public in the
+settings of the package, or no other machine can download the image.
 
 ### Add a check
 
@@ -172,6 +192,18 @@ for `LANES`. So the programs in `scripts/ci/runner/` that `make` starts must run
 machine, both are you. `private_files.py` refuses files of another user, so a test that gives it
 a file of the repository passes for you and fails on GitHub. Copy the file to `tmp_path` first.
 
+**Where to look.** These files in `scripts/ci/runner/` choose and run the checks:
+
+| Question | File |
+| --- | --- |
+| Why was a check skipped? | `changed-scope.py` for one job of the workflow `CI`, `ci_image_scope.py` for all checks of `make ci-dev` |
+| What does `make ci-dev` do, and what is in its receipt? | `ci_image_dev.py`. The order of the checks is in `ci_image_graph.py`, their share of the CPUs in `ci_worker_budget.py`. |
+| What do `make test` and `make format` do? | `ci_image_run.py` |
+| How does the CI image start, and with which packages? | `ci_image.py` |
+| Why does a run wait? | `ci-image.sh`, which all three commands start first |
+| What does a check get that needs Docker? | `ci_dev_containers.py` |
+| Which tests belong to which job? | `run-pytest.sh` |
+
 ### Coverage
 
 The check `python-coverage` compares the changed lines with `main` and needs 80% of them to be
@@ -212,6 +244,8 @@ and a kind that isn't in this table isn't allowed, for example `type: ignore`.
 | An old secret that is none | `.gitleaksignore` | Commit, file and line, and a comment that says what is there |
 | Old findings of ESLint | `web/eslint-suppressions.json` | Nothing new. The list only gets shorter. |
 
-When a date is over, a test fails and lists what needs a review. Look at it again. Then remove the
-exception, or write a new date and a new reason. For an image, look up its newest release and its
-other builds first, and write in the reason which version you looked at.
+When a date is over, the daily run on `main` fails, and GitHub opens the Issue "Main is failing".
+Its test lists what needs a review. A pull request fails only for a date that it changes. Look at
+the exception again. Then remove it, or write a new date and a new reason. For an image, look up
+its newest release and its other builds first, and write in the reason which version you looked
+at.

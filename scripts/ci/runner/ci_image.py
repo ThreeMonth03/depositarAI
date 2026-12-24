@@ -16,10 +16,11 @@ from contextlib import suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from depositarai.operations import image_recipes
 from scripts.ci.images import registry
 
 ROOT = Path.cwd()
-DOCKERFILE = Path("deploy/docker/ci/Dockerfile")
+DOCKERFILE = Path(image_recipes.bake()["target"]["ci"]["dockerfile"])
 TOOLS = Path("scripts/ci/install/tools.env")
 OS_PACKAGES = Path("scripts/ci/install/os-packages/noble.packages")
 DOCKERIGNORE = DOCKERFILE.with_suffix(".dockerignore")
@@ -377,7 +378,6 @@ def run_command(
         "RUNNER_TEMP": str(scratch),
         "TMPDIR": str(temporary or scratch),
         "GITHUB_WORKSPACE": str(checkout),
-        "GITLEAKS_BINARY": "/usr/local/bin/gitleaks",
         **(extra_env or {}),
     }
     for key, value in environment.items():

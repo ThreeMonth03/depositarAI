@@ -8,17 +8,18 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/install-common.sh"
 usage='Usage: install-tool.sh TOOL DIRECTORY'
 tool=${1:?$usage}
 directory=${2:?$usage}
-tools='actionlint|buildx|chromium|compose|gh|hadolint|helm|k3s-schemas|kubeconform|lychee|node|observability-fixtures|python|trivy'
+tools='actionlint|buildx|chromium|compose|gh|gitleaks|hadolint|helm|k3s-schemas|kubeconform|luacheck|lychee|node|observability-fixtures|python|trivy|uv'
 if [[ ! "$tool" =~ ^($tools)$ ]]; then
   printf 'Unknown tool: %s. Use one of %s.\n' "$tool" "$tools" >&2
   exit 2
 fi
 prepare_download "$directory"
 case "$tool" in
-  actionlint | kubeconform | trivy) install_archive_binary "$tool" "$tool" ;;
+  actionlint | gitleaks | kubeconform | trivy) install_archive_binary "$tool" "$tool" ;;
   helm) install_archive_binary helm linux-amd64/helm ;;
   lychee) install_archive_binary lychee lychee-x86_64-unknown-linux-musl/lychee ;;
   gh) install_archive_binary gh "gh_${gh_version}_linux_amd64/bin/gh" ;;
+  uv) install_archive_binary uv uv-x86_64-unknown-linux-gnu/uv ;;
   hadolint)
     download_verified "$hadolint_url" "$hadolint_sha256" "$scratch/hadolint"
     install -m 0755 -- "$scratch/hadolint" "$destination/"
@@ -33,6 +34,29 @@ case "$tool" in
     browser="$destination/chromium_headless_shell-$chromium_revision"
     rm -rf -- "$browser"
     unzip -q "$scratch/chromium.zip" -d "$browser"
+    ;;
+  luacheck)
+    download_verified "$luacheck_url" "$luacheck_sha256" "$scratch/luacheck.rock"
+    unzip -q "$scratch/luacheck.rock" -d "$scratch"
+    program=$destination/.luacheck
+    install -d -- "$program"
+    cp -a -- "$scratch"/luacheck/{LICENSE,src/luacheck} "$program/"
+    install -m 0644 -- "$scratch/luacheck/bin/luacheck.lua" "$program/cli.lua"
+    # Its Lua, without what only its optional parallel mode needs.
+    for part in runtime argparse filesystem; do
+      url=lua_${part}_url digest=lua_${part}_sha256
+      download_verified "${!url}" "${!digest}" "$scratch/$part.deb"
+      ar p "$scratch/$part.deb" data.tar.zst |
+        tar --extract --zstd --directory "$program" --no-same-owner --no-same-permissions
+    done
+    cat > "$destination/luacheck" << 'PROGRAM'
+#!/usr/bin/env bash
+program="$(dirname -- "${BASH_SOURCE[0]}")/.luacheck"
+export LUA_PATH_5_4="$program/?.lua;$program/?/init.lua;$program/usr/share/lua/5.4/?.lua"
+export LUA_CPATH_5_4="$program/usr/lib/x86_64-linux-gnu/lua/5.4/?.so"
+exec "$program/usr/bin/lua5.4" "$program/cli.lua" "$@"
+PROGRAM
+    chmod 0755 "$destination/luacheck"
     ;;
   node)
     download_verified "$node_url" "$node_sha256" "$scratch/archive"

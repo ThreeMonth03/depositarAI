@@ -6,32 +6,11 @@
     "CI_IMAGE_TAG": { "default": "depositarai-ci:development" }
   },
   "group": {
-    "release": {
-      "targets": ["conversation-api", "web", "reranker", "web-nginx"]
-    },
     "k3s": {
       "targets": [
         "conversation-api", "web", "reranker", "web-nginx",
         "opensearch-search", "filtered-embedding", "scope-model",
         "session-redis", "public-edge"
-      ]
-    },
-    "scan": {
-      "targets": [
-        "conversation-api", "web", "reranker", "web-nginx",
-        "opensearch-search", "filtered-embedding", "scope-model",
-        "session-redis", "public-edge", "resource-extractor", "reranker-base"
-      ]
-    },
-    "python-lock": {
-      "targets": ["conversation-api", "web", "reranker", "opensearch-search"]
-    },
-    "check": {
-      "targets": [
-        "conversation-api", "web", "reranker", "web-nginx",
-        "opensearch-search", "filtered-embedding", "scope-model",
-        "session-redis", "public-edge", "resource-extractor", "reranker-base",
-        "api-tests", "ci"
       ]
     }
   },
@@ -128,7 +107,7 @@
       "platforms": ["linux/amd64"],
       "tags": ["${CI_IMAGE_TAG}"]
     },
-    "api-context": {
+    "conversation-api-context": {
       "context": ".",
       "dockerfile": "deploy/docker/api/Dockerfile",
       "target": "context-inventory",

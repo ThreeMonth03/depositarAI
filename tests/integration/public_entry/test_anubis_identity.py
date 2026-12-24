@@ -40,7 +40,6 @@ from tests.integration.public_entry.entry_fixture import (
 )
 from tests.integration.public_entry.gateway_switch_fixture import (
     GatewaySwitchFixture,
-    _mount,
     _port,
 )
 from tests.integration.public_entry.office_edge_fixture import (
@@ -660,7 +659,9 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
             )
         finally:
             os.close(fd)
-        web["volumes"].append(_mount(root / "site-notice", str(NOTICE_MOUNT)))
+        web["volumes"].append(
+            web_sessions.bind_mount(root / "site-notice", str(NOTICE_MOUNT))
+        )
 
     def test_both_listeners_capture_consented_turns(self):
         self.check_public_capture()

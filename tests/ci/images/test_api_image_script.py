@@ -61,7 +61,7 @@ def test_every_container_uses_the_image_id_of_this_build(check):
     assert result.returncode == 0, result.stderr
     docker = [args for tool, *args in calls if tool == "docker"]
     builds = [args[-1] for args in docker if args[:2] == ["buildx", "bake"]]
-    assert builds == ["api-context", "conversation-api"]
+    assert builds == ["conversation-api-context", "conversation-api"]
     runs = [args for args in docker if args[0] == "run"]
     assert len(runs) == 3
     for args in runs:
@@ -72,7 +72,7 @@ def test_every_container_uses_the_image_id_of_this_build(check):
 @pytest.mark.parametrize(
     "failure",
     [
-        "api-context",
+        "conversation-api-context",
         "scripts.ci.images.image_context conversation-api",
         "conversation-api",
         "scripts.ci.images.api_payload verify",

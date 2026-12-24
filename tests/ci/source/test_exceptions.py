@@ -8,6 +8,7 @@ from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from textwrap import indent
+from unittest import mock
 
 import pytest
 import tomllib
@@ -16,7 +17,7 @@ import yaml
 from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import strict_json
 from scripts.ci.images import container_inventory
-from scripts.ci.source.python_audit import review_expiry
+from scripts.ci.source import exception_list
 
 ROOT = repository_root()
 TODAY = datetime.now(UTC).date()
@@ -46,9 +47,9 @@ REVIEW = re.compile(
 )
 
 
-def git(*command, check=True):
+def git(*command):
     return subprocess.run(
-        ["git", *command], cwd=ROOT, check=check, capture_output=True
+        ["git", *command], cwd=ROOT, check=True, capture_output=True
     ).stdout.decode()
 
 
@@ -59,7 +60,16 @@ def base():
 
 
 def at_base(path):
-    return git("show", f"{base()}:{path}", check=False)
+    """Read a file there. Only a file that didn't exist yet is empty."""
+    commit = base()
+    if not git("ls-tree", commit, "--", path):
+        return ""
+    return git("show", f"{commit}:{path}")
+
+
+def untouched(entry, old):
+    """A pull request answers only for the dates that it changes."""
+    return entry in old and not exception_list.today()
 
 
 def group_errors(path, old_groups, today):
@@ -73,10 +83,17 @@ def group_errors(path, old_groups, today):
     old = {row["reason"]: row["expires"] for row in old_groups}
     for line, group in zip(lines, strict_json(text.encode()), strict=True):
         place = f"{path}:{line}"
+        if untouched(group, old_groups):
+            continue
         try:
-            review_expiry(place, group, today)
+            expires = exception_list.review_expiry(place, group)
         except ValueError as error:
             yield str(error)
+            continue
+        if expires <= today:
+            yield f"{place} expired on {expires}. Fix or renew it."
+        if date.fromisoformat(group["reviewed"]) > today:
+            yield f"{place} was reviewed after today."
         if group["expires"] > old.get(group["reason"], group["expires"]):
             yield f"{place} needs a new reason for its new end date."
 
@@ -89,6 +106,8 @@ def comment_errors(path, old_text, today):
         line = text.count("\n", 0, row.end()) + 1
         place = f"{path}:{line}"
         day = row["day"]
+        if untouched((row["reason"], day), old.items()):
+            continue
         left = date.fromisoformat(day) - today
         if left <= timedelta(0):
             yield f"{place} expired on {day}. Fix or renew it."
@@ -125,13 +144,35 @@ def test_exceptions_have_a_current_review():
         pytest.fail("\n".join(errors), pytrace=False)
 
 
-def test_a_review_expires_and_a_renewal_needs_a_new_reason(tmp_path):
-    old = {
-        "owner": "owner",
-        "reviewed": "2026-12-01",
-        "expires": "2026-12-20",
-        "reason": "No fixed release yet.",
-    }
+def test_a_failed_reading_is_no_new_file(monkeypatch):
+    assert at_base("no/such/file") == ""
+    assert at_base(DEPENDABOT)
+    run = subprocess.run
+
+    def broken(command, **options):
+        return run(["false"] if "show" in command else command, **options)
+
+    monkeypatch.setattr(subprocess, "run", broken)
+    with pytest.raises(subprocess.CalledProcessError):
+        at_base(DEPENDABOT)
+
+
+REVIEWED = {
+    "owner": "owner",
+    "reviewed": "2026-12-01",
+    "expires": "2026-12-20",
+    "reason": "No fixed release yet.",
+}
+
+
+@pytest.fixture(params=["pull_request", "schedule"])
+def event(request, monkeypatch):
+    monkeypatch.setenv("GITHUB_EVENT_NAME", request.param)
+    return request.param
+
+
+def test_a_review_expires_and_a_renewal_needs_a_new_reason(tmp_path, event):
+    old = REVIEWED
     renewed = {**old, "reviewed": "2026-12-19", "expires": "2027-01-10"}
     again = {**renewed, "reason": "Release 2.1 has no fix either."}
     path = tmp_path / "list.json"
@@ -140,16 +181,61 @@ def test_a_review_expires_and_a_renewal_needs_a_new_reason(tmp_path):
         path.write_text(json.dumps([group], indent=2))
         return list(group_errors(path, [old], date(2026, 12, 20)))
 
+    expired = [f"{path}:5 expired on 2026-12-20. Fix or renew it."]
+    assert errors(old) == (expired if event == "schedule" else [])
+    assert errors({**old, "packages": []}) == expired
     assert not errors(again)
-    assert errors(old) == [f"{path}:5 expired on 2026-12-20. Fix or renew it."]
     assert errors(renewed) == [
         f"{path}:5 needs a new reason for its new end date."
     ]
     assert errors({**again, "owner": ""})
     assert errors({**again, "expires": "2027-01-19"})
+    assert errors({**again, "reviewed": "2026-12-21"})
 
 
-def test_a_date_in_a_comment_ends_on_that_day(tmp_path):
+def test_scans_forget_an_expired_exception_on_main(tmp_path, event, capsys):
+    path = tmp_path / "list.json"
+    current = {**REVIEWED, "expires": "2026-12-21", "key": "b"}
+    path.write_text(json.dumps([{**REVIEWED, "key": "a"}, current]))
+
+    class Day(datetime):
+        @classmethod
+        def now(cls, tz):
+            return cls(2026, 12, 20, tzinfo=tz)
+
+    with mock.patch.object(exception_list, "datetime", Day):
+        listed = exception_list.read(path, lambda group: [(group["key"], "")])
+    assert listed == {("a", ""): event == "pull_request", ("b", ""): True}
+    error = capsys.readouterr().err
+    assert ("group 1 expired on 2026-12-20." in error) == (event == "schedule")
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"reason": " "}, "needs an owner and a reason"),
+        ({"owner": "two words"}, "needs an owner and a reason"),
+        ({"expires": "tomorrow"}, "Invalid isoformat"),
+        ({"expires": "20261220"}, "isn't a date like"),
+        ({"expires": "2027-01-01"}, "within 30 days"),
+        ({"expires": "2026-12-01"}, "within 30 days"),
+        ({"keys": [("lib", ""), ("lib", "")]}, r"repeats \('lib', ''\)"),
+        ({"keys": [(" ", "")]}, "needs an exact finding"),
+        ({"keys": [("lib", None)]}, "needs an exact finding"),
+    ],
+)
+def test_a_list_with_a_wrong_group_is_refused(tmp_path, change, message):
+    group = {**REVIEWED, "keys": [("lib", "")], **change}
+    path = tmp_path / "list.json"
+    path.write_text(json.dumps([group]))
+    with pytest.raises(ValueError, match=message):
+        exception_list.read(path, lambda group: map(tuple, group["keys"]))
+    path.write_text('[{"owner": "a", "owner": "b"}]')
+    with pytest.raises(ValueError, match="duplicate JSON key"):
+        exception_list.read(path, lambda group: ())
+
+
+def test_a_date_in_a_comment_ends_on_that_day(tmp_path, event):
     path = tmp_path / "ci.yml"
     old = "a: 1\n# No fix\n# yet. Review by 2026-12-20.\n"
 
@@ -158,9 +244,9 @@ def test_a_date_in_a_comment_ends_on_that_day(tmp_path):
         return list(comment_errors(path, old, date(2026, 12, day)))
 
     assert not errors(old, 19)
-    assert errors(old, 20) == [
-        f"{path}:3 expired on 2026-12-20. Fix or renew it."
-    ]
+    expired = [f"{path}:3 expired on 2026-12-20. Fix or renew it."]
+    assert errors(old, 20) == (expired if event == "schedule" else [])
+    assert errors(old.replace("No fix", "2.1 has no fix"), 20) == expired
     renewed = old.replace("2026-12-20", "2027-01-18")
     assert errors(renewed, 19) == [
         f"{path}:3 needs a new reason for its new end date."

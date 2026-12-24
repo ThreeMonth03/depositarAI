@@ -29,7 +29,7 @@ def test_dispatch_checks_the_suites_of_the_local_command(monkeypatch):
     run = Mock(return_value=0)
     monkeypatch.setattr(ci_job, "run_job", run)
     assert ci_job.run(Namespace(id="fixture", local=True)) == 0
-    argv = ci_job.shell_argv("make other-test", local=True)
+    argv = ["bash", "-eo", "pipefail", "-c", "make other-test"]
     run.assert_called_once_with(argv, ["pytest/fixture"])
 
 

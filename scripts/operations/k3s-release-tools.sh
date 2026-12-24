@@ -17,7 +17,7 @@ rm -rf -- "$new"
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 export UV_CACHE_DIR=$scratch/cache UV_PYTHON_INSTALL_DIR=$new/python
-bash scripts/ci/install/install-uv.sh "$scratch/uv"
+bash scripts/ci/install/install-tool.sh uv "$scratch/uv"
 export PATH="$scratch/uv:$PATH"
 uv python install --quiet --no-bin 3.13
 UV_PYTHON=$(uv python find --managed-python 3.13)

@@ -12,6 +12,7 @@ import pytest
 
 from depositarai.operations import dockerfile, image_recipes
 from depositarai.operations.shared.paths import repository_root
+from scripts.ci.images import image_python_lock, runtime_imports
 from scripts.ci.images.source_imports import dependencies, module_context
 
 ROOT = repository_root()
@@ -25,18 +26,27 @@ UNUSED_IMPORTS = {
         ("src/depositarai/catalog/spatial.py", "depositarai.catalog.regions"),
     }
 }
+# Nothing in the image imports these modules. The API gets them with a whole
+# package. The website can lose its one with the next change of its image.
+UNUSED_MODULES = {
+    "conversation-api": {
+        "depositarai.catalog.export",
+        "depositarai.pinned_directories",
+        "depositarai.private_io",
+        "depositarai.reranker.server",
+    },
+    "web": {"depositarai.transport.http"},
+}
 
 
 def _shipped_files() -> dict[str, list[str]]:
     """List the repository files in every image that ships Python."""
-    recipes = image_recipes.reviewed_recipes()
     images = {}
-    for name, build in image_recipes.BUILD_RECIPES.items():
-        inputs = recipes[name]["inputs"] if name in recipes else build.inputs
+    for name, recipe in image_recipes.reviewed_recipes().items():
         # Scripts and dependency files are used only at build time.
         shipped = [
             path
-            for path in inputs
+            for path in recipe["inputs"]
             if not path.startswith(("scripts/", "dependencies/"))
         ]
         if any(path.endswith(".py") for path in shipped):
@@ -48,8 +58,9 @@ PYTHON_IMAGES = _shipped_files()
 
 
 def _entry_module(image: str) -> str:
-    recipe = image_recipes.BUILD_RECIPES[image]
-    source = (ROOT / recipe.dockerfile).read_text(encoding="utf-8")
+    target = image_recipes.images()[image]
+    path = ROOT / target["context"] / target["dockerfile"]
+    source = path.read_text(encoding="utf-8")
     commands = [
         json.loads(line.arguments)
         for line in dockerfile.instructions(source)
@@ -132,8 +143,7 @@ def _import_image(
 
 
 def test_the_import_and_lock_checks_cover_the_same_images():
-    bake = json.loads((ROOT / "deploy/docker/bake.json").read_text())
-    assert PYTHON_IMAGES.keys() == {*bake["group"]["python-lock"]["targets"]}
+    assert PYTHON_IMAGES.keys() == image_python_lock.BUILD_PROFILES
 
 
 @pytest.mark.parametrize("image", PYTHON_IMAGES)
@@ -149,6 +159,26 @@ def test_image_ships_every_module_its_source_imports(
 ):
     _stage_image(image, tmp_path)
     assert _absent_imports(tmp_path) == UNUSED_IMPORTS.get(image, set())
+
+
+@pytest.mark.parametrize("image", PYTHON_IMAGES)
+def test_image_ships_no_module_that_nothing_imports(image: str):
+    """Code of the operators or of another image would stand out here.
+
+    A package counts as used only if one of its modules is shipped.
+    """
+    role = {"conversation-api": "conversation"}.get(image, image)
+    used = {_entry_module(image), *runtime_imports.ROLES.get(role, ())}
+    shipped = set()
+    for path in PYTHON_IMAGES[image]:
+        if path.endswith(".py"):
+            module, package = module_context(path)
+            used |= dependencies(
+                ast.parse((ROOT / path).read_bytes()), package
+            )
+            used.add(module.rpartition(".")[0])
+            shipped.add(module)
+    assert shipped - used == UNUSED_MODULES.get(image, set())
 
 
 @pytest.mark.parametrize("image", PYTHON_IMAGES)

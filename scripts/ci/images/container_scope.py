@@ -22,8 +22,10 @@ from scripts.ci.images import (
 FULL_SCAN_PATHS = {
     ".github/workflows/container-images.yml",
     "scripts/ci/images/container_inventory.py",
-    "deploy/docker/bake.json",
+    image_recipes.BAKE,
     "scripts/ci/images/build-scan-image.sh",
+    "scripts/ci/images/check-image-context.sh",
+    "scripts/ci/images/image_context.py",
     "scripts/ci/images/container_scan.py",
     "scripts/ci/images/scan-container-image.sh",
     "scripts/ci/images/container_scope.py",
@@ -31,14 +33,14 @@ FULL_SCAN_PATHS = {
     "scripts/ci/install/install-common.sh",
     "scripts/ci/install/tools.env",
     "scripts/ci/images/registry.py",
-    image_recipes.RECIPE_PATH,
+    "src/depositarai/operations/image_recipes.py",
     "src/depositarai/operations/dockerfile.py",
     "src/depositarai/operations/recipe_hash.py",
+    "scripts/ci/source/exception_list.py",
     str(container_scan.ALLOWLIST),
 }
 PYTHON_LOCK_PATHS = {
     "scripts/ci/images/python_inventory.py",
-    "scripts/ci/source/python_audit.py",
     "scripts/ci/images/image_python_lock.py",
     "scripts/ci/install/install_python_profile.py",
     str(image_python_lock.ALLOWLIST),
@@ -53,18 +55,19 @@ def matches(pattern, path):
     return pattern.count("/") == path.count("/") and fnmatchcase(path, pattern)
 
 
-def build_changed(image, paths, recipes):
-    name = image["name"]
-    return not build_files(name, recipes).isdisjoint(paths) or any(
+def build_changed(recipe, paths):
+    # Without an ignore file of its own, a Dockerfile uses the general one.
+    files = {*build_files(recipe), recipe["dockerfile"] + ".dockerignore"}
+    return not files.isdisjoint(paths) or any(
         matches(pattern, path)
-        for pattern in recipes.get(name, {}).get("patterns", ())
+        for pattern in recipe["patterns"]
         for path in paths
     )
 
 
 def image_changed(image, paths, old_pins, recipes):
     if "dockerfile" in image:
-        return build_changed(image, paths, recipes)
+        return build_changed(recipes[image["name"]], paths)
     if image["path"] == str(container_inventory.CHART):
         return old_pins is not None and (
             old_pins.get(image["name"]) != image["pin"]

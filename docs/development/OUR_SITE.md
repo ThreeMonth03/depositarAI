@@ -63,27 +63,23 @@ models](../guide/operations/install.md#check-the-models-on-the-gpus).
 
 ### Folders for temporary files
 
-Each test or build makes one folder in `$SCRATCH_ROOT`, named `run-` and something unique. In it, a
-file `.depositarai-scratch` says whose folder it is and whether it can go:
-
-```text
-owner: agent-name
-purpose: build cache
-regenerable: no
-```
-
-Write `yes` only when the run is over and everything in the folder can be made again. Data, results,
-models and indexes belong somewhere else. A timer deletes the folders with `yes` after seven days.
-It leaves a folder alone if it finds a link, a mount or a name in it that it doesn't expect. This
-shows what it would delete:
+Each test or build makes one folder of its own in `$SCRATCH_ROOT`:
 
 ```sh
-python3 -I -B scripts/operations/cleanup_scratch.py "$SCRATCH_ROOT" --dry-run
+mktemp -d "$SCRATCH_ROOT/run-NAME.XXXXXX"
 ```
 
-To write to such a folder again, take the lock of `$SCRATCH_ROOT` with `flock` and set the file back
-to `no`. The timer is `depositarai-scratch-cleanup` in `deploy/systemd`. It is a user unit, and its
-service names the file with its two paths.
+systemd deletes everything there that nobody has read or changed for seven days. So put only things
+there that can be made again. Data, results, models and indexes belong somewhere else. A folder that
+has to stay longer is safe while a program holds a lock on it with `flock`.
+
+One line for each account sets this up:
+
+```sh
+mkdir -p ~/.config/user-tmpfiles.d
+echo "e $SCRATCH_ROOT - - - 7d" > ~/.config/user-tmpfiles.d/depositarai-scratch.conf
+systemctl --user enable --now systemd-tmpfiles-clean.timer
+```
 
 To move a finished folder to the archive, stop everything that writes to it. `ARCHIVE_DIR` is a new
 folder there. Delete the original only if all of these commands succeed:

@@ -196,8 +196,9 @@ one runs everything that your change needs. The merge script accepts only this o
 | `core-host`, `core-host-api`, `core-host-contracts` | Python tests of the product, of the search API, and of the CI scripts |
 | `k3s-offline` | Python tests of the Kubernetes chart and tools |
 
-A wrong name prints all of them. `scripts/ci/jobs.toml` defines them. When one fails, open its
-log. The command prints the path of `receipt.json`, and `<name>.log` lies beside it.
+A wrong name prints all of them. `scripts/ci/jobs.toml` defines them. When one fails, the command
+prints the path of its log. The logs lie beside `receipt.json`, whose path the first line names,
+and a later run removes them after a week.
 
 - **Checks with containers** run only on GitHub, unless you set `CI_DEV_DOCKER=1`. Set it only
   for commits that you trust, because these checks control Docker. Never set it on the machine
@@ -205,7 +206,8 @@ log. The command prints the path of `receipt.json`, and `<name>.log` lies beside
 - **Two runs at once** are possible for each account. Others wait. `CI_DEV_SLOTS` changes this.
 - **Fewer CPUs:** `taskset -c 0-1 make ci-dev`. A systemd slice named `depositarai-ci.slice`
   limits all runs of a host.
-- **Another base:** `CI_DEV_BASE=COMMIT` compares with this commit and not with `origin/main`.
+- **Another base:** `CI_DEV_BASE=COMMIT` compares with this commit or branch and not with
+  `origin/main`.
 - **The packages of the lock files** need about 1 GB under `/var/tmp`. `CI_IMAGE_CACHE` names another folder, which
   must belong only to you.
 

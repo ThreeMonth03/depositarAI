@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 : "${BASE_SHA:?}" "${RUNNER_TEMP:?}"
 
 [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]

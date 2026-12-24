@@ -40,6 +40,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/ci.sh contribution
       - name: Install verified Gitleaks
-        run: bash scripts/ci/install/install-gitleaks.sh "$RUNNER_TEMP" >> "$GITHUB_ENV"
+        run: bash scripts/ci/install/install-tool.sh gitleaks "$RUNNER_TEMP"
       - name: Look for private details in the title and description
         run: bash scripts/ci/ci.sh public-description

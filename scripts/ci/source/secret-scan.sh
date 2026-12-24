@@ -13,7 +13,7 @@ fi
 # do this for a merge of three or more, so the second round shows those whole.
 for merges in '--max-parents=2 --diff-merges=remerge' \
   '--min-parents=3 --diff-merges=first-parent'; do
-  "${GITLEAKS_BINARY:-gitleaks}" git --config "$security/gitleaks.toml" \
+  gitleaks git --config "$security/gitleaks.toml" \
     --ignore-gitleaks-allow --redact --verbose --no-banner --log-level warn \
     --log-opts "$merges HEAD" .
 done

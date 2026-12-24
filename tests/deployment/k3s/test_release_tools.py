@@ -16,12 +16,11 @@ PINS = (
 )
 INSTALLERS = {
     # The stand-in for uv names the Python that it would install.
-    "install-uv.sh": 'mkdir "$1" && ln -s "$(type -P echo)" "$1/uv"',
+    "install-tool.sh": 'mkdir -p "$2" && ln -s "$(type -P echo)" "$2/$1"',
     "packages.sh": 'mkdir -p "$1/$2/bin"',
-    "install-tool.sh": 'touch "$2/$1"',
 }
-
-INSTALLED = [*INSTALLERS, "install-tool.sh"]  # Once for Helm, once for gh.
+# First uv, then its packages, then Helm and gh.
+INSTALLED = [*INSTALLERS, "install-tool.sh", "install-tool.sh"]
 
 
 @pytest.fixture

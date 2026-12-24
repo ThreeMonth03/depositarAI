@@ -1,16 +1,11 @@
-"""Exercise review expiry and exact matching for rendered chart findings."""
+"""Exercise exact matching for rendered chart findings."""
 
 import io
-import json
-import tempfile
 import unittest
 from contextlib import redirect_stdout
-from datetime import date, timedelta
-from pathlib import Path
 
 from scripts.ci.images import chart_scan
 
-TODAY = date(2026, 12, 17)
 IMAGE = "example.test/agent@sha256:" + "a" * 64
 MESSAGE = "Container agent uses an image from an untrusted registry."
 
@@ -49,54 +44,30 @@ def report(image=IMAGE, profile="test", message=MESSAGE):
 
 
 class ChartPolicyTests(unittest.TestCase):
-    def test_registry_exception_expires_and_matches_one_image_and_profile(
-        self,
-    ):
-        policy = {("test", chart_scan.REGISTRY_RULE, MESSAGE, IMAGE): TODAY}
-        for source, today, expected in (
-            (report(), TODAY, 0),
-            (report(), TODAY + timedelta(days=1), 1),
-            (report(image="example.test/other:review"), TODAY, 1),
-            (report(profile="production"), TODAY, 1),
-            (
-                report(message="A different container failed this check"),
-                TODAY,
-                1,
-            ),
+    def test_registry_exception_matches_one_image_and_profile(self):
+        exception = ("test", chart_scan.REGISTRY_RULE, MESSAGE, IMAGE)
+        for source, holds, expected in (
+            (report(), True, 0),
+            (report(), False, 1),
+            (report(image="example.test/other:review"), True, 1),
+            (report(profile="production"), True, 1),
+            (report(message="A different container failed"), True, 1),
         ):
-            with self.subTest(source=source, today=today):
+            with self.subTest(source=source, holds=holds):
                 output = io.StringIO()
                 with redirect_stdout(output):
                     self.assertEqual(
-                        chart_scan.gate(source, policy, today), expected
+                        chart_scan.gate(source, {exception: holds}), expected
                     )
                 self.assertIn(
                     f"Blocking findings: {expected}", output.getvalue()
                 )
 
-    def test_allowlist_requires_reason_expiry_and_exact_registry_image(self):
-        entry = {
-            "id": chart_scan.REGISTRY_RULE,
-            "profiles": ["test"],
-            "message": MESSAGE,
-            "image": IMAGE,
-        }
-        group = {
-            "expires": TODAY.isoformat(),
-            "reason": "This digest has been reviewed.",
-            "findings": [entry],
-        }
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "exceptions.json"
-            path.write_text(json.dumps([group]))
-            self.assertEqual(len(chart_scan.exceptions(path)), 1)
-            for invalid in (
-                [dict(group, reason=" ")],
-                [dict(group, expires="tomorrow")],
-                [dict(group, findings=[dict(entry, image="")])],
-                [group, group],
-            ):
-                path.write_text(json.dumps(invalid))
-                with self.assertRaises(ValueError):
-                    chart_scan.exceptions(path)
-        self.assertTrue(chart_scan.exceptions(chart_scan.ALLOWLIST))
+    def test_only_a_registry_exception_names_an_image(self):
+        entry = {"profiles": ["test"], "message": MESSAGE}
+        rule = chart_scan.REGISTRY_RULE
+        for row in ({"id": rule}, {"id": "KSV-0001", "image": IMAGE}):
+            group = {"findings": [entry | row]}
+            with self.subTest(row=row):
+                with self.assertRaisesRegex(ValueError, "exact image"):
+                    list(chart_scan.exception_keys(group))

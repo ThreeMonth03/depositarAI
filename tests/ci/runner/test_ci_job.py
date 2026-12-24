@@ -12,6 +12,7 @@ from depositarai.operations.shared.paths import repository_root
 from scripts.ci.runner.ci_job import MANIFEST
 
 ROOT = repository_root()
+PACKAGES = ROOT / "scripts/ci/install/packages.sh"
 
 
 @pytest.fixture
@@ -58,6 +59,11 @@ def test_job_logs_command_and_preserves_cwd_and_env(launcher, tmp_path):
     ]
 
 
+@pytest.mark.parametrize("options", [[], ["--local"]])
+def test_a_job_fails_in_the_middle_of_a_pipe(launcher, options):
+    assert launcher(*options, "pipe").returncode == 1
+
+
 def test_a_job_starts_only_with_complete_packages(launcher, tmp_path):
     for options, name in ((["--local"], "checks"), ([], "docs")):
         job = "probe" if options else "packages"
@@ -72,13 +78,40 @@ def test_a_job_starts_only_with_complete_packages(launcher, tmp_path):
 
 
 def test_a_missing_package_is_named(tmp_path):
-    installer = ROOT / "scripts/ci/install/packages.sh"
-    command = ["bash", installer, "--check", tmp_path, "release"]
+    command = ["bash", PACKAGES, "--check", tmp_path, "release"]
     result = subprocess.run(command, capture_output=True, text=True)
     assert result.returncode == 1
     # The scripts of a release read YAML.
     assert " + pyyaml==" in result.stderr
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [
+        ("checks", "The command without --check installs it."),
+        ("web", "only the packages checks, docs and release"),
+        ("dev", "only the packages checks, docs and release"),
+        ("checks web", "only the packages checks, docs and release"),
+    ],
+)
+def test_a_comparison_installs_nothing(tmp_path, name, message):
+    """Neither uv nor npm, for which PATH has stand-ins that fail."""
+    bin_dir, packages = tmp_path / "bin", tmp_path / "packages"
+    bin_dir.mkdir()
+    for program in ("uv", "npm", "curl"):
+        stand_in = bin_dir / program
+        stand_in.write_text(f"#!/bin/sh\ntouch {tmp_path}/called-{program}\n")
+        stand_in.chmod(0o755)
+    result = subprocess.run(
+        ["bash", PACKAGES, "--check", packages, *name.split()],
+        env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode in {1, 2}
+    assert message in result.stderr
+    assert {path.name for path in tmp_path.iterdir()} <= {"bin", "called-uv"}
 
 
 def test_job_uses_local_command_when_requested(launcher):

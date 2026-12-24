@@ -22,7 +22,10 @@ codes. `boundaries-0.json.gz.b85` holds township-level GeoJSON for catalog
 builds and coordinate searches. The catalog recipe pins all three files.
 The gzip data is Base85-encoded for Git text source checks.
 
-Rebuild with Python 3.13, PyShp 3.0.3, pyproj 3.7.2, and Shapely 2.1.2.
+The scripts below need the packages of our lock file, also those for maps.
+[Set up the Python checkout](../../../../docs/guide/development.md#set-up-the-python-checkout)
+says how to install and activate them.
+
 Transform EPSG:3824 to EPSG:4326 and write GeoJSON in longitude, latitude order
 with seven decimal places. Simplify township-level boundaries with a
 topology-preserving tolerance of 0.0002° (about 20 meters). If a source
@@ -90,9 +93,8 @@ The Taiwan layer uses the pinned township data above, merged into county and
 city boundaries. Simplified layers are for browsing. Search uses WGS84
 geometry in the index and the pinned township codes.
 
-Rebuild the basemap offline with Python 3.13 and Shapely 2.1.2. The page
-gets the area names from `web/src/generated/`, which CI compares with these
-tables.
+Rebuild the basemap offline with the same packages. The page gets the area
+names from `web/src/generated/`, which CI compares with these tables.
 
 ```sh
 PYTHONPATH=src python -m scripts.data.build_search_basemap ne_110m_admin_0_countries.geojson

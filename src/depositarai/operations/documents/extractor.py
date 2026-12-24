@@ -43,9 +43,8 @@ ERROR_CODES = frozenset(
         "document_extractor_source_invalid",
     }
 )
-BASE_IMAGE = dockerfile.base(
-    "deploy/docker/extractor/Dockerfile", "temurin-base"
-)
+_DOCKERFILE = "deploy/docker/extractor/Dockerfile"
+BASE_IMAGE = dockerfile.base(_DOCKERFILE, "temurin-base")
 LEGACY_BASE_IMAGE = (
     "ghcr.io/codelibs/fess:15.8.0@sha256:"
     "442a58831e87aae6ae22ef60e0536ececbda553bd5f5e8e5dc98cc022578dc75"
@@ -74,11 +73,10 @@ _PREVIOUS_TEMURIN_SOURCES = frozenset(
 )
 SUPPORTED_ENCODINGS = frozenset({"utf-8", "utf-8-sig", "utf-16", "cp950"})
 HEADER_POLICIES = frozenset({"first_record", "absent"})
-_SOURCE_RECIPE = image_recipes.BUILD_RECIPES["resource-extractor"]
 _SOURCE_FILES = (
-    _SOURCE_RECIPE.dockerfile,
-    _SOURCE_RECIPE.dockerfile + ".dockerignore",
-    *_SOURCE_RECIPE.inputs,
+    _DOCKERFILE,
+    _DOCKERFILE + ".dockerignore",
+    *image_recipes.NAMED_INPUTS["resource-extractor"],
 )
 _SOURCE_LABEL = "org.depositarai.extractor.source-sha256"
 _BASE_LABEL = "org.depositarai.extractor.base"
@@ -435,7 +433,7 @@ def build_image(source_root, *, runner=None):
                     "--progress=plain",
                     "--load",
                     "-f",
-                    str(repository_root() / "deploy/docker/bake.json"),
+                    str(repository_root() / image_recipes.BAKE),
                     "--set",
                     f"{target}.tags={tag}",
                     *labels,
