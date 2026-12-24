@@ -5,6 +5,7 @@ scripts/ci/runner/run-pytest.sh has the list.
 """
 
 import os
+import runpy
 import tempfile
 from pathlib import Path
 
@@ -27,10 +28,30 @@ os.environ["HYPOTHESIS_STORAGE_DIRECTORY"] = str(
 settings.register_profile("repository", database=None, deadline=None)
 settings.load_profile("repository")
 
-# A Git hook sets these. Then Git ignores the folder of a test and changes this
-# checkout.
-for name in ("DIR", "WORK_TREE", "INDEX_FILE", "COMMON_DIR"):
-    os.environ.pop(f"GIT_{name}", None)
+for name in (
+    # A Git hook sets these. Then Git ignores the folder of a test and changes
+    # this checkout.
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    # A proxy would take a test to the internet, past the block below.
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+):
+    os.environ.pop(name, None)
+
+# No test may reach the internet. A sync that has lost its stand-in would
+# download the whole catalog of a real site.
+NO_INTERNET = Path(__file__).with_name("tests") / "support/no_internet"
+runpy.run_path(str(NO_INTERNET / "sitecustomize.py"))
+os.environ["PYTHONPATH"] = os.pathsep.join(
+    filter(None, (str(NO_INTERNET), os.environ.get("PYTHONPATH")))
+)
 
 JOBS = Path(__file__).with_name("scripts") / "ci/jobs.toml"
 OWN = pytest.StashKey[set[pytest.Item]]()

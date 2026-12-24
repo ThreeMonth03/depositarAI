@@ -107,10 +107,10 @@ reach an outside address.
 
 ## Get the tools
 
-You need git, jq, `kubectl`, and a Python 3.13 with the packages of this
-repository. [Set up the Python checkout](../development.md#set-up-the-python-checkout)
-explains the last one. In the examples, `python3` is the Python of that
-environment.
+You need git, jq, `kubectl`, `htpasswd` (in the package `apache2-utils` or `httpd-tools`),
+and a Python 3.13 with the packages of this repository.
+[Set up the Python checkout](../development.md#set-up-the-python-checkout) explains the last
+one. In the examples, `python3` is the Python of that environment.
 
 Install Helm and the GitHub CLI in the versions that the commit pins:
 
@@ -180,9 +180,9 @@ Secrets and ConfigMaps, and never contains a secret itself:
 
 | Value | Kind | What to put in it |
 | --- | --- | --- |
-| `inputs.catalogTLS` | Secret | The [certificates of the index](certificates.md#create-the-certificates-of-the-index) and `internal_users.yml`. See [Fill in the settings of OpenSearch](#fill-in-the-settings-of-opensearch). |
+| `inputs.catalogTLS` | Secret | The [certificates of the index](certificates.md#create-the-certificates-of-the-index), and `internal_users.yml` with the [administrator of the index](#create-the-administrator-of-the-index) |
 | `inputs.catalogSettings` | ConfigMap | `opensearch.yml`, `roles.yml` and `roles_mapping.yml` from `deploy/config/opensearch` |
-| `catalogStaging.credentials` | Secret | `opensearch_admin_password`. Only for building the catalog. |
+| `catalogStaging.credentials` | Secret | `opensearch_admin_password`, the [administrator's password](#create-the-administrator-of-the-index). Only for building the catalog. |
 | `inputs.queryBinding`, `inputs.queryCredentials` | ConfigMap, Secret | You create them [after the build](#create-the-read-only-user). |
 | `inputs.sessionsCredentials` | Secret | `session_redis_password` |
 | `inputs.entryCredentials` | Secret | `edge-key`, `redis-password`, `guest-session-secret` and `antibot-signing-key` |
@@ -231,6 +231,31 @@ If the command was cut off, delete any leftover `.new.` file. Then run it again 
 `API_KEY_FILE` doesn't exist. Keep the file, because releases and the nightly
 refresh read the same key.
 
+### Create the administrator of the index
+
+OpenSearch has one administrator. The build of the catalog and the nightly refresh use it.
+In a folder that only you can open, set `SHADOW_ADMIN_FILE` to a new name for the password,
+and `INDEX_USERS_FILE` to `internal_users.yml`, the list of users with a hash of the
+password. If one of the two exists already, this stops and changes nothing:
+
+```bash
+(
+  set -euo pipefail -o noclobber
+  umask 077
+  for file in "$SHADOW_ADMIN_FILE" "$INDEX_USERS_FILE"; do
+    [[ ! -e "$file" ]] || { echo "$file exists already" >&2; exit 1; }
+  done
+  password=$(openssl rand -hex 32)
+  hash=$(printf %s "$password" | htpasswd -niBC 12 admin | cut -d: -f2)
+  printf %s "$password" > "$SHADOW_ADMIN_FILE"
+  printf 's|__ADMIN_HASH__|%s|\n' "$hash" |
+    sed --file=- deploy/config/opensearch/internal_users.yml.in > "$INDEX_USERS_FILE"
+)
+```
+
+Keep the file with the password. You need it again after the build, and for the nightly
+refresh.
+
 ### Look at the result without a cluster
 
 This prints what Helm would create, and changes nothing. Try it with the values
@@ -251,8 +276,8 @@ refuses to start if the Service `conversation-api` exists.
 
 ### Copy the metadata
 
-This downloads the metadata, seals it, and writes down the numbers that the Job
-checks later. You need three empty folders that you can write to, with mode 0700:
+This copies the code of your commit, downloads the metadata, seals it, and writes down the
+numbers that the Job checks later. You need three empty folders that you can write to, with mode 0700:
 
 - `STAGING_SOURCE_DIR` for the code. It is the folder of the volume
   `catalogStaging.sourceClaim`, and it belongs to you until the next step.
@@ -260,52 +285,20 @@ checks later. You need three empty folders that you can write to, with mode 0700
 - `BOOTSTRAP_RECORD` for the results
 
 Set `BOOTSTRAP_EMBEDDING_MANIFEST` to `identity.embeddingManifest` from your
-values file.
+values file. If the code in the checkout has local changes or a value is wrong, the command
+stops before it writes or downloads anything. Until the next step, you can run it again with
+the same folders.
 
 ```bash
-set +x
-set -euo pipefail
-umask 077
-rev=$(git rev-parse HEAD)
-test -z "$(git status --porcelain)"
-git archive --output="$STAGING_SOURCE_DIR/.source.tar" "$rev"
-tar -xf "$STAGING_SOURCE_DIR/.source.tar" -C "$STAGING_SOURCE_DIR"
-archive=$(sha256sum "$STAGING_SOURCE_DIR/.source.tar" | cut -d' ' -f1)
-PYTHONPATH=src python3.13 -B - "$BOOTSTRAP_CACHE" "$rev" "$archive" "$BOOTSTRAP_EMBEDDING_MANIFEST" \
-  > "$BOOTSTRAP_RECORD/source.json" <<'PY'
-import json
-from pathlib import Path
-import sys
-
-from depositarai.catalog.build.identity import RECIPE_VERSION
-from depositarai.catalog.bundle import CatalogBundle
-from depositarai.catalog.embedding import CATALOG_MANIFEST
-from depositarai.operations.catalog.chunks import embedding_identity, split
-from depositarai.operations.metadata_sync.storage import CatalogTarget
-from depositarai.operations.metadata_sync.sync import sync
-
-cache, revision, archive, model_digest = sys.argv[1:]
-target = CatalogTarget(
-    Path(cache), RECIPE_VERSION, embedding_identity({CATALOG_MANIFEST: model_digest})
+(
+  set -euo pipefail
+  umask 077
+  source=$(python3 scripts/depositarai.py first-catalog download \
+    --code "$STAGING_SOURCE_DIR" --cache "$BOOTSTRAP_CACHE" \
+    --embedding-manifest "$BOOTSTRAP_EMBEDDING_MANIFEST")
+  jq . <<< "$source" > "$BOOTSTRAP_RECORD/source.json"
+  jq .values <<< "$source" > "$BOOTSTRAP_RECORD/catalog-values.json"
 )
-report = sync(target, force=True, retry_source=True)
-bundle = CatalogBundle.load(
-    Path(report["bundle_path"]), expected_manifest_sha256=report["manifest_sha256"]
-)
-print(json.dumps({
-    "bundle_path": report["bundle_path"],
-    "values": {
-        "identity": {"bundle": bundle.bundle_id, "manifest": bundle.manifest_sha256},
-        "catalogStaging": {
-            "sourceRevision": revision, "sourceArchiveSHA256": archive,
-            "documentCount": len(bundle.documents),
-            "vectorChunkCount": sum(len(split(row["content"])) for row in bundle.documents),
-            "knownID": bundle.documents[0]["dataset_id"],
-        },
-    },
-}))
-PY
-jq '.values' "$BOOTSTRAP_RECORD/source.json" > "$BOOTSTRAP_RECORD/catalog-values.json"
 ```
 
 `catalog-values.json` has the values for the next steps. The Job can read neither the code
@@ -320,12 +313,9 @@ sudo chown -R "$site_account:" "$STAGING_SOURCE_DIR" "$BUNDLE_DIR"
 
 ### Fill in the settings of OpenSearch
 
-1. Make a password for the administrator, like the others above. Write its BCrypt
-   hash, with cost 12, in place of `__ADMIN_HASH__` in `internal_users.yml.in`. The
-   result is `internal_users.yml` in the Secret `inputs.catalogTLS`.
-2. Copy everything in `deploy/config/opensearch/dictionary` to the volume
+1. Copy everything in `deploy/config/opensearch/dictionary` to the volume
    `inputs.catalogDictionary`.
-3. Set `DICTIONARY_DIR` to the folder of that volume, `STAGING_NAMESPACE` to the
+2. Set `DICTIONARY_DIR` to the folder of that volume, `STAGING_NAMESPACE` to the
    namespace, and `SETTINGS_CONFIGMAP` and `TLS_SECRET` to the names in
    `inputs.catalogSettings` and `inputs.catalogTLS`. Then compare everything with
    the checkout:
@@ -466,10 +456,9 @@ read another index and can't use the administrator's functions.
 | --- | --- |
 | `STAGE_RESULT` | The file with the result of the Job, `stage.json` |
 | `STAGE_OS_UID` | The UID of the Pod `opensearch-search-0` |
-| `KNOWN_ID` | `knownID` from `catalog-values.json` |
-| `SEALED_BUNDLE` | The folder `bundle_path` |
+| `SEALED_BUNDLE` | The folder `bundle_path` from `source.json` |
 | `SHADOW_CA_FILE` | `root-ca.pem` of the index |
-| `SHADOW_ADMIN_FILE` | A file with the administrator's password |
+| `SHADOW_ADMIN_FILE` | The [administrator's password](#create-the-administrator-of-the-index) |
 | `API_KEY_FILE` | The [API key](#create-the-api-key) |
 | `QUERY_ROOT` | The absolute path of a folder for the results. Use the same one if you run the step again. |
 | `QUERY_BINDING_CM`, `QUERY_CREDENTIALS_SECRET` | New names for the two objects |
@@ -477,72 +466,33 @@ read another index and can't use the administrator's functions.
 Run it on the node, while no Job and nobody else writes to the index:
 
 ```bash
-set +x
-set -euo pipefail
-umask 077
-ns=depositarai-shadow
-peer=$(kubectl -n "$ns" get pod opensearch-search-0 -o json |
-  jq -er --arg uid "$STAGE_OS_UID" '
-    select(.metadata.uid == $uid and .metadata.deletionTimestamp == null
-           and .status.phase == "Running") | .status.podIP')
-mkdir -p -m 0700 "$QUERY_ROOT"
-PYTHONPATH=src flock -n "$QUERY_ROOT/provision.lock" python3 -B - "$peer" "$STAGE_RESULT" \
-  "$SEALED_BUNDLE" "$SHADOW_CA_FILE" "$SHADOW_ADMIN_FILE" "$QUERY_ROOT" \
-  "$KNOWN_ID" "$API_KEY_FILE" <<'PY' | tee "$QUERY_ROOT/access-proof.json"
-import json
-from pathlib import Path
-import sys
-
-from depositarai.catalog.bundle import CatalogBundle
-from depositarai.catalog.index_name import catalog_index
-from depositarai.operations.catalog import access, projection
-from depositarai.operations.catalog.transport import OpenSearchClient
-from depositarai.secrets import read_secret
-
-peer, receipt, directory, ca, admin, root, known_id, api_key = sys.argv[1:]
-read_secret(Path(api_key))
-stage = json.loads(Path(receipt).read_text())
-bundle = CatalogBundle.load(
-    Path(directory), expected_manifest_sha256=stage["manifest_sha256"]
+(
+  set -euo pipefail
+  umask 077
+  peer=$(kubectl -n "$SITE_NAMESPACE" get pod opensearch-search-0 -o json |
+    jq -er --arg uid "$STAGE_OS_UID" '
+      select(.metadata.uid == $uid and .metadata.deletionTimestamp == null
+             and .status.phase == "Running") | .status.podIP')
+  mkdir -p -m 0700 "$QUERY_ROOT"
+  flock -n "$QUERY_ROOT/provision.lock" \
+    python3 scripts/depositarai.py first-catalog create-user "$peer" \
+    --stage-result "$STAGE_RESULT" --bundle "$SEALED_BUNDLE" --ca "$SHADOW_CA_FILE" \
+    --admin-password "$SHADOW_ADMIN_FILE" --api-key "$API_KEY_FILE" \
+    --folder "$QUERY_ROOT" | tee "$QUERY_ROOT/access-proof.json"
+  kubectl create configmap "$QUERY_BINDING_CM" --dry-run=client --output=json \
+    --from-file=binding.json="$QUERY_ROOT/binding.json" |
+    kubectl -n "$SITE_NAMESPACE" apply --server-side -f -
+  kubectl create secret generic "$QUERY_CREDENTIALS_SECRET" --dry-run=client --output=json \
+    --from-file=api_key="$API_KEY_FILE" \
+    --from-file=index_query_password="$QUERY_ROOT/index-query-password" |
+    kubectl -n "$SITE_NAMESPACE" apply --server-side -f -
 )
-index = catalog_index(bundle.bundle_id)
-if not (
-    stage["status"] == "vectors-complete"
-    and stage["index"] == index
-    and stage["bundle_id"] == bundle.bundle_id
-    and stage["document_count"] == len(bundle.documents)
-    and stage["write_block"] is True
-    and stage["known_id_hit"] is True
-):
-    raise SystemExit("staging receipt mismatch")
-
-client = OpenSearchClient(peer, Path(ca).read_bytes(), read_secret(Path(admin)))
-proof = access.provision_access(client, bundle, index, Path(root))
-status, result = client.request(
-    "POST", f"/{index}/_search",
-    {"size": 1, "_source": False, "query": {"ids": {"values": [known_id]}}},
-    username=proof["binding"]["username"],
-    password=read_secret(Path(root) / access.SECRET_NAME),
-)
-if status != 200:
-    raise SystemExit("known-ID query failed")
-projection.require_complete_shards(result)
-[hit] = result["hits"]["hits"]
-if result["timed_out"] or (hit["_index"], hit["_id"]) != (index, known_id):
-    raise SystemExit("known-ID query mismatch")
-print(json.dumps(dict(proof, known_id_hit=True)))
-PY
-
-kubectl -n "$ns" create configmap "$QUERY_BINDING_CM" \
-  --from-file=binding.json="$QUERY_ROOT/binding.json"
-kubectl -n "$ns" create secret generic "$QUERY_CREDENTIALS_SECRET" \
-  --from-file=api_key="$API_KEY_FILE" \
-  --from-file=index_query_password="$QUERY_ROOT/index-query-password"
 ```
 
-Write the two names into `inputs.queryBinding` and `inputs.queryCredentials`. If
-the step was cut off, keep `QUERY_ROOT` and run the step again before you create
-the two objects.
+If the step breaks off, run it again with the same `QUERY_ROOT`. It deletes a half-finished
+user and starts over, and it keeps the parts that are finished.
+
+Write the two names into `inputs.queryBinding` and `inputs.queryCredentials`.
 
 ## Start the site
 

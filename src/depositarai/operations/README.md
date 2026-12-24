@@ -9,6 +9,7 @@ The CLI also syncs metadata offline and keeps receipts of each run.
 |---|---|
 | [cli.py](cli.py) | Argument parsing, command dispatch, safe diagnostics and exit codes |
 | [state.py](state.py), [lifecycle.py](lifecycle.py) | The `sync` command: private state, lock, receipts and metadata candidate |
+| [first_catalog.py](first_catalog.py) | The two steps around the first index of a new site: copy the metadata, and create the read-only user |
 | [refresh_policy.py](refresh_policy.py) | Refresh change limits, diff review and busy receipts shared by both runtimes |
 | [metadata_sync/](metadata_sync/sync.py) | Public source acquisition, bounded sync and metadata cache |
 | [documents/](documents/controller.py) | Selected CSV/PDF acquisition, private content/profile caches and isolated resource extraction; no catalog activation |

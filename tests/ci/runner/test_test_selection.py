@@ -63,8 +63,13 @@ FILES = {
 
 @pytest.fixture
 def checkout(tmp_path):
-    copied = ("conftest.py", "pyproject.toml", "scripts/ci/jobs.toml")
-    for relative in (*copied, "scripts/ci/runner/run-pytest.sh"):
+    for relative in (
+        "conftest.py",
+        "pyproject.toml",
+        "scripts/ci/jobs.toml",
+        "scripts/ci/runner/run-pytest.sh",
+        "tests/support/no_internet/sitecustomize.py",
+    ):
         target = tmp_path / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes((ROOT / relative).read_bytes())

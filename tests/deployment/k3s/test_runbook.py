@@ -233,6 +233,51 @@ class RebuildInputTests(unittest.TestCase):
         self.assertTrue(result.stdout.endswith("All files match.\n"))
         self.assertNotIn(self.admin_hash, result.stdout + result.stderr)
 
+    def test_accepts_the_administrator_that_the_guide_creates(self):
+        htpasswd = self.root / "htpasswd"
+        htpasswd.write_text(
+            '#!/bin/sh\n[ "$*" = "-niBC 12 admin" ] || exit 1\n'
+            '[ "$(wc -c)" = 64 ] || exit 1\n'
+            f"printf 'admin:%s\\n\\n' '{self.admin_hash}'\n"
+        )
+        htpasswd.chmod(0o700)
+        password, users = self.root / "password", self.root / "users"
+        commands = handbook_commands(
+            "install.md", "Create the administrator of the index"
+        )
+
+        def create():
+            return subprocess.run(
+                ["bash", "-c", commands],
+                cwd=ROOT,
+                env={
+                    **os.environ,
+                    "PATH": f"{self.root}:{os.environ['PATH']}",
+                    "SHADOW_ADMIN_FILE": str(password),
+                    "INDEX_USERS_FILE": str(users),
+                },
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+
+        created = create()
+        self.assertEqual(0, created.returncode, created.stderr)
+        value = read_secret(password)
+        self.assertNotIn(value, created.stdout + created.stderr)
+        self.users = users.read_text()
+        self.assertEqual(0, self.check().returncode)
+        for existing in (password, users):
+            password.unlink(missing_ok=True)
+            users.unlink(missing_ok=True)
+            existing.write_text("earlier")
+            stopped = create()
+            self.assertEqual(1, stopped.returncode)
+            self.assertIn(f"{existing} exists already", stopped.stderr)
+            self.assertEqual("earlier", existing.read_text())
+            self.assertFalse(password.exists() and users.exists())
+
     def test_refuses_an_old_dictionary_that_matches_its_own_list(self):
         old = self.dictionary / "synonym.txt"
         listed = self.dictionary / "SHA256SUMS"

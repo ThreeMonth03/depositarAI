@@ -17,7 +17,7 @@ from uuid import uuid4
 from depositarai import private_io
 from depositarai.catalog.build.identity import RECIPE_VERSION
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.catalog.index_name import catalog_index, scoped_query_user
+from depositarai.catalog.index_name import catalog_index
 from depositarai.operations import refresh_policy
 from depositarai.operations.catalog import (
     access,
@@ -656,10 +656,7 @@ def retire(cluster, cfg, state, root, progress):
     client = admin(
         cluster, cfg, cluster.peer("opensearch-search"), retired_index=index
     )
-    for kind in ("rolesmapping", "internalusers", "roles"):
-        path = f"{access.SECURITY_PATH}{kind}/{scoped_query_user(index)}"
-        status, _ = client.request("DELETE", path)
-        check(status in {200, 404})
+    access.remove_user(client, index)
     status, _ = client.request("DELETE", "/" + index)
     check(status in {200, 404})
     work = root / slot

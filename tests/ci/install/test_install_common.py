@@ -1,8 +1,11 @@
 """Shared CI tool installer behaviour."""
 
+import hashlib
 import os
 import subprocess
 from pathlib import Path
+
+import pytest
 
 from depositarai.operations.shared.paths import repository_root
 
@@ -54,3 +57,43 @@ def test_downloader_refuses_extra_arguments(tmp_path, monkeypatch):
     )
     assert result.returncode != 0
     assert not (tmp_path / "curl-called").exists()
+
+
+@pytest.mark.parametrize(
+    ("environment", "seconds"),
+    [({}, "120"), ({"DOWNLOAD_MAX_SECONDS": "7200"}, "7200")],
+)
+@pytest.mark.parametrize("content", ["model", "damaged", "broken"])
+def test_only_a_complete_download_replaces_a_file(
+    tmp_path, environment, seconds, content
+):
+    stub = tmp_path / "curl"
+    stub.write_text(
+        '#!/bin/bash\nprintf "%s\\n" "$@" > arguments\n'
+        "while [[ $1 != --output ]]; do shift; done\n"
+        f'printf {content} > "$2"\n[[ {content} != broken ]]\n'
+    )
+    stub.chmod(0o755)
+    environ = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
+    environ.pop("DOWNLOAD_MAX_SECONDS", None)
+    digest = hashlib.sha256(b"model").hexdigest()
+    (tmp_path / "file").write_text("earlier")
+    result = subprocess.run(
+        ["bash", str(COMMON), "https://example.test/file", digest, "file"],
+        cwd=tmp_path,
+        env=environ | environment,
+        capture_output=True,
+        check=False,
+    )
+    complete = content == "model"
+    assert (result.returncode == 0) == complete
+    assert (tmp_path / "file").read_text() == (
+        "model" if complete else "earlier"
+    )
+    assert {path.name for path in tmp_path.iterdir()} == {
+        "arguments",
+        "curl",
+        "file",
+    }
+    arguments = (tmp_path / "arguments").read_text().splitlines()
+    assert arguments[arguments.index("--max-time") + 1] == seconds
