@@ -31,7 +31,7 @@ Pages without a mark are in English.
 | Voluntary test traces and private maintenance | [Search traces](development/SEARCH_TRACES.md) (中文) |
 | Browser sessions and the BFF | [Search website](SEARCH_WEBSITE.md) |
 | Code responsibilities and dependency direction | [Search](../src/depositarai/README.md), [API](../src/depositarai/api/README.md), [catalog](../src/depositarai/catalog/README.md), [operations](../src/depositarai/operations/README.md) |
-| Search and feedback events | [Event fields and configuration](development/app-events.md) (中文) |
+| Search and feedback events | [Event fields and configuration](development/app-events.md) |
 | Shared modules and packaging | [Module boundaries](development/MODULE_BOUNDARIES.md) (中文), [repository layout](development/REPOSITORY_LAYOUT.md) (中文) |
 | Code and documentation style | [Style guide](../STYLE.md) |
 | CI operation and timing diagnosis | [CI scope](guide/development.md#ci-scope) |

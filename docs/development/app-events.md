@@ -1,63 +1,141 @@
-# 搜尋與回饋事件
+# Search and feedback events
 
-Conversation API 與網站 BFF 將每筆事件寫成一行 UTF-8 JSON 到 stdout。
-這些事件供維護者分析搜尋品質和使用者回饋。存取紀錄沿用既有的
-[請求查詢機制](../../SECURITY.md#investigate-website-abuse)。
+The website server and the search API each write one line of JSON to stdout for every
+search. The website server also writes one for each click on a result and for each rating.
+Use these lines to see what people look for and whether they find it.
 
-## 程序設定
+This page lists the settings and the fields. How long the lines are kept, and how to have
+them deleted, is in [visitor data](../guide/operations/visitor-data.md). Requests and
+signs of abuse have a log of their own, described in
+[SECURITY.md](../../SECURITY.md#investigate-website-abuse).
 
-| 環境變數 | 預設值 | 行為 |
+## An example
+
+Somebody asks `2020 年以後的水質 CSV，寄到 ann@example.org` (CSV files about water quality
+since 2020, to be sent to an address). The website server writes this, here with line
+breaks and without some of the fields:
+
+```json
+{
+  "schema_version": 1,
+  "source": "bff",
+  "timestamp": "2026-12-24T03:42:07.271+00:00",
+  "event": "turn",
+  "request_id": "5f0c9a4be1d24c7a8b7a90f3f6f3c1de",
+  "turn_version": 1,
+  "question_analysis": "2020 年以後的水質 CSV,寄到 [EMAIL]",
+  "status": "ok",
+  "applied_conditions": {
+    "time": {"start": "2020-01-01", "end": null},
+    "formats": {"mode": "any", "include": ["CSV"], "exclude": []}
+  },
+  "relevant_count": 1,
+  "duration_ms": 5310.4
+}
+```
+
+## Settings
+
+Give both programs the same values. With a value other than `0` or `1` they don't start.
+
+| Variable | Default | Meaning |
 | --- | --- | --- |
-| `DEPOSITAR_APP_EVENTS` | `1` | `0` 停止該程序的搜尋與回饋事件並省略寫入佇列 |
-| `DEPOSITAR_APP_EVENTS_RAW_TEXT` | `0` | `1` 在事件另附提問原文。分析欄位持續遮蔽符合格式的電子郵件、電話及臺灣身分證字號 |
+| `DEPOSITAR_APP_EVENTS` | `1` | `0` writes no events. Searches and ratings still work. |
+| `DEPOSITAR_APP_EVENTS_RAW_TEXT` | `0` | `1` also writes the question as it was typed, in `question_raw`. |
 
-停用事件時，搜尋和回饋端點照常運作。網站仍會把不安全或重複的提問通知公開入口，
-所以封鎖濫用的功能不受影響。
-對每個 API 或 BFF 程序設定相同值即可統一收集行為。集中收集時，逐筆事件最長保存
-一年（365 天），包含啟用時附加的提問原文及另行遮蔽的分析欄位。
+On a site with the Helm chart, the value `rawQuestionEvents` sets the second variable for
+both programs. It needs `sourceLogExpiryReady=true`. The chart has no value for the first.
 
-## 第 1 版事件欄位
+With `DEPOSITAR_APP_EVENTS=0`, the website server also stops telling the public entry about
+unsafe and repeated questions. The entry then no longer blocks a visitor after
+[several unsafe questions](../guide/operations/alarms.md#public-entry-abuse-signal).
 
-每筆記錄有 `schema_version`（整數 `1`）、`timestamp`（UTC ISO 8601）、
-`source`（`api` 或 `bff`）及 `event`。搜尋與互動事件另有
-`request_id` 和 `session_id`。對話識別碼由伺服器為該次對話導出，
-不包含網頁存取憑證。未帶對話識別碼的直接 API 呼叫使用 `null`。
+## Which words are kept
 
-| `event` | 專屬欄位 |
+- **Masked:** in `question_analysis` and `applied_conditions`, `[EMAIL]`, `[PHONE]` and
+  `[TAIWAN_ID]` replace e-mail addresses, telephone numbers and Taiwanese identity
+  numbers. This finds the usual ways to write them. It doesn't find names or street
+  addresses.
+- **Only after a check:** the [answer model](../guide/architecture.md#the-turn) first judges
+  whether the writer may be in distress. If so, neither program writes a `turn` event. If
+  the model hasn't answered, for example because the site was busy, the question and the
+  conditions are `null`.
+- **After "search anyway":** a visitor can repeat a refused search. If the words weren't
+  judged the first time, they stay out of this event too. Later events of the conversation
+  can still have the years, the area or the formats that came from them.
+
+## Fields
+
+Every line has `schema_version` (`1`), `timestamp` (UTC), `source` (`bff` for the website
+server, `api` for the search API) and `event`.
+
+### `turn`: a search or a change of the conditions
+
+| Field | Meaning |
 | --- | --- |
-| `turn` | `input_kind`（`text` 或 `condition_edit`）、`question_analysis`、設定啟用時的 `question_raw`、`scope_verdict`、`second_opinion`、`scope_outcome`、`scope_override`、`plan_action`、`plan_reason`、`status`、`reason`、`http_status`、`applied_conditions`、`dataset_ids`、`relevant_count`、`timing_ms`、`duration_ms`、`turn_version` |
-| `result_click` | `turn_version`、`action`（`result_click`）、`dataset_id` 和 `rank` |
-| `feedback` | `turn_version`、`action`（`helpful`、`not_helpful` 或 `not_relevant`）、`dataset_id` 和 `rank`（回答回饋為 `null`）、替換回饋時的 `previous_action` |
-| `app_event_drops` | 自程序啟動累計的 `app_events_dropped_total`、`queue_drops_total`、`write_failures_total` |
+| `request_id` | The same in both programs and in the logs of the entry |
+| `session_id` | The conversation. Nobody can open the conversation with it. `null` for a call to the API that doesn't name one. |
+| `turn_version` | The number of the answer in its conversation. `null` if there was no answer, and in all lines of the API. |
+| `input_kind` | `text`, or `condition_edit` for a change in the row of conditions |
+| `question_analysis` | The question, masked. `null` for a `condition_edit`. |
+| `question_raw` | The question as it was typed, only if you turned it on |
+| `status` | `ok`, `rejected`, `clarification_required`, `degraded` or `unavailable` as in the [API](../API.md), `error` for a request that failed, or `cancelled` |
+| `reason` | Why there is no search or only a limited one, for example `off_topic`. For an `error`, its code. |
+| `http_status` | The status of the reply. `null` if the request was cancelled. |
+| `scope_outcome` | What came of a typed question: `search`, `catalog_metadata` (an answer about one dataset), `out_of_scope` or `unsafe`. Otherwise `null`. |
+| `scope_verdict` | Only from the API: what the scope model said, `search`, `out_of_scope` or `unsafe` |
+| `second_opinion` | Only from the API: what the answer model said about the same question, `data`, `nothing` or `forbidden`, or `failed` if it gave no answer |
+| `scope_override` | `true` if the visitor chose to search anyway |
+| `plan_action` | `new_search`, `refine`, `ask_about_identified_record` or `needs_file_contents`. `null` without a plan. |
+| `plan_reason` | `none`. `null` without a plan. |
+| `applied_conditions` | The conditions of the search |
+| `dataset_ids` | The results. The website server lists them in the order of the page, the API in the order of its reply. |
+| `relevant_count` | How many of them [count as relevant](../API.md#result-relevance). `0` means that all are weak, `null` that they have no scores. |
+| `timing_ms` | Milliseconds for each step in the API |
+| `duration_ms` | Milliseconds for the whole request in the program that wrote the line |
 
-`scope_outcome` 記錄完成的搜尋（`search`）、資料集說明回答（`catalog_metadata`）
-或範圍拒絕（`out_of_scope` 或 `unsafe`）。沒有可判定結果時為 `null`。
-`scope_verdict` 是範圍判定的第一次結果（`search`、`out_of_scope` 或 `unsafe`）。
-`second_opinion` 記錄規劃模型對同一句話的判斷（`nothing`、`forbidden` 或 `data`），
-`failed` 表示沒有可用的回答。這兩欄只有 `source=api` 的紀錄才有值，沒有詢問時為
-`null`。`scope_verdict` 不是 `search` 而 `status` 為 `ok`，表示原本的婉拒改成了搜尋。
+If `scope_verdict` isn't `search` but `status` is `ok`, the second opinion or the visitor
+has turned a refusal into a search.
 
-規劃模型判斷為 `distress` 的回合不寫 `turn` 事件，API 和網站都一樣。其他回合只有在
-規劃模型回答過時，才會保存提問文字和 `applied_conditions`。
-沒有回答的回合（例如忙碌或詢問失敗）這些欄位為 `null`，`input_kind` 仍為 `text`。
-使用者按下「仍要搜尋」時，沿用第一次的判斷。之後的回合仍可能記下這句話設定的
-年份、地區、格式或副檔名，但不會記下它的主題或原文。
-回答未使用規劃時，`plan_action` 和 `plan_reason` 為 `null`。
-結構化條件操作的提問欄位為 `null`。`applied_conditions` 的文字值也經過遮蔽。
-`dataset_ids` 依回傳順序排列，互動的 `rank` 從 1 起算。
-`relevant_count` 為 `null` 表示該回應未作相關性分級，0 表示沒有達到相關性門檻的結果。
-`timing_ms` 保留引擎回應的階段計時。`duration_ms` 是該程序的測量時間。
+### `result_click` and `feedback`: what the visitor did with the results
 
-同一對話、回合和目標只保留一項回饋。重複送出相同選項不會輸出新紀錄。
-更改選項時，紀錄同時提供新選項和 `previous_action`，供統計加上新選項並扣除舊選項。
-彙整歷史紀錄時，以 `(session_id, turn_version, rank)` 為回饋識別鍵。
+Only the website server writes them.
 
-以 `source=bff` 統計已取得搜尋對話的網頁請求，並以
-`(session_id, turn_version)` 將互動連到已提交的回答。失敗或取消的搜尋版本為
-`null`。私有 API 會記錄通過輸入驗證的呼叫，可用相同 `request_id` 連至 BFF
-紀錄來分析各層結果。直接呼叫私有 API 的事件也會出現在 `source=api`。
+| Field | Meaning |
+| --- | --- |
+| `request_id` | The request of the click, not the one of the search |
+| `session_id`, `turn_version` | The conversation and the answer that the results belong to |
+| `action` | `result_click`, or for a rating `helpful`, `not_helpful` or `not_relevant` |
+| `dataset_id`, `rank` | The dataset and its place on the page, from 1. `null` for a rating of the whole answer. |
+| `previous_action` | The rating from before, only if the visitor changed it |
 
-每個程序最多緩衝 256 筆待寫入事件，另有一筆可能正在輸出。滿載會捨棄新事件。
-背景執行緒負責遮蔽、序列化及寫入。計數器隨變更定期輸出，供日誌收集器擷取，
-程序重啟會重置。集中收集限制與來源日誌的到期處理見
-[觀測資料保存](../guide/operations/visitor-data.md)。
+### `model_exchange`: a call to a model
+
+Only the API writes it, and only if one of its
+[limits for simultaneous work](SEARCH_CAPACITY.md) is above 1. It has the `request_id`, the
+`role` of the model, and the milliseconds of waiting (`queue_ms`) and of work
+(`service_ms`).
+
+### `app_event_drops`: lost events
+
+`queue_drops_total` and `write_failures_total` count the lost events since the program
+started, and `app_events_dropped_total` is their sum. A program writes this line when one
+of the numbers has changed.
+
+A search never waits for its event. Up to 256 events wait for one writer. If more come,
+they are lost. When a program stops, the writer has 0.2 seconds for the rest.
+
+## Count with them
+
+- **Searches of visitors:** take the lines with `source=bff`. Those with `source=api` are
+  the same searches seen from inside, and calls to the API that didn't come from the
+  website. If the website server refuses a request before it has found the conversation,
+  there is no line.
+- **One request in both programs:** join by `request_id`.
+- **Clicks and ratings of an answer:** join by `session_id` and `turn_version`.
+- **Ratings:** only the last one counts for each `session_id`, `turn_version` and `rank`. In
+  a sum, add one for each `action`, and take one away for each `previous_action`. To choose
+  the same rating again writes nothing.
+
+The [monitoring chart](../../deploy/charts/observability/README.md) stores `turn`,
+`result_click` and `feedback`, and counts them for its dashboards.
