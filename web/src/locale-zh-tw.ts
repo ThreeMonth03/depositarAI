@@ -1,6 +1,6 @@
 import choices from "./generated/choices";
 import type { NoticeCatalog } from "./search/notices";
-import { noticeLabels } from "./search/notices";
+import { noticeLabels, unsetChoices } from "./search/notices";
 type ResultSuffix = (count: number) => string;
 
 const retrySearch = "重試這次搜尋";
@@ -123,6 +123,11 @@ const zhTW = (site: string) => ({
     period_after: (value: string) => `${value} 起`,
     excluded_period_before: (value: string) => `排除 ${value} 以前`,
     excluded_period_after: (value: string) => `排除 ${value} 起`,
+    ...unsetChoices(
+      choices.zh.catalogNames,
+      (phrase, name) =>
+        `「${phrase}」（要依${name}篩選，請用結果上方的「${name}」按鈕）`,
+    ),
   },
   locationExcluded: (label: string) => `排除${label}`,
   exclusionUnsupported: "目前不支援排除地點，結果可能包含這些地點。",

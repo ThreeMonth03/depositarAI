@@ -21,6 +21,9 @@ const copy = {
     unchanged:
       "這次輸入沒有改變搜尋，主題和條件都和剛才一樣。想找別的主題，請按「新搜尋」再輸入。",
     button: "新搜尋",
+    refused: "找氣候資料，不要 CC BY-SA",
+    unset: "未套用：「CC BY-SA」（要依授權篩選，請用結果上方的「授權」按鈕）",
+    licence: "授權",
     alone: "2021 年 2 月 29 日，不要臺北市",
     waiting: [
       "未套用的條件：2021 年 2 月 29 日。",
@@ -36,6 +39,10 @@ const copy = {
     unchanged:
       "This message didn’t change the search: the topic and the filters are the same as before. To look for something else, start a new search.",
     button: "New search",
+    refused: "Find noise measurements, no CC BY-SA",
+    unset:
+      "Not applied: “CC BY-SA” (to filter by licence, use the Licence button above the results)",
+    licence: "Licence",
     alone: "2021-02-29, not in Taipei City",
     waiting: [
       "Filters not applied: 2021-02-29.",
@@ -81,6 +88,28 @@ for (const [locale, words] of Object.entries(copy)) {
       page.getByRole("button", { name: words.button }).first(),
     ).toBeVisible();
     await picture("search-unchanged");
+  });
+
+  test(`points to the button that can exclude a licence (${locale})`, async ({
+    page,
+  }) => {
+    await page.goto(`/?lang=${locale}`);
+    await ask(page, words.refused);
+    const caption = latest(page).locator(".condition-caption");
+    await expect(caption).toHaveText(words.unset);
+    await expect(
+      latest(page)
+        .locator(".condition-tools")
+        .getByRole("button", { name: words.licence }),
+    ).toBeVisible();
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await caption.scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: `test-results/ui-preview/licence-unset-${locale}-${width}.png`,
+        animations: "disabled",
+      });
+    }
   });
 
   test(`names the conditions that wait for a subject (${locale})`, async ({

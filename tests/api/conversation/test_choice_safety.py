@@ -16,6 +16,10 @@ import pytest
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.overview.evidence import dataset_input
 from depositarai.api.conversation.overview.sentences import checked_sentences
+from depositarai.api.conversation.turn.apply import apply_roles
+from depositarai.api.conversation.turn.ask import planner_request
+from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn.roles import allowed_roles
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.engine import MAX_FACET_BYTES, result_facets
 from depositarai.api.shared.stage_contract import (
@@ -68,11 +72,14 @@ def test_the_table_makes_only_the_known_statements():
         "groups",
         "aliases",
         "words",
+        "meaning",
+        "from_question",
     }
     for choice in CHOICES:
         # A subclass could replace how a record is read.
         assert type(choice) is Choice
         assert is_data(dataclasses.astuple(choice)), choice.name
+        assert {*choice.from_question} <= {"include", "exclude"}
 
 
 class ScopeTests(ConversationHTTPCase):
@@ -156,6 +163,52 @@ class LimitTests(ConversationHTTPCase):
                         self.assertEqual(
                             code, self.status(state=state, edit=edit)
                         )
+
+
+@pytest.mark.parametrize(
+    ("choice", "phrase"),
+    [
+        pytest.param(choice, phrase, id=phrase)
+        for choice in CHOICES
+        for phrase, values in choice.words.items()
+        if values
+    ],
+)
+@pytest.mark.parametrize(
+    "group_in_force", [None, group(["x"]), group(exclude=["x"])]
+)
+@pytest.mark.parametrize("side", ["include", "exclude"])
+def test_a_question_sets_only_what_the_choice_allows(
+    choice, phrase, group_in_force, side
+):
+    """A refusal that can't be a condition leaves the search as it is."""
+    state = SearchState(topic="潮位", **{choice.name: group_in_force})
+    (mention,) = read_mentions(phrase)
+    # Beside values in force, the planner is offered "only".
+    role = side if side in allowed_roles(mention, state) else "only"
+    applied = apply_roles(state, (mention,), {"1": role}, None, "refine")
+    if side in choice.from_question:
+        held = getattr(getattr(applied.state, choice.name), side)
+        assert {*choice.words[phrase]} <= {*held}
+        assert applied.notices == ()
+    else:
+        assert applied.state == state
+        assert applied.placed == {"1": "notice"}
+        # The notice names the phrase, and not what the model made of it.
+        assert mention.text in applied.notices[0]
+        assert "排除" not in applied.notices[0]
+
+
+@EACH_CHOICE
+def test_the_planner_reads_the_meaning_only_beside_a_phrase(choice):
+    state = SearchState(topic="潮位", **{choice.name: group(["x"])})
+    for phrase in choice.words or [choice.label.en]:
+        for query, told in ((phrase, True), ("tides", False)):
+            mentions = read_mentions(query)
+            request = planner_request(query, state, mentions, {})
+            assert (choice.meaning in request.message) == (
+                told or not choice.meaning
+            )
 
 
 @EACH_CHOICE

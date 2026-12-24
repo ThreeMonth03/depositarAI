@@ -3,6 +3,7 @@
 import importlib
 import json
 import sys
+from dataclasses import replace
 from itertools import product
 from typing import get_args
 from unittest import mock
@@ -162,6 +163,39 @@ def test_without_the_planner_a_phrase_does_nothing(invented, message):
     wire = invented("depositarai.api.conversation.wire.types")
     roles = rules.plain_roles(message, read(message), wire.SearchState())
     assert {*roles.values()} == {"unsure"}
+
+
+@pytest.mark.parametrize("role", ["include", "exclude"])
+@pytest.mark.parametrize(
+    "allowed", [("include", "exclude"), ("include",), ("exclude",), ()]
+)
+def test_the_table_says_what_a_question_can_set(invented, allowed, role):
+    read = invented("depositarai.api.conversation.turn.mentions").read_mentions
+    turn = invented("depositarai.api.conversation.turn.apply")
+    wire = invented("depositarai.api.conversation.wire.types")
+    sensor = replace(turn._CHOICES["sensor"], from_question=allowed)
+    with mock.patch.dict(turn._CHOICES, sensor=sensor):
+        applied = turn.apply_roles(
+            wire.SearchState(),
+            read("雷達船隻"),
+            {"1": role},
+            "船隻",
+            "new_search",
+        )
+    group = applied.state.sensor
+    if role in allowed:
+        assert getattr(group, role) == ["radar"]
+        assert applied.notices == ()
+    else:
+        assert group is None
+        # It names the button, and doesn't say what the person meant.
+        name = "感測器(遙測)"
+        assert applied.notices == (
+            f"未套用的條件：「雷達」（要依{name}篩選，"
+            f"請用結果上方的「{name}」按鈕）。",
+        )
+        labels = [{"kind": "category", "value": "sensor 雷達"}]
+        assert applied.notices[0].items[0]["params"] == {"labels": labels}
 
 
 RADARS = {"a": ("radar", "active"), "b": ("lidar", "active"), "c": None}

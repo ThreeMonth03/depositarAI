@@ -157,10 +157,14 @@ stand beside the data.
 | --- | --- |
 | `CC BY`, `CC BY 4.0` | CC BY. The version makes no difference, because the ID in the catalog has none. |
 | 「可以商用」 (for commercial use) | Every licence that the catalog marks as open |
-| 「不要 CC BY-SA」 (no CC BY-SA) | All others. Those without a licence are "unconfirmed". |
+| 「不要 CC BY-SA」 (no CC BY-SA) | None. A notice points to the **Licence** button. |
 | `CC BY-ND` | None, because no dataset has it. A notice says so. |
 
-The table in [choices.py] lists these words and the licences that each of them means.
+The table in [choices.py] lists these words and the licences that each of them means. Its
+`from_question` says that a question can't leave out a licence. If the model took "no
+licence that forbids commercial use" for "no commercial use", people would get data that they
+may not use. So the notice names only the phrase, and not what the model took it for. The
+**Licence** button can still leave out a licence.
 
 「可以商用的 CC BY 資料」 (CC BY data for commercial use) has two such phrases. Together they
 would find every open licence. So the narrower one counts, which is the one whose datasets are

@@ -845,6 +845,8 @@ def test_reads_the_language_of_a_dataset(query, expected):
         ("frogs under CC-BY-SA", "CC-BY-SA", ("cc-by-sa",)),
         ("CC BY授權的蛙類照片", "CC BY", ("cc-by",)),
         ("CC BY 4.0 的蛙類照片", "CC BY 4.0", ("cc-by",)),
+        # After a number, "cc by" is a unit, but not with a version.
+        ("top 10 cc by 4.0 frogs", "cc by 4.0", ("cc-by",)),
         ("frogs under CC BY-SA 4.0", "CC BY-SA 4.0", ("cc-by-sa",)),
         ("public domain frogs", "public domain", ("pd", "cc-zero")),
         ("公有领域的蛙类照片", "公有领域", ("pd", "cc-zero")),
@@ -877,6 +879,8 @@ def test_reads_that_the_licence_does_not_matter(query):
     [
         *("著作權登記統計", "商用車銷售量", "駕駛執照", "copyright cases"),
         *("driving licences", "commercially important fish"),
+        # Here cc is a unit.
+        *("5 cc by mouth", "dose of 10cc by weight", "650 CC by age"),
     ],
 )
 def test_reads_no_licence_in_a_subject(query):

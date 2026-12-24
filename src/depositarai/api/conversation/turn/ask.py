@@ -63,6 +63,12 @@ _FIELD_NAMES = {
     "all": "every limit",
     "other": "other condition",
 }
+# Beside a phrase, the name also says what the condition means.
+_FIELD_MEANINGS = _FIELD_NAMES | {
+    choice.name: f"{_FIELD_NAMES[choice.name]}: {choice.meaning}"
+    for choice in CHOICES
+    if choice.meaning
+}
 # The conditions whose values the table doesn't name in our own words.
 _CATALOG_VALUES = {item.name for item in CHOICES if not item.value_labels}
 
@@ -195,7 +201,10 @@ def turn_message(
     given = {
         "message": query,
         "conditions": {
-            key: {"field": _FIELD_NAMES[mention.field], "phrase": mention.text}
+            key: {
+                "field": _FIELD_MEANINGS[mention.field],
+                "phrase": mention.text,
+            }
             for key, mention in _slots(mentions, state).items()
         },
         "search": _in_force(state, mentions) if state.has_search else None,

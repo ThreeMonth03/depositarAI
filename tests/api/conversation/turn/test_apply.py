@@ -134,11 +134,6 @@ def test_a_period_before_1900_becomes_the_time_condition(query, time):
         ("可以商用的", ["include"], {"licence": "open"}),
         ("CC BY 或 CC0", ["include"] * 2, {"licence": "cc-by|cc-zero"}),
         (
-            "可以商用，不要 CC BY-SA",
-            ["include", "exclude"],
-            {"licence": "open-cc-by-sa"},
-        ),
-        (
             "for non-commercial use",
             ["include"],
             {"licence": "open|cc-by-nc-sa"},
@@ -665,16 +660,60 @@ def test_nearby_needs_a_town_or_county_in_force():
     [
         ("也要 CC BY-NC-SA", "also", {"licence": "open|cc-by-nc-sa"}),
         ("改成 CC BY", "only", {"licence": "cc-by"}),
+        # The wording says that it replaces, also if the planner adds it.
+        ("改成 CC BY", "also", {"licence": "cc-by"}),
+        ("授權換成 CC BY 或 CC0", "also", {"licence": "cc-by|cc-zero"}),
+        ("change the licence to CC BY", "also", {"licence": "cc-by"}),
+        ("add CC BY-NC-SA too", "only", {"licence": "open|cc-by-nc-sa"}),
         ("不能商用的也可以", "remove", {}),
         ("不限授權", "remove", {}),
         ("any license is fine", "remove", {}),
-        ("排除 CC BY-SA", "exclude", {"licence": "open-cc-by-sa"}),
     ],
 )
 def test_a_follow_up_changes_the_licence(query, role, expected):
     state = {"topic": "朱鷺", "licence": {"include": ["open"]}}
-    applied = run(query, [role], state=state)
+    roles = [role] * len(read_mentions(query, CLOCK))
+    applied = run(query, roles, state=state)
     assert conditions(applied.state) == expected
+    assert applied.notices == ()
+
+
+@pytest.mark.parametrize(
+    ("query", "roles", "expected"),
+    [
+        # Here "change to" is about the format, and "as well as" joins two.
+        (
+            "change the format to PDF with CC BY",
+            {"PDF": "only", "CC BY": "also"},
+            "cc-zero|cc-by",
+        ),
+        (
+            "CC BY as well as PDF",
+            {"CC BY": "only", "PDF": "also"},
+            "cc-by",
+        ),
+        (
+            "change it to 2019 and CC BY",
+            {"2019": "include", "CC BY": "also"},
+            "cc-zero|cc-by",
+        ),
+        (
+            "CC BY as well as Yilan",
+            {"CC BY": "only", "Yilan": "include"},
+            "cc-by",
+        ),
+        (
+            "PDF, and change the licence to CC BY",
+            {"PDF": "also", "CC BY": "also"},
+            "cc-by",
+        ),
+    ],
+)
+def test_another_condition_keeps_its_own_words(query, roles, expected):
+    state = IBIS | {"licence": {"include": ["cc-zero"]}}
+    given = [roles[item.text] for item in read_mentions(query, CLOCK)]
+    applied = run(query, given, state=state)
+    assert conditions(applied.state)["licence"] == expected
     assert applied.notices == ()
 
 
@@ -682,7 +721,10 @@ def test_a_follow_up_changes_the_licence(query, role, expected):
     ("role", "named"),
     [
         ("include", "CC BY-ND"),
-        ("exclude", "排除 CC BY-ND"),
+        (
+            "exclude",
+            "「CC BY-ND」（要依授權篩選，請用結果上方的「授權」按鈕）",
+        ),
         ("unsure", "CC BY-ND"),
     ],
 )

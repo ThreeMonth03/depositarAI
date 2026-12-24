@@ -9,7 +9,7 @@ from datetime import date
 from functools import partial
 from typing import Literal
 
-from depositarai.catalog.choices import CATALOG_FIELDS
+from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.predicates import date_bounds
 
@@ -28,6 +28,7 @@ from ..notices import (
     excluded_places_notice,
     omitted_notice,
     searched_as_text_notice,
+    unset_choice_notice,
 )
 from ..places.matching import (
     _nearest_as_nearby,
@@ -64,6 +65,7 @@ _OUTSIDE = re.compile(r"^\s*[以之]外(?:的)?")
 # hold the place, and "ended" ends a limit that the search cannot exclude.
 Placement = Literal["state", "topic", "text", "ended", "order", "notice"]
 _NOT_EXCLUDED = {"time", "place"}
+_CHOICES = {choice.name: choice for choice in CHOICES}
 # The topic keeps the phrase, even when its role is not applied.
 _NAMED_ROLES = {"topic", "unsure"}
 # The other conditions are one field each.
@@ -241,6 +243,7 @@ def _applied(state, slots, roles, kept, *, needs_topic=False):
         if not _shown(state, mention, placed[key])
     }
     notices, omitted, places, searched = (), [], [], []
+    unset = defaultdict(list)
     for key, mention in left.items():
         excluded = mention.cue != "refused_twice" and "exclude" in {
             mention.cue,
@@ -251,6 +254,8 @@ def _applied(state, slots, roles, kept, *, needs_topic=False):
             notices = (*notices, ambiguous_place_notice(mention.text, codes))
         elif placed[key] in {"text", "topic"}:
             searched.append(mention.text)
+        elif not _can_set(mention, roles.get(key)):
+            unset[mention.field].append(mention.text)
         elif mention.field == "place" and excluded:
             places.append(mention.text)
         else:
@@ -258,6 +263,7 @@ def _applied(state, slots, roles, kept, *, needs_topic=False):
     others = (
         searched_as_text_notice(searched),
         omitted_notice(omitted),
+        *(unset_choice_notice(_CHOICES[name], unset[name]) for name in unset),
         excluded_places_notice(places),
     )
     notices = *notices, *filter(None, others)
@@ -455,9 +461,24 @@ def _settled_role(mention, role, state):
         return role
     if role == "exclude" and mention.field in _NOT_EXCLUDED:
         return "remove" if holds(state, mention) else None
+    if not (_can_set(mention, role) or _in_force(mention, role, state)):
+        return None
     if not (mention.values or mention.cue == "lunar" or names_place(mention)):
         return None
     return _WRITTEN_ROLES.get(mention.cue, role) if role == "include" else role
+
+
+def _can_set(mention, role):
+    """Whether the table lets a question include or exclude this value."""
+    choice = _CHOICES.get(mention.field)
+    side = "exclude" if role == "exclude" else "include"
+    return choice is None or role == "remove" or side in choice.from_question
+
+
+def _in_force(mention, role, state):
+    side = "exclude" if role == "exclude" else "include"
+    held = getattr(getattr(state, mention.field, None), side, ())
+    return {*mention.values} <= {*held}
 
 
 def _edit_time(state, edits):

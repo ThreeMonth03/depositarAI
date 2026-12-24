@@ -51,6 +51,11 @@ class Choice:
     # What people write for values. The planner decides what a phrase does.
     # A phrase without values can't be a condition, and a notice says so.
     words: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    # What the condition says about a dataset, for the planner.
+    meaning: str = ""
+    # What a question can do with a value. A notice names the rest, which the
+    # visitor can still choose from the list on the page.
+    from_question: tuple[str, ...] = ("include", "exclude")
 
     def values(self, record: Mapping[str, Any]) -> tuple[str, ...]:
         """Return the values of a catalog record, or else the derived one."""
@@ -101,6 +106,10 @@ CHOICES = (
             "gfdl": Text("GFDL", "GFDL"),
             "other": Text("其他授權", "Another licence"),
         },
+        meaning="what people may do with the data, not what it is about",
+        # Reading "none that forbids X" as "no X" would offer data that the
+        # visitor may not use.
+        from_question=("include",),
         aliases=("授權條款", "授权", "license"),
         words={
             "可以商用": ("open",),
@@ -155,13 +164,22 @@ CHOICES = (
             "public domain": ("pd", "cc-zero"),
             "政府資料開放授權條款": ("twogd",),
             "政府資料開放授權": ("twogd",),
+            "Open Government Data License": ("twogd",),
             "OGDL": ("twogd",),
+            "Open Database License": ("odc-odbl",),
             "ODbL": ("odc-odbl",),
+            "GNU Free Documentation License": ("gfdl",),
             "GFDL": ("gfdl",),
             # The site has no dataset with one of these.
             "CC BY-NC": (),
             "CC BY-ND": (),
             "CC BY-NC-ND": (),
+            "ODC-By": (),
+            "Open Government Licence": (),
+            "GNU General Public License": (),
+            "Apache License": (),
+            "MIT License": (),
+            "BSD License": (),
         },
     ),
 )
