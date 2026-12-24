@@ -14,7 +14,8 @@ export type NoticeCatalog = {
 };
 
 export function renderNotice(notice: Notice, catalog: NoticeCatalog): string {
-  if ("code" in notice) {
+  // A newer site can send a code that this page doesn't know.
+  if ("code" in notice && Object.hasOwn(catalog, notice.code)) {
     const render = catalog[notice.code] as (
       params: Coded["params"],
     ) => string | undefined;

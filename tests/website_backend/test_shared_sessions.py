@@ -93,7 +93,9 @@ class SessionSchemaTests(unittest.TestCase):
             ),
             (CONVERSATION_CONTRACT_VERSION, fingerprint.hexdigest()),
             "Add an entry to CHANGES in transport/version.py. Review the "
-            "changed fields and the rollback, then update this pair.",
+            "changed fields and the rollback, then update this pair. A field "
+            "that goes or changes its meaning stays for one more release, "
+            "because open pages still read it.",
         )
 
     def test_the_size_limit_counts_bytes(self):

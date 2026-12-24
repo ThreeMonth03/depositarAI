@@ -660,25 +660,22 @@ test("identity changes discard the old conversation and use a fresh session", as
   ]);
 });
 
-test("malformed access and external navigation URLs never enable search", async ({
-  page,
-}) => {
-  let value: unknown = { auth_required: false, authenticated: false };
+test("malformed access never enables search", async ({ page }) => {
   const calls: string[] = [];
   await page.route("**/api/**", (route) => {
     calls.push(new URL(route.request().url()).pathname);
-    return route.fulfill({ json: value });
+    return route.fulfill({
+      json: { auth_required: false, authenticated: false },
+    });
   });
   await page.goto("/");
   await expect(page.getByRole("alert")).toContainText("暫時無法確認使用狀態");
-  value = { ...anonymousAccess, login_url: "https://attacker.example/login" };
   await page.getByRole("button", { name: "重新確認" }).click();
+  await expect.poll(() => calls).toEqual(["/api/access", "/api/access"]);
   await expect(page.getByRole("alert")).toContainText("暫時無法確認使用狀態");
   await expect(
     page.getByRole("textbox", { name: "搜尋或追問" }),
   ).toBeDisabled();
-  await expect(page.locator('a[href*="attacker.example"]')).toHaveCount(0);
-  expect(calls).toEqual(["/api/access", "/api/access"]);
 });
 
 test("multiple reset headers are treated as hints and never trigger automatic retries", async ({

@@ -400,8 +400,13 @@ export function conditionChanges({ changes }: TurnResult): string {
     const more = names.length - MAX_NAMED_CONDITIONS;
     return more > 0 ? m.andMore(label, more) : label;
   };
-  if (!added.length && !removed.length)
-    return m.conditionsUnchanged(short(kept));
+  if (!added.length && !removed.length) {
+    // A newer site can have a condition that this page has no name for.
+    const unnamed = [changes.added, changes.removed].some((conditions) =>
+      Object.values(conditions).some(Boolean),
+    );
+    return unnamed ? "" : m.conditionsUnchanged(short(kept));
+  }
   return [
     added.length ? m.conditionsAdded(short(added)) : "",
     removed.length ? m.conditionsRemoved(removed.join(m.listSeparator)) : "",

@@ -71,6 +71,10 @@ calculates the version from them. A change needs a new entry there. Then
 fails until you update its number and its fingerprint of the fields. It keeps
 both, so that a change of the fields without an entry can't pass.
 
+A page that is still open after a release reads the replies of the newer site, so a
+reply may gain fields, warnings, notices and reasons, but a field that goes or changes
+its meaning stays for one more release.
+
 Format, publisher, data type, and language use the `{mode, include, exclude}`
 groups below. Dataset cards must include `temporal_coverage`,
 `resource_context`, and `condition_parts`. Cards with publisher language

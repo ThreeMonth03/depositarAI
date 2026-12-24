@@ -13,6 +13,7 @@ import TextareaAutosize from "react-textarea-autosize";
 
 import { inDistress } from "./api/turn";
 import { HelpLines, HelpNote, helpPlace, helpText } from "./help-lines";
+import { loadLaterParts } from "./later-parts";
 import { localize, useMessages } from "./locale";
 import { conditionChanges } from "./result-conditions";
 import { TurnNotice } from "./result-notices";
@@ -285,6 +286,11 @@ function SearchApp() {
       )?.focus();
     }
   }, [canRestartStoppedTurn, isRunning, showHelp]);
+
+  const hasResult = latestResultId !== undefined;
+  useEffect(() => {
+    if (hasResult) loadLaterParts();
+  }, [hasResult]);
 
   const help = helpPlace(messages);
   let announcement = "";

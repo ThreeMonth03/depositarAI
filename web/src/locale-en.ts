@@ -48,7 +48,7 @@ const notices: NoticeCatalog = {
     "What kind of dataset are you looking for? For example, river water quality or climate observations.",
   conditions_omitted: ({ labels, explanation }) =>
     `Filters not applied: ${noticeLabels(labels, texts()).join(", ")}.` +
-    (explanation ? " This filter isn’t supported." : ""),
+    (explanation === "unsupported" ? " This filter isn’t supported." : ""),
   place_exclusion_unapplied: ({ labels }) =>
     `Filters not applied: ${noticeLabels(labels, texts()).join(", ")}. ${texts().exclusionUnsupported}`,
   searched_as_text: ({ labels }) => {

@@ -1,3 +1,4 @@
+import type { Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type {
@@ -182,7 +183,11 @@ test("malformed successful turns keep prior results and require an explicit new 
         },
       },
     })),
-    { ...reply, version: 2, result: { ...reply.result, notices: [{}] } },
+    ...[{}, { code: 7, text: "說明" }].map((notice) => ({
+      ...reply,
+      version: 2,
+      result: { ...reply.result, notices: [notice] },
+    })),
     {
       ...reply,
       version: 2,
@@ -355,3 +360,144 @@ for (const end of ["the website", "the timer"] as const)
     expect(queries.at(-1)).toBe("宜蘭的空氣品質");
     expect(sessions).toBe(2);
   });
+
+/** Add a field that this page doesn't know to every part of a reply. */
+function withNewFields(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withNewFields);
+  if (typeof value !== "object" || value === null) return value;
+  const known = Object.entries(value).map(([name, item]) => [
+    name,
+    withNewFields(item),
+  ]);
+  return { ...Object.fromEntries(known), newer_field: { include: ["open"] } };
+}
+
+async function answerAsNewerSite(route: Route) {
+  const response = await route.fetch();
+  const value = await response.json();
+  const search = value.result?.search;
+  if (search) {
+    search.warnings.push("newer_warning");
+    value.result.notices = [
+      { code: "newer_notice", params: { value: 1 }, text: "新的說明。" },
+      { code: "__proto__", text: "也是新的說明。" },
+      {
+        code: "conditions_omitted",
+        params: {
+          labels: [{ kind: "newer_kind", value: "CC BY-ND" }],
+          explanation: "newer_reason",
+        },
+        text: "",
+      },
+    ];
+  }
+  await route.fulfill({ response, json: withNewFields(value) });
+}
+
+test("an open page reads the replies of a newer site", async ({ page }) => {
+  await page.route("**/api/**", answerAsNewerSite);
+  await page.goto("/");
+  const question = page.getByRole("textbox", { name: "搜尋或追問" });
+  const cards = page.locator(".results").last().locator(".result-card");
+  await question.fill("氣候觀測樣本");
+  await question.press("Enter");
+  await expect(cards).toHaveCount(10);
+  // It shows the text of a new notice, and names a condition without a reason.
+  await expect(page.locator(".condition-caption")).toHaveText(
+    "未套用：CC BY-ND",
+  );
+  await page.locator(".diagnostics > summary").click();
+  await expect(page.locator(".calendar-note")).toHaveText([
+    "新的說明。",
+    "也是新的說明。",
+    "未套用的條件：CC BY-ND。",
+  ]);
+
+  await page.getByRole("button", { name: "載入更多結果" }).click();
+  await expect(cards).toHaveCount(20);
+  const downloaded = page.waitForEvent("download");
+  await page.locator(".result-export > summary").click();
+  await page.getByRole("button", { name: "下載清單 JSON" }).click();
+  await downloaded;
+
+  await question.fill("只要 CSV");
+  await question.press("Enter");
+  const remove = page.getByRole("button", { name: "移除條件：CSV" });
+  await remove.click();
+  await expect(remove).toHaveCount(0);
+  await expect(question).toBeEnabled();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  // The summary of the last search can still be on its way.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("a condition without a name isn't called unchanged", async ({ page }) => {
+  const none = { time: null, formats: null };
+  await page.route("**/api/turn", async (route) => {
+    const response = await route.fetch();
+    const value = await response.json();
+    value.result.changes = {
+      added: { ...none, newer_field: { include: ["open"] } },
+      removed: none,
+      kept: {
+        ...none,
+        formats: { mode: "any", include: ["CSV"], exclude: [] },
+      },
+    };
+    await route.fulfill({ response, json: value });
+  });
+  await page.goto("/");
+  const question = page.getByRole("textbox", { name: "搜尋或追問" });
+  await question.fill("氣候觀測樣本");
+  await question.press("Enter");
+  await expect(page.locator(".result-card").first()).toBeVisible();
+  await expect(page.locator(".condition-changes")).toHaveCount(0);
+});
+
+test("a recovered reply with a new status field is still a full reply", async ({
+  page,
+}) => {
+  await page.route("**/api/**", (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/access") return route.fulfill({ json: privateAccess });
+    if (path !== "/api/session") return route.abort("connectionreset");
+    return route.fulfill({
+      json:
+        request.method() === "POST"
+          ? session
+          : { ...reply, status: "committed" },
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "搜尋或追問" }).fill("河川水質");
+  await page.getByRole("button", { name: "送出搜尋" }).click();
+  await expect(page.locator(".result-card")).toHaveCount(1);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("a long new field doesn't use up the budget of the filters", async ({
+  page,
+}) => {
+  await page.route("**/api/turn", async (route) => {
+    const response = await route.fetch();
+    const value = await response.json();
+    const { publisher } = value.result.state;
+    if (publisher) publisher.note = "x".repeat(4000);
+    await route.fulfill({ response, json: value });
+  });
+  await page.goto("/");
+  const question = page.getByRole("textbox", { name: "搜尋或追問" });
+  await question.fill("樣本觀測");
+  await question.press("Enter");
+  const filters = page.locator(".results").last();
+  for (const [index, field] of ["發布者", "語言"].entries()) {
+    await filters.getByRole("button", { name: field, exact: true }).click();
+    const editor = filters.getByRole("form");
+    await editor.getByRole("checkbox").first().check();
+    await editor.getByRole("button", { name: "套用", exact: true }).click();
+    await expect(
+      filters.getByRole("button", { name: /^移除條件：/ }),
+    ).toHaveCount(index + 1);
+  }
+});

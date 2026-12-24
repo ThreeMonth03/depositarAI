@@ -50,16 +50,14 @@ function catalogConditionBytes(
   const encoder = new TextEncoder();
   return catalogFields.reduce((total, name) => {
     const current = state[name];
-    const group =
-      name === field
-        ? {
-            mode: "any",
-            include: current?.include ?? [],
-            exclude: current?.exclude ?? [],
-            [side]: values,
-          }
-        : current;
-    return group ? total + encoder.encode(JSON.stringify(group)).length : total;
+    if (!current && name !== field) return total;
+    const group = {
+      mode: "any",
+      include: current?.include ?? [],
+      exclude: current?.exclude ?? [],
+      ...(name === field && { [side]: values }),
+    };
+    return total + encoder.encode(JSON.stringify(group)).length;
   }, 0);
 }
 

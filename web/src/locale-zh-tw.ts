@@ -34,7 +34,7 @@ const notices: NoticeCatalog = {
   missing_topic: () => "想找哪一類資料集？例如河川水質或氣候觀測。",
   conditions_omitted: ({ labels, explanation }) =>
     `未套用的條件：${noticeLabels(labels, texts()).join("、")}。` +
-    (explanation ? "目前無法依此篩選，未套用。" : ""),
+    (explanation === "unsupported" ? "目前無法依此篩選，未套用。" : ""),
   place_exclusion_unapplied: ({ labels }) =>
     `未套用的條件：${noticeLabels(labels, texts()).join("、")}。${texts().exclusionUnsupported}`,
   searched_as_text: ({ labels }) =>
