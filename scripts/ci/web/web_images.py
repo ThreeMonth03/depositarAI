@@ -1,5 +1,6 @@
 """Pull the public-entry fixture images for one website CI job."""
 
+import argparse
 import sys
 
 from depositarai.operations.image_recipes import (
@@ -31,4 +32,8 @@ def pull_job_images(job):
 
 
 if __name__ == "__main__":
-    sys.exit(pull_job_images(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "job", help="the name of the job in scripts/ci/jobs.toml"
+    )
+    sys.exit(pull_job_images(parser.parse_args().job))

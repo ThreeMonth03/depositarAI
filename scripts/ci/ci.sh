@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Run one check of scripts/ci/jobs.toml, for example: bash scripts/ci/ci.sh lint
 set -euo pipefail
 # Some jobs run a Python that has no installed package.
 export PYTHONPATH="$PWD/src"

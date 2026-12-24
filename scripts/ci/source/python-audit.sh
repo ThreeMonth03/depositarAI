@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Look for known security problems in the locked Python packages.
 set -euo pipefail
 
 project=${1:-dependencies}

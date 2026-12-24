@@ -1,5 +1,6 @@
 """Check how make test and make format run commands in the CI image."""
 
+import shutil
 import subprocess
 from pathlib import Path
 from unittest.mock import Mock
@@ -99,6 +100,58 @@ def test_pictures_are_copied_with_their_folders(tmp_path, monkeypatch):
     ci_image_run.copy_pictures(tmp_path / "shots")
     copy = tmp_path / "shots/ui-preview/home.png"
     assert copy.read_bytes() == b"picture"
+
+
+def test_a_failed_browser_check_leaves_no_old_pictures(tmp_path):
+    for name in (ci_image_run.WEB_SPEC, "scripts/ci/install/tools.env"):
+        (tmp_path / name).parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / name, tmp_path / name)
+    old = tmp_path / "web/test-results/home.png"
+    browsers = tmp_path / "web/node_modules/playwright-core/browsers.json"
+    for path in (old, browsers):
+        path.parent.mkdir(parents=True)
+        path.write_text('{"browsers": []}')
+    command = ("bash", ci_image_run.WEB_SPEC)
+    done = subprocess.run(
+        command, cwd=tmp_path, capture_output=True, text=True
+    )
+    assert done.returncode == 1
+    assert "Playwright expects Chromium" in done.stderr
+    assert not old.exists()
+
+
+def test_new_files_are_formatted_before_git_knows_them(
+    tmp_path, tmp_path_factory
+):
+    outside = tmp_path_factory.mktemp("outside")
+
+    def git(*command):
+        subprocess.run(["git", *command], cwd=tmp_path, check=True)
+
+    code = {"py": ("x = {  }\n", "x = {}\n"), "sh": ("a  b\n", "a b\n")}
+    git("init", "-q")
+    (tmp_path / ".gitignore").write_text("ignored.*\n")
+    names = ("tracked", "moved", "new", "ignored")
+    files = [(name, kind) for name in names for kind in code]
+    for name, kind in files:
+        (tmp_path / f"{name}.{kind}").write_text(code[kind][0])
+        if name in {"tracked", "moved"}:
+            git("add", f"{name}.{kind}")
+    for kind in code:
+        (tmp_path / f"moved.{kind}").unlink()
+    # A link can lead to a file outside of the repository.
+    for kind in code:
+        (outside / f"linked.{kind}").write_text(code[kind][0])
+        (tmp_path / f"link.{kind}").symlink_to(outside / f"linked.{kind}")
+    program = ROOT / "scripts/ci/source/format.sh"
+    subprocess.run(["bash", program], cwd=tmp_path, check=True)
+    for name, kind in files:
+        if name != "moved":
+            text = (tmp_path / f"{name}.{kind}").read_text()
+            assert text == code[kind][name != "ignored"], (name, kind)
+    for kind in code:
+        text = (outside / f"linked.{kind}").read_text()
+        assert text == code[kind][0], kind
 
 
 def test_make_test_names_a_missing_file(monkeypatch, capsys):

@@ -22,11 +22,7 @@ def launcher(tmp_path):
     shutil.copyfile(
         Path(__file__).parents[1] / "fixtures/ci-job.toml", manifest
     )
-    for name in (
-        "ci.sh",
-        "runner/ci_job.py",
-        "runner/ci_test_counts.py",
-    ):
+    for name in ("ci.sh", "runner/ci_job.py"):
         (manifest.parent / name).parent.mkdir(exist_ok=True)
         shutil.copyfile(ROOT / "scripts/ci" / name, manifest.parent / name)
 
@@ -47,6 +43,18 @@ def launcher(tmp_path):
         )
 
     return run
+
+
+def test_an_old_python_gets_a_reason_instead_of_a_traceback(
+    launcher, tmp_path
+):
+    # Python 3.9 has no tomllib. A module that isn't there stands in for that.
+    (tmp_path / "tomllib.py").write_text("raise ModuleNotFoundError\n")
+    result = launcher("probe")
+    assert result.returncode == 1
+    assert result.stderr == (
+        "This command needs Python 3.11 or newer as python3.\n"
+    )
 
 
 def test_job_logs_command_and_preserves_cwd_and_env(launcher, tmp_path):

@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
+# Build the CI image, or run checks and tools in it. --help lists the actions.
 set -euo pipefail
 export PYTHONPATH="$PWD/src"
+# Help must not wait for a slot or log in to the registry.
+[[ "${*:1:2}" != 'dev '@(-h|--help) ]] || exec python3 -B -m scripts.ci.runner.ci_image_dev --help
+[[ "${*:1:2}" != 'publish '@(-h|--help) ]] || set -- --help
 if [[ ${1:-} == dev ]]; then
   shift
   slots=${CI_DEV_SLOTS-2}
@@ -76,11 +80,8 @@ if [[ ${1:-} == dev ]]; then
     sleep 1
   done
 fi
-if [[ ${1:-} == @(test|format) ]]; then
-  exec python3 -B -m scripts.ci.runner.ci_image_run "$@"
-fi
-if [[ ${1:-} == publish ]]; then
-  shift
-  exec bash scripts/ci/runner/ci-image-publish.sh "$@"
-fi
-exec python3 -B -m scripts.ci.runner.ci_image "$@"
+case ${1:-} in
+  test | format) exec python3 -B -m scripts.ci.runner.ci_image_run "$@" ;;
+  publish) exec bash scripts/ci/runner/ci-image-publish.sh ;;
+  *) exec python3 -B -m scripts.ci.runner.ci_image "$@" ;;
+esac

@@ -13,6 +13,8 @@ PINS = (
     "dependencies/uv.lock",
     "scripts/ci/install/tools.env",
     "scripts/ci/install/packages.sh",
+    "scripts/ci/install/install-tool.sh",
+    "scripts/ci/install/install-common.sh",
 )
 INSTALLERS = {
     # The stand-in for uv names the Python that it would install.
@@ -52,6 +54,15 @@ def test_the_tools_are_installed_once_for_the_same_pins(install):
         "gh",
     }
     assert run() == []
+
+
+@pytest.mark.parametrize("path", PINS)
+def test_a_changed_pin_or_installer_installs_the_tools_again(install, path):
+    run, checkout, _ = install
+    run()
+    with (checkout / path).open("a") as changed:
+        changed.write("# changed\n")
+    assert run() == INSTALLED
 
 
 @pytest.mark.parametrize("failing", INSTALLERS)

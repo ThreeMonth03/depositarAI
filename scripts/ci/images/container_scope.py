@@ -3,10 +3,7 @@
 import argparse
 import json
 import os
-import re
-import subprocess
 from fnmatch import fnmatchcase
-from modulefinder import ModuleFinder
 from pathlib import Path
 
 import yaml
@@ -18,37 +15,35 @@ from scripts.ci.images import (
     container_scan,
     image_python_lock,
 )
+from scripts.ci.images.source_imports import imported_files
+from scripts.ci.runner.changed_paths import UNREADABLE, changed_paths, git
 
-FULL_SCAN_PATHS = {
-    ".github/workflows/container-images.yml",
-    "scripts/ci/images/container_inventory.py",
-    image_recipes.BAKE,
-    "scripts/ci/images/build-scan-image.sh",
-    "scripts/ci/images/check-image-context.sh",
-    "scripts/ci/images/image_context.py",
-    "scripts/ci/images/container_scan.py",
-    "scripts/ci/images/scan-container-image.sh",
-    "scripts/ci/images/container_scope.py",
-    "scripts/ci/install/install-tool.sh",
-    "scripts/ci/install/install-common.sh",
-    "scripts/ci/install/tools.env",
-    "scripts/ci/images/registry.py",
-    "src/depositarai/operations/image_recipes.py",
-    "src/depositarai/operations/dockerfile.py",
-    "src/depositarai/operations/recipe_hash.py",
-    "scripts/ci/source/exception_list.py",
-    str(container_scan.ALLOWLIST),
-}
 PYTHON_LOCK_PATHS = {
     "scripts/ci/images/python_inventory.py",
     "scripts/ci/images/image_python_lock.py",
     "scripts/ci/install/install_python_profile.py",
     str(image_python_lock.ALLOWLIST),
 }
+FULL_SCAN_PATHS = {
+    ".github/workflows/container-images.yml",
+    image_recipes.BAKE,
+    "scripts/ci/images/build-scan-image.sh",
+    "scripts/ci/images/check-image-context.sh",
+    "scripts/ci/images/scan-container-image.sh",
+    "scripts/ci/install/install-tool.sh",
+    "scripts/ci/install/install-common.sh",
+    "scripts/ci/install/tools.env",
+    str(container_scan.ALLOWLIST),
+    # The programs that choose, build, check and scan each image.
+    *imported_files(
+        "scripts/ci/images/container_scope.py",
+        "scripts/ci/images/image_context.py",
+        "scripts/ci/images/registry.py",
+    ),
+} - PYTHON_LOCK_PATHS
 # The scan job of the extractor image also runs the tests of its client. They
 # start the image with the command, user and limits of the chart.
 EXTRACTOR_TESTS = "tests/integration/documents/test_extractor.py"
-SHA = re.compile(r"[a-f0-9]{40}")
 
 
 def matches(pattern, path):
@@ -79,13 +74,7 @@ def image_changed(image, paths, old_pins, recipes):
 
 def extractor_test_paths():
     """Return the tests, the chart they read and the modules they import."""
-    checkout = Path.cwd()
-    finder = ModuleFinder(path=[str(checkout), str(checkout / "src")])
-    finder.run_script(EXTRACTOR_TESTS)
-    files = [vars(module)["__file__"] for module in finder.modules.values()]
-    return {str(container_inventory.CHART)} | {
-        str((checkout / file).relative_to(checkout)) for file in files if file
-    }
+    return {str(container_inventory.CHART), *imported_files(EXTRACTOR_TESTS)}
 
 
 def required_images(images, paths, old_pins=None):
@@ -104,30 +93,6 @@ def required_images(images, paths, old_pins=None):
     ]
 
 
-def git(cwd, *arguments):
-    return subprocess.run(
-        ["git", *arguments],
-        cwd=cwd,
-        check=True,
-        capture_output=True,
-        timeout=10,
-    ).stdout
-
-
-def changed_paths(cwd, base, head, *, merge_commit=True):
-    if not all(SHA.fullmatch(value) for value in (base, head)):
-        raise ValueError("Missing PR commit SHA")
-    refs = ("HEAD", "HEAD^1") if merge_commit else ("HEAD",)
-    expected = [head, base] if merge_commit else [head]
-    if git(cwd, "rev-parse", *refs).decode().splitlines() != expected:
-        raise ValueError("Checkout does not match the scope comparison")
-    # A rename is a deletion and an addition. Both paths can affect builds.
-    raw = git(cwd, "diff", "--name-only", "--no-renames", "-z", base, head)
-    if len(raw) > 1024**2 or (raw and not raw.endswith(b"\0")):
-        raise ValueError("Invalid PR diff")
-    return set(raw[:-1].decode().split("\0")) if raw else set()
-
-
 def select_images(images, environment, *, cwd, merge_commit=True):
     event = environment.get("GITHUB_EVENT_NAME")
     if event not in {"pull_request", "push"} or (
@@ -144,7 +109,7 @@ def select_images(images, environment, *, cwd, merge_commit=True):
             workloads = yaml.safe_load(git(cwd, "show", f"{base}:{chart}"))
             old_pins = container_inventory.chart_pins(workloads)
         return required_images(images, paths, old_pins)
-    except (OSError, subprocess.SubprocessError, ValueError, yaml.YAMLError):
+    except (*UNREADABLE, yaml.YAMLError):
         # Shallow or stale checkout, unreadable diff, or missing old chart.
         return images
 

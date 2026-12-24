@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Give GitHub the digest of the CI image. Build and upload the image if it is missing.
 set -euo pipefail
 export PYTHONPATH="$PWD/src"
 [[ ${IMAGE_KEY:?} =~ ^[0-9a-f]{64}$ ]]
@@ -43,6 +44,8 @@ while [[ -z $digest ]]; do
   fi
   if [[ ${WAIT_FOR_CI_IMAGE:-false} != true ]] || ((SECONDS >= deadline)); then
     printf 'Required CI image %s is missing. This event cannot publish it.\n' "$tag" >&2
+    # A pull request from a fork gets no right to write to our registry.
+    echo 'Test the change with make ci-dev, and ask the maintainer to publish the image.' >&2
     exit 1
   fi
   sleep 15

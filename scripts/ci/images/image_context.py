@@ -5,12 +5,10 @@ from pathlib import Path
 
 from depositarai.operations import image_recipes
 from depositarai.operations.shared.paths import repository_root
-from scripts.ci.images.source_imports import (
-    module_context,
-    source_dependencies,
-)
+from scripts.ci.images.source_imports import imported_files
 
 ROOT = repository_root()
+API_PROGRAM = "src/depositarai/api/conversation/app.py"
 # The two checks of the models and their docstring-only package initializers.
 API_OPERATIONS = {
     "src/depositarai/operations/__init__.py",
@@ -18,24 +16,6 @@ API_OPERATIONS = {
     "src/depositarai/operations/shared/check_models.py",
     "src/depositarai/operations/shared/runtime_probe.py",
 }
-
-
-def api_import_files():
-    """Walk local imports and include the initializers of their packages."""
-    modules = {
-        module_context(path.relative_to(ROOT))[0]: path
-        for path in (ROOT / "src/depositarai").rglob("*.py")
-    }
-    pending = {"depositarai.api.conversation.app"}
-    reached = set()
-    while pending:
-        name = pending.pop()
-        reached.add(name)
-        imports = source_dependencies(modules[name]) | {
-            name.rpartition(".")[0]
-        }
-        pending.update((imports & modules.keys()) - reached)
-    return {modules[name].relative_to(ROOT).as_posix() for name in reached}
 
 
 def check_api_context(root: Path) -> None:
@@ -64,7 +44,7 @@ def check_api_context(root: Path) -> None:
     if forbidden:
         raise SystemExit(f"excluded files in API context: {sorted(forbidden)}")
     context = {path.as_posix() for path in files}
-    imports = api_import_files()
+    imports = imported_files(API_PROGRAM)
     if missing := imports - context:
         raise SystemExit(f"API context missing imports: {sorted(missing)}")
     expected = image_recipes.reviewed_recipes()["conversation-api"]["inputs"]

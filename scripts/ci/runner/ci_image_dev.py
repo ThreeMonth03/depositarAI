@@ -221,10 +221,22 @@ def plan(
             results[name] = skipped(reason, "hosted")
         else:
             local[name] = check
-    if left := [n for n in results if results[n]["reason"] == NEEDS_DOCKER]:
-        names = " ".join(left)
-        print(f"Left to hosted CI ({NEEDS_DOCKER}): {names}", flush=True)
+    print_hosted(results)
     return local, results
+
+
+def print_hosted(results: dict[str, dict]) -> None:
+    reasons: dict[str, list[str]] = {}
+    for name, row in results.items():
+        if row["result"] == "hosted":
+            reasons.setdefault(row["reason"], []).append(name)
+    if reasons:
+        print(
+            "This run leaves these checks of scripts/ci/jobs.toml to GitHub. "
+            "The workflows can skip some of them, and can have other checks."
+        )
+    for reason, names in reasons.items():
+        print(f"  {reason}: {' '.join(names)}", flush=True)
 
 
 def lane_graph(checkout: Path, local: dict) -> dict[str, Lane]:

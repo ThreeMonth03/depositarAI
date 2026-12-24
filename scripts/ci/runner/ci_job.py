@@ -1,4 +1,7 @@
-"""Run a named CI job from the checkout's manifest."""
+"""Run one check of scripts/ci/jobs.toml with the programs of this machine.
+
+make ci-dev LANES=NAME runs it with the programs of CI, unless only GitHub can.
+"""
 
 import argparse
 import json
@@ -10,11 +13,13 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import TextIO, cast
 
-import tomllib
-
-from scripts.ci.runner.ci_test_counts import COUNTS_PREFIX
+try:
+    import tomllib
+except ModuleNotFoundError:
+    sys.exit("This command needs Python 3.11 or newer as python3.")
 
 MANIFEST = Path("scripts/ci/jobs.toml")
+COUNTS_PREFIX = "CI_TEST_COUNTS "
 TEST_RUNNERS = ("pytest", "unittest", "node", "playwright")
 COUNT_FIELDS = ("selected", "executed", "skipped")
 PROOF = re.compile(
@@ -132,11 +137,11 @@ def main() -> int:
     if sys.argv[1:] == ["--manifest"]:
         print(json.dumps(manifest(Path.cwd())))
         return 0
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="ci.sh", description=__doc__)
     parser.add_argument(
         "--local", action="store_true", help="use ci-dev inputs"
     )
-    parser.add_argument("id")
+    parser.add_argument("id", help="the name of a check in that file")
     args = parser.parse_args()
     try:
         return run(args)

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Scan an image with Trivy, and write the findings that block it as SARIF.
 set -euo pipefail
 : "${RUNNER_TEMP:?}" "${IMAGE_NAME:?}" "${IMAGE_PLATFORM:?}"
 : "${IMAGE_PIN?}" # An image that CI builds has no pin.

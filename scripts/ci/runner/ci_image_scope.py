@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import runpy
 import sys
 from functools import cache
 from pathlib import Path
@@ -12,6 +11,7 @@ from pathlib import Path
 import yaml
 
 from scripts.ci.images import container_inventory, container_scope
+from scripts.ci.runner.changed_scope import changed_jobs
 from scripts.ci.runner.ci_job import manifest
 
 WORKFLOWS = Path(".github/workflows")
@@ -107,9 +107,6 @@ def scope(checkout: Path, base: str, head: str, event: str) -> dict:
         workflows["verify-main-tree"] = True
     if event == "push" and full_main == "false":
         workflows.update(dict.fromkeys(FULL_PUSH_WORKFLOWS, False))
-    changed_jobs = runpy.run_path(
-        str(checkout / "scripts/ci/runner/changed-scope.py")
-    )["changed_jobs"]
     scoped_jobs = changed_jobs(comparison, cwd=checkout)
     images = container_scope.select_images(
         container_inventory.inventory(),

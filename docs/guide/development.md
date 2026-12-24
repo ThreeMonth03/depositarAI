@@ -101,9 +101,11 @@ At the end stands how many tests have `passed`. These are the commands for more 
 | `make test TESTS=FILE` | One file or folder of tests, with your files as they are |
 | `make test TESTS=web/tests` | All tests of the page |
 | `make test` | All Python tests, but no test of the page and none that starts containers |
-| `make ci-dev` | All checks that your last commit needs, except those that start containers |
+| `make ci-dev` | The checks that your last commit needs and that run on your machine |
 
-GitHub runs all checks on your pull request, also those with containers.
+GitHub runs all checks on your pull request, also those that start containers or need a service
+of GitHub. `make ci-dev` first lists the checks of `scripts/ci/jobs.toml` that it leaves out,
+and says why.
 
 Some tests also take pictures of the page. To get them, name a new folder. The last line then
 says where they are:

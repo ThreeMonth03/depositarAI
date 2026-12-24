@@ -12,7 +12,9 @@ if [[ ${1:-} == --check ]]; then
     echo '--check compares only the packages checks, docs and release.' >&2; exit 2
   fi
 fi
-directory=$(realpath -m -- "${1:?Usage: packages.sh [--check] DIRECTORY NAME...}")
+usage='Usage: packages.sh [--check] DIRECTORY NAME...'
+directory=$(realpath -m -- "${1:?$usage}")
+: "${2:?$usage}"
 # shellcheck source=scripts/ci/install/tools.env
 source scripts/ci/install/tools.env
 

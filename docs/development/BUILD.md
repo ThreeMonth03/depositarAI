@@ -7,6 +7,11 @@ Suppose you want a newer Hadolint. You change its version, address and checksum 
 `scripts/ci/install/tools.env`, and nothing else. The installer, the CI image and the tests
 all read that file. Every version in this repository has one such place.
 
+`tools.env` also decides the CI image, and GitHub lets a fork publish no image here. So the job
+`prepare-ci-image` fails in a pull request from a fork. Test the change with `make ci-dev`, which
+builds the image on your machine, and write that in the pull request. The maintainer publishes the
+image from a branch of this repository, and then starts your checks again.
+
 ## Where each version stands
 
 | What | Where | Updated by |
@@ -178,7 +183,7 @@ run depends on the files that changed:
 
 - The Python tests and `lint` always run.
 - `docs` runs for the handbook, `private-website-browser` for the page and for the Python code
-  behind it. The patterns are in `scripts/ci/runner/changed-scope.py`.
+  behind it. The patterns are in `scripts/ci/runner/changed_scope.py`.
 - Images are built and scanned if something changed that goes into them.
 
 `make ci-dev` uses the same rules. An entry with `hosted` runs only on GitHub, and the entry says
@@ -196,7 +201,7 @@ a file of the repository passes for you and fails on GitHub. Copy the file to `t
 
 | Question | File |
 | --- | --- |
-| Why was a check skipped? | `changed-scope.py` for one job of the workflow `CI`, `ci_image_scope.py` for all checks of `make ci-dev` |
+| Why was a check skipped? | `changed_scope.py` for one job of the workflow `CI`, `ci_image_scope.py` for all checks of `make ci-dev` |
 | What does `make ci-dev` do, and what is in its receipt? | `ci_image_dev.py`. The order of the checks is in `ci_image_graph.py`, their share of the CPUs in `ci_worker_budget.py`. |
 | What do `make test` and `make format` do? | `ci_image_run.py` |
 | How does the CI image start, and with which packages? | `ci_image.py` |

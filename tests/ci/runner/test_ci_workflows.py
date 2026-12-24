@@ -351,7 +351,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
                     self.assertNotIn(
                         key,
                         events[event] or (),
-                        "Select the checks in changed-scope.py or in "
+                        "Select the checks in changed_scope.py or in "
                         "container_scope.py. A required check that never "
                         "starts blocks the pull request.",
                     )

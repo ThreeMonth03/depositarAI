@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Check the types of the Python code with basedpyright.
 set -euo pipefail
 
 if [[ -e .basedpyright/baseline.json ]] || grep -q baselineFile pyproject.toml; then

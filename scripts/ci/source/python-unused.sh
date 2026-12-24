@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Look for Python code that nothing uses, with Vulture.
 set -euo pipefail
 
 # These stdlib overrides must preserve their caller's keyword signature.

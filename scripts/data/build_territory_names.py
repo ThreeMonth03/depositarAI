@@ -5,6 +5,7 @@ Run it from the repository root, with Debian's iso-codes installed:
 uv run --no-project --with Babel==2.19.0 scripts/data/build_territory_names.py
 """
 
+import argparse
 import importlib
 import json
 from pathlib import Path
@@ -30,6 +31,7 @@ def wrapped(names):
 
 
 def main():
+    argparse.ArgumentParser(description=__doc__).parse_args()
     babel = importlib.import_module("babel")
     entries = json.loads(CODES.read_text())["3166-1"]
     codes = sorted(row["alpha_2"] for row in entries)

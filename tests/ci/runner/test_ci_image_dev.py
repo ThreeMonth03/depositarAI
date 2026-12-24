@@ -9,7 +9,6 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from runpy import run_path
 from tempfile import TemporaryDirectory
 from threading import Event
 from unittest.mock import Mock
@@ -20,6 +19,7 @@ import yaml
 from depositarai.operations import image_registry
 from depositarai.operations.shared.paths import repository_root
 from scripts.ci.runner import (
+    changed_scope,
     ci_image,
     ci_image_dev,
     ci_image_graph,
@@ -177,17 +177,41 @@ def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
     assert "core-api" not in local
 
 
+def test_the_checks_left_to_github_are_printed_with_the_reason(
+    capsys, monkeypatch
+):
+    monkeypatch.delenv("CI_DEV_DOCKER", raising=False)
+    advice = "Live PyPI advisory service"
+    checks = {
+        "lint": {"selected": True, "container": False},
+        "core-api": {"selected": True, "container": True},
+        "python-audit": {
+            "selected": True,
+            "container": False,
+            "hosted": advice,
+        },
+        "docs": {"selected": False},
+    }
+    local, _ = ci_image_dev.plan({"checks": checks})
+    assert local.keys() == {"network-probe", "lint"}
+    heading, *rows = capsys.readouterr().out.splitlines()
+    assert "scripts/ci/jobs.toml" in heading
+    assert rows == [
+        f"  {ci_image_dev.NEEDS_DOCKER}: core-api",
+        f"  {advice}: python-audit",
+    ]
+
+
 @pytest.fixture(scope="module")
 def scope_paths():
-    selector = run_path(str(ROOT / "scripts/ci/runner/changed-scope.py"))
     tracked = git(ROOT, "ls-files", "-z").split("\0")
     return {
         next(
             path
             for path in tracked
-            if selector["_matches_scope"]([path], (pattern,))
+            if changed_scope._matches_scope([path], (pattern,))
         )
-        for patterns in selector["PATH_SCOPES"].values()
+        for patterns in changed_scope.PATH_SCOPES.values()
         for pattern in patterns
     }
 
@@ -323,7 +347,7 @@ def test_dev_refuses_dirty_tree_before_docker(startable, monkeypatch, stage):
     root, base = startable
     monkeypatch.setenv("CI_DEV_SLOT_DIR", str(root / ".git" / "ci-slots"))
     if stage:
-        with (root / "scripts/ci/runner/changed-scope.py").open(
+        with (root / "scripts/ci/runner/changed_scope.py").open(
             "a"
         ) as selector:
             selector.write("\n# uncommitted\n")
