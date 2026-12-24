@@ -6,7 +6,7 @@
 set -euo pipefail
 directory=${1:?directory}
 pins=$(cat dependencies/{pyproject.toml,uv.lock} \
-  scripts/ci/install/{tools.env,packages.sh} scripts/operations/k3s-release-tools.sh |
+  scripts/ci/install/{tools.env,packages.sh,install-tool.sh,install-common.sh} "$0" |
   sha256sum | cut -c 1-16)
 name=tools-$pins
 installed=$(readlink -- "$directory/tools" || true)

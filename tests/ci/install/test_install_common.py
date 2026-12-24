@@ -49,7 +49,7 @@ def test_a_damaged_or_foreign_tool_is_not_installed(tmp_path, tool, machine):
     curl = 'touch "$0-called"\nwhile [ "$1" != --output ]; do shift; done\n'
     for name, body in (
         ("curl", curl + 'echo damaged > "$2"'),
-        ("uname", f'[ "$1" = -s ] && echo Linux || echo {machine}'),
+        ("uname", f"echo Linux {machine}"),
     ):
         (tmp_path / name).write_text(f"#!/bin/sh\n{body}\n")
         (tmp_path / name).chmod(0o755)
@@ -64,8 +64,21 @@ def test_a_damaged_or_foreign_tool_is_not_installed(tmp_path, tool, machine):
     assert result.returncode != 0
     downloaded = machine == "x86_64"
     assert (tmp_path / "curl-called").exists() == downloaded
-    assert ("SHA256" in result.stderr) == downloaded
+    reason = "SHA256" if downloaded else f"This is Linux {machine}."
+    assert reason in result.stderr
     assert not target.exists() or not list(target.iterdir())
+
+
+def test_the_packages_need_a_name(tmp_path):
+    result = subprocess.run(
+        ["bash", "scripts/ci/install/packages.sh", tmp_path / "packages"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "DIRECTORY NAME..." in result.stderr
 
 
 def test_downloader_refuses_extra_arguments(tmp_path, monkeypatch):
