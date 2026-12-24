@@ -14,7 +14,7 @@ from depositarai.trace.limits import TraceLimits
 from depositarai.trace.store import TraceStore
 from depositarai.trace.worker import TraceSink
 
-from .fixtures import IDENTIFIER, OTHER, event, event_v7, overview_update
+from .fixtures import IDENTIFIER, OTHER, event, overview_update
 
 
 class StoreTests(unittest.TestCase):
@@ -46,7 +46,7 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
 
     def test_overview_retains_turn_and_expiry_when_fenced_or_oversize(self):
-        turn = event_v7()
+        turn = event()
         update = overview_update(turn)
         cap = len(canonical(validate_event(turn)))
         store = TraceStore(
@@ -63,7 +63,7 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(before, store.export(IDENTIFIER))
 
     def test_overview_amendment_checks_fence_and_round_trips_once(self):
-        turn = event_v7()
+        turn = event()
         update = overview_update(turn)
         self.store.append(turn)
         self.assertEqual(
@@ -73,8 +73,10 @@ class StoreTests(unittest.TestCase):
         self.assertEqual("captured", self.store.attach_overview(update))
         self.assertEqual("incomplete", self.store.attach_overview(update))
         self.assertTrue(self.store.seal(IDENTIFIER))
-        event = self.store.export(IDENTIFIER)["events"][0]
-        self.assertEqual(turn | {"overview": update["overview_update"]}, event)
+        stored = self.store.export(IDENTIFIER)["events"][0]
+        self.assertEqual(
+            turn | {"overview": update["overview_update"]}, stored
+        )
 
     def test_raw_export_retains_twenty_turns(self):
         for turn in range(1, 21):
@@ -153,7 +155,7 @@ class StoreTests(unittest.TestCase):
         self.assertTrue((directory / "manifest.json").exists())
         self.assertEqual("preserve", external.read_text())
 
-    def test_prune_continues_past_a_damaged_manifest_above_the_cap(self):
+    def test_prune_continues_past_a_foreign_file_above_the_cap(self):
         self.assertEqual(self.store.limits.max_sessions, 100)
         for number in range(100):
             identifier = f"{number:032x}"
@@ -163,10 +165,9 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(
             self.store.append(event(identifier=OTHER)), "session_limit"
         )
-        damaged = self.root / OTHER / "manifest.json"
-        damaged.parent.mkdir(mode=0o700)
-        damaged.touch(mode=0o600)
-        damaged.write_text("{")
+        foreign = self.root / OTHER / "notes.txt"
+        foreign.parent.mkdir(mode=0o700)
+        foreign.write_text("preserve")
         self.now[0] += self.store.limits.ttl_seconds
         with self.assertLogs(
             "depositarai.trace.store", level="WARNING"
@@ -179,7 +180,27 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(
             {path.name for path in self.root.iterdir()}, {OTHER, ".trace.lock"}
         )
-        self.assertEqual(damaged.read_text(), "{")
+        self.assertEqual(foreign.read_text(), "preserve")
+
+    def test_a_record_with_an_unreadable_manifest_expires_and_is_deleted(self):
+        folder = self.root / IDENTIFIER
+
+        def damage(content):
+            self.store.append(event())
+            (folder / "manifest.json").write_text(content)
+
+        for content in ("", "{", '{"trace_version": 2}'):
+            with self.subTest(content=content):
+                damage(content)
+                expiry = folder.stat().st_mtime
+                expiry += self.store.limits.ttl_seconds
+                self.now[0] = expiry - 1
+                self.assertEqual(0, self.store.prune())
+                self.now[0] = expiry
+                self.assertEqual(1, self.store.prune())
+                damage(content)
+                self.assertTrue(self.store.delete(IDENTIFIER))
+                self.assertEqual([".trace.lock"], os.listdir(self.root))
 
     def test_oversize_turn_and_session_caps(self):
         size = len(canonical(validate_event(event())))
@@ -216,6 +237,31 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(
             bounded.append(event(identifier=OTHER)), "total_limit"
         )
+
+    def test_a_damaged_record_counts_but_does_not_stop_new_ones(self):
+        def size(identifier):
+            folder = self.root / identifier
+            return sum(path.stat().st_size for path in folder.iterdir())
+
+        self.store.append(event(identifier=OTHER))
+        needed = size(OTHER)
+        self.store.delete(OTHER)
+        self.store.append(event())
+        (self.root / IDENTIFIER / "manifest.json").write_text("{")
+        needed += size(IDENTIFIER)
+        for limits, status in (
+            ({"max_sessions": 1}, "session_limit"),
+            ({"max_total_bytes": needed - 1}, "total_limit"),
+            ({"max_total_bytes": needed}, "captured"),
+        ):
+            with self.subTest(limits=limits):
+                store = TraceStore(
+                    self.root,
+                    replace(TraceLimits(), **limits),
+                    clock=lambda: self.now[0],
+                )
+                self.assertEqual(status, store.append(event(identifier=OTHER)))
+                store.delete(OTHER)
 
     def test_gap_persists_without_payload_and_prevents_sealing(self):
         self.store.append(event())
@@ -348,22 +394,6 @@ class StoreTests(unittest.TestCase):
             (self.root / IDENTIFIER / "turn-001.json").read_text(),
             "foreign replacement",
         )
-
-    def test_handmade_sql_union_requires_fixture_only_for_two_turns(self):
-        for turn in (1, 2):
-            value = event(turn)
-            value["execution"] = {
-                "kind": "validated_sql",
-                "sql": "SELECT dataset_id FROM datasets WHERE year = :year",
-                "parameters": {"year": 2024 if turn == 1 else 2023},
-                "fixture_only": True,
-            }
-            self.assertEqual(self.store.append(value), "captured")
-            for choice in (False, 1, "true"):
-                value["execution"]["fixture_only"] = choice
-                with self.assertRaises(ValueError):
-                    validate_event(value)
-        self.assertEqual(len(self.store.export(IDENTIFIER)["events"]), 2)
 
     def test_contract_rejects_coercion_and_false_complete(
         self,

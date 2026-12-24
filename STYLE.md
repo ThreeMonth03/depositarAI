@@ -8,8 +8,8 @@ commits of their own.
 ## File and directory names
 
 - Use directories for domains and filenames for responsibilities within them.
-  For example, `deployment/public_entry/` contains the ingress profile,
-  identity adapter, and quota policy.
+  For example, `deployment/public_entry/` contains the entry policy,
+  identity adapter, and quota rules.
 - Mirror source domains in tests. Keep the `test_` discovery prefix, as in
   `tests/deployment/public_entry/test_profile.py`. Name shared fixtures
   for their purpose.
@@ -96,6 +96,10 @@ Write a docstring for a function that other modules use, if its name doesn't exp
 already. The first line is a full sentence that says what the function does. After a
 blank line comes what a caller must know: units, errors, side effects, or the shape of the
 data. To describe single parameters, use `:param name:`, `:return:` and `:rtype:`.
+
+Code that supports an old format or an old name for a while says when it can go:
+`# Remove after 2027-01-31: open pages still use the old name.` Delete it with its tests on
+the first change after that date.
 
 Keep the reason for a security check next to the check. Before two callers share one
 check, make sure that both trust the same input. The shared check must still refuse

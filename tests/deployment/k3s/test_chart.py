@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from depositarai.api.retrieval.index import load_binding
-from depositarai.catalog.index_name import catalog_index
+from depositarai.catalog.index_name import catalog_index, scoped_query_user
 from depositarai.model_policy import SCOPE_MODEL, SCOPE_MODEL_DIGEST
 from depositarai.operations.deployment import (
     k3s_assets,
@@ -245,49 +245,6 @@ def validate(manifests, extra_schemas=None):
     )
 
 
-def private_plans(test):
-    from depositarai.operations.deployment.public_entry import profile
-
-    tmp = tempfile.TemporaryDirectory()
-    test.addCleanup(tmp.cleanup)
-    root = Path(tmp.name)
-    tls_root = root / "tls"
-    tls_root.mkdir(mode=0o700)
-    for key in tls.generation_files(*tls.NATIVE_PEERS):
-        path = tls_root / key
-        path.write_text("fixture")
-        path.chmod(0o600)
-    raw = {
-        "schema_version": 1,
-        "state_root": str(root),
-        "public_origin": k3s_assets.ORIGIN,
-        "antibot_enabled": True,
-        "trusted_proxy_cidrs": ["10.253.249.5/32"],
-        "network_subnets": {
-            "website": "10.253.250.0/28",
-            "quota": "10.253.250.16/28",
-            "outbound": "10.253.250.32/28",
-            "antibot-gateway": "10.253.250.48/28",
-        },
-        "native_gateway_subnet": "10.253.250.80/29",
-        "native_gateway_tls": str(tls_root),
-    }
-    for n, key in enumerate(
-        (
-            "guest_session_secret_file",
-            "antibot_signing_key_file",
-            "edge_secret_file",
-            "redis_password_file",
-        ),
-        1,
-    ):
-        path = root / key
-        path.write_text(f"{n:064x}\n")
-        path.chmod(0o600)
-        raw[key] = str(path)
-    return profile.validate_public_entry_config(raw)
-
-
 def cluster_policy():
     return k3s_assets.K3sEntryPolicy(
         k3s_assets.ORIGIN,
@@ -416,11 +373,18 @@ class AssetsTests(unittest.TestCase):
                 self.assertIn('save ""', assets[settings]["redis.conf"])
 
     def test_native_assets_keep_tls_and_quota_policy(self):
-        from tests.support.public_entry_compose import render_public_entry
+        from tests.support.public_entry_compose import (
+            example_config,
+            render_public_entry,
+        )
 
-        config = private_plans(self)
+        config = example_config(
+            native_gateway_subnet="198.51.100.0/29",
+            native_gateway_tls=Path("/fixture/tls"),
+            public_origin=k3s_assets.ORIGIN,
+        )
         with patch.object(tls, "certificate_serial", return_value="AA"):
-            compose = render_public_entry(config)
+            started = render_public_entry(config)["apisix_routes"]
             data = k3s_assets.render(
                 cluster_policy(),
                 dns_service_ip="203.0.113.53",
@@ -428,12 +392,13 @@ class AssetsTests(unittest.TestCase):
             )
         edge = data["entrySettings"]
         updated = json.loads(edge["apisix.yaml"].removesuffix("#END\n"))
+        # The container tests start the fixture, so it needs the same rules.
         self.assertEqual(
-            [r["id"] for r in compose["apisix_routes"]["routes"]],
+            [r["id"] for r in started["routes"]],
             [r["id"] for r in updated["routes"]],
         )
         for before, after in zip(
-            compose["apisix_routes"]["routes"], updated["routes"], strict=True
+            started["routes"], updated["routes"], strict=True
         ):
             self.assertEqual({"web-nginx:8081": 1}, after["upstream"]["nodes"])
             self.assertEqual("https", after["upstream"]["scheme"])
@@ -450,7 +415,6 @@ class AssetsTests(unittest.TestCase):
                 },
             )
         self.assertIn("203.0.113.0/25", edge["apisix.yaml"])
-        self.assertNotIn("10.253.250.", edge["apisix.yaml"])
         self.assertIn("proxy_ssl_verify on;", edge["antibot-nginx.conf"])
         self.assertIn("ssl_verify_client on;", edge["config.yaml"])
         self.assertIn("listen 127.0.0.1:9443 ssl;", edge["config.yaml"])
@@ -469,19 +433,37 @@ class AssetsTests(unittest.TestCase):
             redis_session_assets.START, data["sessionsSettings"]["start.sh"]
         )
 
-    def test_session_store_refuses_a_volume_without_its_log(self):
+    def test_session_store_starts_only_on_an_empty_volume_or_with_its_log(
+        self,
+    ):
+        check = redis_session_assets.START.split("password=", 1)[0]
         with tempfile.TemporaryDirectory() as data:
-            check = redis_session_assets.START.split("increment=", 1)[0]
-            command = ["/bin/sh", "-ec", check.replace("/data", data)]
-            self.assertNotEqual(
-                0, subprocess.run(command, check=False).returncode
-            )
-            log = Path(data) / redis_session_assets.AOF_DIR
-            log.mkdir()
-            (log / redis_session_assets.AOF_MANIFEST).write_text("fixture")
-            self.assertEqual(
-                0, subprocess.run(command, check=False).returncode
-            )
+            log = Path(data) / "appendonlydir"
+            unnamed = Path(data) / "\n"
+            for change, message, code in (
+                (lambda: None, "session_redis_empty_volume", 0),
+                (unnamed.touch, "session_redis_log_missing", 1),
+                (log.mkdir, "session_redis_log_missing", 1),
+                (
+                    lambda: (log / "appendonly.aof.manifest").write_text(
+                        "file appendonly.aof.1.incr.aof seq 1 type i\n"
+                    ),
+                    "",
+                    0,
+                ),
+            ):
+                change()
+                result = subprocess.run(
+                    ["/bin/sh", "-c", check.replace("/data", data)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                with self.subTest(message=message):
+                    self.assertEqual(code, result.returncode)
+                    self.assertEqual(
+                        message, "".join(result.stderr.splitlines()[-1:])
+                    )
 
     def test_native_assets_require_private_route_inputs(self):
         for networks, code in (
@@ -2400,8 +2382,10 @@ class CutoverChartTests(unittest.TestCase):
         )
         (init,) = pod["initContainers"]
         bundle = SimpleNamespace(bundle_id="b" * 64, manifest_sha256="c" * 64)
+        index = catalog_index(bundle.bundle_id)
         binding = {
-            "index": catalog_index(bundle.bundle_id),
+            "index": index,
+            "username": scoped_query_user(index),
             "bundle_id": bundle.bundle_id,
             "manifest_sha256": bundle.manifest_sha256,
             "projection_schema": index_filters.VERSION,

@@ -20,7 +20,7 @@ MAX_DOCUMENTS = 10000
 class BackendReadiness:
     """Cache successful query/model identity probes, not GPU residency claims.
 
-    The worker validates the sealed bundle, Fess query credentials/results and
+    The worker validates the sealed bundle, index query credentials/results and
     model digests; native mode also probes its filtered index and embedding.
     Actual GPU isolation/residency and full HTTP acceptance remain deployment
     checks. Optional reranker failure is reported, not silently marked healthy.

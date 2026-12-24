@@ -1,6 +1,5 @@
 """Bound the diagnostic evidence exchanged on a consented private request."""
 
-import re
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -53,7 +52,6 @@ PlanningStage = Literal["Read", "Propose", "Check", "Commit"]
 PLANNING_STAGES = get_args(PlanningStage)
 StageName = Literal[
     PlanningStage,
-    "planning",
     "index_filter",
     "bm25",
     "vector",
@@ -63,72 +61,10 @@ StageName = Literal[
     "rerank",
     "eligibility",
 ]
-TURN_STAGES = tuple(name for name in get_args(StageName) if name != "planning")
-LEGACY_TURN_STAGES = {
-    "planning",
-    *set(TURN_STAGES).difference(PLANNING_STAGES),
-}
-
-
-# Earlier trace events validate excerpts against this fixed vocabulary.
-# The redaction marker represents one or more omitted characters.
-_FIELD = (
-    r"(?<![a-z0-9_-])(?:authorization|(?:set[-_ ]?)?cookie|"
-    r"(?:x[-_ ]?)?api[-_ ]?key|private[-_ ]?key|pass(?:word|wd|phrase)?|"
-    r"(?:access|refresh|session|id)[-_ ]?token|token|"
-    r"(?:client[-_ ]?)?secret|credentials?|email|url|path|"
-    r"密碼|憑證|權杖|電子郵件|路徑|網址)[\"']?"
-    r"(?:[ \t]*[:=：＝]|[ \t]+is[ \t]+)"
-)
-_TOKEN = r"[^\s…，。<>()\[\]{}\"']"
-_DOUBLE_QUOTED = r'"(?:[^"\\]|\\[\s\S])*(?:"|$)'
-_SINGLE_QUOTED = r"'(?:[^'\\]|\\[\s\S])*(?:'|$)"
-_SENSITIVE_SPANS = re.compile(
-    rf"{_FIELD}[ \t]*(?:{_DOUBLE_QUOTED}|{_SINGLE_QUOTED}|[^\r\n]*)"
-    r"|-----BEGIN [A-Z ]*(?:PRIVATE KEY|CERTIFICATE)-----[\s\S]*?"
-    r"(?:-----END [A-Z ]*(?:PRIVATE KEY|CERTIFICATE)-----|$)"
-    r"|(?<![a-z0-9_-])(?:bearer|basic)\s+[^\s…，。]+"
-    r"|(?<![\w+.-])(?:[a-z][a-z0-9+.-]*[:：][/／]{2}|www\.)"
-    r"[^\s…，。<>\"']+"
-    r'|"(?:[^"\\\r\n]|\\.)*"[@＠][^\s…，。<>\"\']+'
-    r"|(?:\"[^\"\r\n]*[@＠/／\\＼][^\"\r\n]*\""
-    r"|'[^'\r\n]*[@＠/／\\＼][^'\r\n]*'"
-    r"|“[^”\r\n]*[@＠/／\\＼][^”\r\n]*”)"
-    rf"|(?<!{_TOKEN}){_TOKEN}*[@＠/／\\＼]{_TOKEN}*"
-    r"|(?<![\w.-])(?:[a-z0-9-]+\.)+(?:[a-z]{2,}|[0-9]+)"
-    r"(?![\w-])(?::[0-9]+)?",
-    re.IGNORECASE,
-)
-_SAFE_WORDS = re.compile(
-    r"(?<![\w-])(?:the|a|an|data|dataset|datasets|files|contains|includes|"
-    r"records|covers|coverage|observations|measurements|years|from|to|and|"
-    r"of|for|in|CSV|JSON|PDF|XLSX)(?![\w-])"
-    r"|資料集|觀測資料|檔案名稱|涵蓋期間|時間範圍|包含|提供|記錄|涵蓋|資料|"
-    r"格式|檔案|觀測|年度|範圍|[ ，。,.…]"
-)
-_REDACTED = "…"
-MAX_EXCERPT = 200
+TURN_STAGES = get_args(StageName)
 MAX_OVERVIEW_CANDIDATES = 12
 MAX_DRAFT_SOURCES = 12
 MAX_OVERVIEW_INPUTS = 5
-
-
-def legacy_safe_excerpt(value):
-    """Validate the fixed-vocabulary projection in earlier trace events."""
-    if type(value) is not str:
-        return None
-    # Mask before clipping so the start of a sensitive span cannot survive
-    # when its identifying punctuation lies beyond the excerpt limit.
-    value = _SENSITIVE_SPANS.sub(_REDACTED, value)
-    output, end = [], 0
-    for match in _SAFE_WORDS.finditer(value[:MAX_EXCERPT]):
-        if match.start() > end:
-            output.append(_REDACTED)
-        output.append(match.group())
-        end = match.end()
-    if end < len(value):
-        output.append(_REDACTED)
-    return "".join(output)
 
 
 current_trace: ContextVar["StageTrace | None"] = ContextVar(

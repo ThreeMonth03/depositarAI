@@ -16,9 +16,6 @@ from .fixtures import (
     IDENTIFIER,
     OTHER,
     event,
-    event_v3,
-    event_v4,
-    event_v6,
     plan,
     sealed_bundle,
 )
@@ -55,12 +52,17 @@ class QualityTests(unittest.TestCase):
         metadata = value["cases"][0]["turns"][0]["source_metadata"][DATASET]
         self.assertEqual(metadata["resource_formats"], ["CSV"])
 
-    def test_version_three_traces_bind_like_version_two(self):
-        store = TraceStore(self.base / "v3")
-        store.append(event_v3(identifier=OTHER, manifest=self.manifest))
-        store.append(
-            event_v3(2, identifier=OTHER, manifest=self.manifest, score=3.5)
-        )
+    def test_each_turn_shows_whether_it_has_scores(self):
+        store = TraceStore(self.base / "scores")
+        for turn, score in ((1, None), (2, 3.5)):
+            store.append(
+                event(
+                    turn,
+                    identifier=OTHER,
+                    manifest=self.manifest,
+                    score=score,
+                )
+            )
         self.assertTrue(store.seal(OTHER))
         value = self.convert(exported=store.export(OTHER))
         report = evaluate(value, plan())
@@ -80,14 +82,14 @@ class QualityTests(unittest.TestCase):
     def test_sealed_trace_supplies_replay_evidence_but_needs_a_separate_review(
         self,
     ):
-        store = TraceStore(self.base / "v6")
+        store = TraceStore(self.base / "replay")
         bundle = CatalogBundle.load(
             self.bundle, expected_manifest_sha256=self.manifest
         )
-        event = event_v6(
+        recorded = event(
             identifier=OTHER, manifest=self.manifest, bundle=bundle
         )
-        store.append(event)
+        store.append(recorded)
         self.assertTrue(store.seal(OTHER))
         expected = plan()
         first = expected["cases"][0]["turns"][0]
@@ -101,7 +103,7 @@ class QualityTests(unittest.TestCase):
         value = self.convert(exported=store.export(OTHER), expected=expected)
         row = value["cases"][0]["turns"][0]
         self.assertEqual(
-            event["output"]["search"]["rerank_replay"],
+            recorded["output"]["search"]["rerank_replay"],
             row["response"]["result"]["search"]["rerank_replay"],
         )
         report = evaluate(value, expected, bundle=bundle)
@@ -115,39 +117,6 @@ class QualityTests(unittest.TestCase):
         }
         self.assertEqual(
             "passed", evaluate(value, expected, bundle=bundle)["status"]
-        )
-        without_candidates = copy.deepcopy(event)
-        del without_candidates["stages"]["rerank"]
-        old_value = self.convert(
-            exported=store.export(OTHER) | {"events": [without_candidates]},
-            expected=expected,
-        )
-        old_value["cases"][0]["turns"][0]["relevance_review"] = row[
-            "relevance_review"
-        ]
-        old_report = evaluate(old_value, expected, bundle=bundle)
-        old_turn = old_report["cases"][0]["turns"][0]
-        self.assertEqual("incomplete", old_report["status"])
-        self.assertEqual(
-            {"status": "not_measured", "missing": ["rerank_candidates"]},
-            old_turn["relevance"]["reranker_replay"],
-        )
-        legacy = self.convert(
-            exported=store.export(OTHER)
-            | {
-                "events": [
-                    event_v4(
-                        identifier=OTHER, manifest=self.manifest, bundle=bundle
-                    )
-                ]
-            },
-            expected=expected,
-        )
-        legacy["cases"][0]["turns"][0]["relevance_review"] = row[
-            "relevance_review"
-        ]
-        self.assertEqual(
-            "incomplete", evaluate(legacy, expected, bundle=bundle)["status"]
         )
         replay = row["response"]["result"]["search"]["rerank_replay"]
         for key, invalid in (
@@ -218,7 +187,7 @@ class QualityTests(unittest.TestCase):
         )
         self.assertEqual(evaluate(value, expected)["status"], "failed")
 
-    def test_unsealed_gapped_missing_or_sql_prefix_is_rejected(self):
+    def test_unsealed_gapped_or_missing_prefix_is_rejected(self):
         base = self.store.export(IDENTIFIER)
         variants = []
         unsealed = copy.deepcopy(base)
@@ -230,35 +199,28 @@ class QualityTests(unittest.TestCase):
         missing = copy.deepcopy(base)
         missing["events"].pop(0)
         variants.append(missing)
-        sql = copy.deepcopy(base)
-        sql["events"][0]["execution"] = {
-            "kind": "validated_sql",
-            "sql": "SELECT dataset_id FROM datasets",
-            "parameters": {},
-            "fixture_only": True,
-        }
-        variants.append(sql)
         for value in variants:
             with self.subTest(value=value["events"][0]["turn"]):
                 with self.assertRaises(ValueError):
                     self.convert(exported=value)
 
-    def test_unavailable_attempt_cannot_be_compressed_or_skip_version(self):
-        exported = self.store.export(IDENTIFIER)
-        exported["events"][0]["output"]["status"] = "unavailable"
-        exported["events"][0]["output"]["version"] = 0
-        with self.assertRaisesRegex(ValueError, "search_prefix_required"):
-            self.convert(exported=exported)
-        exported = self.store.export(IDENTIFIER)
-        exported["events"][1]["output"]["version"] = 1
-        with self.assertRaisesRegex(ValueError, "search_prefix_required"):
-            self.convert(exported=exported)
-
-    def test_degraded_plain_search_is_not_model_evidence(self):
-        exported = self.store.export(IDENTIFIER)
-        exported["events"][0]["output"]["status"] = "degraded"
-        with self.assertRaisesRegex(ValueError, "search_prefix_required"):
-            self.convert(exported=exported)
+    def test_a_turn_without_a_model_or_a_skipped_version_is_rejected(self):
+        for number, status, version in (
+            (0, "unavailable", 0),
+            (0, "degraded", 1),
+            (1, "ok", 1),
+        ):
+            exported = self.store.export(IDENTIFIER)
+            row = exported["events"][number]
+            row["output"].update(status=status, version=version)
+            if status != "ok":
+                row["state_after"] = row["state_before"]
+                row["output"]["state"] = row["state_before"]
+            with (
+                self.subTest(status=status, version=version),
+                self.assertRaisesRegex(ValueError, "search_prefix_required"),
+            ):
+                self.convert(exported=exported)
 
     def test_full_prefix_only_and_no_arbitrary_twenty_turn_split(self):
         expected = plan()

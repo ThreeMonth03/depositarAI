@@ -56,9 +56,7 @@ class PlaceAnchor(StrictModel):
 PLACE_FIELDS = ("place", "place_anchor", "place_source")
 
 
-class StoredConditions(CatalogConditions):
-    """Catalog conditions shared with the session sidecar."""
-
+class SearchState(CatalogConditions):
     place: Annotated[str, Field(pattern=PLACE_KEY)] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -68,9 +66,6 @@ class StoredConditions(CatalogConditions):
     place_anchor: PlaceAnchor | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
-
-
-class SearchState(StoredConditions):
     topic: str = ""
     browse: bool = Field(default=False, exclude_if=lambda value: not value)
     time: Interval | None = None

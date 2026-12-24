@@ -12,14 +12,12 @@ from contextlib import ExitStack, redirect_stdout
 from dataclasses import replace
 from http.client import HTTPMessage
 from http.cookiejar import Cookie, MozillaCookieJar
-from ipaddress import IPv4Network
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 from depositarai.api.conversation.app import create_app
 from depositarai.api.conversation.turn_replies import TurnResponse
-from depositarai.operations.deployment.public_entry import profile
 from tests.integration.public_entry.entry_fixture import (
     isolate_entry,
     stage_entry,
@@ -27,7 +25,10 @@ from tests.integration.public_entry.entry_fixture import (
 )
 from tests.support.asgi_client import ASGITestClient
 from tests.support.public_entry import fixture
-from tests.support.public_entry_compose import render_public_entry
+from tests.support.public_entry_compose import (
+    example_config,
+    render_public_entry,
+)
 
 
 class Response(io.BytesIO):
@@ -76,33 +77,7 @@ class FixtureTests(unittest.TestCase):
             state = {"state": reply["state"]}
 
     def test_runtime_materializes_the_retained_admission_assets(self):
-        raw = {
-            "schema_version": 1,
-            "state_root": str(self.root),
-            "public_origin": "https://depositarai.test",
-            "trusted_proxy_cidrs": ["127.0.0.2/32"],
-            "antibot_enabled": True,
-            "network_subnets": {
-                role: str(subnet)
-                for role, subnet in zip(
-                    ("website", "quota", "outbound", "antibot-gateway"),
-                    IPv4Network(
-                        (profile.PRIVATE_IPV4[0].network_address, 26)
-                    ).subnets(new_prefix=28),
-                )
-            },
-        }
-        for key in (
-            "edge_secret_file",
-            "redis_password_file",
-            "guest_session_secret_file",
-            "antibot_signing_key_file",
-        ):
-            path = self.root / key
-            path.touch(mode=0o600)
-            path.write_text("a" * 64 + "\n")
-            raw[key] = str(path)
-        config = profile.validate_public_entry_config(raw)
+        config = example_config(state_root=self.root)
         expected = render_public_entry(config)
         composition = stage_entry(config)
         self.assertEqual(expected["compose"], composition)

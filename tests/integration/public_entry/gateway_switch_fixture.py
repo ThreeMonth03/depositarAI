@@ -6,15 +6,14 @@ import subprocess
 import time
 from contextlib import closing
 from http.client import HTTPConnection, HTTPException
+from ipaddress import IPv4Network
 from socket import socket
 
 from depositarai import private_io
 from depositarai.operations.deployment import tls
-from depositarai.operations.deployment.public_entry.profile import (
-    native_gateway_network,
-)
 from depositarai.operations.shared.container_logging import logging_config
 from depositarai.website_backend.origin import OPERATOR_PREFIX
+from tests.support.public_entry_antibot import generation_files
 from tests.support.public_entry_gateway import PRIVATE_LISTENER_ALIAS
 
 ROUTE_ROOT = "/etc/nginx/routes"
@@ -43,7 +42,7 @@ class GatewaySwitchFixture:
         self.project = fixture.project + "-gateway"
         self.ingress = self.project + "_ingress"
         self.network = fixture.project + "_release"
-        self.subnet = native_gateway_network(subnet)
+        self.subnet = IPv4Network(subnet)
         self.image = image
         self.revision = fixture.revisions[0]
         self.aliases = dict(zip(fixture.revisions, ("fixture-a", "fixture-b")))
@@ -128,7 +127,7 @@ class GatewaySwitchFixture:
                 _mount(self.downloads, "/download"),
                 *[
                     _mount(directory / name, f"{tls.MOUNT_ROOT}/{name}")
-                    for name in tls.generation_files("native-gateway")
+                    for name in generation_files("native-gateway")
                 ],
             ],
             "networks": {

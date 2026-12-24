@@ -137,7 +137,7 @@ def _validate_replay_query(value):
             raise ValueError("invalid reranker replay query digest")
 
 
-_LEGACY_REPLAY_FIELDS = {
+REPLAY_FIELDS = {
     "bundle_id",
     "catalog_manifest_sha256",
     "model_id",
@@ -145,8 +145,6 @@ _LEGACY_REPLAY_FIELDS = {
     "passage_version",
     "queries",
     "inputs",
-}
-REPLAY_FIELDS = _LEGACY_REPLAY_FIELDS | {
     "model_sha256",
     "prompt_sha256",
     "release_id",
@@ -156,8 +154,8 @@ REPLAY_FIELDS = _LEGACY_REPLAY_FIELDS | {
 }
 
 
-def _validate_replay_fields(value, fields):
-    if type(value) is not dict or set(value) != fields:
+def _validate_replay_fields(value):
+    if type(value) is not dict or set(value) != REPLAY_FIELDS:
         raise ValueError("invalid reranker replay fields")
     if (
         not _hex(value["bundle_id"], 64)
@@ -178,22 +176,10 @@ def _validate_replay_fields(value, fields):
         raise ValueError("duplicate reranker replay queries")
 
 
-def validate_legacy_replay(value, dataset_ids):
-    """Read per-card replay evidence from older traces."""
-    _validate_replay_fields(value, _LEGACY_REPLAY_FIELDS)
-    _validate_replay_cards(
-        value["inputs"], dataset_ids, len(value["queries"]), MAX_CANDIDATES
-    )
-    _validate_replay_query_usage(value["inputs"], len(value["queries"]))
-    return value
-
-
-def _validate_replay_cards(
-    inputs, dataset_ids, query_count, maximum, *, minimum=1
-):
+def _validate_replay_cards(inputs, dataset_ids, query_count):
     if (
         type(inputs) is not list
-        or not minimum <= len(inputs) == len(dataset_ids) <= maximum
+        or not len(inputs) == len(dataset_ids) <= MAX_REPLAY_CANDIDATES
         or len(set(dataset_ids)) != len(dataset_ids)
     ):
         raise ValueError("invalid reranker replay coverage")
@@ -222,15 +208,6 @@ class ReplayCoverageError(ValueError):
 def _validate_replay_query_usage(inputs, query_count):
     if len({entry["query_index"] for entry in inputs}) != query_count:
         raise ReplayCoverageError("unused reranker replay query")
-
-
-def check_replay_query_consent(replay, already_recorded):
-    """Permit replay text only when the ordinary trace already records it."""
-    if any(
-        "text" in query and query["text"] not in already_recorded
-        for query in replay["queries"]
-    ):
-        raise ValueError("unconsented reranker replay query")
 
 
 def _validate_replay_indices(indices, count):
@@ -263,7 +240,7 @@ def _validate_replay_calls(calls, cache_hits, inputs):
 
 def validate_replay(value, dataset_ids, revision, manifest_sha256):
     """Check the release and the ordered input evidence for each batch."""
-    _validate_replay_fields(value, REPLAY_FIELDS)
+    _validate_replay_fields(value)
     if (
         not _hex(value["model_sha256"], 64)
         or not _hex(value["prompt_sha256"], 64)
@@ -284,9 +261,7 @@ def validate_replay(value, dataset_ids, revision, manifest_sha256):
     input_ids = [entry.get("dataset_id") for entry in inputs]
     if any(type(dataset_id) is not str for dataset_id in input_ids):
         raise ValueError("invalid reranker replay dataset ID")
-    _validate_replay_cards(
-        inputs, input_ids, len(queries), MAX_REPLAY_CANDIDATES, minimum=0
-    )
+    _validate_replay_cards(inputs, input_ids, len(queries))
     # Offline readers can retain coverage gaps once the batch shape is valid.
     _validate_replay_calls(value["calls"], value["cache_hits"], inputs)
     if not inputs or not set(dataset_ids) <= set(input_ids):
@@ -327,11 +302,8 @@ def _rerank_candidate_ids(stages):
 def validate_replay_candidates(
     value, dataset_ids, revision, manifest_sha256, *, stages
 ):
-    """Reconcile current or legacy replay with recorded stage candidates."""
-    if type(value) is dict and value.keys() == _LEGACY_REPLAY_FIELDS:
-        validate_legacy_replay(value, dataset_ids)
-    else:
-        validate_replay(value, dataset_ids, revision, manifest_sha256)
+    """Reconcile the replay with the recorded stage candidates."""
+    validate_replay(value, dataset_ids, revision, manifest_sha256)
     return _reconcile_replay_candidates(value, stages)
 
 

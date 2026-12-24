@@ -40,7 +40,6 @@ called_by_name=(
   "http_open,redirect_request"                                                    # urllib.request
   "__getattr__"                                                                   # Python, for a missing name of a module
   "publisher_shape"                                                               # where tests of the shape rules start
-  "load_public_entry_config,to_dict"                                              # the old entry profile, which #838 removes next
 )
 # Vulture ends with 3 if it finds anything, also what the filter drops.
 unused=$(

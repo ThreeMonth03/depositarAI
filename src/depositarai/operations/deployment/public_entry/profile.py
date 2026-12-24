@@ -1,81 +1,13 @@
-"""Validate public ingress profiles and project the k3s policy."""
-
-from __future__ import annotations
+"""Validate the entry quotas and allowlist that a site keeps in Helm."""
 
 import ipaddress
-import os
-import re
-from dataclasses import asdict, dataclass, fields
+from dataclasses import fields
 from math import gcd
-from pathlib import Path
-from urllib.parse import SplitResult, urlsplit
 
-from depositarai.operations.deployment import edge_tls_assets, tls
-from depositarai.operations.shared.paths import repository_root
-from depositarai.private_files import (
-    is_private_directory,
-    is_private_file,
-    unchanged,
-)
-from depositarai.serialization import strict_json
-
-from .policy import QUOTA_DEFAULTS, EntryQuotas, normalize_trusted_proxies
+from .policy import QUOTA_DEFAULTS, EntryQuotas
 from .quota import CEILINGS
 
-MAX_CONFIG_BYTES = 16384
-HEX = re.compile(r"[0-9a-f]{64}\Z")
-PRIVATE_IPV4 = tuple(
-    ipaddress.IPv4Network(cidr)
-    for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
-)
-ROOT = repository_root()
-REQUIRED_FIELDS = frozenset(
-    {
-        "schema_version",
-        "state_root",
-        "public_origin",
-        "edge_secret_file",
-        "redis_password_file",
-    }
-)
-OPTIONAL_FIELDS = frozenset(
-    {
-        "loopback_port",
-        "quota_global",
-        "quota_window_seconds",
-        "session_limit",
-        "session_per_network",
-        "session_global",
-        "session_window_seconds",
-        "tightened_quotas",
-        "trusted_proxy_cidrs",
-        "network_subnets",
-        "native_gateway_subnet",
-        "native_gateway_tls",
-        "edge_tls_subnet",
-        "access_mode",
-        "quota_per_guest",
-        "quota_per_network",
-        "quota_individual_window_seconds",
-        "quota_network_window_seconds",
-        "quota_global_window_seconds",
-        "guest_session_secret_file",
-        "antibot_enabled",
-        "antibot_signing_key_file",
-        "abuse_allowlist",
-        "observability_access",
-    }
-)
-RETIRED_FIELDS = frozenset(
-    {
-        "quota_per_account",
-        "quota_guest_pool",
-        "quota_user_pool",
-        "quota_pool_window_seconds",
-    }
-)
 LIMIT_BOUNDS = {
-    "loopback_port": (1024, 65535),
     "quota_global": (1, 100000),
     "quota_per_guest": (1, 10000),
     "quota_per_network": (1, 100000),
@@ -88,7 +20,6 @@ LIMIT_BOUNDS = {
     "session_global": (1, 100000),
     "session_window_seconds": (60, 86400),
 }
-DEFAULT_LIMITS = {"loopback_port": 18084, **QUOTA_DEFAULTS}
 
 # One source network may use at most this fraction of a site-wide budget,
 # so a few networks cannot exhaust it for everyone else.
@@ -99,165 +30,9 @@ class PublicEntryError(ValueError):
     """Closed diagnostics: never interpolate secret or operator input bytes."""
 
 
-@dataclass(frozen=True)
-class PublicEntryConfig:
-    schema_version: int
-    state_root: Path
-    public_origin: str
-    edge_secret_file: Path
-    redis_password_file: Path
-    access_mode: str = "anonymous"
-    quota_per_guest: int = DEFAULT_LIMITS["quota_per_guest"]
-    quota_per_network: int = DEFAULT_LIMITS["quota_per_network"]
-    guest_session_secret_file: Path | None = None
-    antibot_enabled: bool = False
-    antibot_signing_key_file: Path | None = None
-    loopback_port: int = DEFAULT_LIMITS["loopback_port"]
-    quota_global: int = DEFAULT_LIMITS["quota_global"]
-    quota_window_seconds: int = DEFAULT_LIMITS["quota_window_seconds"]
-    # Each turn rule may count in its own window; None uses
-    # quota_window_seconds.
-    quota_individual_window_seconds: int | None = None
-    quota_network_window_seconds: int | None = None
-    quota_global_window_seconds: int | None = None
-    session_limit: int = DEFAULT_LIMITS["session_limit"]
-    session_per_network: int = DEFAULT_LIMITS["session_per_network"]
-    session_global: int = DEFAULT_LIMITS["session_global"]
-    session_window_seconds: int = DEFAULT_LIMITS["session_window_seconds"]
-    tightened_quotas: dict[str, int] | None = None
-    trusted_proxy_cidrs: tuple[str, ...] = ()
-    network_subnets: dict[str, str] | None = None
-    native_gateway_subnet: str | None = None
-    native_gateway_tls: Path | None = None
-    edge_tls_subnet: str | None = None
-
-    abuse_allowlist: tuple[str, ...] | None = None
-    observability_access: bool | None = None
-
-    def to_k3s_policy(self):
-        """Adapt a native entry profile during the rollback window."""
-        from depositarai.operations.deployment.k3s_assets import K3sEntryPolicy
-
-        if (
-            not self.native_gateway_subnet
-            or self.native_gateway_tls is None
-            or self.edge_tls_subnet
-            or not self.antibot_enabled
-        ):
-            raise ValueError("k3s_native_shadow_profile_required")
-        return K3sEntryPolicy(
-            public_origin=self.public_origin,
-            tls_directory=self.native_gateway_tls,
-            trusted_proxy_cidrs=self.trusted_proxy_cidrs,
-            quotas=EntryQuotas(
-                **{
-                    field.name: getattr(self, field.name)
-                    for field in fields(EntryQuotas)
-                }
-            ),
-            abuse_allowlist=self.abuse_allowlist or (),
-            observability_access=bool(self.observability_access),
-        )
-
-    def to_dict(self):
-        result = asdict(self)
-        for key, value in result.items():
-            if isinstance(value, Path):
-                result[key] = str(value)
-        result["trusted_proxy_cidrs"] = list(self.trusted_proxy_cidrs)
-        if self.abuse_allowlist is not None:
-            result["abuse_allowlist"] = list(self.abuse_allowlist)
-        # Unset optional fields stay absent, so earlier configurations keep
-        # the same canonical form.
-        return {
-            key: value for key, value in result.items() if value is not None
-        }
-
-
 def _require(condition, code):
     if not condition:
         raise PublicEntryError("public_entry_" + code)
-
-
-def _path(raw, repo_root):
-    _require(
-        type(raw) is str and raw and not any(c in raw for c in "\x00\r\n,"),
-        "path_invalid",
-    )
-    path = Path(raw)
-    _require(
-        path.is_absolute() and ".." not in path.parts and path != Path("/"),
-        "path_invalid",
-    )
-    _require(
-        path != repo_root
-        and repo_root not in path.parents
-        and path not in repo_root.parents,
-        "path_in_repository",
-    )
-    _require(
-        all(not item.is_symlink() for item in (path, *path.parents)),
-        "path_symlink",
-    )
-    return path
-
-
-def _read_private(path, *, maximum):
-    _require(is_private_directory(path.parent.lstat()), "file_parent_unsafe")
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    try:
-        before = os.fstat(fd)
-        _require(is_private_file(before, (0o400, 0o600)), "file_unsafe")
-        _require(1 <= before.st_size <= maximum, "file_size")
-        encoded = os.read(fd, maximum + 1)
-        _require(
-            len(encoded) == before.st_size and unchanged(before, fd, path),
-            "file_changed",
-        )
-        return encoded
-    finally:
-        os.close(fd)
-
-
-def validate_public_origin(raw: str) -> SplitResult:
-    """Validate the fixed HTTPS origin shared by the public entry proxies."""
-    _require(
-        type(raw) is str
-        and 1 <= len(raw) <= 2048
-        and raw.isascii()
-        and not any(c.isspace() or ord(c) < 32 for c in raw),
-        "url_invalid",
-    )
-    value = urlsplit(raw)
-    if (
-        value.scheme != "https"
-        or not (hostname := value.hostname)
-        or value.username is not None
-        or value.password is not None
-        or value.query
-        or value.fragment
-        or "\\" in raw
-    ):
-        raise PublicEntryError("public_entry_url_invalid")
-    _require(value.port is None or 1 <= value.port <= 65535, "url_invalid")
-    try:
-        ipaddress.ip_address(hostname)
-    except ValueError:
-        _require(
-            len(hostname) <= 253
-            and all(
-                re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
-                for label in hostname.split(".")
-            ),
-            "url_host_invalid",
-        )
-    _require(
-        raw == value.geturl()
-        and re.fullmatch(r"[a-z0-9.:\[\]%_~-]+", value.netloc),
-        "url_invalid",
-    )
-    _require(value.path == "" and value.port != 443, "origin_invalid")
-    return value
 
 
 def _fits(narrow, wide):
@@ -291,11 +66,10 @@ def _validate_quota_limits(value):
                 type(value[name]) is int and low <= value[name] <= high,
                 "limits_invalid",
             )
-    limits = DEFAULT_LIMITS.copy()
+    limits = QUOTA_DEFAULTS.copy()
     limits.update(
         (name, value[name]) for name in LIMIT_BOUNDS if name in value
     )
-    _require(limits["loopback_port"] != 18083, "private_port_reserved")
 
     def limit(count, rule):
         window = limits.get("quota_" + rule + "_window_seconds")
@@ -326,106 +100,13 @@ def _validate_quota_modes(value):
         type(tightened) is dict and tightened.keys() == set(CEILINGS),
         "tightened_quotas_invalid",
     )
-    normal = {name: value.get(name, DEFAULT_LIMITS[name]) for name in CEILINGS}
+    normal = {name: value.get(name, QUOTA_DEFAULTS[name]) for name in CEILINGS}
     _validate_quota_limits({**value, **tightened})
     _require(
         all(tightened[name] <= normal[name] for name in CEILINGS)
         and tightened != normal,
         "tightened_quotas_invalid",
     )
-
-
-def _reject_retired_fields(value):
-    if any(
-        key in RETIRED_FIELDS
-        or isinstance(key, str)
-        and key.startswith("oidc_")
-        for key in value
-    ):
-        raise PublicEntryError("public_entry_oidc_retired")
-    if value.get("access_mode") in ("mixed", "login_required"):
-        raise PublicEntryError("public_entry_access_mode_retired")
-
-
-def _validate_access(value):
-    _require(
-        value.get("access_mode", "anonymous") == "anonymous",
-        "access_mode_invalid",
-    )
-    enabled = value.get("antibot_enabled", False)
-    _require(type(enabled) is bool, "antibot_invalid")
-    _require("guest_session_secret_file" in value, "guest_secret_required")
-    _require(enabled, "anonymous_antibot_required")
-    _require("antibot_signing_key_file" in value, "antibot_secret_required")
-
-
-def _read_secrets(value, parsed, *, repo_root):
-    fields = [
-        field
-        for field in (
-            "edge_secret_file",
-            "redis_password_file",
-            "guest_session_secret_file",
-            "antibot_signing_key_file",
-        )
-        if field in value
-    ]
-    for field in fields:
-        parsed[field] = _path(value[field], repo_root)
-        encoded = _read_private(parsed[field], maximum=4097)
-        if encoded.endswith(b"\n"):
-            encoded = encoded[:-1]
-        _require(
-            HEX.fullmatch(encoded.decode("ascii")) is not None,
-            "secret_invalid",
-        )
-    _require(
-        len({parsed[field] for field in fields}) == len(fields),
-        "secret_paths_overlap",
-    )
-
-
-def _parse_network_subnets(value):
-    subnets = value["network_subnets"]
-    _require(
-        type(subnets) is dict
-        and set(subnets)
-        in (
-            {"website", "quota", "outbound"},
-            {"website", "quota", "outbound", "antibot-gateway"},
-        )
-        and (
-            "antibot-gateway" not in subnets
-            or value.get("antibot_enabled", False)
-        ),
-        "network_subnets_invalid",
-    )
-    networks = []
-    normalized = {}
-    for name, raw in subnets.items():
-        if type(raw) is not str:
-            raise PublicEntryError("public_entry_network_subnets_invalid")
-        network = ipaddress.ip_network(raw, strict=True)
-        _require(
-            isinstance(network, ipaddress.IPv4Network)
-            and 24 <= network.prefixlen <= 28
-            and any(network.subnet_of(private) for private in PRIVATE_IPV4),
-            "network_subnets_invalid",
-        )
-        _require(
-            all(not network.overlaps(previous) for previous in networks),
-            "network_subnets_overlap",
-        )
-        networks.append(network)
-        normalized[name] = str(network)
-    return normalized
-
-
-def _normalize_trusted_proxy_cidrs(cidrs, *, narrow=False):
-    try:
-        return normalize_trusted_proxies(cidrs, narrow=narrow)
-    except ValueError as error:
-        raise PublicEntryError(str(error)) from None
 
 
 def _parse_abuse_settings(value, parsed):
@@ -460,7 +141,7 @@ def _parse_abuse_settings(value, parsed):
 
 
 def validate_entry_policy(value):
-    """Validate the part of a profile that the k3s site keeps in Helm."""
+    """Validate ``entryPolicy``. A field without a value has its default."""
     quotas = {field.name for field in fields(EntryQuotas)}
     allowed = quotas | {"abuse_allowlist", "observability_access"}
     _require(type(value) is dict and value.keys() <= allowed, "fields")
@@ -474,119 +155,3 @@ def validate_entry_policy(value):
         ),
         **parsed,
     }
-
-
-def native_gateway_network(raw):
-    if type(raw) is not str:
-        raise ValueError("native_gateway_subnet_invalid")
-    network = ipaddress.IPv4Network(raw)
-    if network.prefixlen != 29 or not any(
-        network.subnet_of(private) for private in PRIVATE_IPV4
-    ):
-        raise ValueError("native_gateway_subnet_invalid")
-    return network
-
-
-def _native_config(value, parsed, repo_root):
-    if "native_gateway_subnet" not in value:
-        _require("native_gateway_tls" not in value, "native_tls_unexpected")
-        return
-    _require(
-        "native_gateway_tls" in value and value.get("antibot_enabled") is True,
-        "native_tls_and_antibot_required",
-    )
-    parsed["native_gateway_subnet"] = str(
-        native_gateway_network(value["native_gateway_subnet"])
-    )
-    directory = _path(value["native_gateway_tls"], repo_root)
-    for filename in tls.generation_files(*tls.NATIVE_PEERS):
-        _read_private(directory / filename, maximum=16384)
-    parsed["native_gateway_tls"] = directory
-
-
-def _parse_edge_tls(value, parsed):
-    native_subnet = parsed.get("native_gateway_subnet")
-    _require(native_subnet is not None, "edge_tls_native_gateway_required")
-    network = native_gateway_network(value["edge_tls_subnet"])
-    peers = (native_subnet, *parsed.get("network_subnets", {}).values())
-    _require(
-        all(
-            not network.overlaps(ipaddress.ip_network(peer)) for peer in peers
-        ),
-        "edge_tls_subnet_overlap",
-    )
-    _require(not parsed["trusted_proxy_cidrs"], "edge_tls_proxy_conflict")
-    edge_tls_assets.public_authority(parsed["public_origin"])
-    return str(network)
-
-
-def validate_public_entry_config(value, *, repo_root=None):
-    """Validate existing private inputs and bounded secret-file formats."""
-    repo_root = ROOT if repo_root is None else Path(repo_root).resolve()
-    try:
-        _require(type(value) is dict, "fields")
-        _reject_retired_fields(value)
-        _require(
-            value.keys() >= REQUIRED_FIELDS
-            and not value.keys() - REQUIRED_FIELDS - OPTIONAL_FIELDS,
-            "fields",
-        )
-        _require(
-            type(value["schema_version"]) is int
-            and value["schema_version"] == 1,
-            "schema",
-        )
-        parsed = dict(value)
-        parsed["state_root"] = _path(value["state_root"], repo_root)
-        _require(
-            is_private_directory(parsed["state_root"].lstat()),
-            "state_root_unsafe",
-        )
-        _validate_access(value)
-        _parse_abuse_settings(value, parsed)
-        validate_public_origin(value["public_origin"])
-        _native_config(value, parsed, repo_root)
-        _read_secrets(value, parsed, repo_root=repo_root)
-        _validate_quota_limits(value)
-        _validate_quota_modes(value)
-        parsed["trusted_proxy_cidrs"] = _normalize_trusted_proxy_cidrs(
-            value.get("trusted_proxy_cidrs", []),
-            narrow="edge_tls_subnet" not in value,
-        )
-        if "network_subnets" in value:
-            parsed["network_subnets"] = _parse_network_subnets(value)
-        if "edge_tls_subnet" in value:
-            parsed["edge_tls_subnet"] = _parse_edge_tls(value, parsed)
-        # The guest-only mode pins the edge's address in a known subnet, so
-        # the gateway trusts that one address and knows its own networks.
-        _require(
-            "antibot-gateway" in parsed.get("network_subnets", {}),
-            "network_subnets_required",
-        )
-        return PublicEntryConfig(**parsed)
-    except PublicEntryError:
-        raise
-    except (OSError, ValueError, TypeError, UnicodeError, OverflowError):
-        raise PublicEntryError("public_entry_configuration_invalid") from None
-
-
-def load_public_entry_config(path, *, repo_root=None):
-    try:
-        path = Path(path)
-        _require(
-            path.is_absolute()
-            and all(not p.is_symlink() for p in (path, *path.parents)),
-            "config_path_invalid",
-        )
-        raw = _read_private(path, maximum=MAX_CONFIG_BYTES)
-        try:
-            value = strict_json(raw)
-        except ValueError as error:
-            if error.args == ("duplicate JSON key",):
-                raise PublicEntryError("public_entry_duplicate_key") from None
-            raise
-        return validate_public_entry_config(value, repo_root=repo_root)
-    except PublicEntryError:
-        raise
-    except (OSError, ValueError, TypeError, UnicodeError, OverflowError):
-        raise PublicEntryError("public_entry_configuration_invalid") from None

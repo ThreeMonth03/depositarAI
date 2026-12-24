@@ -10,16 +10,15 @@ from depositarai import private_io
 from depositarai.serialization import strict_json
 
 from . import files
-from .contract import TRACE_VERSION, OverviewUpdate, validate_event
+from .contract import OverviewUpdate, validate_event
 from .limits import TraceLimits
+
+UNREADABLE = (OSError, ValueError, TypeError, KeyError, RecursionError)
 
 
 def _accepts_overview(event, update):
-    overview = event.get("overview")
     return (
-        event["trace_version"] == TRACE_VERSION
-        and overview is not None
-        and overview["reason"] == "not_requested"
+        event["overview"]["reason"] == "not_requested"
         and event["epoch"] == update["epoch"]
         and event["request_id"] == update["request_id"]
         and event["output"]["status"] == "ok"
@@ -49,12 +48,12 @@ class TraceStore:
             "writer_id": self.generation,
         }
 
-    def _read(self, fd, identifier, *, expired=False):
+    def _read(self, fd, identifier):
         owned = files.inventory(
             fd, self.limits.max_turns, self.limits.max_event_bytes
         )
         manifest = files.read_manifest(fd, identifier, self.limits.max_turns)
-        if not expired and manifest["expires_at"] <= self.clock():
+        if manifest["expires_at"] <= self.clock():
             raise ValueError("trace_expired")
         if ".unsealed.json" in owned:
             marker = strict_json(
@@ -90,7 +89,9 @@ class TraceStore:
             if identifier == ".trace.lock":
                 continue
             with files.child(root, identifier) as fd:
-                _, owned = self._read(fd, identifier, expired=True)
+                owned = files.inventory(
+                    fd, self.limits.max_turns, self.limits.max_event_bytes
+                )
                 total += sum(info.st_size for info in owned.values())
             count += 1
         return total, count
@@ -271,23 +272,19 @@ class TraceStore:
                     max_bytes=files.MANIFEST_BYTES,
                 )
 
-    def _events(self, fd, identifier, owned, event_validator=validate_event):
+    def _events(self, fd, identifier, owned):
         events = []
         for name in sorted(owned):
             if name in {"manifest.json", ".unsealed.json"}:
                 continue
-            events.append(
-                self._event_file(fd, identifier, name, event_validator)
-            )
+            events.append(self._event_file(fd, identifier, name))
         return events
 
-    def _event_file(
-        self, fd, identifier, name, event_validator=validate_event
-    ):
+    def _event_file(self, fd, identifier, name):
         raw = private_io.read_file(
             fd, name, mode=0o600, max_bytes=self.limits.max_event_bytes
         )
-        event = event_validator(strict_json(raw))
+        event = validate_event(strict_json(raw))
         if (
             event["test_session_id"] != identifier
             or name != f"turn-{event['turn']:03d}.json"
@@ -295,12 +292,12 @@ class TraceStore:
             raise ValueError("trace_event_identity_invalid")
         return event
 
-    def export(self, identifier, *, event_validator=validate_event):
+    def export(self, identifier):
         """Read raw turns, retaining explicit gaps without truncation."""
         files.session_id(identifier)
         with self._root() as root, files.child(root, identifier) as fd:
             manifest, owned = self._read(fd, identifier)
-            events = self._events(fd, identifier, owned, event_validator)
+            events = self._events(fd, identifier, owned)
             actual = [event["turn"] for event in events]
             complete = (
                 manifest["sealed"]
@@ -384,17 +381,26 @@ class TraceStore:
                 return False
             return self._remove(root, identifier, expired_only=False)
 
+    def _expires_at(self, fd, identifier):
+        try:
+            return files.read_manifest(fd, identifier, self.limits.max_turns)[
+                "expires_at"
+            ]
+        except UNREADABLE:
+            # The last change of the folder counts instead.
+            return os.fstat(fd).st_mtime + self.limits.ttl_seconds
+
     def _remove(self, root, identifier, *, expired_only):
         with files.child(root, identifier) as fd:
             owned = files.inventory(
                 fd, self.limits.max_turns, self.limits.max_event_bytes
             )
-            if owned:
-                manifest = files.read_manifest(
-                    fd, identifier, self.limits.max_turns
-                )
-                if expired_only and manifest["expires_at"] > self.clock():
-                    return False
+            if (
+                expired_only
+                and owned
+                and self._expires_at(fd, identifier) > self.clock()
+            ):
+                return False
             identity = private_io.directory_identity(os.fstat(fd))
         files.remove_session(root, identifier, owned, identity)
         return True
@@ -414,13 +420,7 @@ class TraceStore:
                     continue
                 try:
                     removed += self._remove(root, name, expired_only=True)
-                except (
-                    OSError,
-                    ValueError,
-                    TypeError,
-                    KeyError,
-                    RecursionError,
-                ):
+                except UNREADABLE:
                     skipped += 1
         if skipped:
             logging.getLogger(__name__).warning(

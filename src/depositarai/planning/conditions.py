@@ -231,13 +231,13 @@ def _query_format_terms(name, format_keys):
     if name not in _ADDED:
         return _format_terms(name)
     c = _comparison
-    field, keys = format_keys.get(name, ("url", ()))
+    keys = format_keys.get(name)
     if not keys:
         return c("record", "==", False), c("formats_complete", "==", True)
-    return c(field, "in", keys), _logic(
+    return c("_id", "in", keys), _logic(
         "AND",
         c("formats_complete", "==", True),
-        c(field, "not in", keys),
+        c("_id", "not in", keys),
     )
 
 

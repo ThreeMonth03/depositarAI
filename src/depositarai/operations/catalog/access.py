@@ -16,18 +16,13 @@ from pathlib import Path
 
 from depositarai import private_io
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.catalog.index_name import (
-    CATALOG_INDEX_PREFIX,
-    QUERY_USER,
-    scoped_query_user,
-)
+from depositarai.catalog.index_name import scoped_query_user
 from depositarai.catalog.policy import MAX_DOCUMENTS
 from depositarai.operations.catalog import projection
 from depositarai.operations.catalog.transport import OFF_INDEX
 from depositarai.planning import index_filters as filters
 from depositarai.serialization import strict_json
 
-USER = QUERY_USER
 SECRET_NAME = "index-query-password"
 BINDING_NAME = "binding.json"
 MAX_BINDING_BYTES = 4096
@@ -54,7 +49,7 @@ def role_definition(index):
     }
 
 
-def _binding(bundle, index, user=USER):
+def _binding(bundle, index):
     projection.require_index(index)
     if (
         not isinstance(bundle, CatalogBundle)
@@ -71,7 +66,7 @@ def _binding(bundle, index, user=USER):
         "manifest_sha256": bundle.manifest_sha256,
         "bundle_id": bundle.bundle_id,
         "projection_schema": filters.VERSION,
-        **({"username": user} if user != USER else {}),
+        "username": scoped_query_user(index),
     }
 
 
@@ -106,7 +101,7 @@ def _local(fd, root, expected, *, require_complete):
     return values[SECRET_NAME].decode("ascii").removesuffix("\n")
 
 
-def _remote(client, user=USER):
+def _remote(client, user):
     result = {}
     for kind in KINDS:
         status, body = _request(
@@ -131,7 +126,7 @@ def _flags(value):
     )
 
 
-def _verify_remote(values, index, name=USER):
+def _verify_remote(values, index, name):
     role, user, mapping = (values[kind] for kind in KINDS)
     if any(
         type(value) is not dict or not _flags(value)
@@ -237,9 +232,7 @@ def _probes(client, bundle, index, password, user):
         (
             "config_denied",
             "POST",
-            OFF_INDEX
-            if index.startswith(CATALOG_INDEX_PREFIX)
-            else "/fess_user.user/_search",
+            OFF_INDEX,
             {"size": 0},
             password,
             403,
@@ -296,12 +289,12 @@ def _probes(client, bundle, index, password, user):
     return evidence
 
 
-def _proof(bundle, index, evidence, user=USER, *, created):
+def _proof(bundle, index, evidence, *, created):
     return {
         "schema_version": 1,
         "status": "ready",
         "created": created,
-        "binding": _binding(bundle, index, user),
+        "binding": _binding(bundle, index),
         "role": role_definition(index),
         "document_count": len(bundle.documents),
         "probes": evidence,
@@ -318,17 +311,15 @@ def _verify(client, bundle, index, root, fd, password, user, *, created):
         raise AccessError("catalog_access_secret_changed")
     if (
         not created
-        and _local(
-            fd, root, _binding(bundle, index, user), require_complete=True
-        )
+        and _local(fd, root, _binding(bundle, index), require_complete=True)
         != password
     ):
         raise AccessError("catalog_access_secret_changed")
     _verify_remote(_remote(client, user), index, user)
-    return _proof(bundle, index, evidence, user, created=created)
+    return _proof(bundle, index, evidence, created=created)
 
 
-def provision_access(client, bundle, index, private_root, *, scoped=False):
+def provision_access(client, bundle, index, private_root):
     """Create one query identity, or verify an exact completed no-op rerun.
 
     The caller holds the product/catalog lock and journal. If interrupted after
@@ -336,8 +327,8 @@ def provision_access(client, bundle, index, private_root, *, scoped=False):
     recovery.
     Binding publication happens only after remote readback and denial probes.
     """
-    user = scoped_query_user(index) if scoped else USER
-    expected = _binding(bundle, index, user)
+    expected = _binding(bundle, index)
+    user = expected["username"]
     root = Path(private_root)
     fd = private_io.open_directory(root)
     try:

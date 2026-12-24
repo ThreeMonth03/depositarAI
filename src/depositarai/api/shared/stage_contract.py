@@ -9,9 +9,7 @@ from depositarai.reranker.contract import MAX_BATCH_METRICS
 
 from .schemas import StrictModel
 from .stages import (
-    LEGACY_TURN_STAGES,
     MAX_DRAFT_SOURCES,
-    MAX_EXCERPT,
     MAX_MODEL_CALLS,
     MAX_OVERVIEW_CANDIDATES,
     MAX_OVERVIEW_INPUTS,
@@ -21,7 +19,6 @@ from .stages import (
     ModelMetric,
     ModelStage,
     StageName,
-    legacy_safe_excerpt,
 )
 
 Status = Literal["executed", "failed", "skipped", "unmeasured"]
@@ -156,53 +153,21 @@ class TurnStages(StrictModel):
     @field_validator("status")
     @staticmethod
     def complete_status(value):
-        if set(value) not in (set(TURN_STAGES), LEGACY_TURN_STAGES):
+        if set(value) != set(TURN_STAGES):
             raise ValueError("missing stage status")
         return value
 
 
-LegacyOverviewDecision = Literal[
+OverviewDecision = Literal[
     "kept",
     "sentence_limit",
-    "invalid_sentence",
-    "unsafe_normalization",
     "invalid_text",
-    "addressed_text",
-    "answers_request",
-    "unsupported_time",
-    "unsupported_number",
-    "unsupported_character",
-    "unsupported_format",
-    "unsupported_content",
+    "metadata_fallback",
+    "no_confirmed_source",
+    "invalid_sources",
+    "wrong_language",
+    "no_match",
 ]
-
-
-class LegacyOverviewCandidate(StrictModel):
-    raw_text: str | None = Field(max_length=MAX_EXCERPT + 1)
-    sources: list[Annotated[int, Field(ge=1, le=5)]] | None = Field(
-        max_length=3
-    )
-    decision: LegacyOverviewDecision
-
-    @field_validator("raw_text")
-    @staticmethod
-    def allowed_text(value):
-        if value is not None and legacy_safe_excerpt(value) != value:
-            raise ValueError("unsafe overview excerpt")
-        return value
-
-
-OverviewDecision = (
-    LegacyOverviewDecision
-    | Literal[
-        "metadata_fallback",
-        "no_confirmed_source",
-        "invalid_sources",
-        "unsupported_fragment",
-        "wrong_language",
-        "no_match",
-    ]
-)
 
 
 class OverviewCandidate(StrictModel):
@@ -220,7 +185,7 @@ class OverviewCandidate(StrictModel):
         return self
 
 
-class OverviewStageFields(StrictModel):
+class OverviewStage(StrictModel):
     status: Status
     reason: Literal[
         "not_requested",
@@ -233,15 +198,6 @@ class OverviewStageFields(StrictModel):
     ]
     dataset_ids: list[DatasetID] = Field(max_length=MAX_OVERVIEW_INPUTS)
     input_count: int = Field(ge=0)
-
-
-class LegacyOverviewStage(OverviewStageFields):
-    candidates: list[LegacyOverviewCandidate] = Field(
-        max_length=MAX_OVERVIEW_CANDIDATES
-    )
-
-
-class OverviewStage(OverviewStageFields):
     model_calls: ModelCalls = Field(
         default_factory=dict, exclude_if=lambda value: not value
     )

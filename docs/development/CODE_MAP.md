@@ -32,7 +32,6 @@ See [public entry and quotas](PUBLIC_ACCESS.md).
 | [src/depositarai/website_backend/app.py](../../src/depositarai/website_backend/app.py) | Django views for browser sessions, turns, and overviews. |
 | [src/depositarai/website_backend/turn.py](../../src/depositarai/website_backend/turn.py) | Turn admission and session commits. The saved search supplies the separate overview request. |
 | [src/depositarai/website_backend/redis_sessions.py](../../src/depositarai/website_backend/redis_sessions.py) | Versioned session storage. |
-| [src/depositarai/website_backend/previous_results.py](../../src/depositarai/website_backend/previous_results.py) | What the next turn needs to know about the displayed results. |
 | [src/depositarai/website_backend/upstream.py](../../src/depositarai/website_backend/upstream.py) | Private Conversation API client and response validation. |
 
 See the [browser HTTP contract](../SEARCH_WEBSITE.md#browser-http-contract).

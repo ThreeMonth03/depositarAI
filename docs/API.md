@@ -62,15 +62,13 @@ The API provides no public Swagger UI. See
 
 Deploy or roll back the API and web BFF together for a contract change. Verify
 the matched version at `/v1/version` before reopening traffic. Mixed pairs
-reject requests during the rollout. On rollback, an older BFF discards v19
-session sidecars carrying `place_source`, losing their saved area and extended
-conditions.
+reject requests during the rollout.
 
 The integer `conversation_contract_version` in `/v1/version` identifies the
 current `TurnRequest` and `TurnResponse`.
 [version.py](../src/depositarai/transport/version.py) lists the changes and
 calculates the version from them. A change needs a new entry there. Then
-`test_wire_and_session_field_changes_require_a_contract_version` in
+`test_wire_field_changes_require_a_contract_version` in
 [test_shared_sessions.py](../tests/website_backend/test_shared_sessions.py)
 fails until you update its number and its fingerprint of the fields. It keeps
 both, so that a change of the fields without an entry can't pass.
@@ -551,8 +549,7 @@ does not run or fails, keep the first 20 in fused order. Plain search
 
 `ranking` reports the RRF method or `nvidia-rerank` after a successful
 rerank. If the reranker fails, keep RRF order and report the fallback.
-Check `rerank_status` and warnings. Queries bypass Fess, which handles
-imports, inventory, and vector management.
+Check `rerank_status` and warnings.
 
 Reranker queueing, busy retries, and inference share one monotonic deadline.
 Inference uses a shared slot and micro-batches of up to four candidates.
@@ -906,8 +903,6 @@ each entry and the final citations. There, `no_confirmed_source` marks
 entries that were dropped because no shown dataset met all conditions, or
 because a dataset was withdrawn before the reply. `metadata_fallback` marks a
 dataset that is named without an explanation.
-Captures from earlier releases can also have the codes `invalid_sentence` and
-`unsupported_*`.
 
 ## Rendering and data permissions
 

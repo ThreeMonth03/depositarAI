@@ -2,7 +2,6 @@
 
 import ipaddress
 import os
-from pathlib import Path
 from urllib.parse import urlsplit
 
 from depositarai.operations.deployment import tls
@@ -18,6 +17,13 @@ from tests.support import public_entry_modes as modes
 
 NETWORK = "antibot-gateway"
 INGRESS = "public-ingress"
+
+
+def generation_files(*peers):
+    """Name the files of a certificate generation for these peers."""
+    return (tls.CA_CERT,) + tuple(
+        name + suffix for name in peers for suffix in (".pem", ".key")
+    )
 
 
 def pinned_edge(subnet):
@@ -55,55 +61,29 @@ def _native_antibot(config, result):
     anubis["volumes"][0]["target"] = "/etc/anubis/policy.yaml"
     edge["volumes"].extend(
         _mount(config.native_gateway_tls / name, f"{tls.MOUNT_ROOT}/{name}")
-        for name in tls.generation_files("public-edge")
+        for name in generation_files("public-edge")
     )
 
 
 def render_antibot(config, *, uid=None, gid=None):
-    """Return assets and additions for a validated PublicEntryConfig.
-
-    The caller owns configuration and secret validation. It must apply the
-    returned APISIX overrides, stage state_directories with mode 0700 and
-    retain the complete asset set in its deployment/upgrade integrity receipt.
-    """
-    if not getattr(config, "antibot_enabled", False):
-        return {
-            "assets": {},
-            "services": {},
-            "networks": {},
-            "state_directories": [],
-            "entry_service": "public-entry",
-            "apisix_overrides": {},
-        }
+    """Return the files and services of the challenge for this entry."""
     uid = os.geteuid() if uid is None else uid
     gid = os.getegid() if gid is None else gid
-    if any(type(v) is not int or not 1 <= v <= 2**31 - 1 for v in (uid, gid)):
-        raise ValueError("public_entry_antibot_operator_invalid")
-    signing_key = getattr(config, "antibot_signing_key_file", None)
-    if not isinstance(signing_key, Path) or not signing_key.is_absolute():
-        raise ValueError("public_entry_antibot_key_required")
-    origin = urlsplit(config.public_origin)
-    if origin.scheme != "https" or not origin.hostname:
-        raise ValueError("public_entry_antibot_origin_invalid")
-    return _compose_antibot(config, origin, signing_key, uid=uid, gid=gid)
+    return _compose_antibot(config, uid=uid, gid=gid)
 
 
 def render_antibot_assets(config):
-    """Render the challenge policy for a validated edge profile."""
+    """Render the challenge policy for this entry."""
     proxy_sources = config.trusted_proxy_cidrs
     audit_peer = None
     if subnet := getattr(config, "edge_tls_subnet", None):
-        from depositarai.operations.deployment.public_entry.profile import (
-            native_gateway_network,
-        )
-
-        audit_peer = f"{native_gateway_network(subnet)[2]}/32"
+        audit_peer = f"{ipaddress.IPv4Network(subnet)[2]}/32"
         proxy_sources = (audit_peer,)
     return render_challenge_assets(
         config.public_origin,
         proxy_sources,
         audit_peer=audit_peer,
-        abuse_allowlist=getattr(config, "abuse_allowlist", None) or (),
+        abuse_allowlist=getattr(config, "abuse_allowlist", ()),
         observability_access=getattr(config, "observability_access", False),
         mode_enabled=bool(getattr(config, "tightened_quotas", None)),
         mtls_gateway=(
@@ -114,7 +94,8 @@ def render_antibot_assets(config):
     )
 
 
-def _compose_antibot(config, origin, signing_key, *, uid, gid):
+def _compose_antibot(config, *, uid, gid):
+    origin = urlsplit(config.public_origin)
     root = config.state_root / "public-entry"
     edge_address = pinned_edge(config.network_subnets[NETWORK])[1]
     runtime = {
@@ -217,7 +198,10 @@ def _compose_antibot(config, origin, signing_key, *, uid, gid):
                         root / "antibot-policy.yaml",
                         "/run/antibot/policy.yaml",
                     ),
-                    _mount(signing_key, "/run/secrets/antibot-signing-key"),
+                    _mount(
+                        config.antibot_signing_key_file,
+                        "/run/secrets/antibot-signing-key",
+                    ),
                 ],
                 "healthcheck": {
                     "test": ["CMD", "/ko-app/anubis", "-healthcheck"],
@@ -234,12 +218,10 @@ def _compose_antibot(config, origin, signing_key, *, uid, gid):
             INGRESS: {"driver": "bridge", "internal": False},
         },
         "state_directories": ["antibot-data"],
-        "entry_service": "public-edge",
         "apisix_overrides": {
             "ports": [],
             "add_networks": [NETWORK],
             "depends_on": {"public-edge": {"condition": "service_healthy"}},
-            "real_ip_from": [edge_address],
         },
     }
     if getattr(config, "native_gateway_tls", None) is not None:

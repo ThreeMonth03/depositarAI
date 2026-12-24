@@ -32,8 +32,6 @@ from depositarai.operations.shared.paths import repository_root
 from depositarai.planning import index_filters as filters
 from tests.catalog.test_projection import make_bundle
 
-# The production catalog-staging probe imports fixtures from this module.
-
 VECTOR = [1.0] + [0.0] * 767
 SHARDS = {"total": 1, "successful": 1, "failed": 0}
 EMBEDDING_ORIGIN = "http://depositarai.test"
@@ -459,11 +457,11 @@ class ContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "mget_source_invalid"):
             list(writer._existing(client, "index", ["id"]))
 
-    def test_exact_names_bind_bundle_and_legacy_names_remain_readable(self):
+    def test_only_exact_names_bind_a_bundle(self):
         bundle = "a" * 64
         self.assertTrue(valid_catalog_index(catalog_index(bundle), bundle))
         self.assertFalse(valid_catalog_index(catalog_index(bundle), "b" * 64))
-        self.assertTrue(valid_catalog_index("fess.20261210161000", bundle))
+        self.assertFalse(valid_catalog_index("fess.20261210161000", bundle))
         _operation("POST", OFF_INDEX)
         _operation("POST", "/" + catalog_index(bundle) + "/_mget")
 

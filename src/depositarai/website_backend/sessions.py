@@ -24,9 +24,6 @@ from depositarai.website_backend.session_limits import (
     SESSION_CAPACITY,
 )
 
-ROLLBACK_FORMATS = frozenset(
-    {"CSV", "PDF", "XLSX", "ZIP", "JSON", "GEOJSON", "SHP", "JPEG"}
-)
 TRACE_VISITOR_WINDOW = 24 * 60 * 60
 
 
@@ -77,7 +74,6 @@ class Session:
     record_question: str | None = None
     # The message that selected the previous results.
     message: str | None = None
-    topic_generation: str | None = None
     version: int = 0
     busy: bool = False
     # Only the worker holding the turn uses this upstream admission outcome.

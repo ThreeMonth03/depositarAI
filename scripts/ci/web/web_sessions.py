@@ -63,7 +63,7 @@ def _service(root):
 
 
 def provision(root):
-    """Seed an empty store once and return its service configuration."""
+    """Create an empty store and return its service configuration."""
     directory = root / "sessions"
     directory.mkdir(mode=0o700)
     fd = private_io.open_directory(directory)
@@ -74,11 +74,7 @@ def provision(root):
             "redis.conf": redis.CONFIG.encode(),
         }.items():
             private_io.write_file(fd, name, data, max_bytes=16384)
-        data_fd = private_io.open_child_directory(fd, "data", create=True)
-        try:
-            redis.initialize_aof(data_fd)
-        finally:
-            os.close(data_fd)
+        os.close(private_io.open_child_directory(fd, "data", create=True))
     finally:
         os.close(fd)
     return _service(root)

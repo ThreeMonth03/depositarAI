@@ -558,27 +558,21 @@ def _evaluate_replay_and_relevance(turn, report, bundle):
 
 def _record_replay_coverage(search, report, identifiers, reply):
     replay = search.get("rerank_replay")
-    if type(replay) is dict:
-        try:
-            validate_replay_candidates(
-                replay,
-                identifiers,
-                search.get("revision"),
-                search.get("catalog_manifest_sha256"),
-                stages=reply.get("stages"),
-            )
-        except ReplayCoverageError as error:
-            missing = error.reason
-        except (TypeError, ValueError):
-            # Trace readers validate structure before the quality check.
-            return
-        else:
-            return
-    elif (
-        search.get("rerank_status") == "applied"
-        and reply.get("rerank_stage_missing") is True
-    ):
-        missing = "rerank_candidates"
+    if type(replay) is not dict:
+        return
+    try:
+        validate_replay_candidates(
+            replay,
+            identifiers,
+            search.get("revision"),
+            search.get("catalog_manifest_sha256"),
+            stages=reply.get("stages"),
+        )
+    except ReplayCoverageError as error:
+        missing = error.reason
+    except (TypeError, ValueError):
+        # Trace readers validate structure before the quality check.
+        return
     else:
         return
     report["issues"].append("reranker_replay_not_measured")

@@ -33,7 +33,6 @@ _EVENTS = frozenset(
         "busy",
         "degraded",
         "redis_health",
-        "rollback_conditions_omitted",
         "cancel",
         "upstream_503",
     }

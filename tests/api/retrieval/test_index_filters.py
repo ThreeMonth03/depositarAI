@@ -10,7 +10,6 @@ from uuid import UUID
 from depositarai.api.retrieval import query as compiler
 from depositarai.api.retrieval.index import IndexClient, outside_choices
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.catalog.index_name import catalog_index
 from depositarai.catalog.policy import (
     CATALOG_LABEL,
     CATALOG_SEARCH_ROLE,
@@ -84,7 +83,6 @@ class IndexFilterTests(unittest.TestCase):
         self.assertEqual({"GEOTIFF"}, supplemental_formats(document))
 
     def test_added_formats_match_verified_suffixes_and_declarations(self):
-        url = "https://example.test/dataset/example"
         for name, label, suffix in (
             ("PNG", "PNG", "png"),
             ("DOCX", "DOCX", "docx"),
@@ -112,7 +110,7 @@ class IndexFilterTests(unittest.TestCase):
                             document, "a" * 64
                         ).items()
                     }
-                    flat |= {"_id": "one", "url": url}
+                    flat["_id"] = "one"
                     opposite = {"match": "outside", "outside": "match"}
                     for group, state in (
                         (formats([name]), expected),
@@ -126,16 +124,13 @@ class IndexFilterTests(unittest.TestCase):
                             project(document), conditions, declared=declared
                         )
                         self.assertEqual(state, actual)
-                        for field, key in (("_id", "one"), ("url", url)):
-                            query = compiler.condition_filter(
-                                conditions,
-                                format_keys={
-                                    name: (field, [key]) for name in listed
-                                },
-                            )
-                            self.assertEqual(
-                                state != "outside", evaluate(query, flat)
-                            )
+                        query = compiler.condition_filter(
+                            conditions,
+                            format_keys={name: ["one"] for name in listed},
+                        )
+                        self.assertEqual(
+                            state != "outside", evaluate(query, flat)
+                        )
 
     def test_supplemental_formats_preserve_distinct_containers_and_types(self):
         for label, filename, expected in (
@@ -156,7 +151,6 @@ class IndexFilterTests(unittest.TestCase):
                 self.assertEqual(expected, supplemental_formats(document))
 
     def test_mixed_filters_keep_partial_endpoint_and_suffix_exclusion(self):
-        url = "https://example.test/dataset/surveys"
         conditions = {
             "time": {"start": "2020", "end": "2020"},
             "formats": formats(["HEIC"]),
@@ -182,9 +176,9 @@ class IndexFilterTests(unittest.TestCase):
                         document, "a" * 64
                     ).items()
                 }
-                flat["url"] = url
+                flat["_id"] = "one"
                 compiled = compile_filters(
-                    conditions, format_keys={"HEIC": ("url", [url])}
+                    conditions, format_keys={"HEIC": ["one"]}
                 )
                 for name in ("match", "outside"):
                     self.assertEqual(
@@ -249,7 +243,6 @@ class IndexFilterTests(unittest.TestCase):
         )
         self.assertEqual({*ids[:3]}, client.excluded)
         client.by_id = dict.fromkeys(ids)
-        client.binding = {"index": catalog_index("a" * 64)}
         for branch in ("lexical", "vector"):
             body = compiler.retrieval_query(
                 "maps",
@@ -461,9 +454,9 @@ class IndexFilterTests(unittest.TestCase):
                 )
 
     def test_both_branches_choose_among_the_same_datasets(self):
-        urls = [f"https://data.depositar.io/dataset/d-{n}" for n in range(4)]
+        ids = [f"d-{n}" for n in range(4)]
         args = ("水質", {"formats": formats(["CSV"])}, "a" * 64)
-        clause = {"bool": {"must_not": [{"terms": {"url": urls[2:]}}]}}
+        clause = {"bool": {"must_not": [{"ids": {"values": ids[2:]}}]}}
         lexical = compiler.retrieval_query(
             *args, branch="lexical", dataset_filter=clause
         )
@@ -477,7 +470,7 @@ class IndexFilterTests(unittest.TestCase):
         ):
             self.assertEqual(filt["bool"]["filter"][-1], clause)
             self.assertEqual(
-                [evaluate(clause, {"url": url}) for url in urls],
+                [evaluate(clause, {"_id": key}) for key in ids],
                 [True, True, False, False],
             )
 
@@ -667,15 +660,13 @@ class IndexFilterTests(unittest.TestCase):
         self.assertEqual(query["_source"], ["dataset_id", "url", "title"])
         self.assertNotIn("script", str(query))
 
-    def test_denied_role_matches_pinned_fess_prefix(self):
+    def test_a_role_with_the_deny_prefix_hides_a_document(self):
         self.assertEqual(
             compiler.catalog_filter("a" * 64)["bool"]["must_not"],
             [{"term": {"role": "DRdepositar_catalog"}}],
         )
 
-    def test_bundle_identity_uses_explicit_keyword_not_fess_language_template(
-        self,
-    ):
+    def test_bundle_identity_uses_an_exact_keyword(self):
         self.assertEqual(
             index.mapping()["properties"][index.FIELD]["properties"][
                 "catalog"

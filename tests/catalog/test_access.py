@@ -13,14 +13,20 @@ from unittest.mock import patch
 
 from depositarai import private_io
 from depositarai.api.retrieval import index as index_client
-from depositarai.operations.catalog import access
-from tests.catalog.test_projection import INDEX, make_bundle, shards
+from depositarai.catalog.index_name import catalog_index, scoped_query_user
+from depositarai.operations.catalog import access, transport
+from tests.catalog.test_projection import (
+    OTHER_INDEX,
+    make_bundle,
+    shards,
+)
 
 
 class AccessClient:
-    def __init__(self, count, *, index=INDEX):
+    def __init__(self, count, *, index):
         self.count = count
         self.index = index
+        self.user = scoped_query_user(index)
         self.values = {}
         self.password = None
         self.calls = []
@@ -37,7 +43,7 @@ class AccessClient:
         if kwargs:
             return self.query_user_response(method, path, kwargs)
         for kind in access.KINDS:
-            if path != access.SECURITY_PATH + kind + "/" + access.USER:
+            if path != access.SECURITY_PATH + kind + "/" + self.user:
                 continue
             if method == "GET":
                 return self.read_security_value(kind)
@@ -49,7 +55,7 @@ class AccessClient:
 
     def query_user_response(self, method, path, credentials):
         assert set(credentials) == {"username", "password"}
-        assert credentials["username"] == access.USER
+        assert credentials["username"] == self.user
         if credentials["password"] != self.password:
             return 401, None
         if "rolesmapping" not in self.values or "roles" not in self.values:
@@ -74,7 +80,7 @@ class AccessClient:
         value = copy.deepcopy(self.values[kind])
         if self.role_fault and kind == "roles":
             self.role_fault(value)
-        return 200, {access.USER: value}
+        return 200, {self.user: value}
 
     def write_security_value(self, kind, payload):
         if self.fail_put == kind:
@@ -115,6 +121,7 @@ class CatalogAccessTests(unittest.TestCase):
             prefix="depositar-access-bundle-"
         )
         cls.bundle = make_bundle(Path(cls.bundle_temporary.name), count=2)
+        cls.index = catalog_index(cls.bundle.bundle_id)
 
     @classmethod
     def tearDownClass(cls):
@@ -126,11 +133,14 @@ class CatalogAccessTests(unittest.TestCase):
         )
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        self.client = AccessClient(len(self.bundle.documents))
+        self.client = self.access_client()
 
-    def provision(self):
+    def access_client(self):
+        return AccessClient(len(self.bundle.documents), index=self.index)
+
+    def provision(self, root=None):
         return access.provision_access(
-            self.client, self.bundle, INDEX, self.root
+            self.client, self.bundle, self.index, root or self.root
         )
 
     def save(self, name, encoded):
@@ -150,7 +160,7 @@ class CatalogAccessTests(unittest.TestCase):
         self.assertEqual(6, len(proof["probes"]))
         self.assertTrue(all(row["passed"] for row in proof["probes"]))
         self.assertEqual(3, len(self.client.admin_writes()))
-        self.assertEqual(access.role_definition(INDEX), proof["role"])
+        self.assertEqual(access.role_definition(self.index), proof["role"])
         secret = self.root / access.SECRET_NAME
         self.assertRegex(secret.read_text(), r"\A[0-9a-f]{64}\n\Z")
         for name in (access.SECRET_NAME, access.BINDING_NAME):
@@ -205,7 +215,7 @@ class CatalogAccessTests(unittest.TestCase):
     def test_binding_without_secret_requires_recovery(self):
         self.save(
             access.BINDING_NAME,
-            private_io.canonical(access._binding(self.bundle, INDEX)),
+            private_io.canonical(access._binding(self.bundle, self.index)),
         )
         with self.assertRaisesRegex(access.AccessError, "recovery_required"):
             self.provision()
@@ -213,7 +223,7 @@ class CatalogAccessTests(unittest.TestCase):
 
     def test_remote_existing_or_partial_identity_is_never_overwritten(self):
         for kind in access.KINDS:
-            self.client = AccessClient(len(self.bundle.documents))
+            self.client = self.access_client()
             self.client.values[kind] = {"unrelated": "existing-identity"}
             with (
                 self.subTest(kind=kind),
@@ -273,7 +283,7 @@ class CatalogAccessTests(unittest.TestCase):
         for kind, key, value in (
             ("internalusers", "backend_roles", ["admin"]),
             ("internalusers", "opendistro_security_roles", ["all_access"]),
-            ("rolesmapping", "users", [access.USER, "admin"]),
+            ("rolesmapping", "users", [self.client.user, "admin"]),
             ("rolesmapping", "hosts", ["*"]),
             ("rolesmapping", "and_backend_roles", ["admin"]),
         ):
@@ -290,10 +300,10 @@ class CatalogAccessTests(unittest.TestCase):
     def test_each_negative_probe_must_really_deny_access(self):
         self.provision()
         for method, path in (
-            ("PUT", "/" + INDEX + "/_doc/authorization-probe"),
-            ("POST", "/fess_user.user/_search"),
+            ("PUT", "/" + self.index + "/_doc/authorization-probe"),
+            ("POST", transport.OFF_INDEX),
             ("GET", access.SECURITY_PATH + "internalusers"),
-            ("PUT", "/" + INDEX + "/_mapping"),
+            ("PUT", "/" + self.index + "/_mapping"),
         ):
             self.client.probe_status = {(method, path): 200}
             with (
@@ -328,7 +338,7 @@ class CatalogAccessTests(unittest.TestCase):
         def wrong(method, path, payload=None, **kwargs):
             result = original(method, path, payload, **kwargs)
             if method == "PUT" and path.endswith(
-                "internalusers/" + access.USER
+                "internalusers/" + self.client.user
             ):
                 self.client.password = "b" * 64
             return result
@@ -380,11 +390,11 @@ class CatalogAccessTests(unittest.TestCase):
         for encoded in (
             private_io.canonical(
                 {
-                    **access._binding(self.bundle, INDEX),
-                    "index": "fess.20261008120001",
+                    **access._binding(self.bundle, self.index),
+                    "index": OTHER_INDEX,
                 }
             ),
-            b'{"index":"wrong","index":"' + INDEX.encode() + b'"}\n',
+            b'{"index":"wrong","index":"' + self.index.encode() + b'"}\n',
         ):
             path.write_bytes(encoded)
             self.client.calls.clear()
@@ -408,7 +418,7 @@ class CatalogAccessTests(unittest.TestCase):
             root = Path(temporary)
             (root / access.SECRET_NAME).symlink_to(secret)
             with self.assertRaises(OSError):
-                access.provision_access(self.client, self.bundle, INDEX, root)
+                self.provision(root)
 
     def test_directory_must_exist_be_private_and_not_a_symlink(self):
         public = self.root / "public"
@@ -420,7 +430,7 @@ class CatalogAccessTests(unittest.TestCase):
                 self.subTest(path=path.name),
                 self.assertRaises((OSError, ValueError)),
             ):
-                access.provision_access(self.client, self.bundle, INDEX, path)
+                self.provision(path)
         self.assertEqual([], self.client.calls)
 
     def test_different_index_cannot_relabel_an_existing_binding(self):
@@ -428,17 +438,17 @@ class CatalogAccessTests(unittest.TestCase):
         self.client.calls.clear()
         with self.assertRaisesRegex(access.AccessError, "binding_changed"):
             access.provision_access(
-                self.client, self.bundle, "fess.20261008120001", self.root
+                self.client, self.bundle, OTHER_INDEX, self.root
             )
         self.assertEqual([], self.client.calls)
 
     def test_physical_index_not_wildcard_alias_or_url(self):
         for index in (
-            "fess.search",
-            "fess.*",
+            "fess.20261008120001",
+            "depositar-catalog.*",
             "*",
             "https://evil.invalid",
-            "fess.123\n",
+            self.index + "\n",
         ):
             with self.subTest(index=index), self.assertRaises(ValueError):
                 access.provision_access(
@@ -453,8 +463,9 @@ class CatalogAccessTests(unittest.TestCase):
             def request(self, *_args, **_kwargs):
                 raise OSError("administrator-password-sensitive-server-body")
 
+        self.client = Broken()
         with self.assertRaises(access.AccessError) as error:
-            access.provision_access(Broken(), self.bundle, INDEX, self.root)
+            self.provision()
         self.assertNotIn("administrator-password", str(error.exception))
         self.assertTrue(error.exception.__suppress_context__)
         self.assertEqual([], list(self.root.iterdir()))

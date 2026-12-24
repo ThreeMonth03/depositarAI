@@ -1020,7 +1020,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
             )
             return Response(
                 {
-                    **access.payload(legacy=version not in {"2", "3"}),
+                    **access.payload(),
                     **({"site_notice": notice} if notice is not None else {}),
                     **site.PUBLIC,
                     "trace_policy": trace.policy(

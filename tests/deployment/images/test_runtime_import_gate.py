@@ -330,9 +330,6 @@ class RuntimeImportGateTests(unittest.TestCase):
                 self.assertNotIn(name, forbidden_calls)
 
     def test_gateway_fixture_validates_then_reloads_the_selected_bff(self):
-        from depositarai.operations.deployment.public_entry.profile import (
-            PRIVATE_IPV4,
-        )
         from tests.integration.public_entry.gateway_switch_fixture import (
             GatewaySwitchFixture,
         )
@@ -352,7 +349,7 @@ class RuntimeImportGateTests(unittest.TestCase):
             ):
                 gateway = GatewaySwitchFixture(
                     config,
-                    str(next(PRIVATE_IPV4[0].subnets(new_prefix=29))),
+                    "198.51.100.0/29",
                     "fixture",
                     render_route=gateway_routes,
                 )

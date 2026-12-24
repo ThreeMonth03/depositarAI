@@ -161,7 +161,6 @@ class AntibotRuntimeTests(unittest.TestCase):
                 network_subnets={
                     NETWORK: network["ipam"]["config"][0]["subnet"]
                 },
-                antibot_enabled=True,
                 antibot_signing_key_file=signing_key,
                 state_root=root,
                 public_origin="https://public.test:9443",

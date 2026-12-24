@@ -135,10 +135,12 @@ for seven days, to find out what went wrong in it.
    search yourself, and look for it in the folder. The file must have the mode 0600 and
    belong to the user of the website server.
 
-If the log says `trace_prune_skipped`, the timer couldn't read a record. Look at the
-folder in the same hour, and delete the record when its time is over. If you can't tell when
-that is, delete it at once. When you turn the sharing off again, or go back to an older
-version, leave the timer on until the folder is empty.
+If a record is damaged, the timer deletes it seven days after its last change. If the log
+says `trace_prune_skipped`, it left a folder alone, because something in it isn't from the
+website or has other rights than it should. As long as this is so, no new searches are
+stored. Look at the folder in the same hour, and delete the record when its time is over. If
+you can't tell when that is, delete it at once. When you turn the sharing off again, or go
+back to an older version, leave the timer on until the folder is empty.
 
 What visitors see, how they take back a record, and the limits are in
 [shared searches](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SEARCH_TRACES.md).
@@ -193,7 +195,9 @@ SQL
 A visitor can go on with the open page after a release, a rollback or a restart, as long as
 the volume of the session Redis stays and 30 minutes haven't passed. The page keeps its
 results, and asks for the state when the site is back. If the conversation is gone, it
-offers a new search. After loading the page again, everybody starts from the beginning.
+offers a new search. A release that changes what is saved of a conversation ends all of
+them, and going back from it does so too. After loading the page again, everybody starts
+from the beginning.
 
 There is room for 1,000 conversations at a time. After that, new visitors see that the
 site is full.

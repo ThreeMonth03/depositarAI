@@ -29,7 +29,6 @@ from depositarai import private_io
 from depositarai.catalog.index_name import (
     DIRECT_INDEX,
     DIRECT_INDEX_ID,
-    PHYSICAL_INDEX,
     QUERY_USER,
 )
 from depositarai.operations.shared import bounded_json
@@ -44,10 +43,14 @@ MAX_RESPONSE_BYTES = 32 * 1024**2
 MAX_JSON_DEPTH = bounded_json.MAX_DEPTH
 REQUEST_SECONDS = 20
 TOTAL_SECONDS = 600
-INDEX = PHYSICAL_INDEX
 OFF_INDEX = "/depositar-authorization-probe/_search"
 SECURITY = "/_plugins/_security/api/"
-QUERY_USERS = rf"{QUERY_USER}(?:_{DIRECT_INDEX_ID})?"
+QUERY_USERS = f"{QUERY_USER}_{DIRECT_INDEX_ID}"
+# Remove after 2027-03-31: an older installation made a user with a fixed name.
+OLD_USER_PATHS = tuple(
+    f"{SECURITY}{kind}/{QUERY_USER}"
+    for kind in ("rolesmapping", "internalusers", "roles")
+)
 
 
 class TransportError(ValueError):
@@ -146,30 +149,32 @@ def _operation(method, path, shadow_index=None, retired_index=None):
     allowed = (
         method == "GET"
         and (
-            path == "/fess.search/_mapping"
-            or re.fullmatch("/" + DIRECT_INDEX, path)
-            or re.fullmatch("/" + INDEX + "/_mapping", path)
+            re.fullmatch("/" + DIRECT_INDEX + "(?:/_mapping)?", path)
             or _query_security_resource(path)
             or path == SECURITY + "internalusers"
         )
         or method == "POST"
         and (
             re.fullmatch(
-                "/" + INDEX + r"/_(?:search|bulk|refresh|analyze)", path
+                "/" + DIRECT_INDEX + "/_(?:search|bulk|refresh|analyze|mget)",
+                path,
             )
-            or re.fullmatch("/" + DIRECT_INDEX + "/_mget", path)
-            or path in {"/fess_user.user/_search", OFF_INDEX}
+            or path == OFF_INDEX
         )
         or method == "PUT"
         and (
-            re.fullmatch("/" + DIRECT_INDEX, path)
-            or re.fullmatch("/" + INDEX + r"/_mapping", path)
-            or re.fullmatch("/" + INDEX + r"/_doc/authorization-probe", path)
+            re.fullmatch(
+                "/"
+                + DIRECT_INDEX
+                + "(?:/_mapping|/_doc/authorization-probe)?",
+                path,
+            )
             or _query_security_resource(path)
         )
         or method == "DELETE"
         and (
             _query_security_resource(path)
+            or path in OLD_USER_PATHS
             or path == f"/{retired_index}"
             and retired_index is not None
         )
@@ -183,17 +188,19 @@ def _credential_operation(username, method, path):
         method == "GET"
         and path == SECURITY + "internalusers"
         or method == "POST"
-        and path in {"/fess_user.user/_search", OFF_INDEX}
+        and path == OFF_INDEX
         or method == "PUT"
-        and re.fullmatch("/" + INDEX + "/_doc/authorization-probe", path)
+        and re.fullmatch(
+            "/" + DIRECT_INDEX + "/_doc/authorization-probe", path
+        )
     )
     if re.fullmatch(QUERY_USERS, username):
         if not (
             probe
             or method == "POST"
-            and re.fullmatch("/" + INDEX + "/_search", path)
+            and re.fullmatch("/" + DIRECT_INDEX + "/_search", path)
             or method in {"GET", "PUT"}
-            and re.fullmatch("/" + INDEX + "/_mapping", path)
+            and re.fullmatch("/" + DIRECT_INDEX + "/_mapping", path)
         ):
             raise TransportError(
                 "catalog_transport_credentials_operation_invalid"

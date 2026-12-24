@@ -14,15 +14,15 @@ from depositarai import private_io
 from depositarai.catalog.build import builder
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.codec import _json_wire_copy
-from depositarai.operations.catalog import projection
+from depositarai.catalog.index_name import catalog_index
+from depositarai.operations.catalog import chunks, projection
 from depositarai.planning import index_filters as filters
 from depositarai.planning.conditions import classify_parts
 from depositarai.planning.predicates import combine, project
 from tests.metadata_sync.test_metadata_sync import dataset
 
-# The production catalog-staging probe imports fixtures from this module.
-
-INDEX = "fess.20261008120000"
+INDEX = catalog_index("a" * 64)
+OTHER_INDEX = catalog_index("b" * 64)
 
 
 def make_bundle(root, count=101, *, resource_context=None, overrides=None):
@@ -67,10 +67,9 @@ def shards():
 
 
 class ProjectionClient:
-    """Faithful enough to catch missing paging/CAS/item validation, not a
-    server."""
+    """Faithful enough to catch missing paging, not a server."""
 
-    def __init__(self, bundle, *, projected=False):
+    def __init__(self, bundle):
         self.bundle = bundle
         self.mapping = {
             INDEX: {
@@ -87,6 +86,7 @@ class ProjectionClient:
                                 }
                             },
                         },
+                        **filters.mapping()["properties"],
                     }
                 }
             }
@@ -96,7 +96,11 @@ class ProjectionClient:
             url: digest for url, _, digest in bundle.expected_inventory_entries
         }
         for number, row in enumerate(bundle.documents):
-            source = {key: row[key] for key in ("dataset_id", "url")}
+            source = {
+                key: row[key]
+                for key in ("dataset_id", "url", "title", "important_content")
+            }
+            content = chunks.split(row["content"])
             source.update(
                 {
                     key: list(row[key])
@@ -108,54 +112,40 @@ class ProjectionClient:
                     "depositar_bundle_id": bundle.bundle_id,
                     "depositar_document_sha256": hashes[row["url"]],
                     "content_chunk_status": "done",
-                    "content": [row["content"]],
-                    filters.VECTOR_PATH: [{"vector": [1.0] + [0.0] * 767}],
+                    "content": content,
+                    filters.VECTOR_PATH: [
+                        {"vector": [1.0] + [0.0] * 767} for _ in content
+                    ],
+                    "depositar_embedding_reused": False,
+                    "resource_context": _json_wire_copy(
+                        row["resource_context"]
+                    ),
+                    filters.FIELD: filters.metadata(
+                        bundle.condition_metadata[row["dataset_id"]],
+                        bundle.bundle_id,
+                    ),
                 }
             )
-            # Fess 15.8 convertToStorableDoc drops empty top-level collections.
-            if row["resource_context"]:
-                source["resource_context"] = _json_wire_copy(
-                    row["resource_context"]
-                )
             self.rows.append(
                 {
                     "_index": INDEX,
-                    "_id": "native-" + str(number),
+                    "_id": row["dataset_id"],
                     "_seq_no": number,
                     "_primary_term": 1,
                     "_source": source,
                 }
             )
-        if projected:
-            self.mapping[INDEX]["mappings"]["properties"].update(
-                filters.mapping()["properties"]
-            )
-            for row in self.rows:
-                source = row["_source"]
-                source[filters.FIELD] = filters.metadata(
-                    bundle.condition_metadata[source["dataset_id"]],
-                    bundle.bundle_id,
-                )
-                source.setdefault("resource_context", [])
         self.calls = []
         self.scans = 0
         self.search_fault = None
-        self.bulk_fault = None
-        self.after_bulk = None
         self.mapping_fault = None
-        self.refresh_fault = None
-        self.mapping_ack = True
         self.reorder_between_pages = False
 
     def request(self, method, path, payload=None, **kwargs):
         self.calls.append((method, path, copy.deepcopy(payload), kwargs))
         operations = {
-            ("GET", "/fess.search/_mapping"): self._read_mapping,
             ("GET", "/" + INDEX + "/_mapping"): self._read_mapping,
             ("POST", "/" + INDEX + "/_search"): self._search,
-            ("PUT", "/" + INDEX + "/_mapping"): self._put_mapping,
-            ("POST", "/" + INDEX + "/_bulk"): self._bulk,
-            ("POST", "/" + INDEX + "/_refresh"): self._refresh,
         }
         operation = operations.get((method, path))
         if operation is None:
@@ -177,10 +167,6 @@ class ProjectionClient:
             rows = copy.deepcopy(ordered[start : start + size])
             for row in rows:
                 row["sort"] = [row["_source"]["url"]]
-        elif payload["sort"] == ["_doc"]:
-            rows = copy.deepcopy(self.rows[start : start + size])
-            for offset, row in enumerate(rows, start=start):
-                row["sort"] = [offset]
         else:
             raise AssertionError("unexpected inventory sort")
         response = {
@@ -195,54 +181,6 @@ class ProjectionClient:
             self.rows.reverse()
         if self.search_fault:
             self.search_fault(response, start, self.scans)
-        return 200, response
-
-    def _put_mapping(self, payload, _kwargs):
-        self.mapping[INDEX]["mappings"]["properties"].update(
-            copy.deepcopy(payload["properties"])
-        )
-        return 200, {"acknowledged": self.mapping_ack}
-
-    def _bulk(self, payload, kwargs):
-        assert kwargs == {"ndjson": True}
-        lines = payload.splitlines()
-        # Preserve first-match behavior and rebuild after any fixture
-        # mutation.
-        rows_by_id = {}
-        for row in self.rows:
-            rows_by_id.setdefault(row["_id"], row)
-        response = {"errors": False, "items": []}
-        for offset in range(0, len(lines), 2):
-            action = json.loads(lines[offset])["update"]
-            row = rows_by_id.get(action["_id"])
-            if row is None:
-                raise StopIteration
-            assert action["_index"] == INDEX
-            assert action["if_seq_no"] == row["_seq_no"]
-            assert action["if_primary_term"] == row["_primary_term"]
-            row["_source"].update(json.loads(lines[offset + 1])["doc"])
-            row["_seq_no"] += 1
-            response["items"].append(
-                {
-                    "update": {
-                        "_index": INDEX,
-                        "_id": row["_id"],
-                        "status": 200,
-                        "result": "updated",
-                        "_shards": shards(),
-                    }
-                }
-            )
-        if self.after_bulk:
-            self.after_bulk(self.rows)
-        if self.bulk_fault:
-            self.bulk_fault(response)
-        return 200, response
-
-    def _refresh(self, _payload, _kwargs):
-        response = {"_shards": shards()}
-        if self.refresh_fault:
-            self.refresh_fault(response)
         return 200, response
 
 
@@ -369,7 +307,7 @@ class CatalogResourceProjectionTests(unittest.TestCase):
             [],
             [{**self.context, "columns": ["invented"]}],
         ):
-            client = ProjectionClient(self.bundle, projected=True)
+            client = ProjectionClient(self.bundle)
             if value is missing:
                 del client.rows[0]["_source"]["resource_context"]
             else:
@@ -389,11 +327,11 @@ class CatalogResourceProjectionTests(unittest.TestCase):
             )
 
 
-class CatalogProjectionTests(unittest.TestCase):
+class CatalogVectorVerificationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory(
-            prefix="depositar-projection-"
+            prefix="depositar-vectors-readonly-"
         )
         cls.bundle = make_bundle(Path(cls.temporary.name))
 
@@ -402,26 +340,36 @@ class CatalogProjectionTests(unittest.TestCase):
         cls.temporary.cleanup()
 
     def setUp(self):
-        self.client = ProjectionClient(self.bundle, projected=True)
+        self.client = ProjectionClient(self.bundle)
 
-    def provision(self):
-        return projection.verify_vectors(self.client, self.bundle, INDEX)
+    def verify(self, index=INDEX):
+        return projection.verify_vectors(self.client, self.bundle, index)
 
-    def writes(self):
-        return [
-            (method, path)
-            for method, path, _, _ in self.client.calls
-            if method == "PUT" or path.endswith("/_bulk")
-        ]
+    def assert_readonly(self):
+        self.assertTrue(
+            all(
+                method == "GET"
+                and path.endswith("/_mapping")
+                or method == "POST"
+                and path.endswith("/_search")
+                for method, path, _, _ in self.client.calls
+            )
+        )
+
+    def reject(self, error=None):
+        with self.assertRaises(projection.ProjectionError) as caught:
+            self.verify()
+        if error is not None:
+            self.assertEqual(error, str(caught.exception))
+        self.assert_readonly()
 
     def test_doc_order_changes_between_pages_do_not_change_complete_scans(
         self,
     ):
         self.assertGreater(len(self.bundle.documents), projection.PAGE_SIZE)
+        before = self.verify()
         self.client.reorder_between_pages = True
-        before = projection.verify_vectors(self.client, self.bundle)
-        after = projection.verify_vectors(self.client, self.bundle, INDEX)
-        self.assertEqual(before, after)
+        self.assertEqual(before, self.verify())
         searches = [
             payload
             for _, path, payload, _ in self.client.calls
@@ -447,12 +395,12 @@ class CatalogProjectionTests(unittest.TestCase):
             },
         ):
             with self.subTest(options=options):
-                self.client = ProjectionClient(self.bundle, projected=True)
+                self.client = ProjectionClient(self.bundle)
                 self.client.mapping[INDEX]["mappings"]["properties"][
                     "url"
                 ].update(options)
-                self.assertEqual("ready", self.provision()["status"])
-                self.assertEqual([], self.writes())
+                self.assertEqual("ready", self.verify()["status"])
+                self.assert_readonly()
 
     def test_unsortable_normalized_or_clipped_url_mapping_fails_before_writes(
         self,
@@ -487,23 +435,11 @@ class CatalogProjectionTests(unittest.TestCase):
                 properties = self.client.mapping[INDEX]["mappings"][
                     "properties"
                 ]
-                properties.update(filters.mapping()["properties"])
                 if mapping is None:
                     properties.pop("url")
                 else:
                     properties["url"] = mapping
-                for operation in (
-                    lambda: projection.verify_vectors(
-                        self.client, self.bundle
-                    ),
-                    self.provision,
-                ):
-                    with self.assertRaisesRegex(
-                        projection.ProjectionError,
-                        "catalog_projection_mapping_changed",
-                    ):
-                        operation()
-                self.assertEqual([], self.writes())
+                self.reject("catalog_projection_mapping_changed")
                 self.assertTrue(
                     all(
                         method == "GET"
@@ -528,7 +464,7 @@ class CatalogProjectionTests(unittest.TestCase):
             {},
         ):
             with self.subTest(sort=value):
-                self.client = ProjectionClient(self.bundle, projected=True)
+                self.client = ProjectionClient(self.bundle)
 
                 def fault(response, _start, _scan):
                     row = response["hits"]["hits"][0]
@@ -542,8 +478,8 @@ class CatalogProjectionTests(unittest.TestCase):
                     projection.ProjectionError,
                     "catalog_projection_inventory_changed",
                 ):
-                    self.provision()
-                self.assertEqual([], self.writes())
+                    self.verify()
+                self.assert_readonly()
 
     def test_exact_unique_hits_in_wrong_page_order_fail_before_writes(self):
         ordered = copy.deepcopy(
@@ -563,15 +499,15 @@ class CatalogProjectionTests(unittest.TestCase):
         with self.assertRaisesRegex(
             projection.ProjectionError, "catalog_projection_inventory_changed"
         ):
-            self.provision()
-        self.assertEqual([], self.writes())
+            self.verify()
+        self.assert_readonly()
 
     def test_omitted_object_type_passes_provision_repeat_and_readonly(
         self,
     ):
         for omitted in (False, True):
             with self.subTest(omitted=omitted):
-                self.client = ProjectionClient(self.bundle, projected=True)
+                self.client = ProjectionClient(self.bundle)
 
                 def server_mapping(value):
                     field = value[INDEX]["mappings"]["properties"].get(
@@ -581,9 +517,9 @@ class CatalogProjectionTests(unittest.TestCase):
                         field.pop("type", None)
 
                 self.client.mapping_fault = server_mapping
-                first = self.provision()
+                first = self.verify()
                 self.assertEqual("ready", first["status"])
-                self.assertEqual([], self.writes())
+                self.assert_readonly()
 
     def test_existing_null_or_nonobject_condition_mapping_fails_before_writes(
         self,
@@ -598,153 +534,37 @@ class CatalogProjectionTests(unittest.TestCase):
                     projection.ProjectionError,
                     "catalog_projection_mapping_changed",
                 ):
-                    self.provision()
-                self.assertEqual([], self.writes())
-
-    def test_mapping_rejects_alias_fanout_wrong_dimensions_and_unknown_engine(
-        self,
-    ):
-        for fault in (
-            lambda value: value.update(
-                {"fess.20261008120001": copy.deepcopy(value[INDEX])}
-            ),
-            lambda value: value[INDEX]["mappings"]["properties"][
-                filters.VECTOR_PATH
-            ]["properties"]["vector"].update(dimension=767),
-            lambda value: value[INDEX]["mappings"]["properties"][
-                filters.VECTOR_PATH
-            ]["properties"]["vector"].update(dimension=True),
-            lambda value: value[INDEX]["mappings"]["properties"][
-                filters.VECTOR_PATH
-            ]["properties"]["vector"]["method"].update(engine="unknown"),
-        ):
-            self.client = ProjectionClient(self.bundle)
-            self.client.mapping_fault = fault
-            with (
-                self.subTest(fault=fault),
-                self.assertRaises(projection.ProjectionError),
-            ):
-                self.provision()
-            self.assertEqual([], self.writes())
-
-    def test_missing_bad_done_vectors_fail_before_any_write(self):
-        for change in (
-            {"content_chunk_status": "pending"},
-            {filters.VECTOR_PATH: []},
-            {filters.VECTOR_PATH: [{"vector": [0.0] * 768}]},
-            {filters.VECTOR_PATH: [{"vector": [1.0] * 767}]},
-            {filters.VECTOR_PATH: [{"vector": [True] * 768}]},
-            {filters.VECTOR_PATH: [{"vector": [float("nan")] * 768}]},
-            {filters.VECTOR_PATH: [{"vector": [float("inf")] * 768}]},
-            {filters.VECTOR_PATH: [{"vector": [10**1000] * 768}]},
-        ):
-            self.client = ProjectionClient(self.bundle)
-            self.client.rows[-1]["_source"].update(change)
-            with (
-                self.subTest(change=next(iter(change))),
-                self.assertRaises(projection.ProjectionError),
-            ):
-                self.provision()
-            self.assertEqual([], self.writes())
-
-    def test_url_hash_bundle_acl_foreign_ids_and_duplicates_fail_before_write(
-        self,
-    ):
-        for change in (
-            {"url": "https://evil.invalid/secret"},
-            {"depositar_document_sha256": "0" * 64},
-            {"depositar_bundle_id": "0" * 64},
-            {"role": ["admin"]},
-            {"dataset_id": "foreign"},
-            {"dataset_id": self.client.rows[0]["_source"]["dataset_id"]},
-        ):
-            self.client = ProjectionClient(self.bundle)
-            self.client.rows[-1]["_source"].update(change)
-            with (
-                self.subTest(change=next(iter(change))),
-                self.assertRaises(projection.ProjectionError),
-            ):
-                self.provision()
-            self.assertEqual([], self.writes())
+                    self.verify()
+                self.assert_readonly()
 
     def test_native_duplicate_and_absent_concurrency_fields_fail_before_write(
         self,
     ):
         for mutate in (
-            lambda row: row.update(_id="native-0"),
+            lambda row: row.update(_id=self.client.rows[0]["_id"]),
             lambda row: row.pop("_seq_no"),
             lambda row: row.update(_primary_term=True),
         ):
             self.client = ProjectionClient(self.bundle)
             mutate(self.client.rows[-1])
             with self.assertRaises(projection.ProjectionError):
-                self.provision()
-            self.assertEqual([], self.writes())
+                self.verify()
+            self.assert_readonly()
 
-    def test_partial_pages_totals_shards_and_timeouts_cannot_be_success(self):
-        for fault in (
-            lambda value: value["hits"]["total"].update(relation="gte"),
-            lambda value: value["hits"]["total"].update(value=102),
-            lambda value: value["hits"]["hits"].pop(),
-            lambda value: value.update(timed_out=True),
-            lambda value: value.update(terminated_early=True),
-            lambda value: value["_shards"].update(failed=1),
-            lambda value: value["_shards"].update(failed=False),
-        ):
-            self.client = ProjectionClient(self.bundle)
-            self.client.search_fault = lambda value, _start, _scan: fault(
-                value
-            )
-            with (
-                self.subTest(fault=fault),
-                self.assertRaises(projection.ProjectionError),
-            ):
-                self.provision()
-            self.assertEqual([], self.writes())
-
-    def test_null_context_is_not_treated_as_fess_empty_collection_omission(
-        self,
-    ):
+    def test_null_context_is_not_an_empty_one(self):
         self.client.rows[0]["_source"]["resource_context"] = None
         with self.assertRaisesRegex(
             projection.ProjectionError, "resource_context_changed"
         ):
-            self.provision()
-        self.assertEqual([], self.writes())
+            self.verify()
+        self.assert_readonly()
 
-    def test_existing_wrong_projection_is_not_silently_replaced(self):
-        row = self.client.rows[0]
-        expected = filters.metadata(
-            self.bundle.condition_metadata[row["_source"]["dataset_id"]],
-            self.bundle.bundle_id,
-        )
-        row["_source"][filters.FIELD] = {**expected, "record": 1}
-        with self.assertRaises(projection.ProjectionError):
-            self.provision()
-        self.assertEqual([], self.writes())
-
-    def test_transport_output_and_credentials_do_not_reach_exception(self):
-        class Broken:
-            def request(self, *_args, **_kwargs):
-                raise OSError("administrator-password-and-remote-body")
-
-        with self.assertRaises(projection.ProjectionError) as error:
-            projection.verify_vectors(Broken(), self.bundle, INDEX)
-        self.assertNotIn("administrator-password", str(error.exception))
-        self.assertTrue(error.exception.__suppress_context__)
-
-    def test_document_limit_is_checked_before_transport(self):
-        bundle = replace(self.bundle, documents=self.bundle.documents * 100)
-        with self.assertRaises(projection.ProjectionError):
-            projection.verify_vectors(self.client, bundle, INDEX)
-        self.assertEqual([], self.client.calls)
-
-    def test_no_legacy_4000_result_cap(self):
+    def test_all_pages_of_a_large_catalog_are_read(self):
         with tempfile.TemporaryDirectory(
             prefix="depositar-projection-large-"
         ) as temporary:
             bundle = make_bundle(Path(temporary), count=4001)
-            client = ProjectionClient(bundle, projected=True)
+            client = ProjectionClient(bundle)
             report = projection.verify_vectors(client, bundle, INDEX)
         self.assertEqual(4001, report["document_count"])
         self.assertTrue(
@@ -755,44 +575,7 @@ class CatalogProjectionTests(unittest.TestCase):
             )
         )
 
-
-class CatalogVectorVerificationTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory(
-            prefix="depositar-vectors-readonly-"
-        )
-        cls.bundle = make_bundle(Path(cls.temporary.name))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.temporary.cleanup()
-
-    def setUp(self):
-        self.client = ProjectionClient(self.bundle)
-
-    def verify(self, index=None):
-        return projection.verify_vectors(self.client, self.bundle, index)
-
-    def assert_readonly(self):
-        self.assertTrue(
-            all(
-                method == "GET"
-                and path.endswith("/_mapping")
-                or method == "POST"
-                and path.endswith("/_search")
-                for method, path, _, _ in self.client.calls
-            )
-        )
-
-    def reject(self, error=None):
-        with self.assertRaises(projection.ProjectionError) as caught:
-            self.verify()
-        if error is not None:
-            self.assertEqual(error, str(caught.exception))
-        self.assert_readonly()
-
-    def test_complete_unprojected_vectors_return_one_closed_sanitized_report(
+    def test_complete_vectors_return_one_closed_sanitized_report(
         self,
     ):
         before = copy.deepcopy((self.client.mapping, self.client.rows))
@@ -836,12 +619,12 @@ class CatalogVectorVerificationTests(unittest.TestCase):
         ):
             self.assertIs(report[name], True)
         encoded = private_io.canonical(report).decode()
-        for forbidden in ("native-", "_source", "role", "projection_verified"):
+        for forbidden in ("_source", "role", "projection_verified"):
             self.assertNotIn(forbidden, encoded)
         self.assertEqual(before, (self.client.mapping, self.client.rows))
         self.assert_readonly()
         self.assertEqual(
-            ["/fess.search/_mapping", "/fess.search/_mapping"],
+            ["/" + INDEX + "/_mapping"] * 2,
             [
                 path
                 for method, path, _, _ in self.client.calls
@@ -849,7 +632,7 @@ class CatalogVectorVerificationTests(unittest.TestCase):
             ],
         )
         self.assertEqual(
-            [0, 50, 100],
+            list(range(0, 101, projection.PAGE_SIZE)),
             [
                 payload["from"]
                 for _, path, payload, _ in self.client.calls
@@ -868,7 +651,7 @@ class CatalogVectorVerificationTests(unittest.TestCase):
                 for _, path, _, _ in self.client.calls
             )
         )
-        for index in ("fess.search", "fess.*", "", True, [], "fess.123"):
+        for index in (None, "depositar-catalog.*", "", True, [], INDEX + "\n"):
             with self.subTest(index=index):
                 self.client.calls.clear()
                 with self.assertRaisesRegex(
@@ -878,14 +661,14 @@ class CatalogVectorVerificationTests(unittest.TestCase):
                     self.verify(index)
                 self.assertEqual([], self.client.calls)
 
-    def test_alias_cannot_move_to_a_different_index_during_verification(self):
+    def test_an_answer_for_a_different_index_is_rejected(self):
         reads = 0
 
         def move(value):
             nonlocal reads
             reads += 1
             if reads == 2:
-                value["fess.20261008120001"] = value.pop(INDEX)
+                value[OTHER_INDEX] = value.pop(INDEX)
 
         self.client.mapping_fault = move
         self.reject("catalog_projection_index_changed")
@@ -895,7 +678,7 @@ class CatalogVectorVerificationTests(unittest.TestCase):
     ):
         for fault in (
             lambda value: value.update(
-                {"fess.20261008120001": copy.deepcopy(value[INDEX])}
+                {OTHER_INDEX: copy.deepcopy(value[INDEX])}
             ),
             lambda value: value[INDEX]["mappings"]["properties"][
                 filters.VECTOR_PATH
@@ -920,7 +703,7 @@ class CatalogVectorVerificationTests(unittest.TestCase):
                 raise OSError("private-administrator-password")
 
         with self.assertRaises(projection.ProjectionError) as caught:
-            projection.verify_vectors(Broken(), self.bundle)
+            projection.verify_vectors(Broken(), self.bundle, INDEX)
         self.assertEqual(
             "catalog_projection_transport_failed", str(caught.exception)
         )
@@ -939,10 +722,10 @@ class CatalogVectorVerificationTests(unittest.TestCase):
         self.reject("catalog_projection_vectors_incomplete")
 
     def test_missing_empty_nonlist_or_over_limit_chunks_are_rejected(self):
-        for chunks in (None, [], {}, [{"vector": [1.0] * 768}] * 1001):
-            with self.subTest(type=type(chunks)):
+        for vectors in (None, [], {}, [{"vector": [1.0] * 768}] * 1001):
+            with self.subTest(type=type(vectors)):
                 self.client = ProjectionClient(self.bundle)
-                self.client.rows[-1]["_source"][filters.VECTOR_PATH] = chunks
+                self.client.rows[-1]["_source"][filters.VECTOR_PATH] = vectors
                 self.reject("catalog_projection_vectors_incomplete")
         self.client = ProjectionClient(self.bundle)
         self.client.rows[-1]["_source"].pop(filters.VECTOR_PATH)
@@ -1006,33 +789,26 @@ class CatalogVectorVerificationTests(unittest.TestCase):
                 self.client.rows[-1]["_source"].update(change)
                 self.reject("catalog_projection_inventory_changed")
 
-    def test_existing_projection_must_still_match_without_being_required(self):
-        self.client.mapping[INDEX]["mappings"]["properties"].update(
-            filters.mapping()["properties"]
-        )
-        row = self.client.rows[0]
-        row["_source"][filters.FIELD] = filters.metadata(
-            self.bundle.condition_metadata[row["_source"]["dataset_id"]],
-            self.bundle.bundle_id,
-        )
-        self.verify()
-        row["_source"][filters.FIELD]["record"] = 1
-        self.reject("catalog_projection_document_changed")
+    def test_a_missing_or_changed_projection_is_rejected(self):
+        for change in (
+            lambda source: source.pop(filters.FIELD),
+            lambda source: source[filters.FIELD].update(record=1),
+        ):
+            self.client = ProjectionClient(self.bundle)
+            change(self.client.rows[0]["_source"])
+            self.reject("catalog_projection_document_changed")
 
-    def test_vector_digest_binds_all_chunks_but_not_transport_row_order(self):
+    def test_vector_digest_binds_the_vectors_but_not_the_row_order(self):
         first = self.verify()
         self.client.rows.reverse()
         self.assertEqual(first, self.verify())
         source = self.client.rows[0]["_source"]
-        content = source["content"][0]
-        source["content"] = [content[:1], content[1:]]
-        source[filters.VECTOR_PATH].append({"vector": [-1.0] + [0.0] * 767})
+        source[filters.VECTOR_PATH] = [{"vector": [-1.0] + [0.0] * 767}]
         changed = self.verify()
-        self.assertEqual(102, changed["vector_chunk_count"])
-        self.assertNotEqual(first["vectors_sha256"], changed["vectors_sha256"])
-        self.assertEqual(
-            first["after_state_sha256"], changed["after_state_sha256"]
+        self.assertNotEqual(
+            first.pop("vectors_sha256"), changed.pop("vectors_sha256")
         )
+        self.assertEqual(first, changed)
         self.assert_readonly()
 
     def test_native_text_must_align_with_vectors_and_exact_sealed_content(
@@ -1047,28 +823,20 @@ class CatalogVectorVerificationTests(unittest.TestCase):
         self.client.rows[-1]["_source"].pop("content")
         self.reject("catalog_projection_chunk_content_invalid")
 
-    def test_digest_binds_boundaries_despite_matching_text_and_count(
-        self,
-    ):
+    def test_other_chunk_boundaries_are_rejected(self):
         source = self.client.rows[0]["_source"]
-        content = source["content"][0]
+        [content] = source["content"]
         source["content"] = [content[:1], content[1:]]
-        source[filters.VECTOR_PATH].append({"vector": [-1.0] + [0.0] * 767})
-        first = self.verify()
-        source["content"] = [content[:2], content[2:]]
-        shifted = self.verify()
-        self.assertEqual(
-            first["vector_chunk_count"], shifted["vector_chunk_count"]
-        )
-        self.assertEqual(
-            first["after_state_sha256"], shifted["after_state_sha256"]
-        )
-        self.assertNotEqual(first["vectors_sha256"], shifted["vectors_sha256"])
+        source[filters.VECTOR_PATH] *= 2
+        self.reject("catalog_projection_document_changed")
 
     def test_capture_streams_only_locally_validated_native_payloads(self):
         captured = []
         proof = projection.verify_vectors(
-            self.client, self.bundle, capture=lambda *row: captured.append(row)
+            self.client,
+            self.bundle,
+            INDEX,
+            capture=lambda *row: captured.append(row),
         )
         expected = {row["dataset_id"]: row for row in self.bundle.documents}
         self.assertEqual(len(expected), len(captured))
@@ -1085,7 +853,9 @@ class CatalogVectorVerificationTests(unittest.TestCase):
         with self.assertRaisesRegex(
             projection.ProjectionError, "^catalog_projection_capture_invalid$"
         ):
-            projection.verify_vectors(self.client, self.bundle, capture=[])
+            projection.verify_vectors(
+                self.client, self.bundle, INDEX, capture=[]
+            )
         self.assertEqual([], self.client.calls)
         captured = []
         first = min(self.client.rows, key=lambda row: row["_source"]["url"])
@@ -1097,6 +867,7 @@ class CatalogVectorVerificationTests(unittest.TestCase):
             projection.verify_vectors(
                 self.client,
                 self.bundle,
+                INDEX,
                 capture=lambda *row: captured.append(row),
             )
         self.assertEqual([], captured)
@@ -1111,7 +882,7 @@ class CatalogVectorVerificationTests(unittest.TestCase):
                 self.subTest(type=type(bundle)),
                 self.assertRaises(projection.ProjectionError),
             ):
-                projection.verify_vectors(self.client, bundle)
+                projection.verify_vectors(self.client, bundle, INDEX)
         self.assertEqual([], self.client.calls)
 
 

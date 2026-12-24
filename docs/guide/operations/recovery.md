@@ -251,6 +251,14 @@ more, you have two ways:
   Redis with the same version rewrite the copy, check the counts, and put the
   result back.
 
+**If `session-redis` lost its data,** its log has one of these lines. In both cases, look
+first whether it has the right volume:
+
+| Line in the log | What it means |
+| --- | --- |
+| `session_redis_empty_volume` | The volume is empty. This is normal on a new site. On any other, the running searches are gone, and visitors start again. |
+| `session_redis_log_missing` | The volume has files, but not the ones that Redis needs. It doesn't start. If the right files can't be found, give it an empty volume. |
+
 ## Rebuild from empty storage
 
 This is the installation without the preparation of the host. You need the commit

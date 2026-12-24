@@ -23,12 +23,6 @@ OFFICE_HOP_PEERS = {"office-origin-hop": "client", "public-edge-hop": "server"}
 MOUNT_ROOT = "/run/secrets/local-tls"
 
 
-def generation_files(*peers):
-    return (CA_CERT,) + tuple(
-        name + suffix for name in peers for suffix in (".pem", ".key")
-    )
-
-
 def create_ca(directory, *, days=1825):
     """Create a CA in a new directory owned by the local operator."""
     with _new_directory(directory):

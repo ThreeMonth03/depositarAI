@@ -4,31 +4,23 @@ import hashlib
 import hmac
 import secrets
 import zlib
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from dataclasses import replace
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 from redis.exceptions import RedisError, ResponseError
 
 from depositarai.api.conversation.public_replies import OverviewRequest
-from depositarai.api.conversation.wire_types import (
-    PLACE_FIELDS,
-    SearchState,
-    StoredConditions,
-)
-from depositarai.api.retrieval.schemas import FormatCondition, RetrievalText
+from depositarai.api.conversation.wire_types import DatasetId, SearchState
+from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.api.shared.schemas import Feedback, StrictModel
-from depositarai.catalog.choices import CATALOG_FIELDS
+from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.http_server.abuse import mark_event
-from depositarai.serialization import canonical_json, strict_json
-from depositarai.website_backend.previous_results import (
-    encode_previous_results,
-    restore_previous_results,
-)
+from depositarai.serialization import strict_json
 from depositarai.website_backend.public_models import ErrorCode
 from depositarai.website_backend.session_limits import (
     MAX_SESSION_STATE_BYTES,
@@ -39,7 +31,6 @@ from depositarai.website_backend.session_limits import (
     SNAPSHOT_TTL_SECONDS,
 )
 from depositarai.website_backend.sessions import (
-    ROLLBACK_FORMATS,
     TRACE_VISITOR_WINDOW,
     CommittedTurn,
     Session,
@@ -48,10 +39,6 @@ from depositarai.website_backend.sessions import (
 )
 
 KEY_PREFIX = "depositar:session:"
-SCHEMA = 2
-# Records with an open question, which older websites wrote.
-QUESTION_SCHEMA = 3
-CATALOG_SCHEMA = 4
 SNAPSHOT_QUEUE = KEY_PREFIX + "snapshots"
 # A single durable allocator keeps reset and session creation ordered. Each
 # live session's generation has the same expiry as its session record.
@@ -109,8 +96,8 @@ local function expires_at(key)
 end
 """
 
-# Keep admission history beside the schema-2 record so an older release can
-# still read it. Checking the version and taking the lease happen together.
+# The attempts have their own key, so that a claim doesn't change the record.
+# Checking the version and taking the lease happen together.
 _CLAIM = (
     _EXPIRY
     + """
@@ -139,39 +126,8 @@ if ARGV[3] ~= '' and redis.call('GET', KEYS[2]) ~= ARGV[3] then
     return -1
 end
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
-if KEYS[3] then
-    local ttl = redis.call('PTTL', KEYS[1])
-    if ttl <= 0 then return 0 end
-    if ARGV[4] == '' then
-        redis.call('DEL', KEYS[3])
-    else
-        redis.call('SET', KEYS[3], ARGV[4], 'PX', ttl)
-    end
-    if KEYS[5] then
-        if ARGV[5] == '' then
-            redis.call('DEL', KEYS[5], KEYS[6])
-        else
-            redis.call('SET', KEYS[5], ARGV[5], 'PX', ttl)
-            redis.call('SET', KEYS[6], ARGV[6], 'PX', ttl)
-        end
-    end
-    if KEYS[7] then
-        if ARGV[7] == '' then
-            redis.call('DEL', KEYS[7])
-        else
-            redis.call('SET', KEYS[7], ARGV[7], 'PX', ttl)
-        end
-    end
-    if KEYS[8] then
-        if ARGV[8] == '' then
-            redis.call('DEL', KEYS[8])
-        else
-            redis.call('SET', KEYS[8], ARGV[8], 'PX', ttl)
-        end
-    end
-end
 redis.call('SET', KEYS[1], ARGV[2], 'XX', 'KEEPTTL')
-if KEYS[4] then redis.call('DEL', KEYS[4]) end
+if KEYS[3] then redis.call('DEL', KEYS[3]) end
 return 1
 """
 
@@ -196,29 +152,8 @@ _READ_TURN = """
 return {
     redis.call('GET', KEYS[1]),
     redis.call('GET', KEYS[2]),
-    redis.call('GET', KEYS[3]),
-    redis.call('GET', KEYS[4]),
-    KEYS[5] and redis.call('GET', KEYS[5]) or false,
-    KEYS[6] and redis.call('GET', KEYS[6]) or false,
-    KEYS[7] and redis.call('GET', KEYS[7]) or false
+    redis.call('GET', KEYS[3])
 }
-"""
-
-_READ_STATE = """
-local catalog = redis.call('GET', KEYS[2])
-return {
-    redis.call('GET', KEYS[1]),
-    catalog,
-    catalog and redis.call('GET', KEYS[3]) or false
-}
-"""
-
-_DISCARD_CATALOG = """
-if redis.call('GET', KEYS[1]) == ARGV[1]
-    and redis.call('GET', KEYS[2]) == ARGV[2]
-    and (redis.call('GET', KEYS[3]) or '') == ARGV[3] then
-    redis.call('DEL', KEYS[2], KEYS[3])
-end
 """
 
 _SAVE_SNAPSHOT = """
@@ -241,14 +176,12 @@ if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 if ARGV[2] == '1' and redis.call('GET', KEYS[2]) then return 2 end
 -- Revoke first. Redis can reject an allocating first write at maxmemory,
 -- and an error advancing the generation must leave the token revoked.
-redis.call('DEL',
-    KEYS[1], KEYS[2], KEYS[3], KEYS[5], KEYS[6], KEYS[7], KEYS[8], KEYS[9],
-    KEYS[10], KEYS[11])
-for i = 12, #KEYS do
+redis.call('DEL', KEYS[1], KEYS[2], KEYS[4], KEYS[5], KEYS[6])
+for i = 7, #KEYS do
     redis.call('ZREM', KEYS[i], KEYS[1])
 end
-local generation = redis.call('GET', KEYS[4]) or '0'
-redis.call('SET', KEYS[4], string.format('%.0f', tonumber(generation) + 1))
+local generation = redis.call('GET', KEYS[3]) or '0'
+redis.call('SET', KEYS[3], string.format('%.0f', tonumber(generation) + 1))
 return 1
 """
 
@@ -275,200 +208,32 @@ class _RecordIdentity(StrictModel):
 
 
 class _Record(_RecordIdentity):
-    schema_version: int
+    """What the next turn needs. A record with other fields is refused, and
+    then the page asks for a new search."""
+
+    # Raise this number if a field gets another meaning.
+    schema_version: Literal[5] = 5
     state: SearchState
-    # Always null. An older website cannot read a record without it.
-    pending: None = None
+    retrieval_text: RetrievalText | None
     version: int = Field(ge=0, le=20)
+    has_previous_results: bool
+    previous_dataset_ids: tuple[DatasetId, ...] = Field(max_length=20)
+    focused_dataset_id: DatasetId | None
+    record_question: str | None = Field(max_length=MAX_QUERY_CHARS)
+    message: str | None = Field(max_length=MAX_QUERY_CHARS)
     overview: OverviewRequest | None
     overview_version: int | None
     client: TurnId
     last_attempt: TurnId | None
     snapshot_id: TurnId | None
 
-    @model_validator(mode="before")
-    @classmethod
-    def without_question(cls, data):
-        """Open an older record and drop the question it was waiting on."""
-        if not isinstance(data, dict):
-            return data
-        data = {**data, "pending": None}
-        data.pop("condition_choices", None)
-        if (
-            data.pop("pending_choice", None)
-            and data.get("schema_version") == QUESTION_SCHEMA
-        ):
-            data["schema_version"] = SCHEMA
-        return data
+
+_SESSION_FIELDS = _Record.model_fields.keys() - {"schema_version"}
 
 
-class _TurnMetadata(StrictModel):
-    version: int = Field(ge=1, le=20)
-    retrieval_text: RetrievalText | None
-    # Always empty. An older website cannot read metadata without it.
-    condition_choices: list[None] = Field(default_factory=list, max_length=0)
-
-    @field_validator("condition_choices", mode="before")
-    @classmethod
-    def without_choices(cls, _choices):
-        return []
-
-
-class _CatalogState(StoredConditions):
-    client: TurnId
-    version: int = Field(ge=1, le=20)
-    generation: TurnId
-    commit_id: TurnId
-    visible_digest: Digest
-    formats: FormatCondition | None = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def without_choices(cls, data):
-        if isinstance(data, dict):
-            data = {**data}
-            data.pop("condition_choices", None)
-        return data
-
-
-def _legacy_formats(formats):
-    if formats is None:
-        return None
-    include = [name for name in formats.include if name in ROLLBACK_FORMATS]
-    exclude = [name for name in formats.exclude if name in ROLLBACK_FORMATS]
-    if not include and not exclude:
-        return None
-    return FormatCondition(mode=formats.mode, include=include, exclude=exclude)
-
-
-def _visible_digest(state):
-    # Bind the old writer's condition projection, independent of topic text
-    # and metadata such as a consumed overview.
-    conditions = state.model_dump(
-        mode="json",
-        include={"time", "formats", "extensions", "unapplied_time"},
-    )
-    return hashlib.sha256(canonical_json(conditions)).hexdigest()
-
-
-def _encode_catalog(session, claim, generation):
-    state = session.state
-    facets = {
-        field: group
-        for field in CATALOG_FIELDS
-        if (group := getattr(state, field)) is not None
-    }
-    formats = state.formats
-    if formats == _legacy_formats(formats):
-        formats = None
-    if not (facets or formats or state.place or state.place_anchor):
-        return b""
-    return (
-        _CatalogState(
-            client=session.client,
-            version=session.version,
-            generation=generation,
-            commit_id=claim,
-            visible_digest=_visible_digest(_legacy_state(state)),
-            **state.model_dump(include=set(PLACE_FIELDS)),
-            formats=formats,
-            **facets,
-        )
-        .model_dump_json()
-        .encode()
-    )
-
-
-def _restore_catalog(session, raw, generation):
-    try:
-        extra = _CatalogState.model_validate(strict_json(raw))
-    except (ValueError, TypeError, RecursionError):
-        return False
-    if (
-        extra.client != session.client
-        or extra.generation.encode() != generation
-        or extra.version != session.version
-        or extra.commit_id != session.snapshot_id
-        or extra.visible_digest != _visible_digest(session.state)
-    ):
-        return False
-    additions = {
-        field: getattr(extra, field)
-        for field in (*CATALOG_FIELDS, *PLACE_FIELDS)
-    }
-    if extra.formats is not None:
-        additions["formats"] = extra.formats
-    session.state = session.state.model_copy(update=additions)
-    session.topic_generation = extra.generation
-    return True
-
-
-def _encode_metadata(session):
-    text = session.retrieval_text
-    if text is None:
-        return b""
-    metadata = _TurnMetadata(version=session.version, retrieval_text=text)
-    return metadata.model_dump_json().encode()
-
-
-def _restore_metadata(session, raw):
-    if raw is None:
-        return
-    try:
-        metadata = _TurnMetadata.model_validate(strict_json(raw))
-    except (ValueError, TypeError, RecursionError):
-        raise SessionError(410, "session_expired") from None
-    if metadata.version == session.version:
-        session.retrieval_text = metadata.retrieval_text
-
-
-def _legacy_state(state):
-    return state.model_copy(
-        update={
-            **dict.fromkeys((*CATALOG_FIELDS, *PLACE_FIELDS)),
-            "formats": _legacy_formats(state.formats),
-        }
-    )
-
-
-def _encode_overview_sources(session):
-    if session.overview is None:
-        return b""
-    return canonical_json(
-        [session.overview_version, session.overview.confirmed_sources]
-    )
-
-
-def _restore_overview_sources(session, raw):
-    version, sources = strict_json(raw) if raw else (None, None)
-    if version != session.overview_version:
-        sources = []  # Without its entry, no dataset counts as confirmed.
-    session.overview = OverviewRequest.model_validate(
-        {**session.overview.model_dump(), "confirmed_sources": sources}
-    )
-
-
-def _encode(session, *, preserve_schema_4=False):
-    schema, state = SCHEMA, _legacy_state(session.state)
-    if preserve_schema_4 and state != session.state:
-        schema, state = CATALOG_SCHEMA, session.state
-    value = (
-        _Record(
-            schema_version=schema,
-            owner=session.owner,
-            network=session.network,
-            state=state,
-            version=session.version,
-            overview=session.overview,
-            overview_version=session.overview_version,
-            client=session.client,
-            last_attempt=session.last_attempt,
-            snapshot_id=session.snapshot_id,
-        )
-        # Older BFFs can still read the record during a gateway rollback.
-        .model_dump_json(exclude={"overview": {"confirmed_sources"}})
-        .encode()
-    )
+def _encode(session):
+    fields = {name: getattr(session, name) for name in _SESSION_FIELDS}
+    value = _Record(**fields).model_dump_json().encode()
     if len(value) > MAX_SESSION_STATE_BYTES:
         raise ValueError("session state exceeds its reserved size")
     return value
@@ -476,19 +241,11 @@ def _encode(session, *, preserve_schema_4=False):
 
 def _decode(raw):
     try:
-        record = _Record.model_validate(strict_json(raw))
-        # A previous writer stored the extended state in the primary record.
-        extended = _legacy_state(record.state) != record.state
-        if record.schema_version != (CATALOG_SCHEMA if extended else SCHEMA):
-            raise ValueError("incompatible session schema")
-        value = {
-            key: item
-            for key, item in record
-            if key not in {"schema_version", "pending"}
-        }
-        return Session(expires=0, **value)
-    except (ValueError, TypeError, RecursionError):
+        record = _Record.model_validate_json(raw)
+    except ValueError:
         raise SessionError(410, "session_expired") from None
+    fields = {name: getattr(record, name) for name in _SESSION_FIELDS}
+    return Session(expires=0, **fields)
 
 
 class RedisSessions(Sessions):
@@ -635,20 +392,11 @@ class RedisSessions(Sessions):
         return raw, self._owned(raw, owner)
 
     async def read(self, token, owner):
-        key = self._key(token)
-        record = await self._script(
-            _READ_STATE, [key, key + ":catalog", key + ":catalog-generation"]
-        )
-        if record is None:
-            raise SessionError(503, "session_store_unavailable")
-        raw, extra, generation = record
-        session = self._owned(raw, owner)
-        await self._load_catalog(key, raw, session, extra, generation)
-        return session
+        return (await self._load(self._key(token), owner))[1]
 
     async def save_feedback(self, token, session, feedback: Feedback):
-        # Keep older session records readable. The script shares their expiry
-        # and serializes concurrent updates, retries and resets.
+        # The script shares the session's expiry and serializes concurrent
+        # updates, retries and resets.
         key = self._key(token)
         previous = await self._script(
             _SAVE_FEEDBACK,
@@ -660,42 +408,14 @@ class RedisSessions(Sessions):
             raise SessionError(410, "session_expired")
         return previous.decode("ascii") or None
 
-    async def _load_catalog(self, key, raw, session, extra, generation):
-        if extra is None or _restore_catalog(session, extra, generation):
-            return
-        mark_event("rollback_conditions_omitted")
-        # A concurrent turn may have committed a valid replacement.
-        # The legacy state is already usable if optional cleanup fails.
-        with suppress(SessionError):
-            await self._script(
-                _DISCARD_CATALOG,
-                [key, key + ":catalog", key + ":catalog-generation"],
-                raw,
-                extra,
-                generation or b"",
-            )
-
     async def _load_turn(self, key, owner):
         record = await self._script(
-            _READ_TURN,
-            [
-                key,
-                key + ":turn",
-                key + ":metadata",
-                key + ":attempts",
-                key + ":catalog",
-                key + ":catalog-generation",
-                key + ":previous-results",
-            ],
+            _READ_TURN, [key, key + ":turn", key + ":attempts"]
         )
         if record is None:
             raise SessionError(503, "session_store_unavailable")
-        raw, claim, metadata, attempts, extra, generation, previous = record
-        session = self._owned(raw, owner)
-        _restore_metadata(session, metadata)
-        restore_previous_results(session, previous)
-        await self._load_catalog(key, raw, session, extra, generation)
-        return raw, session, claim, attempts
+        raw, claim, attempts = record
+        return raw, self._owned(raw, owner), claim, attempts
 
     async def reconcile(self, token, owner, version, attempts):
         key = self._key(token)
@@ -714,11 +434,6 @@ class RedisSessions(Sessions):
             # The state is durable. Give the committing worker time to
             # publish the optional snapshot before reporting it missing.
             raise SessionError(429, "busy")
-        if reply is not None and reply.result.get("state") != (
-            session.state.model_dump()
-        ):
-            # A replay must agree with the state that passed rollback checks.
-            reply = None
         return session, status, reply
 
     @staticmethod
@@ -797,14 +512,9 @@ class RedisSessions(Sessions):
                 [
                     key,
                     key + ":turn",
-                    key + ":metadata",
                     CACHE_GENERATION,
                     key + ":cache-generation",
                     key + ":attempts",
-                    key + ":catalog",
-                    key + ":catalog-generation",
-                    key + ":previous-results",
-                    key + ":overview-sources",
                     key + ":feedback",
                     *self._indexes(session),
                 ],
@@ -852,61 +562,10 @@ class RedisSessions(Sessions):
         raise SessionError(409, "session_changed")
 
     async def _update(self, key, raw, value, claim=""):
-        generation = value.topic_generation or claim
-        catalog_state = (
-            _encode_catalog(value, claim, generation) if claim else b""
-        )
-        # Use the existing commit ID to bind the sidecar to this record,
-        # including turns that did not opt into a browser replay snapshot.
-        record = _encode(
-            replace(
-                value,
-                snapshot_id=claim if catalog_state else value.snapshot_id,
-            )
-            if claim
-            else value,
-            preserve_schema_4=not claim,
-        )
-        keys, args = [key, key + ":turn"], [raw, record, claim]
+        keys = [key, key + ":turn"]
         if claim:
-            # The metadata follows the same lease, version and expiry
-            # as the record.
-            metadata = _encode_metadata(value)
-            generation = generation if catalog_state else ""
-            # Bind to the committed version so an older writer can advance
-            # the session without either consuming or refreshing this proof.
-            previous = encode_previous_results(value)
-            overview_sources = _encode_overview_sources(value)
-            if (
-                len(record)
-                + len(metadata)
-                + len(catalog_state)
-                + len(generation)
-                + len(previous)
-                + len(overview_sources)
-                > MAX_SESSION_STATE_BYTES
-            ):
-                raise ValueError("session state exceeds its reserved size")
-            keys.extend(
-                [
-                    key + ":metadata",
-                    key + ":attempts",
-                    key + ":catalog",
-                    key + ":catalog-generation",
-                    key + ":previous-results",
-                    key + ":overview-sources",
-                ]
-            )
-            args.extend(
-                [
-                    metadata,
-                    catalog_state,
-                    generation,
-                    previous,
-                    overview_sources,
-                ]
-            )
-        return await self._script(_UPDATE, keys, *args)
+            keys.append(key + ":attempts")
+        return await self._script(_UPDATE, keys, raw, _encode(value), claim)
 
     async def _commit(self, key, owner, version, session, claim):
         # Only the new version can authorize an overview and its sources.
@@ -959,10 +618,6 @@ class RedisSessions(Sessions):
             raw, session = await self._load(key, owner)
             if not session.can_overview(version):
                 break
-            sources = await self._call("GET", key + ":overview-sources")
-            _restore_overview_sources(session, sources)
-            previous = await self._call("GET", key + ":previous-results")
-            restore_previous_results(session, previous)
             if await self._update(key, raw, replace(session, overview=None)):
                 return session
         raise SessionError(409, "overview_unavailable")

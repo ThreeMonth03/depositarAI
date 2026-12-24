@@ -12,7 +12,6 @@ from depositarai.quality.evaluator import evaluate
 from depositarai.serialization import strict_json
 
 from . import replay
-from .contract import validate_quality_event
 from .limits import TraceLimits
 from .quality import capture
 from .store import TraceStore
@@ -84,9 +83,7 @@ def _quality(args, store):
     bundle = CatalogBundle.load(
         args.bundle, expected_manifest_sha256=args.manifest
     )
-    exported = store.export(
-        args.session, event_validator=validate_quality_event
-    )
+    exported = store.export(args.session)
     value = capture(exported, plan, args.case, bundle)
     report = evaluate(value, plan, bundle=bundle)
     with capture_run(
@@ -108,9 +105,7 @@ def _replay(args):
         return replay.render(replay.read_export(args.export, limits))
     if args.root is not None and args.session is not None:
         return replay.render(
-            TraceStore(args.root, limits).export(
-                args.session, event_validator=replay.event_for_replay
-            )
+            TraceStore(args.root, limits).export(args.session)
         )
     raise ValueError("trace_replay_source_invalid")
 

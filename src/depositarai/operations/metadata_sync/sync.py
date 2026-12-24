@@ -42,7 +42,6 @@ from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME, CatalogBundle
 from depositarai.operations.metadata_sync import options, source, storage
 from depositarai.operations.shared import paths
 
-MAX_RUNS = 128
 CONSISTENCY_RETRY_DELAYS = ((120, 150), (240, 270))
 MAX_RETRIES = len(CONSISTENCY_RETRY_DELAYS)
 # About 155 seconds of answers, as measured, plus 17 pauses of ten.
@@ -171,10 +170,6 @@ def locked_cache(root):
 
 
 def _open_run(runs_fd):
-    if len(os.listdir(runs_fd)) >= MAX_RUNS:
-        raise storage.SyncError(
-            "metadata cache run limit reached; archive evidence first"
-        )
     run_id = uuid.uuid4().hex
     return run_id, storage.private_directory(runs_fd, run_id, create=True)
 
@@ -336,7 +331,7 @@ def _validate_observation(value, latest, checked_at):
         or value["source_endpoint"] != source.ENDPOINT
         or value["snapshot_sha256"] != latest["snapshot_sha256"]
         or type(value["evidence_run_id"]) is not str
-        or re.fullmatch(r"[0-9a-f]{32}", value["evidence_run_id"]) is None
+        or storage.RUN_ID.fullmatch(value["evidence_run_id"]) is None
     ):
         raise ObservationError("invalid metadata source observation")
     fetched = _timestamp(latest["fetched_at"])
@@ -456,7 +451,7 @@ def _verified_latest(root, root_fd, folders, checked_at):
         or value["schema_version"] not in (1, 2)
         or value["endpoint"] != source.ENDPOINT
         or not isinstance(value["run_id"], str)
-        or re.fullmatch(r"[0-9a-f]{32}", value["run_id"]) is None
+        or storage.RUN_ID.fullmatch(value["run_id"]) is None
         or any(
             not isinstance(value[key], str)
             or SHA256.fullmatch(value[key]) is None
@@ -1178,6 +1173,7 @@ def sync(
         folders,
         verify_lock,
     ):
+        storage.delete_old_runs(root_fd, folders["runs"])
         run_id, run_fd = _open_run(folders["runs"])
         try:
             storage.write_record(
