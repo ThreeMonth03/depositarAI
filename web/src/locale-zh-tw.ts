@@ -95,6 +95,9 @@ const zhTW = (site: string) => ({
   missingFileLinks: "此目錄未提供檔案連結",
   unnamedFile: "未命名檔案",
   download: "下載",
+  copyLink: "複製連結",
+  linkCopied: "已複製，連結裡有這個問題。",
+  copyLinkByHand: "瀏覽器不讓網站複製，請自己複製這個連結：",
   conditionsUnknown: "本輪條件套用狀態未確認",
   lunarDate: "農曆日期",
   omittedNames: {
@@ -422,6 +425,12 @@ const zhTW = (site: string) => ({
           heading: "下載清單",
           text: [
             "按「下載」，可以把這次找到的清單存成 CSV 或 JSON。收起來的結果也會一起下載。",
+          ],
+        },
+        {
+          heading: "把搜尋傳給別人",
+          text: [
+            "按第一個問題下方的「複製連結」，再把連結傳給對方。對方打開後，問題會出現在搜尋框裡，送出就能搜尋。連結裡沒有後來的追問和條件，之後找到的結果也可能不同。",
           ],
         },
         {

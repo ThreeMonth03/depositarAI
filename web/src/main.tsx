@@ -12,12 +12,20 @@ import { createRoot } from "react-dom/client";
 import TextareaAutosize from "react-textarea-autosize";
 
 import { inDistress } from "./api/turn";
-import { HelpLines, HelpNote, helpPlace, helpText } from "./help-lines";
+import { CopyLink } from "./copy-link";
+import {
+  bringsHelp,
+  HelpLines,
+  HelpNote,
+  helpPlace,
+  helpText,
+} from "./help-lines";
 import { loadLaterParts } from "./later-parts";
 import { localize, useMessages } from "./locale";
 import { conditionChanges } from "./result-conditions";
 import { TurnNotice } from "./result-notices";
 import { DEFAULT_RESULT_LIMIT } from "./search/attempt";
+import { takeLinkedQuestion } from "./search/link";
 import { hasNoticeCode, renderNotice } from "./search/notices";
 import {
   MAX_QUERY_LENGTH,
@@ -217,6 +225,17 @@ function SearchApp() {
     control?.setText(draft);
   }, [draft, epoch]);
 
+  useEffect(() => {
+    const fillFromLink = () => {
+      const question = takeLinkedQuestion(MAX_QUERY_LENGTH);
+      if (question) composer.current?.setText(question);
+    };
+    fillFromLink();
+    // A link that is opened in this tab only changes the address.
+    window.addEventListener("hashchange", fillFromLink);
+    return () => window.removeEventListener("hashchange", fillFromLink);
+  }, []);
+
   const newestFirst = [...messages].reverse();
   const latestResultId = newestFirst.find(
     (message) => message.result?.search,
@@ -327,9 +346,7 @@ function SearchApp() {
       phase={verification?.phase}
       interrupted={verification?.interrupted ?? false}
       condition={verification?.condition ?? false}
-      retryVerification={() =>
-        retryVerification(composer.current?.getText() ?? "")
-      }
+      retryVerification={retryVerification}
       confirmVerification={confirmVerification}
       cancelVerification={cancelVerification}
       recheck={recheckAccess}
@@ -473,6 +490,11 @@ function SearchApp() {
                         {displayText && (
                           <p className="message-text">{displayText}</p>
                         )}
+                        {position === 0 &&
+                          source.role === "user" &&
+                          !bringsHelp(source, messages[1]) && (
+                            <CopyLink question={source.text} />
+                          )}
                         {source.stopped && (
                           <p className="transcript-action">
                             {m.stoppedWaiting}

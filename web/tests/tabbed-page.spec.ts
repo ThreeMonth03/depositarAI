@@ -33,7 +33,7 @@ const pages = {
       "Statistics",
     ],
     sections: [
-      ["search-events", "sessions"],
+      ["search-events", "sessions", "search-links"],
       ["test-records"],
       ["cookies", "quotas"],
       ["access-logs", "abuse-audit", "source-logs"],

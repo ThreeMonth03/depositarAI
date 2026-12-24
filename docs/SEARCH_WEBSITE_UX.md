@@ -13,6 +13,13 @@ See [website branding](SEARCH_WEBSITE_BRANDING.md) for assets and
   in that order. Help opens `/help` within the app and covers questions and
   results, filters and formats, and search limits. Returning to search restores
   the conversation, draft input, and scroll position.
+- “複製連結” (Copy link) below the first question copies `/#q=<question>`. Browsers
+  don't send the part behind the `#`, so the question gets into no log. The page puts it
+  into the box, at most 512 characters, removes it from the address, and never starts the
+  search by itself. If the browser check comes first, the text waits in the tab's session
+  storage. The link has no follow-ups and no filters. A question that brings the
+  help lines has no such button. The code is in
+  [`link.ts`](../web/src/search/link.ts).
 - `/privacy` covers stored data, retention, and access. Both pages use
   `TabbedPage` in `web/src/tabbed-page.tsx`. They show one group of sections at
   a time, and each section has its own address.

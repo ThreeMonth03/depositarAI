@@ -113,6 +113,10 @@ const en = (site: string): Messages => ({
   missingFileLinks: "The catalog has no links for these files",
   unnamedFile: "Unnamed file",
   download: "Download",
+  copyLink: "Copy link",
+  linkCopied: "Copied. The link contains this question.",
+  copyLinkByHand:
+    "Your browser doesn’t let the site copy. Copy this link yourself:",
   conditionsUnknown: "We couldn’t confirm which filters were applied",
   lunarDate: "lunar date",
   omittedNames: {
@@ -483,6 +487,12 @@ const en = (site: string): Messages => ({
           heading: "Download the list",
           text: [
             "Select Download to save the full list as CSV or JSON. Collapsed results are included.",
+          ],
+        },
+        {
+          heading: "Send a search to somebody",
+          text: [
+            "Select Copy link below your first question, and send the link. Whoever opens it finds the question in the search box and only has to send it. Follow-ups and filters aren’t in the link, and the results can be different later.",
           ],
         },
         {

@@ -318,6 +318,30 @@ const zhTW: PrivacyCopy = {
             { label: "回覆暫存上限", key: "replyRecovery" },
           ],
         },
+        {
+          id: "search-links",
+          heading: "搜尋連結",
+          lead: "按「複製連結」時，瀏覽器會把你的第一個問題放進連結，讓你傳給別人。",
+          groups: [
+            {
+              title: "連結裡有什麼",
+              items: [
+                "你的第一個問題，原文不經遮蔽。連結裡沒有後來的追問、條件和搜尋結果。",
+                "問題放在網址的「#」後面。瀏覽器不會把這部分送到網站，所以製作或打開連結，都不會在網站留下這個問題的紀錄。",
+              ],
+            },
+            {
+              title: "打開連結時",
+              items: [
+                "瀏覽器會把問題放進搜尋框，再從網址列移除。瀏覽紀錄裡仍可能留有這個連結。",
+                "送出之後才會搜尋，也才會像其他搜尋一樣留下紀錄。",
+              ],
+            },
+          ],
+          access:
+            "任何拿到連結的人。你用來傳連結的服務，例如電子郵件或聊天軟體，也可能讀到問題。",
+          periods: [],
+        },
       ],
     },
     {
@@ -389,7 +413,7 @@ const zhTW: PrivacyCopy = {
                 "語言偏好：保存到你清除為止。",
                 "已關閉的公告：記在目前的分頁。",
                 "上次前往驗證的時間：記在目前的分頁，避免一直自動跳轉。",
-                "驗證前輸入的提問或草稿：原文存在目前的分頁，不經遮蔽。回到搜尋頁時，網站會取出文字並清除。已送出的提問會自動重送，草稿則放回搜尋框。如果無法自動重送，例如超過 2 分鐘，提問也會放回搜尋框，由你決定要不要送出。",
+                "驗證前的提問，以及搜尋框裡還沒送出的文字（包括連結帶來的問題）：原文存在目前的分頁，不經遮蔽。回到搜尋頁時，網站會取出文字並清除；如果沒有回來，就留到你關閉分頁為止。已送出的提問會自動重送，還沒送出的文字則放回搜尋框。如果無法自動重送，例如超過 2 分鐘，提問也會放回搜尋框，由你決定要不要送出。",
                 "待重送標記：確保提問只會自動重送一次。裡面只有識別碼和時間，有效 2 分鐘，用過就移除。下次登記時也會清掉過期的標記。",
               ],
             },
@@ -662,6 +686,30 @@ const en: PrivacyCopy = {
             { label: "Reply recovery limit", key: "replyRecovery" },
           ],
         },
+        {
+          id: "search-links",
+          heading: "Links to a search",
+          lead: "When you select Copy link, your browser puts your first question into a link that you can send to somebody.",
+          groups: [
+            {
+              title: "What a link contains",
+              items: [
+                "Your first question, word for word and without masking. Follow-ups, filters, and results aren’t in the link.",
+                "The question stands behind the “#” in the address. Browsers don’t send this part to the site, so neither making nor opening a link leaves a record of the question on the site.",
+              ],
+            },
+            {
+              title: "When somebody opens it",
+              items: [
+                "The browser puts the question in the search box and removes it from the address bar. The link can still be in the browser’s history.",
+                "The search starts only when that person sends it. From then on, it’s recorded like any other search.",
+              ],
+            },
+          ],
+          access:
+            "Anybody who has the link. The service that you send it with, such as email or chat, may also read the question.",
+          periods: [],
+        },
       ],
     },
     {
@@ -733,7 +781,7 @@ const en: PrivacyCopy = {
                 "Language choice: kept until you clear it.",
                 "Dismissed announcement: remembered in the current tab.",
                 "Time of the last redirect to the check: remembered in the current tab, to avoid repeated redirects.",
-                "A question or draft typed before the check: kept unmasked for the current tab. The search page reads and removes it when you return. A question you had already sent is sent again automatically, and a draft goes back in the search box. If the question can’t be sent again automatically, for example because more than two minutes have passed, it also goes back in the box for you to send.",
+                "A question from before the check, and text in the search box that you haven’t sent yet (including a question from a link): kept unmasked for the current tab. The search page reads and removes it when you return. If you don’t return, it stays until you close the tab. A question you had already sent is sent again automatically, and unsent text goes back in the search box. If the question can’t be sent again automatically, for example because more than two minutes have passed, it also goes back in the box for you to send.",
                 "Retry marker: makes sure a question is sent again automatically only once. It holds only an ID and a timestamp, is valid for two minutes and is removed when used. Expired markers are cleaned up when a new one is registered.",
               ],
             },
