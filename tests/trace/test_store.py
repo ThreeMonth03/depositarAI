@@ -155,7 +155,7 @@ class StoreTests(unittest.TestCase):
         self.assertTrue((directory / "manifest.json").exists())
         self.assertEqual("preserve", external.read_text())
 
-    def test_prune_continues_past_a_damaged_manifest_above_the_cap(self):
+    def test_prune_continues_past_a_foreign_file_above_the_cap(self):
         self.assertEqual(self.store.limits.max_sessions, 100)
         for number in range(100):
             identifier = f"{number:032x}"
@@ -165,10 +165,9 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(
             self.store.append(event(identifier=OTHER)), "session_limit"
         )
-        damaged = self.root / OTHER / "manifest.json"
-        damaged.parent.mkdir(mode=0o700)
-        damaged.touch(mode=0o600)
-        damaged.write_text("{")
+        foreign = self.root / OTHER / "notes.txt"
+        foreign.parent.mkdir(mode=0o700)
+        foreign.write_text("preserve")
         self.now[0] += self.store.limits.ttl_seconds
         with self.assertLogs(
             "depositarai.trace.store", level="WARNING"
@@ -181,7 +180,27 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(
             {path.name for path in self.root.iterdir()}, {OTHER, ".trace.lock"}
         )
-        self.assertEqual(damaged.read_text(), "{")
+        self.assertEqual(foreign.read_text(), "preserve")
+
+    def test_a_record_with_an_unreadable_manifest_expires_and_is_deleted(self):
+        folder = self.root / IDENTIFIER
+
+        def damage(content):
+            self.store.append(event())
+            (folder / "manifest.json").write_text(content)
+
+        for content in ("", "{", '{"trace_version": 2}'):
+            with self.subTest(content=content):
+                damage(content)
+                expiry = folder.stat().st_mtime
+                expiry += self.store.limits.ttl_seconds
+                self.now[0] = expiry - 1
+                self.assertEqual(0, self.store.prune())
+                self.now[0] = expiry
+                self.assertEqual(1, self.store.prune())
+                damage(content)
+                self.assertTrue(self.store.delete(IDENTIFIER))
+                self.assertEqual([".trace.lock"], os.listdir(self.root))
 
     def test_oversize_turn_and_session_caps(self):
         size = len(canonical(validate_event(event())))

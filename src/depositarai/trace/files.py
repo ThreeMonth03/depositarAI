@@ -217,6 +217,7 @@ def inventory(fd, maximum, event_bytes):
             info,
             _record_bytes(name, event_bytes),
             links=2 if name == alias else 1,
+            allow_empty=True,
         )
     if staged:
         _discard_staging(fd, staged[0], stage, records, alias, event_bytes)

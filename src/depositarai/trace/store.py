@@ -13,6 +13,8 @@ from . import files
 from .contract import OverviewUpdate, validate_event
 from .limits import TraceLimits
 
+UNREADABLE = (OSError, ValueError, TypeError, KeyError, RecursionError)
+
 
 def _accepts_overview(event, update):
     return (
@@ -377,17 +379,26 @@ class TraceStore:
                 return False
             return self._remove(root, identifier, expired_only=False)
 
+    def _expires_at(self, fd, identifier):
+        try:
+            return files.read_manifest(fd, identifier, self.limits.max_turns)[
+                "expires_at"
+            ]
+        except UNREADABLE:
+            # The last change of the folder counts instead.
+            return os.fstat(fd).st_mtime + self.limits.ttl_seconds
+
     def _remove(self, root, identifier, *, expired_only):
         with files.child(root, identifier) as fd:
             owned = files.inventory(
                 fd, self.limits.max_turns, self.limits.max_event_bytes
             )
-            if owned:
-                manifest = files.read_manifest(
-                    fd, identifier, self.limits.max_turns
-                )
-                if expired_only and manifest["expires_at"] > self.clock():
-                    return False
+            if (
+                expired_only
+                and owned
+                and self._expires_at(fd, identifier) > self.clock()
+            ):
+                return False
             identity = private_io.directory_identity(os.fstat(fd))
         files.remove_session(root, identifier, owned, identity)
         return True
@@ -407,13 +418,7 @@ class TraceStore:
                     continue
                 try:
                     removed += self._remove(root, name, expired_only=True)
-                except (
-                    OSError,
-                    ValueError,
-                    TypeError,
-                    KeyError,
-                    RecursionError,
-                ):
+                except UNREADABLE:
                     skipped += 1
         if skipped:
             logging.getLogger(__name__).warning(
