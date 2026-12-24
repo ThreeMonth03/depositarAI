@@ -27,7 +27,10 @@ See [website branding](SEARCH_WEBSITE_BRANDING.md) for assets and
   by keyword only, and after a follow-up that failed or was stopped.
 - Each card shows the title, original description, provider, formats, and
   dataset link. Readers can expand long descriptions and collapse results
-  from earlier turns. The full results stay in page memory.
+  from earlier turns. The full results stay in page memory. The title names its
+  language for screen readers in two cases: a title in Latin letters whose
+  dataset is only in English, and a title in Chinese characters, with or without
+  Latin letters, whose dataset is in Chinese, or in Chinese and English.
 - Indexed CSV columns and PDF excerpts include links to the source files.
   Each dataset still has one card. CSV columns use a native expandable
   section and PDFs show an excerpt. Both are presented as source material.

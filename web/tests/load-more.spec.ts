@@ -1,6 +1,7 @@
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import type { Card } from "../src/api/endpoints";
 import { fixture, reply, results, sampleCards } from "./english-fixture";
 
 const labels = {
@@ -197,4 +198,38 @@ test("a search without results has no list that could end", async ({
   await expect(page.locator(".message.assistant")).toHaveCount(1);
   await expect(page.locator(".results")).toHaveCount(1);
   await expect(page.getByText(labels.en.end)).toHaveCount(0);
+});
+
+test("a title carries its language only if the card and its letters agree", async ({
+  page,
+}) => {
+  const expected: (Partial<Card> & { title: string; lang: string | null })[] = [
+    { title: "河川水質監測紀錄", language: ["zho"], lang: "zh-Hant-TW" },
+    { title: "河川水質 CSV", inferred_language: "zho", lang: "zh-Hant-TW" },
+    { title: "River water quality", language: ["eng"], lang: "en" },
+    { title: "River stations", inferred_language: "eng", lang: "en" },
+    { title: "Yilan 2024", language: ["zho"], lang: null },
+    { title: "Tayal words", language: ["zho", "eng"], lang: null },
+    { title: "東京の水質", language: ["zho"], lang: null },
+    { title: "東京水質調査", language: ["zho", "jpn"], lang: null },
+    { title: "河川水質", language: ["jpn"], lang: null },
+    { title: "水質 Water", language: ["zho", "eng"], lang: "zh-Hant-TW" },
+    { title: "河川", lang: null },
+  ];
+  const cards = sampleCards(expected.length).map((card, index) => {
+    const { title, language, inferred_language } = expected[index];
+    return { ...card, title, language, inferred_language };
+  });
+  await fixture(page, (route) =>
+    reply(route, results({ cards, relevant_count: cards.length })),
+  );
+  await page.goto("/?lang=en");
+  const input = page.getByRole("textbox", { name: labels.en.input });
+  await input.fill(labels.en.query);
+  await input.press("Enter");
+  for (const { title, lang } of expected) {
+    const text = page.locator(".card-title").getByText(title, { exact: true });
+    if (lang) await expect(text).toHaveAttribute("lang", lang);
+    else await expect(text).not.toHaveAttribute("lang");
+  }
 });
