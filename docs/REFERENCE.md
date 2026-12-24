@@ -68,7 +68,7 @@ missing one. All objects are in the namespace of the site.
 | `inputs.antibotStore` | Before the first `--pull-only` or release, create a Secret with one key, `antibot-redis-password`, and give its name. The password has 64 lowercase hexadecimal digits, for example from `openssl rand -hex 32`. The release makes its own Secret from it and uses that one from then on. |
 | `inputs.entrySettings`, `gatewaySettings`, `sessionsSettings`, and `cutover.office.settings` | Nothing on a site with an office entry: [the release](guide/operations/release.md#the-steps) writes them. |
 | `entryPolicy` | The [quotas of the public entry](development/PUBLIC_ACCESS.md) |
-| `eligibility.writer`, `notice.writer`, `refresh.capacityReader` | Kubernetes user names of the scheduled jobs |
+| `refresh.user` | The Kubernetes user of the nightly refresh. The chart gives it its rights. |
 | `cutover.publicOrigin`, `cutover.nodeName` | The HTTPS address of the site and the name of its node |
 | `cutover.office.*` | Address, port, VM and certificates of the [office entry](guide/operations/office-entry.md) |
 | `trace.hostPath`, `trace.nodeHostname` | Only if visitors may [share their searches](development/SEARCH_TRACES.md) |

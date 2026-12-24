@@ -651,15 +651,14 @@ def retire(cluster, cfg, state, root, progress):
         # The deleted slot holds no requests, even if its scale retry failed.
         progress.idle_api = "failed" if prior == "failed" else "ok"
     for kind in ("configmap", "secret"):
-        cluster.call("delete", kind, old, "--ignore-not-found", "-o", "name")
+        # Waiting would read the object, and this user may not read Secrets.
+        cluster.call("delete", kind, old, "--ignore-not-found", "--wait=false")
     client = admin(
         cluster, cfg, cluster.peer("opensearch-search"), retired_index=index
     )
     for kind in ("rolesmapping", "internalusers", "roles"):
-        user = scoped_query_user(index)
-        status, _ = client.request(
-            "DELETE", access.SECURITY_PATH + kind + "/" + user
-        )
+        path = f"{access.SECURITY_PATH}{kind}/{scoped_query_user(index)}"
+        status, _ = client.request("DELETE", path)
         check(status in {200, 404})
     status, _ = client.request("DELETE", "/" + index)
     check(status in {200, 404})

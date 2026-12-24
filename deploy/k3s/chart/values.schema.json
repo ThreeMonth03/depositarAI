@@ -29,7 +29,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "capacityReader": {"type": "string"}
+        "user": {"type": "string"},
+        "capacityReader": {"type": "string", "description": "Old name of user"}
       }
     },
     "aiConcurrency": {

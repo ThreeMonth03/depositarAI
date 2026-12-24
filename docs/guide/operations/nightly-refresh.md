@@ -114,40 +114,33 @@ Look at the result after each of the first two nights.
 ### Rights in the cluster
 
 The refresh needs a kubeconfig with a user of its own, not that of an administrator. Put it
-into `REFRESH_KUBECONFIG`, with mode 0600 and the account of the site as its owner. In the
-namespace of the site, this user must be able to build a new search API, move the Service to
-it, and delete the old one. The chart doesn't give it these rights. So write them into the
-cluster yourself, with your administrator's `KUBECONFIG`:
+into `REFRESH_KUBECONFIG`, with mode 0600 and the account of the site as its owner. This
+shows the name of the user:
 
 ```bash
-REFRESH_USER=$(as_refresh kubectl --kubeconfig "$REFRESH_KUBECONFIG" auth whoami \
-  --output 'jsonpath={.status.userInfo.username}') &&
-kubectl --namespace depositarai-shadow apply -f - <<EOF
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata: {name: catalog-refresh}
-rules:
-  - {apiGroups: [""], resources: [pods], verbs: [list]}
-  - {apiGroups: [discovery.k8s.io], resources: [endpointslices], verbs: [list]}
-  - {apiGroups: [apps], resources: [deployments], verbs: [get, list, watch, create, patch, delete]}
-  - {apiGroups: [""], resources: [configmaps, secrets], verbs: [create, delete]}
-  - {apiGroups: [""], resources: [services], resourceNames: [conversation-api], verbs: [get, patch]}
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata: {name: catalog-refresh}
-roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: catalog-refresh}
-subjects:
-  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: "$REFRESH_USER"}
-EOF
+refresh_user=$(as_refresh kubectl --kubeconfig "$REFRESH_KUBECONFIG" auth whoami \
+  --output 'jsonpath={.status.userInfo.username}') && echo "$refresh_user"
 ```
 
-It must also see how much room the node has, and change the
-[list of withdrawn datasets](#prepare-the-list). The chart gives it these rights, if the
-values of the site name the user in `refresh.capacityReader` and `eligibility.writer`. If they
-weren't there yet, release now, with an empty place for the refresh root.
+This name must be in `refresh.user` in the values of the site. The chart then gives the user
+the rights to build a new search API, move the Service to it and delete the old one, to see
+how much room the node has, and to change the [list of withdrawn datasets](#prepare-the-list)
+and the [notice](office-entry.md#show-a-notice). If the name isn't there yet, release it now.
+The site has no refresh yet, so the place of the refresh root in the command is empty, and
+the release [runs as you](release.md#what-the-host-needs):
 
-Then check everything. Set `list_name` to the ConfigMap in `inputs.eligibility`:
+```sh
+bash scripts/operations/k3s-release.sh "$HELM_RELEASE" "$SITE_NAMESPACE" "" \
+  --set-string "refresh.user=$refresh_user"
+```
+
+**A site with an older refresh** has the name in `refresh.capacityReader`,
+`eligibility.writer` and `notice.writer`. The user gets all rights from these too, so leave
+them. The charts of older releases refuse `refresh.user`. So
+[add it](release.md#change-a-setting) only when you no longer need to go back to one of them.
+
+Then check each right. Set `list_name` to the ConfigMap in `inputs.eligibility`, and
+`notice_name` to the one in `inputs.notice`:
 
 ```bash
 may() {
@@ -156,14 +149,15 @@ may() {
 }
 for verb in get list watch create patch delete; do may "$verb" deployments.apps; done
 for verb in create delete; do may "$verb" configmaps; may "$verb" secrets; done
-for verb in get patch; do may "$verb" service/conversation-api; may "$verb" "configmap/$list_name"; done
+for name in service/conversation-api "configmap/$list_name" "configmap/$notice_name"; do
+  for verb in get patch; do may "$verb" "$name"; done
+done
 may list endpointslices.discovery.k8s.io
 may list nodes
 may list pods --all-namespaces
 echo "These must be no:"
 may create secrets --all-namespaces
-may get secrets
-may patch configmaps
+for verb in get patch; do may "$verb" configmaps; may "$verb" secrets; done
 ```
 
 **Stop if** a line before `These must be no:` says `no`, or a line after it says `yes`.
@@ -263,8 +257,8 @@ APIs read the same one. In a new ConfigMap, write what
 `depositarai.eligibility.encode(0, {})` returns. Never replace an existing list with an
 empty one, because withdrawn datasets would come back.
 
-The refresh account may change this one ConfigMap, and no other. The
-[check of its rights](#rights-in-the-cluster) shows both.
+The refresh account may change this ConfigMap and that of the notice, and no other. The
+[check of its rights](#rights-in-the-cluster) shows this.
 
 For the alarm, turn on `scrapeEligibility` in the monitoring,
 and set `eligibility.metricsNamespace` and `eligibility.metricsRelease` in the values

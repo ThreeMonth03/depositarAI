@@ -532,9 +532,8 @@ temporary files is on a network disk, give another one with `--temp-base`.
 Visitors see the notice at the top of the page. You can announce planned work before it
 starts, and the notice goes away by itself at the end.
 
-The account of the nightly refresh may change the notice, if the values of the site
-name it in `notice.writer`. Set `kubeconfig` to its file and `namespace` to that of the
-site:
+The user of the [nightly refresh](nightly-refresh.md#rights-in-the-cluster) may change the
+notice. Set `kubeconfig` to its file and `namespace` to that of the site:
 
 ```sh
 python3 scripts/depositarai.py notice --kubeconfig "$kubeconfig" \

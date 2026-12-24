@@ -1,23 +1,5 @@
 {{- with .Values.eligibility }}
-{{- if .writer }}
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata: {name: eligibility-writer}
-rules:
-  - apiGroups: [""]
-    resources: [configmaps]
-    resourceNames: [{{ required "reference required for inputs.eligibility" $.Values.inputs.eligibility | quote }}]
-    verbs: [get, patch]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata: {name: eligibility-writer}
-roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: eligibility-writer}
-subjects:
-  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: {{ .writer | quote }}}
-{{- end }}
 {{- if .metricsNamespace }}
----
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: conversation-api-metrics}
