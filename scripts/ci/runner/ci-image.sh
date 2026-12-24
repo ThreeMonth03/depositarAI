@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export PYTHONPATH="$PWD/src"
 if [[ ${1:-} == dev ]]; then
   shift
   slots=${CI_DEV_SLOTS-2}
@@ -56,7 +57,7 @@ if [[ ${1:-} == dev ]]; then
         printf 'pid=%s worktree=%q\n' "$$" "$PWD" > "$slot_file"
         # The controller retains the descriptor across exec. Keep the lock file
         # in place so the kernel can release the same lock when the run exits.
-        PYTHONPATH="$PWD/src" exec "$python" -B -m scripts.ci.runner.ci_image_dev "$@"
+        exec "$python" -B -m scripts.ci.runner.ci_image_dev "$@"
       else
         status=$?
       fi
@@ -76,7 +77,7 @@ if [[ ${1:-} == dev ]]; then
   done
 fi
 if [[ ${1:-} == @(test|format) ]]; then
-  PYTHONPATH="$PWD/src" exec python3 -B -m scripts.ci.runner.ci_image_run "$@"
+  exec python3 -B -m scripts.ci.runner.ci_image_run "$@"
 fi
 if [[ ${1:-} == publish ]]; then
   shift

@@ -58,6 +58,19 @@ def test_ci_image_host_imports_support_python39():
             pending.extend(checkout_sources(f"scripts.ci.{name}"))
 
 
+def test_the_key_of_the_ci_image_needs_no_prepared_environment():
+    # GitHub computes it first, with only the checkout and its own Python.
+    done = subprocess.run(
+        ["/bin/bash", "scripts/ci/runner/ci-image.sh", "keys"],
+        cwd=ROOT,
+        env={"PATH": "/usr/bin:/bin"},
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert re.fullmatch(r"image_key=[0-9a-f]{64}\n", done.stdout)
+
+
 LAUNCHER = "scripts/depositarai.py"
 
 
