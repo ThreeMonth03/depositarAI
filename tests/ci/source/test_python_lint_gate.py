@@ -62,7 +62,7 @@ class PythonLintGateTests(unittest.TestCase):
         self.write("src/depositarai/example.py", "value = 1\n")
         self.write("src/depositarai/planning/__init__.py", "")
         self.write("src/depositarai/api/retrieval/__init__.py", "")
-        self.write("src/depositarai/api/conversation/calendar.py", "")
+        self.write("src/depositarai/api/conversation/dates/calendar.py", "")
         self.write("src/depositarai/api/conversation/engine.py", "")
         self.write("src/depositarai/api/worker.py", "")
         self.write("src/depositarai/scope.py", "")

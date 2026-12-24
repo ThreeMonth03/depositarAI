@@ -8,8 +8,8 @@ from depositarai.planning.conditions import is_area_preference
 from ..shared.stages import Action, ConditionOutcome, record_planning
 from . import cues
 from . import notices as condition_notices
-from .calendar import reading_notices
-from .civil_dates import compares_quantities
+from .dates.calendar import reading_notices
+from .dates.civil_dates import compares_quantities
 from .file_grounding import split_clauses
 from .turn.apply import Applied
 from .turn.mentions import Mention, own_words

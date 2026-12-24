@@ -40,14 +40,14 @@ from ..retrieval.metadata import (
 from ..retrieval.ranking import score_bands
 from ..retrieval.schemas import Conditions, ResourceLink
 from . import cues
-from .calendar import calendar_text
-from .file_grounding import stated_formats
-from .time import (
+from .dates.calendar import calendar_text
+from .dates.time import (
     RelativeTime,
     literal_spec,
     relative_literals,
     resolve_relative,
 )
+from .file_grounding import stated_formats
 from .wire.notice_codes import coded
 from .wire.public_replies import MESSAGES
 from .wire.turn_replies import VersionResource

@@ -4,7 +4,7 @@ import re
 import unicodedata
 from typing import Literal
 
-from ..calendar_masking import DATE_CLAUSE
+from ..dates.calendar_masking import DATE_CLAUSE
 from ..file_grounding import (
     EXTENSION_LIST,
     FORMAT_WORD,

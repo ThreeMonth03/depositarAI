@@ -18,11 +18,15 @@ from depositarai.planning.predicates import date_bounds
 
 from ...shared.dates import Interval
 from .. import cues, places
-from ..calendar import calendar_text
-from ..calendar_cache import parser_cache
-from ..calendar_masking import DATE_CLAUSE, catalog_date_clause, without_titles
-from ..calendar_ranges import excludes_period, open_bound_parts
-from ..civil_dates import (
+from ..dates.calendar import calendar_text
+from ..dates.calendar_cache import parser_cache
+from ..dates.calendar_masking import (
+    DATE_CLAUSE,
+    catalog_date_clause,
+    without_titles,
+)
+from ..dates.calendar_ranges import excludes_period, open_bound_parts
+from ..dates.civil_dates import (
     _COMPACT_MONTH_RANGE,
     _RELATIVE_PREFIX,
     _YEAR_PART,
@@ -30,12 +34,7 @@ from ..civil_dates import (
     lunar_date_text,
     stated_years,
 )
-from ..file_grounding import (
-    paired_fields,
-    required_together,
-    split_clauses,
-)
-from ..time import (
+from ..dates.time import (
     _FROM_YEAR,
     _NAMED_RE,
     _TO_DATE,
@@ -44,6 +43,11 @@ from ..time import (
     literal_spec,
     relative_spans,
     resolve_relative,
+)
+from ..file_grounding import (
+    paired_fields,
+    required_together,
+    split_clauses,
 )
 from ..wire.condition_edits import MAX_CONDITION_YEAR, MIN_CONDITION_YEAR
 from .file_polarity import (

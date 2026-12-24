@@ -6,9 +6,9 @@ import unicodedata
 from depositarai.catalog.formats import EXTENSION_FORMATS, literal_extension
 from depositarai.planning.conditions import FORMAT_SPELLINGS, FORMATS
 
-from .calendar import calendar_text
-from .civil_dates import stated_civil_periods
-from .time import literal_spec, relative_literals
+from .dates.calendar import calendar_text
+from .dates.civil_dates import stated_civil_periods
+from .dates.time import literal_spec, relative_literals
 from .wire.file_edits import (
     FORMAT_ALIASES,
     FORMAT_FULL_NAMES,

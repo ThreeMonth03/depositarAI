@@ -8,9 +8,7 @@ from depositarai.planning.conditions import is_area_preference
 from depositarai.planning.contract import checked_query
 
 from . import english_regions
-from .calendar_ranges import (
-    excluded_range_label,
-)
+from .dates.calendar_ranges import excluded_range_label
 from .file_grounding import (
     stated_formats,
 )

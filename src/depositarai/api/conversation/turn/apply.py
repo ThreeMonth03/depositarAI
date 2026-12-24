@@ -19,8 +19,8 @@ from ...retrieval.schemas import (
 )
 from ...shared.dates import Interval
 from .. import cues
-from ..calendar_masking import QUOTED_TITLE
-from ..calendar_ranges import open_bound_parts
+from ..dates.calendar_masking import QUOTED_TITLE
+from ..dates.calendar_ranges import open_bound_parts
 from ..file_grounding import _FORMAT_DESCRIPTION, _FORMAT_SCOPE
 from ..notices import (
     ambiguous_place_notice,

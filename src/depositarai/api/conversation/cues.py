@@ -7,15 +7,17 @@ words and identify wording that needs a notice or a clarification.
 import re
 import unicodedata
 
-from depositarai.api.conversation.calendar_masking import BOOK_TITLE
-from depositarai.api.conversation.calendar_masking import (
+from depositarai.api.conversation.dates.calendar_masking import BOOK_TITLE
+from depositarai.api.conversation.dates.calendar_masking import (
     QUOTED_TITLE as _TITLE_OR_QUOTE,
 )
-from depositarai.api.conversation.calendar_ranges import english_month_text
+from depositarai.api.conversation.dates.calendar_ranges import (
+    english_month_text,
+)
 from depositarai.catalog.formats import EXTENSION_FORMATS
 from depositarai.planning.conditions import CHINESE_REGIONS, FORMATS
 
-from .calendar_eras import NUMBER_WORD, number
+from .dates.calendar_eras import NUMBER_WORD, number
 from .place_names import foreign_areas
 
 # Question or operation wording only: a dataset request may name a statistic

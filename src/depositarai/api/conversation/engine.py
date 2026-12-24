@@ -23,7 +23,6 @@ from ..shared.catalog import sealed_bundle
 from ..shared.session_cache import is_running
 from ..shared.stages import Action, record_planning, stage_status
 from . import catalog_answers, cues, scope, second_opinion
-from .calendar_cache import calendar_turn_cache
 from .changes import conditions
 from .commit import (
     CommittedTurn,
@@ -33,6 +32,7 @@ from .commit import (
     turn_notices,
 )
 from .context import TurnContext
+from .dates.calendar_cache import calendar_turn_cache
 from .execute.answer import finish_reply
 from .execute.search import execute_search
 from .execute.shown_record import answer_record_question

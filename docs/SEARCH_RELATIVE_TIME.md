@@ -2,7 +2,7 @@
 
 The code finds a relative period in the user's wording and computes its
 dates. The model only says what the phrase does in the message. See
-[time.py](../src/depositarai/api/conversation/time.py) for the phrases,
+[time.py](../src/depositarai/api/conversation/dates/time.py) for the phrases,
 [conversation planning](development/CONVERSATION_PLANNING.md) for the turn,
 and the [private API](API.md) for the clock contract.
 

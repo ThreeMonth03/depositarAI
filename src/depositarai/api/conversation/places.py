@@ -9,7 +9,7 @@ from depositarai.catalog.regions import lookup_query_place
 from depositarai.planning.conditions import FORMATS, is_area_preference
 
 from . import cues, english_regions, place_names
-from .calendar_eras import number
+from .dates.calendar_eras import number
 from .file_grounding import _exclusion_clauses, _mask_spans
 
 DIRECTION_CONDITION = "地區篩選"

@@ -6,6 +6,7 @@
 !src/depositarai/site.json
 !src/depositarai/api/*.py
 !src/depositarai/api/conversation/*.py
+!src/depositarai/api/conversation/dates/*.py
 !src/depositarai/api/conversation/execute/*.py
 !src/depositarai/api/conversation/overview/*.py
 !src/depositarai/api/conversation/turn/*.py

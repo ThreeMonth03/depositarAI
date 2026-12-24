@@ -55,12 +55,12 @@ See the [browser HTTP contract](../SEARCH_WEBSITE.md#browser-http-contract).
 | [src/depositarai/api/conversation/wire/condition_edits.py](../../src/depositarai/api/conversation/wire/condition_edits.py) | Structured condition edit requests, validation, and application. |
 | [src/depositarai/api/conversation/wire/turn_replies.py](../../src/depositarai/api/conversation/wire/turn_replies.py) | API and browser turn replies, including version resources. |
 | [src/depositarai/api/conversation/wire/public_replies.py](../../src/depositarai/api/conversation/wire/public_replies.py) | Overview requests, replies, and citation limits, plus conversation notices. |
-| [src/depositarai/api/conversation/calendar.py](../../src/depositarai/api/conversation/calendar.py) | The date of a text, and the notice for a converted or reordered period. |
-| [src/depositarai/api/conversation/calendar_eras.py](../../src/depositarai/api/conversation/calendar_eras.py) | Year numerals, era tables, and Gregorian conversion. |
-| [src/depositarai/api/conversation/civil_dates.py](../../src/depositarai/api/conversation/civil_dates.py) | Civil date parsing, scope, and period endpoints, plus literal lunar wording. |
-| [src/depositarai/api/conversation/calendar_ranges.py](../../src/depositarai/api/conversation/calendar_ranges.py) | Month and season operand matching, range exclusions, and interval combination. |
-| [src/depositarai/api/conversation/calendar_masking.py](../../src/depositarai/api/conversation/calendar_masking.py) | Offset-preserving title and quantity masking. |
-| [src/depositarai/api/conversation/calendar_cache.py](../../src/depositarai/api/conversation/calendar_cache.py) | Lifecycle of the per-turn parser cache. |
+| [src/depositarai/api/conversation/dates/calendar.py](../../src/depositarai/api/conversation/dates/calendar.py) | The date of a text, and the notice for a converted or reordered period. |
+| [src/depositarai/api/conversation/dates/calendar_eras.py](../../src/depositarai/api/conversation/dates/calendar_eras.py) | Year numerals, era tables, and Gregorian conversion. |
+| [src/depositarai/api/conversation/dates/civil_dates.py](../../src/depositarai/api/conversation/dates/civil_dates.py) | Civil date parsing, scope, and period endpoints, plus literal lunar wording. |
+| [src/depositarai/api/conversation/dates/calendar_ranges.py](../../src/depositarai/api/conversation/dates/calendar_ranges.py) | Month and season operand matching, range exclusions, and interval combination. |
+| [src/depositarai/api/conversation/dates/calendar_masking.py](../../src/depositarai/api/conversation/dates/calendar_masking.py) | Offset-preserving title and quantity masking. |
+| [src/depositarai/api/conversation/dates/calendar_cache.py](../../src/depositarai/api/conversation/dates/calendar_cache.py) | Lifecycle of the per-turn parser cache. |
 
 The `turn` package reads the conditions of each message, asks the planner for
 their roles, and applies them.
