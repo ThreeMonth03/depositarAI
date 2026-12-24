@@ -115,6 +115,16 @@ assert(admitted(send("/api/session", {method = "POST", cookie = guest_a .. "; "
 assert(admitted(send("/api/session", {cookie = guest_a}), "session status") == subject_a)
 refused(send("/api/session"), "session status without guest")
 
+-- The services behind the edge get at most 256 bytes of the browser's name.
+for sent, received in pairs({
+    ["Mozilla/5.0 (X11; Linux x86_64)"] = "Mozilla/5.0 (X11; Linux x86_64)",
+    [string.rep("<", 8000)] = string.rep("<", 256),
+}) do
+    local _, seen = admitted(send("/api/access",
+        {cookie = guest_a, headers = {["User-Agent"] = sent}}), "browser name")
+    assert(seen["user-agent"] == received, "browser name")
+end
+
 -- The counted network comes from the trusted proxy's X-Real-IP only; the
 -- website receives it once, in place of every copy a browser sent.
 local spoofed = {

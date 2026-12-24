@@ -119,6 +119,12 @@ http {
         "~^[^:]+:/\.within\.website/x/xess/(?:xess(?:\.min)?\.css|static/(?:geist|iosevka-curly|podkova)\.woff2)$" $entry_anubis_route;
         ~^[^:]+:/\.within\.website/ @not_found;
     }
+    # Pass on at most 256 bytes of the browser's name. The policy of the
+    # browser check reads only the start.
+    map $http_user_agent $entry_user_agent {
+        default "";
+        "~^(.{1,256})" $1;
+    }
     map $request_method $entry_verify_route {
         default @method_not_allowed;
         GET @verify;
@@ -231,7 +237,7 @@ http {
         proxy_set_header If-Unmodified-Since $http_if_unmodified_since;
         proxy_set_header Origin $http_origin;
         proxy_set_header Range $http_range;
-        proxy_set_header User-Agent $http_user_agent;
+        proxy_set_header User-Agent $entry_user_agent;
         proxy_set_header X-Search-Turn $http_x_search_turn;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Request-ID $audit_id;
