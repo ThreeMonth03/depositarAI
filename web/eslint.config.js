@@ -12,6 +12,16 @@ export { includeIgnoreFile } from "eslint/config";
 
 const kinds = "*.{js,jsx,cjs,mjs,ts,tsx,cts,mts}";
 const njsModules = ["deploy/**/*.js"];
+// Old functions above the limit of 10 may not grow. The number is the highest
+// one in the file. Lower it when you split that function.
+const complexityCeilings = {
+  "src/result-cards.tsx": 24,
+  "src/result-conditions.ts": 23,
+  "src/result-notices.tsx": 21,
+  "src/result-overview.tsx": 14,
+  "src/search-results.tsx": 40,
+  "src/search/session.ts": 16,
+};
 
 export default defineConfig(
   globalIgnores(["dist/", "playwright-report/", "test-results/"]),
@@ -38,6 +48,10 @@ export default defineConfig(
     },
     extends: [js.configs.recommended],
   },
+  ...Object.entries(complexityCeilings).map(([file, threshold]) => ({
+    files: [file],
+    rules: { "sonarjs/cyclomatic-complexity": ["error", { threshold }] },
+  })),
   {
     files: ["**/*.{js,jsx,mjs,ts,tsx,cts,mts}"],
     ignores: njsModules,

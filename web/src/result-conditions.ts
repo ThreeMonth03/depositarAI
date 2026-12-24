@@ -1,0 +1,408 @@
+import type {
+  Card,
+  ConditionField,
+  ConditionSet,
+  ExtensionCondition,
+  FormatCondition,
+  InferredLanguage,
+  SearchConditions,
+  SearchState,
+  TemporalCoverage,
+  TurnResult,
+} from "./api/endpoints";
+import { catalogFields } from "./api/endpoints";
+import type { ConditionChip } from "./condition-tools";
+import { languageLabel, valueLabel } from "./condition-tools";
+import { getMessages } from "./locale";
+import { areaLabel, isAreaPreference } from "./map-area";
+
+function lastDay(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function timeBound(value: string | null, end: boolean): string | null {
+  if (value?.length === 4) return `${value}-${end ? "12-31" : "01-01"}`;
+  if (value?.length !== 7) return value;
+  const [year, month] = value.split("-").map(Number);
+  return `${value}-${end ? String(lastDay(year, month)) : "01"}`;
+}
+
+// Write an interval in the coarsest whole unit it covers: 2035-01-01 to
+// 2035-12-31 is "2035", 2024-03-01 to 2024-03-31 is "2024-03".
+// eslint-disable-next-line complexity
+function wholeUnits(
+  start: string | null,
+  end: string | null,
+): [string | null, string | null] {
+  const [s, e] = [start, end].map((value) => value?.split("-").map(Number));
+  if (
+    (!s || ((s[1] ?? 1) === 1 && (s[2] ?? 1) === 1)) &&
+    (!e || ((e[1] ?? 12) === 12 && (e[2] ?? 31) === 31))
+  )
+    return [s ? String(s[0]) : null, e ? String(e[0]) : null];
+  const month = (parts: number[]) =>
+    `${String(parts[0])}-${String(parts[1]).padStart(2, "0")}`;
+  if (
+    (!s || (s.length > 1 && (s[2] ?? 1) === 1)) &&
+    (!e || (e.length > 1 && (e[2] ?? 31) >= lastDay(e[0], e[1])))
+  )
+    return [s ? month(s) : null, e ? month(e) : null];
+  return [start, end];
+}
+
+function timeLabel(time: NonNullable<SearchState["time"]>): string {
+  const m = getMessages();
+  const [start, end] = wholeUnits(time.start, time.end);
+  if (start === null)
+    return end === null ? m.anyTime : m.endsBy(m.calendarDate(end));
+  const startLabel = m.calendarDate(start);
+  if (end === null) return m.startsFrom(startLabel);
+  const endLabel = m.calendarDate(end);
+  if (startLabel === endLabel) return startLabel;
+  if (start.length === 4 && end.length === 4) return m.yearRange(start, end);
+  return m.dateRange(startLabel, endLabel);
+}
+
+export function coverageLabel({
+  start,
+  end,
+  status,
+  source,
+}: TemporalCoverage): string | undefined {
+  const m = getMessages();
+  if (status === "absent" || status === "invalid") return undefined;
+  if (status === "partial")
+    return start !== null
+      ? m.coverageMissingEnd(m.calendarDate(start))
+      : end !== null
+        ? m.coverageMissingStart(m.calendarDate(end))
+        : undefined;
+  const label = timeLabel({ start, end });
+  return source === "title" ? m.coverageFromTitle(label) : label;
+}
+
+export type AppliedConditions = SearchConditions | null | undefined;
+
+type SearchConditionChip = ConditionChip & { value: string };
+
+export function markInferredLanguages(
+  chips: ConditionChip[],
+  cards: Card[],
+  language: SearchConditions["language"],
+): ConditionChip[] {
+  if (!language) return chips;
+  const inferred = new Set<InferredLanguage>();
+  for (const card of cards) {
+    if (
+      !card.language?.length &&
+      card.inferred_language &&
+      card.condition_parts.language === "match"
+    )
+      inferred.add(card.inferred_language);
+  }
+  return chips.map((chip) => {
+    const side =
+      chip.group === "language_include"
+        ? "include"
+        : chip.group === "language_exclude"
+          ? "exclude"
+          : null;
+    if (!side) return chip;
+    const selected = language[side];
+    const used = [...inferred].filter(
+      (value) => side === "exclude" || selected.includes(value),
+    );
+    if (!used.length) return chip;
+    const label = () => {
+      const selectedLabels = selected.map(languageLabel);
+      const different = used
+        .map(languageLabel)
+        .filter((item) => !selectedLabels.includes(item));
+      return chip.label() + getMessages().inferredSuffix(different);
+    };
+    return { ...chip, label, descriptions: [label()] };
+  });
+}
+
+// Dataset-level wording: "lists" means some resource of the dataset declares
+// the format; exclusion holds only when every resource declares a format.
+function formatParts({ mode, include, exclude }: FormatCondition): string[] {
+  const m = getMessages();
+  const parts: string[] = [];
+  if (include.length > 0)
+    parts.push(
+      mode === "all" && include.length > 1
+        ? m.formatAll(include)
+        : m.formatAny(include),
+    );
+  if (exclude.length > 0)
+    parts.push(m.formatNone(exclude.join(m.listSeparator)));
+  return parts;
+}
+
+function formatChip({ mode, include, exclude }: FormatCondition): string {
+  const m = getMessages();
+  return [
+    ...(include.length > 0
+      ? [include.join(mode === "all" ? m.andJoin : m.orJoin)]
+      : []),
+    ...(exclude.length > 0 ? [m.formatNone(exclude.join(m.orJoin))] : []),
+  ].join(" · ");
+}
+
+function dotted(values: string[], separator: string): string {
+  return values.map((value) => `.${value}`).join(separator);
+}
+
+// Literal file-name extensions, shown with their dot as the user wrote them.
+function extensionParts({
+  mode,
+  include,
+  exclude,
+}: ExtensionCondition): string[] {
+  const m = getMessages();
+  const parts: string[] = [];
+  if (include.length > 0)
+    parts.push(
+      mode === "all" && include.length > 1
+        ? m.extensionAll(dotted(include, m.andLongJoin))
+        : m.extensionAny(dotted(include, m.orJoin)),
+    );
+  if (exclude.length > 0)
+    parts.push(m.extensionNone(dotted(exclude, m.listSeparator)));
+  return parts;
+}
+
+function extensionChip({ mode, include, exclude }: ExtensionCondition): string {
+  const m = getMessages();
+  return [
+    ...(include.length > 0
+      ? [
+          m.extensionLabel(
+            dotted(include, mode === "all" ? m.andJoin : m.orJoin),
+          ),
+        ]
+      : []),
+    ...(exclude.length > 0 ? [m.formatNone(dotted(exclude, m.orJoin))] : []),
+  ].join(" · ");
+}
+
+function placeConditionLabel(place: string): string | undefined {
+  const m = getMessages();
+  const label = areaLabel(place);
+  return isAreaPreference(place) && label ? m.preferredPlace(label) : label;
+}
+
+// eslint-disable-next-line complexity, sonarjs/cognitive-complexity
+export function conditionChips(
+  conditions: Pick<
+    SearchState,
+    "time" | "formats" | "extensions" | (typeof catalogFields)[number]
+  > & { place?: string | null },
+) {
+  const m = getMessages();
+  const chips: SearchConditionChip[] = [];
+  const { time } = conditions;
+  if (time) {
+    const label = timeLabel(time);
+    const open = time.start === null || time.end === null;
+    const description =
+      time.start === null && time.end === null
+        ? m.anyCoverage
+        : m.timeOverlap(label, open);
+    chips.push({
+      group: "time",
+      label: () => timeLabel(time),
+      descriptions: [description],
+      value: JSON.stringify([
+        timeBound(time.start, false),
+        timeBound(time.end, true),
+      ]),
+    });
+  }
+  const place = conditions.place;
+  if (place) {
+    const label = placeConditionLabel(place);
+    if (label)
+      chips.push({
+        group: "place",
+        label: () => placeConditionLabel(place) ?? place,
+        descriptions: [label],
+        value: place,
+      });
+  }
+  for (const group of ["formats", "extensions"] as const) {
+    const filter = conditions[group];
+    if (!filter) continue;
+    const [parts, label] =
+      group === "formats"
+        ? [formatParts, formatChip]
+        : [extensionParts, extensionChip];
+    for (const side of ["include", "exclude"] as const) {
+      if (filter[side].length === 0) continue;
+      const each = {
+        ...filter,
+        [side === "include" ? "exclude" : "include"]: [],
+      };
+      chips.push({
+        group: `${group}_${side}`,
+        label: () => label(each),
+        descriptions: parts(each),
+        value: JSON.stringify([
+          side === "include" ? each.mode : null,
+          ...byCodeUnit(each[side]),
+        ]),
+      });
+    }
+  }
+  return [...chips, ...catalogChips(conditions)];
+}
+
+// Chip values need the same order in every locale.
+function byCodeUnit(values: readonly string[]): string[] {
+  return [...values].sort((a, b) => Number(a > b) - Number(a < b));
+}
+
+function catalogChips(
+  state: Pick<SearchState, (typeof catalogFields)[number]>,
+): SearchConditionChip[] {
+  return catalogFields.flatMap((field) =>
+    (["include", "exclude"] as const).flatMap((side) => {
+      const values = state[field]?.[side];
+      if (!values?.length) return [];
+      const label = () => {
+        const m = getMessages();
+        const name = m.catalogNames[field];
+        const action = side === "include" ? name : m.excludeCatalog(name);
+        const labels = values.map((value) => valueLabel(field, value));
+        return `${action} ${labels.join(m.orJoin)}`;
+      };
+      return [
+        {
+          group: `${field}_${side}`,
+          label,
+          descriptions: [label()],
+          value: JSON.stringify(byCodeUnit(values)),
+        },
+      ];
+    }),
+  );
+}
+
+export const FIELDS: ConditionField[] = [
+  "time",
+  "place",
+  "formats",
+  "extensions",
+  ...catalogFields,
+];
+
+function conditionName(field: ConditionField) {
+  const m = getMessages();
+  return field in m.catalogNames
+    ? m.catalogNames[field as keyof typeof m.catalogNames]
+    : m.conditionNames[field as keyof typeof m.conditionNames];
+}
+
+export function unknownFields(card: Card): ConditionField[] {
+  return FIELDS.filter((field) => card.condition_parts[field] === "unknown");
+}
+
+// Name the conditions the metadata cannot yet confirm for this dataset.
+export function unknownLabel(fields: ConditionField[]): string {
+  const m = getMessages();
+  const names = fields.map(conditionName);
+  return names.length > 0 ? m.checkConditions(names) : m.someConditionsUnknown;
+}
+
+// Why the metadata cannot confirm one condition: missing evidence, which
+// is not evidence of a mismatch.
+export function gap(card: Card, field: ConditionField): string {
+  const m = getMessages();
+  if (field === "time")
+    return card.temporal_coverage.source === "title"
+      ? m.timeTitleImprecise
+      : m.timeGaps[card.temporal_coverage.status];
+  if (field === "place") return m.placeMissing;
+  if (field === "formats") return m.someFormatsMissing;
+  if (field === "extensions") return m.someExtensionsMissing;
+  return m.conditionMissing(conditionName(field));
+}
+
+export function gaps(cards: Card[]): string {
+  const m = getMessages();
+  const reasons = cards.flatMap((card) => {
+    const fields = unknownFields(card);
+    return fields.length > 0
+      ? fields.map((field) => gap(card, field))
+      : [m.incompleteMetadata];
+  });
+  return [...new Set(reasons)].join(m.listSeparator);
+}
+
+// What one applied condition asks for, e.g. "涵蓋 2035 年".
+export function goal(field: ConditionField, applied: SearchConditions): string {
+  const m = getMessages();
+  if (field === "time" && applied.time) {
+    const label = timeLabel(applied.time);
+    const open = applied.time.start === null || applied.time.end === null;
+    return m.goalCoverage(label, open);
+  }
+  if (field === "formats" && applied.formats)
+    return formatParts(applied.formats).join(m.listSeparator);
+  if (field === "extensions" && applied.extensions)
+    return extensionParts(applied.extensions).join(m.listSeparator);
+  return "";
+}
+
+export function stateParts(
+  state: Pick<
+    SearchState,
+    "time" | "formats" | "extensions" | (typeof catalogFields)[number]
+  >,
+): string[] {
+  const { time, formats, extensions } = state;
+  return [
+    ...(time ? [timeLabel(time)] : []),
+    ...(formats ? [formatChip(formats)] : []),
+    ...(extensions ? [extensionChip(extensions)] : []),
+    ...catalogChips(state).map(({ label }) => label()),
+  ];
+}
+
+const MAX_NAMED_CONDITIONS = 4;
+
+function conditionNames(conditions: ConditionSet): string[] {
+  const m = getMessages();
+  const lunar = conditions.unapplied_time;
+  return [
+    ...conditionChips(conditions).map(({ label }) => label()),
+    ...(lunar ? [m.searchedAsText(lunar.text)] : []),
+  ];
+}
+
+/** Say what a follow-up did to the conditions, also when it did nothing. */
+export function conditionChanges({ changes }: TurnResult): string {
+  if (!changes) return "";
+  const m = getMessages();
+  const [added, removed, kept] = [
+    changes.added,
+    changes.removed,
+    changes.kept,
+  ].map(conditionNames);
+  // The condition row has every condition, except for the removed ones.
+  const short = (names: string[]) => {
+    const label = names.slice(0, MAX_NAMED_CONDITIONS).join(m.listSeparator);
+    const more = names.length - MAX_NAMED_CONDITIONS;
+    return more > 0 ? m.andMore(label, more) : label;
+  };
+  if (!added.length && !removed.length)
+    return m.conditionsUnchanged(short(kept));
+  return [
+    added.length ? m.conditionsAdded(short(added)) : "",
+    removed.length ? m.conditionsRemoved(removed.join(m.listSeparator)) : "",
+    kept.length ? m.conditionsKept(short(kept)) : "",
+  ]
+    .join("")
+    .trim();
+}

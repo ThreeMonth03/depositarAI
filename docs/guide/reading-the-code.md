@@ -217,7 +217,7 @@ browser's search session.
 
 | Method | What it does | Session store call | Caller in [`session.ts`](https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/search/session.ts) |
 | --- | --- | --- | --- |
-| `POST` | Opens a session. The body can opt in to a search trace, a voluntary test record. | `open` | `submit`, before the first turn |
+| `POST` | Opens a session. The body can opt in to a search trace, a voluntary test record. | `open` | `deliver`, before the first turn |
 | `GET` | Reports the trace status. With an `X-Search-Turn` header, it recovers the reply of a turn whose response was lost. | `read`, or `reconcile` in `_session_status` | `pollTraceStatus`; `sendTurn` in `web/src/api/turn.ts` for recovery |
 | `PATCH` | Withdraws trace consent. The only accepted body is `{"capture": false}`. | `read`, then `trace.withdraw` | `withdrawCapture` |
 | `DELETE` | Clears the session for a new search. | `clear` in `_reset_session` | `reset` |

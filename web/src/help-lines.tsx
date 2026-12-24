@@ -1,7 +1,7 @@
 import { inDistress } from "./api/turn";
 import { useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
-import type { SearchMessage } from "./search/session";
+import type { SearchMessage } from "./search/messages";
 
 const HOURS_1980 =
   "https://www.1980.org.tw/service_item_show.php?service_item_id=1";

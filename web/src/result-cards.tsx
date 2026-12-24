@@ -1,0 +1,351 @@
+import type { ReactNode } from "react";
+import { useId, useState } from "react";
+
+import type {
+  Card,
+  ReportInteraction,
+  ResourceContext,
+  ResourceLink,
+} from "./api/endpoints";
+import { safeDatasetUrl } from "./api/endpoints";
+import { languageLabel } from "./condition-tools";
+import { useMessages } from "./locale";
+import { areaLabel } from "./map-area";
+import type { AppliedConditions } from "./result-conditions";
+import {
+  coverageLabel,
+  gap,
+  goal,
+  unknownFields,
+  unknownLabel,
+} from "./result-conditions";
+import { CardFeedback } from "./search-feedback";
+
+function UnknownNote({
+  card,
+  applied,
+}: {
+  card: Card;
+  applied: AppliedConditions;
+}) {
+  const m = useMessages();
+  const fields = unknownFields(card).filter((field) => field !== "place");
+  if (fields.length === 0 && card.condition_parts.place === "unknown")
+    return null;
+  const reasons = fields.map((field) => {
+    const wanted = applied ? goal(field, applied) : "";
+    return gap(card, field) + (wanted ? m.unknownWork(wanted) : "");
+  });
+  return (
+    <details className="unknown">
+      <summary>{unknownLabel(fields)}</summary>
+      <p>
+        {m.sentenceEnd(
+          reasons.length > 0
+            ? reasons.join(m.detailSeparator)
+            : m.incompleteMetadata,
+        )}
+      </p>
+    </details>
+  );
+}
+
+export function ResourceLanding({
+  resource,
+  onOpen,
+}: {
+  resource: ResourceLink;
+  onOpen?: () => void;
+}) {
+  const href = safeDatasetUrl(resource.url);
+  if (!href) return <span>{resource.name}</span>;
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={onOpen}
+      onAuxClick={(event) => {
+        if (event.button === 1) onOpen?.();
+      }}
+    >
+      {resource.name} <span aria-hidden="true">↗</span>
+    </a>
+  );
+}
+
+// The catalog stores at most 320 Unicode code points of PDF text.
+function fileExcerpt(text: string) {
+  if (Array.from(text).length !== 320 || /(?:…|\.\.\.)\s*$/.test(text))
+    return text;
+  return text.replace(/(?<=\s)[a-zA-Z0-9]{1,32}$/, "").trimEnd() + "…";
+}
+
+function ResourcePreview({
+  resource,
+  onOpen,
+}: {
+  resource: ResourceContext;
+  onOpen: () => void;
+}) {
+  const m = useMessages();
+  const url = safeDatasetUrl(resource.url);
+  return (
+    <div className="resource-context">
+      <div className="resource-name">
+        <span>{resource.format}</span>
+        {url ? (
+          <a
+            href={url}
+            title={resource.name}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={onOpen}
+            onAuxClick={(event) => {
+              if (event.button === 1) onOpen();
+            }}
+          >
+            {resource.name.trim() || m.openFileSource}{" "}
+            <span aria-hidden="true">↗</span>
+          </a>
+        ) : (
+          resource.name
+        )}
+      </div>
+      {resource.format === "CSV" ? (
+        <details>
+          <summary>{m.csvExcerpt}</summary>
+          <div
+            className="resource-columns"
+            // eslint-disable-next-line jsx-a11y-x/no-noninteractive-tabindex
+            tabIndex={0}
+            aria-label={m.csvExcerptLabel}
+          >
+            {resource.columns.map((column, index) => (
+              <code key={index}>{column}</code>
+            ))}
+          </div>
+        </details>
+      ) : (
+        <details>
+          <summary>{m.fileExcerpt}</summary>
+          <p>{fileExcerpt(resource.excerpt)}</p>
+        </details>
+      )}
+    </div>
+  );
+}
+
+export function cardAnchor(anchor: string, rank: number): string {
+  return `result-${anchor}-${String(rank)}`;
+}
+
+function DatasetChip({
+  label,
+  name,
+  explanation,
+}: {
+  label: string;
+  name: string;
+  explanation?: string;
+}) {
+  if (explanation) {
+    return (
+      <details className="unknown-area">
+        <summary className="dataset-chip" aria-label={name}>
+          {label}
+        </summary>
+        <p>{explanation}</p>
+      </details>
+    );
+  }
+  return (
+    <span className="dataset-chip" role="group" aria-label={name}>
+      <span aria-hidden="true">{label}</span>
+    </span>
+  );
+}
+
+function AreaCoverage({ counties }: { counties?: string[] }) {
+  const m = useMessages();
+  const names = counties?.flatMap((code) => areaLabel(`county:${code}`) ?? []);
+  if (!names) {
+    return (
+      <DatasetChip
+        label={m.unknownArea}
+        name={m.coverageArea(m.unknownArea)}
+        explanation={m.sentenceEnd(m.placeMissing)}
+      />
+    );
+  }
+  const full = names.join(m.listSeparator) || m.mappedArea;
+  const short =
+    names.length > 2
+      ? m.areaMore(names.slice(0, 2).join(m.listSeparator), names.length - 2)
+      : full;
+  return <DatasetChip label={short} name={m.coverageArea(full)} />;
+}
+
+// eslint-disable-next-line complexity
+export function ResultCard({
+  card,
+  rank,
+  id,
+  applied,
+  weak,
+  report,
+  duplicates,
+  heading: Heading,
+}: {
+  card: Card;
+  rank: number;
+  id?: string;
+  applied: AppliedConditions;
+  weak: boolean;
+  report?: ReportInteraction;
+  duplicates?: ReactNode;
+  heading: "h3" | "h4";
+}) {
+  const m = useMessages();
+  const [expanded, setExpanded] = useState(false);
+  const description = useId();
+  const url = safeDatasetUrl(card.url);
+  const title = card.title.trim();
+  const {
+    summary,
+    filename_years = [],
+    missing_links = [],
+  } = card.presentation ?? {};
+  const collapsible = card.snippet.length > 120;
+  const target = { dataset_id: card.dataset_id, rank };
+  const timeCoverage = coverageLabel(card.temporal_coverage);
+  function reportClick() {
+    void report?.({ action: "result_click", ...target }).catch(() => {});
+  }
+  return (
+    <article className="result-card" id={id} tabIndex={id ? -1 : undefined}>
+      <Heading className="card-title">
+        {url ? (
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={reportClick}
+            onAuxClick={(event) => {
+              if (event.button === 1) reportClick();
+            }}
+          >
+            {title || m.viewDataset}
+            <span aria-hidden="true">↗</span>
+          </a>
+        ) : (
+          title || m.untitledDataset
+        )}
+      </Heading>
+      <div className="card-byline">
+        <span>{card.organization_title || m.siteName}</span>
+        <span className="card-marks">
+          {weak && <span className="weak-label">{m.weakerLabel}</span>}
+          <span className="card-rank">{String(rank).padStart(2, "0")}</span>
+        </span>
+      </div>
+      {summary && (
+        <p className="excerpt">
+          <strong className="summary-source">
+            {m.summarySources[summary.source]}
+          </strong>{" "}
+          {summary.text}
+        </p>
+      )}
+      {card.snippet && (
+        <p
+          id={collapsible ? description : undefined}
+          className={collapsible && !expanded ? "excerpt clamped" : "excerpt"}
+        >
+          {card.snippet}
+        </p>
+      )}
+      {collapsible && (
+        <button
+          type="button"
+          className="description-toggle"
+          aria-expanded={expanded}
+          aria-controls={description}
+          aria-label={m.descriptionAction(expanded, title || m.untitledDataset)}
+          onClick={() => {
+            setExpanded(!expanded);
+          }}
+        >
+          {expanded ? m.collapseDescription : m.expandDescription}
+        </button>
+      )}
+      {(card.matched_resources?.length || card.resource_context.length) > 0 && (
+        <div className="resource-contexts" aria-label={m.resultFiles}>
+          {card.matched_resources
+            ?.filter(
+              (matched) =>
+                !card.resource_context.some(
+                  (preview) => preview.url === matched.url,
+                ),
+            )
+            .map((resource) => (
+              <div className="resource-context" key={resource.url}>
+                <div className="resource-name">
+                  {resource.format && <span>{resource.format}</span>}
+                  <ResourceLanding resource={resource} onOpen={reportClick} />
+                </div>
+              </div>
+            ))}
+          {card.resource_context.map((resource) => (
+            <ResourcePreview
+              key={resource.resource_id}
+              resource={resource}
+              onOpen={reportClick}
+            />
+          ))}
+        </div>
+      )}
+      {missing_links.length > 0 && (
+        <details>
+          <summary>{m.missingFileLinks}</summary>
+          <ul>
+            {missing_links.map((name, index) => (
+              <li key={index}>{name || m.unnamedFile}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <div className="format-tags" aria-label={m.datasetInfo}>
+        {timeCoverage && (
+          <DatasetChip
+            label={timeCoverage}
+            name={m.coverageTime(timeCoverage)}
+          />
+        )}
+        <AreaCoverage counties={card.coverage_counties} />
+        {card.resource_formats.map((format) => (
+          <DatasetChip
+            key={format}
+            label={format}
+            name={m.cardFormat(format)}
+          />
+        ))}
+        {filename_years.length > 0 && (
+          <span>{m.filenameYears(filename_years.join(m.listSeparator))}</span>
+        )}
+        {card.language?.length ? (
+          <span>{card.language.map(languageLabel).join(m.listSeparator)}</span>
+        ) : card.inferred_language ? (
+          <span>
+            {m.inferredLanguage(languageLabel(card.inferred_language))}
+          </span>
+        ) : null}
+        {card.condition_status === "unknown" && (
+          <UnknownNote card={card} applied={applied} />
+        )}
+      </div>
+      <CardFeedback {...target} />
+      {duplicates}
+    </article>
+  );
+}

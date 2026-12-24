@@ -181,34 +181,10 @@
     }
   },
   "src/search-results.tsx": {
-    "@typescript-eslint/no-confusing-void-expression": {
-      "count": 6
-    },
-    "@typescript-eslint/no-misused-spread": {
-      "count": 1
-    },
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    },
-    "@typescript-eslint/restrict-template-expressions": {
-      "count": 3
-    },
     "complexity": {
-      "count": 6
+      "count": 1
     },
     "jsx-a11y-x/no-noninteractive-element-interactions": {
-      "count": 1
-    },
-    "jsx-a11y-x/no-noninteractive-tabindex": {
-      "count": 1
-    },
-    "max-lines": {
-      "count": 1
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    },
-    "sonarjs/super-linear-regex": {
       "count": 1
     }
   },
@@ -221,9 +197,6 @@
     }
   },
   "src/search/session.ts": {
-    "@typescript-eslint/no-confusing-void-expression": {
-      "count": 2
-    },
     "@typescript-eslint/no-misused-spread": {
       "count": 2
     },
@@ -231,10 +204,10 @@
       "count": 1
     },
     "complexity": {
-      "count": 5
+      "count": 4
     },
     "sonarjs/cognitive-complexity": {
-      "count": 2
+      "count": 1
     }
   },
   "src/search/summary.ts": {

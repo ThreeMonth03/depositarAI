@@ -104,6 +104,74 @@ test("a new search deletes the session and starts another at version zero", asyn
   ]);
 });
 
+for (const [path, outcome] of [
+  ["/api/session", "sends no message with the old session"],
+  ["/api/turn", "doesn't show the old reply"],
+])
+  test(`a page restored just after ${path} answers ${outcome}`, async ({
+    page,
+  }) => {
+    let accessChecks = 0;
+    await page.route("**/api/**", (route) => {
+      switch (new URL(route.request().url()).pathname) {
+        case "/api/access":
+          accessChecks++;
+          return route.fulfill({ json: privateAccess });
+        case "/api/session":
+          return route.fulfill({
+            json: {
+              token: "session-restored",
+              version: 0,
+              expires_in: 1800,
+              max_turns: 20,
+            } satisfies PublicSession,
+          });
+        default:
+          return route.fulfill({ json: reply(1, "2026-10-29") });
+      }
+    });
+    // Restoring clears the session. Do it one microtask later each time, so
+    // that it also falls between two steps of the search.
+    await page.addInitScript((answered) => {
+      const { fetch } = window;
+      const { json } = Response.prototype;
+      let delay = 0;
+      let restored = false;
+      window.fetch = (input, init) => {
+        if (input === "/api/session") restored = false;
+        if (input === "/api/turn" && restored)
+          document.documentElement.dataset.lateTurn = String(delay);
+        return fetch(input, init);
+      };
+      Response.prototype.json = function () {
+        const body = json.call(this);
+        if (new URL(this.url).pathname === answered)
+          void body.then(async () => {
+            for (let i = 0; i < delay; i++) await undefined;
+            delay++;
+            restored = true;
+            window.dispatchEvent(
+              new PageTransitionEvent("pageshow", { persisted: true }),
+            );
+          });
+        return body;
+      };
+    }, path);
+    await page.goto("/");
+    const input = page.getByRole("textbox", { name: "搜尋或追問" });
+    for (let delay = 0; delay < 16; delay++) {
+      await expect(input).toBeEnabled();
+      await submit(page, "河川水質");
+      await expect.poll(() => accessChecks).toBe(delay + 2);
+      await expect(input).toBeEnabled();
+      await expect(
+        page.locator(".message"),
+        `restored after ${delay} microtasks`,
+      ).toHaveCount(0);
+    }
+    await expect(page.locator("html")).not.toHaveAttribute("data-late-turn");
+  });
+
 for (const outcome of ["success", "unavailable", "identity_refused"] as const)
   test(`local expiry discards a late ${outcome} response and a new search uses a fresh session`, async ({
     page,

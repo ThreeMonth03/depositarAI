@@ -50,7 +50,7 @@ type UncommittedTurn = {
   recoveryAttempt?: string;
   trace?: TraceStatus;
 };
-type TurnReconciliation =
+export type TurnReconciliation =
   TurnResponse | { committedVersion: number } | UncommittedTurn;
 type ReconcileTurn = (
   timeoutMs: number,

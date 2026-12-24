@@ -115,6 +115,14 @@ name = "eslint-disable"
 path = "."
 kind = "confirmed policy exception"
 [source.reviews]
+"web/src/result-cards.tsx jsx-a11y-x/no-noninteractive-tabindex d0ce4677d759785e3608332b0ea2a5ed189f10513ce108815028970af5d3eba0" = "The list of columns scrolls sideways, so the keyboard must be able to reach it."
+"web/src/result-cards.tsx complexity acf38c32d7ad0eee075056f4e2bf01982503b1b1ed52b1c45add19038c7cc2f6" = "The function is older than the limit. Its ceiling in web/eslint.config.js keeps it from growing."
+"web/src/result-conditions.ts complexity 09aed4474dbbbd61ffea70105af0153d2b85c5e6ae59b0ac9c6646e12a154253" = "The function is older than the limit. Its ceiling in web/eslint.config.js keeps it from growing."
+"web/src/result-conditions.ts complexity 6364813bcad8c386248d645cdd3c2cadfb29420bde37b0828166f357bc45a7c9" = "The function is older than the limit. Its ceiling in web/eslint.config.js keeps it from growing."
+"web/src/result-conditions.ts sonarjs/cognitive-complexity 6364813bcad8c386248d645cdd3c2cadfb29420bde37b0828166f357bc45a7c9" = "The function is older than the limit. Its ceiling in web/eslint.config.js keeps it from growing."
+"web/src/result-notices.tsx complexity 3c28920ca93449ccbccee6a05bdf8d24ea0a5c21605217ca48bd4b9eb8eb73fc" = "The function is older than the limit. Its ceiling in web/eslint.config.js keeps it from growing."
+"web/src/result-overview.tsx complexity fc436fae5b1ee7aeb6292d19d497a50cfb9f425b6fc5c93df75a3a3f10ac79e1" = "The function is older than the limit. Its ceiling in web/eslint.config.js keeps it from growing."
+"web/src/result-overview.tsx sonarjs/super-linear-regex a0bf0c817eb9201c1bbe3c45faecd6456933de60e4b9ac2dbac9b4b93402cb84" = "A sentence has at most 400 characters."
 "web/src/search/session.ts no-control-regex 12486bc9e48a6c016173d326f290507c5c763c8ba6c3743498aabc7e1827ce9a" = "Match the Python backend's handling of the four control separators."
 
 [[source]]

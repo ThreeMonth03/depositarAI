@@ -14,9 +14,11 @@ import TextareaAutosize from "react-textarea-autosize";
 import { inDistress } from "./api/turn";
 import { HelpLines, HelpNote, helpPlace, helpText } from "./help-lines";
 import { localize, useMessages } from "./locale";
+import { conditionChanges } from "./result-conditions";
+import { TurnNotice } from "./result-notices";
+import { DEFAULT_RESULT_LIMIT } from "./search/attempt";
 import { hasNoticeCode, renderNotice } from "./search/notices";
 import {
-  DEFAULT_RESULT_LIMIT,
   MAX_QUERY_LENGTH,
   queryTooLong,
   useSearchSession,
@@ -30,7 +32,7 @@ import {
   useHelpNavigation,
 } from "./search-help";
 import { RetryCountdown, SearchProgress } from "./search-progress";
-import { conditionChanges, Results, TurnNotice } from "./search-results";
+import { Results } from "./search-results";
 import { BrandMark, SiteFooter, SiteHeader, siteHref } from "./site-chrome";
 import { TraceChoice } from "./trace-choice";
 
