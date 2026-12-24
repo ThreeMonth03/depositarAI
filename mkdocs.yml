@@ -34,6 +34,12 @@ theme:
     - navigation.sections
     - search.highlight
 
+markdown_extensions:
+  # Without these two, a command inside a list isn't shown as a block, and steps
+  # right after a list with points continue that list.
+  - pymdownx.superfences
+  - sane_lists
+
 plugins:
   - search:
       lang: [zh, en]

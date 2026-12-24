@@ -38,10 +38,10 @@ sha256sum --check --ignore-missing sha256sum-amd64.txt
 2. Do [all steps before a repair](recovery.md#before-you-repair-something).
 3. Save what runs now, to compare it later:
 
-   ```sh
-   kubectl get pods --all-namespaces
-   kubectl get nodes -o 'custom-columns=VERSION:.status.nodeInfo.kubeletVersion,CPU:.status.allocatable.cpu,GPU:.status.allocatable.nvidia\.com/gpu'
-   ```
+    ```sh
+    kubectl get pods --all-namespaces
+    kubectl get nodes -o 'custom-columns=VERSION:.status.nodeInfo.kubeletVersion,CPU:.status.allocatable.cpu,GPU:.status.allocatable.nvidia\.com/gpu'
+    ```
 
 ## 3. Change the version
 
@@ -69,27 +69,27 @@ To renew only the certificates, `systemctl restart k3s` does it all.
 1. The commands from step 2 show the new version, and as many CPUs and GPUs as before. After
    some minutes, all Pods are `Running` and ready. Only those in `kube-system` are new.
 2. Look at the certificates as root. Those of the CAs are valid for ten years, and **none of
-   the others may have less than 120 days left:**
+    the others may have less than 120 days left:**
 
-   ```sh
-   k3s certificate check --output table
-   ```
+    ```sh
+    k3s certificate check --output table
+    ```
 
-3. **Copy the administrator's kubeconfig again** to every place where you use it, with mode
-   0600. k3s has put a new certificate into `/etc/rancher/k3s/k3s.yaml`. The old copies stop
-   working when theirs ends, and no alarm looks at them.
+3. **Copy the administrator's kubeconfig again** to every place where you use it, with
+   mode 0600. k3s has put a new certificate into `/etc/rancher/k3s/k3s.yaml`. The old
+   copies stop working when theirs ends, and no alarm looks at them.
 4. The refresh has [a kubeconfig of its own](nightly-refresh.md#rights-in-the-cluster), and k3s
-   doesn't renew that one either. If this shows a date before your next update, make a new one
-   for the same user. If it shows no date, there is no certificate in it. In a new shell,
-   [Prepare](release.md#prepare) sets `REFRESH_ROOT` and `as_refresh`, with the commit that
-   runs:
+    doesn't renew that one either. If this shows a date before your next update, make a new one
+    for the same user. If it shows no date, there is no certificate in it. In a new shell,
+    [Prepare](release.md#prepare) sets `REFRESH_ROOT` and `as_refresh`, with the commit that
+    runs:
 
-   ```bash
-   REFRESH_KUBECONFIG=$REFRESH_ROOT/kubeconfig
-   as_refresh kubectl --kubeconfig "$REFRESH_KUBECONFIG" config view --raw \
-     -o 'jsonpath={.users[0].user.client-certificate-data}' |
-     base64 -d | openssl x509 -noout -enddate
-   ```
+    ```bash
+    REFRESH_KUBECONFIG=$REFRESH_ROOT/kubeconfig
+    as_refresh kubectl --kubeconfig "$REFRESH_KUBECONFIG" config view --raw \
+      -o 'jsonpath={.users[0].user.client-certificate-data}' |
+      base64 -d | openssl x509 -noout -enddate
+    ```
 
 5. [Check the models](install.md#check-the-models-on-the-gpus), and then
    [finish as after a repair](recovery.md#when-you-are-done).

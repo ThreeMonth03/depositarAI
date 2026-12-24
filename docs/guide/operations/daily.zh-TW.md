@@ -67,45 +67,46 @@ journalctl --user -u depositarai-k3s-refresh.service --since "3 days ago"
 1. **準備。** 照 [Prepare](release.md#prepare) 取得最新的 `main`，再把要用的名稱設好，例如
    `SITE` 和 `as_refresh`。`as_refresh` 會用更新帳號執行後面的指令。
 2. **看會換什麼。** 這一步不會動到網站，只列出會換的映像和設定。只要有一項你沒料到，就先
-   停下來查清楚：
+    停下來查清楚：
 
-   ```sh
-   make release ARGS="--pull-only $SITE"
-   ```
+    ```sh
+    make release ARGS="--pull-only $SITE"
+    ```
 
 3. **拿站台鎖，開維護頁。** 維護頁在辦公室 VM 上開：
 
-   ```sh
-   echo unknown >"$EDGE_TLS_VM_DIR/maintenance"
-   ```
+    ```sh
+    echo unknown >"$EDGE_TLS_VM_DIR/maintenance"
+    ```
 
-   用瀏覽器打開網站，看到維護頁了才往下做。
+    用瀏覽器打開網站，看到維護頁了才往下做。
 
 4. **停掉更新的排程，然後發行。** 最後看到 `release_receipt` 就是成功：
 
-   ```sh
-   as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
-   make release ARGS="$SITE"
-   ```
+    ```sh
+    as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
+    make release ARGS="$SITE"
+    ```
 
-   失敗時，它多半會自己退回舊版。看最後一行寫什麼，再照
-   [How it ended](release.md#how-it-ended) 做。
+    失敗時，它多半會自己退回舊版。看最後一行寫什麼，再照
+    [How it ended](release.md#how-it-ended) 做。
+
 5. **換了模型的映像才要做：** 直接問模型同樣的問題，比較發行前後的回答。發行前的回答要在
    第 2 步先存好，做法見 [See what would change](release.md#1-see-what-would-change)。
 6. **關掉維護頁，馬上搜尋一次。** 沒有結果就把維護頁開回來，然後退回舊版。關掉的指令一樣在
-   辦公室 VM 上執行：
+    辦公室 VM 上執行：
 
-   ```sh
-   rm -- "$EDGE_TLS_VM_DIR/maintenance"
-   ```
+    ```sh
+    rm -- "$EDGE_TLS_VM_DIR/maintenance"
+    ```
 
 7. **收尾。** 這會把每晚更新的排程開回來：
 
-   ```sh
-   as_refresh python3 -B -m depositarai.operations.deployment.release.run --refresh-units
-   ```
+    ```sh
+    as_refresh python3 -B -m depositarai.operations.deployment.release.run --refresh-units
+    ```
 
-   最後還站台鎖，並照 [Finish](release.md#6-finish) 記下這次發行。
+    最後還站台鎖，並照 [Finish](release.md#6-finish) 記下這次發行。
 
 ## 退回舊版
 

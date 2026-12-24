@@ -38,13 +38,14 @@ the alarm, so that a short restart stays quiet.
 1. Open the site and search for something. Then you know how urgent it is.
 2. Look at the site from the host:
 
-   ```sh
-   cat /var/lib/depositarai-refresh-status/last-run.json
-   kubectl --namespace "$SITE_NAMESPACE" get pods
-   ```
+    ```sh
+    cat /var/lib/depositarai-refresh-status/last-run.json
+    kubectl --namespace "$SITE_NAMESPACE" get pods
+    ```
 
-   The first command shows how the last nightly refresh ended. In the second list,
-   every Pod should be `Running` and ready, except those of finished Jobs.
+    The first command shows how the last nightly refresh ended. In the second list,
+    every Pod should be `Running` and ready, except those of finished Jobs.
+
 3. If someone released or repaired something today, ask that person before you
    change anything.
 4. If a command failed, keep its output, the commit and the folder that you gave it
@@ -226,22 +227,22 @@ follow-up question, which fails with 503.
    again.
 2. Count the reasons:
 
-   ```sh
-   kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
-     --selector app.kubernetes.io/component=conversation-api |
-     grep -o 'conversation_degraded.*' | grep -o 'cause=[^"]*' | sort | uniq -c
-   ```
+    ```sh
+    kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
+      --selector app.kubernetes.io/component=conversation-api |
+      grep -o 'conversation_degraded.*' | grep -o 'cause=[^"]*' | sort | uniq -c
+    ```
 
 3. `waiting line full` and `waited too long` mean that searches wait in line. If there is
    no other reason, too many people search at once, and it ends by itself. If you see
    `BackendTimeout` or anything else too, the model is the reason for both.
 4. Look at the Pod of the model. If it hangs, delete it, and the cluster starts a new one.
-   For some minutes until the model is in the GPU again, all searches show plain results.
+    For some minutes until the model is in the GPU again, all searches show plain results.
 
-   ```sh
-   kubectl --namespace "$SITE_NAMESPACE" get pods --selector app.kubernetes.io/component=answer-model
-   kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/component=answer-model
-   ```
+    ```sh
+    kubectl --namespace "$SITE_NAMESPACE" get pods --selector app.kubernetes.io/component=answer-model
+    kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/component=answer-model
+    ```
 
 ## Alarms that leave you time
 
@@ -266,10 +267,10 @@ search then leaves them out. For three hours, no such check has worked.
 
 1. Look at the timer and its last result, as the refresh account:
 
-   ```sh
-   systemctl --user list-timers depositarai-k3s-visibility.timer
-   journalctl --user -u depositarai-k3s-visibility.service
-   ```
+    ```sh
+    systemctl --user list-timers depositarai-k3s-visibility.timer
+    journalctl --user -u depositarai-k3s-visibility.service
+    ```
 
 2. If the source doesn't answer, wait. If the timer is off, install it again with
    [the last step of a release](release.md#6-finish).
@@ -409,58 +410,60 @@ You need the names of the namespace and the Helm release of the monitoring in
    Access**, create the **API key** and the **ping key**. The API key can change every check,
    and you need it only for the next step. With the ping key, Grafana can only report.
 2. Create the checks. First type this line alone, paste the API key, which doesn't show, and
-   press Enter:
+    press Enter:
 
-   ```bash
-   read -rs api_key && export api_key
-   ```
+    ```bash
+    read -rs api_key && export api_key
+    ```
 
-   Then run this in a checkout of the version that you install:
+    Then run this in a checkout of the version that you install:
 
-   ```bash
-   make_check() {
-     jq -n --arg slug "$1" --argjson timeout "$2" --argjson grace "$3" --arg name "$4" \
-       '{$slug, $name, $timeout, $grace, channels: "*", unique: ["slug"], api_key: env.api_key}' |
-       curl --fail --silent --show-error --max-time 20 --output /dev/null \
-         --write-out "%{http_code} $4\n" --data @- https://healthchecks.io/api/v3/checks/
-   }
-   awk '$2 == "uid:" {slug = $3} $1 == "title:" {sub(/^ *title: /, ""); print slug, $0}' \
-     deploy/charts/observability/files/*alert*.yaml |
-     while read -r slug name; do make_check "$slug" 31536000 3600 "$name"; done
-   make_check depositar-grafana 300 600 Grafana
-   make_check depositar-test 31536000 3600 "Test alarm"
-   unset api_key
-   ```
+    ```bash
+    make_check() {
+      jq -n --arg slug "$1" --argjson timeout "$2" --argjson grace "$3" --arg name "$4" \
+        '{$slug, $name, $timeout, $grace, channels: "*", unique: ["slug"], api_key: env.api_key}' |
+        curl --fail --silent --show-error --max-time 20 --output /dev/null \
+          --write-out "%{http_code} $4\n" --data @- https://healthchecks.io/api/v3/checks/
+    }
+    awk '$2 == "uid:" {slug = $3} $1 == "title:" {sub(/^ *title: /, ""); print slug, $0}' \
+      deploy/charts/observability/files/*alert*.yaml |
+      while read -r slug name; do make_check "$slug" 31536000 3600 "$name"; done
+    make_check depositar-grafana 300 600 Grafana
+    make_check depositar-test 31536000 3600 "Test alarm"
+    unset api_key
+    ```
 
-   You should see 12 lines with 201, or with 200 for a check that was there already. The
-   numbers are the time in seconds that a check may stay silent: a year for an alarm, and
-   5 minutes for the sign of life, with 10 more as grace. Now revoke the API key in
-   Healthchecks.
+    You should see 12 lines with 201, or with 200 for a check that was there already. The
+    numbers are the time in seconds that a check may stay silent: a year for an alarm, and
+    5 minutes for the sign of life, with 10 more as grace. Now revoke the API key in
+    Healthchecks.
+
 3. Put the ping key into a Secret. Run the command, paste the key, press Enter and then
-   Ctrl+D:
+    Ctrl+D:
 
-   ```sh
-   kubectl --namespace "$OBS_NAMESPACE" create secret generic depositarai-healthchecks \
-     --from-file=ping-key=/dev/stdin
-   ```
+    ```sh
+    kubectl --namespace "$OBS_NAMESPACE" create secret generic depositarai-healthchecks \
+      --from-file=ping-key=/dev/stdin
+    ```
 
 4. Write the name of the Secret into your settings file:
 
-   ```yaml
-   grafana:
-     healthchecks:
-       secret: depositarai-healthchecks
-   ```
+    ```yaml
+    grafana:
+      healthchecks:
+        secret: depositarai-healthchecks
+    ```
 
 5. Take the site lease and update the monitoring. Its Pods restart, and the site goes on:
 
-   ```sh
-   helm upgrade "$OBS_RELEASE" deploy/charts/observability --namespace "$OBS_NAMESPACE" \
-     -f deploy/k3s/values-observability.yaml -f "$OBS_SITE_VALUES"
-   ```
+    ```sh
+    helm upgrade "$OBS_RELEASE" deploy/charts/observability --namespace "$OBS_NAMESPACE" \
+      -f deploy/k3s/values-observability.yaml -f "$OBS_SITE_VALUES"
+    ```
 
-   The last lines say where the alarms go. If you changed on Grafana's page who gets which
-   alarm, the chart replaces it.
+    The last lines say where the alarms go. If you changed on Grafana's page who gets which
+    alarm, the chart replaces it.
+
 6. After some minutes, the check **Grafana** in Healthchecks is up. If it stays new, see
    [Grafana](#grafana). Then send a test alarm.
 
@@ -471,9 +474,9 @@ creates its check, but a day after its end you get one more `DOWN` for no reason
 
 1. Open a way to Grafana, and leave the command running:
 
-   ```sh
-   kubectl --namespace "$OBS_NAMESPACE" port-forward "service/$OBS_RELEASE-obs-grafana" 3000
-   ```
+    ```sh
+    kubectl --namespace "$OBS_NAMESPACE" port-forward "service/$OBS_RELEASE-obs-grafana" 3000
+    ```
 
 2. Open `http://127.0.0.1:3000` and log in. Go to **Alerting**, **Notification
    configuration**, **Contact points**. At **Healthchecks**, click **View**, then **Test**,
