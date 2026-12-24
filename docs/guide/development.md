@@ -347,6 +347,12 @@ The tests see your files as they are, so you need no commit. They use the same
 packages and tools as CI, and have no network access. `make test` does not wait
 for a free `make ci-dev` slot, and it uses at most four processes.
 
+If you start pytest yourself, a test can still reach your machine and private
+networks, but not the internet. It fails with `A test tried to reach`, followed
+by the name or the address. Give it a stand-in then. This also holds for Python
+programs that the test starts, unless they run with `-I`, `-E` or `-S`. It
+doesn't hold for other programs, such as `curl` or a browser.
+
 Put a Python test in the subject folder under `tests/`, and helpers that
 several tests share in `tests/support/`. CI runs a new test file without any
 registration, because the folder decides which job runs it:
