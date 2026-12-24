@@ -825,6 +825,62 @@ def test_reads_the_language_of_a_dataset(query, expected):
     assert read(query) == [("language", *item) for item in expected]
 
 
+@pytest.mark.parametrize(
+    ("query", "phrase", "values"),
+    [
+        ("可以商用的蛙類照片", "可以商用", ("open",)),
+        ("frog photos I can use commercially", "use commercially", ("open",)),
+        ("can they be used commercially?", "used commercially", ("open",)),
+        ("openly licensed frog photos", "openly licensed", ("open",)),
+        # 非商業使用 is no 商業使用, and "non-commercial" is not commercial.
+        ("非商業使用的蛙類照片", "非商業使用", ("open", "cc-by-nc-sa")),
+        (
+            "photos for non commercial use",
+            "non commercial use",
+            ("open", "cc-by-nc-sa"),
+        ),
+        # Its NC is no NetCDF file, and it is another licence than CC BY.
+        ("CC BY-NC-SA 的蛙類照片", "CC BY-NC-SA", ("cc-by-nc-sa",)),
+        ("frogs, cc-by-nc-sa 4.0", "cc-by-nc-sa 4.0", ("cc-by-nc-sa",)),
+        ("frogs under CC-BY-SA", "CC-BY-SA", ("cc-by-sa",)),
+        ("CC BY授權的蛙類照片", "CC BY", ("cc-by",)),
+        ("public domain frogs", "public domain", ("pd", "cc-zero")),
+        ("公有领域的蛙类照片", "公有领域", ("pd", "cc-zero")),
+        (
+            "Creative Commons Zero frogs",
+            "Creative Commons Zero",
+            ("cc-zero",),
+        ),
+        # The site has no such dataset, so only a notice can tell.
+        ("CC BY-NC 的蛙類照片", "CC BY-NC", ()),
+    ],
+)
+def test_reads_the_licence_of_a_dataset(query, phrase, values):
+    assert read(query) == [("licence", phrase, values, "")]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        *("不限授權", "授權不限", "取消授權條款的限制", "不限授权"),
+        *("any licence", "any license is fine", "no licence limit"),
+    ],
+)
+def test_reads_that_the_licence_does_not_matter(query):
+    assert [(item[0], item[3]) for item in read(query)] == [("licence", "any")]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        *("著作權登記統計", "商用車銷售量", "駕駛執照", "copyright cases"),
+        *("driving licences", "commercially important fish"),
+    ],
+)
+def test_reads_no_licence_in_a_subject(query):
+    assert read(query) == []
+
+
 @pytest.mark.parametrize("query", ["最新的蛙類", "最新蛙類資料"])
 def test_reads_a_wish_for_the_newest_data_as_an_order(query):
     assert read(query) == [("other", "最新", (), "latest")]

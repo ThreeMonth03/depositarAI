@@ -93,6 +93,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             publisher=format_state(["北岸台"]),
             data_type=format_state(exclude=["文件"]),
             language=format_state(["zho"]),
+            licence=format_state(["open"]),
         ).model_dump()
         self.backend.plan = {"kind": "refine", "topic": "河口鳥類"}
         result = self.catalog_text_snapshot("河口鳥類", state=state)
@@ -105,6 +106,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             {
                 "subject": "河口觀測",
                 "dataset language": "zho",
+                "dataset licence": "open",
             },
             message["search"],
         )
@@ -112,6 +114,18 @@ class ConversationHTTPTests(ConversationHTTPCase):
             {name: state[name] for name in CATALOG_FIELDS},
             operations["retrieve"]["conditions"],
         )
+
+    def test_a_message_can_ask_for_a_licence(self):
+        for query, topic, included in (
+            ("可以商用的水質資料", "水質", ["open"]),
+            ("water data for commercial use", "water", ["open"]),
+            ("非商業用途的水質資料", "水質", ["open", "cc-by-nc-sa"]),
+        ):
+            with self.subTest(query):
+                self.backend.plan = {"kind": "new_search", "topic": topic}
+                self.assert_condition_search(
+                    query, licence=format_state(included)
+                )
 
     def test_written_book_title_is_a_catalogue_lookup(self):
         query = "《昭和六十五年的海岸踏查》書目在哪裡？"

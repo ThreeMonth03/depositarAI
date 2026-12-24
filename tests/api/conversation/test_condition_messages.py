@@ -71,6 +71,9 @@ class ConditionMessageTests(ConversationHTTPCase):
         for query, field in (
             ("不要英文資料", "language"),
             ("no datasets in English", "language"),
+            ("不能商用", "licence"),
+            ("not for commercial use", "licence"),
+            ("不要 CC BY 4.0", "licence"),
             ("不限於 2016 年", "time"),
         ):
             with self.subTest(query):

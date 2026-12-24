@@ -475,7 +475,7 @@ const en = (site: string): Messages => ({
         {
           heading: "Narrow the results",
           text: [
-            "Ask a follow-up, such as “Only show 2022.” You can also use the bar above the results to filter by time, area, format, publisher, data type or language.",
+            "Ask a follow-up, such as “Only show 2022.” You can also use the bar above the results to filter by time, area, format, publisher, data type, language or licence.",
           ],
         },
         {

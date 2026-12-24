@@ -3657,7 +3657,7 @@ class TransportTests(unittest.TestCase):
         metadata = {}
         counts = {
             field: Counter()
-            for field in ("publisher", "data_type", "language")
+            for field in ("publisher", "data_type", "language", "licence")
         }
         for i in range(20):
             row = self.extreme_facet_row(template, i)
@@ -3982,6 +3982,7 @@ class TransportTests(unittest.TestCase):
                 ("publisher", 1),
                 ("data_type", 64),
                 ("language", 32),
+                ("licence", 2),
             )
         }
         values["data_type"][0] = "潮位"

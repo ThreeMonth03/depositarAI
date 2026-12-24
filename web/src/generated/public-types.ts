@@ -240,6 +240,7 @@ export type Extensions = "match" | "unknown";
 export type Publisher = "match" | "unknown";
 export type DataType = "match" | "unknown";
 export type Language1 = "match" | "unknown";
+export type Licence = "match" | "unknown";
 /**
  * @maxItems 20
  */
@@ -249,6 +250,7 @@ export type Count1 = number;
 export type Publisher1 = PublicFacet[];
 export type DataType1 = PublicFacet[];
 export type Language2 = PublicFacet[];
+export type Licence1 = PublicFacet[];
 export type Warnings = (
   | "condition_filter_unavailable"
   | "unknown_condition_results_retained"
@@ -299,6 +301,8 @@ export type DataTypeInclude = string;
 export type DataTypeExclude = string;
 export type LanguageInclude = string;
 export type LanguageExclude = string;
+export type LicenceInclude = string;
+export type LicenceExclude = string;
 export type Formats1 = string[];
 export type MaxFormats = number;
 export type MaxCatalogValues = 4;
@@ -479,6 +483,7 @@ export interface PublicState {
   publisher?: CatalogGroup | null;
   data_type?: CatalogGroup | null;
   language?: CatalogGroup | null;
+  licence?: CatalogGroup | null;
   place?: Place;
   time: DateRange | null;
   formats: ValueGroup | null;
@@ -513,6 +518,7 @@ export interface PublicConditionSet {
   publisher?: CatalogGroup | null;
   data_type?: CatalogGroup | null;
   language?: CatalogGroup | null;
+  licence?: CatalogGroup | null;
   place?: Place1;
   time: DateRange | null;
   formats: ValueGroup | null;
@@ -593,11 +599,13 @@ export interface PublicConditionParts {
   publisher?: Publisher;
   data_type?: DataType;
   language?: Language1;
+  licence?: Licence;
 }
 export interface PublicFacets {
   publisher?: Publisher1;
   data_type?: DataType1;
   language?: Language2;
+  licence?: Licence1;
 }
 export interface PublicFacet {
   value: Value4;
@@ -607,6 +615,7 @@ export interface PublicConditions {
   publisher?: CatalogGroup | null;
   data_type?: CatalogGroup | null;
   language?: CatalogGroup | null;
+  licence?: CatalogGroup | null;
   time: SearchTime | null;
   place: Place3;
   formats: ValueGroup | null;
@@ -660,6 +669,8 @@ export interface PublicConditionIds {
   data_type_exclude?: DataTypeExclude;
   language_include?: LanguageInclude;
   language_exclude?: LanguageExclude;
+  licence_include?: LicenceInclude;
+  licence_exclude?: LicenceExclude;
 }
 export interface PublicOverviewReply {
   version: Version3;

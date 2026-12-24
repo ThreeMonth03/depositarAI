@@ -86,17 +86,26 @@ pair each year with its own format. A request for PDFs from 2023 or CSVs from
 2024 applies neither pair, and a notice names them. Search for one pair at a
 time.
 
-Use the toolbar to filter by **Publisher**, **Data type**, or **Language**.
-Counts reflect the results shown for that turn. Open **Publisher** to search
-for a name. You can include any of the selected values or exclude selected
-values within a field. Filters across different fields, including time and
-format, must all match. The toolbar and conversational search share format
+Use the toolbar to filter by **Publisher**, **Data type**, **Language**, or
+**Licence**. Counts reflect the results shown for that turn. Open **Publisher**
+to search for a name. You can include any of the selected values or exclude
+selected values within a field. Filters across different fields, including time
+and format, must all match. The toolbar and conversational search share format
 options such as HEIC, KML, and WAV. A catalog resource declared as `image/heic`
-matches HEIC. Conversational search also recognizes TIF, Excel, Word,
-and Shapefile.
+matches HEIC. Conversational search also recognizes TIF, Excel, Word, and
+Shapefile.
 
-A message can lift one of these three filters by its name, such as "any data
+A message can lift one of these four filters by its name, such as "any data
 type" or "clear the publisher filter".
+
+You can also ask for a licence in your own words, such as "water quality data
+that I may use commercially" or "forest maps under CC BY". **Open** stands for
+all licences that the repository marks as open. They allow any use, also a
+commercial one. "Non-commercial" finds these and CC BY-NC-SA. If you also name
+a licence, as in "CC BY data that I may use commercially", the search looks for
+that licence only. Many datasets name no licence. The site can't tell what they allow, so they come after the
+matches and carry the note "Unconfirmed: licence". Read the terms on the
+dataset page before you use the data.
 
 Cards can retain a dataset with an unconfirmed condition. For example, when
 resource metadata and filenames provide no usable format, the site cannot

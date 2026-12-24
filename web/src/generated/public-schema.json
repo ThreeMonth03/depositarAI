@@ -907,6 +907,16 @@
           "pattern": "^[0-9a-f]{64}$",
           "title": "Language Exclude",
           "type": "string"
+        },
+        "licence_include": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Licence Include",
+          "type": "string"
+        },
+        "licence_exclude": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Licence Exclude",
+          "type": "string"
         }
       },
       "title": "PublicConditionIds",
@@ -970,6 +980,14 @@
           ],
           "title": "Language",
           "type": "string"
+        },
+        "licence": {
+          "enum": [
+            "match",
+            "unknown"
+          ],
+          "title": "Licence",
+          "type": "string"
         }
       },
       "title": "PublicConditionParts",
@@ -1001,6 +1019,17 @@
           "default": null
         },
         "language": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "licence": {
           "anyOf": [
             {
               "$ref": "#/$defs/CatalogGroup"
@@ -1136,6 +1165,17 @@
           "default": null
         },
         "language": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "licence": {
           "anyOf": [
             {
               "$ref": "#/$defs/CatalogGroup"
@@ -1373,6 +1413,13 @@
             "$ref": "#/$defs/PublicFacet"
           },
           "title": "Language",
+          "type": "array"
+        },
+        "licence": {
+          "items": {
+            "$ref": "#/$defs/PublicFacet"
+          },
+          "title": "Licence",
           "type": "array"
         }
       },
@@ -1807,6 +1854,17 @@
           "default": null
         },
         "language": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "licence": {
           "anyOf": [
             {
               "$ref": "#/$defs/CatalogGroup"

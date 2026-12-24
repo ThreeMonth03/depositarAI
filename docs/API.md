@@ -75,8 +75,8 @@ A page that is still open after a release reads the replies of the newer site, s
 reply may gain fields, warnings, notices and reasons, but a field that goes or changes
 its meaning stays for one more release.
 
-Format, publisher, data type, and language use the `{mode, include, exclude}`
-groups below. Dataset cards must include `temporal_coverage`,
+Format, publisher, data type, language, and licence use the
+`{mode, include, exclude}` groups below. Dataset cards must include `temporal_coverage`,
 `resource_context`, and `condition_parts`. Cards with publisher language
 labels also have a `language` array of strings, for example `["eng", "nld"]`.
 The website prefers these labels. In zh-TW it shows `zho` as “中文” (Chinese)
@@ -272,15 +272,24 @@ Bare format names such as `CSV` and `PDF` are format conditions.
 
 ### Catalog field conditions
 
-`publisher`, `data_type`, and `language` match the publishing project or
-organization, data type, and language in the dataset catalog. They use the
-format group shape with `mode` fixed at `any`. Any included value qualifies,
-and any excluded value removes the record. Apply the fields together.
-A dataset with a missing catalog field cannot match an inclusion for that
-field, but can pass its exclusion. Each list accepts up to four values.
+`publisher`, `data_type`, `language`, and `licence` match the publishing
+project or organization, data type, language, and licence in the dataset
+catalog. They use the format group shape with `mode` fixed at `any`. Any
+included value qualifies, and any excluded value removes the record. Apply
+the fields together. A dataset without a publisher or data type cannot match
+an inclusion for that field, but can pass its exclusion. A dataset without a
+language or licence stays in the results as `unknown`. Each list accepts up
+to four values.
 
-Set these three conditions through the typed edits below. Free-text search
-uses the usual text search and vocabulary rules. The planning worker rejects
+A `licence` is an ID from CKAN's `license_id`, such as `cc-by`. The value
+`open` stands for every licence for which CKAN's `isopen` is true. The ID
+`notspecified` counts as no licence.
+
+A message can ask for a language or a licence. The typed edits below set all
+four conditions. In a message, the name of a publisher or a data type is only
+searched for as text.
+
+The planning worker rejects
 extra fields in a model response with `planner_invalid_output`. The API
 retries once if time permits. If the first reply has only an unusable topic,
 such as one copied from a shown title, the second question gives the numbers
@@ -301,11 +310,11 @@ returns HTTP 503 `unavailable`.
 The format allowlist's `TIFF` covers declared TIFF or TIF formats and their
 matching filenames. Literal extensions `.tiff` and `.tif` match separately.
 
-`search.facets` reports values and counts for `publisher`, `data_type`, and
-`language` in the current cards. For example,
+`search.facets` reports values and counts for `publisher`, `data_type`,
+`language`, and `licence` in the current cards. For example,
 `"publisher": [{"value":"研究機構","count":2}]` reports two cards for
 “研究機構” (Research institution). A dataset counts at most once per value.
-Each field returns up to 32 options ordered by count. The three fields share
+Each field returns up to 32 options ordered by count. The four fields share
 a 48 KiB budget. Keep selected values first, even at zero count. Other
 options must occur in returned cards.
 
@@ -360,11 +369,11 @@ resubmit the original attempt.
   allowlisted `values`. An inclusion group also carries `mode: "any" | "all"`.
   An update replaces the group. An add appends values and keeps the current
   mode. A removal clears the full group, including a group in `any` mode.
-- Publisher, data type, and language use the field names above with
+- Publisher, data type, language, and licence use the field names above with
   `_include` or `_exclude` and canonical catalog `values`. The API validates
   each value against the current catalog. For absent values, it returns
   422 `invalid_request` and the website returns 422 `invalid_condition_edit`.
-  The combined JSON groups for the three fields allow up to 3,500 UTF-8
+  The combined JSON groups for the four fields allow up to 3,500 UTF-8
   bytes, including applied values. The toolbar asks the user to remove some
   selections when that limit is exceeded.
 - An applied extension group can be removed by ID.

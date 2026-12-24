@@ -168,9 +168,22 @@ as `new_search`.
 
 Publishers and data types come from the catalog, so their names are untrusted text. If a
 message lifts or keeps such a limit, the model reads only `one selected` or `one excluded`.
-Languages have names of our own in [choices.py](../../src/depositarai/catalog/choices.py),
-so the model sees them. A new field follows the same rule. Titles on the screen are shown,
-because the model must find the one that the user means.
+Languages and licences have names of our own in
+[choices.py](../../src/depositarai/catalog/choices.py), so the model sees them. A new field
+follows the same rule. Titles on the screen are shown, because the model must find the one
+that the user means.
+
+## Common words for a licence
+
+`choices.py` also lists the common words for the licences, such as 「可以商用」 (for commercial
+use), and which licences each of them means. The program only numbers these words. The model
+decides whether to include or to exclude them. A licence that no dataset has, such as CC
+BY-ND, isn't used, and a notice names it.
+
+「可以商用的 CC BY 資料」 (CC BY data for commercial use) has two of these phrases. The values
+of one condition are joined by "or", so both together would find every open licence. If all
+datasets of one phrase are also among those of the other, the narrower one counts. The
+catalog itself shows this, so no list of such pairs is needed.
 
 ## When the reply can't be used
 
@@ -193,7 +206,7 @@ If there is still no usable reply:
 
 A message of only conditions may contain a word that looks like a refusal. Then nothing is
 included, and only what is certainly refused is excluded. The program can't tell whether a
-language is wanted or refused, so the same holds if the message names one.
+language or a licence is wanted or refused, so the same holds if the message names one.
 
 ## Change something here
 
