@@ -8,6 +8,7 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from depositarai.api.shared.catalog_limits import DISPLAY_STRING_LIMITS
+from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.policy import MAX_CATALOG_LABEL, catalog_label
 from depositarai.catalog.query import MAX_TOP_K
 from depositarai.catalog.resources import (
@@ -73,6 +74,7 @@ _EDITION = re.compile(
     r"(?:版本|版次)\s*+(?:[:：]\s*+)?\d++(?:\.\d++)*+"
     rf")|{_EDITION_DIGITS}(?:\.\d++(?![{_HAN_EDITION_DIGIT}]))*+"
 )
+_LICENCE = next(choice for choice in CHOICES if choice.name == "licence")
 _LANGUAGE_FIELD = b',"language":'
 MAX_TURN_LANGUAGE_BYTES = MAX_TOP_K * (
     len(_LANGUAGE_FIELD)
@@ -426,6 +428,44 @@ def card_coverage(document: Mapping[str, Any]) -> dict[str, Any]:
         "status": coverage_status(start, end),
         "source": source,
     }
+
+
+def card_licence(
+    document: Mapping[str, Any], metadata: Mapping[str, Any]
+) -> dict[str, str] | None:
+    """Return the ID of a licence that has a name here, or the words given.
+
+    The values are those of the licence filter, so a card never names a
+    licence that the filter doesn't see. Without a value it is None.
+    """
+    # A group stands for several licences, so the licence itself goes first.
+    value = min(
+        metadata.get("licence", ()),
+        key=lambda label: label in _LICENCE.groups,
+        default=None,
+    )
+    if value is None:
+        return None
+    if value in _LICENCE.value_labels:
+        return {"id": value}
+    return {"text": document["license_title"] or value}
+
+
+def validate_card_licence(value: Any) -> dict[str, str] | None:
+    """Validate and copy the licence of a card."""
+    if value is None:
+        return None
+    if type(value) is not dict or len(value) != 1:
+        raise ValueError("invalid card licence")
+    ((kind, text),) = value.items()
+    if (
+        kind not in ("id", "text")
+        or not text
+        or not bounded_text(text, MAX_CATALOG_LABEL)
+        or (kind == "id" and text not in _LICENCE.value_labels)
+    ):
+        raise ValueError("invalid card licence")
+    return {kind: text}
 
 
 def validate_temporal_coverage(value: Any) -> dict[str, Any]:

@@ -5,8 +5,9 @@ the years and the file format:
 
 > Find river water quality in Taipei City for 2024, CSV only
 
-The site lists up to ten datasets that fit. Select a title to open the page of the dataset on
-depositar, where you find the files and the terms of use.
+The site lists up to ten datasets that fit, each with its publisher, its licence and the number
+of its files. Select a title to open the page of the dataset on depositar, where you find the
+files and the terms of use.
 
 ## Narrow the results
 

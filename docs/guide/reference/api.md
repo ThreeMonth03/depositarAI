@@ -202,6 +202,9 @@ the others are weaker:
 - `temporal_coverage` is the period of the data, not the date of the last change. Its
   `status` is `complete`, `partial`, `absent` or `invalid`, and `source` says whether the
   period comes from the catalog (`metadata`) or from the `title`.
+- `licence` is `{"id": "cc-by"}` for a licence that [choices.py] names, `{"text": "…"}` with
+  the words of the publisher for another one, and `null` if the catalog has none.
+- `file_count` is the number of files and links of the dataset.
 - `resource_context` has up to three files with their column names or the beginning of
   their text, if the catalog [has them](catalog.md#contents-of-csv-and-pdf-files).
 
@@ -341,6 +344,7 @@ must stay for one more release.
 
 [skill]: https://github.com/ThreeMonth03/depositarAI/blob/main/skills/ckan-catalog/SKILL.md
 [types.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/wire/types.py
+[choices.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/choices.py
 [condition_edits.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/wire/condition_edits.py
 [public-schema.json]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/generated/public-schema.json
 [errors.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/errors.ts

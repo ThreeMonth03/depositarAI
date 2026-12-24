@@ -88,8 +88,8 @@ class SessionSchemaTests(unittest.TestCase):
         self.assertEqual(
             (
                 31,
-                "d076f4c0948bde07d8eb7673a3381926"
-                "76cf20c135a96c6682671b1ef5f16f3b",
+                "5b7bd78009853e5da73ec9e47ef75e1f"
+                "e30add05fd82597704e011b8fbcfdb23",
             ),
             (CONVERSATION_CONTRACT_VERSION, fingerprint.hexdigest()),
             "Add an entry to CHANGES in transport/version.py. Review the "
@@ -321,6 +321,8 @@ def _results():
                         "snippet": "資料",
                         "organization_title": "測試",
                         "resource_formats": ["CSV"],
+                        "licence": {"id": "cc-by"},
+                        "file_count": 1,
                         "metadata_modified": "2025-01-01",
                         "temporal_coverage": {
                             "start": None,

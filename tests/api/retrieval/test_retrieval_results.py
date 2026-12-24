@@ -116,6 +116,8 @@ class RetrievalResultTests(unittest.TestCase):
             "url",
             "snippet",
             "organization_title",
+            "licence",
+            "file_count",
             "resource_formats",
             "metadata_modified",
             "temporal_coverage",
@@ -128,6 +130,34 @@ class RetrievalResultTests(unittest.TestCase):
         self.assertEqual(cards[0]["url"], source["results"][0]["url"])
         self.assertEqual(cards[0]["resource_context"], [])
         json.dumps(cards, ensure_ascii=False, allow_nan=False).encode()
+
+    def test_a_licence_is_a_known_id_or_a_text_and_never_both(self):
+        for licence in ({"id": "cc-by"}, {"text": "cc-by"}, None):
+            with self.subTest(licence=licence):
+                source = report("水質", count=1)
+                source["results"][0].update(licence=licence, resource_count=0)
+                (card,) = ValidatedSearch.from_report(
+                    "水質", source, conditions={}, manifest_sha256="b" * 64
+                ).cards()
+                self.assertEqual(
+                    (licence, 0), (card["licence"], card["file_count"])
+                )
+        for licence in (
+            "cc-by",
+            {},
+            {"id": "station-1"},
+            {"id": ["cc-by"]},
+            {"text": ""},
+            {"text": "條" * 513},
+            {"id": "cc-by", "text": "CC BY"},
+        ):
+            with self.subTest(licence=licence):
+                source = report("水質", count=1)
+                source["results"][0]["licence"] = licence
+                with self.assertRaises(ResultError):
+                    ValidatedSearch.from_report(
+                        "水質", source, conditions={}, manifest_sha256="b" * 64
+                    )
 
     def test_resource_context_is_required_grounded_bounded_and_copied(self):
         source = report("水質", count=1)

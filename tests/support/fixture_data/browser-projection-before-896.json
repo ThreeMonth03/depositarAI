@@ -139,6 +139,8 @@
     "url": true,
     "snippet": true,
     "organization_title": true,
+    "licence": true,
+    "file_count": true,
     "resource_formats": [true],
     "metadata_modified": true,
     "temporal_coverage": "coverage",

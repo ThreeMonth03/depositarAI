@@ -47,7 +47,7 @@ from ..shared.catalog import catalog_display_metadata, sealed_bundle
 from ..shared.model_slots import send_model
 from ..shared.peers import service_address
 from ..shared.stages import current_trace
-from .metadata import card_coverage, card_presentation
+from .metadata import card_coverage, card_licence, card_presentation
 from .query import catalog_filter, one_of, retrieval_query
 from .results import (
     MAX_RETRIEVED,
@@ -607,6 +607,7 @@ def _result_rows(fused, branches, documents, conditions, display_metadata):
         if inferred := metadata.get("inferred_language"):
             row["inferred_language"] = inferred
         row.update(
+            licence=card_licence(document, metadata),
             language=list(metadata.get("language", ())),
             resource_context=_json_wire_copy(document["resource_context"]),
             temporal_coverage=coverage,

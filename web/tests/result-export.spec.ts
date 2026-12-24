@@ -256,12 +256,17 @@ test("empty results retain metadata in both ordinary CSV and JSON", () => {
   expect(json.items).toEqual([]);
   expect(json.metadata.result_count).toBe(0);
   expect(csv).toHaveLength(2);
-  expect(csv[0]).toHaveLength(16);
-  expect(csv[1]).toHaveLength(16);
+  expect(csv[0]).toHaveLength(19);
+  expect(csv[1]).toHaveLength(19);
   expect(csv[0][12]).toBe("condition_parts_json");
   expect(csv[0][14]).toBe("relevance");
-  expect(csv[0][15]).toBe("coverage_source");
-  expect(json.metadata.schema_version).toBe(6);
+  expect(csv[0].slice(15)).toEqual([
+    "coverage_source",
+    "licence_id",
+    "licence_text",
+    "file_count",
+  ]);
+  expect(json.metadata.schema_version).toBe(7);
   expect(csv[1][0]).toBe("metadata");
   expect(JSON.parse(csv[1][1])).toEqual(json.metadata);
 });
@@ -315,6 +320,35 @@ test("a title's period keeps its source in both formats", () => {
   });
   expect(csv[2].slice(8, 11)).toEqual(["complete", "2025-05", "2025-05"]);
   expect(csv[2][15]).toBe("title");
+});
+
+test("both formats keep the licence and the number of files", () => {
+  const input = reply(5);
+  const facts = [
+    { licence: { id: "cc-by" }, file_count: 3 },
+    { licence: null, file_count: 0 },
+    { licence: { text: "=Terms of the station" }, file_count: 1 },
+    { licence: { text: "cc-by" }, file_count: 1 },
+    // A reply stored by an older site has neither.
+    {},
+  ];
+  for (const [index, card] of input.result.search!.cards.entries())
+    Object.assign(card, facts[index]);
+  const saved = snapshot(input);
+  const json = JSON.parse(
+    serializeResultExport(saved, "json", EXPORTED).content,
+  );
+  const csv = csvRows(serializeResultExport(saved, "csv", EXPORTED).content);
+  for (const [index, card] of facts.entries())
+    if (Object.keys(card).length) expect(json.items[index]).toMatchObject(card);
+    else expect(json.items[index]).not.toHaveProperty("licence");
+  expect(csv.slice(2).map((row) => row.slice(16))).toEqual([
+    ["cc-by", "", "3"],
+    ["", "", "0"],
+    ["", "'=Terms of the station", "1"],
+    ["", "cc-by", "1"],
+    ["", "", ""],
+  ]);
 });
 
 test("export-only guards reject missing metadata, bounds and ambiguous ranks", () => {

@@ -50,6 +50,7 @@ from depositarai.reranker.contract import RELEVANCE_FLOOR
 from ..shared.schemas import OMITTED, StrictModel, with_choices
 from .metadata import (
     MAX_CARD_LANGUAGES,
+    validate_card_licence,
     validate_card_presentation,
     validate_published_languages,
     validate_temporal_coverage,
@@ -373,6 +374,18 @@ class ResourceLink(StrictModel):
         return checked_resource_url(value, "invalid resource landing URL")
 
 
+class NamedLicence(StrictModel):
+    """A licence with a name in CHOICES."""
+
+    id: CatalogLabel
+
+
+class OwnLicence(StrictModel):
+    """Any other licence, in the words that the source gives."""
+
+    text: CatalogLabel
+
+
 class Card(StrictModel):
     rank: int
     dataset_id: str
@@ -384,6 +397,8 @@ class Card(StrictModel):
     organization_id: str | None = Field(
         default=None, max_length=512, exclude_if=lambda value: not value
     )
+    licence: NamedLicence | OwnLicence | None
+    file_count: int = Field(ge=0, le=100_000)
     resource_formats: list[str]
     metadata_modified: str
     temporal_coverage: TemporalCoverage
@@ -420,6 +435,11 @@ class Card(StrictModel):
     @classmethod
     def valid_presentation(cls, value):
         return validate_card_presentation(value) if value is not None else None
+
+    @field_validator("licence", mode="before")
+    @classmethod
+    def valid_licence(cls, value):
+        return validate_card_licence(value)
 
     @field_validator("language")
     @classmethod
