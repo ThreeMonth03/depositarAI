@@ -200,7 +200,8 @@ for (const locale of ["zh-TW", "en-US"])
       const counting = await countdown.innerText();
       expect(counting).toMatch(/\d/);
       expect(counting).toContain(label);
-      await expect(countdown).not.toHaveText(/\d/);
+      // The countdown alone takes five seconds.
+      await expect(countdown).not.toHaveText(/\d/, { timeout: 10_000 });
       await expect(countdown).toContainText(label);
     });
   });
