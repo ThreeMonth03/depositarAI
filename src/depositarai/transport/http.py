@@ -12,9 +12,9 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPSConnection
 from typing import Any, Optional, Protocol
 
 _BodyReader = Optional[Callable[[int], bytes]]
@@ -24,7 +24,8 @@ _BodyReader = Optional[Callable[[int], bytes]]
 class HTTPRequest:
     method: str
     url: str
-    headers: tuple[tuple[str, str], ...]
+    # A header can hold the key of a service, so no message shows them.
+    headers: tuple[tuple[str, str], ...] = field(repr=False)
     body: Optional[bytes] = None
 
 
@@ -57,6 +58,10 @@ class _BoundConnection(HTTPConnection):
         self._on_connect(self.sock)
 
 
+class _BoundTLSConnection(_BoundConnection, HTTPSConnection):
+    """Hand over the socket after the TLS handshake."""
+
+
 class _BoundHTTP(urllib.request.HTTPHandler):
     def __init__(self, on_connect):
         super().__init__()
@@ -66,11 +71,24 @@ class _BoundHTTP(urllib.request.HTTPHandler):
         return self.do_open(self._connection, req)
 
 
+class _BoundHTTPS(urllib.request.HTTPSHandler):
+    def __init__(self, on_connect):
+        super().__init__()
+        self._connection = partial(_BoundTLSConnection, on_connect=on_connect)
+
+    def https_open(self, req):
+        return self.do_open(self._connection, req)
+
+
 class UrllibTransport:
     """Bounded proxy-free HTTP; callers own origin and operation policy."""
 
     def __init__(self, *, on_connect=None) -> None:
-        handlers = [_BoundHTTP(on_connect)] if on_connect is not None else []
+        handlers = (
+            [_BoundHTTP(on_connect), _BoundHTTPS(on_connect)]
+            if on_connect is not None
+            else []
+        )
         self._opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({}), _NoRedirect(), *handlers
         )

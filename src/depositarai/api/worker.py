@@ -192,6 +192,8 @@ def _ready(settings):
         ("answer", PLANNER_MODEL, PLANNER_MODEL_DIGEST),
     ):
         transport = ModelTransport(role)
+        if not transport.pinned:
+            continue  # A check every few seconds would use up a quota.
         response = transport.send(
             HTTPRequest("GET", OLLAMA_BASE_URL + "/api/tags", ()),
             timeout=3,

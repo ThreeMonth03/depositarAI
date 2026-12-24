@@ -1,4 +1,4 @@
-"""Read private hexadecimal keys without trusting mutable file metadata."""
+"""Read private keys without trusting mutable file metadata."""
 
 import os
 import re
@@ -6,23 +6,27 @@ from pathlib import Path
 
 from depositarai.private_files import is_private_file, unchanged
 
+HEX_KEY = r"[0-9a-f]{64}"
 
-def read_secret(path: Path) -> str:
+
+def read_secret(path: Path, form=HEX_KEY, sizes=(64, 65)) -> str:
+    """Read a key of one line. A key of our own has 64 hexadecimal digits."""
     fd = os.open(
         path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
     )
     try:
         metadata = os.fstat(fd)
-        if not is_private_file(
-            metadata, (0o400, 0o600)
-        ) or metadata.st_size not in (64, 65):
+        if (
+            not is_private_file(metadata, (0o400, 0o600))
+            or metadata.st_size not in sizes
+        ):
             raise ValueError("invalid secret file")
-        raw = os.read(fd, 66)
+        raw = os.read(fd, max(sizes) + 1)
         if not unchanged(metadata, fd, path):
             raise ValueError("secret changed during read")
     finally:
         os.close(fd)
     value = raw.decode("ascii").removesuffix("\n")
-    if re.fullmatch(r"[0-9a-f]{64}", value) is None:
+    if re.fullmatch(form, value) is None:
         raise ValueError("invalid secret format")
     return value

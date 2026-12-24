@@ -1,0 +1,238 @@
+"""Ask a model that answers elsewhere, in the format of the OpenAI API.
+
+Our callers write the format of Ollama. Here a request turns into the other
+format and its reply turns back, so no caller has to know the service.
+"""
+
+import json
+import os
+import re
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from depositarai.model_policy import MAX_REQUEST_BYTES
+from depositarai.secrets import read_secret
+from depositarai.serialization import strict_json
+from depositarai.transport.http import HTTPRequest
+
+from .setup_faults import SetupError
+
+KEYS = Path("/run/secrets")
+# Hidden reasoning counts against this limit, also before a one-word answer.
+MAX_COMPLETION_TOKENS = 2048
+_ADDRESS = r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[\w.~-]+)*/?"
+# The form of each setting, and how to say it.
+_SETTINGS = {
+    "ollama": {
+        "ADDRESS": (
+            f"({_ADDRESS})?",
+            "an address like http://ollama.test:11434",
+        ),
+        "MODEL": ("", "nothing, because Ollama runs our own model"),
+        "EFFORT": ("", "nothing, because our own model has its own"),
+    },
+    "openai": {
+        "ADDRESS": (
+            _ADDRESS,
+            "an address like https://models.test/v1, without a key",
+        ),
+        "MODEL": (r"[\w.:/@-]{1,200}", "the name that the service gives it"),
+        "EFFORT": (r"[a-z]{0,20}", "a word like low, or nothing"),
+    },
+}
+# Some services count refused requests too, so we wait as long as they say.
+MAX_PAUSE_SECONDS = 3600
+_pauses: dict[tuple[str, str], tuple[float, str]] = {}
+_REFUSALS = {
+    400: "refused the model or the form of the request",
+    401: "refused the key",
+    403: "refused the key",
+    404: "has no such address or model",
+    429: "has no quota left",
+}
+
+
+@dataclass(frozen=True)
+class ModelService:
+    """Where the model of one role answers, from the settings of the chart.
+
+    Without a model name it is our own model on Ollama, whose digest we know.
+    """
+
+    address: str = ""
+    model: str = ""
+    effort: str = ""
+    key: str = field(default="", repr=False)
+
+    @classmethod
+    def from_environment(cls, role):
+        """Read the settings of a role.
+
+        :raises SetupError: naming the wrong one, but not its value.
+        """
+        prefix = f"SEARCH_API_{role.upper()}_"
+        api = os.environ.get(prefix + "API") or "ollama"
+        if api not in _SETTINGS:
+            raise SetupError(f"{prefix}API: expected ollama or openai")
+        values = []
+        for name, (form, expected) in _SETTINGS[api].items():
+            values.append(os.environ.get(prefix + name, ""))
+            if not re.fullmatch(form, values[-1], re.ASCII):
+                raise SetupError(f"{prefix}{name}: expected {expected}")
+        address, model, effort = values
+        key = _key(role) if api == "openai" else ""
+        return cls(address.rstrip("/"), model, effort, key)
+
+    def check_pause(self):
+        """Stop a request while the service has said to wait."""
+        until, reason = _pauses.get((self.address, self.model), (0, ""))
+        if time.monotonic() < until:
+            raise SetupError(reason)
+
+    def request(self, asked):
+        """Turn a request for Ollama into one for this service.
+
+        :raises SetupError: while the service has said to wait.
+        """
+        self.check_pause()
+        body = {
+            "model": self.model,
+            # An empty assistant turn makes gpt-oss skip its reasoning on
+            # Ollama. Here the effort is the only means.
+            "messages": [
+                message
+                for message in asked["messages"]
+                if message["role"] != "assistant"
+            ],
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "reply",
+                    "strict": True,
+                    "schema": _strict_form(asked["format"]),
+                },
+            },
+            "max_completion_tokens": MAX_COMPLETION_TOKENS,
+            "temperature": 0,
+        }
+        if self.effort:
+            body["reasoning_effort"] = self.effort
+        encoded = json.dumps(body, ensure_ascii=False).encode()
+        if len(encoded) > MAX_REQUEST_BYTES:
+            raise ValueError("invalid model request size")
+        headers = {
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            # Some services refuse the default name of Python's client.
+            "User-Agent": "depositarAI",
+        }
+        if self.key:
+            headers["Authorization"] = f"Bearer {self.key}"
+        return HTTPRequest(
+            "POST",
+            self.address + "/chat/completions",
+            tuple(headers.items()),
+            encoded,
+        )
+
+    def reply(self, asked, response):
+        """Turn the reply of this service into one of Ollama.
+
+        :raises SetupError: for a refusal and for a reply in another format.
+            Its text names the cause and quotes nothing, because a service
+            may repeat the key.
+        """
+        if response.status != 200:
+            reason, wait = _refusal(response)
+            if wait:
+                _pauses[self.address, self.model] = (
+                    time.monotonic() + min(wait, MAX_PAUSE_SECONDS),
+                    reason,
+                )
+            raise SetupError(reason)
+        fault = "the service doesn't reply in the OpenAI format"
+        try:
+            value = strict_json(response.body)
+            [choice] = value["choices"]
+            if choice["message"].get("refusal"):
+                fault = "the service says that the model refused to answer"
+                raise ValueError(fault)
+            text = choice["message"]["content"] or ""
+            usage = value.get("usage") or {}
+            if type(text) is not str:
+                raise TypeError("the content is no text")
+            if "anyOf" in asked["format"]:
+                text = _unpacked(text)
+            return json.dumps(
+                {
+                    "model": asked["model"],
+                    "message": {"role": "assistant", "content": text},
+                    "done": True,
+                    "done_reason": choice["finish_reason"],
+                    "prompt_eval_count": usage.get("prompt_tokens"),
+                    "eval_count": usage.get("completion_tokens"),
+                }
+            ).encode()
+        except (AttributeError, LookupError, TypeError, ValueError):
+            raise SetupError(fault) from None
+
+
+def _key(role):
+    file = KEYS / f"{role}_model_key"
+    try:
+        return read_secret(file, r"[!-~]+", range(1, 4097))
+    except FileNotFoundError:
+        # A service in the same cluster may need none.
+        return ""
+    except ValueError:
+        raise SetupError(
+            f"{file.name}: expected one line of ASCII without spaces, "
+            "readable only for its owner"
+        ) from None
+
+
+def _refusal(response):
+    """Return the reason in words and the seconds that we have to wait."""
+    reason = _REFUSALS.get(response.status, "failed")
+    reason = f"the service {reason} (HTTP {response.status})"
+    for name, value in response.headers:
+        if name.lower() == "retry-after" and re.fullmatch("[0-9]{1,7}", value):
+            return f"{reason} and says to wait {int(value)} s", int(value)
+    return reason, 0
+
+
+def _strict_form(schema):
+    """Meet the two rules of the strict form that our schemas can break.
+
+    Every object has to be closed, and the root has to be an object.
+    """
+    if "anyOf" in schema:
+        schema = {
+            "type": "object",
+            "properties": {"reply": schema},
+            "required": ["reply"],
+        }
+    return _closed(schema)
+
+
+def _closed(node):
+    if type(node) is list:
+        return [_closed(item) for item in node]
+    if type(node) is not dict:
+        return node
+    node = {key: _closed(value) for key, value in node.items()}
+    if node.get("type") == "object":
+        node["additionalProperties"] = False
+    return node
+
+
+def _unpacked(text):
+    """Undo the object around a choice. The caller judges anything else."""
+    try:
+        value = strict_json(text.encode())
+    except ValueError:
+        return text
+    if type(value) is dict and set(value) == {"reply"}:
+        return json.dumps(value["reply"], ensure_ascii=False)
+    return text

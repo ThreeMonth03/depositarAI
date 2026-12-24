@@ -1,16 +1,21 @@
 """Shared HTTP deadlines, bounded reads, redirects and response cleanup."""
 
 import os
+import shutil
+import tempfile
 import threading
 import unittest
 import urllib.error
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from depositarai.api.shared.backend_contract import CallDeadline
 from depositarai.transport import http
 from depositarai.transport.http import HTTPRequest, UrllibTransport
 from tests.support.dataset_fixtures import ClosingResponse, StaticOpener
+from tests.support.loopback import loopback_certificate, serve_loopback
 
 
 class SharedHTTPTransportTests(unittest.TestCase):
@@ -214,24 +219,6 @@ def loopback_handler(status, body, *, drip, location, stop, sent, paths):
     return Handler
 
 
-def serve_loopback(handler):
-    """Start the daemon server; return it with its stop-and-join cleanup."""
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    server.daemon_threads = True
-    thread = threading.Thread(
-        target=lambda: server.serve_forever(poll_interval=0.01),
-        daemon=True,
-    )
-    thread.start()
-
-    def cleanup():
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=1)
-
-    return server, cleanup
-
-
 def capture_http_errors(transport):
     """Wrap the real opener so each raised HTTPError is also recorded."""
     native_opener = transport._opener
@@ -355,6 +342,65 @@ class UrllibTransportTests(unittest.TestCase):
         self.assertEqual(200, response_value.status)
         self.assertEqual(body, response_value.body)
         self.assertEqual(url, response_value.url)
+
+
+@unittest.skipUnless(shutil.which("openssl"), "needs OpenSSL")
+class SecureConnectionTests(unittest.TestCase):
+    """A caller that hangs up also closes a connection with TLS."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.certificate, tls = loopback_certificate(Path(temporary.name))
+        self.stop, self.sent = threading.Event(), threading.Event()
+        handler = loopback_handler(
+            200,
+            b"x" * 1000,
+            drip=True,
+            location=None,
+            stop=self.stop,
+            sent=self.sent,
+            paths=[],
+        )
+        server, cleanup = serve_loopback(handler, tls=tls)
+        self.addCleanup(cleanup)
+        self.addCleanup(self.stop.set)
+        url = f"https://127.0.0.1:{server.server_port}/v1"
+        self.request = HTTPRequest("GET", url, ())
+
+    def test_cancelling_the_call_ends_the_read(self):
+        # OpenSSL's own variable names the certificates to trust.
+        trust = {"SSL_CERT_FILE": str(self.certificate)}
+        self.enterContext(mock.patch.dict(os.environ, trust))
+        deadline = CallDeadline(30)
+
+        def connected(connection):
+            deadline.bind_socket(connection)
+            threading.Timer(0.2, deadline.cancel).start()
+
+        # Each byte arrives in time, but all of them take longer than the
+        # timeout. Python reports the end only if the read had begun. The
+        # caller checks its deadline after each reply, so it never uses a
+        # part of one.
+        try:
+            reply = UrllibTransport(on_connect=connected).send(
+                self.request, timeout=30, max_bytes=1024
+            )
+        except TimeoutError:
+            self.fail("the read went on until its timeout")
+        except (OSError, ValueError):
+            pass
+        else:
+            self.assertLess(len(reply.body), 1000)
+        self.assertFalse(self.sent.is_set())
+
+    def test_an_unknown_certificate_is_refused_before_any_request(self):
+        connected = mock.Mock()
+        with self.assertRaisesRegex(OSError, "^Ollama transport failed$"):
+            UrllibTransport(on_connect=connected).send(
+                self.request, timeout=5, max_bytes=1024
+            )
+        connected.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -24,6 +24,8 @@ class LocalPlanner:
 
     def __init__(self, transport):
         self.transport = transport
+        if not getattr(transport, "pinned", True):
+            return  # The operator chose this model, so no digest is known.
         response = self.transport.send(
             HTTPRequest("GET", OLLAMA_BASE_URL + "/api/tags", ()),
             timeout=5,
