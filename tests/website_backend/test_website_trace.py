@@ -69,6 +69,7 @@ from depositarai.website_backend.upstream import (
     UpstreamError,
     WebSettings,
 )
+from depositarai.website_backend.visitor_data import Operator
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import (
     KEY,
@@ -386,7 +387,7 @@ class StageBackend(LargeReplayBackend):
         }
 
 
-DELETION_CONTACT = "trace-requests@example.test"
+OPERATOR = Operator("Example Operator", "privacy@example.test")
 
 
 class AllowanceStoreFixture(Sessions):
@@ -1594,7 +1595,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         limits=None,
         upstream=None,
         store=None,
-        contact=DELETION_CONTACT,
+        operator=OPERATOR,
         sink=None,
     ):
         temporary = tempfile.TemporaryDirectory()
@@ -1604,10 +1605,6 @@ class ConsentedWebsiteTests(unittest.TestCase):
         key.chmod(0o600)
         notice_root = Path(temporary.name)
         store = store or AllowanceStoreFixture()
-        if contact is not None:
-            contact_file = notice_root / "trace-deletion-contact"
-            contact_file.write_text(contact + "\n")
-            contact_file.chmod(0o600)
         root = notice_root / "traces"
         settings = replace(
             SETTINGS,
@@ -1615,6 +1612,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
             trace_limits=limits or TraceLimits(),
             edge_secret_file=key,
             notice_root=notice_root,
+            operator=operator,
             session_redis_host=(
                 "fixture" if isinstance(store, AllowanceStoreFixture) else None
             ),
@@ -1635,6 +1633,12 @@ class ConsentedWebsiteTests(unittest.TestCase):
         )
         self.assertEqual(access.status_code, 200)
         return access.json()["trace_policy"]
+
+    def disclosure(self, client):
+        """Return what the page says about sharing, without the other logs."""
+        value = client.get("/trace-policy.json").json()
+        del value["records"]
+        return value
 
     def test_public_allowance_or_setup_failure_still_returns_search(self):
         store = AllowanceStoreFixture()
@@ -1680,16 +1684,12 @@ class ConsentedWebsiteTests(unittest.TestCase):
             self.assertEqual(trace, status["trace"])
 
     def test_public_capture_requires_persistent_allowance_store(self):
-        self.assert_public_capture_off(
-            "unavailable", store=self.sessions, contact=DELETION_CONTACT
-        )
+        self.assert_public_capture_off("unavailable", store=self.sessions)
 
-    def test_public_capture_requires_deletion_contact(self):
-        for contact in (None, "invalid@example.test?subject=injected"):
-            with self.subTest(contact=contact):
-                self.assert_public_capture_off(
-                    "deletion_contact_missing", contact=contact
-                )
+    def test_public_capture_requires_an_operator_to_write_to(self):
+        self.assert_public_capture_off(
+            "deletion_contact_missing", operator=None
+        )
 
     def assert_public_capture_off(self, reason, **options):
         client, root = self.public_client(**options)
@@ -1697,7 +1697,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertFalse(policy["available"])
         self.assertEqual(reason, policy["unavailable_reason"])
         # The disclosure can be read after losing the visitor identity.
-        self.assertEqual(policy, client.get("/trace-policy.json").json())
+        self.assertEqual(policy, self.disclosure(client))
         value, headers = self.session(client, headers=public_headers())
         self.assertFalse(value["trace"]["enabled"])
         self.assertEqual("unavailable", value["trace"]["capture_status"])
@@ -1837,12 +1837,14 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 "available": True,
                 "notice_version": NOTICE_VERSION,
                 "retention_days": 7.0,
-                "deletion_contact": DELETION_CONTACT,
+                "operator": {
+                    "name": OPERATOR.name,
+                    "email": OPERATOR.email,
+                },
+                "deletion_contact": OPERATOR.email,
             },
         )
-        self.assertEqual(
-            self.public_policy(client), client.get("/trace-policy.json").json()
-        )
+        self.assertEqual(self.public_policy(client), self.disclosure(client))
         _, headers = self.session(
             client, capture=False, headers=public_headers()
         )
@@ -1872,9 +1874,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertFalse(path.exists())
 
     def test_public_capture_requires_configured_directory(self):
-        self.assert_public_capture_off(
-            "unavailable", configured=False, contact=DELETION_CONTACT
-        )
+        self.assert_public_capture_off("unavailable", configured=False)
 
     def test_public_admission_is_shared_with_a_recorded_session(self):
         found = ConversationHTTPFixture(self, ScoredFixture()).turn()

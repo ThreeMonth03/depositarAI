@@ -554,10 +554,12 @@ node scripts/operations/office-smoke.cjs --entry "$public_origin" --output "$evi
   '找臺灣河川水質監測資料' '找花蓮縣河川水質監測資料'
 ```
 
-It exits with 0 if all is well, and with 1 if the entry, a search or the click failed. 2 means that
-the tool itself failed, which says nothing about the site. Each run makes a folder with a screenshot
-of each search and `summary.json`. With the `interaction_request_id` in it, you can [follow the
-click through the logs](../guide/operations/alarms.md#follow-one-request).
+It exits with 0 if all is well, and with 1 if the entry, a search or the click failed. With
+`monitoring_unknown`, the website [doesn't know the
+periods](../guide/operations/visitor-data.md#what-visitors-can-read-about-it) that its page shows to
+visitors. 2 means that the tool itself failed, which says nothing about the site. Each run makes a
+folder with a screenshot of each search and `summary.json`. With the `interaction_request_id` in it,
+you can [follow the click through the logs](../guide/operations/alarms.md#follow-one-request).
 
 ## Write down each release
 

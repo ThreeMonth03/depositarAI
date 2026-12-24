@@ -1,0 +1,13 @@
+{{- if .Values.collectLogs }}
+# The website of the site reads this, so that its page "Data and privacy" says
+# how long the monitoring really keeps what it collects.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: monitoring-records
+  {{- with .Values.productNamespace }}
+  namespace: {{ . | quote }}
+  {{- end }}
+data:
+  records.json: {{ dict "questions_days" (int .Values.qa.retentionDays) "access_days" (int .Values.access.retentionDays) "metrics_days" (int .Values.metrics.retentionDays) "countries" .Values.collectCountry | toJson | quote }}
+{{- end }}

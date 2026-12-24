@@ -352,9 +352,33 @@ class PublicSite(PublicModel):
     name: PublicSiteName
 
 
+class PublicOperator(PublicModel):
+    name: str = Field(min_length=1)
+    email: str = Field(min_length=1)
+
+
+class PublicMonitoring(PublicModel):
+    """What the monitoring release writes for the page."""
+
+    questions_days: int = Field(ge=1)
+    access_days: int = Field(ge=1)
+    metrics_days: int = Field(ge=1)
+    countries: bool
+
+
+class PublicRecords(PublicModel):
+    raw_questions: bool
+    addresses: bool
+    # None: this site has no monitoring. Missing: the website doesn't know.
+    monitoring: PublicMonitoring | None | MISSING = MISSING
+
+
 class PublicTracePolicy(PublicTraceMetadata):
     available: bool
     site: PublicSite | MISSING = MISSING
+    operator: PublicOperator | MISSING = MISSING
+    records: PublicRecords | MISSING = MISSING
+    # Remove after 2027-01-31: open pages still read it. It is operator.email.
     deletion_contact: str | MISSING = MISSING
     unavailable_reason: (
         Literal["unavailable", "deletion_contact_missing"] | MISSING

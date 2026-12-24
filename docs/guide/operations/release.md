@@ -194,6 +194,8 @@ In these cases, do something else:
 
 - **The catalog is wrong:** [leave it](recovery.md#leave-a-wrong-catalog).
 - **The release command itself doesn't work:** [go back by hand](#go-back-by-hand).
+- **That version has no `operator` in `deploy/k3s/chart/values.yaml`:** [go back by
+  hand](#go-back-by-hand) too, because its chart refuses this setting.
 
 If you run any other command of an older version, read its own guide first, because names and
 folders were different: `git show "$COMMIT:docs/guide/operations.md"`.
@@ -224,6 +226,30 @@ If you change a ConfigMap or Secret that you made yourself, the next release res
 and `office-origin` if they read it. The switch in `inputs.entryMode` works without a restart.
 
 You can delete old ConfigMaps of the entry when no revision in `helm history` needs them.
+
+## Once: say who runs the site
+
+This is only for a site that was installed before `operator` was a setting of the chart.
+
+1. [Update the monitoring](alarms.md#get-the-alarms-by-e-mail) with this commit. It then tells the
+   website for how many days it keeps its data.
+2. Put `operator.name` and `operator.email` into a file, and add it to `ARGS` in steps 1 and 3 of
+   the next release, as in [Change a setting](#change-a-setting).
+3. The address for deletions used to be `trace-deletion-contact` in the Secret `site-notice`. The
+   website doesn't read it any more, but without it, the Pod `web` of the release before doesn't
+   start if visitors can share searches there. So delete this entry only after the release that
+   follows.
+
+Before you go back to a commit without `operator`, see that the Secret still has the old entry:
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" get secret site-notice \
+  --output jsonpath='{.data.trace-deletion-contact}' | grep -q . && echo "has the entry"
+```
+
+If this prints nothing, put the entry back first.
+
+<!-- Remove after 2027-03-31: every site that needs this step has done it. -->
 
 ## Tell visitors about the work
 
@@ -382,6 +408,8 @@ way back counts as one too.
     - Its `depositarai-catalog-slot` isn't `ACTIVE_SLOT`, or the last command prints no slot.
     - The API container in that revision has another image than `GOOD_API_IMAGE`.
     - The models, the index or the volumes of Redis don't fit that revision any more.
+    - Its values have no `operator`, and the command in [Say who runs the
+      site](#once-say-who-runs-the-site) doesn't find the old entry. Put the entry back first.
 
     Then release the older commit, or [repair the
     refresh](recovery.md#finish-an-interrupted-refresh) first.

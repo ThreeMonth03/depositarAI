@@ -185,7 +185,9 @@ spec:
         {{- if has $name (list "web" "conversation-api") }}
         {{- $_ := set $contract.env "DEPOSITAR_APP_EVENTS_RAW_TEXT" (ternary "1" "0" $.Values.rawQuestionEvents) }}
         {{- end }}
-        {{- if eq $name "conversation-api" }}
+        {{- if eq $name "web" }}
+        {{- $_ := set $contract.env "WEB_ENTRY_KEEPS_ADDRESSES" (ternary "1" "0" (eq true $.Values.entryPolicy.observability_access)) }}
+        {{- else if eq $name "conversation-api" }}
         {{- range $key, $value := dict "SEARCH_API_TURN_SLOTS" $ai.max_inflight_turns "SEARCH_API_SCOPE_SLOTS" $ai.scope_slots "SEARCH_API_ANSWER_SLOTS" $ai.answer_slots }}
         {{- if gt (int $value) 1 }}
         {{- $_ := set $contract.env $key (toString $value) }}
@@ -250,7 +252,6 @@ spec:
             defaultMode: 384
             items:
               - {key: trace-allowance-key, path: trace-allowance-key}
-              - {key: trace-deletion-contact, path: trace-deletion-contact}
         {{- end }}
         {{- if $privateFiles }}
         - name: private-files
@@ -279,6 +280,12 @@ spec:
         - name: entry-settings
           configMap:
             name: {{ $.Values.countryCollector.entrySettings | quote }}
+        {{- else if eq $key "monitoring" }}
+        # The monitoring release writes it, maybe after this Pod has started.
+        - name: monitoring
+          configMap:
+            name: monitoring-records
+            optional: true
         {{- else }}
         {{- include "shadow.input" (dict "root" $ "key" $key) | nindent 8 }}
         {{- end }}

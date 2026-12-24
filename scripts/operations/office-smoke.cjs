@@ -171,6 +171,19 @@ async function probeInteractionRoute(page, reply, turn) {
   return /^[a-f0-9]{32}$/.test(response.requestId) ? response.requestId : null;
 }
 
+/** The page "Data and privacy" can't say how long logs stay in this case. */
+async function checkRecords(page) {
+  const records = await page.evaluate(async () => {
+    const reply = await fetch("/trace-policy.json", {
+      signal: AbortSignal.timeout(5_000),
+    }).catch(() => null);
+    return reply?.ok ? (await reply.json().catch(() => null))?.records : null;
+  });
+  if (!records) throw new ProductFailure("visitor_records_missing");
+  if (records.monitoring === undefined)
+    throw new ProductFailure("monitoring_unknown");
+}
+
 async function search(page, entry, query, report) {
   const home = await page.goto(entry.href, { waitUntil: "domcontentloaded" });
   if (!home || !home.ok()) {
@@ -225,6 +238,7 @@ async function search(page, entry, query, report) {
     reply,
     turn,
   );
+  await checkRecords(page);
 }
 
 async function releaseSession(page, entry) {
@@ -435,6 +449,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  checkRecords,
   exitCode,
   localTempBase,
   parseOptions,

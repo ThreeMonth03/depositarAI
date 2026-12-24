@@ -38,6 +38,11 @@ asynchronously. Monitor compactor progress and disk space. Prometheus
 expires whole blocks on its own cleanup cycle. Size pressure can shorten
 all three windows.
 
+With log collection on, the chart also writes the three periods and
+`collectCountry` into the ConfigMap `monitoring-records` in the product
+namespace. The website mounts only this object and shows the periods on its
+page "Data and privacy". Update this release before the site if you change them.
+
 Alloy looks up country at ingestion and increments counters for observed
 requests by country. It also counts selected access and abuse events by
 event type and emitting component. These metrics carry no client IP,

@@ -61,6 +61,7 @@ from depositarai.website_backend.sessions import (
 )
 from depositarai.website_backend.stores import session_store
 from depositarai.website_backend.upstream import UpstreamError
+from depositarai.website_backend.visitor_data import Operator
 from tests.support.session_cache_fixture import GenerationCacheFixture
 from tests.support.web_support import (
     ORIGIN,
@@ -370,16 +371,13 @@ class PublicTraceStoreTests(unittest.IsolatedAsyncioTestCase):
         password = root / "password"
         password.write_text("f" * 64)
         password.chmod(0o600)
-        for filename, value in (
-            ("trace-allowance-key", "a" * 64),
-            ("trace-deletion-contact", "trace-requests@example.test"),
-        ):
-            path = root / filename
-            path.write_text(value + "\n")
-            path.chmod(0o600)
+        allowance = root / "trace-allowance-key"
+        allowance.write_text("a" * 64 + "\n")
+        allowance.chmod(0o600)
         return replace(
             SETTINGS,
             notice_root=root,
+            operator=Operator("Example Operator", "privacy@example.test"),
             edge_secret_file=key,
             trace_root=root / "traces",
             session_redis_host="redis.invalid",

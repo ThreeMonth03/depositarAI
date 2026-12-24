@@ -56,6 +56,11 @@ from depositarai.serialization import canonical_json, strict_json
 from depositarai.trace.limits import TraceLimits
 from depositarai.website_backend.origin import validate_origin
 from depositarai.website_backend.site_notice import MOUNT
+from depositarai.website_backend.visitor_data import (
+    Operator,
+    RecordSettings,
+    read_operator,
+)
 
 TURN_TIMEOUT = 125
 OVERVIEW_TIMEOUT = 35
@@ -166,6 +171,8 @@ class WebSettings:
     native_public_origin: str | None = None
     notice_root: Path = MOUNT
     projected_notice_root: Path | None = None
+    operator: Operator | None = None
+    records: RecordSettings = field(default_factory=RecordSettings)
 
     def __post_init__(self):
         validate_origin(self.origin, "WEB_ORIGIN")
@@ -244,6 +251,8 @@ class WebSettings:
             projected_notice_root=(
                 Path(projected_notice_root) if projected_notice_root else None
             ),
+            operator=read_operator(os.environ),
+            records=RecordSettings.from_environment(os.environ),
         )
 
 

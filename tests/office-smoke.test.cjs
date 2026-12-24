@@ -6,6 +6,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const {
+  checkRecords,
   exitCode,
   localTempBase,
   parseOptions,
@@ -202,4 +203,26 @@ test("posts one interaction route probe and requires BFF validation", async (t) 
   await assert.rejects(probeInteractionRoute(page, reply, { version: 2 }), {
     message: "interaction_proof_missing",
   });
+});
+
+test("fails if the website doesn't know how long its logs stay", async (t) => {
+  const page = { evaluate: (send) => send() };
+  for (const [reply, message] of [
+    [{ records: { monitoring: { access_days: 180 } } }, null],
+    [{ records: { monitoring: null } }, null],
+    [{ records: {} }, "monitoring_unknown"],
+    [{}, "visitor_records_missing"],
+    [null, "visitor_records_missing"],
+  ]) {
+    await t.test(JSON.stringify(reply), async (subtest) => {
+      subtest.mock.method(globalThis, "fetch", async (url) => {
+        assert.equal(url, "/trace-policy.json");
+        return reply
+          ? Response.json(reply)
+          : new Response(null, { status: 502 });
+      });
+      if (message) await assert.rejects(checkRecords(page), { message });
+      else await checkRecords(page);
+    });
+  }
 });

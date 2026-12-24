@@ -22,6 +22,10 @@
 {{- if and .Values.rawQuestionEvents (not .Values.sourceLogExpiryReady) -}}
 {{- fail "rawQuestionEvents requires verified node source log expiry" -}}
 {{- end -}}
+{{- $operator := .Values.operator -}}
+{{- if and (not $stage.enabled) (or .Values.publicEntry.enabled $operator.name $operator.email) (not (and $operator.name $operator.email)) -}}
+{{- fail "set operator.name and operator.email: visitors must see who runs the site and where they can write to" -}}
+{{- end -}}
 {{- $country := .Values.countryCollector -}}
 {{- $dnsLabel := "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" -}}
 {{- if or $country.namespace $country.release $country.entrySettings -}}

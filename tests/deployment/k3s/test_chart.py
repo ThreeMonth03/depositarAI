@@ -568,6 +568,7 @@ CONTAINER_MOUNTS = {
             "session_redis_password",
         ),
         "config test-notice": {"/run/site-notice": None},
+        "config monitoring-records": {"/run/monitoring": None},
     },
     "conversation-api": {
         "claim test-catalog-bundle": {"/catalog/sha256-" + "b" * 64: None},
@@ -1951,10 +1952,7 @@ class CutoverChartTests(unittest.TestCase):
         self.assertEqual(secret["defaultMode"], 0o600)
         self.assertEqual(
             secret["items"],
-            [
-                {"key": name, "path": name}
-                for name in ("trace-allowance-key", "trace-deletion-contact")
-            ],
+            [{"key": "trace-allowance-key", "path": "trace-allowance-key"}],
         )
         self.assertEqual(
             pod["securityContext"]["fsGroupChangePolicy"], "OnRootMismatch"

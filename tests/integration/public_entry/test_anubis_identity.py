@@ -28,10 +28,7 @@ from depositarai.operations.deployment import (
 )
 from depositarai.operations.image_recipes import ANUBIS_IMAGE, NGINX_BASE
 from depositarai.website_backend.origin import OPERATOR_PREFIX
-from depositarai.website_backend.site_notice import (
-    ALLOWANCE_KEY_FILE,
-    DELETION_CONTACT_FILE,
-)
+from depositarai.website_backend.site_notice import ALLOWANCE_KEY_FILE
 from depositarai.website_backend.site_notice import MOUNT as NOTICE_MOUNT
 from scripts.ci.web import web_sessions
 from tests.integration.network_fixture import retry_networks
@@ -651,6 +648,8 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
         web["environment"].update(
             WEB_SESSION_REDIS_HOST=redis_session_assets.SERVICE,
             WEB_SESSION_REDIS_PASSWORD_FILE=redis_session_assets.SECRET_TARGET,
+            WEB_OPERATOR_NAME="Example Operator",
+            WEB_OPERATOR_EMAIL="privacy@example.test",
         )
         web["volumes"].append(web_sessions.password_mount(root))
 
@@ -658,12 +657,6 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
         try:
             private_io.write_file(
                 fd, ALLOWANCE_KEY_FILE, b"e" * 64, max_bytes=64
-            )
-            private_io.write_file(
-                fd,
-                DELETION_CONTACT_FILE,
-                b"trace-requests@example.test",
-                max_bytes=255,
             )
         finally:
             os.close(fd)

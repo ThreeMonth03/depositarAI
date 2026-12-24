@@ -24,6 +24,14 @@ export type Available = boolean;
 export type Address = string;
 export type Zh = string;
 export type En = string;
+export type Name = string;
+export type Email = string;
+export type RawQuestions = boolean;
+export type Addresses = boolean;
+export type QuestionsDays = number;
+export type AccessDays = number;
+export type MetricsDays = number;
+export type Countries = boolean;
 export type DeletionContact = string;
 export type UnavailableReason = "unavailable" | "deletion_contact_missing";
 export type Start = string;
@@ -206,14 +214,14 @@ export type DuplicateKey = string;
  */
 export type Language = string[];
 export type InferredLanguage = "zho" | "eng";
-export type Name = string;
+export type Name1 = string;
 export type Format = string;
 export type Url1 = string;
 /**
  * @maxItems 3
  */
 export type MatchedResources = PublicResourceLink[];
-export type Name1 = string;
+export type Name2 = string;
 export type Format1 = "CSV";
 export type Url2 = string;
 export type ResourceId = string;
@@ -223,7 +231,7 @@ export type ResourceId = string;
  */
 export type Columns = string[];
 export type Excerpt = "";
-export type Name2 = string;
+export type Name3 = string;
 export type Format2 = "PDF";
 export type Url3 = string;
 export type ResourceId1 = string;
@@ -291,7 +299,7 @@ export type Text11 = string;
  * @maxItems 3
  */
 export type Quotes = PublicFileQuote[];
-export type Name3 = string;
+export type Name4 = string;
 export type Date2 = string;
 export type Url4 = string;
 export type ComparisonVisibleCount = number;
@@ -357,6 +365,8 @@ export interface PublicTracePolicy {
   retention_days: RetentionDays;
   available: Available;
   site?: PublicSite;
+  operator?: PublicOperator;
+  records?: PublicRecords;
   deletion_contact?: DeletionContact;
   unavailable_reason?: UnavailableReason;
 }
@@ -367,6 +377,24 @@ export interface PublicSite {
 export interface PublicSiteName {
   zh: Zh;
   en: En;
+}
+export interface PublicOperator {
+  name: Name;
+  email: Email;
+}
+export interface PublicRecords {
+  raw_questions: RawQuestions;
+  addresses: Addresses;
+  monitoring?: PublicMonitoring | null;
+}
+/**
+ * What the monitoring release writes for the page.
+ */
+export interface PublicMonitoring {
+  questions_days: QuestionsDays;
+  access_days: AccessDays;
+  metrics_days: MetricsDays;
+  countries: Countries;
 }
 export interface PublicSiteNotice {
   start: Start;
@@ -591,12 +619,12 @@ export interface PublicCardSummary {
   text: Text10;
 }
 export interface PublicResourceLink {
-  name: Name;
+  name: Name1;
   format: Format;
   url: Url1;
 }
 export interface CsvResourceContext {
-  name: Name1;
+  name: Name2;
   format: Format1;
   url: Url2;
   resource_id: ResourceId;
@@ -604,7 +632,7 @@ export interface CsvResourceContext {
   excerpt: Excerpt;
 }
 export interface PdfResourceContext {
-  name: Name2;
+  name: Name3;
   format: Format2;
   url: Url3;
   resource_id: ResourceId1;
@@ -664,7 +692,7 @@ export interface PublicFileQuote {
   text: Text11;
 }
 export interface PublicVersionResource {
-  name: Name3;
+  name: Name4;
   date: Date2;
   url: Url4;
 }
