@@ -42,10 +42,7 @@ from depositarai.secrets import read_secret
 from depositarai.trace.contract import NOTICE_VERSION
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 from depositarai.website_backend import redis_sessions
-from depositarai.website_backend.app import (
-    _session_store,
-    create_app,
-)
+from depositarai.website_backend.app import create_app
 from depositarai.website_backend.redis_sessions import (
     KEY_PREFIX,
     RedisSessions,
@@ -62,6 +59,7 @@ from depositarai.website_backend.sessions import (
     Session,
     SessionError,
 )
+from depositarai.website_backend.stores import session_store
 from depositarai.website_backend.upstream import UpstreamError
 from tests.support.session_cache_fixture import GenerationCacheFixture
 from tests.support.web_support import (
@@ -390,7 +388,7 @@ class PublicTraceStoreTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_verified_owner_keeps_the_redis_admission_key(self):
         with tempfile.TemporaryDirectory() as directory:
-            store = _session_store(self.settings(Path(directory)))
+            store = session_store(self.settings(Path(directory)))
             self.addAsyncCleanup(store.close)
             owner = "guest:" + "a" * 64
             ordinary = Session(0, owner=store._identity(owner))
@@ -405,7 +403,7 @@ class PublicTraceStoreTests(unittest.IsolatedAsyncioTestCase):
         self,
     ):
         async def claim(settings):
-            store = _session_store(settings)
+            store = session_store(settings)
             try:
                 with mock.patch.object(
                     store, "_script", return_value=1
@@ -438,7 +436,7 @@ class PublicTraceStoreTests(unittest.IsolatedAsyncioTestCase):
         }
         with tempfile.TemporaryDirectory() as directory:
             settings = self.settings(Path(directory))
-            store = _session_store(settings)
+            store = session_store(settings)
             self.addAsyncCleanup(store.close)
             transport = httpx.ASGITransport(
                 app=create_app(settings, upstream, store)
@@ -474,7 +472,7 @@ class PublicTraceStoreTests(unittest.IsolatedAsyncioTestCase):
     async def test_redis_allowance_command_rejection_is_capture_specific(self):
         with tempfile.TemporaryDirectory() as directory:
             settings = self.settings(Path(directory))
-            store = _session_store(settings)
+            store = session_store(settings)
             self.addAsyncCleanup(store.close)
             with mock.patch.object(
                 store.redis, "execute_command", side_effect=ResponseError

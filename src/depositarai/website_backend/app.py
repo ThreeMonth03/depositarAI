@@ -57,7 +57,6 @@ from depositarai.http_server.responses import (
 )
 from depositarai.http_server.views import APIView
 from depositarai.query_text import checked_query
-from depositarai.secrets import read_secret
 from depositarai.trace.contract import (
     NOTICE_VERSION,
     CaptureChoice,
@@ -86,9 +85,10 @@ from .origin import (
 from .public_models import ErrorCode
 from .public_reply import browser_turn, filter_headers, public_reply
 from .session_limits import MAX_QUESTIONS
-from .sessions import CommittedTurn, SessionError, Sessions
+from .sessions import CommittedTurn, SessionError
 from .site_notice import public_notice
-from .trace import SearchTrace, allowance_key, utc_now
+from .stores import capture_store, session_store
+from .trace import SearchTrace, utc_now
 from .turn import WebsiteResponse, admitted_overview, admitted_turn
 from .upstream import Upstream, UpstreamError, WebSettings
 
@@ -928,22 +928,6 @@ OVERVIEW_WAITING = 4
 OVERVIEW_WAIT_SECONDS = 15
 
 
-def _session_store(settings):
-    host = settings.session_redis_host
-    password = settings.session_redis_password_file
-    if host is None and password is None:
-        return Sessions()
-    if not host or password is None:
-        raise ValueError("invalid private session store configuration")
-    from .redis_sessions import RedisSessions
-
-    return RedisSessions(
-        host,
-        read_secret(password),
-        trace_allowance_key=allowance_key(settings.notice_root),
-    )
-
-
 def _trace_policy_view(sessions, trace):
     class TracePolicyView(WebsiteView):
         http_method_names: ClassVar[list[str]] = ["get"]
@@ -957,23 +941,12 @@ def _trace_policy_view(sessions, trace):
     return TracePolicyView
 
 
-def _capture_store(settings, sessions):
-    # Trace withdrawal fences an in-process writer. Ordinary sessions keep
-    # their configured backend and its admission rules.
-    if settings.trace_root is not None and (
-        settings.session_redis_host is not None
-        or sessions.has_persistent_trace_allowances
-    ):
-        return Sessions(capacity=settings.trace_limits.max_sessions)
-    return sessions
-
-
 def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
     settings = settings or WebSettings.from_environment()
     identity = EdgeIdentity(settings.edge_secret_file)
     upstream = upstream or Upstream(settings)
-    sessions = sessions or _session_store(settings)
-    captured = _capture_store(settings, sessions)
+    sessions = sessions or session_store(settings)
+    captured = capture_store(settings, sessions)
     stores = (sessions,) if captured is sessions else (captured, sessions)
 
     def backend(request):
