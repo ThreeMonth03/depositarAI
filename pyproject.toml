@@ -67,7 +67,7 @@ layers = [
     "api",
     "planning | reranker | scope",
     "catalog | eligibility | http_server",
-    "model_policy | pinned_directories | private_io | secrets | site | transport",
+    "environment | model_policy | pinned_directories | private_io | secrets | site | transport",
     "private_files | serialization",
 ]
 

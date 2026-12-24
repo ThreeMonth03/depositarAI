@@ -5,8 +5,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
 from depositarai import eligibility
+from depositarai.api.shared import catalog, setup_faults
 
 ID = "11111111-1111-4111-8111-111111111111"
 OTHER = "22222222-2222-4222-8222-222222222222"
@@ -119,6 +121,43 @@ class ReaderTests(unittest.TestCase):
                 reader.current()
         self.path.write_bytes(eligibility.encode(0, {}))
         self.assertEqual(eligibility.EMPTY, self.reader.current())
+
+    def test_the_log_names_what_is_wrong_with_a_list(self):
+        settings = Mock(eligibility_root=self.root)
+        good = eligibility.encode(1, {ID: ENTRY})
+        self.addCleanup(catalog.clear)
+        with self.assertLogs(setup_faults.LOGGER) as logs:
+            for raw in (
+                None,
+                good[:-1],
+                good[:-1],
+                good.replace(b'"schema_version":1', b'"schema_version":2'),
+                good.replace(ID.encode(), b"geheim"),
+                b"{",
+            ):
+                if raw is not None:
+                    self.path.write_bytes(raw)
+                with self.assertRaises(eligibility.EligibilityError):
+                    catalog.withdrawals(settings)
+            self.path.write_bytes(good)
+            self.assertEqual({ID}, catalog.withdrawals(settings).ids)
+        self.assertEqual(
+            [
+                "eligibility_unavailable: withdrawn.json is missing",
+                "expected sorted keys, no spaces and one line break at the "
+                "end",
+                "expected schema_version 1, a whole version, and at most "
+                "10000 datasets, none in version 0",
+                "entry 1 of datasets: expected a dataset ID with evidence "
+                "(manual, not_found, private) and observed_at such as "
+                "2026-01-31T09:00:00Z",
+                "expected valid JSON",
+            ],
+            [
+                record.getMessage().removeprefix("withdrawal list: ")
+                for record in logs.records
+            ],
+        )
 
     def test_replacement_applies_on_the_next_call(self):
         self.path.write_bytes(eligibility.encode(1, {ID: ENTRY}))

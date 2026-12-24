@@ -1,12 +1,16 @@
 """Render the settings of the site's entry for a release."""
 
 import json
+import runpy
 import shutil
 from base64 import b64encode
 
 import pytest
 
-from depositarai.operations.deployment import k3s_settings
+from depositarai.operations.deployment import (
+    k3s_release_commands,
+    k3s_settings,
+)
 from depositarai.operations.shared.tls import openssl
 
 PASSWORD = "7" * 64
@@ -143,6 +147,60 @@ def test_the_changes_are_shown_without_the_password(site, capsys):
         {},
         values,
         shown.removesuffix("applied\n"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("policy", "message"),
+    [
+        (
+            {"quota_window_seconds": "7" * 8},
+            "limits_invalid: quota_window_seconds: expected a whole number "
+            "from 60 to 604800, found text",
+        ),
+        (
+            {"quota_global": 0},
+            "limits_invalid: quota_global: expected a whole number from 1 to "
+            "100000, found 0",
+        ),
+        (
+            {"quota_per_guest": 500},
+            "network_limits_invalid: quota_per_guest: 500 in 3600 s doesn't "
+            "fit into quota_per_network, 60 in 3600 s",
+        ),
+        (
+            {"quota_global": 5},
+            "network_limits_invalid: quota_per_network: 60 in 3600 s doesn't "
+            "fit into a quarter of quota_global, 5 in 3600 s",
+        ),
+        (
+            {"session_per_network": 9},
+            "session_limits_invalid: session_limit: 10 in 3600 s doesn't fit "
+            "into session_per_network, 9 in 3600 s",
+        ),
+        (
+            {"abuse_allowlist": ["192.0.2.0/24", "198.51.100.7/24"]},
+            "abuse_allowlist: abuse_allowlist, entry 2: expected the first "
+            "address and the prefix of a new network, at least /24 (IPv6 /64)",
+        ),
+    ],
+)
+def test_the_program_prints_which_value_is_wrong(
+    site, folder, monkeypatch, policy, message
+):
+    fake = k3s_settings._run
+
+    def run(tool, *arguments, **options):
+        if tool == "helm":
+            return json.dumps(VALUES | {"entryPolicy": policy}).encode()
+        return fake(tool, *arguments, **options)
+
+    monkeypatch.setattr(k3s_release_commands, "_run", run)
+    monkeypatch.setattr("sys.argv", ["k3s-settings", "site", str(folder)])
+    with pytest.raises(SystemExit) as stopped:
+        runpy.run_path(k3s_settings.__file__, run_name="__main__")
+    assert str(stopped.value) == (
+        f"k3s_settings_failed (public_entry_{message})"
     )
 
 

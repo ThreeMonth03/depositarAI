@@ -218,23 +218,54 @@ def _operator_error_code(error, command):
     return candidate if candidate in codes else None
 
 
+def _real_path(text):
+    path = Path(text)
+    if not path.is_absolute() or path.resolve() != path:
+        raise argparse.ArgumentTypeError(
+            "expected an absolute path without links and .."
+        )
+    return path
+
+
+def _existing(text):
+    path = _real_path(text)
+    try:
+        path.stat()
+    except OSError as error:
+        raise argparse.ArgumentTypeError(
+            f"can't read this path: {error.strerror}"
+        ) from None
+    return path
+
+
+def _ttl(text):
+    # Imported here to keep the start of the CLI light.
+    from depositarai.environment import number_fault
+    from depositarai.operations.metadata_sync.options import MAX_TTL_SECONDS
+
+    value = int(text) if text.isdecimal() else text
+    if fault := number_fault(value, 0, MAX_TTL_SECONDS):
+        raise argparse.ArgumentTypeError(fault)
+    return value
+
+
 def _profile_selection(arguments):
     selection = arguments.add_mutually_exclusive_group()
     selection.add_argument(
         "--profile-file",
-        type=Path,
+        type=_existing,
         action="append",
         default=[],
         help="explicit private SHA256.json resource profile; repeat up to 20",
     )
     selection.add_argument(
         "--profile-set",
-        type=Path,
+        type=_existing,
         help="frozen private resource batch profile set",
     )
     arguments.add_argument(
         "--profile-baseline-bundle",
-        type=Path,
+        type=_existing,
         help="captured metadata baseline pinned by the explicit profile set",
     )
 
@@ -339,21 +370,21 @@ def parser():
     )
     sync.add_argument(
         "--state-root",
-        type=Path,
+        type=_real_path,
         required=True,
         help="absolute private folder for the cache and the receipts",
     )
     sync.add_argument(
         "--cache-ttl-seconds",
-        type=int,
+        type=_ttl,
         default=0,
         help="reuse a download that is at most this old",
     )
     sync.add_argument(
-        "--snapshot", type=Path, help="absolute JSONL(.gz), no network"
+        "--snapshot", type=_existing, help="absolute JSONL(.gz), no network"
     )
     _profile_selection(sync)
-    sync.add_argument("--baseline-bundle", type=Path)
+    sync.add_argument("--baseline-bundle", type=_existing)
     sync.add_argument("--baseline-manifest-sha256")
     stage = commands.add_parser(
         "stage-catalog", help="stage a catalog through an existing service"
@@ -363,29 +394,9 @@ def parser():
     return result
 
 
-def _selected_profiles(options):
-    return {
-        **(
-            {"profile_files": options.profile_file}
-            if options.profile_file
-            else {}
-        ),
-        **(
-            {"profile_set": options.profile_set} if options.profile_set else {}
-        ),
-        **(
-            {"profile_baseline_bundle": options.profile_baseline_bundle}
-            if options.profile_baseline_bundle is not None
-            else {}
-        ),
-    }
-
-
 def _sync_report(options):
     from depositarai.operations import lifecycle
 
-    if bool(options.baseline_bundle) != bool(options.baseline_manifest_sha256):
-        raise ValueError("baseline_requires_path_and_manifest")
     baseline = (
         (options.baseline_bundle, options.baseline_manifest_sha256)
         if options.baseline_bundle
@@ -396,7 +407,9 @@ def _sync_report(options):
         cache_ttl_seconds=options.cache_ttl_seconds,
         snapshot=options.snapshot,
         baseline=baseline,
-        **_selected_profiles(options),
+        profile_files=options.profile_file,
+        profile_set=options.profile_set,
+        profile_baseline_bundle=options.profile_baseline_bundle,
     )
 
 
@@ -463,12 +476,14 @@ def _validate_options(arguments, options):
         options.kubeconfig and options.namespace
     ):
         arguments.error("k3s notice requires --kubeconfig and --namespace")
-    if (
-        options.command == "sync"
-        and options.profile_baseline_bundle is not None
-        and options.profile_set is None
-    ):
+    if options.command != "sync":
+        return
+    if options.profile_baseline_bundle and options.profile_set is None:
         arguments.error("--profile-baseline-bundle requires --profile-set")
+    if bool(options.baseline_bundle) != bool(options.baseline_manifest_sha256):
+        arguments.error(
+            "--baseline-bundle and --baseline-manifest-sha256 belong together"
+        )
 
 
 def _handled_error(error):

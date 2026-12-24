@@ -26,6 +26,14 @@ _ADDRESS = (
     r"https://(?:[a-z0-9][a-z0-9-]{0,62}\.)+[a-z][a-z0-9-]{0,62}"
     r"(?:/(?!\.{1,2}(?:/|$))[A-Za-z0-9._~-]+)*"
 )
+_EXPECTED = {
+    "address": "https, a host name and at most a path, without a last slash",
+    "name": "zh and en, each with 1 to 60 characters",
+    "filter": 'one part such as organization:parks, or ""',
+    "types": 'a list such as ["info"], or []',
+    "fields": f"one of {', '.join(sorted(_FIELDS))}, and a path of 1 to 5 "
+    "names such as extras.spatial",
+}
 
 
 class SiteError(ValueError):
@@ -100,23 +108,43 @@ def _match(values: Iterable[Any], pattern: str) -> bool:
 
 
 def read_site(raw: bytes) -> Site:
-    """Read a site file, and refuse each key and value that isn't known."""
+    """Read a site file, and name each key and value that isn't right.
+
+    An address can contain a password, so no message repeats a value. It shows
+    an unknown key in quotes and shortened.
+    """
     try:
-        site = Site(**strict_json(raw))
+        given = strict_json(raw)
+        if not isinstance(given, dict):
+            raise ValueError("expected a JSON object")
+        if unknown := given.keys() - _EXPECTED.keys():
+            raise ValueError(f"unknown key {min(unknown)!r:.42}")
+        site = Site(**given)
+        table = site.fields if isinstance(site.fields, dict) else {}
         good = {
             "address": _match([site.address], _ADDRESS),
-            "name": site.name.keys() == {"zh", "en"}
+            "name": isinstance(site.name, dict)
+            and site.name.keys() == {"zh", "en"}
             and _match(site.name.values(), r"\S(?:.{0,58}\S)?"),
             "filter": _match([site.filter], r"(?:[a-z_]+:[A-Za-z0-9_-]+)?"),
             "types": isinstance(site.types, list)
             and _match(site.types, r"[A-Za-z0-9_-]+"),
-            "fields": site.fields.keys() <= _FIELDS
-            and _match(site.fields.values(), r"[^\s.]+(?:\.[^\s.]+){0,4}"),
+            "fields": isinstance(site.fields, dict),
+        } | {
+            f"fields.{field if field in _FIELDS else repr(field):.42}": (
+                field in _FIELDS
+                and _match([path], r"[^\s.]+(?:\.[^\s.]+){0,4}")
+            )
+            for field, path in table.items()
         }
-    except (ValueError, TypeError, AttributeError) as error:
+        if wrong := [
+            f"{key}: expected {_EXPECTED[key.split('.')[0]]}"
+            for key, passed in good.items()
+            if not passed
+        ]:
+            raise ValueError("; ".join(wrong))
+    except (ValueError, TypeError) as error:
         raise SiteError(f"site file: {error}") from None
-    if wrong := [key for key, passed in good.items() if not passed]:
-        raise SiteError("site file: wrong value for " + ", ".join(wrong))
     return site
 
 

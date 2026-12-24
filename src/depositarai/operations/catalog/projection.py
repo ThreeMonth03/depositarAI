@@ -235,6 +235,18 @@ def _check_conditions(source, metadata, bundle_id):
         raise ProjectionError("catalog_projection_document_changed")
 
 
+def _check_row(row, index):
+    """Check the index and the version of a row."""
+    if (
+        row.get("_index") != index
+        or type(row.get("_seq_no")) is not int
+        or row["_seq_no"] < 0
+        or type(row.get("_primary_term")) is not int
+        or row["_primary_term"] < 1
+    ):
+        raise ProjectionError("catalog_projection_inventory_changed")
+
+
 def _inventory(client, bundle, index, *, capture=None, verify_payload=None):
     expected = {row["dataset_id"]: row for row in bundle.documents}
     expected_hashes = {
@@ -254,18 +266,14 @@ def _inventory(client, bundle, index, *, capture=None, verify_payload=None):
                 raise ProjectionError("catalog_projection_document_invalid")
             source = row["_source"]
             identifier = source.get("dataset_id")
+            _check_row(row, index)
             document = (
                 expected.get(identifier) if type(identifier) is str else None
             )
             if (
                 document is None
                 or identifier in reused
-                or row.get("_index") != index
                 or row.get("_id") != identifier
-                or type(row.get("_seq_no")) is not int
-                or row["_seq_no"] < 0
-                or type(row.get("_primary_term")) is not int
-                or row["_primary_term"] < 1
                 or source.get("url") != document["url"]
                 or row.get("sort") != [document["url"]]
                 or previous_url is not None

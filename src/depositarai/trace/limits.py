@@ -1,10 +1,12 @@
 """Finite budgets shared by runtime and packaging validation."""
 
 import hashlib
-import math
 from dataclasses import asdict, dataclass
 
+from depositarai.environment import number_fault
 from depositarai.private_io import canonical
+
+MAXIMA = {"max_turns": 100, "max_sessions": 10000}
 
 
 @dataclass(frozen=True)
@@ -21,17 +23,15 @@ class TraceLimits:
 
     def __post_init__(self):
         for name, value in asdict(self).items():
-            if name == "shutdown_seconds":
-                if (
-                    type(value) not in {float, int}
-                    or not math.isfinite(value)
-                    or not 0 < value <= 10
-                ):
-                    raise ValueError("trace_shutdown_limit_invalid")
-            elif type(value) is not int or not 1 <= value <= 1073741824:
-                raise ValueError("trace_limit_invalid")
-        if self.max_turns > 100 or self.max_sessions > 10000:
-            raise ValueError("trace_count_limit_invalid")
+            if name != "shutdown_seconds":
+                fault = number_fault(value, 1, MAXIMA.get(name, 1073741824))
+            elif type(value) in {float, int} and 0 < value <= 10:
+                fault = None
+            else:
+                fault = "expected a number above 0 and at most 10"
+            if fault:
+                variable = "WEB_TRACE_" + name.upper()
+                raise ValueError(f"{name} ({variable}): {fault}")
 
     def digest(self):
         return hashlib.sha256(canonical(asdict(self))).hexdigest()

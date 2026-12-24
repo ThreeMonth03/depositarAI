@@ -39,9 +39,9 @@ DEPOSITAR_SITE=$(cat site.json) python3.13 -B scripts/depositarai.py sync ...
 
 Both must get the same file. The API refuses a catalog whose links belong to
 another address. A wrong file stops every program at the start, and the message
-names the wrong key. After any change in the file, give `sync` a new, empty cache
-folder. It refuses the old one, because the records in it were read with the old
-file.
+names each wrong key and what it should be. After any change in the file, give
+`sync` a new, empty cache folder. It refuses the old one, because the records in
+it were read with the old file.
 
 The nightly refresh and the hourly visibility check run as systemd units, and
 they need the variable too. `make release` writes these units without it, and

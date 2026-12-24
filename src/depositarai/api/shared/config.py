@@ -6,9 +6,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from depositarai.environment import number, number_fault
 from depositarai.transport.version import (
     CONVERSATION_CONTRACT_VERSION as CONVERSATION_CONTRACT_VERSION,
 )
+
+# The highest value of each number. SEARCH_API_TURN_SLOTS sets turn_slots.
+NUMBERS = {
+    "rerank_candidates": 20,
+    "turn_slots": 4,
+    "scope_slots": 2,
+    "answer_slots": 2,
+}
 
 
 @dataclass(frozen=True)
@@ -27,52 +36,44 @@ class Settings:
     answer_slots: int = 1
 
     def __post_init__(self):
-        from depositarai.transport.concurrency import turn_capacity
-
-        turn_capacity(self.turn_slots)
-        for slots in (self.scope_slots, self.answer_slots):
-            if type(slots) is not int or not 1 <= slots <= 2:
-                raise ValueError("invalid AI model slots")
-
-        if (
-            type(self.rerank_enabled) is not bool
-            or type(self.rerank_candidates) is not int
-            or not 1 <= self.rerank_candidates <= 20
-        ):
-            raise ValueError("invalid reranker configuration")
+        for name, high in NUMBERS.items():
+            if fault := number_fault(getattr(self, name), 1, high):
+                raise ValueError(f"SEARCH_API_{name.upper()}: {fault}")
+        if type(self.rerank_enabled) is not bool:
+            raise ValueError("SEARCH_API_RERANK_ENABLED: expected 0 or 1")
 
     @classmethod
     def from_environment(cls):
         # Imported here so the contract version needs only light modules.
         from depositarai.eligibility import CONTAINER_ROOT
-        from depositarai.transport.concurrency import configured_turn_capacity
 
         revision = os.environ.get("SOURCE_REVISION", "development")
         if (
             revision != "development"
             and re.fullmatch(r"[0-9a-f]{40}", revision) is None
         ):
-            raise ValueError("invalid source revision")
+            raise ValueError(
+                "SOURCE_REVISION: expected development or 40 characters 0-9a-f"
+            )
         digest = os.environ.get("SEARCH_API_MANIFEST_SHA256", "")
         if re.fullmatch(r"[0-9a-f]{64}", digest) is None:
-            raise ValueError("invalid catalog manifest digest")
+            raise ValueError(
+                "SEARCH_API_MANIFEST_SHA256: expected 64 characters 0-9a-f"
+            )
         bundle = Path(os.environ.get("SEARCH_API_BUNDLE_PATH", "/catalog"))
         enabled = os.environ.get("SEARCH_API_RERANK_ENABLED", "0")
-        candidates = os.environ.get("SEARCH_API_RERANK_CANDIDATES", "10")
-        if (
-            enabled not in {"0", "1"}
-            or re.fullmatch(r"[1-9][0-9]?", candidates) is None
-        ):
-            raise ValueError("invalid reranker configuration")
+        if enabled not in {"0", "1"}:
+            raise ValueError("SEARCH_API_RERANK_ENABLED: expected 0 or 1")
         return cls(
             revision,
             digest,
             bundle,
             Path("/run/secrets/api_key"),
             enabled == "1",
-            int(candidates),
-            CONTAINER_ROOT,
-            turn_slots=configured_turn_capacity(),
-            scope_slots=int(os.environ.get("SEARCH_API_SCOPE_SLOTS", "1")),
-            answer_slots=int(os.environ.get("SEARCH_API_ANSWER_SLOTS", "1")),
+            eligibility_root=CONTAINER_ROOT,
+            **{
+                name: number(os.environ[variable])
+                for name in NUMBERS
+                if (variable := "SEARCH_API_" + name.upper()) in os.environ
+            },
         )

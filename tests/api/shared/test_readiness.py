@@ -4,17 +4,19 @@ import asyncio
 import copy
 import json
 import unittest
+from contextlib import suppress
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
 from depositarai.api import worker
 from depositarai.api.conversation.app import create_app
-from depositarai.api.shared import catalog
+from depositarai.api.shared import catalog, setup_faults
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.readiness import CACHE_SECONDS, BackendReadiness
+from depositarai.catalog.errors import BundleError
 from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from depositarai.reranker.contract import MODEL_REVISION
 from tests.support.asgi_client import ASGITestClient
@@ -299,6 +301,39 @@ class WorkerReadinessTests(unittest.TestCase):
                 self.assertEqual(self.query.call_count, len(results))
                 self.models.assert_not_called()
                 self.health.assert_not_called()
+
+    def test_a_reason_is_logged_once_until_it_changes(self):
+        setup_faults._reasons.clear()
+        wrong = setup_faults.SetupError("index binding: bundle_id: expected x")
+        missing = FileNotFoundError(2, "geheim", "/geheim/binding.json")
+        with self.assertLogs(setup_faults.LOGGER) as logs:
+            for error in (
+                wrong,
+                wrong,
+                BundleError("sealed artifact is missing"),
+                BundleError("7 of 10 parts are missing"),
+                BundleError("8 of 10 parts are missing"),
+                ValueError("geheim"),
+                missing,
+                missing,
+                None,
+                missing,
+            ):
+                self.query.side_effect = error
+                self.query.return_value = {}
+                with suppress(ValueError, OSError, BundleError):
+                    worker.run("ready", {}, self.settings)
+        self.assertEqual(
+            [
+                "not ready: index binding: bundle_id: expected x",
+                "not ready: sealed artifact is missing",
+                "not ready: 7 of 10 parts are missing",
+                "not ready: ValueError",
+                "not ready: FileNotFoundError binding.json",
+                "not ready: FileNotFoundError binding.json",
+            ],
+            [record.getMessage() for record in logs.records],
+        )
 
     def test_keyword_fallback_cannot_become_ready(self):
         self.query.side_effect = [{"vector_fallback": True}]

@@ -31,7 +31,7 @@ trusted backends.
 | Endpoint | Purpose |
 |---|---|
 | `GET /healthz` | Confirms the HTTP process is alive. Requires no key. |
-| `GET /readyz` | Checks dependencies and requires a key. Read the response body to check model or reranker status even when HTTP status is 200. |
+| `GET /readyz` | Checks dependencies and requires a key. Read the response body to check model or reranker status even when HTTP status is 200. If a check of the catalog or a model fails, the log of the API has one line `not ready:` with the reason, and another only after the reason changes. A busy API answers 503 without this line. |
 | `GET /v1/version` | Reports the source revision, catalog manifest, filter scope, and feature flags. Requires a key. |
 | `POST /v1/turn` | Runs one search or condition edit. Requires a key. |
 | `POST /v1/overview` | Produces a short cited overview of relevant datasets returned in a search turn. Requires a key. |

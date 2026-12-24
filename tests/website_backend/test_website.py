@@ -3273,6 +3273,36 @@ class ConfigurationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 WebSettings(ORIGIN, peer, Path("/key"))
 
+    def test_the_scheme_of_the_upstream_can_be_in_capitals(self):
+        WebSettings(ORIGIN, "HTTPS://backend.example.test", Path("/key"))
+
+    def test_a_wrong_variable_is_named_without_its_text(self):
+        good = {"WEB_ORIGIN": ORIGIN, "WEB_UPSTREAM": SETTINGS.upstream}
+        for name, value in (
+            ("WEB_ORIGIN", None),
+            ("WEB_ORIGIN", "https://user:geheim@site.test"),
+            ("WEB_ORIGIN", "https://site:geheim"),
+            ("WEB_UPSTREAM", None),
+            ("WEB_UPSTREAM", "http://geheim.test"),
+            ("WEB_UPSTREAM", "https://user:geheim@api.test"),
+            ("WEB_UPSTREAM_CA_FILE", "geheim.pem"),
+            ("WEB_NATIVE_PUBLIC_ORIGIN", "https://geheim.test"),
+            ("WEB_NATIVE_PUBLIC_ORIGIN", "https://geheim.test/path"),
+            ("WEB_TRACE_ROOT", "geheim"),
+        ):
+            variables = {**good, name: value}
+            if value is None:
+                del variables[name]
+            with (
+                self.subTest(name=name, value=value),
+                patch.dict("os.environ", variables, clear=True),
+                self.assertRaisesRegex(
+                    ValueError, f"^{name}: expected "
+                ) as caught,
+            ):
+                WebSettings.from_environment()
+            self.assertNotIn("geheim", str(caught.exception))
+
     def test_website_origin_uses_https_and_is_bare(self):
         for origin in (
             "http://0.0.0.0:18081",

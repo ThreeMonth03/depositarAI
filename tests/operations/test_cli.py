@@ -14,6 +14,7 @@ from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 LAUNCHER = ROOT / "scripts/depositarai.py"
+EXISTING = str(Path(__file__).resolve())
 CLI_PROBE = Path(__file__).resolve().with_name("fixtures") / "cli_startup.py"
 
 
@@ -660,8 +661,8 @@ class ResourceBatchCLITests(unittest.TestCase):
 
         from depositarai.operations import cli
 
-        profile_set = ["--profile-set", "/private/profile-set.json"]
-        profile_file = ["--profile-file", "/private/profile.json"]
+        profile_set = ["--profile-set", EXISTING]
+        profile_file = ["--profile-file", EXISTING]
         carry = ["--carry-active-profiles"]
         for command, selection in (
             ("sync", profile_set + profile_file),
@@ -701,16 +702,16 @@ class ResourceBatchCLITests(unittest.TestCase):
                         "--state-root",
                         "/private/state",
                         "--profile-set",
-                        "/private/profile-set.json",
+                        EXISTING,
                         *options,
                     ]
                 ),
             )
         self.assertEqual(
-            Path("/private/profile-set.json"),
+            Path(EXISTING),
             run.call_args.kwargs["profile_set"],
         )
-        self.assertNotIn("profile_files", run.call_args.kwargs)
+        self.assertEqual([], run.call_args.kwargs["profile_files"])
         return run.call_args.kwargs
 
     def test_profile_set_reaches_each_existing_lifecycle_owner(self):
@@ -725,10 +726,10 @@ class ResourceBatchCLITests(unittest.TestCase):
                     command,
                     action,
                     "--profile-baseline-bundle",
-                    "/private/captured-metadata",
+                    EXISTING,
                 )
                 self.assertEqual(
-                    Path("/private/captured-metadata"),
+                    Path(EXISTING),
                     forwarded["profile_baseline_bundle"],
                 )
 
@@ -738,7 +739,7 @@ class ResourceBatchCLITests(unittest.TestCase):
         from depositarai.operations import cli, lifecycle
 
         for command, action in (("sync", "sync_metadata"),):
-            for selection in ([], ["--profile-file", "/private/profile.json"]):
+            for selection in ([], ["--profile-file", EXISTING]):
                 with (
                     self.subTest(command=command, selection=selection),
                     patch.object(lifecycle, action) as run,
@@ -751,7 +752,7 @@ class ResourceBatchCLITests(unittest.TestCase):
                                 "--state-root",
                                 "/private/state",
                                 "--profile-baseline-bundle",
-                                "/private/captured-metadata",
+                                EXISTING,
                                 *selection,
                             ]
                         )

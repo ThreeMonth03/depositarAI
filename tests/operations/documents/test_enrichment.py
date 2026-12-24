@@ -1263,6 +1263,21 @@ class ResourceEnrichmentTests(unittest.TestCase):
         )
         self.assertEqual(1, carried["resource_profiles"]["baseline_count"])
 
+    def test_a_wrong_baseline_is_refused_before_a_request(self):
+        selected = self.publish_set(self.many_profiles(1))
+        plain = self.root / "plain"
+        plain.write_bytes(b"")
+        fetches = self.fetches
+        for baseline in (plain, self.root):
+            with (
+                self.subTest(baseline=baseline.name),
+                self.assertRaises((OSError, ValueError)),
+            ):
+                self.sync(
+                    profile_set=selected, profile_baseline_bundle=baseline
+                )
+        self.assertEqual(fetches, self.fetches)
+
     def test_warm_captured_baseline_rechecks_pin_and_data_equivalence(self):
         selected = self.publish_set(self.many_profiles(1))
         captured = Path(self.base["bundle_path"])

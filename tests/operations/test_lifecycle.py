@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import errno
+import hashlib
 import json
 import os
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from dataclasses import replace
+from io import StringIO
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from depositarai.operations import cli, lifecycle, state
 from depositarai.operations.metadata_sync.source import MetadataSourceError
@@ -171,12 +174,8 @@ class ProductLifecycleTests(unittest.TestCase):
                     profile_set=invalid,
                     profile_baseline_bundle=baseline,
                 )
-            sync.assert_called_once()
-            self.assertEqual(invalid, sync.call_args.kwargs["profile_set"])
-            self.assertEqual(
-                baseline,
-                sync.call_args.kwargs["profile_baseline_bundle"],
-            )
+            # The wrong set is refused before a download can start.
+            sync.assert_not_called()
             prepare.assert_not_called()
         self.assertEqual(
             previous,
@@ -234,13 +233,16 @@ class ProductLifecycleTests(unittest.TestCase):
         self.assertEqual([], list(home.iterdir()))
 
     def test_a_wrong_option_writes_nothing(self):
-        for option in (
-            {"cache_ttl_seconds": -1},
-            {"profile_files": ["profile.json"] * 21},
+        for option, message in (
+            ({"cache_ttl_seconds": -1}, "TTL: expected 0 to 604800"),
+            (
+                {"profile_files": ["profile.json"] * 21},
+                "profile_files: expected a list of at most 20",
+            ),
         ):
             with (
                 self.subTest(option=option),
-                self.assertRaisesRegex(ValueError, "bounded policy"),
+                self.assertRaisesRegex(ValueError, message),
             ):
                 self.sync(**option)
             self.assertFalse(self.state_root.exists())
@@ -632,24 +634,45 @@ class ProductLifecycleTests(unittest.TestCase):
         self.assertNotIn("secret-value", raw)
         self.assertEqual("failed", json.loads(raw)["status"])
 
-    def test_cli_requires_baseline_path_and_manifest_pair(self):
-        with (
-            patch.object(lifecycle, "sync_metadata") as sync,
-            patch("builtins.print"),
+    def test_a_wrong_option_is_named_before_anything_starts(self):
+        existing = str(self.root.resolve())
+        for options, message in (
+            (["--state-root", "state"], "--state-root: expected an absolute"),
+            (["--cache-ttl-seconds", "604801"], "0 to 604800, found 604801"),
+            (["--cache-ttl-seconds", "geheim"], "0 to 604800, found text"),
+            (["--snapshot", "/none.jsonl"], "--snapshot: can't read"),
+            (["--snapshot", "/" + "a" * 300], "File name too long"),
+            (["--profile-file", "/none.json"], "--profile-file: can't"),
+            (["--baseline-bundle", existing], "belong together"),
+            (["--baseline-manifest-sha256", "a" * 64], "belong together"),
         ):
-            self.assertEqual(
-                1,
-                cli.main(
-                    [
-                        "sync",
-                        "--state-root",
-                        "/state",
-                        "--baseline-bundle",
-                        "/bundle",
-                    ]
-                ),
-            )
-        sync.assert_not_called()
+            with (
+                self.subTest(options=options),
+                patch.object(lifecycle, "sync_metadata") as sync,
+                redirect_stderr(StringIO()) as shown,
+                self.assertRaises(SystemExit) as stopped,
+            ):
+                cli.main(["sync", "--state-root", "/state", *options])
+            self.assertEqual(2, stopped.exception.code)
+            self.assertIn(message, shown.getvalue())
+            self.assertNotIn("geheim", shown.getvalue())
+            sync.assert_not_called()
+
+    def test_a_wrong_profile_is_refused_before_a_request(self):
+        fetch = Mock()
+        for name in ("b" * 64, hashlib.sha256(b"{}").hexdigest()):
+            wrong = self.root.resolve() / (name + ".json")
+            wrong.write_bytes(b"{}")
+            wrong.chmod(0o600)
+            with (
+                self.subTest(name=name),
+                self.assertRaisesRegex(ValueError, "_profile_invalid"),
+            ):
+                lifecycle.sync_metadata(
+                    self.state_root, profile_files=[wrong], fetch=fetch
+                )
+        fetch.assert_not_called()
+        self.assertFalse(self.state_root.exists())
 
     def test_cli_does_not_offer_unimplemented_install_or_publish(self):
         with self.assertRaises(SystemExit), patch("sys.stderr"):

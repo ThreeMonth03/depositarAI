@@ -17,6 +17,7 @@ from depositarai.api.retrieval import index, pipeline
 from depositarai.api.retrieval.query import retrieval_query
 from depositarai.api.retrieval.results import ValidatedSearch
 from depositarai.api.shared import backend, backend_contract
+from depositarai.api.shared.setup_faults import SetupError
 from depositarai.api.shared.stages import capture_stages
 from depositarai.catalog import embedding, spatial
 from depositarai.catalog.build import builder
@@ -428,19 +429,25 @@ class IndexBoundaryTests(unittest.TestCase):
             path.write_text(json.dumps(value))
             path.chmod(0o600)
             self.assertEqual(index.load_binding(path, self.bundle), value)
-            for change in (
-                {"index": "fess.20260917120000"},
-                {"index": "*"},
-                {"index": INDEX + "/_bulk"},
-                {"username": "depositar_filtered"},
-                {"username": None},
+            for change, message in (
+                ({"index": "fess.20260917120000"}, "index: expected"),
+                ({"index": "*"}, "index: expected"),
+                ({"index": INDEX + "/_bulk"}, "index: expected"),
+                ({"username": "depositar_filtered"}, "username: expected"),
+                ({"username": None}, "username: expected"),
+                ({"bundle_id": "c" * 64}, "bundle_id: expected " + "a" * 64),
+                ({"manifest_sha256": "c" * 64}, "manifest_sha256: expected b"),
+                ({"projection_schema": 0}, "projection_schema: expected"),
+                ({"password": "geheim"}, "expected the keys bundle_id, index"),
             ):
                 path.write_text(json.dumps({**value, **change}))
-                with self.assertRaises(ValueError):
+                with self.assertRaisesRegex(
+                    SetupError, "^index binding: " + message
+                ):
                     index.load_binding(path, self.bundle)
             del value["username"]
             path.write_text(json.dumps(value))
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(SetupError, "expected the keys"):
                 index.load_binding(path, self.bundle)
             path.write_text("x" * 4097)
             with self.assertRaises(ValueError):

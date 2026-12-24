@@ -84,11 +84,11 @@ def parse(raw: bytes) -> Withdrawals:
     :raises EligibilityError: for any other shape, size or encoding.
     """
     if type(raw) is not bytes or len(raw) > MAX_BYTES:
-        raise EligibilityError("eligibility_invalid")
+        raise EligibilityError(f"expected at most {MAX_BYTES} bytes")
     try:
         value = strict_json(raw)
     except ValueError:
-        raise EligibilityError("eligibility_invalid") from None
+        raise EligibilityError("expected valid JSON") from None
     if (
         type(value) is not dict
         or set(value) != {"schema_version", "version", "datasets"}
@@ -103,8 +103,11 @@ def parse(raw: bytes) -> Withdrawals:
         or value["version"] == 0
         and value["datasets"]
     ):
-        raise EligibilityError("eligibility_invalid")
-    for key, entry in value["datasets"].items():
+        raise EligibilityError(
+            f"expected schema_version {SCHEMA_VERSION}, a whole version, and "
+            f"at most {MAX_DATASETS} datasets, none in version 0"
+        )
+    for position, (key, entry) in enumerate(value["datasets"].items(), 1):
         if (
             DATASET_ID.fullmatch(key) is None
             or type(entry) is not dict
@@ -114,9 +117,15 @@ def parse(raw: bytes) -> Withdrawals:
             or type(entry["observed_at"]) is not str
             or OBSERVED_AT.fullmatch(entry["observed_at"]) is None
         ):
-            raise EligibilityError("eligibility_invalid")
+            raise EligibilityError(
+                f"entry {position} of datasets: expected a dataset ID with "
+                f"evidence ({', '.join(sorted(EVIDENCE))}) and observed_at "
+                "such as 2026-01-31T09:00:00Z"
+            )
     if encode(value["version"], value["datasets"]) != raw:
-        raise EligibilityError("eligibility_invalid")
+        raise EligibilityError(
+            "expected sorted keys, no spaces and one line break at the end"
+        )
     return Withdrawals(
         value["version"],
         MappingProxyType(
@@ -150,7 +159,9 @@ class Reader:
             with (self.root / FILE_NAME).open("rb") as handle:
                 raw = handle.read(MAX_BYTES + 1)
         except FileNotFoundError:
-            raise EligibilityError("eligibility_unavailable") from None
+            raise EligibilityError(
+                f"eligibility_unavailable: {FILE_NAME} is missing"
+            ) from None
         if raw != self._raw:
             self._value, self._raw = parse(raw), raw
         return self._value
