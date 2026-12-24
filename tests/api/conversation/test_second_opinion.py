@@ -8,7 +8,7 @@ from typing import ClassVar
 from unittest.mock import Mock, patch
 
 from depositarai.api.conversation import second_opinion
-from depositarai.api.conversation.public_replies import MESSAGES
+from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.worker import ConversationBackend
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout

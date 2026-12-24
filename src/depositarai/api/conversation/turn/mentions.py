@@ -30,7 +30,6 @@ from ..civil_dates import (
     lunar_date_text,
     stated_years,
 )
-from ..condition_edits import MAX_CONDITION_YEAR, MIN_CONDITION_YEAR
 from ..file_grounding import (
     paired_fields,
     required_together,
@@ -46,6 +45,7 @@ from ..time import (
     relative_spans,
     resolve_relative,
 )
+from ..wire.condition_edits import MAX_CONDITION_YEAR, MIN_CONDITION_YEAR
 from .file_polarity import (
     continues_list,
     file_polarity,

@@ -28,16 +28,21 @@ import httpx
 from depositarai import eligibility
 from depositarai.api.conversation.app import create_app as create_api
 from depositarai.api.conversation.changes import condition_changes
-from depositarai.api.conversation.condition_edits import ConditionEditRequest
 from depositarai.api.conversation.engine import ConversationEngine
-from depositarai.api.conversation.public_replies import (
+from depositarai.api.conversation.turn.ask import planner_request, read_reply
+from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
+)
+from depositarai.api.conversation.wire.public_replies import (
     MESSAGES,
     OverviewResponse,
 )
-from depositarai.api.conversation.turn.ask import planner_request, read_reply
-from depositarai.api.conversation.turn.mentions import read_mentions
-from depositarai.api.conversation.turn_replies import TRACE_ONLY, TurnResponse
-from depositarai.api.conversation.wire_types import SearchState, TurnRequest
+from depositarai.api.conversation.wire.turn_replies import (
+    TRACE_ONLY,
+    TurnResponse,
+)
+from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval import index as retrieval_index
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.metadata import (
@@ -359,7 +364,9 @@ class PublicReplyTests(unittest.TestCase):
         self.upstream.error = None
         self.assert_public_turn(self.post_turn())
         session = self.store.get(self.token)
-        from depositarai.api.conversation.public_replies import OverviewRequest
+        from depositarai.api.conversation.wire.public_replies import (
+            OverviewRequest,
+        )
 
         session.overview = OverviewRequest(
             query="河川水質",

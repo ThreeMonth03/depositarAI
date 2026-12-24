@@ -20,7 +20,6 @@ from ..civil_dates import (
     stated_years,
 )
 from ..cues import _LATEST
-from ..file_edits import REPLACEMENT, format_word_values
 from ..file_grounding import (
     _ARCHIVE_FORMAT,
     _EXTENSION_WORD,
@@ -33,6 +32,7 @@ from ..file_grounding import (
 )
 from ..places import _ADJACENT
 from ..time import _E, _N
+from ..wire.file_edits import REPLACEMENT, format_word_values
 from .operands import Operand
 
 # 四季 alone means every season, not the fourth quarter.

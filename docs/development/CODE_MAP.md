@@ -46,15 +46,15 @@ See the [browser HTTP contract](../SEARCH_WEBSITE.md#browser-http-contract).
 | [src/depositarai/api/conversation/commit.py](../../src/depositarai/api/conversation/commit.py) | Committed search conditions and the retrieval request. |
 | [src/depositarai/api/conversation/changes.py](../../src/depositarai/api/conversation/changes.py) | Which conditions a message added, removed and kept. |
 | [src/depositarai/api/conversation/execute/search.py](../../src/depositarai/api/conversation/execute/search.py) | Execution of a committed search through retrieval. |
-| [src/depositarai/api/conversation/wire_types.py](../../src/depositarai/api/conversation/wire_types.py) | Saved search state and incoming turn requests. |
-| [src/depositarai/api/conversation/planner_models.py](../../src/depositarai/api/conversation/planner_models.py) | The executed edits of a turn, which traces replay. |
-| [src/depositarai/api/conversation/file_edits.py](../../src/depositarai/api/conversation/file_edits.py) | Typed file condition edits and their application to saved state. |
+| [src/depositarai/api/conversation/wire/types.py](../../src/depositarai/api/conversation/wire/types.py) | Saved search state and incoming turn requests. |
+| [src/depositarai/api/conversation/wire/planner_models.py](../../src/depositarai/api/conversation/wire/planner_models.py) | The executed edits of a turn, which traces replay. |
+| [src/depositarai/api/conversation/wire/file_edits.py](../../src/depositarai/api/conversation/wire/file_edits.py) | Typed file condition edits and their application to saved state. |
 | [src/depositarai/api/conversation/file_grounding.py](../../src/depositarai/api/conversation/file_grounding.py) | Literal format and extension evidence, and file wording. |
-| [src/depositarai/api/conversation/catalog_edits.py](../../src/depositarai/api/conversation/catalog_edits.py) | Exact catalog field edits shared by structured requests and plans. |
+| [src/depositarai/api/conversation/wire/catalog_edits.py](../../src/depositarai/api/conversation/wire/catalog_edits.py) | Exact catalog field edits shared by structured requests and plans. |
 | [src/depositarai/catalog/choices.py](../../src/depositarai/catalog/choices.py) | The conditions that pick from the values of one catalog field: publisher, data type, and language. |
-| [src/depositarai/api/conversation/condition_edits.py](../../src/depositarai/api/conversation/condition_edits.py) | Structured condition edit requests, validation, and application. |
-| [src/depositarai/api/conversation/turn_replies.py](../../src/depositarai/api/conversation/turn_replies.py) | API and browser turn replies, including version resources. |
-| [src/depositarai/api/conversation/public_replies.py](../../src/depositarai/api/conversation/public_replies.py) | Overview requests, replies, and citation limits, plus conversation notices. |
+| [src/depositarai/api/conversation/wire/condition_edits.py](../../src/depositarai/api/conversation/wire/condition_edits.py) | Structured condition edit requests, validation, and application. |
+| [src/depositarai/api/conversation/wire/turn_replies.py](../../src/depositarai/api/conversation/wire/turn_replies.py) | API and browser turn replies, including version resources. |
+| [src/depositarai/api/conversation/wire/public_replies.py](../../src/depositarai/api/conversation/wire/public_replies.py) | Overview requests, replies, and citation limits, plus conversation notices. |
 | [src/depositarai/api/conversation/calendar.py](../../src/depositarai/api/conversation/calendar.py) | The date of a text, and the notice for a converted or reordered period. |
 | [src/depositarai/api/conversation/calendar_eras.py](../../src/depositarai/api/conversation/calendar_eras.py) | Year numerals, era tables, and Gregorian conversion. |
 | [src/depositarai/api/conversation/civil_dates.py](../../src/depositarai/api/conversation/civil_dates.py) | Civil date parsing, scope, and period endpoints, plus literal lunar wording. |

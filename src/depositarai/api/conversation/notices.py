@@ -14,8 +14,8 @@ from .calendar_ranges import (
 from .file_grounding import (
     stated_formats,
 )
-from .notice_codes import NoticeText, coded
-from .public_replies import MESSAGES
+from .wire.notice_codes import NoticeText, coded
+from .wire.public_replies import MESSAGES
 
 
 def area_label(key):

@@ -10,16 +10,16 @@ from depositarai.catalog.resources import (
     MAX_URL_CHARS,
 )
 
-from ..retrieval.schemas import (
+from ...retrieval.schemas import (
     ResourceLink,
     RetrievalResponse,
     RetrievalText,
     checked_resource_url,
 )
-from ..shared.schemas import StrictModel
+from ...shared.schemas import StrictModel
 from .notice_codes import NoticeDetails, NoticeString
 from .planner_models import CatalogTurnPlan, CommittedPlan
-from .wire_types import ConditionChanges, DatasetId, SearchState
+from .types import ConditionChanges, DatasetId, SearchState
 
 
 class VersionResource(StrictModel):

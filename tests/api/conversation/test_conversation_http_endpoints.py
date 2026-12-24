@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from depositarai.api.conversation.context import TURN_DEADLINE_S
 from depositarai.api.conversation.engine import ConversationEngine
-from depositarai.api.conversation.wire_types import TurnRequest
+from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.admission import Busy
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 from tests.support.conversation_http import ConversationHTTPCase

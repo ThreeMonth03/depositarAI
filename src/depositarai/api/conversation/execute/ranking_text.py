@@ -13,7 +13,7 @@ from depositarai.planning.conditions import is_area_preference
 
 from ...retrieval.schemas import RetrievalText
 from ..translation import needs_translation
-from ..wire_types import SearchState
+from ..wire.types import SearchState
 
 # English metadata names counties; a town has no settled English name.
 _ENGLISH_NAMES = {

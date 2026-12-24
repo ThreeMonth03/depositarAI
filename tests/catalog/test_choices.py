@@ -84,7 +84,7 @@ def test_one_more_choice_filters_without_a_new_index(invented):
 def test_one_more_choice_reaches_the_planner(invented, phrase):
     read = invented("depositarai.api.conversation.turn.mentions").read_mentions
     ask = invented("depositarai.api.conversation.turn.ask")
-    wire = invented("depositarai.api.conversation.wire_types")
+    wire = invented("depositarai.api.conversation.wire.types")
     state = wire.SearchState(topic="帆船", sensor={"include": ["radar"]})
     found = read(phrase)
     message = json.loads(ask.turn_message(phrase, state, found, {}))

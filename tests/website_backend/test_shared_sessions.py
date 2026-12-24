@@ -20,14 +20,16 @@ from redis.exceptions import (
     TimeoutError as RedisTimeoutError,
 )
 
-from depositarai.api.conversation.condition_edits import ConditionEditRequest
-from depositarai.api.conversation.public_replies import (
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
+)
+from depositarai.api.conversation.wire.public_replies import (
     MAX_OVERVIEW_DATASETS,
     OverviewRequest,
     OverviewResponse,
 )
-from depositarai.api.conversation.turn_replies import TurnResponse
-from depositarai.api.conversation.wire_types import SearchState, TurnRequest
+from depositarai.api.conversation.wire.turn_replies import TurnResponse
+from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.schemas import (
     Card,
     RetrievalResponse,

@@ -14,11 +14,11 @@ import httpx
 from depositarai.api.conversation.app import create_app as create_api
 from depositarai.api.conversation.commit import executed_plan
 from depositarai.api.conversation.overview import ask as overview
-from depositarai.api.conversation.public_replies import (
+from depositarai.api.conversation.wire.public_replies import (
     OverviewRequest,
     OverviewResponse,
 )
-from depositarai.api.conversation.turn_replies import TurnResponse
+from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.config import Settings
 from depositarai.reranker.contract import rank_scores

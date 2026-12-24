@@ -27,7 +27,7 @@ from .calendar_masking import (
     without_quantities,
     without_titles,
 )
-from .notice_codes import coded
+from .wire.notice_codes import coded
 
 _MALFORMED_ERA_YEAR = re.compile(
     rf"(?:{'|'.join(_JAPANESE_ERAS)})\s*(?:[-−]\s*{_NUMBER}|[0-9]{{5,}})\s*年"

@@ -25,7 +25,7 @@ from depositarai.api.conversation.turn.roles import (
     allowed_roles,
     keeps,
 )
-from depositarai.api.conversation.wire_types import SearchState
+from depositarai.api.conversation.wire.types import SearchState
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.planning.predicates import date_bounds
 from tests.support.dataset_fixtures import searched_as_text

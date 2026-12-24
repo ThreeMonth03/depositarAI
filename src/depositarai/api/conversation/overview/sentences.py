@@ -17,7 +17,7 @@ from depositarai.catalog.formats import canonical_format
 
 from ...retrieval.metadata import coverage_status
 from ...shared.stages import current_trace
-from ..public_replies import MAX_OVERVIEW_SENTENCE_CHARS
+from ..wire.public_replies import MAX_OVERVIEW_SENTENCE_CHARS
 from .publisher_text import clean_publisher_label, has_contact
 
 LOGGER = logging.getLogger("uvicorn.error.overview")

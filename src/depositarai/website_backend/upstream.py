@@ -14,12 +14,12 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from depositarai.api.conversation.public_replies import OverviewResponse
-from depositarai.api.conversation.turn_replies import (
+from depositarai.api.conversation.wire.public_replies import OverviewResponse
+from depositarai.api.conversation.wire.turn_replies import (
     OVERVIEW_PUBLISHER_HEADER,
     TurnResponse,
 )
-from depositarai.api.conversation.wire_types import EligibilityReply
+from depositarai.api.conversation.wire.types import EligibilityReply
 from depositarai.api.retrieval.metadata import (
     MAX_TURN_LANGUAGE_BYTES,
     MAX_TURN_PRESENTATION_BYTES,

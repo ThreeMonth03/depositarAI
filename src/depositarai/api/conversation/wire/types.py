@@ -12,15 +12,15 @@ from depositarai.planning.conditions import (
 )
 from depositarai.planning.contract import checked_query
 
-from ..retrieval.schemas import (
+from ...retrieval.schemas import (
     CatalogConditions,
     ExtensionCondition,
     FormatCondition,
     QueryContext,
     RetrievalText,
 )
-from ..shared.dates import Interval
-from ..shared.schemas import StrictModel
+from ...shared.dates import Interval
+from ...shared.schemas import StrictModel
 
 
 class LunarTime(StrictModel):

@@ -27,7 +27,7 @@ from depositarai.api.conversation.turn.roles import (
     SEARCH_KINDS,
     allowed_roles,
 )
-from depositarai.api.conversation.wire_types import SearchState
+from depositarai.api.conversation.wire.types import SearchState
 from depositarai.catalog.choices import CHOICES
 from depositarai.planning.model import LocalPlanner
 

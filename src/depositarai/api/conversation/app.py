@@ -70,13 +70,16 @@ from ..shared.stages import (
     STAGE_TRACE_HEADER,
     capture_stages,
 )
-from .condition_edits import ConditionEditRequest, InvalidCatalogConditionError
 from .engine import ConversationEngine
-from .notice_codes import notice_details
 from .overview.reply import OverviewEngine
-from .public_replies import OverviewRequest
-from .turn_replies import OVERVIEW_PUBLISHER_HEADER, TurnResponse
-from .wire_types import EligibilityCheck, EligibilityReply, TurnRequest
+from .wire.condition_edits import (
+    ConditionEditRequest,
+    InvalidCatalogConditionError,
+)
+from .wire.notice_codes import notice_details
+from .wire.public_replies import OverviewRequest
+from .wire.turn_replies import OVERVIEW_PUBLISHER_HEADER, TurnResponse
+from .wire.types import EligibilityCheck, EligibilityReply, TurnRequest
 from .worker import ConversationBackend
 
 

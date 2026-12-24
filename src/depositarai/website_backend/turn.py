@@ -7,14 +7,14 @@ from collections import Counter
 
 from rest_framework.response import Response
 
-from depositarai.api.conversation.notice_codes import notice_details
-from depositarai.api.conversation.planner_models import CatalogTurnPlan
-from depositarai.api.conversation.public_replies import (
+from depositarai.api.conversation.wire.notice_codes import notice_details
+from depositarai.api.conversation.wire.planner_models import CatalogTurnPlan
+from depositarai.api.conversation.wire.public_replies import (
     MAX_OVERVIEW_DATASETS,
     OverviewLanguage,
     OverviewRequest,
 )
-from depositarai.api.conversation.turn_replies import TRACE_ONLY
+from depositarai.api.conversation.wire.turn_replies import TRACE_ONLY
 from depositarai.api.shared.admission import Busy
 from depositarai.http_server.abuse import mark_event
 from depositarai.planning.clock import normalize_context

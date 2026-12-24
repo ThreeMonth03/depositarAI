@@ -26,7 +26,7 @@ from django.http import Http404
 from uvicorn import Config, Server
 
 from depositarai.api.conversation import app as conversation_api
-from depositarai.api.conversation.public_replies import OverviewRequest
+from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.config import Settings
 from depositarai.http_server.abuse import (

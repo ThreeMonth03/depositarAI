@@ -19,7 +19,7 @@ from .civil_dates import (
     _resolve_short_years,
     _reversed_range,
 )
-from .notice_codes import NoticeText, coded
+from .wire.notice_codes import NoticeText, coded
 
 
 def calendar_text(query: str, *, coverage_years=None) -> CalendarText:

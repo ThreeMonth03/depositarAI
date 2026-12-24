@@ -8,11 +8,11 @@ from typing import Any
 from ..retrieval.engine import RetrievalEngine
 from ..shared.admission import ScoreSession
 from .changes import condition_changes
-from .condition_edits import ConditionEditRequest
-from .planner_models import CommittedPlan
 from .turn.roles import KINDS
-from .turn_replies import TurnResponse
-from .wire_types import TurnRequest
+from .wire.condition_edits import ConditionEditRequest
+from .wire.planner_models import CommittedPlan
+from .wire.turn_replies import TurnResponse
+from .wire.types import TurnRequest
 
 # From arrival, including any wait for a slot; below the website's deadline.
 TURN_DEADLINE_S = 120

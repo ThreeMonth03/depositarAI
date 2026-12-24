@@ -6,7 +6,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from depositarai.api.conversation.places import resolve_area
-from depositarai.api.conversation.wire_types import TurnRequest
+from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.catalog import spatial
 from depositarai.catalog.regions import lookup_query_place
 

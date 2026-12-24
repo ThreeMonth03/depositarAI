@@ -8,9 +8,11 @@ from dataclasses import dataclass, field
 
 from pydantic import Field
 
-from depositarai.api.conversation.condition_edits import removable_conditions
-from depositarai.api.conversation.public_replies import OverviewRequest
-from depositarai.api.conversation.wire_types import DatasetId, SearchState
+from depositarai.api.conversation.wire.condition_edits import (
+    removable_conditions,
+)
+from depositarai.api.conversation.wire.public_replies import OverviewRequest
+from depositarai.api.conversation.wire.types import DatasetId, SearchState
 from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.api.shared.admission import SESSION_TTL_SECONDS, ScoreSession
 from depositarai.api.shared.schemas import (

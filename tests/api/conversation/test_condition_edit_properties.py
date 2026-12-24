@@ -4,13 +4,13 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from depositarai.api.conversation.condition_edits import (
+from depositarai.api.conversation.wire.condition_edits import (
     MAX_CONDITION_YEAR,
     MIN_CONDITION_YEAR,
     ConditionEditRequest,
     removable_conditions,
 )
-from depositarai.api.conversation.wire_types import SearchState, TurnRequest
+from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.schemas import (
     ExtensionCondition,
     FormatCondition,

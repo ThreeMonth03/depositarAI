@@ -30,7 +30,7 @@ from ..notices import (
 )
 from ..place_names import names_feature
 from ..places import _nearest_as_nearby, resolve_area, supported_anchor
-from ..wire_types import PLACE_FIELDS, LunarTime, SearchState
+from ..wire.types import PLACE_FIELDS, LunarTime, SearchState
 from .mentions import (
     Mention,
     names_place,

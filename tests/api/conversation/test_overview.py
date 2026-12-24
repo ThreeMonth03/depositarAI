@@ -12,7 +12,7 @@ from depositarai import eligibility
 from depositarai.api.conversation.overview import ask as overview
 from depositarai.api.conversation.overview import sentences
 from depositarai.api.conversation.overview.evidence import dataset_input
-from depositarai.api.conversation.public_replies import OverviewSentence
+from depositarai.api.conversation.wire.public_replies import OverviewSentence
 from depositarai.api.shared import catalog
 from depositarai.api.shared.stages import (
     MAX_OVERVIEW_CANDIDATES,

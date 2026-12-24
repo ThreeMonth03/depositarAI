@@ -2,9 +2,9 @@
 
 import unittest
 
-from depositarai.api.conversation.file_edits import FormatConflict
-from depositarai.api.conversation.planner_models import TurnPlan
-from depositarai.api.conversation.wire_types import SearchState, TurnRequest
+from depositarai.api.conversation.wire.file_edits import FormatConflict
+from depositarai.api.conversation.wire.planner_models import TurnPlan
+from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import (
     IDS,

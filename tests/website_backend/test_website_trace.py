@@ -23,8 +23,8 @@ from depositarai.api.conversation.app import create_app as create_api
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.overview.evidence import dataset_input
 from depositarai.api.conversation.overview.sentences import checked_sentences
-from depositarai.api.conversation.planner_models import TurnPlan
-from depositarai.api.conversation.wire_types import SearchState, TurnRequest
+from depositarai.api.conversation.wire.planner_models import TurnPlan
+from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.schemas import CALIBRATED_RELEVANCE_FLOOR
 from depositarai.api.shared.admission import (
     MAX_REPLAY_BYTES,

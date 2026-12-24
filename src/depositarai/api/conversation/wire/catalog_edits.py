@@ -8,8 +8,8 @@ from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.catalog.policy import catalog_label
 from depositarai.planning.predicates import MAX_CATALOG_VALUES
 
-from ..retrieval.schemas import CatalogLabel
-from ..shared.schemas import StrictModel
+from ...retrieval.schemas import CatalogLabel
+from ...shared.schemas import StrictModel
 from .file_edits import (
     ExtensionEdit,
     ExtensionInclude,

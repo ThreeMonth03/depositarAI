@@ -5,7 +5,7 @@ from typing import Any
 
 from depositarai.catalog.choices import CATALOG_FIELDS
 
-from .wire_types import ConditionChanges, SearchState
+from .wire.types import ConditionChanges, SearchState
 
 # A field, the side and mode of its group, and one value.
 Condition = tuple[str, str, str, Any]

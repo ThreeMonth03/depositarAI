@@ -42,16 +42,16 @@ from ..retrieval.schemas import Conditions, ResourceLink
 from . import cues
 from .calendar import calendar_text
 from .file_grounding import stated_formats
-from .notice_codes import coded
-from .public_replies import MESSAGES
 from .time import (
     RelativeTime,
     literal_spec,
     relative_literals,
     resolve_relative,
 )
-from .turn_replies import VersionResource
-from .wire_types import ShownRecord
+from .wire.notice_codes import coded
+from .wire.public_replies import MESSAGES
+from .wire.turn_replies import VersionResource
+from .wire.types import ShownRecord
 
 MAX_EVIDENCE = 12
 MAX_CITATIONS = 8

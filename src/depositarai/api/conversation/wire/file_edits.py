@@ -12,12 +12,12 @@ from depositarai.planning.conditions import (
     FormatName,
 )
 
-from ..retrieval.schemas import (
+from ...retrieval.schemas import (
     CatalogCondition,
     ExtensionCondition,
     FormatCondition,
 )
-from ..shared.schemas import StrictModel
+from ...shared.schemas import StrictModel
 
 MAX_FORMAT_VALUES = 4
 

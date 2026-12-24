@@ -8,7 +8,8 @@ from depositarai.planning.conditions import FORMAT_SPELLINGS, FORMATS
 
 from .calendar import calendar_text
 from .civil_dates import stated_civil_periods
-from .file_edits import (
+from .time import literal_spec, relative_literals
+from .wire.file_edits import (
     FORMAT_ALIASES,
     FORMAT_FULL_NAMES,
     FORMAT_SPECIFIER,
@@ -18,7 +19,6 @@ from .file_edits import (
     format_word_values,
     specifies_spreadsheet,
 )
-from .time import literal_spec, relative_literals
 
 _MAX_FORMAT_TEXT_CHARS = 512
 MAX_FORMAT_CANDIDATES = 32

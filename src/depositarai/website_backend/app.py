@@ -14,16 +14,16 @@ from rest_framework.exceptions import MethodNotAllowed
 from rest_framework.response import Response
 
 from depositarai import site
-from depositarai.api.conversation.condition_edits import (
+from depositarai.api.conversation.wire.condition_edits import (
     MAX_CONDITION_YEAR,
     MIN_CONDITION_YEAR,
     ConditionEditRequest,
     ConditionValue,
     RepeatCondition,
 )
-from depositarai.api.conversation.file_edits import MAX_FORMAT_VALUES
-from depositarai.api.conversation.public_replies import OverviewLanguage
-from depositarai.api.conversation.wire_types import MapArea, TurnRequest
+from depositarai.api.conversation.wire.file_edits import MAX_FORMAT_VALUES
+from depositarai.api.conversation.wire.public_replies import OverviewLanguage
+from depositarai.api.conversation.wire.types import MapArea, TurnRequest
 from depositarai.api.shared.admission import (
     SEARCH_SLOTS,
     SEARCH_WAITING,

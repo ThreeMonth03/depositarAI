@@ -219,11 +219,13 @@ def test_an_image_without_a_good_site_file_does_not_start(
 
 def test_web_import_reports_missing_module(tmp_path: Path):
     entry = _stage_image("web", tmp_path)
-    (tmp_path / "src/depositarai/api/conversation/planner_models.py").unlink()
+    (
+        tmp_path / "src/depositarai/api/conversation/wire/planner_models.py"
+    ).unlink()
 
     result = _import_image(tmp_path, entry)
     assert result.returncode != 0
     assert (
         "ModuleNotFoundError: No module named "
-        "'depositarai.api.conversation.planner_models'" in result.stderr
+        "'depositarai.api.conversation.wire.planner_models'" in result.stderr
     ), result.stderr

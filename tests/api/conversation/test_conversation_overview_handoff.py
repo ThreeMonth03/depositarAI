@@ -1,6 +1,6 @@
 """Keep search responses independent of overview generation."""
 
-from depositarai.api.conversation.wire_types import TurnRequest
+from depositarai.api.conversation.wire.types import TurnRequest
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import PLAN
 

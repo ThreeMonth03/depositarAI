@@ -9,6 +9,7 @@
 !src/depositarai/api/conversation/execute/*.py
 !src/depositarai/api/conversation/overview/*.py
 !src/depositarai/api/conversation/turn/*.py
+!src/depositarai/api/conversation/wire/*.py
 !src/depositarai/api/retrieval/*.py
 !src/depositarai/api/shared/*.py
 !src/depositarai/catalog/*.py

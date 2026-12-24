@@ -14,7 +14,7 @@ from depositarai.api.conversation.engine import (
     TRANSLATION_DEADLINE_S,
     ConversationEngine,
 )
-from depositarai.api.conversation.wire_types import SearchState
+from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.conversation.worker import ConversationBackend
 from depositarai.api.shared.admission import (
     SESSION_EXPIRY_HEADER,

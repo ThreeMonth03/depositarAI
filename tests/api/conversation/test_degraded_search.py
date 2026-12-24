@@ -12,9 +12,9 @@ import httpx
 from depositarai import eligibility
 from depositarai.api.conversation import app as conversation_app
 from depositarai.api.conversation.engine import ConversationEngine
-from depositarai.api.conversation.public_replies import MESSAGES
-from depositarai.api.conversation.turn_replies import TurnResponse
-from depositarai.api.conversation.wire_types import SearchState, TurnRequest
+from depositarai.api.conversation.wire.public_replies import MESSAGES
+from depositarai.api.conversation.wire.turn_replies import TurnResponse
+from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.schemas import RetrievalRequest
 from depositarai.api.shared import catalog
 from depositarai.api.shared.admission import (
