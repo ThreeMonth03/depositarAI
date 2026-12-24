@@ -123,7 +123,7 @@ good night. `code` says what is wrong:
 
 | Code | What it means | What to do |
 | --- | --- | --- |
-| `refresh_failed` | The last run failed, stopped for a review, started outside 19:30–19:32 UTC, or found that another program held its lock. | Read `reason` and `stage` in the log. If the timer started at the wrong time, install it again. |
+| `refresh_failed` | The last run failed, stopped for a review, started outside 19:30–19:32 UTC, or found that another program held its lock. | Read `reason` and `stage` in the log. If a limit stopped the run, the file with the result says it too, and you can [accept the change](nightly-refresh.md#accept-a-large-change). If the timer started at the wrong time, install it again. |
 | `refresh_overdue` | No run has ended in the last 26 hours. The timer is off or has the wrong time, or the run was killed. | Look at the timer first, then for a timeout in the log. |
 | `refresh_stale` | No run has worked in the last 50 hours, or none ever has. After a good night, one night without a new catalog stays quiet. If the night before went wrong too, this can come at the first `deferred`. | Read `reason` and `stage` of each night. `prepare_deadline`: the preparation took too long. `promotion_window_missed`: the new catalog was ready too late. `scheduler_capacity`: there was no room for the new copy. |
 | `refresh_unavailable` | The file with the result is missing or damaged. | Look for `k3s_refresh_status_write_failed` in the log. Check that [the folder](install.md#refresh-status-folder) exists and belongs to the refresh account. |
@@ -275,7 +275,8 @@ search then leaves them out. For three hours, no such check has worked.
 2. If the source doesn't answer, wait. If the timer is off, install it again with
    [the last step of a release](release.md#6-finish).
 3. If the check stopped with `anomaly`, it found too many missing datasets at once
-   and changed nothing. Look at the source before you run it again.
+   and changed nothing. If they are really gone,
+   [accept the change](nightly-refresh.md#accept-a-large-change).
 
 If you know a dataset that must not appear, [withdraw it by hand](nightly-refresh.md#withdraw-a-dataset).
 

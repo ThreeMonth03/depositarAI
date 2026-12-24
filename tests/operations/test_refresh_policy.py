@@ -19,7 +19,9 @@ class ReviewTests(unittest.TestCase):
         }
 
     def test_review_pauses_for_each_reason_in_order(self):
-        changed = {"dataset_id": DATASET_IDS[0], "fields": ["title"]}
+        changed = [
+            {"dataset_id": key, "fields": ["title"]} for key in DATASET_IDS
+        ]
         for diff, expected in (
             (self.diff(status="no_search_change"), ("unchanged", None)),
             (self.diff(added=[DATASET_IDS[0]]), ("changed", None)),
@@ -28,21 +30,48 @@ class ReviewTests(unittest.TestCase):
                 ("paused", "refresh_baseline_missing"),
             ),
             (
-                self.diff(missing=DATASET_IDS, changed=[changed] * 3),
+                self.diff(missing=DATASET_IDS, changed=changed),
                 ("paused", "refresh_missing_limit"),
             ),
             (
-                self.diff(changed=[changed] * 3),
+                self.diff(changed=changed),
                 ("paused", "refresh_changed_limit"),
             ),
             (
-                self.diff(review_reasons=["dataset_count_more_than_doubled"]),
+                self.diff(
+                    missing=DATASET_IDS,
+                    review_reasons=["dataset_count_more_than_doubled"],
+                ),
                 ("paused", "refresh_count_anomaly"),
             ),
         ):
             with self.subTest(expected=expected):
                 self.assertEqual(
                     expected, refresh_policy.review(diff, 2, 2)[:2]
+                )
+
+    def test_what_was_accepted_or_confirmed_does_not_count(self):
+        changed = [{"dataset_id": "old", "fields": ["groups"]}]
+        doubled = ["dataset_count_more_than_doubled"]
+        for changes, waived, reason in (
+            ({"missing": DATASET_IDS}, {"first"}, None),
+            ({"missing": DATASET_IDS}, {"old"}, "refresh_missing_limit"),
+            ({"changed": changed}, {"old"}, None),
+            ({"changed": changed}, set(), "refresh_changed_limit"),
+            # So many new datasets need a new index.
+            (
+                {"added": DATASET_IDS, "review_reasons": doubled},
+                set(DATASET_IDS),
+                "refresh_count_anomaly",
+            ),
+        ):
+            with self.subTest(changes=changes, waived=waived):
+                status = "paused" if reason else "changed"
+                self.assertEqual(
+                    (status, reason),
+                    refresh_policy.review(
+                        self.diff(**changes), 2, 0, waived=waived
+                    )[:2],
                 )
 
     def test_explicit_profile_changes_still_require_review(self):

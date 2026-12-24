@@ -360,6 +360,7 @@ class RefreshFixture(unittest.TestCase):
         self.time.sleep.side_effect = self.advance
         self.use_patch(refresh.refresh_export, "time", self.time)
         self.use_patch(refresh.refresh_export, "datetime", self.clock)
+        self.use_patch(refresh.difference, "datetime", self.clock)
         self.use_patch(sync, "sync", self.sync_bundle)
         self.use_patch(transport.ssl, "SSLContext")
         self.use_patch(
@@ -1207,6 +1208,7 @@ class RefreshTests(RefreshFixture):
                 "reason": "k3s_refresh_blocked",
                 "stage": "stage_candidate",
                 "exception": "CatalogBuildError",
+                "error_code": "catalog_shadow_write_block_unverified",
                 "idle_api": "ok",
                 "capacity": CAPACITY,
             },

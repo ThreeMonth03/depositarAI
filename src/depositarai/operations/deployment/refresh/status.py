@@ -1,8 +1,8 @@
 """Record each scheduled refresh for the host heartbeat to check.
 
 The refresh and the heartbeat run under different accounts. The record holds
-only a status and two times, so every local account may read it. Its directory
-belongs to the refresh account, which is the only one that can write there.
+only a status, two times and fixed texts, so every local account may read it.
+Its directory belongs to the refresh account, and only that can write there.
 """
 
 import os
@@ -64,6 +64,9 @@ def _publish(result):
         "ended_at": now,
         "last_success_at": success,
     }
+    if "next_step" in result:
+        status["reason"] = result.get("error_code", result["reason"])
+        status["next_step"] = result["next_step"]
     # Two starts can overlap, so each writes its own temporary file.
     temporary = STATUS_FILE.with_suffix(f".{os.getpid()}.tmp")
     temporary.write_bytes(canonical_json(status))

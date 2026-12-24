@@ -1,0 +1,204 @@
+"""Show or accept a large difference between the source and the catalog.
+
+A limit stops the nightly refresh or the hourly check when much has changed at
+the source. The program that stopped writes down each dataset and its new
+state. An operator can accept exactly this. What changes later counts toward
+the limits again.
+"""
+
+import argparse
+import hashlib
+import json
+import logging
+import os
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from depositarai import eligibility, private_io
+from depositarai.operations import refresh_policy
+from depositarai.serialization import canonical_json, strict_json
+
+FILE = "differences.json"
+# Two differences with 10,000 datasets each.
+MAX_BYTES = 4 * 1024**2
+# Long enough for the next night, whenever somebody accepts.
+LASTS = timedelta(hours=30)
+_LOGGER = logging.getLogger(__name__)
+
+
+def _digest(states):
+    return hashlib.sha256(canonical_json(states)).hexdigest()[:12]
+
+
+def _time(later=timedelta()):
+    now = datetime.now(timezone.utc) + later
+    return now.isoformat(timespec="seconds")
+
+
+def _read(fd):
+    """Read the differences. A file that can't be read accepts nothing.
+
+    An approval is optional, but the hourly check must go on without it. Only
+    the check takes a dataset that became private out of the search.
+    """
+    try:
+        found = strict_json(
+            private_io.read_file(fd, FILE, mode=0o600, max_bytes=MAX_BYTES)
+        )
+        for item in found.items():
+            _report(*item)  # This needs every field.
+    except FileNotFoundError:
+        return {}
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+    ) as error:
+        _LOGGER.warning(
+            "differences_unreadable, so nothing is accepted: %s: %s",
+            type(error).__name__,
+            error,
+        )
+        return {}
+    return found
+
+
+@contextmanager
+def _differences(root, *, write=False):
+    """Give the last difference of each program. The caller has the lock."""
+    fd = private_io.open_directory(Path(root))
+    try:
+        found = _read(fd)
+        yield found
+        if write:
+            private_io.write_json(
+                fd, FILE, found, replace=True, max_bytes=MAX_BYTES
+            )
+    finally:
+        os.close(fd)
+
+
+def accepted(root):
+    """Return the accepted datasets, each with its state."""
+    with _differences(root) as found:
+        return {
+            pair
+            for entry in found.values()
+            if (entry["accepted_until"] or "") > _time()
+            for pair in entry["states"].items()
+        }
+
+
+def stop(root, program, reason, states, titles):
+    """Write down what stopped a program, and return the name to accept it by.
+
+    :param states: The new digest of each changed dataset, and None for each
+        one that is missing.
+    """
+    with _differences(root, write=True) as found:
+        found[program] = {
+            "reason": reason,
+            "found_at": _time(),
+            "states": states,
+            "examples": {key: titles[key] for key in sorted(states)[:5]},
+            "accepted_until": None,
+        }
+    return _digest(states)
+
+
+def confirmed_gone(cluster, spec):
+    """Return what the hourly check found private or deleted at the source."""
+    [volume] = [
+        item
+        for item in spec["template"]["spec"]["volumes"]
+        if item["name"] == "eligibility"
+    ]
+    listed = cluster.get("configmap", volume["configMap"]["name"])
+    withdrawn = eligibility.parse(
+        listed["data"][eligibility.FILE_NAME].encode("ascii")
+    )
+    return {
+        key
+        for key, entry in withdrawn.datasets.items()
+        if entry["evidence"] != "manual"
+    }
+
+
+def review(cluster, config, spec, diff, before):
+    """Compare what changed at the source with the limits."""
+    root = config["root"]
+    states = dict.fromkeys(diff["missing"]) | {
+        item["dataset_id"]: item["after_sha256"] for item in diff["changed"]
+    }
+    waived = frozenset(key for key, _ in states.items() & accepted(root))
+    if diff["missing"]:
+        waived |= confirmed_gone(cluster, spec).intersection(diff["missing"])
+    status, reason, counts = refresh_policy.review(
+        diff,
+        refresh_policy.DEFAULT_MAX_MISSING,
+        refresh_policy.DEFAULT_MAX_CHANGED,
+        waived=waived,
+    )
+    result = {"status": status, "reason": reason, "diff": counts}
+    if reason in refresh_policy.ACCEPTABLE:
+        titles = {row["dataset_id"]: row["title"] for row in before.documents}
+        result["difference"] = stop(
+            root, "k3s-refresh", reason, states, titles
+        )
+    return result
+
+
+def _report(program, entry):
+    missing = list(entry["states"].values()).count(None)
+    return {
+        "program": program,
+        "difference": _digest(entry["states"]),
+        "reason": entry["reason"],
+        "found_at": entry["found_at"],
+        "missing": missing,
+        "changed": len(entry["states"]) - missing,
+        "examples": entry["examples"],
+        "accepted_until": entry["accepted_until"],
+    }
+
+
+def run(config, accept=None):
+    """Show the last differences, or accept the one with this digest."""
+    root = Path(config["root"])
+    with (
+        private_io.locked_directory(root),
+        _differences(root, write=accept is not None) as found,
+    ):
+        chosen = {
+            program: entry
+            for program, entry in found.items()
+            if accept in (None, _digest(entry["states"]))
+        }
+        if accept is not None:
+            for entry in chosen.values():
+                entry["accepted_until"] = _time(LASTS)
+        status = "shown" if accept is None else "accepted"
+        return {
+            "status": status if chosen or accept is None else "unknown",
+            "differences": [_report(*item) for item in chosen.items()],
+        }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("config", type=Path)
+    parser.add_argument(
+        "--accept",
+        metavar="DIFFERENCE",
+        help="let the next runs go on with this difference",
+    )
+    args = parser.parse_args()
+    try:
+        report = run(strict_json(args.config.read_bytes()), args.accept)
+    except BlockingIOError:
+        report = {"status": "skipped", "reason": "refresh_lock_busy"}
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return int(report["status"] in {"skipped", "unknown"})
