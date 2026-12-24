@@ -747,6 +747,7 @@ def groups(values):
 
 
 STATES = st.builds(
+    # Without a topic, the program turns a preferred area into a filter.
     lambda topic, time, lunar, formats, extensions, place, chosen: (
         SearchState.model_validate(
             {
@@ -756,7 +757,9 @@ STATES = st.builds(
                 "unapplied_time": lunar if time is None else None,
                 "formats": formats,
                 "extensions": extensions,
-                "place": place,
+                "place": place
+                if topic
+                else place and place.replace("prefer:", "county:"),
                 **chosen,
             }
         )
@@ -792,7 +795,7 @@ ANY_ROLE = st.sampled_from(
 )
 
 
-EXAMPLES = settings(max_examples=400, derandomize=True, deadline=None)
+EXAMPLES = settings(max_examples=400)
 
 
 @st.composite

@@ -134,6 +134,7 @@ jobs:
           SUITE: ${{ matrix.suite }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           CI_COVERAGE: ${{ github.event_name == 'pull_request' }}
+          HYPOTHESIS_PROFILE: ${{ github.event_name == 'schedule' && 'random' || 'fixed' }}
         run: bash scripts/ci/ci.sh "$SUITE"
       - name: Upload Python coverage data
         if: github.event_name == 'pull_request'

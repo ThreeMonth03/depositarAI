@@ -172,7 +172,7 @@ def parts(state):
     return values, modes
 
 
-@settings(max_examples=300, derandomize=True, deadline=None)
+@settings(max_examples=300)
 @given(STATES, STATES)
 def test_the_changes_account_for_both_searches(before, after):
     changes = condition_changes(before, after)

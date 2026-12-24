@@ -34,7 +34,7 @@ def shared_town_names():
     )
 
 
-@settings(max_examples=40, derandomize=True, deadline=None)
+@settings(max_examples=40)
 @given(town=st.sampled_from(shared_town_names()), data=st.data())
 def test_county_qualifier_resolves_one_candidate_of_a_shared_town_name(
     town, data
@@ -51,7 +51,7 @@ def test_county_qualifier_resolves_one_candidate_of_a_shared_town_name(
     assert resolve_area(nearby) == (f"near:{code}", None, ())
 
 
-@settings(max_examples=40, derandomize=True, database=None)
+@settings(max_examples=40)
 @given(
     location=st.sampled_from(
         (
