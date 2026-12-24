@@ -19,7 +19,8 @@ read its part in [Alarms](alarms.md) first. Otherwise, find your case:
 If visitors still get good results, there is no hurry. Do these steps in this order, but not [while
 the refresh works](../operations.md#what-runs-when):
 
-1. Set the names of [Prepare](release.md#prepare), with the commit that the site runs now.
+1. On the host, open `tmux`, go to your own checkout, and set the [names in the
+   commands](../operations.md#names-in-the-commands).
 2. [Take the site lease, and show the maintenance page](release.md#show-the-maintenance-page).
    Open the public address. **Go on only if** you see the page there.
 3. [Save what is running](#see-what-is-running), and wait two and a half minutes. A search that has
@@ -188,8 +189,9 @@ uses, and you need those to go back. So don't release and don't import images un
     du -x -h -d 1 -- "$CHECK_ROOT"
     ```
 
-3. Look for old caches of builds and tests, models that nobody uses, old catalogs, and logs. Delete
-   only what can be made again, and keep the images of the version before.
+3. Look for old caches of builds and tests, models that nobody uses, logs, and the catalogs of
+   earlier nights. Delete only what can be made again, and keep the images of the version before.
+   [Some of the catalogs are still in use](nightly-refresh.md#make-room-on-the-disk).
 
 ### The data of the site
 
@@ -219,18 +221,19 @@ codes](messages.md#a-line-in-a-log) explains the lines in its log.
 
 ## What can't come back
 
-There is no backup, because almost everything can be made again. When a disk is gone, you lose this:
+There is no backup, because almost everything can be made again. But this takes days, like [the
+installation](install.md). When a disk is gone, you lose this:
 
 | What | What it means for you |
 | --- | --- |
-| The file of the [scope model](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#scope-model-and-answer-model) | You can't download it, because we haven't published it yet. So keep a copy on another machine. |
-| The other models, images, code | Nothing is lost. They come from the internet again, which takes hours. |
-| Catalog and index | Nothing is lost. The site reads the source again and computes everything, which also takes hours. |
+| The file of the [scope model](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#scope-model-and-answer-model) | You can't download it, because we haven't published it yet. **Without a copy, you can't build the site again as it was.** So keep one on another machine. |
+| The other models, images, code | Nothing is lost. They come from the internet again. |
+| Catalog and index | Nothing is lost. The site reads the source again and computes everything, which takes more than ten hours. |
 | Datasets that you took out by hand | They come back into the search, if they are still public at the source. So keep a list. |
 | Open conversations and quotas | Visitors start again, with the full quota. |
 | Searches that visitors shared | They are gone. |
 | Logs and numbers of the monitoring | They are gone, for up to 13 months back. |
-| The database of k3s, with all Secrets | You make all Secrets again. The copy from an [update of k3s](k3s-update.md#3-change-the-version) doesn't help, because it is on the same disk and you delete it after a week. |
+| The database of k3s, with all Secrets | You make all Secrets again. The copy from an [update of k3s](k3s-update.md#3-change-the-version) doesn't help, because it is on the same disk. It holds all Secrets, so delete it yourself after a week. |
 | The private keys of your CAs | You make new CAs, and all certificates again. Only a copy in another safe place prevents that. |
 | Settings of the site and of the refresh | You write them again. Without your notes, this is the hard part. |
 
@@ -246,12 +249,13 @@ Write these down now, in a private place that doesn't depend on the site. They a
 - which volume belongs to which claim, above all those of the index and of both Redis stores
 - where the lock file of the site lease and the settings of the refresh are
 - the datasets that you took out by hand
+- as long as somebody works on the site: who has the lease, and why the maintenance page is on
 
 ## Rebuild from empty storage
 
-You need the site record. If the machine or its disk is new, start with [Prepare the
-host](install.md#prepare-the-host) and [Get the tools](install.md#get-the-tools). If k3s still runs,
-you don't need these two.
+You need the site record, and [about four days](install.md). If the machine or its disk is new,
+start with [Prepare the host](install.md#prepare-the-host) and [Get the
+tools](install.md#get-the-tools). If k3s still runs, you don't need these two.
 
 1. If the office VM still runs, show its [maintenance page](release.md#show-the-maintenance-page).
    It stays on until the end.

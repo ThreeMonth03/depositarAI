@@ -9,7 +9,8 @@ back](#go-back) to the one before in the same way.
 Do them in the order of this page, from [Prepare](#prepare) to [Finish](#finish).
 
 **When to start.** [What runs when](../operations.md#what-runs-when) has the times in which you must
-not start. Before the nightly refresh, there must be enough time left to go back.
+not start. Before the nightly refresh, there must be enough time left to go back. Only [a way
+back](#go-back) doesn't wait for that.
 
 The command checks that `main` has built and signed the images, that there is room, and that the
 certificates are good. At the end, it checks that the new version answers with the right catalog. If
@@ -17,32 +18,19 @@ not, it goes back by itself. **Three things only you can see.** They are marked 
 
 ### Prepare
 
-Log in to the host with your own account, and work in your own checkout. Use `tmux`, because the
-site lease belongs to the shell that takes it. Take the newest commit of `main` whose run of
-`Container image security` is green:
+On the host, open `tmux`, go to your own checkout, and set the [names in the
+commands](../operations.md#names-in-the-commands). The site lease ends with the shell that takes it,
+and with `tmux`, the shell stays when your connection breaks.
+
+Then take the newest commit of `main` whose run of `Container image security` is green:
 
 ```sh
 git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
 git switch --detach refs/remotes/origin/main
-```
-
-Then set these names. Type the refresh root from your own notes. Don't copy it from the settings of
-the refresh, because your shell would run what is in that file:
-
-```sh
-REFRESH_ROOT=    # the directory of the refresh record
-SITE="$HELM_RELEASE $SITE_NAMESPACE $REFRESH_ROOT"
 COMMIT=$(git rev-parse HEAD)
-as_refresh() {
-  sudo -Hu "$(sudo stat -c %U "$REFRESH_ROOT")" bash -c '
-    cd /var/lib/depositarai-release/"$0" &&
-    export PATH=/var/lib/depositarai-release/tools/bin:/usr/local/bin:/usr/bin &&
-    PYTHONPATH=src XDG_RUNTIME_DIR=/run/user/$UID exec "$@"' "$COMMIT" "$@"
-}
 ```
 
-`as_refresh` runs a command as the account of the refresh, in the checkout of `COMMIT` that belongs
-to releases. The next step makes this checkout. For the version that runs now, it exists already.
+From now on, `as_refresh` works in the checkout of this new version. The next step makes it.
 
 ### See what would change
 
@@ -57,15 +45,16 @@ first read [When the image of a model changes](#when-the-image-of-a-model-change
 
 ### Show the maintenance page
 
-Take the site lease in this shell. If this prints nothing, somebody else has it, and you must wait:
+Take the site lease in this shell. If this prints nothing, [somebody else has
+it](#if-somebody-else-has-the-lease):
 
 ```sh
 exec 8<"$SITE_LEASE"
 flock --exclusive --nonblock 8 && echo "You have the site lease."
 ```
 
-To see only whether it is free, use `flock --nonblock "$SITE_LEASE" true && echo free`. The file
-doesn't say who has it, so tell the others when you take it.
+Write into the [site record](recovery.md#the-site-record) that you have the lease, and why the page
+is on. Whoever comes later must know whether it may be taken off.
 
 Then, on the office VM, set `EDGE_TLS_VM_DIR` to the folder of the running proxy:
 
@@ -75,6 +64,25 @@ echo unknown >"$EDGE_TLS_VM_DIR/maintenance"
 
 Open the public address. You must see the page now. If you can't reach the VM, [close the
 entry](alarms.md#close-or-limit-the-entry) instead, and open it again when you take the page off.
+
+#### If somebody else has the lease
+
+Wait with a new version. **If the site is broken, show the page now, because that needs no lease,**
+and then call the person who has it. This lists the processes that have the file open, also your own
+shell. `ps -fp` with the number after `/proc/` shows whose each one is:
+
+```sh
+sudo find /proc/[0-9]*/fd -maxdepth 1 -lname "$(realpath "$SITE_LEASE")" 2>/dev/null
+```
+
+You may end the other shell only if nobody answers and `systemctl is-active depositarai-k3s-release`
+prints `inactive`. Write into the site record that you do it, and see there what the other person
+was doing. Then take the lease again:
+
+```sh
+other_shell=    # the number after /proc/
+sudo kill -HUP "${other_shell:?}"
+```
 
 ### Release
 
@@ -104,8 +112,9 @@ and [go back](#go-back).
 
 ### Finish
 
-This gives the timers of the refresh and of the hourly check the new version, turns them on, and
-prints when the refresh runs next:
+`COMMIT` must be the version that runs now. If another page sent you here, set the [names in the
+commands](../operations.md#names-in-the-commands) first. This gives the refresh and the hourly check
+that version, turns the timer of the refresh on, and prints when it runs next:
 
 ```sh
 as_refresh python3 -B -m depositarai.operations.deployment.release.run --refresh-units
@@ -138,12 +147,23 @@ GitHub](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/O
 
 | Last result in the output | The site runs | What to do |
 | --- | --- | --- |
-| `release_receipt` | the new version | Go on with [Compare the models](#compare-the-models). |
-| An error, and none of the lines below | the old version | Take the page off and search at once. Then turn the timer on, and give back the lease. [Messages and codes](messages.md#a-release-refuses-to-start) explains the error. |
-| `release_rollback=ok` | the old version | Take the page off and search at once. With results: turn the timer on and give back the lease. Without: show the page again and [go back by hand](#go-back-by-hand). |
-| `release_slot_sync=failed` | the old version, but Helm is in the middle of a release | Leave the page, the timer and the lease as they are, and don't run `helm rollback`. Do [Release](#release) again. It goes on where it stopped. |
-| `refresh binding update failed` | the new version | Leave page, timer and lease. Do [Release](#release) again until it prints `release_receipt`. The new version stays, even if this stops with another error. |
+| `release_receipt` | the version that you have just released | Go on with [Compare the models](#compare-the-models). |
+| An error, and none of the lines below | the version from before this release | Nothing has changed. [Messages and codes](messages.md#a-release-refuses-to-start) explains the error. Go on [below the table](#the-version-from-before-still-runs). |
+| `release_rollback=ok` | the version from before this release | The other one didn't work. Go on [below the table](#the-version-from-before-still-runs). |
+| `release_slot_sync=failed` | the version from before this release, but Helm is in the middle of it | Leave the page, the timer and the lease as they are, and don't run `helm rollback`. Do [Release](#release) again. It goes on where it stopped. |
+| `refresh binding update failed` | the version that you have just released | Leave page, timer and lease. Do [Release](#release) again until it prints `release_receipt`. The version stays, even if this stops with another error. |
 | Any other `release_rollback`, or `timeout` after 80 minutes | unknown | Leave page, timer and lease, and [go back by hand](#go-back-by-hand). |
+
+### The version from before still runs
+
+**After a new version,** it is the good one. Take the page off and search at once. With results,
+turn the timer on and give back the lease. Without, show the page again and [go back by
+hand](#go-back-by-hand).
+
+**On the way back, it is the bad one, so leave the page on.** When the cause of the error is gone,
+do [Release](#release) again. If the command keeps failing, [go back by hand](#go-back-by-hand).
+After `release_receipt`, [take the page off](#take-the-page-off), and leave it off only if a search
+has good results.
 
 This turns the timer on without a new release:
 
@@ -161,19 +181,39 @@ systemctl is-active depositarai-k3s-release
 sudo journalctl -eu depositarai-k3s-release
 ```
 
-Then take the lease again, do [Prepare](#prepare) again, and look up the result in the table above.
+Then set the [names in the commands](../operations.md#names-in-the-commands), take the lease again,
+and look up the result in the table above.
 
 ## Go back
 
-You release the version before once more. The catalog and your settings stay as they are.
+You release the version before once more. The catalog and your settings stay as they are. On the
+maintainers' own site, [a version from before the end of
+2026](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#going-back-to-a-commit-from-before-the-end-of-2026)
+needs other steps, so read these first.
 
-**Is it the program or the catalog?** A release never changes the catalog. If the search worked just
-before the release, it is the program, and you are right here. If nobody has released since the last
-good search, but `last-run.json` says `refreshed`, it is [the
-catalog](recovery.md#leave-a-wrong-catalog).
+**Is it the program or the catalog?**
+
+- Bad since the release: it is the program, and you are right here.
+- Good after the release, and bad since the nightly refresh: it is [the
+  catalog](recovery.md#leave-a-wrong-catalog). The refresh moves the searches to it at about 20:40
+  UTC, which is 4:40 in Taiwan. Before that, it can't be tonight's catalog.
+
+**What time is it?** From 19:25 to 20:48 UTC, which is 3:25 to 4:48 in Taiwan, do only the first
+step, and wait with the others until the nightly refresh has ended. At any other time, begin at
+once.
 
 1. If visitors see something wrong, [show the maintenance page](#show-the-maintenance-page) now.
-2. Find the version before. This prints one line for each version, with its commit at the end:
+   This needs no lease.
+2. On the host, open `tmux`, go to your own checkout, and set the [names in the
+    commands](../operations.md#names-in-the-commands). [Take the site
+    lease](#show-the-maintenance-page). Then turn the timer of the refresh off. If you are still
+    working at 19:30 UTC, this night has no refresh:
+
+    ```sh
+    as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
+    ```
+
+3. Find the version before. This prints one line for each version, with its commit at the end:
 
     ```sh
     helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
@@ -188,26 +228,21 @@ catalog](recovery.md#leave-a-wrong-catalog).
     The version that runs is `deployed`. From there, go up to the first line that says `superseded`
     and has another commit. This is the version before.
 
-3. Set `GOOD_COMMIT` to that commit, and take it instead of the newest `main`:
+4. Set `GOOD_COMMIT` to that commit, and take it instead of the newest `main`:
 
     ```sh
-    git switch --detach "$GOOD_COMMIT"
+    git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main &&
+      git switch --detach "${GOOD_COMMIT:?}" && COMMIT=$GOOD_COMMIT && echo "Going back to $COMMIT"
     ```
 
-    Then set the names of [Prepare](#prepare) again, because `COMMIT` must be the older one now.
+    **Go on only if** the last line is `Going back to` and this commit. Otherwise, you would release
+    what is checked out now, perhaps the bad version.
 
-4. Do all steps from [See what would change](#see-what-would-change) to [Finish](#finish). The first
-   one makes the checkout of the older version, so don't leave it out.
+5. Do all steps from [See what would change](#see-what-would-change) to [Finish](#finish). The first
+   one makes the checkout of the older version, so don't leave it out. If the release stops at the
+   lock, the hourly check has it, from five past every hour for up to 21 minutes. Try again then.
 
-In these cases, do something else:
-
-- **The catalog is wrong:** [stop using it](recovery.md#leave-a-wrong-catalog).
-- **The release command itself doesn't work:** [go back by hand](#go-back-by-hand).
-- **That version has no `operator` in `deploy/k3s/chart/values.yaml`:** [go back by
-  hand](#go-back-by-hand) too, because its chart refuses this setting.
-
-If you run any other command of an older version, read its own guide first, because names and
-folders were different: `git show "$COMMIT:docs/guide/operations.md"`.
+If the release command itself doesn't work, [go back by hand](#go-back-by-hand).
 
 ## Change a setting
 

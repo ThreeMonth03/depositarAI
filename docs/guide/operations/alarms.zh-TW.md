@@ -7,8 +7,9 @@
 ## 收到告警時先做的事
 
 1. 開啟網站並搜尋一次，以確認訪客看到的情形。
-2. 如果當天有人發行新版或進行修復，先詢問對方，再變更任何項目。
-3. 前往該告警的段落，從「首先」之後的指令開始。`depositar-office-vm` 的指令在辦公室 VM 上執行，其他告警的指令都在主機上執行。在主機上執行之前，先設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)。
+2. 如果最近 24 小時內有人發行新版或進行修復，先聯絡對方，再變更任何項目。如果聯絡不到對方，而訪客看到的內容有誤，就繼續處理。
+3. 確認目前的時間。臺灣時間 3:25 到 4:48，也就是 19:25 到 20:48 UTC，是每晚更新的時間，不可變更主機上的任何項目。如果訪客看到的內容有誤，就[顯示維護頁](release.md#show-the-maintenance-page)，並等到更新結束。
+4. 前往該告警的段落，從「首先」之後的指令開始。`depositar-office-vm` 的指令在辦公室 VM 上執行，其他告警的指令都在主機上執行。在主機上執行之前，先設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)。
 
 <a id="checks-from-outside"></a>
 
@@ -33,26 +34,42 @@ sudo journalctl --no-pager -n 3 _SYSTEMD_USER_UNIT="depositarai-heartbeat@$check
 | --- | --- |
 | 最後一行是 `ok` | 問題只短暫發生，`UP` 的信會自動寄出。 |
 | 最近十分鐘沒有新的一行 | VM 或檢查的排程曾經停止，網站本身可能正常。[重新啟用排程](install.md#set-up-the-checks-from-outside)。 |
-| `health_failed`、`homepage_failed` 或 `asset_failed` | 網站有回應，但頁面不正常。如果當天發行過新版，就[退回舊版](release.md#go-back)。如果出現維護頁，而目前無人進行維護，就[關閉維護頁](release.md#take-the-page-off)。 |
+| `health_failed`、`homepage_failed` 或 `asset_failed` | 網站有回應，但頁面不正常。如果出現維護頁，先[查明原因](#why-is-the-maintenance-page-on)。如果最近 24 小時內發行過新版，就[退回舊版](release.md#go-back)。其他情形從下列第 2 步開始。 |
 | `SSLCertVerificationError` | [確認網址的憑證是否已經到期](certificates.md#see-what-expires)。 |
 | 其他錯誤名稱 | 網站沒有在時限內回應，或回應中斷。繼續下列步驟。 |
 
 **如果仍未解決，** 請找出連線中斷的位置：
 
-1. 在 VM 上查看 proxy：
+1. **VM 上的 proxy：**
 
     ```sh
     docker ps --all --filter name=depositar-office-edge
     ```
 
-    `STATUS` 應以 `Up` 開頭。如果不是，就用 `docker logs --tail 20` 加上最後一欄的名稱，查看最後幾行紀錄。啟動方法見 [Set up the VM](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#set-up-the-vm)。如果 VM 使用 [SSH 通道](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#use-a-tunnel)，還要在主機上，以執行通道的帳號確認下列指令顯示 `active`：
+    `STATUS` 應以 `Up` 開頭。如果不是，就用 `docker start` 加上最後一欄的名稱，重新啟動 proxy。如果它再次停止，可以用 `docker logs --tail 20` 加上這個名稱查看原因。如果清單是空的，就[重新設定 VM](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#set-up-the-vm)（英文）。
+
+2. **通道。** 只有 VM 使用 [SSH 通道](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#use-a-tunnel)時才需要檢查。在主機上，以執行通道的帳號查看。可能的帳號列在 `ls /var/lib/systemd/linger` 的結果中：
 
     ```sh
     systemctl --user is-active depositar-edge-tls-reverse.service
     ```
 
-2. 如果 VM 顯示自己的 502 或 504 錯誤頁，代表主機沒有回應。在主機上[列出所有 Pod](../operations.zh-TW.md#is-the-site-well)，檢查 `office-origin`、`public-edge` 和 `web-nginx`。
-3. 如果主機曾經關機，就依照[主機重新啟動之後](recovery.zh-TW.md#after-a-restart-of-the-machine)處理。
+    結果應為 `active`。如果不是，就用 `systemctl --user restart` 加上相同的名稱重新啟動通道，再用 `journalctl --user -n 20 -u` 加上這個名稱查看停止的原因。proxy 和通道隨時都可以重新啟動，更新期間也可以。
+
+3. **主機上的程式。** 如果 VM 顯示自己的 502 或 504 錯誤頁，代表主機沒有回應。如果主機曾經關機，就依照[主機重新啟動之後](recovery.zh-TW.md#after-a-restart-of-the-machine)處理。否則找出[尚未就緒的 Pod](#search-workload-has-unready-or-missing-pods)，尤其是 `office-origin`、`public-edge` 或 `web-nginx`。
+
+<a id="why-is-the-maintenance-page-on"></a>
+
+#### 查明顯示維護頁的原因
+
+查明原因之前，請保留維護頁。修復失敗或主機重新啟動之後，保留維護頁是有原因的，[網站紀錄](recovery.zh-TW.md#the-site-record)應有說明。如果沒有，就確認維護頁從何時開始顯示，以及主機在那之後是否重新啟動過：
+
+```sh
+ls -l "$EDGE_TLS_VM_DIR/maintenance"    # 在辦公室 VM 上：由誰、在何時顯示維護頁
+uptime --since                          # 在主機上：何時啟動
+```
+
+如果主機重新啟動過，請先完成[這些檢查](recovery.zh-TW.md#after-a-restart-of-the-machine)。如果與修復或發行有關，就詢問進行的人。如果聯絡不到對方，必須完成[修復之後的檢查](recovery.zh-TW.md#when-you-are-done)，才能關閉維護頁。
 
 ### depositar-k3s-refresh
 
@@ -75,7 +92,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 | `code` | 處理方式 |
 | --- | --- |
 | `refresh_failed` | 最近一次更新失敗，或正在等待你確認。原因列在前述頁面的表格中。 |
-| `refresh_overdue` | 已有 26 小時沒有任何更新結束。先完成[發行與退回](release.md#prepare)的 Prepare 一節（英文），再用 `as_refresh systemctl --user list-timers --all` 檢查排程。如果下次執行的時間不是 19:30 UTC，也就是臺灣時間凌晨 3:30，就[重新安裝排程](release.md#finish)。 |
+| `refresh_overdue` | 已有 26 小時沒有任何更新結束。如果你在前一晚停止了排程，屬於正常情形。否則用 `as_refresh systemctl --user list-timers --all` 檢查排程。如果下次執行的時間不是 19:30 UTC，也就是臺灣時間凌晨 3:30，就[重新安裝排程](release.md#finish)。 |
 | `refresh_stale` | 已有 50 小時沒有成功的更新。查看每晚紀錄中的 `reason`。 |
 | `refresh_unavailable` | 存放結果的檔案遺失或損壞。如果紀錄中有 `k3s_refresh_status_write_failed`，代表更新無法寫入這個檔案。確認[該資料夾](install.md#refresh-status-folder)屬於執行更新的帳號。 |
 
@@ -123,7 +140,7 @@ kubectl --namespace "$OBS_NAMESPACE" logs --since 20m --tail=-1 \
 
 **是否緊急？** 持續數分鐘以上時，須立即處理。剛重新啟動時，短暫出現屬於正常情形。
 
-**首先，** 找出未就緒的 Pod，再查看它等待的原因，以及前一個 Pod 結束的原因：
+**首先，** 在主機上設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，並找出未就緒的 Pod。接著查看它等待的原因，以及前一個 Pod 結束的原因：
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" get pods
@@ -134,7 +151,20 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 
 第二個指令的結尾會說明原因，例如資源不足、缺少映像或磁碟區，或健康檢查失敗。
 
-**如果仍未解決：** 如果問題從發行之後開始，請[退回舊版](release.md#go-back)。如果磁碟已滿，就[清出空間](recovery.zh-TW.md#full-storage)。如果所有 Pod 都已就緒而告警仍未解除，代表監控無法讀取它們的狀態，此時須檢查監控本身的 Pod。
+**臺灣時間 3:25 到 4:48，** 也就是 19:25 到 20:48 UTC，只能查看，不可變更。每晚的更新在這段時間執行，新的 `conversation-api` Pod 可能只是正在啟動。如果訪客受到影響，請[顯示維護頁](release.md#show-the-maintenance-page)，直到更新結束。
+
+**如果仍未解決：**
+
+- 如果問題從發行之後開始，就[退回舊版](release.md#go-back)。
+- 如果磁碟已滿，就[清出空間](recovery.zh-TW.md#full-storage)。
+- 如果所有 Pod 都已就緒而告警仍未解除，代表監控無法讀取它們的狀態，此時須檢查監控本身的 Pod。
+- 如果是其他情形，就完成[修復之前的步驟](recovery.zh-TW.md#before-you-repair-something)，再刪除該 Pod。叢集會以相同的資料啟動新的 Pod：
+
+    ```sh
+    kubectl --namespace "$SITE_NAMESPACE" delete pod "$pod"
+    ```
+
+    如果新的 Pod 在十分鐘後仍未就緒，就保留維護頁。如果是 `conversation-api`，可以改用[前一天的資料集目錄](recovery.zh-TW.md#leave-a-wrong-catalog)。如果是 `opensearch-search`，可能是索引損壞。[重新建立索引](recovery.zh-TW.md#rebuild-from-empty-storage)需要數天，因此須先與另一人一起查看紀錄。
 
 ### Half or more of edge turn responses are 5xx
 
@@ -152,7 +182,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 
 **是否緊急？** 是，須立即處理。訪客仍可看到結果，但品質較差。如果模型已經停止回應，情況不會自行恢復。
 
-**首先，** 統計原因：
+**首先，** 在主機上設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，再統計原因：
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
@@ -209,7 +239,11 @@ unit=depositarai-k3s-visibility.service
 sudo journalctl --since "6 hours ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 ```
 
-如果最近兩小時沒有任何紀錄，代表排程已經停止，請[重新安裝排程](release.md#finish)。如果來源沒有回應，則等待來源恢復。
+如果來源沒有回應，就等待來源恢復。如果最近兩小時沒有任何紀錄，代表排程已經停止。下列指令可以重新啟用排程：
+
+```sh
+as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
+```
 
 **如果仍未解決，** 請在紀錄中尋找下列文字：
 
@@ -402,4 +436,4 @@ kubectl --namespace "$OBS_NAMESPACE" delete pod --selector \
 
 如果要停止寄信，請清空 `grafana.healthchecks.secret`，更新監控，撤銷 ping key，再暫停檢查項目。
 
-<!-- English: 671e24150136 -->
+<!-- English: 5f9fa7e01c6a -->

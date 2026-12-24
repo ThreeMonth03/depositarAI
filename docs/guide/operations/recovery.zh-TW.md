@@ -6,8 +6,8 @@
 | --- | --- |
 | 新版本有問題 | [退回舊版](release.md#go-back)（英文） |
 | 主機曾經關機 | [主機重新啟動之後](#after-a-restart-of-the-machine) |
-| 更新中斷，而且更新紀錄中有 `pending` 的 slot | [完成中斷的更新](#finish-an-interrupted-refresh) |
-| 更新成功，但新的資料目錄有誤 | [停用有誤的資料目錄](#leave-a-wrong-catalog) |
+| 更新中斷，而且更新的狀態檔 `refresh.json` 中有 `pending` 的 slot | [完成中斷的更新](#finish-an-interrupted-refresh) |
+| 更新成功，但新的資料集目錄有誤 | [停用有誤的資料集目錄](#leave-a-wrong-catalog) |
 | 磁碟已滿，或 Redis 無法啟動 | [儲存空間不足](#full-storage) |
 | 索引損壞 | [從零重建](#rebuild-from-empty-storage) |
 | 磁碟損壞或遺失 | 先查看[無法復原的內容](#what-cant-come-back)，再[從零重建](#rebuild-from-empty-storage) |
@@ -19,7 +19,7 @@
 
 如果訪客仍能得到正常的結果，就不需要急著修復。依序完成下列步驟，並避開[每晚更新的時間](../operations.zh-TW.md#what-runs-when)：
 
-1. 設定[發行與退回](release.md#prepare)的 Prepare 一節所列的名稱，並使用網站目前執行的 commit。
+1. 在主機上開啟 `tmux`，切換到程式碼的資料夾，並設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)。
 2. [取得站台鎖，再顯示維護頁](release.md#show-the-maintenance-page)。開啟公開的網址，**看到維護頁之後才能繼續**。
 3. [記錄網站的執行狀態](#see-what-is-running)，再等待兩分半鐘，因為已經開始的搜尋最多需要兩分鐘。
 4. 停止更新的排程：
@@ -45,7 +45,7 @@
 ### 修復完成後
 
 1. [比較網站的執行狀態](#see-what-is-running)與修復之前的紀錄。
-2. 釋放更新鎖，再[檢查更新的設定](nightly-refresh.md#check-it-without-running-it)。只有在搜尋使用正確的資料目錄，而且只由一個 API 回應時，這項檢查才會通過。
+2. 釋放更新鎖，再[檢查更新的設定](nightly-refresh.md#check-it-without-running-it)。只有在搜尋使用正確的資料集目錄，而且只由一個 API 回應時，這項檢查才會通過。
 3. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 4. [查看辦公室 VM 的檢查結果](alarms.zh-TW.md#read-both-checks)，結果應為 `ok`。
 5. 重新啟用更新的排程，並以 `exec 8<&-` 歸還站台鎖：
@@ -113,7 +113,7 @@ k3s 會自行啟動所有程式，幾分鐘後訪客就能搜尋。**因此請�
 
 ## 完成中斷的更新
 
-更新會先建立新的 slot，也就是一份新的資料目錄，再將搜尋切換過去。如果更新在這兩步之間中斷，更新紀錄會將新的 slot 標示為 `pending`。處理完成之前，無法開始更新，也無法發行新版，每小時的檢查和移除資料集的指令也會失敗。下列指令可以確認是否有這種情形：
+更新會先建立新的 slot，也就是一份新的資料集目錄，再將搜尋切換過去。如果更新在這兩步之間中斷，更新的狀態檔會將新的 slot 標示為 `pending`。處理完成之前，無法開始更新，也無法發行新版，每小時的檢查和移除資料集的指令也會失敗。下列指令可以確認是否有這種情形：
 
 ```sh
 sudo jq '{active: .active.slot, previous: .previous.slot, pending: .pending.slot}' \
@@ -126,22 +126,22 @@ sudo jq '{active: .active.slot, previous: .previous.slot, pending: .pending.slot
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --rollback
 ```
 
-這個指令會將搜尋切換回舊的資料目錄，並確認它能正常回應。**如果顯示 `rolled_back`，** 請依照[修復完成後](#when-you-are-done)的步驟結束。否則查看 `stage` 和 `exception`，排除原因後再執行一次。
+這個指令會將搜尋切換回舊的資料集目錄，並確認它能正常回應。**如果顯示 `rolled_back`，** 請依照[修復完成後](#when-you-are-done)的步驟結束。否則查看 `stage` 和 `exception`，排除原因後再執行一次。
 
 <a id="leave-a-wrong-catalog"></a>
 
-## 停用有誤的資料目錄
+## 停用有誤的資料集目錄
 
-多數情形不需要改用舊的資料目錄：
+多數情形不需要改用舊的資料集目錄：
 
 - 如果只有少數資料集不應出現，可以[移除這些資料集](nightly-refresh.md#withdraw-a-dataset)，幾分鐘內就會生效。
 - 如果是來源的資料有誤，下一次更新會重新讀取。
 - 如果是新版程式造成的錯誤，則須發行修正後的版本，並等待下一次更新。
 
-如果不能繼續使用這份資料目錄，可以改用前一天的 slot，它會保留到下一次更新為止。目前沒有指令可以自動切換，必須手動處理：
+如果不能繼續使用這份資料集目錄，可以改用前一天的 slot，它會保留到下一次更新為止。目前沒有指令可以自動切換，必須手動處理：
 
-1. 完成[修復之前的步驟](#before-you-repair-something)，再用 `sudo jq .previous "$REFRESH_ROOT/refresh.json"` 查看前一天的 slot。**如果它的資料目錄檔案、索引、磁碟區、唯讀使用者或 API 已經不存在，就不能繼續。** 此時只能[從零重建](#rebuild-from-empty-storage)。
-2. 將舊的 slot 寫入 Service `conversation-api` 的 selector、更新的紀錄，以及 Helm 設定中的 `cutover.refreshSlot`。三者必須相同，否則無法發行下一個版本。
+1. 完成[修復之前的步驟](#before-you-repair-something)，再用 `sudo jq .previous "$REFRESH_ROOT/refresh.json"` 查看前一天的 slot。**如果它的資料集目錄檔案、索引、磁碟區、唯讀使用者或 API 已經不存在，就不能繼續。** 此時只能[從零重建](#rebuild-from-empty-storage)。
+2. 將舊的 slot 寫入 Service `conversation-api` 的 selector、更新的狀態檔 `refresh.json`，以及 Helm 設定中的 `cutover.refreshSlot`。三者必須相同，否則無法發行下一個版本。
 3. [完成修復](#when-you-are-done)。
 
 <a id="full-storage"></a>
@@ -152,7 +152,7 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
 ### 存放映像的磁碟
 
-使用量達到 80% 時，就無法發行新版。如果使用量繼續增加，k3s 會開始刪除沒有 Pod 使用的映像，而退回舊版時需要這些映像。因此在清出空間之前，不要發行，也不要匯入映像。
+使用量達到 80% 時，就無法發行。只要再增加一些，k3s 就會開始刪除沒有 Pod 使用的映像，而退回舊版時需要這些映像。因此請先清出空間，再發行或匯入映像。
 
 1. 使用與發行相同的方式測量。使用量達到 80% 時，這個指令會失敗。`K3S_IMAGE_STORE` 是存放映像的資料夾，如果沒有在 k3s 的設定中變更，就是 `/var/lib/rancher/k3s`：
 
@@ -166,7 +166,7 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
     du -x -h -d 1 -- "$CHECK_ROOT"
     ```
 
-3. 尋找建置和測試留下的快取、不再使用的模型、舊的資料目錄和紀錄檔。只能刪除可以重新產生的內容，並且必須保留前一個版本的映像。
+3. 尋找建置和測試留下的快取、不再使用的模型、紀錄檔，以及先前每晚更新留下的資料集目錄。只能刪除可以重新產生的內容，並且必須保留前一個版本的映像。刪除資料集目錄之前，須確認[哪些仍在使用](nightly-refresh.md#make-room-on-the-disk)。
 
 <a id="the-data-of-the-site"></a>
 
@@ -197,18 +197,18 @@ df -h "$data_path"
 
 ## 無法復原的內容
 
-網站沒有備份，因為幾乎所有內容都可以重新產生。磁碟遺失時的影響如下：
+網站沒有備份，因為幾乎所有內容都可以重新產生，但與[安裝](install.md)一樣需要數天。磁碟遺失時的影響如下：
 
 | 內容 | 影響 |
 | --- | --- |
-| [scope model](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#scope-model-and-answer-model) 的檔案 | 無法重新下載，因為我們尚未公開這個檔案。須事先在另一台機器上保存一份。 |
-| 其他模型、映像、程式碼 | 不會遺失。可以從網際網路重新下載，需要數小時。 |
-| 資料目錄和索引 | 不會遺失。網站會重新讀取來源並計算，同樣需要數小時。 |
+| [scope model](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#scope-model-and-answer-model) 的檔案 | 無法重新下載，因為我們尚未公開這個檔案。**如果沒有另外保存，就無法重建相同的網站。** 須事先在另一台機器上保存一份。 |
+| 其他模型、映像、程式碼 | 不會遺失。可以從網際網路重新下載。 |
+| 資料集目錄和索引 | 不會遺失。網站會重新讀取來源並計算，需要十小時以上。 |
 | 手動移除的資料集 | 如果來源仍然公開這些資料集，它們會再次出現在搜尋中。因此須保留一份清單。 |
 | 進行中的搜尋和額度 | 訪客需要重新搜尋，額度也會重新計算。 |
 | 訪客提供的搜尋紀錄 | 全部遺失。 |
 | 監控的紀錄和數據 | 全部遺失，最多包含過去 13 個月的內容。 |
-| k3s 的資料庫，包含所有 Secret | 需要重新製作所有 Secret。[更新 k3s](k3s-update.md#3-change-the-version) 時雖然會複製一份，但它存放在同一個磁碟，而且一週後就會刪除，因此無法用來復原。 |
+| k3s 的資料庫，包含所有 Secret | 需要重新製作所有 Secret。[更新 k3s](k3s-update.md#3-change-the-version) 時雖然會複製一份，但它存放在同一個磁碟，因此無法用來復原。這份複本包含所有 Secret，一週後須自行刪除。 |
 | 各個 CA 的私鑰 | 需要重新建立 CA，並重新簽發所有憑證。只有事先在其他安全的位置保存一份，才能避免這種情形。 |
 | 網站和更新的設定 | 需要重新填寫。如果沒有事先記錄，這會是最困難的部分。 |
 
@@ -225,21 +225,22 @@ df -h "$data_path"
 - 每個 claim 對應的磁碟區，尤其是索引和兩個 Redis
 - 站台鎖的檔案和更新設定檔的位置
 - 手動移除的資料集
+- 有人正在變更網站時：由誰持有站台鎖，以及顯示維護頁的原因
 
 <a id="rebuild-from-empty-storage"></a>
 
 ## 從零重建
 
-開始之前，請先取得網站紀錄。如果主機或磁碟是新的，還要先完成[安裝](install.md#prepare-the-host)的 Prepare the host 和 Get the tools 兩節（英文）。如果 k3s 仍在執行，則不需要這兩節。
+開始之前，請先取得網站紀錄，並預留[約四天](install.md)。如果主機或磁碟是新的，還要先完成[安裝](install.md#prepare-the-host)的 Prepare the host 和 Get the tools 兩節（英文）。如果 k3s 仍在執行，則不需要這兩節。
 
 1. 如果辦公室 VM 仍在執行，就顯示[維護頁](release.md#show-the-maintenance-page)，直到最後一步。
 2. 如果 k3s 仍在執行，就完成[修復之前的其他步驟](#before-you-repair-something)，並確認 Service `conversation-api` 已經不存在。如果網站仍在執行，建立索引的工作會拒絕開始。
 3. [建立新的磁碟區](install.md#create-the-volumes)。如果舊的磁碟區仍有助於找出原因，就不要覆寫。
 4. 依照網站紀錄[寫入設定和 Secret](install.md#write-the-settings-and-secrets)。
-5. [建立資料目錄](install.md#build-the-catalog)，再[啟動網站](install.md#start-the-site)。
-6. 為更新準備一個空的資料夾，並[依照首次啟用的步驟設定](nightly-refresh.md#turn-it-on-for-the-first-time)，因為舊的更新紀錄已經不適用。
+5. [建立資料集目錄](install.md#build-the-catalog)，再[啟動網站](install.md#start-the-site)。
+6. 為更新準備一個空的資料夾，並[依照首次啟用的步驟設定](nightly-refresh.md#turn-it-on-for-the-first-time)，因為舊的 `refresh.json` 已經不適用。
 7. 再次[移除清單上的資料集](nightly-refresh.md#withdraw-a-dataset)。
 8. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 9. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: 21e85ca16726 -->
+<!-- English: 35eafc99c3f5 -->

@@ -45,9 +45,6 @@ If nothing else is said, run the commands on this page on the host with your own
 in a checkout of the code. [Names in the commands](#names-in-the-commands) says what
 `SITE_NAMESPACE` is.
 
-Two small programs also look every five minutes: the office VM opens the website, and the
-host looks at how the last refresh ended. If something is wrong, you get an e-mail.
-
 ## Did the nightly refresh work?
 
 It runs every night, and [What runs when](#what-runs-when) has the times. Look at `status`
@@ -87,14 +84,17 @@ UTC, which is 3:30 in Taiwan.
 | Hourly check | Five past every hour | The same | It takes datasets out of the search that are no longer public. This can take 21 minutes. |
 | Checks from outside | Every five minutes | The same | The office VM opens the website, and the host looks at how the last refresh ended. |
 | Deletion of old logs | Every day at midnight, by the clock of the host | The same | It deletes [old logs of the containers](operations/visitor-data.md#what-is-kept-and-for-how-long). |
-| Cleanup of old images | Monday, 6:17 | Monday, 14:17 | GitHub looks for images in the registry of this project that no release needs. It uses nothing on the host. |
 
 At these times, leave the site alone:
 
 | UTC | Taiwan | What you must not do |
 | --- | --- | --- |
-| 17:45–19:25 | 1:45–3:25 | Start a release or an update of k3s. You may have to go back, and that must end before the refresh. A repair must end by 19:25 too. |
+| 17:45–19:25 | 1:45–3:25 | Start a release or an update of k3s. You may have to go back, and then this night has no refresh. |
 | 19:25–20:48 | 3:25–4:48 | Release, repair or test anything |
+
+**If visitors see something wrong from 19:25 to 20:48 UTC,** show the maintenance page and wait
+until the refresh has ended. At any other time, [go back](#go-back) or repair the site at once. Both
+turn the timer of the refresh off first, so no refresh starts while you work.
 
 If a release starts while the hourly check works, it stops with a message about the lock. Try it
 again when the check has ended.
@@ -111,29 +111,44 @@ again when the check has ended.
 ### Names in the commands
 
 Many commands on the pages for operators use the same names. Set them in each new shell on the
-host. Your private notes have those that are empty here:
+host. Keep this first block filled in, in your private notes, so that you only have to paste it:
 
 ```sh
 export KUBECONFIG=~/.kube/depositarai    # lets kubectl and helm into the cluster
 SITE_NAMESPACE=depositarai-shadow        # where the site runs in k3s
 HELM_RELEASE=    # its name in: helm list --namespace depositarai-shadow
 REFRESH_ROOT=    # the folder with the record of the nightly refresh
-SITE_LEASE=      # the lock file of the site lease, any empty file that all of you can read
+SITE_LEASE=      # the lock file of the site lease, one and the same for all of you
+```
+
+Any empty file can be `SITE_LEASE`, if all of you can read it. Type `REFRESH_ROOT` yourself. Don't
+copy it from the settings of the refresh, because your shell would run what is in that file.
+
+The second block is always the same. `COMMIT` is the version that the site runs now. `as_refresh`
+runs a command in the checkout of this version, with the account of the refresh:
+
+```sh
+SITE="$HELM_RELEASE $SITE_NAMESPACE $REFRESH_ROOT"
+COMMIT=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
+  jq -r .sourceRevision)
+as_refresh() {
+  sudo -Hu "$(sudo stat -c %U "$REFRESH_ROOT")" bash -c '
+    cd /var/lib/depositarai-release/"$0" &&
+    export PATH=/var/lib/depositarai-release/tools/bin:/usr/local/bin:/usr/bin &&
+    PYTHONPATH=src XDG_RUNTIME_DIR=/run/user/$UID exec "$@"' "$COMMIT" "$@"
+}
 ```
 
 On the office VM, you need only `EDGE_TLS_VM_DIR`, the folder of the running proxy.
 
-k3s writes the file for `KUBECONFIG`, but only root can read it. So make a copy for your
-account, and a new one after each update of k3s. If your home folder is on network storage, take
-a folder on a disk of the host instead:
+Only root can read the file that k3s writes for `KUBECONFIG`. So make a copy for your account
+once, and a new one after each update of k3s. If your home folder is on network storage, take a
+folder on a disk of the host instead:
 
 ```sh
 mkdir -p ~/.kube
 sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 ```
-
-`as_refresh` runs a command with the account of the refresh, which owns the folder
-`REFRESH_ROOT`. [Prepare](operations/release.md#prepare) defines it.
 
 ## Release a new version
 
@@ -141,10 +156,12 @@ It takes about ten minutes, and visitors see the maintenance page meanwhile. [A 
 version, and the way back](operations/release.md#the-steps) has the reasons, all steps, and what
 to do about each result. In short:
 
-1. **Prepare.** Get the newest `main` as in [Prepare](operations/release.md#prepare), and set
-   the names there, such as `SITE` and `as_refresh`.
+1. **Prepare.** Open `tmux`, set the [names in the commands](#names-in-the-commands), and get
+   the newest `main` as in [Prepare](operations/release.md#prepare).
 2. **See what would change.** This changes nothing on the site. It only lists the images and
-    settings that would be different. If you didn't expect one of them, stop and find out why:
+    settings that would be different. If you didn't expect one of them, stop and find out why. If
+    the image of a model is among them, [ask the old model
+    first](operations/release.md#when-the-image-of-a-model-changes):
 
     ```sh
     make release ARGS="--pull-only $SITE"
@@ -170,9 +187,8 @@ to do about each result. In short:
     If it fails, it usually goes back to the old version by itself. Read its last line, and
     look it up in [How it ended](operations/release.md#how-it-ended).
 
-5. **Only if the image of a model changed:** ask the model the same questions as before the
-   release, and compare the answers. [When the image of a model
-   changes](operations/release.md#when-the-image-of-a-model-changes) says how.
+5. **Only if the image of a model has changed:** ask the new model the same questions, and
+   compare the answers.
 6. **Take the maintenance page off, and search at once.** If there are no results, show the
     page again and [go back](#go-back) to the old version. The command runs on the office VM too:
 
@@ -191,10 +207,12 @@ to do about each result. In short:
 
 ## Go back
 
-If visitors see something wrong, show the maintenance page first. Then follow
-[Go back](operations/release.md#go-back) from the start. One command there shows which commit ran
-before, and you release that one again. Don't begin with the steps above, because they take the
-newest `main`.
+If visitors see something wrong, show the maintenance page first. From 19:25 to 20:48 UTC, which
+is 3:25 to 4:48 in Taiwan, leave it on and wait until the nightly refresh has ended.
+
+Then follow [Go back](operations/release.md#go-back) from the start. One command there shows which
+commit ran before, and you release that one again. Don't begin with the steps above, because they
+take the newest `main`.
 
 ## A dataset must disappear now
 

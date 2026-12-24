@@ -182,9 +182,8 @@ changes nothing, and you can do it at any time when the refresh isn't running:
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --preflight
 ```
 
-[Prepare](release.md#prepare) defines `as_refresh`. Do it with the commit that runs, which
-`helm get values` shows as `sourceRevision`. `REFRESH_CONFIG` is the path before `--scheduled` in
-the service:
+Before that, set the [names in the commands](../operations.md#names-in-the-commands).
+`REFRESH_CONFIG` is the path before `--scheduled` in the service:
 
 ```sh
 as_refresh systemctl --user cat depositarai-k3s-refresh.service
@@ -231,10 +230,10 @@ The site must run already. Do these steps in this order, with your own account:
    there. Give `cache` a limit on the disk: a quota, or a file system in a file of fixed size that
    is mounted before the refresh starts. The other one is the [folder for the
    result](install.md#refresh-status-folder). All of them belong to the account of the site.
-3. **The programs.** Do [Prepare](release.md#prepare) and [See what would
-    change](release.md#see-what-would-change) of a release, for the commit that runs. This makes the
-    checkout and the Python for the refresh, and changes nothing on the site. Then set these names
-    for the next steps:
+3. **The programs.** Set the [names in the commands](../operations.md#names-in-the-commands), and
+    take the version that runs with `git switch --detach "$COMMIT"`. Then do [See what would
+    change](release.md#see-what-would-change). This makes the checkout and the Python for the
+    refresh, and changes nothing on the site. The next steps need these names too:
 
     ```sh
     REFRESH_PYTHON=/var/lib/depositarai-release/tools/bin/python3

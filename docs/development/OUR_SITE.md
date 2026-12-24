@@ -564,8 +564,8 @@ you can [follow the click through the logs](../guide/operations/alarms.md#follow
 ## Write down each release
 
 The record of a release on GitHub is public. The weekly cleanup of the images reads it to see which
-ones the site may still need. So write it down after each release and each way back, with the names
-of [Prepare](../guide/operations/release.md#prepare):
+ones the site may still need. So write it down after each release and each way back. `COMMIT` is one
+of the [names in the commands](../guide/operations.md#names-in-the-commands):
 
 ```sh
 gh api 'repos/{owner}/{repo}/deployments' -f "ref=$COMMIT" -f environment=live \
@@ -574,9 +574,9 @@ gh api 'repos/{owner}/{repo}/deployments' -f "ref=$COMMIT" -f environment=live \
 
 ### Old images in the registry
 
-The workflow `Old images` lists every week which images nobody needs any more. It deletes them only
-if the repository variable `DELETE_OLD_IMAGES` is `true`. Before you set it, run the workflow by
-hand and read the list. No running Pod may use one of these digests:
+Every Monday at 6:17 UTC, the workflow `Old images` lists which images nobody needs any more. It
+deletes them only if the repository variable `DELETE_OLD_IMAGES` is `true`. Before you set it, run
+the workflow by hand and read the list. No running Pod may use one of these digests:
 
 ```sh
 gh workflow run old-images.yml
@@ -799,9 +799,9 @@ the namespace and the folders.
 | --- | --- |
 | `~/releases` and `~/release-tools` in the home of the refresh account. Releases ran from there until December 2026. | When no unit uses them any more. The command below shows it. |
 
-This prints the units, and then the real path of the Python that each one starts.
-[Prepare](../guide/operations/release.md#prepare) defines `as_refresh`. If the unit for the shared
-searches is a user unit, read it with `systemctl --user cat` as its account:
+This prints the units, and then the real path of the Python that each one starts. `as_refresh` is
+one of the [names in the commands](../guide/operations.md#names-in-the-commands). If the unit for
+the shared searches is a user unit, read it with `systemctl --user cat` as its account:
 
 ```sh
 {
@@ -819,8 +819,8 @@ Do this once, after the first release of a commit from December 25, 2026 or late
 used to make a search user with a fixed name. Today every index has one of its own, and nothing else
 deletes the old one.
 
-Set the names of [Prepare](../guide/operations/release.md#prepare), take the site lease, and set
-`REFRESH_CONFIG` to the [settings file of the
+Set the [names in the commands](../guide/operations.md#names-in-the-commands), take the site lease,
+and set `REFRESH_CONFIG` to the [settings file of the
 refresh](../guide/operations/nightly-refresh.md#check-it-without-running-it). This deletes the user
 and its role:
 
@@ -856,8 +856,10 @@ search on the site, and give back the lease.
 - If the commit has no `scripts/operations/k3s-release-tools.sh`, this host can't release it any
   more. Undo the change on `main` and release that. Until then, you can [go back by
   hand](../guide/operations/release.md#go-back-by-hand).
-- If its `deploy/k3s/chart/values.yaml` has an `antibotStore`, it needs a Secret whose name newer
-  releases don't keep. Take the newest one, and add it to `ARGS` in steps 1 and 3 as
+- If its `deploy/k3s/chart/values.yaml` has no `operator`, but `helm get values` shows one for the
+  site, its chart refuses this setting. So go back by hand too.
+- If that file has an `antibotStore`, it needs a Secret whose name newer releases don't keep. Take
+  the newest one, and add it to `ARGS` in both commands with `make release` as
   `--set inputs.antibotStore=` and the name without `secret/`:
 
     ```sh
@@ -866,3 +868,5 @@ search on the site, and give back the lease.
     ```
 
   Older releases made these Secrets. You can delete one when no revision in `helm history` needs it.
+- Names and folders were different then. Before you run any other command of that version, read its
+  own guide: `git show "$COMMIT:docs/guide/operations.md"`.

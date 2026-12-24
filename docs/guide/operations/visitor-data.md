@@ -50,7 +50,8 @@ monitoring](alarms.md#get-the-alarms-by-e-mail) first. If your site has no monit
 
 ## See that it is deleted
 
-Look once a month, and after each restart of the machine. Run these commands on the host:
+Look once a month, and after each restart of the machine. Run these commands on the host, with the
+[names in the commands](../operations.md#names-in-the-commands):
 
 ```sh
 systemctl list-timers 'depositarai-*'
