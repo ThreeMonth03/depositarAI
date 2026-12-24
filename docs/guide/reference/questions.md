@@ -218,7 +218,9 @@ from the entry alone.
 A sentence can state a number, so 「有幾個測站？」 (how many stations are there?) can get a quote.
 A question for rows, an average or a comparison leads to the file itself.
 
-If the question names no dataset, all datasets on the page count.
+A number in the message decides which dataset is meant, whatever the model says: 「第二筆」,
+"dataset 2", "#2" or "in number 2". The model decides about "station number 2", because that
+can be something else. If the question names no dataset, all datasets on the page count.
 
 If the entry answers with a size, a date or a version, nobody looks into the files.
 「第二筆的授權是什麼」 (what is the licence of number 2) gets no quote either, because a report

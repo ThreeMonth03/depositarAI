@@ -129,11 +129,20 @@ _ORDINALS = ("first", "second", "third", "fourth", "fifth")
 # The position of one dataset. 第一個檔案 is a file of a dataset instead.
 _RESULT_RANK = re.compile(
     rf"第\s*(?P<han>{NUMBER_WORD})\s*"
-    r"(?:[筆笔張张]"
-    r"|[個个份項项]\s*(?:結果|结果|資料|资料|(?=[是的有呢在誰谁]|[^\w\s]|$)))"
+    r"(?:[筆笔]"
+    r"|[張张個个份項项]\s*(?:卡片|結果|结果|資料|资料|(?=[是的有呢在誰谁]|[^\w\s]|$)))"
     rf"|\b(?P<word>{'|'.join(_ORDINALS)})\s+(?:one\b|{_RESULT})"
     rf"|\b(?P<nth>\d{{1,2}})(?:st|nd|rd|th)\s+(?:one\b|{_RESULT})"
-    rf"|\b{_RESULT}\s*(?:#|no\.|number\b)?\s*(?P<number>\d{{1,2}})\b",
+    # "record 2 owls" counts owls.
+    rf"|\b(?!record\s*\d){_RESULT}"
+    r"\s*(?:#|no\.|number\b)?\s*(?P<number>\d{1,2})\b",
+    re.IGNORECASE,
+)
+# "number 5" alone is a dataset, unless a noun stands before it, as in
+# "station number 5", or it begins a name, as in "No. 3 Reservoir".
+_PLAIN_RANK = re.compile(
+    r"(?P<alone>(?:^|[,;:.!?]|\b(?:in|of|from|for|about|to|does|is|has|what))"
+    r"\s*)?(?:\bnumber|\bno\.|#)\s*(?P<number>\d{1,2})\b(?!\s+(?-i:[A-Z]))",
     re.IGNORECASE,
 )
 # Statistic or comparison wording: about one shown result, it asks about
@@ -559,16 +568,21 @@ def titled_lookup(query):
 
 
 def stated_rank(text):
-    """Return the position in 第二筆 or "the second result", if only one."""
+    """Return the position in 第二筆 or "number 2", if only one."""
+    text = _without_quoted_text(text)
     try:
         ranks = {
             _ORDINALS.index(match["word"].casefold()) + 1
             if match["word"]
             else number(match["han"] or match["nth"] or match["number"])
-            for match in _RESULT_RANK.finditer(_without_quoted_text(text))
+            for match in _RESULT_RANK.finditer(text)
         }
     except ValueError:  # 第二十十筆 is no number.
         return None
+    if not ranks:
+        plain = [*_PLAIN_RANK.finditer(text)]
+        if len(plain) == 1 and plain[0]["alone"] is not None:
+            return number(plain[0]["number"])
     return ranks.pop() if len(ranks) == 1 else None
 
 

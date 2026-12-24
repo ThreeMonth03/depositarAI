@@ -330,6 +330,9 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
             "第2個有圖嗎",
             "Which format does the second dataset have?",
             "format of result #2",
+            "Which format does number 2 have?",
+            "#2 是什麼格式？",
+            "In no. 2, what is the format?",
         ):
             with self.subTest(query=query):
                 reply = await self.turn(query, 1, ids=IDS[:2])
@@ -339,6 +342,14 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
             # A file of the dataset, several datasets, or no position.
             "第二個檔案是什麼格式？",
             "第一筆和第二筆的格式一樣嗎",
+            "Compare number 1 with number 2",
+            # A number with another meaning.
+            "Which format has the photo of station number 2?",
+            "Is there a photo of No. 2 Reservoir?",
+            "Does it record 2 species of owls?",
+            "這份簡報的第 2 張圖是什麼格式？",
+            "有 2 個檔案嗎",
+            "2 公里內有測站嗎",
             "Which format does it have?",
         ):
             with self.subTest(query=query):
