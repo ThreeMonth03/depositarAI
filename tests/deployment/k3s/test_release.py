@@ -32,6 +32,7 @@ from tests.deployment.k3s.test_chart import helm
 SLOT = "0123456789abcdef"
 FORMER_SLOT = "fedcba9876543210"
 ROUTED = f"{release.API}-{SLOT}"
+STANDBY = f"{release.API}-{FORMER_SLOT}"
 RESTART = "kubectl.kubernetes.io/restartedAt"
 SERVICE = ["get", "service"]
 OLD = "example.test/api:old"
@@ -188,6 +189,8 @@ class FakeCommands:
         self.live[ROUTED]["spec"]["progressDeadlineSeconds"] = 600
         self.before = deepcopy(self.live[ROUTED])
         self.routed_specs = []
+        self.cpu = "2099m" if mode == "low-cpu" else "5"
+        self.scheduled, self.standby_sets = [], []
         self.mutations = []
         self.calls = []
         self.order = []
@@ -355,17 +358,15 @@ class FakeCommands:
         if match == ("get", "deployments"):
             return {"items": list(self.live.values())}
         if match == ("get", "nodes"):
-            cpu = "2099m" if self.mode == "low-cpu" else "5"
-            status = {"allocatable": {"cpu": cpu, "memory": "8Gi"}}
+            status = {"allocatable": {"cpu": self.cpu, "memory": "8Gi"}}
             return {
                 "items": [{"metadata": {"name": "fixture"}, "status": status}]
             }
         if match == ("get", "replicasets"):
-            return {
-                "items": [replica_set("old", "1"), replica_set("new", "2")]
-            }
+            sets = [replica_set("old", "1"), replica_set("new", "2")]
+            return {"items": sets + self.standby_sets}
         if match == ("get", "pods"):
-            return {"items": self.pods() if "-l" in args else []}
+            return {"items": self.pods() if "-l" in args else self.scheduled}
         if match == ("get", "endpointslices"):
             return self.endpoints()
         if args[0] == "patch":
@@ -377,6 +378,20 @@ class FakeCommands:
             self.order.append("seed-rollout")
             return self.mode != "seed-rollout-unfinished"
         return self.rollout()
+
+    def add_standby(self):
+        """Run the API of the day before, on a host with room for two."""
+        self.live[STANDBY] = deployment(STANDBY, OLD, slot=FORMER_SLOT)
+        self.live[STANDBY]["spec"]["replicas"] = 1
+        row = replica_set("standby", "1")
+        owner = {"kind": "Deployment", "uid": STANDBY, "controller": True}
+        row["metadata"] |= {"uid": STANDBY, "ownerReferences": [owner]}
+        self.standby_sets = [row]
+        self.cpu = self.cpu if self.mode == "low-cpu" else "4600m"
+        self.scheduled = [
+            scheduled_pod({"cpu": cpu, "memory": "512Mi"}, name)
+            for name, cpu in ((ROUTED, "2"), (STANDBY, "2"), ("web", "500m"))
+        ]
 
     def pods(self):
         unready = self.mode == "endpoint-unready" and not self.endpoint_reads
@@ -449,6 +464,9 @@ class FakeCommands:
             self.mutations.append((name, release._api_image(row)))
             self.live[name] = row
             self.routed_specs.append(deepcopy(row))
+        elif operations[-1]["path"] == "/spec/replicas":
+            self.mutations.append((name, value))
+            self.live[name]["spec"]["replicas"] = value
         else:
             self.mutations.append((name, value))
             template = self.live[name]["spec"]["template"]
@@ -1100,14 +1118,35 @@ class ReleaseTests(unittest.TestCase):
 
     def test_a_setting_without_room_on_the_host_changes_nothing(self):
         def change(fake):
+            fake.add_standby()
             container = release._api_container(fake.applied)
-            container["resources"]["requests"]["cpu"] = "6"
+            container["resources"]["requests"]["cpu"] = "3"
 
         self.change = change
         fake, code, _, err = self.run_release("helm-first")
         self.assertEqual(1, code)
         self.assertIn("scheduler capacity", err)
         self.assertEqual([], fake.mutations)
+
+    def test_a_release_stops_the_api_of_the_day_before(self):
+        self.change = FakeCommands.add_standby
+        fake, code, out, err = self.run_release("helm-first")
+        self.assertEqual(0, code, err)
+        self.assertEqual(
+            [(STANDBY, 0), ("upgrade", NEW), (ROUTED, NEW)], fake.mutations
+        )
+        self.assertIn(f"release_standby_stopped={STANDBY}", out)
+        # Its catalog stays, for the way back by hand.
+        self.assertIn(STANDBY, fake.live)
+
+    def test_a_refused_release_leaves_the_api_of_the_day_before_on(self):
+        self.change = FakeCommands.add_standby
+        for mode in ("low-cpu", "run-deadline", "sync-extra-change"):
+            with self.subTest(mode=mode):
+                promoted = mode.startswith("sync")
+                fake, code, _, _ = self.run_release(mode, promoted=promoted)
+                self.assertEqual(1, code)
+                self.assertEqual([], fake.mutations)
 
     @unittest.skipUnless(shutil.which("helm"), "local Helm required")
     def test_full_questions_go_off_in_the_serving_api(self):

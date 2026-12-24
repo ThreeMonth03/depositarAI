@@ -1145,6 +1145,21 @@ class RefreshTests(RefreshFixture):
                 )
                 self.assertEqual(2, sum(self.replicas.values()))
 
+    def test_the_nights_after_a_release_that_stopped_the_standby(self):
+        self.allocatable["cpu"] = "4600m"
+        self.assertEqual("refreshed", self.run_window(day=15)["status"])
+        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        self.extent(EXTENT_A)
+        self.assertEqual("refreshed", self.run_window(day=16)["status"])
+        standby = refresh.name(self.state()["previous"]["slot"])
+        self.standbys[standby]["spec"]["replicas"] = 0
+        for day, extent in ((17, EXTENT_B), (18, EXTENT_A)):
+            self.extent(extent)
+            result = self.run_window(day=day)
+            self.assertEqual("refreshed", result["status"])
+            self.assertNotIn(standby, self.standbys)
+            self.assertEqual(2, sum(self.replicas.values()))
+
     def test_capacity_read_errors_leave_the_routed_refresh_untouched(self):
         self.assertEqual("refreshed", self.run_window()["status"])
         active = self.routed

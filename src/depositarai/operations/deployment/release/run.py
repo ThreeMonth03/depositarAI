@@ -16,6 +16,7 @@ from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh.record import (
     API,
     MAX_BYTES,
+    SLOT,
     STATE,
     as_owner,
     candidate_spec,
@@ -149,6 +150,21 @@ def _grace(row):
     return _template(row)["spec"].get("terminationGracePeriodSeconds", 30)
 
 
+def _standbys(live, active):
+    """Name the running APIs of the other slots. The chart has the seed.
+
+    Without an active slot, the release doesn't hold the lock of the refresh.
+    """
+    return [
+        name
+        for name, row in live.items()
+        if active
+        and row["spec"]["selector"].get("matchLabels", {}).get(SLOT)
+        not in {None, "seed", active}
+        and row["spec"].get("replicas", 1)
+    ]
+
+
 class Release(SlotSync, RoutedVerification):
     def plan(self, rendered):
         releases = strict_json(
@@ -181,6 +197,9 @@ class Release(SlotSync, RoutedVerification):
             candidate = self.routed_candidate(baseline, rendered[API])
             if candidate["spec"] != baseline["spec"]:
                 changed[self.routed] = candidate["spec"]
+        for name in _standbys(live, self.slot):
+            changed[name] = {**live[name]["spec"], "replicas": 0}
+            scale_down_only.add(name)
         scale_downs = scale_down_targets(changed, live)
         report = evaluate_capacity(
             strict_json(self.kube("get", "nodes", "-o", "json")),
@@ -232,11 +251,19 @@ class Release(SlotSync, RoutedVerification):
             grace = max(map(_grace, rows))
             verify = 20 + grace + ENDPOINT_MARGIN + VERSION_SECONDS
         upgrade = HELM_COMMAND_SECONDS + ROLLBACK_SECONDS if previous else 660
-        self.tail = upgrade + verify
+        stop = 20 * len(_standbys(live, self.slot))
+        self.tail = stop + upgrade + verify
         sync = self.slot and (self.resume or _slot(previous) != self.slot)
         worst = RUN_SECONDS - (self.deadline - time.monotonic())
         worst += RENDER_SECONDS + self.tail + (SYNC_SECONDS if sync else 0)
         print(f"release_worst_case_seconds={math.ceil(worst)}", flush=True)
+
+    def stop_standbys(self, live):
+        """Stop the API of the day before, because a new one may need room."""
+        for name in _standbys(live, self.slot):
+            stop = _op("replace", "/spec/replicas", 0)
+            self.kube(*_patch(live[name], [stop]))
+            print(f"release_standby_stopped={name}", flush=True)
 
     def wait_started(self, job, revision, images):
         deadline = time.monotonic() + 50
@@ -519,6 +546,7 @@ class Release(SlotSync, RoutedVerification):
             previous = self.sync_slot(previous)
         revision = previous["version"] + 1 if previous else 1
         self.budget(self.tail, "Helm upgrade")
+        self.stop_standbys(live)
         try:
             self.forward(
                 (*command, *WAIT, *(() if previous else ("--atomic",))),
