@@ -25,7 +25,7 @@ jobs:
   # workflow skips every other job.
   main-mode:
     permissions: {actions: read, contents: read, pull-requests: read}
-    uses: ./.github/workflows/verify-main-tree.yml # zizmor: ignore[self-repository]
+    uses: ./.github/workflows/verify-main-tree.yml
 
   prepare-ci-image:
     needs: main-mode
@@ -35,7 +35,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    uses: ./.github/workflows/ci-image.yml # zizmor: ignore[self-repository]
+    uses: ./.github/workflows/ci-image.yml
     with:
       # On main, main-push.yml builds and signs the image.
       wait-for-image: ${{ github.ref == 'refs/heads/main' }}
@@ -48,7 +48,7 @@ jobs:
       contents: read
       packages: read
     container: &ci-image
-      # The preparation job validates the registry SHA-256 before emitting this reference.
+      # The preparation job checks the SHA-256 in this reference. Review by 2027-01-22.
       image: ${{ needs.prepare-ci-image.outputs.image }} # zizmor: ignore[unpinned-images]
       credentials:
         username: ${{ github.actor }}
@@ -72,7 +72,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Prepare the lock environment
-        uses: ./.github/actions/ci-image-env # zizmor: ignore[self-repository]
+        uses: ./.github/actions/ci-image-env
         with:
           environment-key: ${{ needs.prepare-ci-image.outputs.environment_key }}
           # One job is enough to save a new environment for later runs.
@@ -94,9 +94,6 @@ jobs:
       - name: Run the lint checks
         id: lint
         run: bash scripts/ci/ci.sh lint
-      - name: Check for programs inside strings
-        id: embedded-programs
-        run: bash scripts/ci/ci.sh embedded-programs
       - name: Check Python types
         id: python-types
         run: bash scripts/ci/ci.sh python-types
@@ -111,13 +108,11 @@ jobs:
       - *checkout
       - &ci-env
         name: Prepare the lock environment
-        uses: ./.github/actions/ci-image-env # zizmor: ignore[self-repository]
+        uses: ./.github/actions/ci-image-env
         with:
           environment-key: ${{ needs.prepare-ci-image.outputs.environment_key }}
       - name: Check the website source and its build
         id: web-static
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash scripts/ci/ci.sh web-static
 
   core-tests:
@@ -138,6 +133,7 @@ jobs:
         shell: bash scripts/ci/runner/run-as-ci-user.sh python-coverage {0}
         env:
           SUITE: ${{ matrix.suite }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           CI_COVERAGE: ${{ github.event_name == 'pull_request' }}
         run: bash scripts/ci/ci.sh "$SUITE"
       - name: Upload Python coverage data
@@ -235,7 +231,6 @@ jobs:
         id: python-coverage
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          COVERAGE_PR: ${{ github.event.pull_request.number }}
         run: bash scripts/ci/ci.sh python-coverage
       - name: Upload Cobertura coverage report
         if: ${{ !cancelled() && steps.python-coverage.outputs.cobertura == 'true' }}
@@ -449,7 +444,7 @@ jobs:
           path: ${{ runner.temp }}/web-fixture
       - name: Install checkout test dependencies
         # Load the action from the exact source checkout under a read-only token.
-        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
+        uses: ./.github/actions/checkout-tests
       - name: Run the tests of this suite
         env:
           SUITE: ${{ matrix.suite }}

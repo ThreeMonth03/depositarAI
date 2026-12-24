@@ -19,6 +19,8 @@ function unfold(id: string) {
 }
 
 // Model text is rendered as text; citations come only from checked sources.
+// This function is older than the limit. Its ceiling in web/eslint.config.js
+// keeps it from growing.
 // eslint-disable-next-line complexity
 export function OverviewPanel({
   overview,
@@ -103,6 +105,7 @@ export function OverviewPanel({
             >
               {overview.sentences.map((sentence, index) => {
                 const text = sentence.text.trimEnd();
+                // A sentence has at most 400 characters.
                 // eslint-disable-next-line sonarjs/super-linear-regex
                 const ending = /\S\p{M}*\p{P}*$/u.exec(text)?.[0] ?? text;
                 return (

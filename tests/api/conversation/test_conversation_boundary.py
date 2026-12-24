@@ -530,6 +530,7 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
         for method, expected in (("GET", 200), ("HEAD", 405), ("DELETE", 405)):
             consumed = False
 
+            # The last wait ends only when the server cancels it.
             async def receive():  # noqa: RET503
                 nonlocal consumed
                 if not consumed:
@@ -657,6 +658,7 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
 
             second_consumed = False
 
+            # The last wait ends only when the server cancels it.
             async def second_receive():  # noqa: RET503
                 nonlocal second_consumed
                 if not second_consumed:

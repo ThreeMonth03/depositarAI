@@ -61,36 +61,23 @@ def test_mismatching_inventory(locked, installed, error):
     assert compare(installed, locked, {}).errors == [error]
 
 
-def write_registry(
-    path,
-    date,
-    *,
-    name="python-image-lock",
-    kind="temporary risk acceptance",
-    image="reranker",
-):
-    path.write_text(
-        "\n".join(
-            (
-                "[[source]]",
-                f'name = "{name}"',
-                f'kind = "{kind}"',
-                f"[source.reviews.{image}]",
-                'packages = ["base-extra==1.0"]',
-                'owner = "ThreeMonth03"',
-                'reason = "The pinned base provides this distribution."',
-                f'reviewed = "{date}"',
-                f'expires = "{date + timedelta(days=14)}"',
-            )
-        )
-    )
+def write_review(path, reviewed, image="reranker"):
+    group = {
+        "image": image,
+        "owner": "ThreeMonth03",
+        "reviewed": f"{reviewed}",
+        "expires": f"{reviewed + timedelta(days=14)}",
+        "reason": "The pinned base provides this distribution.",
+        "packages": ["base-extra==1.0"],
+    }
+    path.write_text(json.dumps([group]))
 
 
-def test_only_exact_registered_inherited_package_passes(tmp_path, locked):
-    path = tmp_path / "registry.toml"
+def test_only_exact_reviewed_inherited_package_passes(tmp_path, locked):
+    path = tmp_path / "allowlist.json"
     installed = {**locked, "base-extra": "1.0"}
-    write_registry(path, datetime.now(UTC).date())
-    reviewed = image_python_lock.registered_packages(path, "reranker")
+    write_review(path, datetime.now(UTC).date())
+    reviewed = image_python_lock.accepted_packages(path, "reranker")
     accepted = compare(installed, locked, reviewed)
     assert accepted.exceptions == {"base-extra": "1.0"}
     assert accepted.errors == []
@@ -98,17 +85,21 @@ def test_only_exact_registered_inherited_package_passes(tmp_path, locked):
     assert compare(locked, locked, reviewed).errors == [
         "unused exception base-extra==1.0"
     ]
-    unreviewed = image_python_lock.registered_packages(path, "web")
+    unreviewed = image_python_lock.accepted_packages(path, "web")
     assert compare(installed, locked, unreviewed).errors == [
         "extra base-extra==1.0"
     ]
 
 
-def test_expired_inherited_package_review_fails(tmp_path):
-    path = tmp_path / "registry.toml"
-    write_registry(path, datetime.now(UTC).date() - timedelta(days=15))
-    with pytest.raises(ValueError, match="expired acceptance"):
-        image_python_lock.registered_packages(path, "reranker")
+def test_expired_or_misplaced_review_fails(tmp_path):
+    path = tmp_path / "allowlist.json"
+    today = datetime.now(UTC).date()
+    write_review(path, today - timedelta(days=15))
+    with pytest.raises(ValueError, match="reranker expired on"):
+        image_python_lock.accepted_packages(path, "reranker")
+    write_review(path, today, image="gateway")
+    with pytest.raises(ValueError, match="name each image once"):
+        image_python_lock.accepted_packages(path, "reranker")
 
 
 @pytest.mark.parametrize(
@@ -135,32 +126,6 @@ def test_inherited_package_review_requires_unique_exact_pins(pins):
 def test_inherited_package_review_requires_a_list_of_strings(pins, message):
     with pytest.raises(ValueError, match=f"^{message}$"):
         image_python_lock.pinned_packages(pins)
-
-
-def test_registry_without_python_image_reviews_accepts_nothing(tmp_path):
-    path = tmp_path / "registry.toml"
-    write_registry(path, datetime.now(UTC).date(), name="other-source")
-    assert image_python_lock.registered_packages(path, "reranker") == {}
-
-
-@pytest.mark.parametrize(
-    ("options", "message"),
-    (
-        (
-            {"kind": "permanent exception"},
-            "python-image-lock: expected temporary risk acceptance",
-        ),
-        ({"image": "gateway"}, "python-image-lock: unknown image gateway"),
-    ),
-)
-def test_registry_rejects_invalid_python_image_reviews(
-    tmp_path, options, message
-):
-    path = tmp_path / "registry.toml"
-    write_registry(path, datetime.now(UTC).date(), **options)
-    image = options.get("image", "reranker")
-    with pytest.raises(ValueError, match=f"^{message}$"):
-        image_python_lock.registered_packages(path, image)
 
 
 @pytest.mark.parametrize(
@@ -349,30 +314,30 @@ def test_verify_prints_the_image_comparison(capsys, packages, matches, errors):
     fakes = {
         "read_image": mock.Mock(return_value=image),
         "lock_packages": mock.Mock(return_value=locked),
-        "registered_packages": mock.Mock(return_value={"base-extra": "1.0"}),
+        "accepted_packages": mock.Mock(return_value={"base-extra": "1.0"}),
     }
     with mock.patch.multiple(image_python_lock, **fakes):
         assert image_python_lock.verify("reranker", IMAGE) == (not errors)
     fakes["read_image"].assert_called_once_with(IMAGE, "/opt/conda/bin/python")
     fakes["lock_packages"].assert_called_once_with(("reranker",), environment)
-    registry = image_python_lock.REGISTRY
-    fakes["registered_packages"].assert_called_once_with(registry, "reranker")
+    allowlist = image_python_lock.ALLOWLIST
+    fakes["accepted_packages"].assert_called_once_with(allowlist, "reranker")
     exceptions = {} if errors else {"base-extra": "1.0"}
     assert json.loads(capsys.readouterr().out) == {
         "image": "reranker",
         "reference": IMAGE,
         "packages": sorted(packages),
         "matches": matches,
-        "registered_exceptions": exceptions,
+        "accepted": exceptions,
         "errors": errors,
     }
 
 
-def test_registry_changes_select_the_python_images():
+def test_allowlist_changes_select_the_python_images():
     from scripts.ci.images import container_inventory, container_scope
 
     images = container_scope.required_images(
-        container_inventory.inventory(), {str(image_python_lock.REGISTRY)}
+        container_inventory.inventory(), {str(image_python_lock.ALLOWLIST)}
     )
     assert {row["name"] for row in images} == image_python_lock.PROFILES.keys()
 

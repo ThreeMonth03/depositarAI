@@ -3,9 +3,6 @@
 set -euo pipefail
 
 python3 -B -m scripts.ci.web.web_contrast
-base=${BASE_SHA:-$(git merge-base refs/remotes/origin/main HEAD)}
-base=$(git rev-parse --verify --end-of-options "$base^{commit}")
-python3 -B -m scripts.ci.source.exception_lifecycle --eslint-baseline --base "$base"
 npm --prefix web run format:check
 npm --prefix web run lint
 reporters="--test-reporter=spec --test-reporter-destination=stdout"

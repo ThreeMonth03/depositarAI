@@ -61,6 +61,7 @@ def request(client, method, path, payload=None, **kwargs):
     try:
         response = client.request(method, path, payload, **kwargs)
     except Exception:  # noqa: BLE001
+        # The original error can contain upstream output.
         raise ProjectionError("catalog_projection_transport_failed") from None
     if (
         type(response) is not tuple

@@ -1,0 +1,13 @@
+{
+  "format": ["python", "typescript", "tsx", "javascript", "bash", "yaml", "docker", "css"],
+  "ignore": [
+    "**/{fixture_data,fixtures,generated,schemas,vendor}/**",
+    "**/{test,tests,__tests__}/**",
+    "**/test[_-]*",
+    "**/*{_test,.test,.spec,.generated}.*"
+  ],
+  "crossFormats": "typescript,tsx",
+  "mode": "mild",
+  "minTokens": 50,
+  "minLines": 8
+}

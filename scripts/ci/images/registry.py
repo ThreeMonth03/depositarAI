@@ -138,6 +138,7 @@ def _bounded(operation, budget, *, cancel_on=()):
             return 128 + cancelled.args[0]
 
 
+# The last delay is None, and that turn always returns.
 def _retry(operation, budget):  # noqa: RET503
     for delay in (*BACKOFF, None):
         status, error = operation()

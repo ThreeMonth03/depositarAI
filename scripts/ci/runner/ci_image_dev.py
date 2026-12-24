@@ -309,7 +309,6 @@ def coverage_environment(name, producers, revision):
     if name == COVERAGE_LANE:
         return {
             "CI_COVERAGE_SHARDS": "\n".join(map(str, producers.values())),
-            "COVERAGE_PR": os.environ.get("COVERAGE_PR", ""),
         }
     shard = producers.get(name)
     if shard is None:

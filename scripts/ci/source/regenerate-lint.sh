@@ -9,7 +9,9 @@ if [[ -n "$status" ]]; then
 fi
 
 npm --prefix web ls --depth=0 eslint eslint-plugin-simple-import-sort prettier > /dev/null
-bash scripts/ci/source/python-lint.sh fix
+ruff check --fix-only --no-unsafe-fixes
+bash scripts/ci/source/format.sh
+ruff check
 
 cd web
 npm run lint:eslint -- --fix --fix-type layout

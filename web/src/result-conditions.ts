@@ -29,6 +29,8 @@ function timeBound(value: string | null, end: boolean): string | null {
 
 // Write an interval in the coarsest whole unit it covers: 2035-01-01 to
 // 2035-12-31 is "2035", 2024-03-01 to 2024-03-31 is "2024-03".
+// This function is older than the limit. Its ceiling in web/eslint.config.js
+// keeps it from growing.
 // eslint-disable-next-line complexity
 function wholeUnits(
   start: string | null,
@@ -193,6 +195,8 @@ function placeConditionLabel(place: string): string | undefined {
   return isAreaPreference(place) && label ? m.preferredPlace(label) : label;
 }
 
+// This function is older than the limit. Its ceiling in web/eslint.config.js
+// keeps it from growing.
 // eslint-disable-next-line complexity, sonarjs/cognitive-complexity
 export function conditionChips(
   conditions: Pick<

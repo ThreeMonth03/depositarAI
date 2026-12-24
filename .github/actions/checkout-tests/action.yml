@@ -10,7 +10,8 @@ runs:
       with:
         python-version: ${{ steps.ci-tools.outputs.python }}
     - shell: bash
-      # The PATH entry uses only the runner-owned temporary directory and a fixed suffix.
+      # The PATH entry uses only the runner's temporary directory and a fixed suffix.
+      # Review by 2027-01-22.
       run: | # zizmor: ignore[github-env]
         bash scripts/ci/install/install-checkout-tests.sh
         echo "$RUNNER_TEMP/depositar-tests/bin" >> "$GITHUB_PATH"

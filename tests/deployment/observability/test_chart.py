@@ -733,16 +733,17 @@ class ChartTests(unittest.TestCase):
             "dashboard_snapshot",
             "dashboard",
         )
-        # Only fixed fixture table names are interpolated into this SQL.
         with closing(sqlite3.connect(":memory:")) as database:
             for table in tables:
                 database.execute(f"CREATE TABLE {table} (id INTEGER)")
                 database.execute(
+                    # The table names are the fixed ones above.
                     f"INSERT INTO {table} VALUES (1)"  # noqa: S608
                 )
             database.executescript(sql)
             counts = [
                 database.execute(
+                    # The table names are the fixed ones above.
                     f"SELECT count(*) FROM {table}"  # noqa: S608
                 ).fetchone()[0]
                 for table in tables

@@ -27,6 +27,11 @@ os.environ["HYPOTHESIS_STORAGE_DIRECTORY"] = str(
 settings.register_profile("repository", database=None, deadline=None)
 settings.load_profile("repository")
 
+# A Git hook sets these. Then Git ignores the folder of a test and changes this
+# checkout.
+for name in ("DIR", "WORK_TREE", "INDEX_FILE", "COMMON_DIR"):
+    os.environ.pop(f"GIT_{name}", None)
+
 JOBS = Path(__file__).with_name("scripts") / "ci/jobs.toml"
 OWN = pytest.StashKey[set[pytest.Item]]()
 

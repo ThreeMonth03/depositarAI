@@ -271,13 +271,14 @@ addopts = "--strict-config --strict-markers -p no:cacheprovider -m 'not docker'"
 # pytest skips folders such as build/ by default, which would hide their tests.
 norecursedirs = []
 xfail_strict = true
-filterwarnings = [
-    "error",
-]
+filterwarnings = ["error"]
 markers = [
     "docker(job): starts containers; only this job in scripts/ci/jobs.toml runs it",
 ]
 
+
+[tool.complexipy]
+max-complexity-allowed = 15
 
 [tool.coverage.run]
 patch = ["subprocess"]

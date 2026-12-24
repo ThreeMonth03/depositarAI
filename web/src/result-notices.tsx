@@ -140,6 +140,8 @@ export function ResultNotices({
   );
 }
 
+// This function is older than the limit. Its ceiling in web/eslint.config.js
+// keeps it from growing.
 // eslint-disable-next-line complexity
 function AboutResult({
   result,

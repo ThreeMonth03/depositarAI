@@ -230,6 +230,7 @@ class ExtensionEdit(StrictModel):
         return [*include, *exclude]
 
 
+# Log events record this class name.
 class FormatConflict(ValueError):  # noqa: N818
     """One value would be both required and excluded."""
 

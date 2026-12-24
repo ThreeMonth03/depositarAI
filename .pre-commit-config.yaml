@@ -1,12 +1,342 @@
-files: ^(src|scripts|tests|deploy)/(.+\.(pyi?|pyw|ipynb)|(.*/)?pyproject\.toml)$
+# The lint lane runs these hooks on every file. After `pre-commit install`, Git
+# runs them on the files of each commit. A pygrep hook searches for a pattern.
+# It finds the usual forms of a mistake, not every form. In these patterns,
+# (?:[^\\\n]|\\.){0,999} is the rest of a command, with the lines that a backslash
+# adds. With |,\n in it, it also follows the lines of a list. The limit keeps a
+# search fast.
 repos:
   - repo: local
     hooks:
       - id: ruff-check
         name: Ruff lint
-        entry: bash scripts/ci/source/python-lint.sh ruff-check
+        entry: ruff check --force-exclude --no-cache
         language: system
+        types_or: [python, pyi, jupyter]
+        require_serial: true
       - id: ruff-format
         name: Ruff format check
-        entry: bash scripts/ci/source/python-lint.sh ruff-format
+        entry: ruff format --check --force-exclude --no-cache
         language: system
+        types_or: [python, pyi, jupyter]
+        require_serial: true
+      - id: ruff-preview
+        name: A package file holds only its docstring, a test at most 14 conditions
+        # Ruff has these rules only in its preview, so they run alone.
+        entry: >-
+          ruff check --force-exclude --no-cache --preview --select RUF067,PLR0916
+          --config lint.ruff.strictly-empty-init-modules=true
+          --config lint.pylint.max-bool-expr=14
+        language: system
+        types: [python]
+        require_serial: true
+      - id: ruff-new-parameters
+        name: Only the files in ruff.toml have functions with over 7 parameters
+        entry: ruff check --force-exclude --no-cache --ignore-noqa --select PLR0913
+        language: system
+        types: [python]
+        require_serial: true
+      - id: ruff-parameters
+        name: No function has more than 13 parameters
+        entry: >-
+          ruff check --force-exclude --no-cache --ignore-noqa --select PLR0913
+          --config lint.per-file-ignores={} --config lint.pylint.max-args=13
+        language: system
+        types: [python]
+        require_serial: true
+
+      # Size and place
+      - id: shell-length
+        name: Shell scripts have at most 100 lines
+        language: pygrep
+        args: [--multiline]
+        entry: \A(?=([^\n]*\n){100}[^\n])
+        files: ^scripts/
+        types: [shell]
+      - id: script-folders
+        name: Scripts have a folder, except for scripts/depositarai.py
+        language: fail
+        entry: Put CI helpers in scripts/ci/ and logic in the package.
+        files: ^scripts/[^/]+$
+        exclude: ^scripts/depositarai\.py$
+      - id: script-endings
+        name: Scripts end in .py, .sh or .bash, so that the linters find them
+        language: pygrep
+        args: [--multiline]
+        entry: \A#![^\n]*(python[\d.]*|sh)\b
+        types: [text]
+        exclude: \.(py|sh|bash)$
+      - id: programs-in-files
+        name: Programs of more than five lines have their own file
+        language: pygrep
+        args: [--multiline]
+        entry: |
+          (?x)
+          # A heredoc
+          <<-?\ *(?P<quote>["']?)(?P<end>[\w.-]+)(?P=quote)(?![\w.-])[^\n]*\n
+            ((?!\s*(?P=end)$)[^\n]*\n){6}(?=([^\n]*\n){0,999}?[ \t]*(?P=end)$)
+          # A workflow step
+          |^(?P<indent>\ *)(?P<dash>-\ )?run:\s+[|>][^\n]*\n
+            (((?P=indent)(?(dash)\ \ )\ [^\n]*)?\n){6}
+          # A Python string with a line that starts like Python or shell
+          |[=(,\[:{]\s*[rbfRBF]{0,2}(?P<string>"""|''')(\\?\n)?(?!\\?\n)\s*(?=\S)
+            (?=[\w.]+\(|\w+\ =\ |((?!(?P=string)).)*?^[ \t]*(import\ \w|
+              from\ [\w.]+\ import|def\ \w|class\ \w|set\ -|\#!|
+              (echo|printf|trap|cd|mkdir|chmod|rm|export)\ |
+              (if|for|while)\ [^\n]*;\ *(then|do)))
+            ((?=\S)((?!(?P=string))[^\n])+\n\s*){5}(?!(?P=string))\S
+          # The same with \n, in one string or in one string for each line
+          |["']([\w.]+\(|\w+\ =\ |import\ \w|from\ [\w.]+\ import|def\ \w|
+              class\ \w|set\ -|\#!|(echo|printf|trap|cd|mkdir|chmod|rm|export)\ )
+            ((?:[^\\\n]|\\[^n]){0,199}\\n(["']\n\s*[rbf]{0,2}["'])?){5}(?!["'])
+        files: \.(py|sh|bash|ya?ml)$|Dockerfile
+      - id: programs-in-commands
+        name: Programs of more than five lines after -c have their own file
+        language: pygrep
+        args: [--multiline]
+        entry: |
+          (?x)(?<![\w-])-(\w*c|e|-eval)["']?
+          (
+            # A string of six lines
+            (,\s*|\s+)([\w.]+\()*[rbfRBF]{0,2}(?P<quote>"""|'''|"|')(\\?\n)?(?!\\?\n)\s*
+              ((?=\S)(\\.|(?!(?P=quote))[^\\\n])+\n\s*){5}(?!(?P=quote))\S
+            # The same with \n, in one string or in one string for each line
+            |,\s*[rbf]{0,2}["']
+              ((?:[^\\\n]|\\[^n]){0,199}\\n(["']\n\s*[rbf]{0,2}["'])?){5}(?!["'])
+            # The next item of a YAML list
+            |\n(?P<indent>\ *)-\ [|>][^\n]*\n
+              ((?P=indent)\ +\S[^\n]*\n\s*?){5}(?P=indent)\ +\S
+          )
+        files: \.(py|sh|bash|ya?ml|json|tpl)$|Dockerfile$|Makefile$
+        # These short programs are older than the rule. Their containers get no
+        # other file from us.
+        exclude: |
+          (?x)^deploy/(config/redis/rewrite-aof\.sh|
+            k3s/(chart/workloads|gpu/device-plugin)\.yaml)$
+      - id: import-path
+        name: Only programs that run without an install change sys.path
+        language: pygrep
+        entry: sys\.path(\.(insert|append|extend)|\[[^]]*\] *=| *\+?= )
+        types_or: [python, pyi]
+        exclude: |
+          (?x)^tests/|^scripts/(
+            depositarai|operations/heartbeat|
+            ci/github/(contribution|merge_pr|old_images)|
+            ci/images/runtime_imports|ci/source/secret_scan|
+            ci/runner/(ci_image|ci_job|unittest_proof)
+          )\.py$
+
+      # Installs and versions
+      - id: install-scripts
+        name: Tools are installed by the scripts in scripts/ci/install/
+        language: pygrep
+        args: [--multiline]
+        # Two words can be two items of a list or stand on two lines. A word
+        # after an option can be its value. "npm", install has a variable.
+        entry: |
+          (?x)(?<![\w`.-])(pip[\d.]*|pipx|npm|apt(-get)?|apk
+            |uv["']?(,|\s|\\\n)+["']?(pip|tool))(?!["'],\s*\w)["']?(,|\s|\\\n)+["']?
+          (-[^\s"',\\]+["']?(,|\s|\\\n)+["']?
+            ([^\s"',\\-][^\s"',\\]*["']?(,|\s|\\\n)+["']?)?){0,9}?
+          (install|ci|add|i)\b
+        types: [text]
+        exclude: ^scripts/ci/install/
+      - id: piped-programs
+        name: No download goes straight into a shell
+        language: pygrep
+        args: [--multiline]
+        entry: |
+          (?x)\b(curl|wget)\b(?:[^\\\n]|\\.){0,999}\|&?(\s|\\\n)*
+            ((sudo|env)\s+)?(\S{0,50}/)?(ba|da|z)?sh\b
+          |\b((ba|z)?sh|eval|source|python3?)\b
+            (?:[^\\\n|]|\\.){0,999}[$<]\(\s*(curl|wget)\b
+        types: [text]
+      - id: downloads
+        name: Downloads are checked by scripts/ci/install/install-common.sh
+        language: pygrep
+        args: [--multiline]
+        # A probe of one address that throws the reply away is no download.
+        entry: |
+          (?x)(?<![\w`./-])(
+            (/[\w/]{0,50}/)?((?P<curl>curl)|wget)["']?(,?\s+["'$<(\\-]|,?\s+https?:)
+            (?!(?!((?:(?!://)(?:[^\\\n]|\\.|,\n)){0,999}://){2})
+              (?:[^\\\n]|\\.|,\n){0,999}
+              \s(?P<flag>["']?)(?(curl)(-o|--output)|(-O|--output-document=?))
+              (?P=flag),?\s*["']?/dev/null(?![.\w]))
+            |gh\s+release\s+download)
+        types: [text]
+        # install-jars.sh checks the hash itself. The tests of source.py compare
+        # its only request, with all limits.
+        exclude: |
+          (?x)^(scripts|tests)/ci/install/|\.md$|
+          ^deploy/docker/extractor/install-jars\.sh$|
+          ^src/depositarai/operations/documents/source\.py$
+      - id: guide-requests
+        name: Requests in guides have limits and show no reply
+        language: pygrep
+        args: [--multiline]
+        # Without a pipe, the options end at the end of the command. A command has
+        # one URL.
+        entry: |
+          (?x)((?<!\\\n)^[ \t]*|[|&;(](\s|\\\n)*)(\w+=\$\()?(/[\w/]{0,50}/)?curl\b
+          (?!(?!((?:(?!://)(?:[^\\\n|]|\\.)){0,999}://){2})
+            ((?:[^\\\n|]|\\.){0,999}\s(-o|--output)\s+/dev/null
+            |(?=(?:[^\\\n|]|\\.){0,999}\s--fail\s)
+             (?=(?:[^\\\n|]|\\.){0,999}\s--max-time\s)
+             (?=(?:[^\\\n|]|\\.){0,999}\s--max-filesize\s)
+             (?=(?:[^\\\n|]|\\.){0,999}\s--(cacert|connect-to)\s)
+             (?:[^\\\n|]|\\.){0,999}\|(\s|\\\n)*jq\ -e\s
+             ((?!```).){0,999}>\s?/dev/null))
+        files: \.md$
+      - id: guide-secrets
+        name: Requests in guides hide credentials and write no file
+        language: pygrep
+        args: [--multiline]
+        entry: |
+          (?x)((?<!\\\n)^[ \t]*|[|&;(](\s|\\\n)*)(\w+=\$\()?(/[\w/]{0,50}/)?curl\b
+          (?:[^\\\n|]|\\.){0,999}(\s(-u|--user|-K|--config|-k|--insecure)\s
+            |\s(-o|--output)\s+(?!/dev/null)|Authorization:
+            |(\|(?:[^\\\n|]|\\.){0,999}){0,3}\|(\s|\\\n)*(python[\d.]*|(ba|z)?sh)\b)
+        files: \.md$
+      - id: versions-in-lists
+        name: Versions stand in the locks, tools.env or os-packages/
+        language: pygrep
+        args: [--multiline]
+        entry: |
+          (?x)/releases/download/v?\d|(get\.helm\.sh/helm-|nodejs\.org/dist/)v?\d
+          |snapshot(\.ubuntu\.com/ubuntu/|=)\d{8}|[_-]\d[\w.+~-]{0,99}\.(deb|rpm)\b
+          |\bhelm\b(?:[^\\\n]|\\.|,\n){0,999}\s["']?--version[=\s"',\\]+[~^<>=]*v?\d
+          |\bnp[mx]\b["'\s\\](?:[^\\\n]|\\.|,\n){0,999}\w@[~^<>=]*v?\d
+          |(install|add|install-os-packages\.sh)["']?(?=[\s,\\])
+            (?:[^\\\n]|\\.|,\n){0,999}([\w\]]["']?([=!~<>]=?=?(\d+:)?|@[~^<>=]*)
+              |["'][\w.\[\],-]+\s*[=!~<>]=?=?\s*)v?\d
+        types: [text]
+        exclude: |
+          (?x)\.md$|(^|/)package-lock\.json$|^dependencies/uv\.lock$|
+          ^scripts/ci/install/(tools\.env$|os-packages/)
+      - id: package-lists
+        name: Packages stand in dependencies/, web/, jscpd/ or os-packages/
+        language: fail
+        entry: Add the package to one of these lists.
+        files: |
+          (?x)(^|/)(requirements|constraints)[^/]*\.(txt|in)$|
+          (^|/)package\.json$|\.packages$
+        exclude: |
+          (?x)^(web|scripts/ci/source/jscpd)/package\.json$|
+          ^scripts/ci/install/os-packages/(alpine|bookworm|noble)\.packages$
+
+      - id: setup-versions
+        name: Workflows take the Python and Node versions from tools.env
+        language: pygrep
+        args: [--multiline]
+        entry: |
+          (?x)uses:\ ["']?actions/setup-(python|node)@[^\n]*\n
+            (?!\s*with:\n\s*(\#[^\n]*\n\s*)?\1-version:)
+          |(python|node)-version:(?!\ *\$\{\{\ steps\.ci-tools\.outputs\.\3\ \}\}$)
+          |\A(?=.*steps\.ci-tools\.outputs\.)
+            (?!.*id:\ ci-tools\n(\s*shell:\ bash\n)?
+              \s*run:\ bash\ scripts/ci/install/github-env\.sh\ versions\n)
+        files: ^\.github/
+        types: [yaml]
+
+      # Dockerfiles. tests/deployment/images/test_dockerfile_policy.py checks the
+      # digests of the base images.
+      - id: dockerfile-folder
+        name: Dockerfiles have this name and stand in deploy/docker/
+        language: fail
+        entry: Put it in deploy/docker/<image>/Dockerfile.
+        files: (?i)(^|[/.])(docker|container)file([._-][^/]*)?$
+        exclude: ^deploy/docker/([^/]+/)+Dockerfile$|\.(dockerignore|py)$
+      - id: dockerfile-header
+        name: Dockerfiles pin their syntax and fail on warnings
+        language: pygrep
+        args: [--multiline, --negate]
+        entry: |
+          (?x)\A\#\ syntax=docker/dockerfile[:]1\.\d+\.\d+@sha256:[0-9a-f]{64}\n
+          \#\ check=error=true\n
+        files: Dockerfile$
+      - id: dockerfile-user
+        name: Dockerfiles end as a numeric user that is not root
+        language: pygrep
+        args: [--multiline, --negate]
+        entry: ^USER [1-9]\d*(:\d+)?$(?!.*^(USER|FROM) )
+        files: Dockerfile$
+
+      # Exceptions
+      - id: suppression-reason
+        name: A comment beside each switched-off rule says why
+        language: pygrep
+        args: [--multiline]
+        # ruff.toml says why some lines switch off SIM105.
+        entry: |
+          (?x)(?<![^\n])(?![ \t]*(\#(?!!)|//))[^\n]*\n
+          [^\n]*(\#\s*(?i:noqa):(?!\s*SIM105\s*\n)|\#\s*shellcheck\s[^\n]*disable=
+            |//\s*eslint-disable(?![^\n]*\ --\ \w))[^\n]*\n
+          (?![ \t]*(\#|//))
+        types_or: [python, pyi, shell, yaml, javascript, jsx, ts, tsx]
+      - id: other-suppressions
+        name: Only Ruff, ESLint, ShellCheck and zizmor have inline exceptions
+        language: pygrep
+        entry: |
+          (?x)(\#|//|/\*|<!--)\s*(type:\s*ignore|(based)?pyright:\s*ignore|mypy:|nosec\b
+          |ruff:\s*noqa|ruff:\s*(disable|file-ignore)|flake8[:-]\s*noqa|fmt:\s*(off|skip)
+          |pragma:\s*no\b|yamllint\s+disable|hadolint\s+(global\s+)?ignore
+          |complexipy:\s*ignore|noqa\s*(\#|$)|gitleaks:allow|trivy:ignore|checkov:skip
+          |nosemgrep|codeql\[|lgtm|prettier-ignore|stylelint-disable|c8\s+ignore
+          |v8\s+ignore|istanbul\s+ignore|jscpd:ignore|@ts-(ignore|expect-error|nocheck))
+          |(/\*|^)[\s*]*eslint-(disable|enable)|/\*\s*eslint\b|//\s*eslint-disable(\s|$|-(next-)?line\s*($|--))
+          |\#\s*shellcheck\s+(\S+\s+)?disable=(all|\S*\*)
+        types: [text]
+        exclude: \.md$|^\.pre-commit-config\.yaml$
+      - id: review-dates
+        name: A temporary exception has a reason and an end date above it
+        language: pygrep
+        args: [--multiline]
+        # tests/ci/source/test_exceptions.py checks the dates and Dependabot.
+        entry: |
+          (?x)(?<![^\n])(?![ \t]*\#[^\n]*Review\ by\ 20\d\d-\d\d-\d\d)[^\n]*\n
+            ([^\n]*\#\s*zizmor:\s*ignore|\ *disable:\ true)
+        files: ^\.github/
+      - id: exception-lists
+        name: Only the known files hold exceptions
+        language: pygrep
+        entry: |
+          (?x)^\s*["']?(ignore(s|d|_imports|-paths|-deps)?|per-file-ignores
+          |extend-(ignore|exclude|per-file-ignores|unsafe-fixes)|exclude
+          |omit|skipLibCheck|allowlist|suppressions?|filterwarnings)["']?\s*[:=]
+          (?!\s*\["(error|\*\*/__pycache__)"\]$)
+        files: |
+          (?x)(^|/)(\.[^/]+|[^/]*config[^/]*|pyproject|package|knip|dependabot|zizmor)
+          \.(json|ya?ml|toml|txt|js|cjs|mjs|ts)$
+        exclude: |
+          (?x)^(\.pre-commit-config\.yaml|\.yamllint\.yml|\.hadolint\.yaml|
+            \.github/dependabot\.yml|web/knip\.json|web/eslint\.config\.js|
+            web/tsconfig\.json)$
+      - id: exception-files
+        name: No other tool has a list of exceptions
+        language: fail
+        entry: Use an existing list. It has a reason and an end date.
+        files: |
+          (?x)(^|/)\.(gitleaksignore|trivyignore|eslintignore|semgrepignore|
+            shellcheckrc)$|
+          (^|/)[^/]*(allowlist|reviewed|baseline|suppressions?|waivers?|
+            exceptions?|ignored)([-_.][^/]*)?\.(json|toml|ya?ml|txt)$
+        exclude: |
+          (?x)^(\.github/security/(gitleaks|public-text)-reviewed\.json|
+            scripts/ci/images/(container|chart-config|python-lock)-allowlist\.json|
+            scripts/ci/source/python-audit-allowlist\.json|
+            web/eslint-suppressions\.json)$
+      - id: hadolint-rules
+        name: Hadolint ignores only DL3008
+        language: pygrep
+        args: [--multiline, --negate]
+        entry: '\Adisable-ignore-pragma: true\nignored:\n(  #[^\n]*\n)*  - DL3008\n\Z'
+        files: ^\.hadolint\.ya?ml$
+      - id: eslint-rules
+        name: ESLint has no rule that is switched off
+        language: pygrep
+        entry: '["'']off["'']|:\s*(0\s*,?$|\[\s*0\b)'
+        files: (^|/)eslint\.config\.\w+$
+
+  - repo: meta
+    hooks:
+      - id: check-useless-excludes

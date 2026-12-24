@@ -7,7 +7,6 @@
   "core-host-contracts": 2.424,
   "docs": 0.054,
   "duplication": 0.191,
-  "embedded-programs": 0.203,
   "inventory": 0.040,
   "k3s-offline": 0.649,
   "lint": 1.303,

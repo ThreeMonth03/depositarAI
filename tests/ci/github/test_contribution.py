@@ -712,9 +712,6 @@ https://fixture.example.invalid:18443 and example.org.invalid:18443.
         body = pr_body(Issue="Related to #7\n" + lines)
         self.assertEqual([], contribution.validate_pr(body, REPOSITORY))
         self.assertEqual(
-            {"12", "13"}, contribution.regression_references(body)
-        )
-        self.assertEqual(
             ["pr_issue_link_missing"],
             contribution.validate_pr(pr_body(Issue=lines), REPOSITORY),
         )
@@ -749,7 +746,6 @@ https://fixture.example.invalid:18443 and example.org.invalid:18443.
             "Fixes regression from #14\n```",
         )
         self.assertEqual([], contribution.validate_pr(body, REPOSITORY))
-        self.assertEqual(set(), contribution.regression_references(body))
 
     def test_issue_closures_require_standalone_positive_lines(
         self,

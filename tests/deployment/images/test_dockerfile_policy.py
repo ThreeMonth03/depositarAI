@@ -1,39 +1,72 @@
-"""Check repository Dockerfile ownership and Dependabot coverage."""
+"""Check the base images of the Dockerfiles, and how we read these files."""
 
+import re
 import subprocess
 import unittest
-from collections import Counter
 from pathlib import Path
 
 import yaml
 
+from depositarai.operations import dockerfile
 from depositarai.operations.dockerfile import Instruction, instructions
 from depositarai.operations.shared.paths import repository_root
-from scripts.ci.source import dockerfile_style
 
 ROOT = repository_root()
-
-# Independently pinned runtimes and historical receipt references. Each limit
-# bounds the matching literals in that file.
-PIN_EXCEPTIONS = {
-    Path("src/depositarai/catalog/embedding.py"): 1,
-    Path("deploy/charts/observability/values.yaml"): 1,
-    Path("deploy/edge-tls/vm.compose.json"): 1,
-    Path("src/depositarai/operations/documents/extractor.py"): 1,
-    Path("tests/operations/documents/test_batches.py"): 1,
+# These files name an image of a Dockerfile again, each for its own use.
+PIN_COPIES = {
+    "deploy/charts/observability/values.yaml",
+    "deploy/edge-tls/vm.compose.json",
+    "src/depositarai/operations/documents/extractor.py",
+    "tests/operations/documents/test_batches.py",
 }
 
 
-def _repository(pin):
-    return (
-        pin.group("repository")
-        .removeprefix("docker.io/")
-        .removeprefix("mirror.gcr.io/")
-        .removeprefix("library/")
-    )
+def git(*command):
+    return subprocess.check_output(["git", *command], cwd=ROOT, text=True)
+
+
+def repositories(source):
+    """List the image names of all pins, without their registry mirror."""
+    joined = re.sub(r"""@sha256:["']\s+["']""", "@sha256:", source)
+    return [
+        re.sub(r"^((docker|mirror\.gcr)\.io/)?(library/)?", "", pin[1])
+        for pin in dockerfile.PIN.finditer(joined)
+    ]
 
 
 class DockerfilePolicyTests(unittest.TestCase):
+    def test_a_base_image_is_pinned_in_one_from_line(self):
+        shipped = set()
+        paths = git("ls-files", "deploy/docker/*Dockerfile").split()
+        for path in paths:
+            with self.subTest(path=path):
+                source = (ROOT / path).read_text()
+                stages = dockerfile.external_stages(source)
+                dockerfile.check_run_mount_sources(source)
+                names = repositories("\n".join(row.image for row in stages))
+                syntax = "docker/dockerfile"
+                self.assertCountEqual([syntax, *names], repositories(source))
+                shipped.update(names)
+        others = git("grep", "-Il", "@sha256:", "--", ".", ":!*Dockerfile")
+        copies = [
+            path
+            for path in others.splitlines()
+            for name in repositories((ROOT / path).read_text())
+            if name in shipped
+        ]
+        self.assertCountEqual(PIN_COPIES, copies)
+
+    def test_dependabot_covers_every_dockerfile(self):
+        settings = (ROOT / ".github/dependabot.yml").read_text()
+        (docker,) = (
+            update
+            for update in yaml.safe_load(settings)["updates"]
+            if update["package-ecosystem"] == "docker"
+        )
+        paths = git("ls-files", "*Dockerfile").split()
+        folders = [f"/{Path(path).parent}" for path in paths]
+        self.assertCountEqual(docker["directories"], folders)
+
     def test_continuations_accept_trailing_spaces_and_tabs_on_every_row(self):
         source = "RUN \\ \t\n    echo \\\t \n    hello\nUSER 1000\n"
         self.assertEqual(
@@ -57,45 +90,3 @@ class DockerfilePolicyTests(unittest.TestCase):
                 Instruction(3, "RUN", "<<-'END'", (1,)),
             ],
         )
-
-    def test_dependabot_covers_every_dockerfile_directory(self):
-        settings = yaml.safe_load(
-            (ROOT / ".github/dependabot.yml").read_text()
-        )
-        (docker,) = (
-            update
-            for update in settings["updates"]
-            if update["package-ecosystem"] == "docker"
-        )
-        expected = {
-            "/" if file.parent == Path() else "/" + file.parent.as_posix()
-            for file in dockerfile_style.dockerfiles(ROOT)
-        }
-        self.assertCountEqual(docker["directories"], expected)
-
-    def test_pin_literals_outside_dockerfiles_are_registered(self):
-        files = set(dockerfile_style.dockerfiles(ROOT))
-        repositories = {
-            _repository(match)
-            for path in files
-            for line in (ROOT / path).read_text().splitlines()
-            if (match := dockerfile_style.BASE_LINE.fullmatch(line))
-        }
-        paths = (
-            subprocess.check_output(
-                ["git", "grep", "-Ilz", "-F", "@sha256:", "--"], cwd=ROOT
-            )
-            .decode()
-            .split("\0")
-        )
-        for path in {Path(path) for path in paths if path} - files:
-            with self.subTest(path=path):
-                source = (ROOT / path).read_text(errors="replace")
-                count = Counter(
-                    _repository(pin)
-                    for pin in dockerfile_style.PIN_LITERAL.finditer(source)
-                )
-                self.assertLessEqual(
-                    sum(count[repo] for repo in repositories),
-                    PIN_EXCEPTIONS.get(path, 0),
-                )

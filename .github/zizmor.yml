@@ -1,0 +1,5 @@
+rules:
+  self-repository:
+    # The rule asks for GitHub's new $/ syntax, which actionlint 1.7.12, the
+    # newest release, doesn't know. Review by 2027-01-22.
+    disable: true

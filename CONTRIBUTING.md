@@ -117,7 +117,6 @@ in other sentences.
 
 If you repair something that an earlier pull request broke, add
 `Fixes regression from #123` on a line of its own, with the number of that pull request.
-`python3 -B scripts/ci/github/fix_forward_rate.py` counts these for the last seven days.
 
 ### What may not be in public text
 

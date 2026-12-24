@@ -43,7 +43,8 @@ Python lint uses Ruff and Vulture, pinned in `dependencies/uv.lock`.
 The rules in `ruff.toml` apply to every tracked Python file. See
 [Python lint rules](docs/guide/build-style.md#python-lint-rules) for the
 exceptions and for how to add a rule. Propose new rules separately and explain
-their benefit.
+their benefit. A new check must be a setting of an existing tool. Otherwise,
+name two real defects that it would have stopped.
 
 Commit your work, then check it in the container image that CI uses:
 

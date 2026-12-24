@@ -21,15 +21,14 @@ import ast
 import math
 import os
 import re
+import subprocess
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path
 
-from scripts.ci.source import python_size
-
+ROOTS = ("src", "scripts", "tests", "deploy")
 MIN_LINES = 5
 # With equal weights, the example of #1206 would just reach the limit below.
 WORDS, STRUCTURE = 0.6, 0.4
@@ -43,12 +42,13 @@ CALLED_BY_NAME = re.compile(r"main|test.*|setUp.*|tearDown.*")
 PLAIN = re.compile(r"[\w./-]+:\d+ \w+", re.ASCII)
 WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 Bags = list[Counter[object]]
+Definition = ast.FunctionDef | ast.AsyncFunctionDef
 
 
 @dataclass(frozen=True, eq=False)
 class Function:
     path: str
-    node: python_size.Definition
+    node: Definition
 
     def __str__(self) -> str:
         text = f"{self.path}:{self.node.lineno} {self.node.name}"
@@ -62,11 +62,13 @@ def functions(
     found = []
     for path in sorted(paths):
         try:
-            nodes = python_size.Definitions(path, source(path)).nodes.values()
+            nodes = list(ast.walk(ast.parse(source(path), path)))
         except (OSError, RecursionError, SyntaxError, ValueError):
             skipped.add(path)
             continue
         for node in nodes:
+            if not isinstance(node, Definition):
+                continue
             lines = (node.end_lineno or node.lineno) - node.lineno + 1
             if lines >= MIN_LINES and not CALLED_BY_NAME.fullmatch(node.name):
                 found.append(Function(path, node))
@@ -180,18 +182,28 @@ def pairs(everything: list[Function], chosen: set[int]) -> Iterator[str]:
             yield f"  {scores[other]:.2f}  {everything[other]}"
 
 
-def report(repo: Path, base: str) -> Iterator[str]:
-    diff = ("diff", "--name-only", "--no-renames", "-z", base, "--")
-    touched = set(os.fsdecode(python_size.git(repo, *diff)).split("\0"))
-    paths = python_size.python_paths(repo)
+def git(*args: str) -> str:
+    return os.fsdecode(subprocess.check_output(["git", *args]))
+
+
+def python_paths(*listing: str) -> set[str]:
+    paths = git(*listing, "--", *ROOTS).split("\0")
+    return {path for path in paths if path.endswith(".py")}
+
+
+def report(base: str) -> Iterator[str]:
+    touched = python_paths("diff", "--name-only", "--no-renames", "-z", base)
+    paths = python_paths("ls-files", "-z")
     skipped: set[str] = set()
 
     def old_source(path: str) -> str:
-        return python_size.git(repo, "show", f"{base}:{path}").decode()
+        return git("show", f"{base}:{path}")
 
-    source = partial(python_size.working_source, repo)
+    def source(path: str) -> str:
+        return Path(path).read_text(encoding="utf-8")
+
     now = functions(paths & touched, source, skipped)
-    old_paths = python_size.python_paths(repo, base) & touched
+    old_paths = touched & python_paths("ls-tree", "-rz", "--name-only", base)
     chosen = new(now, functions(old_paths, old_source, skipped))
     yield f"Similar functions: compared {len(chosen)} new or changed ones."
     if chosen:
@@ -207,9 +219,7 @@ def report(repo: Path, base: str) -> Iterator[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", required=True)
-    repo = Path.cwd()
-    base = python_size.comparison_base(repo, parser.parse_args().base)
-    for line in report(repo, base):
+    for line in report(parser.parse_args().base):
         print(line)
     return 0
 

@@ -28,4 +28,13 @@ if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
   echo 'cobertura=true' >> "$GITHUB_OUTPUT"
 fi
 total=$(python3 -m coverage report --format=total)
-python3 -B -m scripts.ci.source.coverage_gate "$report_dir" "$BASE_SHA" "$total" "$@"
+result=0
+# Covered fixtures and tests must not hide product lines without a test.
+diff-cover "$report_dir/cobertura.xml" --compare-branch "$BASE_SHA" \
+  --diff-range-notation ... --ignore-staged --ignore-unstaged \
+  --exclude '*/test/*' '*/tests/*' '*/__tests__/*' '*/fixtures/*' '*/generated/*' 'test_*.py' \
+  '*_test.py' conftest.py 'fixture_*.py' '*_fixture.py' '*.generated.py' \
+  --fail-under 80 --format "markdown:$report_dir/changed-lines.md" || result=$?
+printf 'Total line coverage: **%s%%**\n\n' "$total" |
+  cat - "$report_dir/changed-lines.md" >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+exit "$result"

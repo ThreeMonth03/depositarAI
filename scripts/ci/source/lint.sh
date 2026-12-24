@@ -2,20 +2,29 @@
 # Run the lint checks that every pull request needs.
 set -euo pipefail
 
-python3 -B -m scripts.ci.source.tool_policy
 uv lock --check --project dependencies --no-python-downloads
-python3 -B -m scripts.ci.source.exception_lifecycle --dependency-versions --base "${BASE_SHA:-refs/remotes/origin/main}"
 CI_TEST_SUITE=office-smoke node --test \
   --test-reporter=spec --test-reporter-destination=stdout \
   --test-reporter=./scripts/ci/runner/node-test-proof.mjs --test-reporter-destination=stdout \
   tests/office-smoke.test.cjs
-bash scripts/ci/source/python-lint.sh check
-python3 -B -m scripts.ci.source.python_size cognitive-complexity
-python3 -B -m scripts.ci.source.python_size module-length
-python3 -B -m scripts.ci.source.python_size argument-count
+pre-commit run --all-files
+bash scripts/ci/source/python-unused.sh
+# Older functions and modules above a limit may stay, but not grow.
+base=$(git merge-base "${BASE_SHA:-refs/remotes/origin/main}" HEAD)
+complexipy --diff "$base" --failed src scripts tests deploy
+git diff -M --diff-filter=d --name-status "$base" -- '*.py' ':!tests' |
+  while IFS=$'\t' read -r _ old new; do
+    lines=$(wc -l < "${new:-$old}")
+    # A new file has no lines on the base.
+    before=$(git show "$base:$old" 2> /dev/null | wc -l) || true
+    if ((lines > 1000 && lines > before)); then
+      echo "${new:-$old} has $lines lines. Split it below 1,000." >&2
+      exit 1
+    fi
+  done
 lint-imports --no-cache
 bash scripts/ci/source/shell-check.sh
-python3 -B -m scripts.ci.source.dockerfile_style
+git ls-files -z -- '*Dockerfile' | xargs -0 hadolint --config .hadolint.yaml --
 actionlint -color=false
 bash scripts/ci/source/yaml-check.sh
 bash scripts/ci/source/lua-check.sh

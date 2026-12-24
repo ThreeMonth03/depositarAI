@@ -62,7 +62,6 @@ RUNNER_CHECKS = {
     "contribution",
     "docs",
     "duplication",
-    "exception-review",
     "inventory",
     "main-alert",
     "partition-container-sarif",

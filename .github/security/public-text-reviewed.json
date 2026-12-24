@@ -551,9 +551,9 @@
     }
   },
   "The pinned NVIDIA cuRAND wheel version resembles a private IPv4 address.": {
-    "scripts/ci/source/exception-registry.toml": {
+    "scripts/ci/images/python-lock-allowlist.json": {
       "private_ipv4": [
-        "6a1bed6b874c3c0c7e842ec16202ea7deade9ab3ea708927c78e3154012a22bd"
+        "03a5a82072f6550f3ccb22f00fb7def683ee48b4e9871c98f8403fa4dfbca83f"
       ]
     }
   }
