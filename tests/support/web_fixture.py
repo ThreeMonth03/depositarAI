@@ -95,15 +95,23 @@ def _conversation_plan(payload):
         raise BackendTimeout("planning fixture timeout")
     if query in _FILE_QUESTIONS:
         return {"kind": "record_question"}
+    # The planner decides whether a phrase of the declared conditions, such
+    # as a licence, is refused.
+    roles = {
+        item["phrase"]: "exclude"
+        for item in given["conditions"].values()
+        if item["field"].startswith("dataset ")
+        and re.search(rf"(?:不要|\bno) ?{re.escape(item['phrase'])}", query)
+    }
     # A message with a subject of its own starts a new search.
     if given["search"] and FAILED_OVERVIEW not in query:
-        return {"kind": "refine"}
+        return {"kind": "refine", "roles": roles}
     topic = _fixture_topic(query)
     if topic is None:
         for condition in given["conditions"].values():
             query = query.replace(condition["phrase"], " ")
         topic = _ASKING.sub("", query.strip()).strip(" ，,。？?")
-    return {"kind": "new_search", "topic": topic or None}
+    return {"kind": "new_search", "topic": topic or None, "roles": roles}
 
 
 def _fixture_topic(query):

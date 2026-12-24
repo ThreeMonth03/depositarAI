@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 from itertools import batched, pairwise
 from typing import Literal, NamedTuple
 
-from depositarai.catalog.choices import CatalogField
+from depositarai.catalog.choices import CHOICES, CatalogField
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.predicates import date_bounds
 from depositarai.query_text import checked_query
@@ -156,6 +156,8 @@ _BEFORE_NEAR = re.compile(
 _QUOTED_VALUE = re.compile(r"\s*[「『“\"][^」』”\"]{1,16}[」』”\"]")
 # A distance or a coordinate, and not only 附近.
 _MEASURED = re.compile(r"\d|公[里尺]|km|met(?:er|re)|mile", re.I)
+# The conditions whose values the table names in words.
+_WORDED = {choice.name for choice in CHOICES if choice.words}
 _YEARS = range(MIN_CONDITION_YEAR, MAX_CONDITION_YEAR + 1)
 
 
@@ -246,7 +248,7 @@ def read_mentions(
             item._replace(values=()) if item.field in paired else item
             for item in found
         ]
-    found = sorted(found)
+    found = [*_with_directions(text, sorted(found))]
     joined = [
         first.field == last.field
         and separates_values(text[first.span[1] : last.span[0]])
@@ -721,6 +723,24 @@ def _direction(text, item, end, *, ends) -> Cue:
         return "whole"
     after = _same_clause(text, item.span)[1] if ends else ""
     return "added" if adds_period(before, after) else ""
+
+
+def _with_directions(text, found):
+    """In 授權改成 CC BY, the phrase replaces the values in force.
+
+    Only the words up to the next condition count. In "CC BY as well as PDF",
+    they join the two.
+    """
+    ends = [0, *(item.span[1] for item in found)]
+    starts = [*(item.span[0] for item in found[1:]), None]
+    for item, end, start in zip(found, ends, starts):
+        if item.field in _WORDED and item.values:
+            between = text[item.span[1] : start]
+            last = start is None or bool(DATE_CLAUSE.search(between))
+            cue = _direction(text, item, end, ends=last)
+            yield item._replace(cue=cue)
+        else:
+            yield item
 
 
 def _without_refused(text, others, spans):

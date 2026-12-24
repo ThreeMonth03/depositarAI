@@ -1,7 +1,7 @@
 import choices from "./generated/choices";
 import type { Messages } from "./locale-zh-tw";
 import type { NoticeCatalog } from "./search/notices";
-import { noticeLabels } from "./search/notices";
+import { noticeLabels, unsetChoices } from "./search/notices";
 
 const secondFormat = new Intl.NumberFormat("en", {
   style: "unit",
@@ -144,6 +144,11 @@ const en = (site: string): Messages => ({
     excluded_period_before: (value: string) => `exclude dates through ${value}`,
     excluded_period_after: (value: string) =>
       `exclude dates from ${value} onward`,
+    ...unsetChoices(
+      choices.en.catalogNames,
+      (phrase, name) =>
+        `“${phrase}” (to filter by ${name.toLowerCase()}, use the ${name} button above the results)`,
+    ),
   },
   locationExcluded: (label: string) => `exclude ${label}`,
   exclusionUnsupported:

@@ -555,8 +555,13 @@ _CHOICE_WORD = re.compile(
 )
 
 
+# In "5 cc by mouth", cc is a unit. In "2019 CC BY photos", it is not.
+_CUBIC = re.compile(r"(?<=\d)\s*(?:cc|CC)\s+by\b(?!-|\s+\d\.\d)")
+
+
 def choice_words(query):
     """Yield each phrase that names values of a choice."""
+    query = _CUBIC.sub(lambda match: " " * len(match[0]), query)
     for match in _CHOICE_WORD.finditer(query):
         for found, (_, name, values) in zip(match.groups(), _CHOICE_WORDS):
             if found:

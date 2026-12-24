@@ -157,14 +157,10 @@ class ChoiceSearchTests(ConversationHTTPCase):
                 *("by", "by-nc-sa", "taiwan", "zero"),
             ),
             (
-                "水質資料，不要可以商用的",
-                {"可以商用": "exclude"},
-                *("by-nc-sa", "other"),
-            ),
-            (
+                # A question can't leave out a licence. A notice says so.
                 "可以商用的水質資料，但不要 CC BY",
                 {"CC BY": "exclude"},
-                *("taiwan", "zero"),
+                *("by", "taiwan", "zero"),
             ),
         ):
             with self.subTest(query):

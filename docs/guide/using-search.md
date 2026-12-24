@@ -35,13 +35,14 @@ first, and others follow. To see nothing else, write "only":
 | Years | "from 2015 to 2020", "since 2020", "before 1900", "last year" | These are the years that the data covers, not the date of the upload. |
 | Places in Taiwan | "Taipei City", "northern Taiwan", "near Hualien", "within 5 km of 25.05, 121.5" | "Near" works with cities and counties. For a place in another country, draw a box on the map under **Area**. |
 | Formats | "CSV only", "CSV or JSON", "no PDF", "file extension .gpkg" | "CSV only" means at least one CSV file, and "no PDF" leaves out every dataset that has a PDF file. |
-| Licences | "for commercial use", "CC BY", "no CC BY-SA" | "For commercial use" finds all licences that depositar marks as open. |
+| Licences | "for commercial use", "CC BY" | "For commercial use" finds all licences that depositar marks as open. |
 
 The page shows the filters above the results, so you can check whether it understood you.
 
 It also says which part of your sentence it couldn't use as a filter. **Not applied** means that
-the site left the part out. This happens when you exclude a place, name two separate periods, or
-write only "recent". If you name two places, such as "soil data in Hualien or Taitung", the site
+the site left the part out. This happens when you exclude a place or a licence, name two
+separate periods, or write only "recent". To exclude a licence, use the **Licence** button above
+the results. If you name two places, such as "soil data in Hualien or Taitung", the site
 searches for both names as ordinary words instead.
 
 ## Why a result is "unconfirmed"

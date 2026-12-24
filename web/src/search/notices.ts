@@ -56,6 +56,19 @@ export function regionLabel(value: string, messages: RegionMessages) {
     : undefined;
 }
 
+/** Explain phrases that set no condition, such as "licence commercial use". */
+export function unsetChoices(
+  names: Record<string, string>,
+  explain: (phrase: string, name: string) => string,
+) {
+  return Object.fromEntries(
+    Object.entries(names).map(([field, name]) => [
+      field,
+      (phrase: string) => explain(phrase, name),
+    ]),
+  );
+}
+
 interface NoticeMessages extends RegionMessages {
   omittedNames: Readonly<Partial<Record<string, string>>>;
   omittedOperands: Readonly<Partial<Record<string, (value: string) => string>>>;

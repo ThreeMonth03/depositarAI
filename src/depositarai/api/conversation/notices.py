@@ -140,6 +140,21 @@ def omitted_notice(values, explanation=None):
     )
 
 
+def unset_choice_notice(choice, phrases):
+    """Name phrases that set no condition, and the button that can set it.
+
+    It doesn't say what the person meant, because the model may have read
+    "none that forbids X" as "no X".
+    """
+    named, name = " / ".join(dict.fromkeys(phrases)), choice.label.zh
+    return coded(
+        "conditions_omitted",
+        f"{_OMISSION_PREFIX}「{named}」"
+        f"（要依{name}篩選，請用結果上方的「{name}」按鈕）。",
+        labels=[{"kind": "category", "value": f"{choice.name} {named}"}],
+    )
+
+
 def excluded_places_notice(names):
     """Name the places that the search cannot leave out, and say so."""
     if not names:
