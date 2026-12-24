@@ -46,6 +46,9 @@ filtered retrieval internally.
 
 - `docker/` contains project-built image recipes and their build-context allowlists.
 - `k3s/` contains the Helm chart of the site and the settings of its node and GPUs.
+  `k3s/values-trial.yaml` has the settings for trying the site on one machine. The command and
+  the page for such a trial don't exist yet. They are part of
+  [#1239](https://github.com/ThreeMonth03/depositarAI/issues/1239).
 - `charts/` contains the Helm chart of the monitoring.
 - `systemd/` contains the timers of the host.
 - `models/` contains the sources, licences and digests of the models.

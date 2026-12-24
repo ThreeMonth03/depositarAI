@@ -26,6 +26,19 @@
 {{- if $staging }}
 {{- $groups = dict "opensearch-search" (list "opensearch-search") }}
 {{- end }}
+{{- if not .Values.publicEntry.enabled }}
+{{- $groups = omit $groups "public-edge" "quota-redis" }}
+{{- $web := get $contracts "web" }}
+{{- $_ := set $web "privateInputs" (without $web.privateInputs "entryCredentials") }}
+{{- $_ := unset $web.mounts "entryCredentials" }}
+{{- $_ := unset $web.env "WEB_EDGE_SECRET_FILE" }}
+{{- $_ := unset $web.env "WEB_NATIVE_PUBLIC_ORIGIN" }}
+{{- end }}
+{{- range $name, $_ := .Values.requests }}
+{{- if not (hasKey $contracts $name) }}
+{{- fail (printf "requests names the unknown container %s" $name) }}
+{{- end }}
+{{- end }}
 {{- range $target, $_ := .Values.restartNonce }}
 {{- if or (not (hasKey $groups $target)) (hasKey $storage $target) }}
 {{- fail (printf "restartNonce target %s must be a rendered Deployment" $target) }}
@@ -130,7 +143,9 @@ spec:
         {{- end }}
         seccompProfile: {type: RuntimeDefault}
       nodeSelector:
-        {{- if and $cutover.enabled $primary.gpu }}
+        {{- if and $primary.gpu $.Values.placement.sharedGPU }}
+        depositarai-data: {{ required "data node label required" $.Values.placement.dataNodeLabel | quote }}
+        {{- else if and $cutover.enabled $primary.gpu }}
         depositarai-gpu-handoff: approved
         depositarai-gpu-product: approved
         {{- else if $primary.gpu }}
@@ -139,7 +154,7 @@ spec:
         depositarai-data: {{ required "data node label required" $.Values.placement.dataNodeLabel | quote }}
         {{- end }}
       {{- if $primary.gpu }}
-      runtimeClassName: {{ ternary "depositarai-nvidia" $.Values.placement.gpuRuntimeClass $cutover.enabled | required "GPU runtime class required" }}
+      runtimeClassName: {{ ternary "depositarai-nvidia" $.Values.placement.gpuRuntimeClass (and $cutover.enabled (not $.Values.placement.sharedGPU)) | required "GPU runtime class required" }}
       {{- end }}
       {{- if $cutover.enabled }}
       affinity:
@@ -201,7 +216,7 @@ spec:
         {{- $_ := set $contract "cpuRequest" . }}
         {{- end }}
         {{- end }}
-        {{- if eq $name "web" }}
+        {{- if and (eq $name "web") $.Values.publicEntry.enabled }}
         {{- $_ := set $contract.env "WEB_NATIVE_PUBLIC_ORIGIN" $cutover.publicOrigin }}
         {{- else if eq $name "public-edge" }}
         {{- $host := get (urlParse $cutover.publicOrigin) "host" }}
