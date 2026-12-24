@@ -1,5 +1,6 @@
 """Exercise the proof gate and its runner output."""
 
+import json
 import shutil
 import subprocess
 import sys
@@ -10,7 +11,6 @@ import pytest
 
 from depositarai.operations.shared.paths import repository_root
 from scripts.ci.runner import ci_job
-from scripts.ci.runner.ci_image_dev import lane_counts
 from scripts.ci.runner.ci_job import count_tests, run_job
 
 ROOT = repository_root()
@@ -24,6 +24,8 @@ def test_dispatch_checks_the_suites_of_the_local_command(monkeypatch):
         "local": {"command": "make other-test"},
     }
     monkeypatch.setattr(ci_job, "manifest", lambda _: {"fixture": job})
+    # In a CI job, this variable names the packages of the real lock.
+    monkeypatch.delenv("CI_ENV", raising=False)
     run = Mock(return_value=0)
     monkeypatch.setattr(ci_job, "run_job", run)
     assert ci_job.run(Namespace(id="fixture", local=True)) == 0
@@ -67,17 +69,14 @@ def test_complete_runner_records(count_fixture):
     assert not errors
 
 
-def test_proof_failure_keeps_counts_and_prints_a_fix(tmp_path, capsys):
+def test_proof_failure_keeps_counts_and_prints_a_fix(capsys):
     status = run_job(
         ["bash", "-c", 'echo "CI_TEST_PROOF pytest probe 2 1 0"'],
         ["pytest/probe"],
     )
     output = capsys.readouterr()
-    log = tmp_path / "lane.log"
-    log.write_text(output.out)
-    assert lane_counts(log) == {
-        "test_counts": {"pytest": {"selected": 2, "executed": 1, "skipped": 0}}
-    }
+    counts = {"pytest": {"executed": 1, "selected": 2, "skipped": 0}}
+    assert f"CI_TEST_COUNTS {json.dumps(counts)}\n" in output.out
     assert status == 1
     assert "Fix: run every selected test" in output.err
 

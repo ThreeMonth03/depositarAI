@@ -5,8 +5,9 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 bash install-tool.sh python /opt/python
 bash install-tool.sh node /opt/node
 bash install-test-engine.sh /usr/local/bin --cli-only
-bash install-tool.sh buildx /usr/local/lib/docker/cli-plugins
-bash install-compose.sh /usr/local/lib/docker/cli-plugins --plugin-dir
+for plugin in buildx compose; do
+  bash install-tool.sh "$plugin" /usr/local/lib/docker/cli-plugins
+done
 for tool in actionlint hadolint helm kubeconform lychee trivy; do
   bash install-tool.sh "$tool" /usr/local/bin
 done

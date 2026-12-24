@@ -417,7 +417,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
 
     def test_one_workflow_always_publishes_the_ci_image_for_main(self) -> None:
         jobs = workflow_jobs("main-push")
-        self.assertEqual({"prepare-ci-image", "save-ci-env"}, jobs.keys())
+        self.assertEqual({"prepare-ci-image"}, jobs.keys())
         publisher = jobs["prepare-ci-image"]
         # No condition and no earlier job can skip the publication.
         for key in ("if", "needs", "continue-on-error"):
@@ -425,9 +425,6 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertIs(publisher["with"]["allow-publish"], True)
         source = (WORKFLOWS / "main-push.yml").read_text()
         self.assertIn("  cancel-in-progress: false\n", source)
-        cache = jobs["save-ci-env"]
-        self.assertEqual("prepare-ci-image", cache["needs"])
-        self.assertIs(cache["steps"][-1]["with"]["save"], True)
         # Pushes, nightly runs and manual runs wait for that image.
         self.assertEqual(
             {
@@ -534,7 +531,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertEqual(
             {
                 "group": "release-${{ matrix.name }}-${{ matrix.recipe }}",
-                "cancel-in-progress": False,
+                "queue": "max",
             },
             release["concurrency"],
         )
@@ -590,17 +587,32 @@ class WorkflowSyntaxTests(unittest.TestCase):
             with self.subTest(workflow=workflow, event=event):
                 expected = PR_ACTIVITY_TYPES
                 if workflow == "contribution.yml":
-                    expected += ("edited", "labeled", "unlabeled")
+                    expected += ("edited",)
                 self.assertCountEqual(expected, options.get("types", []))
 
-    def test_a_label_on_a_merged_pull_request_starts_no_check(self) -> None:
+    def test_an_edit_of_a_merged_pull_request_starts_no_check(self) -> None:
         for workflow, event, options, definition in pull_request_workflows():
-            if "labeled" not in options.get("types", []):
+            if "edited" not in options.get("types", []):
                 continue
             for name, job in definition["jobs"].items():
                 with self.subTest(workflow=workflow, event=event, job=name):
                     self.assertIn(
                         "github.event.pull_request.state == 'open'", job["if"]
+                    )
+
+    def test_no_merge_cancels_the_run_of_another(self) -> None:
+        """The alert takes a cancelled run on main for a failure."""
+        for path in WORKFLOWS.glob("*.yml"):
+            workflow = yaml.load(path.read_text(), yaml.BaseLoader)
+            if "push" not in workflow["on"]:
+                continue
+            for scope in (workflow, *workflow["jobs"].values()):
+                if "concurrency" not in scope:
+                    continue
+                with self.subTest(path.name, group=scope["concurrency"]):
+                    self.assertTrue(
+                        "github.sha" in scope["concurrency"]["group"]
+                        or scope["concurrency"].get("queue") == "max"
                     )
 
     def test_pull_request_concurrency_separates_draft_and_ready(self) -> None:
@@ -1017,8 +1029,8 @@ class WorkflowSyntaxTests(unittest.TestCase):
 
     def test_compose_jobs_share_the_pinned_installer(self) -> None:
         installer = (
-            "bash scripts/ci/install/github-env.sh "
-            'install-compose "$RUNNER_TEMP"'
+            "sudo bash scripts/ci/install/install-tool.sh compose "
+            "/usr/local/lib/docker/cli-plugins"
         )
         users = {
             job
@@ -1150,16 +1162,14 @@ class RegistryMirrorWorkflowTests(unittest.TestCase):
 
     def test_fixture_runners_configure_the_pull_mirror_before_the_gates(self):
         ci = workflow_job_steps("ci")
-        mirror = (
-            'bash scripts/ci/install/install-registry-mirror.sh "$RUNNER_TEMP"'
+        engine, mirror = (
+            f'bash scripts/ci/install/{script}.sh "$RUNNER_TEMP"'
+            for script in ("install-test-engine", "install-registry-mirror")
         )
-        for job in (
-            "private-website-fixture",
-            "private-website-suites",
-        ):
-            with self.subTest(job=job):
-                # The engine package replaces the mirror configuration.
-                self.assertEqual(mirror, setup_commands(ci[job])[-1])
+        self.assertIn(mirror, setup_commands(ci["private-website-fixture"]))
+        # The engine package replaces the mirror configuration.
+        commands = setup_commands(ci["private-website-suites"])
+        self.assertLess(commands.index(engine), commands.index(mirror))
         setup = (
             ROOT / "scripts/ci/install/install-registry-mirror.sh"
         ).read_text()

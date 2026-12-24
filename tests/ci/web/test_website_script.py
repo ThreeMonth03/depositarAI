@@ -103,13 +103,6 @@ class WebsiteScriptTests(unittest.TestCase):
             # The outer run sets these, and they change how pytest starts.
             for name in ("CI_ENV", "CI_WORKER_BUDGET", "COVERAGE_FILE"):
                 client_environment.pop(name, None)
-            if mode == "redis-client":
-                config = temporary / "runner-docker"
-                plugin = config / "cli-plugins/docker-compose"
-                plugin.parent.mkdir(parents=True)
-                plugin.write_text("fixture verified plugin")
-                (config / "config.json").write_text("{}")
-                client_environment["DOCKER_CONFIG"] = str(config)
             client_environment.update(
                 PATH=f"{temporary}{os.pathsep}{os.environ['PATH']}",
                 XDG_CACHE_HOME=str(temporary / "cache"),

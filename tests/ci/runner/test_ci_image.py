@@ -6,9 +6,9 @@ import stat
 import subprocess
 from itertools import chain
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
-import tomllib
 import yaml
 
 from scripts.ci.runner import ci_image
@@ -41,31 +41,6 @@ def image_inputs(root: Path) -> tuple[Path, ...]:
     return inputs
 
 
-def environment_inputs(root: Path) -> None:
-    for path in (
-        *ci_image.ENVIRONMENT_INPUTS,
-        ci_image.BOOTSTRAP,
-        ci_image.BOOTSTRAP_INVENTORY,
-    ):
-        put(root, path, "recipe")
-
-
-def test_cache_miss_probe_uses_moved_installer_fixture(tmp_path, monkeypatch):
-    installer = Path(__file__).parents[1] / "fixtures" / "ci-lock-installer.sh"
-    expected = installer.read_bytes()
-
-    def provision(source, destination, identity, *, cache_hit):
-        assert destination is None
-        assert identity == "example:ci-image"
-        assert not cache_hit
-        assert (
-            source / "scripts/ci/install/install-checkout-tests.sh"
-        ).read_bytes() == expected
-
-    monkeypatch.setattr(ci_image, "provision", provision)
-    ci_image.probe_cache_miss(ci_image.ROOT, tmp_path, "example:ci-image")
-
-
 def test_tag_includes_paths_and_tool_inputs(tmp_path):
     first = tmp_path / "first"
     second = tmp_path / "second"
@@ -82,56 +57,6 @@ def test_tag_includes_paths_and_tool_inputs(tmp_path):
         put(first, path, path.as_posix())
     (first / inputs[-1]).rename((first / inputs[-1]).with_name("install-b.sh"))
     assert ci_image.tag(first) != original
-
-
-def test_lock_changes_environment_key_only(tmp_path):
-    image_inputs(tmp_path)
-    environment_inputs(tmp_path)
-    original = ci_image.tag(tmp_path)
-    first = ci_image.environment_key(tmp_path)
-    put(tmp_path, ci_image.LOCKS[0], "new lock")
-    assert ci_image.tag(tmp_path) == original
-    assert ci_image.environment_key(tmp_path) != first
-    before = ci_image.environment_key(tmp_path)
-    profiles = Path("scripts/ci/install/python-profiles.json")
-    put(tmp_path, profiles, "new profiles")
-    assert ci_image.environment_key(tmp_path) != before
-
-
-def test_only_install_settings_of_pyproject_change_the_environment_key():
-    source = (ci_image.ROOT / ci_image.PYPROJECT).read_bytes()
-    settings = ci_image.install_settings(source)
-    document = tomllib.loads(source.decode())
-    assert tomllib.loads(settings.decode()) == {
-        "build-system": document["build-system"],
-        "project": document["project"],
-        "tool": {"setuptools": document["tool"]["setuptools"]},
-    }
-    markers = source.replace(b"markers = [", b"markers = [ 'new',")
-    assert source != markers
-    assert ci_image.install_settings(markers) == settings
-    scripts = b"[project.scripts]"
-    script = source.replace(scripts, scripts + b"\nx = 'y'")
-    assert ci_image.install_settings(script) != settings
-
-
-def test_environment_key_binds_the_image_recipe(tmp_path, monkeypatch):
-    image_inputs(tmp_path)
-    environment_inputs(tmp_path)
-    monkeypatch.setattr(ci_image, "ROOT", tmp_path)
-    original = ci_image.environment_key(tmp_path)
-    put(tmp_path, ci_image.DOCKERFILE, "changed")
-    assert ci_image.environment_key(tmp_path) != original
-
-
-@pytest.mark.parametrize(
-    "recipe", (ci_image.BOOTSTRAP, ci_image.BOOTSTRAP_INVENTORY)
-)
-def test_checkout_recipe_changes_environment_key(tmp_path, recipe):
-    environment_inputs(tmp_path)
-    first = ci_image.environment_key(tmp_path)
-    put(tmp_path, recipe, "new recipe")
-    assert ci_image.environment_key(tmp_path) != first
 
 
 def preparation_step(step_id):
@@ -174,7 +99,7 @@ def test_only_listed_jobs_can_write_packages_or_sign():
     }
 
 
-def test_workflow_key_step_matches_local_image_and_environment(tmp_path):
+def test_workflow_key_step_matches_the_local_image(tmp_path):
     output = tmp_path / "outputs"
     subprocess.run(
         ["bash", "-ec", preparation_step("keys")],
@@ -184,16 +109,11 @@ def test_workflow_key_step_matches_local_image_and_environment(tmp_path):
         timeout=10,
     )
     tag = ci_image.tag(ci_image.ROOT)
-    assert dict(
-        line.split("=", 1) for line in output.read_text().splitlines()
-    ) == {
-        "image_key": tag.removeprefix("depositarai-ci:"),
-        "environment_key": ci_image.environment_key(ci_image.ROOT),
-    }
+    key = tag.removeprefix("depositarai-ci:")
+    assert output.read_text() == f"image_key={key}\n"
 
 
 WORKFLOW = ci_image.ROOT / ".github/workflows/ci.yml"
-SETUP_ACTION = ci_image.ROOT / ".github/actions/ci-image-env/action.yml"
 
 
 def ci_image_jobs():
@@ -206,44 +126,18 @@ def ci_image_jobs():
     }
 
 
-def test_container_jobs_prepare_the_environment_right_after_the_checkout():
+def test_container_jobs_install_the_packages_right_after_the_checkout():
     # The job container runs as root on a runner-owned workspace, so git
-    # rejects the checkout until provisioning adds it to safe.directory.
+    # rejects the checkout until this step adds it to safe.directory.
     jobs = ci_image_jobs()
     assert {"lint", "web-static", "core-tests", "python-coverage"} <= set(jobs)
     for name, job in jobs.items():
         names = [step.get("name") for step in job["steps"]]
-        early = names[: names.index("Prepare the lock environment")]
+        early = names[: names.index("Install the locked packages")]
         assert set(early) <= {
             "Require the jobs before this check",
             "Check out the exact source",
         }, name
-
-
-def test_only_one_job_on_main_saves_the_environment():
-    saves = {
-        name: step["with"]["save"]
-        for name, job in ci_image_jobs().items()
-        for step in job["steps"]
-        if "save" in step.get("with", {})
-    }
-    assert saves == {"lint": "${{ github.ref == 'refs/heads/main' }}"}
-
-
-def test_hosted_provisioning_matches_the_local_probe():
-    steps = yaml.safe_load(SETUP_ACTION.read_text())["runs"]["steps"]
-    restore, provision, save = steps
-    prefix = str(ci_image.ENVIRONMENT)
-    assert {restore["with"]["path"], save["with"]["path"]} == {prefix}
-    command = (
-        "bash scripts/ci/runner/ci-image-env.sh "
-        '"$GITHUB_WORKSPACE" "$ENV_CACHE_HIT"'
-    )
-    assert command in ci_image.PROVISION_CHECK.read_text().splitlines()
-    assert provision["run"] == command
-    assert provision["env"]["ENV_CACHE_HIT"] == (
-        f"${{{{ steps.{restore['id']}.outputs.cache-hit }}}}"
-    )
 
 
 def test_container_jobs_keep_tmp_on_local_disk():
@@ -483,35 +377,82 @@ def test_mount_targets_inside_tmp_belong_to_the_caller(monkeypatch, tmp_path):
     assert (temporary / "a/.git").is_dir()
 
 
-def test_provisioning_publishes_a_frozen_environment(tmp_path, monkeypatch):
-    environment_inputs(tmp_path)
-    monkeypatch.setattr(
-        ci_image, "docker_run", lambda _network, **_options: ["docker"]
-    )
+@pytest.fixture
+def installations(tmp_path, monkeypatch):
+    """Replace the installation, and note the source of each one."""
+    for path in ci_image.PACKAGE_INPUTS:
+        put(tmp_path / "source", path, "recipe")
+    monkeypatch.setenv("CI_IMAGE_CACHE", str(tmp_path / "cache"))
+    installed = []
 
-    def install(command, *, check, stdout):
-        assert check
-        assert stdout is not None
-        bind = next(arg for arg in command if arg.endswith(",dst=/opt/ci-env"))
-        path = Path(bind.removeprefix("type=bind,src=").split(",dst=")[0])
-        put(path, Path("inventory.json"), "{}")
+    def install(source, destination, _identity):
+        installed.append(source)
+        put(destination, Path("checks/bin/python"), "")
 
-    monkeypatch.setattr(ci_image, "git_mounts", lambda _checkout: [])
-    monkeypatch.setattr(ci_image.subprocess, "run", install)
-    cache = tmp_path / "cache"
-    identity = "sha256:" + "1" * 64
-    provisioned = ci_image.provisioned_environment
-    with provisioned(tmp_path, cache, identity) as destination:
-        pass
-    assert (destination / "inventory.json").read_text() == "{}"
-    assert destination.stat().st_mode & 0o222 == 0
-    assert not list(cache.glob(".build-*"))
+    monkeypatch.setattr(ci_image, "install_packages", install)
+    return installed
 
-    monkeypatch.setattr(ci_image.subprocess, "run", None)
-    with provisioned(tmp_path, cache, identity) as reused:
-        assert reused == destination
-    # Let pytest unlink the inventory when it cleans up the temporary path.
-    destination.chmod(0o755)
+
+def packages(root, image="1"):
+    return ci_image.locked_packages(root / "source", "sha256:" + image * 64)
+
+
+def test_runs_with_the_same_lock_share_their_packages(tmp_path, installations):
+    first = packages(tmp_path)
+    assert first == packages(tmp_path)
+    assert len(installations) == 1
+    assert (first / "checks/bin/python").exists()
+    for path in ci_image.PACKAGE_INPUTS:
+        put(tmp_path / "source", path, "changed")
+        assert packages(tmp_path) != first
+        put(tmp_path / "source", path, "recipe")
+    assert packages(tmp_path) == first
+    # Another image can have another Python.
+    assert packages(tmp_path, image="2") != first
+
+
+def test_only_unused_packages_are_removed(tmp_path, installations):
+    old = packages(tmp_path)
+    kept = tmp_path / "cache/gh-1"
+    kept.mkdir()
+    for folder in (old, kept):
+        os.utime(folder, (0, 0))
+    assert packages(tmp_path) == old
+    os.utime(old, (0, 0))
+    put(tmp_path / "source", ci_image.PACKAGE_INPUTS[0], "changed")
+    new = packages(tmp_path)
+    assert {*(tmp_path / "cache").iterdir()} == {new, kept}
+
+
+def test_a_failed_installation_leaves_nothing(
+    tmp_path, installations, monkeypatch
+):
+    def fail(_source, destination, _identity):
+        put(destination, Path("checks/bin/python"), "")
+        raise subprocess.CalledProcessError(1, "docker")
+
+    monkeypatch.setattr(ci_image, "install_packages", fail)
+    with pytest.raises(subprocess.CalledProcessError):
+        packages(tmp_path)
+    assert not list((tmp_path / "cache").iterdir())
+
+
+def test_the_installation_cannot_change_the_checkout(tmp_path, monkeypatch):
+    run = Mock()
+    monkeypatch.setattr(ci_image.subprocess, "run", run)
+    ci_image.install_packages(Path("/checkout"), tmp_path / "new", "image")
+    command = run.call_args.args[0]
+    assert "type=bind,src=/checkout,dst=/source,readonly" in command
+    assert command[command.index("image") + 1 :] == [
+        *(
+            "nice",
+            "-n",
+            "19",
+            "bash",
+            "/source/scripts/ci/install/packages.sh",
+        ),
+        *("/opt/ci-env", "checks", "docs", "web", "jscpd"),
+    ]
 
 
 def test_disk_tmp_replaces_the_tmpfs(tmp_path):

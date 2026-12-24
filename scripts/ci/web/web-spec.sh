@@ -3,15 +3,22 @@
 # the named ones, for example: bash scripts/ci/web/web-spec.sh tests/privacy.spec.ts
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.."
+# shellcheck source=scripts/ci/install/tools.env
+source scripts/ci/install/tools.env
 cd web
+expected=$(jq -r '.browsers[] | select(.name == "chromium-headless-shell") |
+  "\(.browserVersion) \(.revision)"' node_modules/playwright-core/browsers.json)
+if [[ $expected != "$chromium_version $chromium_revision" ]]; then
+  echo "Playwright expects Chromium $expected. Update tools.env." >&2
+  exit 1
+fi
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 # If the build fails, make test must not copy the pictures of an earlier run.
 rm -rf test-results
-export WEB_SPEC=1 PLAYWRIGHT_BROWSERS_PATH="${CI_ENV:?}/browsers" \
-  DEPOSITAR_APP_EVENTS=0 DEPOSITAR_TEST_TRACE_RUNTIME=1 \
+export WEB_SPEC=1 DEPOSITAR_APP_EVENTS=0 DEPOSITAR_TEST_TRACE_RUNTIME=1 \
   WEB_TRACE_ROOT="$scratch/trace-fixture" WEB_TRACE_TTL_SECONDS=259200
-# Vite's default loader writes to node_modules, which make test mounts read-only.
+# Vite's default loader writes to node_modules, which is read-only in local runs.
 npm run build -- --configLoader native
 # Named specs run one after the other, so no spec has to run before them.
 if (($#)); then set -- --workers 1 --no-deps "$@"; fi

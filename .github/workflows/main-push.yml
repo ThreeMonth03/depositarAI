@@ -25,29 +25,3 @@ jobs:
     with:
       allow-publish: true
       wait-for-image: false
-
-  # A lock change misses the main cache until a main run saves its environment.
-  save-ci-env:
-    needs: prepare-ci-image
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      packages: read
-    container:
-      # The preparation job checks the SHA-256 in this reference. Review by 2027-01-22.
-      image: ${{ needs.prepare-ci-image.outputs.image }} # zizmor: ignore[unpinned-images]
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-      options: --user 0
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Prepare the lock environment
-        uses: ./.github/actions/ci-image-env
-        with:
-          environment-key: ${{ needs.prepare-ci-image.outputs.environment_key }}
-          save: true

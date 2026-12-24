@@ -4,40 +4,35 @@
 # against the selected image inventory. needs lists checks that must pass first.
 # hosted explains checks that need services, platform actions or job data.
 # workers is the number of local worker slots that a check needs, if not one.
+# packages names the Python packages of scripts/ci/install/packages.sh that a
+# check needs, if not "checks".
 # suites lists the test runs that must report their counts, as runner/suite.
 # A unittest suite is the dotted name of tests that run inside an image.
 
 [jobs.lint]
 suites = ["node/office-smoke"]
-environment = "ci-image"
 workflow = "ci"
 job = "lint"
 step = "Run the lint checks"
 command = "bash scripts/ci/source/lint.sh"
 container = false
-profile = "lint"
 
 [jobs.python-types]
-environment = "ci-image"
 workflow = "ci"
 job = "lint"
 step = "Check Python types"
 command = "bash scripts/ci/source/python-typecheck.sh"
 container = false
-profile = "typecheck"
 
 [jobs.web-static]
 suites = ["node/web-lint"]
-environment = "ci-image"
 workflow = "ci"
 job = "web-static"
 step = "Check the website source and its build"
 command = "bash scripts/ci/web/web-static.sh"
 container = false
-prepare = "web"
 
 [jobs.catalog-recipe]
-environment = "ci-image"
 workflow = "ci"
 job = "lint"
 step = "Verify the catalog recipe version and sample"
@@ -46,7 +41,6 @@ container = false
 scope = "pull_request"
 
 [jobs.public-diff]
-environment = "ci-image"
 workflow = "ci"
 job = "lint"
 step = "Look for private details in the new commits"
@@ -58,7 +52,6 @@ container = false
 scope = "pull_request"
 
 [jobs.secret-scan]
-environment = "ci-image"
 workflow = "ci"
 job = "lint"
 step = "Scan the reachable Git history for secrets"
@@ -69,43 +62,35 @@ container = false
 # setup. The test commands also run directly as the local CI user.
 [jobs.core-host]
 suites = ["pytest/core-host"]
-environment = "ci-image"
 workflow = "ci"
 job = "core-tests"
 step = "Run the tests of this suite"
 command = "bash scripts/ci/runner/run-pytest.sh core-host"
 container = false
-profile = "typecheck"
 
 [jobs.core-host-api]
 suites = ["pytest/core-host-api"]
-environment = "ci-image"
 workflow = "ci"
 job = "core-tests"
 step = "Run the tests of this suite"
 command = "bash scripts/ci/runner/run-pytest.sh core-host-api"
 container = false
-profile = "typecheck"
 
 [jobs.core-host-contracts]
 suites = ["pytest/core-host-contracts"]
-environment = "ci-image"
 workflow = "ci"
 job = "core-tests"
 step = "Run the tests of this suite"
 command = "bash scripts/ci/runner/run-pytest.sh core-host-contracts"
 container = false
-profile = "typecheck"
 
 [jobs.k3s-offline]
 suites = ["pytest/k3s-offline"]
-environment = "ci-image"
 workflow = "ci"
 job = "k3s-offline"
 step = "Run the tests with networking disabled"
 command = "bash scripts/ci/runner/run-pytest.sh k3s-offline"
 container = false
-profile = "typecheck"
 
 [jobs.core-api]
 suites = [
@@ -120,14 +105,12 @@ command = "bash scripts/ci/images/check-api-image.sh"
 container = true
 
 [jobs.python-coverage]
-environment = "ci-image"
 workflow = "ci"
 job = "python-coverage"
 step = "Publish total and changed-line coverage"
 command = "bash scripts/ci/source/report-python-coverage.sh"
 container = false
 scope = "pull_request"
-profile = "coverage-report"
 needs = [
   "core-host",
   "core-host-api",
@@ -224,15 +207,12 @@ scope = "website"
 
 [jobs.private-website-browser]
 suites = ["playwright/search-slot", "playwright/browser"]
-environment = "ci-image"
 workflow = "ci"
 job = "private-website-browser"
 step = "Run the browser specs"
 command = "bash scripts/ci/web/web-spec.sh"
 container = false
-prepare = "web"
 scope = "browser"
-profile = "typecheck"
 workers = 4
 
 [jobs.inventory]
@@ -356,13 +336,11 @@ container = false
 hosted = "GitHub pull request metadata"
 
 [jobs.python-audit]
-environment = "ci-image"
 workflow = "ci"
 job = "python-audit"
 step = "Audit the locked Python versions"
 command = "bash scripts/ci/source/python-audit.sh"
 container = false
-profile = "audit"
 hosted = "Live PyPI advisory service"
 
 [jobs.docs]
@@ -376,7 +354,7 @@ bash scripts/ci/source/build-handbook.sh "$site"
 '''
 container = false
 scope = "docs"
-profile = "docs"
+packages = "docs"
 
 [jobs.handbook]
 workflow = "handbook"
@@ -385,6 +363,7 @@ step = "Build the handbook"
 command = 'bash scripts/ci/source/build-handbook.sh "$RUNNER_TEMP/handbook"'
 container = false
 scope = "docs"
+packages = "docs"
 hosted = "GitHub Pages"
 
 [jobs.duplication]
@@ -423,20 +402,16 @@ hosted = "GitHub workflow completion and issue update"
 
 [jobs.observability-offline]
 suites = ["pytest/observability-offline"]
-environment = "ci-image"
 workflow = "ci"
 job = "observability-offline"
 step = "Test the chart and the alert rules with networking disabled"
 command = "bash scripts/ci/runner/run-pytest.sh observability-offline"
 container = false
-profile = "typecheck"
 
 [jobs.observability-producers]
 suites = ["pytest/observability-producers"]
-environment = "ci-image"
 workflow = "ci"
 job = "observability-offline"
 step = "Test the producer pipeline and the alert queries"
 command = "bash scripts/ci/runner/run-pytest.sh observability-producers"
 container = false
-profile = "typecheck"

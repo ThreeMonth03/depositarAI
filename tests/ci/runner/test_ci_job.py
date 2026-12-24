@@ -3,6 +3,7 @@
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -28,11 +29,17 @@ def launcher(tmp_path):
         (manifest.parent / name).parent.mkdir(exist_ok=True)
         shutil.copyfile(ROOT / "scripts/ci" / name, manifest.parent / name)
 
-    def run(*args):
+    # Say what the installer compares, and find no difference.
+    installer = manifest.parent / "install/packages.sh"
+    installer.parent.mkdir()
+    installer.write_text('echo "compare: $*"\n')
+
+    def run(*args, packages=""):
+        variables = {"CI_TEST_VALUE": "literal value", "CI_ENV": packages}
         return subprocess.run(
             ["bash", str(manifest.parent / "ci.sh"), *args],
             cwd=tmp_path.parent,
-            env={**os.environ, "CI_TEST_VALUE": "literal value"},
+            env={**os.environ, **variables},
             capture_output=True,
             text=True,
             check=False,
@@ -49,6 +56,29 @@ def test_job_logs_command_and_preserves_cwd_and_env(launcher, tmp_path):
         str(tmp_path.parent),
         "literal value",
     ]
+
+
+def test_a_job_starts_only_with_complete_packages(launcher, tmp_path):
+    for options, name in ((["--local"], "checks"), ([], "docs")):
+        job = "probe" if options else "packages"
+        result = launcher(*options, job, packages="/packages")
+        compared, _, output = result.stdout.splitlines()
+        assert compared == f"compare: --check /packages {name}"
+    assert output.startswith("/packages/docs/bin:")
+    (tmp_path / "scripts/ci/install/packages.sh").write_text("exit 1\n")
+    result = launcher("packages", packages="/packages")
+    assert result.returncode == 1
+    assert not result.stdout
+
+
+def test_a_missing_package_is_named(tmp_path):
+    installer = ROOT / "scripts/ci/install/packages.sh"
+    command = ["bash", installer, "--check", tmp_path, "release"]
+    result = subprocess.run(command, capture_output=True, text=True)
+    assert result.returncode == 1
+    # The scripts of a release read YAML.
+    assert " + pyyaml==" in result.stderr
+    assert not list(tmp_path.iterdir())
 
 
 def test_job_uses_local_command_when_requested(launcher):
@@ -88,11 +118,15 @@ def test_a_description_that_nobody_can_read_fails(tmp_path):
 
 
 def test_the_docs_build_uses_and_removes_a_temporary_folder(tmp_path):
-    program = tmp_path / "python"
-    program.write_text("#!/bin/sh\necho finished\n")
+    program = tmp_path / "python3"
+    program.write_text(
+        "#!/bin/sh\n"
+        f'[ "$1" = -m ] || exec "{sys.executable}" "$@"\necho finished\n'
+    )
     program.chmod(0o700)
     scratch = tmp_path / "scratch"
-    variables = {"DOCS_PYTHON": str(program), "TMPDIR": str(scratch)}
+    path = f"{tmp_path}:{os.environ['PATH']}"
+    variables = {"CI_ENV": "", "PATH": path, "TMPDIR": str(scratch)}
     result = run_repository_job("docs", **variables)
     assert result.returncode == 1
     assert "finished" not in result.stdout

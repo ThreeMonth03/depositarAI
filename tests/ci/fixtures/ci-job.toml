@@ -1,8 +1,15 @@
 [jobs.probe]
 command = '''printf '%s\n' "$PWD" "$CI_TEST_VALUE"; exit 7'''
+container = false
 
 [jobs.probe.local]
 command = 'echo local'
 
+[jobs.packages]
+command = 'echo "$PATH"'
+container = false
+packages = "docs"
+
 [jobs.hosted]
 hosted = 'GitHub action'
+container = false

@@ -17,12 +17,9 @@ says otherwise. See [Development](development.md) for environment setup.
 | GitHub Actions | Put the full commit SHA on each external `uses:` entry. For example, the handbook workflow pins `actions/checkout` and puts the release version in a comment. | Zizmor in the `lint` job rejects a version tag. `tests/ci/source/test_versions.py` checks that an action has the same SHA everywhere. |
 
 `scripts/ci/install/tools.env` also owns the standard Python and Node runtime versions.
-Hosted setup reads them with `scripts/ci/install/github-env.sh versions`.
 `tests/ci/source/test_versions.py` checks that the Python, Node and uv base
 tags match those versions. The reranker inherits Python 3.12 from its PyTorch
-base. The CI image uses Python 3.13 for checkout and handbook checks and its
-Ubuntu Python 3.12 for lint. The supported profile ranges are in
-`scripts/ci/install/python-profiles.json`.
+base. The CI image uses Python 3.13 for every check.
 
 ### OS package updates
 
@@ -72,7 +69,7 @@ the reason. Move these versions by hand:
 - **JDK.** Move it only between LTS releases.
 - **Chromium.** Dependabot updates `@playwright/test`, and each version of it
   runs one build of Chromium. The `private-website-browser` lane then fails
-  because that build is missing, and `test_versions.py` names the new one.
+  and names the new build.
   Update the Chromium pin in `tools.env` and the Playwright image in
   `scripts/ci/web/test-search-web.sh` in the same PR.
 
@@ -83,9 +80,9 @@ A new OpenSearch base image also needs a new
 
 | Ecosystem | Entry point and example | Enforcing check |
 | --- | --- | --- |
-| Python | Call `scripts/ci/install/install-python-profile.sh --profile NAME --python INTERPRETER --prefix PREFIX`. The CI image uses `--profile docs` for MkDocs. For the editable checkout itself, use `scripts/ci/install/install-checkout-tests.sh --editable` as shown in [Development](development.md#set-up-the-python-checkout). | `scripts/ci/install/install_python_profile.py` checks the interpreter range, exports the lock offline with the selected interpreter, installs with `--no-deps --require-hashes` and wheels by default, and verifies the installed versions. `tests/ci/install/test_install_python_profile.py` checks incompatible interpreters, altered hashes, and the handbook's locked build backend and jieba source build. |
+| Python | Run `bash scripts/ci/install/packages.sh DIRECTORY checks`, `docs` or `release`. For the editable checkout itself, see [Development](development.md#set-up-the-python-checkout). A Dockerfile uses `scripts/ci/install/install_python_profile.py`. | `uv sync --locked --no-build` refuses a lock that doesn't fit `pyproject.toml`, another file than the locked one and any source package but jieba. Before each check, `uv sync --check` compares the installed packages with the lock. |
 | npm | Run `bash scripts/ci/install/install-npm.sh web` or pass `scripts/ci/source/jscpd` for the detector. The installer accepts `--prefer-offline` to reuse downloads and disables package lifecycle scripts. | `tests/ci/runner/test_ci_scope.py` checks the install command and fixed flags. |
-| Standalone tools | Use `bash scripts/ci/install/install-tool.sh TOOL DIRECTORY`, for example `bash scripts/ci/install/install-tool.sh hadolint "$TOOLS_BIN"`, with a directory that the caller owns. uv, Compose, Gitleaks, Luacheck and the Docker engine have their own `install-*.sh`. All of them use the shared downloader, which verifies each file. | `tests/ci/install/test_install_common.py` exercises the shared helpers. `scripts/ci/install/install-common.sh` checks the artifact hash before installation. |
+| Standalone tools | Use `bash scripts/ci/install/install-tool.sh TOOL DIRECTORY`, for example `bash scripts/ci/install/install-tool.sh hadolint "$TOOLS_BIN"`, with a directory that the caller owns. uv, Gitleaks, Luacheck and the Docker engine have their own `install-*.sh`. All of them use the shared downloader, which verifies each file. | `tests/ci/install/test_install_common.py` exercises the shared helpers. `scripts/ci/install/install-common.sh` checks the artifact hash before installation. |
 | OS packages | Use `scripts/ci/install/install-os-packages.sh` with a distro list and a named profile. | The hook `install-scripts` rejects a direct call of APT or APK. |
 
 Four hooks in `.pre-commit-config.yaml` keep one way to install each tool. They
@@ -117,9 +114,6 @@ curl --disable --fail --silent --show-error --max-time 10 --max-filesize 1048576
 
 The extractor verifies each JAR against its own lock. Shared tool-installer
 edits leave the extractor recipe identity unchanged.
-
-The hosted handbook uses `scripts/ci/install/docs-env.sh` to install the locked
-`docs` profile.
 
 ## Images
 
@@ -327,7 +321,7 @@ Without `LANES`, `scripts/ci/runner/ci_image_scope.py` selects checks using the
 workflow event and changed paths. For example, a handbook page change selects
 `docs`. With `LANES`, the named checks run even if the changed paths would
 skip them. `scripts/ci/runner/ci_image_dev.py` runs the selected lanes with a
-read-only locked environment. Only checks marked `container` get network
+read-only copy of the locked packages. Only checks marked `container` get network
 access and a Docker socket. The receipt also lists skipped and hosted lanes. A
 run with `LANES` records `partial: true`, and `scripts/ci/github/merge_pr.py` rejects
 that receipt, because it requires a full run.
@@ -336,14 +330,12 @@ deferrals and the clean-checkout requirement.
 
 Test lanes declare required `runner/suite` entries in
 `scripts/ci/jobs.toml`. The launcher prints their selected, executed, and
-skipped totals by runner. Local receipts store those totals in each lane's
-`test_counts` field. A missing suite, an empty selection, an incomplete run,
-or a skipped test fails the lane. The merge helper checks the
-recorded counts against the source manifest before accepting a local receipt.
+skipped totals by runner. A missing suite, an empty selection, an incomplete
+run, or a skipped test fails the lane.
 
-After a successful bootstrap or run, the local CI cache evicts the least
-recently used unlocked environments to keep `CI_IMAGE_CACHE_KEEP` entries
-(default 8), always retaining the environment in use.
+The CI image contains every program that a check needs, and test data such as
+the browser. The packages of the lock files are not in it, because they change
+more often. A hosted job installs them in about ten seconds.
 
 A `hosted` field in `scripts/ci/jobs.toml` keeps a check out of local runs and
 gives the reason. For example, `scan` needs the vulnerability database,
@@ -394,7 +386,7 @@ measures the offline k3s fixtures with the pinned schemas. The search and
 website search-test selections run together so tests in both run once.
 
 Python subprocesses inherit coverage where supported. Docker-backed CI image
-network and lock provisioning probes and the website's image-backed runtime
+network probes and the website's image-backed runtime
 checks remain outside these shards. The isolated launcher tests run a copy
 of the source against a fixture manifest and leave those hits unattributed.
 The opt-in area-membership test needs frozen data. The embedded release probe
@@ -482,7 +474,7 @@ have a list of its own that nobody knows. The hooks at the end of
 - **Python dependency.** Add it to the consuming group in
   `dependencies/pyproject.toml`. With the pinned uv, run
   `uv lock --project dependencies`, review and commit `dependencies/uv.lock`,
-  and install and test the affected profile.
+  and run the affected checks.
 - **Python package.** Give a new folder or module right below
   `src/depositarai/` its place in the ordered list of the Import Linter in
   `pyproject.toml`. It can import what stands below it.

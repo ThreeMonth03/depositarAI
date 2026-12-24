@@ -79,8 +79,7 @@ A finding in a program or a library needs `files`, the paths that the scan
 prints. The exception then covers only these files. System packages have none.
 
 Each group names an owner, the day of the review and an end within 30 days of
-it. CI fails when one of them is missing or when the group has ended. Every
-Monday, the exception review reports the groups that end within 14 days.
+it. CI fails when one of them is missing or when the group has ended.
 
 ## Public website metadata
 

@@ -256,10 +256,10 @@ repos:
         entry: |
           (?x)uses:\ ["']?actions/setup-(python|node)@[^\n]*\n
             (?!\s*with:\n\s*(\#[^\n]*\n\s*)?\1-version:)
-          |(python|node)-version:(?!\ *\$\{\{\ steps\.ci-tools\.outputs\.\3\ \}\}$)
+          |(python|node)-version:(?!\ *\$\{\{\ steps\.ci-tools\.outputs\.\3_version\ \}\}$)
           |\A(?=.*steps\.ci-tools\.outputs\.)
             (?!.*id:\ ci-tools\n(\s*shell:\ bash\n)?
-              \s*run:\ bash\ scripts/ci/install/github-env\.sh\ versions\n)
+              \s*run:\ grep\ -E\ '\^\(node\|python\)_version='\ scripts/ci/install/tools\.env\ >>\ "\$GITHUB_OUTPUT"\n)
         files: ^\.github/
         types: [yaml]
 

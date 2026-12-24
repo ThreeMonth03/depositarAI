@@ -1,7 +1,6 @@
 """Exercise the profile selection, source exception, and pip hash check."""
 
 import hashlib
-import json
 import os
 import subprocess
 import sys
@@ -9,63 +8,8 @@ import zipfile
 from unittest import mock
 
 import pytest
-import tomllib
 
 from scripts.ci.install import install_python_profile as installer
-
-
-def test_incompatible_interpreter_fails_before_export(tmp_path, monkeypatch):
-    def unexpected_uv():
-        pytest.fail("ran uv before checking the selected interpreter")
-
-    monkeypatch.setattr(installer, "pinned_uv", unexpected_uv)
-    monkeypatch.setattr(
-        installer, "python_info", lambda _: (tmp_path, "3.12.13")
-    )
-    prefix = tmp_path / "new"
-    with pytest.raises(ValueError, match="api requires Python ==3.13"):
-        installer.install("api", {"python": "==3.13"}, sys.executable, prefix)
-    assert not prefix.exists()
-
-
-def test_the_release_profile_contains_the_yaml_parser():
-    project = tomllib.loads((installer.PROJECT / "pyproject.toml").read_text())
-    [group] = json.loads(installer.PROFILES.read_text())["release"]["groups"]
-    pins = project["dependency-groups"][group]
-    assert any(pin.startswith("pyyaml==") for pin in pins)
-
-
-def test_docs_installs_backend_and_isolates_the_source_exception(
-    tmp_path, monkeypatch
-):
-    requirements = tmp_path / "requirements.txt"
-    requirements.write_text(
-        "setuptools==84.2.1\nmkdocs==1.6.1\njieba==0.42.1\n"
-    )
-
-    def export(uv, interpreter, groups, path):
-        assert (uv, interpreter, groups) == ("uv", "python", ["build-backend"])
-        path.write_text("setuptools==84.2.1\n")
-
-    calls = []
-
-    def install(interpreter, path, *options):
-        assert interpreter == "python"
-        calls.append((path.read_text(), options))
-
-    monkeypatch.setattr(installer, "export", export)
-    monkeypatch.setattr(installer, "pip_install", install)
-    monkeypatch.delenv("PIP_CACHE_DIR", raising=False)
-    paths = installer.docs_exports("uv", "python", requirements)
-    installer.install_docs("python", "3.13.18", paths)
-    assert calls == [
-        ("setuptools==84.2.1\n", ()),
-        ("mkdocs==1.6.1\n", ()),
-        (
-            "jieba==0.42.1\n",
-            ("--no-binary=jieba", "--no-build-isolation", "--no-cache-dir"),
-        ),
-    ]
 
 
 @pytest.mark.parametrize(

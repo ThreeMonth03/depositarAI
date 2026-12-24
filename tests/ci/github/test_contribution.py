@@ -45,7 +45,6 @@ def found(
             "title": title,
             "body": body,
             "user": {"login": "ThreeMonth03"},
-            "labels": [],
             **pull,
         },
         "sender": {"login": sender},
@@ -114,16 +113,12 @@ def test_a_declared_issue_may_be_named_again():
 
 BOT_PULL: dict[str, Any] = {
     "user": {"login": contribution.BOT},
-    "labels": [
-        {"name": name} for name in ("dependencies", "area:ci", "priority:P2")
-    ],
     "sender": contribution.BOT,
 }
 
 
-def test_dependabot_needs_labels_but_no_sections():
+def test_dependabot_needs_no_sections():
     assert not found("Bumps a package.", **BOT_PULL)
-    assert len(found("Bumps.", **BOT_PULL | {"labels": []})) == 3
 
 
 @pytest.mark.parametrize(

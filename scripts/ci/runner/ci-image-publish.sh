@@ -32,8 +32,9 @@ published_digest() { # Print nothing if the image is missing.
 }
 
 # A run on main can start before main-push.yml publishes a new recipe's image.
-# The job stops after 15 minutes, and a build has taken 13.
-deadline=$((SECONDS + 840))
+# The job stops after 30 minutes. When Ubuntu's snapshot server is slow, a build
+# takes more than 15.
+deadline=$((SECONDS + 1740))
 publish=false
 digest=$(published_digest)
 while [[ -z $digest ]]; do

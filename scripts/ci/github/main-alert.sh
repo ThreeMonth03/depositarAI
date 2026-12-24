@@ -7,7 +7,7 @@ export TITLE="Main is failing · $WORKFLOW_NAME"
 result=$(bash "$(dirname -- "$0")/main-result.sh" "${WORKFLOW_PATH##*/}")
 read -r result url <<< "$result"
 # Without a result, or while someone repeats the run, there is nothing to say.
-[[ "$result" =~ ^(success|failure|timed_out)$ ]] || exit 0
+[[ "$result" =~ ^(success|failure|timed_out|cancelled)$ ]] || exit 0
 
 api() {
   gh api "repos/$GH_REPO/$1" --silent "${@:2}"
@@ -28,8 +28,8 @@ if [[ "$result" == success ]]; then
 fi
 
 failed=$(gh api --paginate "repos/$GH_REPO/actions/runs/${url##*/}/jobs?per_page=100" \
-  --jq '.jobs[] | select(.conclusion | IN("failure", "timed_out"))
-    | .step = first((.steps[]? | select(.conclusion == "failure") | .name), "no failed step")
+  --jq '.jobs[] | select(.conclusion | IN("failure", "timed_out", "cancelled"))
+    | .step = first((.steps[]? | select(.conclusion | IN("failure", "cancelled")) | .name), "no failed step")
     | "- **\(.name)** · \(.step)"')
 body="**$WORKFLOW_NAME** ended with \`$result\` on \`main\`: [workflow run]($url).
 

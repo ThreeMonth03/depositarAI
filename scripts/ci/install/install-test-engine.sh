@@ -17,7 +17,6 @@ download_verified "$docker_cli_url" "$docker_cli_sha256" "$scratch/cli.deb"
 if [[ "$mode" == --cli-only ]]; then
   dpkg -x "$scratch/cli.deb" "$scratch/cli"
   install -m 0755 -- "$scratch/cli/usr/bin/docker" "$destination/"
-  printf 'PATH=%s\n' "$destination"
   exit 0
 fi
 download_verified "$containerd_url" "$containerd_sha256" "$scratch/containerd.deb"

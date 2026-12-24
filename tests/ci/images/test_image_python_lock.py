@@ -12,13 +12,12 @@ from unittest import mock
 
 import pytest
 
-from scripts.ci.images import image_python_lock
+from scripts.ci.images import image_python_lock, python_inventory
 from scripts.ci.images.image_python_lock import (
     compare,
     lock_pins,
     package_index,
 )
-from scripts.ci.runner import ci_image_inventory
 
 IMAGE = "sha256:" + "a" * 64
 installer = image_python_lock.install_python_profile
@@ -197,15 +196,14 @@ def test_read_only_inventory_uses_image_entrypoint(monkeypatch):
         assert "--read-only" in command
         assert "--network=none" in command
         assert "--pull=never" in command
-        assert command[-6:] == [
+        assert command[-5:] == [
             "/opt/conda/bin/python",
             "sha256:fixture",
             "-I",
             "-B",
             "-",
-            "--python",
         ]
-        assert input == Path(ci_image_inventory.__file__).read_text()
+        assert input == Path(python_inventory.__file__).read_text()
         assert options["check"]
         return subprocess.CompletedProcess(command, 0, json.dumps(expected))
 
@@ -241,7 +239,7 @@ def test_inventory_only_counts_metadata_on_the_interpreters_path(tmp_path):
         (info / "METADATA").write_text(
             f"Metadata-Version: 2.1\nName: image-demo\nVersion: {version}\n"
         )
-    command = [python, "-I", "-B", ci_image_inventory.__file__, "--python"]
+    command = [python, "-I", "-B", python_inventory.__file__]
     isolated = json.loads(subprocess.check_output(command, text=True))
     assert package_index(isolated["packages"]) == {"image-demo": "2.0"}
     assert (system_site / "image_demo-1.0.dist-info/METADATA").is_file()
@@ -255,7 +253,7 @@ def test_inventory_only_counts_metadata_on_the_interpreters_path(tmp_path):
 def test_inventory_reports_the_marker_environment_and_distributions():
     from pip._vendor.packaging.markers import default_environment
 
-    inventory = ci_image_inventory.python_inventory()
+    inventory = python_inventory.python_inventory()
     assert inventory["environment"] == default_environment()
     assert ("pytest", pytest.__version__) in inventory["packages"]
 
@@ -268,24 +266,10 @@ def test_inventory_formats_prerelease_implementations(monkeypatch):
         platform="linux",
         version_info=release,
     )
-    monkeypatch.setattr(ci_image_inventory, "sys", target)
-    environment = ci_image_inventory.python_inventory()["environment"]
+    monkeypatch.setattr(python_inventory, "sys", target)
+    environment = python_inventory.python_inventory()["environment"]
     assert environment["implementation_version"] == "3.14.2c1"
     assert environment["python_version"] == "3.14"
-
-
-def test_inventory_python_mode_prints_without_writing(
-    monkeypatch, tmp_path, capsys
-):
-    inventory = {"environment": {}, "packages": [["demo", "1.0"]]}
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(sys, "argv", ["ci_image_inventory.py", "--python"])
-    monkeypatch.setattr(
-        ci_image_inventory, "python_inventory", lambda: inventory
-    )
-    ci_image_inventory.main()
-    assert json.loads(capsys.readouterr().out) == inventory
-    assert not (tmp_path / "inventory.json").exists()
 
 
 @pytest.mark.parametrize(

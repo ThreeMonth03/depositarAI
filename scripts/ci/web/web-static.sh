@@ -12,4 +12,5 @@ bash scripts/ci/web/web-contract.sh --check
 npm --prefix web run test:typecheck
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
-npm --prefix web run build -- --outDir "$scratch/site"
+# Vite's default loader writes to node_modules, which is read-only in local runs.
+npm --prefix web run build -- --configLoader native --outDir "$scratch/site"

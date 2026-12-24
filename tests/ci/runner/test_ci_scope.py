@@ -138,7 +138,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             (["src/depositarai/catalog/query.py"], WEBSITE_AND_SPECS),
             (["tests/ci/runner/test_ci_job.py"], {"private-website"}),
             (["scripts/ci/runner/ci_job.py"], {"docs", *WEBSITE_AND_SPECS}),
-            ([".github/actions/ci-image-env/action.yml"], WEBSITE_AND_SPECS),
+            ([".github/workflows/ci-image.yml"], WEBSITE_AND_SPECS),
             ([".github/workflows/ci.yml"], {"docs", *WEBSITE_AND_SPECS}),
         )
         for paths, expected in cases:

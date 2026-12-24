@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Install locked packages, or only compare the Python packages with the lock:
+#   packages.sh [--check] DIRECTORY NAME...
+# Each name gets a folder of its own in DIRECTORY.
+set -euo pipefail
+
+mode=()
+if [[ ${1:-} == --check ]]; then
+  mode=(--check --offline)
+  shift
+fi
+directory=$(realpath -m -- "${1:?Usage: packages.sh [--check] DIRECTORY NAME...}")
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.."
+# shellcheck source=scripts/ci/install/tools.env
+source scripts/ci/install/tools.env
+
+export PATH="$directory/uv:$PATH" UV_LINK_MODE=copy
+found=$(uv --version 2> /dev/null || true)
+if [[ $found != "uv $uv_version "* ]]; then
+  bash scripts/ci/install/install-uv.sh "$directory/uv"
+fi
+
+python_packages() {
+  # Only jieba has no wheel. The setuptools of the lock builds it.
+  UV_PROJECT_ENVIRONMENT="$directory/$name" uv sync --project dependencies --locked \
+    --no-python-downloads "${mode[@]}" "${@/#/--only-group=}" \
+    --no-build --no-binary-package jieba --no-build-isolation-package jieba
+}
+
+npm_packages() {
+  mkdir -p -- "$directory/$name"
+  cp -- "$1"/package.json "$1"/package-lock.json "$directory/$name/"
+  bash scripts/ci/install/install-npm.sh "$directory/$name"
+}
+
+checks=(checkout typecheck coverage-report audit)
+for name in "${@:2}"; do
+  case $name in
+    checks) python_packages "${checks[@]}" ;;
+    dev)
+      python_packages "${checks[@]}"
+      # This adds the commands of the checkout, such as depositarai.
+      uv pip install --python "$directory/dev" --no-deps --no-build-isolation --editable .
+      ;;
+    docs) python_packages docs ;;
+    release) python_packages api-test ;;
+    web) npm_packages web ;;
+    jscpd) npm_packages scripts/ci/source/jscpd ;;
+    *)
+      echo "Unknown name: $name" >&2; exit 2
+      ;;
+  esac
+done

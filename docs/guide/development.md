@@ -37,20 +37,16 @@ Create a Python environment only if you want one of these:
 - the optional [Git hook](#format-code)
 - the [commands for operators](operations/install.md#commands-of-this-repository)
 
-With Python 3.13, create a virtual environment outside the repository. Then
-run these commands from the repository root.
+You need Python 3.13. Choose a folder outside the repository, and run these
+commands from the repository root.
 
 ```sh
-python3.13 -m venv /absolute/private/depositarai-dev
-. /absolute/private/depositarai-dev/bin/activate
-bash scripts/ci/install/install-uv.sh "$VIRTUAL_ENV/bin"
-bash scripts/ci/install/install-python-profile.sh --profile checkout-typecheck \
-  --python "$VIRTUAL_ENV/bin/python" --prefix "$VIRTUAL_ENV"
-bash scripts/ci/install/install-checkout-tests.sh --editable "$VIRTUAL_ENV/bin/python" .
+bash scripts/ci/install/packages.sh /absolute/private/depositarai dev
+. /absolute/private/depositarai/dev/bin/activate
 ```
 
-This environment does not update itself. Repeat the
-`install-python-profile.sh` command when `dependencies/uv.lock` changes.
+This environment does not update itself. Repeat the first command when
+`dependencies/uv.lock` changes.
 Pinned operator and image launchers continue to use their own source trees.
 
 ## Find the relevant source and tests
@@ -167,13 +163,17 @@ reaches `main`. The build takes a few minutes, and once per version of the image
 is enough. The GitHub CLI that checks the signature installs itself in the CI
 cache.
 
+The first run also installs the packages of the lock files, about 1 GB, in the CI
+cache. Later runs share them until a lock file changes. A run removes packages
+that no run has used for three days.
+
 Set `CI_IMAGE_CACHE` to keep the cache in another directory on a local disk.
 The folder must belong to you, and nobody else may write to it. A missing folder
 is created that way. If the run refuses your folder, rename it: the next run
 creates a new one and fills it again.
 Checks that do not need Docker run without network access.
 
-The receipt records the commit, the environment, the result of each lane, and
+The receipt records the commit, the CI image, the result of each lane, and
 the checks left to hosted CI. It is advisory because workers share the same
 host account.
 
@@ -226,8 +226,8 @@ containers can stay too. `docker ps --all` lists them.
 A push to `main` starts either a light run or a full run. A light run scans the
 product images whose inputs changed. It skips the checks that already passed on
 the PR. In both cases, CodeQL runs, and the `Main push` workflow publishes the
-CI image and saves its environment. Every other run on `main` that needs a new
-CI image waits up to 14 minutes for that workflow.
+CI image. Every other run on `main` that needs a new CI image waits up to 29
+minutes for that workflow.
 
 `scripts/ci/github/tested-before-merge.sh` makes the choice from GitHub's records.
 It selects a light run when all of these are true:
@@ -456,14 +456,15 @@ ready for review emits the `ready_for_review` event and starts the applicable
 hosted checks on the same commit.
 
 Later pushes to ready PRs, pushes to `main`, and manual CI runs also
-trigger CI. A newer run cancels an in-progress run for the same ref.
+trigger CI. A new push to a PR cancels the run of the push before it. On `main`,
+every commit keeps its run.
 
 | Workflow file | When it runs | What it does |
 | --- | --- | --- |
 | `ci.yml` | Ready PRs, `main`, every night | Lint, types, tests, website, handbook, dependency checks |
 | `container-images.yml` | Ready PRs, `main`, every six hours | Builds and scans the images, and publishes them from `main` |
 | `contribution.yml` | Ready PRs | Checks the PR description |
-| `main-push.yml` | `main` | Publishes the CI image and saves its environment |
+| `main-push.yml` | `main` | Publishes the CI image |
 | `handbook.yml` | `main`, when the handbook changed, and by hand on `main` | [Publishes the handbook](#publish-the-handbook) |
 | `issue-reports.yml` | After each run on `main` | Updates the Issue about failing checks |
 | `old-images.yml` | Every Monday, and by hand on `main` | Lists or deletes [image versions that nobody needs](operations/release.md#old-images-in-the-registry) |
@@ -534,7 +535,7 @@ directories and job logs in [Dependency graph → Dependabot](https://github.com
 | Dependency files | Pins | Update route |
 | --- | --- | --- |
 | `web/package.json`, `web/package-lock.json` | Direct versions, resolved transitive versions and npm integrity hashes | Dependabot (`npm`) |
-| `.github/workflows/`, `.github/actions/` | External `uses:` entries pinned to full commit SHAs | Dependabot (`github-actions`) |
+| `.github/workflows/` | External `uses:` entries pinned to full commit SHAs | Dependabot (`github-actions`) |
 | `deploy/docker/*/Dockerfile` | Base tags and digests in literal `FROM` lines | Dependabot (`docker`) covers every Dockerfile directory. |
 | `deploy/k3s/chart/workloads.yaml`, `deploy/k3s/gpu/device-plugin.yaml`, `deploy/charts/observability/values.yaml` and edge Compose JSON | Upstream image tags and SHA-256 digests. Built product image digests are supplied with the release. | Update matching pins together in the monthly review. |
 | `dependencies/pyproject.toml`, `dependencies/uv.lock` | Exact Python package versions and SHA-256 artifact hashes. Groups bind each consumer to its interpreter and platform, including the reranker base and the handbook's hashed jieba source exception. | Dependabot (`uv`). Keep hash-checked installs. |
@@ -603,12 +604,16 @@ Standalone lint also supports Python 3.9. Install the pinned uv release with
 `scripts/ci/install/install-uv.sh` and run `uv lock --project dependencies` after
 editing the group pins. CI runs `uv lock --check --project dependencies`.
 
-Use `scripts/ci/install/install-python-profile.sh` to install a named Python profile
-with the pinned uv. The installer checks the interpreter, exports the locked
-groups, requires hashes and verifies the installed versions. The handbook
-profile installs the locked build backend and builds only jieba from source. Reranker installs only its supplemental packages. The other
-reranker packages are inherited from its pinned CUDA/PyTorch base. Review
-updates to Transformers, Tokenizers and Hugging Face Hub together.
+`scripts/ci/install/packages.sh` installs the packages of a purpose with the
+pinned uv: `checks` for every check, `dev` for your editor, `docs` for the
+handbook, and `release` for the release scripts. It runs `uv sync`, which
+refuses a package that differs from the lock. Only jieba has no wheel. The locked
+setuptools builds it.
+
+The Dockerfiles use `scripts/ci/install/install_python_profile.py`. The reranker
+installs only its supplemental packages. The others are inherited from its
+pinned CUDA/PyTorch base. Review updates to Transformers, Tokenizers and Hugging
+Face Hub together.
 
 Use the shared npm installer for both Node lock scopes, and
 `scripts/ci/install/install-common.sh` for verified downloads of tools and models.
@@ -639,21 +644,21 @@ reviewed source hashes before test-site acceptance.
 
 ## Preview the handbook
 
-MkDocs builds the handbook from `docs/guide/`. Create an isolated environment
-with Python 3.10 or newer on `PATH` as `python3` and install the locked dependencies.
+MkDocs builds the handbook from `docs/guide/`. Install its locked packages with
+Python 3.10 or newer in a folder outside the repository.
 
 ```sh
-bash scripts/ci/install/docs-env.sh "$PWD/.venv-docs"
-.venv-docs/bin/python -m mkdocs serve
+bash scripts/ci/install/packages.sh /absolute/private/depositarai docs
+/absolute/private/depositarai/docs/bin/python -m mkdocs serve
 ```
 
 Open the local preview URL printed by MkDocs. The site reloads after Markdown
 edits. If developing over SSH, forward the port printed by MkDocs and keep
 the preview server bound to loopback.
 
-Keep `.venv-docs/` out of commits. Update the `mkdocs.yml` navigation when
-adding a page. Then commit and run `make ci-dev LANES=docs`, which fails on
-warnings about pages, settings, and links.
+Update the `mkdocs.yml` navigation when adding a page. Then commit and run
+`make ci-dev LANES=docs`, which fails on warnings about pages, settings, and
+links.
 
 People read these pages on the website and on GitHub, and they must work in both:
 

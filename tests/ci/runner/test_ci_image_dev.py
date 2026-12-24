@@ -7,7 +7,6 @@ import shutil
 import signal
 import subprocess
 import sys
-from contextlib import nullcontext
 from pathlib import Path
 from runpy import run_path
 from tempfile import TemporaryDirectory
@@ -421,19 +420,11 @@ def test_dev_receipt_preserves_lane_result_when_cleanup_fails(
         ci_image_dev, "TemporaryDirectory", lambda **_options: temporary
     )
     monkeypatch.setattr(ci_image_dev, "dev_image", lambda *_: "image")
-    monkeypatch.setattr(ci_image_dev, "cache_dir", lambda: output)
-    monkeypatch.setattr(
-        ci_image_dev,
-        "provisioned_environment",
-        lambda *_args, **_options: nullcontext(output),
-    )
-    monkeypatch.setattr(ci_image_dev.ci_cache, "evict", lambda *_: None)
-    monkeypatch.setattr(ci_image_dev, "LOCKS", ())
-    monkeypatch.setattr(ci_image_dev, "environment_key", lambda *_: "key")
+    monkeypatch.setattr(ci_image_dev, "locked_packages", lambda *_: output)
     result = "fail" if status else "pass"
     lanes = {"network-probe": {"result": result, "exit_code": status}}
 
-    def run_lanes(_checkout, _environment, _scratch, image, report, _output):
+    def run_lanes(_checkout, _packages, _scratch, image, report, _output):
         assert image == "image"
         report["lanes"] = lanes
         return status
