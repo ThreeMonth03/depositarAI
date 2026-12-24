@@ -48,6 +48,8 @@ CHANGES = (
     "A reply about shown datasets can quote their files.",
     "Licence filters and facets, with a value for all open licences. Cards "
     "carry their licence and number of files.",
+    "A turn can name the agent that the visitor chose, and the message before "
+    "if an agent answered it. An agent answers with tables, lists and texts.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 

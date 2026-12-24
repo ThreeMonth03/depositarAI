@@ -10,7 +10,7 @@ from depositarai.api.retrieval.schemas import (
     RetrievalText,
     checked_resource_url,
 )
-from depositarai.api.shared.schemas import StrictModel
+from depositarai.api.shared.schemas import OMITTED, StrictModel
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.catalog.resources import (
     MAX_COLUMN_TOTAL_CHARS,
@@ -18,7 +18,9 @@ from depositarai.catalog.resources import (
     MAX_RESOURCE_NAME_CHARS,
     MAX_URL_CHARS,
 )
+from depositarai.extension import List, Table, Text
 
+from .agent_settings import AgentTitle, Name
 from .notice_codes import NoticeDetails, NoticeString
 from .planner_models import CatalogTurnPlan, CommittedPlan
 from .types import ConditionChanges, DatasetId, SearchState
@@ -49,6 +51,14 @@ class FileQuote(StrictModel):
     )
 
 
+class AgentAnswer(StrictModel):
+    """The agent that wrote the message, and the results of its tools."""
+
+    agent: Name
+    title: AgentTitle
+    displays: list[Text | Table | List] = Field(max_length=4)
+
+
 # Why a reply has no search, or a limited one.
 Reason = Literal[
     "none",
@@ -60,7 +70,14 @@ Reason = Literal[
     "plan_unavailable",
     "catalog_metadata",
     "catalog_reference",
+    "agent_answer",
 ]
+# The search in force stays as it is.
+WITHOUT_SEARCH: set[Reason] = {
+    "catalog_metadata",
+    "catalog_reference",
+    "agent_answer",
+}
 
 
 class TurnResponse(StrictModel):
@@ -101,6 +118,7 @@ class TurnResponse(StrictModel):
         max_length=MAX_QUOTES,
         exclude_if=lambda value: value is None,
     )
+    answer: AgentAnswer | None = OMITTED
     version_resource: VersionResource | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -123,10 +141,10 @@ class TurnResponse(StrictModel):
 
     @model_validator(mode="after")
     def search_has_its_plan(self):
-        if isinstance(self.plan, CatalogTurnPlan) or self.reason in {
-            "catalog_metadata",
-            "catalog_reference",
-        }:
+        if (
+            isinstance(self.plan, CatalogTurnPlan)
+            or self.reason in WITHOUT_SEARCH
+        ):
             if self.search or self.followup_notice or self.notices:
                 raise ValueError("catalog replies do not run search")
             if self.reason == "catalog_metadata" and self.status != "ok":

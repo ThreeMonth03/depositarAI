@@ -73,6 +73,7 @@ from depositarai.http_server.application import application
 from depositarai.http_server.views import APIView, JSONRenderer
 from depositarai.serialization import canonical_json
 
+from .agents.load import extensions_from_environment
 from .engine import ConversationEngine
 from .overview.reply import OverviewEngine
 from .wire.condition_edits import (
@@ -529,7 +530,12 @@ def create_app(settings=None, backend=None, queue=None):
             settings.turn_slots, private_reserve=1, observe=mark_event
         )
     )
-    engine = ConversationEngine(settings, backend, slots=slots)
+    engine = ConversationEngine(
+        settings,
+        backend,
+        slots=slots,
+        extensions=extensions_from_environment(),
+    )
     # Keep legacy readiness placement at one turn. With pipelining, readiness
     # has its own request slot and priority at the contended embedding runner.
     overviews = OverviewEngine(settings, backend, slots=Slots(1))

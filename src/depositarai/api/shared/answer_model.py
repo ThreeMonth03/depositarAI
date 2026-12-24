@@ -14,6 +14,19 @@ class ReplyError(ValueError):
     """The model stopped too early, or its reply is not JSON."""
 
 
+def closed_object(properties: dict[str, Any]) -> dict[str, Any]:
+    """Return the schema of an object with exactly these fields.
+
+    Some model services refuse a schema that leaves a field open.
+    """
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": list(properties),
+        "properties": properties,
+    }
+
+
 def ask(
     task: ModelStage,
     prompt: str,

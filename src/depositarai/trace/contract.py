@@ -270,14 +270,10 @@ class TraceEvent(StrictModel):
         """A committed turn equals its plan applied to the prior state;
         any other turn leaves the state unchanged."""
         plan = self.execution.plan
-        if self.output.reason == "catalog_metadata" and (
-            plan or self.output.search
-        ):
+        no_search = self.output.reason in {"catalog_metadata", "agent_answer"}
+        if no_search and (plan or self.output.search):
             raise ValueError("trace_catalog_metadata_has_search")
-        if (
-            self.output.status != "ok"
-            or self.output.reason == "catalog_metadata"
-        ):
+        if self.output.status != "ok" or no_search:
             expected = self.state_before
         elif not isinstance(plan, TurnPlan):
             raise ValueError("trace_plan_missing")

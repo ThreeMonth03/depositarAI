@@ -12,7 +12,8 @@ from depositarai.api.retrieval.schemas import (
     RetrievalText,
 )
 from depositarai.api.shared.dates import Interval
-from depositarai.api.shared.schemas import StrictModel
+from depositarai.api.shared.schemas import OMITTED, StrictModel
+from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.query import (
     MAP_AREA,
     PLACE_KEY,
@@ -20,6 +21,8 @@ from depositarai.conditions.query import (
     is_map_area,
 )
 from depositarai.query_text import checked_query
+
+from .agent_settings import Name
 
 
 class LunarTime(StrictModel):
@@ -143,6 +146,13 @@ class EligibilityReply(StrictModel):
     status: Literal["eligible", "ineligible", "unavailable"]
 
 
+class PreviousAnswer(StrictModel):
+    """The message before, if an agent answered it."""
+
+    message: str = Field(max_length=MAX_QUERY_CHARS)
+    agent: Name
+
+
 class TurnRequest(StrictModel):
     query: str
     map_area: MapArea | None = Field(
@@ -169,6 +179,9 @@ class TurnRequest(StrictModel):
     )
     # The planner model judged the refused message: its words may be stored.
     judged: bool = Field(default=False, exclude_if=lambda value: not value)
+    # Whom the visitor chose: an agent, or "search" for no agent.
+    agent: Name | None = OMITTED
+    previous_answer: PreviousAnswer | None = OMITTED
 
     @model_validator(mode="after")
     def override_requires_initial_search(self):
