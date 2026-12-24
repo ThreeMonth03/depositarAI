@@ -45,7 +45,12 @@ from .turn.mentions import (
     only_conditions,
     read_mentions,
 )
-from .turn.roles import OVERRULED_KINDS, SEARCH_KINDS, plain_roles
+from .turn.roles import (
+    OVERRULED_KINDS,
+    SEARCH_KINDS,
+    narrowed,
+    plain_roles,
+)
 from .wire.condition_edits import (
     ConditionEditRequest,
     InvalidCatalogConditionError,
@@ -536,6 +541,8 @@ class ConversationEngine:
         turn.stage = "state_application"
         request, previous = turn.request, turn.request.state
         with observe_stage("Commit"):
+            labels = self.search.facet_metadata or {}
+            mentions = narrowed(mentions, reply.roles, labels)
             applied = apply_roles(
                 state, mentions, reply.roles, reply.topic, reply.kind
             )
