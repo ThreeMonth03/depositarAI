@@ -11,8 +11,10 @@ from depositarai.website_backend.visitor_data import (
     NAME,
     Operator,
     RecordSettings,
+    read_services,
 )
 from tests.deployment.k3s.test_chart import CHART, NAMESPACE, helm
+from tests.deployment.k3s.test_models import outside, setting
 from tests.deployment.k3s.test_trial import START
 from tests.deployment.observability.test_chart import render as monitoring
 
@@ -86,12 +88,60 @@ def test_only_a_site_without_a_public_entry_can_hide_it(options, starts):
 
 def test_the_chart_and_the_website_have_the_same_checks():
     schema = json.loads((CHART / "values.schema.json").read_text())
-    fields = schema["properties"]["operator"]["properties"]
-    for name, check in (("name", NAME), ("email", EMAIL)):
+    operator = schema["properties"]["operator"]["properties"]
+    names = schema["definitions"]
+    for field, check in ((names["name"], NAME), (operator["email"], EMAIL)):
         pattern = f"^({check.pattern})?$".replace("(?:", "(")
-        assert fields[name]["pattern"] == pattern
+        assert field["pattern"] == pattern
+    same = {"$ref": "#/definitions/name"}
+    assert operator["name"] == same
+    assert names["languageModel"]["properties"]["provider"] == same
     refused = helm("--set-string", "operator.email=somebody")
     assert "/operator/email" in refused.stderr
+
+
+@pytest.mark.parametrize(
+    ("options", "named"),
+    [
+        ((), {"answer": None, "scope": None}),
+        # Our own model on another machine is still ours.
+        (
+            setting("answer", address="http://ollama.models.svc:11434"),
+            {"answer": None, "scope": None},
+        ),
+        (
+            outside(
+                "scope",
+                address="http://ollama.models.svc:11434/v1",
+                provider="own",
+            ),
+            {"answer": None, "scope": None},
+        ),
+        (
+            outside("answer", provider="O'Neil {{ .Values.site }}"),
+            {"answer": "O'Neil {{ .Values.site }}", "scope": None},
+        ),
+        # A service in the cluster can pass the questions on.
+        (
+            outside("scope", address="http://ollama.models.svc:11434/v1"),
+            {"answer": None, "scope": "Example"},
+        ),
+    ],
+)
+def test_the_website_learns_who_gets_the_questions(options, named):
+    _, _, variables = website(*options)
+    assert read_services(variables) == {"ai_services": named}
+
+
+@pytest.mark.parametrize("role", ["answer", "scope"])
+@pytest.mark.parametrize(
+    ("provider", "reason"),
+    [("", "but provider is empty"), ("own", "provider can't be own")],
+)
+def test_a_service_outside_needs_a_name(role, provider, reason):
+    refused = helm(*outside(role, provider=provider))
+    assert refused.returncode != 0
+    assert reason in refused.stderr
 
 
 @pytest.mark.parametrize(

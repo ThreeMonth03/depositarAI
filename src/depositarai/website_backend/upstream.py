@@ -60,6 +60,7 @@ from depositarai.website_backend.visitor_data import (
     Operator,
     RecordSettings,
     read_operator,
+    read_services,
 )
 
 TURN_TIMEOUT = 125
@@ -173,6 +174,7 @@ class WebSettings:
     projected_notice_root: Path | None = None
     operator: Operator | None = None
     records: RecordSettings = field(default_factory=RecordSettings)
+    services: dict[str, dict[str, str | None]] = field(default_factory=dict)
 
     def __post_init__(self):
         validate_origin(self.origin, "WEB_ORIGIN")
@@ -253,6 +255,7 @@ class WebSettings:
             ),
             operator=read_operator(os.environ),
             records=RecordSettings.from_environment(os.environ),
+            services=read_services(os.environ),
         )
 
 

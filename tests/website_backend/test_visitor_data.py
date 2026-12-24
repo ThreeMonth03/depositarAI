@@ -23,6 +23,8 @@ VARIABLES = {
     "WEB_UPSTREAM": SETTINGS.upstream,
     "WEB_OPERATOR_NAME": "Example Operator",
     "WEB_OPERATOR_EMAIL": "privacy@example.test",
+    "WEB_ANSWER_PROVIDER": "own",
+    "WEB_SCOPE_PROVIDER": "own",
 }
 
 
@@ -34,7 +36,9 @@ def settings(monkeypatch, **variables):
 
 def shown(options):
     with ASGITestClient(create_app(options, FakeUpstream())) as client:
-        return client.get("/trace-policy.json").json()
+        reply = client.get("/trace-policy.json")
+    assert reply.status_code == 200
+    return reply.json()
 
 
 def test_the_operator_reaches_the_page_and_the_consent(monkeypatch):
@@ -63,6 +67,8 @@ def test_the_operator_reaches_the_page_and_the_consent(monkeypatch):
         ("WEB_OPERATOR_EMAIL", "geheim@example.test?subject=x"),
         ("WEB_ENTRY_KEEPS_ADDRESSES", "geheim"),
         ("WEB_MONITORING", "geheim"),
+        ("WEB_ANSWER_PROVIDER", "geheim\nx"),
+        ("WEB_SCOPE_PROVIDER", " geheim"),
     ],
 )
 def test_a_wrong_setting_is_named_without_its_text(monkeypatch, name, value):
@@ -84,6 +90,26 @@ def test_the_page_learns_what_the_logs_contain(monkeypatch, on):
         "addresses": on,
         "monitoring": None,
     }
+
+
+@pytest.mark.parametrize(
+    ("answer", "scope", "named"),
+    [
+        ("own", "own", {"answer": None, "scope": None}),
+        ("Example", "own", {"answer": "Example", "scope": None}),
+        ("own", "Example", {"answer": None, "scope": "Example"}),
+        # An empty setting must not look like a model of the site itself.
+        ("own", "", None),
+        ("", "Example", None),
+    ],
+)
+def test_the_page_learns_who_gets_the_questions(
+    monkeypatch, answer, scope, named
+):
+    options = settings(
+        monkeypatch, WEB_ANSWER_PROVIDER=answer, WEB_SCOPE_PROVIDER=scope
+    )
+    assert shown(options).get("ai_services") == named
 
 
 def test_the_page_follows_the_days_of_the_monitoring(tmp_path):

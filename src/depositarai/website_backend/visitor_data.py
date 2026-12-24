@@ -14,6 +14,8 @@ from depositarai.website_backend.public_models import PublicMonitoring
 # The monitoring release writes this file, and Kubernetes keeps it current.
 MONITORING_FILE = Path("/run/monitoring/records.json")
 MAX_BYTES = 1024
+# The provider of a model that runs on the site's own machines.
+OWN = "own"
 # One line without control characters, and without a space at either end.
 NAME = re.compile(
     r"[^\x00-\x20\x7f-\x9f]"
@@ -46,6 +48,32 @@ def read_operator(environment):
     name = environment.get("WEB_OPERATOR_NAME", "")
     email = environment.get("WEB_OPERATOR_EMAIL", "")
     return Operator(name, email) if name or email else None
+
+
+def read_services(environment):
+    """Return what the reply says about the services outside.
+
+    It names one for each language model, or None for a model of this site.
+    Without a setting for each, the reply says nothing, so that the page
+    doesn't claim that no question leaves the site.
+    """
+    providers = {}
+    for role in ("answer", "scope"):
+        variable = f"WEB_{role.upper()}_PROVIDER"
+        provider = environment.get(variable, "")
+        if provider and not NAME.fullmatch(provider):
+            raise ValueError(
+                f"{variable}: expected 1 to 120 characters on one line"
+            )
+        providers[role] = provider
+    if not all(providers.values()):
+        return {}
+    return {
+        "ai_services": {
+            role: None if provider == OWN else provider
+            for role, provider in providers.items()
+        }
+    }
 
 
 def switch(environment, name, default="0"):

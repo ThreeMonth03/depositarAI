@@ -150,7 +150,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"title": "PublicPrincipal",
 		"type": "object"
 	};
-	var schema43 = {
+	var schema44 = {
 		"properties": {
 			"start": {
 				"title": "Start",
@@ -216,6 +216,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			"site": { "$ref": "#/$defs/PublicSite" },
 			"operator": { "$ref": "#/$defs/PublicOperator" },
 			"records": { "$ref": "#/$defs/PublicRecords" },
+			"ai_services": { "$ref": "#/$defs/PublicServices" },
 			"deletion_contact": {
 				"title": "Deletion Contact",
 				"type": "string"
@@ -954,35 +955,213 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												var valid0 = _errs23 === errors;
 											} else var valid0 = true;
 											if (valid0) {
-												if (data.deletion_contact !== void 0) {
+												if (data.ai_services !== void 0) {
+													let data10 = data.ai_services;
 													const _errs24 = errors;
-													if (typeof data.deletion_contact !== "string") {
-														validate23.errors = [{
-															instancePath: instancePath + "/deletion_contact",
-															schemaPath: "#/properties/deletion_contact/type",
-															keyword: "type",
-															params: { type: "string" },
-															message: "must be string"
-														}];
-														return false;
+													if (errors === errors) {
+														if (data10 && typeof data10 == "object" && !Array.isArray(data10)) {
+															let missing2;
+															if (data10.answer === void 0 && (missing2 = "answer") || data10.scope === void 0 && (missing2 = "scope")) {
+																validate23.errors = [{
+																	instancePath: instancePath + "/ai_services",
+																	schemaPath: "#/$defs/PublicServices/required",
+																	keyword: "required",
+																	params: { missingProperty: missing2 },
+																	message: "must have required property '" + missing2 + "'"
+																}];
+																return false;
+															} else {
+																if (data10.answer !== void 0) {
+																	let data11 = data10.answer;
+																	const _errs27 = errors;
+																	const _errs28 = errors;
+																	let valid7 = false;
+																	const _errs29 = errors;
+																	if (errors === _errs29) {
+																		if (typeof data11 === "string") {
+																			if (func1(data11) < 1) {
+																				const err5 = {
+																					instancePath: instancePath + "/ai_services/answer",
+																					schemaPath: "#/$defs/PublicServices/properties/answer/anyOf/0/minLength",
+																					keyword: "minLength",
+																					params: { limit: 1 },
+																					message: "must NOT have fewer than 1 characters"
+																				};
+																				if (vErrors === null) vErrors = [err5];
+																				else vErrors.push(err5);
+																				errors++;
+																			}
+																		} else {
+																			const err6 = {
+																				instancePath: instancePath + "/ai_services/answer",
+																				schemaPath: "#/$defs/PublicServices/properties/answer/anyOf/0/type",
+																				keyword: "type",
+																				params: { type: "string" },
+																				message: "must be string"
+																			};
+																			if (vErrors === null) vErrors = [err6];
+																			else vErrors.push(err6);
+																			errors++;
+																		}
+																	}
+																	var _valid1 = _errs29 === errors;
+																	valid7 = valid7 || _valid1;
+																	const _errs31 = errors;
+																	if (data11 !== null) {
+																		const err7 = {
+																			instancePath: instancePath + "/ai_services/answer",
+																			schemaPath: "#/$defs/PublicServices/properties/answer/anyOf/1/type",
+																			keyword: "type",
+																			params: { type: "null" },
+																			message: "must be null"
+																		};
+																		if (vErrors === null) vErrors = [err7];
+																		else vErrors.push(err7);
+																		errors++;
+																	}
+																	var _valid1 = _errs31 === errors;
+																	valid7 = valid7 || _valid1;
+																	if (!valid7) {
+																		const err8 = {
+																			instancePath: instancePath + "/ai_services/answer",
+																			schemaPath: "#/$defs/PublicServices/properties/answer/anyOf",
+																			keyword: "anyOf",
+																			params: {},
+																			message: "must match a schema in anyOf"
+																		};
+																		if (vErrors === null) vErrors = [err8];
+																		else vErrors.push(err8);
+																		errors++;
+																		validate23.errors = vErrors;
+																		return false;
+																	} else {
+																		errors = _errs28;
+																		if (vErrors !== null) {
+																			if (_errs28) vErrors.length = _errs28;
+																			else vErrors = null;
+																		}
+																	}
+																	var valid6 = _errs27 === errors;
+																} else var valid6 = true;
+																if (valid6) {
+																	if (data10.scope !== void 0) {
+																		let data12 = data10.scope;
+																		const _errs33 = errors;
+																		const _errs34 = errors;
+																		let valid8 = false;
+																		const _errs35 = errors;
+																		if (errors === _errs35) {
+																			if (typeof data12 === "string") {
+																				if (func1(data12) < 1) {
+																					const err9 = {
+																						instancePath: instancePath + "/ai_services/scope",
+																						schemaPath: "#/$defs/PublicServices/properties/scope/anyOf/0/minLength",
+																						keyword: "minLength",
+																						params: { limit: 1 },
+																						message: "must NOT have fewer than 1 characters"
+																					};
+																					if (vErrors === null) vErrors = [err9];
+																					else vErrors.push(err9);
+																					errors++;
+																				}
+																			} else {
+																				const err10 = {
+																					instancePath: instancePath + "/ai_services/scope",
+																					schemaPath: "#/$defs/PublicServices/properties/scope/anyOf/0/type",
+																					keyword: "type",
+																					params: { type: "string" },
+																					message: "must be string"
+																				};
+																				if (vErrors === null) vErrors = [err10];
+																				else vErrors.push(err10);
+																				errors++;
+																			}
+																		}
+																		var _valid2 = _errs35 === errors;
+																		valid8 = valid8 || _valid2;
+																		const _errs37 = errors;
+																		if (data12 !== null) {
+																			const err11 = {
+																				instancePath: instancePath + "/ai_services/scope",
+																				schemaPath: "#/$defs/PublicServices/properties/scope/anyOf/1/type",
+																				keyword: "type",
+																				params: { type: "null" },
+																				message: "must be null"
+																			};
+																			if (vErrors === null) vErrors = [err11];
+																			else vErrors.push(err11);
+																			errors++;
+																		}
+																		var _valid2 = _errs37 === errors;
+																		valid8 = valid8 || _valid2;
+																		if (!valid8) {
+																			const err12 = {
+																				instancePath: instancePath + "/ai_services/scope",
+																				schemaPath: "#/$defs/PublicServices/properties/scope/anyOf",
+																				keyword: "anyOf",
+																				params: {},
+																				message: "must match a schema in anyOf"
+																			};
+																			if (vErrors === null) vErrors = [err12];
+																			else vErrors.push(err12);
+																			errors++;
+																			validate23.errors = vErrors;
+																			return false;
+																		} else {
+																			errors = _errs34;
+																			if (vErrors !== null) {
+																				if (_errs34) vErrors.length = _errs34;
+																				else vErrors = null;
+																			}
+																		}
+																		var valid6 = _errs33 === errors;
+																	} else var valid6 = true;
+																}
+															}
+														} else {
+															validate23.errors = [{
+																instancePath: instancePath + "/ai_services",
+																schemaPath: "#/$defs/PublicServices/type",
+																keyword: "type",
+																params: { type: "object" },
+																message: "must be object"
+															}];
+															return false;
+														}
 													}
 													var valid0 = _errs24 === errors;
 												} else var valid0 = true;
 												if (valid0) {
-													if (data.unavailable_reason !== void 0) {
-														const _errs26 = errors;
-														if (typeof data.unavailable_reason !== "string") {
+													if (data.deletion_contact !== void 0) {
+														const _errs39 = errors;
+														if (typeof data.deletion_contact !== "string") {
 															validate23.errors = [{
-																instancePath: instancePath + "/unavailable_reason",
-																schemaPath: "#/properties/unavailable_reason/type",
+																instancePath: instancePath + "/deletion_contact",
+																schemaPath: "#/properties/deletion_contact/type",
 																keyword: "type",
 																params: { type: "string" },
 																message: "must be string"
 															}];
 															return false;
 														}
-														var valid0 = _errs26 === errors;
+														var valid0 = _errs39 === errors;
 													} else var valid0 = true;
+													if (valid0) {
+														if (data.unavailable_reason !== void 0) {
+															const _errs41 = errors;
+															if (typeof data.unavailable_reason !== "string") {
+																validate23.errors = [{
+																	instancePath: instancePath + "/unavailable_reason",
+																	schemaPath: "#/properties/unavailable_reason/type",
+																	keyword: "type",
+																	params: { type: "string" },
+																	message: "must be string"
+																}];
+																return false;
+															}
+															var valid0 = _errs41 === errors;
+														} else var valid0 = true;
+													}
 												}
 											}
 										}
@@ -1015,6 +1194,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			"site": true,
 			"operator": true,
 			"records": true,
+			"ai_services": true,
 			"deletion_contact": true,
 			"unavailable_reason": true
 		},
@@ -1486,7 +1666,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																			instancePath: instancePath + "/site_notice/kind",
 																			schemaPath: "#/$defs/PublicSiteNotice/properties/kind/enum",
 																			keyword: "enum",
-																			params: { allowedValues: schema43.properties.kind.enum },
+																			params: { allowedValues: schema44.properties.kind.enum },
 																			message: "must be equal to one of the allowed values"
 																		}];
 																		return false;
@@ -1639,7 +1819,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicItems": false
 	};
 	exports.isPublicProblem = validate31;
-	var schema46 = {
+	var schema47 = {
 		"properties": { "code": {
 			"enum": [
 				"attempt_capacity",
@@ -1678,7 +1858,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"title": "PublicErrorCode",
 		"type": "object"
 	};
-	var schema47 = {
+	var schema48 = {
 		"properties": {
 			"notice_version": {
 				"anyOf": [{
@@ -1800,7 +1980,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											instancePath: instancePath + "/error/code",
 											schemaPath: "#/$defs/PublicErrorCode/properties/code/enum",
 											keyword: "enum",
-											params: { allowedValues: schema46.properties.code.enum },
+											params: { allowedValues: schema47.properties.code.enum },
 											message: "must be equal to one of the allowed values"
 										}];
 										return false;
@@ -1859,7 +2039,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													instancePath: instancePath + "/trace/notice_version",
 													schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf/0/enum",
 													keyword: "enum",
-													params: { allowedValues: schema47.properties.notice_version.anyOf[0].enum },
+													params: { allowedValues: schema48.properties.notice_version.anyOf[0].enum },
 													message: "must be equal to one of the allowed values"
 												};
 												if (vErrors === null) vErrors = [err1];
@@ -2056,7 +2236,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																	instancePath: instancePath + "/trace/capture_status",
 																	schemaPath: "#/$defs/PublicTraceStatus/properties/capture_status/enum",
 																	keyword: "enum",
-																	params: { allowedValues: schema47.properties.capture_status.enum },
+																	params: { allowedValues: schema48.properties.capture_status.enum },
 																	message: "must be equal to one of the allowed values"
 																}];
 																return false;
@@ -2082,7 +2262,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																		instancePath: instancePath + "/trace/deletion_status",
 																		schemaPath: "#/$defs/PublicTraceStatus/properties/deletion_status/enum",
 																		keyword: "enum",
-																		params: { allowedValues: schema47.properties.deletion_status.enum },
+																		params: { allowedValues: schema48.properties.deletion_status.enum },
 																		message: "must be equal to one of the allowed values"
 																	}];
 																	return false;
@@ -2363,7 +2543,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																instancePath: instancePath + "/trace/notice_version",
 																schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf/0/enum",
 																keyword: "enum",
-																params: { allowedValues: schema47.properties.notice_version.anyOf[0].enum },
+																params: { allowedValues: schema48.properties.notice_version.anyOf[0].enum },
 																message: "must be equal to one of the allowed values"
 															};
 															if (vErrors === null) vErrors = [err1];
@@ -2560,7 +2740,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																				instancePath: instancePath + "/trace/capture_status",
 																				schemaPath: "#/$defs/PublicTraceStatus/properties/capture_status/enum",
 																				keyword: "enum",
-																				params: { allowedValues: schema47.properties.capture_status.enum },
+																				params: { allowedValues: schema48.properties.capture_status.enum },
 																				message: "must be equal to one of the allowed values"
 																			}];
 																			return false;
@@ -2586,7 +2766,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																					instancePath: instancePath + "/trace/deletion_status",
 																					schemaPath: "#/$defs/PublicTraceStatus/properties/deletion_status/enum",
 																					keyword: "enum",
-																					params: { allowedValues: schema47.properties.deletion_status.enum },
+																					params: { allowedValues: schema48.properties.deletion_status.enum },
 																					message: "must be equal to one of the allowed values"
 																				}];
 																				return false;
@@ -2673,7 +2853,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicItems": false
 	};
 	exports.isPublicSessionStatus = validate37;
-	var schema52 = {
+	var schema53 = {
 		"properties": {
 			"status": {
 				"enum": ["failed", "cleared"],
@@ -2750,7 +2930,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								instancePath: instancePath + "/status",
 								schemaPath: "#/properties/status/enum",
 								keyword: "enum",
-								params: { allowedValues: schema52.properties.status.enum },
+								params: { allowedValues: schema53.properties.status.enum },
 								message: "must be equal to one of the allowed values"
 							}];
 							return false;
@@ -2802,7 +2982,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 													instancePath: instancePath + "/trace/notice_version",
 													schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf/0/enum",
 													keyword: "enum",
-													params: { allowedValues: schema47.properties.notice_version.anyOf[0].enum },
+													params: { allowedValues: schema48.properties.notice_version.anyOf[0].enum },
 													message: "must be equal to one of the allowed values"
 												};
 												if (vErrors === null) vErrors = [err3];
@@ -3003,7 +3183,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																	instancePath: instancePath + "/trace/capture_status",
 																	schemaPath: "#/$defs/PublicTraceStatus/properties/capture_status/enum",
 																	keyword: "enum",
-																	params: { allowedValues: schema47.properties.capture_status.enum },
+																	params: { allowedValues: schema48.properties.capture_status.enum },
 																	message: "must be equal to one of the allowed values"
 																};
 																if (vErrors === null) vErrors = [err15];
@@ -3033,7 +3213,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																		instancePath: instancePath + "/trace/deletion_status",
 																		schemaPath: "#/$defs/PublicTraceStatus/properties/deletion_status/enum",
 																		keyword: "enum",
-																		params: { allowedValues: schema47.properties.deletion_status.enum },
+																		params: { allowedValues: schema48.properties.deletion_status.enum },
 																		message: "must be equal to one of the allowed values"
 																	};
 																	if (vErrors === null) vErrors = [err17];
@@ -4021,35 +4201,213 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 												var valid0 = _errs23 === errors;
 											} else var valid0 = true;
 											if (valid0) {
-												if (data.deletion_contact !== void 0) {
+												if (data.ai_services !== void 0) {
+													let data10 = data.ai_services;
 													const _errs24 = errors;
-													if (typeof data.deletion_contact !== "string") {
-														validate42.errors = [{
-															instancePath: instancePath + "/deletion_contact",
-															schemaPath: "#/properties/deletion_contact/type",
-															keyword: "type",
-															params: { type: "string" },
-															message: "must be string"
-														}];
-														return false;
+													if (errors === errors) {
+														if (data10 && typeof data10 == "object" && !Array.isArray(data10)) {
+															let missing2;
+															if (data10.answer === void 0 && (missing2 = "answer") || data10.scope === void 0 && (missing2 = "scope")) {
+																validate42.errors = [{
+																	instancePath: instancePath + "/ai_services",
+																	schemaPath: "#/$defs/PublicServices/required",
+																	keyword: "required",
+																	params: { missingProperty: missing2 },
+																	message: "must have required property '" + missing2 + "'"
+																}];
+																return false;
+															} else {
+																if (data10.answer !== void 0) {
+																	let data11 = data10.answer;
+																	const _errs27 = errors;
+																	const _errs28 = errors;
+																	let valid7 = false;
+																	const _errs29 = errors;
+																	if (errors === _errs29) {
+																		if (typeof data11 === "string") {
+																			if (func1(data11) < 1) {
+																				const err5 = {
+																					instancePath: instancePath + "/ai_services/answer",
+																					schemaPath: "#/$defs/PublicServices/properties/answer/anyOf/0/minLength",
+																					keyword: "minLength",
+																					params: { limit: 1 },
+																					message: "must NOT have fewer than 1 characters"
+																				};
+																				if (vErrors === null) vErrors = [err5];
+																				else vErrors.push(err5);
+																				errors++;
+																			}
+																		} else {
+																			const err6 = {
+																				instancePath: instancePath + "/ai_services/answer",
+																				schemaPath: "#/$defs/PublicServices/properties/answer/anyOf/0/type",
+																				keyword: "type",
+																				params: { type: "string" },
+																				message: "must be string"
+																			};
+																			if (vErrors === null) vErrors = [err6];
+																			else vErrors.push(err6);
+																			errors++;
+																		}
+																	}
+																	var _valid1 = _errs29 === errors;
+																	valid7 = valid7 || _valid1;
+																	const _errs31 = errors;
+																	if (data11 !== null) {
+																		const err7 = {
+																			instancePath: instancePath + "/ai_services/answer",
+																			schemaPath: "#/$defs/PublicServices/properties/answer/anyOf/1/type",
+																			keyword: "type",
+																			params: { type: "null" },
+																			message: "must be null"
+																		};
+																		if (vErrors === null) vErrors = [err7];
+																		else vErrors.push(err7);
+																		errors++;
+																	}
+																	var _valid1 = _errs31 === errors;
+																	valid7 = valid7 || _valid1;
+																	if (!valid7) {
+																		const err8 = {
+																			instancePath: instancePath + "/ai_services/answer",
+																			schemaPath: "#/$defs/PublicServices/properties/answer/anyOf",
+																			keyword: "anyOf",
+																			params: {},
+																			message: "must match a schema in anyOf"
+																		};
+																		if (vErrors === null) vErrors = [err8];
+																		else vErrors.push(err8);
+																		errors++;
+																		validate42.errors = vErrors;
+																		return false;
+																	} else {
+																		errors = _errs28;
+																		if (vErrors !== null) {
+																			if (_errs28) vErrors.length = _errs28;
+																			else vErrors = null;
+																		}
+																	}
+																	var valid6 = _errs27 === errors;
+																} else var valid6 = true;
+																if (valid6) {
+																	if (data10.scope !== void 0) {
+																		let data12 = data10.scope;
+																		const _errs33 = errors;
+																		const _errs34 = errors;
+																		let valid8 = false;
+																		const _errs35 = errors;
+																		if (errors === _errs35) {
+																			if (typeof data12 === "string") {
+																				if (func1(data12) < 1) {
+																					const err9 = {
+																						instancePath: instancePath + "/ai_services/scope",
+																						schemaPath: "#/$defs/PublicServices/properties/scope/anyOf/0/minLength",
+																						keyword: "minLength",
+																						params: { limit: 1 },
+																						message: "must NOT have fewer than 1 characters"
+																					};
+																					if (vErrors === null) vErrors = [err9];
+																					else vErrors.push(err9);
+																					errors++;
+																				}
+																			} else {
+																				const err10 = {
+																					instancePath: instancePath + "/ai_services/scope",
+																					schemaPath: "#/$defs/PublicServices/properties/scope/anyOf/0/type",
+																					keyword: "type",
+																					params: { type: "string" },
+																					message: "must be string"
+																				};
+																				if (vErrors === null) vErrors = [err10];
+																				else vErrors.push(err10);
+																				errors++;
+																			}
+																		}
+																		var _valid2 = _errs35 === errors;
+																		valid8 = valid8 || _valid2;
+																		const _errs37 = errors;
+																		if (data12 !== null) {
+																			const err11 = {
+																				instancePath: instancePath + "/ai_services/scope",
+																				schemaPath: "#/$defs/PublicServices/properties/scope/anyOf/1/type",
+																				keyword: "type",
+																				params: { type: "null" },
+																				message: "must be null"
+																			};
+																			if (vErrors === null) vErrors = [err11];
+																			else vErrors.push(err11);
+																			errors++;
+																		}
+																		var _valid2 = _errs37 === errors;
+																		valid8 = valid8 || _valid2;
+																		if (!valid8) {
+																			const err12 = {
+																				instancePath: instancePath + "/ai_services/scope",
+																				schemaPath: "#/$defs/PublicServices/properties/scope/anyOf",
+																				keyword: "anyOf",
+																				params: {},
+																				message: "must match a schema in anyOf"
+																			};
+																			if (vErrors === null) vErrors = [err12];
+																			else vErrors.push(err12);
+																			errors++;
+																			validate42.errors = vErrors;
+																			return false;
+																		} else {
+																			errors = _errs34;
+																			if (vErrors !== null) {
+																				if (_errs34) vErrors.length = _errs34;
+																				else vErrors = null;
+																			}
+																		}
+																		var valid6 = _errs33 === errors;
+																	} else var valid6 = true;
+																}
+															}
+														} else {
+															validate42.errors = [{
+																instancePath: instancePath + "/ai_services",
+																schemaPath: "#/$defs/PublicServices/type",
+																keyword: "type",
+																params: { type: "object" },
+																message: "must be object"
+															}];
+															return false;
+														}
 													}
 													var valid0 = _errs24 === errors;
 												} else var valid0 = true;
 												if (valid0) {
-													if (data.unavailable_reason !== void 0) {
-														const _errs26 = errors;
-														if (typeof data.unavailable_reason !== "string") {
+													if (data.deletion_contact !== void 0) {
+														const _errs39 = errors;
+														if (typeof data.deletion_contact !== "string") {
 															validate42.errors = [{
-																instancePath: instancePath + "/unavailable_reason",
-																schemaPath: "#/properties/unavailable_reason/type",
+																instancePath: instancePath + "/deletion_contact",
+																schemaPath: "#/properties/deletion_contact/type",
 																keyword: "type",
 																params: { type: "string" },
 																message: "must be string"
 															}];
 															return false;
 														}
-														var valid0 = _errs26 === errors;
+														var valid0 = _errs39 === errors;
 													} else var valid0 = true;
+													if (valid0) {
+														if (data.unavailable_reason !== void 0) {
+															const _errs41 = errors;
+															if (typeof data.unavailable_reason !== "string") {
+																validate42.errors = [{
+																	instancePath: instancePath + "/unavailable_reason",
+																	schemaPath: "#/properties/unavailable_reason/type",
+																	keyword: "type",
+																	params: { type: "string" },
+																	message: "must be string"
+																}];
+																return false;
+															}
+															var valid0 = _errs41 === errors;
+														} else var valid0 = true;
+													}
 												}
 											}
 										}
@@ -4082,6 +4440,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			"site": true,
 			"operator": true,
 			"records": true,
+			"ai_services": true,
 			"deletion_contact": true,
 			"unavailable_reason": true
 		},
@@ -4116,6 +4475,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			"site": true,
 			"operator": true,
 			"records": true,
+			"ai_services": true,
 			"deletion_contact": true,
 			"unavailable_reason": true
 		},
@@ -4124,7 +4484,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 	};
 	exports.isPublicTurnReply = validate48;
 	var pattern24 = /* @__PURE__ */ new RegExp("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "u");
-	var schema66 = {
+	var schema68 = {
 		"properties": {
 			"status": {
 				"enum": [
@@ -4213,7 +4573,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"title": "PublicTurnResult",
 		"type": "object"
 	};
-	var schema67 = {
+	var schema69 = {
 		"properties": {
 			"code": {
 				"enum": [
@@ -4281,7 +4641,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							instancePath: instancePath + "/code",
 							schemaPath: "#/properties/code/enum",
 							keyword: "enum",
-							params: { allowedValues: schema67.properties.code.enum },
+							params: { allowedValues: schema69.properties.code.enum },
 							message: "must be equal to one of the allowed values"
 						}];
 						return false;
@@ -4342,7 +4702,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	var schema69 = {
+	var schema71 = {
 		"properties": {
 			"code": {
 				"enum": [
@@ -4547,7 +4907,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								instancePath: instancePath + "/code",
 								schemaPath: "#/properties/code/enum",
 								keyword: "enum",
-								params: { allowedValues: schema69.properties.code.enum },
+								params: { allowedValues: schema71.properties.code.enum },
 								message: "must be equal to one of the allowed values"
 							}];
 							return false;
@@ -5330,7 +5690,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	var schema87 = {
+	var schema89 = {
 		"properties": {
 			"mode": {
 				"enum": ["any", "all"],
@@ -6712,7 +7072,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																		instancePath: instancePath + "/formats/mode",
 																		schemaPath: "#/$defs/ValueGroup/properties/mode/enum",
 																		keyword: "enum",
-																		params: { allowedValues: schema87.properties.mode.enum },
+																		params: { allowedValues: schema89.properties.mode.enum },
 																		message: "must be equal to one of the allowed values"
 																	};
 																	if (vErrors === null) vErrors = [err76];
@@ -6926,7 +7286,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																			instancePath: instancePath + "/extensions/mode",
 																			schemaPath: "#/$defs/ValueGroup/properties/mode/enum",
 																			keyword: "enum",
-																			params: { allowedValues: schema87.properties.mode.enum },
+																			params: { allowedValues: schema89.properties.mode.enum },
 																			message: "must be equal to one of the allowed values"
 																		};
 																		if (vErrors === null) vErrors = [err88];
@@ -8633,7 +8993,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																		instancePath: instancePath + "/formats/mode",
 																		schemaPath: "#/$defs/ValueGroup/properties/mode/enum",
 																		keyword: "enum",
-																		params: { allowedValues: schema87.properties.mode.enum },
+																		params: { allowedValues: schema89.properties.mode.enum },
 																		message: "must be equal to one of the allowed values"
 																	};
 																	if (vErrors === null) vErrors = [err76];
@@ -8847,7 +9207,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																			instancePath: instancePath + "/extensions/mode",
 																			schemaPath: "#/$defs/ValueGroup/properties/mode/enum",
 																			keyword: "enum",
-																			params: { allowedValues: schema87.properties.mode.enum },
+																			params: { allowedValues: schema89.properties.mode.enum },
 																			message: "must be equal to one of the allowed values"
 																		};
 																		if (vErrors === null) vErrors = [err88];
@@ -9273,7 +9633,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicProps": false,
 		"dynamicItems": false
 	};
-	var schema101 = {
+	var schema103 = {
 		"properties": {
 			"rank": {
 				"title": "Rank",
@@ -9385,7 +9745,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"title": "PublicCard",
 		"type": "object"
 	};
-	var schema104 = {
+	var schema106 = {
 		"properties": {
 			"start": {
 				"anyOf": [{
@@ -9427,7 +9787,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"title": "PublicCoverage",
 		"type": "object"
 	};
-	var schema110 = {
+	var schema112 = {
 		"properties": {
 			"place": {
 				"enum": ["match", "unknown"],
@@ -9475,7 +9835,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 	};
 	var pattern16 = /* @__PURE__ */ new RegExp("^[0-9]{5}$", "u");
 	var pattern18 = /* @__PURE__ */ new RegExp("^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$", "u");
-	var schema106 = {
+	var schema108 = {
 		"properties": {
 			"source": {
 				"enum": [
@@ -9535,7 +9895,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 									instancePath: instancePath + "/summary/source",
 									schemaPath: "#/$defs/PublicCardSummary/properties/source/enum",
 									keyword: "enum",
-									params: { allowedValues: schema106.properties.source.enum },
+									params: { allowedValues: schema108.properties.source.enum },
 									message: "must be equal to one of the allowed values"
 								}];
 								return false;
@@ -10352,7 +10712,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																								instancePath: instancePath + "/temporal_coverage/status",
 																								schemaPath: "#/$defs/PublicCoverage/properties/status/enum",
 																								keyword: "enum",
-																								params: { allowedValues: schema104.properties.status.enum },
+																								params: { allowedValues: schema106.properties.status.enum },
 																								message: "must be equal to one of the allowed values"
 																							}];
 																							return false;
@@ -10378,7 +10738,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																									instancePath: instancePath + "/temporal_coverage/source",
 																									schemaPath: "#/$defs/PublicCoverage/properties/source/enum",
 																									keyword: "enum",
-																									params: { allowedValues: schema104.properties.source.enum },
+																									params: { allowedValues: schema106.properties.source.enum },
 																									message: "must be equal to one of the allowed values"
 																								}];
 																								return false;
@@ -10563,7 +10923,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																						instancePath: instancePath + "/inferred_language",
 																						schemaPath: "#/properties/inferred_language/enum",
 																						keyword: "enum",
-																						params: { allowedValues: schema101.properties.inferred_language.enum },
+																						params: { allowedValues: schema103.properties.inferred_language.enum },
 																						message: "must be equal to one of the allowed values"
 																					}];
 																					return false;
@@ -11360,7 +11720,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																									instancePath: instancePath + "/condition_status",
 																									schemaPath: "#/properties/condition_status/enum",
 																									keyword: "enum",
-																									params: { allowedValues: schema101.properties.condition_status.enum },
+																									params: { allowedValues: schema103.properties.condition_status.enum },
 																									message: "must be equal to one of the allowed values"
 																								}];
 																								return false;
@@ -11391,7 +11751,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																													instancePath: instancePath + "/condition_parts/place",
 																													schemaPath: "#/$defs/PublicConditionParts/properties/place/enum",
 																													keyword: "enum",
-																													params: { allowedValues: schema110.properties.place.enum },
+																													params: { allowedValues: schema112.properties.place.enum },
 																													message: "must be equal to one of the allowed values"
 																												}];
 																												return false;
@@ -11417,7 +11777,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																														instancePath: instancePath + "/condition_parts/time",
 																														schemaPath: "#/$defs/PublicConditionParts/properties/time/enum",
 																														keyword: "enum",
-																														params: { allowedValues: schema110.properties.time.enum },
+																														params: { allowedValues: schema112.properties.time.enum },
 																														message: "must be equal to one of the allowed values"
 																													}];
 																													return false;
@@ -11443,7 +11803,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																															instancePath: instancePath + "/condition_parts/formats",
 																															schemaPath: "#/$defs/PublicConditionParts/properties/formats/enum",
 																															keyword: "enum",
-																															params: { allowedValues: schema110.properties.formats.enum },
+																															params: { allowedValues: schema112.properties.formats.enum },
 																															message: "must be equal to one of the allowed values"
 																														}];
 																														return false;
@@ -11469,7 +11829,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																instancePath: instancePath + "/condition_parts/extensions",
 																																schemaPath: "#/$defs/PublicConditionParts/properties/extensions/enum",
 																																keyword: "enum",
-																																params: { allowedValues: schema110.properties.extensions.enum },
+																																params: { allowedValues: schema112.properties.extensions.enum },
 																																message: "must be equal to one of the allowed values"
 																															}];
 																															return false;
@@ -11495,7 +11855,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																	instancePath: instancePath + "/condition_parts/publisher",
 																																	schemaPath: "#/$defs/PublicConditionParts/properties/publisher/enum",
 																																	keyword: "enum",
-																																	params: { allowedValues: schema110.properties.publisher.enum },
+																																	params: { allowedValues: schema112.properties.publisher.enum },
 																																	message: "must be equal to one of the allowed values"
 																																}];
 																																return false;
@@ -11521,7 +11881,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																		instancePath: instancePath + "/condition_parts/data_type",
 																																		schemaPath: "#/$defs/PublicConditionParts/properties/data_type/enum",
 																																		keyword: "enum",
-																																		params: { allowedValues: schema110.properties.data_type.enum },
+																																		params: { allowedValues: schema112.properties.data_type.enum },
 																																		message: "must be equal to one of the allowed values"
 																																	}];
 																																	return false;
@@ -11547,7 +11907,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																			instancePath: instancePath + "/condition_parts/language",
 																																			schemaPath: "#/$defs/PublicConditionParts/properties/language/enum",
 																																			keyword: "enum",
-																																			params: { allowedValues: schema110.properties.language.enum },
+																																			params: { allowedValues: schema112.properties.language.enum },
 																																			message: "must be equal to one of the allowed values"
 																																		}];
 																																		return false;
@@ -11573,7 +11933,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																																				instancePath: instancePath + "/condition_parts/licence",
 																																				schemaPath: "#/$defs/PublicConditionParts/properties/licence/enum",
 																																				keyword: "enum",
-																																				params: { allowedValues: schema110.properties.licence.enum },
+																																				params: { allowedValues: schema112.properties.licence.enum },
 																																				message: "must be equal to one of the allowed values"
 																																			}];
 																																			return false;
@@ -13662,7 +14022,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																		instancePath: instancePath + "/formats/mode",
 																		schemaPath: "#/$defs/ValueGroup/properties/mode/enum",
 																		keyword: "enum",
-																		params: { allowedValues: schema87.properties.mode.enum },
+																		params: { allowedValues: schema89.properties.mode.enum },
 																		message: "must be equal to one of the allowed values"
 																	};
 																	if (vErrors === null) vErrors = [err86];
@@ -13876,7 +14236,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																			instancePath: instancePath + "/extensions/mode",
 																			schemaPath: "#/$defs/ValueGroup/properties/mode/enum",
 																			keyword: "enum",
-																			params: { allowedValues: schema87.properties.mode.enum },
+																			params: { allowedValues: schema89.properties.mode.enum },
 																			message: "must be equal to one of the allowed values"
 																		};
 																		if (vErrors === null) vErrors = [err98];
@@ -14841,7 +15201,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 								instancePath: instancePath + "/status",
 								schemaPath: "#/properties/status/enum",
 								keyword: "enum",
-								params: { allowedValues: schema66.properties.status.enum },
+								params: { allowedValues: schema68.properties.status.enum },
 								message: "must be equal to one of the allowed values"
 							}];
 							return false;
@@ -17166,7 +17526,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																instancePath: instancePath + "/trace/notice_version",
 																schemaPath: "#/$defs/PublicTraceStatus/properties/notice_version/anyOf/0/enum",
 																keyword: "enum",
-																params: { allowedValues: schema47.properties.notice_version.anyOf[0].enum },
+																params: { allowedValues: schema48.properties.notice_version.anyOf[0].enum },
 																message: "must be equal to one of the allowed values"
 															};
 															if (vErrors === null) vErrors = [err11];
@@ -17363,7 +17723,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																				instancePath: instancePath + "/trace/capture_status",
 																				schemaPath: "#/$defs/PublicTraceStatus/properties/capture_status/enum",
 																				keyword: "enum",
-																				params: { allowedValues: schema47.properties.capture_status.enum },
+																				params: { allowedValues: schema48.properties.capture_status.enum },
 																				message: "must be equal to one of the allowed values"
 																			}];
 																			return false;
@@ -17389,7 +17749,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																					instancePath: instancePath + "/trace/deletion_status",
 																					schemaPath: "#/$defs/PublicTraceStatus/properties/deletion_status/enum",
 																					keyword: "enum",
-																					params: { allowedValues: schema47.properties.deletion_status.enum },
+																					params: { allowedValues: schema48.properties.deletion_status.enum },
 																					message: "must be equal to one of the allowed values"
 																				}];
 																				return false;
@@ -17494,7 +17854,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 		"dynamicItems": false
 	};
 	exports.isPublicOverviewReply = validate102;
-	var schema138 = {
+	var schema140 = {
 		"properties": {
 			"status": {
 				"enum": ["ok", "none"],
@@ -17546,7 +17906,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 							instancePath: instancePath + "/status",
 							schemaPath: "#/properties/status/enum",
 							keyword: "enum",
-							params: { allowedValues: schema138.properties.status.enum },
+							params: { allowedValues: schema140.properties.status.enum },
 							message: "must be equal to one of the allowed values"
 						}];
 						return false;
