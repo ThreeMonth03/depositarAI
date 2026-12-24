@@ -85,6 +85,7 @@ from .origin import (
 )
 from .public_models import ErrorCode
 from .public_reply import browser_turn, filter_headers, public_reply
+from .session_limits import MAX_QUESTIONS
 from .sessions import CommittedTurn, SessionError, Sessions
 from .site_notice import public_notice
 from .trace import SearchTrace, allowance_key, utc_now
@@ -95,7 +96,7 @@ from .upstream import Upstream, UpstreamError, WebSettings
 class TurnSettings(StrictModel):
     top_k: int = Field(default=5, ge=1, le=20)
     timezone: str = Field(default="Asia/Taipei", max_length=64)
-    version: int = Field(ge=0, le=20)
+    version: int = Field(ge=0, le=MAX_QUESTIONS)
 
 
 class UserTurn(TurnSettings):
@@ -213,7 +214,7 @@ def _turn_metadata(response, session, sessions, revision, *, operator):
 
 
 class UserOverview(StrictModel):
-    version: int = Field(ge=1, le=20)
+    version: int = Field(ge=1, le=MAX_QUESTIONS)
     locale: OverviewLanguage | None = None
 
 

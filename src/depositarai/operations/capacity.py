@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from depositarai.limits import LIMITS
 from depositarai.transport.http import _NoRedirect
 
 QUERIES = (
@@ -222,7 +223,9 @@ class Client:
             return False
         turns = value.get("max_turns")
         self.token, self.version = token, 0
-        self.max_turns = turns if type(turns) is int else 20
+        self.max_turns = (
+            turns if type(turns) is int else LIMITS["searchQuestions"]
+        )
         return True
 
     def _close(self):

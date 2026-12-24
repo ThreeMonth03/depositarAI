@@ -10,6 +10,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Callable
 
+from depositarai.limits import LIMITS
+
 SEARCH_SLOTS = 1
 # Turns that may wait for a slot, at most one per client.
 SEARCH_WAITING = 4
@@ -30,7 +32,7 @@ CLIENT_HEADER = "X-Depositar-Client"
 NETWORK_HEADER = "X-Depositar-Client-Network"
 SESSION_HEADER = "X-Depositar-Session"
 SESSION_EXPIRY_HEADER = "X-Depositar-Session-Expiry"
-SESSION_TTL_SECONDS = 1800
+SESSION_TTL_SECONDS = LIMITS["searchMinutes"] * 60
 # Bounds of the Retry-After hint, in seconds.
 RETRY_AFTER_SECONDS = (2, 30)
 # The authenticated turn endpoint sets this from the BFF's network key.

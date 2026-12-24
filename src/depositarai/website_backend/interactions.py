@@ -8,11 +8,12 @@ from pydantic import Field
 
 from depositarai.api.shared.schemas import Feedback, StrictModel
 from depositarai.http_server.app_events import InteractionEvent
+from depositarai.website_backend.session_limits import MAX_QUESTIONS
 from depositarai.website_backend.sessions import SessionError
 
 
 class Interaction(StrictModel):
-    version: int = Field(ge=1, le=20)
+    version: int = Field(ge=1, le=MAX_QUESTIONS)
     proof: str = Field(pattern=r"^[0-9a-f]{32}$")
 
 

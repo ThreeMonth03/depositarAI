@@ -4,11 +4,13 @@ import hashlib
 import json
 from pathlib import Path
 
+from depositarai.limits import LIMITS
+
 from .quota import TURN_RULES, rule_window
 
 # An Anubis pass lasts this long. A guest identity in the anonymous mode is
 # derived from one pass, so its cookie lasts as long as the pass can.
-CHALLENGE_HOURS = 24
+CHALLENGE_HOURS = LIMITS["passHours"]
 
 
 def identity_lua():

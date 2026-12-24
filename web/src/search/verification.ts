@@ -1,10 +1,11 @@
+import limits from "../generated/limits";
 import { getRequestedLocale } from "../locale";
 
 const redirectKey = "depositar.verification.redirectedAt";
 const textKey = "depositar.verification.query";
 const replayKeyPrefix = "depositar.verification.replay.";
 const cooldownMs = 10 * 60 * 1000;
-const replayWindowMs = 2 * 60 * 1000;
+const replayWindowMs = limits.resendMinutes * 60 * 1000;
 
 type Search = { query: string };
 type PendingQuery = Search & { id: string; leftAt: number };

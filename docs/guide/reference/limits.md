@@ -36,30 +36,32 @@ search.
 ## Fixed limits
 
 An operator can't change these, because the chart has no setting for them. The page about
-privacy tells visitors most of these numbers.
+privacy tells visitors most of these numbers. The code reads them from
+[`limits.json`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/limits.json).
+A test compares that file with this table.
 
-| Limit | Value |
-| --- | --- |
-| A conversation ends after this time, counted from its start | 30 minutes |
-| Questions and changed filters in one conversation | 20 |
-| Length of a question | 512 characters |
-| The pass from the puzzle is valid for | 24 hours |
-| Time to solve the puzzle | 30 minutes |
-| A cookie remembers the page that the visitor came from, during the puzzle, for | 1 minute |
-| After the puzzle, the page sends the question again by itself within | 2 minutes |
-| If the connection breaks, the page can still fetch the reply for | 10 minutes |
-| A network can share one new search for our tests in | 24 hours |
-| Shared searches that are kept at the same time | 100 |
-| A shared search is deleted after | 7 days |
-| The logs show the same network under the same code for at most | 24 hours |
-| Similar requests are counted together, for a sample in the log, for | 2 minutes |
-| Unusual requests of a browser are counted for at most | 3 minutes |
-| After too many of them, the browser is blocked for | 10 minutes |
-| Log files that each container keeps | 3 |
-| Size of one log file | 10 MiB |
-| Once a day, the node deletes finished log files that are older than | 24 hours |
-| Notes in the charts of the monitoring are deleted after | 7 days |
-| The record of sent alarms is deleted after | 5 days |
+| Limit | Value | Name in `limits.json` |
+| --- | --- | --- |
+| A conversation ends after this time, counted from its start | 30 minutes | `searchMinutes` |
+| Questions and changed filters in one conversation | 20 | `searchQuestions` |
+| Length of a question | 512 characters | `questionCharacters` |
+| The pass from the puzzle is valid for | 24 hours | `passHours` |
+| Time to solve the puzzle | 30 minutes | `checkMinutes` |
+| A cookie remembers the page that the visitor came from, during the puzzle, for | 1 minute | `referrerMinutes` |
+| After the puzzle, the page sends the question again by itself within | 2 minutes | `resendMinutes` |
+| If the connection breaks, the page can still fetch the reply for | 10 minutes | `replyMinutes` |
+| A network can share one new search for our tests in | 24 hours | `sharingHours` |
+| Shared searches that are kept at the same time | 100 | `sharedRecords` |
+| A shared search is deleted after | 7 days | `sharedRecordDays` |
+| The logs show the same network under the same code for at most | 24 hours | `sourceKeyHours` |
+| Similar requests are counted together, for a sample in the log, for | 2 minutes | `abuseSampleMinutes` |
+| Unusual requests of a browser are counted for at most | 3 minutes | `abuseCountMinutes` |
+| After too many of them, the browser is blocked for | 10 minutes | `abuseBlockMinutes` |
+| Log files that each container keeps | 3 | `logFiles` |
+| Size of one log file | 10 MiB | `logFileMebibytes` |
+| Once a day, the node deletes finished log files that are older than | 24 hours | `logFileHours` |
+| Notes in the charts of the monitoring are deleted after, at the latest | 7 days | `dashboardNoteDays` |
+| The record of sent alarms is deleted after | 5 days | `alarmRecordDays` |
 
 You write the number and the size of the log files into the configuration of k3s when you
 [install the site](../operations/install.md). Keep these values, because visitors are told

@@ -23,6 +23,7 @@ ROOT = next(
 NEUTRAL_SOURCES = (
     "src/depositarai/transport/__init__.py",
     "src/depositarai/transport/http.py",
+    "src/depositarai/limits.py",
     "src/depositarai/serialization.py",
     "src/depositarai/private_files.py",
     "src/depositarai/secrets.py",
@@ -32,6 +33,7 @@ NEUTRAL_SOURCES = (
 NEUTRAL_MODULES = {
     "depositarai.transport",
     "depositarai.transport.http",
+    "depositarai.limits",
     "depositarai.serialization",
     "depositarai.private_files",
     "depositarai.secrets",

@@ -4,6 +4,7 @@ import hashlib
 from dataclasses import asdict, dataclass
 
 from depositarai.environment import number_fault
+from depositarai.limits import LIMITS
 from depositarai.private_io import canonical
 
 MAXIMA = {"max_turns": 100, "max_sessions": 10000}
@@ -11,14 +12,14 @@ MAXIMA = {"max_turns": 100, "max_sessions": 10000}
 
 @dataclass(frozen=True)
 class TraceLimits:
-    ttl_seconds: int = 604800
-    max_turns: int = 20
+    ttl_seconds: int = LIMITS["sharedRecordDays"] * 86400
+    max_turns: int = LIMITS["searchQuestions"]
     max_event_bytes: int = 1048576
     max_session_bytes: int = 8388608
     max_total_bytes: int = 104857600
     queue_items: int = 16
     queue_bytes: int = 16777216
-    max_sessions: int = 100
+    max_sessions: int = LIMITS["sharedRecords"]
     shutdown_seconds: float = 1.0
 
     def __post_init__(self):

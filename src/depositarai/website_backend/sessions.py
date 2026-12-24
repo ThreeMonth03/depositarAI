@@ -20,13 +20,15 @@ from depositarai.api.shared.schemas import (
     FeedbackAction,
     StrictModel,
 )
+from depositarai.limits import LIMITS
 from depositarai.website_backend.public_models import ErrorCode
 from depositarai.website_backend.session_limits import (
+    MAX_QUESTIONS,
     MAX_TURN_ATTEMPTS,
     SESSION_CAPACITY,
 )
 
-TRACE_VISITOR_WINDOW = 24 * 60 * 60
+TRACE_VISITOR_WINDOW = LIMITS["sharingHours"] * 60 * 60
 
 
 class SessionError(Exception):
@@ -167,7 +169,7 @@ class Sessions:
         owner_capacity=2,
         network_capacity=20,
         ttl=SESSION_TTL_SECONDS,
-        max_turns=20,
+        max_turns=MAX_QUESTIONS,
         clock=time.monotonic,
     ):
         self.capacity, self.ttl, self.max_turns, self.clock = (
