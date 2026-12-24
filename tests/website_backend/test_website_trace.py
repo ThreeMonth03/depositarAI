@@ -1701,6 +1701,28 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertFalse(self.upstream.capture_replay)
         self.assertEqual([], list(root.glob("*/turn-*.json")))
 
+    def test_restart_ends_a_shared_search_and_says_nothing_of_its_record(self):
+        store = AllowanceStoreFixture()
+        before, _ = self.public_client(store=store, sink=self.sink)
+        value, headers = self.session(before, headers=public_headers())
+        self.assertTrue(value["trace"]["enabled"])
+        for sharing in (True, False):
+            with self.subTest(sharing=sharing):
+                after, _ = self.public_client(
+                    store=store, sink=self.sink, configured=sharing
+                )
+                withdrawal = after.request(
+                    "PATCH",
+                    "/api/session",
+                    json={"capture": False},
+                    headers=headers,
+                )
+                self.assertEqual(410, withdrawal.status_code)
+                reset = after.delete("/api/session", headers=headers)
+                self.assertEqual(
+                    {"status": "cleared", "trace": None}, reset.json()
+                )
+
     def test_rejected_full_capture_pool_does_not_spend_network_allowance(self):
         client, _ = self.public_client(limits=TraceLimits(max_sessions=1))
         first, first_headers = self.session(client, headers=public_headers())

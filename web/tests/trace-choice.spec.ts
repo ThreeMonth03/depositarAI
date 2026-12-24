@@ -36,6 +36,7 @@ async function installAPI(
     deletion: "complete" as TraceStatus["deletion_status"],
     failDelete: false,
     failWithdraw: false,
+    sessionLost: false,
     failTurn: false,
     limitCapture: false,
     holdTurn: null as Promise<void> | null,
@@ -82,6 +83,7 @@ async function installAPI(
             }),
           },
         });
+      state.sessionLost = false;
       state.trace = status(body.capture === true && !state.limitCapture);
       return route.fulfill({
         json: {
@@ -117,6 +119,11 @@ async function installAPI(
         body: request.postDataJSON(),
         authorization: request.headers().authorization,
       });
+      if (state.sessionLost)
+        return route.fulfill({
+          status: 410,
+          json: { error: { code: "session_expired" } },
+        });
       if (state.failWithdraw)
         return route.fulfill({
           status: 503,
@@ -133,6 +140,8 @@ async function installAPI(
     if (path === "/api/session" && request.method() === "DELETE") {
       state.deletes++;
       if (state.holdDelete) await state.holdDelete;
+      if (state.sessionLost)
+        return route.fulfill({ json: { status: "cleared", trace: null } });
       if (state.failDelete)
         return route.fulfill({
           status: 503,
@@ -496,6 +505,36 @@ test("failed reset keeps the conversation and never claims deletion; pending res
   );
   expect(api.deletes).toBe(2);
 });
+
+for (const deleted of [false, true])
+  test(`a new search goes on after a restart lost the session, and the record is ${deleted ? "" : "not "}called deleted`, async ({
+    page,
+  }) => {
+    const api = await installAPI(page);
+    await page.goto("/");
+    await openTrace(page);
+    await choice(page).check();
+    await submit(page);
+    await openTrace(page);
+    await expect(completedReplies(page)).toHaveCount(1);
+    api.sessionLost = !deleted;
+    await page.getByRole("button", { name: "撤回並刪除紀錄" }).click();
+    await expect(
+      page.locator(deleted ? ".trace-state" : ".trace-error"),
+    ).toContainText(deleted ? "紀錄已刪除" : "無法確認是否已撤回");
+    api.sessionLost = true;
+    await page.getByRole("button", { name: "新搜尋" }).click();
+    await expect(page.locator(".message")).toHaveCount(0);
+    await openTrace(page);
+    await expect(page.locator(".trace-state")).toContainText(
+      deleted ? "紀錄已刪除" : "目前無法確認是否已刪除，請聯絡維護者",
+    );
+    await expect(page.locator(".trace-id")).toContainText("a".repeat(32));
+    await traceDisclosure(page).click();
+    await submit(page, "新的搜尋");
+    await expect(completedReplies(page)).toHaveCount(1);
+    expect(api.sessionBodies[1]).toEqual({});
+  });
 
 test("a late reset response cannot restore traces after account restoration", async ({
   page,
