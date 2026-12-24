@@ -16,6 +16,7 @@ from depositarai.operations.deployment.public_entry.policy import (
 from depositarai.operations.image_recipes import APISIX_IMAGE, REDIS_BASE
 from depositarai.operations.shared import redis_retention
 from depositarai.operations.shared.container_logging import logging_config
+from scripts.ci.web.web_sessions import bind_mount
 from tests.support import public_entry_modes as modes
 from tests.support.public_entry_antibot import (
     INGRESS,
@@ -73,16 +74,6 @@ def example_config(**settings):
     )
 
 
-def _mount(source, target, *, read_only=True):
-    return {
-        "type": "bind",
-        "source": str(source),
-        "target": target,
-        "read_only": read_only,
-        "bind": {"create_host_path": False},
-    }
-
-
 def publishing_subnet(config):
     """Select the first free /28 after the edge within its private range."""
     peers = [
@@ -131,7 +122,9 @@ def _attach_native_gateway(config, compose):
         "native-gateway": {"ipv4_address": str(network[3])},
     }
     entry["volumes"].extend(
-        _mount(config.native_gateway_tls / name, f"{tls.MOUNT_ROOT}/{name}")
+        bind_mount(
+            config.native_gateway_tls / name, f"{tls.MOUNT_ROOT}/{name}"
+        )
         for name in generation_files("public-entry")
     )
 
@@ -246,45 +239,47 @@ def render_public_entry(config):
                     f"/usr/local/apisix/logs:rw,noexec,nosuid,size=16m,uid={uid},gid={gid}",
                 ],
                 "volumes": [
-                    _mount(
+                    bind_mount(
                         root / "config.yaml",
                         "/usr/local/apisix/conf/config.yaml",
                     ),
-                    _mount(
+                    bind_mount(
                         root / "apisix.yaml",
                         "/usr/local/apisix/conf/apisix.yaml",
                     ),
-                    _mount(
+                    bind_mount(
                         root / "apisix-start.sh",
                         startup + "/apisix-start.sh",
                     ),
-                    _mount(
+                    bind_mount(
                         root / "depositar_identity.lua",
                         (
                             "/usr/local/apisix/deps/share/lua/5.1/"
                             "depositar_identity.lua"
                         ),
                     ),
-                    _mount(
+                    bind_mount(
                         root / "depositar-quota-response.lua",
                         (
                             "/usr/local/apisix/apisix/plugins/"
                             "depositar-quota-response.lua"
                         ),
                     ),
-                    _mount(
+                    bind_mount(
                         root / "depositar-quota-refund.lua",
                         (
                             "/usr/local/apisix/apisix/plugins/"
                             "depositar-quota-refund.lua"
                         ),
                     ),
-                    _mount(
+                    bind_mount(
                         root / "depositar-abuse.lua",
                         "/usr/local/apisix/apisix/plugins/depositar-abuse.lua",
                     ),
-                    _mount(config.edge_secret_file, "/run/secrets/edge-key"),
-                    _mount(
+                    bind_mount(
+                        config.edge_secret_file, "/run/secrets/edge-key"
+                    ),
+                    bind_mount(
                         config.redis_password_file,
                         "/run/secrets/redis-password",
                     ),
@@ -302,16 +297,16 @@ def render_public_entry(config):
                     f"/tmp:rw,noexec,nosuid,size=4m,uid={uid},gid={gid}"
                 ],
                 "volumes": [
-                    _mount(
+                    bind_mount(
                         root / "redis-start.sh",
                         startup + "/redis-start.sh",
                     ),
-                    _mount(root / "redis.conf", "/etc/redis/redis.conf"),
-                    _mount(
+                    bind_mount(root / "redis.conf", "/etc/redis/redis.conf"),
+                    bind_mount(
                         config.redis_password_file,
                         "/run/secrets/redis-password",
                     ),
-                    _mount(root / "redis-data", "/data", read_only=False),
+                    bind_mount(root / "redis-data", "/data", read_only=False),
                 ],
                 "healthcheck": {
                     "test": redis_retention.healthcheck(
@@ -331,7 +326,7 @@ def render_public_entry(config):
     }
     entry = compose["services"]["public-entry"]
     entry["volumes"].append(
-        _mount(
+        bind_mount(
             config.guest_session_secret_file,
             "/run/secrets/guest-session-secret",
         )
@@ -339,7 +334,7 @@ def render_public_entry(config):
     protection = render_antibot(config, uid=uid, gid=gid)
     if config.tightened_quotas:
         entry["volumes"].append(
-            _mount(config.state_root / modes.STATE_DIRECTORY, modes.MOUNT)
+            bind_mount(config.state_root / modes.STATE_DIRECTORY, modes.MOUNT)
         )
     assets.update(protection["assets"])
     compose["services"].update(protection["services"])
