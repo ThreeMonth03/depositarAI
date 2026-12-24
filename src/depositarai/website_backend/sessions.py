@@ -12,7 +12,11 @@ from depositarai.api.conversation.wire.condition_edits import (
     removable_conditions,
 )
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
-from depositarai.api.conversation.wire.types import DatasetId, SearchState
+from depositarai.api.conversation.wire.types import (
+    DatasetId,
+    PreviousAnswer,
+    SearchState,
+)
 from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.api.shared.admission import SESSION_TTL_SECONDS, ScoreSession
 from depositarai.api.shared.schemas import (
@@ -86,6 +90,7 @@ class Session:
     record_question: str | None = None
     # The message that selected the previous results.
     message: str | None = None
+    previous_answer: PreviousAnswer | None = None
     version: int = 0
     busy: bool = False
     # Only the worker holding the turn uses this upstream admission outcome.
@@ -115,6 +120,17 @@ class Session:
     network: str | None = None
     expires_at_ms: int = 0
     feedback: dict[str, FeedbackAction] = field(default_factory=dict)
+
+    def previous_turn(self):
+        """Return what a new message can go on with."""
+        found = self.has_previous_results
+        return {
+            "previous_answer": self.previous_answer,
+            "previous_search": self.retrieval_text if found else None,
+            "previous_dataset_ids": list(self.previous_dataset_ids),
+            "focused_dataset_id": self.focused_dataset_id,
+            "record_question": self.record_question,
+        }
 
     def previous_search(self, edit):
         """Return what an edit of the results starts from."""

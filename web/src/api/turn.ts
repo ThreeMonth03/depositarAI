@@ -36,7 +36,8 @@ export type ConditionEdit =
   | { op: "repeat" };
 
 export type TurnSubmission = (
-  { query: string; search_anyway?: string } | { edit: ConditionEdit }
+  | { query: string; search_anyway?: string; agent?: string }
+  | { edit: ConditionEdit }
 ) & {
   top_k: number;
   timezone: string;

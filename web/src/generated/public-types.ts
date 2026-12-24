@@ -42,6 +42,10 @@ export type Start = string;
 export type End = string;
 export type Kind1 = "scheduled" | "degraded";
 export type Text = string;
+export type Name1 = string;
+export type Zh1 = string;
+export type En1 = string;
+export type Agents = PublicAgent[];
 export type Code =
   | "attempt_capacity"
   | "attempt_failed"
@@ -218,14 +222,14 @@ export type DuplicateKey = string;
  */
 export type Language = string[];
 export type InferredLanguage = "zho" | "eng";
-export type Name1 = string;
+export type Name2 = string;
 export type Format = string;
 export type Url1 = string;
 /**
  * @maxItems 3
  */
 export type MatchedResources = PublicResourceLink[];
-export type Name2 = string;
+export type Name3 = string;
 export type Format1 = "CSV";
 export type Url2 = string;
 export type ResourceId = string;
@@ -235,7 +239,7 @@ export type ResourceId = string;
  */
 export type Columns = string[];
 export type Excerpt = "";
-export type Name3 = string;
+export type Name4 = string;
 export type Format2 = "PDF";
 export type Url3 = string;
 export type ResourceId1 = string;
@@ -303,9 +307,35 @@ export type Text11 = string;
  * @maxItems 3
  */
 export type Quotes = PublicFileQuote[];
-export type Name4 = string;
-export type Date2 = string;
+export type Agent = string;
+export type Kind3 = "text";
+export type Text13 = string;
+export type Kind4 = "table";
+/**
+ * @minItems 1
+ * @maxItems 8
+ */
+export type Columns2 = string[];
+/**
+ * @maxItems 50
+ */
+export type Rows = string[][];
+export type Kind5 = "list";
+export type Text14 = string;
+export type Note = string;
 export type Url4 = string;
+/**
+ * @minItems 1
+ * @maxItems 20
+ */
+export type Items = Item[];
+/**
+ * @maxItems 4
+ */
+export type Displays = (Text12 | Table | List)[];
+export type Name5 = string;
+export type Date2 = string;
+export type Url5 = string;
 export type ComparisonVisibleCount = number;
 export type SearchAnyway = string;
 export type ReferenceDate = string;
@@ -333,7 +363,7 @@ export type MinYear = number;
 export type MaxYear = number;
 export type Version3 = number;
 export type Status5 = "ok" | "none";
-export type Text12 = string;
+export type Text15 = string;
 /**
  * @minItems 1
  * @maxItems 3
@@ -355,6 +385,7 @@ export interface PublicAccess {
   trace_policy?: PublicTracePolicy;
   site_notice?: PublicSiteNotice;
   site?: PublicSite;
+  agents?: Agents;
 }
 export interface PublicPrincipal {
   kind: Kind;
@@ -418,6 +449,14 @@ export interface PublicSiteNotice {
   kind: Kind1;
   text: Text;
 }
+export interface PublicAgent {
+  name: Name1;
+  title: AgentTitle;
+}
+export interface AgentTitle {
+  zh: Zh1;
+  en: En1;
+}
 export interface PublicProblem {
   error: PublicErrorCode;
   trace?: PublicTraceStatus;
@@ -471,6 +510,7 @@ export interface PublicTurnResult {
   followup_notice?: FollowupNotice;
   catalog_sources?: CatalogSources;
   quotes?: Quotes;
+  answer?: AgentAnswer;
   version_resource?: PublicVersionResource;
   comparison_visible_count?: ComparisonVisibleCount;
   search_anyway?: SearchAnyway;
@@ -635,12 +675,12 @@ export interface PublicCardSummary {
   text: Text10;
 }
 export interface PublicResourceLink {
-  name: Name1;
+  name: Name2;
   format: Format;
   url: Url1;
 }
 export interface CsvResourceContext {
-  name: Name2;
+  name: Name3;
   format: Format1;
   url: Url2;
   resource_id: ResourceId;
@@ -648,7 +688,7 @@ export interface CsvResourceContext {
   excerpt: Excerpt;
 }
 export interface PdfResourceContext {
-  name: Name3;
+  name: Name4;
   format: Format2;
   url: Url3;
   resource_id: ResourceId1;
@@ -707,10 +747,48 @@ export interface PublicFileQuote {
   file: PublicResourceLink;
   text: Text11;
 }
-export interface PublicVersionResource {
-  name: Name4;
-  date: Date2;
+/**
+ * The agent that wrote the message, and the results of its tools.
+ */
+export interface AgentAnswer {
+  agent: Agent;
+  title: AgentTitle;
+  displays: Displays;
+}
+/**
+ * A result of a tool that the page shows as text.
+ */
+export interface Text12 {
+  kind: Kind3;
+  text: Text13;
+}
+/**
+ * A result of a tool that the page shows as a table.
+ */
+export interface Table {
+  kind: Kind4;
+  columns: Columns2;
+  rows: Rows;
+}
+/**
+ * A result of a tool that the page shows as a list with links.
+ */
+export interface List {
+  kind: Kind5;
+  items: Items;
+}
+/**
+ * One entry of a :class:`List`.
+ */
+export interface Item {
+  text: Text14;
+  note: Note;
   url: Url4;
+}
+export interface PublicVersionResource {
+  name: Name5;
+  date: Date2;
+  url: Url5;
 }
 export interface PublicContext {
   reference_date: ReferenceDate;
@@ -751,7 +829,7 @@ export interface PublicOverview {
   sentences: Sentences;
 }
 export interface PublicOverviewSentence {
-  text: Text12;
+  text: Text15;
   sources: Sources;
 }
 export const PUBLIC_WARNINGS: Readonly<PublicSearch["warnings"]> = ["condition_filter_unavailable","unknown_condition_results_retained","file_browse_verification_unavailable","rerank_fallback","vector_recall_unavailable"];

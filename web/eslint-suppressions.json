@@ -85,7 +85,7 @@
   },
   "src/main.tsx": {
     "@typescript-eslint/no-confusing-void-expression": {
-      "count": 6
+      "count": 5
     },
     "@typescript-eslint/no-deprecated": {
       "count": 1

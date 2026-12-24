@@ -14,6 +14,7 @@ from rest_framework.exceptions import MethodNotAllowed
 from rest_framework.response import Response
 
 from depositarai import site
+from depositarai.api.conversation.wire.agent_settings import Name
 from depositarai.api.conversation.wire.condition_edits import (
     MAX_CONDITION_YEAR,
     MIN_CONDITION_YEAR,
@@ -101,6 +102,7 @@ class UserTurn(TurnSettings):
     map_area: MapArea | None = None
     query: Annotated[str, AfterValidator(checked_query)]
     search_anyway: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    agent: Name | None = None
 
 
 class RemoveById(StrictModel):
@@ -170,12 +172,8 @@ def _upstream_turn(payload, session, sessions, context):
             map_area=payload.map_area,
             scope_override=anyway,
             judged=anyway and sessions.was_judged(session, payload),
-            previous_search=session.retrieval_text
-            if session.has_previous_results
-            else None,
-            previous_dataset_ids=list(session.previous_dataset_ids),
-            focused_dataset_id=session.focused_dataset_id,
-            record_question=session.record_question,
+            agent=payload.agent,
+            **session.previous_turn(),
             **fields,
         )
     edit = _condition_edit(payload.edit, sessions.condition_ids(session))
@@ -967,6 +965,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
                     **access.payload(),
                     **({"site_notice": notice} if notice is not None else {}),
                     **site.PUBLIC,
+                    **settings.extensions.offer(),
                     "trace_policy": trace.policy(
                         sessions,
                         replay_consent=version == "3",

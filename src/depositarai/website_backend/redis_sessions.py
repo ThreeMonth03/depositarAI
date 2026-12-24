@@ -15,9 +15,13 @@ from redis.backoff import NoBackoff
 from redis.exceptions import RedisError, ResponseError
 
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
-from depositarai.api.conversation.wire.types import DatasetId, SearchState
+from depositarai.api.conversation.wire.types import (
+    DatasetId,
+    PreviousAnswer,
+    SearchState,
+)
 from depositarai.api.retrieval.schemas import RetrievalText
-from depositarai.api.shared.schemas import Feedback, StrictModel
+from depositarai.api.shared.schemas import OMITTED, Feedback, StrictModel
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.http_server.abuse import mark_event
 from depositarai.serialization import strict_json
@@ -268,6 +272,7 @@ class _Record(_RecordIdentity):
     focused_dataset_id: DatasetId | None
     record_question: str | None = Field(max_length=MAX_QUERY_CHARS)
     message: str | None = Field(max_length=MAX_QUERY_CHARS)
+    previous_answer: PreviousAnswer | None = OMITTED
     overview: OverviewRequest | None
     overview_version: int | None
     client: TurnId

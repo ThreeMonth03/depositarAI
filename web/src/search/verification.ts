@@ -7,7 +7,7 @@ const replayKeyPrefix = "depositar.verification.replay.";
 const cooldownMs = 10 * 60 * 1000;
 const replayWindowMs = limits.resendMinutes * 60 * 1000;
 
-type Search = { query: string };
+type Search = { query: string; agent?: string };
 type PendingQuery = Search & { id: string; leftAt: number };
 type PendingDraft = { draft: string };
 
@@ -78,6 +78,7 @@ export function takeVerificationText(): PendingQuery | PendingDraft | null {
       )
         return {
           query: pending.query,
+          agent: pending.agent,
           id: pending.id,
           leftAt: pending.leftAt,
         };

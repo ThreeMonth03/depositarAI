@@ -24,7 +24,10 @@ from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.overview.evidence import dataset_input
 from depositarai.api.conversation.overview.sentences import checked_sentences
 from depositarai.api.conversation.wire.planner_models import TurnPlan
-from depositarai.api.conversation.wire.turn_replies import TurnResponse
+from depositarai.api.conversation.wire.turn_replies import (
+    AgentAnswer,
+    TurnResponse,
+)
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.schemas import CALIBRATED_RELEVANCE_FLOOR
 from depositarai.api.shared.admission import (
@@ -39,6 +42,7 @@ from depositarai.api.shared.stages import (
     measure_model_call,
 )
 from depositarai.eligibility import EligibilityError
+from depositarai.extension import Table
 from depositarai.reranker.contract import (
     MODEL_ID,
     MODEL_REVISION,
@@ -635,6 +639,40 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.sessions.get(value["token"]).state.formats.include.clear()
         self.assertEqual(first["state_after"]["formats"], formats(["CSV"]))
         self.assertTrue(second["capture"]["complete"])
+
+    def test_the_answer_of_an_agent_leaves_the_search_in_force(self):
+        client = self.start()
+        _, headers = self.session(client)
+        self.assertEqual(200, self.turn(client, headers).status_code)
+        shown = Table(columns=["measure"], rows=[["mean"]])
+        answer = AgentAnswer(
+            agent="statistics",
+            title={"zh": "統計助手", "en": "Statistics"},
+            displays=[shown],
+        )
+
+        async def turn(payload, *_keys, **_options):
+            self.assertEqual("氣候", payload["state"]["topic"])
+            return TurnResponse(
+                status="ok",
+                reason="agent_answer",
+                message="平均是 5。",
+                state=SearchState.model_validate(payload["state"]),
+                revision="b" * 40,
+                answer=answer,
+            )
+
+        with patch.object(self.upstream, "turn", turn):
+            reply = self.turn(client, headers, version=1, query="平均？")
+            again = self.turn(client, headers, version=2, query="中位數？")
+        result = reply.json()["result"]
+        self.assertEqual("平均是 5。", result["message"]["text"])
+        self.assertEqual(answer.model_dump(), result["answer"])
+        self.assertNotIn("reason", result)
+        self.assertEqual(200, again.status_code)
+        _, second, _ = self.sink.events
+        self.assertEqual("agent_answer", second["output"]["reason"])
+        self.assertEqual([], self.sink.gaps)
 
     def test_bilingual_rerank_requests_replay_from_private_trace(self):
         upstream = EngineUpstream(rerank_enabled=True)

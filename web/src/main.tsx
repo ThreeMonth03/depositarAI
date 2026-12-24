@@ -11,6 +11,7 @@ import {
 import { createRoot } from "react-dom/client";
 import TextareaAutosize from "react-textarea-autosize";
 
+import { AgentChoice, useAgentTitle } from "./agents";
 import { inDistress } from "./api/turn";
 import { CopyLink } from "./copy-link";
 import {
@@ -160,6 +161,7 @@ function TurnHeading({ label, current }: { label: string; current: boolean }) {
 function SearchApp() {
   const m = useMessages();
   const examples = m.searchExamples;
+  const titleOf = useAgentTitle();
   const { showHelp, helpPath, helpLink, openHelp, returnToSearch } =
     useHelpNavigation();
   const [openResults, setOpenResults] = useState<Set<string>>(() => new Set());
@@ -199,6 +201,9 @@ function SearchApp() {
     reset,
     submit,
     searchAnyway,
+    searchInstead,
+    agent,
+    setAgent,
     editConditions,
     recheckAccess,
     retryOverview,
@@ -258,6 +263,7 @@ function SearchApp() {
       className="reset"
       onClick={() => {
         restartFocus.current = true;
+        setAgent(undefined);
         void reset();
       }}
       disabled={isRunning || isTraceBusy || isResetting}
@@ -340,6 +346,8 @@ function SearchApp() {
   const showConditionAccess =
     verification?.condition && latestResultId && conditionTurn?.conditionTools;
   const siteNotice = accessInfo?.site_notice;
+  const agents = accessInfo?.agents;
+  const asked = agents?.find(({ name }) => name === agent);
   const accessNotice = (
     <SearchAccess
       status={access}
@@ -511,6 +519,18 @@ function SearchApp() {
                             />
                           )
                         )}
+                        {source === latest && source.result?.answer && (
+                          <div className="notice-actions">
+                            <button
+                              type="button"
+                              className="search-anyway"
+                              disabled={composerDisabled}
+                              onClick={() => void searchInstead(previous.text)}
+                            >
+                              {m.searchInstead}
+                            </button>
+                          </div>
+                        )}
                         {(offTopic || override) && (
                           <div className="notice-actions">
                             {offTopic && (
@@ -676,12 +696,25 @@ function SearchApp() {
                   control={composer}
                   disabled={composerDisabled}
                   placeholder={
-                    hasConversation
-                      ? m.followUpPlaceholder
-                      : m.searchPlaceholder
+                    asked
+                      ? m.agentPlaceholder(titleOf(asked.title))
+                      : hasConversation
+                        ? m.followUpPlaceholder
+                        : m.searchPlaceholder
                   }
                   onSubmit={(text) => void submit(text)}
                 />
+                {agents && (
+                  <AgentChoice
+                    agents={agents}
+                    chosen={agent}
+                    disabled={composerDisabled}
+                    onChoose={(name) => {
+                      setAgent(name);
+                      composer.current?.focus();
+                    }}
+                  />
+                )}
               </div>
               {!hasConversation && (
                 <section
@@ -694,7 +727,10 @@ function SearchApp() {
                       type="button"
                       disabled={composerDisabled}
                       aria-label={m.fillExample(example.label)}
-                      onClick={() => fillQuery(example.query)}
+                      onClick={() => {
+                        setAgent(undefined);
+                        fillQuery(example.query);
+                      }}
                     >
                       {example.label}
                     </button>
