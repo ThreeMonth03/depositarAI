@@ -111,11 +111,6 @@ def run_job(argv: list[str], suites: list[str]) -> int:
     return status or int(bool(errors))
 
 
-def shell_argv(command: str, *, local: bool) -> list[str]:
-    shell = ["bash", "-eo", "pipefail"] if local else ["bash", "-e"]
-    return [*shell, "-c", command]
-
-
 def run(args: argparse.Namespace) -> int:
     jobs = manifest(Path.cwd())
     if args.id not in jobs:
@@ -127,7 +122,7 @@ def run(args: argparse.Namespace) -> int:
         raise ValueError(f"CI job {args.id!r} has no command")
     use_packages(job)
     print(f"{args.id}: {command}", flush=True)
-    argv = shell_argv(command, local=args.local)
+    argv = ["bash", "-eo", "pipefail", "-c", command]
     if suites := job.get("suites"):
         return run_job(argv, suites)
     return os.execvp(argv[0], argv)

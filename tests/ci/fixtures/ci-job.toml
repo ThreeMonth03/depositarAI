@@ -1,3 +1,6 @@
+[jobs.pipe]
+command = "false | true"
+
 [jobs.probe]
 command = '''printf '%s\n' "$PWD" "$CI_TEST_VALUE"; exit 7'''
 container = false

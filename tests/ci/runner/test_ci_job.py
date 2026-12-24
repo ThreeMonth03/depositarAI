@@ -58,6 +58,11 @@ def test_job_logs_command_and_preserves_cwd_and_env(launcher, tmp_path):
     ]
 
 
+@pytest.mark.parametrize("options", [[], ["--local"]])
+def test_a_job_fails_in_the_middle_of_a_pipe(launcher, options):
+    assert launcher(*options, "pipe").returncode == 1
+
+
 def test_a_job_starts_only_with_complete_packages(launcher, tmp_path):
     for options, name in ((["--local"], "checks"), ([], "docs")):
         job = "probe" if options else "packages"
