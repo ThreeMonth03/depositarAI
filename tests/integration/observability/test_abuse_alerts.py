@@ -11,7 +11,7 @@ from http.client import HTTPConnection
 from ipaddress import IPv4Address
 from pathlib import Path
 from random import randint
-from socket import SOCK_DGRAM, socket
+from socket import socket
 from unittest.mock import patch
 from urllib.parse import urlencode
 
@@ -30,6 +30,8 @@ SECOND = 10**9
 # has chosen them. Connections of other tests start from 127.0.0.1, so they
 # cannot take a port of this address in the meantime.
 HOST = str(IPv4Address("127.0.0.0") + randint(2**8, 2**24 - 2))
+# Alloy and Loki also open ports that the system chooses, from 32768 on.
+PORTS = iter(range(20_000, 30_000))
 
 LOKI_CONFIG = """\
 auth_enabled: false
@@ -58,9 +60,11 @@ ingester:
 
 
 def loopback_port():
-    with socket() as listener:
-        listener.bind((HOST, 0))
-        return listener.getsockname()[1]
+    """Return a free port, and each one only once."""
+    while True:
+        with socket() as listener, suppress(OSError):
+            listener.bind((HOST, next(PORTS)))
+            return listener.getsockname()[1]
 
 
 def request(port, path, payload=None):
@@ -104,9 +108,7 @@ class AbuseAlertFixture:
             )
 
         if country:
-            with socket(type=SOCK_DGRAM) as listener:
-                listener.bind((HOST, 0))
-                self.country_port = listener.getsockname()[1]
+            self.country_port = loopback_port()
             country = country.replace("/geoip/country.mmdb", str(country_db))
             pipeline += country.replace(
                 "0.0.0.0:1514", f"{HOST}:{self.country_port}"

@@ -501,9 +501,10 @@ class FetchPageTests(unittest.TestCase):
         context.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
         raw, channel = MagicMock(), Mock()
         connection = source._PageConnection(
-            urlsplit("https://example.test/"), time.monotonic() + 10
+            urlsplit("https://example.test/"), 10
         )
         with (
+            patch.object(source.time, "monotonic", return_value=0),
             patch.object(connection, "_connect_tcp", return_value=raw),
             patch.object(ssl, "create_default_context", return_value=context),
             patch.object(context, "wrap_socket", return_value=channel) as wrap,
@@ -1126,9 +1127,8 @@ class StabilityTests(unittest.TestCase):
                 page["count"] += 7
             return page
 
-        records, checks = source.stable_download(
-            source.time.monotonic() + 10, fetch
-        )
+        with patch.object(source.time, "monotonic", return_value=0):
+            records, checks = source.stable_download(10, fetch)
         self.assertEqual(items, records)
         self.assertEqual([7, 7], [check["tolerance"] for check in checks])
         self.assertEqual([7, 7], [check["max_delta"] for check in checks])

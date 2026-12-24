@@ -14,8 +14,8 @@ from depositarai.operations import dockerfile
 from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
-# Allow for Python startup under coverage and concurrent fixture processes.
-WEB_SCRIPT_TIMEOUT = 90 if "COVERAGE_PROCESS_CONFIG" in os.environ else 20
+# Allow for coverage and for many other processes on the same machine.
+WEB_SCRIPT_TIMEOUT = 90
 WEB_MARKER_TIMEOUT = WEB_SCRIPT_TIMEOUT // 3
 FIXTURE = "private-website-fixture"
 COMMON = "private-website-oss-policy-common"

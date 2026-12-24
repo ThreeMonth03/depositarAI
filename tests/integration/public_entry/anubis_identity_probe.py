@@ -857,6 +857,24 @@ def _office_unavailable(path, status, code):
         )
 
 
+def _office_guest_access(patience=0):
+    """Expect a guest in the first answer that comes from behind the edge."""
+    cookie = _native_cookie("client-a")
+    deadline = time.monotonic() + patience
+    while True:
+        waits = time.monotonic() < deadline
+        try:
+            with _request("GET", "/api/access", cookie=cookie) as response:
+                if response.status != 502 or not waits:
+                    assert response.status == 200, response.status
+                    assert json.load(response)["principal"]["kind"] == "guest"
+                    return
+        except ConnectionError:
+            if not waits:
+                raise
+        time.sleep(0.5)
+
+
 def _assert_asset_policy(path):
     with _request("HEAD", path) as asset:
         assert asset.status == 200, (path, asset.status)
@@ -1012,11 +1030,7 @@ if __name__ == "__main__":
         _long_office_turn()
     elif sys.argv[1] == "office-guest-access":
         OFFICE_TLS = True
-        with _request(
-            "GET", "/api/access", cookie=_native_cookie("client-a")
-        ) as response:
-            assert response.status == 200, response.status
-            assert json.load(response)["principal"]["kind"] == "guest"
+        _office_guest_access(*map(int, sys.argv[2:]))
     elif sys.argv[1] == "native-trace":
         _native_trace(sys.argv[2])
     elif sys.argv[1] == "mtls-keepalive":
