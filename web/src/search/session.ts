@@ -907,14 +907,18 @@ export function useSearchSession(showHelp: boolean) {
     setOverview(id, { state: "loading" });
     try {
       const sent = await retryWhileBusy(
-        () =>
-          request<unknown>(
+        () => {
+          // A newer version ends the offer of a summary for this one.
+          if (target.session.version !== target.version)
+            throw new Error("overview_superseded");
+          return request<unknown>(
             "/api/overview",
             { version: target.version, locale },
             target.session.token,
             "POST",
             55_000,
-          ),
+          );
+        },
         isCurrent,
         BUSY_RETRY_ATTEMPTS,
       );

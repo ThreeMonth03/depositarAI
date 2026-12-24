@@ -74,6 +74,8 @@ for (const [device, viewport] of Object.entries({
       const cards = page.locator(".results").last().locator(".result-card");
       await expect(cards).toHaveCount(5);
       const titles = await cards.locator("h3").allInnerTexts();
+      // The website writes a summary only for the newest message.
+      await expect(overview(page)).toContainText("颱風路徑的觀測紀錄");
       const english = colorScheme === "dark";
       await ask(
         page,
@@ -211,6 +213,29 @@ for (const access of [privateAccess, anonymousAccess])
     ).toHaveCount(0);
     expect(calls).toBe(2);
   });
+
+test("a busy overview ends when a newer message is answered", async ({
+  page,
+}) => {
+  const versions: number[] = [];
+  let refuse = () => {};
+  const answered = new Promise<void>((resolve) => {
+    refuse = resolve;
+  });
+  await page.route("**/api/overview", async (route) => {
+    versions.push(route.request().postDataJSON().version);
+    await answered;
+    await busyOverview(route);
+  });
+  await page.goto("/");
+  await ask(page, "颱風路徑");
+  await expect.poll(() => versions).toEqual([1]);
+  await ask(page, "請用目前的主題幫我想一個咖啡店名");
+  await expect(page.locator(".turn-notice")).toBeVisible();
+  refuse();
+  await expect(overview(page)).toContainText("這次沒有 AI 摘要。");
+  expect(versions).toEqual([1]);
+});
 
 test("a public overview that stays busy can be retried by hand", async ({
   page,
