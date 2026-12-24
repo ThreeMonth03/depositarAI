@@ -216,51 +216,19 @@ class RuntimeImportGateTests(unittest.TestCase):
                 self.assertEqual(code, result.returncode)
                 self.assertEqual(previous_calls + 1, len(self.calls()))
 
-    def test_copied_offline_code_is_rejected_without_importing_it(self):
-        search_root = self.root / "image/search"
-        search_root.mkdir(parents=True)
-        for relative in ("operations/documents", "quality"):
-            path = search_root / relative
-            path.mkdir(parents=True)
-            with (
-                self.subTest(relative=relative),
-                self.assertRaisesRegex(
-                    AssertionError, "offline code in runtime image"
-                ),
-            ):
-                runtime_imports.check_common_files(search_root)
-            path.rmdir()
-        (search_root / "operations/shared").mkdir()
-        runtime_imports.check_common_files(search_root)
-
-    def test_loaded_resource_batching_is_rejected_but_shared_probe_is_allowed(
-        self,
-    ):
-        search_root = self.root / "image/search"
+    def test_a_module_from_outside_the_image_is_rejected(self):
+        root = self.root / "image/search"
         module = "depositarai.operations.shared.runtime_probe"
-        for relative in (
-            "operations/documents/__init__.py",
-            "operations/documents/batches.py",
-            "operations/documents/derivation.py",
-            "operations/documents/sets.py",
-        ):
-            with (
-                self.subTest(relative=relative),
-                self.assertRaisesRegex(
-                    AssertionError, "offline implementation loaded"
-                ),
-            ):
-                runtime_imports.check_loaded_modules(
-                    {module: SimpleNamespace(__file__=search_root / relative)},
-                    search_root,
-                )
-        probe = search_root / "operations/shared/runtime_probe.py"
-        self.assertEqual(
-            1,
-            runtime_imports.check_loaded_modules(
-                {module: SimpleNamespace(__file__=probe)}, search_root
-            ),
-        )
+
+        def check(path):
+            loaded = {module: SimpleNamespace(__file__=path)}
+            return runtime_imports.check_loaded_modules(loaded, root)
+
+        self.assertEqual(1, check(root / "operations/shared/probe.py"))
+        with self.assertRaisesRegex(AssertionError, "outside image source"):
+            check(self.root / "checkout/runtime_probe.py")
+        with self.assertRaisesRegex(AssertionError, "initializer missing"):
+            check(None)
 
     def test_embedded_python_fixes_roles_roots_and_forbids_startup(
         self,

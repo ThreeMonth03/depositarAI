@@ -12,7 +12,7 @@ import pytest
 
 from depositarai.operations import dockerfile, image_recipes
 from depositarai.operations.shared.paths import repository_root
-from scripts.ci.images import image_python_lock
+from scripts.ci.images import image_python_lock, runtime_imports
 from scripts.ci.images.source_imports import dependencies, module_context
 
 ROOT = repository_root()
@@ -25,6 +25,17 @@ UNUSED_IMPORTS = {
         ),
         ("src/depositarai/catalog/spatial.py", "depositarai.catalog.regions"),
     }
+}
+# Nothing in the image imports these modules. The API gets them with a whole
+# package. The website can lose its one with the next change of its image.
+UNUSED_MODULES = {
+    "conversation-api": {
+        "depositarai.catalog.export",
+        "depositarai.pinned_directories",
+        "depositarai.private_io",
+        "depositarai.reranker.server",
+    },
+    "web": {"depositarai.transport.http"},
 }
 
 
@@ -148,6 +159,26 @@ def test_image_ships_every_module_its_source_imports(
 ):
     _stage_image(image, tmp_path)
     assert _absent_imports(tmp_path) == UNUSED_IMPORTS.get(image, set())
+
+
+@pytest.mark.parametrize("image", PYTHON_IMAGES)
+def test_image_ships_no_module_that_nothing_imports(image: str):
+    """Code of the operators or of another image would stand out here.
+
+    A package counts as used only if one of its modules is shipped.
+    """
+    role = {"conversation-api": "conversation"}.get(image, image)
+    used = {_entry_module(image), *runtime_imports.ROLES.get(role, ())}
+    shipped = set()
+    for path in PYTHON_IMAGES[image]:
+        if path.endswith(".py"):
+            module, package = module_context(path)
+            used |= dependencies(
+                ast.parse((ROOT / path).read_bytes()), package
+            )
+            used.add(module.rpartition(".")[0])
+            shipped.add(module)
+    assert shipped - used == UNUSED_MODULES.get(image, set())
 
 
 @pytest.mark.parametrize("image", PYTHON_IMAGES)
