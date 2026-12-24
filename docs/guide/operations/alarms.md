@@ -95,6 +95,7 @@ a failure arrives too.
 | `delivery` is `FileNotFoundError`, `PermissionError` or `ValueError` | The file with the Ping URL is missing, other accounts can read it, or it holds something other than one Ping URL. |
 | `delivery` is another error name | The machine couldn't reach Healthchecks. Check its outgoing network. |
 | Healthchecks reports no signal | Check that the timer is on and that the machine is up. If both checks are silent, check the network too. |
+| A check goes down and up again every few minutes | The timer also runs on another machine with the same home folder. Let it [run only on this one](install.md#set-up-the-checks-from-outside). |
 
 To stop a check on purpose, pause it in Healthchecks first. Then run
 `systemctl --user disable --now "depositarai-heartbeat@$check.timer"`.

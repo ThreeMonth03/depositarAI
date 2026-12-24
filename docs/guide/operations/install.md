@@ -717,7 +717,17 @@ systemd timer of an ordinary account, every five minutes.
    ```
 
 5. Copy `depositarai-heartbeat@.service` and `depositarai-heartbeat@.timer` from
-   `deploy/systemd` to `~/.config/systemd/user/`. Then turn on the timer:
+   `deploy/systemd` to `~/.config/systemd/user/`. If other machines use the same home
+   folder, each of them starts the timer too when you log in there, and reports a
+   failure. So let the check run only on this one:
+
+   ```sh
+   mkdir -p ~/.config/systemd/user/depositarai-heartbeat@.service.d
+   printf '[Unit]\nConditionHost=%s\n' "$(hostname)" \
+     > ~/.config/systemd/user/depositarai-heartbeat@.service.d/this-host.conf
+   ```
+
+   Then turn on the timer:
 
    ```sh
    systemctl --user daemon-reload
