@@ -187,6 +187,32 @@ function AreaCoverage({ counties }: { counties?: string[] }) {
   return <DatasetChip label={short} name={m.coverageArea(full)} />;
 }
 
+/**
+ * Name the language of a title, so that a screen reader uses the right voice.
+ * The card tells the language of the data. Without letters that fit to it, the
+ * title can be in another one.
+ */
+function titleLanguage({ title, language, inferred_language }: Card) {
+  const languages = language?.length ? language : [inferred_language];
+  const letters = title.replace(/\P{L}/gu, "");
+  if (/^\p{Script=Latin}+$/u.test(letters))
+    return languages.every((code) => code === "eng") ? "en" : undefined;
+  // Japanese and Korean titles can also have only Chinese characters.
+  const isChinese =
+    /\p{Script=Han}/u.test(letters) &&
+    /^[\p{Script=Han}\p{Script=Latin}]+$/u.test(letters);
+  return isChinese &&
+    languages.includes("zho") &&
+    languages.every((code) => code === "zho" || code === "eng")
+    ? "zh-Hant-TW"
+    : undefined;
+}
+
+function CardTitle({ card, fallback }: { card: Card; fallback: string }) {
+  const title = card.title.trim();
+  return title ? <span lang={titleLanguage(card)}>{title}</span> : fallback;
+}
+
 // This function is older than the limit. Its ceiling in web/eslint.config.js
 // keeps it from growing.
 // eslint-disable-next-line complexity
@@ -213,7 +239,6 @@ export function ResultCard({
   const [expanded, setExpanded] = useState(false);
   const description = useId();
   const url = safeDatasetUrl(card.url);
-  const title = card.title.trim();
   const {
     summary,
     filename_years = [],
@@ -238,11 +263,11 @@ export function ResultCard({
               if (event.button === 1) reportClick();
             }}
           >
-            {title || m.viewDataset}
+            <CardTitle card={card} fallback={m.viewDataset} />
             <span aria-hidden="true">↗</span>
           </a>
         ) : (
-          title || m.untitledDataset
+          <CardTitle card={card} fallback={m.untitledDataset} />
         )}
       </Heading>
       <div className="card-byline">
@@ -274,7 +299,10 @@ export function ResultCard({
           className="description-toggle"
           aria-expanded={expanded}
           aria-controls={description}
-          aria-label={m.descriptionAction(expanded, title || m.untitledDataset)}
+          aria-label={m.descriptionAction(
+            expanded,
+            card.title.trim() || m.untitledDataset,
+          )}
           onClick={() => {
             setExpanded(!expanded);
           }}

@@ -178,6 +178,47 @@ function ExportControls({
   );
 }
 
+type ConditionEditor = {
+  state: SearchState;
+  tools: ConditionTools;
+  disabled: boolean;
+  notice?: ReactNode;
+  onEdit: SubmitEdit;
+};
+
+function ListEnd({
+  hasCards,
+  showMore,
+  isSettled,
+  conditionEditor,
+}: {
+  hasCards: boolean;
+  showMore: boolean;
+  isSettled: boolean;
+  conditionEditor?: ConditionEditor;
+}) {
+  const m = useMessages();
+  if (showMore && conditionEditor)
+    return (
+      <button
+        type="button"
+        className="show-more-results"
+        disabled={conditionEditor.disabled}
+        onClick={() =>
+          void conditionEditor.onEdit(
+            { op: "repeat" },
+            (messages) => messages.loadMoreResults,
+          )
+        }
+      >
+        {m.loadMoreResults}
+      </button>
+    );
+  return isSettled && hasCards ? (
+    <p className="end-of-list">{m.endOfList}</p>
+  ) : null;
+}
+
 export function Results({
   result,
   report,
@@ -188,6 +229,7 @@ export function Results({
   onRetryOverview,
   showOverviewNote = false,
   showMore = false,
+  isSettled = false,
   conditionEditor,
   onRelax,
   disabled,
@@ -201,15 +243,10 @@ export function Results({
   onRetryOverview?: () => void;
   showOverviewNote?: boolean;
   showMore?: boolean;
+  isSettled?: boolean;
   onRelax?: () => void;
   disabled?: boolean;
-  conditionEditor?: {
-    state: SearchState;
-    tools: ConditionTools;
-    disabled: boolean;
-    notice?: ReactNode;
-    onEdit: SubmitEdit;
-  };
+  conditionEditor?: ConditionEditor;
 }) {
   const m = useMessages();
   if (!result.search) return null;
@@ -225,6 +262,9 @@ export function Results({
     unknownLocationCount,
   } = sections;
   const applied = result.search.applied_conditions;
+  const keywordOnly = result.search.warnings.includes(
+    "vector_recall_unavailable",
+  );
   const filtered = conditionsApplied(result.search);
   const hasConfirmed = cards.some((item) => item.condition_status === "match");
   const unconfirmed = filtered && cards.length > 0 && !hasConfirmed;
@@ -375,9 +415,7 @@ export function Results({
         />
       )}
       {conditionEditor?.notice}
-      {result.search.warnings.includes("vector_recall_unavailable") && (
-        <p className="result-context">{m.keywordSearchNotice}</p>
-      )}
+      {keywordOnly && <p className="result-context">{m.keywordSearchNotice}</p>}
       {mapArea && (
         <p className="result-context">
           {m.mapResultCounts(
@@ -418,21 +456,12 @@ export function Results({
           {zeroStrong && feedback}
         </MoreResults>
       )}
-      {showMore && conditionEditor && (
-        <button
-          type="button"
-          className="show-more-results"
-          disabled={conditionEditor.disabled}
-          onClick={() =>
-            void conditionEditor.onEdit(
-              { op: "repeat" },
-              (messages) => messages.loadMoreResults,
-            )
-          }
-        >
-          {m.loadMoreResults}
-        </button>
-      )}
+      <ListEnd
+        hasCards={cards.length > 0}
+        showMore={showMore}
+        isSettled={isSettled && !keywordOnly}
+        conditionEditor={conditionEditor}
+      />
       {!zeroStrong && feedback}
     </div>
   );
