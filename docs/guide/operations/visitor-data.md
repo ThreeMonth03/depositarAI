@@ -41,12 +41,18 @@ sentence there becomes wrong because of a setting:
 | Who runs the site, and the address for questions and deletions | `operator.name` and `operator.email` in the values of the site. The chart doesn't accept a public entry without them. |
 | Whether the logs also have the questions in full | `rawQuestionEvents` in the same values |
 | Whether they have network addresses | `entryPolicy.observability_access` in the same values |
-| For how many days the monitoring keeps its data, and whether it counts countries | The chart of the monitoring writes its `retentionDays` and `collectCountry` into the ConfigMap `monitoring-records` in the namespace of the site. The website reads it again for each visitor. |
+| For how many days the monitoring keeps its data | The chart of the monitoring writes its `retentionDays` and `collectCountry` into the ConfigMap `monitoring-records` in the namespace of the site. The website reads it again for each visitor. |
+| Whether it counts countries | It does if `collectCountry` is on there, and also if `observability_access` is on. With addresses in the logs, the monitoring counts the countries from them. |
 
-If this ConfigMap is missing, the page says that it can't show the periods at the moment. This
-happens when the monitoring is older than the site, so [update the
-monitoring](alarms.md#get-the-alarms-by-e-mail) first. If your site has no monitoring at all, set
-`monitoring=false`.
+If this ConfigMap is missing, the page says that it can't show the periods at the moment, or
+whether countries are counted. This happens when the monitoring is older than the site, so [update
+the monitoring](alarms.md#get-the-alarms-by-e-mail) first. If your site has no monitoring at all,
+set `monitoring=false`.
+
+**One setting isn't on the page yet.** If
+[a service on the internet](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#use-a-service-on-the-internet)
+answers instead of your own model, the page still says that no question goes to an outside AI
+service. Don't open such a site to visitors before the page names the service.
 
 ## See that it is deleted
 

@@ -741,7 +741,7 @@ test("unverified visitors can read the direct help URL before verifying on retur
   const preflight = page.waitForResponse("**/api/access");
   await page.goto("/help#limits");
   expect((await preflight).status()).toBe(403);
-  const heading = page.getByRole("heading", { name: "使用限制" });
+  const heading = page.locator("h2#limits");
   await expect(heading).toBeFocused();
   await expect(page).toHaveURL(/\/help#limits$/);
   await expect(page.getByRole("button", { name: "重新驗證" })).toHaveCount(0);

@@ -58,6 +58,7 @@ async function changeLimits(page: Page) {
 function written(locale: string, name: Limit) {
   const unit = /(Minute|Hour|Day)s$/.exec(name)?.[1].toLowerCase();
   const value = changed[name];
+  if (name === "logFileMebibytes") return `${value} MiB`;
   return unit ? inUnit(locale, value, unit) : String(value);
 }
 
@@ -68,8 +69,11 @@ for (const [path, visible] of Object.entries(shown))
     }) => {
       const found = await changeLimits(page);
       await page.goto(`${path}?lang=${locale}`);
-      const main = page.getByRole("main");
-      for (const name of visible)
-        await expect(main, name).toContainText(written(locale, name));
+      for (const name of visible) {
+        const values = page.locator(`[data-value="limits.${name}"]`);
+        await expect(values.first(), name).toBeAttached();
+        for (const text of await values.allTextContents())
+          expect(text, name).toBe(written(locale, name));
+      }
       expect([...found].sort()).toEqual([...names].sort());
     });

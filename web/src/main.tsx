@@ -704,12 +704,13 @@ function SearchApp() {
             </div>
           </div>
         </main>
-        <SiteFooter openHelp={openHelp} />
+        <SiteFooter openHelp={openHelp} hasSearch={hasConversation} />
       </div>
       {showHelp && (
         <SearchHelp
           clock={clock}
           access={accessInfo}
+          hasSearch={hasConversation}
           returnToSearch={returnToSearch}
         />
       )}

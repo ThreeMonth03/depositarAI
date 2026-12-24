@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { TracePolicy, TraceStatus } from "../src/api/endpoints";
@@ -8,7 +8,7 @@ import type {
 } from "../src/generated/public-types";
 import { anonymousAccess, privateAccess } from "./access-fixture";
 
-const noticeVersion = "search-trace-v3";
+const noticeVersion = "search-trace-v4";
 
 function status(enabled = false): TraceStatus {
   return {
@@ -21,18 +21,16 @@ function status(enabled = false): TraceStatus {
   };
 }
 
-async function installAPI(
-  page: Page,
-  policyVersion: TracePolicy["notice_version"] = noticeVersion,
-) {
+async function installAPI(page: Page) {
   const state = {
     access: privateAccess,
     available: true,
+    versions: [
+      "search-trace-v3",
+      noticeVersion,
+    ] as TracePolicy["notice_versions"],
     unavailableReason: undefined as TracePolicy["unavailable_reason"],
-    operator: {
-      name: "Example Operator",
-      email: "trace-requests@example.test",
-    },
+    operator: { name: "Example Operator", email: "privacy@example.test" },
     storeDown: "",
     expires: 1800,
     trace: status(),
@@ -40,6 +38,7 @@ async function installAPI(
     failDelete: false,
     failWithdraw: false,
     sessionLost: false,
+    oldServer: false,
     failTurn: false,
     limitCapture: false,
     holdTurn: null as Promise<void> | null,
@@ -55,7 +54,8 @@ async function installAPI(
   };
   const policy = (): TracePolicy => ({
     available: state.available,
-    notice_version: policyVersion,
+    notice_version: "search-trace-v3",
+    notice_versions: state.versions,
     retention_days: 3,
     operator: state.operator,
     unavailable_reason: state.unavailableReason,
@@ -76,6 +76,11 @@ async function installAPI(
     if (path === "/api/session" && request.method() === "POST") {
       const body = request.postDataJSON();
       state.sessionBodies.push(body);
+      if (state.oldServer && body.capture)
+        return route.fulfill({
+          status: 422,
+          json: { error: { code: "invalid_request" } },
+        });
       if (state.storeDown)
         return route.fulfill({
           status: 503,
@@ -224,13 +229,33 @@ test("public opt-in continues the search when the recording allowance is used", 
   await submit(page, "尋找海岸潮位觀測資料");
   await expect(completedReplies(page)).toHaveCount(1);
   await expect(
-    page.getByText("此網段已達 24 小時", { exact: false }),
+    page.getByText("每 24 小時只能提供一次", { exact: false }),
   ).toBeVisible();
   expect(state.sessionBodies).toEqual([
     { capture: true, notice_version: noticeVersion },
   ]);
   expect(state.turns).toEqual([{ query: "尋找海岸潮位觀測資料", version: 0 }]);
   await expect(page.locator(".trace-id")).toHaveCount(0);
+});
+
+test("a server that doesn’t know the words of the page still searches", async ({
+  page,
+}) => {
+  const state = await installAPI(page);
+  await page.goto("/");
+  await traceDisclosure(page).click();
+  await choice(page).check();
+  // The site goes back to its last release while this page is open.
+  state.oldServer = true;
+  await submit(page);
+  await expect(completedReplies(page)).toHaveCount(1);
+  await expect(page.getByText("目前無法提供搜尋紀錄。")).toBeVisible();
+  await expect(page.locator(".trace-id")).toHaveCount(0);
+  expect(state.sessionBodies).toEqual([
+    { capture: true, notice_version: noticeVersion },
+    {},
+  ]);
+  expect(state.turns).toHaveLength(1);
 });
 
 const openTrace = (page: Page) =>
@@ -246,7 +271,7 @@ test("public panel explains why capture is unavailable and searches without cons
   await page.goto("/");
   await openTrace(page);
   await expect(page.locator(".trace-choice")).toContainText(
-    "目前無法提供測試紀錄",
+    "目前無法提供搜尋紀錄",
   );
   await expect(choice(page)).toHaveCount(0);
   await submit(page);
@@ -265,7 +290,7 @@ for (const code of ["session_store_unavailable", "a_later_code"]) {
     await openTrace(page);
     await choice(page).check();
     await submit(page);
-    await expect(page.getByRole("alert")).toContainText("測試紀錄未開啟");
+    await expect(page.getByRole("alert")).toContainText("這次無法提供紀錄");
     await expect(page.getByRole("button", { name: "＋ 新搜尋" })).toBeEnabled();
     expect(state.turns).toEqual([]);
   });
@@ -284,7 +309,7 @@ test("notice precedes the default-off choice and an ordinary session cannot opt 
   await expect(choice(page)).not.toBeChecked();
   const panel = page.locator(".trace-choice .header-panel");
   await expect(panel.locator("p").first()).toContainText("用來改進搜尋");
-  await expect(panel).toContainText("最多保留 3 天");
+  await expect(panel).toContainText("3 天");
   await expect(panel).toContainText("請勿輸入密碼或其他機密資料");
   expect(api.sessionBodies).toEqual([]);
   expect(
@@ -302,18 +327,7 @@ test("notice precedes the default-off choice and an ordinary session cannot opt 
     fullPage: true,
   });
   await panel.getByRole("link", { name: "詳見資料與隱私" }).click();
-  const notice = page.locator('section[aria-labelledby="test-records"]');
-  for (const text of [
-    "用來找出搜尋哪裡答錯",
-    "不勾選也能照常搜尋",
-    "統一全形半形等字元寫法",
-    "你輸入的地址或認證資料",
-    "內容仍可能讓人認出你",
-    "搜尋到期或重新整理頁面後",
-    "寄到這個信箱，要求刪除紀錄",
-  ]) {
-    await expect(notice).toContainText(text);
-  }
+  await expect(page.locator("h2#test-records")).toBeInViewport();
   await page.goBack();
   await submit(page);
   await expect(page.locator(".assistant")).toContainText("合成搜尋回覆");
@@ -329,39 +343,41 @@ test("notice precedes the default-off choice and an ordinary session cannot opt 
   ).toEqual([0, 0]);
 });
 
-for (const [version, replayDetails] of [
-  ["search-trace-v1", false],
-  ["search-trace-v2", false],
-  ["search-trace-v3", true],
-] as const) {
-  test(`${version} explains the data covered by that choice`, async ({
+test("the panel leads to the address of the operator", async ({ page }) => {
+  await installAPI(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await page.goto("/");
+  await openTrace(page);
+  await traceDisclosure(page).blur();
+  await page.screenshot({
+    path: "test-results/ui-preview/search-improvement-desktop-light.png",
+    fullPage: true,
+  });
+  await page.getByRole("link", { name: "詳見資料與隱私" }).click();
+  await expect(
+    page.locator('[data-promise="delete-by-mail"]').getByRole("link"),
+  ).toHaveText("privacy@example.test");
+});
+
+for (const [server, versions] of [
+  ["has no list of versions", undefined],
+  ["lists only another one", ["search-trace-v3"]],
+] as const)
+  test(`a page doesn’t offer to share if the server ${server}`, async ({
     page,
   }) => {
-    await installAPI(page, version);
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+    const api = await installAPI(page);
+    api.versions = versions && [...versions];
     await page.goto("/");
-    await openTrace(page);
-    if (replayDetails) {
-      await traceDisclosure(page).blur();
-      await page.screenshot({
-        path: "test-results/ui-preview/search-improvement-desktop-light.png",
-        fullPage: true,
-      });
-    }
-    await page.getByRole("link", { name: "詳見資料與隱私" }).click();
-    const notice = page.locator('section[aria-labelledby="test-records"]');
     await expect(
-      notice.getByRole("link", { name: "trace-requests@example.test" }),
-    ).toBeVisible();
-    await expect(notice.getByText(/每個步驟曾考慮的資料集和分數/)).toHaveCount(
-      1,
-    );
-    await expect(
-      notice.getByText(/重新排序：實際用來排序的搜尋文字/),
-    ).toHaveCount(replayDetails ? 1 : 0);
+      page.getByRole("textbox", { name: "搜尋或追問" }),
+    ).toBeEnabled();
+    await expect(traceDisclosure(page)).toHaveCount(0);
+    await submit(page, "氣候 2024 CSV");
+    await expect(completedReplies(page)).toHaveCount(1);
+    expect(api.sessionBodies).toEqual([{}]);
   });
-}
 
 test("consent uses the notice version and withdrawal distinguishes pending from deleted", async ({
   page,
@@ -847,3 +863,35 @@ for (const locale of ["zh-TW", "en"])
         path: `test-results/ui-preview/header-sharing-${width}-${locale}.png`,
       });
     });
+
+test("reading about the data doesn’t end a shared search", async ({ page }) => {
+  await installAPI(page);
+  await page.goto("/");
+  await openTrace(page);
+  await choice(page).check();
+  await submit(page);
+  await expect(completedReplies(page)).toHaveCount(1);
+  await openTrace(page);
+  const footer = (name: string) =>
+    page.getByRole("contentinfo").getByRole("link", { name });
+  const opensBeside = async (link: Locator, address: string) => {
+    const opened = page.waitForEvent("popup");
+    await link.click();
+    const other = await opened;
+    await expect(other).toHaveURL(address);
+    await other.close();
+  };
+  await opensBeside(
+    page.locator(".trace-details-link"),
+    "/privacy#test-records",
+  );
+  await opensBeside(footer("資料與隱私"), "/privacy");
+  // Help covers the search, and its own footer may not end the search either.
+  await footer("使用說明").click();
+  await expect(page).toHaveURL("/help");
+  await opensBeside(footer("資料與隱私"), "/privacy");
+  await opensBeside(footer("使用說明"), "/help");
+  await page.goBack();
+  await expect(page.locator(".trace-id")).toHaveCount(1);
+  await expect(completedReplies(page)).toHaveCount(1);
+});

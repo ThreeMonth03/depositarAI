@@ -18,6 +18,7 @@ IDENTIFIER = "1" * 32
 OTHER = "2" * 32
 DATASET = "00000000-0000-4000-8000-000000000001"
 STAMP = "2026-11-12T00:00:00+00:00"
+NOTICE_VERSION = "search-trace-v4"
 REVISION = "a" * 40
 MANIFEST = "b" * 64
 CSV = {"mode": "any", "include": ["CSV"], "exclude": []}
@@ -125,7 +126,7 @@ def event(
         "upstream_request_id": f"upstream-{turn}",
         "timestamp": STAMP,
         "consent": {
-            "notice_version": "search-trace-v3",
+            "notice_version": NOTICE_VERSION,
             "consented_at": STAMP,
         },
         "context": {"reference_time": STAMP, "timezone": "Asia/Taipei"},

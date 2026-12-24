@@ -28,8 +28,8 @@ import {
   decodeOverview,
   decodeReply,
   decodeResetReply,
-  decodeSession,
   decodeTraceReply,
+  openSession,
   overviewSources,
   retryWhileBusy,
   sendTurn,
@@ -588,7 +588,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
   async function deliver(attempt: Attempt) {
     let current = attempt.session;
     if (!current) {
-      current = decodeSession(await requestSession(attempt.signal));
+      current = await openSession(captureChoice, attempt.signal);
       if (isStale(attempt)) return;
       startSession(attempt, current);
     }
@@ -646,23 +646,6 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       attempt.signal.aborted ||
       generation.current !== attempt.generation ||
       session.current !== attempt.session
-    );
-  }
-
-  function requestSession(signal: AbortSignal) {
-    return request<unknown>(
-      "/api/session",
-      captureChoice
-        ? {
-            capture: true,
-            notice_version:
-              accessInfo?.trace_policy?.notice_version ?? "search-trace-v2",
-          }
-        : {},
-      undefined,
-      undefined,
-      undefined,
-      signal,
     );
   }
 
@@ -786,9 +769,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     activeExport.current = exportSnapshot;
     current.version = reply.version;
     applyTurnTrace(current, reply.trace, attempt.traceGeneration);
-    setClock(
-      `${reply.context_used.reference_date} · ${reply.context_used.timezone}`,
-    );
+    setClock(reply.context_used.reference_date);
     const id = String(++nextMessageId.current);
     const cited =
       reply.result.status === "ok" ? overviewSources(reply.result.search) : 0;

@@ -248,10 +248,9 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
         .getByRole("link", { name: "使用說明", exact: true });
       const help = page.getByRole("main", { name: "使用說明" });
       const back = page.getByRole("link", { name: "返回搜尋" });
-      const conditions = help.getByRole("region", { name: "條件與格式" });
+      const today = help.locator('[data-value="clock"]');
       await helpLink.click();
-      await help.getByRole("link", { name: "條件與格式" }).click();
-      await expect(conditions).toContainText("2026-10-16");
+      await expect(today).toHaveText("2026 年 10 月 16 日");
       await back.click();
 
       const pendingTurn = page.waitForRequest(
@@ -280,8 +279,8 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       await expect(page.locator(".message")).toHaveCount(0);
       await expect(page.locator(".result-card")).toHaveCount(0);
       await helpLink.click();
-      await help.getByRole("link", { name: "條件與格式" }).click();
-      await expect(conditions).not.toContainText("當作今天");
+      await expect(help).toBeVisible();
+      await expect(today).toHaveCount(0);
       await back.click();
       await expect(input).toHaveValue("只要 CSV");
       await expect(
@@ -299,8 +298,7 @@ for (const outcome of ["success", "unavailable", "identity_refused"] as const)
       await expect(page.locator(".message")).toHaveCount(2);
       await expect(page.locator(".result-card")).toHaveCount(1);
       await helpLink.click();
-      await expect(help).toContainText("2026-10-17");
-      await expect(help).not.toContainText("2026-10-18");
+      await expect(today).toHaveText("2026 年 10 月 17 日");
       await back.click();
       expect(sessions).toBe(2);
       expect(turns).toEqual([

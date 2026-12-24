@@ -555,6 +555,7 @@ async function captureHeaderPanel(page: Page, prefix: string, width: number) {
         trace_policy: {
           available: true,
           notice_version: "search-trace-v3",
+          notice_versions: ["search-trace-v3", "search-trace-v4"],
           retention_days: 3,
         },
       },
@@ -831,10 +832,10 @@ for (const [device, viewport] of Object.entries(viewports)) {
         .getByRole("link", { name: "使用說明", exact: true });
       await help.press("Enter");
       const chapters = page.getByRole("navigation", { name: "本頁主題" });
-      await chapters.getByRole("link", { name: "條件與格式" }).press("Enter");
-      await expect(page.getByText(/^時間是指資料涵蓋的期間/)).toBeVisible();
-      await chapters.getByRole("link", { name: "提問與結果" }).press("Enter");
-      await expect(page.getByText(/收起來的結果也會一起下載/)).toBeVisible();
+      await chapters.getByRole("link").last().press("Enter");
+      await expect(page.locator("h2#catalog")).toBeVisible();
+      await chapters.getByRole("link").first().press("Enter");
+      await expect(page.locator("h2#usage")).toBeVisible();
       await verifyColorContrast(page);
       await page.getByRole("link", { name: "返回搜尋" }).press("Enter");
       const request = page.waitForRequest(

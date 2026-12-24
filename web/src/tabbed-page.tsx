@@ -1,17 +1,19 @@
 import type { MouseEvent, MouseEventHandler, ReactNode } from "react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import { useMessages } from "./locale";
+import { useLocale, useMessages } from "./locale";
+import { PageLanguage } from "./page-parts";
 import { SiteFooter, SiteHeader } from "./site-chrome";
 
-type Section = { id: string; heading: string; content: ReactNode };
+export type Section = { id: string; heading: string; content: ReactNode };
 
 export type PageGroup = {
   label: string;
-  intro?: string;
   /** The first section gives the group its address. */
   sections: readonly Section[];
+  /** Addresses of sections that belong here, but that this site may not have. */
+  otherAddresses?: readonly string[];
 };
 
 /** Take over a plain click, and leave clicks that open a new tab alone. */
@@ -43,19 +45,24 @@ export function tabSteps() {
 export function TabbedPage({
   title,
   groups,
+  hasSearch,
   returnToSearch,
 }: {
   title: string;
   groups: readonly PageGroup[];
+  hasSearch?: boolean;
   returnToSearch?: MouseEventHandler<HTMLAnchorElement>;
 }) {
   const m = useMessages();
+  const locale = useLocale();
   const heading = useRef<HTMLHeadingElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const [hash, setHash] = useState(location.hash);
   const current = Math.max(
-    groups.findIndex(({ sections }) =>
-      sections.some(({ id }) => hash === `#${id}`),
+    groups.findIndex(({ sections, otherAddresses = [] }) =>
+      [...sections.map(({ id }) => id), ...otherAddresses].includes(
+        hash.slice(1),
+      ),
     ),
     0,
   );
@@ -78,9 +85,10 @@ export function TabbedPage({
     target?.focus({ preventScroll: true });
   }, []);
 
-  useEffect(() => {
-    // Render at once: the browser restores the scroll position or looks for
-    // the text right after these events.
+  useLayoutEffect(() => {
+    // Listen before the page is painted, or a quick change of the address is
+    // lost. Render at once: the browser restores the scroll position or looks
+    // for the text right after these events.
     const followAddress = () => {
       flushSync(() => {
         setHash(location.hash);
@@ -136,22 +144,23 @@ export function TabbedPage({
           ))}
         </nav>
         <div className="page-card" ref={card}>
-          {groups.map(({ intro, sections }, index) => (
-            <div key={sections[0].id} hidden={index !== current}>
-              {intro && <p className="page-intro">{intro}</p>}
-              {sections.map(({ id, heading: name, content }) => (
-                <section aria-labelledby={id} key={id}>
-                  <h2 id={id} tabIndex={-1}>
-                    {name}
-                  </h2>
-                  {content}
-                </section>
-              ))}
-            </div>
-          ))}
+          <PageLanguage value={locale}>
+            {groups.map(({ sections }, index) => (
+              <div key={sections[0].id} hidden={index !== current}>
+                {sections.map(({ id, heading: name, content }) => (
+                  <section aria-labelledby={id} key={id}>
+                    <h2 id={id} tabIndex={-1}>
+                      {name}
+                    </h2>
+                    {content}
+                  </section>
+                ))}
+              </div>
+            ))}
+          </PageLanguage>
         </div>
       </main>
-      <SiteFooter />
+      <SiteFooter hasSearch={hasSearch} />
     </div>
   );
 }

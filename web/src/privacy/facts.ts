@@ -1,0 +1,82 @@
+import type { TracePolicy } from "../api/endpoints";
+
+type Period = { amount: number; unit: string };
+type Kept = Record<"questions" | "access" | "metrics", number>;
+
+/** What the texts of the privacy page have to know about this site. */
+export type Facts = {
+  operator?: { name: string; email: string };
+  /** Whether people can share a search now, and for how long it is kept. */
+  sharing?: {
+    unavailable?: "contact" | "other";
+    days: number;
+  };
+  /**
+   * What the logs contain. Without an answer, a text may claim neither that
+   * they have the original words or addresses, nor that they don't.
+   */
+  keepsOriginals?: boolean;
+  keepsAddresses?: boolean;
+  /**
+   * The days of the monitoring. A value of null means that the site has none,
+   * and undefined that the website doesn't know the days. The two must look
+   * different, or the page would claim that a site keeps nothing.
+   */
+  days: Kept | null | undefined;
+  /** Undefined if the website doesn't know. The site may claim neither then. */
+  countsCountries?: boolean;
+};
+
+/** Leave out the statistics that a site doesn't have. */
+export function counted<T>(
+  { days, countsCountries }: Facts,
+  metrics: T,
+  countries: T,
+): T[] {
+  if (days === null) return [];
+  return countsCountries === false ? [metrics] : [metrics, countries];
+}
+
+/** Read the answer of the website, or null if there is none. */
+export function readFacts(policy: TracePolicy | null): Facts {
+  const records = policy?.records;
+  const monitoring = records?.monitoring;
+  return {
+    operator: policy?.operator,
+    sharing: policy ? readSharing(policy) : undefined,
+    keepsOriginals: records?.raw_questions,
+    keepsAddresses: records?.addresses,
+    days: monitoring && {
+      questions: monitoring.questions_days,
+      access: monitoring.access_days,
+      metrics: monitoring.metrics_days,
+    },
+    // The monitoring also counts them from the logs with addresses.
+    countsCountries: monitoring
+      ? monitoring.countries || records.addresses
+      : undefined,
+  };
+}
+
+function readSharing(policy: TracePolicy): Facts["sharing"] {
+  const contact = policy.unavailable_reason === "deletion_contact_missing";
+  return {
+    unavailable: policy.available ? undefined : contact ? "contact" : "other",
+    days: policy.retention_days,
+  };
+}
+
+/**
+ * Name a number of days in the longest unit that fits.
+ *
+ * Whole years of 365 days are years. Other periods are months of 30 days if
+ * nothing is left over, where a whole year counts as 12 months: 180 days are
+ * 6 months, and 395 days are 13 months. All others stay days.
+ */
+export function periodOfDays(days: number): Period {
+  const years = Math.floor(days / 365);
+  const rest = days % 365;
+  if (years && !rest) return { amount: years, unit: "year" };
+  if (rest % 30 === 0) return { amount: years * 12 + rest / 30, unit: "month" };
+  return { amount: days, unit: "day" };
+}

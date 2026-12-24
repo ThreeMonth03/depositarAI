@@ -12,9 +12,9 @@ import {
   isPublicSessionStatus,
   isPublicTurnReply,
 } from "../generated/public-validators.mjs";
-import { catalogFields, type Session } from "./endpoints";
+import { catalogFields, consentVersion, type Session } from "./endpoints";
 import { ApiError, isAttemptCapacity, record } from "./errors";
-import { fetchApi, REQUEST_TIMEOUT_MS } from "./http";
+import { fetchApi, request, REQUEST_TIMEOUT_MS } from "./http";
 
 export type ConditionGroup = keyof PublicConditionIds;
 type CatalogGroup = Exclude<
@@ -549,9 +549,37 @@ export function overviewSources(search: TurnResult["search"]): number {
   return search?.relevant_count ?? 0;
 }
 
-export function decodeSession(value: unknown): Session {
+async function requestSession(choice: object, signal: AbortSignal) {
+  const value = await request<unknown>(
+    "/api/session",
+    choice,
+    undefined,
+    undefined,
+    undefined,
+    signal,
+  );
   if (!isPublicSession(value)) throw new Error("invalid_session_response");
   return value;
+}
+
+export async function openSession(
+  capture: boolean,
+  signal: AbortSignal,
+): Promise<Session> {
+  if (!capture) return requestSession({}, signal);
+  const choice = { capture, notice_version: consentVersion };
+  try {
+    return await requestSession(choice, signal);
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 422) throw error;
+    // An older server doesn't know the words of this page. It may not record,
+    // but the search goes on, and the page says that nothing is shared.
+    const opened = await requestSession({}, signal);
+    return {
+      ...opened,
+      trace: opened.trace && { ...opened.trace, capture_status: "unavailable" },
+    };
+  }
 }
 
 export function decodeTraceReply(value: unknown): TraceStatus {

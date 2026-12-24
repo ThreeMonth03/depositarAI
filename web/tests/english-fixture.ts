@@ -139,6 +139,7 @@ export async function fixture(
         trace_policy: {
           available: true,
           notice_version: "search-trace-v3",
+          notice_versions: ["search-trace-v3", "search-trace-v4"],
           retention_days: 3,
         },
       },

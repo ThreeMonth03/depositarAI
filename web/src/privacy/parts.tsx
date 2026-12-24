@@ -1,0 +1,121 @@
+import type { ReactNode } from "react";
+
+import { inUnit } from "../duration";
+import { traceRetentionPeriod, useLocale, useMessages } from "../locale";
+import { Value } from "../page-parts";
+import type { Facts } from "./facts";
+import { periodOfDays } from "./facts";
+
+/** What only some readers need. It opens in print and for a text search. */
+export function Details({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <details className="page-details">
+      <summary>{label}</summary>
+      <div>{children}</div>
+    </details>
+  );
+}
+
+/** How long the monitoring keeps something, with the exact days if wanted. */
+export function Period({
+  of: name,
+  days,
+  exact,
+}: {
+  of: string;
+  days: number;
+  exact?: boolean;
+}) {
+  const locale = useLocale();
+  const { amount, unit } = periodOfDays(days);
+  const period = inUnit(locale, amount, unit);
+  const inDays = inUnit(locale, days, "day");
+  const both = locale === "en" ? ` (${inDays})` : `，即 ${inDays}`;
+  return (
+    <Value name={`days.${name}`}>
+      {period}
+      {exact && unit !== "day" && both}
+    </Value>
+  );
+}
+
+/** Make the cells of the table that say how long the monitoring keeps data. */
+export function monitoringPeriods(
+  { days }: Facts,
+  elsewhere: ReactNode,
+  unknown: string,
+) {
+  return (name: keyof NonNullable<Facts["days"]>) =>
+    days ? (
+      <Period of={name} days={days[name]} />
+    ) : (
+      <>{days === null ? elsewhere : unknown}</>
+    );
+}
+
+/** How long a shared record is kept. */
+export function SharedDays({ days }: { days: number }) {
+  return (
+    <Value name="sharedRecordDays">
+      {traceRetentionPeriod(useLocale(), days)}
+    </Value>
+  );
+}
+
+export function Mail({ address }: { address: string }) {
+  return <a href={`mailto:${address}`}>{address}</a>;
+}
+
+export function List({ items }: { items: readonly string[] }) {
+  return (
+    <ul>
+      {items.map((item) => (
+        <li key={item}>{item}</li>
+      ))}
+    </ul>
+  );
+}
+
+/** Say when we delete a single record, and how to ask for it. */
+export function DeletionOnRequest({
+  facts: { keepsAddresses, operator },
+  reason,
+  request,
+}: {
+  facts: Facts;
+  reason: string;
+  request: (address: ReactNode) => ReactNode;
+}) {
+  // With addresses in the logs, we could find out whose record it is.
+  const nobodyKnown = keepsAddresses === false;
+  if (!nobodyKnown && !operator) return null;
+  return (
+    <p data-promise="deletion-on-request">
+      {nobodyKnown && reason}
+      {operator && request(<Mail address={operator.email} />)}
+    </p>
+  );
+}
+
+/** Why nobody can share a search now, in the words of the search page. */
+export function NoSharing({
+  reason,
+}: {
+  reason: NonNullable<Facts["sharing"]>["unavailable"];
+}) {
+  const m = useMessages();
+  if (!reason) return null;
+  return (
+    <p data-promise="sharing-is-off">
+      {reason === "contact"
+        ? m.traceDeletionContactMissing
+        : m.traceUnavailable}
+    </p>
+  );
+}

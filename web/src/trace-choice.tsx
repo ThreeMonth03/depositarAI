@@ -2,9 +2,10 @@ import type { ReactNode } from "react";
 import { useCallback, useEffect, useId, useRef } from "react";
 
 import type { CaptureStatus, TracePolicy, TraceStatus } from "./api/endpoints";
+import { consentVersion } from "./api/endpoints";
 import { traceRetentionPeriod, useLocale, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
-import { siteHref } from "./site-chrome";
+import { besideSearch, siteHref } from "./site-chrome";
 
 function captureMessage(status: CaptureStatus, m: Messages): string {
   switch (status) {
@@ -67,10 +68,12 @@ export function TraceChoice({
   const locale = useLocale();
   const hasTrace = !!trace?.test_session_id;
   if (!policy) return null;
+  const canShare =
+    policy.available && !!policy.notice_versions?.includes(consentVersion);
   const unavailable = !policy.available && policy.unavailable_reason;
-  if ((!policy.available || hasSession) && !hasTrace && !error && !unavailable)
+  if ((!canShare || hasSession) && !hasTrace && !error && !unavailable)
     return null;
-  const showChoice = policy.available || hasTrace || error;
+  const showChoice = canShare || hasTrace || error;
   const canWithdraw =
     hasSession &&
     !!trace?.test_session_id &&
@@ -102,7 +105,7 @@ export function TraceChoice({
       )}
       {showChoice && (
         <>
-          <p>{m.traceSummary}</p>
+          <p>{m.traceSummary(policy.operator?.name)}</p>
           <p>
             {m.traceRetention(
               traceRetentionPeriod(locale, policy.retention_days),
@@ -114,7 +117,7 @@ export function TraceChoice({
               type="checkbox"
               checked={selected}
               onChange={(event) => setSelected(event.target.checked)}
-              disabled={locked || hasSession || !policy.available}
+              disabled={locked || hasSession || !canShare}
             />
             {m.traceConsent}
           </label>
@@ -149,6 +152,7 @@ export function TraceChoice({
       <a
         className="trace-details-link"
         href={siteHref("/privacy#test-records")}
+        {...besideSearch(hasSession || hasTrace)}
       >
         {m.traceFullDetails}
       </a>

@@ -1,0 +1,73 @@
+"""The page Help tells people how to write a condition. Each one must work."""
+
+import re
+from pathlib import Path
+
+import pytest
+
+from depositarai.api.conversation.places.matching import resolve_area
+from depositarai.api.conversation.turn.mentions import read_mentions
+
+HELP = Path(__file__).parents[4] / "web/src/help"
+CLOCK = {
+    "reference_time": "2025-06-18T09:00:00+08:00",
+    "timezone": "Asia/Taipei",
+}
+ROWS = {
+    "zh-tw.tsx": (
+        {
+            "時間": "time",
+            "地點": "place",
+            "格式": "formats",
+            "授權": "licence",
+        },
+        "、",
+    ),
+    "en.tsx": (
+        {
+            "Period": "time",
+            "Place": "place",
+            "Format": "formats",
+            "Licence": "licence",
+        },
+        ", ",
+    ),
+}
+
+
+def _examples():
+    for file, (names, comma) in ROWS.items():
+        page = (HELP / file).read_text(encoding="utf-8")
+        rows = dict(re.findall(r'\["([^"]+)", "([^"]+)"\]', page))
+        for name, field in names.items():
+            for example in rows[name].split(comma):
+                yield file, field, example
+
+
+@pytest.mark.parametrize(("file", "field", "example"), list(_examples()))
+def test_the_server_reads_each_example_of_a_condition(file, field, example):
+    topic = {"zh-tw.tsx": "河川水質，", "en.tsx": "river water quality, "}
+    found = read_mentions(topic[file] + example, CLOCK)
+    assert {item.field for item in found} == {field}
+    assert all(item.values for item in found)
+
+
+@pytest.mark.parametrize(
+    ("question", "area"),
+    [
+        ("河川水質，淡水區附近", "near:65000100"),
+        # The page asks for the Chinese name, because it knows no English one.
+        ("river water quality near 淡水區", "near:65000100"),
+        ("river water quality near Tamsui District", None),
+    ],
+)
+def test_near_works_with_the_chinese_name_of_a_district(question, area):
+    assert resolve_area(question)[0] == area
+
+
+@pytest.mark.parametrize("file", ROWS)
+def test_the_first_example_has_all_three_conditions(file):
+    page = (HELP / file).read_text(encoding="utf-8")
+    example = re.search(r'const example =\s+"([^"]+)"', page)
+    found = read_mentions(example.group(1), CLOCK)
+    assert {item.field for item in found} == {"time", "place", "formats"}

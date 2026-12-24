@@ -1,6 +1,8 @@
 import { inUnit } from "./duration";
 import choices from "./generated/choices";
 import limits from "./generated/limits";
+import { helpPage } from "./help/en";
+import type { HelpFacts } from "./help/facts";
 import type { Messages } from "./locale-zh-tw";
 import type { NoticeCatalog } from "./search/notices";
 import { noticeLabels, unsetChoices } from "./search/notices";
@@ -12,12 +14,6 @@ const secondFormat = new Intl.NumberFormat("en", {
 });
 
 const retrySearch = "Try this search again";
-
-function duration(value: number) {
-  const divisor = value % 3600 === 0 ? 3600 : value % 60 === 0 ? 60 : 1;
-  const unit = divisor === 3600 ? "hour" : divisor === 60 ? "minute" : "second";
-  return inUnit("en", value / divisor, unit);
-}
 
 function retryDuration(value: number) {
   const divisor = value < 60 ? 1 : value < 3600 ? 60 : 3600;
@@ -281,7 +277,7 @@ const en = (site: string): Messages => ({
   matchFormats: "Match",
   anyFormat: "Any format",
   allFormats: "All formats",
-  searchPublisher: "Find a publisher",
+  searchOptions: (name: string) => `Search ${name.toLowerCase()} options`,
   selectionLimit: "Selection limit reached.",
   moreFilters: "More filters",
   timeFilter: "Time",
@@ -386,19 +382,20 @@ const en = (site: string): Messages => ({
     resource_description: "From the resource description:",
     archived_extract: "From file contents:",
   },
-  traceRetention: (period: string) => `The record is kept for up to ${period}.`,
+  traceRetention: (period: string) =>
+    `The record is kept for up to ${period}. Until then, you can ask us to delete it.`,
   traceId: (id: string) => `Record ID: ${id}`,
   traceConsent: "I understand and agree to share a record of this search",
   traceReady: "You’re sharing a record of this search.",
   traceQueued: "This question is waiting to be saved.",
   traceCaptured: "Earlier questions were saved.",
   traceDisabled: "You haven’t shared a record of this search.",
-  traceRevoked: "Future questions won’t be recorded.",
+  traceRevoked: "Sharing stopped.",
   traceSaveFailed:
     "Some records couldn’t be saved. Your search results are unaffected.",
-  traceVisitorLimit: `This network has reached the ${String(limits.sharingHours)}-hour test record limit. Your search continues with recording off.`,
+  traceVisitorLimit: `Each network can share one search every ${String(limits.sharingHours)} hours, and yours already has. Your search continues without sharing.`,
   traceNotStarted:
-    "Test recording is unavailable. Your search continues with recording off.",
+    "Sharing is unavailable at the moment. Your search continues without it.",
   traceDeletionComplete: "Sharing stopped and the saved record was deleted.",
   traceDeletionPending:
     "Sharing stopped. Deletion is pending. Check again later.",
@@ -413,23 +410,16 @@ const en = (site: string): Messages => ({
   traceSharingSelected: "Sharing selected",
   traceStatus: "Record status",
   helpImprove: "Help improve search",
-  traceSummary:
-    "If you opt in, the maintainers save your questions in this search and how the site handled them, so they can improve results.",
+  traceSummary: (operator?: string) =>
+    `If you opt in, ${operator ?? "the operator of this site"} also saves the original words of your questions in this search and how the site handled them, to improve the results.`,
   traceWarning:
     "Questions are saved as typed. Don’t enter passwords or other secrets.",
   traceClose: "Close",
   traceFullDetails: "See Data and privacy",
-  tracePurpose:
-    "If you opt in, the maintainers privately save your questions and how the site handled them. They use this to find where search goes wrong or falls short, and to improve the site. You can search without sharing.",
-  traceSensitiveData:
-    "The site saves your questions as you typed them. It only standardizes character forms, such as full-width letters, and removes extra spaces. Nothing is redacted, including any addresses or credentials you type. Don’t enter passwords or other secrets. The record is labeled with a random ID, but its contents may still identify you.",
-  traceDeleteHelp:
-    "While the search is active, select Stop sharing and delete this record to stop recording and request deletion.",
-  traceDeletionViaPrivacy: "Keep your record ID.",
-  traceUnavailable: "Test recording is unavailable.",
+  traceUnavailable: "Sharing is unavailable at the moment.",
   traceDeletionContactMissing:
-    "Public test recording is unavailable because no deletion contact is configured.",
-  traceDidNotStart: "Test recording did not start.",
+    "Sharing is unavailable because this site has no contact address yet.",
+  traceDidNotStart: "Sharing did not start.",
   traceDeleting: "Processing deletion request…",
   traceRetryWithdrawal: "Try again",
   traceWithdraw: "Stop sharing and delete this record",
@@ -463,128 +453,8 @@ const en = (site: string): Messages => ({
   homeLink: "depositar AI home",
   backToSearch: "Back to search",
   pageTopics: "Topics on this page",
-  helpChapters: {
-    usage: {
-      label: "Questions and results",
-      topics: [
-        {
-          heading: "Ask a question",
-          text: [
-            "Describe the data you need in your own words. Try “Find river water quality data in Taiwan.”",
-            `The site only searches public datasets on ${site}. It looks at their descriptions, plus the CSV column names and parts of PDF text that have been indexed. It doesn’t search other websites.`,
-          ],
-        },
-        {
-          heading: "Read the results",
-          text: [
-            "Select a dataset title to open its source page. If there’s an AI summary, select a number in it to jump to that dataset below.",
-          ],
-        },
-        {
-          heading: "Narrow the results",
-          text: [
-            "Ask a follow-up, such as “Only show 2022.” You can also use the bar above the results to filter by time, area, format, publisher, data type, language or licence.",
-          ],
-        },
-        {
-          heading: "Ask what’s inside a dataset",
-          text: [
-            "You can ask, for example, “Does number 2 record water temperature, and how was it measured?” The answer quotes the dataset’s files. The site has only read the beginning of some PDFs and the column names of some CSV files.",
-          ],
-        },
-        {
-          heading: "Download the list",
-          text: [
-            "Select Download to save the full list as CSV or JSON. Collapsed results are included.",
-          ],
-        },
-        {
-          heading: "Send a search to somebody",
-          text: [
-            "Select Copy link below your first question, and send the link. Whoever opens it finds the question in the search box and only has to send it. Follow-ups and filters aren’t in the link, and the results can be different later.",
-          ],
-        },
-        {
-          heading: "Change the topic",
-          text: [
-            "Select New search to start over, for example to look for land use after river water quality.",
-          ],
-        },
-      ],
-    },
-    conditions: {
-      label: "Filters and formats",
-      topics: [
-        {
-          heading: "In your question",
-          text: [
-            "You can name dates, places and formats in your first question. Try “Find Taipei City river water quality monitoring data for 2024, CSV only.”",
-          ],
-        },
-        {
-          heading: "Area",
-          text: [
-            "Search uses the place names you type. After the results appear, you can also open Area to draw a box on the map or choose a city or county, then select Apply.",
-          ],
-        },
-        {
-          heading: "Time",
-          text: [
-            "Dates mean the period the data covers, such as when the water quality was measured.",
-            "Lunar dates only work as keywords, such as “the first day of the first lunar month.” Search doesn’t convert them to Gregorian dates for filtering.",
-          ],
-        },
-      ],
-    },
-    limits: {
-      label: "Search limits",
-      topics: [
-        {
-          heading: "What you can’t search for yet",
-          text: [
-            "The site can’t search for data near a place, filter by distance, or look up and calculate values in a file.",
-          ],
-        },
-        {
-          heading: "Time and number of questions",
-          text: [
-            `The site keeps your search for ${inUnit("en", limits.searchMinutes, "minute")} from your first question. You can ask up to ${String(limits.searchQuestions)} questions in that time.`,
-          ],
-        },
-      ],
-    },
-    catalog: {
-      label: "Full catalog",
-      topics: [
-        {
-          heading: "Use your own AI tool",
-          text: [
-            `Download the full catalog of public datasets on ${site}, then search, compare and count them with Claude Code or Codex. Just give it the two links below.`,
-          ],
-        },
-        {
-          heading: "What’s in the file",
-          text: [
-            "For each dataset, the catalog has the title, description, publisher and list of files. It also has the column names of some CSV files and the beginning of some PDFs. The data files themselves aren’t included.",
-            "The catalog is updated every day. The download is about 17 MB.",
-          ],
-        },
-        {
-          heading: "Names and corrections",
-          text: [
-            "Contact persons, email addresses and the phone numbers we recognize are removed. Names in descriptions and documents stay, because authors are part of the data.",
-            "To correct or remove something, contact the publisher of the dataset. The catalog picks up the change with its next update.",
-          ],
-        },
-      ],
-    },
-  },
-  catalogFile: "Download the catalog (SQLite)",
-  catalogSkill: "Instructions for AI tools",
-  helpClock: (clock: string) => `This search uses ${clock} as today’s date.`,
+  helpPage: (facts: Omit<HelpFacts, "site">) => helpPage({ site, ...facts }),
   privacyTitle: "Data and privacy",
-  guestAllowance: (turns: number, seconds: number) =>
-    `Guests can search up to ${turns} times every ${duration(seconds)}.`,
   queryLength: (max: number) => `Use ${max} characters or fewer.`,
   turnComplete: (text: string) => `Search complete. ${text}`,
   turnFound: (label: string) => `Found ${label}.`,

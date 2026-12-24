@@ -39,7 +39,6 @@ from depositarai.api.shared.schemas import Feedback
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS
 from depositarai.conditions.predicates import FORMATS
 from depositarai.secrets import read_secret
-from depositarai.trace.contract import NOTICE_VERSION
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 from depositarai.website_backend import redis_sessions
 from depositarai.website_backend.app import create_app
@@ -69,6 +68,7 @@ from tests.support.web_support import (
     FakeUpstream,
     plain_search,
 )
+from tests.trace.fixtures import NOTICE_VERSION
 
 
 class SessionSchemaTests(unittest.TestCase):

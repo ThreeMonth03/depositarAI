@@ -1,0 +1,53 @@
+import { createHash } from "node:crypto";
+
+import { expect, test } from "@playwright/test";
+
+import { consentVersion } from "../src/api/endpoints";
+import english from "../src/locale-en";
+import chinese from "../src/locale-zh-tw";
+import { consent } from "../src/privacy/consent";
+import versions from "./consent-versions.json" with { type: "json" };
+
+// People agree to these words, and each record names the version that they
+// read. So other words need another version, also if they mean the same.
+const pages = {
+  "zh-TW": { panel: chinese("site"), details: consent["zh-TW"] },
+  en: { panel: english("site"), details: consent.en },
+};
+
+for (const [locale, { panel, details }] of Object.entries(pages))
+  test(`the words of the consent belong to ${consentVersion} in ${locale}`, () => {
+    const operator = "{operator}";
+    const { purpose, contents, included, leftOut } = details(operator);
+    const words = [
+      panel.traceSummary(operator),
+      panel.traceRetention("{period}"),
+      panel.traceWarning,
+      panel.traceConsent,
+      purpose,
+      contents,
+      included,
+      leftOut,
+    ];
+    const hash = createHash("sha256")
+      .update(JSON.stringify(words))
+      .digest("hex");
+    expect(
+      hash,
+      "The words have changed. Give them a new version in the server and here.",
+    ).toBe(versions[consentVersion][locale as keyof typeof pages]);
+  });
+
+test("a Chinese name of the operator has no spaces beside it", () => {
+  const operator = "範例研究室";
+  const { panel, details } = pages["zh-TW"];
+  for (const words of [
+    panel.traceSummary(operator),
+    details(operator).purpose,
+    panel.traceSummary(),
+  ])
+    expect(words).toMatch(/^勾選後，\p{Script=Han}+會另外保存/u);
+  expect(panel.traceSummary("Example Lab")).toContain(
+    "，Example Lab 會另外保存",
+  );
+});
