@@ -1307,9 +1307,7 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
     def test_office_https_local_anubis_upstream_failure(self):
         self.compose("stop", "--timeout", "2", "antibot")
         try:
-            self.public_probe(
-                "office-unavailable", "/verify", "503", "service_unavailable"
-            )
+            self.public_probe("office-without-browser-check")
         finally:
             self.compose(
                 "up", "--wait", "--pull", "never", "antibot", timeout=60

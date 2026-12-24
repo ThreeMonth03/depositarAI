@@ -5,6 +5,7 @@ import unittest
 
 import yaml
 
+from depositarai.operations.shared.paths import repository_root
 from tests.deployment.k3s.test_chart import (
     DEPLOY,
     cpu_millicores,
@@ -95,7 +96,11 @@ class MySiteTests(unittest.TestCase):
             self.assertIn(name, self.site)
             self.assertNotIn(name, self.start)
         web = environment(containers(self.start)["web"])
-        self.assertEqual("http://127.0.0.1:18083", web["WEB_ORIGIN"])
+        origin = web["WEB_ORIGIN"]
+        self.assertEqual("http://127.0.0.1:18083", origin)
+        listener = "deploy/config/web-nginx/website-private.conf"
+        text = (repository_root() / listener).read_text()
+        self.assertIn(f"return 302 {origin}$request_uri;", text)
         self.assertNotIn("WEB_NATIVE_PUBLIC_ORIGIN", web)
         self.assertNotIn("WEB_EDGE_SECRET_FILE", web)
 

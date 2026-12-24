@@ -87,6 +87,21 @@ def test_only_a_site_without_a_public_entry_can_hide_it(options, starts):
     assert starts or "set operator.name and operator.email" in result.stderr
 
 
+@pytest.mark.parametrize(
+    ("options", "starts"),
+    [
+        ((), False),
+        (START, True),
+        ((*START, "--set", "rawQuestionEvents=true"), False),
+    ],
+)
+def test_a_site_with_visitors_confirms_that_old_logs_go(options, starts):
+    result = helm("--set", "sourceLogExpiryReady=false", *options)
+    assert (result.returncode == 0) is starts, result.stderr
+    assert starts or "set sourceLogExpiryReady=true" in result.stderr
+    assert starts or "visitor-data.md#set-up-the-deletion" in result.stderr
+
+
 def test_the_chart_and_the_website_have_the_same_checks():
     schema = json.loads((CHART / "values.schema.json").read_text())
     operator = schema["properties"]["operator"]["properties"]

@@ -29,7 +29,12 @@ def image_results(report):
         or report["ArtifactType"] != "container_image"
     ):
         raise ValueError("Unexpected Trivy image report")
-    return report.get("Results") or ()
+    # Trivy can name the system of an image and find no package in it. All our
+    # images have packages, so nobody looked for their vulnerabilities then.
+    results = report.get("Results") or []
+    if not any(result.get("Packages") for result in results):
+        raise ValueError("Trivy found no packages, so it checked nothing")
+    return results
 
 
 def finding_key(image, result, finding):

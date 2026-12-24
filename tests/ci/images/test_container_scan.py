@@ -1,9 +1,11 @@
 """Coverage and policy fixtures for the container scan."""
 
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
 
@@ -73,6 +75,32 @@ class InventoryTests(unittest.TestCase):
 
 
 class PolicyTests(unittest.TestCase):
+    def test_a_report_without_packages_does_not_pass(self):
+        scanned = {"SchemaVersion": 2, "ArtifactType": "container_image"}
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "report.json"
+            output = Path(tmp) / "actionable.json"
+            system = {"Class": "os-pkgs", "Type": "debian", "Target": "web"}
+            for results in (
+                {},
+                {"Results": None},
+                {"Results": []},
+                {"Results": [system]},
+                {"Results": [system | {"Packages": []}]},
+            ):
+                report.write_text(json.dumps(scanned | results))
+                for command in (
+                    ["gate", "web", str(report)],
+                    ["actionable", "web", str(report), str(output)],
+                ):
+                    with (
+                        self.subTest(command=command[0], results=results),
+                        patch.object(sys, "argv", ["scan", *command]),
+                        self.assertRaisesRegex(ValueError, "no packages"),
+                    ):
+                        container_scan.main()
+            self.assertFalse(output.exists())
+
     def test_new_fixable_high_findings_and_expired_exceptions_block(self):
         base = {
             "PkgName": "lib",
@@ -89,6 +117,7 @@ class PolicyTests(unittest.TestCase):
                     "Class": "os-pkgs",
                     "Type": "debian",
                     "Target": "web (debian 12.15)",
+                    "Packages": [{"Name": "lib"}],
                     "Vulnerabilities": [
                         base,
                         base.copy(),
@@ -138,6 +167,7 @@ class PolicyTests(unittest.TestCase):
                     "Class": "lang-pkgs",
                     "Type": kind,
                     "Target": target,
+                    "Packages": [{"Name": row["PkgName"]}],
                     "Vulnerabilities": [row],
                 }
                 for kind, target, row in (
@@ -182,6 +212,7 @@ class PolicyTests(unittest.TestCase):
             "Class": "os-pkgs",
             "Type": "debian",
             "Target": "web (debian 12.15)",
+            "Packages": [{"Name": "lib"}],
             "Vulnerabilities": vulnerabilities,
         }
         report = {

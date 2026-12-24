@@ -23,6 +23,7 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from depositarai.operations.deployment import (
     chart_assets,
     edge_assets,
+    edge_tls_assets,
     redis_session_assets,
     tls,
 )
@@ -44,6 +45,31 @@ INPUTS = {
     "sessions-settings": "sessionsSettings",
 }
 OFFICE = "office-origin-settings"  # `cutover.office.settings` names it.
+
+
+def vm_address(value):
+    if type(value) is not str or not value.endswith("/32"):
+        raise ValueError("vm_address_invalid")
+    return edge_tls_assets.ipv4(value.removesuffix("/32"))
+
+
+# How to read each setting of the listener, and what it must look like.
+FORMS = {
+    "cutover.publicOrigin": (
+        edge_tls_assets.public_authority,
+        "https:// and the name of the site in small letters, without a slash "
+        "at the end, such as https://search.example.org",
+    ),
+    "cutover.office.vmCIDR": (
+        vm_address,
+        "one IPv4 address with /32, such as 192.0.2.7/32",
+    ),
+    "cutover.office.clientFingerprints": (
+        edge_tls_assets.client_fingerprints,
+        "a list of one or two different SHA-256 values, each with 64 digits "
+        "0-9 and a-f and without colons",
+    ),
+}
 
 
 def get(namespace, *what, output):
@@ -122,13 +148,29 @@ def show_images(folder):
             print(f"+ {name}: {new.get(name, 'none')}")
 
 
+def require_listener(values):
+    """Stop at a setting of the listener that is missing or wrong."""
+    cutover, office = values["cutover"], values["cutover"]["office"]
+    given = {
+        "inputs.entryTLS": (values.get("inputs") or {}).get("entryTLS"),
+        "entryPolicy": values.get("entryPolicy"),
+        "cutover.publicOrigin": cutover.get("publicOrigin"),
+        "cutover.office.vmCIDR": office.get("vmCIDR"),
+        "cutover.office.clientFingerprints": office.get("clientFingerprints"),
+    }
+    missing = [name for name, value in given.items() if not value]
+    _require(not missing, f"set {', '.join(missing)}")
+    for name, (read, form) in FORMS.items():
+        try:
+            read(given[name])
+        except ValueError:
+            raise ReleaseError(f"{name}: expected {form}") from None
+
+
 def render(namespace, values):
     """Return the files of each object for the site with these values."""
+    require_listener(values)
     inputs, office = values["inputs"], values["cutover"]["office"]
-    _require(
-        values.get("entryPolicy") and office.get("clientFingerprints"),
-        "set entryPolicy and cutover.office.clientFingerprints",
-    )
     country = values.get("countryCollector", {})
     collector = None
     if country.get("release"):
@@ -154,7 +196,7 @@ def render(namespace, values):
             )
             .decode()
             .split(),
-            office_peer=office["vmCIDR"].removesuffix("/32"),
+            office_peer=vm_address(office["vmCIDR"]),
             client_fingerprints=office["clientFingerprints"],
             country_collector=collector,
             namespace=namespace,

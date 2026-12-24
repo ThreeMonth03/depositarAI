@@ -83,6 +83,20 @@ def _stream(role, listen, budget, client_access):
     return re.sub(r"@([A-Z_]+)@", lambda m: fields[m[1]], source).rstrip()
 
 
+def status_page(*, zh_title, en_title, zh_message, en_message, marker=""):
+    """Return the page of an outage as text for a quoted string in nginx."""
+    source = (ASSETS / "maintenance.html").read_text(encoding="utf-8")
+    fields = {
+        "ZH_TITLE": zh_title,
+        "EN_TITLE": en_title,
+        "ZH_MESSAGE": zh_message,
+        "EN_MESSAGE": en_message,
+        "MAIN_ATTRIBUTES": f" {marker}" if marker else "",
+    }
+    page = re.sub(r"@([A-Z_]+)@", lambda m: fields[m[1]], source.rstrip())
+    return page.replace("'", "\\'")
+
+
 def dns_name(value):
     if (
         type(value) is not str
@@ -118,6 +132,20 @@ def ipv4(value, *, allow_unspecified=False):
     ):
         raise ValueError("edge_tls_address_invalid")
     return str(address)
+
+
+def client_fingerprints(values):
+    if (
+        type(values) is not list
+        or not 1 <= len(values) <= 2
+        or not all(
+            type(value) is str and FINGERPRINT.fullmatch(value)
+            for value in values
+        )
+        or len(set(values)) != len(values)
+    ):
+        raise ValueError("edge_tls_client_fingerprint_invalid")
+    return values
 
 
 def port_number(value):
@@ -206,16 +234,7 @@ def render_origin(
     *,
     entry_dns_resolver=None,
 ):
-    if (
-        type(fingerprints) is not list
-        or not 1 <= len(fingerprints) <= 2
-        or not all(
-            type(value) is str and FINGERPRINT.fullmatch(value)
-            for value in fingerprints
-        )
-        or len(set(fingerprints)) != len(fingerprints)
-    ):
-        raise ValueError("edge_tls_client_fingerprint_invalid")
+    client_fingerprints(fingerprints)
     settings = {
         "public_origin": public_origin,
         "vm_address": vm_address,

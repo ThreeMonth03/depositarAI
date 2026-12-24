@@ -20,6 +20,10 @@ _NEEDS_NEW_INDEX = {
     "catalog_embedding_identity_changed",
     "catalog_shadow_cache_miss_limit",
 }
+_LOOK_UP = (
+    "Look up the cause, repair it, and run the command again "
+    f"(see {_PAGE}#if-it-cant-be-taken-out)"
+)
 _BUILD = (
     "If this change is right, build a new index "
     f"(see {_PAGE}#when-the-index-must-be-built-again)"
@@ -34,6 +38,8 @@ def next_step(result):
     code = result.get("error_code", result.get("reason"))
     if code in ACCEPTABLE:
         return {"next_step": _ACCEPT}
+    if code == "k3s_visibility_blocked":
+        return {"next_step": _LOOK_UP}
     return {"next_step": _BUILD} if code in _NEEDS_NEW_INDEX else {}
 
 

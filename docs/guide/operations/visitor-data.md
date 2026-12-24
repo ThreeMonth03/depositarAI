@@ -318,8 +318,8 @@ passed, keep the site closed, collect no logs except for the test in step 3, and
 
 1. **Logs of the Pods.** Set the two values for k3s, and install `depositarai-k3s-expiry.timer`, as
    in [Limit the logs of the machine](open-to-visitors.md#limit-the-logs-of-the-machine). When you
-   have tried both, set `sourceLogExpiryReady=true`. Without it, the chart doesn't accept questions
-   in full.
+   have tried both, set `sourceLogExpiryReady=true`. Without it, the chart accepts neither a public
+   entry nor questions in full.
 2. **Redis.** There is nothing to install. Two hours after the start, both Pods must be ready, as in
    [See that it is deleted](#see-that-it-is-deleted). Delete old copies of their files yourself,
    such as `dump.rdb` or a copy from a move.

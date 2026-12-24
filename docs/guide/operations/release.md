@@ -299,6 +299,14 @@ If this prints nothing, put the entry back first.
 
 <!-- Remove after 2027-03-31: every site that needs this step has done it. -->
 
+## Once: confirm that old logs are deleted
+
+This is only for a site with a public entry. [See that the timer for the old logs
+works](visitor-data.md#see-that-it-is-deleted), and add `--set sourceLogExpiryReady=true` to the next
+release, as in [Change a setting](#change-a-setting). The chart refuses the release without it.
+
+<!-- Remove after 2027-03-31: every site that needs this step has done it. -->
+
 ## Tell visitors about the work
 
 A notice at the top of the website can announce the work. It appears within about a minute, and goes

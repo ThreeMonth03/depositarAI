@@ -124,7 +124,21 @@ def render_challenge_assets(
         ),
         "MODE_OPEN": MODE_OPEN_FILE if mode_enabled else "",
         "MAINTENANCE_CODE": MAINTENANCE_CODE,
-        "MAINTENANCE_MARKER": MAINTENANCE_MARKER.decode("ascii"),
+        "MAINTENANCE_HTML": edge_tls_assets.status_page(
+            zh_title="搜尋服務維護中",
+            en_title="Search is down for maintenance",
+            zh_message="請稍後重新載入此頁。",
+            en_message="Please reload this page later.",
+            marker=MAINTENANCE_MARKER.decode("ascii"),
+        ),
+        "VERIFICATION_HTML": edge_tls_assets.status_page(
+            zh_title="目前無法驗證瀏覽器",
+            en_title="We can’t verify your browser at the moment",
+            zh_message="搜尋前必須先驗證瀏覽器，但驗證服務目前無法使用。"
+            "請過幾分鐘再重新載入此頁。",
+            en_message="You need this check before you can search. "
+            "Please reload this page in a few minutes.",
+        ),
     }.items():
         template = template.replace("@@" + key + "@@", value)
     policy = POLICY.read_text(encoding="utf-8")

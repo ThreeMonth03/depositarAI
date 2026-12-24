@@ -818,7 +818,10 @@ def _office_maintenance_limit():
         assert response.headers.get_all("Content-Type") == [
             "text/html; charset=utf-8"
         ]
-        assert b'data-public-entry-mode="maintenance"' in response.read()
+        page = response.read().decode("utf-8")
+        assert 'data-public-entry-mode="maintenance"' in page
+        assert "搜尋服務維護中" in page
+        assert "Search is down for maintenance" in page
     with _request("POST", "/api/turn", source=source) as response:
         assert_local_error(
             response, 503, {"code": "public_entry_maintenance"}, hsts=True
@@ -847,14 +850,23 @@ def _office_expensive_limit(*, source, before_limit):
 
 def _office_unavailable(path, status, code):
     with _request("GET", path) as response:
-        assert_local_error(
-            response,
-            status,
-            {"code": code},
-            hsts=True,
-            challenge=path == "/verify",
-            retry_after_seconds=2 if code == "service_unavailable" else None,
-        )
+        assert_local_error(response, status, {"code": code}, hsts=True)
+
+
+def _office_without_browser_check():
+    """Expect a page in both languages where a person would see JSON."""
+    for path in ("/verify", "/verify?lang=en", PASS_PATH):
+        with _request("GET", path) as response:
+            assert response.status == 503, (path, response.status)
+            headers = response.headers
+            assert_response_policy(headers, hsts=True, challenge=True)
+            assert headers.get_all("Retry-After") == ["60"]
+            assert headers.get_all("Content-Type") == [
+                "text/html; charset=utf-8"
+            ]
+            page = response.read().decode("utf-8")
+            assert "目前無法驗證瀏覽器" in page, path
+            assert "We can’t verify your browser" in page, path
 
 
 def _office_guest_access(patience=0):
@@ -1025,6 +1037,9 @@ if __name__ == "__main__":
     elif sys.argv[1] == "office-unavailable":
         OFFICE_TLS = True
         _office_unavailable(sys.argv[2], int(sys.argv[3]), sys.argv[4])
+    elif sys.argv[1] == "office-without-browser-check":
+        OFFICE_TLS = True
+        _office_without_browser_check()
     elif sys.argv[1] == "office-long-turn":
         OFFICE_TLS = True
         _long_office_turn()

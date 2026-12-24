@@ -1,5 +1,8 @@
 prepared: false
-# Set only after verifying the scheduled node-side source log cleanup.
+# The privacy page promises that the machine deletes its old logs every day. Set this
+# to true when you have tried the timer for it. Without it, the chart accepts no
+# public entry and no questions in full.
+# docs/guide/operations/visitor-data.md#set-up-the-deletion explains how.
 sourceLogExpiryReady: false
 rawQuestionEvents: false
 # Set a new string per Deployment name to roll its Pod template through Helm.

@@ -131,14 +131,46 @@ now, you need only `REFRESH_ROOT`, and none of the steps of a release:
 
     It must print `"status": "withdrawn"`. With `skipped`, another program has the lock, so run it
     again when that has ended. The hourly check begins at five past the hour and needs up to 21
-    minutes. The nightly refresh ends by 20:48 UTC. With `k3s_visibility_blocked`, look first
-    whether [a slot is still `pending`](recovery.md#finish-an-interrupted-refresh).
+    minutes. The nightly refresh ends by 20:48 UTC. With `failed`, [find the
+    cause](#if-it-cant-be-taken-out).
 
 3. **See that it is gone.** Search for it after a minute.
 
 It stays out until you bring it back, with `restore-dataset` in place of `withdraw-dataset`. That
 doesn't ask the source, so look there first. Write down what you take out by hand, because the list
 is gone if the disk is gone.
+
+### If it can't be taken out
+
+With `withdrawal_already_manual`, an earlier command has taken the dataset out. Visitors don't find
+it any more, and there is nothing to repair.
+
+With every other `reason`, expect that visitors can still find the dataset. **If you can't repair the
+cause at once, [show the maintenance page](release.md#show-the-maintenance-page) until it is
+repaired.**
+
+With `withdrawal_dataset_invalid` or `withdrawal_dataset_unknown`, the ID is wrong, or the catalog
+doesn't have it. Do step 1 again. With `k3s_visibility_blocked`, `cause` says what stopped the
+command. Repair it, and run the command again:
+
+| `cause` | What it means | What to do |
+| --- | --- | --- |
+| `slot_pending` | The last refresh was cut off. | [Finish it](recovery.md#finish-an-interrupted-refresh). |
+| `kubernetes_unreachable` | k3s doesn't answer. | `sudo systemctl status k3s` says why. If it is only off, start it. After a restart of the machine, do [these steps](recovery.md#after-a-restart-of-the-machine) too. |
+| `kubeconfig_unusable` | Kubernetes doesn't accept the kubeconfig of the refresh, or the file is missing. Usually its certificate has ended. | [See when it ends](k3s-update.md#4-see-that-it-worked), and make a new one for the same user. |
+| `kubernetes_right_missing` | The user of the refresh may not read or change something. | [Check its rights](#rights-in-the-cluster), and set `refresh.user` to its name. |
+| `kubectl_failed` | The program `kubectl` is missing, or the site lacks one of its objects. | [See what is running](recovery.md#see-what-is-running). |
+| `site_differs_from_record` | The searches go to another slot than the record of the refresh says, or the search API doesn't answer. | [See what is running](recovery.md#see-what-is-running), and compare the slot with `active` in `refresh.json`. |
+| `settings_unreadable` | The settings file isn't where the command looks for it, isn't valid JSON, or lacks a name. | Compare the path in step 2 and the content with [the settings](#the-settings). |
+| `refresh_root_unusable` | The folder in `root` is missing, or others may open it. | It needs mode 0700, and must belong to the account of the refresh. |
+| `api_key_unreadable` | The file in `api_key` is missing, others may read it, or it doesn't hold a key. | [Copy it again](#the-settings). |
+| `catalog_unreadable` | The folder of the current catalog is missing or damaged. | [Leave this catalog](recovery.md#leave-a-wrong-catalog). |
+| `list_not_changed` | Something else changed the list at the same moment, or the list is damaged. | Run the command again. If that doesn't help, [look at the list](#prepare-the-list). |
+
+The hourly check has the same causes. If `k3s_refresh_catalog_file_failed` comes after this line,
+visitors can't download the catalog as a file until the next check that works. If that line also has
+`older_file_not_deleted`, the program couldn't delete the file from before, so they may still get
+that one.
 
 ### Where it still is
 

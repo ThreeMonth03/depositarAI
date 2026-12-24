@@ -5,7 +5,11 @@ boundaries.
 import itertools
 import unittest
 from copy import deepcopy
+from datetime import date
 from uuid import UUID
+
+from hypothesis import given
+from hypothesis import strategies as st
 
 from depositarai.api.retrieval import query as compiler
 from depositarai.api.retrieval.index import IndexClient, outside_choices
@@ -31,6 +35,10 @@ from tests.support.dataset_fixtures import (
     upload,
 )
 from tests.support.sealed_catalog_fixture import evaluate
+
+# So few days that many periods begin or end on the same one.
+DAYS = st.dates(date(2020, 1, 1), date(2020, 1, 6))
+PERIOD = st.tuples(DAYS, DAYS).map(sorted)
 
 
 class IndexFilterTests(unittest.TestCase):
@@ -631,6 +639,24 @@ class IndexFilterTests(unittest.TestCase):
         for status in ("complete", "partial"):
             for state in ("match", "unknown", "outside"):
                 self.assertIn((status, state), seen)
+
+    @given(covered=PERIOD, asked=PERIOD)
+    def test_one_common_day_is_enough(self, covered, asked):
+        first, last = (day.isoformat() for day in covered)
+        document = condition_document(first, last)
+        low, high = (day.isoformat() for day in asked)
+        conditions = {"time": {"start": low, "end": high}}
+        common = covered[0] <= asked[1] and asked[0] <= covered[1]
+        state = "match" if common else "outside"
+        self.assertEqual(classify(project(document), conditions), state)
+        fields = {
+            index.FIELD + "." + name: value
+            for name, value in index.metadata(document, "a" * 64).items()
+        }
+        for name, node in compile_filters(conditions).items():
+            self.assertEqual(
+                evaluate(compiler._translate(node), fields), state == name
+            )
 
     def test_unsafe_limits_and_vectors_rejected(self):
         for size in (0, 21, True, "5"):

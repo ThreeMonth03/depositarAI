@@ -201,26 +201,69 @@ def test_named_settings_of_a_site_without_visitors_stay(site, capsys):
 def test_the_program_prints_which_value_is_wrong(
     site, folder, monkeypatch, policy, message
 ):
+    printed = failure(folder, monkeypatch, VALUES | {"entryPolicy": policy})
+    assert printed == f"k3s_settings_failed (public_entry_{message})"
+
+
+def failure(folder, monkeypatch, values):
+    """Run the program with these values, and return its last line."""
     fake = settings._run
 
     def run(tool, *arguments, **options):
         if tool == "helm":
-            return json.dumps(VALUES | {"entryPolicy": policy}).encode()
+            return json.dumps(values).encode()
         return fake(tool, *arguments, **options)
 
     monkeypatch.setattr(release_commands, "_run", run)
     monkeypatch.setattr("sys.argv", ["k3s-settings", "site", str(folder)])
     with pytest.raises(SystemExit) as stopped:
         runpy.run_path(settings.__file__, run_name="__main__")
-    assert str(stopped.value) == (
-        f"k3s_settings_failed (public_entry_{message})"
-    )
+    return str(stopped.value)
+
+
+ORIGIN = "cutover.publicOrigin: expected https:// and the name of the site"
+VM = "cutover.office.vmCIDR: expected one IPv4 address with /32"
+FINGERPRINTS = "cutover.office.clientFingerprints: expected a list of one or"
+
+
+@pytest.mark.parametrize(
+    ("origin", "office", "message"),
+    [
+        ("https://office.example.test/", {}, ORIGIN),
+        ("https://Office.example.test", {}, ORIGIN),
+        ("http://office.example.test", {}, ORIGIN),
+        ("https://office.example.test", {"vmCIDR": "192.0.2.0/24"}, VM),
+        ("https://office.example.test", {"vmCIDR": "192.0.2.7"}, VM),
+        ("https://office.example.test", {"vmCIDR": "vm.example.test/32"}, VM),
+        *(
+            (
+                "https://office.example.test",
+                {"clientFingerprints": value},
+                FINGERPRINTS,
+            )
+            # openssl -fingerprint prints the first form.
+            for value in ([":".join(["AB"] * 32)], "a" * 64, ["a" * 64] * 2)
+        ),
+        (
+            "",
+            {"vmCIDR": ""},
+            "set cutover.publicOrigin, cutover.office.vmCIDR",
+        ),
+    ],
+)
+def test_a_typing_error_in_the_listener_is_named(
+    site, folder, monkeypatch, origin, office, message
+):
+    office = VALUES["cutover"]["office"] | office
+    cutover = {"publicOrigin": origin, "office": office}
+    printed = failure(folder, monkeypatch, VALUES | {"cutover": cutover})
+    assert printed.startswith(f"k3s_settings_failed ({message}")
 
 
 @pytest.mark.parametrize(
     ("policy", "message"),
     [
-        ({}, "set entryPolicy and"),
+        ({}, "^set entryPolicy$"),
         ({"quota_per_visitor": 1}, "public_entry_fields"),
         ({"quota_per_guest": 500}, "public_entry_network_limits_invalid"),
         ({"abuse_allowlist": ["0.0.0.0/0"]}, "public_entry_abuse_allowlist"),

@@ -2,13 +2,16 @@
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
+from http.client import HTTPException
 from pathlib import Path
 
 from depositarai import eligibility, private_io
 from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.errors import CatalogError
 from depositarai.operations import refresh_policy, withdrawals
 from depositarai.operations.deployment.refresh import difference
 from depositarai.operations.deployment.refresh import export as refresh_export
@@ -19,6 +22,31 @@ from depositarai.serialization import strict_json
 CHECK = "check-visibility"
 WITHDRAW = "withdraw-dataset"
 RESTORE = "restore-dataset"
+# What stopped the command, by the step that it reached. The section
+# "If it can't be taken out" of nightly-refresh.md has an answer for each.
+CAUSES = {
+    "config": "settings_unreadable",
+    "initialize": "refresh_root_unusable",
+    "read_key": "api_key_unreadable",
+    "verify_active": "site_differs_from_record",
+    "read_catalog": "catalog_unreadable",
+    "change_list": "list_not_changed",
+}
+# If kubectl has failed, its answer names the cause.
+KUBECTL_CAUSES = (
+    # This comes first, because the rest of that answer has names in it.
+    (r"\(Forbidden\)", "kubernetes_right_missing"),
+    (
+        r"logged in to the server|provide credentials|x509:|error: stat /"
+        r"|loading config file|invalid configuration",
+        "kubeconfig_unusable",
+    ),
+    (r"was refused|Unable to connect", "kubernetes_unreachable"),
+)
+
+
+class SlotPendingError(ValueError):
+    pass
 
 
 def routed_inputs(cluster, config, fd):
@@ -32,7 +60,8 @@ def routed_inputs(cluster, config, fd):
         active = {**config["seed"], "slot": "seed"}
         service = cluster.get("service", refresh.API)
     else:
-        refresh.check("pending" not in journal)
+        if "pending" in journal:
+            raise SlotPendingError("k3s_refresh_slot_pending")
         active = journal["active"]
         service = cluster.service(journal["service_uid"])
     refresh.check(service["spec"]["selector"][refresh.SLOT] == active["slot"])
@@ -153,19 +182,27 @@ def confirmed_state(dataset_id, deadline):
     return state
 
 
-def run(config, command, dataset_id=None):
+def run(config, command, dataset_id=None, progress=None):
+    progress = refresh.Progress() if progress is None else progress
+    root = Path(config["root"])
     if command != CHECK:
         withdrawals.validate_dataset_id(dataset_id)
-    with private_io.locked_directory(Path(config["root"])) as fd:
+    progress.stage = "initialize"
+    with private_io.locked_directory(root) as fd:
+        progress.stage = "read_key"
         cluster = refresh.Cluster(
             config, time.monotonic() + withdrawals.CHECK_SECONDS + 45
         )
+        progress.stage = "verify_active"
         active, name = routed_inputs(cluster, config, fd)
+        progress.stage = "change_list"
         configmap = cluster.get("configmap", name)
         previous = eligibility.parse(
             configmap["data"][eligibility.FILE_NAME].encode("ascii")
         )
+        progress.stage = "read_catalog"
         catalog = {} if command == RESTORE else catalog_datasets(active)
+        progress.stage = "change_list"
         try:
             status, datasets, checked_at = plan_changes(
                 command,
@@ -197,6 +234,36 @@ def run(config, command, dataset_id=None):
         }
 
 
+def find_cause(error, stage):
+    subcommand = getattr(error, "kubectl_subcommand", None)
+    if isinstance(error, SlotPendingError):
+        return "slot_pending"
+    # Then the settings don't name the key or the kubeconfig.
+    if isinstance(error, KeyError) and stage == "read_key":
+        return CAUSES["config"]
+    if isinstance(error, subprocess.TimeoutExpired):
+        return "kubernetes_unreachable"
+    if subcommand is None:
+        return CAUSES[stage]
+    answer = (getattr(error, "stderr", None) or b"").decode(errors="replace")
+    for text, cause in KUBECTL_CAUSES:
+        if re.search(text, answer):
+            return cause
+    return CAUSES[stage] if subcommand == "patch" else "kubectl_failed"
+
+
+def blocked(error, stage):
+    """Report how far the command came, and what stopped it there."""
+    report = {
+        "status": "failed",
+        "reason": "k3s_visibility_blocked",
+        "stage": stage,
+        "cause": find_cause(error, stage),
+        "exception": type(error).__name__,
+    }
+    return report | refresh_policy.next_step(report)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path)
@@ -205,24 +272,28 @@ def main():
     for command in (WITHDRAW, RESTORE):
         actions.add_parser(command).add_argument("--dataset-id", required=True)
     args = parser.parse_args()
+    progress = refresh.Progress()
     try:
         report = run(
             strict_json(args.config.read_bytes()),
             args.command,
             getattr(args, "dataset_id", None),
+            progress,
         )
     except BlockingIOError:
         report = {"status": "skipped", "reason": "refresh_lock_busy"}
     except withdrawals.WithdrawalError as error:
         report = {"status": "failed", "reason": str(error)}
     except (
+        CatalogError,
         OSError,
         ValueError,
         KeyError,
         TypeError,
+        HTTPException,
         subprocess.SubprocessError,
-    ):
-        report = {"status": "failed", "reason": "k3s_visibility_blocked"}
+    ) as error:
+        report = blocked(error, progress.stage)
     failed = report["status"] in {"anomaly", "failed", "incomplete"} or (
         report["status"] == "skipped" and args.command != CHECK
     )
@@ -231,6 +302,7 @@ def main():
         + json.dumps(report),
         file=sys.stderr if failed else sys.stdout,
     )
-    if report["status"] != "skipped":
+    # Without the settings, nobody knows where the file for download is.
+    if report["status"] != "skipped" and report.get("stage") != "config":
         refresh_export.replace_outdated(args.config)
     return int(failed)
