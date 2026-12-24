@@ -39,6 +39,6 @@
   <path d="M350 478L350 450" class="arrow"/>
   <rect x="250" y="580" width="200" height="58" rx="8" fill="#fff" stroke="#7d9489"/>
   <text x="350" y="605" class="name">depositar</text>
-  <text x="350" y="625" class="note">公開的資料目錄</text>
+  <text x="350" y="625" class="note">公開的資料集目錄</text>
   <path d="M350 580L350 538" class="arrow"/>
 </svg>
