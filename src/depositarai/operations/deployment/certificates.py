@@ -7,7 +7,7 @@ import subprocess
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
-from depositarai.operations.deployment.k3s_tls import secret_data
+from depositarai.operations.deployment.opensearch_tls import secret_data
 from depositarai.operations.shared import tls
 
 REFUSE = timedelta(days=14)

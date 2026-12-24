@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from depositarai import private_io
-from depositarai.operations.deployment import k3s_certificates, k3s_tls
+from depositarai.operations.deployment import certificates, opensearch_tls
 from depositarai.operations.deployment.refresh import record as refresh_record
 from depositarai.operations.deployment.release.affinity import check_affinity
 from depositarai.operations.shared import persistent_usage
@@ -483,7 +483,7 @@ def release_tls_preflight(parser, args):
         ):
             report = _slot_refusal()
         else:
-            report = k3s_certificates.inspect(
+            report = certificates.inspect(
                 workloads, lambda name: get_resource("secret", name)
             )
     except (OSError, TypeError, ValueError, KeyError, RecursionError):
@@ -493,7 +493,9 @@ def release_tls_preflight(parser, args):
 
 
 def read_release_workloads(path, namespace):
-    return release_workloads(k3s_tls.read_bounded(path, MAX_INPUT), namespace)
+    return release_workloads(
+        opensearch_tls.read_bounded(path, MAX_INPUT), namespace
+    )
 
 
 def release_workloads(manifest, namespace):

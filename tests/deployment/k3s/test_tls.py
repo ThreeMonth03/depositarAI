@@ -11,7 +11,7 @@ from unittest.mock import Mock, call
 import pytest
 
 from depositarai.operations import cli
-from depositarai.operations.deployment import k3s_certificates, k3s_tls
+from depositarai.operations.deployment import certificates, opensearch_tls
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.release import preflight
 from depositarai.operations.shared import tls
@@ -23,7 +23,7 @@ LOOPBACK = str(IPv4Address(0x7F000001))
 @pytest.fixture
 def ca(tmp_path):
     path = tmp_path / "ca"
-    k3s_tls.create_ca(path)
+    opensearch_tls.create_ca(path)
     return path
 
 
@@ -48,9 +48,9 @@ def test_issue_and_inspect(ca, tmp_path, capsys):
     assert node.stat().st_mode & 0o777 == 0o700
     assert {
         file.name: file.stat().st_mode & 0o777 for file in node.iterdir()
-    } == {k3s_tls.NODE_CERT: 0o600, k3s_tls.NODE_KEY: 0o600}
+    } == {opensearch_tls.NODE_CERT: 0o600, opensearch_tls.NODE_KEY: 0o600}
     assert all(file.stat().st_mode & 0o777 == 0o600 for file in ca.iterdir())
-    leaf, root = node / k3s_tls.NODE_CERT, ca / k3s_tls.CA_CERT
+    leaf, root = node / opensearch_tls.NODE_CERT, ca / opensearch_tls.CA_CERT
     for purpose in ("sslserver", "sslclient"):
         tls.openssl("verify", "-CAfile", root, "-purpose", purpose, leaf)
     tls.openssl("verify", "-CAfile", root, "-verify_ip", LOOPBACK, leaf)
@@ -85,16 +85,19 @@ def as_secret(**data):
 
 def test_bundle_and_expiry(ca, tmp_path, capsys):
     new = tmp_path / "new"
-    k3s_tls.create_ca(new)
-    old_root, new_root = ca / k3s_tls.CA_CERT, new / k3s_tls.CA_CERT
+    opensearch_tls.create_ca(new)
+    old_root, new_root = (
+        ca / opensearch_tls.CA_CERT,
+        new / opensearch_tls.CA_CERT,
+    )
     bundle = tmp_path / "bundle.pem"
-    k3s_tls.build_bundle(old_root, new_root, bundle)
+    opensearch_tls.build_bundle(old_root, new_root, bundle)
     assert bundle.read_bytes() == old_root.read_bytes() + new_root.read_bytes()
     assert bundle.stat().st_mode & 0o777 == 0o600
     with pytest.raises(FileExistsError):
-        k3s_tls.build_bundle(old_root, new_root, bundle)
+        opensearch_tls.build_bundle(old_root, new_root, bundle)
     with pytest.raises(ValueError, match="duplicate_root"):
-        k3s_tls.build_bundle(old_root, old_root, tmp_path / "duplicate")
+        opensearch_tls.build_bundle(old_root, old_root, tmp_path / "duplicate")
     assert cli.main(["index-tls", "expiry", str(bundle)]) == 0
     assert [
         row["certificate"] for row in json.loads(capsys.readouterr().out)
@@ -105,7 +108,9 @@ def test_bundle_and_expiry(ca, tmp_path, capsys):
             as_secret(
                 **{
                     "root-ca.pem": bundle.read_bytes(),
-                    "root-ca-key.pem": (ca / k3s_tls.CA_KEY).read_bytes(),
+                    "root-ca-key.pem": (
+                        ca / opensearch_tls.CA_KEY
+                    ).read_bytes(),
                 }
             )
         )
@@ -149,7 +154,7 @@ def pod():
     ],
 )
 def test_expiry_boundaries(ca, remaining, state, code):
-    pem = (ca / k3s_tls.CA_CERT).read_bytes()
+    pem = (ca / opensearch_tls.CA_CERT).read_bytes()
     get = Mock(
         return_value=as_secret(
             **{
@@ -159,7 +164,7 @@ def test_expiry_boundaries(ca, remaining, state, code):
         )
     )
     workload = pod()
-    report = k3s_certificates.inspect(
+    report = certificates.inspect(
         [workload, workload], get, now=tls.expiry(pem) - remaining
     )
     get.assert_called_once_with("fixture-index-tls")
@@ -172,7 +177,7 @@ def test_expiry_boundaries(ca, remaining, state, code):
 
 def test_unreadable_secret_names_mounted_keys():
     get = Mock(side_effect=OSError("sensitive diagnostic"))
-    report = k3s_certificates.inspect([pod()], get)
+    report = certificates.inspect([pod()], get)
     assert report["findings"] == [
         {
             "code": "secret_unavailable",
@@ -184,7 +189,7 @@ def test_unreadable_secret_names_mounted_keys():
 
 def test_missing_certificate_blocks_the_release():
     get = Mock(return_value=as_secret(**{"other.pem": b"not mounted"}))
-    report = k3s_certificates.inspect([pod()], get)
+    report = certificates.inspect([pod()], get)
     assert report["status"] == "blocked"
     assert report["findings"] == [
         {
@@ -196,7 +201,7 @@ def test_missing_certificate_blocks_the_release():
 
 
 def test_release_preflight(ca, tmp_path, monkeypatch, capsys):
-    pem = (ca / k3s_tls.CA_CERT).read_bytes()
+    pem = (ca / opensearch_tls.CA_CERT).read_bytes()
     spec = pod()["spec"]
     spec["containers"][0]["volumeMounts"] = [{"name": "catalog-tls"}]
     spec["volumes"][0]["secret"]["items"] = [
@@ -248,7 +253,7 @@ def test_release_preflight(ca, tmp_path, monkeypatch, capsys):
 
 
 def test_release_skips_credential_only_mounts_and_decoding(ca):
-    pem = (ca / k3s_tls.CA_CERT).read_bytes()
+    pem = (ca / opensearch_tls.CA_CERT).read_bytes()
     workload = pod()
     spec = workload["spec"]
     spec["containers"][0]["volumeMounts"] = [
@@ -279,7 +284,7 @@ def test_release_skips_credential_only_mounts_and_decoding(ca):
     secret = as_secret(**{"root-ca.pem": pem, "leaf.CER": pem})
     secret["data"].update({"password": "%%%", "node-key.pem": "%%%"})
     get = Mock(return_value=secret)
-    report = k3s_certificates.inspect(
+    report = certificates.inspect(
         [workload], get, now=tls.expiry(pem) - timedelta(days=30)
     )
     get.assert_called_once_with("fixture-index-tls")
@@ -293,11 +298,11 @@ def test_release_skips_credential_only_mounts_and_decoding(ca):
 def test_refresh_checks_all_ca_and_served_certificates(
     ca, tmp_path, monkeypatch
 ):
-    long = (ca / k3s_tls.CA_CERT).read_bytes()
+    long = (ca / opensearch_tls.CA_CERT).read_bytes()
     short = tmp_path / "short"
-    monkeypatch.setattr(k3s_tls, "CA_DAYS", 14)
-    k3s_tls.create_ca(short)
-    expiring = (short / k3s_tls.CA_CERT).read_bytes()
+    monkeypatch.setattr(opensearch_tls, "CA_DAYS", 14)
+    opensearch_tls.create_ca(short)
+    expiring = (short / opensearch_tls.CA_CERT).read_bytes()
     trust = tmp_path / "roots.pem"
     bundle = b"# Managed CA bundle\n" + long + expiring
     trust.write_bytes(bundle)
@@ -315,7 +320,7 @@ def test_refresh_checks_all_ca_and_served_certificates(
     ]
     monkeypatch.setattr(refresh, "OpenSearchClient", factory)
 
-    with pytest.raises(k3s_certificates.CertificateRefusalError) as error:
+    with pytest.raises(certificates.CertificateRefusalError) as error:
         refresh.check_refresh_tls(cluster, cfg)
     factory.assert_called_once_with(DNS, bundle, "a" * 64, deadline=1)
     assert cluster.mock_calls == [call.peer("opensearch-search")]
@@ -336,8 +341,8 @@ def test_refresh_checks_all_ca_and_served_certificates(
 
 
 def test_refresh_report_preserves_ca_warning_if_handshake_fails(ca):
-    pem = (ca / k3s_tls.CA_CERT).read_bytes()
-    report = k3s_certificates.inspect_refresh(
+    pem = (ca / opensearch_tls.CA_CERT).read_bytes()
+    report = certificates.inspect_refresh(
         pem,
         Mock(side_effect=ssl.SSLCertVerificationError("private endpoint")),
         now=tls.expiry(pem) - timedelta(days=30),

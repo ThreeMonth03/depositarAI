@@ -15,8 +15,8 @@ from depositarai.api.conversation.overview.reply import OVERVIEW_DEADLINE_S
 from depositarai.api.shared import readiness
 from depositarai.api.shared.admission import SEARCH_WAIT_SECONDS
 from depositarai.operations.deployment import (
+    chart_assets,
     edge_tls_assets,
-    k3s_assets,
     office_edge_config,
     tls,
 )
@@ -54,9 +54,11 @@ def values(pattern, text):
 @cache
 def servers():
     """Render the servers of the site, from the website outwards."""
-    policy = k3s_assets.K3sEntryPolicy(ORIGIN, Path("/tls"), ("fd00::5/128",))
+    policy = chart_assets.K3sEntryPolicy(
+        ORIGIN, Path("/tls"), ("fd00::5/128",)
+    )
     with patch.object(tls, "certificate_serial", return_value="AA"):
-        assets = k3s_assets.render(
+        assets = chart_assets.render(
             policy,
             dns_service_ip="203.0.113.53",
             internal_cidrs=["203.0.113.0/25"],

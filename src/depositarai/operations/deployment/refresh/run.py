@@ -30,7 +30,7 @@ from depositarai.operations.catalog.transport import (
     MAX_CA_BYTES,
     OpenSearchClient,
 )
-from depositarai.operations.deployment import k3s_certificates, k3s_tls
+from depositarai.operations.deployment import certificates, opensearch_tls
 from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh import status as refresh_status
 from depositarai.operations.deployment.refresh.record import (
@@ -879,13 +879,13 @@ def _read_state(cluster, cfg, fd, *, rollback=False):
 
 def check_refresh_tls(cluster, cfg):
     """Check the local CA bundle and the index's presented certificates."""
-    ca_pem = k3s_tls.read_bounded(Path(cfg["ca"]), MAX_CA_BYTES)
+    ca_pem = opensearch_tls.read_bounded(Path(cfg["ca"]), MAX_CA_BYTES)
     client = admin(
         cluster, cfg, cluster.peer("opensearch-search"), ca_pem=ca_pem
     )
-    report = k3s_certificates.inspect_refresh(ca_pem, client.peer_certificates)
+    report = certificates.inspect_refresh(ca_pem, client.peer_certificates)
     if report["status"] == "blocked":
-        raise k3s_certificates.CertificateRefusalError(report)
+        raise certificates.CertificateRefusalError(report)
     return client, report
 
 
@@ -963,7 +963,7 @@ def main(argv=None):
         else:
             result = run(config, rollback=args.rollback, progress=progress)
     except (
-        k3s_certificates.CertificateRefusalError,
+        certificates.CertificateRefusalError,
         capacity.SchedulerCapacityError,
     ) as error:
         result = error.report

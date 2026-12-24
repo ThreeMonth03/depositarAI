@@ -49,8 +49,10 @@ depositarAI/
 │   └── operations/
 │       ├── cli.py             產品命令參數、dispatch 與安全診斷
 │       ├── catalog/           索引寫入、投影與文件向量
-│       ├── deployment/        k3s 發行、每日更新、憑證與入口
-│       │   └── public_entry/  訪客驗證、配額與入口生命週期
+│       ├── deployment/        站台的設定檔、憑證、公告與入口
+│       │   ├── public_entry/  訪客驗證、配額與入口生命週期
+│       │   ├── refresh/       每晚更新與每小時的資料集檢查
+│       │   └── release/       發行：設定、事前檢查、Helm 與發行後的版本確認
 │       ├── documents/         離線讀取 CSV 與 PDF
 │       ├── evaluation/        用保存的回應評測搜尋
 │       ├── metadata_sync/     公開來源、同步、快取與收據

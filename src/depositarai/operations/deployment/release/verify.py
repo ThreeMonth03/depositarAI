@@ -10,7 +10,7 @@ from pathlib import Path
 from socket import SHUT_RDWR
 from threading import Timer
 
-from depositarai.operations.deployment.k3s_tls import read_bounded
+from depositarai.operations.deployment.opensearch_tls import read_bounded
 from depositarai.operations.deployment.refresh.record import (
     API,
     MAX_BYTES,

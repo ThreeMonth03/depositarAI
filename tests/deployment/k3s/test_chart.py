@@ -26,8 +26,8 @@ from depositarai.catalog.index_name import catalog_index, scoped_query_user
 from depositarai.conditions import index_filters
 from depositarai.model_policy import SCOPE_MODEL, SCOPE_MODEL_DIGEST
 from depositarai.operations.deployment import (
-    k3s_assets,
-    k3s_certificates,
+    certificates,
+    chart_assets,
     redis_session_assets,
     tls,
 )
@@ -284,8 +284,8 @@ def validate(manifests, extra_schemas=None):
 
 
 def cluster_policy():
-    return k3s_assets.K3sEntryPolicy(
-        k3s_assets.ORIGIN,
+    return chart_assets.K3sEntryPolicy(
+        chart_assets.ORIGIN,
         Path("/fixture/tls"),
         ("fd00::5/128",),
     )
@@ -311,18 +311,18 @@ class AssetsTests(unittest.TestCase):
     def test_country_destination_requires_service_and_raw_access_off(self):
         marker = "    access_log /dev/stdout abuse_sampled if=$abuse_keep;\n"
         destination = "fixture-obs-country.observability.svc"
-        result = k3s_assets.enable_country_observations(marker, destination)
+        result = chart_assets.enable_country_observations(marker, destination)
         self.assertIn('1 "-";', result)
         self.assertIn("~^health: 0;", result)
         self.assertIn(
             "log_format country_observation '$country_address';", result
         )
         with self.assertRaisesRegex(ValueError, "raw_access_off"):
-            k3s_assets.enable_country_observations(
+            chart_assets.enable_country_observations(
                 "access_log /dev/stdout abuse_traffic;\n" + marker, destination
             )
         with self.assertRaisesRegex(ValueError, "service_invalid"):
-            k3s_assets.enable_country_observations(
+            chart_assets.enable_country_observations(
                 marker, destination + "; off"
             )
 
@@ -339,7 +339,7 @@ class AssetsTests(unittest.TestCase):
                 with patch.object(
                     tls, "certificate_serial", return_value="AA"
                 ):
-                    assets = k3s_assets.render(
+                    assets = chart_assets.render(
                         config,
                         dns_service_ip="203.0.113.53",
                         internal_cidrs=["203.0.113.0/25", "198.51.100.64/26"],
@@ -350,7 +350,7 @@ class AssetsTests(unittest.TestCase):
                 edge = assets["entrySettings"]["antibot-nginx.conf"]
                 self.assertIn(
                     "set $office_edge "
-                    f"{k3s_assets.OFFICE_EDGE_SERVICE}:{k3s_assets.OFFICE_EDGE_PORT};",
+                    f"{chart_assets.OFFICE_EDGE_SERVICE}:{chart_assets.OFFICE_EDGE_PORT};",
                     origin,
                 )
                 self.assertIn("proxy_pass https://$office_edge;", origin)
@@ -372,7 +372,7 @@ class AssetsTests(unittest.TestCase):
 
     def test_rendered_redis_assets_schedule_rewrite_with_aof_enabled(self):
         with patch.object(tls, "certificate_serial", return_value="AA"):
-            assets = k3s_assets.render(
+            assets = chart_assets.render(
                 cluster_policy(),
                 dns_service_ip="203.0.113.53",
                 internal_cidrs=["203.0.113.0/25"],
@@ -419,11 +419,11 @@ class AssetsTests(unittest.TestCase):
         config = example_config(
             native_gateway_subnet="198.51.100.0/29",
             native_gateway_tls=Path("/fixture/tls"),
-            public_origin=k3s_assets.ORIGIN,
+            public_origin=chart_assets.ORIGIN,
         )
         with patch.object(tls, "certificate_serial", return_value="AA"):
             started = render_public_entry(config)["apisix_routes"]
-            data = k3s_assets.render(
+            data = chart_assets.render(
                 cluster_policy(),
                 dns_service_ip="203.0.113.53",
                 internal_cidrs=["203.0.113.0/25"],
@@ -512,7 +512,7 @@ class AssetsTests(unittest.TestCase):
                 self.subTest(networks=networks),
                 self.assertRaisesRegex(ValueError, code),
             ):
-                k3s_assets.render(
+                chart_assets.render(
                     replace(cluster_policy(), trusted_proxy_cidrs=networks),
                     dns_service_ip="203.0.113.53",
                     internal_cidrs=["203.0.113.0/25"],
@@ -520,7 +520,7 @@ class AssetsTests(unittest.TestCase):
 
     def test_country_observations_render_from_cluster_policy(self):
         with patch.object(tls, "certificate_serial", return_value="AA"):
-            result = k3s_assets.render(
+            result = chart_assets.render(
                 cluster_policy(),
                 dns_service_ip="203.0.113.53",
                 internal_cidrs=["203.0.113.0/25"],
@@ -1129,7 +1129,7 @@ class HelmTests(unittest.TestCase):
         env = {item["name"]: item["value"] for item in web["env"]}
         origin = validate_origin(env["WEB_ORIGIN"])
         self.assertEqual("127.0.0.1", origin.hostname)
-        self.assertEqual(k3s_assets.ORIGIN, env["WEB_NATIVE_PUBLIC_ORIGIN"])
+        self.assertEqual(chart_assets.ORIGIN, env["WEB_NATIVE_PUBLIC_ORIGIN"])
         self.assertEqual("session-redis", env["WEB_SESSION_REDIS_HOST"])
         self.assertNotIn("hostNetwork", pod)
         volume = next(
@@ -1797,7 +1797,7 @@ class CutoverChartTests(unittest.TestCase):
         return result.stdout
 
     def test_release_check_names_every_entry_certificate(self):
-        required = k3s_certificates.references(
+        required = certificates.references(
             filter(None, yaml.safe_load_all(self.render_office()))
         )
         self.assertEqual(

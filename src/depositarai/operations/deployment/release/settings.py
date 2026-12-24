@@ -19,7 +19,7 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from depositarai.operations.deployment import k3s_assets
+from depositarai.operations.deployment import chart_assets
 from depositarai.operations.deployment.public_entry.antibot import (
     challenge_store_secret,
 )
@@ -105,8 +105,8 @@ def render(namespace, values):
         for name in ("public-edge.pem", "public-entry.pem"):
             certificate = _secret_key(namespace, inputs["entryTLS"], name)
             Path(folder, name).write_bytes(certificate)
-        settings = k3s_assets.render(
-            k3s_assets.K3sEntryPolicy(
+        settings = chart_assets.render(
+            chart_assets.K3sEntryPolicy(
                 values["cutover"]["publicOrigin"],
                 Path(folder),
                 **validate_entry_policy(values["entryPolicy"]),

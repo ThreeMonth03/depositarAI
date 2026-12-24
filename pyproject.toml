@@ -116,10 +116,10 @@ source_modules = [
     "depositarai.operations.capacity",
     "depositarai.operations.deployment.edge_tls_cli",
     "depositarai.operations.deployment.edge_tls_ssh_stdio",
-    "depositarai.operations.deployment.k3s_notice",
+    "depositarai.operations.deployment.notice",
+    "depositarai.operations.deployment.opensearch_tls",
     "depositarai.operations.deployment.release.preflight",
     "depositarai.operations.deployment.release.start",
-    "depositarai.operations.deployment.k3s_tls",
     "depositarai.operations.deployment.tls",
     "depositarai.operations.image_recipes",
     "depositarai.operations.image_registry",
@@ -196,11 +196,11 @@ name = "Programs of the site need neither the metadata sync nor the profile"
 type = "forbidden"
 source_modules = [
     "depositarai.operations.catalog.existing_service",
-    "depositarai.operations.deployment.k3s_assets",
-    "depositarai.operations.deployment.k3s_notice",
-    "depositarai.operations.deployment.release.preflight",
+    "depositarai.operations.deployment.chart_assets",
+    "depositarai.operations.deployment.notice",
     "depositarai.operations.deployment.refresh.run",
     "depositarai.operations.deployment.refresh.visibility",
+    "depositarai.operations.deployment.release.preflight",
     "depositarai.operations.refresh_policy",
     "depositarai.website_backend.site_notice",
 ]

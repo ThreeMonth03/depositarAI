@@ -20,7 +20,7 @@ this codebase.
 | Source | What to look for |
 | --- | --- |
 | [deploy/k3s/chart/workloads.yaml](../../deploy/k3s/chart/workloads.yaml) | The k3s workloads for the office origin, edge Nginx, Anubis, APISIX, and website gateway. |
-| [src/depositarai/operations/deployment/k3s_assets.py](../../src/depositarai/operations/deployment/k3s_assets.py) | Configuration rendering for the office entry and the website gateway that forwards API requests to the BFF. |
+| [src/depositarai/operations/deployment/chart_assets.py](../../src/depositarai/operations/deployment/chart_assets.py) | Configuration rendering for the office entry and the website gateway that forwards API requests to the BFF. |
 | [deploy/config/public-entry/antibot/nginx.conf.template](../../deploy/config/public-entry/antibot/nginx.conf.template) | The edge routes for browser challenges and requests forwarded to APISIX. |
 
 See [public entry and quotas](PUBLIC_ACCESS.md).
