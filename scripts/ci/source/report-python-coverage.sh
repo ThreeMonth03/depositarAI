@@ -37,4 +37,7 @@ diff-cover "$report_dir/cobertura.xml" --compare-branch "$BASE_SHA" \
   --fail-under 80 --format "markdown:$report_dir/changed-lines.md" || result=$?
 printf 'Total line coverage: **%s%%**\n\n' "$total" |
   cat - "$report_dir/changed-lines.md" >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+settings=scripts/ci/source/test-coverage.toml
+echo "Test lines that never ran, with the limit in $settings:"
+python3 -m coverage report --rcfile "$settings" || result=$?
 exit "$result"

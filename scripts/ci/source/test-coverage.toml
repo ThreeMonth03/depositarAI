@@ -1,0 +1,22 @@
+# Which lines of the tests run. An assertion that never runs proves nothing, for
+# example one in a loop over a list that has become empty.
+[tool.coverage.run]
+relative_files = true
+
+[tool.coverage.report]
+include = ["tests/**/test_*.py"]
+# Jobs without coverage run these, most of them in containers.
+omit = [
+  "tests/integration/**",
+  "tests/deployment/observability/**",
+  "tests/catalog/test_existing_service.py",
+  "tests/deployment/images/test_api_start.py",
+  "tests/website_backend/test_shared_sessions.py",
+]
+# A double that nobody may call.
+exclude_also = ["raise AssertionError", '(self|pytest)\.fail\(']
+# One hundredth is about five lines. Up to three differ from run to run.
+precision = 2
+fail_under = 99.61
+show_missing = true
+skip_covered = true

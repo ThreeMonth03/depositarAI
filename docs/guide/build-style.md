@@ -412,6 +412,17 @@ offline runtime lanes alongside CPU-only checkout coverage. Its
 80% gate against the merge base with `origin/main`. The lane log records the
 percentage.
 
+### Tests that prove nothing
+
+An assertion in a loop over an empty list never runs, and the test still passes. So
+the `python-coverage` job also lists the lines of the test files that never ran. It
+fails when too many of them don't run. The limit is in
+`scripts/ci/source/test-coverage.toml`. Look for your file in the list, then repair
+the test or delete the lines that nothing uses. A double that nobody may call raises
+`AssertionError`, and such a line doesn't count. Lower the limit only if the lines
+can't run in this job, or if you delete many good tests, and say so in the pull
+request.
+
 ### Python lint rules
 
 `ruff.toml` is the only Ruff configuration. The `lint` lane, `make format` and
