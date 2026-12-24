@@ -1258,8 +1258,13 @@ class HelmTests(unittest.TestCase):
         self.assertNotIn("kind: Ingress", result.stdout)
 
     def test_chart_refuses_unsafe_or_unprepared_inputs(self):
-        self.assertNotEqual(0, helm(fixture=False).returncode)
-        self.assertNotEqual(0, helm(namespace="default").returncode)
+        for result, reason in (
+            (helm(fixture=False, namespace="depositarai"), "prepared must be"),
+            (helm("--set-string", "prepared=true"), "prepared must be"),
+            (helm(namespace="default"), "a namespace of its own"),
+        ):
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn(reason, result.stderr)
         for option in ("prepared=false", "route.enabled=false"):
             self.assertNotEqual(0, helm("--set-string", option).returncode)
         for option in (

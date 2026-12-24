@@ -1,6 +1,9 @@
 {{- define "shadow.check" -}}
-{{- if or (not (kindIs "bool" .Values.prepared)) (not .Values.prepared) (not (has .Release.Namespace (list "depositarai" "depositarai-shadow"))) -}}
-{{- fail "the prepared release requires the namespace depositarai or depositarai-shadow" -}}
+{{- if ne (toJson .Values.prepared) "true" -}}
+{{- fail "prepared must be true, once all volumes, Secrets and files that the values name are there. The command `install` makes them" -}}
+{{- end -}}
+{{- if eq .Release.Namespace "default" -}}
+{{- fail "the site needs a namespace of its own, and not default" -}}
 {{- end -}}
 {{- if and .Values.onlyIndex (lookup "v1" "Service" .Release.Namespace "conversation-api") -}}
 {{- fail "onlyIndex would remove the search API that runs here" -}}
