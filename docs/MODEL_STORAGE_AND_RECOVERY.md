@@ -102,7 +102,8 @@ Keep using the current pin if an upstream tag moves. Validate the new
 model's quality before changing a pin.
 
 Set `scope_gguf` to the absolute path of the merged
-`ministral-r16-q4_k_m.gguf`. Use a standalone 5,198,393,184-byte file
+`ministral-r16-q4_k_m.gguf`. **We haven't published this file yet**, so for now nobody
+else can start a whole site. Use a standalone 5,198,393,184-byte file
 with SHA-256 digest
 `d98cbb86f1f4de79201085a29dbd1ffd80d3eeb8e455dbc6d29c8a6098c01c5e`.
 `fetch` rebuilds the serving store from the pinned config and manifest
@@ -111,9 +112,16 @@ and preserves the manifest SHA-256
 `deploy/models/ollama/ministral-3/Modelfile` records the same template, parser,
 and model defaults. Product scope requests set `num_ctx=4096`.
 
-Set `embedding_gguf` to the absolute path of the cached text-only GGUF. The
-file is 309,855,456 bytes and has SHA-256 digest
-`2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135`.
+Set `embedding_gguf` to an absolute path for the text-only GGUF, and download it:
+
+```sh
+DOWNLOAD_MAX_SECONDS=7200 bash scripts/ci/install/install-common.sh \
+  https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/6ea3e3a309d12a4779cfda98b8c19800d2d5da71/embeddinggemma-2-Q8_0.gguf \
+  2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135 "$embedding_gguf"
+```
+
+This compares the file with its SHA-256 digest. The file is 309,855,456 bytes.
+`DOWNLOAD_MAX_SECONDS` is the time limit for one file. `0` means no limit.
 Import checks the size and digest, installs the pinned config and context
 parameters, and writes the same manifest at both the old and new Ollama
 manifest paths.
@@ -183,16 +191,27 @@ Ollama manifest SHA-256.
 
 ### Obtain the NVIDIA reranker
 
-Download `config.json`, `llama_bidirectional_model.py`, `model.safetensors`,
-`special_tokens_map.json`, `tokenizer.json`, and `tokenizer_config.json`
-from the pinned Hugging Face revision in the table. Place them in a fresh
-directory under their original filenames. Check the files against the upstream
-revision. The reranker compares every file with the product pins when it starts.
-It does not start if one differs.
-`model.safetensors` is 2,471,649,792 bytes and has SHA-256 digest
-`7d60ff24db62fe6a639c4c6f4aeac3a3b32ed20939ab72a0be4b019c2219e5e0`.
-If a resumed download has the wrong digest, set it aside and download the
-complete file again, even if its size is correct.
+Set `reranker_model_root` to the absolute path of an empty directory. This downloads the six
+files that the [serving model manifest](../deploy/models/serving-manifest.json) names, about
+2.5 GB, and compares each with its digest:
+
+```bash
+(
+  set -euo pipefail
+  export DOWNLOAD_MAX_SECONDS=7200
+  jq -r '.[] | select(.role == "reranker") |
+    (.upstream_source | sub("/tree/"; "/resolve/")) as $folder |
+    .model_files[] | "\($folder)/\(.name) \(.sha256) \(.name)"' \
+    deploy/models/serving-manifest.json |
+    while read -r url digest name; do
+      bash scripts/ci/install/install-common.sh "$url" "$digest" "$reranker_model_root/$name"
+    done
+)
+```
+
+It stops at the first file that is cut off or wrong, and names it. Then run it again. It
+starts from the beginning. A file gets its final name only after this check. The reranker
+compares every file with the product pins too, and doesn't start if one differs.
 
 ## Storage layout
 

@@ -648,7 +648,7 @@ reranker packages are inherited from its pinned CUDA/PyTorch base. Review
 updates to Transformers, Tokenizers and Hugging Face Hub together.
 
 Use the shared npm installer for both Node lock scopes, and
-`scripts/ci/install/install-common.sh` for verified standalone tool downloads.
+`scripts/ci/install/install-common.sh` for verified downloads of tools and models.
 The `lint` lane rejects direct install and download commands outside the shared
 installers.
 

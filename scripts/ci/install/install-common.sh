@@ -30,15 +30,23 @@ download_verified() {
     printf 'Expected a URL, SHA256 digest and output path\n' >&2
     return 2
   fi
-  local url=$1 digest=$2 output=$3
+  local url=$1 digest=$2 output=$3 part=$3.part status=0
+  # The caller of a big download sets DOWNLOAD_MAX_SECONDS, a number. 0 means no limit.
   curl --disable --fail --silent --show-error --location --globoff \
     --proto '=https' --proto-redir '=https' \
-    --tlsv1.2 --connect-timeout 10 --max-time 120 --retry 3 --retry-max-time 240 \
-    --output "$output" --url "$url" || return
-  printf '%s  %s\n' "$digest" "$output" | sha256sum --check --status ||
-    {
-      printf 'Download failed SHA256 verification: %s\n' "$url" >&2; return 1
-    }
+    --tlsv1.2 --connect-timeout 10 --max-time "${DOWNLOAD_MAX_SECONDS:-120}" \
+    --retry 3 --retry-max-time 240 \
+    --output "$part" --url "$url" || status=$?
+  if [[ "$status" == 0 ]] &&
+    ! printf '%s  %s\n' "$digest" "$part" | sha256sum --check --status; then
+    printf 'Download failed SHA256 verification: %s\n' "$url" >&2
+    status=1
+  fi
+  if [[ "$status" != 0 ]]; then
+    rm -f -- "$part"
+    return "$status"
+  fi
+  mv -f -- "$part" "$output"
 }
 
 extract_archive() {
