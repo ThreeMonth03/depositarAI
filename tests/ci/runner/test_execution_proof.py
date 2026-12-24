@@ -24,6 +24,8 @@ def test_dispatch_checks_the_suites_of_the_local_command(monkeypatch):
         "local": {"command": "make other-test"},
     }
     monkeypatch.setattr(ci_job, "manifest", lambda _: {"fixture": job})
+    # In a CI job, this variable names the packages of the real lock.
+    monkeypatch.delenv("CI_ENV", raising=False)
     run = Mock(return_value=0)
     monkeypatch.setattr(ci_job, "run_job", run)
     assert ci_job.run(Namespace(id="fixture", local=True)) == 0

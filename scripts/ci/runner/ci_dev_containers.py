@@ -54,9 +54,9 @@ def hosted_values(check: dict, temp: Path, revision: dict) -> dict[str, str]:
     return {
         name: EXPRESSION.sub(value, str(text))
         for name, text in check["hosted_env"].items()
-        # The lane name selects the suite. A local run collects coverage only
-        # for its own report.
-        if name not in {"SUITE", "CI_COVERAGE"}
+        # The lane name selects the suite. A local run has its own packages,
+        # and collects coverage only for its own report.
+        if name not in {"SUITE", "CI_COVERAGE", "CI_ENV"}
     }
 
 

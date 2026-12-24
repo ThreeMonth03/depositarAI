@@ -1,9 +1,8 @@
-"""Build the pinned CI image and launch checks with a lock environment."""
+"""Build the pinned CI image and run checks with the locked packages in it."""
 
 from __future__ import annotations
 
 import argparse
-import fcntl
 import hashlib
 import json
 import os
@@ -12,8 +11,8 @@ import shutil
 import stat
 import subprocess
 import sys
-from collections.abc import Iterator
-from contextlib import contextmanager
+import time
+from contextlib import suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -21,58 +20,32 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from scripts.ci.images import registry
-from scripts.ci.runner import ci_cache
 
 ROOT = Path(__file__).resolve().parents[3]
 DOCKERFILE = Path("deploy/docker/ci/Dockerfile")
 TOOLS = Path("scripts/ci/install/tools.env")
 OS_PACKAGES = Path("scripts/ci/install/os-packages/noble.packages")
 DOCKERIGNORE = DOCKERFILE.with_suffix(".dockerignore")
-BOOTSTRAP = Path("scripts/ci/runner/ci-image-env.sh")
-BOOTSTRAP_INVENTORY = BOOTSTRAP.with_name("ci_image_inventory.py")
+PACKAGES = Path("scripts/ci/install/packages.sh")
 ENVIRONMENT = Path("/opt/ci-env")
-HOSTED_WORKSPACE = Path("/__w/depositarAI/depositarAI")
-HOSTED_TEMP = "/__w/_temp"
-PROVISION_SOURCE = Path("/opt/ci-provision-source")
-PROVISION_CHECK = ROOT / "scripts/ci/runner/ci-image-provision-check.sh"
 LOCAL_CACHE_ROOT = Path("/var/tmp")
 SOCKET = Path("/var/run/docker.sock")
 CI_SLICE = "depositarai-ci.slice"
-PYPROJECT = Path("pyproject.toml")
-LOCKS = (
-    Path("dependencies/uv.lock"),
+# The locked packages of a run depend on these files and on the CI image.
+PACKAGE_INPUTS = (
+    PACKAGES,
     Path("dependencies/pyproject.toml"),
-    PYPROJECT,
+    Path("dependencies/uv.lock"),
     Path("scripts/ci/source/jscpd/package-lock.json"),
     Path("scripts/ci/source/jscpd/package.json"),
     Path("web/package-lock.json"),
     Path("web/package.json"),
 )
-ENVIRONMENT_INPUTS = (
-    *LOCKS,
-    TOOLS,
-    Path("scripts/ci/install/install-checkout-tests.sh"),
-    Path("scripts/ci/install/install-npm.sh"),
-    Path("scripts/ci/install/install-python-profile.sh"),
-    Path("scripts/ci/install/install_python_profile.py"),
-    Path("scripts/ci/install/python-profiles.json"),
-    Path("scripts/ci/install/install-tool.sh"),
-    Path("scripts/ci/install/install-common.sh"),
-)
-# An install reads only these tables. The others set up tools such as pytest.
-INSTALL_TABLES = re.compile(
-    rb"\[+(build-system|project|tool\.setuptools)[.\]]"
-)
-FIXTURE_TOOLS = ENVIRONMENT / "fixtures/observability"
+# A run removes the packages that no run has used for so long.
+UNUSED_SECONDS = 3 * 24 * 60 * 60
 NETWORK_PROBE_TARGET = "/opt/ci-image-probe.py"
 NETWORK_PROBE = ["python3", "-I", "-B", NETWORK_PROBE_TARGET]
 IMAGE_ID = re.compile(r"sha256:[a-f0-9]{64}")
-
-
-def install_settings(pyproject: bytes) -> bytes:
-    """Keep the tables that can change what an install contains."""
-    tables = re.split(rb"(?m)^(?=\[)", pyproject)
-    return b"".join(filter(INSTALL_TABLES.match, tables))
 
 
 def files_digest(root: Path, files: tuple[Path, ...]) -> str:
@@ -80,8 +53,6 @@ def files_digest(root: Path, files: tuple[Path, ...]) -> str:
     digest = hashlib.sha256()
     for relative in sorted(files):
         content = (root / relative).read_bytes()
-        if relative == PYPROJECT:
-            content = install_settings(content)
         digest.update(relative.as_posix().encode("utf-8") + b"\0")
         digest.update(hashlib.sha256(content).digest())
     return digest.hexdigest()
@@ -107,12 +78,12 @@ def arguments(argv: list[str]) -> argparse.Namespace:
         description="Build and use the pinned Linux amd64 CI environment.",
         epilog=(
             "Run checks with make ci-dev. "
-            "CI_IMAGE_CACHE selects the lock cache "
+            "CI_IMAGE_CACHE selects the folder of the locked packages "
             "(default: a private directory under /var/tmp)."
         ),
     )
     children = parser.add_subparsers(dest="action", required=True)
-    children.add_parser("keys", help="print CI image and cache keys")
+    children.add_parser("keys", help="print the key of the CI image")
     children.add_parser(
         "tag", help="print the image tag, which remote runners pull"
     )
@@ -230,7 +201,6 @@ def docker_run(
     *,
     socket: Path | None = None,
     temporary_at_tmp: Path | None = None,
-    hosted_provision: bool = False,
 ) -> list[str]:
     user = os.getuid()
     if not user:
@@ -245,29 +215,19 @@ def docker_run(
         "--pull",
         "never",
         "--read-only",
-        "--tmpfs",
-        "/opt/ci-runtime:rw,nosuid,nodev,mode=1777",
         "--network",
         network,
         "--runtime",
         "runc",
         "--user",
-        "0" if hosted_provision else f"{user}:{os.getgid()}",
+        f"{user}:{os.getgid()}",
         "--cap-drop",
         "ALL",
         "--security-opt",
         "no-new-privileges",
         "--env",
         "HOME=/tmp",
-        "--env",
-        "PIP_CONFIG_FILE=/dev/null",
-        "--env",
-        "PIP_DISABLE_PIP_VERSION_CHECK=1",
-        "--env",
-        "UV_PYTHON_DOWNLOADS=never",
     ]
-    if hosted_provision:
-        args += ["--cap-add", "CHOWN"]
     if temporary_at_tmp is None:
         args += ["--tmpfs", "/tmp:rw,nosuid,nodev,exec,mode=1777"]
     else:
@@ -332,189 +292,55 @@ def make_targets(args: list[str], temporary: Path) -> None:
             folder.mkdir(parents=True, exist_ok=True)
 
 
-def environment_key(checkout: Path) -> str:
-    """Key the lock environment by its source inputs and CI image recipe."""
-    key = files_digest(checkout, ENVIRONMENT_INPUTS)
-    recipe = files_digest(checkout, (BOOTSTRAP, BOOTSTRAP_INVENTORY))
-    return f"{key}-{image_key(ROOT)}-{recipe}"
+def install_packages(checkout: Path, destination: Path, identity: str) -> None:
+    source = Path("/source")
+    # The downloads go to a disk and disappear with this folder.
+    with TemporaryDirectory(prefix="packages-", dir=destination.parent) as tmp:
+        command = [
+            *docker_run("bridge", temporary_at_tmp=Path(tmp)),
+            *mount(checkout, source, readonly=True),
+            *mount(destination, ENVIRONMENT),
+            identity,
+            *("nice", "-n", "19", "bash", str(source / PACKAGES)),
+            *(str(ENVIRONMENT), "checks", "docs", "web", "jscpd"),
+        ]
+        subprocess.run(command, check=True, stdout=sys.stderr)
 
 
-def complete(destination: Path) -> bool:
-    return (destination / "inventory.json").is_file()
+def locked_packages(checkout: Path, identity: str) -> Path:
+    """Return the folder with the locked packages of a checkout.
+
+    Runs with the same lock files share it.
+    """
+    cache = cache_dir()
+    key = files_digest(checkout, PACKAGE_INPUTS)
+    destination = cache / f"packages-{key}-{identity[-12:]}"
+    if not destination.exists():
+        with TemporaryDirectory(prefix="packages-", dir=cache) as new:
+            install_packages(checkout, Path(new), identity)
+            # Another run may have installed them in the meantime.
+            with suppress(OSError):
+                Path(new).rename(destination)
+    os.utime(destination)
+    for folder in cache.glob("packages-*"):
+        with suppress(FileNotFoundError):
+            if folder.stat().st_mtime < time.time() - UNUSED_SECONDS:
+                shutil.rmtree(folder)
+    return destination
 
 
-def download_cache(cache: Path) -> Path:
-    path = cache / "downloads"
-    for directory in ("pip", "npm", "uv"):
-        (path / directory).mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def freeze(directory: Path) -> None:
-    # Keep symlink targets untouched. The final bind is also read-only.
-    for root, directories, files in os.walk(directory, topdown=False):
-        for name in directories + files:
-            entry = Path(root) / name
-            if not entry.is_symlink():
-                entry.chmod(entry.stat().st_mode & ~0o222)
-    directory.chmod(0o555)
-
-
-def provision(
-    checkout: Path,
-    destination: Path | None,
-    identity: str,
-    *,
-    cache_hit: bool,
-    downloads: Path | None = None,
-) -> None:
-    probe = Path("/opt/ci-provision-check.sh")
-    # Real installs write to the host cache as its owner. Only fixture runs
-    # use root, and all their writable mounts are private to the container.
-    hosted = downloads is None
-    source = PROVISION_SOURCE if hosted else HOSTED_WORKSPACE
-    command = [
-        *docker_run("none" if hosted else "bridge", hosted_provision=hosted),
-        *mount(checkout, source, readonly=True),
-        *mount(PROVISION_CHECK, probe, readonly=True),
-    ]
-    if destination is None:
-        command += ["--tmpfs", f"{ENVIRONMENT}:rw,nosuid,nodev,exec,mode=0755"]
-    else:
-        command += mount(destination, ENVIRONMENT, readonly=cache_hit)
-    if downloads is not None:
-        command += git_mounts(checkout)
-        command += mount(downloads, Path("/opt/ci-downloads"))
-    elif not cache_hit:
-        command += ["--tmpfs", "/opt/ci-downloads:rw,nosuid,nodev,mode=1777"]
-    command += [
-        "--tmpfs",
-        "/__w:rw,nosuid,nodev,mode=0755"
-        if hosted
-        else f"{HOSTED_TEMP}:rw,nosuid,nodev,mode=1777",
-        "--workdir",
-        "/" if hosted else str(HOSTED_WORKSPACE),
-    ]
-    command_files = f"{HOSTED_TEMP}/_runner_file_commands"
-    environment = {
-        "GITHUB_WORKSPACE": str(HOSTED_WORKSPACE),
-        "CI_ENV": str(ENVIRONMENT),
-        "GITHUB_ACTIONS": "true",
-        "CI": "true",
-        "RUNNER_TEMP": HOSTED_TEMP,
-        "GITHUB_ENV": f"{command_files}/set_env",
-        "GITHUB_PATH": f"{command_files}/add_path",
-        "ENV_CACHE_HIT": "true" if cache_hit else "",
-    }
-    for key, value in environment.items():
-        command += ["--env", f"{key}={value}"]
-    command += [identity, "nice", "-n", "19", "bash", str(probe)]
-    if hosted:
-        command.append(str(source))
-    subprocess.run(command, check=True, stdout=sys.stderr)
-
-
-def probe_cache_miss(checkout: Path, cache: Path, identity: str) -> None:
-    # On a warm run, substitute the downloads and package installs so the
-    # real provisioner and inventory writer can run again offline.
-    with TemporaryDirectory(prefix=".probe-", dir=cache) as temporary:
-        source = Path(temporary) / "source"
-        for folder in (
-            "scripts/ci/source/jscpd",
-            "scripts/ci/runner",
-            "scripts/ci/install",
-        ):
-            (source / folder).mkdir(parents=True, exist_ok=True)
-        (source / "web").mkdir()
-        (source / "src").mkdir()
-        for path in (
-            BOOTSTRAP,
-            BOOTSTRAP_INVENTORY,
-            "pyproject.toml",
-            "README.md",
-        ):
-            shutil.copyfile(checkout / path, source / path)
-        for project in ("scripts/ci/source/jscpd", "web"):
-            (source / project / "package.json").write_text("{}\n")
-        installer = checkout / "tests/ci/fixtures/ci-lock-installer.sh"
-        for name in (
-            "install-python-profile",
-            "install-checkout-tests",
-            "install-npm",
-            "install-tool",
-        ):
-            target = source / "scripts/ci/install" / f"{name}.sh"
-            shutil.copyfile(installer, target)
-        subprocess.run(
-            ["git", "init", "--quiet", "--template=", str(source)], check=True
-        )
-        provision(source, None, identity, cache_hit=False)
-
-
-def provision_environment(
-    checkout: Path, cache: Path, destination: Path, identity: str
-) -> None:
-    if not complete(destination):
-        if destination.exists():
-            raise ValueError(
-                "incomplete lock environment at " + str(destination)
-            )
-        with TemporaryDirectory(prefix=".build-", dir=cache) as temporary:
-            # Freeze before publishing. Rename within the same parent so
-            # the kernel need not change the read-only directory's "..".
-            pending = Path(temporary)
-            provision(
-                checkout,
-                pending,
-                identity,
-                cache_hit=False,
-                downloads=download_cache(cache),
-            )
-            if not complete(pending):
-                raise ValueError(
-                    "lock environment did not produce its inventory"
-                )
-            freeze(pending)
-            pending.rename(destination)
-
-
-@contextmanager
-def provisioned_environment(
-    checkout: Path, cache: Path, identity: str, *, verify_hosted: bool = False
-) -> Iterator[Path]:
-    """Keep the environment locked from provisioning through its last use."""
-    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
-    destination = cache / environment_key(checkout)
-    if verify_hosted:
-        probe_cache_miss(checkout, cache, identity)
-    for mode in (fcntl.LOCK_SH, fcntl.LOCK_EX):
-        with ci_cache.file_lock(destination.with_suffix(".lock"), mode):
-            if mode == fcntl.LOCK_EX:
-                provision_environment(checkout, cache, destination, identity)
-            elif not complete(destination):
-                continue
-            if verify_hosted:
-                provision(checkout, destination, identity, cache_hit=True)
-            try:
-                yield destination
-            finally:
-                ci_cache.mark_used(destination)
-            return
-
-
-# These commands find the npm packages of the environment in the checkout.
-NPM_PROJECTS = {"duplication": "scripts/ci/source/jscpd", "web-specs": "web"}
-PYTHON_GROUPS = {
-    "docs": "docs",
-    "lint": "lint",
-    "python-audit": "audit",
-    "python-coverage": "coverage-report",
+# These lanes find their npm packages in the checkout.
+NPM_PROJECTS = {
+    "duplication": "scripts/ci/source/jscpd",
+    "private-website-browser": "web",
+    "web-specs": "web",
+    "web-static": "web",
 }
 
 
 def run_command(
     checkout: Path,
-    destination: Path,
+    packages: Path,
     scratch: Path,
     identity: str,
     lane: str,
@@ -522,7 +348,6 @@ def run_command(
     temporary: Path | None = None,
     *,
     socket: Path | None = None,
-    profile: str | None = None,
     extra_env: dict[str, str] | None = None,
 ) -> list[str]:
     args = docker_run(
@@ -531,7 +356,7 @@ def run_command(
         temporary_at_tmp=temporary,
     )
     args += checkout_mount(checkout, readonly=False, scratch=scratch)
-    args += mount(destination, ENVIRONMENT, readonly=True)
+    args += mount(packages, ENVIRONMENT, readonly=True)
     args += mount(scratch, scratch)
     if temporary and scratch not in temporary.parents:
         args += mount(temporary, temporary)
@@ -542,23 +367,19 @@ def run_command(
     if project := NPM_PROJECTS.get(lane):
         modules = checkout / project / "node_modules"
         modules.mkdir(exist_ok=True)
-        locked = destination / "npm" / modules.parent.name / "node_modules"
+        locked = packages / modules.parent.name / "node_modules"
         args += mount(locked, modules, readonly=True)
     if temporary:
         make_targets(args, temporary)
-    group = profile or PYTHON_GROUPS.get(lane, "checkout")
     environment = {
         # Tools such as Prettier change their output for CI. GITHUB_ACTIONS
         # stays unset, because tests use it to detect a hosted run.
         "CI": "true",
         "CI_ENV": str(ENVIRONMENT),
-        "CI_VENV": f"{ENVIRONMENT}/{group}",
         "RUNNER_TEMP": str(scratch),
         "TMPDIR": str(temporary or scratch),
         "GITHUB_WORKSPACE": str(checkout),
         "GITLEAKS_BINARY": "/usr/local/bin/gitleaks",
-        "K3S_STAGING_SCHEMAS": f"{ENVIRONMENT}/fixtures/k3s-staging-schemas",
-        "OBSERVABILITY_FIXTURE_MMDB": f"{FIXTURE_TOOLS}/country.mmdb",
         **(extra_env or {}),
     }
     for key, value in environment.items():
@@ -572,8 +393,7 @@ def run_command(
         "19",
         "/bin/bash",
         "-ec",
-        'ln -s -- "$GITHUB_WORKSPACE" /opt/ci-runtime/source; '
-        f'export PATH="{FIXTURE_TOOLS}:$CI_VENV/bin:$PATH"; exec "$@"',
+        'export PATH="$CI_ENV/checks/bin:$PATH"; exec "$@"',
         "--",
         *command,
     ]
@@ -607,7 +427,6 @@ def main(argv: list[str]) -> int:
         image_tag = tag(ROOT)
         if opts.action == "keys":
             print(f"image_key={image_key(ROOT)}")
-            print(f"environment_key={environment_key(ROOT)}")
         else:
             print(image_tag if opts.action == "tag" else build(image_tag))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:

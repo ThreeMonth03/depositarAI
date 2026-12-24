@@ -1,8 +1,4 @@
-"""Run make test or make format on the working tree in the CI image.
-
-They use the locked environment of make ci-dev. Its name contains a hash of
-the lock files, so a changed lock file never meets an outdated environment.
-"""
+"""Run make test or make format on the working tree in the CI image."""
 
 from __future__ import annotations
 
@@ -15,7 +11,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from scripts.ci.runner import ci_cache, ci_image, ci_image_dev
+from scripts.ci.runner import ci_image, ci_image_dev
 
 WEB_SPEC = "scripts/ci/web/web-spec.sh"
 WEB_CONTRACT = "scripts/ci/web/web-contract.sh"
@@ -23,10 +19,9 @@ NGINX_SPEC = "web/tests/gateway.spec.ts"
 PYTEST = "python3 -B -m pytest -q -n auto --maxprocesses=4 --dist loadgroup"
 
 
-def selected_command(target: str) -> tuple[str, list[str]]:
-    """Return the Python environment that CI uses for it, and the command."""
+def selected_command(target: str) -> list[str]:
     if target == "format":
-        return "lint", ["bash", "scripts/ci/source/format.sh"]
+        return ["bash", "scripts/ci/source/format.sh"]
     tests = shlex.split(os.environ.get("TESTS", "")) or ["tests"]
     for test in tests:
         # The parallel workers would only report that no tests ran.
@@ -40,13 +35,13 @@ def selected_command(target: str) -> tuple[str, list[str]]:
             )
     specs = [test for test in tests if test.startswith("web/tests")]
     if not specs:
-        return "typecheck", [*PYTEST.split(), *tests]
+        return [*PYTEST.split(), *tests]
     if len(specs) < len(tests):
         raise ValueError("run Python tests and browser specs separately")
     if specs == ["web/tests"]:
-        return "typecheck", ["bash", WEB_SPEC]
+        return ["bash", WEB_SPEC]
     names = [spec.removeprefix("web/") for spec in specs]
-    return "typecheck", ["bash", WEB_SPEC, *names]
+    return ["bash", WEB_SPEC, *names]
 
 
 def copy_pictures(folder: Path) -> None:
@@ -60,9 +55,7 @@ def copy_pictures(folder: Path) -> None:
     print(f"Pictures: {len(pictures)} in {folder}")
 
 
-def run(
-    profile: str, command: list[str], environment: Path, image: str
-) -> int:
+def run(command: list[str], packages: Path, image: str) -> int:
     with TemporaryDirectory(
         prefix="ci-run-", dir=ci_image_dev.TEMP_ROOT
     ) as name:
@@ -71,13 +64,12 @@ def run(
         (temporary / "home").mkdir(parents=True)
         argv = ci_image_dev.container_command(
             ci_image.ROOT,
-            environment,
+            packages,
             scratch,
             image,
             "web-specs" if "/web/" in command[1] else "working-tree",
             command,
             temporary=temporary,
-            profile=profile,
             extra_env=ci_image_dev.CONTAINER_ENV,
             account_mounts=ci_image_dev.check_account_mounts(scratch, {}),
         )
@@ -94,22 +86,18 @@ def main() -> int:
     target = parser.parse_args().target
     ci_image_dev.stop_on_signals()
     try:
-        profile, command = selected_command(target)
+        command = selected_command(target)
         image = ci_image_dev.dev_image(ci_image.tag(ci_image.ROOT))
-        with ci_image.provisioned_environment(
-            ci_image.ROOT, ci_image.cache_dir(), image
-        ) as environment:
-            status = run(profile, command, environment, image)
-            if target == "format" and status == 0:
-                renew = ["bash", WEB_CONTRACT]
-                status = run("typecheck", renew, environment, image)
-            if WEB_SPEC in command and (folder := os.environ.get("SHOTS")):
-                copy_pictures(Path(folder).resolve())
-            ci_cache.evict(environment)
-            return status
+        packages = ci_image.locked_packages(ci_image.ROOT, image)
+        status = run(command, packages, image)
+        if target == "format" and status == 0:
+            status = run(["bash", WEB_CONTRACT], packages, image)
+        if WEB_SPEC in command and (folder := os.environ.get("SHOTS")):
+            copy_pictures(Path(folder).resolve())
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"make {target}: {error}", file=sys.stderr)
         return 1
+    return status
 
 
 if __name__ == "__main__":

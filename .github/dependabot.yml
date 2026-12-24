@@ -25,10 +25,7 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: github-actions
-    directories:
-      - /
-      - /.github/actions/checkout-tests
-      - /.github/actions/ci-image-env
+    directory: /
     schedule:
       interval: monthly
     cooldown:

@@ -11,13 +11,10 @@ RUN --mount=type=bind,source=scripts/ci/install/install-os-packages.sh,target=/t
     --mount=type=bind,source=scripts/ci/install/os-packages/noble.packages,target=/tmp/os-packages \
     sh /tmp/install-os-packages.sh /tmp/os-packages ci
 
-COPY scripts/ci/install/tools.env /tmp/ci-tools/tools.env
-COPY scripts/ci/install/install-*.sh /tmp/ci-tools/
-RUN bash -euo pipefail /tmp/ci-tools/install-ci-image-tools.sh \
-    && docker compose version && docker buildx version && luacheck --version \
-    && rm -rf /tmp/ci-tools
+RUN --mount=type=bind,source=scripts/ci/install,target=/tmp/ci-tools \
+    bash /tmp/ci-tools/install-ci-image-tools.sh \
+    && docker compose version && docker buildx version && luacheck --version
 
-# The loopback fixtures start sshd with ephemeral test keys.
 # Programs and data that only tests use.
 RUN --mount=type=bind,source=scripts/ci/install,target=/tmp/ci-tools \
     bash /tmp/ci-tools/install-tool.sh chromium /opt/browsers \

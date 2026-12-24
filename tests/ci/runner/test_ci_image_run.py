@@ -2,7 +2,7 @@
 
 import subprocess
 from pathlib import Path
-from unittest.mock import MagicMock, Mock
+from unittest.mock import Mock
 
 import pytest
 
@@ -49,9 +49,7 @@ def test_make_test_runs_the_named_tests(monkeypatch, variable, tests):
     monkeypatch.delenv("TESTS", raising=False)
     for name, value in variable.items():
         monkeypatch.setenv(name, value)
-    profile, command = ci_image_run.selected_command("test")
-    # The jobs that CI runs these tests in name the same environment.
-    assert profile == ci_job.manifest(ROOT)["core-host"]["profile"]
+    command = ci_image_run.selected_command("test")
     assert command[command.index("loadgroup") + 1 :] == tests
 
 
@@ -69,9 +67,8 @@ def test_make_test_runs_browser_specs_like_their_job(
     monkeypatch, tests, names
 ):
     monkeypatch.setenv("TESTS", tests)
-    profile, command = ci_image_run.selected_command("test")
+    command = ci_image_run.selected_command("test")
     job = ci_job.manifest(ROOT)["private-website-browser"]
-    assert profile == job["profile"]
     assert command == [*job["command"].split(), *names]
 
 
@@ -117,19 +114,17 @@ def test_make_test_names_a_missing_file(monkeypatch, capsys):
 
 @pytest.mark.parametrize(("ruff", "runs"), [(0, 2), (1, 1)])
 def test_make_format_also_renews_the_generated_page_files(
-    monkeypatch, tmp_path, ruff, runs
+    monkeypatch, ruff, runs
 ):
     monkeypatch.setattr(ci_image_run.sys, "argv", ["ci_image_run", "format"])
     monkeypatch.setattr(ci_image_dev, "stop_on_signals", Mock())
     monkeypatch.setattr(ci_image_dev, "dev_image", Mock())
-    monkeypatch.setattr(ci_image, "provisioned_environment", MagicMock())
-    monkeypatch.setattr(ci_image, "cache_dir", lambda: tmp_path)
+    monkeypatch.setattr(ci_image, "locked_packages", Mock())
     monkeypatch.setattr(ci_image, "tag", Mock())
-    monkeypatch.setattr(ci_image_run.ci_cache, "evict", Mock())
     run = Mock(side_effect=[ruff, 0])
     monkeypatch.setattr(ci_image_run, "run", run)
     assert ci_image_run.main() == ruff
-    commands = [call.args[1] for call in run.call_args_list]
+    commands = [call.args[0] for call in run.call_args_list]
     assert (
         commands
         == [
@@ -158,14 +153,13 @@ def test_a_command_sees_the_working_tree_without_a_network(
     call = Mock(return_value=3)
     monkeypatch.setattr(ci_image_run.subprocess, "call", call)
     monkeypatch.setattr(ci_image_dev, "TEMP_ROOT", tmp_path)
-    status = ci_image_run.run("lint", ["ruff", "--version"], tmp_path, IMAGE)
+    status = ci_image_run.run(["ruff", "--version"], tmp_path, IMAGE)
     assert status == 3
     ((argv,), _) = call.call_args
     assert argv[-2:] == ["ruff", "--version"]
     assert argv[argv.index("--network") + 1] == "none"
     assert f"type=bind,src={ROOT},dst={ROOT}" in mounts(argv)
     assert f"type=bind,src={tmp_path},dst=/opt/ci-env,readonly" in mounts(argv)
-    assert f"CI_VENV={ci_image.ENVIRONMENT}/lint" in argv
     assert not list(tmp_path.iterdir())
 
 

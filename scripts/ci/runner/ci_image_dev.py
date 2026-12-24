@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -19,18 +18,16 @@ from time import monotonic
 
 from depositarai.operations import image_registry
 from scripts.ci.images.registry import PULL_TIMEOUT
-from scripts.ci.runner import ci_cache, ci_dev_containers
+from scripts.ci.runner import ci_dev_containers
 from scripts.ci.runner.ci_image import (
-    LOCKS,
     NETWORK_PROBE,
     ROOT,
     TOOLS,
     build,
     cache_dir,
-    environment_key,
     image_id,
+    locked_packages,
     mount,
-    provisioned_environment,
     require_image,
     run_command,
     tag,
@@ -101,7 +98,7 @@ def snapshot(source: Path, checkout: Path, revision: dict) -> None:
 
 def container_command(
     checkout,
-    environment,
+    packages,
     scratch,
     identity,
     lane,
@@ -113,13 +110,7 @@ def container_command(
     if STOPPING.is_set():
         raise InterruptedError("the run was interrupted")
     argv = run_command(
-        checkout,
-        environment,
-        scratch,
-        identity,
-        lane,
-        command,
-        **options,
+        checkout, packages, scratch, identity, lane, command, **options
     )
     image_index = argv.index(identity)
     argv[image_index:image_index] = [*account_mounts, "--label", RUN_LABEL]
@@ -142,7 +133,7 @@ def stop_on_signals():
             signal.signal(number, stop_lanes)
 
 
-def select(checkout, environment, scratch, identity, revision):
+def select(checkout, packages, scratch, identity, revision):
     command = [
         "env",
         f"PYTHONPATH={checkout}:{checkout}/src",
@@ -155,7 +146,7 @@ def select(checkout, environment, scratch, identity, revision):
         revision["event"],
     ]
     argv = container_command(
-        checkout, environment, scratch, identity, "inventory", command
+        checkout, packages, scratch, identity, "inventory", command
     )
     image_index = argv.index(identity)
     argv[image_index:image_index] = mount(
@@ -327,8 +318,8 @@ def lane_directory(scratch, name, check, report):
     return nullcontext(scratch / name)
 
 
-def run_lanes(checkout, environment, scratch, identity, report, directory):
-    selection = select(checkout, environment, scratch, identity, report)
+def run_lanes(checkout, packages, scratch, identity, report, directory):
+    selection = select(checkout, packages, scratch, identity, report)
     report["cpu_affinity"] = selection["cpu_affinity"]
     local, results = plan(selection, report.get("selected_lanes"))
     env = check_environment(report)
@@ -371,14 +362,13 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
                 status = subprocess.run(
                     container_command(
                         source,
-                        environment,
+                        packages,
                         scratch,
                         identity,
                         name,
                         command,
                         temporary=temporary,
                         socket=socket,
-                        profile=check.get("profile"),
                         extra_env={
                             **env,
                             **(worker_env if pytest_managed else {}),
@@ -420,23 +410,15 @@ def write_receipt(directory: Path, report: dict) -> None:
     pending.replace(directory / "receipt.json")
 
 
-def receipt(checkout: Path, revision: dict, event: str, identity: str) -> dict:
-    """Record the source and environment shared by local and hosted checks."""
+def receipt(revision: dict, event: str, identity: str) -> dict:
+    """Record the source and the image of a run."""
     return {
         **revision,
         "dirty": False,
         "partial": False,
         "event": event,
         "image_digest": identity,
-        "image_digest_source": "image ID",
         "image_tag": tag(ROOT),
-        "environment_key": environment_key(checkout),
-        "lock_digests": {
-            path.as_posix(): hashlib.sha256(
-                (checkout / path).read_bytes()
-            ).hexdigest()
-            for path in LOCKS
-        },
         "lanes": {},
         "result": "fail",
     }
@@ -531,25 +513,17 @@ def run_dev(source: Path, base: str, event: str, lanes: str = "") -> int:
     identity = dev_image(tag(ROOT))
     directory = Path(mkdtemp(prefix="depositarai-ci-", dir=TEMP_ROOT))
     print(f"CI receipt: {directory / 'receipt.json'}", flush=True)
-    report = receipt(source, revision, event, identity)
+    report = receipt(revision, event, identity)
     if names:
         report.update(partial=True, selected_lanes=names)
     try:
         with scratch_directory(report) as scratch:
             checkout = scratch / "source"
             snapshot(source, checkout, revision)
-            provision = monotonic()
-            with provisioned_environment(
-                checkout, cache_dir(), identity, verify_hosted=True
-            ) as environment:
-                report["environment_seconds"] = round(
-                    monotonic() - provision, 3
-                )
-                status = run_lanes(
-                    checkout, environment, scratch, identity, report, directory
-                )
-                if status == 0:
-                    ci_cache.evict(environment)
+            packages = locked_packages(checkout, identity)
+            status = run_lanes(
+                checkout, packages, scratch, identity, report, directory
+            )
             report["result"] = "fail" if status else "pass"
             return status
     except (OSError, ValueError, subprocess.CalledProcessError) as error:

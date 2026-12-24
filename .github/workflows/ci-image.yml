@@ -12,8 +12,6 @@ on:
     outputs:
       image:
         value: ${{ jobs.prepare-ci-image.outputs.image }}
-      environment_key:
-        value: ${{ jobs.prepare-ci-image.outputs.environment_key }}
 
 # Each caller sets the permissions. A pull request publishes its own image.
 # main-push.yml publishes and signs the one for main, and all other runs on main
@@ -24,13 +22,12 @@ jobs:
     timeout-minutes: 15
     outputs:
       image: ${{ steps.registry.outputs.image }}
-      environment_key: ${{ steps.keys.outputs.environment_key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Compute CI image and environment keys
+      - name: Compute the key of the CI image
         id: keys
         run: bash scripts/ci/runner/ci-image.sh keys >> "$GITHUB_OUTPUT"
       - name: Resolve CI image digest

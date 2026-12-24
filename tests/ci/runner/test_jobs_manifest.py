@@ -16,8 +16,6 @@ CALL = re.compile(r'bash scripts/ci/ci\.sh ([a-z][a-z0-9-]*|"\$SUITE")')
 
 # Checkout, runtime setup, cache, artifact transfer, signatures and publishing.
 SETUP_ACTIONS = {
-    "./.github/actions/checkout-tests",
-    "./.github/actions/ci-image-env",
     "actions/attest",
     "actions/cache/restore",
     "actions/cache/save",
@@ -37,7 +35,7 @@ PLATFORM_ACTIONS = {
 }
 # Steps that prepare the runner or decide what runs.
 CONTROL_STEPS = {
-    "Compute CI image and environment keys",
+    "Compute the key of the CI image",
     "Resolve CI image digest",
     "ci-tools",
     "Install verified Helm and Trivy",
@@ -48,6 +46,8 @@ CONTROL_STEPS = {
     "Install verified Trivy",
     "Install locked documentation dependencies",
     "Install the locked detector",
+    "Install the locked packages",
+    "Install the npm packages of the website",
     "Require the jobs before this check",
     "Require every core job",
     "Require every website job",
@@ -131,39 +131,31 @@ def test_manifest_covers_hosted_check_steps_in_both_directions():
     check_manifest(ROOT / WORKFLOWS, manifest(ROOT))
 
 
-def check_environments(jobs, definitions):
+def checks_on_the_runner(jobs, definitions):
+    """Name the checks that need no Docker and still miss the CI image."""
+    on_runner = set()
     for name, entry in jobs.items():
         definition = definitions[entry["workflow"], entry["job"]]
         image = definition.get("container", {}).get("image")
-        assert (entry.get("environment") == "ci-image") == (
-            image == CI_IMAGE
-        ), f"{name}: environment drift"
         assert not (image and entry["container"]), (
             f"{name}: the CI image has no Docker"
         )
-        if image:
+        if image == CI_IMAGE:
             assert "prepare-ci-image" in definition["needs"], name
-    on_runner = {
-        name
-        for name, entry in jobs.items()
-        if not entry["container"] and "environment" not in entry
-    }
-    assert on_runner == RUNNER_CHECKS
+        elif not entry["container"]:
+            on_runner.add(name)
+    return on_runner
 
 
 def test_checks_without_docker_run_in_the_ci_image():
     jobs = manifest(ROOT)
     definitions = dict(workflow_jobs(ROOT / WORKFLOWS))
-    check_environments(jobs, definitions)
+    assert checks_on_the_runner(jobs, definitions) == RUNNER_CHECKS
     for name, entry in jobs.items():
-        if "environment" in entry and "suites" in entry:
+        if "suites" in entry and not entry["container"]:
             assert "local" not in entry, f"{name}: runs another command"
-    jobs["lint"].pop("environment")
-    with pytest.raises(AssertionError, match="environment drift"):
-        check_environments(jobs, definitions)
     definitions["ci", "lint"] = {}
-    with pytest.raises(AssertionError):
-        check_environments(jobs, definitions)
+    assert "lint" in checks_on_the_runner(jobs, definitions)
 
 
 @pytest.fixture

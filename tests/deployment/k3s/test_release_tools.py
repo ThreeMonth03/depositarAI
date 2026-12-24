@@ -12,12 +12,12 @@ PINS = (
     "dependencies/pyproject.toml",
     "dependencies/uv.lock",
     "scripts/ci/install/tools.env",
-    "scripts/ci/install/python-profiles.json",
+    "scripts/ci/install/packages.sh",
 )
 INSTALLERS = {
     # The stand-in for uv names the Python that it would install.
     "install-uv.sh": 'mkdir "$1" && ln -s "$(type -P echo)" "$1/uv"',
-    "install-python-profile.sh": 'mkdir -p "$6/bin"',
+    "packages.sh": 'mkdir -p "$1/$2/bin"',
     "install-tool.sh": 'touch "$2/$1"',
 }
 

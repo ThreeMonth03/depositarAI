@@ -36,17 +36,17 @@ jobs:
           ref: ${{ github.ref }}
           persist-credentials: false
       - id: ci-tools
-        run: bash scripts/ci/install/github-env.sh versions
+        run: grep -E '^(node|python)_version=' scripts/ci/install/tools.env >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ steps.ci-tools.outputs.python }}
+          python-version: ${{ steps.ci-tools.outputs.python_version }}
       - name: Install locked documentation dependencies
-        run: bash scripts/ci/install/docs-env.sh "$RUNNER_TEMP/depositar-docs"
+        run: bash scripts/ci/install/packages.sh "$RUNNER_TEMP/packages" docs
       - name: Check that GitHub Pages is on
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - name: Build the handbook
         env:
-          DOCS_PYTHON: ${{ runner.temp }}/depositar-docs/bin/python
+          CI_ENV: ${{ runner.temp }}/packages
         run: bash scripts/ci/ci.sh handbook
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
