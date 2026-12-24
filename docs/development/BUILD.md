@@ -7,6 +7,11 @@ Suppose you want a newer Hadolint. You change its version, address and checksum 
 `scripts/ci/install/tools.env`, and nothing else. The installer, the CI image and the tests
 all read that file. Every version in this repository has one such place.
 
+`tools.env` also decides the CI image, and GitHub lets a fork publish no image here. So the job
+`prepare-ci-image` fails in a pull request from a fork. Test the change with `make ci-dev`, which
+builds the image on your machine, and write that in the pull request. The maintainer publishes the
+image from a branch of this repository, and then starts your checks again.
+
 ## Where each version stands
 
 | What | Where | Updated by |
