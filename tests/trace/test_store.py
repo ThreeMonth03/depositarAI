@@ -45,6 +45,23 @@ class StoreTests(unittest.TestCase):
         for path in directory.iterdir():
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
 
+    def test_nothing_prolongs_a_record(self):
+        turn = event()
+        self.store.append(turn)
+        end = self.store.export(IDENTIFIER)["manifest"]["expires_at"]
+        self.now[0] = end - 1
+        self.store.attach_overview(overview_update(turn))
+        self.store.gap(IDENTIFIER, 3, "revoked")
+        self.assertEqual("captured", self.store.append(event(2)))
+        self.assertTrue(self.store.seal(IDENTIFIER))
+        self.store.prune()
+        self.assertEqual(
+            [end], [row["expires_at"] for row in self.store.inspect()]
+        )
+        self.now[0] = end
+        self.store.prune()
+        self.assertEqual([], self.store.inspect())
+
     def test_overview_retains_turn_and_expiry_when_fenced_or_oversize(self):
         turn = event()
         update = overview_update(turn)
