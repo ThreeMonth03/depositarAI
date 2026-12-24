@@ -613,9 +613,10 @@ make the first card relevant. Within a group, confirmed condition matches
 precede unconfirmed results. The remaining order follows the reranker.
 
 The website server puts the relevant cards in the order of its page: the
-confirmed ones, then the others, then the copies that the page folds. The
-numbers on the cards, the sources of the summary, a follow-up about “the
-second one” and the test captures all count in that order.
+confirmed ones, then the others, then the copies that the page folds. Weaker
+cards keep their order, except that their copies come last. The numbers on the
+cards, the sources of the summary, a follow-up about “the second one” and the
+test captures all count in that order.
 
 `relevant_count` is the number of relevant returned cards. The first
 `relevant_count` cards are relevant, followed by weaker results. The cutoff

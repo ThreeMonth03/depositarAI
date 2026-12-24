@@ -42,7 +42,8 @@ def _as_shown(result):
     """Put the cards in the order of the page, so that all count alike.
 
     First come the relevant cards that meet every condition, then the other
-    relevant ones, then the copies that the page folds. Weaker cards follow.
+    relevant ones, then the copies that the page folds. Weaker cards follow,
+    and their copies come last.
     """
     if (search := result.search) is None:
         return result
@@ -54,12 +55,14 @@ def _as_shown(result):
             cards[index].condition_parts.get("place") == "unknown",
         ),
     )
-    first, copies, seen = [], [], set()
-    for index in relevant:
-        key = (cards[index].presentation or {}).get("duplicate_key")
-        (copies if key and key in seen else first).append(index)
-        seen.add(key)
-    order = [*first, *copies, *range(len(relevant), len(cards))]
+    order, seen = [], set()
+    for group in (relevant, range(len(relevant), len(cards))):
+        copies = []
+        for index in group:
+            key = (cards[index].presentation or {}).get("duplicate_key")
+            (copies if key and key in seen else order).append(index)
+            seen.add(key)
+        order += copies
     return result.model_copy(update={"search": search.reordered(order)})
 
 

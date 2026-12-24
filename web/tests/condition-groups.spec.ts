@@ -223,6 +223,17 @@ test.describe("resultSections", () => {
     );
   });
 
+  test("folds a weaker copy under the unconfirmed card that comes first", () => {
+    const search = mixedMapSearch();
+    const cards = search.cards.with(1, {
+      ...search.cards[1],
+      presentation: search.cards[3].presentation,
+    });
+    const sections = resultSections({ ...search, cards });
+    expect(sections).toMatchObject({ pending: [1], weaker: [4, 5] });
+    expect(sections.duplicates.get(1)).toEqual([3, 6]);
+  });
+
   test("honors the comparison range and unscored searches", () => {
     const search = mixedMapSearch();
     expect(resultSections(search, 5)).toMatchObject({
