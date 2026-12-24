@@ -34,6 +34,7 @@ from .shared.backend_contract import (
     current_deadline,
 )
 from .shared.catalog import public_keys, sealed_bundle, withdrawals
+from .shared.model_service import checked_by_answer_model
 from .shared.model_slots import send_model
 from .shared.model_transport import ModelTransport
 from .shared.peers import service_address
@@ -203,6 +204,8 @@ def _ready(settings):
         ),
         ("answer", PLANNER_MODEL, PLANNER_MODEL_DIGEST),
     ):
+        if role == "scope" and checked_by_answer_model():
+            continue
         transport = ModelTransport(role)
         if not transport.pinned:
             continue  # A check every few seconds would use up a quota.

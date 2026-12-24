@@ -98,7 +98,7 @@ did afterwards, and writes `result_click` and `feedback`.
 | `question_raw` | The question as it was typed, only if you turned it on |
 | `status`, `reason` | As in the [API](api.md#what-comes-back). Also `error`, with the code as the reason, and `cancelled`. |
 | `scope_outcome` | `search`, `catalog_metadata` for an answer about one dataset, `out_of_scope` or `unsafe` |
-| `scope_verdict`, `second_opinion` | Only from the API: what the scope model and the answer model said |
+| `scope_verdict`, `second_opinion` | Only from the API: what the scope model and the answer model said. Without a scope model, the first one follows from the second. |
 | `scope_override` | The visitor searched in spite of a refusal. |
 | `plan_action` | `new_search`, `refine`, `ask_about_identified_record` or `needs_file_contents` |
 | `applied_conditions` | The conditions of the search |

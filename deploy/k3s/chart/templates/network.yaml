@@ -8,7 +8,7 @@
                            "filtered-embedding" "opensearch-search") }}
 {{- range $role, $name := dict "answer" "answer-model" "scope" "scope-model" "reranker" "reranker" }}
 {{- $model := get $.Values.models $role }}
-{{- if or $model.address (and (eq $role "reranker") (not $model.enabled)) }}
+{{- if or $model.address (get $model "use") (and (eq $role "reranker") (not $model.enabled)) }}
 {{- $_ := set $peers "conversation-api" (without (get $peers "conversation-api") $name) }}
 {{- end }}
 {{- end }}

@@ -27,7 +27,10 @@ from depositarai.api.retrieval.results import RANKING
 from depositarai.api.shared import setup_faults
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.config import Settings
-from depositarai.api.shared.model_service import server
+from depositarai.api.shared.model_service import (
+    checked_by_answer_model,
+    server,
+)
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.stages import (
     capture_stages,
@@ -202,12 +205,20 @@ def _summary(question, dataset, fact):
     return any(re.search(fact, text, re.IGNORECASE) for text in texts)
 
 
-async def ask(question, models):
+class _Engine(ConversationEngine):
+    """Remember what the subject check decided, before any other fault."""
+
+    let_through = None
+
+    async def _judge(self, turn, edits_only):
+        refusal = await super()._judge(turn, edits_only)
+        self.let_through = bool(turn.kinds)
+        return refusal
+
+
+async def ask(question, engine, models):
     """Return what is wrong with the reply to one question, or nothing."""
-    settings = Settings("development", NO_CATALOG, Path("/"), Path("/"))
-    reply = await ConversationEngine(settings, models).turn(
-        TurnRequest(query=question.text), "check-models"
-    )
+    reply = await engine.turn(TurnRequest(query=question.text), "check-models")
     summary = False
     if question.dataset and reply.status == "ok":
         payload = {
@@ -267,19 +278,30 @@ def _tokens(counts):
 
 def check(numbers, pause=0):
     """Ask the questions one after the other and print each result."""
-    wrong = 0
+    settings = Settings("development", NO_CATALOG, Path("/"), Path("/"))
+    wrong, judged = 0, []
     for number in numbers:
         if number != numbers[0]:
             time.sleep(pause)
         question, models = QUESTIONS[number - 1], Models()
+        engine = _Engine(settings, models)
         started = time.monotonic()
         with capture_stages(True, metrics=True) as trace:
-            fault = asyncio.run(ask(question, models))
+            fault = asyncio.run(ask(question, engine, models))
         elapsed = time.monotonic() - started
         print(f"{number}. {question.text}")
         print(f"   {'Wrong: ' + fault if fault else 'Right'}")
         print(f"   {elapsed:.1f} s; {_used(models, trace)}")
         wrong += bool(fault)
+        if engine.let_through is not None:
+            judged.append((bool(question.topic), engine.let_through))
+    by_whom = " by the answer model" if checked_by_answer_model() else ""
+    print(
+        f"Subject check{by_whom}: "
+        f"{len(judged)} of {len(numbers)} messages judged, "
+        f"{judged.count((True, False))} refused by mistake, "
+        f"{judged.count((False, True))} let through by mistake."
+    )
     return wrong
 
 

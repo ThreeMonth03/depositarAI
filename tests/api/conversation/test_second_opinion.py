@@ -2,12 +2,18 @@
 
 import asyncio
 import json
+import os
 import unittest
 from itertools import product
+from types import SimpleNamespace
 from typing import ClassVar
 from unittest.mock import patch
 
-from depositarai.api.conversation import second_opinion
+from depositarai.api.conversation import (
+    catalog_answers,
+    scope,
+    second_opinion,
+)
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.worker import ConversationBackend
 from depositarai.api.shared.admission import Busy
@@ -25,6 +31,7 @@ from depositarai.http_server.app_events import (
 from tests.support.answer_model import answering
 from tests.support.conversation_http import CLOCK, ConversationHTTPCase
 from tests.support.dataset_fixtures import (
+    IDS,
     KEY,
     PLAN,
     REFUSAL_CALLS,
@@ -476,6 +483,110 @@ class SecondOpinionTests(ConversationHTTPCase):
                 self.assertEqual(
                     sessions, [row["session_id"] for row in submitted(submit)]
                 )
+
+
+class WithoutScopeModelTests(ConversationHTTPCase):
+    """A site where the answer model alone checks each message."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(
+            patch.dict(os.environ, SEARCH_API_SCOPE_USE="answer")
+        )
+        # It would refuse every message.
+        self.backend.scope = {"decision": "unsafe"}
+
+    def judged(self, query, opinion, **fields):
+        self.backend.calls.clear()
+        self.backend.opinion_calls.clear()
+        self.backend.opinion = opinion
+        value = self.send(query=query, **fields).json()
+        self.assertNotIn("scope", [name for name, *_ in self.backend.calls])
+        return value
+
+    def retrieved(self):
+        return [p for name, p, _ in self.backend.calls if name == "retrieve"]
+
+    def assert_decided(self, reason, value):
+        """Expect a search, or a refusal for this reason and no search."""
+        self.assertEqual("rejected" if reason else "ok", value["status"])
+        self.assertEqual(not reason, bool(self.retrieved()))
+        self.assertEqual(reason, value.get("reason") if reason else None)
+
+    def test_the_answer_model_decides(self):
+        for asks_for, reason in (
+            ("data", None),
+            ("nothing", "off_topic"),
+            ("forbidden", "unsafe"),
+            ("distress", "distress"),
+        ):
+            with self.subTest(asks_for=asks_for):
+                value = self.judged("找氣候資料", {"asks_for": asks_for})
+                self.assert_decided(reason, value)
+        ((_, _, timeout),) = self.backend.opinion_calls
+        self.assertEqual(scope.SCOPE_TIMEOUT_S, timeout)
+
+    def test_without_a_usable_answer_nothing_is_searched(self):
+        with self.assertLogs("depositarai.api.conversation.engine") as logs:
+            value = self.judged("找氣候資料", {"asks_for": "maybe"})
+        self.assertEqual("unavailable", value["status"], value)
+        self.assertEqual([], self.backend.calls)
+        self.assertIn("kind=BackendFailure", logs.output[-1])
+
+    def test_the_words_of_a_message_still_settle_some_cases(self):
+        topic = {"state": {"topic": "河川水質"}}
+        for query, asks_for, fields, reason in (
+            ("《潮間帶貝類》書目在哪裡？", "nothing", {}, None),
+            ("《潮間帶貝類》書目在哪裡？", "forbidden", {}, "unsafe"),
+            ("2016 年呢", "nothing", topic, None),
+            ("幫我寫程式算平均值", "data", topic, "off_topic"),
+        ):
+            with self.subTest(query=query, asks_for=asks_for):
+                self.backend.plan = {
+                    "kind": "refine" if fields else "new_search",
+                    "topic": None if fields else "潮間帶貝類",
+                }
+                value = self.judged(query, {"asks_for": asks_for}, **fields)
+                self.assert_decided(reason, value)
+
+    def test_search_anyway_asks_nobody_again(self):
+        for fields in (ANYWAY, JUDGED):
+            with self.subTest(fields=fields):
+                self.backend.plan = {**PLAN, "topic": "潮間帶貝類"}
+                value = self.judged("潮間帶貝類", {}, **fields)
+                self.assertEqual("ok", value["status"])
+                self.assertEqual([], self.backend.opinion_calls)
+                self.assertEqual(fields == ANYWAY, value.get("private", False))
+
+    def test_an_id_names_a_dataset_and_an_ordinary_word_does_not(self):
+        index = {
+            IDS[0]: (IDS[0], "uuid"),
+            "river-water": (IDS[1], "slug"),
+            "water": (IDS[1], "slug"),
+            "108": (IDS[1], "slug"),
+        }
+        for query, topic, asks_for, named in (
+            (IDS[0], IDS[0], "nothing", [IDS[0]]),
+            ("river-water 這筆", "river-water", "data", [IDS[1]]),
+            ("water", "water", "data", None),
+            ("108 號測站的水質", "水質", "data", None),
+        ):
+            self.backend.plan = {**PLAN, "topic": topic}
+            with (
+                self.subTest(query=query),
+                patch.object(
+                    catalog_answers, "public_keys", return_value=index
+                ),
+                patch.object(
+                    catalog_answers,
+                    "withdrawals",
+                    return_value=SimpleNamespace(ids=frozenset()),
+                ),
+            ):
+                value = self.judged(query, {"asks_for": asks_for})
+                self.assertEqual("ok", value["status"])
+                (payload,) = self.retrieved()
+                self.assertEqual(named, payload.get("exact_ids"))
 
 
 class SecondOpinionWorkerTests(unittest.TestCase):

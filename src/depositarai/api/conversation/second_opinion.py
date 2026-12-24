@@ -6,6 +6,9 @@ search. The scope model also takes some people who write about hurting
 themselves for a search. So every typed message is asked about, and the site
 then shows where to get help. Nothing else here can refuse a search, and
 without a usable answer the scope model decides alone.
+
+A site can do without the scope model. Then this answer decides alone, and
+without a usable one the site asks the user to try again.
 """
 
 from typing import Literal
@@ -110,7 +113,7 @@ def generate(payload):
     return Opinion.model_validate(reply).model_dump()
 
 
-async def asks_for(request, call) -> str:
+async def asks_for(request, call, timeout=SECOND_OPINION_TIMEOUT_S) -> str:
     """Return what the planner model thinks that a message asks for.
 
     :raises ValueError: when the reply has another shape.
@@ -118,7 +121,5 @@ async def asks_for(request, call) -> str:
     message = Message(
         message=request.query, search=request.state.topic or None
     )
-    reply = await call(
-        OPERATION, message.model_dump(), SECOND_OPINION_TIMEOUT_S
-    )
+    reply = await call(OPERATION, message.model_dump(), timeout)
     return Opinion.model_validate(reply).asks_for

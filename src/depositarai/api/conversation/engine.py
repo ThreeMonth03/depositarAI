@@ -15,6 +15,7 @@ from depositarai.api.retrieval.schemas import (
 from depositarai.api.shared.admission import Busy, FairQueue
 from depositarai.api.shared.backend import BackendFailure, observe_stage
 from depositarai.api.shared.catalog import sealed_bundle
+from depositarai.api.shared.model_service import checked_by_answer_model
 from depositarai.api.shared.session_cache import is_running
 from depositarai.api.shared.stages import Action, record_planning, stage_status
 from depositarai.catalog.choices import CATALOG_FIELDS
@@ -378,13 +379,9 @@ class ConversationEngine:
 
     async def _judge(self, turn, edits_only):
         """Return the refusal of a message and limit what may follow it."""
-        if turn.request.scope_override:
-            # The judgment of the refused message goes on for "search anyway".
-            turn.private = not turn.request.judged
-            opinion = None
-            verdict = await scope.classify(turn.request, turn.call)
-        else:
-            opinion, verdict = await self._ask_both(turn)
+        alone = checked_by_answer_model()
+        ask = self._ask_answer_model if alone else self._ask_both
+        opinion, verdict = await ask(turn)
         if verdict is None:
             turn.kinds = ()
             return opinion
@@ -411,6 +408,10 @@ class ConversationEngine:
 
     async def _ask_both(self, turn):
         """Ask both models at once. Distress needs no verdict on the scope."""
+        if turn.request.scope_override:
+            # The judgment of the refused message goes on for "search anyway".
+            turn.private = not turn.request.judged
+            return None, await scope.classify(turn.request, turn.call)
         scoped = asyncio.ensure_future(scope.classify(turn.request, turn.call))
         # Read an unused failure, which asyncio would report.
         scoped.add_done_callback(lambda t: t.cancelled() or t.exception())
@@ -420,11 +421,43 @@ class ConversationEngine:
         finally:
             scoped.cancel()
 
-    async def _second_opinion(self, turn) -> str:
+    async def _ask_answer_model(self, turn):
+        """Let the answer model decide alone.
+
+        :raises BackendFailure: without a usable answer, because nobody else
+            checks the message.
+        """
+        request = turn.request
+        if request.scope_override:
+            # It has already refused these words, and the user goes on anyway.
+            turn.private = not request.judged
+            return None, scope.Verdict(decision="search")
+        with observe_stage("Check"):
+            opinion = await self._second_opinion(turn, scope.SCOPE_TIMEOUT_S)
+            if not opinion:
+                raise BackendFailure("nobody has checked the message")
+        if opinion == "distress":
+            return opinion, None
+        ids = await catalog_answers.named(self.settings, request.query)
+        # An ID alone can look like a text without a meaning.
+        decision = "search" if ids and opinion == "nothing" else ""
+        verdict = scope.corrected(
+            request,
+            scope.Verdict(decision=decision or scope.DECISIONS[opinion]),
+        )
+        if verdict.decision == "search":
+            verdict = scope.Verdict(decision="search", exact_ids=ids)
+        return opinion, verdict
+
+    async def _second_opinion(
+        self, turn, timeout=second_opinion.SECOND_OPINION_TIMEOUT_S
+    ) -> str:
         """Ask the planner model about a message; no answer gives ""."""
         turn.verdicts["second_opinion"] = "failed"
         try:
-            opinion = await second_opinion.asks_for(turn.request, turn.call)
+            opinion = await second_opinion.asks_for(
+                turn.request, turn.call, timeout
+            )
         except (BackendFailure, Busy, TimeoutError, ValueError) as error:
             LOGGER.warning(
                 "conversation_second_opinion_failed request_id=%s kind=%s",

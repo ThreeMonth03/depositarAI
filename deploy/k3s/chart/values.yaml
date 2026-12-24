@@ -35,7 +35,8 @@ placement:
 #   doesn't count the cards or keep other programs away from them.
 models:
   answer: {api: ollama, address: "", model: "", effort: "", keySecret: "", provider: "", device: ""}
-  scope: {api: ollama, address: "", model: "", effort: "", keySecret: "", provider: "", device: ""}
+  # {use: answer} starts no model for the subject check. The answer model does it.
+  scope: {use: "", api: ollama, address: "", model: "", effort: "", keySecret: "", provider: "", device: ""}
   # summary: a service that writes the AI summary instead of the answer model, for
   # example a larger model. It takes the same settings, but only api: openai.
   # Without the reranker, the results keep the order of the index.

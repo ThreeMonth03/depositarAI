@@ -26,6 +26,12 @@
 {{- if or $model.address $device -}}
 {{- fail "models.reranker is off, so it can't have an address or a device" -}}
 {{- end -}}
+{{- else if get $model "use" -}}
+{{- range $name, $value := omit $model "use" -}}
+{{- if and $value (or (ne $name "api") (ne $value "ollama")) -}}
+{{- fail (printf "models.%s uses the answer model, so leave out %s" $role $name) -}}
+{{- end -}}
+{{- end -}}
 {{- else if $model.address -}}
 {{- if $device -}}
 {{- fail (printf "models.%s has an address and a device, but the chart starts no model that has an address" $role) -}}
@@ -71,6 +77,7 @@ Without a setting, both stay as they are.
 {{- $groups := .groups -}}
 {{- $contracts := .contracts -}}
 {{- $api := get $contracts "conversation-api" -}}
+{{- $web := get $contracts "web" -}}
 {{- $containers := dict "answer" "answer-model" "scope" "scope-model" "reranker" "reranker" "embedding" "filtered-embedding" -}}
 {{- range $role, $model := .models -}}
 {{- $container := get $containers $role -}}
@@ -79,7 +86,7 @@ Without a setting, both stay as they are.
 {{- if and (eq $role "reranker") (not $model.enabled) -}}
 {{- $_ := unset $groups $container -}}
 {{- $_ := set $api.env "SEARCH_API_RERANK_ENABLED" "0" -}}
-{{- else if $model.address -}}
+{{- else if or $model.address (get $model "use") -}}
 {{- $_ := unset $groups $container -}}
 {{- else if $device -}}
 {{- $_ := set $contract "recreate" (or (hasKey $contract "gpu") (ne $device "cpu")) -}}
@@ -89,14 +96,17 @@ Without a setting, both stay as they are.
 {{- $_ := unset $contract.env "CUDA_VISIBLE_DEVICES" -}}
 {{- end -}}
 {{- end -}}
-{{- range $name := list "api" "address" "model" "effort" -}}
+{{- range $name := list "use" "api" "address" "model" "effort" -}}
 {{- $value := get $model $name -}}
 {{- if and $value (or (ne $name "api") (ne $value "ollama")) -}}
 {{- $_ := set $api.env (printf "SEARCH_API_%s_%s" (upper $role) (upper $name)) $value -}}
 {{- end -}}
 {{- end -}}
 {{- if eq $role "summary" -}}
-{{- $_ := set (get $contracts "web").env "WEB_SUMMARY_PROVIDER" "{{ .Values.models.summary.provider }}" -}}
+{{- $_ := set $web.env "WEB_SUMMARY_PROVIDER" "{{ .Values.models.summary.provider }}" -}}
+{{- end -}}
+{{- if get $model "use" -}}
+{{- $_ := set $web.env "WEB_SCOPE_PROVIDER" $web.env.WEB_ANSWER_PROVIDER -}}
 {{- end -}}
 {{- if $model.keySecret -}}
 {{- $volume := printf "%sModelKey" $role -}}
