@@ -6,6 +6,7 @@ import os
 import re
 import sys
 import time
+from base64 import b64decode
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from pathlib import Path
@@ -165,7 +166,16 @@ def _standbys(live, active):
     ]
 
 
+def _version(row):
+    env = {
+        item["name"]: item.get("value") for item in _api_container(row)["env"]
+    }
+    return _api_image(row), env.get("SOURCE_REVISION")
+
+
 class Release(SlotSync, RoutedVerification):
+    mixed = False
+
     def plan(self, rendered):
         releases = strict_json(
             self.helm(
@@ -194,6 +204,9 @@ class Release(SlotSync, RoutedVerification):
         if self.routed:
             baseline = live[self.routed]
             self.check_routed_deployment(baseline)
+            self.check_key(baseline, rendered[API])
+            # An earlier release can have ended between Helm and the API.
+            self.mixed = _version(old[API]) != _version(baseline)
             candidate = self.routed_candidate(baseline, rendered[API])
             if candidate["spec"] != baseline["spec"]:
                 changed[self.routed] = candidate["spec"]
@@ -217,6 +230,22 @@ class Release(SlotSync, RoutedVerification):
         print(json.dumps(report), flush=True)
         _require(not report["reasons"], "scheduler capacity")
         return previous, live, candidate
+
+    def check_key(self, *rows):
+        """Compare the key of the website with that of the serving API."""
+        keys = set()
+        for row in rows:
+            volumes = _template(row)["spec"]["volumes"]
+            [name] = [
+                volume["secret"]["secretName"]
+                for volume in volumes
+                if volume["name"] == "query-credentials"
+            ]
+            path = "jsonpath={.data.api_key}"
+            key = b64decode(self.kube("get", "secret", name, "-o", path))
+            # A key may end with a newline, and `read_secret` drops it.
+            keys.add(key.removesuffix(b"\n"))
+        _require(len(keys) == 1, "another API key in inputs.queryCredentials")
 
     def routed_candidate(self, baseline, rendered):
         """Give the routed API the chart's settings and its own catalog.
@@ -450,6 +479,11 @@ class Release(SlotSync, RoutedVerification):
             deadline - ROLLBACK_READBACK_SECONDS if self.routed else deadline
         )
         failures = []
+        if self.mixed:
+            failures.append(
+                "Helm and the search API had different versions before this "
+                "release"
+            )
         if patch:
             try:
                 self.kube(

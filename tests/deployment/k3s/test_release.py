@@ -1,5 +1,6 @@
 """Exercise the repository release entry point with fake Helm and kubectl."""
 
+import base64
 import json
 import os
 import shutil
@@ -191,6 +192,7 @@ class FakeCommands:
         self.routed_specs = []
         self.cpu = "2099m" if mode == "low-cpu" else "5"
         self.scheduled, self.standby_sets = [], []
+        self.keys = {}
         self.mutations = []
         self.calls = []
         self.order = []
@@ -357,6 +359,8 @@ class FakeCommands:
             return result
         if match == ("get", "deployments"):
             return {"items": list(self.live.values())}
+        if match == ("get", "secret"):
+            return self.keys.get(args[2], "c2FtZQ==")
         if match == ("get", "nodes"):
             status = {"allocatable": {"cpu": self.cpu, "memory": "8Gi"}}
             return {
@@ -1128,6 +1132,39 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("scheduler capacity", err)
         self.assertEqual([], fake.mutations)
 
+    def test_the_website_never_gets_another_key_than_the_serving_api(self):
+        # The chart names "seed-key". The refresh made the other Secret.
+        self.change = lambda fake: fake.keys.update({"seed-key": "bmV3"})
+        fake, code, _, err = self.run_release("helm-first")
+        self.assertEqual(1, code)
+        self.assertIn("another API key in inputs.queryCredentials", err)
+        self.assertNotIn("bmV3", err)
+        self.assertEqual([], fake.mutations)
+
+    def test_a_key_from_a_file_that_ends_with_a_newline_is_the_same(self):
+        with_newline = base64.b64encode(b"same\n").decode()
+        self.change = lambda fake: fake.keys.update({"seed-key": with_newline})
+        fake, code, _, err = self.run_release("helm-first")
+        self.assertEqual(0, code, err)
+        self.assertIn("helm", fake.order)
+
+    def test_the_way_back_after_a_half_finished_release_isn_t_ok(self):
+        def change(fake):
+            half = deployment(release.API, NEW, revision=REVISION)
+            fake.current = fake.history[6] = fake.status(
+                6, "deployed", NEW, half
+            )
+
+        self.change = change
+        fake, code, _, err = self.run_release("failed")
+        self.assertEqual(1, code)
+        self.assertIn(
+            "release_rollback=failed (Helm and the search API had different "
+            "versions before this release)",
+            err,
+        )
+        self.assertEqual({OLD}, images(fake.live[ROUTED]))
+
     def test_a_release_stops_the_api_of_the_day_before(self):
         self.change = FakeCommands.add_standby
         fake, code, out, err = self.run_release("helm-first")
@@ -1423,6 +1460,7 @@ class ReleaseTests(unittest.TestCase):
             "service": service(SLOT),
             "deployments": {"items": list(live.values())},
             "deployment": live[ROUTED],
+            "secret": "c2FtZQ==",
             "nodes": {
                 "items": [
                     {
