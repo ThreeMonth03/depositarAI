@@ -1,0 +1,27 @@
+# Try the site on one machine with one GPU. Nobody else can reach it: open it with
+# kubectl port-forward. Use this file to build the catalog and to start the site.
+# Start it with cutover.enabled, gpuEnabled and redisEnabled in one step.
+publicEntry:
+  enabled: false
+route:
+  enabled: false
+placement:
+  sharedGPU: true
+# The volumes exist before.
+storage:
+  className: ""
+# Estimates. Nobody has measured them on such a machine yet. A container may use
+# more, up to its limit in chart/workloads.yaml.
+requests:
+  web: {cpu: 250m, memory: 256Mi}
+  web-nginx: {cpu: 50m, memory: 64Mi}
+  conversation-api: {cpu: 500m, memory: 1Gi}
+  session-redis: {cpu: 50m, memory: 64Mi}
+  scope-model: {cpu: 250m, memory: 2Gi}
+  answer-model: {cpu: 250m, memory: 2Gi}
+  reranker: {cpu: 250m, memory: 4Gi}
+  filtered-embedding: {cpu: 500m, memory: 1Gi}
+  # The heap alone is 2 GiB.
+  opensearch-search: {cpu: 500m, memory: 3Gi}
+  # Only while the catalog is built
+  ollama-embedding: {cpu: "1", memory: 1Gi}

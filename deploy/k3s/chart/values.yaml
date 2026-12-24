@@ -22,6 +22,15 @@ placement:
   dataNodeLabel: ""
   gpuNodeLabel: ""
   gpuRuntimeClass: nvidia
+  # The three GPU models share all cards of the node, without the NVIDIA device
+  # plug-in. Kubernetes then doesn't count the cards or keep others away, so this
+  # is only for a site without visitors from outside.
+  sharedGPU: false
+# CPU and memory that Kubernetes keeps free for a container, by its name in
+# workloads.yaml: {reranker: {cpu: 250m, memory: 4Gi}}. The limits stay as they are,
+# and the chart refuses more than the limit. Without cutover.gpuEnabled and
+# cutover.redisEnabled, cutover.enabled lowers some CPU limits.
+requests: {}
 identity:
   uid: 1000
   gid: 1000
@@ -60,6 +69,10 @@ inputs:
   entryTLS: ""
   antibotStore: ""
   entryMode: ""
+# Quotas, the protection against bots, and the way in for visitors. Without
+# them, the site answers only through kubectl port-forward on 127.0.0.1:18083.
+publicEntry:
+  enabled: true
 # With an office entry, the release renders entrySettings, gatewaySettings,
 # sessionsSettings, antibotStore and cutover.office.settings from its commit,
 # and sets the names above. The policy takes the fields of a public-entry

@@ -29,6 +29,9 @@
 {{- fail "countryCollector requires cutover, the observability namespace and release, and the entry ConfigMap" -}}
 {{- end -}}
 {{- end -}}
+{{- if and (or (not .Values.publicEntry.enabled) .Values.placement.sharedGPU) (or .Values.route.enabled $country.namespace .Values.cutover.office.enabled .Values.cutover.office.precheck) -}}
+{{- fail "the route, the office entry and countryCollector require publicEntry.enabled=true and placement.sharedGPU=false" -}}
+{{- end -}}
 {{- include "shadow.checkCutover" . }}
 {{- range $key := list "uid" "gid" "bundle" "manifest" "embeddingManifest" -}}
   {{- $value := get $.Values.identity $key -}}
@@ -62,7 +65,7 @@
 {{- if or .Values.catalogStaging.enabled .Values.route.enabled (ne .Values.storage.className "") -}}
 {{- fail "cutover requires pre-bound claims and no shadow route" -}}
 {{- end -}}
-{{- if not (regexMatch "^https://[a-zA-Z0-9.-]+(:[0-9]+)?$" $c.publicOrigin) -}}
+{{- if and .Values.publicEntry.enabled (not (regexMatch "^https://[a-zA-Z0-9.-]+(:[0-9]+)?$" $c.publicOrigin)) -}}
 {{- fail "cutover requires its HTTPS public origin" -}}
 {{- end -}}
 {{- if not (regexMatch "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$" $c.nodeName) -}}
@@ -164,10 +167,30 @@ timeoutSeconds: 5
     {{- end }}
 {{- end -}}
 
+{{/* CPU in thousandths of a core, memory in MiB */}}
+{{- define "shadow.amount" -}}
+{{- $quantity := toString . -}}
+{{- if hasSuffix "Gi" $quantity -}}
+{{- mul 1024 (trimSuffix "Gi" $quantity | int) -}}
+{{- else if regexMatch "(Mi|m)$" $quantity -}}
+{{- regexReplaceAll "(Mi|m)$" $quantity "" -}}
+{{- else -}}
+{{- mul 1000 (int $quantity) -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "shadow.container" -}}
 {{- $root := .root -}}
 {{- $name := .name -}}
 {{- $c := .contract }}
+{{- $gpu := and $c.gpu (not $root.Values.placement.sharedGPU) }}
+{{- $request := default dict (get $root.Values.requests $name) }}
+{{- range $resource, $quantity := $request }}
+{{- $limit := toString (get $c $resource) }}
+{{- if gt (include "shadow.amount" $quantity | int) (include "shadow.amount" $limit | int) }}
+{{- fail (printf "requests.%s.%s is %s, but the limit is %s" $name $resource $quantity $limit) }}
+{{- end }}
+{{- end }}
 - name: {{ $name }}
   image: {{ include "shadow.image" . | quote }}
   imagePullPolicy: IfNotPresent
@@ -198,6 +221,9 @@ timeoutSeconds: 5
   env:
     {{- if $c.gpu }}
     - {name: NVIDIA_DRIVER_CAPABILITIES, value: "compute,utility"}
+    {{- if not $gpu }}
+    - {name: NVIDIA_VISIBLE_DEVICES, value: "all"}
+    {{- end }}
     {{- else }}
     - {name: NVIDIA_VISIBLE_DEVICES, value: "void"}
     {{- end }}
@@ -207,15 +233,15 @@ timeoutSeconds: 5
     {{- end }}
   resources:
     requests:
-      cpu: {{ default $c.cpu $c.cpuRequest | quote }}
-      memory: {{ $c.memory }}
-      {{- if $c.gpu }}
+      cpu: {{ $request.cpu | default $c.cpuRequest | default $c.cpu | quote }}
+      memory: {{ $request.memory | default $c.memory }}
+      {{- if $gpu }}
       nvidia.com/gpu: {{ $c.gpu }}
       {{- end }}
     limits:
       cpu: {{ $c.cpu | quote }}
       memory: {{ $c.memory }}
-      {{- if $c.gpu }}
+      {{- if $gpu }}
       nvidia.com/gpu: {{ $c.gpu }}
       {{- end }}
   securityContext:

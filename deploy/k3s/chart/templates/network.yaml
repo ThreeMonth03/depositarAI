@@ -6,6 +6,9 @@
   "web-nginx" (list "web") "web" (list "conversation-api" "session-redis")
   "conversation-api" (list "scope-model" "answer-model" "reranker"
                            "filtered-embedding" "opensearch-search") }}
+{{- if not .Values.publicEntry.enabled }}
+{{- $_ := unset $peers "public-edge" }}
+{{- end }}
 {{- if or .Values.cutover.office.enabled .Values.cutover.office.precheck }}
 {{- $_ := set $peers "office-origin" (list "public-edge") }}
 {{- $_ := set $ports "public-edge" 9444 }}
