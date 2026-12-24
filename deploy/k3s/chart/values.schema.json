@@ -7,8 +7,17 @@
     "prepared": {},
     "sourceLogExpiryReady": {},
     "rawQuestionEvents": {},
-    "restartNonce": {},
-    "inputChecksums": {},
+    "restartNonce": {
+      "type": "object",
+      "additionalProperties": {"type": "string"}
+    },
+    "inputChecksums": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "office-origin": {"type": "string"}, "public-edge": {"type": "string"}
+      }
+    },
     "countryCollector": {
       "type": "object",
       "additionalProperties": false,
