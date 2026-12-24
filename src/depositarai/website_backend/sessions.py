@@ -146,7 +146,8 @@ class Sessions:
 
     A session is small, so the site holds many. Each owner holds at most
     ``owner_capacity`` and each capped source network ``network_capacity``,
-    so identities from one place cannot take every session.
+    so identities from one place cannot take every session. A new session of
+    an owner with too many ends the oldest idle one.
     """
 
     has_persistent_trace_allowances = False
@@ -187,28 +188,28 @@ class Sessions:
     def create(
         self, owner=None, *, network=None, capture=False, consented_at=None
     ):
-        """Create a session, or raise 429 ``session_capacity`` without one.
+        """Create a session, or raise 429 without one.
+
+        The code is ``session_busy`` if every session of the owner still
+        runs a search, and ``session_capacity`` if there is no room.
 
         :param network: the entrance's source network when it caps sessions;
             None leaves only the site and owner bounds.
         """
         self.reap()
         network = None if network is None else self._digest("cap:" + network)
-        held = list(self.items.values())
-        if (
-            len(held) >= self.capacity
-            or (
-                owner is not None
-                and sum(item.owner == owner for item in held)
-                >= self.owner_capacity
-            )
-            or (
-                network is not None
-                and sum(item.network == network for item in held)
-                >= self.network_capacity
-            )
+        replaced = self._replaced(owner)
+        held = [
+            item for token, item in self.items.items() if token != replaced
+        ]
+        if len(held) >= self.capacity or (
+            network is not None
+            and sum(item.network == network for item in held)
+            >= self.network_capacity
         ):
             raise SessionError(429, "session_capacity")
+        if replaced is not None:
+            self.delete(replaced, owner)
         token = secrets.token_urlsafe(32)
         self.items[token] = Session(
             self.clock() + self.ttl,
@@ -222,6 +223,36 @@ class Sessions:
             capture_status="ready" if capture else "disabled",
         )
         return token
+
+    def _replaced(self, owner):
+        """Return the token of the session that a new one replaces.
+
+        A page that is loaded again has lost its token. Its old session must
+        not keep the visitor out until it expires.
+        """
+        own = {
+            token: item
+            for token, item in self.items.items()
+            if owner is not None and item.owner == owner
+        }
+        if len(own) < self.owner_capacity:
+            return None
+        if all(item.busy for item in own.values()):
+            raise SessionError(429, "session_busy")
+        # The page of a recorded search has the button that deletes the
+        # record. It needs the session until the record is gone.
+        idle = [
+            token
+            for token, item in own.items()
+            if not (
+                item.busy
+                or item.capture_enabled
+                or item.deletion_status in {"pending", "unavailable"}
+            )
+        ]
+        if not idle:
+            raise SessionError(429, "session_capacity")
+        return min(idle, key=lambda token: own[token].expires)
 
     def get(self, token, owner=None):
         self.reap()

@@ -187,10 +187,14 @@ Redis and survive a restart of the website server. Without a Redis host, as in
 tests, they live [in memory](../src/depositarai/website_backend/sessions.py) and a
 restart clears them. They expire after 30 minutes regardless of follow-ups and
 allow up to 20 turns. The site holds up to 1,000 sessions. With entry identity enabled,
-each owner can have two sessions. Anonymous access allows up to 20 sessions
-per source network. State holds search conditions such as topic, time, and
-formats. The session also keeps the message of the last search, so that
-“載入更多結果” (Load more results) follows the same rules.
+each owner can have two sessions. A third one ends the oldest of the two that has no
+running search, because a page that was loaded again can't reach its old session. If both
+are running, the website refuses with 429 `session_busy`. A search that the visitor
+shares with us stays until its record is deleted. Anonymous access allows up to
+20 sessions per source network, and a visitor's new session never ends those of others.
+State holds search conditions such as topic, time, and formats. The session also keeps
+the message of the last search, so that “載入更多結果” (Load more results) follows the
+same rules.
 The frontend keeps conversations and results in page memory alone.
 Refreshing the page starts a new search.
 

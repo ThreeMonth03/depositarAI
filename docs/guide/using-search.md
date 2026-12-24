@@ -319,6 +319,7 @@ results in place.
 | Connection lost and reconnecting | Private search retries within about 10 seconds only after confirming the request was never accepted. Accepted searches remain under review until the results are available. If the site confirms that the request was never submitted, choose **Try this search again**. |
 | Keyword search with conditions omitted | Open **About these results** to see which conditions were omitted and why. Try again when the service is less busy, or rephrase an unrecognized condition. |
 | Service busy, connection limit reached, or requests too frequent | Wait, then choose **Try this search again** or resubmit. |
+| Your earlier searches are still running | Two searches can run at the same time, for example in two tabs. Wait until one has finished, then choose **Try this search again**. |
 | AI or hourly quota used up | Wait for the displayed time, or browse [depositar](https://data.depositar.io). |
 | Shared network quota used up | Visitors on the same network, such as a school or company, share this quota. Try again later. |
 | **Verifying your browser…** | Verification starts in the same tab if there is no conversation. If it finishes and the access check passes within two minutes, the site submits the saved query once. On timeout or failure, it restores the query to the input box. |
@@ -328,7 +329,8 @@ results in place.
 | Search expired, fell out of sync, or lost its connection | Choose **New search** and enter your conditions again. |
 
 Search state lasts up to 30 minutes with a limit of 20 turns. Reloading the
-page starts a new search. To keep your findings, download the result list
-or save links to the original dataset pages.
+page starts a new search. You can keep two searches open, and a third one ends
+the older of the two. To keep your findings, download the result list or save
+links to the original dataset pages.
 
 [Handbook home](index.md) · [Architecture](architecture.md)

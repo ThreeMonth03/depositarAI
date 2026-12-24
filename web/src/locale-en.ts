@@ -341,6 +341,8 @@ const en = (site: string): Messages => ({
     "This search expired or fell out of sync. Start a new search.",
   searchQuota: `The AI search limit has been reached. Try again later. You can still explore public data on ${site}.`,
   searchCapacity: "Search is at capacity. Try again in a moment.",
+  searchesRunning:
+    "Your earlier searches are still running. Try again when one of them has finished.",
   rateLimit: "You’re sending searches too quickly. Try again in a moment.",
   searchBusy:
     "Search is busy. Your filters are still in place. Try again in a moment.",

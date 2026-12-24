@@ -52,17 +52,64 @@ MAX_SNAPSHOT_JSON_BYTES = 2 * 1024**2
 TURN_LEASE_SECONDS = 150
 CAS_ATTEMPTS = 4
 
-_CREATE = """
+_FORGET = """
+-- Revoke first. Redis can reject an allocating first write at maxmemory,
+-- and an error advancing the generation must leave the token revoked.
+local function forget(record, generation, indexes)
+    local saved = redis.call('GET', record)
+    redis.call('DEL', record, record .. ':turn', record .. ':attempts',
+        record .. ':cache-generation', record .. ':feedback')
+    for index in pairs(indexes) do
+        redis.call('ZREM', index, record)
+    end
+    local current = redis.call('GET', generation) or '0'
+    redis.call('SET', generation, string.format('%.0f', tonumber(current) + 1))
+    local reply = saved and cjson.decode(saved).snapshot_id
+    if type(reply) == 'string' then
+        redis.call('DEL', record .. ':reply:' .. reply)
+    end
+end
+"""
+
+# From KEYS[4] on come the indexes: the site, the owner if ARGV[3] is 1, and
+# the network. ARGV[5] and the following are their limits, in the same order.
+_CREATE = (
+    _FORGET
+    + """
 local now = redis.call('TIME')
 local ms = now[1] * 1000 + math.floor(now[2] / 1000)
 local expiry = ms + tonumber(ARGV[2])
 if redis.call('GET', KEYS[1]) then return 2 end
 for i = 4, #KEYS do
     redis.call('ZREMRANGEBYSCORE', KEYS[i], '-inf', ms)
-    if redis.call('ZCARD', KEYS[i]) >= tonumber(ARGV[i - 1]) then
-        return 0
-    end
 end
+-- A page that is loaded again has lost its token. Its old session must not
+-- keep the visitor out, so the oldest one without a running turn gives way.
+local replaced
+local freed = {}
+if ARGV[3] == '1' and redis.call('ZCARD', KEYS[5]) >= tonumber(ARGV[6]) then
+    -- After a rollback, an older permission list can be without ZRANGE.
+    local held = redis.pcall('ZRANGE', KEYS[5], 0, -1)
+    if held.err then return 0 end
+    for _, record in ipairs(held) do
+        if not redis.call('GET', record .. ':turn') then
+            replaced = record
+            break
+        end
+    end
+    if not replaced then return 3 end
+    freed = {[KEYS[4]] = true, [KEYS[5]] = true}
+    local saved = redis.call('GET', replaced)
+    local network = saved and cjson.decode(saved).network
+    if type(network) == 'string' then freed[ARGV[4] .. network] = true end
+end
+-- A refusal must not cost the visitor the old session.
+for i = 4, #KEYS do
+    local held = redis.call('ZCARD', KEYS[i])
+    if freed[KEYS[i]] then held = held - 1 end
+    if held >= tonumber(ARGV[i + 1]) then return 0 end
+end
+if replaced then forget(replaced, KEYS[2], freed) end
 local generation = redis.call('GET', KEYS[2]) or '0'
 redis.call('SET', KEYS[3], generation, 'PXAT', expiry)
 for i = 4, #KEYS do
@@ -73,6 +120,7 @@ end
 redis.call('SET', KEYS[1], ARGV[1], 'PXAT', expiry)
 return {generation, expiry}
 """
+)
 
 _CLAIM_TRACE_SLOT = """
 local now = redis.call('TIME')
@@ -171,19 +219,17 @@ redis.call('SET', KEYS[4], ARGV[2], 'PX', ttl)
 return 1
 """
 
-_CLEAR = """
+_CLEAR = (
+    _FORGET
+    + """
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
-if ARGV[2] == '1' and redis.call('GET', KEYS[2]) then return 2 end
--- Revoke first. Redis can reject an allocating first write at maxmemory,
--- and an error advancing the generation must leave the token revoked.
-redis.call('DEL', KEYS[1], KEYS[2], KEYS[4], KEYS[5], KEYS[6])
-for i = 7, #KEYS do
-    redis.call('ZREM', KEYS[i], KEYS[1])
-end
-local generation = redis.call('GET', KEYS[3]) or '0'
-redis.call('SET', KEYS[3], string.format('%.0f', tonumber(generation) + 1))
+if ARGV[2] == '1' and redis.call('GET', KEYS[1] .. ':turn') then return 2 end
+local indexes = {}
+for i = 3, #KEYS do indexes[KEYS[i]] = true end
+forget(KEYS[1], KEYS[2], indexes)
 return 1
 """
+)
 
 _SAVE_FEEDBACK = """
 local ttl = redis.call('PTTL', KEYS[1])
@@ -309,6 +355,7 @@ class RedisSessions(Sessions):
         return None if owner is None else self._digest("identity:" + owner)
 
     def _indexes(self, session):
+        """Return the limit of each index, in the order that _CREATE reads."""
         indexes = {KEY_PREFIX + "live": self.capacity}
         if session.owner is not None:
             indexes[KEY_PREFIX + "owner:" + session.owner] = (
@@ -370,10 +417,14 @@ class RedisSessions(Sessions):
                 [key, CACHE_GENERATION, key + ":cache-generation", *indexes],
                 _encode(session),
                 self.ttl * 1000,
+                int(session.owner is not None),
+                KEY_PREFIX + "network:",
                 *indexes.values(),
             )
             if result == 0:
                 raise SessionError(429, "session_capacity")
+            if result == 3:
+                raise SessionError(429, "session_busy")
             if isinstance(result, list):
                 session.cache_generation = int(result[0])
                 session.expires_at_ms = result[1]
@@ -509,15 +560,7 @@ class RedisSessions(Sessions):
             raw, session = found
             status = await self._script(
                 _CLEAR,
-                [
-                    key,
-                    key + ":turn",
-                    CACHE_GENERATION,
-                    key + ":cache-generation",
-                    key + ":attempts",
-                    key + ":feedback",
-                    *self._indexes(session),
-                ],
+                [key, CACHE_GENERATION, *self._indexes(session)],
                 raw,
                 "1" if owner is not None else "0",
             )

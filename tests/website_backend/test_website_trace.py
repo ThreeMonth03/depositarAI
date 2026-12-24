@@ -1743,6 +1743,42 @@ class ConsentedWebsiteTests(unittest.TestCase):
         accepted, _ = self.session(client, headers=second_network)
         self.assertTrue(accepted["trace"]["enabled"])
 
+    def test_a_withdrawn_search_stays_until_its_record_is_deleted(self):
+        client, _ = self.public_client(sink=self.sink)
+
+        def record(network):
+            return self.session(
+                client,
+                headers={
+                    **public_headers(),
+                    "X-Depositar-Client-Network": network,
+                },
+            )
+
+        _, first = record("192.0.2.0/24")
+        record("198.51.100.0/24")
+        self.sink.deletion = "pending"
+        client.request(
+            "PATCH", "/api/session", json={"capture": False}, headers=first
+        ).raise_for_status()
+        for deletion in ("pending", "unavailable"):
+            with self.subTest(deletion):
+                self.sink.deletion = deletion
+                status = client.get("/api/session", headers=first)
+                self.assertEqual(200, status.status_code, status.text)
+                refused, _ = record("203.0.113.0/24")
+                self.assertEqual(
+                    "session_limit", refused["trace"]["capture_status"]
+                )
+        self.sink.deletion = "complete"
+        status = client.get("/api/session", headers=first)
+        self.assertEqual("complete", status.json()["trace"]["deletion_status"])
+        accepted, _ = record("203.0.113.0/24")
+        self.assertTrue(accepted["trace"]["enabled"])
+        self.assertEqual(
+            410, client.get("/api/session", headers=first).status_code
+        )
+
     def test_full_writer_does_not_spend_network_allowance(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

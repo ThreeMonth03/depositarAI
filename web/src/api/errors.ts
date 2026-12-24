@@ -146,6 +146,11 @@ export function classifySearchError(
             recovery: "retry",
             message: (m) => m.searchCapacity,
           };
+        if (error.code === "session_busy")
+          return {
+            recovery: "retry",
+            message: (m) => m.searchesRunning,
+          };
         if (error.code === "rate_limited")
           return {
             recovery: "retry",

@@ -291,6 +291,7 @@ const zhTW = (site: string) => ({
   searchOutOfSync: "搜尋已到期或狀態不同步，請開始新搜尋。",
   searchQuota: `目前 AI 搜尋額度已用完，請稍後再試。你仍可探索 ${site} 的公開資料。`,
   searchCapacity: "目前搜尋連線已滿，請稍後再試。",
+  searchesRunning: "先前的搜尋還在進行。等其中一個完成後再試一次。",
   rateLimit: "送出搜尋的頻率較高，請稍候再試。",
   searchBusy: "服務正在處理其他搜尋。這次沒有修改條件，請稍後再送出。",
   searchAnywayExpired: "這次的「仍要搜尋」已失效，請重新輸入搜尋。",

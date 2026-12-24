@@ -35,6 +35,7 @@ from depositarai.api.retrieval.schemas import (
     RetrievalResponse,
     RetrievalText,
 )
+from depositarai.api.shared.schemas import Feedback
 from depositarai.catalog.formats import MAX_EXTENSION_CHARS
 from depositarai.conditions.predicates import FORMATS
 from depositarai.secrets import read_secret
@@ -56,7 +57,11 @@ from depositarai.website_backend.session_limits import (
     SESSION_CAPACITY,
     SNAPSHOT_CAPACITY,
 )
-from depositarai.website_backend.sessions import Session, SessionError
+from depositarai.website_backend.sessions import (
+    CommittedTurn,
+    Session,
+    SessionError,
+)
 from depositarai.website_backend.upstream import UpstreamError
 from tests.support.session_cache_fixture import GenerationCacheFixture
 from tests.support.web_support import (
@@ -1368,16 +1373,178 @@ return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
         )
         await a.clear(next_token, "owner:a", bool)
 
-    async def test_owner_network_and_turn_limits_are_shared(self):
+    async def session_keys(self, token):
+        """Return the keys of a session that exist, and where it counts."""
+        redis, key = self.store_a.redis, self.store_a._key(token)
+        script = """
+local held = {}
+for _, suffix in ipairs(ARGV) do
+    if redis.call('GET', KEYS[1] .. suffix) then
+        held[#held + 1] = suffix
+    end
+end
+for i = 2, #KEYS do
+    for _, member in ipairs(redis.call('ZRANGE', KEYS[i], 0, -1)) do
+        if member == KEYS[1] then held[#held + 1] = KEYS[i] end
+    end
+end
+return held
+"""
+        indexes = [
+            KEY_PREFIX + "live",
+            KEY_PREFIX + "owner:" + self.store_a._identity("owner:a"),
+            *(
+                KEY_PREFIX + "network:" + self.store_a._digest("cap:" + name)
+                for name in ("home", "phone")
+            ),
+        ]
+        suffixes = ("", ":cache-generation", ":turn", ":attempts", ":feedback")
+        held = await redis.eval(
+            script, 1 + len(indexes), key, *indexes, *suffixes
+        )
+        return {name.decode() for name in held}
+
+    async def open_owned(self, store, network="home", owner="owner:a"):
+        token, _ = await store.open(owner, network=network)
+        self.addAsyncCleanup(self.clear_owned, token, owner)
+        return token
+
+    async def clear_owned(self, token, owner):
+        await self.store_a.clear(token, owner, bool)
+
+    async def test_a_new_session_ends_the_oldest_idle_one_of_its_owner(self):
+        a, b = self.store_a, self.store_b
+        other = await self.open_owned(a, owner="owner:b")
+        first = await self.open_owned(a)
+        await a.save_feedback(
+            first,
+            await a.read(first, "owner:a"),
+            Feedback(1, 1, "helpful"),
+        )
+        with self.assertRaisesRegex(SessionError, "attempt_failed"):
+            for _ in range(2):
+                async with a.turn(first, 0, "owner:a", attempt="1" * 32):
+                    pass
+        self.assertLessEqual(
+            {"", ":cache-generation", ":attempts", ":feedback"},
+            await self.session_keys(first),
+        )
+        second = await self.open_owned(b, network="phone")
+        # Everything of the first session goes, also from its other network.
+        third = await self.open_owned(b, network="phone")
+        self.assertEqual(set(), await self.session_keys(first))
+        with self.assertRaisesRegex(SessionError, "session_expired"):
+            await a.read(first, "owner:a")
+        for token, owner in (
+            (other, "owner:b"),
+            (second, "owner:a"),
+            (third, "owner:a"),
+        ):
+            self.assertEqual(0, (await a.read(token, owner)).version)
+
+    async def test_a_new_session_never_ends_a_running_search(self):
+        a, b = self.store_a, self.store_b
+        first = await self.open_owned(a)
+        async with a.turn(first, 0, "owner:a") as session:
+            await self.open_owned(b)
+            third = await self.open_owned(b)
+            async with b.turn(third, 0, "owner:a"):
+                with self.assertRaises(SessionError) as refused:
+                    await self.open_owned(b)
+                self.assertEqual(
+                    (429, "session_busy"),
+                    (refused.exception.status, refused.exception.code),
+                )
+            session.version += 1
+        self.assertEqual(1, (await b.read(first, "owner:a")).version)
+        self.assertEqual(0, (await b.read(third, "owner:a")).version)
+
+    async def test_a_refused_session_leaves_the_earlier_ones(self):
+        store = self.backend(network_capacity=2)
+        own = [await self.open_owned(store) for _ in range(2)]
+        for owner in ("owner:b", "owner:c"):
+            await self.open_owned(store, network="phone", owner=owner)
+        with self.assertRaisesRegex(SessionError, "session_capacity"):
+            await self.open_owned(store, network="phone")
+        for token in own:
+            await store.read(token, "owner:a")
+        # In a full network, the ended session makes the room for the new one.
+        await self.open_owned(store)
+        with self.assertRaisesRegex(SessionError, "session_expired"):
+            await store.read(own[0], "owner:a")
+
+    async def test_sessions_opened_at_once_keep_the_limit_of_the_owner(self):
+        stores = [self.store_a, self.store_b] * 6
+        tokens = await asyncio.gather(*map(self.open_owned, stores))
+        found = [await self.session_keys(token) for token in tokens]
+        self.assertEqual(2, sum(map(bool, found)), found)
+
+    async def test_an_ended_session_takes_its_kept_reply_along(self):
+        store, attempt = self.store_a, "a" * 32
+        body = (await self.turn(self.a, await self.start(self.a), 0)).json()
+        last_turn = CommittedTurn(
+            revision="a" * 40,
+            result=body["result"],
+            context_used=body["context_used"],
+        )
+        for ends in ("cleared", "replaced"):
+            with self.subTest(ends):
+                token = await self.open_owned(store)
+                async with store.turn(
+                    token, 0, "owner:a", attempt=attempt
+                ) as session:
+                    session.version = 1
+                    session.last_attempt = attempt
+                    session.last_turn = last_turn
+                kept = store._snapshot_key(
+                    store._key(token), session.snapshot_id
+                )
+                _, status, reply = await self.store_b.reconcile(
+                    token, "owner:a", 0, [attempt]
+                )
+                self.assertEqual("committed", status)
+                self.assertEqual(last_turn, reply)
+                if ends == "cleared":
+                    await store.clear(token, "owner:a", bool)
+                else:
+                    for _ in range(2):
+                        await self.open_owned(store)
+                self.assertIsNone(await store.redis.get(kept))
+                with self.assertRaisesRegex(SessionError, "session_expired"):
+                    await store.reconcile(token, "owner:a", 0, [attempt])
+
+    async def test_the_permissions_of_an_older_release_only_lose_the_help(
+        self,
+    ):
+        # A rollback can restore the old list, without the right to ZRANGE.
+        # ZREVRANGE takes the same arguments, and no release allows it.
+        from redis.exceptions import NoPermissionError
+
+        with self.assertRaises(NoPermissionError):
+            await self.store_a.redis.zrevrange("depositar:session:", 0, -1)
+        older = redis_sessions._CREATE.replace("'ZRANGE'", "'ZREVRANGE'")
+        self.assertNotEqual(redis_sessions._CREATE, older)
+        with mock.patch.object(redis_sessions, "_CREATE", older):
+            own = [await self.open_owned(self.store_a) for _ in range(2)]
+            with self.assertRaises(SessionError) as refused:
+                await self.open_owned(self.store_a)
+        self.assertEqual(
+            (429, "session_capacity"),
+            (refused.exception.status, refused.exception.code),
+        )
+        for token in own:
+            self.assertEqual(
+                0, (await self.store_b.read(token, "owner:a")).version
+            )
+
+    async def test_network_and_turn_limits_are_shared(self):
         a, b = [
-            self.backend(owner_capacity=1, network_capacity=1, max_turns=1)
-            for _ in range(2)
+            self.backend(network_capacity=1, max_turns=1) for _ in range(2)
         ]
         token, _ = await a.open("owner:a", network="example", capture=False)
         self.addAsyncCleanup(a.clear, token, "owner:a", bool)
-        for owner, network in (("owner:a", "other"), ("owner:b", "example")):
-            with self.assertRaisesRegex(SessionError, "session_capacity"):
-                await b.open(owner, network=network, capture=False)
+        with self.assertRaisesRegex(SessionError, "session_capacity"):
+            await b.open("owner:b", network="example", capture=False)
         await b.clear(token, "owner:b", bool)
         async with b.turn(token, 0, "owner:a") as session:
             session.version += 1

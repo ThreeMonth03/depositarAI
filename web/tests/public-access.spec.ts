@@ -161,6 +161,7 @@ test("a lost search session requires reset without offering a login route in pri
 for (const [code, message] of [
   ["quota_exceeded", "AI 搜尋額度已用完"],
   ["session_capacity", "搜尋連線已滿"],
+  ["session_busy", "先前的搜尋還在進行"],
   ["rate_limited", "頻率較高"],
 ] as const)
   test(`${code} is explained without automatic retries or allocating a session`, async ({
