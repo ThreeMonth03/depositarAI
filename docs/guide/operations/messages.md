@@ -8,18 +8,77 @@ that has ended, [The nightly refresh](nightly-refresh.md#see-whether-it-worked) 
 `reason`, and [The catalog](../reference/catalog.md#if-the-download-fails) for the `error_code` of
 `sync`.
 
+## The installation stops
+
+The last lines of [`install`](install.md) say why it stopped. You can always start it again, because
+it goes on where it was. If it stops with the same message, look here:
+
+| Message | What to do |
+| --- | --- |
+| `values don't meet the specifications of the schema` | The lines after it name the setting that is wrong. |
+| `site file: …` | The message names the key under `site` that is wrong, and what it should be. [Use another CKAN site](another-ckan-site.md) explains the keys. |
+| `storage.folder must name a folder of this machine` | Write the folder for the data into your settings, for example `/srv/depositarai`. |
+| `the Secret … has no …` | [Store the key](install.md#store-the-key) again, with the name that stands in the settings. If the name begins with `catalogtls-`, somebody deleted a Secret of the site that runs. Then remove the programs with `helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"`, and start again. The data stays. |
+| `Kubernetes didn't store the …` | The line above it says why. For a Secret there is no such line, because the answer of Kubernetes can contain the passwords. `kubectl auth can-i create secrets --namespace "$SITE_NAMESPACE"` must say `yes`, and `kubectl get --raw /readyz` must say `ok`. Then start again. |
+| `the metadata couldn't be copied` | The word after it is a code. [The catalog](../reference/catalog.md#if-the-download-fails) says what to do. |
+| `the release failed` | The lines above it say why. Look for them [in the next table](#a-release-refuses-to-start). If Helm had already begun, [How it ended](release.md#how-it-ended) explains the result. |
+| `helm … failed`, `kubectl … failed` | The line above it says why. After `certificate has expired` or `You must be logged in to the server`, [renew the certificates](install.md#renew-the-certificates). After `connection refused`, start Kubernetes with `sudo systemctl start k3s`. If there is no line, the machine was too slow, so start again. |
+| `returned non-zero exit status` | A download or another program failed. The lines above it say why. |
+| `No such file or directory` | The message names a file or a program. If it is a program such as `helm`, [set the names](install.md#set-the-names) in this shell. If it is the folder of the site, [create it](install.md#install-kubernetes). |
+| `Permission denied`, `private_io_…` | Your account must own the folder of the site and everything in it. Nobody else may read it, so folders have the mode 0700, and files 0600. |
+| `No space left on device` | Make room on the disk. |
+| `start this as yourself, not as root` | Start it without `sudo`, because your account must own the files. |
+| `Another install works in this folder` | The command runs in another shell, or the release of a run that was killed hasn't ended. Wait a few minutes. |
+| `the namespace … has things of others` | This folder didn't make what is in the namespace, so the command doesn't touch it. Use the folder of that site, or another namespace. |
+| `the site needs a namespace of its own` | [Set the names](install.md#set-the-names) with another namespace than `default`. |
+| `… must be empty, or made for this namespace and cluster` | The folder has other files, or belongs to another site. Only the folder `models` may be there before. If it is the folder of this site, and only Kubernetes is new, [say so](#the-folder-of-a-site-on-a-new-kubernetes). |
+| `… is a link` | The command writes only into real folders. Move the files to the place of the link. If your models are on another disk, mount it at the folder `models` instead. Links deeper in `models` stay as they are, but the site can follow them only inside this folder. |
+| `the cluster must be this one machine` | Start the command on the machine that runs Kubernetes. The site needs a cluster with one machine. |
+| `invalid secret …`, `secret changed during read` | Somebody changed this password, or others can read the file. Put the old file back, with the mode 0600. |
+| `product_source_…` | The site runs only published code. `git status` in `~/depositarAI` shows what is different. |
+| `The index … is there, but … doesn't have all files about it` | Somebody deleted a part of the folder `build`. [Build the index again](recovery.md#the-index-is-gone-or-damaged). |
+| `catalog_…` | The index or the model for the vectors didn't answer as it should. Wait until `kubectl --namespace "$SITE_NAMESPACE" get pods` shows all Pods as ready, and start again. If it stops again, [build the index again](recovery.md#the-index-is-gone-or-damaged). |
+| `index_tls_…`, `local_tls_…`, `tls_certificate_invalid` | A certificate couldn't be read or made. [Install the programs](install.md#install-the-programs), because `openssl` may be missing. If it is there, the machine was too slow, so start again. If that doesn't help, a file is damaged. Then delete the folders `index`, `site` and `hop` in `private`, and the command makes them again. |
+| `the certificate of the index has ended` | The nightly refresh is on, so the command can't start the index anew by itself. [Replace the certificate](certificates.md#replace-an-ended-certificate-of-the-index), and start again. |
+| `install the site once without refresh.root` | The nightly refresh needs a site that runs. Take `refresh.root` out of the settings, and write it in again after the installation. |
+| `the nightly refresh is on` | Write the [folder of the refresh](nightly-refresh.md#turn-it-on-for-the-first-time) into `refresh.root` of your settings. Without it, a release would show your visitors an old catalog. If the release stops afterwards, [How it ended](release.md#how-it-ended) says how to go on. |
+| Any other message | We didn't expect it. [Tell us](https://github.com/ThreeMonth03/depositarAI/issues) what the last lines say. |
+
+### The folder of a site on a new Kubernetes
+
+The folder remembers its cluster. After you have installed Kubernetes again, the folder and the new
+cluster don't know each other. First see what the namespace has:
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" get all,configmaps,secrets,persistentvolumeclaims
+```
+
+**Go on only if** it shows nothing except the ConfigMap `kube-root-ca.crt` and the Secrets with the
+keys of your models. Otherwise somebody else uses this namespace, and you need another one. The
+next command lets the folder take the namespace without this check:
+
+```sh
+printf new > "$site_folder/mark"
+```
+
 ## A release refuses to start
 
 Nothing has changed, and the site runs on.
 
 | The output names | What it means | What to do |
 | --- | --- | --- |
+| `has not published …`, `didn't sign …` | `main` hasn't built all images of this commit, or not yet. | After a `git pull`, try again in an hour. Otherwise, take a commit whose run of `Container image security` is green, or run it again for this one. It builds and signs what is missing. |
+| `Can't find the published images` with another reason | The machine doesn't reach `ghcr.io`. | Look at its network, and try again. |
+| `This checkout has local changes`, `Check out a commit of origin/main first` | The site runs only the published code of `main`. | `git status` shows what is different. |
+| `Image filesystem usage` | The disk with the images is too full. Kubernetes would soon delete images from it. | [Make room](recovery.md#the-disk-with-the-images). |
+| `timed out waiting`, `context deadline exceeded` | A Pod wasn't ready in time. | `kubectl --namespace "$SITE_NAMESPACE" get pods` shows which one. If it is `Pending`, the machine has too little CPU or memory for `requests` in your settings. Otherwise, look at its log. |
+| `This host has a refresh timer` | The nightly refresh runs on this machine, so the release must know its folder. | Give the [refresh root](release.md#the-steps) to the release. |
+| `Helm can't read the installed values` | Helm doesn't reach the cluster. | The rest of the line says why. |
 | The timer, the service or the lock of the refresh | The refresh is on or still runs. Or the hourly check for withdrawn datasets has the lock: it starts at five past and can take 21 minutes. | Turn the timer off, wait until both have ended, and start again. |
 | `k3s_release_refresh_slot_mismatch` | The record of the refresh, the settings and the Service `conversation-api` name different slots. | If the record has a `pending` slot, [finish the refresh](recovery.md#finish-an-interrupted-refresh). Otherwise, find out which of the three is wrong. |
 | `"capacity_preflight": "refused"` | The machine has no room for an old and a new Pod side by side. | Read `reasons`. With `cpu` or `memory`, compare `required_cpu_m` and `required_memory_mi` with what is free. With `pending_pods`, find out why a Pod of the site doesn't start. With `gpu_surge` or `gpu_capacity`, another Pod uses the GPU. |
 | `k3s_certificate_preflight_blocked` | A certificate ends within 14 days, or can't be read. | [Renew it](certificates.md#renew-a-certificate). The output names the Secret, the file and the date. |
 | `another API key in inputs.queryCredentials` | The website would get another key than the search API, and every search would fail. While the nightly refresh is on, a release can't change this key. | Name a Secret with the same `api_key` as before. |
-| An image without a signature | `main` didn't build this image. | Take a commit whose run of `Container image security` is green, or run it again for this one. It builds and signs what is missing. |
 | `additional properties '…' not allowed` | The settings of the site have a name that this version doesn't know. | For a new version, [remove the name](release.md#remove-a-value-that-the-chart-no-longer-has). On the way back, remove nothing, because the settings are right and only the chart is too old. [Go back by hand](release.md#go-back-by-hand). |
 | `set operator.name and operator.email` | Visitors must see who runs the site and where they can write to. | [Set both](release.md#once-say-who-runs-the-site). |
 | `set sourceLogExpiryReady=true` | The privacy page promises that the machine deletes its old logs every day. The chart can't see whether it does, so you confirm it. | [See that the timer works](visitor-data.md#see-that-it-is-deleted), and [set the value](release.md#once-confirm-that-old-logs-are-deleted). |

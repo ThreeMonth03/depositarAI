@@ -584,11 +584,13 @@ class _Download:
         self.retry = retry
         self.retry_reasons = []
         self.count_checks = None
+        self.http_status = None
         self.reconciliation = source.Reconciliation()
 
     def acquire(self, fetch):
         while True:
             started = time.monotonic()
+            self.http_status = None
             try:
                 found = source.observed_download(
                     self.deadline, fetch, reconciliation=self.reconciliation
@@ -598,6 +600,7 @@ class _Download:
                 checks = getattr(error, "count_checks", None)
                 if checks is not None:
                     self.count_checks = checks
+                self.http_status = getattr(error, "http_status", None)
                 identifier = getattr(error, "identifier", None)
                 source.forget(self.count_checks, identifier)
                 if not self.retry:
@@ -620,18 +623,14 @@ class _Download:
         fields = {
             "retry_count": len(self.retry_reasons),
             "retry_reasons": self.retry_reasons,
+            "source_count_checks": self.count_checks,
+            "http_status": self.http_status,
         }
-        if self.count_checks is not None:
-            fields["source_count_checks"] = self.count_checks
-        return fields
+        return {k: v for k, v in fields.items() if v is not None}
 
     def _wait_to_retry(self, code):
         retries = len(self.retry_reasons)
-        if (
-            type(code) is not str
-            or code not in RETRYABLE_CODES
-            or retries >= MAX_RETRIES
-        ):
+        if code not in RETRYABLE_CODES or retries >= MAX_RETRIES:
             return False
         if code in CONSISTENCY_RETRY_CODES:
             delay = random.uniform(*CONSISTENCY_RETRY_DELAYS[retries])

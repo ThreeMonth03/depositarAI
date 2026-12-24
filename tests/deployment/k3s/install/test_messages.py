@@ -1,0 +1,195 @@
+"""Compare what `install` says when it stops with the pages about it."""
+
+import ast
+import re
+import textwrap
+from itertools import chain
+
+import pytest
+
+from depositarai.operations.metadata_sync.sync import FAILURE_DESCRIPTIONS
+from depositarai.operations.shared.paths import repository_root
+
+ROOT = repository_root()
+GUIDE = ROOT / "docs/guide"
+SOURCE = ROOT / "src/depositarai"
+# Each program of the installation that stops with a message of its own. The
+# copy of the metadata has codes, and the release has a table of its own.
+PROGRAMS = [
+    *SOURCE.glob("operations/deployment/install/*.py"),
+    *SOURCE.glob("operations/catalog/*.py"),
+    SOURCE / "operations/deployment/opensearch_tls.py",
+    SOURCE / "operations/shared/source_identity.py",
+    SOURCE / "operations/shared/tls.py",
+    SOURCE / "private_io.py",
+    SOURCE / "secrets.py",
+]
+# What a function adds to a message, or what needs no explanation
+NOT_ALONE = {
+    "…: …",
+    "The installation stopped: …\n…\n",
+    "\nThe same command goes on from here.\n",
+}
+# What Helm, Kubernetes, Python and the functions for many programs say
+OTHERS = {
+    "values don't meet the specifications of the schema",
+    "site file: …",
+    "the Secret … has no …",
+    "helm … failed",
+    "kubectl … failed",
+    "returned non-zero exit status",
+    "No such file or directory",
+    "Permission denied",
+    "No space left on device",
+    "local_tls_peer_invalid",
+}
+
+
+def text(node):
+    """Return a message, with a sign for each part that can differ."""
+    if isinstance(node, ast.JoinedStr):
+        parts = (getattr(part, "value", "") for part in node.values)
+        return "".join(p if isinstance(p, str) else "…" for p in parts)
+    value = getattr(node, "value", None)
+    return value if isinstance(value, str) else ""
+
+
+def choices(node):
+    """Return each value that an expression can have."""
+    if isinstance(node, ast.IfExp):
+        return choices(node.body) + choices(node.orelse)
+    return [node]
+
+
+def values(tree, name):
+    """Yield what the file writes into a variable or a parameter."""
+    nodes, places = [*ast.walk(tree)], {}
+    for node in nodes:
+        if isinstance(node, ast.FunctionDef):
+            names = [argument.arg for argument in node.args.args]
+            places |= {node.name: names.index(name)} if name in names else {}
+        targets = getattr(node, "targets", [])
+        if name in [getattr(target, "id", "") for target in targets]:
+            yield from choices(node.value)
+    for node in nodes:
+        if isinstance(node, ast.Call):
+            place = places.get(ast.unparse(node.func), len(node.args))
+            yield from node.args[place : place + 1]
+
+
+def stated(node):
+    """Return the message with which this call stops, if it is such a call."""
+    if not isinstance(node, ast.Call):
+        return []
+    name = ast.unparse(node.func)
+    if name in {"_require", "parser.exit"}:
+        return node.args[1:2]
+    return node.args[:1] if name.endswith("Error") else []
+
+
+def messages(sources=None):
+    """Collect each message with which a program of the installation stops."""
+    found = set()
+    for source in sources or [file.read_text() for file in PROGRAMS]:
+        tree = ast.parse(source)
+        for message in chain.from_iterable(map(stated, ast.walk(tree))):
+            found.add(text(message))
+            if isinstance(message, ast.Name):
+                found.update(map(text, values(tree, message.id)))
+    return found - NOT_ALONE - {""}
+
+
+def test_it_finds_a_message_in_each_form():
+    source = """
+        def check(valid, code):
+            if not valid:
+                raise ValueError(code)
+
+        reason = f"a {b}" if c else "d"
+        _require(e, "f")
+        check(g, "h")
+        try:
+            raise OSError("i")
+        except OSError:
+            raise ValueError(reason) from None
+        lock(busy=BlockingIOError("j"))
+    """
+    found = messages([textwrap.dedent(source)])
+    assert found == {"a …", "d", "f", "h", "i", "j"}
+
+
+def explained(page, heading):
+    """Return the messages in the first column of the table there."""
+    _, section = (GUIDE / page).read_text().split(f"# {heading}\n", 1)
+    [table, *_] = re.findall(r"(?:^\|.*\n)+", section, re.M)
+    rows = table.splitlines()[2:]
+    return {
+        name
+        for row in rows
+        for name in re.findall("`([^`]+)`", row.split(" | ")[0])
+    }
+
+
+def covers(row, message):
+    pattern = ".*".join(map(re.escape, row.split("…")))
+    return re.search(pattern, message, re.S)
+
+
+STOPS = explained("operations/messages.md", "The installation stops")
+RELEASE = explained("operations/messages.md", "A release refuses to start")
+CODES = explained("reference/catalog.md", "If the download fails")
+
+
+@pytest.mark.parametrize("message", sorted(messages()))
+def test_each_message_of_the_installation_is_explained(message):
+    assert any(covers(row, message) for row in STOPS)
+
+
+@pytest.mark.parametrize("row", sorted(STOPS))
+def test_each_row_has_the_words_of_the_program(row):
+    assert any(covers(row, message) for message in messages() | OTHERS)
+
+
+@pytest.mark.parametrize("code", sorted(FAILURE_DESCRIPTIONS))
+def test_each_code_of_a_failed_copy_is_explained(code):
+    assert any(covers(row, code) for row in CODES)
+
+
+def test_each_message_of_the_release_script_is_explained():
+    script = (ROOT / "scripts/operations/k3s-release.sh").read_text()
+    stops = re.findall(r"\bstop ['\"]([A-Z][^'\"]*(?:'t [^\"]*)?)", script)
+    assert len(stops) == script.count("stop '") + script.count('stop "H')
+    # Only a release with a nightly refresh can say this.
+    stops.remove("Start the release as yourself, not as root.")
+    for message in stops:
+        assert any(covers(row, message) for row in RELEASE), message
+
+
+@pytest.mark.parametrize(
+    ("file", "words"),
+    [
+        ("src/depositarai/operations/image_registry.py", "has not published "),
+        ("src/depositarai/operations/image_registry.py", "didn't sign "),
+        (
+            "src/depositarai/operations/image_registry.py",
+            "Can't find the published images",
+        ),
+        (
+            "src/depositarai/operations/deployment/release/settings.py",
+            "k3s_settings_failed",
+        ),
+        (
+            "deploy/charts/observability/files/image-filesystem.py",
+            "Image filesystem usage",
+        ),
+    ],
+)
+def test_the_first_checks_of_a_release_are_explained(file, words):
+    assert words in (ROOT / file).read_text()
+    assert any(covers(row, words) for row in RELEASE)
+
+
+def test_the_command_names_the_page_and_the_page_exists():
+    run = (SOURCE / "operations/deployment/install/run.py").read_text()
+    [page] = re.findall(r"docs/guide/\S+\.md", run)
+    assert (ROOT / page) == GUIDE / "operations/messages.md"

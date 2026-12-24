@@ -31,8 +31,10 @@ site uses the same name:
 - The year 1 means that there is no date.
 
 If a key is wrong, `install` stops before it changes anything. The message names the
-key and what it should be. After a change of these keys, `install` copies all metadata
-again and computes the vectors again.
+key and what it should be. It can't know whether a path is right. So it says after the
+copy how many datasets have a value in each named field, and a `WARNING` means none.
+After a change of these keys, `install` copies all metadata again and computes the
+vectors again.
 
 The nightly refresh and the hourly check for withdrawn datasets don't know these keys
 yet. So don't turn on their two timers for another site. This is open work in

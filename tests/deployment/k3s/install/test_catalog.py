@@ -3,10 +3,13 @@
 import copy
 import json
 import os
+import ssl
 import subprocess
 from base64 import b64decode
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import DEFAULT, patch
 from urllib.parse import urlsplit
 
@@ -24,7 +27,8 @@ from depositarai.operations.catalog import (
 )
 from depositarai.operations.deployment.install import catalog
 from depositarai.operations.deployment.refresh import run as refresh
-from depositarai.operations.metadata_sync import sync
+from depositarai.operations.metadata_sync import source, sync
+from depositarai.site import SITE
 from depositarai.transport.http import HTTPResponse, UrllibTransport
 from tests.catalog.test_access import AccessClient
 from tests.catalog.test_direct_writer import VECTOR, ShadowIndex
@@ -512,6 +516,61 @@ def test_the_metadata_is_copied_once(folder, record, snapshot):
     # The time of the copy isn't part of the revision.
     assert catalog.download(folder, "b" * 40, MODEL_DIGEST) == record
     assert snapshot.call_count == 1
+
+
+def test_the_copy_says_how_often_each_named_field_has_a_value(
+    folder, snapshot, capsys
+):
+    rows = [_record(number, f"set-{number}") for number in range(1, 13)]
+    for row in rows[:5]:
+        row["subject"] = {"en": ["street lights"]}
+    fields = {"keywords": "subject.en", "remarks": "subjects.en"}
+    site = replace(SITE, fields=fields)
+    snapshot.use([site.translate(row) for row in rows])
+    with patch.object(catalog, "SITE", site):
+        catalog.download(folder, REVISION, MODEL_DIGEST)
+    _, *lines = capsys.readouterr().out.splitlines()
+    assert lines == [
+        "keywords: 5 of 12 datasets have a value.",
+        "WARNING: 0 of 12 datasets have a value at `subjects.en`. "
+        "Is this path right?",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("error", "says"),
+    [
+        (
+            source.MetadataSourceError(
+                "refused", code="source_http_status", http_status=403
+            ),
+            "source_http_status 403. The source returned an unexpected",
+        ),
+        (
+            ssl.SSLCertVerificationError(1, "self-signed"),
+            "source_tls_certificate. Source TLS certificate verification",
+        ),
+        (
+            source.MetadataSourceError(
+                "too many", code="source_record_invalid"
+            ),
+            "source_record_invalid. Too many invalid records",
+        ),
+    ],
+)
+def test_a_failed_copy_names_its_reason_and_its_file(folder, error, says):
+    with (
+        patch.object(source, "fetch_page", side_effect=error),
+        pytest.raises(ValueError, match="couldn't be copied") as stopped,
+    ):
+        catalog.download(folder, REVISION, MODEL_DIGEST)
+    message = str(stopped.value)
+    assert f"couldn't be copied: {says}" in message
+    file = Path(message.rpartition("The details are in ")[2])
+    assert json.loads(file.read_text())["failure_code"] == says.split()[
+        0
+    ].rstrip(".")
+    assert folder in file.parents and not (folder / catalog.RECORD).exists()
 
 
 def test_another_site_gets_a_cache_of_its_own(folder, record, snapshot):

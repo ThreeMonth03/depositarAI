@@ -208,11 +208,11 @@
         ],
         "exit_status": 1,
         "stdout": "",
-        "stderr": "{\"schema_version\": 1, \"status\": \"failed\", \"code\": \"product_operation_failed\", \"error_type\": \"MetadataDownloadError\", \"active_changed\": false, \"error_code\": \"source_http_status\", \"error_description\": \"The source returned an unexpected HTTP status.\", \"retry_count\": 0, \"retry_reasons\": []}\n",
+        "stderr": "{\"schema_version\": 1, \"status\": \"failed\", \"code\": \"product_operation_failed\", \"error_type\": \"MetadataDownloadError\", \"active_changed\": false, \"error_code\": \"source_http_status\", \"error_description\": \"The source returned an unexpected HTTP status.\", \"retry_count\": 0, \"retry_reasons\": [], \"http_status\": 403}\n",
         "receipts": {
           "cache.json": "{\"endpoint\":\"https://data.depositar.io/api/3/action/package_search\",\"kind\":\"depositar-public-metadata-cache\",\"schema_version\":1}\n",
           "runs/00000000000000000000000000000001/started.json": "{\"run_id\":\"00000000000000000000000000000001\",\"schema_version\":2}\n",
-          "runs/00000000000000000000000000000001/failure.json": "{\"error_description\":\"The source returned an unexpected HTTP status.\",\"error_type\":\"MetadataSourceError\",\"failure_code\":\"source_http_status\",\"live_index_modified\":false,\"promotion_allowed\":false,\"retry_count\":0,\"retry_reasons\":[],\"schema_version\":2,\"status\":\"quarantined\"}\n"
+          "runs/00000000000000000000000000000001/failure.json": "{\"error_description\":\"The source returned an unexpected HTTP status.\",\"error_type\":\"MetadataSourceError\",\"failure_code\":\"source_http_status\",\"http_status\":403,\"live_index_modified\":false,\"promotion_allowed\":false,\"retry_count\":0,\"retry_reasons\":[],\"schema_version\":2,\"status\":\"quarantined\"}\n"
         }
       }
     },

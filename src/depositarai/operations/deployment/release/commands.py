@@ -60,6 +60,8 @@ def _run(
         if log_stderr and (stderr := getattr(error, "stderr", None)):
             detail = stderr[-STDERR_LIMIT:].decode(errors="replace").rstrip()
             print(f"{tool} {action} stderr: {detail}", file=sys.stderr)
+        elif log_stderr and isinstance(error, OSError):
+            print(f"{tool} {action}: {error}", file=sys.stderr)
         raise ReleaseError(f"{tool} {action} failed") from None
 
 

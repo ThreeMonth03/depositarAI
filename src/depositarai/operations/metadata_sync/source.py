@@ -52,11 +52,13 @@ class MetadataSourceError(ValueError):
         code="source_invalid",
         count_checks=None,
         identifier=None,
+        http_status=None,
     ):
         super().__init__(message)
         self.code = code
         self.count_checks = count_checks
         self.identifier = identifier
+        self.http_status = http_status
 
 
 class Reconciliation:
@@ -93,7 +95,9 @@ def _response_body(response, deadline):
     """Read one bounded response before its owning context closes."""
     if response.status != 200:
         raise MetadataSourceError(
-            "unexpected CKAN HTTP status", code="source_http_status"
+            "unexpected CKAN HTTP status",
+            code="source_http_status",
+            http_status=response.status,
         )
     if (
         response.headers.get_content_type() != "application/json"
@@ -184,7 +188,9 @@ def _request_body(connection, request, deadline):
     with connection.getresponse() as response:
         if 500 <= response.status <= 599:
             raise MetadataSourceError(
-                "CKAN returned a server error", code="source_http_5xx"
+                "CKAN returned a server error",
+                code="source_http_5xx",
+                http_status=response.status,
             )
         return _response_body(response, deadline)
 
