@@ -59,31 +59,6 @@
     ]
   },
   {
-    "images": ["filtered-embedding", "scope-model"],
-    "owner": "ThreeMonth03",
-    "reviewed": "2026-12-23",
-    "expires": "2027-01-22",
-    "reason": "Ollama 0.40.25 of December 19 fixes all of these findings. Before the update, the GPU comparison must show that query vectors still match the stored catalog vectors and that the language model still gives equivalent answers.",
-    "packages": [
-      {"type": "ubuntu", "name": "libc-bin", "version": "2.39-0ubuntu8.12", "advisories": [
-        "CVE-2026-136270"
-      ]},
-      {"type": "ubuntu", "name": "libc6", "version": "2.39-0ubuntu8.12", "advisories": [
-        "CVE-2026-136270"
-      ]},
-      {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.63.0", "files": [
-        "usr/bin/ollama"
-      ], "advisories": [
-        "CVE-2026-97044"
-      ]},
-      {"type": "gobinary", "name": "stdlib", "version": "v1.26.11", "files": [
-        "usr/bin/ollama"
-      ], "advisories": [
-        "CVE-2026-97044", "CVE-2026-97048", "CVE-2026-97049", "CVE-2026-97053"
-      ]}
-    ]
-  },
-  {
     "images": ["opensearch-search"],
     "owner": "ThreeMonth03",
     "reviewed": "2026-12-23",
