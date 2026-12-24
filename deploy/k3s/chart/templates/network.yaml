@@ -37,6 +37,9 @@ spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/name: depositarai-shadow
+    matchExpressions:
+      # The name in a DNS question can carry data out of the site.
+      - {key: app.kubernetes.io/component, operator: NotIn, values: [resource-extractor]}
   policyTypes: [Egress]
   egress:
     - to:

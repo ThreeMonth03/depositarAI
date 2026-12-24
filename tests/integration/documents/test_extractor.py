@@ -2,12 +2,19 @@
 
 import csv
 import hashlib
+import http.client
 import io
 import os
+import socket
+import subprocess
 import tempfile
+import time
 import unittest
+import zlib
 from pathlib import Path
 from unittest.mock import patch
+
+import yaml
 
 from depositarai.operations.documents import extractor
 from depositarai.operations.shared.paths import repository_root
@@ -101,19 +108,22 @@ def csv_fixture(columns, values, encoding="utf-8"):
     return text.encode(encoding)
 
 
+def image():
+    # CI passes the ID of the image that the same job scans.
+    image_id = os.environ.get("DEPOSITAR_TEST_EXTRACTOR_IMAGE")
+    if image_id is None:
+        return extractor.build_image(ROOT)
+    return {
+        "image_id": image_id,
+        "source_sha256": extractor.source_identity(ROOT),
+        "base_image": extractor.BASE_IMAGE,
+    }
+
+
 class ExtractorRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        # CI passes the ID of the image that the same job scans.
-        image_id = os.environ.get("DEPOSITAR_TEST_EXTRACTOR_IMAGE")
-        if image_id is None:
-            cls.image = extractor.build_image(ROOT)
-        else:
-            cls.image = {
-                "image_id": image_id,
-                "source_sha256": extractor.source_identity(ROOT),
-                "base_image": extractor.BASE_IMAGE,
-            }
+        cls.image = image()
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="extractor-fixture-")
@@ -273,3 +283,135 @@ class ExtractorRuntimeTests(unittest.TestCase):
                 )
                 self.assertEqual(expected, result["text"])
                 self.assertIs(truncated, result["text_truncated"])
+
+
+def docker(*arguments):
+    return subprocess.run(
+        ["docker", *arguments],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    ).stdout.strip()
+
+
+def endless_pdf():
+    """Return a small PDF whose only page unpacks to three gigabytes."""
+    packer = zlib.compressobj()
+    page = b"0 " * 2**19
+    packed = b"".join(packer.compress(page) for _ in range(3000))
+    packed += packer.flush()
+    header = f"<< /Length {len(packed)} /Filter /FlateDecode >>\nstream\n"
+    return _document(
+        (
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] "
+            b"/Resources << >> /Contents 4 0 R >>",
+            header.encode("ascii") + packed + b"\nendstream",
+        )
+    )
+
+
+class ServiceTests(unittest.TestCase):
+    """Run the image with the command, user and limits of the chart."""
+
+    PDF = "/read/PDF/utf-8/absent"
+
+    @classmethod
+    def setUpClass(cls):
+        chart = ROOT / "deploy/k3s/chart/workloads.yaml"
+        workload = yaml.safe_load(chart.read_text())["resource-extractor"]
+        program, *arguments = workload["command"]
+        cls.container = docker(
+            *("run", "--detach", "--rm", "--read-only", "--cap-drop=ALL"),
+            "--security-opt=no-new-privileges",
+            f"--user={workload['uid']}:{workload['uid']}",
+            f"--cpus={workload['cpu']}",
+            f"--memory={workload['memory'].removesuffix('i').lower()}",
+            f"--tmpfs=/tmp:size={workload['tmp'].removesuffix('i').lower()}",
+            f"--publish=127.0.0.1::{workload['port']}",
+            f"--entrypoint={program}",
+            image()["image_id"],
+            *arguments,
+        )
+        cls.addClassCleanup(docker, "stop", "--time=1", cls.container)
+        address = docker("port", cls.container, str(workload["port"]))
+        cls.port = int(address.rpartition(":")[2])
+        deadline = time.monotonic() + 30
+        while cls.ask("GET", workload["http"])[0] != 200:
+            if time.monotonic() > deadline:
+                raise AssertionError(docker("logs", cls.container))
+            time.sleep(0.2)
+
+    @classmethod
+    def ask(cls, method, path, body=None):
+        client = http.client.HTTPConnection("127.0.0.1", cls.port, timeout=60)
+        try:
+            client.request(method, path, body)
+            response = client.getresponse()
+            return response.status, response.read()
+        except (OSError, http.client.HTTPException):
+            return None, b""
+        finally:
+            client.close()
+
+    def read(self, raw, path=PDF):
+        status, body = self.ask("POST", path, raw)
+        self.assertEqual(200, status)
+        report = extractor.validate_report(strict_json(body))
+        self.assertEqual(
+            hashlib.sha256(raw).hexdigest(), report["input_sha256"]
+        )
+        return report
+
+    def test_files_are_read_with_their_policy(self):
+        report = self.read(pdf_fixture("ALPHA BETA"))
+        self.assertEqual("ok", report["status"])
+        self.assertIn("ALPHA BETA", report["text"])
+        raw = csv_fixture(["測站", "數值"], ["臺灣", "7"], "cp950")
+        report = self.read(raw, "/read/CSV/cp950/first_record")
+        self.assertEqual(["測站", "數值"], report["columns"])
+        report = self.read(raw, "/read/CSV/cp950/absent")
+        self.assertEqual([], report["columns"])
+
+    def test_a_harmful_file_does_not_stop_the_next_one(self):
+        status, body = self.ask("POST", self.PDF, endless_pdf())
+        answer = strict_json(body)
+        if status == 200:
+            report = extractor.validate_report(answer)
+            self.assertEqual("parse_error", report["status"])
+        else:
+            # The parser broke, or it took too long.
+            self.assertIn(status, {500, 504})
+            self.assertEqual({}, answer)
+        self.assertEqual("ok", self.read(pdf_fixture("A"))["status"])
+        left = docker("exec", self.container, "ls", "/tmp")
+        self.assertNotIn("file-", left)
+
+    def test_other_requests_are_refused(self):
+        for method, path, body, status in (
+            ("GET", self.PDF, None, 400),
+            ("POST", self.PDF, b"", 400),
+            ("POST", "/read/PDF/latin-1/absent", b"x", 400),
+            ("POST", "/read/ZIP/utf-8/absent", b"x", 400),
+            ("GET", "/etc/passwd", None, 404),
+        ):
+            with self.subTest(method=method, path=path):
+                self.assertEqual(status, self.ask(method, path, body)[0])
+
+    def test_too_large_and_unfinished_files_are_refused(self):
+        for length, body, status in (
+            (extractor.MAX_INPUT_BYTES + 1, b"", 413),
+            (2, b"x", 400),
+        ):
+            with self.subTest(length=length):
+                client = http.client.HTTPConnection(
+                    "127.0.0.1", self.port, timeout=60
+                )
+                self.addCleanup(client.close)
+                client.putrequest("POST", self.PDF)
+                client.putheader("Content-Length", str(length))
+                client.endheaders(body)
+                client.sock.shutdown(socket.SHUT_WR)
+                self.assertEqual(status, client.getresponse().status)

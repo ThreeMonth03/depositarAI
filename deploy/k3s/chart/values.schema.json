@@ -219,6 +219,7 @@
           "opensearch-search",
           "public-edge",
           "reranker",
+          "resource-extractor",
           "scope-model",
           "session-redis",
           "web",

@@ -48,6 +48,10 @@
     {{- fail (printf "a SHA-256 is required for identity.%s" $key) -}}
   {{- end -}}
 {{- end -}}
+{{- $reader := int64 (index (.Files.Get "workloads.yaml" | fromYaml) "resource-extractor").uid -}}
+{{- if or (eq $reader (int64 .Values.identity.uid)) (eq $reader (int64 .Values.identity.gid)) -}}
+{{- fail (printf "identity.uid and identity.gid can't be %d: only the Pod that opens files of strangers has this number" $reader) -}}
+{{- end -}}
 {{- end -}}
 
 {{- define "shadow.checkCutover" -}}
@@ -191,7 +195,7 @@ timeoutSeconds: 5
 {{- range $resource, $quantity := default dict (get $root.Values.limits $name) }}
 {{- $_ := set $c $resource $quantity }}
 {{- end }}
-{{- $request := dict "cpu" ($c.cpuRequest | default $c.cpu) "memory" $c.memory }}
+{{- $request := dict "cpu" ($c.cpuRequest | default $c.cpu) "memory" ($c.memoryRequest | default $c.memory) }}
 {{- range $resource, $quantity := default dict (get $root.Values.requests $name) }}
 {{- $_ := set $request $resource $quantity }}
 {{- end }}

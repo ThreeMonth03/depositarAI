@@ -45,7 +45,8 @@ PYTHON_LOCK_PATHS = {
     "scripts/ci/install/install_python_profile.py",
     str(image_python_lock.ALLOWLIST),
 }
-# The scan job of the extractor image also runs the tests of its client.
+# The scan job of the extractor image also runs the tests of its client. They
+# start the image with the command, user and limits of the chart.
 EXTRACTOR_TESTS = "tests/integration/documents/test_extractor.py"
 SHA = re.compile(r"[a-f0-9]{40}")
 
@@ -77,12 +78,12 @@ def image_changed(image, paths, old_pins, recipes):
 
 
 def extractor_test_paths():
-    """Return the tests and every module of the checkout that they import."""
+    """Return the tests, the chart they read and the modules they import."""
     checkout = Path.cwd()
     finder = ModuleFinder(path=[str(checkout), str(checkout / "src")])
     finder.run_script(EXTRACTOR_TESTS)
     files = [vars(module)["__file__"] for module in finder.modules.values()]
-    return {
+    return {str(container_inventory.CHART)} | {
         str((checkout / file).relative_to(checkout)) for file in files if file
     }
 

@@ -117,19 +117,22 @@ class ScopeTests(unittest.TestCase):
             {"reranker", "reranker-base"},
         )
 
-    def test_chart_changes_select_only_changed_registry_images(self):
+    def test_chart_changes_select_changed_registry_images_and_the_reader(self):
         chart = str(container_inventory.CHART)
         pins = {
             row["name"]: row["pin"]
             for row in self.images
             if row["path"] == chart
         }
-        self.assertEqual(self.selected(chart, old_pins=pins), set())
+        # The tests of the reader start it as the chart does.
+        self.assertEqual(
+            self.selected(chart, old_pins=pins), {"resource-extractor"}
+        )
         pins["antibot"] = "example.test/antibot@sha256:" + "c" * 64
         del pins["public-entry"]
         self.assertEqual(
             self.selected(chart, old_pins=pins),
-            {"antibot", "public-entry"},
+            {"antibot", "public-entry", "resource-extractor"},
         )
 
     def test_global_inputs_select_the_whole_inventory(self):

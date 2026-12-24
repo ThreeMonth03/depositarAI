@@ -584,6 +584,7 @@ CONTAINER_MOUNTS = {
     "reranker": {"claim test-model-cache": {"/model": "reranker"}},
     "filtered-embedding": {"claim test-model-cache": {"/models": "embedding"}},
     "ollama-embedding": {"claim test-model-cache": {"/models": "embedding"}},
+    "resource-extractor": {},
     "opensearch-search": {
         "claim test-catalog-dictionary": {
             "/usr/share/opensearch/config/dictionary": None
@@ -737,6 +738,16 @@ def mounts_by_source(pod, container):
         paths = mounts.setdefault(volume_source(pod, mount["name"]), {})
         paths[mount["mountPath"]] = mount.get("subPath")
     return read_only, writable
+
+
+def selects(selector, labels):
+    """Say whether a network policy with this selector covers the Pod."""
+    expected = {"In": True, "NotIn": False}
+    return selector.get("matchLabels", {}).items() <= labels.items() and all(
+        (labels.get(rule["key"]) in rule["values"])
+        is expected[rule["operator"]]
+        for rule in selector.get("matchExpressions", [])
+    )
 
 
 class HelmTests(unittest.TestCase):
@@ -945,6 +956,15 @@ class HelmTests(unittest.TestCase):
                         f"UID and GID must|required for identity.{name}",
                     )
 
+    def test_the_site_cannot_run_as_the_reader_of_files(self):
+        workloads = yaml.safe_load((CHART / "workloads.yaml").read_text())
+        reader = workloads["resource-extractor"]["uid"]
+        for name in ("uid", "gid"):
+            with self.subTest(name=name):
+                result = helm("--set", f"identity.{name}={reader}")
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(f"can't be {reader}", result.stderr)
+
     def test_only_the_conversation_api_can_reach_the_index(self):
         policies = {
             item["metadata"]["name"]: item["spec"]
@@ -980,6 +1000,64 @@ class HelmTests(unittest.TestCase):
             ],
             allowed,
         )
+
+    def test_the_reader_of_files_is_off_and_isolated(self):
+        office = yaml.safe_load_all(CutoverChartTests().render_office())
+        for objects in (self.objects, list(office)):
+            # No Service, so no other Pod finds it by a name.
+            (reader,) = (
+                item
+                for item in objects
+                if item["metadata"]["name"] == "resource-extractor"
+            )
+            self.assertEqual("Deployment", reader["kind"])
+            self.assertEqual(0, reader["spec"]["replicas"])
+            labels = reader["spec"]["template"]["metadata"]["labels"]
+            # Without a rule that allows something, a policy allows nothing.
+            self.assertEqual(
+                [
+                    (
+                        "shadow-default-deny",
+                        {
+                            "podSelector": {},
+                            "policyTypes": ["Ingress", "Egress"],
+                        },
+                    )
+                ],
+                [
+                    (item["metadata"]["name"], item["spec"])
+                    for item in objects
+                    if item["kind"] == "NetworkPolicy"
+                    and selects(item["spec"]["podSelector"], labels)
+                ],
+            )
+            pod = reader["spec"]["template"]["spec"]
+            assert_restricted(self, pod)
+            self.assertFalse(pod["automountServiceAccountToken"])
+            self.assertNotIn("serviceAccountName", pod)
+            memory = {"medium": "Memory", "sizeLimit": "128Mi"}
+            self.assertEqual(
+                [{"name": "tmp-resource-extractor", "emptyDir": memory}],
+                pod["volumes"],
+            )
+            (container,) = pod["containers"]
+            self.assertEqual(
+                [{"name": "NVIDIA_VISIBLE_DEVICES", "value": "void"}],
+                container["env"],
+            )
+            # The other Pods share the user of the nightly refresh.
+            self.assertEqual(
+                {"resource-extractor"},
+                {
+                    item["metadata"]["name"]
+                    for item in objects
+                    if item["kind"] in {"Deployment", "StatefulSet"}
+                    and item["spec"]["template"]["spec"]["securityContext"][
+                        "runAsUser"
+                    ]
+                    == pod["securityContext"]["runAsUser"]
+                },
+            )
 
     def test_chart_accepts_k3s_1_36(self):
         result = helm(kube_version="v1.36.7+k3s1")
