@@ -16,7 +16,7 @@ from depositarai import private_io
 from depositarai.catalog import metadata, resources
 from depositarai.catalog.build import normalize, snapshot
 from depositarai.catalog.build import policy as build_policy
-from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME
+from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME, BundleError
 from depositarai.operations.documents import (
     controller,
     extractor,
@@ -63,7 +63,22 @@ def _read_profile(path):
         raise EnrichmentError("document_enrichment_profile_invalid") from error
 
 
-def _profile_fields(profile, manifest_sha256):
+def check_files(profile_files, profile_set, baseline_bundle):
+    """Read the chosen files, to refuse a wrong one before any download."""
+    for path in profile_files:
+        _profile_fields(_read_profile(path)[1])
+    if profile_set is not None:
+        record, _ = sets.read(profile_set)
+        if baseline_bundle is not None:
+            storage.bundle_manifest(
+                baseline_bundle,
+                record["catalog_manifest_sha256"],
+                BundleError("catalog bundle manifest digest mismatch"),
+            )
+
+
+def _profile_fields(profile, manifest_sha256=None):
+    """Check a profile, and its catalog as soon as that is known."""
     if (
         type(profile) is not dict
         or set(profile)
@@ -90,7 +105,7 @@ def _profile_fields(profile, manifest_sha256):
             "acquired_at",
             "complete",
         }
-        or origin["catalog_manifest_sha256"] != manifest_sha256
+        or manifest_sha256 not in (None, origin["catalog_manifest_sha256"])
         or type(origin["complete"]) is not bool
         or origin["complete"] is not True
         or any(

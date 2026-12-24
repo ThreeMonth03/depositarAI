@@ -14,7 +14,7 @@ def check_ttl(ttl_seconds):
         or not math.isfinite(ttl_seconds)
         or not 0 <= ttl_seconds <= MAX_TTL_SECONDS
     ):
-        raise storage.SyncError("TTL is outside its bounded policy")
+        raise storage.SyncError(f"TTL: expected 0 to {MAX_TTL_SECONDS} s")
 
 
 def check_profile_selection(
@@ -25,25 +25,38 @@ def check_profile_selection(
     require_unchanged_profiles=False,
     baseline=None,
 ):
-    if (
-        not isinstance(profile_files, (list, tuple))
-        or len(profile_files) > 20
-        or profile_set is not None
-        and not isinstance(profile_set, (str, Path))
-        or profile_files
-        and profile_set is not None
-        or profile_baseline_bundle is not None
-        and (
-            not isinstance(profile_baseline_bundle, (str, Path))
-            or profile_set is None
-        )
-        or type(carry_profiles) is not bool
-        or type(require_unchanged_profiles) is not bool
-        or require_unchanged_profiles
-        and not carry_profiles
-        or carry_profiles
-        and (baseline is None or profile_files or profile_set is not None)
-    ):
-        raise storage.SyncError(
-            "profile selection is outside its bounded policy"
+    paths = (str, Path)
+    chosen = profile_files or profile_set is not None
+    for rule, passed in {
+        "profile_files: expected a list of at most 20": (
+            isinstance(profile_files, (list, tuple))
+            and len(profile_files) <= 20
+        ),
+        "profile_set: expected a path, and no profile_files": (
+            profile_set is None
+            or isinstance(profile_set, paths)
+            and not profile_files
+        ),
+        "profile_baseline_bundle: expected a path, and a profile_set": (
+            profile_baseline_bundle is None
+            or isinstance(profile_baseline_bundle, paths)
+            and profile_set is not None
+        ),
+        "carry_profiles: expected a baseline, and no other profiles": (
+            carry_profiles is False
+            or (carry_profiles is True and baseline is not None and not chosen)
+        ),
+        "require_unchanged_profiles: expected carry_profiles too": (
+            require_unchanged_profiles in (False, carry_profiles)
+            and type(require_unchanged_profiles) is bool
+        ),
+    }.items():
+        if not passed:
+            raise storage.SyncError(rule)
+    if chosen:
+        # A wrong file must not be noticed only after the download.
+        from depositarai.operations.documents import enrichment
+
+        enrichment.check_files(
+            profile_files, profile_set, profile_baseline_bundle
         )
