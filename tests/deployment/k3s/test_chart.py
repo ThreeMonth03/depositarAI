@@ -1,5 +1,6 @@
 """Offline Helm render and strict Kubernetes validation."""
 
+import itertools
 import json
 import os
 import shlex
@@ -191,6 +192,43 @@ def cpu_millicores(quantity):
     return (
         int(quantity[:-1]) if quantity.endswith("m") else 1000 * int(quantity)
     )
+
+
+# Each verb is one kubectl call of the refresh, the hourly check or the notice.
+REFRESH_RIGHTS = {
+    "ClusterRole": {"nodes": {"list"}, "pods": {"list"}},
+    "Role": {
+        "endpointslices.discovery.k8s.io": {"list"},
+        "deployments.apps": {
+            "get",
+            "list",
+            "watch",
+            "create",
+            "patch",
+            "delete",
+        },
+        "configmaps": {"create", "delete"},
+        "secrets": {"create", "delete"},
+        "services/conversation-api": {"get", "patch"},
+        "configmaps/test-eligibility": {"get", "patch"},
+        "configmaps/test-notice": {"get", "patch"},
+    },
+}
+
+
+def rights(role):
+    """Return the verbs of a Role for each resource, or each named object."""
+    found = {}
+    for rule in role["rules"]:
+        for group, resource, name in itertools.product(
+            rule["apiGroups"],
+            rule["resources"],
+            rule.get("resourceNames", [None]),
+        ):
+            key = f"{resource}.{group}" if group else resource
+            key = f"{key}/{name}" if name else key
+            found.setdefault(key, set()).update(rule["verbs"])
+    return found
 
 
 def helm(
@@ -760,12 +798,10 @@ class HelmTests(unittest.TestCase):
             {"name": "SLOG_LEVEL", "value": "ERROR+1"}, antibot["env"]
         )
 
-    def test_eligibility_writer_and_scraper_are_narrow_and_opt_in(self):
-        self.assertNotIn("name: eligibility-writer", self.render)
+    def test_eligibility_scraper_is_narrow_and_opt_in(self):
         self.assertNotIn("name: conversation-api-metrics", self.render)
         result = helm(
             "--set",
-            "eligibility.writer=fixture-writer,"
             "eligibility.metricsNamespace=fixture-observability,"
             "eligibility.metricsRelease=fixture",
         )
@@ -774,20 +810,6 @@ class HelmTests(unittest.TestCase):
             (item["kind"], item["metadata"]["name"]): item
             for item in yaml.safe_load_all(result.stdout)
         }
-        role = rendered["Role", "eligibility-writer"]
-        self.assertEqual(
-            [
-                {
-                    "apiGroups": [""],
-                    "resources": ["configmaps"],
-                    "resourceNames": ["test-eligibility"],
-                    "verbs": ["get", "patch"],
-                }
-            ],
-            role["rules"],
-        )
-        binding = rendered["RoleBinding", "eligibility-writer"]
-        self.assertEqual("fixture-writer", binding["subjects"][0]["name"])
         policy = rendered["NetworkPolicy", "conversation-api-metrics"]["spec"]
         (rule,) = policy["ingress"]
         (peer,) = rule["from"]
@@ -800,64 +822,53 @@ class HelmTests(unittest.TestCase):
             peer["podSelector"]["matchLabels"]["app.kubernetes.io/component"],
         )
 
-    def test_empty_capacity_reader_keeps_the_default_render(self):
-        explicit = helm("--set-string", "refresh.capacityReader=")
-        self.assertEqual(0, explicit.returncode, explicit.stderr)
-        self.assertEqual(self.render, explicit.stdout)
-        self.assertNotIn("-refresh-capacity-reader", explicit.stdout)
-
-    def test_capacity_reader_grants_only_the_scheduler_reads(self):
-        result = helm("--set-string", "refresh.capacityReader=fixture-reader")
+    def test_refresh_user_gets_exactly_the_rights_it_uses(self):
+        self.assertNotIn("rbac.authorization.k8s.io", self.render)
+        self.assertEqual(self.render, helm("--set", "refresh=null").stdout)
+        result = helm("--set-string", "refresh.user=fixture-refresh")
         self.assertEqual(0, result.returncode, result.stderr)
         objects = list(yaml.safe_load_all(result.stdout))
-        name = "shadow-refresh-capacity-reader"
-        added = [item for item in objects if item["metadata"]["name"] == name]
+        added = [item for item in objects if item not in self.objects]
         self.assertEqual(
-            self.objects,
-            [item for item in objects if item["metadata"]["name"] != name],
+            self.objects, [item for item in objects if item in self.objects]
         )
-        role, binding = added
-        api_group = "rbac.authorization.k8s.io"
-        self.assertEqual(
-            {
-                "apiVersion": f"{api_group}/v1",
-                "kind": "ClusterRole",
-                "metadata": {"name": name},
-                "rules": [
+        roles = {item["kind"]: item for item in added}
+        self.assertEqual(4, len(added))
+        for kind, metadata in (
+            ("ClusterRole", {"name": "shadow-refresh-capacity-reader"}),
+            ("Role", {"name": "shadow-refresh", "namespace": NAMESPACE}),
+        ):
+            name = metadata["name"]
+            role, binding = roles[kind], roles[kind + "Binding"]
+            self.assertEqual(metadata, role["metadata"])
+            self.assertEqual(REFRESH_RIGHTS[kind], rights(role))
+            self.assertEqual(metadata, binding["metadata"])
+            group = "rbac.authorization.k8s.io"
+            self.assertEqual(
+                {"apiGroup": group, "kind": kind, "name": name},
+                binding["roleRef"],
+            )
+            self.assertEqual(
+                [
                     {
-                        "apiGroups": [""],
-                        "resources": ["nodes"],
-                        "verbs": ["get", "list"],
-                    },
-                    {
-                        "apiGroups": [""],
-                        "resources": ["pods"],
-                        "verbs": ["list"],
-                    },
-                ],
-            },
-            role,
-        )
-        self.assertEqual(
-            {
-                "apiVersion": f"{api_group}/v1",
-                "kind": "ClusterRoleBinding",
-                "metadata": {"name": name},
-                "roleRef": {
-                    "apiGroup": api_group,
-                    "kind": "ClusterRole",
-                    "name": name,
-                },
-                "subjects": [
-                    {
-                        "apiGroup": api_group,
+                        "apiGroup": group,
                         "kind": "User",
-                        "name": "fixture-reader",
-                    },
+                        "name": "fixture-refresh",
+                    }
                 ],
-            },
-            binding,
+                binding["subjects"],
+            )
+
+    def test_stored_names_of_the_refresh_user_give_the_same_rights(self):
+        stored = helm(
+            "--set-string",
+            "refresh.capacityReader=fixture-refresh,"
+            "eligibility.writer=fixture-refresh,"
+            "notice.writer=fixture-refresh",
         )
+        self.assertEqual(0, stored.returncode, stored.stderr)
+        renamed = helm("--set-string", "refresh.user=fixture-refresh")
+        self.assertEqual(renamed.stdout, stored.stdout)
 
     def test_offline_validation_uses_pinned_schemas(self):
         schema_dir = DEPLOY / "k3s/schemas"
@@ -1383,6 +1394,20 @@ class CatalogStagingChartTests(unittest.TestCase):
             namespace=namespace,
         )
 
+    def test_refresh_user_needs_no_notice_while_the_index_is_built(self):
+        result = self.render(
+            "--set-string", "refresh.user=fixture-refresh,inputs.notice="
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        [role] = [
+            item
+            for item in yaml.safe_load_all(result.stdout)
+            if item["kind"] == "Role"
+        ]
+        expected = dict(REFRESH_RIGHTS["Role"])
+        del expected["configmaps/test-notice"]
+        self.assertEqual(expected, rights(role))
+
     def test_ollama_model_roots_use_writable_scratch(self):
         seen = set()
         for rendered in (helm(), self.render()):
@@ -1841,7 +1866,7 @@ class CutoverChartTests(unittest.TestCase):
             self.assertNotIn(value, result.stdout)
 
     def test_web_mounts_live_notice_without_trace_storage(self):
-        result = self.render("--set", "notice.writer=fixture-refresh")
+        result = self.render()
         self.assertEqual(result.returncode, 0, result.stderr)
         objects = {
             (item["kind"], item["metadata"]["name"]): item
@@ -1869,42 +1894,6 @@ class CutoverChartTests(unittest.TestCase):
             str(site_notice.MOUNT),
             {m["mountPath"] for m in web["volumeMounts"]},
         )
-        role = objects["Role", "notice-writer"]
-        self.assertEqual(
-            [
-                {
-                    "apiGroups": [""],
-                    "resources": ["configmaps"],
-                    "resourceNames": ["test-notice"],
-                    "verbs": ["get", "patch"],
-                }
-            ],
-            role["rules"],
-        )
-        binding = objects["RoleBinding", "notice-writer"]
-        self.assertEqual(
-            {
-                "apiGroup": "rbac.authorization.k8s.io",
-                "kind": "Role",
-                "name": "notice-writer",
-            },
-            binding["roleRef"],
-        )
-        self.assertEqual(
-            [
-                {
-                    "apiGroup": "rbac.authorization.k8s.io",
-                    "kind": "User",
-                    "name": "fixture-refresh",
-                }
-            ],
-            binding["subjects"],
-        )
-
-    def test_notice_writer_is_opt_in(self):
-        result = self.render()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("name: notice-writer", result.stdout)
 
     def test_trace_requires_retention_and_redis(self):
         for settings in (

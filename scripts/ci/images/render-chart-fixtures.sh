@@ -36,10 +36,7 @@ cutover_args=(
 )
 k3s k3s-cutover "${cutover_args[@]}"
 k3s k3s-eligibility --set \
-  eligibility.writer=fixture-writer,eligibility.metricsNamespace=fixture-observability,eligibility.metricsRelease=fixture \
-  --set notice.writer=fixture-writer
-k3s k3s-refresh-capacity --show-only templates/refresh-capacity.yaml \
-  --set-string refresh.capacityReader=fixture-reader
+  eligibility.metricsNamespace=fixture-observability,eligibility.metricsRelease=fixture,refresh.user=fixture-refresh
 
 observability obs-default depositarai-shadow 1.34.0
 observability obs-metrics depositarai-metrics "$k3s_schema_version" -f deploy/k3s/values-metrics.yaml

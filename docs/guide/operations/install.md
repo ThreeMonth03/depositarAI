@@ -204,10 +204,9 @@ office entry, and this page builds no other kind.
 Set `route.enabled` to `false`. Of `images`, fill in only `office-origin`. The release looks
 up all others.
 
-Three values name users of Kubernetes: `refresh.capacityReader`, `eligibility.writer` and
-`notice.writer`. All three are the user of the
-[nightly refresh](nightly-refresh.md#turn-it-on-for-the-first-time). Fill them in now, so that
-you don't need another release for them.
+`refresh.user` is the Kubernetes user of the
+[nightly refresh](nightly-refresh.md#rights-in-the-cluster). Fill it in now, so that you
+don't need another release for it.
 
 ### Create the API key
 

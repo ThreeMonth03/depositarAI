@@ -189,27 +189,29 @@
   },
   {
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-23",
+    "reviewed": "2026-12-24",
     "expires": "2027-01-22",
-    "reason": "The Role lets one named user read and patch the one ConfigMap that holds the eligibility report. The chart test checks the name, the verbs and the user.",
+    "reason": "Every night the refresh creates a search API with its ConfigMap and Secret, moves the Service to it, and deletes the old one. It also patches the list of public datasets and the notice. The Role gives one user the rights for this, only in the namespace of the site. The chart test compares all rights with one list.",
     "findings": [
+      {
+        "id": "KSV-0048",
+        "profiles": ["k3s-eligibility"],
+        "message": "Role 'shadow-refresh' should not have access to resources [\"pods\", \"deployments\", \"jobs\", \"cronjobs\", \"statefulsets\", \"daemonsets\", \"replicasets\", \"replicationcontrollers\"] for verbs [\"create\", \"update\", \"patch\", \"delete\", \"deletecollection\", \"impersonate\", \"*\"]"
+      },
       {
         "id": "KSV-0049",
         "profiles": ["k3s-eligibility"],
-        "message": "Role 'eligibility-writer' should not have access to resource 'configmaps' for verbs [\"create\", \"update\", \"patch\", \"delete\", \"deletecollection\", \"impersonate\", \"*\"]"
-      }
-    ]
-  },
-  {
-    "owner": "ThreeMonth03",
-    "reviewed": "2026-12-23",
-    "expires": "2027-01-22",
-    "reason": "The Role lets the refresh account read and patch the one ConfigMap that holds the maintenance notice. The chart test checks the name, the verbs and the user.",
-    "findings": [
+        "message": "Role 'shadow-refresh' should not have access to resource 'configmaps' for verbs [\"create\", \"update\", \"patch\", \"delete\", \"deletecollection\", \"impersonate\", \"*\"]"
+      },
       {
-        "id": "KSV-0049",
+        "id": "KSV-0056",
         "profiles": ["k3s-eligibility"],
-        "message": "Role 'notice-writer' should not have access to resource 'configmaps' for verbs [\"create\", \"update\", \"patch\", \"delete\", \"deletecollection\", \"impersonate\", \"*\"]"
+        "message": "Role 'shadow-refresh' should not have access to resources [\"services\", \"endpoints\", \"endpointslices\", \"networkpolicies\", \"ingresses\"] for verbs [\"create\", \"update\", \"patch\", \"delete\", \"deletecollection\", \"impersonate\", \"*\"]"
+      },
+      {
+        "id": "KSV-0113",
+        "profiles": ["k3s-eligibility"],
+        "message": "Role 'shadow-refresh' shouldn't have access to manage secrets in namespace 'depositarai-shadow'"
       }
     ]
   },
