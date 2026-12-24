@@ -227,7 +227,7 @@ async def post(self, request):
 | --- | --- | --- |
 | 8. 檢查服務金鑰 | `BoundaryMiddleware` | `shared/middleware.py` |
 | 9. 檢查內容，開始處理 | `SlotSearch.post`、`Turn.run` | `conversation/app.py` |
-| 10. 排隊，排不到就做簡易搜尋 | `ConversationEngine.turn`、`_admit_turn`、`_run` | `conversation/engine.py` |
+| 10. 排隊，排不到就做原文搜尋 | `ConversationEngine.turn`、`_admit_turn`、`_run` | `conversation/engine.py` |
 | 11. 找出句子裡的時間、地點、格式，編上號碼 | `_planned`、`read_mentions` | `conversation/turn/mentions.py` |
 | 12. 判斷是不是在找資料，再請模型說明每個號碼的用途 | `_judge`、`_propose` | `conversation/scope.py`、`conversation/turn/ask.py` |
 | 13. 把模型的回答套進搜尋條件 | `_commit`、`apply_roles` | `conversation/turn/apply.py` |

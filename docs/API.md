@@ -174,8 +174,9 @@ If both endpoints are absent, an explicit ROC period in the title stands in
 for coverage, such as “111年度” (ROC year 111, 2022), “108~109年度” (ROC years
 108–109, 2019–2020), or “114年5月” (May 2025). Apply the same rules to decide
 `match`, `outside`, or `unknown`. A single declared endpoint is enough to
-skip the title fallback. See the [search guide](guide/using-search.md) for
-calendar, relative date, and clarification rules.
+skip the title fallback. See [Calendar rules](SEARCH_WEBSITE_CALENDAR.md),
+[relative dates](SEARCH_RELATIVE_TIME.md) and
+[how a message becomes search conditions](development/CONVERSATION_PLANNING.md).
 
 In a `refine` turn, only words in the message can end a time condition, such as
 “不限年份” (any year). Without them, search continues with the committed one. A

@@ -7,7 +7,7 @@ says what to write down.
 For office HTTPS, follow the
 [VM edge setup](../docs/guide/operations/office-entry.md) to forward traffic
 to the product host. To work on the pages, open the website
-[with example data](../README.md#look-at-it-in-five-minutes).
+[with example data](../docs/guide/try-it.md).
 
 ## Deployment components
 
