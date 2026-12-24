@@ -64,12 +64,12 @@
       "count": 1
     },
     "@typescript-eslint/restrict-template-expressions": {
-      "count": 23
+      "count": 22
     }
   },
   "src/locale-zh-tw.ts": {
     "@typescript-eslint/restrict-template-expressions": {
-      "count": 31
+      "count": 27
     }
   },
   "src/locale.ts": {
@@ -155,11 +155,6 @@
     },
     "jsx-a11y-x/no-noninteractive-element-interactions": {
       "count": 1
-    }
-  },
-  "src/privacy/page.tsx": {
-    "@typescript-eslint/restrict-template-expressions": {
-      "count": 2
     }
   },
   "src/search-access.tsx": {

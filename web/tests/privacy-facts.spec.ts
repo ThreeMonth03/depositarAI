@@ -1,0 +1,279 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
+import type { TracePolicy } from "../src/api/endpoints";
+import { periodOfDays } from "../src/privacy/facts";
+import { promisedWords } from "./privacy-promises";
+
+const operator = { name: "Example Operator", email: "privacy@example.test" };
+const monitoring = {
+  questions_days: 365,
+  access_days: 180,
+  metrics_days: 395,
+  countries: true,
+};
+const records = { raw_questions: false, addresses: false, monitoring };
+const policy: TracePolicy = {
+  available: true,
+  notice_version: "search-trace-v3",
+  retention_days: 3,
+  operator,
+  records,
+};
+const locales = ["zh-TW", "en"] as const;
+
+// Each name is a sentence that visitors can rely on, in either language. If
+// one goes or moves, this list has to say so. privacy-promises.ts has the words
+// of the most important ones.
+const promises = [
+  "essentials operator",
+  "records records-without-account",
+  "records masked-before-saving",
+  "records distress-left-out",
+  "deletion deleted-when-over",
+  "deletion deletion-on-request",
+  "deletion shared-record-can-go",
+  "connection address-not-kept",
+  "connection cookies-only-for-access",
+  "processing no-outside-service",
+  "test-records ordinary-record-anyway",
+  "test-records one-shared-search",
+  "test-records shared-record-deleted-when-over",
+  "test-records delete-while-active",
+  "test-records delete-by-mail",
+  "all-data deleted-early",
+  "search-events only-masked-kept",
+  "sessions search-expires",
+  "search-links link-leaves-no-record",
+  "cookies check-only-in-memory",
+  "quotas counters-without-address",
+  "access-logs logs-without-address",
+  "abuse-audit blocks-only-in-memory",
+  "source-logs log-files-by-size",
+  "source-logs last-log-file",
+  "metrics metrics-without-persons",
+  "country-counts country-totals-only",
+];
+
+const originalsKept = {
+  "records masked-before-saving": "records originals-kept",
+  "search-events only-masked-kept": "search-events masked-and-original-kept",
+};
+const addressesKept = {
+  "records records-without-account": "records records-can-lead-to-address",
+  "connection address-not-kept": "connection address-kept",
+  "access-logs logs-without-address": "access-logs logs-without-questions",
+  // The monitoring counts them from these logs, whatever its own setting is.
+  "country-counts country-totals-only":
+    "country-counts country-totals-beside-addresses",
+};
+const countriesUnknown = {
+  "country-counts country-totals-only": "country-counts country-counts-unknown",
+};
+const nothingKnown = {
+  instead: {
+    ...originalsKept,
+    ...addressesKept,
+    ...countriesUnknown,
+    "essentials operator": "",
+    "deletion deletion-on-request": "",
+    "test-records delete-by-mail": "test-records delete-without-address",
+  },
+  unknown: 2,
+};
+
+type Site = {
+  answer: Partial<TracePolicy> | null;
+  /** What stands in the place of a promise, or "" if nothing does. */
+  instead?: Record<string, string>;
+  unknown?: number;
+};
+const sites: Record<string, Site> = {
+  "with the usual settings": { answer: {} },
+  "that keeps the original words": {
+    answer: { records: { ...records, raw_questions: true } },
+    instead: originalsKept,
+  },
+  "that keeps addresses": {
+    answer: { records: { ...records, addresses: true } },
+    instead: addressesKept,
+  },
+  "that counts no countries": {
+    answer: {
+      records: { ...records, monitoring: { ...monitoring, countries: false } },
+    },
+    instead: { "country-counts country-totals-only": "" },
+  },
+  "that counts countries only from its logs": {
+    answer: {
+      records: {
+        ...records,
+        addresses: true,
+        monitoring: { ...monitoring, countries: false },
+      },
+    },
+    instead: addressesKept,
+  },
+  "without monitoring": {
+    answer: { records: { ...records, monitoring: null } },
+    instead: {
+      "metrics metrics-without-persons": "",
+      "country-counts country-totals-only": "",
+    },
+  },
+  "whose monitoring wrote a wrong number": {
+    answer: {
+      records: { ...records, monitoring: { ...monitoring, access_days: 0 } },
+    },
+    ...nothingKnown,
+  },
+  "that doesn’t know its monitoring": {
+    answer: { records: { ...records, monitoring: undefined } },
+    instead: countriesUnknown,
+    unknown: 2,
+  },
+  "without an operator": {
+    answer: {
+      operator: undefined,
+      available: false,
+      unavailable_reason: "deletion_contact_missing",
+    },
+    instead: {
+      "essentials operator": "",
+      "test-records ordinary-record-anyway":
+        "test-records sharing-is-off,test-records ordinary-record-anyway",
+      "test-records delete-by-mail": "test-records delete-without-address",
+    },
+  },
+  "that doesn’t answer": {
+    answer: null,
+    ...nothingKnown,
+  },
+};
+
+async function openPage(
+  page: Page,
+  answer: Partial<TracePolicy> | null,
+  locale: string,
+) {
+  await page.route("**/trace-policy.json", (route) =>
+    answer
+      ? route.fulfill({ json: { ...policy, ...answer } })
+      : route.fulfill({ status: 503, json: {} }),
+  );
+  // In print, each part of the page is visible.
+  await page.emulateMedia({ media: "print" });
+  await page.goto(`/privacy?lang=${locale}`);
+  await expect(page.locator("h2#all-data")).toBeVisible();
+}
+
+for (const [site, { answer, instead = {}, unknown = 0 }] of Object.entries(
+  sites,
+))
+  for (const locale of locales)
+    test(`the promises are right for a site ${site} in ${locale}`, async ({
+      page,
+    }) => {
+      await openPage(page, answer, locale);
+      const shown = await page
+        .locator("[data-promise]:visible")
+        .evaluateAll((elements) =>
+          elements.map((element) => {
+            const section = element.closest("section");
+            const place = section?.getAttribute("aria-labelledby");
+            return `${place} ${element.getAttribute("data-promise")}`;
+          }),
+        );
+      const expected = promises
+        .flatMap((promise) => (instead[promise] ?? promise).split(","))
+        .filter(Boolean);
+      expect(shown).toEqual(expected);
+      await expect(page.locator('[data-value="unknown"]')).toHaveCount(unknown);
+      await expect(page.locator('a[href^="mailto:"]')).toHaveCount(
+        expected.includes("essentials operator") ? 3 : 0,
+      );
+    });
+
+for (const locale of locales) {
+  test(`the most important promises keep their words in ${locale}`, async ({
+    page,
+  }) => {
+    await openPage(page, {}, locale);
+    for (const [name, words] of Object.entries(promisedWords[locale]))
+      await expect
+        .soft(page.locator(`[data-promise="${name}"]`))
+        .toHaveText(words);
+  });
+
+  test(`a site without monitoring claims nothing about it in ${locale}`, async ({
+    page,
+  }) => {
+    await openPage(page, { records: { ...records, monitoring: null } }, locale);
+    await expect(page.locator('[data-value^="days."]')).toHaveCount(0);
+    await expect(page.locator("main")).not.toContainText(
+      /Loki|Prometheus|monitoring|dashboard|statistics|監控|統計|集中保存/i,
+    );
+  });
+
+  test(`the periods are those of the site in ${locale}`, async ({ page }) => {
+    const days = { questions_days: 200, access_days: 60, metrics_days: 730 };
+    await openPage(
+      page,
+      { records: { ...records, monitoring: { ...monitoring, ...days } } },
+      locale,
+    );
+    const texts = async (name: string) => [
+      ...new Set(
+        await page.locator(`[data-value="${name}"]`).allTextContents(),
+      ),
+    ];
+    const expected =
+      locale === "en"
+        ? {
+            "days.questions": ["200 days"],
+            "days.access": ["2 months", "2 months (60 days)"],
+            "days.metrics": ["2 years", "2 years (730 days)"],
+            sharedRecordDays: ["3 days"],
+          }
+        : {
+            "days.questions": ["200 天"],
+            "days.access": ["2 個月", "2 個月，即 60 天"],
+            "days.metrics": ["2 年", "2 年，即 730 天"],
+            sharedRecordDays: ["3 天"],
+          };
+    for (const [name, values] of Object.entries(expected))
+      expect(await texts(name), name).toEqual(values);
+  });
+
+  test(`a late answer still fills in the page in ${locale}`, async ({
+    page,
+  }) => {
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    await page.route("**/trace-policy.json", async (route) => {
+      await answered;
+      await route.fulfill({ json: policy });
+    });
+    await page.goto(`/privacy?lang=${locale}`);
+    await expect(page.locator('[data-value="unknown"]').first()).toBeVisible();
+    answer();
+    await expect(page.locator('[data-value="unknown"]')).toHaveCount(0);
+    await expect(page.locator('[data-promise="operator"]')).toBeVisible();
+  });
+}
+
+test("a number of days is named in the longest unit that fits", () => {
+  const names = [30, 180, 200, 365, 395, 400, 730].map((days) => {
+    const { amount, unit } = periodOfDays(days);
+    return `${amount} ${unit}`;
+  });
+  expect(names).toEqual([
+    "1 month",
+    "6 month",
+    "200 day",
+    "1 year",
+    "13 month",
+    "400 day",
+    "2 year",
+  ]);
+});

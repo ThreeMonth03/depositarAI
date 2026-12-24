@@ -1,5 +1,7 @@
 import choices from "./generated/choices";
 import limits from "./generated/limits";
+import type { HelpFacts } from "./help/facts";
+import { helpPage } from "./help/zh-tw";
 import type { NoticeCatalog } from "./search/notices";
 import { noticeLabels, unsetChoices } from "./search/notices";
 type ResultSuffix = (count: number) => string;
@@ -344,17 +346,17 @@ const zhTW = (site: string) => ({
   traceQueued: "這次提問的紀錄正在等待保存。",
   traceCaptured: "先前提問的紀錄已保存。",
   traceDisabled: "這次搜尋沒有提供紀錄。",
-  traceRevoked: "後續提問不再記錄。",
+  traceRevoked: "已停止提供紀錄。",
   traceSaveFailed: "有些紀錄沒能保存。搜尋結果不受影響。",
-  traceVisitorLimit: `此網段已達 ${String(limits.sharingHours)} 小時的測試紀錄上限。搜尋會繼續，測試紀錄未開啟。`,
-  traceNotStarted: "目前無法提供測試紀錄。搜尋會繼續，測試紀錄未開啟。",
-  traceDeletionComplete: "後續提問不再記錄。已保存的紀錄已刪除。",
-  traceDeletionPending: "後續提問不再記錄。紀錄還在等候刪除，可稍後查看進度。",
+  traceVisitorLimit: `同一個網路每 ${String(limits.sharingHours)} 小時只能提供一次搜尋的紀錄，目前已達上限。搜尋會繼續，但這次無法提供紀錄。`,
+  traceNotStarted: "目前無法提供搜尋紀錄。搜尋會繼續，但這次無法提供紀錄。",
+  traceDeletionComplete: "已停止提供紀錄。已保存的紀錄已刪除。",
+  traceDeletionPending: "已停止提供紀錄。紀錄還在等候刪除，可稍後查看進度。",
   traceDeletionPendingContact:
-    "後續提問不再記錄。紀錄還在等候刪除，請聯絡維護者確認。",
-  traceDeletionRetry: "後續提問不再記錄。目前無法完成刪除，請再試一次。",
+    "已停止提供紀錄。紀錄還在等候刪除，請聯絡維護者確認。",
+  traceDeletionRetry: "已停止提供紀錄。目前無法完成刪除，請再試一次。",
   traceDeletionContact:
-    "後續提問不再記錄。目前無法確認是否已刪除，請聯絡維護者。",
+    "已停止提供紀錄。目前無法確認是否已刪除，請聯絡維護者。",
   traceNeedsAttention: "紀錄需要處理",
   traceSharingOn: "已同意提供紀錄",
   traceSharingSelected: "已勾選提供紀錄",
@@ -365,17 +367,10 @@ const zhTW = (site: string) => ({
   traceWarning: "提問會原樣保存，請勿輸入密碼或其他機密資料。",
   traceClose: "關閉",
   traceFullDetails: "詳見資料與隱私",
-  tracePurpose:
-    "勾選後，維護者會私下保存你這次搜尋的提問和網站的處理過程，用來找出搜尋哪裡答錯或不夠好，並改進網站。不勾選也能照常搜尋。",
-  traceSensitiveData:
-    "網站會原樣保存你的提問，只統一全形半形等字元寫法，並刪去多餘空白。任何內容都不會遮掉，包括你輸入的地址或認證資料。請勿輸入密碼或其他機密資料。紀錄以隨機編號標示，但內容仍可能讓人認出你。",
-  traceDeleteHelp:
-    "這次搜尋還有效時，按「撤回並刪除紀錄」就能停止記錄，並要求刪除已保存的內容。",
-  traceDeletionViaPrivacy: "請記下你的紀錄編號。",
-  traceUnavailable: "目前無法提供測試紀錄。",
+  traceUnavailable: "目前無法提供搜尋紀錄。",
   traceDeletionContactMissing:
-    "尚未設定刪除聯絡方式，公開入口暫不提供測試紀錄。",
-  traceDidNotStart: "測試紀錄未開啟。",
+    "網站尚未設定聯絡信箱，因此目前無法提供搜尋紀錄。",
+  traceDidNotStart: "這次無法提供紀錄。",
   traceDeleting: "正在處理刪除要求…",
   traceRetryWithdrawal: "重試撤回",
   traceWithdraw: "撤回並刪除紀錄",
@@ -407,126 +402,8 @@ const zhTW = (site: string) => ({
   homeLink: "depositar AI 首頁",
   backToSearch: "返回搜尋",
   pageTopics: "本頁主題",
-  helpChapters: {
-    usage: {
-      label: "提問與結果",
-      topics: [
-        {
-          heading: "提問",
-          text: [
-            "用平常說話的方式寫下你想找的資料，例如「我想找臺灣河川水質的資料」。",
-            `網站只搜尋 ${site} 上公開的資料集說明，以及已收錄的 CSV 欄位名稱和部分 PDF 文字，不會搜尋其他網站。`,
-          ],
-        },
-        {
-          heading: "看結果",
-          text: [
-            "點資料集的標題，就能開啟原始資料頁。有 AI 摘要時，點摘要裡的編號，會跳到下方對應的資料集。",
-          ],
-        },
-        {
-          heading: "縮小範圍",
-          text: [
-            "可以接著問，例如「只看 2022 年」。也可以用結果上方的工具列，調整時間、地區、格式、發布者、資料類型、語言和授權。",
-          ],
-        },
-        {
-          heading: "問資料集裡有什麼",
-          text: [
-            "可以直接問，例如「第二筆有記錄水溫嗎？怎麼量的？」網站會引用檔案裡的原文來回答。目前只讀過部分 PDF 的開頭和部分 CSV 的欄位名稱。",
-          ],
-        },
-        {
-          heading: "下載清單",
-          text: [
-            "按「下載」，可以把這次找到的清單存成 CSV 或 JSON。收起來的結果也會一起下載。",
-          ],
-        },
-        {
-          heading: "把搜尋傳給別人",
-          text: [
-            "按第一個問題下方的「複製連結」，再把連結傳給對方。對方打開後，問題會出現在搜尋框裡，送出就能搜尋。連結裡沒有後來的追問和條件，之後找到的結果也可能不同。",
-          ],
-        },
-        {
-          heading: "換個主題",
-          text: ["按「新搜尋」就能重新開始，例如查完河川水質，改找土地利用。"],
-        },
-      ],
-    },
-    conditions: {
-      label: "條件與格式",
-      topics: [
-        {
-          heading: "寫在提問裡",
-          text: [
-            "第一次提問就能指定時間、地區和格式，例如「找 2024 年臺北市的河川水質監測資料，只要 CSV」。",
-          ],
-        },
-        {
-          heading: "地區",
-          text: [
-            "網站會用你寫的地名找資料。看到結果後，也可以點「地區」，在地圖上框選範圍或指定縣市，再按「套用」。",
-          ],
-        },
-        {
-          heading: "時間",
-          text: [
-            "時間是指資料涵蓋的期間，例如水質是什麼時候觀測的。",
-            "農曆日期只會當成關鍵字，例如「農曆正月初一」。網站不會換算成西元日期來篩選。",
-          ],
-        },
-      ],
-    },
-    limits: {
-      label: "使用限制",
-      topics: [
-        {
-          heading: "還不支援的搜尋",
-          text: [
-            "目前無法搜尋「附近」的資料、依距離篩選，或查詢和計算檔案裡的數值。",
-          ],
-        },
-        {
-          heading: "時間和次數",
-          text: [
-            `從第一次提問起，網站會保留這段搜尋 ${String(limits.searchMinutes)} 分鐘。你最多可以提問 ${String(limits.searchQuestions)} 次。`,
-          ],
-        },
-      ],
-    },
-    catalog: {
-      label: "整份目錄",
-      topics: [
-        {
-          heading: "用自己的 AI 工具",
-          text: [
-            `你可以下載 ${site} 公開資料集的整份目錄，再用 Claude Code 或 Codex 查詢、比較和統計。把下面兩個連結交給它就行。`,
-          ],
-        },
-        {
-          heading: "檔案內容",
-          text: [
-            "目錄包含每個資料集的標題、說明、發布者和檔案清單，還有部分 CSV 的欄位名稱和 PDF 開頭的文字。資料檔本身不在裡面。",
-            "目錄每天更新，壓縮後約 17 MB。",
-          ],
-        },
-        {
-          heading: "姓名與更正",
-          text: [
-            "聯絡人、電子郵件和認得出來的電話號碼都已移除。說明和文件裡的姓名會保留，因為作者也是資料的一部分。",
-            `要更正或移除內容，請聯絡該資料集的發布者。${site} 上改好之後，目錄會在下次更新時跟著改。`,
-          ],
-        },
-      ],
-    },
-  },
-  catalogFile: "下載目錄（SQLite）",
-  catalogSkill: "給 AI 工具的說明",
-  helpClock: (clock: string) => `這次搜尋把 ${clock} 當作今天。`,
+  helpPage: (facts: Omit<HelpFacts, "site">) => helpPage({ site, ...facts }),
   privacyTitle: "資料與隱私",
-  guestAllowance: (turns: number, seconds: number) =>
-    `訪客每 ${seconds % 3600 === 0 ? `${seconds / 3600} 小時` : seconds % 60 === 0 ? `${seconds / 60} 分鐘` : `${seconds} 秒`}最多可搜尋 ${turns} 次。`,
   queryLength: (max: number) => `每次請輸入 ${max} 個字以內。`,
   turnComplete: (text: string) => `搜尋已完成。${text}`,
   turnFound: (label: string) => `找到 ${label}。`,

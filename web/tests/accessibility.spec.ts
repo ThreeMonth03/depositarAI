@@ -306,7 +306,7 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   await expect(title).toHaveCSS("outline-style", "none");
   await expect(title).toBeInViewport();
   await page.keyboard.press("Tab");
-  await expectFocusMark(page.getByRole("link", { name: "提問與結果" }));
+  await expectFocusMark(page.locator(".page-tabs a").first());
   await tabTo(page, page.getByRole("link", { name: "返回搜尋" }), true);
   await page.keyboard.press("Enter");
   await expectFocusMark(help);

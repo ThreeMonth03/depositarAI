@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useRef } from "react";
 import type { CaptureStatus, TracePolicy, TraceStatus } from "./api/endpoints";
 import { traceRetentionPeriod, useLocale, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
-import { siteHref } from "./site-chrome";
+import { besideSearch, siteHref } from "./site-chrome";
 
 function captureMessage(status: CaptureStatus, m: Messages): string {
   switch (status) {
@@ -149,6 +149,7 @@ export function TraceChoice({
       <a
         className="trace-details-link"
         href={siteHref("/privacy#test-records")}
+        {...besideSearch(hasSession || hasTrace)}
       >
         {m.traceFullDetails}
       </a>

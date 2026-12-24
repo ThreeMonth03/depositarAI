@@ -238,8 +238,8 @@ for (const locale of ["en", "zh-TW"] as const) {
     );
 
     await page.goto(`/privacy?lang=${locale}`);
-    await expect(page.locator('[data-retention="optInTrace"]')).toHaveText(
-      period,
-    );
+    await expect(
+      page.locator('[data-value="sharedRecordDays"]').first(),
+    ).toHaveText(period);
   });
 }

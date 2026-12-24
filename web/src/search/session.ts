@@ -786,9 +786,7 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     activeExport.current = exportSnapshot;
     current.version = reply.version;
     applyTurnTrace(current, reply.trace, attempt.traceGeneration);
-    setClock(
-      `${reply.context_used.reference_date} · ${reply.context_used.timezone}`,
-    );
+    setClock(reply.context_used.reference_date);
     const id = String(++nextMessageId.current);
     const cited =
       reply.result.status === "ok" ? overviewSources(reply.result.search) : 0;

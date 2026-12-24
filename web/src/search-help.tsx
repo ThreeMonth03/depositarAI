@@ -1,23 +1,13 @@
-import type { MouseEvent, ReactNode } from "react";
-import {
-  Fragment,
-  useCallback,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import type { MouseEvent } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import type { Access } from "./api/endpoints";
 import { useMessages } from "./locale";
-import type { Messages } from "./locale-zh-tw";
 import { siteHref } from "./site-chrome";
-import type { PageGroup } from "./tabbed-page";
 import { followHere, TabbedPage, tabSteps } from "./tabbed-page";
 
 const helpPath = "/help";
-const skillAddress =
-  "https://github.com/ThreeMonth03/depositarAI/blob/main/skills/ckan-catalog/SKILL.md";
 const movedChapters: Record<string, string> = {
   "#privacy": "/privacy",
   "#test-records": "/privacy#test-records",
@@ -107,65 +97,33 @@ export function useHelpNavigation() {
   return { showHelp, helpPath, helpLink, openHelp, returnToSearch };
 }
 
-function guestAllowance(access: Access | null, m: Messages) {
-  if (access?.mode !== "anonymous") return null;
-  const { turns, window_seconds: seconds } = access.limits;
-  return turns === null || seconds === null
-    ? null
-    : m.guestAllowance(turns, seconds);
-}
-
 export function SearchHelp({
   clock,
   access,
+  hasSearch,
   returnToSearch,
 }: {
   clock: string;
   access: Access | null;
+  hasSearch: boolean;
   returnToSearch: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const m = useMessages();
-  const { usage, conditions, limits, catalog } = m.helpChapters;
   return (
     <TabbedPage
       title={m.help}
+      hasSearch={hasSearch}
       returnToSearch={returnToSearch}
-      groups={[
-        chapter("usage", usage),
-        chapter("conditions", conditions, clock && m.helpClock(clock)),
-        chapter("limits", limits, guestAllowance(access, m)),
-        chapter(
-          "catalog",
-          catalog,
-          <>
-            <a href="/catalog.sqlite.gz">{m.catalogFile}</a>
-            <br />
-            <a href={skillAddress}>{m.catalogSkill}</a>
-          </>,
-        ),
-      ]}
+      groups={m.helpPage({
+        clock: clock && m.calendarDate(clock),
+        allowance: allowance(access),
+      })}
     />
   );
 }
 
-/** Show the topics of a chapter, and below them what is not fixed text. */
-function chapter(
-  id: string,
-  { label, topics }: Messages["helpChapters"]["usage"],
-  end?: ReactNode,
-): PageGroup {
-  const content = (
-    <>
-      {topics.map(({ heading, text }) => (
-        <Fragment key={heading}>
-          <h3>{heading}</h3>
-          {text.map((paragraph) => (
-            <p key={paragraph}>{paragraph}</p>
-          ))}
-        </Fragment>
-      ))}
-      {end && <p>{end}</p>}
-    </>
-  );
-  return { label, sections: [{ id, heading: label, content }] };
+function allowance(access: Access | null) {
+  if (access?.mode !== "anonymous") return undefined;
+  const { turns, window_seconds: seconds } = access.limits;
+  return turns === null || seconds === null ? undefined : { turns, seconds };
 }

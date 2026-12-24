@@ -1,0 +1,222 @@
+import { inUnit } from "../duration";
+import { Limit, Table, Value } from "../page-parts";
+import { linkToSearch } from "../search/link";
+import type { HelpFacts, HelpPage } from "./facts";
+import { catalogAddress, skillAddress, wholeUnits } from "./facts";
+
+const example = "找 2024 年臺北市的河川水質監測資料，只要 CSV";
+
+export const helpPage: HelpPage = ({ site, clock, allowance }) => [
+  {
+    label: "搜尋資料",
+    sections: [
+      usage(),
+      conditions(clock),
+      noResults(site),
+      contents,
+      summary,
+      results,
+      searchLimits(allowance),
+    ],
+  },
+  { label: "下載完整目錄", sections: [catalog(site)] },
+];
+
+// Only a browser knows the address that the link needs.
+const usage = () => ({
+  id: "usage",
+  heading: "搜尋資料",
+  content: (
+    <>
+      <p>
+        請直接輸入想找的資料。主題、時間、地點和檔案格式可以寫在同一句話裡，例如：
+      </p>
+      <p className="page-example">
+        <strong>{example}</strong>
+        <a href={linkToSearch(example)} target="_blank" rel="noopener">
+          使用這個例子
+        </a>
+      </p>
+      <p>
+        網站會辨識句子中的條件，並同時搜尋以中文和英文撰寫的資料集。看到結果後，可以繼續輸入條件，例如「只看
+        2022 年」，也可以使用結果上方的條件列。需要更換主題時，請按「新搜尋」。
+      </p>
+      <p>點選資料集的標題，即可前往原始資料頁下載檔案。</p>
+    </>
+  ),
+});
+
+const conditions = (clock?: string) => ({
+  id: "conditions",
+  heading: "條件的寫法",
+  content: (
+    <>
+      <Table
+        head={["條件", "寫法舉例"]}
+        rows={[
+          ["時間", "2010 到 2015 年、民國 111 年、去年"],
+          ["地點", "宜蘭縣、花蓮縣附近、北部"],
+          ["格式", "只要 CSV、CSV 或 JSON、不要 PDF"],
+          ["授權", "可以商用、CC BY"],
+        ]}
+      />
+      <p>
+        時間是指資料記錄的期間，不是上傳的日期。「去年」等說法以
+        {clock ? (
+          <>
+            {" "}
+            <Value name="clock">{clock}</Value>
+          </>
+        ) : (
+          "今天"
+        )}
+        為準計算，農曆日期請先換算成國曆。
+      </p>
+      <p>
+        只寫縣市名稱時，當地的資料集會排在前面，其他地方的資料集仍會列出。如果只需要當地的資料，請寫成「只看宜蘭縣」。鄉鎮市區請寫出全名，例如「淡水區附近」。
+      </p>
+      <p>
+        寫成「可以商用」時，網站會尋找採用開放授權的資料集。許多資料集沒有標示授權，使用前請在原始資料頁確認授權條款。
+      </p>
+      <p>
+        條件列也可以依發布者、資料類型、語言和授權篩選，或在地圖上框選地區。目前無法排除某個地點，也無法指定與某地的距離，例如「淡水區五公里內」。
+      </p>
+    </>
+  ),
+});
+
+const noResults = (site: string) => ({
+  id: "no-results",
+  heading: "找不到合適的結果",
+  content: (
+    <>
+      <p>
+        請減少條件，或改用範圍較大的詞。例如找不到「葉綠素
+        a」時，可以改找「水質」。
+      </p>
+      <p>
+        標示「時間待確認」的資料集仍可能符合需求，只是發布者沒有註明時間，或註明的時間不足以判斷。請開啟原始資料頁確認。其他條件也可能出現相同的標示。
+      </p>
+      <p data-promise="searches-only-this-catalog">
+        本網站只搜尋 {site}{" "}
+        上公開的資料集，依據是目錄中的標題和說明，以及部分檔案的欄位名稱和開頭文字。因此可以詢問「哪裡有水溫資料」，但無法詢問「昨天的水溫是幾度」。
+      </p>
+    </>
+  ),
+});
+
+const contents = {
+  id: "contents",
+  heading: "詢問資料集的內容",
+  content: (
+    <>
+      <p>
+        搜尋結果出現後，可以直接詢問資料集的內容，例如「第二筆有水溫嗎？怎麼量的？」網站會引用檔案的原文回答，並附上該檔案的連結。
+      </p>
+      <p data-promise="files-read-in-part">
+        網站只讀取了部分 PDF 的開頭和部分 CSV
+        的欄位名稱。沒有找到答案，不表示檔案裡沒有，請開啟檔案確認。
+      </p>
+    </>
+  ),
+};
+
+const summary = {
+  id: "summary",
+  heading: "AI 摘要的可信度",
+  content: (
+    <>
+      <p data-promise="summary-can-be-wrong">
+        AI 摘要可能有遺漏或錯誤。引用資料前，請以原始資料頁的內容為準。
+      </p>
+      <p>
+        摘要由 AI
+        模型根據目錄中的標題、說明、標籤和檔名撰寫，沒有讀取檔案裡的數值。每句後面的編號對應下方的資料集，可以用來核對。
+      </p>
+    </>
+  ),
+};
+
+const results = {
+  id: "results",
+  heading: "下載與分享",
+  content: (
+    <>
+      <p>按「下載」，可以將清單存成 CSV 或 JSON，收合的結果也包含在內。</p>
+      <p>
+        按第一個問題下方的「複製連結」，可以將搜尋傳送給他人。對方開啟連結後，搜尋框會帶入你的第一個問題，送出後才會開始搜尋。連結不包含後續的提問和條件，對方看到的結果也可能不同。
+      </p>
+    </>
+  ),
+};
+
+const searchLimits = (allowance: HelpFacts["allowance"]) => ({
+  id: "limits",
+  heading: "使用限制",
+  content: (
+    <>
+      <p>
+        每次搜尋從第一個問題起保留 <Limit name="searchMinutes" />
+        ，最多可以提問 <Limit name="searchQuestions" />{" "}
+        次，調整條件也計入次數。重新整理頁面後，結果不會保留，如有需要請先下載清單。
+      </p>
+      {allowance && (
+        <p>
+          <Value name="allowance">
+            每位訪客每{period(allowance.seconds)}最多可以提問 {allowance.turns}{" "}
+            次
+          </Value>
+          ，調整條件和「載入更多結果」也計入次數。
+        </p>
+      )}
+    </>
+  ),
+});
+
+/** 「每小時」 for one hour, and 「每 2 小時」 for two. */
+function period(seconds: number) {
+  const { amount, unit } = wholeUnits(seconds);
+  const text = inUnit("zh-TW", amount, unit);
+  return amount === 1 ? text.replace(/^1\s*/, "") : ` ${text}`;
+}
+
+const catalog = (site: string) => ({
+  id: "catalog",
+  heading: "下載完整目錄",
+  content: (
+    <>
+      <p>
+        完整目錄收錄 {site}{" "}
+        上所有公開資料集的資訊，適合用於統計，或一次比較大量資料集。目錄每天更新，並以壓縮檔提供。
+      </p>
+      <p>
+        請將下列兩個連結提供給 Claude Code 或 Codex 等 AI
+        工具，再提出問題，例如「哪些單位發布最多水質資料？」熟悉 SQL
+        的使用者也可以直接查詢目錄檔。
+      </p>
+      <ul>
+        <li>
+          <a href={catalogAddress}>下載目錄（SQLite）</a>
+        </li>
+        <li>
+          <a href={skillAddress} target="_blank" rel="noopener">
+            給 AI 工具的說明
+          </a>
+        </li>
+      </ul>
+      <h3>目錄的內容</h3>
+      <p>
+        目錄包含每個資料集的標題、說明、發布者和檔案清單，以及部分 CSV
+        的欄位名稱和部分 PDF 的開頭文字。資料檔本身不在目錄內。
+      </p>
+      <h3>姓名與更正</h3>
+      <p data-promise="catalog-without-contacts">
+        我們已移除聯絡人、電子郵件和可辨識的電話號碼。說明和文件中的姓名會保留，因為作者也是資料的一部分。
+      </p>
+      <p>
+        如需更正或移除內容，請聯絡該資料集的發布者。{site}{" "}
+        上的內容更正後，目錄會在下次更新時一併更新。
+      </p>
+    </>
+  ),
+});

@@ -53,7 +53,7 @@ test("anonymous mode lets guests search without any login or logout link", async
   });
   await page.goto("/");
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
-  await expect(page.getByText(/訪客每.*最多可搜尋/)).toHaveCount(0);
+  await expect(page.locator('[data-value="allowance"]')).toHaveCount(0);
   await expectNoLogin(page);
   await submit(page);
   await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");

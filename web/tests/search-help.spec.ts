@@ -7,8 +7,7 @@ import type {
 } from "../src/generated/public-types";
 import { anonymousAccess, privateAccess } from "./access-fixture";
 
-const chapters = ["提問與結果", "條件與格式", "使用限制", "整份目錄"];
-const allowance = "訪客每 2 小時最多可搜尋 173 次。";
+const allowance = "每位訪客每 2 小時最多可以提問 173 次";
 const accessWithAllowance = {
   ...anonymousAccess,
   limits: { turns: 173, window_seconds: 7200 },
@@ -75,20 +74,19 @@ test("the help link and browser Back restore the live search, draft, and scroll"
     await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
     await expect(input).toHaveCount(0);
     await expect(page.getByText("河川水質", { exact: true })).toBeHidden();
-    await page.getByRole("link", { name: "條件與格式", exact: true }).click();
-    await expect(
-      page.getByRole("region", { name: "條件與格式" }),
-    ).toContainText("2026-10-14");
-    await page
-      .getByRole("navigation")
-      .getByRole("link", { name: "使用限制", exact: true })
-      .click();
-    await expect(page).toHaveURL("/help#limits");
+    await expect(page.locator('[data-value="clock"]')).toHaveText(
+      "2026 年 10 月 14 日",
+    );
+    const tabs = page.getByRole("navigation").getByRole("link");
+    await tabs.last().click();
+    await expect(page).toHaveURL("/help#catalog");
+    await tabs.first().click();
+    await expect(page).toHaveURL("/help#usage");
     if (returnBy === "link")
       await page.getByRole("link", { name: "返回搜尋" }).click();
     else {
       await page.goBack();
-      await expect(page).toHaveURL("/help#conditions");
+      await expect(page).toHaveURL("/help#catalog");
       await page.goBack();
       await expect(page).toHaveURL("/help");
       await page.goBack();
@@ -114,11 +112,8 @@ test("direct help navigation serves the app while unknown and hidden routes stay
   expect(response?.status()).toBe(200);
   expect(response?.headers()["cache-control"]).toBe("no-store");
   await expect(page).toHaveTitle("使用說明 | depositar AI");
-  await expect(page.getByRole("heading", { level: 2 })).toHaveText([
-    "使用限制",
-  ]);
-  await expect(page.getByRole("heading", { name: "使用限制" })).toBeFocused();
-  await expect(page.getByText(/訪客.*最多/)).toHaveCount(0);
+  await expect(page.locator("h2#limits")).toBeFocused();
+  await expect(page.locator('[data-value="allowance"]')).toHaveCount(0);
   expect((await request.head("/help")).status()).toBe(200);
   expect((await request.post("/help")).status()).toBe(405);
   for (const path of [
@@ -140,20 +135,39 @@ test("the help page leads to the catalog file and to its instructions", async ({
     route.fulfill({ json: privateAccess }),
   );
   await page.goto("/help#catalog");
-  const catalog = page.getByRole("region", { name: "整份目錄" });
-  await expect(
-    catalog.getByRole("link", { name: "下載目錄（SQLite）" }),
-  ).toHaveAttribute("href", "/catalog.sqlite.gz");
-  await expect(
-    catalog.getByRole("link", { name: "給 AI 工具的說明" }),
-  ).toHaveAttribute("href", /\/skills\/ckan-catalog\/SKILL\.md$/);
+  const links = page
+    .locator('section[aria-labelledby="catalog"]')
+    .getByRole("link");
+  await expect(links).toHaveCount(2);
+  await expect(links.first()).toHaveAttribute("href", "/catalog.sqlite.gz");
+  await expect(links.last()).toHaveAttribute(
+    "href",
+    /\/skills\/ckan-catalog\/SKILL\.md$/,
+  );
   await page.screenshot({
     path: "test-results/ui-preview/help-catalog.png",
     fullPage: true,
   });
 });
 
-test("help chapters and the expanded record panel keep Chinese text together", async ({
+test("the example opens a search in a new tab, ready to send", async ({
+  page,
+}) => {
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: privateAccess }),
+  );
+  await page.goto("/help");
+  const example = page.locator(".page-example");
+  const opened = page.waitForEvent("popup");
+  await example.getByRole("link").click();
+  const search = await opened;
+  await expect(search.getByRole("textbox", { name: "搜尋或追問" })).toHaveValue(
+    await example.locator("strong").innerText(),
+  );
+  await expect(search.locator(".message")).toHaveCount(0);
+});
+
+test("both pages and the record panel keep Chinese text together", async ({
   page,
 }) => {
   const tracePolicy = {
@@ -163,24 +177,19 @@ test("help chapters and the expanded record panel keep Chinese text together", a
   };
   // innerText uses newlines to separate blocks such as headings and paragraphs.
   const unwantedSpace =
-    /[、，。；：！？][^\S\r\n]|\p{Script=Han}[^\S\r\n]+\p{Script=Han}/u;
+    /[、，。；：！？][^\S\t\r\n]|\p{Script=Han}[^\S\t\r\n]+\p{Script=Han}/u;
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.route("**/api/access", (route) =>
     route.fulfill({ json: accessWithAllowance }),
   );
-  await page.goto("/help");
-  const nav = page.getByRole("navigation", { name: "本頁主題" });
-  for (const chapter of chapters) {
-    await nav.getByRole("link", { name: chapter, exact: true }).click();
-    const section = page.getByRole("region", { name: chapter, exact: true });
-    expect.soft(await section.innerText(), chapter).not.toMatch(unwantedSpace);
+  // In print, each part of a page is visible.
+  await page.emulateMedia({ media: "print" });
+  for (const path of ["/help", "/privacy"]) {
+    await page.goto(path);
+    for (const section of await page.locator(".page-card section").all())
+      expect.soft(await section.innerText()).not.toMatch(unwantedSpace);
   }
-  await nav.getByRole("link", { name: "提問與結果", exact: true }).click();
-  const usage = await page
-    .getByRole("region", { name: "提問與結果" })
-    .innerText();
-  expect(usage).toContain("AI 摘要");
-  expect(usage).toContain("2022 年");
+  await page.emulateMedia({ media: "screen" });
 
   await page.unroute("**/api/access");
   await page.route("**/api/access", (route) =>
@@ -197,7 +206,7 @@ for (const [device, viewport] of [
   ["mobile", { width: 390, height: 844 }],
 ] as const) {
   for (const colorScheme of ["light", "dark"] as const) {
-    test(`help chapters, guest allowance, and axe on ${device} in ${colorScheme}`, async ({
+    test(`tabs, guest allowance, and axe on ${device} in ${colorScheme}`, async ({
       page,
     }) => {
       await page.setViewportSize(viewport);
@@ -209,7 +218,8 @@ for (const [device, viewport] of [
       await expect(
         page.getByRole("textbox", { name: "搜尋或追問" }),
       ).toBeEnabled();
-      await expect(page.getByText(allowance)).toHaveCount(0);
+      const shownAllowance = page.locator('[data-value="allowance"]');
+      await expect(shownAllowance).toHaveCount(0);
       const link = page
         .getByRole("banner")
         .getByRole("link", { name: "使用說明", exact: true });
@@ -221,31 +231,23 @@ for (const [device, viewport] of [
         exact: true,
       });
       await expect(heading).toBeFocused();
-      const nav = page.getByRole("navigation", { name: "本頁主題" });
-      await expect(nav.getByRole("link")).toHaveText(chapters);
-      const current = nav.locator('[aria-current="location"]');
-      await expect(current).toHaveText("提問與結果");
+      const tabs = page.locator(".page-tabs a");
+      const current = page.locator('.page-tabs [aria-current="location"]');
+      await expect(current).toHaveText(await tabs.first().innerText());
       await expect(current).toHaveCSS("box-shadow", /inset/);
-      await expect(page.getByRole("heading", { level: 2 })).toHaveText([
-        chapters[0],
-      ]);
-      const limits = page.getByRole("region", { name: "使用限制" });
-      await expect(limits).toHaveCount(0);
+      await expect(shownAllowance).toHaveText(allowance);
+      await expect(shownAllowance).toBeVisible();
       await page.keyboard.press("Tab");
-      await expect(nav.getByRole("link", { name: "提問與結果" })).toBeFocused();
+      await expect(tabs.first()).toBeFocused();
       await page.keyboard.press("Tab");
-      await page.keyboard.press("Tab");
-      const limitsLink = nav.getByRole("link", { name: "使用限制" });
-      await expect(limitsLink).toBeFocused();
-      await expect(limitsLink).toHaveCSS("outline-style", "solid");
+      await expect(tabs.last()).toBeFocused();
+      await expect(tabs.last()).toHaveCSS("outline-style", "solid");
       await page.keyboard.press("Enter");
-      await expect(page).toHaveURL("/help#limits");
-      await expect(current).toHaveText("使用限制");
-      await expect(page.getByRole("heading", { level: 2 })).toHaveText([
-        "使用限制",
-      ]);
-      await expect(limits.getByText(allowance)).toBeVisible();
-      await expect(page.getByText(allowance)).toHaveCount(1);
+      await expect(page).toHaveURL("/help#catalog");
+      await expect(page.locator("h2#catalog")).toBeVisible();
+      await expect(shownAllowance).toBeHidden();
+      await tabs.first().click();
+      await tabs.first().blur();
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(viewport.width);
@@ -257,26 +259,22 @@ for (const [device, viewport] of [
         })),
       ).toEqual([]);
 
-      const usageLink = nav.getByRole("link", { name: "提問與結果" });
-      await usageLink.click();
-      await usageLink.blur();
-      await expect(current).toHaveText("提問與結果");
       await page.screenshot({
         path: `test-results/ui-preview/help-${device}-${colorScheme}.png`,
         fullPage: true,
       });
       await page.getByRole("link", { name: "返回搜尋" }).click();
       await expect(link).toBeFocused();
-      await expect(page.getByText(allowance)).toHaveCount(0);
+      await expect(shownAllowance).toHaveCount(0);
     });
   }
 }
 
 for (const [seconds, time] of [
-  [60, "1 分鐘"],
-  [61, "61 秒"],
+  [60, "分鐘"],
+  [61, " 61 秒"],
 ] as const) {
-  test(`the guest allowance uses the configured ${time} window`, async ({
+  test(`the guest allowance uses the configured window of ${seconds} seconds`, async ({
     page,
   }) => {
     await page.route("**/api/access", (route) =>
@@ -288,8 +286,8 @@ for (const [seconds, time] of [
       }),
     );
     await page.goto("/help#limits");
-    await expect(page.getByRole("region", { name: "使用限制" })).toContainText(
-      `訪客每 ${time}最多可搜尋 9 次。`,
+    await expect(page.locator('[data-value="allowance"]')).toHaveText(
+      `每位訪客每${time}最多可以提問 9 次`,
     );
   });
 }

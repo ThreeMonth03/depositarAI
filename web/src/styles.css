@@ -398,7 +398,7 @@ h1[tabindex="-1"]:focus,
 
 .tabbed-page {
   width: 100%;
-  max-width: 54rem;
+  max-width: 46rem;
   margin-inline: auto;
   padding-block: clamp(var(--space-5), 4vw, var(--space-10));
 }
@@ -426,7 +426,7 @@ h1[tabindex="-1"]:focus,
   align-items: center;
   min-height: var(--target);
   padding-inline: var(--space-3);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-pill);
   color: var(--ink);
   background: var(--surface);
@@ -489,11 +489,6 @@ h1[tabindex="-1"]:focus,
   margin-block-start: var(--space-2);
 }
 
-.page-card .page-intro {
-  margin-block-end: var(--space-5);
-  color: var(--muted);
-}
-
 .page-card ul {
   display: grid;
   gap: var(--space-1);
@@ -505,34 +500,91 @@ h1[tabindex="-1"]:focus,
   margin-block-start: var(--space-3);
 }
 
-.page-terms {
-  display: grid;
-  gap: var(--space-2);
-  margin: var(--space-4) 0 0;
-  padding: var(--space-3) var(--space-4);
+.page-card :is(.page-table, .page-details) + p,
+.page-card p + :is(.page-table, .page-details) {
+  margin-block-start: var(--space-3);
+}
+
+/* A number stays on one line with its unit. */
+.page-card :is([data-value^="limits."], [data-value^="days."]) {
+  white-space: nowrap;
+}
+
+.page-example {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  align-items: center;
+  padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-sm);
   background: var(--subtle);
-  font-size: var(--text-sm);
 }
 
-.page-terms > div {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  gap: var(--space-4);
+.page-example a {
+  display: inline-flex;
+  min-height: var(--target);
+  align-items: center;
 }
 
-.page-terms dt {
+.page-details > summary {
+  width: fit-content;
+  padding-block: calc((var(--target) - 1lh) / 2);
+  color: var(--accent);
   font-weight: 650;
 }
 
-.page-terms dd {
-  margin: 0;
+.page-details > summary:hover {
+  text-decoration: underline;
+}
+
+.page-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.page-table :is(th, td) {
+  padding: var(--space-2) var(--space-3);
+  border-block-end: 1px solid var(--line);
+  text-align: start;
+  vertical-align: baseline;
+}
+
+.page-table thead th {
+  background: var(--subtle);
+}
+
+.page-table th {
+  font-weight: 650;
 }
 
 @media (max-width: 42rem) {
-  .page-terms > div {
-    grid-template-columns: 1fr;
-    gap: 0;
+  /* Three columns are too narrow here, so each row becomes a block. */
+  .page-table,
+  .page-table :is(tbody, tr, th, td) {
+    display: block;
+  }
+
+  .page-table thead {
+    display: none;
+  }
+
+  .page-table tr {
+    padding-block: var(--space-3);
+    border-block-end: 1px solid var(--line);
+  }
+
+  .page-table tbody :is(th, td) {
+    padding: 0;
+    border: 0;
+  }
+
+  .page-table td::before {
+    content: attr(data-label) "：";
+    color: var(--muted);
+  }
+
+  .page-table td:lang(en)::before {
+    content: attr(data-label) ": ";
   }
 }
 
@@ -549,6 +601,11 @@ h1[tabindex="-1"]:focus,
 
   .page-card > * + * {
     margin-block-start: var(--space-8);
+  }
+
+  .page-details::details-content {
+    content-visibility: visible;
+    block-size: auto;
   }
 }
 

@@ -131,19 +131,31 @@ export function SiteHeader({
   );
 }
 
+/** Leaving the search page ends the search, so a link must not replace it. */
+export const besideSearch = (hasSearch: boolean) =>
+  hasSearch ? { target: "_blank", rel: "noopener" } : {};
+
 export function SiteFooter({
   openHelp,
+  hasSearch = false,
 }: {
   openHelp?: MouseEventHandler<HTMLAnchorElement>;
+  hasSearch?: boolean;
 }) {
   const m = useMessages();
   return (
     <footer className="site-footer">
-      <a href={siteHref("/help")} onClick={openHelp}>
+      <a
+        href={siteHref("/help")}
+        onClick={openHelp}
+        {...besideSearch(hasSearch && !openHelp)}
+      >
         {m.help}
       </a>
       <span aria-hidden="true">·</span>
-      <a href={siteHref("/privacy")}>{m.privacyTitle}</a>
+      <a href={siteHref("/privacy")} {...besideSearch(hasSearch)}>
+        {m.privacyTitle}
+      </a>
       <span aria-hidden="true">·</span>
       <a
         className="explore"

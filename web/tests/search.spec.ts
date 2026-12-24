@@ -315,20 +315,18 @@ test("depositar AI branding, quieter defaults and discoverable search limitation
   await ask(page, "找 2025 年的氣候資料");
   await page.locator(".more-results-toggle").click();
   await expect(page.locator(".unknown").first()).toBeVisible();
-  const sourceScope =
-    /depositar 上公開的資料集說明.*CSV 欄位.*PDF 文字.*不會搜尋其他網站/;
-  await expect(page.getByText(sourceScope)).toHaveCount(0);
+  const sourceScope = page.locator(
+    '[data-promise="searches-only-this-catalog"]',
+  );
+  await expect(sourceScope).toHaveCount(0);
   await page
     .getByRole("banner")
     .getByRole("link", { name: "使用說明", exact: true })
     .click();
   const help = page.getByRole("main", { name: "使用說明" });
-  await expect(help.getByText(sourceScope)).toBeVisible();
-  await expect(help).toContainText("按「新搜尋」就能重新開始");
-  await help.getByRole("link", { name: "使用限制" }).click();
-  const limits = help.getByRole("region", { name: "使用限制" });
-  await expect(limits).toContainText("目前無法搜尋「附近」的資料");
-  await expect(limits).toContainText("30 分鐘");
+  await expect(help).toBeVisible();
+  await expect(sourceScope).toBeVisible();
+  await expect(sourceScope).toContainText("depositar");
 });
 
 test("waiting shows actual elapsed time, not fabricated stream stages", async ({
