@@ -35,6 +35,14 @@ class WithdrawalError(ValueError):
     """``args[0]`` is a fixed ``withdrawal_*`` code, safe to report."""
 
 
+class MissingLimitError(WithdrawalError):
+    """Too many datasets are missing at once, and nobody accepted that."""
+
+    def __init__(self, datasets):
+        super().__init__("withdrawal_missing_limit")
+        self.datasets = datasets
+
+
 def observed_at(now):
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
 
@@ -86,12 +94,15 @@ def _candidates(catalog, previous, public):
     return missing, automatic
 
 
-def plan_visibility(catalog, previous, *, names, state, now, deadline):
+def plan_visibility(
+    catalog, previous, *, names, state, now, deadline, accepted=frozenset()
+):
     """Decide changes from upstream answers without writing anything.
 
     ``names(deadline)`` lists public dataset names and must raise rather than
     return a partial list; ``state(dataset_id, deadline)`` returns one of the
-    ``visibility`` states.
+    ``visibility`` states. ``accepted`` datasets may be missing without
+    counting toward the limit, but the source must still confirm each one.
     """
     try:
         public = names(deadline)
@@ -100,17 +111,13 @@ def plan_visibility(catalog, previous, *, names, state, now, deadline):
     missing, automatic = _candidates(catalog, previous, public)
     plan = {
         "previous": previous,
-        "catalog_datasets": len(catalog),
-        "missing": len(missing),
         "withdraw": {},
         "restore": [],
         "unknown": 0,
-        "anomaly": False,
     }
     limit = max(ANOMALY_MINIMUM, math.ceil(len(catalog) * ANOMALY_FRACTION))
-    if len(missing) > limit:
-        plan.update(anomaly=True, unknown=len(missing) + len(automatic))
-        return plan
+    if len(set(missing) - accepted) > limit:
+        raise MissingLimitError(missing)
     budget = MAX_CONFIRMATIONS
     pause = source.REQUEST_INTERVAL_SECONDS
     # Only ask if a slow answer still fits. An answer that the end of the

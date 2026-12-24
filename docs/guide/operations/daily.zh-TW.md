@@ -46,7 +46,7 @@ kubectl --namespace "$SITE_NAMESPACE" get pods
 | `refreshed` | 換上新的資料了 | 不用做 |
 | `unchanged` | 來源沒有會影響搜尋的變動 | 不用做 |
 | `deferred` | 時間不夠，或主機騰不出資源，所以今晚不換，網站繼續用舊資料 | 看 `last_success_at`。不到 50 小時前就不用管。更久以前，或是空的，就要查 |
-| `paused` | 一次變動太多，或向量模型換過了，所以停下來等你看 | 看是來源真的大改，還是資料抓壞了 |
+| `paused` | 一次變動太多，或向量模型換過了，所以停下來等你看 | 看是來源真的大改，還是資料抓壞了。真的大改，就[接受這次變動](nightly-refresh.md#accept-a-large-change) |
 | `failed` | 出錯了，或沒在該開始的時間開始。網站繼續用舊資料 | 看紀錄，找出停在哪一步 |
 
 `refreshed` 和 `unchanged` 都算成功。這個檔案不寫原因，原因在紀錄裡：`stage` 是停在哪一步，

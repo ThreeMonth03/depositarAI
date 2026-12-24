@@ -9,7 +9,8 @@ from pathlib import Path
 
 from depositarai import eligibility, private_io
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.operations import withdrawals
+from depositarai.operations import refresh_policy, withdrawals
+from depositarai.operations.deployment.refresh import difference
 from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.metadata_sync import visibility
@@ -105,8 +106,9 @@ def publish(cluster, configmap, previous, datasets, *, checked_at):
     return value.report()
 
 
-def plan_changes(command, catalog, previous, dataset_id, deadline):
+def plan_changes(command, catalog, previous, dataset_id, deadline, *, root):
     if command == CHECK:
+        accepted = difference.accepted(root)
         deadline = min(deadline, time.monotonic() + withdrawals.CHECK_SECONDS)
         plan = withdrawals.plan_visibility(
             catalog,
@@ -115,11 +117,12 @@ def plan_changes(command, catalog, previous, dataset_id, deadline):
             state=confirmed_state,
             now=time.time(),
             deadline=deadline,
+            accepted=frozenset(
+                key for key, state in accepted if state is None
+            ),
         )
         if time.monotonic() >= deadline:
             raise withdrawals.WithdrawalError("withdrawal_source_unavailable")
-        if plan["anomaly"]:
-            return "anomaly", previous.datasets, None
         checked_at = int(time.time()) if not plan["unknown"] else None
         return (
             ("checked" if checked_at else "incomplete"),
@@ -163,9 +166,26 @@ def run(config, command, dataset_id=None):
             configmap["data"][eligibility.FILE_NAME].encode("ascii")
         )
         catalog = {} if command == RESTORE else catalog_datasets(active)
-        status, datasets, checked_at = plan_changes(
-            command, catalog, previous, dataset_id, cluster.deadline - 10
-        )
+        try:
+            status, datasets, checked_at = plan_changes(
+                command,
+                catalog,
+                previous,
+                dataset_id,
+                cluster.deadline - 10,
+                root=config["root"],
+            )
+        except withdrawals.MissingLimitError as error:
+            reason, states = str(error), dict.fromkeys(error.datasets)
+            report = {
+                "status": "anomaly",
+                "eligibility": previous.report(),
+                "reason": reason,
+                "difference": difference.stop(
+                    config["root"], command, reason, states, catalog
+                ),
+            }
+            return report | refresh_policy.next_step(report)
         if datasets != previous.datasets:
             # A withdrawn dataset must not stay in the file for download.
             refresh_export.offered(config["root"]).unlink(missing_ok=True)

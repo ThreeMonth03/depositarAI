@@ -14,6 +14,7 @@ from unittest.mock import call, patch
 
 from depositarai import eligibility, private_io
 from depositarai.operations import withdrawals
+from depositarai.operations.deployment.refresh import difference
 from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh import visibility as watchdog
@@ -26,6 +27,7 @@ CATALOG = dict(zip(IDS, ("first", "second", "third"), strict=True))
 
 class VisibilityTests(unittest.TestCase):
     def setUp(self):
+        self.root = self.enterContext(TemporaryDirectory())
         self.configmap = {
             "metadata": {
                 "name": "eligibility-fixture",
@@ -79,7 +81,7 @@ class VisibilityTests(unittest.TestCase):
             patch.object(visibility, "public_names", return_value=set(names)),
             patch.object(visibility, "dataset_state", side_effect=answers),
         ):
-            return watchdog.run({"root": "fixture"}, watchdog.CHECK)
+            return watchdog.run({"root": self.root}, watchdog.CHECK)
 
     def run_cli(self, *arguments):
         root = repository_root()
@@ -207,13 +209,44 @@ class VisibilityTests(unittest.TestCase):
                 withdrawals.WithdrawalError, "source_unavailable"
             ),
         ):
-            watchdog.run({"root": "fixture"}, watchdog.CHECK)
+            watchdog.run({"root": self.root}, watchdog.CHECK)
         self.assertEqual([], self.calls)
 
-    def test_change_limit_leaves_list_and_freshness_untouched(self):
+    def test_change_limit_needs_an_approval_and_still_asks_for_each(self):
         with patch.object(withdrawals, "ANOMALY_MINIMUM", 1):
-            self.assertEqual("anomaly", self.check(["third"], [])["status"])
-        self.assertEqual([], self.calls)
+            report = self.check(["third"], [])
+            self.assertEqual(
+                ("anomaly", "withdrawal_missing_limit"),
+                (report["status"], report["reason"]),
+            )
+            self.assertEqual([], self.calls)
+            difference.run({"root": self.root}, report["difference"])
+            report = self.check(
+                ["third"], [visibility.PRIVATE, visibility.PUBLIC]
+            )
+        self.assertEqual("checked", report["status"])
+        self.assertEqual({IDS[0]: visibility.PRIVATE}, self.listed())
+
+    def test_unreadable_approvals_dont_keep_a_private_dataset(self):
+        path = Path(self.root, difference.FILE)
+        for content, mode in (
+            (b"{}", 0o644),
+            (b'{"k3s-refresh":', 0o600),
+            (b'{"k3s-refresh":{}}', 0o600),
+        ):
+            with self.subTest(content=content, mode=mode):
+                self.configmap["data"][eligibility.FILE_NAME] = (
+                    eligibility.encode(0, {}).decode()
+                )
+                path.write_bytes(content)
+                path.chmod(mode)
+                with self.assertLogs(level="WARNING") as logs:
+                    report = self.check(
+                        ["second", "third"], [visibility.PRIVATE]
+                    )
+                self.assertEqual("checked", report["status"])
+                self.assertEqual({IDS[0]: visibility.PRIVATE}, self.listed())
+                self.assertEqual(1, len(logs.output))
 
     def test_manual_withdrawal_survives_check_until_restored(self):
         config = {"root": "fixture"}

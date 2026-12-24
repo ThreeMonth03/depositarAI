@@ -34,24 +34,74 @@ journalctl --user -u depositarai-k3s-refresh.service --since "3 days ago"
 | `unchanged` | Nothing changed that matters for the search. | Nothing |
 | `deferred` | There wasn't enough time or room for the new slot. The old one stays. | Nothing, if `last_success_at` in [the file with the result](alarms.md#depositar-k3s-refresh) is less than 50 hours old. If it is older or empty, read `reason`: `prepare_deadline` and `promotion_window_missed` are about time, and `scheduler_capacity` is about CPU, memory or GPUs. |
 | `paused` | The refresh stopped so that you can look. The old slot stays. | See the next table. |
-| `failed` | Something broke, it started outside its time (`outside_start_window`), or another program held the lock. The old slot stays. | Read `stage` and `exception`. If the record has a `pending` slot, [finish the refresh](recovery.md#finish-an-interrupted-refresh). |
+| `failed` | Something broke, it started outside its time (`outside_start_window`), or another program held the lock. The old slot stays. | Read `stage`, `exception` and `error_code`. If the record has a `pending` slot, [finish the refresh](recovery.md#finish-an-interrupted-refresh). |
 | `skipped` | It has run today already, or somebody started it by hand at another time. | Nothing |
 
 It pauses if something looks wrong at the source:
 
 | `reason` | What it means |
 | --- | --- |
-| `refresh_missing_limit` | More than 20 datasets are gone. Often the source has a problem, and they come back the next night. |
+| `refresh_missing_limit` | More than 20 datasets are gone. Often the source has a problem, and they come back the next night. Datasets that the hourly check has [taken out of the search](#withdraw-a-dataset) don't count. |
 | `refresh_changed_limit` | More than 200 datasets changed. |
 | `refresh_count_anomaly` | There are more than twice as many datasets as before. |
-| `catalog_embedding_identity_changed` | The model for the vectors is another one than that of the index. The index must be [built again](#when-the-index-must-be-built-again). |
+| `catalog_embedding_identity_changed` | The model for the vectors is another one than that of the index. |
 
-The first three limits are in
-[`refresh_policy.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/refresh_policy.py).
-If the source really changed that much, the refresh pauses every night until a release
-has higher limits.
+There is one more limit. If more than 5 % of the datasets need new vectors, because they are
+new or have a new text, the result is `failed` with the `error_code`
+`catalog_shadow_cache_miss_limit`. One night may be too short for so many.
+
+At a limit, the refresh stops every night until the source is as before, or until you do what
+`next_step` in the result says. For the first two, you can
+[accept the change](#accept-a-large-change). For the others,
+[build the index again](#when-the-index-must-be-built-again).
 
 A failed night never stops the site. The catalog is only a day older.
+
+### Accept a large change
+
+The nightly refresh stops at `refresh_missing_limit` or `refresh_changed_limit`. The hourly
+check stops with `anomaly` if more than 20 datasets are missing at once, and more than 2 % of
+the catalog.
+
+1. **See what is different.** `REFRESH_CONFIG` and `as_refresh` are those of
+    [the check](#check-it-without-running-it):
+
+    ```sh
+    as_refresh python3 -I -B scripts/depositarai.py k3s-difference "$REFRESH_CONFIG"
+    ```
+
+    For the refresh and for the check, this shows the last change that stopped it, with five
+    examples. An old change stays in the list, so look at `found_at`. All IDs are in
+    `differences.json` in the refresh root.
+
+2. **Look at the source.** Open some of these datasets there. **Stop if** the source has a
+    problem, for example if it shows only half of its datasets. When it is repaired, the next
+    run goes on by itself.
+
+3. **Accept it.** Copy the value of `difference`:
+
+    ```sh
+    as_refresh python3 -I -B scripts/depositarai.py k3s-difference "$REFRESH_CONFIG" \
+      --accept "$difference"
+    ```
+
+    It must print `"status": "accepted"`. With `unknown`, there is a newer change. Start
+    again with step 1.
+
+This holds for 30 hours, so for the next night, and only for the datasets as they were
+found. What changes after that counts as usual. The hourly check still asks the source about
+each missing dataset, about 100 in an hour, before it takes it out of the search.
+
+If the log says `differences_unreadable`, nothing is accepted, and the usual limits hold.
+Then delete `differences.json`. The next run that stops at a limit writes it again.
+
+### What the refresh leaves out
+
+A record of more than 1 MiB doesn't get into the catalog. If a page of the source has more
+than 8 MiB, the refresh asks for smaller pages, and leaves out a record that is too large
+even alone. The result names up to 20 of these records in `oversized_record_ids`. Each one
+takes about four minutes. If more than 5 records can't be used, and more than 2 % of all, the
+refresh fails.
 
 ## Turn it on for the first time
 
@@ -301,7 +351,8 @@ PYTHONPATH=src python3.13 -m depositarai.catalog.export records.jsonl --site htt
 The refresh copies the vectors of all datasets that didn't change
 ([how](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CATALOG_CACHE.md)).
 It can't do that when the model for the vectors changes, or the rules that make the
-search text from the metadata. Then [build the catalog](install.md#build-the-catalog)
+search text from the metadata. And it stops if more than 5 % of the datasets need new vectors.
+Then [build the catalog](install.md#build-the-catalog)
 again beside the running site, and
 [practise it first](recovery.md#practise-a-rebuild).
 

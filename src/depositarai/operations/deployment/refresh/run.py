@@ -26,11 +26,13 @@ from depositarai.operations.catalog import (
     projection,
     vectors,
 )
+from depositarai.operations.catalog.errors import CatalogBuildError
 from depositarai.operations.catalog.transport import (
     MAX_CA_BYTES,
     OpenSearchClient,
 )
 from depositarai.operations.deployment import certificates, opensearch_tls
+from depositarai.operations.deployment.refresh import difference
 from depositarai.operations.deployment.refresh import export as refresh_export
 from depositarai.operations.deployment.refresh import status as refresh_status
 from depositarai.operations.deployment.refresh.record import (
@@ -82,11 +84,14 @@ class Progress:
     candidate_scale_down_error: str | None = None
     idle_api: str = "skipped"
     capacity: dict | None = None
+    oversized_record_ids: list | None = None
 
     def details(self):
-        names = ("candidate_scale_down_error", "idle_api", "capacity")
-        values = {name: getattr(self, name) for name in names}
-        return {name: value for name, value in values.items() if value}
+        return {
+            name: value
+            for name, value in vars(self).items()
+            if value and name != "stage"
+        }
 
 
 @dataclass(frozen=True)
@@ -717,14 +722,12 @@ def prepare_catalog(cluster, cfg, state, save, revision, schedule, progress):
         retry_source=True,
         outer_deadline=cluster.deadline,
     )
+    [*_, last] = report["source_count_checks"]
+    progress.oversized_record_ids = last.get("oversized_record_ids")
     remaining(cluster.deadline, 1)
-    decision, reason, counts = refresh_policy.review(
-        report["diff"],
-        refresh_policy.DEFAULT_MAX_MISSING,
-        refresh_policy.DEFAULT_MAX_CHANGED,
-    )
-    if decision != "changed":
-        return {"status": decision, "reason": reason, "diff": counts}
+    result = difference.review(cluster, cfg, spec, report["diff"], bundle)
+    if result["status"] != "changed":
+        return result
     progress.stage = "scheduler_capacity"
     progress.capacity = capacity.capacity_counts(headroom)
     if headroom["reasons"]:
@@ -733,7 +736,7 @@ def prepare_catalog(cluster, cfg, state, save, revision, schedule, progress):
     candidate = candidate_release(cache, report, revision, generation)
     build_candidate(cluster, cfg, state, save, candidate, progress, spec)
     return {
-        "diff": counts,
+        "diff": result["diff"],
         "bundle_id": candidate["bundle_id"],
         "reused_documents": candidate["reused_documents"],
         "over_reuse_limit": candidate["over_reuse_limit"],
@@ -978,12 +981,16 @@ def main(argv=None):
             "reason": "k3s_refresh_blocked",
             "stage": progress.stage,
             "exception": type(error).__name__,
+            **sync.known_failure_diagnostic(error),
         }
+        if isinstance(error, CatalogBuildError):
+            result["error_code"] = str(error)
         if isinstance(error, APIStatusError):
             result["http_status"] = error.http_status
         if subcommand := getattr(error, "kubectl_subcommand", None):
             result["kubectl_subcommand"] = subcommand
         exit_code = 1
+    result = {**result, **refresh_policy.next_step(result)}
     if not args.preflight:
         result = {**result, **progress.details()}
     if args.scheduled:

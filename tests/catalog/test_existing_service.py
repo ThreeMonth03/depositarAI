@@ -417,7 +417,9 @@ class StagingTests(unittest.TestCase):
                 return_value=seed["revision"],
             ),
             patch.object(
-                refresh.sync, "sync", return_value={"diff": diff}
+                refresh.sync,
+                "sync",
+                return_value={"diff": diff, "source_count_checks": [{}]},
             ) as sync,
         ):
             clock.now.return_value = datetime(

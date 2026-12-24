@@ -229,7 +229,7 @@ def _read_page(request, deadline):
             connection.abort()
 
 
-def _page_request(after_id, rows):
+def _page_request(after_id, rows, *, only_id=False):
     params = {
         "include_private": "false",
         "sort": "id asc",
@@ -239,6 +239,8 @@ def _page_request(after_id, rows):
     after = after_id and f"id:{{{after_id} TO *]"
     if conditions := [part for part in (SITE.filter, after) if part]:
         params["fq"] = " AND ".join(conditions)
+    if only_id:
+        params["fl"] = "id"
     return _action_request(ENDPOINT, params)
 
 
@@ -255,8 +257,8 @@ def _action_request(endpoint, params):
     )
 
 
-def fetch_page(after_id, rows, deadline):
-    return _fetch_result(_page_request(after_id, rows), deadline)
+def fetch_page(after_id, rows, deadline, **options):
+    return _fetch_result(_page_request(after_id, rows, **options), deadline)
 
 
 def _fetch_package(identifier, deadline):
@@ -300,7 +302,7 @@ def _decode_page(raw):
 def _paced_fetches():
     next_request = -math.inf
 
-    def fetch(request, *args, deadline):
+    def fetch(request, *args, deadline, **options):
         nonlocal next_request
         wait = next_request - time.monotonic()
         if next_request >= deadline:
@@ -310,13 +312,13 @@ def _paced_fetches():
         if wait > 0:
             time.sleep(wait)
         try:
-            return request(*args, deadline)
+            return request(*args, deadline, **options)
         finally:
             next_request = time.monotonic() + REQUEST_INTERVAL_SECONDS
 
     return (
-        lambda after_id, rows, deadline: fetch(
-            fetch_page, after_id, rows, deadline=deadline
+        lambda after_id, rows, deadline, **options: fetch(
+            fetch_page, after_id, rows, deadline=deadline, **options
         ),
         lambda identifier, deadline: fetch(
             _fetch_package, identifier, deadline=deadline
@@ -341,6 +343,40 @@ def _page_items(page, rows):
             "incomplete or oversized CKAN page", code="source_incomplete"
         )
     return count, [SITE.translate(item) for item in items]
+
+
+class _Pages:
+    """Read pages, and smaller ones where a full page would be too large."""
+
+    def __init__(self, fetch, rows):
+        self.fetch, self.rows = fetch, rows
+        # So many of the next records don't fit into one page together.
+        self.crowded = 0
+
+    def read(self, cursor, deadline):
+        """Return the count, the records, and whether they are only an ID.
+
+        A record that is too large even alone comes back as its ID.
+        """
+        while True:
+            rows = (self.crowded + 1) // 2 or self.rows
+            try:
+                page = self.fetch(cursor, rows, deadline)
+            except MetadataSourceError as error:
+                if error.code != "source_page_limit":
+                    raise
+                if rows > 1:
+                    self.crowded = rows
+                    continue
+                self.crowded = 0
+                page = self.fetch(cursor, 1, deadline, only_id=True)
+                count, items = _page_items(page, 1)
+                # The request already leaves out records that aren't public.
+                public = {"private": False, "state": "active"}
+                return count, [{**item, **public} for item in items], True
+            count, items = _page_items(page, rows)
+            self.crowded = max(0, self.crowded - len(items))
+            return count, items, False
 
 
 def _record_id(item):
@@ -371,7 +407,9 @@ def _refusal(item, identifier):
     return None
 
 
-def _append_page(records, items, seen, skipped, previous_id, expanded):
+def _append_page(
+    records, items, seen, skipped, previous_id, expanded, *, only_id=False
+):
     if len(seen) + len(items) > policy.MAX_ROWS:
         raise MetadataSourceError(
             "CKAN snapshot exceeds its row limit",
@@ -380,7 +418,7 @@ def _append_page(records, items, seen, skipped, previous_id, expanded):
     for item in items:
         line_bytes = len(canonical(item)) + 1
         identifier = _record_id(item)
-        oversized = line_bytes > policy.MAX_LINE_BYTES
+        oversized = only_id or line_bytes > policy.MAX_LINE_BYTES
         reason = OVERSIZED if oversized else _refusal(item, identifier)
         raw_id = item["id"]
         if raw_id <= previous_id or identifier in seen:
@@ -430,12 +468,13 @@ def _scan(fetch, deadline, rows, seen, skipped):
     """Read all pages, and return the records and the range of the count."""
     records, cursor, expanded = [], "", 0
     min_total, max_total = math.inf, 0
+    pages = _Pages(fetch, rows)
     while True:
         if time.monotonic() >= deadline:
             raise MetadataSourceError(
                 "refresh deadline exceeded", code="timeout"
             )
-        count, items = _page_items(fetch(cursor or None, rows, deadline), rows)
+        count, items, only_id = pages.read(cursor or None, deadline)
         # CKAN counts only matches after this page's exclusive lower bound.
         total = len(seen) + count
         min_total, max_total = min(min_total, total), max(max_total, total)
@@ -447,7 +486,7 @@ def _scan(fetch, deadline, rows, seen, skipped):
                 )
             break
         cursor, expanded = _append_page(
-            records, items, seen, skipped, cursor, expanded
+            records, items, seen, skipped, cursor, expanded, only_id=only_id
         )
     if len(skipped) > max(5, len(seen) // 50):
         raise MetadataSourceError(

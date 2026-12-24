@@ -40,7 +40,7 @@ from depositarai.operations.catalog import errors as catalog_errors
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh.record import start_on
 from depositarai.operations.deployment.release import preflight
-from depositarai.operations.metadata_sync import storage, sync
+from depositarai.operations.metadata_sync import source, storage, sync
 from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import canonical_json
 from depositarai.transport.http import HTTPResponse, UrllibTransport
@@ -360,6 +360,7 @@ class RefreshFixture(unittest.TestCase):
         self.time.sleep.side_effect = self.advance
         self.use_patch(refresh.refresh_export, "time", self.time)
         self.use_patch(refresh.refresh_export, "datetime", self.clock)
+        self.use_patch(refresh.difference, "datetime", self.clock)
         self.use_patch(sync, "sync", self.sync_bundle)
         self.use_patch(transport.ssl, "SSLContext")
         self.use_patch(
@@ -415,7 +416,8 @@ class RefreshFixture(unittest.TestCase):
             username = path.rsplit("/", 1)[1]
             index = "depositar-catalog." + username.rsplit("_", 1)[1]
             user = self.users.setdefault(
-                username, AccessClient(len(self.rows), index=index)
+                username,
+                AccessClient(len(self.bundle.documents), index=index),
             )
             return user.request(method, path, payload)
         index = path.split("/")[1]
@@ -741,7 +743,11 @@ class RefreshFixture(unittest.TestCase):
             data = {
                 "ready": True,
                 "reranker_ready": True,
-                "documents": len(self.rows),
+                "documents": (
+                    self.cfg["seed"]["documents"]
+                    if slot == "seed"
+                    else len(self.bundle.documents)
+                ),
             }
         else:
             self.assertEqual("/v1/version", path)
@@ -1181,6 +1187,16 @@ class RefreshTests(RefreshFixture):
         build.assert_not_called()
         self.assertEqual("seed", self.routed)
 
+    def test_a_record_that_is_too_large_is_left_out_and_named(self):
+        self.rows[0]["notes"] = "x" * source.policy.MAX_LINE_BYTES
+        self.set_window()
+        _, result = self.run_cli()
+        self.assertEqual("refreshed", result["status"])
+        self.assertEqual([self.rows[0]["id"]], result["oversized_record_ids"])
+        self.assertEqual(
+            len(self.rows) - 1, self.state()["active"]["documents"]
+        )
+
     def test_write_block_readback_refusal_keeps_candidate_unrouted(self):
         self.block_candidate_writes = False
         self.set_window()
@@ -1192,6 +1208,7 @@ class RefreshTests(RefreshFixture):
                 "reason": "k3s_refresh_blocked",
                 "stage": "stage_candidate",
                 "exception": "CatalogBuildError",
+                "error_code": "catalog_shadow_write_block_unverified",
                 "idle_api": "ok",
                 "capacity": CAPACITY,
             },

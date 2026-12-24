@@ -64,7 +64,8 @@ an earlier download was used again, it still has the time of that download, and
 
 **Records that are left out.** `source_count_checks` counts what the catalog can't read
 (`refused_records`, with the reasons) and what is too big (`oversized_records`), and lists the first
-20 IDs of each. Everything else goes on. But if there are more than 5 and more than 2 % of all, the
+20 IDs of each. If a page of the source has more than 8 MiB, `sync` asks for smaller ones, down to
+one record. Everything else goes on. But if there are more than 5 and more than 2 % of all, the
 download stops.
 
 ## If the download fails

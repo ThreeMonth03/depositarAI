@@ -24,6 +24,10 @@ MODULES = {
         "depositarai.operations.first_catalog",
         "copy the metadata for a new site and create its read-only user",
     ),
+    "k3s-difference": (
+        "depositarai.operations.deployment.refresh.difference",
+        "show or accept a large change that stopped the refresh",
+    ),
     "k3s-refresh": (
         "depositarai.operations.deployment.refresh.run",
         "refresh the catalog of the k3s site or roll it back",

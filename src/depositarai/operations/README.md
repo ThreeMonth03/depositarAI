@@ -33,6 +33,7 @@ repository and invokes `main`.
 | Invoked command or job | Source path |
 |---|---|
 | Refresh timer and `--rollback` | [refresh/run.py](deployment/refresh/run.py) as `depositarai k3s-refresh` |
+| Approval of a large change at the source | [refresh/difference.py](deployment/refresh/difference.py) as `depositarai k3s-difference` |
 | Refresh record | [refresh/status.py](deployment/refresh/status.py) |
 | Catalog file for download, after a refresh | [refresh/export.py](deployment/refresh/export.py) |
 | Heartbeat timers on the host and the office VM | [scripts/operations/heartbeat.py](../../../scripts/operations/heartbeat.py) |
