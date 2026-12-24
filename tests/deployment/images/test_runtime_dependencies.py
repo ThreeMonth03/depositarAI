@@ -191,7 +191,8 @@ class RuntimeDependencyTests(unittest.TestCase):
         self,
     ) -> None:
         source = (ROOT / API_DOCKERFILE).read_text()
-        _, source = source.split("FROM python-base AS runtime\n")
+        before, source = source.split("FROM python-base AS runtime\n")
+        _, sources = before.split("FROM python-base AS sources\n")
         runtime, test_stage = source.split("FROM runtime AS tests\n")
         test_stage, production = test_stage.split(
             "FROM runtime AS production\n"
@@ -205,10 +206,14 @@ class RuntimeDependencyTests(unittest.TestCase):
         self.assertNotIn("--mount", production)
         self.assertNotIn("--only-group api-test", runtime + production)
         self.assertIn("python -m pip uninstall -y pip", production)
-        for path in copy_sources(runtime):
-            with self.subTest(path=path):
-                self.assertNotEqual("src/depositarai/api", path.rstrip("/"))
-                self.assertFalse(path.startswith("tests/"))
+        # The image takes files from the stage "sources" alone, and this one
+        # takes only the package.
+        self.assertEqual(["src/depositarai/"], copy_sources(sources))
+        self.assertEqual([], copy_sources(runtime))
+        copies = re.findall(r"^COPY .*", runtime + production, re.M)
+        self.assertEqual(
+            ["COPY --from=sources /app/depositarai/ /app/depositarai/"], copies
+        )
         recipe = image_recipes.reviewed_recipes()["conversation-api"]
         self.assertFalse(
             any(path.startswith("tests/") for path in recipe["inputs"])

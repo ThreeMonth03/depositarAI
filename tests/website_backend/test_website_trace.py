@@ -24,6 +24,7 @@ from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.overview.evidence import dataset_input
 from depositarai.api.conversation.overview.sentences import checked_sentences
 from depositarai.api.conversation.wire.planner_models import TurnPlan
+from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.schemas import CALIBRATED_RELEVANCE_FLOOR
 from depositarai.api.shared.admission import (
@@ -62,7 +63,6 @@ from depositarai.website_backend.sessions import (
     SessionError,
     Sessions,
 )
-from depositarai.website_backend.turn import admitted_overview
 from depositarai.website_backend.upstream import (
     MAX_TURN_RESPONSE_BYTES,
     Upstream,
@@ -73,6 +73,7 @@ from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import (
     KEY,
     ConversationFixture,
+    ConversationHTTPFixture,
     formats,
     planner_reply,
     ranked_with_digests,
@@ -82,6 +83,10 @@ from tests.support.dataset_fixtures import (
 from tests.support.overview_fixtures import conditions, document, draft
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
 from tests.website_backend.test_website_identity import BOB, public_headers
+from tests.website_backend.test_website_overview import (
+    OverviewUpstream,
+    ScoredFixture,
+)
 
 PRIVATE_DRAFT_VALUES = (
     "202-555-0147",
@@ -1872,32 +1877,31 @@ class ConsentedWebsiteTests(unittest.TestCase):
         )
 
     def test_public_admission_is_shared_with_a_recorded_session(self):
-        client, _ = self.public_client(sink=self.sink)
-        with patch(
-            "depositarai.website_backend.app.admitted_overview",
-            wraps=admitted_overview,
-        ) as overview:
-            for capture in (False, True):
-                value, headers = self.session(
-                    client, capture=capture, headers=public_headers()
-                )
-                self.assertEqual(capture, value["trace"]["enabled"])
-                self.turn(client, headers).raise_for_status()
-                reply = client.post(
-                    "/api/overview", json={"version": 1}, headers=headers
-                )
-                self.assertEqual(409, reply.status_code, reply.text)
+        found = ConversationHTTPFixture(self, ScoredFixture()).turn()
+        upstream = OverviewUpstream(TurnResponse.model_validate(found.json()))
+        client, _ = self.public_client(sink=self.sink, upstream=upstream)
+        for capture in (False, True):
+            value, headers = self.session(
+                client, capture=capture, headers=public_headers()
+            )
+            self.assertEqual(capture, value["trace"]["enabled"])
+            self.turn(client, headers).raise_for_status()
+            reply = client.post(
+                "/api/overview", json={"version": 1}, headers=headers
+            )
+            self.assertEqual(200, reply.status_code, reply.text)
 
-        first, recorded = self.upstream.clients
+        first, recorded = upstream.clients
         self.assertEqual(first, recorded)
         self.assertIsNotNone(first)
-        network, recorded_network = self.upstream.networks
+        network, recorded_network = upstream.networks
         self.assertEqual(network, recorded_network)
         self.assertIsNotNone(network)
-        for call in overview.call_args_list:
-            self.assertEqual(first, call.kwargs["client"])
-            self.assertEqual(network, call.kwargs["network"])
-        first_cache, recorded_cache = self.upstream.session_keys
+        self.assertEqual(
+            [(first, network)] * 2,
+            [(sent["client"], sent["network"]) for sent in upstream.options],
+        )
+        first_cache, recorded_cache = upstream.session_keys
         self.assertNotEqual(first_cache, recorded_cache)
 
     def test_public_capture_limit_survives_new_identity_and_session_reset(
