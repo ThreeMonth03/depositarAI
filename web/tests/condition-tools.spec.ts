@@ -1010,6 +1010,66 @@ for (const [field, label, value, count, operator] of [
   });
 }
 
+for (const [locale, name, open, chip, possible, unknown, missing, messages] of [
+  [
+    "zh-TW",
+    "授權",
+    "開放（可商用） 3 筆",
+    "修改條件：授權 開放（可商用）",
+    "查看其他 1 筆可能相關的結果",
+    "授權待確認",
+    "資料沒有標示授權。",
+    ["不限授權", "也要可以商用的"],
+  ],
+  [
+    "en",
+    "Licence",
+    "Open (commercial use allowed) 3 results",
+    "Edit filter: Licence Open (commercial use allowed)",
+    "Show 1 more possible match",
+    "Unconfirmed: licence",
+    "No licence is listed.",
+    ["any license is fine", "only what I may use commercially"],
+  ],
+] as const) {
+  test(`open licences can be picked and typed in ${locale}`, async ({
+    page,
+  }) => {
+    await firstSearch(page, "樣本觀測");
+    if (locale === "en")
+      await page.getByRole("button", { name: "English", exact: true }).click();
+    const tools = page.locator(".condition-tools");
+    const button = (label: string) =>
+      tools.getByRole("button", { name: label, exact: true });
+    await button(name).click();
+    await tools.getByRole("checkbox", { name: open, exact: true }).check();
+    const { result } = await turn(page, () =>
+      tools.locator(".condition-apply").press("Enter"),
+    );
+    expect(result.state.licence?.include).toEqual(["open"]);
+    expect(
+      result.search?.cards.map((card) => card.condition_parts.licence),
+    ).toEqual(["match", "match", "match", "unknown"]);
+    await expect(button(chip)).toBeVisible();
+    // The page says that the site names no licence for the last dataset.
+    await page.getByRole("button", { name: possible }).click();
+    const note = page.locator("details.unknown");
+    await expect(note).toHaveCount(1);
+    await note.getByText(unknown).click();
+    await expect(note).toContainText(missing);
+
+    for (const [index, message] of messages.entries()) {
+      const box = page.getByRole("textbox");
+      await box.fill(message);
+      const reply = await turn(page, () => box.press("Enter"));
+      expect(reply.result.state.licence?.include).toEqual(
+        index ? ["open"] : undefined,
+      );
+      await expect(button(chip)).toHaveCount(index);
+    }
+  });
+}
+
 for (const [device, viewport] of Object.entries({
   desktop: { width: 1280, height: 900 },
   mobile: { width: 360, height: 800 },

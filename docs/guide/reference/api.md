@@ -148,6 +148,7 @@ yourself, do it in the next message or with an [edit](#conditions).
 | `formats` | `{"mode": "any", "include": ["CSV", "JSON"], "exclude": ["ZIP"]}`. With `all`, a dataset needs every format of `include`. |
 | `extensions` | The same, for endings such as `csv.gz` |
 | `publisher`, `data_type`, `language` | The same, always with `any`, and with the exact words of the catalog |
+| `licence` | The same, with IDs such as `cc-by`. `open` stands for all licences that allow commercial use. |
 | `place` | `county:` and the code of an area, such as 67000 for Tainan. `near:` and the code also takes its neighbours. A box on the map is possible, too. |
 | `unapplied_time` | A date in the lunar calendar. It is only searched as text. |
 

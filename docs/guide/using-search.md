@@ -27,13 +27,14 @@ first, and others follow. To see nothing else, write "only":
 | "soil data in Taipei" | Datasets from Taipei first, then those from other places |
 | "soil data, only in Taipei" | Only datasets from Taipei. Those that name no place are behind a button at the end of the list. |
 
-## Years, places and formats
+## Years, places, formats and licences
 
 | Filter | What you can write | Good to know |
 | --- | --- | --- |
 | Years | "from 2015 to 2020", "since 2020", "before 1900", "last year" | These are the years that the data covers, not the date of the upload. |
 | Places in Taiwan | "Taipei City", "northern Taiwan", "near Hualien", "within 5 km of 25.05, 121.5" | "Near" works with cities and counties. For a place in another country, draw a box on the map under **Area**. |
 | Formats | "CSV only", "CSV or JSON", "no PDF", "file extension .gpkg" | "CSV only" means at least one CSV file, and "no PDF" leaves out every dataset that has a PDF file. |
+| Licences | "for commercial use", "CC BY", "no CC BY-SA" | "For commercial use" finds all licences that depositar marks as open. |
 
 The page shows the filters above the results, so you can check whether it understood you.
 
@@ -48,7 +49,9 @@ Suppose that you ask for data from 2024, and the publisher of a dataset hasn't s
 it covers. The dataset may be what you need, so the site doesn't hide it. It adds the mark
 **Unconfirmed: time**, and puts the dataset after those that surely fit.
 
-The same can happen with a place or a format. Open the page of the dataset to find out.
+The same can happen with a place or a format. It often happens with a licence, because almost
+two thirds of the datasets name none. Open the page of the dataset to find out. If it doesn't
+name any terms either, ask the publisher before you use the data.
 
 ## How far you can trust the summary
 

@@ -159,6 +159,14 @@ CATALOG_ROWS = (
     ("觀測研究室", ["科學資料"], ["日文"], "TIFF", "2023"),
     ("永續資料室", ["文件"], ["英文"], "PDF", "2023"),
 )
+# The third dataset names no licence, like those that are not listed here.
+CATALOG_LICENCES = (
+    ["cc-by", "open"],
+    ["cc-by-nc-sa"],
+    [],
+    ["open", "twogd"],
+    ["cc-zero", "open"],
+)
 CATALOG_BUDGET_ROWS = tuple(
     (f"{index}" + "研" * 287 + suffix, ["文件"], ["英文"], "CSV", "2024")
     for index, suffix in enumerate(("", "", "", "x", '"'), 1)
@@ -189,6 +197,8 @@ CATALOG_METADATA = {
         year,
     ) in CATALOG_ROWS_BY_ID.items()
 }
+for _key, _licences in zip(CATALOG_IDS, CATALOG_LICENCES):
+    CATALOG_METADATA[_key]["licence"] = _licences
 
 
 def _catalog_parts(ids, conditions, metadata=CATALOG_METADATA):

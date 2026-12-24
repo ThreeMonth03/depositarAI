@@ -21,6 +21,16 @@ from tests.support.sealed_catalog_fixture import (
     evaluate,
 )
 
+# The licence of each dataset, and whether the site calls it open.
+LICENCES = {
+    "by": ("cc-by", True),
+    "by-nc-sa": ("cc-by-nc-sa", False),
+    "taiwan": ("twogd", True),
+    "zero": ("cc-zero", True),
+    "unspecified": ("notspecified", False),
+    "other": ("other", False),
+}
+
 
 class IndexServer(index.IndexClient):
     def __init__(self, bundle, excluded):
@@ -123,3 +133,42 @@ class ChoiceSearchTests(ConversationHTTPCase):
                         (matches, set()),
                         self.found("找水質資料", state, kind="refine"),
                     )
+
+    def test_a_licence_brings_back_its_datasets_and_no_others(self):
+        self.publish(
+            {
+                name: {"license_id": licence, "isopen": is_open}
+                for name, (licence, is_open) in LICENCES.items()
+            }
+        )
+        for query, roles, *matches in (
+            ("CC BY 的水質資料", {}, "by"),
+            ("CC BY 或 CC0 的水質資料", {}, "by", "zero"),
+            ("可以商用的水質資料", {}, "by", "taiwan", "zero"),
+            # The narrower of the two decides.
+            ("可以商用的 CC BY 水質資料", {}, "by"),
+            ("只要可以商用的 CC BY 水質資料", {}, "by"),
+            ("non-commercial CC BY-NC-SA water data", {}, "by-nc-sa"),
+            # Nobody publishes under GFDL here, so it decides nothing.
+            ("可以商用的 GFDL 水質資料", {}, "by", "taiwan", "zero"),
+            (
+                "water data for non-commercial use",
+                {},
+                *("by", "by-nc-sa", "taiwan", "zero"),
+            ),
+            (
+                "水質資料，不要可以商用的",
+                {"可以商用": "exclude"},
+                *("by-nc-sa", "other"),
+            ),
+            (
+                "可以商用的水質資料，但不要 CC BY",
+                {"CC BY": "exclude"},
+                *("taiwan", "zero"),
+            ),
+        ):
+            with self.subTest(query):
+                self.assertEqual(
+                    ({*matches}, {"unspecified"}),
+                    self.found(query, roles=roles),
+                )

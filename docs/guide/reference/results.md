@@ -71,6 +71,14 @@ and the data can be older.
 In file names, a year is a number of four digits that stands alone, from 1950 to the
 year after the last change of the dataset. So `v2023a` and `20240320` don't count.
 
+### Licences
+
+The catalog gives each licence an ID, such as `cc-by`, and says with `isopen` whether it
+allows any use. A search for commercial use asks only for `isopen`.
+
+Almost two thirds of our datasets name no licence, or only the ID `notspecified`. For
+them it can't be known.
+
 ## Two searches, one list
 
 One search looks for the same words, and the other for a similar meaning. Both use

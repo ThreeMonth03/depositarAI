@@ -852,6 +852,7 @@ class CatalogBundleTests(unittest.TestCase):
                 "publisher": {"Research Lab"},
                 "data_type": {"CSV"},
                 "language": {"en", "zh_TW"},
+                "licence": {"cc-by"},
             },
             bundle.condition_values,
         )

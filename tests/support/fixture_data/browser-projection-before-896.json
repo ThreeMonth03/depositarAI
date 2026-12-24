@@ -22,7 +22,9 @@
       "data_type_include": true,
       "data_type_exclude": true,
       "language_include": true,
-      "language_exclude": true
+      "language_exclude": true,
+      "licence_include": true,
+      "licence_exclude": true
     },
     "formats": [true],
     "max_formats": true,
@@ -115,7 +117,8 @@
     "facets": {
       "publisher": [{ "value": true, "count": true }],
       "data_type": [{ "value": true, "count": true }],
-      "language": [{ "value": true, "count": true }]
+      "language": [{ "value": true, "count": true }],
+      "licence": [{ "value": true, "count": true }]
     },
     "warnings": [true],
     "parsed_conditions": "conditions",
@@ -170,7 +173,8 @@
     "extensions": true,
     "publisher": true,
     "data_type": true,
-    "language": true
+    "language": true,
+    "licence": true
   },
   "coverage": { "start": true, "end": true, "status": true, "source": true },
   "context": {
@@ -188,6 +192,7 @@
     "publisher": "formatGroup",
     "data_type": "formatGroup",
     "language": "formatGroup",
+    "licence": "formatGroup",
     "unapplied_time": { "calendar": true, "text": true }
   },
   "conditionSet": {
@@ -198,6 +203,7 @@
     "publisher": "formatGroup",
     "data_type": "formatGroup",
     "language": "formatGroup",
+    "licence": "formatGroup",
     "unapplied_time": { "calendar": true, "text": true }
   },
   "formatGroup": { "mode": true, "include": [true], "exclude": [true] },
@@ -214,7 +220,8 @@
     "extensions": "formatGroup",
     "publisher": "formatGroup",
     "data_type": "formatGroup",
-    "language": "formatGroup"
+    "language": "formatGroup",
+    "licence": "formatGroup"
   },
   "overview": {
     "version": true,

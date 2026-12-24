@@ -131,6 +131,18 @@ def test_a_period_before_1900_becomes_the_time_condition(query, time):
             ["include", "exclude"],
             {"language": "zho-eng"},
         ),
+        ("可以商用的", ["include"], {"licence": "open"}),
+        ("CC BY 或 CC0", ["include"] * 2, {"licence": "cc-by|cc-zero"}),
+        (
+            "可以商用，不要 CC BY-SA",
+            ["include", "exclude"],
+            {"licence": "open-cc-by-sa"},
+        ),
+        (
+            "for non-commercial use",
+            ["include"],
+            {"licence": "open|cc-by-nc-sa"},
+        ),
     ],
 )
 @pytest.mark.parametrize("topic", ["朱鷺", None])
@@ -648,6 +660,46 @@ def test_nearby_needs_a_town_or_county_in_force():
         assert applied.notices == ("未套用的條件：附近。",)
 
 
+@pytest.mark.parametrize(
+    ("query", "role", "expected"),
+    [
+        ("也要 CC BY-NC-SA", "also", {"licence": "open|cc-by-nc-sa"}),
+        ("改成 CC BY", "only", {"licence": "cc-by"}),
+        ("不能商用的也可以", "remove", {}),
+        ("不限授權", "remove", {}),
+        ("any license is fine", "remove", {}),
+        ("排除 CC BY-SA", "exclude", {"licence": "open-cc-by-sa"}),
+    ],
+)
+def test_a_follow_up_changes_the_licence(query, role, expected):
+    state = {"topic": "朱鷺", "licence": {"include": ["open"]}}
+    applied = run(query, [role], state=state)
+    assert conditions(applied.state) == expected
+    assert applied.notices == ()
+
+
+@pytest.mark.parametrize(
+    ("role", "named"),
+    [
+        ("include", "CC BY-ND"),
+        ("exclude", "排除 CC BY-ND"),
+        ("unsure", "CC BY-ND"),
+    ],
+)
+def test_a_licence_that_the_site_does_not_have_reaches_a_notice(role, named):
+    applied = run("CC BY-ND 的朱鷺照片", [role], "朱鷺照片", "new_search")
+    assert applied.state == SearchState(topic="朱鷺照片")
+    assert applied.notices == (f"未套用的條件：{named}。",)
+
+
+def test_the_version_of_a_licence_belongs_to_its_phrase():
+    query = "CC BY 4.0 的朱鷺照片"
+    applied = run(query, ["include"], query, "new_search")
+    assert applied.state.topic == "朱鷺照片"
+    assert conditions(applied.state) == {"licence": "cc-by"}
+    assert applied.notices == ()
+
+
 def test_clearing_everything_ends_catalog_conditions_too():
     applied = run(
         "clear all filters",
@@ -704,6 +756,7 @@ CUES = {
     "extensions": ("", "exclude", "remove", "together"),
     "place": ("", "exclude", "only"),
     "language": ("",),
+    "licence": ("",),
 }
 OTHERS = {
     "time": (
@@ -730,6 +783,11 @@ OTHERS = {
         Mention("language", "日文資料"),
         Mention("language", "不限語言", cue="any"),
     ),
+    "licence": (
+        Mention("licence", "CC BY-NC"),
+        Mention("licence", "any license", cue="any"),
+        Mention("licence", "授權不變", cue="keep"),
+    ),
     "publisher": (Mention("publisher", "不限發布者", cue="any"),),
     "data_type": (
         Mention("data_type", "any data type", cue="any"),
@@ -746,6 +804,11 @@ VALUES = {
     "extensions": SUFFIXES,
     "place": PLACES,
     "language": (("英文資料", ("eng",)), ("中文的資料", ("zho",))),
+    "licence": (
+        ("可以商用", ("open",)),
+        ("CC BY", ("cc-by",)),
+        ("非商業使用", ("open", "cc-by-nc-sa")),
+    ),
 }
 
 
@@ -831,6 +894,7 @@ STATES = st.builds(
                 "data_type": {"exclude": ["image"]},
                 "language": {"include": ["eng"]},
             },
+            {"licence": {"include": ["open"], "exclude": ["cc-by-sa"]}},
         )
     ),
 ) | st.just(SearchState())

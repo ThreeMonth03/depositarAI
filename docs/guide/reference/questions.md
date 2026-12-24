@@ -151,6 +151,21 @@ Taiwan's regions follow the National Development Council, with Yilan in the nort
 The [sources of the areas](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/geo_data/README.md)
 stand beside the data.
 
+## Licences
+
+| Written | Condition |
+| --- | --- |
+| `CC BY`, `CC BY 4.0` | CC BY. The version makes no difference, because the ID in the catalog has none. |
+| 「可以商用」 (for commercial use) | Every licence that the catalog marks as open |
+| 「不要 CC BY-SA」 (no CC BY-SA) | All others. Those without a licence are "unconfirmed". |
+| `CC BY-ND` | None, because no dataset has it. A notice says so. |
+
+The table in [choices.py] lists these words and the licences that each of them means.
+
+「可以商用的 CC BY 資料」 (CC BY data for commercial use) has two such phrases. Together they
+would find every open licence. So the narrower one counts, which is the one whose datasets are
+all among those of the other.
+
 ## What a search can't express
 
 A search holds one topic, one period and one area. The rest gets a notice:
@@ -175,7 +190,8 @@ Every change of the code must keep these rules:
    topic in force. A topic copied from a title on the page is refused, because
    publishers write the titles.
 4. **Names from the catalog stay out of the prompt.** The model reads only "one
-   selected" for a publisher or a data type.
+   selected" for a publisher or a data type. It may read a language or a licence, because
+   these names are our own.
 
 ## A question about a dataset
 
@@ -225,12 +241,17 @@ If that fails too, or if it is too slow, it depends on the message:
 | Another follow-up | Nothing changes, and the page asks to try again. |
 | The first question | A plain search for its words, without conditions |
 
+A program can't tell whether a language or a licence is wanted or refused. So if a message of
+only conditions names one of them, or has a word that looks like a refusal, nothing is included,
+and only what is surely refused is left out of the results.
+
 ## Change something
 
 | You want to | Change | Test |
 | --- | --- | --- |
 | Read a phrase that isn't found | The readers in [turn] and [dates]. Don't add a list of words for one sentence, because a notice is enough for it. | `make test TESTS=tests/api/conversation/turn` |
 | Correct a role that the model gets wrong | The description of this role in [ask.py], not `apply_roles` | The replay below |
+| Name another licence, or another word for one | The table in [choices.py] | `make test TESTS=tests/catalog/test_choices.py` |
 | Change what a role does | `apply_roles` in [apply.py] | `make test TESTS=tests/api/conversation` |
 
 The tests replace the model. After a change of the prompt, replay recorded messages
@@ -241,5 +262,6 @@ with the real one, and compare how many end with the right search:
 [dates]: https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/api/conversation/dates
 [ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/ask.py
 [apply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py
+[choices.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/choices.py
 [file_quotes.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/file_quotes.py
 [turn_roles.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/evaluation/turn_roles.py
