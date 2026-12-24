@@ -82,11 +82,14 @@ class Progress:
     candidate_scale_down_error: str | None = None
     idle_api: str = "skipped"
     capacity: dict | None = None
+    oversized_record_ids: list | None = None
 
     def details(self):
-        names = ("candidate_scale_down_error", "idle_api", "capacity")
-        values = {name: getattr(self, name) for name in names}
-        return {name: value for name, value in values.items() if value}
+        return {
+            name: value
+            for name, value in vars(self).items()
+            if value and name != "stage"
+        }
 
 
 @dataclass(frozen=True)
@@ -717,6 +720,8 @@ def prepare_catalog(cluster, cfg, state, save, revision, schedule, progress):
         retry_source=True,
         outer_deadline=cluster.deadline,
     )
+    [*_, last] = report["source_count_checks"]
+    progress.oversized_record_ids = last.get("oversized_record_ids")
     remaining(cluster.deadline, 1)
     decision, reason, counts = refresh_policy.review(
         report["diff"],

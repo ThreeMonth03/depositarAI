@@ -849,6 +849,65 @@ class CollectTests(unittest.TestCase):
             source._stored_record(item)
         self.assertEqual([item], records)
 
+    def collect_large(self, large):
+        """Read 1,200 records, some of them too large for one page of 500."""
+        items = [
+            dataset(n, unindexed="x" * large.get(n, 0)) for n in range(1, 1201)
+        ]
+        limit = 600 * len(source.canonical(items[0]))
+        asked = []
+
+        def fetch(after_id, rows, _deadline, *, only_id=False):
+            asked.append(rows)
+            page = keyset_page(items, after_id, rows)
+            if only_id:
+                page["results"] = [{"id": r["id"]} for r in page["results"]]
+            if len(source.canonical(page)) > limit:
+                raise source.MetadataSourceError(
+                    "too large", code="source_page_limit"
+                )
+            return page
+
+        with patch.object(source.policy, "MAX_LINE_BYTES", limit // 8):
+            records, check = source.collect(fetch, float("inf"))
+        return items, records, check, asked
+
+    def test_a_record_larger_than_a_page_is_left_out_and_named(self):
+        items, records, check, asked = self.collect_large({700: 10**6})
+        self.assertEqual(items[:699] + items[700:], records)
+        self.assertEqual([items[699]["id"]], check["oversized_record_ids"])
+        self.assertEqual((0, 0), (check["min_delta"], check["max_delta"]))
+        # A normal scan asks four times. Finding the record halves the page.
+        self.assertEqual(500, asked[0])
+        self.assertEqual([500, 250, 125, 63, 31, 16], asked[1:7])
+        self.assertLessEqual(len(asked), 4 + 12)
+
+    def test_large_records_that_fit_into_smaller_pages_are_read(self):
+        sizes = dict.fromkeys(range(601, 610), 8_000)
+        items, records, check, _ = self.collect_large(sizes)
+        self.assertEqual(items, records)
+        self.assertNotIn("oversized_records", check)
+
+    def test_smaller_pages_keep_the_delay_between_requests(self):
+        replies = [
+            source.MetadataSourceError("", code="source_page_limit"),
+            keyset_page([{"id": dataset()["id"]}], None, 1),
+            keyset_page([], None, 1),
+        ]
+        with (
+            patch.object(source, "_fetch_result", side_effect=replies) as sent,
+            patch.object(source, "time", wraps=source.time) as clock,
+        ):
+            clock.monotonic.return_value = 0
+            fetch, _ = source._paced_fetches()
+            with self.assertRaises(source.MetadataSourceError):
+                source.collect(fetch, 1000, rows=1)
+        self.assertEqual(2, clock.sleep.call_count)
+        queries = [call.args[0].full_url for call in sent.call_args_list]
+        self.assertEqual(
+            [False, True, False], ["fl=id" in query for query in queries]
+        )
+
     def test_receipt_bounds_the_number_of_oversized_record_ids(self):
         items = [
             dataset(number, unindexed="水" * 100) for number in range(1, 24)

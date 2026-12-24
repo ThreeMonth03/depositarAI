@@ -53,6 +53,14 @@ has higher limits.
 
 A failed night never stops the site. The catalog is only a day older.
 
+### What the refresh leaves out
+
+A record of more than 1 MiB doesn't get into the catalog. If a page of the source has more
+than 8 MiB, the refresh asks for smaller pages, and leaves out a record that is too large
+even alone. The result names up to 20 of these records in `oversized_record_ids`. Each one
+takes about four minutes. If more than 5 records can't be used, and more than 2 % of all, the
+refresh fails.
+
 ## Turn it on for the first time
 
 **Not yet for another CKAN site than depositar.** The timers don't get its
