@@ -620,6 +620,8 @@ class RefreshFixture(unittest.TestCase):
             self.assertNotEqual(refresh.name(self.routed), deployment)
             if kind == "deployment":
                 self.standbys.pop(deployment, None)
+            else:
+                self.assertIn("--wait=false", args)
             return
         self.assertEqual("deployment", kind)
         patch = json.loads(args[-1])
