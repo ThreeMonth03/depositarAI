@@ -10,6 +10,7 @@ short page in Chinese: [每天會用到的維運步驟](operations/daily.zh-TW.m
 | See what happens at night, or withdraw a dataset | [Nightly refresh](operations/nightly-refresh.md) |
 | Repair the site, or build it again | [Recovery](operations/recovery.md) |
 | Renew a certificate | [Certificates](operations/certificates.md) |
+| Update k3s, about once a year | [Update k3s](operations/k3s-update.md) |
 | Announce planned work, or change the entry for visitors | [The office entry](operations/office-entry.md) |
 | Know what is kept about visitors, and delete it | [Visitor data](operations/visitor-data.md) |
 | Set up a new site | [Install the site](operations/install.md) |

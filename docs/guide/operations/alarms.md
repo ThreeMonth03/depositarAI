@@ -13,6 +13,7 @@ begins and with `UP` when it is over, and then comes its name. If you get no e-m
 | [Half or more of edge turn responses are 5xx](#half-or-more-of-edge-turn-responses-are-5xx) | Grafana | Yes. Searches fail. |
 | [Many searches show only plain results](#many-searches-show-only-plain-results) | Grafana | Yes. The results are worse, and conditions in the text don't count. |
 | [Product certificate expires within 30 days](#product-certificate-expires-within-30-days), or 7 days | Grafana | Not yet |
+| [k3s certificate ends within 90 days](k3s-update.md#the-alarm), or 14 days | Grafana | Not yet |
 | [k3s image filesystem at 75 percent](#k3s-image-filesystem-at-75-percent), or 80 percent | Grafana | Not yet |
 | [Dataset visibility check stale](#dataset-visibility-check-stale) | Grafana | No. But a dataset that was made private may still be found. |
 | [Public entry abuse signal](#public-entry-abuse-signal) | Grafana | Only a visitor who is blocked, if the entry blocked one |

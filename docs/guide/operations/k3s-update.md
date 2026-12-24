@@ -1,0 +1,153 @@
+# Update k3s
+
+k3s is the small Kubernetes that runs all parts of the site. Its own certificates are valid
+for one year. **It renews them only when it starts, and only in their last 120 days.** If it
+runs on until they end, `kubectl`, releases and the nightly refresh stop working, and nothing
+replaces a Pod that fails.
+
+## When
+
+| When | What to do |
+| --- | --- |
+| [The alarm](#the-alarm) says that a certificate ends within 90 days | Update k3s. If you have no time for that, a restart is enough for the certificates. |
+| [k3s](https://github.com/k3s-io/k3s/releases) or [Kubernetes](https://kubernetes.io/releases/patch-releases/) closes a security hole that concerns the site | Update soon. |
+| Kubernetes ends the support for your minor version. For 1.36, this is on June 28, 2027. | [Change to the next minor version](#change-to-the-next-minor-version) before that day. |
+
+Plan an hour, and don't start between 17:45 and 20:48 UTC, as for a
+[release](release.md#the-steps). The Pods go on running while k3s is stopped, but visitors see
+the maintenance page.
+
+## 1. Get the new version
+
+Stay in the same minor version and take its newest release, for example `v1.36.8+k3s1` after
+`v1.36.7+k3s1`. Its notes and files are on the
+[page of the releases](https://github.com/k3s-io/k3s/releases). Read the notes, and put the files
+`k3s` and `sha256sum-amd64.txt` into a new folder on the host. In this folder, compare the
+program with the published checksum:
+
+```sh
+sha256sum --check --ignore-missing sha256sum-amd64.txt
+```
+
+**Go on only if** it prints `k3s: OK`.
+
+## 2. Prepare the site
+
+1. The [disk with the images](recovery.md#the-disk-with-the-images) must be below 80 %,
+   because k3s also brings new images of its own parts.
+2. Do [all steps before a repair](recovery.md#before-you-repair-something).
+3. Save what runs now, to compare it later:
+
+   ```sh
+   kubectl get pods --all-namespaces
+   kubectl get nodes -o 'custom-columns=VERSION:.status.nodeInfo.kubeletVersion,CPU:.status.allocatable.cpu,GPU:.status.allocatable.nvidia\.com/gpu'
+   ```
+
+## 3. Change the version
+
+Work as root in the folder with the download. Set `K3S_BACKUP` to a path on this machine that
+doesn't exist yet. It gets the old program and a copy of k3s's database. **The copy contains
+all Secrets of the site,** so only root may read it.
+
+```sh
+mkdir -m 0700 "$K3S_BACKUP" &&
+cp -a /usr/local/bin/k3s "$K3S_BACKUP" &&
+systemctl stop k3s &&
+cp -a /var/lib/rancher/k3s/server/db "$K3S_BACKUP" &&
+install -m 0755 k3s /usr/local/bin/k3s &&
+systemctl start k3s
+```
+
+The last command returns when k3s is ready. If it fails, or the one before it,
+[go back](#go-back). If an earlier one fails, k3s hasn't changed yet, and
+`systemctl start k3s` is enough.
+
+To renew only the certificates, `systemctl restart k3s` does it all.
+
+## 4. See that it worked
+
+1. The commands from step 2 show the new version, and as many CPUs and GPUs as before. After
+   some minutes, all Pods are `Running` and ready. Only those in `kube-system` are new.
+2. Look at the certificates as root. Those of the CAs are valid for ten years, and **none of
+   the others may have less than 120 days left:**
+
+   ```sh
+   k3s certificate check --output table
+   ```
+
+3. **Copy the administrator's kubeconfig again** to every place where you use it, with mode
+   0600. k3s has put a new certificate into `/etc/rancher/k3s/k3s.yaml`. The old copies stop
+   working when theirs ends, and no alarm looks at them.
+4. The refresh has [a kubeconfig of its own](nightly-refresh.md#rights-in-the-cluster), and k3s
+   doesn't renew that one either. If this shows a date before your next update, make a new one
+   for the same user. If it shows no date, there is no certificate in it. In a new shell,
+   [Prepare](release.md#prepare) sets `REFRESH_ROOT` and `as_refresh`, with the commit that
+   runs:
+
+   ```bash
+   REFRESH_KUBECONFIG=$REFRESH_ROOT/kubeconfig
+   as_refresh kubectl --kubeconfig "$REFRESH_KUBECONFIG" config view --raw \
+     -o 'jsonpath={.users[0].user.client-certificate-data}' |
+     base64 -d | openssl x509 -noout -enddate
+   ```
+
+5. [Check the models](install.md#check-the-models-on-the-gpus), and then
+   [finish as after a repair](recovery.md#when-you-are-done).
+6. Look at the refresh the next morning, because it is the first big job on the new version.
+   Delete `K3S_BACKUP` after a week without trouble.
+
+## Go back
+
+Work as root, with the same `K3S_BACKUP`.
+
+**In the same minor version,** the old program is enough:
+
+```sh
+systemctl stop k3s &&
+install -m 0755 "$K3S_BACKUP/k3s" /usr/local/bin/k3s &&
+systemctl start k3s
+```
+
+**After a change of the minor version,** or if k3s doesn't start with the old program alone, it
+needs its old database too:
+
+```sh
+systemctl stop k3s &&
+install -m 0755 "$K3S_BACKUP/k3s" /usr/local/bin/k3s &&
+mv /var/lib/rancher/k3s/server/db "$K3S_BACKUP/db-of-the-new-version" &&
+cp -aT "$K3S_BACKUP/db" /var/lib/rancher/k3s/server/db &&
+systemctl start k3s
+```
+
+If `cp` is interrupted, run only the last two commands again, because `mv` has done its part.
+
+**Use the old database only while the maintenance page is still on.** The cluster forgets
+everything since the copy, for example a release or the catalog of the last night.
+
+Then do [step 4](#4-see-that-it-worked) again.
+
+## Change to the next minor version
+
+The charts accept only the minor versions that they were tested with. If you update k3s first,
+you can't release any more. So do it in this order:
+
+1. Raise `kubeVersion` in the `Chart.yaml` of the
+   [site](https://github.com/ThreeMonth03/depositarAI/tree/main/deploy/k3s/chart) and of the
+   [monitoring](https://github.com/ThreeMonth03/depositarAI/tree/main/deploy/charts/observability),
+   so that both accept the old and the new version. Test them with the new
+   [schemas](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/k3s/schemas/README.md).
+2. Release this commit.
+3. Update k3s as above, one minor version at a time.
+
+## The alarm
+
+*k3s certificate ends within 90 days*, or *14 days*, comes from Grafana. It looks at the
+certificate that ends first, and works only if the
+[monitoring](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md#certificates-of-k3s)
+may read the dates.
+
+- Update k3s, or restart it. This also helps when a certificate has already ended.
+- `NoData` means that nobody watches the dates now. Look at them with the command in
+  [step 4](#4-see-that-it-worked).
+- Ten years after the installation, the certificates of the CAs end. A restart doesn't renew
+  them. k3s has [other steps](https://docs.k3s.io/cli/certificate) for that.

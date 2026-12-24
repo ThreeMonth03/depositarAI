@@ -132,6 +132,7 @@ journalctl --user -u depositarai-k3s-refresh.service --since "3 days ago"
 | [`depositar-k3s-refresh`](alarms.md#depositar-k3s-refresh) | 昨晚的更新失敗、停下來等你看、太晚或根本沒跑，或是超過 50 小時沒有成功 | 隔天處理 |
 | [Dataset visibility check stale](alarms.md#dataset-visibility-check-stale) | 三小時沒檢查到哪些資料集已經下架 | 當天處理 |
 | [Product certificate expires…](alarms.md#product-certificate-expires-within-30-days) | 憑證快過期。剩 14 天時就不能發行，每晚的更新也會停。 | 剩 30 天的信：兩週內。剩 7 天的信：今天 |
+| [k3s certificate ends…](k3s-update.md#the-alarm) | k3s 自己的憑證快過期。過期後就不能發行，每晚的更新也會停。更新或重新啟動 k3s，它就會換新的。 | 剩 90 天的信：這幾週找一小時。剩 14 天的信：這幾天 |
 | [k3s image filesystem…](alarms.md#k3s-image-filesystem-at-75-percent) | 放映像的磁碟快滿了。到 80% 就不能再匯入映像，也不要發行。 | 75% 的信：這幾天。80% 的信：今天 |
 | [Public entry abuse signal](alarms.md#public-entry-abuse-signal) | 有人用不正常的方式搜尋。這只是通知，不一定有擋人，要看信裡的 `rule`。 | 通常不用做 |
 | [Sustained public entry…](alarms.md#sustained-public-entry-admission-rejections) | 請求來得太快或太多，入口拒絕了一部分。被拒絕的人要自己再試一次。 | 看是不是真的訪客 |
