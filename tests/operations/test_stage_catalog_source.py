@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
-from depositarai.operations.catalog import existing_service, policy, vectors
+from depositarai.operations.catalog import errors, existing_service, vectors
 from tests.support.language_fixture import language_bundle
 
 REVISION = "a" * 40
@@ -77,7 +77,7 @@ def test_an_edited_source_stops_before_the_writer(job):
 
     with (
         patch.object(vectors, "build") as build,
-        pytest.raises(policy.RuntimeError, match="source_mismatch"),
+        pytest.raises(errors.CatalogBuildError, match="source_mismatch"),
     ):
         existing_service.stage(
             repo_root=job[0], existing_service=job[1], wall_seconds=60

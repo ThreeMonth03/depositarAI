@@ -39,8 +39,8 @@ HTTP 介面直接匯入 `depositarai.transport.http`，其餘直接匯入所屬�
 
 - 前端畫面 → `useSearchSession` → HTTP client。搜尋狀態由 `useSearchSession` 管理，
   畫面直接呈現 `SearchMessage`。
-- Browser → BFF → conversation → retrieval → workers／adapters。網站與 API 的程式不匯入
-  `depositarai.operations`；`pyproject.toml` 的 Import Linter 規則會檢查。
+- Browser → BFF → conversation → retrieval → workers／adapters。每個套件只匯入排在
+  它下面的套件，順序寫在 `pyproject.toml` 的 Import Linter 規則裡。
 - Retrieval 對 OpenSearch 執行相同條件的文字與向量查詢，再使用 RRF
   合併候選。索引寫入、清冊校驗與文件向量工作留在 catalog 準備流程。
 - CLI／lifecycle → operations domain → shared primitives。

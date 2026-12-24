@@ -44,12 +44,6 @@ The Docker evidence covers other workloads on the same host.
 The k3s notice continues to use the shared record validation in
 [site_notice.py](../website_backend/site_notice.py).
 
-The [checkout dependency tests][entrypoint-check] follow the imports of these
-entry points and fail if one reaches a module for operator commands. A short
-list in the test names the few imports that are still allowed.
-
-[entrypoint-check]: ../../../tests/deployment/test_product_module_boundaries.py
-
 ## Shared operation contracts
 
 CLI and lifecycle orchestration depend on domain modules. Sealed bundle and embedding contracts live in [src/depositarai/catalog](../catalog/README.md); this operations domain

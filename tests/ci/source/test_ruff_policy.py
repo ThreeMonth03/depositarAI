@@ -11,6 +11,8 @@ from depositarai.operations.shared.paths import repository_root
 ROOT = repository_root()
 SAMPLE = Path(__file__).parents[1] / "fixtures" / "ruff-rules.py.txt"
 EVERYWHERE = {
+    "A001",
+    "A004",
     "ASYNC230",
     "ASYNC240",
     "N804",

@@ -26,10 +26,10 @@ def _dataset_output(bundle, document):
     fields = writer.source_fields(bundle, document, _IDENTITY)
     pending = [(fields, parts)]
     vector = [1.0] + [0.0] * (embedding.DIMENSIONS - 1)
-    computed = writer._writes(
+    computed = writer.document_writes(
         pending, lambda *_: None, lambda texts: [vector] * len(texts)
     )
-    carried = writer._writes(
+    carried = writer.document_writes(
         pending,
         lambda _, content: [{"vector": vector} for _ in content],
         lambda _: (),

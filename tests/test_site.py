@@ -7,7 +7,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from depositarai.api.conversation import overview
+from depositarai.api.conversation.overview import ask as overview
 from depositarai.catalog import metadata
 from depositarai.operations.metadata_sync import storage
 from depositarai.site import PUBLIC, SITE, SiteError, read_site

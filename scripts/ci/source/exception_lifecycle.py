@@ -271,7 +271,7 @@ def gitleaks_entries(run: Run, source: Source) -> Iterator[Entry]:
     repo = run.repo
     # The native validator checks the reason code, historical object, path and
     # exact line. A review of an old commit remains valid after a source edit.
-    entries, _ = secret_scan._reviewed_entries(
+    entries, _ = secret_scan.reviewed_entries(
         repo.root,
         "HEAD",
         {source.path},

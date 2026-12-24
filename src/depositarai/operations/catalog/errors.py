@@ -1,8 +1,8 @@
 """Errors that a catalog build may report."""
 
 
-class RuntimeError(ValueError):
-    """An isolated catalog invariant failed."""
+class CatalogBuildError(ValueError):
+    """A check of the new catalog failed."""
 
 
 DIRECT_WRITE_CODES = frozenset(

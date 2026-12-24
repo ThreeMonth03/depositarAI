@@ -113,7 +113,7 @@ See [conversation planning](CONVERSATION_PLANNING.md).
 
 | Source | What to look for |
 | --- | --- |
-| [src/depositarai/api/conversation/overview/__init__.py](../../src/depositarai/api/conversation/overview/__init__.py) | `generate` asks the answer model which datasets fit and what they hold. |
+| [src/depositarai/api/conversation/overview/ask.py](../../src/depositarai/api/conversation/overview/ask.py) | `generate` asks the answer model which datasets fit and what they hold. |
 | [src/depositarai/api/conversation/overview/evidence.py](../../src/depositarai/api/conversation/overview/evidence.py) | The catalog records of the returned cards. |
 | [src/depositarai/api/conversation/overview/sentences.py](../../src/depositarai/api/conversation/overview/sentences.py) | The check of each explanation, and the sentence written with catalog facts. |
 | [src/depositarai/api/conversation/overview/reply.py](../../src/depositarai/api/conversation/overview/reply.py) | Overview admission and reply assembly. |

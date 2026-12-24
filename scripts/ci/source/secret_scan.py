@@ -154,7 +154,7 @@ def _relative_name(name):
         raise ScanError("source_path_invalid")
 
 
-def _reviewed_entries(repo, revision, tree):
+def reviewed_entries(repo, revision, tree):
     """Load exact reviewed history positions from selected committed bytes.
 
     There is no environment override, automatic baseline or rule/path regex.
@@ -245,7 +245,7 @@ def _scan(repo, revision, scanner, tree):
         for key, value in os.environ.items()
         if not key.startswith("GITLEAKS_")
     }
-    reviewed, review_digest = _reviewed_entries(repo, revision, tree)
+    reviewed, review_digest = reviewed_entries(repo, revision, tree)
     # Remerge diffs show resolution edits without replaying either branch.
     merge_options = ["--max-parents=2 --diff-merges=remerge"]
     if _git(repo, "rev-list", "--min-parents=3", "--max-count=1", revision):

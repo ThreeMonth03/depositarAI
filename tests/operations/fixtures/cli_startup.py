@@ -111,10 +111,10 @@ def foreign_error(metadata):
         pass
 
     ForeignError.__module__ = {
-        "hostile": Metadata("depositarai.operations.catalog.policy"),
-        "list": ["depositarai.operations.catalog.policy"],
+        "hostile": Metadata("depositarai.operations.catalog.errors"),
+        "list": ["depositarai.operations.catalog.errors"],
         "none": None,
-        "forged": "depositarai.operations.catalog.policy",
+        "forged": "depositarai.operations.catalog.errors",
     }[metadata]
 
     def fail(*args, **kwargs):

@@ -50,6 +50,10 @@ fi
 
 if [[ "$action" != ruff-format ]]; then
   run_ruff check "${lint_paths[@]}"
+  # A package file holds only its docstring. Ruff has this rule only in its
+  # preview, so it runs alone and the rules above stay stable.
+  run_ruff check --preview --select RUF067 \
+    --config 'lint.ruff.strictly-empty-init-modules = true' "${lint_paths[@]}"
 fi
 if [[ "$action" != ruff-check ]]; then
   run_ruff format --check "${lint_paths[@]}"

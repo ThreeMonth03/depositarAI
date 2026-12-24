@@ -44,7 +44,7 @@ MODULES = {
 # Only exact operator-owned exception classes and fixed literals may add a
 # diagnostic. Error owners are loaded only when their failure is encountered.
 
-_CATALOG_RUNTIME_CODES = frozenset(
+_CATALOG_BUILD_CODES = frozenset(
     {
         "catalog_shadow_baseline_mismatch",
         "catalog_shadow_bootstrap_options_invalid",
@@ -106,13 +106,13 @@ _CATALOG_PROJECTION_CODES = frozenset(
 
 
 def _catalog_error_policy(owner):
-    if owner == "depositarai.operations.catalog.policy":
-        from depositarai.operations.catalog.policy import DIRECT_WRITE_CODES
-        from depositarai.operations.catalog.policy import (
-            RuntimeError as CatalogRuntimeError,
+    if owner == "depositarai.operations.catalog.errors":
+        from depositarai.operations.catalog.errors import (
+            DIRECT_WRITE_CODES,
+            CatalogBuildError,
         )
 
-        return CatalogRuntimeError, _CATALOG_RUNTIME_CODES | DIRECT_WRITE_CODES
+        return CatalogBuildError, _CATALOG_BUILD_CODES | DIRECT_WRITE_CODES
     if owner == "depositarai.operations.catalog.access":
         from depositarai.operations.catalog.access import AccessError
 
@@ -163,7 +163,7 @@ def _document_error_policy(owner):
 # The literal registry is authority for both owners and commands. Resolvers use
 # static imports; an exception's metadata can never select another module.
 _ERROR_POLICIES = {
-    "depositarai.operations.catalog.policy": (None, _catalog_error_policy),
+    "depositarai.operations.catalog.errors": (None, _catalog_error_policy),
     "depositarai.operations.catalog.access": (None, _catalog_error_policy),
     "depositarai.operations.catalog.projection": (None, _catalog_error_policy),
     "depositarai.operations.lifecycle_errors": (None, _lifecycle_error_policy),

@@ -18,10 +18,19 @@ exclude = ["**/__pycache__"]
 pythonVersion = "3.13"
 pythonPlatform = "Linux"
 typeCheckingMode = "standard"
+reportPrivateUsage = "error"
 strict = [
     "src/depositarai/operations/evaluation",
     "src/depositarai/operations/shared/container_logging.py",
     "src/depositarai/website_backend/session_limits.py",
+]
+# These folders still use private names of other modules.
+executionEnvironments = [
+    { root = "src/depositarai/api", extraPaths = ["src"], reportPrivateUsage = "none" },
+    { root = "src/depositarai/catalog", extraPaths = ["src"], reportPrivateUsage = "none" },
+    { root = "src/depositarai/operations", extraPaths = ["src"], reportPrivateUsage = "none" },
+    { root = "src/depositarai/planning", extraPaths = ["src"], reportPrivateUsage = "none" },
+    { root = "src/depositarai/trace", extraPaths = ["src"], reportPrivateUsage = "none" },
 ]
 
 [tool.setuptools]
@@ -40,47 +49,27 @@ depositarai = ["site.json"]
 
 [tool.importlinter]
 root_packages = ["depositarai", "scripts"]
+include_external_packages = true
 
 [[tool.importlinter.contracts]]
-id = "shared-http"
-name = "Shared HTTP support cannot depend on product domains"
-type = "forbidden"
-source_modules = ["depositarai.http_server"]
-forbidden_modules = [
-    "depositarai.api",
-    "depositarai.catalog",
-    "depositarai.operations",
-    "depositarai.planning",
-    "depositarai.quality",
-    "depositarai.reranker",
-    "depositarai.trace",
-    "depositarai.website_backend",
+id = "packages"
+name = "Each package imports only packages below it"
+type = "layers"
+containers = ["depositarai"]
+# A new package or module needs a place in this list. "|" keeps the names of
+# one layer apart.
+exhaustive = true
+layers = [
+    "operations",
+    "website_backend",
+    "trace",
+    "quality",
+    "api",
+    "planning | reranker | scope",
+    "catalog | eligibility | http_server",
+    "model_policy | pinned_directories | private_io | secrets | site | transport",
+    "private_files | serialization",
 ]
-
-[[tool.importlinter.contracts]]
-id = "runtime-operations"
-name = "Serving code cannot depend on operator code or the catalog builder"
-type = "forbidden"
-source_modules = [
-    "depositarai.api",
-    "depositarai.planning",
-    "depositarai.quality",
-    "depositarai.reranker",
-    "depositarai.trace",
-    "depositarai.transport",
-    "depositarai.website_backend",
-]
-forbidden_modules = [
-    "depositarai.catalog.build",
-    "depositarai.operations",
-]
-
-[[tool.importlinter.contracts]]
-id = "catalog-operations"
-name = "The catalog package cannot depend on operator code"
-type = "forbidden"
-source_modules = ["depositarai.catalog"]
-forbidden_modules = ["depositarai.operations"]
 
 [[tool.importlinter.contracts]]
 id = "api-layers"
@@ -90,10 +79,188 @@ containers = ["depositarai.api"]
 layers = ["conversation", "retrieval", "shared"]
 
 [[tool.importlinter.contracts]]
-id = "operations-scripts"
-name = "Operations cannot import runnable scripts"
+id = "operations-layers"
+name = "Operator domains depend on shared, and deployment on the domains"
+type = "layers"
+containers = ["depositarai.operations"]
+# ":" lets the names of one layer import each other.
+layers = [
+    "cli",
+    "deployment | evaluation",
+    "lifecycle",
+    "catalog : documents : metadata_sync : models",
+    "shared",
+]
+
+[[tool.importlinter.contracts]]
+id = "catalog-builder"
+name = "Serving code cannot depend on the catalog builder"
 type = "forbidden"
-source_modules = ["depositarai.operations"]
+source_modules = [
+    "depositarai.api",
+    "depositarai.planning",
+    "depositarai.quality",
+    "depositarai.reranker",
+    "depositarai.trace",
+    "depositarai.website_backend",
+]
+forbidden_modules = ["depositarai.catalog.build"]
+
+[[tool.importlinter.contracts]]
+id = "host-python"
+name = "The host's own Python 3.9 can run these programs"
+type = "forbidden"
+source_modules = [
+    "depositarai.operations.capacity",
+    "depositarai.operations.deployment.edge_tls_cli",
+    "depositarai.operations.deployment.edge_tls_ssh_stdio",
+    "depositarai.operations.deployment.k3s_notice",
+    "depositarai.operations.deployment.k3s_preflight",
+    "depositarai.operations.deployment.k3s_release_start",
+    "depositarai.operations.deployment.k3s_tls",
+    "depositarai.operations.deployment.tls",
+    "depositarai.operations.image_recipes",
+    "depositarai.operations.image_registry",
+    "depositarai.operations.models",
+    "depositarai.operations.refresh_policy",
+    "depositarai.website_backend.site_notice",
+    "scripts.ci.images.api_payload",
+    "scripts.ci.images.container_inventory",
+    "scripts.ci.images.image_context",
+    "scripts.ci.runner.ci_image",
+    "scripts.ci.runner.ci_image_dev",
+    "scripts.ci.runner.ci_image_graph",
+    "scripts.ci.runner.ci_image_run",
+    "scripts.ci.web.web_images",
+    "scripts.operations",
+]
+forbidden_modules = [
+    "depositarai.api",
+    "depositarai.catalog.build",
+    "depositarai.catalog.codec",
+    "depositarai.catalog.spatial",
+    "depositarai.http_server",
+    "depositarai.planning",
+    "depositarai.quality",
+    "depositarai.reranker",
+    "depositarai.scope",
+    "depositarai.trace",
+    "django",
+    "httpx",
+    "pydantic",
+    "redis",
+    "tomllib",
+]
+
+[[tool.importlinter.contracts]]
+id = "command-line"
+name = "The command line shows its help without the packages of the API"
+type = "forbidden"
+source_modules = ["depositarai.operations.cli", "scripts.depositarai"]
+forbidden_modules = ["depositarai.api"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+id = "metadata-sync"
+name = "Only the command line starts the metadata sync"
+type = "protected"
+protected_modules = ["depositarai.operations.lifecycle"]
+allowed_importers = ["depositarai.operations.cli"]
+
+[[tool.importlinter.contracts]]
+id = "sync-state"
+name = "Only the metadata sync and the command line read its state"
+type = "protected"
+protected_modules = ["depositarai.operations.state"]
+allowed_importers = [
+    "depositarai.operations.cli",
+    "depositarai.operations.lifecycle",
+]
+
+[[tool.importlinter.contracts]]
+id = "entry-profile"
+name = "Only the settings of a release read the entry profile"
+type = "protected"
+protected_modules = [
+    "depositarai.operations.deployment.public_entry.profile",
+]
+allowed_importers = ["depositarai.operations.deployment.k3s_settings"]
+
+[[tool.importlinter.contracts]]
+id = "site-programs"
+name = "Programs of the site need neither the metadata sync nor the profile"
+type = "forbidden"
+source_modules = [
+    "depositarai.operations.catalog.existing_service",
+    "depositarai.operations.deployment.k3s_assets",
+    "depositarai.operations.deployment.k3s_notice",
+    "depositarai.operations.deployment.k3s_preflight",
+    "depositarai.operations.deployment.k3s_refresh",
+    "depositarai.operations.deployment.k3s_visibility",
+    "depositarai.operations.refresh_policy",
+    "depositarai.website_backend.site_notice",
+]
+forbidden_modules = [
+    "depositarai.operations.deployment.public_entry.profile",
+    "depositarai.operations.lifecycle",
+    "depositarai.operations.state",
+]
+
+[[tool.importlinter.contracts]]
+id = "image-recipes"
+name = "Readers of the image recipes need no catalog, sync or entry profile"
+type = "forbidden"
+source_modules = [
+    "depositarai.operations.image_recipes",
+    "scripts.ci.images.api_payload",
+    "scripts.ci.images.container_inventory",
+    "scripts.ci.images.container_scope",
+    "scripts.ci.images.image_context",
+    "scripts.ci.web.web_images",
+]
+forbidden_modules = [
+    "depositarai.operations.catalog.backend",
+    "depositarai.operations.deployment.public_entry.profile",
+    "depositarai.operations.lifecycle",
+    "depositarai.operations.state",
+]
+
+[[tool.importlinter.contracts]]
+id = "catalog-helpers"
+name = "Catalog helpers do not start the work that calls them"
+type = "forbidden"
+source_modules = [
+    "depositarai.operations.catalog.backend",
+    "depositarai.operations.catalog.chunks",
+    "depositarai.operations.catalog.connection",
+    "depositarai.operations.catalog.errors",
+    "depositarai.operations.catalog.execution",
+    "depositarai.operations.catalog.reuse",
+]
+forbidden_modules = [
+    "depositarai.api",
+    "depositarai.operations.catalog.execution",
+    "depositarai.operations.catalog.vectors",
+    "depositarai.operations.metadata_sync.sync",
+    "torch",
+    "transformers",
+]
+
+[[tool.importlinter.contracts]]
+id = "no-process"
+name = "Quality rules and catalog errors need no process and no model"
+type = "forbidden"
+source_modules = [
+    "depositarai.operations.catalog.errors",
+    "depositarai.quality",
+]
+forbidden_modules = ["subprocess", "torch", "transformers"]
+
+[[tool.importlinter.contracts]]
+id = "scripts"
+name = "The package cannot import runnable scripts"
+type = "forbidden"
+source_modules = ["depositarai"]
 forbidden_modules = ["scripts"]
 
 [tool.pytest.ini_options]

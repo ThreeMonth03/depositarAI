@@ -489,6 +489,11 @@ pass.
   `dependencies/pyproject.toml`. With the pinned uv, run
   `uv lock --project dependencies`, review and commit `dependencies/uv.lock`,
   and install and test the affected profile.
+- **Python package.** Give a new folder or module right below
+  `src/depositarai/` its place in the ordered list of the Import Linter in
+  `pyproject.toml`. It can import what stands below it.
+- **Chart value.** Add it to `values.yaml` and to `values.schema.json` in
+  `deploy/k3s/chart`. Helm refuses a name that the schema doesn't have.
 - **Standalone tool.** Add the version, URL, and checksum to
   `scripts/ci/install/tools.env`, and its steps to `scripts/ci/install/install-tool.sh`. Call
   that script wherever the tool is needed, and run `lint`.

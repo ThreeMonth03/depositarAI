@@ -11,7 +11,7 @@ from depositarai.catalog.codec import _json_wire_copy
 from depositarai.catalog.index_name import catalog_index
 from depositarai.catalog.policy import SHA256_RE
 from depositarai.operations.catalog import chunks, projection, schema
-from depositarai.operations.catalog.policy import RuntimeError
+from depositarai.operations.catalog.errors import CatalogBuildError
 from depositarai.operations.catalog.transport import MAX_REQUEST_BYTES
 from depositarai.planning import index_filters as filters
 from depositarai.transport.http import UrllibTransport
@@ -31,7 +31,7 @@ DOCUMENT_FIELDS = (
 
 def _require(valid, code):
     if not valid:
-        raise RuntimeError(code)
+        raise CatalogBuildError(code)
 
 
 def source_fields(bundle, document, digest):
@@ -155,7 +155,7 @@ class Intents:
     def verify(self, identifier, document, *, compact=False):
         value = self.read(identifier)
         if value is None or _digest(document) != value["sha256"]:
-            raise RuntimeError("catalog_direct_readback_intent_mismatch")
+            raise CatalogBuildError("catalog_direct_readback_intent_mismatch")
         if compact and "pending" in value:
             del value["pending"]
             self._write(identifier, value, replace=True)
@@ -196,7 +196,7 @@ def _existing(client, index, identities):
     )
     rows = response.get("docs")
     if type(rows) is not list or len(rows) != len(identities):
-        raise RuntimeError("catalog_direct_mget_count_mismatch")
+        raise CatalogBuildError("catalog_direct_mget_count_mismatch")
     for identifier, row in zip(identities, rows, strict=True):
         _require(
             type(row) is dict
@@ -228,7 +228,7 @@ def _bulk(client, index, identifiers, body):
         or type(rows) is not list
         or len(rows) != len(identifiers)
     ):
-        raise RuntimeError("catalog_direct_bulk_response_invalid")
+        raise CatalogBuildError("catalog_direct_bulk_response_invalid")
     for identifier, row in zip(identifiers, rows, strict=True):
         item = row.get("create") if type(row) is dict else None
         _require(
@@ -327,7 +327,7 @@ class SlotEmbedding:
             )
 
 
-def _writes(pending, donor, embed):
+def document_writes(pending, donor, embed):
     data, native, misses = [], [], []
     for fields, content in pending:
         hit = donor(fields["dataset_id"], content)
@@ -377,7 +377,8 @@ def _batch(client, index, data, donor, embed, intents):
             retry.append(previous["pending"])
 
     intended = retry + [
-        intents.intend(document) for document in _writes(pending, donor, embed)
+        intents.intend(document)
+        for document in document_writes(pending, donor, embed)
     ]
     _write(client, index, intended)
     written = [document["dataset_id"] for document in intended]

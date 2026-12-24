@@ -192,13 +192,13 @@ class CatalogDiagnosticTests(unittest.TestCase):
 
     def test_cli_lists_every_catalog_code_the_source_can_raise(self):
         from depositarai.operations import cli
-        from depositarai.operations.catalog.policy import DIRECT_WRITE_CODES
+        from depositarai.operations.catalog.errors import DIRECT_WRITE_CODES
 
         for owner, name, listed in (
             (
-                "depositarai.operations.catalog.policy",
-                "RuntimeError",
-                cli._CATALOG_RUNTIME_CODES | DIRECT_WRITE_CODES,
+                "depositarai.operations.catalog.errors",
+                "CatalogBuildError",
+                cli._CATALOG_BUILD_CODES | DIRECT_WRITE_CODES,
             ),
             (
                 "depositarai.operations.catalog.access",
@@ -218,29 +218,29 @@ class CatalogDiagnosticTests(unittest.TestCase):
 
     def test_cli_reports_every_catalog_runtime_code(self):
         from depositarai.operations import cli
-        from depositarai.operations.catalog import policy
+        from depositarai.operations.catalog import errors
 
         self.assertEqual(
             {
                 "schema_version": 1,
                 "status": "failed",
                 "code": "product_operation_failed",
-                "error_type": "RuntimeError",
+                "error_type": "CatalogBuildError",
                 "active_changed": False,
                 "error_code": "catalog_vector_inputs_changed",
             },
             self.run_error(
                 "sync",
-                policy.RuntimeError("catalog_vector_inputs_changed"),
+                errors.CatalogBuildError("catalog_vector_inputs_changed"),
             ),
         )
         # This one also needs a valid diagnostic record; tested elsewhere.
         for code in sorted(
-            (cli._CATALOG_RUNTIME_CODES | policy.DIRECT_WRITE_CODES)
+            (cli._CATALOG_BUILD_CODES | errors.DIRECT_WRITE_CODES)
             - {"catalog_admin_diagnostic_failed"}
         ):
             with self.subTest(code=code):
-                report = self.run_error("sync", policy.RuntimeError(code))
+                report = self.run_error("sync", errors.CatalogBuildError(code))
                 self.assertEqual(code, report["error_code"])
 
 
@@ -267,7 +267,7 @@ def catalog_raised_codes(owner, name):
                     if isinstance(target, ast.Name):
                         assigned.setdefault(target.id, []).append(node.value)
         if (
-            owner == "depositarai.operations.catalog.policy"
+            owner == "depositarai.operations.catalog.errors"
             and path == ROOT / "src/depositarai/operations/catalog/writer.py"
         ):
             assigned["code"] = _writer_code_arguments(tree)
@@ -761,7 +761,7 @@ class ResourceBatchCLITests(unittest.TestCase):
 
 class OperatorErrorOwnerTests(unittest.TestCase):
     def owners(self):
-        from depositarai.operations.catalog import access, policy, projection
+        from depositarai.operations.catalog import access, errors, projection
         from depositarai.operations.documents import (
             batches,
             controller,
@@ -771,7 +771,7 @@ class OperatorErrorOwnerTests(unittest.TestCase):
         )
 
         return (
-            (policy.RuntimeError, "catalog_vector_inputs_changed", None),
+            (errors.CatalogBuildError, "catalog_vector_inputs_changed", None),
             (access.AccessError, "catalog_access_binding_invalid", None),
             (
                 projection.ProjectionError,
@@ -890,14 +890,14 @@ class OperatorErrorOwnerTests(unittest.TestCase):
 
         for owner in (
             "untrusted.fixture.side_effect",
-            "depositarai.operations.catalog.policy.extra",
+            "depositarai.operations.catalog.errors.extra",
             None,
             17,
-            ["depositarai.operations.catalog.policy"],
-            HostileOwner("depositarai.operations.catalog.policy"),
+            ["depositarai.operations.catalog.errors"],
+            HostileOwner("depositarai.operations.catalog.errors"),
         ):
             foreign = type(
-                "RuntimeError", (ValueError,), {"__module__": owner}
+                "CatalogBuildError", (ValueError,), {"__module__": owner}
             )
             error = foreign("catalog_vector_inputs_changed")
             with (

@@ -14,7 +14,7 @@ from depositarai.operations.catalog import (
     schema,
     writer,
 )
-from depositarai.operations.catalog.policy import RuntimeError
+from depositarai.operations.catalog.errors import CatalogBuildError
 from depositarai.operations.catalog.transport import HOST, OpenSearchClient
 
 MIN_BUILD_SECONDS = 2400
@@ -49,7 +49,7 @@ def _direct_gate(context):
         or value.get("after_state_sha256")
         != projection.complete_state_digest(context["bundle"])
     ):
-        raise RuntimeError("catalog_vector_completion_evidence_missing")
+        raise CatalogBuildError("catalog_vector_completion_evidence_missing")
     return value
 
 
@@ -71,7 +71,7 @@ def build(context, *, wall_seconds=7200, outer_deadline=None):
         type(wall_seconds) is not int
         or not MIN_BUILD_SECONDS <= wall_seconds <= 36000
     ):
-        raise RuntimeError("catalog_vector_budget_invalid")
+        raise CatalogBuildError("catalog_vector_budget_invalid")
     with private_io.locked_directory(context["root"]):
         return _build(context, wall_seconds, outer_deadline)
 
@@ -146,7 +146,7 @@ def _bootstrap(service):
         or (override and not enabled)
         or enabled is not (service.get("active") is None)
     ):
-        raise RuntimeError("catalog_shadow_bootstrap_options_invalid")
+        raise CatalogBuildError("catalog_shadow_bootstrap_options_invalid")
     if not enabled or override:
         return enabled
     # ClusterIP DNS persists while a routed API is restarting. Require a
@@ -154,7 +154,7 @@ def _bootstrap(service):
     try:
         socket.getaddrinfo("kubernetes.default.svc.cluster.local.", 443)
     except OSError:
-        raise RuntimeError("catalog_shadow_routing_unverified") from None
+        raise CatalogBuildError("catalog_shadow_routing_unverified") from None
     try:
         socket.getaddrinfo(
             "conversation-api.depositarai-shadow.svc.cluster.local.", 8000
@@ -162,15 +162,15 @@ def _bootstrap(service):
     except socket.gaierror as error:
         if error.errno == socket.EAI_NONAME:
             return True
-        raise RuntimeError("catalog_shadow_routing_unverified") from None
-    raise RuntimeError("catalog_shadow_routed_catalog_exists")
+        raise CatalogBuildError("catalog_shadow_routing_unverified") from None
+    raise CatalogBuildError("catalog_shadow_routed_catalog_exists")
 
 
 def _donor(context, peer, ca, admin, deadline, bootstrap):
     bundle = context["bundle"]
     current = chunks.embedding_identity(context["compose"])
     if bundle.embedding_identity not in (None, current):
-        raise RuntimeError("catalog_vector_inputs_changed")
+        raise CatalogBuildError("catalog_vector_inputs_changed")
     if bootstrap:
         return (lambda *_: None), 0
     return reuse.routed_lookup(
@@ -183,7 +183,7 @@ def _donor(context, peer, ca, admin, deadline, bootstrap):
 
 def _admit(bundle, donor, service, bootstrap):
     if len(bundle.documents) != service["document_count"]:
-        raise RuntimeError("catalog_shadow_baseline_mismatch")
+        raise CatalogBuildError("catalog_shadow_baseline_mismatch")
     if bootstrap:
         return len(bundle.documents)
     # The routed vectors are in memory, so a hit here stays a hit.
@@ -192,7 +192,7 @@ def _admit(bundle, donor, service, bootstrap):
         for row in bundle.documents
     )
     if misses * 20 > len(bundle.documents):
-        raise RuntimeError("catalog_shadow_cache_miss_limit")
+        raise CatalogBuildError("catalog_shadow_cache_miss_limit")
     return misses
 
 
@@ -210,7 +210,7 @@ def _write(client, context, digest, donor, deadline, existing):
         )
         return result, True
     if existing:
-        raise RuntimeError("catalog_shadow_write_block_unverified")
+        raise CatalogBuildError("catalog_shadow_write_block_unverified")
     result = writer.write_documents(
         client,
         bundle,
@@ -230,7 +230,7 @@ def _blocked(client, index):
     if status == 404:
         return False
     if status != 200 or value is None or set(value) != {index}:
-        raise RuntimeError("catalog_shadow_write_block_unverified")
+        raise CatalogBuildError("catalog_shadow_write_block_unverified")
     settings = value[index]["settings"]["index"]
     return schema._settings(settings).get("blocks.write") == "true"
 
@@ -240,17 +240,17 @@ def _accept(inputs, client, index, result, misses, blocked):
         result["vector_chunk_count"] != inputs["vector_chunk_count"]
         or result["computed_documents"] != misses
     ):
-        raise RuntimeError("catalog_shadow_baseline_mismatch")
+        raise CatalogBuildError("catalog_shadow_baseline_mismatch")
     identifier = inputs["known_id"]
     [hit] = projection._inventory_page(
         client, index, 0, 1, query={"ids": {"values": [identifier]}}
     )
     if (hit["_index"], hit["_id"]) != (index, identifier):
-        raise RuntimeError("catalog_shadow_known_id_unverified")
+        raise CatalogBuildError("catalog_shadow_known_id_unverified")
     if not blocked:
         ack = projection._ok(client, "PUT", f"/{index}/_block/write")
         required = ("acknowledged", "shards_acknowledged")
         if not all(ack.get(key) is True for key in required):
-            raise RuntimeError("catalog_shadow_write_block_unverified")
+            raise CatalogBuildError("catalog_shadow_write_block_unverified")
     if not _blocked(client, index):
-        raise RuntimeError("catalog_shadow_write_block_unverified")
+        raise CatalogBuildError("catalog_shadow_write_block_unverified")

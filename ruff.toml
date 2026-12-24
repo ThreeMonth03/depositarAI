@@ -17,6 +17,7 @@ target-version = "py39"
 # UP040, UP042, UP046, UP047: the rewrite can change behavior.
 select = [
     "E4", "E7", "E9", "F", "E501", "B", "C90", "PIE",
+    "A001", "A004",
     "I", "RUF100", "C4", "RET", "ARG001", "ARG003", "ARG004",
     "BLE", "DTZ", "PLE", "PGH004", "RUF006", "RUF008", "RUF012", "RUF024",
     "S102", "S113", "S307", "S602", "S604", "S605", "S608",

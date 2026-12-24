@@ -9,7 +9,7 @@ from depositarai.catalog import embedding
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.index_name import catalog_index
 from depositarai.operations.catalog import chunks, projection, schema
-from depositarai.operations.catalog.policy import RuntimeError
+from depositarai.operations.catalog.errors import CatalogBuildError
 from depositarai.serialization import strict_json
 
 # 3,699 datasets needed 262 MiB in December 2026.
@@ -18,7 +18,7 @@ MAX_EXPORT_BYTES = 4 * 1024**3
 
 def _require(condition):
     if not condition:
-        raise RuntimeError("catalog_vector_reuse_evidence_invalid")
+        raise CatalogBuildError("catalog_vector_reuse_evidence_invalid")
 
 
 def _direct_profile(compose):

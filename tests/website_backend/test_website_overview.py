@@ -11,9 +11,9 @@ from unittest.mock import Mock, patch
 
 import httpx
 
-from depositarai.api.conversation import overview
 from depositarai.api.conversation.app import create_app as create_api
 from depositarai.api.conversation.commit import executed_plan
+from depositarai.api.conversation.overview import ask as overview
 from depositarai.api.conversation.public_replies import (
     OverviewRequest,
     OverviewResponse,

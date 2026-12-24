@@ -2,6 +2,9 @@
 verification, no redirects or proxies.
 """
 
+# Pydantic keeps the private attributes of a reply out of its JSON.
+# pyright: reportPrivateUsage=false
+
 import asyncio
 import os
 import re
