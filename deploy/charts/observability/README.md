@@ -1,255 +1,121 @@
-# Product observability
+# The monitoring
 
-For k3s product collection, install a separate release in a private
-observability namespace. The product namespace has a default-deny egress
-policy. The observability namespace also denies egress by default. The chart
-allows cluster DNS, specific release service ports, Alloy's access to the
-Kubernetes API, the optional conversation API scrape, and Grafana's reports
-to Healthchecks if they are on. The chart uses
-ClusterIP services and accepts ingress from its own release pods.
-Use authenticated Kubernetes port forwarding for Grafana access or have the
-administrator provision an authenticated private route. Grafana access
-includes both restricted Loki data sources.
+This Helm chart shows how the site is doing, and raises an alarm when something is wrong. It
+contains Prometheus for numbers, two Lokis for logs, Alloy as the collector, and Grafana to look
+at all of it. What the alarms mean is in [Alarms](../../../docs/guide/operations/alarms.md).
 
 ## Data and storage
 
-| Layer | Default age limit | Default hard volume budget | Content |
+| Part | What is in it | Kept for at most | Disk |
 | --- | --- | --- | --- |
-| Prometheus | 13 months (395 days) | 16 GiB | Aggregate turn quality, refusal and outcome categories, interactions, latency, dropped events, country totals and access or abuse counts |
-| Q&A Loki | 1 year (365 days) | 24 GiB | Individual turn, click and feedback events. Optional unmasked questions and separately masked analysis fields |
-| Access Loki | 6 months (180 days) | 16 GiB | Selected access records and abuse events. When enabled, client IP and User-Agent on edge traffic, with a country label derived locally |
-| Grafana state | Annotations up to 7 days, capped by Access Loki | 2 GiB | Users and configuration, plus expiring dashboard, API and alert annotations |
+| Prometheus | Numbers without persons: searches, errors, times, countries | 13 months (395 days) | 16 GiB |
+| Q&A Loki | Each search, click and rating as an event | 1 year (365 days) | 24 GiB |
+| Access Loki | Signs of abuse, and requests with address and browser if you turn that on | 6 months (180 days) | 16 GiB |
+| Grafana | Its users and settings, and notes in the charts for up to 7 days | – | 2 GiB |
 
-The policy permits collection with finite retention for every data layer.
-The table gives the maximum durations. For shorter windows, set the
-corresponding `retentionDays` to a positive number of days at or below the
-maximum. Prometheus removes the oldest blocks at 85 percent of its budget,
-leaving room for the head and write-ahead log. The metrics-only k3s values
-inherit the same expiry and set a smaller volume budget. Grafana disables
-snapshots and query history so those features cannot keep extra copies.
+`retentionDays` can be shorter, but not longer. If a disk gets full, old data goes earlier: a Loki
+that is 70% full keeps less every 15 minutes, down to one day, and takes the normal time again
+below 55%. Prometheus deletes its oldest data at 85% of its disk.
 
-Each Loki instance has its own volume, compactor and ingestion limits.
-Its init container seeds the single tenant (`fake`) with the layer's
-retention period. The global limit and query lookback carry the same ceiling.
-At 70 percent usage the sidecar reduces the tenant's retention every
-15 minutes, down to 24 hours. It restores the configured age below 55 percent.
-The compactor removes old index entries and deletes marked chunks
-asynchronously. Monitor compactor progress and disk space. Prometheus
-expires whole blocks on its own cleanup cycle. Size pressure can shorten
-all three windows.
+The page "Data and privacy" tells visitors these periods. For this, a chart that collects logs writes
+them and `collectCountry` into the ConfigMap `monitoring-records` in the namespace of the site. If
+you change one of them, update the monitoring before the site.
+[What visitors can read about it](../../../docs/guide/operations/visitor-data.md#what-visitors-can-read-about-it)
+lists the other sources of this page.
 
-With log collection on, the chart also writes the three periods and
-`collectCountry` into the ConfigMap `monitoring-records` in the product
-namespace. The website mounts only this object and shows the periods on its
-page "Data and privacy". Update this release before the site if you change them.
+Each part needs a volume with a real limit, for example a file system of its own. A folder on a
+shared disk doesn't stop when it is full, and the Pods check this when they start. The volumes stay
+when you remove the release, and nothing deletes the data in them then.
+[Take a part away for good](../../../docs/guide/operations/visitor-data.md#take-a-part-away-for-good)
+says what to do.
 
-Alloy looks up country at ingestion and increments counters for observed
-requests by country. It also counts selected access and abuse events by
-event type and emitting component. These metrics carry no client IP,
-User-Agent, request ID or question text. Prometheus scrapes the counters
-as traffic arrives, so aggregates continue to be queryable after the raw
-access volume expires. They expire with the metrics layer after 13 months.
-The country dashboard represents observed requests, including throttled
-traffic samples.
+## Install it
 
-In Grafana, open **Defenses by layer** and select **1h**, **24h**, or **7d**
-in **Window**. Totals end at the dashboard's selected end time. Nginx and
-APISIX publish cumulative counts once per minute, including requests skipped by
-audit sampling. APISIX reports visitor, network, and site-wide quotas. Local
-Nginx limits share one total. App and gateway panels count observed outcomes,
-so collection gaps can affect totals and one request can appear at more than
-one layer. The dashboard works with raw access collection off.
+The monitoring is a release of its own, in a namespace of its own.
+[values.yaml](values.yaml) explains the settings.
 
-Create a storage class backed by individually bounded filesystems or quotas
-reported by the filesystem. Each mount is checked on startup against its
-budget. A normal local-path claim on a shared unbounded filesystem cannot
-enforce the requested capacity. Provision and monitor each layer's volume
-independently. Claims survive scale-down and release removal. Keep expiry
-running while data on those claims is retained, or remove the data when
-retiring the claims. Apply the original record deadlines to any backup
-or copy. See the [operations checklist](../../../docs/guide/operations/visitor-data.md)
-for the runtime log copies and cutover verification.
+1. Bring the images of `images` onto the machine. The chart never downloads one.
+2. Create the volumes, and a Secret for Grafana with the entry `admin-password`.
+3. [Prepare the table of countries](#the-table-of-countries).
+4. Write your values: `storageClassName`, `grafana.credentialsSecret`, `productPodSelector`, and
+   the address and port of the Kubernetes API in `apiServer`. The last two are in the
+   EndpointSlice of the Service `kubernetes`, not in the Service itself.
+5. Look at the result, and then install it with the same options and `helm upgrade --install`:
 
-## Inputs and handoff
+    ```sh
+    helm template "$OBS_RELEASE" deploy/charts/observability \
+      --namespace "$OBS_NAMESPACE" --kube-version "$KUBE_VERSION" \
+      -f deploy/k3s/values-observability.yaml -f "$OBS_SITE_VALUES" \
+      --set-string "productNamespace=$PRODUCT_NAMESPACE"
+    ```
 
-The k3s metrics-only values render Prometheus and Grafana for stack
-self-monitoring. To prepare the full k3s profile, render
-`deploy/k3s/values-observability.yaml` against a separate release. Set
-`productNamespace` to the product namespace and set `apiServer.address` to
-the single-node k3s API backend address. Set `apiServer.port` to its HTTPS
-port. Read the ready unicast IPv4 address and port from the EndpointSlice
-for the `kubernetes` Service in the `default` namespace. The k3s policy
-matches the backend address and port after Service DNAT. Update the values
-if that endpoint changes. For example:
+You need the right to create one Role, one RoleBinding and one ConfigMap in the namespace of the
+site, because Alloy reads the logs of its Pods and the website reads the periods. With
+`deploy/k3s/values-metrics.yaml` instead, you get only Prometheus and Grafana.
 
-```sh
-helm template "$OBS_RELEASE" deploy/charts/observability \
-  --namespace "$OBS_NAMESPACE" --kube-version "$KUBE_VERSION" \
-  -f deploy/k3s/values-observability.yaml -f "$OBS_SITE_VALUES" \
-  --set-string "productNamespace=$PRODUCT_NAMESPACE"
+Grafana has no address on the network, because whoever opens it also sees the logs. Use
+`kubectl port-forward`. The dashboard **Defenses by layer** is a good start: it counts what each part
+of the entry has refused in the last hour, day or week. One request can count in more than one part.
+
+## Turn on more
+
+| What you want | Setting |
+| --- | --- |
+| Alarms by e-mail | `grafana.healthchecks.secret`, see [the steps](../../../docs/guide/operations/alarms.md#get-the-alarms-by-e-mail). It can't be combined with `grafana.alertRulesConfigMap`. |
+| Countries, without storing an address | `collectCountry` here, and `countryCollector.namespace` and `.release` in the chart of the site |
+| Requests with address and browser | `observability_access` in the [`entryPolicy`](../../../docs/guide/reference/limits.md#quotas) of the site |
+| Questions in full | `rawQuestionEvents` in the chart of the site |
+| An alarm before a certificate ends | `productHealth.secretNames` with the Secrets of the site. For the office VM also `productHealth.edgeTargets`, each with `name`, `address`, `port` and `serverName`. |
+| An alarm when the disk with the images gets full | [`imageFilesystem.claimName`](#the-disk-with-the-images) |
+
+Before you collect addresses or full questions,
+[set up the deletion](../../../docs/guide/operations/visitor-data.md#set-up-the-deletion).
+
+### Certificates of k3s
+
+`scrapeK3sCertificates=true` gives an alarm 90 and 14 days before the first certificate of k3s ends.
+Prometheus gets an account for it that can read only `/metrics` of the Kubernetes API. Whoever
+installs the chart must be allowed to create this cluster role. To see whether it works, ask
+Prometheus for the days that are left:
+
+```text
+min(k3s_certificate_expiration_seconds) / 86400
 ```
 
-Provision bounded claims, the GeoIP claim and a Grafana credential secret
-in the observability namespace. The Helm operator needs permission to
-manage one Role and RoleBinding in the product namespace. Alloy runs in the
-observability namespace and uses that Role to discover product pods and
-read their logs. Kubernetes RBAC grants these reads at namespace scope.
-The collector's pod selector and container filter limit what it ingests.
-The chart uses its release namespace for discovery if `productNamespace`
-is empty.
+[Update k3s](../../../docs/guide/operations/k3s-update.md) says what to do after an alarm.
 
-- Preload the digest-pinned images into the on-premises runtime. The chart
-  uses `imagePullPolicy: Never`. Use a site values file to select the bounded
-  storage class, product pod label selector, and existing Grafana credentials
-  secret with an `admin-password` key.
-- For the raw Q&A policy, enable `DEPOSITAR_APP_EVENTS_RAW_TEXT=1` on the
-  API and BFF producers when collecting unmasked question text. The separate
-  analysis fields mask recognized email, phone and Taiwanese national ID
-  patterns. In the product k3s chart, `rawQuestionEvents=true` sets this
-  variable for both producers and requires `sourceLogExpiryReady=true`.
-  Set it after source-log expiry and access controls pass the operations
-  checklist.
-- For aggregate-only country collection, set `collectCountry=true` on this
-  release. In the product chart, set `countryCollector.namespace` to the
-  observability namespace and `countryCollector.release` to the observability
-  release. The next product release renders the entry settings for it. The
-  namespace-scoped UDP channel carries only a sampled public address or a
-  marker for a private source. Alloy resolves each observation in memory,
-  increments the country counter and discards the input. The country panel
-  uses `private/unknown` for observations without a country. Leave
-  `observability_access` off for this mode.
-- [PR #736](https://github.com/ThreeMonth03/depositarAI/pull/736) supplies
-  the access-event producer and the `observability_access` switch.
-  Once storage and source-log retention are verified and raw access
-  collection has been approved, set `observability_access=true` in the entry
-  renderer to collect client access and country totals. The geographic
-  filter metric counts turns with an applied place.
-- The full k3s profile sets `grafana.provisionAbuseAlerts=true` and mounts
-  the bundled rules. They use the `observability-access` data source and
-  accept pseudonymous abuse events with raw access collection disabled.
-  Review alerts in Grafana and keep raw records and query text out of
-  acceptance evidence. Sites that manage their own rule file can use
-  `grafana.alertRulesConfigMap` with bundled rules disabled.
+### The disk with the images
 
-## Where the alarms go
+1. Find the folder in which containerd keeps the images. Create an empty folder on the same disk.
+   `findmnt --target` and `stat -c %d` show whether it is the same.
+2. Nothing may be mounted below it, and other accounts must be able to read it.
+3. Make a local volume for it with the policy `Retain`, and a claim in the namespace of the
+   monitoring. Its name goes into `imageFilesystem.claimName`.
 
-Without further settings, alarms show only in Grafana, and the notes that Helm
-prints say so. To get them by e-mail, set `grafana.healthchecks.secret` to a
-Secret with the ping key of a Healthchecks project.
-[The guide](../../../docs/guide/operations/alarms.md#get-the-alarms-by-e-mail)
-has the steps, and says what leaves the site.
+The alarms come at 75% and 80%. If Grafana shows "No Data", look at the claim first.
 
-Grafana then reports each rule to the check that has the `uid` of the rule as
-its slug. A rule that is always active is its sign of life. All of this is in
-`files/notifications.yaml`, and there is no program behind it. It replaces the
-notification policy that somebody made on Grafana's page. The setting can't be
-combined with `grafana.alertRulesConfigMap`, which takes the whole folder that
-these files are in.
+### The table of countries
 
-## Product certificates and search availability
+The country comes from a file on the machine, DB-IP Country Lite, under the licence CC BY 4.0. A new
+one appears each month on the page of DB-IP, and you need no account for it.
 
-Enable `productHealth.secretNames` with the Secret names referenced by the
-product release's Pod templates and Ingress TLS entries. Set the explicit
-`productNamespace` and use the full log-collection profile. Update the list
-when a release changes a Secret reference. The reader uses a dedicated
-service account with namespace-scoped `get` permission for just those
-names. It scans all PEM certificates in each Secret key, including chain
-certificates, and exports only the expiry timestamp, Secret, key, subject CN
-and SHA-256 fingerprint.
+1. Unpack it to `country.mmdb`, and compute its SHA-256.
+2. Put it on a new volume that can only be read.
+3. Set `geoip.claimName`, `geoip.edition` and `geoip.sha256`. The Pod compares the file with the
+   digest before it starts. To go back, set the three old values.
 
-For edge listeners outside the product namespace, set
-`productHealth.edgeTargets` with a unique `name`, a unicast IPv4 `address`,
-a TLS `port`, and the DNS `serverName` sent as SNI. Use the approved edge
-inventory. Each entry permits only its host and TCP port in the default-deny
-policy. The reader measures the certificates offered on that listener
-through a TLS handshake and can read the chain after expiry. The
-`depositar_certificate_source_up` metric shows whether each Secret or
-listener could be read. Check this metric and fresh expiry samples before
-accepting a rollout.
+## Change it
 
-Grafana warns at 30 days and alerts at critical severity at 7 days.
-The named OpenSearch StatefulSet and conversation API Deployment report
-whether their expected and observed Pods are Ready. A separate rule
-evaluates the share of HTTP 5xx responses among the public edge's observed
-2xx, 3xx and 5xx turn completions over two minutes. It uses the existing
-edge audit records independently of raw access collection. Both of these
-rules require two minutes of persistence and evaluate every 30 seconds.
+| You want to change | File |
+| --- | --- |
+| An alarm | `files/*alert*.yaml`. Each one links to its heading in the operations guide, and `lint` checks the link. |
+| A chart | `dashboards/` |
+| What is collected, and what is counted | `files/collector.alloy` |
 
-One more rule reads the search records in the Q&A Loki. It fires when at least
-three searches, and at least half of all that weren't refused, showed plain
-results in the last 30 minutes.
-[The guide](../../../docs/guide/operations/alarms.md#many-searches-show-only-plain-results)
-says why. If the collector stops, this rule and the one about 5xx see no
-searches and stay quiet. This rule also stays quiet if the site records no
-searches (`DEPOSITAR_APP_EVENTS=0`).
-
-## k3s image filesystem
-
-Set `imageFilesystem.claimName` to enable collection and Grafana alerts at
-75% and 80%. Use a pre-bound local claim on the node's image filesystem.
-The Prometheus sidecar uses the chart's existing Python image and mounts the
-claim recursively read-only. Prometheus scrapes it over Pod loopback, with
-the existing Service, RBAC and NetworkPolicies.
-
-To prepare the claim, find the folder where containerd keeps the images. Create an
-empty folder on the same disk, which `findmnt --target` and `stat -c %d` confirm.
-Nothing may be mounted below it, and other accounts must be able to read it. Make a
-local volume for it that stays (`Retain`) and belongs to this node, and bind it to a
-claim in the observability namespace. The sidecar reads only how full the disk is.
-The value counts the space that is reserved for root as used, like the check before a
-release. If Grafana shows No Data, look at the claim, the sidecar and the Prometheus
-target. [Repair](../../../docs/guide/operations/recovery.md#the-disk-with-the-images)
-says what to do when the disk gets full.
-
-## Certificates of k3s
-
-Set `scrapeK3sCertificates=true` to get an alarm 90 and 14 days before the first
-certificate of k3s ends. k3s publishes the dates among its own metrics, so Prometheus
-asks the API server at `apiServer` every two minutes and keeps only these values. It
-gets a service account for this, and a cluster role that can read `/metrics` and
-nothing else. The person who installs the chart must be allowed to create both. To see
-whether it works, ask Prometheus for `min(k3s_certificate_expiration_seconds) / 86400`,
-the days that are left. [Update k3s](../../../docs/guide/operations/k3s-update.md) says
-what to do after an alarm.
-
-## Country database update
-
-The default is DB-IP Country Lite, December 2026, licensed CC BY 4.0.
-Obtain the next monthly Country Lite MMDB archive from the provider's public
-download page. Access requires no account. Keep the upstream archive name
-and acquisition record in the private operator inventory.
-
-Decompress it to `country.mmdb` and compute SHA-256 over that file. Stage it
-read-only in a new local claim and record the claim name, edition and digest in
-the release values. Update the chart defaults together when advancing the
-default edition. The collector init container verifies the pin before
-reading traffic. Use the previous claim and digest together for rollback.
-Country lookup uses the mounted database and produces `ZZ` when the
-address cannot be mapped.
-
-## Offline checks
-
-Run the chart tests with Helm and kubeconform available locally.
-`promtool`, `alloy`, and `loki` can also check their rendered configuration
-when their binaries are available. The tests use the vendored schemas,
-a synthetic database byte fixture for the digest check, and static dashboard
-JSON. They do not make deployment requests.
-
-With local `alloy` and `loki` binaries on PATH, run the abuse alert fixture
-from the repository root. It evaluates the provisioned queries against
-synthetic events in disposable loopback processes.
+The tests are in `tests/deployment/observability/`, which need no cluster, and in
+`tests/integration/observability/`, which start Alloy and Loki with invented events. This runs all of
+them:
 
 ```sh
-python3 -B -m pytest tests/integration/observability/test_abuse_alerts.py
-```
-
-The producer fixture sends records from the application sink and rendered edge
-log formats through the chart's Alloy pipeline. With Helm, Alloy, Loki,
-and promtool on PATH, use Python 3.13 with the locked API dependencies and
-PyYAML. The dashboard fixture evaluates each query against synthetic records. Set
-`OBSERVABILITY_FIXTURE_MMDB` to the synthetic country database pinned in the
-observability workflow.
-
-```sh
-python3 -B -m pytest tests/integration/observability/test_observability_pipeline.py
+make ci-dev LANES="observability-offline observability-producers"
 ```

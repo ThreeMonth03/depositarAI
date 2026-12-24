@@ -44,7 +44,7 @@ The [handbook](https://www.threemonth03.com/depositarAI/) is in English and Chin
 | Decide whether your data catalog should try this | [Is it for you?](docs/guide/is-it-for-you.md) |
 | Know what happens to a question, and which models read it | [How it works](docs/guide/architecture.md) |
 | Look after a site | [The work of an operator](docs/guide/operations.md) |
-| Change the code | [Development guide](docs/guide/development.md), [contributing](CONTRIBUTING.md) |
+| Change the code | [Make your first change](docs/guide/development.md), [contributing](CONTRIBUTING.md) |
 | Look up an interface, a rule or a setting | [The API](docs/guide/reference/api.md) and the pages beside it, [settings](docs/REFERENCE.md) |
 
 ## Data source and licence

@@ -110,7 +110,7 @@ machine is.
 | Reranker | Llama Nemotron Rerank 1B v2 | NVIDIA | [OpenMDW 1.1](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/LICENSE) and the [Llama terms](https://huggingface.co/nvidia/llama-nemotron-rerank-1b-v2/blob/828765652b05bd439c9789d2a6d093db1caa1443/README.md#licenseterms-of-use) |
 
 We don't use models that were made by Chinese developers or built on their weights. The models
-aren't part of the repository. [Obtain models](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#obtain-models)
+aren't part of the repository. [Get the model files](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md)
 says where each one comes from.
 
 ## Why it is built this way
