@@ -1,3 +1,4 @@
+import limits from "../generated/limits";
 import type {
   PublicConditionIds,
   PublicOverview as Overview,
@@ -240,10 +241,9 @@ const SWITCH_RETRY_BUDGET_MS = 10_000;
 const SWITCH_RETRY_INITIAL_MS = 500;
 const SWITCH_RETRY_MAX_MS = 2_000;
 const TURN_LOOKUP_TIMEOUT_MS = 10_000;
-// The website keeps a reply for ten minutes.
-const REPLY_WAIT_BUDGET_MS = 600_000;
+const REPLY_WAIT_BUDGET_MS = limits.replyMinutes * 60_000;
 const REPLY_WAIT_MAX_SECONDS = 5;
-export const MAX_LOOKUP_ATTEMPTS = 4;
+export const MAX_LOOKUP_ATTEMPTS = limits.lookupAttempts;
 
 async function reconcileWhileBusy(
   reconcile: ReconcileTurn,
@@ -670,7 +670,7 @@ function validCardMetadata(
         columns.reduce(
           (length, column) => length + Array.from(column).length,
           0,
-        ) <= 2048,
+        ) <= limits.columnCharacters,
     )
   );
 }

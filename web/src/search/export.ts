@@ -13,6 +13,7 @@ import {
   placeKey,
   safeDatasetUrl,
 } from "../api/endpoints";
+import limits from "../generated/limits";
 import { PUBLIC_WARNINGS } from "../generated/public-types";
 import { isAreaPreference } from "../map-area";
 
@@ -195,7 +196,7 @@ function catalogConditions(source: Partial<Record<CatalogField, unknown>>) {
 
 function state(value: SearchState): SearchState {
   return {
-    topic: text(value.topic, 512),
+    topic: text(value.topic, limits.questionCharacters),
     ...(placeKey(value.place) ? { place: value.place } : {}),
     time:
       value.time === null
@@ -236,7 +237,7 @@ export function createResultExport(
       requestedTopK > 20 ||
       !Number.isInteger(reply.version) ||
       reply.version < 1 ||
-      reply.version > 20 ||
+      reply.version > limits.searchQuestions ||
       search.cards.length > requestedTopK
     )
       return null;

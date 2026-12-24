@@ -221,7 +221,7 @@ class UserOverview(StrictModel):
 # admitted turn, excess requests still reach the API and get its wait hint.
 # The same cap also fits four in-flight turns, four waiters and a plain turn.
 UPSTREAM_TURNS = 2 * (SEARCH_SLOTS + SEARCH_WAITING)
-TURN_ATTEMPT = re.compile(r"(v2:)?(0|[1-9]|1[0-9]):([0-9a-f]{32})")
+TURN_ATTEMPT = re.compile(r"(v2:)?(0|[1-9][0-9]{0,2}):([0-9a-f]{32})")
 MAX_LOOKUP_ATTEMPTS = 4
 BFF_REVISION = "X-BFF-Revision"
 CONDITION_TOOLS = "X-Search-Condition-Tools"

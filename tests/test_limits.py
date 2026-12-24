@@ -7,17 +7,20 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
 from depositarai.limits import LIMITS
 from depositarai.operations.image_recipes import ANUBIS_IMAGE
+from depositarai.reranker.contract import validate_request
+from depositarai.scope import OllamaAdapterError, OllamaScopeClassifier
 
 ROOT = Path(__file__).parents[1]
 CHANGED = {
     "searchMinutes": 41,
-    "searchQuestions": 7,
-    "questionCharacters": 100,
+    "searchQuestions": 23,
+    "questionCharacters": 800,
     "replyMinutes": 12,
     "passHours": 25,
     "sharingHours": 26,
@@ -154,6 +157,17 @@ def test_the_server_uses_a_changed_file(tmp_path):
 def test_other_files_repeat_the_limit(limit, path, pattern, factor):
     found = re.findall(pattern, (ROOT / path).read_text())
     assert found == [str(LIMITS[limit] * factor)], f"{path}: {limit}"
+
+
+def test_both_small_models_take_the_longest_question():
+    longest = "水" * LIMITS["questionCharacters"]
+    # The image of the reranker doesn't have limits.json.
+    validate_request({"query": longest, "passages": ["水"]})
+    # The scope model counts bytes, and refuses a text that is too long
+    # before it asks the server.
+    offline = Mock(send=Mock(side_effect=OSError))
+    with pytest.raises(OllamaAdapterError, match="upstream_unavailable"):
+        OllamaScopeClassifier(transport=offline).assess(longest)
 
 
 def test_no_counter_of_abuse_lasts_longer_than_the_limit():

@@ -12,7 +12,7 @@ from .policy import _BIDI_CONTROLS
 MAX_QUERY_CHARS = LIMITS["questionCharacters"]
 
 
-MAX_QUERY_BYTES = 2_048
+MAX_QUERY_BYTES = 4 * MAX_QUERY_CHARS
 
 
 MAX_QUERY_TERMS = 64

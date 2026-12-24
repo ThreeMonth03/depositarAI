@@ -4,6 +4,7 @@ import type { Page, TestInfo } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Access, Reply } from "../src/api/endpoints";
+import limits from "../src/generated/limits";
 import type { PublicSession } from "../src/generated/public-types";
 import {
   createResultExport,
@@ -378,6 +379,25 @@ test("export-only guards reject missing metadata, bounds and ambiguous ranks", (
   expect(createResultExport(reply(), 21, RECEIVED)).toBeNull();
   expect(createResultExport(reply(), 0, RECEIVED)).toBeNull();
   expect(snapshot(reply(20), 20).items).toHaveLength(20);
+});
+
+test("a download is possible up to changed limits", () => {
+  const before = { ...limits };
+  Object.assign(limits, { searchQuestions: 30, questionCharacters: 800 });
+  try {
+    for (const [version, characters, possible] of [
+      [30, 800, true],
+      [31, 1, false],
+      [1, 801, false],
+    ] as const) {
+      const input = reply(1, version);
+      input.result.state.topic = "水".repeat(characters);
+      const result = createResultExport(input, 5, RECEIVED);
+      expect(result !== null, `${version}, ${characters}`).toBe(possible);
+    }
+  } finally {
+    Object.assign(limits, before);
+  }
 });
 
 test("unsafe URLs stay absent while JSON text values remain unchanged", () => {

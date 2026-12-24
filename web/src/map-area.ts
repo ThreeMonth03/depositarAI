@@ -1,3 +1,4 @@
+import limits from "./generated/limits";
 import areaData from "./generated/map-areas.json" with { type: "json" };
 import { getMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
@@ -9,7 +10,7 @@ export const areas: Record<string, { name: string; neighbors: string[] }> =
   areaData.areas;
 export const regions: Record<string, string[]> = areaData.regions;
 
-export const MAX_BOX_DEGREES = 10;
+export const MAX_BOX_DEGREES = limits.mapBoxDegrees;
 const MAX_RADIUS_KM = 50;
 const coord = "-?[0-9]{1,3}\\.[0-9]{7}";
 const mapKey = new RegExp(

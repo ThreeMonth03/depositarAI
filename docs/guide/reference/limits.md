@@ -41,6 +41,12 @@ privacy tells visitors most of these numbers. The code reads them from
 [`limits.json`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/limits.json).
 A test compares that file with this table.
 
+**A longer question needs more than a change of this file.** The reranker takes 512
+characters too (`reranker/contract.py`). The scope model has room for about 519 Chinese
+characters, and a longer message ends with `unavailable` (`SCOPE_NUM_CTX` in
+`model_policy.py`). A request has room for about 1,300 of them (4 KiB in
+`website_backend/app.py`, in each nginx and in APISIX).
+
 | Limit | Value | Name in `limits.json` |
 | --- | --- | --- |
 | A conversation ends after this time, counted from its start | 30 minutes | `searchMinutes` |

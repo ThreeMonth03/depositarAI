@@ -4,6 +4,7 @@ import re
 import unicodedata
 
 from depositarai.catalog.formats import EXTENSION_FORMATS, literal_extension
+from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.query import FORMAT_SPELLINGS, FORMATS
 
 from .dates.calendar import calendar_text
@@ -20,7 +21,6 @@ from .wire.file_edits import (
     specifies_spreadsheet,
 )
 
-_MAX_FORMAT_TEXT_CHARS = 512
 MAX_FORMAT_CANDIDATES = 32
 
 
@@ -128,10 +128,10 @@ _FORMAT_CANDIDATE = re.compile(
 
 
 def _bounded_format_text(text):
-    if len(text) > _MAX_FORMAT_TEXT_CHARS:
+    if len(text) > MAX_QUERY_CHARS:
         return None
     text = unicodedata.normalize("NFKC", text)
-    if len(text) > _MAX_FORMAT_TEXT_CHARS:
+    if len(text) > MAX_QUERY_CHARS:
         return None
     for count, _ in enumerate(_FORMAT_CANDIDATE.finditer(text), 1):
         if count > MAX_FORMAT_CANDIDATES:
