@@ -63,6 +63,8 @@ spec:
       automountServiceAccountToken: {{ eq $component "alloy" }}
       {{- if eq $component "alloy" }}
       serviceAccountName: {{ $name }}-collector
+      {{- else if and (eq $component "metrics") $.Values.scrapeK3sCertificates }}
+      serviceAccountName: {{ $name }}-k3s-certificates
       {{- end }}
       securityContext:
         runAsNonRoot: true
@@ -167,6 +169,9 @@ spec:
             {{- if $.Values.imageFilesystem.claimName }}
             - {name: config, mountPath: /etc/grafana/provisioning/alerting/image-filesystem-alerts.yaml, subPath: image-filesystem-alerts.yaml, readOnly: true}
             {{- end }}
+            {{- if $.Values.scrapeK3sCertificates }}
+            - {name: config, mountPath: /etc/grafana/provisioning/alerting/k3s-certificate-alerts.yaml, subPath: k3s-certificate-alerts.yaml, readOnly: true}
+            {{- end }}
             {{- if $.Values.scrapeEligibility }}
             - {name: config, mountPath: /etc/grafana/provisioning/alerting/eligibility-alert.yaml, subPath: eligibility-alert.yaml, readOnly: true}
             {{- end }}
@@ -177,6 +182,9 @@ spec:
             {{- else }}
             - {name: config, mountPath: /etc/obs, readOnly: true}
             - {name: data, mountPath: /data}
+            {{- if and (eq $component "metrics") $.Values.scrapeK3sCertificates }}
+            - {name: k3s-certificates, mountPath: /var/run/k3s-certificates, readOnly: true}
+            {{- end }}
             {{- end }}
             {{- if eq $component "alloy" }}
             - {name: geoip, mountPath: /geoip, readOnly: true}
@@ -239,6 +247,15 @@ spec:
           persistentVolumeClaim:
             claimName: {{ $.Values.imageFilesystem.claimName | quote }}
             readOnly: true
+        {{- end }}
+        {{- if and (eq $component "metrics") $.Values.scrapeK3sCertificates }}
+        - name: k3s-certificates
+          projected:
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 3600}
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{key: ca.crt, path: ca.crt}]
         {{- end }}
         {{- if and (eq $component "grafana") $.Values.grafana.alertRulesConfigMap }}
         - name: alerts

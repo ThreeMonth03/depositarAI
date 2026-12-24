@@ -196,6 +196,17 @@ release. If Grafana shows No Data, look at the claim, the sidecar and the Promet
 target. [Recovery](../../../docs/guide/operations/recovery.md#the-disk-with-the-images)
 says what to do when the disk gets full.
 
+## Certificates of k3s
+
+Set `scrapeK3sCertificates=true` to get an alarm 90 and 14 days before the first
+certificate of k3s ends. k3s publishes the dates among its own metrics, so Prometheus
+asks the API server at `apiServer` every two minutes and keeps only these values. It
+gets a service account for this, and a cluster role that can read `/metrics` and
+nothing else. The person who installs the chart must be allowed to create both. To see
+whether it works, ask Prometheus for `min(k3s_certificate_expiration_seconds) / 86400`,
+the days that are left. [Update k3s](../../../docs/guide/operations/k3s-update.md) says
+what to do after an alarm.
+
 ## Country database update
 
 The default is DB-IP Country Lite, December 2026, licensed CC BY 4.0.

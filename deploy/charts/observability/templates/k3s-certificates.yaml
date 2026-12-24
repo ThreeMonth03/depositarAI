@@ -1,0 +1,44 @@
+{{- if .Values.scrapeK3sCertificates }}
+{{- if or (not .Values.collectLogs) .Values.grafana.alertRulesConfigMap }}
+  {{- fail "scrapeK3sCertificates requires log collection and the bundled Grafana rule mount" }}
+{{- end }}
+{{- $name := printf "%s-k3s-certificates" (include "observability.name" .) }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+---
+# The end dates are among the numbers that k3s shows about itself. They belong
+# to no namespace, so a Role can't give this right.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}
+rules:
+  - {nonResourceURLs: [/metrics], verbs: [get]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $name }}}
+subjects:
+  - {kind: ServiceAccount, name: {{ $name }}, namespace: {{ .Release.Namespace | quote }}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-egress
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "observability.selector" .Release.Name | nindent 6 }}
+      app.kubernetes.io/component: metrics
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: {{ printf "%s/32" .Values.apiServer.address | quote }}
+      ports:
+        - {port: {{ int .Values.apiServer.port }}, protocol: TCP}
+{{- end }}

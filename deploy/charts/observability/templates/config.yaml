@@ -25,6 +25,10 @@ data:
   image-filesystem-alerts.yaml: |
     {{- .Files.Get "files/image-filesystem-alerts.yaml" | nindent 4 }}
   {{- end }}
+  {{- if .Values.scrapeK3sCertificates }}
+  k3s-certificate-alerts.yaml: |
+    {{- .Files.Get "files/k3s-certificate-alerts.yaml" | nindent 4 }}
+  {{- end }}
   {{- if .Values.productHealth.secretNames }}
   product-health-alerts.yaml: |
     {{- .Files.Get "files/product-health-alerts.yaml" | nindent 4 }}
@@ -72,6 +76,20 @@ data:
         scrape_timeout: 5s
         static_configs:
           - targets: ["127.0.0.1:9808"]
+      {{- end }}
+      {{- if .Values.scrapeK3sCertificates }}
+      - job_name: k3s-certificates
+        # The answer has 8 MB, and these numbers change by the day.
+        scrape_interval: 2m
+        scheme: https
+        tls_config: {ca_file: /var/run/k3s-certificates/ca.crt}
+        authorization: {credentials_file: /var/run/k3s-certificates/token}
+        static_configs:
+          - targets: [kubernetes.default.svc]
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: k3s_certificate_expiration_seconds
+            action: keep
       {{- end }}
       {{- if .Values.scrapeEligibility }}
       - job_name: conversation-eligibility

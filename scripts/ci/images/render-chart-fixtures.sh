@@ -45,7 +45,7 @@ observability obs-product fixture-observability "$k3s_schema_version" -f deploy/
 observability obs-country fixture-observability 1.34.0 \
   --set productNamespace=fixture-product,collectCountry=true
 observability obs-eligibility fixture-observability 1.34.0 \
-  --set productNamespace=fixture-product,scrapeEligibility=true
+  --set productNamespace=fixture-product,scrapeEligibility=true,scrapeK3sCertificates=true
 
 if [[ ${3:-} == --yaml ]]; then
   k3s k3s-trace "${cutover_args[@]}" \

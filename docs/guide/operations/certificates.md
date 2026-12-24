@@ -11,6 +11,7 @@ day, the others refuse the connection, and the search stops.
 | [Listener to entry](#create-the-certificates-of-the-office-entry) | The office listener and the public entry | `cutover.office.tls` and `inputs.entryTLS` | **90 days.** Its CA: five years |
 | [Office VM to host](#create-the-certificates-of-the-office-entry) | The office VM and the office listener | A folder on the VM, and `cutover.office.tls` | As your CA decides |
 | Browser to office VM | The browsers of the visitors check it. | A folder on the VM | As your CA decides |
+| [k3s](k3s-update.md) | The parts of k3s, and `kubectl` | k3s looks after them. | One year. **k3s renews them only when it starts.** Their CAs: ten years |
 
 A CA (certificate authority) is a key that signs the certificates of one
 connection. Whoever trusts the CA accepts everything that it signed. So keep the
@@ -19,13 +20,14 @@ the cluster or to the VM.
 
 ## See what expires
 
-Three things look at the dates without you:
+These look at the dates without you:
 
 | What | When it speaks |
 | --- | --- |
 | [Alarms in Grafana](alarms.md#product-certificate-expires-within-30-days) | A warning 30 days before the end, and a critical alarm 7 days before. They know only the Secrets in `productHealth.secretNames` and the addresses in `productHealth.edgeTargets`. |
 | Each [release](release.md#why-a-release-refuses-to-start) | It warns with 30 days or less left, and refuses with 14 days or less. |
 | The nightly refresh | The same limits, for the certificates of the index |
+| [The alarm about k3s](k3s-update.md#the-alarm) | 90 and 14 days before the end, for the certificates of k3s |
 
 **So renew a certificate in the two weeks after the first warning.** Later, you can
 neither release nor refresh.

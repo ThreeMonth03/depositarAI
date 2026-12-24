@@ -13,6 +13,7 @@ nav:
       - Nightly Refresh: operations/nightly-refresh.md
       - Recovery: operations/recovery.md
       - Certificates: operations/certificates.md
+      - Update k3s: operations/k3s-update.md
       - Office Entry: operations/office-entry.md
       - Visitor Data: operations/visitor-data.md
       - Install the Site: operations/install.md
