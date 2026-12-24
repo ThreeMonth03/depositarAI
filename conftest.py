@@ -15,16 +15,9 @@ from hypothesis import settings
 from hypothesis.configuration import set_hypothesis_home_dir
 
 # A failed property test prints how to repeat it, so an example database adds
-# nothing. CI images mount the checkout read-only, where the default location
-# is unusable. Verbose runs still read the built-in default database when they
-# print changed settings, so point that lookup at a writable temporary path.
-# Both profiles disable the database; Hypothesis keeps only its caches there.
-# They also disable the per-example wall-clock deadline: CI shares loaded
-# hosts, and a slow first example (cold caches) is not a defect. Tests that
-# need a time bound should assert it explicitly.
-os.environ["HYPOTHESIS_STORAGE_DIRECTORY"] = str(
-    Path(tempfile.gettempdir(), f"depositarai-hypothesis-{os.getuid()}")
-)
+# nothing. Both profiles disable it, and the per-example wall-clock deadline:
+# CI shares loaded hosts, and a slow first example (cold caches) is not a
+# defect. Tests that need a time bound should assert it explicitly.
 # A pull request tries the same examples each time, so that only its own change
 # can break it. The nightly run tries new ones. On GitHub, Hypothesis starts
 # from settings of its own, so each profile names every value.
@@ -123,12 +116,14 @@ def pytest_configure(config):
         config.pluginmanager.register(
             PytestWorkerBudget(lambda: worker_slot(Path(directory)))
         )
-    if hasattr(config, "workerinput"):
-        cache = tempfile.TemporaryDirectory(prefix="depositarai-hypothesis-")
-        config.add_cleanup(cache.cleanup)
-        os.environ["HYPOTHESIS_STORAGE_DIRECTORY"] = cache.name
-        set_hypothesis_home_dir(cache.name)
-    elif suite := config.getoption("--ci-test-suite"):
+    # Hypothesis keeps its caches here. CI images mount the checkout read-only,
+    # where the default location is unusable.
+    cache = tempfile.TemporaryDirectory(prefix="depositarai-hypothesis-")
+    config.add_cleanup(cache.cleanup)
+    os.environ["HYPOTHESIS_STORAGE_DIRECTORY"] = cache.name
+    set_hypothesis_home_dir(cache.name)
+    suite = config.getoption("--ci-test-suite")
+    if suite and not hasattr(config, "workerinput"):
         # The controller receives every worker's test reports.
         config.pluginmanager.register(PytestProof(suite))
 

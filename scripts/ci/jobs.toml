@@ -350,7 +350,7 @@ step = "Build reader handbook"
 command = '''
 site=$(mktemp -d)
 trap 'rm -rf -- "$site"' EXIT
-bash scripts/ci/source/build-handbook.sh "$site"
+bash scripts/ci/source/build-handbook.sh "$site/handbook"
 '''
 container = false
 scope = "docs"

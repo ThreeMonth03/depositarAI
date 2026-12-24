@@ -1,18 +1,26 @@
 #!/usr/bin/env bash
-# Build the handbook website into a folder, first in English and then in Chinese.
-# A warning of MkDocs fails the build.
+# Build the handbook website into a new folder, first in English and then in
+# Chinese. A warning of MkDocs fails the build.
 set -euo pipefail
-site=${1:?Usage: build-handbook.sh FOLDER}
+site=${1:?Usage: build-handbook.sh NEW_FOLDER}
+# In /tmp, a folder or a link that is already there can belong to somebody else.
+# mkdir refuses both. Then only this account can write into the folder.
+umask 022
+mkdir -- "$site"
 
-HANDBOOK_CHINESE=$(mktemp -d)
-trap 'rm -rf -- "$HANDBOOK_CHINESE"' EXIT
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+# jieba, which splits Chinese text for the search, loads its cache from here
+# without a check.
+export TMPDIR=$scratch
+HANDBOOK_CHINESE=$scratch/pages
 HANDBOOK_TRANSLATED=" "
 export HANDBOOK_CHINESE HANDBOOK_TRANSLATED
 
 # The Chinese site has the same pages: x.zh-TW.md in the place of x.md, or the
 # English x.md under a note until somebody translates it. The notes are front matter,
 # so a page can't have front matter of its own.
-cp -r docs/guide/. "$HANDBOOK_CHINESE"
+cp -r docs/guide "$HANDBOOK_CHINESE"
 pushd "$HANDBOOK_CHINESE" > /dev/null
 pages=$(find . -name '*.md' ! -name '*.zh-TW.md' -printf '%P\n')
 while read -r page; do
