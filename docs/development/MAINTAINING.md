@@ -220,9 +220,10 @@ change together? If so, [share the code](../../STYLE.md#shared-rules). Otherwise
 
 ### Repair the format
 
-`make format` rewrites Python files and shell scripts, and renews `web/src/generated`. For files of
-the page, install the packages with `bash scripts/ci/install/install-npm.sh web`, go to `web/`, and
-run `npx eslint --fix FILE` and `npx prettier --write FILE`.
+`make format` rewrites Python files and shell scripts, also new ones, and renews
+`web/src/generated`. For files of the page, install the packages with
+`bash scripts/ci/install/install-npm.sh web`, go to `web/`, and run `npx eslint --fix FILE` and
+`npx prettier --write FILE`.
 
 In your [Python environment](../guide/development.md#set-up-the-python-checkout), `pre-commit install`
 adds a Git hook that finds simple mistakes at each commit. After a change of a rule,

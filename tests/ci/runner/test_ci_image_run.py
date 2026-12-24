@@ -120,6 +120,40 @@ def test_a_failed_browser_check_leaves_no_old_pictures(tmp_path):
     assert not old.exists()
 
 
+def test_new_files_are_formatted_before_git_knows_them(
+    tmp_path, tmp_path_factory
+):
+    outside = tmp_path_factory.mktemp("outside")
+
+    def git(*command):
+        subprocess.run(["git", *command], cwd=tmp_path, check=True)
+
+    code = {"py": ("x = {  }\n", "x = {}\n"), "sh": ("a  b\n", "a b\n")}
+    git("init", "-q")
+    (tmp_path / ".gitignore").write_text("ignored.*\n")
+    names = ("tracked", "moved", "new", "ignored")
+    files = [(name, kind) for name in names for kind in code]
+    for name, kind in files:
+        (tmp_path / f"{name}.{kind}").write_text(code[kind][0])
+        if name in {"tracked", "moved"}:
+            git("add", f"{name}.{kind}")
+    for kind in code:
+        (tmp_path / f"moved.{kind}").unlink()
+    # A link can lead to a file outside of the repository.
+    for kind in code:
+        (outside / f"linked.{kind}").write_text(code[kind][0])
+        (tmp_path / f"link.{kind}").symlink_to(outside / f"linked.{kind}")
+    program = ROOT / "scripts/ci/source/format.sh"
+    subprocess.run(["bash", program], cwd=tmp_path, check=True)
+    for name, kind in files:
+        if name != "moved":
+            text = (tmp_path / f"{name}.{kind}").read_text()
+            assert text == code[kind][name != "ignored"], (name, kind)
+    for kind in code:
+        text = (outside / f"linked.{kind}").read_text()
+        assert text == code[kind][0], kind
+
+
 def test_make_test_names_a_missing_file(monkeypatch, capsys):
     monkeypatch.setenv(
         "TESTS", "tests/http_server tests/http_server/test_nothing.py"
