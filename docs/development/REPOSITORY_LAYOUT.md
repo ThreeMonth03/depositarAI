@@ -89,7 +89,6 @@ it helps to know them:
   the site stays without them.
 - **Who may import whom.** `[tool.importlinter]` in `pyproject.toml` has the order of the packages. A
   package imports only from those below it. A new package needs a place there.
-- **What makes the catalog.** `SOURCE_FILES` in `src/depositarai/catalog/build/identity.py` lists the
-  files whose content decides how a catalog looks. If the result changes,
+- **What makes the catalog.** Mostly the code in `src/depositarai/catalog/build/`. If its result changes,
   [raise `RECIPE_VERSION`](../guide/reference/catalog.md#change-how-it-is-built). Never give an old catalog a
   new version to avoid building it.

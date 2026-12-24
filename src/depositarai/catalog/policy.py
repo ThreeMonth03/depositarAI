@@ -217,7 +217,6 @@ SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 # Older readers check the producer identity's shape and include it in the
 # bundle ID. Reserve a namespace in that field for versioned producers.
 _RECIPE_PREFIX = b"depositar-recipe-version".hex()
-MAX_RECIPE_VERSION = 2**64 - 1
 
 
 def recipe_source_identity(version: int) -> str:

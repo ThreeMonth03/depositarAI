@@ -14,7 +14,8 @@ from unittest.mock import patch
 
 from depositarai import private_io
 from depositarai.catalog import metadata
-from depositarai.catalog.build import identity, normalize
+from depositarai.catalog import policy as catalog_policy
+from depositarai.catalog.build import normalize
 from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME, CatalogBundle
 from depositarai.catalog.errors import BundleError
 from depositarai.operations.catalog import chunks
@@ -25,6 +26,13 @@ from tests.metadata_sync.fixtures import keyset_page
 
 DATASET = "00000000-0000-4000-8000-000000000001"
 RESOURCE = "11111111-1111-4111-8111-111111111111"
+
+
+def another_recipe():
+    """Let the next build give its catalog another identity."""
+    return patch.object(
+        catalog_policy, "recipe_source_identity", return_value="c" * 64
+    )
 
 
 class ResourceEnrichmentTests(unittest.TestCase):
@@ -546,7 +554,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
     def test_new_builder_manifest_still_rejects_old_profile_on_cache_hit(self):
         path = self.publish()
         before = path.read_bytes()
-        with patch.object(identity, "source_digest", return_value="c" * 64):
+        with another_recipe():
             with self.assertRaisesRegex(
                 enrichment.EnrichmentError, "provenance_invalid"
             ):
@@ -1126,7 +1134,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
             for path in [selected, *self.profiles.iterdir()]
         }
         with (
-            patch.object(identity, "source_digest", return_value="c" * 64),
+            another_recipe(),
             patch.object(
                 enrichment.source, "fetch", side_effect=AssertionError("fetch")
             ),
@@ -1198,7 +1206,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
         selected = self.publish_set(self.many_profiles(1))
         captured = Path(self.base["bundle_path"])
         fetches = self.fetches
-        with patch.object(identity, "source_digest", return_value="c" * 64):
+        with another_recipe():
             explicit = self.sync(
                 ttl_seconds=3600,
                 profile_set=selected,
@@ -1281,7 +1289,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
     def test_warm_captured_baseline_rechecks_pin_and_data_equivalence(self):
         selected = self.publish_set(self.many_profiles(1))
         captured = Path(self.base["bundle_path"])
-        with patch.object(identity, "source_digest", return_value="c" * 64):
+        with another_recipe():
             explicit = self.sync(
                 ttl_seconds=3600,
                 profile_set=selected,
@@ -1315,7 +1323,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
     def test_warm_captured_baseline_rechecks_actual_artifact_bytes(self):
         selected = self.publish_set(self.many_profiles(1))
         captured = Path(self.base["bundle_path"])
-        with patch.object(identity, "source_digest", return_value="c" * 64):
+        with another_recipe():
             self.sync(
                 ttl_seconds=3600,
                 profile_set=selected,
@@ -1350,7 +1358,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
             return result
 
         with (
-            patch.object(identity, "source_digest", return_value="c" * 64),
+            another_recipe(),
             patch.object(
                 enrichment, "load_profiles", side_effect=replace_after_import
             ),
@@ -1371,7 +1379,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
         last.write_bytes(last.read_bytes() + b" ")
         previous = (self.cache / "latest.json").read_bytes()
         with (
-            patch.object(identity, "source_digest", return_value="c" * 64),
+            another_recipe(),
             self.assertRaisesRegex(
                 enrichment.EnrichmentError, "profile_invalid"
             ),
@@ -1406,7 +1414,7 @@ class ResourceEnrichmentTests(unittest.TestCase):
             return result
 
         with (
-            patch.object(identity, "source_digest", return_value="c" * 64),
+            another_recipe(),
             patch.object(
                 enrichment, "load_profiles", side_effect=change_snapshot
             ),
