@@ -421,6 +421,11 @@ h1[tabindex="-1"]:focus,
   margin-block-end: var(--space-4);
 }
 
+/* One tab leaves nothing to choose. */
+.page-tabs:not(:has(a + a)) {
+  display: none;
+}
+
 .page-tabs a {
   display: flex;
   align-items: center;

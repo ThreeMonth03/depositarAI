@@ -27,6 +27,9 @@ const policy: TracePolicy = {
   ai_services: { answer: null, scope: null },
 };
 const locales = ["zh-TW", "en"] as const;
+const features = { ai_summary: true, catalog_file: true, public_entry: true };
+const withoutSummary = { features: { ...features, ai_summary: false } };
+const withoutEntry = { features: { ...features, public_entry: false } };
 
 // Each name is a sentence that visitors can rely on, in either language. If
 // one goes or moves, this list has to say so. privacy-promises.ts has the words
@@ -184,6 +187,20 @@ const sites: Record<string, Site> = {
     answer: { ai_services: { answer: null, scope: "Example Models" } },
     instead: outsideService,
   },
+  "that has all features": { answer: { features } },
+  "without a summary": { answer: withoutSummary },
+  "without a public entry": {
+    answer: withoutEntry,
+    instead: {
+      "connection address-not-kept": "",
+      "connection cookies-only-for-access": "",
+      "test-records one-shared-search": "",
+      "cookies check-only-in-memory": "",
+      "quotas counters-without-address": "",
+      "abuse-audit blocks-only-in-memory": "",
+      "country-counts country-totals-only": "",
+    },
+  },
   "that doesn’t know who answers": {
     answer: { ai_services: undefined },
     instead: servicesUnknown,
@@ -244,6 +261,14 @@ for (const [site, { answer, instead = {}, unknown = 0 }] of Object.entries(
       await expect(page.locator('a[href^="mailto:"]')).toHaveCount(
         expected.includes("essentials operator") ? 3 : 0,
       );
+      const lost = await page
+        .locator('main a[href^="#"]')
+        .evaluateAll((links) =>
+          links
+            .map((link) => link.getAttribute("href") ?? "")
+            .filter((address) => !document.querySelector(address)),
+        );
+      expect(lost).toEqual([]);
     });
 
 for (const locale of locales) {
@@ -285,7 +310,48 @@ for (const locale of locales) {
     await openPage(page, { records: { ...records, monitoring: null } }, locale);
     await expect(page.locator('[data-value^="days."]')).toHaveCount(0);
     await expect(page.locator("main")).not.toContainText(
-      /Loki|Prometheus|monitoring|dashboard|statistics|監控|統計|集中保存/i,
+      /Loki|Prometheus|monitoring|dashboard|statistics|get a notice|監控|統計|集中保存|通知維護者/i,
+    );
+  });
+
+  test(`a site without a summary doesn’t speak of one in ${locale}`, async ({
+    page,
+  }) => {
+    // The consent stays as people read it: its words have a version.
+    const others = page.locator(
+      'section:not([aria-labelledby="test-records"])',
+    );
+    for (const [answer, summary] of [
+      [null, null],
+      ["Example Models", "Example Models"],
+      ["Example Models", "Other Models"],
+      [null, "Other Models"],
+    ]) {
+      const services = { answer, scope: null, summary };
+      await openPage(
+        page,
+        { ...withoutSummary, ai_services: services },
+        locale,
+      );
+      const texts = (await others.allInnerTexts()).join();
+      expect(texts).not.toMatch(/AI summary|AI 摘要|Other Models/);
+      const { question } = wordsOfWork[locale];
+      expect(await cells(page, "ai-services")).toEqual(
+        answer ? [[question[0], answer, question[1]]] : [],
+      );
+    }
+  });
+
+  test(`without a public entry, the page speaks of no check in ${locale}`, async ({
+    page,
+  }) => {
+    const unwatched = { records: { ...records, monitoring: null } };
+    await openPage(page, { ...withoutEntry, ...unwatched }, locale);
+    const others = page.locator(
+      'section:not([aria-labelledby="test-records"])',
+    );
+    expect((await others.allInnerTexts()).join()).not.toMatch(
+      /human|check|visitor code|network code|block|驗證|封鎖|訪客代碼|網路代碼|提問次數/i,
     );
   });
 

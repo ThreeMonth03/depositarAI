@@ -327,11 +327,19 @@ test("the address of a section that this site lacks opens its group", async ({
     operator,
     records: { raw_questions: false, addresses: false, monitoring: null },
     ai_services: { answer: null, scope: null },
+    features: { ai_summary: true, catalog_file: true, public_entry: false },
   };
   await page.route("**/trace-policy.json", (route) =>
     route.fulfill({ json: policy }),
   );
-  for (const section of ["ai-services", "metrics", "country-counts"]) {
+  for (const section of [
+    "ai-services",
+    "cookies",
+    "quotas",
+    "abuse-audit",
+    "metrics",
+    "country-counts",
+  ]) {
     await page.goto("/privacy");
     await expect(currentTab(page)).toHaveText("重點");
     await page.goto(`/privacy#${section}`);

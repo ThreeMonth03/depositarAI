@@ -3,6 +3,8 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import type { Access } from "./api/endpoints";
+import { featuresOf } from "./features";
+import { helpFor } from "./help/facts";
 import { useMessages } from "./locale";
 import { siteHref } from "./site-chrome";
 import { followHere, TabbedPage, tabSteps } from "./tabbed-page";
@@ -114,10 +116,13 @@ export function SearchHelp({
       title={m.help}
       hasSearch={hasSearch}
       returnToSearch={returnToSearch}
-      groups={m.helpPage({
-        clock: clock && m.calendarDate(clock),
-        allowance: allowance(access),
-      })}
+      groups={helpFor(
+        featuresOf(access?.trace_policy),
+        m.helpPage({
+          clock: clock && m.calendarDate(clock),
+          allowance: allowance(access),
+        }),
+      )}
     />
   );
 }

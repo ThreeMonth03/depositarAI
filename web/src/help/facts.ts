@@ -1,3 +1,4 @@
+import type { Features } from "../features";
 import choices from "../generated/choices";
 import type { PageGroup } from "../tabbed-page";
 
@@ -12,6 +13,22 @@ export type HelpFacts = {
 
 /** Help in one language. */
 export type HelpPage = (facts: HelpFacts) => PageGroup[];
+
+/** Leave out what Help says about the parts that this site lacks. */
+export const helpFor = (
+  { ai_summary, catalog_file }: Features,
+  groups: PageGroup[],
+) =>
+  groups
+    .map((group) => ({
+      ...group,
+      sections: group.sections.filter(
+        ({ id }) =>
+          (ai_summary || id !== "summary") &&
+          (catalog_file || id !== "catalog"),
+      ),
+    }))
+    .filter(({ sections }) => sections.length);
 
 /** Name the choices of the filter bar, so that a new one appears by itself. */
 export const choiceNames = {

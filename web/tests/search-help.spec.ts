@@ -150,6 +150,45 @@ test("the help page leads to the catalog file and to its instructions", async ({
   });
 });
 
+test("help leaves out the summary and the file of a site without them", async ({
+  page,
+}) => {
+  const features = { ai_summary: true, catalog_file: true, public_entry: true };
+  const open = async (lacks: Partial<typeof features>) => {
+    await page.route("**/api/access", (route) =>
+      route.fulfill({
+        json: {
+          ...privateAccess,
+          trace_policy: {
+            available: false,
+            notice_version: "search-trace-v3",
+            retention_days: 3,
+            features: { ...features, ...lacks },
+          },
+        },
+      }),
+    );
+    await page.goto("about:blank");
+    // An old link to the file still opens the page at its beginning.
+    await page.goto("/help#catalog");
+    await expect(page.locator("h2#usage")).toHaveCount(1);
+  };
+  const summary = page.locator("h2#summary");
+  const file = page.locator("h2#catalog");
+  const tabs = page.locator(".page-tabs");
+
+  await open({ ai_summary: false });
+  await expect(summary).toHaveCount(0);
+  await expect(file).toBeVisible();
+  await expect(tabs).toBeVisible();
+
+  await open({ catalog_file: false });
+  await expect(file).toHaveCount(0);
+  await expect(tabs).toBeHidden();
+  await expect(summary).toBeVisible();
+  await expect(page.locator("h2#usage")).toBeVisible();
+});
+
 test("the example opens a search in a new tab, ready to send", async ({
   page,
 }) => {

@@ -93,13 +93,17 @@ type Outside = {
 };
 
 /** Say for each service outside what it does and gets. */
-export function OutsideInShort({ services, words }: Outside) {
-  const summary = services.some(
-    ({ work }) => work === "answer" || work === "summary",
-  );
+export function OutsideInShort({
+  services,
+  words,
+  hasSummary,
+}: Outside & { hasSummary: boolean }) {
+  const summaryHere =
+    hasSummary &&
+    !services.some(({ work }) => work === "answer" || work === "summary");
   return mentioned(services).map(({ work, provider }, index) => (
     <p key={work} data-promise="outside-service">
-      {index === 0 && (summary ? words.search : words.searchAndSummary)}
+      {index === 0 && (summaryHere ? words.searchAndSummary : words.search)}
       {words.inShort(provider, words.works[work])}
     </p>
   ));

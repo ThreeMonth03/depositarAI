@@ -1,6 +1,6 @@
 import type { PageGroup, Section } from "../tabbed-page";
 import type { Facts } from "./facts";
-import { counted } from "./facts";
+import { atEntry, counted } from "./facts";
 
 type Text = (facts: Facts) => Section;
 
@@ -21,7 +21,7 @@ export type Texts = {
   cookies: Section;
   quotas: () => Section;
   accessLogs: Text;
-  abuse: Section;
+  abuse: Text;
   logFiles: Text;
   metrics: Text;
   countries: Text;
@@ -36,7 +36,7 @@ export function privacyPage(texts: Texts, facts: Facts): PageGroup[] {
         ...(facts.operator ? [texts.operator(facts.operator)] : []),
         texts.records(facts),
         texts.deletion(facts),
-        texts.connection(facts),
+        ...atEntry(facts, texts.connection(facts)),
         texts.processing(facts),
       ],
     },
@@ -44,17 +44,24 @@ export function privacyPage(texts: Texts, facts: Facts): PageGroup[] {
     {
       label: texts.tabs.allData,
       // Not every site has these sections, but old links name them.
-      otherAddresses: ["ai-services", "metrics", "country-counts"],
+      otherAddresses: [
+        "ai-services",
+        "cookies",
+        "quotas",
+        "abuse-audit",
+        "metrics",
+        "country-counts",
+      ],
       sections: [
         texts.allData(facts),
         texts.searchEvents(facts),
         texts.activeSearch,
         ...(facts.services === null ? [] : [texts.services(facts)]),
         texts.searchLinks,
-        texts.cookies,
-        texts.quotas(),
+        ...atEntry(facts, texts.cookies),
+        ...atEntry(facts, texts.quotas()),
         texts.accessLogs(facts),
-        texts.abuse,
+        ...atEntry(facts, texts.abuse(facts)),
         texts.logFiles(facts),
         ...counted(facts, texts.metrics(facts), texts.countries(facts)),
       ],

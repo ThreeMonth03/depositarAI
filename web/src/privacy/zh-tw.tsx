@@ -4,7 +4,7 @@ import { Limit, Table, Value } from "../page-parts";
 import { siteHref } from "../site-chrome";
 import { consent as consents } from "./consent";
 import type { Facts, Service } from "./facts";
-import { counted, providers } from "./facts";
+import { atEntry, counted, providers } from "./facts";
 import { withNames } from "./names";
 import type { Texts } from "./outline";
 import type { Work } from "./parts";
@@ -196,19 +196,20 @@ function addressUse({ keepsAddresses, days }: Facts) {
   );
 }
 
-const processing = ({ services, operator: contact }: Facts) => ({
+const processing = ({ services, operator: contact, features }: Facts) => ({
   id: "processing",
   heading: "處理資料的地點",
   content:
     services === null ? (
       <p data-promise="no-outside-service">
-        搜尋和 AI 摘要都在我們管理的伺服器上執行，提問不會傳送給外部的 AI
+        {features.ai_summary ? "搜尋和 AI 摘要都" : "搜尋"}
+        在我們管理的伺服器上執行，提問不會傳送給外部的 AI
         服務。網站沒有廣告，也不使用第三方分析服務。
       </p>
     ) : (
       <>
         {services ? (
-          outsideInShort(services)
+          outsideInShort(services, features.ai_summary)
         ) : (
           <p data-promise="outside-service-unknown">
             {unknownService(contact)}在此之前，請避免輸入個人資料。
@@ -224,9 +225,13 @@ const processing = ({ services, operator: contact }: Facts) => ({
 const named = (services: Service[]) =>
   providers(services).reduce((names, name) => withNames`${names} 和 ${name}`);
 
-const outsideInShort = (services: Service[]) => (
+const outsideInShort = (services: Service[], hasSummary: boolean) => (
   <>
-    <OutsideInShort services={services} words={outside} />
+    <OutsideInShort
+      services={services}
+      words={outside}
+      hasSummary={hasSummary}
+    />
     <p data-promise="outside-service-rules">
       提問不會先遮蔽，請避免輸入個人資料。{rulesOf(services)}詳見
       <a href="#ai-services">外部的 AI 服務</a>。
@@ -295,11 +300,13 @@ function sharing(facts: Facts) {
         <p>
           搜尋頁上方出現「協助改進搜尋」時，請在開始搜尋前開啟，閱讀說明後再決定是否勾選。同意只適用於接下來的一次搜尋。
         </p>
-        <p data-promise="one-shared-search">
-          同一個網路的訪客，例如同一所學校或公司，每{" "}
-          <Limit name="sharingHours" />
-          只能提供一次搜尋的紀錄。
-        </p>
+        {facts.features.public_entry && (
+          <p data-promise="one-shared-search">
+            同一個網路的訪客，例如同一所學校或公司，每{" "}
+            <Limit name="sharingHours" />
+            只能提供一次搜尋的紀錄。
+          </p>
+        )}
         <h3>保存期限</h3>
         <p data-promise="shared-record-deleted-when-over">
           {facts.sharing ? (
@@ -336,9 +343,11 @@ function sharing(facts: Facts) {
             <Limit name="sharedRecords" />{" "}
             次搜尋。紀錄服務運作時，會定期檢查並刪除到期的紀錄。
           </p>
-          <p>
-            提供次數以網路代碼計算，與紀錄分開存放。只有從公開入口使用時才有這項限制。
-          </p>
+          {facts.features.public_entry && (
+            <p>
+              提供次數以網路代碼計算，與紀錄分開存放。只有從公開入口使用時才有這項限制。
+            </p>
+          )}
         </Details>
       </>
     ),
@@ -394,20 +403,20 @@ function dataRows(facts: Facts): ReactNode[][] {
       facts.sharing ? <SharedDays days={facts.sharing.days} /> : "目前無法顯示",
       "獲准的維護者",
     ],
-    [
+    ...atEntry(facts, [
       <a href="#cookies">人機驗證與 Cookie</a>,
       <>
         最長 <Limit name="passHours" />
       </>,
       "你自己，以及管理伺服器的維護者",
-    ],
-    [
+    ]),
+    ...atEntry(facts, [
       <a href="#quotas">提問次數</a>,
       "計算期間結束為止",
       "可以存取次數資料的維護者",
-    ],
+    ]),
     [<a href="#access-logs">連線紀錄</a>, kept("access"), maintainers],
-    [
+    ...atEntry(facts, [
       <a href="#abuse-audit">異常流量與暫時封鎖</a>,
       <>
         計數最長 <Limit name="abuseCountMinutes" />
@@ -416,7 +425,7 @@ function dataRows(facts: Facts): ReactNode[][] {
         {kept("access")}
       </>,
       maintainers,
-    ],
+    ]),
     ...counted<ReactNode[]>(
       facts,
       [<a href="#metrics">用量與效能統計</a>, kept("metrics"), watchers],
@@ -657,7 +666,7 @@ const quotas = () => ({
   ),
 });
 
-const accessLogs = ({ keepsAddresses, days }: Facts) => ({
+const accessLogs = ({ keepsAddresses, days, features }: Facts) => ({
   id: "access-logs",
   heading: "連線紀錄",
   content: (
@@ -680,9 +689,14 @@ const accessLogs = ({ keepsAddresses, days }: Facts) => ({
         <p>
           所有紀錄都有請求編號、HTTP
           狀態碼和處理時間。依服務不同，還有事件類型和網站功能的類別，或 HTTP
-          方法。部分紀錄另有網路代碼、抽樣計數、封鎖標記，或請求轉送到其他服務時的編號。網路代碼的算法與提問次數相同，但金鑰每{" "}
-          <Limit name="sourceKeyHours" />
-          更換。
+          方法。
+          {features.public_entry && (
+            <>
+              部分紀錄另有網路代碼、抽樣計數、封鎖標記，或請求轉送到其他服務時的編號。網路代碼的算法與提問次數相同，但金鑰每{" "}
+              <Limit name="sourceKeyHours" />
+              更換。
+            </>
+          )}
         </p>
         {days !== null && (
           <p>
@@ -702,15 +716,15 @@ const accessLogs = ({ keepsAddresses, days }: Facts) => ({
   ),
 });
 
-const abuse = {
+const abuse = ({ days }: Facts) => ({
   id: "abuse-audit",
   heading: "異常流量與暫時封鎖",
   content: (
     <>
       <p>
         為了防止濫用，網站會短暫計算異常的請求。驗證失敗、超過個人的次數上限，或提出不安全的要求達到一定次數時，可能暫時封鎖{" "}
-        <Limit name="abuseBlockMinutes" />
-        。重複送出相同的提問只會通知維護者，不會封鎖。
+        <Limit name="abuseBlockMinutes" />。
+        {days !== null && "重複送出相同的提問只會通知維護者，不會封鎖。"}
       </p>
       <Details label="辨識、計數和記錄方式">
         <p>
@@ -731,7 +745,7 @@ const abuse = {
       </Details>
     </>
   ),
-};
+});
 
 const logFiles = ({ days }: Facts) => ({
   id: "source-logs",
@@ -755,7 +769,7 @@ const logFiles = ({ days }: Facts) => ({
   ),
 });
 
-const metrics = ({ days }: Facts) => ({
+const metrics = ({ days, features }: Facts) => ({
   id: "metrics",
   heading: "用量與效能統計",
   content: (
@@ -766,7 +780,9 @@ const metrics = ({ days }: Facts) => ({
       </p>
       <Details label="統計項目和保存期限">
         <p>
-          統計項目還有結果狀態、各類拒絕、請你補充說明的次數、沒有結果或只有較不相關結果的比例、後續提問、套用的地理條件，以及未能寫入的紀錄。人機驗證、入口拒絕、暫時封鎖、錯誤和異常流量，也各有請求和事件的總數。
+          統計項目還有結果狀態、各類拒絕、請你補充說明的次數、沒有結果或只有較不相關結果的比例、後續提問、套用的地理條件，以及未能寫入的紀錄。
+          {features.public_entry &&
+            "人機驗證、入口拒絕、暫時封鎖、錯誤和異常流量，也各有請求和事件的總數。"}
         </p>
         <p>
           統計保存在私有的監控系統 Prometheus

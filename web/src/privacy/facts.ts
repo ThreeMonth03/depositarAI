@@ -1,4 +1,6 @@
 import type { TracePolicy } from "../api/endpoints";
+import type { Features } from "../features";
+import { featuresOf } from "../features";
 
 type Period = { amount: number; unit: string };
 type Kept = Record<"questions" | "access" | "metrics", number>;
@@ -30,6 +32,7 @@ export type Facts = {
    * none, and undefined that the website doesn't know.
    */
   services: Service[] | null | undefined;
+  features: Features;
 };
 
 /**
@@ -61,13 +64,19 @@ export const providers = (services: Service[]) => [
 
 /** Leave out the statistics that a site doesn't have. */
 export function counted<T>(
-  { days, countsCountries }: Facts,
+  { days, countsCountries, features }: Facts,
   metrics: T,
   countries: T,
 ): T[] {
   if (days === null) return [];
-  return countsCountries === false ? [metrics] : [metrics, countries];
+  // Countries are counted from the requests at the public entry.
+  if (!features.public_entry || countsCountries === false) return [metrics];
+  return [metrics, countries];
 }
+
+/** Leave out what only a site with the public entry has. */
+export const atEntry = <T>({ features }: Facts, part: T): T[] =>
+  features.public_entry ? [part] : [];
 
 /** Read the answer of the website, or null if there is none. */
 export function readFacts(policy: TracePolicy | null): Facts {
@@ -88,6 +97,7 @@ export function readFacts(policy: TracePolicy | null): Facts {
       ? monitoring.countries || records.addresses
       : undefined,
     services: readServices(policy),
+    features: featuresOf(policy),
   };
 }
 
@@ -98,10 +108,11 @@ function readServices(policy: TracePolicy | null): Facts["services"] {
   const add = (work: Service["work"], provider: string | null) => {
     if (provider !== null) services.push({ work, provider });
   };
-  if (summary === answer) add("answer", answer);
+  const { ai_summary: hasSummary } = featuresOf(policy);
+  if (hasSummary && summary === answer) add("answer", answer);
   else {
     add("question", answer);
-    add("summary", summary);
+    if (hasSummary) add("summary", summary);
   }
   add("scope", scope);
   return services.length ? services : null;
