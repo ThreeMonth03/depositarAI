@@ -409,8 +409,6 @@ class PublicAccess(PublicModel):
     principal: PublicPrincipal
     can_search: Literal[True]
     limits: PublicAccessLimits
-    login_url: None = None
-    logout_url: None = None
     trace_policy: PublicTracePolicy | MISSING = MISSING
     site_notice: PublicSiteNotice | MISSING = MISSING
     site: PublicSite | MISSING = MISSING

@@ -17,8 +17,6 @@ export type Id = string | null;
 export type CanSearch = true;
 export type Turns = number | null;
 export type WindowSeconds = number | null;
-export type LoginUrl = null;
-export type LogoutUrl = null;
 export type NoticeVersion =
   "search-trace-v1" | "search-trace-v2" | "search-trace-v3";
 export type RetentionDays = number;
@@ -327,8 +325,6 @@ export interface PublicAccess {
   principal: PublicPrincipal;
   can_search: CanSearch;
   limits: PublicAccessLimits;
-  login_url?: LoginUrl;
-  logout_url?: LogoutUrl;
   trace_policy?: PublicTracePolicy;
   site_notice?: PublicSiteNotice;
   site?: PublicSite;

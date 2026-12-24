@@ -532,16 +532,6 @@
         "limits": {
           "$ref": "#/$defs/PublicAccessLimits"
         },
-        "login_url": {
-          "default": null,
-          "title": "Login Url",
-          "type": "null"
-        },
-        "logout_url": {
-          "default": null,
-          "title": "Logout Url",
-          "type": "null"
-        },
         "trace_policy": {
           "$ref": "#/$defs/PublicTracePolicy"
         },

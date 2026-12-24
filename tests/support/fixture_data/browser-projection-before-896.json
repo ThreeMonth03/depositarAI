@@ -48,8 +48,6 @@
     "principal": { "kind": true, "id": true },
     "can_search": true,
     "limits": { "turns": true, "window_seconds": true },
-    "login_url": true,
-    "logout_url": true,
     "trace_policy": "tracePolicy",
     "site": "site"
   },

@@ -109,18 +109,11 @@ test("private mode keeps the existing search flow without login or eager session
 });
 
 for (const access of [privateAccess, anonymousAccess]) {
-  test(`${access.mode} access survives restoring a page after the BFF rolls back`, async ({
-    page,
-  }) => {
+  test(`${access.mode} access survives restoring a page`, async ({ page }) => {
     const versions: (string | undefined)[] = [];
     await page.route("**/api/access", (route) => {
       versions.push(route.request().headers()["x-depositar-access-version"]);
-      return route.fulfill({
-        json:
-          versions.length === 1
-            ? access
-            : { ...access, login_url: null, logout_url: null },
-      });
+      return route.fulfill({ json: access });
     });
     await page.goto("/");
     const input = page.getByRole("textbox", { name: "搜尋或追問" });
