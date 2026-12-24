@@ -167,6 +167,32 @@ class SiteFileTests(unittest.TestCase):
             with self.subTest(raw=raw), self.assertRaises(SiteError):
                 read_site(raw)
 
+    def test_the_message_names_the_wrong_value_and_what_is_expected(self):
+        for changes, message in (
+            (
+                {"address": "https://user:geheim@ckan.example.org"},
+                r"address: expected https, a host name",
+            ),
+            ({"name": "Open Data"}, "name: expected zh and en"),
+            ({"filter": "a b"}, "filter: expected one part"),
+            ({"types": "info"}, "types: expected a list"),
+            ({"fields": {"tags": "tags"}}, r"fields\.'tags': expected one of"),
+            ({"fields": {"title": "a..b"}}, r"fields\.title: .* a path of 1"),
+            ({"fields": []}, "fields: expected one of"),
+            ({"fields": {"a\n\x1b[2J": "x"}}, r"fields\.'a\\n\\x1b\[2J': "),
+            ({"adress": "x"}, "unknown key 'adress'$"),
+            ({"a\n" + "b" * 99: "x"}, r"unknown key 'a\\nb{38}$"),
+            ({"filter": 1, "types": 1}, "filter: .*; types: "),
+        ):
+            with (
+                self.subTest(changes=changes),
+                self.assertRaisesRegex(
+                    SiteError, "^site file: .*" + message
+                ) as caught,
+            ):
+                site(**changes)
+            self.assertNotIn("geheim", str(caught.exception))
+
 
 class TranslationTests(unittest.TestCase):
     def test_a_record_of_depositar_stays_the_same(self):

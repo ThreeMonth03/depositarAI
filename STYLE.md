@@ -86,6 +86,13 @@ only two. Keep code apart if it only looks alike. The shared version takes the
 strictest check of the versions that it replaces, and each caller keeps its own
 error type and message. Don't add an option that only one caller needs.
 
+## Error messages
+
+If a person can set the value, the message names it and says what was expected.
+Print what was found only if it is a number or a digest, because any text can
+be a secret or a private address. A check with many conditions needs one message
+for each part, or a person has to try them all.
+
 ## Comments and docstrings
 
 Good names and a clear structure say what the code does. A comment says what the code

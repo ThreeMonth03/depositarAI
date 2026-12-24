@@ -207,4 +207,6 @@ if __name__ == "__main__":
     except (OSError, ValueError, KeyError, TypeError) as error:
         # Other messages can repeat what they read.
         known = isinstance(error, ReleaseError | PublicEntryError)
-        sys.exit(f"k3s_settings_failed ({error if known else 'values'})")
+        detail = getattr(error, "detail", "") if known else ""
+        shown = f"{error}: {detail}" if detail else error
+        sys.exit(f"k3s_settings_failed ({shown if known else 'values'})")

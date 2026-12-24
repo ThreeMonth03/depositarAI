@@ -52,6 +52,7 @@ class PythonPackageLayoutTests(unittest.TestCase):
                     "depositarai.api",
                     "depositarai.api.shared",
                     "depositarai.api.shared.config",
+                    "depositarai.environment",
                 },
             ),
         ):

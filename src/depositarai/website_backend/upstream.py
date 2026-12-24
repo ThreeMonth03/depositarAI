@@ -43,6 +43,7 @@ from depositarai.api.shared.stages import (
     STAGE_METRICS_HEADER,
     STAGE_TRACE_HEADER,
 )
+from depositarai.environment import number
 from depositarai.http_server.abuse import (
     REQUEST_ID_HEADER,
     correlation_headers,
@@ -167,7 +168,7 @@ class WebSettings:
     projected_notice_root: Path | None = None
 
     def __post_init__(self):
-        validate_origin(self.origin)
+        validate_origin(self.origin, "WEB_ORIGIN")
         self._validate_native_public()
         if self.trace_root is not None and (
             not self.trace_root.is_absolute()
@@ -175,41 +176,41 @@ class WebSettings:
             or self.trace_root == Path("/")
         ):
             raise ValueError(
-                "trace root must be an absolute private directory"
+                "WEB_TRACE_ROOT: expected an absolute path without .."
             )
-        peer = urlsplit(self.upstream)
+        scheme, _, peer = self.upstream.partition("://")
+        https = scheme.lower() == "https"
+        if https:
+            validate_origin("https://" + peer, "WEB_UPSTREAM")
         if (
-            peer.username
-            or peer.password
-            or peer.query
-            or peer.fragment
-            or peer.path
-            or not peer.hostname
-        ):
-            raise ValueError("upstream must be an operator configured origin")
-        if (
-            peer.scheme != "https"
+            scheme.lower() != "https"
             and self.upstream != "http://conversation-api:8000"
         ):
-            raise ValueError("remote GPU connections require verified HTTPS")
-        if self.upstream_ca_file is not None and (
-            not self.upstream_ca_file.is_absolute() or peer.scheme != "https"
+            raise ValueError(
+                "WEB_UPSTREAM: expected https, or the Service of the API"
+            )
+        if self.upstream_ca_file is not None and not (
+            https and self.upstream_ca_file.is_absolute()
         ):
             raise ValueError(
-                "upstream CA requires HTTPS and an absolute file path"
+                "WEB_UPSTREAM_CA_FILE: expected an absolute path, for https"
             )
 
     def _validate_native_public(self):
         if self.native_public_origin is None:
             return
-        public = validate_origin(self.native_public_origin)
+        name = "WEB_NATIVE_PUBLIC_ORIGIN"
+        public = validate_origin(self.native_public_origin, name)
         if (
             public.scheme != "https"
             or self.edge_secret_file is None
             or not self.edge_secret_file.is_absolute()
             or urlsplit(self.origin).hostname != "127.0.0.1"
         ):
-            raise ValueError("invalid native public website settings")
+            raise ValueError(
+                name + ": expected https, an absolute WEB_EDGE_SECRET_FILE "
+                "and a WEB_ORIGIN on 127.0.0.1"
+            )
 
     @classmethod
     def from_environment(cls):
@@ -217,8 +218,8 @@ class WebSettings:
         session_password = os.environ.get("WEB_SESSION_REDIS_PASSWORD_FILE")
         projected_notice_root = os.environ.get("WEB_PROJECTED_NOTICE_ROOT")
         return cls(
-            os.environ["WEB_ORIGIN"],
-            os.environ["WEB_UPSTREAM"],
+            os.environ.get("WEB_ORIGIN", ""),
+            os.environ.get("WEB_UPSTREAM", ""),
             Path("/run/secrets/api_key"),
             os.environ.get("SOURCE_REVISION", "development"),
             edge_secret_file=(
@@ -251,8 +252,10 @@ def _trace_limits():
     for item in fields(TraceLimits):
         raw = os.environ.get("WEB_TRACE_" + item.name.upper())
         if raw is not None:
-            convert = float if item.name == "shutdown_seconds" else int
-            values[item.name] = convert(raw)
+            value = number(raw)
+            # The digest of the limits tells 2 from 2.0.
+            seconds = item.name == "shutdown_seconds" and type(value) is int
+            values[item.name] = float(value) if seconds else value
     return TraceLimits(**values)
 
 

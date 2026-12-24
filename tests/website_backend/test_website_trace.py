@@ -1918,6 +1918,19 @@ class TraceSettingsTests(unittest.TestCase):
         ):
             with self.subTest(values=values), self.assertRaises(ValueError):
                 TraceLimits(**values)
+        for name, raw, message in (
+            ("MAX_TURNS", "0", "a whole number from 1 to 100, found 0"),
+            ("QUEUE_ITEMS", "geheim", "a whole number .*, found text"),
+            ("SHUTDOWN_SECONDS", "inf", "a number above 0 and at most 10"),
+        ):
+            with (
+                self.subTest(name=name),
+                patch.dict("os.environ", {"WEB_TRACE_" + name: raw}),
+                self.assertRaisesRegex(
+                    ValueError, rf"\(WEB_TRACE_{name}\): expected {message}$"
+                ),
+            ):
+                WebSettings.from_environment()
         for root in (Path("relative"), Path("/"), Path("/a/../b")):
             with self.subTest(root=root), self.assertRaises(ValueError):
                 replace(SETTINGS, trace_root=root)
