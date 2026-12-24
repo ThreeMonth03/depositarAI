@@ -569,3 +569,19 @@ class RetrievalResponse(StrictModel):
             if checked != bool(fields) or set(card.condition_parts) != fields:
                 raise ValueError("card condition parts mismatch")
         return self
+
+    def reordered(self, order):
+        """Return this search with its cards at these indexes, in order."""
+        cards = [
+            self.cards[index].model_copy(update={"rank": rank})
+            for rank, index in enumerate(order, 1)
+        ]
+        scores = self.rerank_scores
+        return self.model_copy(
+            update={
+                "cards": cards,
+                "rerank_scores": None
+                if scores is None
+                else [scores[i] for i in order],
+            }
+        )

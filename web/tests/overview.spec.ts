@@ -237,6 +237,36 @@ test("a busy overview ends when a newer message is answered", async ({
   expect(versions).toEqual([1]);
 });
 
+// The first dataset of this search doesn't confirm the format.
+const unconfirmedFirst = "颱風路徑 CSV";
+
+test("the page, the summary and a follow-up count the cards alike", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await ask(page, unconfirmedFirst);
+  const cards = page.locator(".result-card");
+  const citations = overview(page).locator("a.overview-cite");
+  await expect(citations).toHaveText(["1", "2"]);
+  await page.getByRole("button", { name: /^查看其他/ }).click();
+  await expect(cards.locator(".card-rank")).toHaveText([
+    "01",
+    "02",
+    "03",
+    "04",
+    "05",
+  ]);
+  await expect(cards.nth(0)).toContainText("第 2 個氣候資料集");
+  await expect(cards.nth(1)).toContainText("第 1 個氣候資料集");
+  await expect(citations.nth(1)).toHaveAccessibleName(
+    "來源：第 2 筆「第 1 個氣候資料集」",
+  );
+  await ask(page, "第二筆是什麼格式？");
+  await expect(page.locator(".assistant").last()).toContainText(
+    "第 1 個氣候資料集",
+  );
+});
+
 test("a public overview that stays busy can be retried by hand", async ({
   page,
 }) => {
