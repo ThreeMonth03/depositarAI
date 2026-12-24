@@ -17,6 +17,7 @@ The CLI also syncs metadata offline and keeps receipts of each run.
 | [catalog/](catalog/existing_service.py) | Build a catalog on k3s: writing documents, copying vectors, checking the index and its query account |
 | [deployment/](deployment/chart_assets.py) | The files that the chart gets, certificates, the notice, the public entry and the office HTTPS |
 | [deployment/release/](deployment/release/run.py) | A release: its settings, the checks before it, the Helm transaction and the check of the version that runs |
+| [deployment/trial/](deployment/trial/run.py) | The trial on one machine: the checks, the downloads, the passwords, the build of the index and the removal |
 | [deployment/refresh/](deployment/refresh/run.py) | The nightly refresh with its record, and the hourly check of the datasets |
 | [office_edge_config.py](deployment/office_edge_config.py), [edge_tls_ssh.py](deployment/edge_tls_ssh.py) | Office HTTPS listener configuration and reverse transport |
 | [edge_tls_assets.py](deployment/edge_tls_assets.py) | Shared mTLS settings for the k3s origin and office VM listener |

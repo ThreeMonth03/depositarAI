@@ -44,6 +44,10 @@ MODULES = {
         "depositarai.trace.cli",
         "inspect, export, replay or delete recorded searches",
     ),
+    "trial": (
+        "depositarai.operations.deployment.trial.run",
+        "try the whole site on one machine with one graphics card",
+    ),
 }
 # Only exact operator-owned exception classes and fixed literals may add a
 # diagnostic. Error owners are loaded only when their failure is encountered.

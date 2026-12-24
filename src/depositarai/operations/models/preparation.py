@@ -46,6 +46,9 @@ PINS = {SCOPE_MODEL: SCOPE_MODEL_DIGEST, PLANNER_MODEL: PLANNER_MODEL_DIGEST}
 RECEIPT = "verified-models.json"
 PINNED_MANIFESTS = ROOT / "deploy/models/ollama"
 SCOPE_BASE_REGISTRY_MODEL = "ministral-3:8b-instruct-2512-q4_K_M"
+# The https address of ministral-r16-q4_k_m.gguf. It is empty until we have
+# published the file, and then no trial can download it.
+SCOPE_WEIGHTS_URL = ""
 REGISTRY = "registry.ollama.ai"
 BLOB_HOSTS = {
     REGISTRY,

@@ -1,23 +1,37 @@
-"""Render both steps of a trial with deploy/k3s/values-trial.yaml."""
+"""Render both steps of a trial with the values that its command makes."""
 
+import json
 import os
+import tempfile
 import unittest
+from pathlib import Path
 
 import yaml
 
+from depositarai.operations.deployment.trial import (
+    catalog,
+    chart,
+    checks,
+    inputs,
+    run,
+)
 from tests.deployment.k3s.test_chart import (
-    CPU_VALUES,
     DEPLOY,
     GPU_MODELS,
-    STAGING_VALUES,
     assert_restricted,
     cpu_millicores,
     helm,
     validate,
 )
+from tests.deployment.trial.machine import (
+    CATALOG,
+    IMAGES,
+    REVISION,
+    TrialCase,
+)
+from tests.deployment.trial.machine import SITE as SITE_FILE
 
 TRIAL = ("-f", str(DEPLOY / "k3s/values-trial.yaml"))
-BUILD = (*TRIAL, "-f", str(CPU_VALUES), "-f", str(STAGING_VALUES))
 # The installation guide starts a site with these switches in one step.
 RUNNING = (
     "--set",
@@ -53,8 +67,8 @@ OUTSIDE = (
 MEBIBYTES = {"Mi": 1, "Gi": 1024}
 
 
-def render(*options):
-    result = helm(*options)
+def render(*options, **settings):
+    result = helm(*options, **settings)
     if result.returncode:
         raise AssertionError(result.stderr)
     return result.stdout
@@ -80,6 +94,28 @@ def environment(container):
     return {item["name"]: item["value"] for item in container["env"]}
 
 
+def mounted(text):
+    """Yield the kind, the name and the key of what the containers read."""
+    for item in yaml.safe_load_all(text):
+        if item["kind"] not in {"Deployment", "StatefulSet", "Job"}:
+            continue
+        pod = item["spec"]["template"]["spec"]
+        volumes = {volume["name"]: volume for volume in pod["volumes"]}
+        for container in pod.get("initContainers", []) + pod["containers"]:
+            for mount in container["volumeMounts"]:
+                volume, key = volumes.get(mount["name"]), mount.get("subPath")
+                if volume is None:
+                    claim = f"{mount['name']}-{item['metadata']['name']}-0"
+                    yield "persistentvolumeclaim", claim, None
+                elif "persistentVolumeClaim" in volume:
+                    claim = volume["persistentVolumeClaim"]["claimName"]
+                    yield "persistentvolumeclaim", claim, None
+                elif "configMap" in volume:
+                    yield "configmap", volume["configMap"]["name"], key
+                elif "secret" in volume:
+                    yield "secret", volume["secret"]["secretName"], key
+
+
 def amounts(resources):
     memory = resources["memory"]
     return (
@@ -92,8 +128,26 @@ class TrialTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.site = render(*SITE)
-        cls.start = render(*START)
-        cls.steps = {"build": render(*BUILD), "start": cls.start}
+        folder = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
+        cls.trial = inputs.Trial(
+            folder=folder,
+            mark="0123456789abcdef",
+            cluster="first-cluster",
+            revision=REVISION,
+            site=SITE_FILE,
+            images=IMAGES,
+        )
+        cls.values = inputs.values(cls.trial, "fixture", CATALOG)
+        (folder / chart.VALUES).write_text(json.dumps(cls.values))
+        cls.steps = {
+            step: render(*chart.options(folder, *switches), fixture=False)
+            for step, switches in {
+                "prepare": (catalog.BUILD, "catalogStaging.suspend=true"),
+                "build": (catalog.BUILD, "catalogStaging.suspend=false"),
+                "start": run.SERVE,
+            }.items()
+        }
+        cls.start = cls.steps["start"]
 
     def test_kubernetes_accepts_both_steps(self):
         # The CI image has the schemas of the Job and its ConfigMap here.
@@ -104,6 +158,14 @@ class TrialTests(unittest.TestCase):
                 self.assertEqual(0, result.returncode, result.stdout)
                 for pod in pods(text):
                     assert_restricted(self, pod)
+
+    def test_every_part_runs(self):
+        for step, text in self.steps.items():
+            for item in yaml.safe_load_all(text):
+                if item["kind"] in {"Deployment", "StatefulSet"}:
+                    name = item["metadata"]["name"]
+                    with self.subTest(step=step, name=name):
+                        self.assertEqual(1, item["spec"]["replicas"])
 
     def test_nothing_listens_outside_the_machine(self):
         for step, text in self.steps.items():
@@ -159,8 +221,8 @@ class TrialTests(unittest.TestCase):
                             amounts(site[name]["resources"]["limits"]), limits
                         )
             cpu, memory = map(sum, zip(*reserved, strict=True))
-            self.assertLessEqual(cpu, 3000)
-            self.assertLessEqual(memory, 16 * 1024)
+            self.assertLessEqual(cpu, checks.CPU * 1000)
+            self.assertLessEqual(memory, checks.MEMORY_GIB * 1024)
 
     def assert_refused(self, reason, *options):
         result = helm(*options)
@@ -230,6 +292,25 @@ class TrialTests(unittest.TestCase):
             "--set",
             "cutover.gpuEnabled=false,cutover.redisEnabled=false",
         )
+
+
+class InputTests(TrialCase):
+    def test_the_command_makes_everything_that_the_containers_read(self):
+        self.started()
+        made = self.machine.objects
+        for switches in ([catalog.BUILD], run.SERVE):
+            options = chart.options(self.folder, *switches)
+            text = render(*options, fixture=False)
+            found = set(mounted(text))
+            self.assertGreater(len(found), 5)
+            for kind, name, key in found:
+                # The chart makes the settings of the Job itself.
+                if name.startswith("catalog-staging-inputs-"):
+                    continue
+                with self.subTest(kind=kind, name=name, key=key):
+                    self.assertIn((kind, name), made)
+                    if key is not None:
+                        self.assertIn(key, made[kind, name]["data"])
 
 
 if __name__ == "__main__":

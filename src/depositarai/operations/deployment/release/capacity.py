@@ -19,7 +19,8 @@ SCALES = {
 }
 
 
-def _quantity(value):
+def quantity(value):
+    """Return an amount of Kubernetes, such as 500m or 2Gi, as a number."""
     match = re.fullmatch(
         r"(\+?(?:\d+(?:\.\d*)?|\.\d+))([a-zA-Z]*|[eE][+-]?\d+)",
         str(value),
@@ -37,13 +38,13 @@ def _container_request(container, statuses, resource):
     resources = container.get("resources", {})
     status = statuses.get(container["name"], {})
     return max(
-        _quantity(
+        quantity(
             resources.get("requests", {}).get(
                 resource, resources.get("limits", {}).get(resource, 0)
             )
         ),
-        _quantity(status.get("allocatedResources", {}).get(resource, 0)),
-        _quantity(
+        quantity(status.get("allocatedResources", {}).get(resource, 0)),
+        quantity(
             status.get("resources", {}).get("requests", {}).get(resource, 0)
         ),
     )
@@ -70,10 +71,10 @@ def _pod_request(spec, status, resource):
     requests = spec.get("resources", {}).get("requests", {})
     if resource in requests:
         total = max(
-            _quantity(requests[resource]),
-            _quantity(status.get("allocatedResources", {}).get(resource, 0)),
+            quantity(requests[resource]),
+            quantity(status.get("allocatedResources", {}).get(resource, 0)),
         )
-    return total + _quantity(spec.get("overhead", {}).get(resource, 0))
+    return total + quantity(spec.get("overhead", {}).get(resource, 0))
 
 
 def _live_replicas(deployment):
@@ -160,7 +161,7 @@ def _scheduled_pods(node, pods):
 
 def _available(node, pods):
     return (
-        _quantity(node["status"]["allocatable"].get(resource, 0))
+        quantity(node["status"]["allocatable"].get(resource, 0))
         - sum(
             _pod_request(pod["spec"], pod["status"], resource) for pod in pods
         )
