@@ -17,6 +17,10 @@ from scripts.ci.runner.ci_job import manifest
 WORKFLOWS = Path(".github/workflows")
 # After a merge, these repeat nothing that the pull request has tested.
 FULL_PUSH_WORKFLOWS = {"ci"}
+NO_IMAGE = (
+    "your commits change no such image. To compare with an older commit, "
+    "set CI_DEV_BASE=COMMIT"
+)
 
 
 @cache
@@ -68,6 +72,13 @@ def selected_checks(jobs, workflows, selectors, matrix):
                     ],
                     "selected": True,
                 }
+        elif enabled and selector in matrix:
+            checks[name] = {
+                **job,
+                "id": name,
+                "selected": False,
+                "reason": NO_IMAGE,
+            }
         else:
             checks[name] = {
                 **job,

@@ -6,15 +6,16 @@ import argparse
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
 from collections.abc import Iterator
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory, mkdtemp
 from threading import Event
-from time import monotonic
+from time import monotonic, time
 
 from depositarai.operations import image_registry
 from scripts.ci.images.registry import PULL_TIMEOUT
@@ -44,6 +45,7 @@ CI_REGISTRY = "ghcr.io/threemonth03/depositarai-ci"
 EVENTS = ("pull_request", "push", "schedule", "workflow_dispatch")
 NEEDS_DOCKER = "needs Docker; set CI_DEV_DOCKER=1 to run it on this machine"
 RUN_LABEL = f"depositarai-ci-run={os.getpid()}"
+KEEP_RUNS_SECONDS = 7 * 24 * 60 * 60
 STOPPING = Event()
 
 
@@ -59,24 +61,25 @@ def git(checkout: Path, *args: str) -> str:
 
 def clean_revision(checkout: Path, requested_base: str) -> dict:
     if git(checkout, "status", "--porcelain", "--untracked-files=all"):
-        raise ValueError("ci-dev requires a clean worktree")
-    head = git(checkout, "rev-parse", "HEAD")
-    base = (
-        git(
-            checkout,
-            "rev-parse",
-            "--verify",
-            "--end-of-options",
-            requested_base + "^{commit}",
+        raise ValueError(
+            "this checks your last commit. Commit your changes and new files "
+            "first, or put them away with `git stash --include-untracked`"
         )
-        if requested_base
-        else git(checkout, "merge-base", "refs/remotes/origin/main", head)
-    )
+    head = git(checkout, "rev-parse", "HEAD")
+    target = requested_base or "refs/remotes/origin/main"
     return {
         "commit": head,
         "tree": git(checkout, "rev-parse", head + "^{tree}"),
-        "base": base,
+        "base": git(checkout, "merge-base", target, head),
     }
+
+
+def remove_old_runs() -> None:
+    """Remove the logs of last week. A run writes its receipt until it ends."""
+    for path in TEMP_ROOT.glob("depositarai-ci-*/receipt.json"):
+        with suppress(OSError):  # Another run or account may own it.
+            if time() - path.stat().st_mtime > KEEP_RUNS_SECONDS:
+                shutil.rmtree(path.parent)
 
 
 def snapshot(source: Path, checkout: Path, revision: dict) -> None:
@@ -195,6 +198,8 @@ def with_needs(checks: dict, requested: list[str]) -> dict:
         if not names:
             raise ValueError(f"no check in this commit for {lane!r}")
         for name in names:
+            if reason := checks[name].get("reason"):
+                raise ValueError(f"nothing to do for {name}: {reason}")
             found[name] = checks[name]
             pending += checks[name].get("needs", ())
     return found
@@ -210,7 +215,8 @@ def plan(
         return local | with_needs(checks, requested), results
     for name, check in checks.items():
         if not check["selected"]:
-            results[name] = skipped("workflow, event or scope filter")
+            reason = check.get("reason", "workflow, event or scope filter")
+            results[name] = skipped(reason)
         elif reason := hosted_reason(check):
             results[name] = skipped(reason, "hosted")
         else:
@@ -305,6 +311,13 @@ def lane_directory(scratch, name, check, report):
     return nullcontext(scratch / name)
 
 
+def print_outcome(name, outcome, directory):
+    seconds = outcome["wall_seconds"]
+    print(f"{name}: {outcome['result']} ({seconds} s)", flush=True)
+    if outcome["result"] == "fail":
+        print(f"  {directory / outcome['log']}", flush=True)
+
+
 def run_lanes(checkout, packages, scratch, identity, report, directory):
     selection = select(checkout, packages, scratch, identity, report)
     report["cpu_affinity"] = selection["cpu_affinity"]
@@ -378,10 +391,7 @@ def run_lanes(checkout, packages, scratch, identity, report, directory):
 
     def complete(name, outcome):
         results[name] = outcome
-        print(
-            f"{name}: {outcome['result']} ({outcome['wall_seconds']} s)",
-            flush=True,
-        )
+        print_outcome(name, outcome, directory)
         write_receipt(directory, report)
 
     run_graph(graph, run_lane, complete)
@@ -496,6 +506,7 @@ def run_dev(source: Path, base: str, event: str, lanes: str = "") -> int:
     names = requested_lanes(source, lanes)
     revision = clean_revision(source, base)
     identity = dev_image(tag(ROOT))
+    remove_old_runs()
     directory = Path(mkdtemp(prefix="depositarai-ci-", dir=TEMP_ROOT))
     print(f"CI receipt: {directory / 'receipt.json'}", flush=True)
     report = receipt(revision, event, identity)

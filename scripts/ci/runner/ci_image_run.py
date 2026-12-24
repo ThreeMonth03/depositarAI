@@ -22,21 +22,24 @@ PYTEST = "python3 -B -m pytest -q -n auto --maxprocesses=4 --dist loadgroup"
 def selected_command(target: str) -> list[str]:
     if target == "format":
         return ["bash", "scripts/ci/source/format.sh"]
-    tests = shlex.split(os.environ.get("TESTS", "")) or ["tests"]
-    for test in tests:
+    chosen = []
+    for name in shlex.split(os.environ.get("TESTS", "")) or ["tests"]:
+        path, colon, rest = name.partition(":")
         # The parallel workers would only report that no tests ran.
-        if not (ci_image.ROOT / test.split(":")[0]).exists():
-            raise ValueError(f"{test} does not exist")
+        if not (ci_image.ROOT / path).exists():
+            raise ValueError(f"{name} does not exist")
+        test = os.path.normpath(path) + colon + rest
+        chosen.append(test)
         if test.startswith(NGINX_SPEC):
             raise ValueError(
                 f"{NGINX_SPEC} tests nginx in the built images. Where Docker "
                 "is allowed, run CI_DEV_DOCKER=1 make ci-dev "
                 "LANES=private-website-nginx"
             )
-    specs = [test for test in tests if test.startswith("web/tests")]
+    specs = [test for test in chosen if test.startswith("web/tests")]
     if not specs:
-        return [*PYTEST.split(), *tests]
-    if len(specs) < len(tests):
+        return [*PYTEST.split(), *chosen]
+    if len(specs) < len(chosen):
         raise ValueError("run Python tests and browser specs separately")
     if specs == ["web/tests"]:
         return ["bash", WEB_SPEC]

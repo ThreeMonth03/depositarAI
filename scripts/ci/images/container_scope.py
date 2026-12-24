@@ -24,6 +24,8 @@ FULL_SCAN_PATHS = {
     "scripts/ci/images/container_inventory.py",
     image_recipes.BAKE,
     "scripts/ci/images/build-scan-image.sh",
+    "scripts/ci/images/check-image-context.sh",
+    "scripts/ci/images/image_context.py",
     "scripts/ci/images/container_scan.py",
     "scripts/ci/images/scan-container-image.sh",
     "scripts/ci/images/container_scope.py",

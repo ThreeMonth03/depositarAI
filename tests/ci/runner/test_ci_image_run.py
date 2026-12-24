@@ -57,6 +57,8 @@ def test_make_test_runs_the_named_tests(monkeypatch, variable, tests):
     ("tests", "names"),
     [
         ("web/tests", []),
+        ("./web/tests/", []),
+        ("./web/tests/search.spec.ts:80", ["tests/search.spec.ts:80"]),
         (
             "web/tests/search.spec.ts web/tests/privacy.spec.ts",
             ["tests/search.spec.ts", "tests/privacy.spec.ts"],
@@ -78,6 +80,7 @@ def test_make_test_runs_browser_specs_like_their_job(
         ("web/tests/search.spec.ts tests/http_server", "separately"),
         ("web/tests/nothing.spec.ts", "does not exist"),
         ("web/tests/gateway.spec.ts", "LANES=private-website-nginx"),
+        ("./web//tests/gateway.spec.ts", "LANES=private-website-nginx"),
     ],
 )
 def test_make_test_refuses_specs_that_it_cannot_run(

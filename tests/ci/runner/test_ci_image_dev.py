@@ -7,6 +7,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 from runpy import run_path
 from tempfile import TemporaryDirectory
@@ -81,6 +82,34 @@ def test_the_base_is_the_branch_and_not_a_tag(checkout):
     head = commit(root)
     git(root, "tag", "origin/main", head)
     assert ci_image_dev.clean_revision(root, "")["base"] == base
+
+
+def test_a_newer_base_counts_from_where_the_branch_left_it(checkout):
+    root, base = checkout
+    git(root, "switch", "--quiet", "--create", "upstream")
+    (root / "newer").write_text("newer\n")
+    commit(root)
+    git(root, "switch", "--quiet", "--create", "branch", base)
+    (root / "change").write_text("change\n")
+    commit(root)
+    assert ci_image_dev.clean_revision(root, "upstream")["base"] == base
+
+
+def test_only_runs_of_last_week_are_removed(tmp_path, monkeypatch):
+    monkeypatch.setattr(ci_image_dev, "TEMP_ROOT", tmp_path)
+    for name, days in (("ci-old", 8), ("ci-running", 6), ("ci-cache-1", 9)):
+        folder = tmp_path / f"depositarai-{name}"
+        folder.mkdir()
+        receipt = folder / ("kept" if "cache" in name else "receipt.json")
+        receipt.touch()
+        long_ago = time.time() - days * 24 * 60 * 60
+        for path in (receipt, folder):
+            os.utime(path, (long_ago, long_ago))
+    link = tmp_path / "depositarai-ci-link"
+    link.symlink_to(tmp_path / "depositarai-ci-old")
+    ci_image_dev.remove_old_runs()
+    left = {path.name for path in tmp_path.iterdir()} - {link.name}
+    assert left == {"depositarai-ci-running", "depositarai-ci-cache-1"}
 
 
 @pytest.mark.parametrize(
@@ -314,7 +343,7 @@ def test_dev_refuses_dirty_tree_before_docker(startable, monkeypatch, stage):
         check=False,
     )
     assert result.returncode == 1
-    assert "requires a clean worktree" in result.stderr
+    assert "Commit your changes and new files" in result.stderr
     assert result.stdout == ""
 
 
@@ -390,6 +419,17 @@ def test_a_requested_lane_brings_the_lanes_it_needs():
         ValueError, match="no check in this commit for 'tests'"
     ):
         ci_image_dev.plan({"checks": checks}, ["report"])
+
+
+def test_an_image_check_without_a_changed_image_is_refused(checkout):
+    root, base = checkout
+    (root / "README.md").write_text("change\n")
+    selection = ci_image_scope.scope(root, base, commit(root), "pull_request")
+    for lane in ("scan-build", "scan-extractor"):
+        with pytest.raises(ValueError, match="set CI_DEV_BASE=COMMIT"):
+            ci_image_dev.plan(selection, [lane])
+    _, results = ci_image_dev.plan(selection)
+    assert "change no such image" in results["scan-build"]["reason"]
 
 
 def test_an_interrupted_run_removes_its_containers(tmp_path, monkeypatch):
@@ -607,7 +647,7 @@ def test_ready_lanes_start_by_duration_and_manifest_order(
     "failed_lane", [None, "python-coverage", "k3s-offline"]
 )
 def test_local_gate_receipt_waits_for_measured_lanes(
-    tmp_path, monkeypatch, failed_lane
+    tmp_path, monkeypatch, capsys, failed_lane
 ):
     coverage = "python-coverage"
     jobs = ci_job.manifest(ROOT)
@@ -674,6 +714,8 @@ def test_local_gate_receipt_waits_for_measured_lanes(
     ) == int(failed_lane is not None)
     receipt = json.loads((directory / "receipt.json").read_text())
     assert receipt["cpu_affinity"] == CPUS
+    log = f"\n  {directory / str(failed_lane)}.log\n"
+    assert (log in capsys.readouterr().out) == (failed_lane is not None)
     slots = {path.name for path in (scratch / "workers").iterdir()}
     assert slots == set(map(str, range(len(CPUS))))
     lane = receipt["lanes"][coverage]

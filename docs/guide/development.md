@@ -100,10 +100,10 @@ At the end stands how many tests have `passed`. These are the commands for more 
 | --- | --- |
 | `make test TESTS=FILE` | One file or folder of tests, with your files as they are |
 | `make test TESTS=web/tests` | All tests of the page |
-| `make test` | All Python tests that start no containers, but no test of the page |
+| `make test` | All Python tests, but no test of the page and none that starts containers |
 | `make ci-dev` | All checks that your last commit needs, except those that start containers |
 
-GitHub runs all checks on your pull request.
+GitHub runs all checks on your pull request, also those with containers.
 
 Some tests also take pictures of the page. To get them, name a new folder. The last line then
 says where they are:
@@ -161,13 +161,22 @@ nothing. If you want to know the result earlier, run `make ci-dev`.
 ## If a check fails
 
 On GitHub, open the red check. The reason stands at the end of the step that failed. You can
-run the same check on your machine. It looks at your last commit:
+run the same check on your machine. It looks at your last commit, so commit all changes and
+new files first:
 
 ```sh
 make ci-dev LANES=web-static
 ```
 
-This prints the path of `receipt.json`, and the log of each check lies beside it.
+If the check fails, it prints the path of the log.
+
+It checks what differs from the place where your branch left `main` of your fork. After you
+have merged newer work of ours into your branch, name our `main`:
+
+```sh
+git fetch https://github.com/ThreeMonth03/depositarAI.git main
+CI_DEV_BASE=FETCH_HEAD make ci-dev LANES=web-static
+```
 
 | Check | Name for `LANES` | What it looks at |
 | --- | --- | --- |
