@@ -6,6 +6,8 @@ productPodSelector: app.kubernetes.io/name=depositarai-shadow
 # Read product logs in this namespace. Empty uses the release namespace.
 productNamespace: ""
 scrapeEligibility: false
+# Read when the certificates of k3s end, and raise an alarm before.
+scrapeK3sCertificates: false
 # Pre-bound node-local claim on the image filesystem. Empty disables collection.
 imageFilesystem:
   claimName: ""

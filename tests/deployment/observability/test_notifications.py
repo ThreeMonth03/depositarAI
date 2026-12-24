@@ -25,7 +25,7 @@ EVERY_RULE = (
     "--set",
     "productNamespace=fixture-product,scrapeEligibility=true,"
     "grafana.provisionAbuseAlerts=true,imageFilesystem.claimName=fixture,"
-    "productHealth.secretNames={fixture-tls}",
+    "productHealth.secretNames={fixture-tls},scrapeK3sCertificates=true",
 )
 WITH_SECRET = ("--set-string", f"grafana.healthchecks.secret={SECRET}")
 

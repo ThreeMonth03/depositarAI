@@ -1,0 +1,43 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: depositar-k3s-certificates
+    folder: DepositarAI
+    interval: 5m
+    rules:
+      # k3s renews a certificate only when it starts in the last 120 days.
+      - uid: depositar-k3s-certificate-warning
+        title: k3s certificate ends within 90 days
+        condition: A
+        for: 0s
+        noDataState: NoData
+        execErrState: Error
+        data:
+          - &prometheus
+            refId: A
+            datasourceUid: observability-metrics
+            relativeTimeRange: {from: 300, to: 0}
+            model: &instant
+              refId: A
+              instant: true
+              range: false
+              expr: min(k3s_certificate_expiration_seconds) <= bool 90 * 24 * 60 * 60
+        labels:
+          severity: warning
+        annotations: &annotations
+          summary: Update k3s, or restart it. It renews its certificates when it starts.
+          runbook_url: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/k3s-update.md
+      - uid: depositar-k3s-certificate-critical
+        title: k3s certificate ends within 14 days
+        condition: A
+        for: 0s
+        noDataState: NoData
+        execErrState: Error
+        data:
+          - <<: *prometheus
+            model:
+              <<: *instant
+              expr: min(k3s_certificate_expiration_seconds) <= bool 14 * 24 * 60 * 60
+        labels:
+          severity: critical
+        annotations: *annotations
