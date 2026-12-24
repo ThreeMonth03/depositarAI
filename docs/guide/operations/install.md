@@ -653,7 +653,7 @@ Pods of the models, or [go back](release.md#go-back).
 1. [The nightly refresh](nightly-refresh.md#turn-it-on-for-the-first-time)
 2. [The hourly check for datasets that are no longer public](nightly-refresh.md#withdraw-a-dataset)
 3. [The monitoring](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md)
-   with its [alarms](alarms.md). It may collect the logs of visitors only if the test in
+   with its [alarms](alarms.md#get-the-alarms-by-e-mail). It may collect the logs of visitors only if the test in
    [Set up the deletion](visitor-data.md#set-up-the-deletion) has passed.
 4. [The two checks from outside](#set-up-the-checks-from-outside)
 

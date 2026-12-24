@@ -4,7 +4,8 @@ For k3s product collection, install a separate release in a private
 observability namespace. The product namespace has a default-deny egress
 policy. The observability namespace also denies egress by default. The chart
 allows cluster DNS, specific release service ports, Alloy's access to the
-Kubernetes API, and the optional conversation API scrape. The chart uses
+Kubernetes API, the optional conversation API scrape, and Grafana's reports
+to Healthchecks if they are on. The chart uses
 ClusterIP services and accepts ingress from its own release pods.
 Use authenticated Kubernetes port forwarding for Grafana access or have the
 administrator provision an authenticated private route. Grafana access
@@ -124,6 +125,21 @@ is empty.
   Review alerts in Grafana and keep raw records and query text out of
   acceptance evidence. Sites that manage their own rule file can use
   `grafana.alertRulesConfigMap` with bundled rules disabled.
+
+## Where the alarms go
+
+Without further settings, alarms show only in Grafana, and the notes that Helm
+prints say so. To get them by e-mail, set `grafana.healthchecks.secret` to a
+Secret with the ping key of a Healthchecks project.
+[The guide](../../../docs/guide/operations/alarms.md#get-the-alarms-by-e-mail)
+has the steps, and says what leaves the site.
+
+Grafana then reports each rule to the check that has the `uid` of the rule as
+its slug. A rule that is always active is its sign of life. All of this is in
+`files/notifications.yaml`, and there is no program behind it. It replaces the
+notification policy that somebody made on Grafana's page. The setting can't be
+combined with `grafana.alertRulesConfigMap`, which takes the whole folder that
+these files are in.
 
 ## Product certificates and search availability
 

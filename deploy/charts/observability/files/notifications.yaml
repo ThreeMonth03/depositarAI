@@ -1,0 +1,77 @@
+# Grafana reports every alarm to Healthchecks, which writes the e-mails.
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: Healthchecks
+    receivers:
+      - uid: depositar-healthchecks
+        type: webhook
+        settings:
+          # Each rule has its own check. Healthchecks writes only when a check
+          # changes, so a shared one would hide the second alarm. A test from
+          # Grafana's page has no rule.
+          url: >-
+            https://hc-ping.com/$__file{/etc/grafana/healthchecks/ping-key}/{{
+            or (index .Alerts 0).RuleUID "depositar-test" }}{{
+            if eq .Status "firing" }}/fail{{ end }}?create=1
+          headers: {Content-Type: text/plain}
+          # Healthchecks shows this text. Nothing else leaves the site.
+          payload:
+            template: |-
+              {{ range .Alerts -}}
+              {{ or .Labels.rulename .Labels.alertname }}: {{
+              if eq .Status "resolved" }}over{{
+              else if .Labels.rulename }}no measurement{{
+              else }}active{{ end }}
+              {{ range .Labels.SortedPairs }}{{
+              if match "^(edge|key|rule|secret|workload)$" .Name -}}
+              {{ .Name }}: {{ .Value }}
+              {{ end }}{{ end -}}
+              {{ .Annotations.runbook_url }}
+              {{ end }}
+  - orgId: 1
+    name: Healthchecks sign of life
+    receivers:
+      - uid: depositar-healthchecks-alive
+        type: webhook
+        disableResolveMessage: true
+        settings:
+          url: https://hc-ping.com/$__file{/etc/grafana/healthchecks/ping-key}/depositar-grafana?create=1
+          headers: {Content-Type: text/plain}
+          payload:
+            template: |-
+              This was the last sign of life from Grafana.
+              https://github.com/ThreeMonth03/depositarAI/blob/main/docs/guide/operations/alarms.md#grafana
+policies:
+  - orgId: 1
+    receiver: Healthchecks
+    group_by: [__alert_rule_uid__]
+    # A restart of Prometheus makes every rule fail for a moment.
+    group_wait: 2m
+    group_interval: 5m
+    repeat_interval: 4h
+    routes:
+      # Every five minutes, the period of the check.
+      - receiver: Healthchecks sign of life
+        object_matchers: [[__alert_rule_uid__, "=", depositar-grafana]]
+        group_wait: 10s
+        group_interval: 1m
+        repeat_interval: 4m
+groups:
+  - orgId: 1
+    name: depositar-grafana
+    folder: DepositarAI
+    interval: 1m
+    rules:
+      # Always active. When its messages stop, Healthchecks writes.
+      - uid: depositar-grafana
+        title: Grafana is running
+        condition: A
+        for: 0s
+        noDataState: OK
+        execErrState: OK
+        data:
+          - refId: A
+            datasourceUid: __expr__
+            relativeTimeRange: {from: 0, to: 0}
+            model: {refId: A, type: math, expression: 1 == 1}

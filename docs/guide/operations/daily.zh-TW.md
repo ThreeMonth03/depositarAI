@@ -31,7 +31,7 @@ kubectl --namespace "$SITE_NAMESPACE" get pods
   工作顯示 `Completed`，那是正常的。
 
 另外有兩個小程式每五分鐘檢查一次：辦公室 VM 看網站打不打得開，主機看昨晚的更新有沒有
-成功。壞了，Healthchecks 會寄信給你。
+成功。Grafana 則在裡面看搜尋、憑證和磁碟。壞了，Healthchecks 會寄信給你。
 
 ## 今晚的更新有沒有成功？
 
@@ -117,11 +117,15 @@ journalctl --user -u depositarai-k3s-refresh.service --since "3 days ago"
 
 ## 收到告警
 
+告警都是 Healthchecks 寄來的信。標題開頭是 `DOWN` 表示出事了，`UP` 表示已經好了，後面是告警的
+名稱。同一個告警還沒好之前，不會再寄第二封。
+
 先打開網站搜尋一次，就知道急不急。
 
 | 信件標題 | 意思 | 急嗎？ |
 | --- | --- | --- |
 | [`depositar-office-vm`](alarms.md#depositar-office-vm) | 從辦公室打不開網站 | 急 |
+| [Grafana](alarms.md#grafana) | 15 分鐘沒有 Grafana 的消息。它停了、沒在檢查，或是信送不出去。修好以前，下面的告警都不會寄來。 | 當天處理，這段時間自己多看網站 |
 | [Search workload has unready…](alarms.md#search-workload-has-unready-or-missing-pods) | 搜尋的程式沒有就緒。剛重開機時，幾分鐘內會自己好。 | 急 |
 | [Half or more of edge turn responses…](alarms.md#half-or-more-of-edge-turn-responses-are-5xx) | 搜尋的回應有一半以上是伺服器錯誤（5xx）。用別種方式失敗的搜尋不算在內。 | 急 |
 | [`depositar-k3s-refresh`](alarms.md#depositar-k3s-refresh) | 昨晚的更新失敗、停下來等你看、太晚或根本沒跑，或是超過 50 小時沒有成功 | 隔天處理 |
@@ -131,5 +135,29 @@ journalctl --user -u depositarai-k3s-refresh.service --since "3 days ago"
 | [Public entry abuse signal](alarms.md#public-entry-abuse-signal) | 有人用不正常的方式搜尋。這只是通知，不一定有擋人，要看信裡的 `rule`。 | 通常不用做 |
 | [Sustained public entry…](alarms.md#sustained-public-entry-admission-rejections) | 請求來得太快或太多，入口拒絕了一部分。被拒絕的人要自己再試一次。 | 看是不是真的訪客 |
 
+Grafana 的告警，信的最後面 **Last Ping Body** 底下還有一行字：
+
+| 信的內容 | 意思 |
+| --- | --- |
+| `active` | 告警發生了。 |
+| `no measurement` | 量不到數字，所以不知道網站好不好。先看網站，再看監控的 Pod。 |
+| `over` | 告警結束了。 |
+| 標題是 `DOWN`，但內容寫 `over` | 沒有壞。這個告警安靜了一年，Healthchecks 最多只等這麼久。到它的頁面按 **Ping Now!** 就好。 |
+
 動手修之前，先開維護頁、停更新的排程、拿站台鎖。順序和理由見
 [Before you repair something](recovery.md#before-you-repair-something)。
+
+### 第一次設定，還有試寄
+
+沒設定以前，Grafana 的告警只會顯示在 Grafana 裡，不會寄信。設定只要做一次，指令都在
+[Set it up](alarms.md#set-it-up)：
+
+1. 在 Healthchecks 的專案設定裡建立兩把金鑰：API key 和 ping key。
+2. 用 API key 一次建好 11 個檢查：每個告警一個，再加上 Grafana 自己和試寄用的。做完就撤銷這把
+   API key。
+3. 把 ping key 放進 k3s 的 Secret，不要寫進設定檔。
+4. 在監控的設定檔寫上這個 Secret 的名稱，拿站台鎖，再用 Helm 更新監控。網站不會停。
+
+試寄的做法在 [Send a test alarm](alarms.md#send-a-test-alarm)。在 Grafana 按 **Test**，會收到
+`DOWN | Test alarm`。接著一定要到 Healthchecks 按 **Ping Now!**，收到 `UP | Test alarm` 才算
+做完，不然下次試寄不會有信。

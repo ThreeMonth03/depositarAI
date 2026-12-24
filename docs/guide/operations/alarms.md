@@ -1,22 +1,35 @@
 # Alarms
 
-Two systems send alarms. Look for the name of yours:
+Every alarm is an e-mail from Healthchecks. The subject starts with `DOWN` when an alarm
+begins and with `UP` when it is over, and then comes its name. If you get no e-mails yet,
+[set them up](#get-the-alarms-by-e-mail). Look for the name of yours:
 
-| Sent by | Name in the message | Do visitors notice it? |
+| Name in the subject | Who sees it | Do visitors notice it? |
 | --- | --- | --- |
-| Healthchecks | [`depositar-office-vm`](#depositar-office-vm) | Yes. The site doesn't open, or its page is broken. |
-| Healthchecks | [`depositar-k3s-refresh`](#depositar-k3s-refresh) | Probably not. The catalog is older than it should be. |
-| Grafana | [Search workload has unready or missing Pods](#search-workload-has-unready-or-missing-pods) | Yes. The search fails or finds less. |
-| Grafana | [Half or more of edge turn responses are 5xx](#half-or-more-of-edge-turn-responses-are-5xx) | Yes. Searches fail. |
-| Grafana | [Product certificate expires within 30 days](#product-certificate-expires-within-30-days), or 7 days | Not yet |
-| Grafana | [k3s image filesystem at 75 percent](#k3s-image-filesystem-at-75-percent), or 80 percent | Not yet |
-| Grafana | [Dataset visibility check stale](#dataset-visibility-check-stale) | No. But a dataset that was made private may still be found. |
-| Grafana | [Public entry abuse signal](#public-entry-abuse-signal) | Only a visitor who is blocked, if the entry blocked one |
-| Grafana | [Sustained public entry admission rejections](#sustained-public-entry-admission-rejections) | Some requests were refused. These visitors must try again. |
+| [`depositar-office-vm`](#depositar-office-vm) | The office VM | Yes. The site doesn't open, or its page is broken. |
+| [`depositar-k3s-refresh`](#depositar-k3s-refresh) | The host | Probably not. The catalog is older than it should be. |
+| [Grafana](#grafana) | Healthchecks | No. But the alarms below can't reach you. |
+| [Search workload has unready or missing Pods](#search-workload-has-unready-or-missing-pods) | Grafana | Yes. The search fails or finds less. |
+| [Half or more of edge turn responses are 5xx](#half-or-more-of-edge-turn-responses-are-5xx) | Grafana | Yes. Searches fail. |
+| [Product certificate expires within 30 days](#product-certificate-expires-within-30-days), or 7 days | Grafana | Not yet |
+| [k3s image filesystem at 75 percent](#k3s-image-filesystem-at-75-percent), or 80 percent | Grafana | Not yet |
+| [Dataset visibility check stale](#dataset-visibility-check-stale) | Grafana | No. But a dataset that was made private may still be found. |
+| [Public entry abuse signal](#public-entry-abuse-signal) | Grafana | Only a visitor who is blocked, if the entry blocked one |
+| [Sustained public entry admission rejections](#sustained-public-entry-admission-rejections) | Grafana | Some requests were refused. These visitors must try again. |
 
-If a Grafana message says `NoData` or `Error`, the measurement itself is missing.
-Then you don't know whether the site is well. Look at the site first, and then at
-the Pods of the monitoring.
+Grafana is the program that watches the site from inside. For its alarms, the last lines of
+the e-mail, under **Last Ping Body**, say more:
+
+| The e-mail | What it means |
+| --- | --- |
+| `DOWN`, and the text says `active` | The alarm has begun. |
+| `DOWN`, and the text says `no measurement` | The measurement itself is missing, so you don't know whether the site is well. Look at the site first, and then at the Pods of the monitoring. |
+| `UP`, and the text says `over` | The alarm is over. |
+| `DOWN` without a failure signal, for an alarm that was `over` | Nothing is wrong. This alarm has been quiet for a year, which is the longest that Healthchecks waits. Click **Ping Now!** on its page. |
+
+An alarm that lasts sends no second e-mail. In Healthchecks, **Email Reports** in the
+settings of your account can remind you every day. The e-mail comes about two minutes after
+the alarm, so that a short restart stays quiet.
 
 ## What to do first
 
@@ -44,12 +57,14 @@ For repairs, go on with [Recovery](recovery.md).
 ## Checks from outside
 
 Every five minutes, the office VM opens the website, and the host looks at how the
-last nightly refresh ended. Both tell Healthchecks the result. It writes to you when
-a check fails, when it hears nothing for too long, and when all is well again.
+last nightly refresh ended. Both tell Healthchecks the result, and Grafana sends it a sign
+of life. Healthchecks writes to you when a check fails, when it hears nothing for too long,
+and when all is well again.
 
 ### Read both checks
 
-Do this after an alarm, a release or a restart. Run it on both machines, as the
+This is about the checks of the VM and of the host. Do it after an alarm, a release or a
+restart. Run it on both machines, as the
 account that owns the timer. On the VM, set `check` to `website`:
 
 ```sh
@@ -128,6 +143,33 @@ Then:
    the alarm. Only a good run of the timer does.
 
 If you turn the timer off for a night on purpose, pause the check first.
+
+### Grafana
+
+Healthchecks has heard nothing from Grafana for 15 minutes. Until this is repaired, no alarm
+of Grafana reaches you, so look at the site yourself.
+
+A rule in Grafana is always active, and every five minutes Grafana reports it the same way
+as an alarm. If that stops, Grafana is down, its rules don't run, or it can't send:
+
+```sh
+kubectl --namespace "$OBS_NAMESPACE" get pods
+kubectl --namespace "$OBS_NAMESPACE" logs --since 20m --tail=-1 \
+  --selector app.kubernetes.io/component=grafana | grep -E 'level=(warn|error)'
+```
+
+- If the Pod waits, `kubectl describe pod` tells you why. It also waits if the Secret with
+  the ping key is missing.
+- If the log says `Notify for alerts failed`, Grafana can't send, and `err=` says why. A time
+  limit or a refused connection means that the way out is closed. Compare
+  `grafana.healthchecks.addresses` with
+  [the list of Healthchecks](https://healthchecks.io/ipv4.txt), and look at the network of
+  the host. If both checks above are silent too, it is the network. The status 404 means
+  that the ping key is wrong.
+- If the Pod is ready and the log is quiet, restart Grafana as under
+  [Change the ping key](#change-the-ping-key).
+
+Before you turn Grafana off on purpose, pause this check in Healthchecks.
 
 ## Alarms about the search
 
@@ -305,3 +347,125 @@ without its own ID, so its limit of connections was probably reached. If one par
 no line, the log may have been rotated away, or the request took another way. The
 [security page](https://github.com/ThreeMonth03/depositarAI/blob/main/SECURITY.md#investigate-website-abuse)
 explains all events and who may read these logs.
+
+## Get the alarms by e-mail
+
+Grafana reports its alarms to Healthchecks, which already has the
+[two checks from outside](install.md#set-up-the-checks-from-outside) and writes the e-mails.
+Until you set this up, the alarms show only in Grafana.
+
+Each alarm gets its own check, because Healthchecks writes only when a check changes. With
+one check for all, a certificate that ends in 30 days would hide everything after it. A free
+account has 20 checks. This takes 11, and the checks from outside take 2.
+
+### Set it up
+
+You need the names of the namespace and the Helm release of the monitoring in
+`OBS_NAMESPACE` and `OBS_RELEASE`, and its file with your settings in `OBS_SITE_VALUES`.
+
+1. In Healthchecks, open the project with the two checks, and then **Settings**. Under **API
+   Access**, create the **API key** and the **ping key**. The API key can change every check,
+   and you need it only for the next step. With the ping key, Grafana can only report.
+2. Create the checks. First type this line alone, paste the API key, which doesn't show, and
+   press Enter:
+
+   ```bash
+   read -rs api_key && export api_key
+   ```
+
+   Then run this in a checkout of the version that you install:
+
+   ```bash
+   make_check() {
+     jq -n --arg slug "$1" --argjson timeout "$2" --argjson grace "$3" --arg name "$4" \
+       '{$slug, $name, $timeout, $grace, channels: "*", unique: ["slug"], api_key: env.api_key}' |
+       curl --fail --silent --show-error --max-time 20 --output /dev/null \
+         --write-out "%{http_code} $4\n" --data @- https://healthchecks.io/api/v3/checks/
+   }
+   awk '$2 == "uid:" {slug = $3} $1 == "title:" {sub(/^ *title: /, ""); print slug, $0}' \
+     deploy/charts/observability/files/*alert*.yaml |
+     while read -r slug name; do make_check "$slug" 31536000 3600 "$name"; done
+   make_check depositar-grafana 300 600 Grafana
+   make_check depositar-test 31536000 3600 "Test alarm"
+   unset api_key
+   ```
+
+   You should see 11 lines with 201, or with 200 for a check that was there already. The
+   numbers are the time in seconds that a check may stay silent: a year for an alarm, and
+   5 minutes for the sign of life, with 10 more as grace. Now revoke the API key in
+   Healthchecks.
+3. Put the ping key into a Secret. Run the command, paste the key, press Enter and then
+   Ctrl+D:
+
+   ```sh
+   kubectl --namespace "$OBS_NAMESPACE" create secret generic depositarai-healthchecks \
+     --from-file=ping-key=/dev/stdin
+   ```
+
+4. Write the name of the Secret into your settings file:
+
+   ```yaml
+   grafana:
+     healthchecks:
+       secret: depositarai-healthchecks
+   ```
+
+5. Take the site lease and update the monitoring. Its Pods restart, and the site goes on:
+
+   ```sh
+   helm upgrade "$OBS_RELEASE" deploy/charts/observability --namespace "$OBS_NAMESPACE" \
+     -f deploy/k3s/values-observability.yaml -f "$OBS_SITE_VALUES"
+   ```
+
+   The last lines say where the alarms go. If you changed on Grafana's page who gets which
+   alarm, the chart replaces it.
+6. After some minutes, the check **Grafana** in Healthchecks is up. If it stays new, see
+   [Grafana](#grafana). Then send a test alarm.
+
+If a later version brings a new alarm, do step 2 again. If you forget it, the first alarm
+creates its check, but a day after its end you get one more `DOWN` for no reason.
+
+### Send a test alarm
+
+1. Open a way to Grafana, and leave the command running:
+
+   ```sh
+   kubectl --namespace "$OBS_NAMESPACE" port-forward "service/$OBS_RELEASE-obs-grafana" 3000
+   ```
+
+2. Open `http://127.0.0.1:3000` and log in. Go to **Alerting**, **Notification
+   configuration**, **Contact points**. At **Healthchecks**, click **View**, then **Test**,
+   then **Send test notification**.
+3. The e-mail `DOWN | Test alarm` comes within a minute or two.
+4. In Healthchecks, open the check **Test alarm** and click **Ping Now!**. The e-mail
+   `UP | Test alarm` comes. Don't leave this out: while the check is down, a second test
+   sends nothing.
+
+### What leaves the site
+
+A report has the name of the alarm, whether it is active or over, the link to this page, and
+those of its labels that are called `edge`, `key`, `rule`, `secret` or `workload`. Questions
+and addresses of visitors are never in it.
+
+A NetworkPolicy can't name a host. So the chart opens port 443 of the four addresses of
+`hc-ping.com`, and only for the Pod of Grafana. Another website at one of these addresses
+would be open too. If Healthchecks moves, the reports stop, and the check
+[Grafana](#grafana) tells you.
+
+### Change the ping key
+
+Grafana also keeps the ping key in its database, where its administrators can read it. Who
+has it can send false reports, but can't read or change a check. For a new key, revoke the
+old one in Healthchecks, create the next, and replace the Secret. The last command lets
+Grafana start again and read it:
+
+```sh
+kubectl --namespace "$OBS_NAMESPACE" delete secret depositarai-healthchecks
+kubectl --namespace "$OBS_NAMESPACE" create secret generic depositarai-healthchecks \
+  --from-file=ping-key=/dev/stdin
+kubectl --namespace "$OBS_NAMESPACE" delete pod --selector \
+  "app.kubernetes.io/instance=$OBS_RELEASE,app.kubernetes.io/component=grafana"
+```
+
+To stop the e-mails, empty `grafana.healthchecks.secret`, update the monitoring, revoke the
+ping key, and pause the checks.

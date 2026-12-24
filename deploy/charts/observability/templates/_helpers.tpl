@@ -48,6 +48,20 @@ app.kubernetes.io/instance: {{ . -}}
 {{- $address := toString .Values.apiServer.address -}}
 {{- $ipv4Host := printf "^%s\\.%s\\.%s\\.%s$" $octet $octet $octet $octet -}}
 {{- $excludedPrefix := "^(0|127|169\\.254|22[4-9]|23[0-9]|24[0-9]|25[0-5])\\." -}}
+{{- $checks := .Values.grafana.healthchecks -}}
+{{- if $checks.secret -}}
+  {{- if .Values.grafana.alertRulesConfigMap -}}
+    {{- fail "grafana.healthchecks.secret requires the bundled Grafana rule mount" -}}
+  {{- end -}}
+  {{- if not $checks.addresses -}}
+    {{- fail "grafana.healthchecks.addresses must list the addresses of hc-ping.com" -}}
+  {{- end -}}
+  {{- range $checks.addresses -}}
+    {{- if or (not (regexMatch $ipv4Host (toString .))) (regexMatch $excludedPrefix (toString .)) -}}
+      {{- fail "each address in grafana.healthchecks.addresses must be one unicast IPv4 host" -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
 {{- $health := .Values.productHealth -}}
 {{- if or (not (kindIs "slice" $health.secretNames)) (not (kindIs "slice" $health.edgeTargets)) -}}
   {{- fail "productHealth.secretNames and productHealth.edgeTargets must be lists" -}}

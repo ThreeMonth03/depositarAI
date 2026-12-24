@@ -170,6 +170,10 @@ spec:
             {{- if $.Values.scrapeEligibility }}
             - {name: config, mountPath: /etc/grafana/provisioning/alerting/eligibility-alert.yaml, subPath: eligibility-alert.yaml, readOnly: true}
             {{- end }}
+            {{- if $.Values.grafana.healthchecks.secret }}
+            - {name: config, mountPath: /etc/grafana/provisioning/alerting/notifications.yaml, subPath: notifications.yaml, readOnly: true}
+            - {name: healthchecks, mountPath: /etc/grafana/healthchecks, readOnly: true}
+            {{- end }}
             {{- else }}
             - {name: config, mountPath: /etc/obs, readOnly: true}
             - {name: data, mountPath: /data}
@@ -239,5 +243,12 @@ spec:
         {{- if and (eq $component "grafana") $.Values.grafana.alertRulesConfigMap }}
         - name: alerts
           configMap: {name: {{ $.Values.grafana.alertRulesConfigMap | quote }}}
+        {{- end }}
+        {{- if and (eq $component "grafana") $.Values.grafana.healthchecks.secret }}
+        - name: healthchecks
+          secret:
+            secretName: {{ $.Values.grafana.healthchecks.secret | quote }}
+            defaultMode: 288
+            items: [{key: ping-key, path: ping-key}]
         {{- end }}
 {{- end }}
