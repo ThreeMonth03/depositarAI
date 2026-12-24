@@ -17,7 +17,7 @@ from tempfile import TemporaryDirectory
 from depositarai.operations import image_registry, recipe_hash
 from scripts.ci.runner import ci_image
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path.cwd()
 DEPLOYMENTS = "deployments?environment=live&per_page=100"
 # A standby copy of the API can run an earlier release than the site. The next
 # refresh replaces it, and an alert reports two days without a refresh.
@@ -30,9 +30,8 @@ PINNED_BY_HAND = "public-edge"
 # Commits before the rename have the package in the folder "search". Keep both
 # names until no release in use is older than the rename, at least 30 days.
 PRINT_RECIPES = (
-    "import json, os, sys; from importlib import import_module; "
-    "old = os.path.isdir('search'); sys.path.insert(0, '' if old else 'src'); "
-    "package = 'search' if old else 'depositarai'; "
+    "import json, os; from importlib import import_module; "
+    "package = 'search' if os.path.isdir('search') else 'depositarai'; "
     "module = import_module(package + '.operations.recipe_hash'); "
     "print(json.dumps(module.published_recipes()))"
 )
@@ -73,12 +72,14 @@ def recipes_since(releases, root=ROOT):
     history = history.split()
     oldest = max(history.index(release) for release in releases)
     recipes = set()
+    environment = {**os.environ, "PYTHONPATH": "src"}
     with TemporaryDirectory() as tree:
         run("git", "clone", "--quiet", "--shared", str(root), tree)
         for commit in history[: oldest + 1]:
             run("git", "checkout", "--quiet", commit, cwd=tree)
             # Each commit computes its own recipes.
-            output = run(sys.executable, "-B", "-c", PRINT_RECIPES, cwd=tree)
+            program = (sys.executable, "-B", "-c", PRINT_RECIPES)
+            output = run(*program, cwd=tree, env=environment)
             recipes.update(json.loads(output).values())
     return recipes
 

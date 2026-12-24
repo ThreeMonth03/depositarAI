@@ -15,6 +15,8 @@ change first, and keep improvements of style in commits of their own.
 - `depositarai.py` stays the only file directly in `scripts/`. A command for operators is its
   subcommand. CI programs go to `scripts/ci/`, host tools to `scripts/operations/`, and data
   builders to `scripts/data/`.
+- Scripts start in the root of the repository, as `make` and CI start them. So they don't look for
+  the root, and those that import each other start with `python3 -m scripts.…`.
 
 ## Python
 

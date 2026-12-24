@@ -60,16 +60,18 @@ def commit(checkout):
 @pytest.fixture
 def checkout(tmp_path):
     git(tmp_path, "init", "-q")
-    files = [
-        ROOT / "scripts/ci/runner/changed-scope.py",
-        ROOT / ci_job.MANIFEST,
-        *(ROOT / ci_image_scope.WORKFLOWS).glob("*.yml"),
-    ]
-    for source in files:
-        destination = tmp_path / source.relative_to(ROOT)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, destination)
+    for folder in ("scripts/ci", ci_image_scope.WORKFLOWS):
+        skip = shutil.ignore_patterns("__pycache__")
+        shutil.copytree(ROOT / folder, tmp_path / folder, ignore=skip)
     return tmp_path, commit(tmp_path)
+
+
+@pytest.fixture
+def startable(checkout):
+    """Add the product, which local CI reads from the checkout it tests."""
+    root, _ = checkout
+    (root / "src").symlink_to(ROOT / "src")
+    return root, commit(root)
 
 
 def test_the_base_is_the_branch_and_not_a_tag(checkout):
@@ -283,8 +285,8 @@ def test_ready_and_push_keep_affected_container_lanes(
 
 
 @pytest.mark.parametrize("stage", [False, True])
-def test_dev_refuses_dirty_tree_before_docker(checkout, monkeypatch, stage):
-    root, base = checkout
+def test_dev_refuses_dirty_tree_before_docker(startable, monkeypatch, stage):
+    root, base = startable
     monkeypatch.setenv("CI_DEV_SLOT_DIR", str(root / ".git" / "ci-slots"))
     if stage:
         with (root / "scripts/ci/runner/changed-scope.py").open(
@@ -295,7 +297,7 @@ def test_dev_refuses_dirty_tree_before_docker(checkout, monkeypatch, stage):
     else:
         (root / "untracked").touch()
     result = subprocess.run(
-        [str(ROOT / "scripts/ci/runner/ci-image.sh"), "dev"],
+        ["bash", "scripts/ci/runner/ci-image.sh", "dev"],
         cwd=root,
         env={
             **os.environ,
@@ -323,8 +325,8 @@ def test_dev_refuses_dirty_tree_before_docker(checkout, monkeypatch, stage):
         ),
     ],
 )
-def test_bad_lanes_fail_before_docker(checkout, lanes, message):
-    root, base = checkout
+def test_bad_lanes_fail_before_docker(startable, lanes, message):
+    root, base = startable
     git_dir = root / ".git"
     bin_dir = git_dir / "bin"
     bin_dir.mkdir()
@@ -340,7 +342,7 @@ def test_bad_lanes_fail_before_docker(checkout, lanes, message):
         for executable in (bin_dir / "python3", newer):
             executable.chmod(0o700)
     result = subprocess.run(
-        ["bash", str(ROOT / "scripts/ci/runner/ci-image.sh"), "dev"],
+        ["bash", "scripts/ci/runner/ci-image.sh", "dev"],
         cwd=root,
         env={
             **os.environ,

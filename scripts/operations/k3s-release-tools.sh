@@ -5,7 +5,6 @@
 # DIRECTORY/tools changes only when a new installation is complete.
 set -euo pipefail
 directory=${1:?directory}
-cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 pins=$(cat dependencies/{pyproject.toml,uv.lock} \
   scripts/ci/install/{tools.env,packages.sh} scripts/operations/k3s-release-tools.sh |
   sha256sum | cut -c 1-16)

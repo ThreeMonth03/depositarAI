@@ -109,7 +109,8 @@ def check_web_files(search_root):
 
 
 def import_runtime(role):
-    sys.path.insert(0, PACKAGE_ROOT)
+    # This program runs isolated inside an image, where nothing installs /app.
+    sys.path.insert(0, PACKAGE_ROOT)  # noqa: TID251
     importlib.import_module("depositarai.serialization")
     for name in ROLES[role]:
         importlib.import_module(name)

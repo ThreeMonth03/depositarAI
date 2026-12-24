@@ -38,8 +38,8 @@ def install(tmp_path):
 
     def install():
         log.write_text("")
-        command = ("bash", checkout / SCRIPT, state)
-        subprocess.run(command, check=True, timeout=30)
+        command = ("bash", SCRIPT, state)
+        subprocess.run(command, cwd=checkout, check=True, timeout=30)
         return log.read_text().splitlines()
 
     return install, checkout, state

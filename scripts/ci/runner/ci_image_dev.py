@@ -35,7 +35,6 @@ from scripts.ci.runner.ci_image import (
 from scripts.ci.runner.ci_image_graph import Lane, image_lane, run_graph
 from scripts.ci.runner.ci_worker_budget import worker_slots
 
-RUNNER = Path("/opt/ci-runner")
 TEMP_ROOT = Path("/var/tmp")
 COVERAGE_LANE = "python-coverage"
 LANE_DURATIONS = Path("scripts/ci/runner/lane-durations.json")
@@ -135,21 +134,18 @@ def stop_on_signals():
 def select(checkout, packages, scratch, identity, revision):
     command = [
         "env",
-        f"PYTHONPATH={checkout}:{checkout}/src",
+        f"PYTHONPATH={checkout}/src",
         f"CI_FULL_MAIN={os.environ.get('CI_FULL_MAIN', 'true')}",
         "/usr/bin/python3",
         "-B",
-        str(RUNNER / "runner/ci_image_scope.py"),
+        "-m",
+        "scripts.ci.runner.ci_image_scope",
         revision["base"],
         revision["commit"],
         revision["event"],
     ]
     argv = container_command(
         checkout, packages, scratch, identity, "inventory", command
-    )
-    image_index = argv.index(identity)
-    argv[image_index:image_index] = mount(
-        ROOT / "scripts/ci", RUNNER, readonly=True
     )
     return json.loads(subprocess.check_output(argv, text=True))
 
@@ -170,8 +166,8 @@ def requested_lanes(checkout: Path, value: str) -> list[str]:
     if not names:
         return names
     # A full run supports Python 3.9, which cannot import the TOML reader.
-    reader = ROOT / "scripts/ci/runner/ci_job.py"
-    argv = [sys.executable, "-B", str(reader), "--manifest"]
+    reader = ("-m", "scripts.ci.runner.ci_job", "--manifest")
+    argv = [sys.executable, "-B", *reader]
     jobs = json.loads(subprocess.check_output(argv, cwd=checkout, text=True))
     local = {name for name, check in jobs.items() if not hosted_reason(check)}
     for name in names:

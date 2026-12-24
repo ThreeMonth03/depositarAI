@@ -15,9 +15,7 @@ from depositarai.catalog.spatial import areas, boundaries
 WORLD_SHA256 = (
     "6866c877d39cba9c357620878839b336d569f8c662d3cfab4cb1dbe2d39c977f"
 )
-BASEMAP = (
-    Path(__file__).resolve().parents[2] / "web/src/assets/basemap.json.gz"
-)
+BASEMAP = Path("web/src/assets/basemap.json.gz")
 
 
 def compact_geometry(geometry):

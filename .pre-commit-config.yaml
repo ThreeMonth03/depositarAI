@@ -127,17 +127,6 @@ repos:
         exclude: |
           (?x)^deploy/(config/redis/rewrite-aof\.sh|
             k3s/(chart/workloads|gpu/device-plugin)\.yaml)$
-      - id: import-path
-        name: Only programs that run without an install change sys.path
-        language: pygrep
-        entry: sys\.path(\.(insert|append|extend)|\[[^]]*\] *=| *\+?= )
-        types_or: [python, pyi]
-        exclude: |
-          (?x)^tests/|^scripts/(
-            depositarai|operations/heartbeat|
-            ci/github/old_images|ci/images/runtime_imports|
-            ci/runner/(ci_image|ci_job|unittest_proof)
-          )\.py$
 
       # Installs and versions
       - id: install-scripts

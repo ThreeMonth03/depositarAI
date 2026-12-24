@@ -2,7 +2,6 @@
 # Build the API image and check what only the built image can prove: its
 # files, imports and libraries, and that the real API starts in it.
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 work=$(mktemp -d "${RUNNER_TEMP:?}/api-image.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 bash scripts/ci/images/check-image-context.sh conversation-api "$work/context"

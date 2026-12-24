@@ -156,7 +156,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("job", choices=sorted(JOBS))
     options = parser.parse_args()
-    cwd = Path(__file__).resolve().parents[3]
+    cwd = Path.cwd()
     try:
         validate_scopes(cwd)
     except (ValueError, OSError, subprocess.SubprocessError) as error:

@@ -87,7 +87,9 @@ def check_website():
 
 def check_refresh():
     """Read the result that the last scheduled refresh left on this host."""
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+    source = Path(__file__).resolve().parents[2] / "src"
+    # A timer starts this file from any folder, without an install.
+    sys.path.insert(0, str(source))  # noqa: TID251
     from depositarai.operations.deployment.refresh import (
         status as refresh_status,
     )

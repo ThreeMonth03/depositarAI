@@ -15,7 +15,7 @@ session_unittest() {
     --mount "type=bind,src=$project_dir/scripts/ci/runner/unittest_proof.py,dst=/app/unittest_proof.py,readonly" \
     --mount "type=bind,src=$project_dir/tests,dst=/app/tests,readonly" \
     --mount "type=bind,src=$project_dir/src/depositarai,dst=/app/depositarai,readonly" \
-    "$@" depositar-search-web:ci python -B /app/unittest_proof.py \
+    "$@" depositar-search-web:ci python -B -m unittest_proof \
     "tests.website_backend.test_shared_sessions.$class"
 }
 

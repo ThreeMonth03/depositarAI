@@ -2,4 +2,4 @@
 set -euo pipefail
 # Some jobs run a Python that has no installed package.
 export PYTHONPATH="$PWD/src"
-exec python3 -I -S -B "$(dirname -- "${BASH_SOURCE[0]}")/runner/ci_job.py" "$@"
+exec python3 -S -B -m scripts.ci.runner.ci_job "$@"

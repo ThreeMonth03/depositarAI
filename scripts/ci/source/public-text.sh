@@ -8,7 +8,7 @@
 # one text per line that must not appear either.
 set -euo pipefail
 
-security="$(dirname -- "${BASH_SOURCE[0]}")/../../../.github/security"
+security=.github/security
 words=
 if [[ -n "${DEPOSITAR_PUBLIC_TEXT_DENY_LIST:-}" ]]; then
   words=$(grep . "$DEPOSITAR_PUBLIC_TEXT_DENY_LIST") || {

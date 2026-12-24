@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 status=$(git status --porcelain)
 if [[ -n "$status" ]]; then
   echo 'Start regeneration from a clean checkout of the policy commit.' >&2

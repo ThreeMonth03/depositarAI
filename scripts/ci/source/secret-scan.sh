@@ -2,7 +2,7 @@
 # Look for secrets in every commit that HEAD can reach.
 set -euo pipefail
 
-security="$(dirname -- "${BASH_SOURCE[0]}")/../../../.github/security"
+security=.github/security
 
 shallow=$(git rev-parse --is-shallow-repository)
 if [[ "$shallow" != false ]]; then

@@ -12,9 +12,6 @@ from typing import TextIO, cast
 
 import tomllib
 
-if __package__ in {None, ""}:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-
 from scripts.ci.runner.ci_test_counts import COUNTS_PREFIX
 
 MANIFEST = Path("scripts/ci/jobs.toml")
@@ -32,13 +29,13 @@ def manifest(checkout: Path) -> dict:
         return tomllib.load(stream)["jobs"]
 
 
-def use_packages(job: dict, checkout: Path) -> None:
+def use_packages(job: dict) -> None:
     """Put the Python packages of a job first, if they match the lock."""
     directory = os.environ.get("CI_ENV")
     if not directory:
         return
     name = job.get("packages", "checks")
-    installer = str(checkout / "scripts/ci/install/packages.sh")
+    installer = "scripts/ci/install/packages.sh"
     subprocess.run(["bash", installer, "--check", directory, name], check=True)
     os.environ["PATH"] = f"{directory}/{name}/bin:{os.environ['PATH']}"
     if not job["container"]:
@@ -120,8 +117,7 @@ def shell_argv(command: str, *, local: bool) -> list[str]:
 
 
 def run(args: argparse.Namespace) -> int:
-    checkout = Path(__file__).resolve().parents[3]
-    jobs = manifest(checkout)
+    jobs = manifest(Path.cwd())
     if args.id not in jobs:
         raise ValueError(f"unknown CI job ID {args.id!r}")
     job = jobs[args.id]
@@ -129,7 +125,7 @@ def run(args: argparse.Namespace) -> int:
     command = entry.get("command")
     if not isinstance(command, str) or not command.strip():
         raise ValueError(f"CI job {args.id!r} has no command")
-    use_packages(job, checkout)
+    use_packages(job)
     print(f"{args.id}: {command}", flush=True)
     argv = shell_argv(command, local=args.local)
     if suites := job.get("suites"):
