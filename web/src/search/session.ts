@@ -892,7 +892,7 @@ export function useSearchSession(showHelp: boolean) {
             { version: target.version, locale },
             target.session.token,
             "POST",
-            45_000,
+            55_000,
           ),
         isCurrent,
         BUSY_RETRY_ATTEMPTS,

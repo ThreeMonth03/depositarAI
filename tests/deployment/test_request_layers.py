@@ -72,11 +72,13 @@ def servers():
     )
     entry = assets["entrySettings"]
     return {
-        "website": read("deploy/config/web-nginx/website-server.conf")
+        # The website's own nginx, with what its public listener includes.
+        "website": assets["gatewaySettings"]["active.conf"]
+        + read("deploy/config/web-nginx/public-website.conf")
+        + read("deploy/config/web-nginx/website-server.conf")
         + read("deploy/config/web-nginx/website-static.conf"),
         "routes": entry["apisix.yaml"],
         "gateway": entry["config.yaml"],
-        "shutdown": assets["gatewaySettings"]["active.conf"],
         "entry": entry["antibot-nginx.conf"],
         "origin": assets["officeOriginSettings"]["nginx.conf"],
         "office": vm.decode(),
@@ -96,9 +98,7 @@ class TimeoutTests(unittest.TestCase):
 
     def test_a_turn(self):
         waits = {
-            name: values(PROXY_READ, text)
-            for name, text in servers().items()
-            if name != "shutdown"
+            name: values(PROXY_READ, text) for name, text in servers().items()
         }
         for inner, outer in pairwise(waits.values()):
             self.assertLessEqual(max(inner), min(outer))
@@ -117,23 +117,21 @@ class TimeoutTests(unittest.TestCase):
         self.assert_ordered(entry, *browser, TURN_LEASE_SECONDS)
         self.assertLessEqual(
             entry,
-            *values(r"worker_shutdown_timeout (\d+)s;", servers()["shutdown"]),
+            *values(r"worker_shutdown_timeout (\d+)s;", servers()["website"]),
         )
 
     def test_an_overview(self):
+        browser = values(
+            r'"/api/overview",[^}]+},[^}]+?(\d+)_000,',
+            read("web/src/search/session.ts"),
+        )
         self.assert_ordered(
             OVERVIEW_DEADLINE_S,
             OVERVIEW_TIMEOUT - READ_MARGIN_SECONDS,
             OVERVIEW_TIMEOUT,
             OVERVIEW_WAIT_SECONDS + OVERVIEW_TIMEOUT,
-            *values(PROXY_READ, servers()["website"]),
-        )
-        [browser] = values(
-            r'"/api/overview",[^}]+},[^}]+?(\d+)_000,',
-            read("web/src/search/session.ts"),
-        )
-        self.assertLessEqual(
-            OVERVIEW_WAIT_SECONDS + OVERVIEW_DEADLINE_S, browser
+            *browser,
+            min(values(PROXY_READ, servers()["website"])),
         )
 
     def test_readiness(self):
@@ -155,7 +153,7 @@ class TimeoutTests(unittest.TestCase):
         sends = [
             values(CATALOG_SEND, text)
             for name, text in servers().items()
-            if name not in {"routes", "shutdown"}
+            if name != "routes"
         ]
         for inner, outer in pairwise(sends):
             self.assertGreaterEqual(min(inner), max(outer))
