@@ -211,9 +211,10 @@ function SearchApp() {
   useEffect(() => {
     if (draft === null) return;
     const control = composer.current;
-    if (draft === maintenanceDraftText && control?.getText()) return;
+    // Text that comes back never replaces what the visitor typed meanwhile.
+    if (draft && control?.getText()) return;
     control?.setText(draft);
-  }, [draft, epoch, maintenanceDraftText]);
+  }, [draft, epoch]);
 
   const newestFirst = [...messages].reverse();
   const latestResultId = newestFirst.find(

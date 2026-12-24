@@ -263,8 +263,14 @@ export function useSearchSession(showHelp: boolean) {
       return;
     }
     const ownerGeneration = generation.current;
+    const lastMessageId = nextMessageId.current;
     void claimReplay(pending).then((claimed) => {
-      if (generation.current !== ownerGeneration) return;
+      // A search sent by hand in the meantime replaces this one.
+      if (
+        generation.current !== ownerGeneration ||
+        nextMessageId.current !== lastMessageId
+      )
+        return;
       if (claimed && location.pathname === "/") {
         replayVerifiedQuery(pending.query);
       } else restoreDraft(pending.query);
