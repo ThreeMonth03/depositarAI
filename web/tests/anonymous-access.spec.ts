@@ -146,21 +146,41 @@ test("an anonymous identity refusal starts over instead of asking for login", as
   await expectNoLogin(page);
 });
 
-test("anonymous access offering login or a user principal never enables search", async ({
-  page,
-}) => {
-  let value: unknown = { ...anonymousAccess, login_url: "/auth/login" };
-  await page.route("**/api/**", (route) => route.fulfill({ json: value }));
+test("a user principal never enables search", async ({ page }) => {
+  const user = { kind: "user", id: "b".repeat(64) };
+  await page.route("**/api/**", (route) =>
+    route.fulfill({ json: { ...anonymousAccess, principal: user } }),
+  );
   await page.goto("/");
-  await expect(page.getByRole("alert")).toContainText("暫時無法確認使用狀態");
-  value = {
-    ...anonymousAccess,
-    principal: { kind: "user", id: "b".repeat(64) },
-  };
-  await page.getByRole("button", { name: "重新確認" }).click();
   await expect(page.getByRole("alert")).toContainText("暫時無法確認使用狀態");
   await expect(
     page.getByRole("textbox", { name: "搜尋或追問" }),
   ).toBeDisabled();
   await expectNoLogin(page);
 });
+
+for (const address of ["/auth/login", "https://attacker.example/login"])
+  test(`search works and never links to the login address ${address}`, async ({
+    page,
+  }) => {
+    const calls: string[] = [];
+    await page.route("**/api/**", (route) => {
+      const path = new URL(route.request().url()).pathname;
+      calls.push(path);
+      return route.fulfill({
+        json:
+          path === "/api/access"
+            ? { ...anonymousAccess, login_url: address }
+            : path === "/api/session"
+              ? session
+              : reply,
+      });
+    });
+    await page.goto("/");
+    await submit(page);
+    await expect(page.locator(".assistant")).toContainText("測試搜尋回覆");
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expectNoLogin(page);
+    expect(await page.content()).not.toContain(address);
+    expect(calls).toEqual(["/api/access", "/api/session", "/api/turn"]);
+  });

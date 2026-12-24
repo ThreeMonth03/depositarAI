@@ -200,5 +200,9 @@ offers a new search. A release that changes what is saved of a conversation ends
 them, and going back from it does so too. After loading the page again, everybody starts
 from the beginning.
 
+An open page ignores what a newer site adds to its replies. If the release brings a new kind
+of condition, the search already applies it, but the row of conditions shows it only after
+loading the page again.
+
 There is room for 1,000 conversations at a time. After that, new visitors see that the
 site is full.

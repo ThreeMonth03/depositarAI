@@ -96,7 +96,8 @@ function formats(value: unknown): FormatCondition | null {
 function parts(value: Card["condition_parts"]): Card["condition_parts"] {
   const result: Card["condition_parts"] = {};
   for (const [field, label] of Object.entries(record(value))) {
-    if (!isConditionField(field) || (label !== "match" && label !== "unknown"))
+    if (!isConditionField(field)) continue;
+    if (label !== "match" && label !== "unknown")
       throw new ResultExportError("invalid_metadata");
     result[field] = label;
   }
