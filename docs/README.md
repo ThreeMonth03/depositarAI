@@ -12,7 +12,7 @@
 | Learn to read and trace the code, coming from FastAPI | [Reading the code](guide/reading-the-code.md), [中文](guide/reading-the-code.zh-TW.md) |
 | Change code, run checks, and edit documentation | [Development guide](guide/development.md) |
 
-These guides make up the handbook site. See how to
+These guides are also a website: <https://www.threemonth03.com/depositarAI/>. See how to
 [preview it locally](guide/development.md#preview-handbook).
 
 Use the [technical reference](REFERENCE.md) for CLI configuration, component

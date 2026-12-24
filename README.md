@@ -1,6 +1,7 @@
 # depositar AI
 
-Conversational search for public datasets in the depositar catalog.
+Conversational search for public datasets in the depositar catalog. To use, run or change
+it, read the [handbook](https://www.threemonth03.com/depositarAI/).
 
 [![CI](https://github.com/ThreeMonth03/depositarAI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ThreeMonth03/depositarAI/actions/workflows/ci.yml)
 

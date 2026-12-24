@@ -14,7 +14,7 @@ ROOT = repository_root()
 CI_IMAGE = "${{ needs.prepare-ci-image.outputs.image }}"
 CALL = re.compile(r'bash scripts/ci/ci\.sh ([a-z][a-z0-9-]*|"\$SUITE")')
 
-# Checkout, runtime setup, cache, artifact transfer and signatures.
+# Checkout, runtime setup, cache, artifact transfer, signatures and publishing.
 SETUP_ACTIONS = {
     "./.github/actions/checkout-tests",
     "./.github/actions/ci-image-env",
@@ -22,10 +22,13 @@ SETUP_ACTIONS = {
     "actions/cache/restore",
     "actions/cache/save",
     "actions/checkout",
+    "actions/configure-pages",
+    "actions/deploy-pages",
     "actions/download-artifact",
     "actions/setup-node",
     "actions/setup-python",
     "actions/upload-artifact",
+    "actions/upload-pages-artifact",
 }
 # GitHub runs these checks itself, so they have no local command.
 PLATFORM_ACTIONS = {
@@ -62,6 +65,7 @@ RUNNER_CHECKS = {
     "contribution",
     "docs",
     "duplication",
+    "handbook",
     "inventory",
     "main-alert",
     "partition-container-sarif",

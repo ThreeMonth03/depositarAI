@@ -464,6 +464,7 @@ trigger CI. A newer run cancels an in-progress run for the same ref.
 | `container-images.yml` | Ready PRs, `main`, every six hours | Builds and scans the images, and publishes them from `main` |
 | `contribution.yml` | Ready PRs | Checks the PR description |
 | `main-push.yml` | `main` | Publishes the CI image and saves its environment |
+| `handbook.yml` | `main`, when the handbook changed, and by hand on `main` | [Publishes the handbook](#publish-the-handbook) |
 | `issue-reports.yml` | After each run on `main` | Updates the Issue about failing checks |
 | `old-images.yml` | Every Monday, and by hand on `main` | Lists or deletes [image versions that nobody needs](operations/release.md#old-images-in-the-registry) |
 
@@ -667,6 +668,23 @@ People read these pages on the website and on GitHub, and they must work in both
 If the name of a page ends with `.zh-TW.md`, the website marks it as Chinese, and the
 labels around the text are Chinese too. The folder `docs/theme/` does that, and sets the
 title of the first page.
+
+### Publish the handbook
+
+The handbook is at <https://www.threemonth03.com/depositarAI/>. After a merge that
+changes it, the workflow `Handbook` publishes it with GitHub Pages. This takes a few
+minutes. To publish `main` again without a change:
+
+```sh
+gh workflow run handbook.yml
+```
+
+If the workflow fails after a merge, the old pages stay, and an Issue tells you, as for
+the other workflows on `main`. Open the failed run on GitHub and choose **Re-run all
+jobs**. This publishes `main` as it is now, and closes the Issue. **Re-run failed jobs**
+can publish older pages, because it doesn't build them again. A new run by hand publishes
+the pages too, but leaves the Issue open. The [merge script](#merge-a-pull-request) goes
+on with other pull requests meanwhile.
 
 ## Capture README screenshots
 

@@ -372,11 +372,20 @@ step = "Build reader handbook"
 command = '''
 site=$(mktemp -d)
 trap 'rm -rf -- "$site"' EXIT
-"${DOCS_PYTHON:-python3}" -m mkdocs build --strict --site-dir "$site"
+bash scripts/ci/source/build-handbook.sh "$site"
 '''
 container = false
 scope = "docs"
 profile = "docs"
+
+[jobs.handbook]
+workflow = "handbook"
+job = "build"
+step = "Build the handbook"
+command = 'bash scripts/ci/source/build-handbook.sh "$RUNNER_TEMP/handbook"'
+container = false
+scope = "docs"
+hosted = "GitHub Pages"
 
 [jobs.duplication]
 workflow = "ci"
