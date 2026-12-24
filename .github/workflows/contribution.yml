@@ -23,7 +23,10 @@ concurrency:
 
 jobs:
   description:
-    if: github.event.pull_request.draft != true
+    # A new label starts this for a merged pull request too, whose branch is gone.
+    if: >-
+      github.event.pull_request.draft != true &&
+      github.event.pull_request.state == 'open'
     name: Check work description
     runs-on: ubuntu-24.04
     timeout-minutes: 5

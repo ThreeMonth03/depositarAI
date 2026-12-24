@@ -589,6 +589,16 @@ class WorkflowSyntaxTests(unittest.TestCase):
                     expected += ("edited", "labeled", "unlabeled")
                 self.assertCountEqual(expected, options.get("types", []))
 
+    def test_a_label_on_a_merged_pull_request_starts_no_check(self) -> None:
+        for workflow, event, options, definition in pull_request_workflows():
+            if "labeled" not in options.get("types", []):
+                continue
+            for name, job in definition["jobs"].items():
+                with self.subTest(workflow=workflow, event=event, job=name):
+                    self.assertIn(
+                        "github.event.pull_request.state == 'open'", job["if"]
+                    )
+
     def test_pull_request_concurrency_separates_draft_and_ready(self) -> None:
         suffix = (
             "${{ github.event_name == 'pull_request' && "
