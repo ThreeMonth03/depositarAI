@@ -5,6 +5,7 @@ import hmac
 import io
 import json
 import logging
+import os
 import tempfile
 import time
 import unittest
@@ -35,9 +36,10 @@ from depositarai.http_server.abuse import (
     mark_event,
 )
 from depositarai.website_backend.app import create_app as website
+from depositarai.website_backend.identity import EDGE_PEER_NETWORKS
 from depositarai.website_backend.sessions import SessionError, Sessions
 from tests.support.dataset_fixtures import IDS, KEY, ConversationFixture
-from tests.support.web_support import ORIGIN, SETTINGS
+from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
 
 IP = "192.0.2.37"
 NETWORK = "192.0.2.0/24"
@@ -296,6 +298,30 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual([row["status"] for row in linked], statuses)
         self.assertNotIn(VALID_ID, self.stream.getvalue())
+
+    async def test_entry_gets_the_turn_signal_when_events_are_off(self):
+        upstream = FakeUpstream()
+        with patch.dict(os.environ, {"DEPOSITAR_APP_EVENTS": "0"}):
+            app = website(self.web_settings, upstream)
+        peer = str(EDGE_PEER_NETWORKS[0][1])
+        client = self.client(app, self.edge_headers(), peer=peer)
+        session = await client.post("/api/session", json={})
+        for version, outcome, signal in (
+            (0, ("ok", "none"), r"^[0-9a-f]{32}$"),
+            (1, ("rejected", "unsafe"), "^unsafe$"),
+        ):
+            upstream.status, upstream.reason = outcome
+            turn = await client.post(
+                "/api/turn",
+                json={"query": QUERY, "version": version},
+                headers={
+                    "Authorization": "Bearer " + session.json()["token"],
+                    "X-Request-ID": VALID_ID,
+                    "X-Depositar-Observe-Turn": "1",
+                },
+            )
+            self.assertEqual(turn.status_code, 200, turn.text)
+            self.assertRegex(turn.headers["X-Depositar-Turn-Signal"], signal)
 
     async def test_bff_accepts_one_id_from_an_authenticated_private_peer(self):
         app = website(

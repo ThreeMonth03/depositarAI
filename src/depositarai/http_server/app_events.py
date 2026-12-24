@@ -214,9 +214,11 @@ def observe_turn(
     session_id=None,
     require_session=False,
 ):
-    if sink is None:
-        yield None
-        return
+    """Watch a turn, tell the entry its outcome, and record it.
+
+    Without a sink there is no record. The entry still needs the outcome to
+    block visitors who send several unsafe questions.
+    """
     started = time.monotonic()
     event = TurnEvent(request_id, session_id, question, scope_override)
     try:
@@ -233,7 +235,7 @@ def observe_turn(
                 event.question,
                 unsafe=event.status == "rejected" and event.reason == "unsafe",
             )
-        if recorded:
+        if recorded and sink is not None:
             event.duration_ms = round((time.monotonic() - started) * 1000, 3)
             sink.submit(event)
 

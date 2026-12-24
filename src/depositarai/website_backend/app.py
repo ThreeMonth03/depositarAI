@@ -586,8 +586,6 @@ def _record_turn(
 
 
 def _event_result(event, response):
-    if event is None:
-        return
     event.http_status = response.status_code
     if response.status_code == 200:
         event.turn_version = response.data["version"]
@@ -635,13 +633,9 @@ async def _turn(
                 attempt=attempt[1] if attempt is not None else None,
                 protect_attempt=attempt is not None and attempt[2],
             ) as session:
-                if event is not None:
-                    event.session_id = sessions.event_session_id(session)
+                event.session_id = sessions.event_session_id(session)
                 turn = _upstream_turn(payload, session, sessions, context)
-                if event is not None:
-                    event.scope_override = getattr(
-                        turn, "scope_override", False
-                    )
+                event.scope_override = getattr(turn, "scope_override", False)
                 response, upstream_result = await admitted_turn(
                     turn,
                     session,

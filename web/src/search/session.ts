@@ -27,6 +27,7 @@ import {
   busyRetryAfter,
   decodeOverview,
   decodeReply,
+  decodeResetReply,
   decodeSession,
   decodeTraceReply,
   overviewSources,
@@ -440,7 +441,7 @@ export function useSearchSession(showHelp: boolean) {
           10_000,
         );
         if (current.trace?.test_session_id) {
-          clearedTrace = decodeTraceReply(response);
+          clearedTrace = decodeResetReply(response, current.trace);
           if (clearedTrace.enabled) throw new Error("trace_not_stopped");
         }
       }

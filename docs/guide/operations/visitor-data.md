@@ -162,8 +162,9 @@ enough:
 5. Leave the timers on until the logs and records of this part are gone.
 
 If you only stop a part for a while, its data must still go on time. The timers delete logs
-and shared searches also while the site is off. A Redis that doesn't run deletes nothing:
-start it again in time, or delete its data.
+and shared searches also while the site is off. A Redis or a Loki that doesn't run deletes
+nothing: start it again in time, or delete its data. `collectLogs=false` removes both Lokis
+too, but leaves their volumes.
 
 ### Grafana
 

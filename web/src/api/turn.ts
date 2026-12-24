@@ -501,6 +501,19 @@ export function decodeTraceReply(value: unknown): TraceStatus {
   return value.trace;
 }
 
+// A restart of the website ends a shared search. Nothing is recorded any more,
+// but the answer can't tell whether the record is deleted.
+export function decodeResetReply(
+  value: unknown,
+  known: TraceStatus,
+): TraceStatus {
+  if (!isPublicSessionStatus(value) || value.trace !== null)
+    return decodeTraceReply(value);
+  return known.deletion_status === "complete"
+    ? known
+    : { ...known, enabled: false, deletion_status: "unavailable" };
+}
+
 export function decodeReply(value: unknown, session: Session): Reply {
   if (!record(value)) throw new Error("invalid_turn_response");
   const { interaction, ...body } = value;
