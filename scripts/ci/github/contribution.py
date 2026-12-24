@@ -73,16 +73,13 @@ def closing_problems(texts, body, repository):
                 )
 
 
-def bot_problems(labels, commits):
-    """Check that only Dependabot wrote its pull request, and its labels."""
+def bot_problems(commits):
+    """Check that only Dependabot wrote its pull request."""
     for commit in commits:
         author = (commit["author"] or {}).get("login")
         signed = commit["commit"]["verification"]["verified"]
         if author != BOT or not signed:
             yield f"Dependabot did not write the commit {commit['sha']}."
-    for start in ("dependencies", "area:", "priority:"):
-        if not any(label["name"].startswith(start) for label in labels):
-            yield f"The label {start} is missing."
 
 
 def problems(event, repository, messages, bot_commits):
@@ -92,7 +89,7 @@ def problems(event, repository, messages, bot_commits):
         [pull["title"], body, *messages], body, repository
     )
     if pull["user"]["login"] == BOT:
-        yield from bot_problems(pull["labels"], bot_commits())
+        yield from bot_problems(bot_commits())
     # A person who edits or pushes has to describe the change.
     if not pull["user"]["login"] == event["sender"]["login"] == BOT:
         yield from section_problems(body, repository)

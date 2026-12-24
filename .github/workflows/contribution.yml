@@ -8,8 +8,6 @@ on:
       - reopened
       - ready_for_review
       - edited
-      - labeled
-      - unlabeled
 
 permissions:
   contents: read
@@ -23,7 +21,7 @@ concurrency:
 
 jobs:
   description:
-    # A new label starts this for a merged pull request too, whose branch is gone.
+    # An edit starts this for a merged pull request too, whose branch is gone.
     if: >-
       github.event.pull_request.draft != true &&
       github.event.pull_request.state == 'open'

@@ -226,8 +226,8 @@ containers can stay too. `docker ps --all` lists them.
 A push to `main` starts either a light run or a full run. A light run scans the
 product images whose inputs changed. It skips the checks that already passed on
 the PR. In both cases, CodeQL runs, and the `Main push` workflow publishes the
-CI image and saves its environment. Every other run on `main` that needs a new
-CI image waits up to 14 minutes for that workflow.
+CI image. Every other run on `main` that needs a new CI image waits up to 29
+minutes for that workflow.
 
 `scripts/ci/github/tested-before-merge.sh` makes the choice from GitHub's records.
 It selects a light run when all of these are true:
@@ -456,14 +456,15 @@ ready for review emits the `ready_for_review` event and starts the applicable
 hosted checks on the same commit.
 
 Later pushes to ready PRs, pushes to `main`, and manual CI runs also
-trigger CI. A newer run cancels an in-progress run for the same ref.
+trigger CI. A new push to a PR cancels the run of the push before it. On `main`,
+every commit keeps its run.
 
 | Workflow file | When it runs | What it does |
 | --- | --- | --- |
 | `ci.yml` | Ready PRs, `main`, every night | Lint, types, tests, website, handbook, dependency checks |
 | `container-images.yml` | Ready PRs, `main`, every six hours | Builds and scans the images, and publishes them from `main` |
 | `contribution.yml` | Ready PRs | Checks the PR description |
-| `main-push.yml` | `main` | Publishes the CI image and saves its environment |
+| `main-push.yml` | `main` | Publishes the CI image |
 | `handbook.yml` | `main`, when the handbook changed, and by hand on `main` | [Publishes the handbook](#publish-the-handbook) |
 | `issue-reports.yml` | After each run on `main` | Updates the Issue about failing checks |
 | `old-images.yml` | Every Monday, and by hand on `main` | Lists or deletes [image versions that nobody needs](operations/release.md#old-images-in-the-registry) |

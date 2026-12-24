@@ -15,10 +15,7 @@ jobs:
     if: >-
       github.event.workflow_run.head_branch == 'main' &&
       (github.event.workflow_run.event == 'push' ||
-      github.event.workflow_run.event == 'schedule') &&
-      (github.event.workflow_run.conclusion == 'failure' ||
-      github.event.workflow_run.conclusion == 'timed_out' ||
-      github.event.workflow_run.conclusion == 'success')
+      github.event.workflow_run.event == 'schedule')
     concurrency:
       group: main-failure-alert-${{ github.event.workflow_run.workflow_id }}
     runs-on: ubuntu-24.04

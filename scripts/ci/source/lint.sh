@@ -25,7 +25,8 @@ git diff -M --diff-filter=d --name-status "$base" -- '*.py' ':!tests' |
 lint-imports --no-cache
 bash scripts/ci/source/shell-check.sh
 git ls-files -z -- '*Dockerfile' | xargs -0 hadolint --config .hadolint.yaml --
-actionlint -color=false
+# actionlint doesn't know `queue` yet: https://github.com/rhysd/actionlint/issues/654
+actionlint -color=false -ignore '"queue" for "concurrency"'
 bash scripts/ci/source/yaml-check.sh
 bash scripts/ci/source/lua-check.sh
 python3 -B -m scripts.ci.source.bake_policy

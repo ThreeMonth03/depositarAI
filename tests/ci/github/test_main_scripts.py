@@ -91,17 +91,16 @@ def row(number, conclusion, *, event="push", attempt=1):
         ([row(2, "success"), row(1, "failure")], "success 2"),
         ([row(2, "failure"), row(1, "success")], "failure 2"),
         ([row(2, "timed_out"), row(1, "success")], "timed_out 2"),
+        ([row(2, "cancelled"), row(1, "success")], "cancelled 2"),
         ([row(2, "failure", event="schedule")], "failure 2"),
         # These say nothing about main, so the run before them counts.
         ([row(2, None), row(1, "failure")], "failure 1"),
-        ([row(2, "cancelled"), row(1, "failure")], "failure 1"),
         (
             [row(2, "success", event="workflow_dispatch"), row(1, "failure")],
             "failure 1",
         ),
         # Someone has started a failed run again.
         ([row(2, None, attempt=2), row(1, "success")], "in_progress 2"),
-        ([row(2, "cancelled", attempt=2), row(1, "success")], "cancelled 2"),
         ([], ""),
     ],
 )
@@ -219,12 +218,14 @@ def test_two_answers_without_a_tree_are_not_the_same_files(merged):
 def alert(github, result, issues):
     rows = [row(9, result, attempt=2)]
     github.save(RUNS.format("main-push.yml"), {"workflow_runs": rows})
+    # GitHub calls a job that exceeded its time limit cancelled.
+    bad = "cancelled" if result == "cancelled" else "failure"
     failed = {
         "name": "scan (web)",
-        "conclusion": "failure",
+        "conclusion": bad,
         "steps": [
             {"name": "Build", "conclusion": "success"},
-            {"name": "Scan", "conclusion": "failure"},
+            {"name": "Scan", "conclusion": bad},
         ],
     }
     passed = {"name": "lint", "conclusion": "success"}
@@ -244,8 +245,9 @@ def alert(github, result, issues):
     return github.changes()
 
 
-def test_a_red_main_opens_one_issue(github):
-    created = alert(github, "failure", [])
+@pytest.mark.parametrize("result", ["failure", "cancelled"])
+def test_a_red_main_opens_one_issue(github, result):
+    created = alert(github, result, [])
     assert created.startswith("issues: title=Main is failing · Main push")
     assert "- **scan (web)** · Scan\n" in created.replace(" labels", "\n")
     assert "lint" not in created
@@ -265,7 +267,6 @@ def test_a_green_main_closes_its_issue(github):
         assert github.asked("issues?state=all")
 
 
-@pytest.mark.parametrize("result", [None, "cancelled"])
-def test_a_repeated_run_without_a_result_changes_no_issue(github, result):
-    assert not alert(github, result, ["open"])
-    assert not alert(github, result, [])
+def test_a_repeated_run_without_a_result_changes_no_issue(github):
+    assert not alert(github, None, ["open"])
+    assert not alert(github, None, [])

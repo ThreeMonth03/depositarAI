@@ -531,7 +531,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertEqual(
             {
                 "group": "release-${{ matrix.name }}-${{ matrix.recipe }}",
-                "cancel-in-progress": False,
+                "queue": "max",
             },
             release["concurrency"],
         )
@@ -587,17 +587,32 @@ class WorkflowSyntaxTests(unittest.TestCase):
             with self.subTest(workflow=workflow, event=event):
                 expected = PR_ACTIVITY_TYPES
                 if workflow == "contribution.yml":
-                    expected += ("edited", "labeled", "unlabeled")
+                    expected += ("edited",)
                 self.assertCountEqual(expected, options.get("types", []))
 
-    def test_a_label_on_a_merged_pull_request_starts_no_check(self) -> None:
+    def test_an_edit_of_a_merged_pull_request_starts_no_check(self) -> None:
         for workflow, event, options, definition in pull_request_workflows():
-            if "labeled" not in options.get("types", []):
+            if "edited" not in options.get("types", []):
                 continue
             for name, job in definition["jobs"].items():
                 with self.subTest(workflow=workflow, event=event, job=name):
                     self.assertIn(
                         "github.event.pull_request.state == 'open'", job["if"]
+                    )
+
+    def test_no_merge_cancels_the_run_of_another(self) -> None:
+        """The alert takes a cancelled run on main for a failure."""
+        for path in WORKFLOWS.glob("*.yml"):
+            workflow = yaml.load(path.read_text(), yaml.BaseLoader)
+            if "push" not in workflow["on"]:
+                continue
+            for scope in (workflow, *workflow["jobs"].values()):
+                if "concurrency" not in scope:
+                    continue
+                with self.subTest(path.name, group=scope["concurrency"]):
+                    self.assertTrue(
+                        "github.sha" in scope["concurrency"]["group"]
+                        or scope["concurrency"].get("queue") == "max"
                     )
 
     def test_pull_request_concurrency_separates_draft_and_ready(self) -> None:

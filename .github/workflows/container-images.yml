@@ -207,10 +207,11 @@ jobs:
       packages: write
       id-token: write
       attestations: write
-    # Runs with the same recipe take turns, so only the first writes its tag.
+    # Runs with the same recipe take turns, so only the first writes its tag. Up to
+    # 100 wait. Without `queue`, GitHub cancels all of them except the newest.
     concurrency:
       group: release-${{ matrix.name }}-${{ matrix.recipe }}
-      cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       matrix:

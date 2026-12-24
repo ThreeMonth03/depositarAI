@@ -19,7 +19,7 @@ on:
 jobs:
   prepare-ci-image:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     outputs:
       image: ${{ steps.registry.outputs.image }}
     steps:

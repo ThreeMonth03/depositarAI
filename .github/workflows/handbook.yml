@@ -16,10 +16,12 @@ on:
 
 permissions: {}
 
-# A newer merge waits for the running one, so that an old page never comes last.
+# Newer merges wait for the running one, so that an old page never comes last.
+# Without `queue`, GitHub cancels all waiting runs except the newest.
 # With the branch in the name, a run by hand elsewhere can't push out the one of main.
 concurrency:
   group: handbook-${{ github.ref }}
+  queue: max
 
 jobs:
   build:
