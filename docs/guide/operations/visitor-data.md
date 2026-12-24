@@ -41,29 +41,30 @@ Let nothing collect logs except for the test in step 4, and leave `rawQuestionEv
    [Prepare the host](install.md#prepare-the-host). When you have tried both, set
    `sourceLogExpiryReady=true`. The chart doesn't accept full questions without it.
 2. **Logs of the office VM.** Set `container_ids` to the container of the proxy. The
-   last line must be `true`. [The start of the VM](office-entry.md#set-up-the-vm) checks
-   the same:
+    last line must be `true`. [The start of the VM](office-entry.md#set-up-the-vm) checks
+    the same:
 
-   ```bash
-   set -o pipefail
-   docker inspect --format '{{json .HostConfig.LogConfig}}' "${container_ids[@]}" |
-     jq -es 'length > 0 and all(.[]; .Type == "local" and
-       .Config["max-size"] == "10m" and .Config["max-file"] == "3")'
-   ```
+    ```bash
+    set -o pipefail
+    docker inspect --format '{{json .HostConfig.LogConfig}}' "${container_ids[@]}" |
+      jq -es 'length > 0 and all(.[]; .Type == "local" and
+        .Config["max-size"] == "10m" and .Config["max-file"] == "3")'
+    ```
 
 3. **Both Redis stores.** There is nothing to install. Once an hour, Redis writes a new
-   file without the old data. If this hasn't worked for two hours, the Pod isn't ready any
-   more. So wait two hours after the start, and look:
+    file without the old data. If this hasn't worked for two hours, the Pod isn't ready any
+    more. So wait two hours after the start, and look:
 
-   ```sh
-   kubectl --namespace "$SITE_NAMESPACE" get pods session-redis-0 quota-redis-0
-   kubectl --namespace "$SITE_NAMESPACE" exec session-redis-0 -- ls -l /data/appendonlydir
-   kubectl --namespace "$SITE_NAMESPACE" exec quota-redis-0 -- ls -l /data/appendonlydir
-   ```
+    ```sh
+    kubectl --namespace "$SITE_NAMESPACE" get pods session-redis-0 quota-redis-0
+    kubectl --namespace "$SITE_NAMESPACE" exec session-redis-0 -- ls -l /data/appendonlydir
+    kubectl --namespace "$SITE_NAMESPACE" exec quota-redis-0 -- ls -l /data/appendonlydir
+    ```
 
-   Both Pods must be ready, and no file may be older than two hours. If not, repair it at
-   once, or [delete the data](#take-a-part-away-for-good). Also delete old copies of these
-   files yourself, such as `dump.rdb` or a copy from a move.
+    Both Pods must be ready, and no file may be older than two hours. If not, repair it at
+    once, or [delete the data](#take-a-part-away-for-good). Also delete old copies of these
+    files yourself, such as `dump.rdb` or a copy from a move.
+
 4. **Monitoring.** Try the deletion once with a short period: install the monitoring chart
    with `qa.retentionDays=1` and `access.retentionDays=1`, and make a test event. Two
    days later, Loki must not find it any more, and the log of its compactor must say that it
@@ -87,24 +88,25 @@ steps before you turn the machine off, or as soon as you see that it was off:
 1. Show the [maintenance page](release.md#2-show-the-maintenance-page).
 2. Stop the collector of the logs. `OBS_NAMESPACE` is the namespace of the monitoring:
 
-   ```sh
-   kubectl --namespace "$OBS_NAMESPACE" scale deployment \
-     --selector app.kubernetes.io/component=alloy --replicas=0
-   ```
+    ```sh
+    kubectl --namespace "$OBS_NAMESPACE" scale deployment \
+      --selector app.kubernetes.io/component=alloy --replicas=0
+    ```
 
 3. When the machine runs again, delete what is too old. If visitors can share searches, start
-   the service that deletes these too. Then wait for both Redis stores, which are ready only
-   after they have written a new file:
+    the service that deletes these too. Then wait for both Redis stores, which are ready only
+    after they have written a new file:
 
-   ```sh
-   sudo systemctl start depositarai-k3s-expiry.service && echo "The old logs are gone."
-   kubectl --namespace "$SITE_NAMESPACE" wait pod/session-redis-0 pod/quota-redis-0 \
-     --for=condition=Ready --timeout=15m
-   ```
+    ```sh
+    sudo systemctl start depositarai-k3s-expiry.service && echo "The old logs are gone."
+    kubectl --namespace "$SITE_NAMESPACE" wait pod/session-redis-0 pod/quota-redis-0 \
+      --for=condition=Ready --timeout=15m
+    ```
 
-   Right after the start, Kubernetes can still show the state from before. So look at the
-   files of both stores too, as in step 3 of [the setup](#set-up-the-deletion). None may be
-   older than the start of the machine.
+    Right after the start, Kubernetes can still show the state from before. So look at the
+    files of both stores too, as in step 3 of [the setup](#set-up-the-deletion). None may be
+    older than the start of the machine.
+
 4. **Go on only if each of these commands has succeeded.** Then start the collector again,
    with `--replicas=1`, and check [the rest of the site](recovery.md#after-a-restart-of-the-machine).
    At the end, take the page off.

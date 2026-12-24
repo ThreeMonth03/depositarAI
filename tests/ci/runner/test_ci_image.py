@@ -167,6 +167,9 @@ def test_only_listed_jobs_can_write_packages_or_sign():
     }
     assert signers == {
         ("container-images", "release-images"),
+        # GitHub Pages asks for a token that names the workflow. No image is
+        # accepted with this name, see built_by_main in image_registry.py.
+        ("handbook", "publish"),
         ("main-push", "prepare-ci-image"),
     }
 

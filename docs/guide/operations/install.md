@@ -317,28 +317,28 @@ sudo chown -R "$site_account:" "$STAGING_SOURCE_DIR" "$BUNDLE_DIR"
 1. Copy everything in `deploy/config/opensearch/dictionary` to the volume
    `inputs.catalogDictionary`.
 2. Set `DICTIONARY_DIR` to the folder of that volume, `STAGING_NAMESPACE` to the
-   namespace, and `SETTINGS_CONFIGMAP` and `TLS_SECRET` to the names in
-   `inputs.catalogSettings` and `inputs.catalogTLS`. Then compare everything with
-   the checkout:
+    namespace, and `SETTINGS_CONFIGMAP` and `TLS_SECRET` to the names in
+    `inputs.catalogSettings` and `inputs.catalogTLS`. Then compare everything with
+    the checkout:
 
-   ```bash
-   (
-     set -euo pipefail
-     templates=$PWD/deploy/config/opensearch
-     (cd "$DICTIONARY_DIR" &&
-       sha256sum --strict --check "$templates/dictionary/SHA256SUMS")
-     for file in opensearch.yml roles.yml roles_mapping.yml; do
-       kubectl -n "$STAGING_NAMESPACE" get configmap "$SETTINGS_CONFIGMAP" -o json |
-         jq -j --arg file "$file" '.data[$file]' | cmp - "$templates/$file"
-     done
-     kubectl -n "$STAGING_NAMESPACE" get secret "$TLS_SECRET" -o json |
-       jq -j '.data["internal_users.yml"] | @base64d' |
-       sed -E -e 's|__ADMIN_HASH__|not set|' \
-         -e 's|^  hash: "\$2[aby]\$12\$[./A-Za-z0-9]{53}"$|  hash: "__ADMIN_HASH__"|' |
-       cmp - "$templates/internal_users.yml.in"
-     echo "All files match."
-   )
-   ```
+    ```bash
+    (
+      set -euo pipefail
+      templates=$PWD/deploy/config/opensearch
+      (cd "$DICTIONARY_DIR" &&
+        sha256sum --strict --check "$templates/dictionary/SHA256SUMS")
+      for file in opensearch.yml roles.yml roles_mapping.yml; do
+        kubectl -n "$STAGING_NAMESPACE" get configmap "$SETTINGS_CONFIGMAP" -o json |
+          jq -j --arg file "$file" '.data[$file]' | cmp - "$templates/$file"
+      done
+      kubectl -n "$STAGING_NAMESPACE" get secret "$TLS_SECRET" -o json |
+        jq -j '.data["internal_users.yml"] | @base64d' |
+        sed -E -e 's|__ADMIN_HASH__|not set|' \
+          -e 's|^  hash: "\$2[aby]\$12\$[./A-Za-z0-9]{53}"$|  hash: "__ADMIN_HASH__"|' |
+        cmp - "$templates/internal_users.yml.in"
+      echo "All files match."
+    )
+    ```
 
 Go on only if the last line is `All files match.` The one line that may differ is
 `hash` in `internal_users.yml`. A wrong word list may cause no error later, but it
@@ -509,36 +509,36 @@ Write the two names into `inputs.queryBinding` and `inputs.queryCredentials`.
    before it changes anything. See
    [why a release refuses to start](release.md#why-a-release-refuses-to-start).
 3. Look at the site from the host. Open a way to it, and keep the command
-   running:
+    running:
 
-   ```sh
-   kubectl --namespace "$SITE_NAMESPACE" port-forward --address 127.0.0.1 \
-     deployment/web-nginx 18083:8080
-   ```
+    ```sh
+    kubectl --namespace "$SITE_NAMESPACE" port-forward --address 127.0.0.1 \
+      deployment/web-nginx 18083:8080
+    ```
 
-   In another terminal, check the health and the home page:
+    In another terminal, check the health and the home page:
 
-   ```sh
-   (
-     set -e
-     status=$(curl --disable --fail --silent --show-error --max-time 5 --noproxy '*' \
-       --output /dev/null --write-out '%{http_code}' http://127.0.0.1:18083/healthz)
-     test "$status" = 200
+    ```sh
+    (
+      set -e
+      status=$(curl --disable --fail --silent --show-error --max-time 5 --noproxy '*' \
+        --output /dev/null --write-out '%{http_code}' http://127.0.0.1:18083/healthz)
+      test "$status" = 200
 
-     python3 - <<'PYTHON'
-   from contextlib import closing
-   from http.client import HTTPConnection
+      python3 - <<'PYTHON'
+    from contextlib import closing
+    from http.client import HTTPConnection
 
-   with closing(HTTPConnection("127.0.0.1", 18083, timeout=5)) as conn:
-       conn.request("GET", "/")
-       with conn.getresponse() as response:
-           if response.status != 200:
-               raise SystemExit("loopback home page request failed")
-           if b'<div id="root"></div>' not in response.read(1024**2):
-               raise SystemExit("loopback home page check failed")
-   PYTHON
-   ) && echo "The site answers."
-   ```
+    with closing(HTTPConnection("127.0.0.1", 18083, timeout=5)) as conn:
+        conn.request("GET", "/")
+        with conn.getresponse() as response:
+            if response.status != 200:
+                raise SystemExit("loopback home page request failed")
+            if b'<div id="root"></div>' not in response.read(1024**2):
+                raise SystemExit("loopback home page check failed")
+    PYTHON
+    ) && echo "The site answers."
+    ```
 
 4. [Check the models on the GPUs](#check-the-models-on-the-gpus).
 5. **Make sure that old data is deleted.** Do [Set up the deletion](visitor-data.md#set-up-the-deletion)
@@ -546,12 +546,12 @@ Write the two names into `inputs.queryBinding` and `inputs.queryCredentials`.
    monitoring takes two days. Until it has passed, nobody may come in, and nothing may
    collect logs except for the test.
 6. **Stop if** one of these steps doesn't end as it should. Otherwise open the listener for
-   the office VM: set `cutover.office.enabled` to `true` in your values, and release again.
-   There is no refresh yet, so its place in the command is empty:
+    the office VM: set `cutover.office.enabled` to `true` in your values, and release again.
+    There is no refresh yet, so its place in the command is empty:
 
-   ```sh
-   bash scripts/operations/k3s-release.sh "$HELM_RELEASE" "$SITE_NAMESPACE" "" -f "$SITE_VALUES"
-   ```
+    ```sh
+    bash scripts/operations/k3s-release.sh "$HELM_RELEASE" "$SITE_NAMESPACE" "" -f "$SITE_VALUES"
+    ```
 
 7. [Set up the VM](office-entry.md#set-up-the-vm). This lets visitors in, but only after your
    script `office_retention_steps` has checked step 5 again, and the log of the VM too. Then
@@ -677,62 +677,63 @@ systemd timer of an ordinary account, every five minutes.
 1. In Healthchecks, create the two checks. Set the period to **5 minutes** and the
    grace time to **10 minutes**, and check who gets the messages.
 2. On both machines, log in as the account that will own the timer. Name the
-   check, create the folders, and let the timer run while nobody is logged in.
-   On the VM, set `check` to `website`:
+    check, create the folders, and let the timer run while nobody is logged in.
+    On the VM, set `check` to `website`:
 
-   ```sh
-   check=refresh
-   umask 077
-   mkdir -p ~/.config/depositarai ~/.config/systemd/user
-   loginctl enable-linger
-   ```
+    ```sh
+    check=refresh
+    umask 077
+    mkdir -p ~/.config/depositarai ~/.config/systemd/user
+    loginctl enable-linger
+    ```
 
 3. In the same shell, write the Ping URL to its own file. Type the command, paste
-   the URL, press Enter and then Ctrl+D. The URL is a secret, because anyone who
-   has it can send false reports. Keep it out of the settings file, which systemd
-   can copy into its log.
+    the URL, press Enter and then Ctrl+D. The URL is a secret, because anyone who
+    has it can send false reports. Keep it out of the settings file, which systemd
+    can copy into its log.
 
-   ```sh
-   cat > ~/.config/depositarai/heartbeat-$check.url
-   ```
+    ```sh
+    cat > ~/.config/depositarai/heartbeat-$check.url
+    ```
 
-   Both forms of Ping URL work: `https://hc-ping.com/<uuid>` and
-   `https://hc-ping.com/<ping-key>/<name>`.
+    Both forms of Ping URL work: `https://hc-ping.com/<uuid>` and
+    `https://hc-ping.com/<ping-key>/<name>`.
+
 4. Write the settings file. On the host, `heartbeat-refresh.env` in the same
-   folder needs one line:
+    folder needs one line:
 
-   ```sh
-   HEARTBEAT_SCRIPT=/absolute/path/to/checkout/scripts/operations/heartbeat.py
-   ```
+    ```sh
+    HEARTBEAT_SCRIPT=/absolute/path/to/checkout/scripts/operations/heartbeat.py
+    ```
 
-   On the VM, copy `scripts/operations/heartbeat.py` from the same source version
-   to a private folder. The website check needs no other file from the checkout.
-   Then write `heartbeat-website.env`. Leave out `HEARTBEAT_CA` if the system
-   already trusts the website's certificate.
+    On the VM, copy `scripts/operations/heartbeat.py` from the same source version
+    to a private folder. The website check needs no other file from the checkout.
+    Then write `heartbeat-website.env`. Leave out `HEARTBEAT_CA` if the system
+    already trusts the website's certificate.
 
-   ```sh
-   HEARTBEAT_SCRIPT=/absolute/path/to/heartbeat.py
-   HEARTBEAT_SITE=<public_origin of the site, starting with https://>
-   HEARTBEAT_CA=/absolute/path/to/office-ca.crt
-   ```
+    ```sh
+    HEARTBEAT_SCRIPT=/absolute/path/to/heartbeat.py
+    HEARTBEAT_SITE=<public_origin of the site, starting with https://>
+    HEARTBEAT_CA=/absolute/path/to/office-ca.crt
+    ```
 
 5. Copy `depositarai-heartbeat@.service` and `depositarai-heartbeat@.timer` from
-   `deploy/systemd` to `~/.config/systemd/user/`. If other machines use the same home
-   folder, each of them starts the timer too when you log in there, and reports a
-   failure. So let the check run only on this one:
+    `deploy/systemd` to `~/.config/systemd/user/`. If other machines use the same home
+    folder, each of them starts the timer too when you log in there, and reports a
+    failure. So let the check run only on this one:
 
-   ```sh
-   mkdir -p ~/.config/systemd/user/depositarai-heartbeat@.service.d
-   printf '[Unit]\nConditionHost=%s\n' "$(hostname)" \
-     > ~/.config/systemd/user/depositarai-heartbeat@.service.d/this-host.conf
-   ```
+    ```sh
+    mkdir -p ~/.config/systemd/user/depositarai-heartbeat@.service.d
+    printf '[Unit]\nConditionHost=%s\n' "$(hostname)" \
+      > ~/.config/systemd/user/depositarai-heartbeat@.service.d/this-host.conf
+    ```
 
-   Then turn on the timer:
+    Then turn on the timer:
 
-   ```sh
-   systemctl --user daemon-reload
-   systemctl --user enable --now "depositarai-heartbeat@$check.timer"
-   ```
+    ```sh
+    systemctl --user daemon-reload
+    systemctl --user enable --now "depositarai-heartbeat@$check.timer"
+    ```
 
 6. [Read both checks](alarms.md#read-both-checks), and confirm in Healthchecks that
    both signals arrived. Until the first night is over, the refresh check fails with

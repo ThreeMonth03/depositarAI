@@ -211,6 +211,17 @@ repos:
             |\s(-o|--output)\s+(?!/dev/null)|Authorization:
             |(\|(?:[^\\\n|]|\\.){0,999}){0,3}\|(\s|\\\n)*(python[\d.]*|(ba|z)?sh)\b)
         files: \.md$
+      - id: guide-lists
+        name: A list in the handbook stays one list on the website
+        language: pygrep
+        args: [--multiline]
+        # GitHub is less strict than MkDocs. There, a block that belongs to a list
+        # item needs four spaces, and the item after it a blank line. Otherwise,
+        # the numbers start again at 1.
+        entry: |
+          (?x)^(\d+\.|[-*])\ [^\n]*(\n[^\n]+)*\n\n
+          (\ {1,3}[^\ \n]|((\ {4}[^\n]*)?\n)*\ {4}[^\n]+\n(\d+\.|[-*])\ )
+        files: ^docs/guide/.*\.md$
       - id: versions-in-lists
         name: Versions stand in the locks, tools.env or os-packages/
         language: pygrep

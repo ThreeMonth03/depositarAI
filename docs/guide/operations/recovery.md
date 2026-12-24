@@ -26,29 +26,29 @@ before you change anything:
 3. Wait two and a half minutes. A search that has already started can take two
    minutes, and it should still end well.
 4. Turn off the timer of the nightly refresh. Wait until the second command prints
-   `inactive` or `failed`, and until the list has no Job `catalog-staging` that still
-   runs:
+    `inactive` or `failed`, and until the list has no Job `catalog-staging` that still
+    runs:
 
-   ```sh
-   as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
-   as_refresh systemctl --user is-active depositarai-k3s-refresh.service
-   kubectl --namespace "$SITE_NAMESPACE" get jobs
-   ```
+    ```sh
+    as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
+    as_refresh systemctl --user is-active depositarai-k3s-refresh.service
+    kubectl --namespace "$SITE_NAMESPACE" get jobs
+    ```
 
 5. Take the site lease, so that nobody else changes the site at the same time.
 6. <a id="hold-the-lock"></a>Hold the lock on the refresh root in a second window. It
-   stays yours until you press Ctrl+C:
+    stays yours until you press Ctrl+C:
 
-   ```sh
-   sudo flock --exclusive --nonblock "$REFRESH_ROOT" sleep infinity
-   ```
+    ```sh
+    sudo flock --exclusive --nonblock "$REFRESH_ROOT" sleep infinity
+    ```
 
-   If this ends at once, somebody else has the lock. Most often it is the hourly check
-   for withdrawn datasets. It starts at five past every hour and can take 21 minutes.
-   Wait for it, and never delete a file to get around it.
+    If this ends at once, somebody else has the lock. Most often it is the hourly check
+    for withdrawn datasets. It starts at five past every hour and can take 21 minutes.
+    Wait for it, and never delete a file to get around it.
 
-   A release and every `k3s-refresh` or `k3s-visibility` command take this lock
-   themselves. Let go of it just before you run one of them.
+    A release and every `k3s-refresh` or `k3s-visibility` command take this lock
+    themselves. Let go of it just before you run one of them.
 
 Stay away from 19:25–20:48 UTC, when the refresh works.
 

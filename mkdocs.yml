@@ -1,12 +1,19 @@
 site_name: depositar AI Handbook
-site_description: Search datasets, deploy and operate depositar AI, and contribute to development.
+site_description: >-
+  depositar AI finds public datasets that you describe in your own words. How to
+  search with it, run it on your own machine, and change its code.
+site_url: https://www.threemonth03.com/depositarAI/
+repo_url: https://github.com/ThreeMonth03/depositarAI
 docs_dir: docs/guide
+extra_css: [extra.css]
+extra:
+  home_title: "depositar AI: find public datasets in your own words"
 
 nav:
   - Home: index.md
   - Search Datasets: using-search.md
   - Operations:
-      - Overview: operations.md
+      - Run the Site: operations.md
       - 每天的維運: operations/daily.zh-TW.md
       - Alarms: operations/alarms.md
       - Release: operations/release.md
@@ -18,7 +25,6 @@ nav:
       - Visitor Data: operations/visitor-data.md
       - Install the Site: operations/install.md
       - Another CKAN Site: operations/another-ckan-site.md
-      - Only on Our Own Machine: operations/depositar-site.md
   - Architecture: architecture.md
   - 系統架構: architecture.zh-TW.md
   - Reading the Code: reading-the-code.md
@@ -29,15 +35,40 @@ nav:
 
 theme:
   name: material
+  custom_dir: docs/theme
   language: en
   font: false
   features:
     - navigation.sections
     - search.highlight
+  palette:
+    # The first visit follows the system. The button changes between the three.
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/brightness-auto
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Use the setting of your system
+
+markdown_extensions:
+  # Without these two, a command inside a list isn't shown as a block, and steps
+  # right after a list with points continue that list.
+  - pymdownx.superfences
+  - sane_lists
 
 plugins:
   - search:
       lang: [zh, en]
+      # The plugin writes U+200B between Chinese words, so split there too.
+      separator: '[\s\u200b\-]+'
 
 validation:
   nav:

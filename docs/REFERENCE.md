@@ -18,6 +18,7 @@ component contracts. Each procedure and contract has one primary reference.
 | Model and index storage | [Model storage and recovery](MODEL_STORAGE_AND_RECOVERY.md) |
 | Quotas and visitors of the public entry | [Public access](development/PUBLIC_ACCESS.md) |
 | Many searches at once, and load tests | [Search capacity](development/SEARCH_CAPACITY.md) |
+| The one machine of our own test site: its CPUs, disturbing work, and temporary folders | [Only on our own machine](development/TEST_SITE_MACHINE.md) |
 
 ## API and code maintenance
 

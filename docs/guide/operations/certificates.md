@@ -269,12 +269,12 @@ A folder works only with the listener and the kind of connection that it was mad
    stays on. In the order of the table above, it isn't necessary, because the listener
    accepts the old and the new side until the end.
 2. Start the saved folder with its own function from
-   [Set up the VM](office-entry.md#set-up-the-vm), and with the names exported as there.
-   `old_compose` is `office_vm_direct_compose` for a direct connection, or
-   `office_vm_compose` for a tunnel. The tunnel must be up first:
+    [Set up the VM](office-entry.md#set-up-the-vm), and with the names exported as there.
+    `old_compose` is `office_vm_direct_compose` for a direct connection, or
+    `office_vm_compose` for a tunnel. The tunnel must be up first:
 
-   ```bash
-   EDGE_TLS_VM_DIR="$old_vm_dir" office_vm_start_with_retention "$old_compose"
-   ```
+    ```bash
+    EDGE_TLS_VM_DIR="$old_vm_dir" office_vm_start_with_retention "$old_compose"
+    ```
 
 3. [Search through the entry](office-entry.md#search-through-the-entry).

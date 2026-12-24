@@ -1,6 +1,7 @@
 # depositar AI
 
-Conversational search for public datasets in the depositar catalog.
+Conversational search for public datasets in the depositar catalog. To use, run or change
+it, read the [handbook](https://www.threemonth03.com/depositarAI/).
 
 [![CI](https://github.com/ThreeMonth03/depositarAI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ThreeMonth03/depositarAI/actions/workflows/ci.yml)
 
@@ -9,9 +10,9 @@ Conversational search for public datasets in the depositar catalog.
 The screenshots show the Traditional Chinese interface, which is the default.
 There is an English one too.
 
-![Home page with the dataset search box and example searches](docs/assets/readme/home.png)
+![Home page with the dataset search box and example searches](docs/guide/images/home.png)
 
-![Results for a search about historical maps and old photos of Tainan, with an AI summary, filters and a cited dataset card](docs/assets/readme/results.png)
+![Results for a search about historical maps and old photos of Tainan, with an AI summary, filters and a cited dataset card](docs/guide/images/results.png)
 
 ## Features
 

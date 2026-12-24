@@ -135,8 +135,11 @@ doesn't show why something is refused, write the reason down.
   of an operator is only in Chinese. See the [documentation index](docs/README.md)
   and [where things are](docs/development/REPOSITORY_LAYOUT.md).
 
-MkDocs builds the handbook from `docs/guide/`. Check navigation, links, and the
-local preview after editing. See the development guide for commands.
+MkDocs builds the [handbook website](https://www.threemonth03.com/depositarAI/) from
+`docs/guide/`. Write its pages for people who run or change a site of their own. What is
+only about the maintainers' machine goes to `docs/development/`. Check navigation, links,
+and the local preview after editing. See the
+[development guide](docs/guide/development.md#preview-handbook) for commands.
 
 ## Website
 

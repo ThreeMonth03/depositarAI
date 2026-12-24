@@ -464,6 +464,7 @@ trigger CI. A newer run cancels an in-progress run for the same ref.
 | `container-images.yml` | Ready PRs, `main`, every six hours | Builds and scans the images, and publishes them from `main` |
 | `contribution.yml` | Ready PRs | Checks the PR description |
 | `main-push.yml` | `main` | Publishes the CI image and saves its environment |
+| `handbook.yml` | `main`, when the handbook changed, and by hand on `main` | [Publishes the handbook](#publish-the-handbook) |
 | `issue-reports.yml` | After each run on `main` | Updates the Issue about failing checks |
 | `old-images.yml` | Every Monday, and by hand on `main` | Lists or deletes [image versions that nobody needs](operations/release.md#old-images-in-the-registry) |
 
@@ -651,9 +652,39 @@ edits. If developing over SSH, forward the port printed by MkDocs and keep
 the preview server bound to loopback.
 
 Keep `.venv-docs/` out of commits. Update the `mkdocs.yml` navigation when
-adding a page, and use relative links between pages inside the guide. Then
-commit and run `make ci-dev LANES=docs`, which fails on warnings about pages,
-settings, and links.
+adding a page. Then commit and run `make ci-dev LANES=docs`, which fails on
+warnings about pages, settings, and links.
+
+People read these pages on the website and on GitHub, and they must work in both:
+
+- To link to another page of the handbook, write a relative link, such as
+  `operations/release.md`.
+- To link to any other file of the repository, write its address on GitHub, which starts
+  with `https://github.com/ThreeMonth03/depositarAI/blob/main/`.
+- Put four spaces before a command or a paragraph that belongs to a list item, and a blank
+  line after it. Three are enough for GitHub, but on the website the numbers would start
+  again at 1. The hook `guide-lists` in the `lint` lane checks this.
+
+If the name of a page ends with `.zh-TW.md`, the website marks it as Chinese, and the
+labels around the text are Chinese too. The folder `docs/theme/` does that, and sets the
+title of the first page.
+
+### Publish the handbook
+
+The handbook is at <https://www.threemonth03.com/depositarAI/>. After a merge that
+changes it, the workflow `Handbook` publishes it with GitHub Pages. This takes a few
+minutes. To publish `main` again without a change:
+
+```sh
+gh workflow run handbook.yml
+```
+
+If the workflow fails after a merge, the old pages stay, and an Issue tells you, as for
+the other workflows on `main`. Open the failed run on GitHub and choose **Re-run all
+jobs**. This publishes `main` as it is now, and closes the Issue. **Re-run failed jobs**
+can publish older pages, because it doesn't build them again. A new run by hand publishes
+the pages too, but leaves the Issue open. The [merge script](#merge-a-pull-request) goes
+on with other pull requests meanwhile.
 
 ## Capture README screenshots
 
@@ -665,7 +696,7 @@ demo query and, optionally, the interface language (`zh-TW`, the default, or
 ```sh
 bash scripts/ci/install/install-npm.sh web
 (cd web && npx playwright install chromium)
-node web/acceptance/readme-screenshots.mjs "$BASE_URL" docs/assets/readme "$DEMO_QUERY" zh-TW
+node web/acceptance/readme-screenshots.mjs "$BASE_URL" docs/guide/images "$DEMO_QUERY" zh-TW
 ```
 
 Use a local dev or fixture server when testing the script. For the README,

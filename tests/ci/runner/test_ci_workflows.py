@@ -334,13 +334,17 @@ class WorkflowSyntaxTests(unittest.TestCase):
                 push.add(path.stem)
                 self.assertEqual(["main"], workflow["on"]["push"]["branches"])
         self.assertEqual(
-            {"main-push", "container-images"} | FULL_PUSH_WORKFLOWS,
+            {"main-push", "container-images", "handbook"}
+            | FULL_PUSH_WORKFLOWS,
             push,
         )
 
     def test_no_workflow_filters_its_events_by_path(self) -> None:
         """Local runs start a workflow for every change, as GitHub does."""
         for path in WORKFLOWS.glob("*.yml"):
+            if path.name == "handbook.yml":
+                # It only publishes, and no pull request starts it.
+                continue
             events = ci_image_scope.events(path)
             for event, key in product(events, ("paths", "paths-ignore")):
                 with self.subTest(workflow=path.stem, event=event):

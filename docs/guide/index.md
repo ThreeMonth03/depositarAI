@@ -1,42 +1,46 @@
 # depositar AI handbook
 
-Use natural language to find public datasets in the depositar catalog. Start
-with a research topic and follow up to refine the data coverage period or file
-formats.
+depositar AI finds public datasets for you. You write what data you need in your own
+words, in Chinese or English. It lists the datasets that fit, sums up what they contain,
+and links to the page of each one. The datasets come from
+[depositar](https://data.depositar.io), a public catalog of research data.
 
-## Get started
+![The page after a search for historical maps and old photos of Tainan, with a summary, filters and the first dataset](images/results.png)
 
-1. Open the search page and enter a topic, such as "Find samples of urban tree
-   inventories." If the public edge asks you to verify your browser, complete
-   the check in the same tab to return to search.
-2. Review the search conditions and dataset cards. Try "CSV only" or
-   "Change the year to 2024" to refine the search.
-3. Select a dataset title to read the description, check its licence, and access
-   the data on the original page.
+**There is no public search page yet.** The site still runs as a private test. You can
+[open it on your own machine](https://github.com/ThreeMonth03/depositarAI/blob/main/README.md#look-at-it-in-five-minutes)
+in five minutes, with a few invented datasets.
 
-[Read the search guide](using-search.md)
+## How you search
 
-## What search covers
+1. Write a topic, such as "Find samples of urban tree inventories."
+2. Look at the datasets that it lists. Write "CSV only" or "Change the year to 2024" to
+   narrow the search.
+3. Open a dataset. Its page on depositar has the files and says how you may use them.
 
-Search primarily uses dataset metadata such as titles, descriptions,
-organizations, and resource formats. Maintainers can prepare selected CSV
-column names and bounded PDF text excerpts offline, then index and activate
-them as part of the catalog. Search uses the active catalog. Cards identify
-the source file when an excerpt is available. Check the original file for
-other relevant content or to query CSV rows, perform calculations, or answer
-questions about the data.
+[Search datasets](using-search.md) explains the rest.
 
-Follow-up turns retain the conditions in the current search. Select **New
-search** or reload the page to start over. Search state is temporary.
+## What it can and can't do
 
-## Find the right guide
+- **It searches mainly descriptions, not the files themselves.** It knows the title, the
+  text, the publisher and the file formats of each dataset. For some datasets it also knows
+  the column names of a CSV file or a part of a PDF, and then it names the file.
+- **It doesn't calculate.** To compare numbers or to look up a row, open the file yourself.
+- **You can't come back to a search later.** After 30 minutes, or when you load the page
+  again, you start over. So save the links that you need.
 
-| Task | Guide |
+## Find the right page
+
+| You want to | Page |
 | --- | --- |
-| Find data, refine conditions, and read results | [Search datasets](using-search.md) |
-| Prepare the environment, start services, and maintain them | [Operations](operations.md), [中文](operations/daily.zh-TW.md) |
-| Understand the roles of the website, API, data, and models | [Architecture](architecture.md), [中文](architecture.zh-TW.md) |
-| Learn to read and trace the code, coming from FastAPI | [Reading the code](reading-the-code.md), [中文](reading-the-code.zh-TW.md) |
-| Change code, maintain documentation, and preview the handbook | [Development](development.md) |
+| Find data, narrow a search, and read the results | [Search datasets](using-search.md) |
+| Run a site of your own, or look after one | [Run the site](operations.md), [中文](operations/daily.zh-TW.md) |
+| Understand the parts of the system, and why it is built like this | [Architecture](architecture.md), [中文](architecture.zh-TW.md) |
+| Find your way through the code, if you know FastAPI | [Reading the code](reading-the-code.md), [中文](reading-the-code.zh-TW.md) |
+| Change the code or this handbook | [Development](development.md) |
 
-You can also browse datasets directly on [depositar](https://data.depositar.io).
+depositar AI is an independent project, and depositar doesn't run or endorse it. The code
+is [on GitHub](https://github.com/ThreeMonth03/depositarAI). There you can also
+[ask a question or report a bug](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml).
+It has [no licence yet](https://github.com/ThreeMonth03/depositarAI/blob/main/README.md#licence),
+so you can read the code, but you may not reuse it.

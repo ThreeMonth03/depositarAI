@@ -69,41 +69,42 @@ The site must run already. Do these steps in this order, with your own account:
    other one is the [folder for the result](install.md#refresh-status-folder). All of them
    belong to the account of the site.
 3. **The programs.** Do [Prepare](release.md#prepare) and
-   [step 1](release.md#1-see-what-would-change) of a release, for the commit that runs. This
-   makes the checkout and the Python for the refresh, and changes nothing on the site. Then
-   set these names for the next steps:
+    [step 1](release.md#1-see-what-would-change) of a release, for the commit that runs. This
+    makes the checkout and the Python for the refresh, and changes nothing on the site. Then
+    set these names for the next steps:
 
-   ```sh
-   REFRESH_PYTHON=/var/lib/depositarai-release/tools/bin/python3
-   REFRESH_CONFIG=$REFRESH_ROOT/settings.json
-   REFRESH_KUBECONFIG=$REFRESH_ROOT/kubeconfig
-   ```
+    ```sh
+    REFRESH_PYTHON=/var/lib/depositarai-release/tools/bin/python3
+    REFRESH_CONFIG=$REFRESH_ROOT/settings.json
+    REFRESH_KUBECONFIG=$REFRESH_ROOT/kubeconfig
+    ```
 
 4. **Rights in the cluster.** [Give the refresh its own user](#rights-in-the-cluster).
 5. **The settings.** [Write them](#the-settings).
 6. **The image of the vectors.** [Write down its digest](#write-down-the-image-of-the-vectors).
 7. **The checks.** [Check the refresh without running it](#check-it-without-running-it), and
-   run the hourly check once by hand. It also reads the first catalog, as the refresh will.
-   It may take 21 minutes, and must print `"status": "checked"`:
+    run the hourly check once by hand. It also reads the first catalog, as the refresh will.
+    It may take 21 minutes, and must print `"status": "checked"`:
 
-   ```sh
-   as_refresh "$REFRESH_PYTHON" -I -B scripts/depositarai.py k3s-visibility "$REFRESH_CONFIG" check-visibility
-   ```
+    ```sh
+    as_refresh "$REFRESH_PYTHON" -I -B scripts/depositarai.py k3s-visibility "$REFRESH_CONFIG" check-visibility
+    ```
 
-   **Stop if** one of the two fails. A refresh would fail for the same reason.
+    **Stop if** one of the two fails. A refresh would fail for the same reason.
+
 8. **The timers.** This installs the units and turns on the timer of the refresh:
 
-   ```sh
-   as_refresh "$REFRESH_PYTHON" -B -m depositarai.operations.deployment.release.run --refresh-units \
-     "$REFRESH_PYTHON" "$REFRESH_CONFIG"
-   ```
+    ```sh
+    as_refresh "$REFRESH_PYTHON" -B -m depositarai.operations.deployment.release.run --refresh-units \
+      "$REFRESH_PYTHON" "$REFRESH_CONFIG"
+    ```
 
-   It prints when the refresh runs next. This must be 19:30 UTC. Then turn on the timer of
-   the hourly check:
+    It prints when the refresh runs next. This must be 19:30 UTC. Then turn on the timer of
+    the hourly check:
 
-   ```sh
-   as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
-   ```
+    ```sh
+    as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
+    ```
 
 **Don't release before the first night is over.** The first run writes the record that a
 release with a refresh needs. Without the record, the release refuses to start. From then on,

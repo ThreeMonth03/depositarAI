@@ -89,104 +89,106 @@ or the release refuses them:
    `office-hop-ca.pem`, `office-origin-hop.pem` and `office-origin-hop.key`. The Secret
    `inputs.entryTLS` must already have its own three files for this connection.
 2. Write these values into a file, `OFFICE_PRECHECK_VALUES`. Only the test client is
-   allowed, and only from the host itself:
+    allowed, and only from the host itself:
 
-   ```yaml
-   cutover:
-     office:
-       vmCIDR: 127.0.0.1/32
-       clientFingerprints: [<SHA-256 of the test client certificate>]
-       tls: <name of the test Secret>
-   images:
-     office-origin: <the full name of the public-edge image, with its digest>
-   ```
+    ```yaml
+    cutover:
+      office:
+        vmCIDR: 127.0.0.1/32
+        clientFingerprints: [<SHA-256 of the test client certificate>]
+        tls: <name of the test Secret>
+    images:
+      office-origin: <the full name of the public-edge image, with its digest>
+    ```
 
 3. Choose the cluster. The next steps write to it. Set both names as for a
-   [release](release.md#what-the-host-needs), and look at what they lead to:
+    [release](release.md#what-the-host-needs), and look at what they lead to:
 
-   ```sh
-   export KUBECONFIG=         # an administrator's kubeconfig
-   export K3S_IMAGE_STORE=    # a folder on the disk with the images of k3s
-   kubectl cluster-info
-   kubectl get nodes
-   kubectl get namespace depositarai-shadow
-   ```
+    ```sh
+    export KUBECONFIG=         # an administrator's kubeconfig
+    export K3S_IMAGE_STORE=    # a folder on the disk with the images of k3s
+    kubectl cluster-info
+    kubectl get nodes
+    kubectl get namespace depositarai-shadow
+    ```
 
-   **Stop if** this isn't the host of your site.
+    **Stop if** this isn't the host of your site.
+
 4. Write the settings of the entry. A release does this only when
-   `cutover.office.enabled` is true, and here it is still false. `CUTOVER_VALUES` is the
-   file with all values of the site, the `SITE_VALUES` of the installation. The command
-   stores the settings in the cluster, and their names in `settings.json`:
+    `cutover.office.enabled` is true, and here it is still false. `CUTOVER_VALUES` is the
+    file with all values of the site, the `SITE_VALUES` of the installation. The command
+    stores the settings in the cluster, and their names in `settings.json`:
 
-   ```sh
-   PRECHECK_DIR=$(mktemp -d) &&
-   echo '{}' | tee "$PRECHECK_DIR/installed.json" > "$PRECHECK_DIR/images.json" &&
-   PYTHONPATH=src python3 -B -m depositarai.operations.deployment.release.settings \
-     depositarai-shadow "$PRECHECK_DIR" -f "$CUTOVER_VALUES" -f "$OFFICE_PRECHECK_VALUES" \
-     --set cutover.office.enabled=true && echo "The settings are in the cluster."
-   ```
+    ```sh
+    PRECHECK_DIR=$(mktemp -d) &&
+    echo '{}' | tee "$PRECHECK_DIR/installed.json" > "$PRECHECK_DIR/images.json" &&
+    PYTHONPATH=src python3 -B -m depositarai.operations.deployment.release.settings \
+      depositarai-shadow "$PRECHECK_DIR" -f "$CUTOVER_VALUES" -f "$OFFICE_PRECHECK_VALUES" \
+      --set cutover.office.enabled=true && echo "The settings are in the cluster."
+    ```
 
-   **Stop if** the last line isn't `The settings are in the cluster.` The file
-   `settings.json` can exist even then, but it names settings that aren't there.
+    **Stop if** the last line isn't `The settings are in the cluster.` The file
+    `settings.json` can exist even then, but it names settings that aren't there.
+
 5. Release, and open a way to the listener:
 
-   ```bash
-   bash scripts/operations/k3s-release.sh shadow depositarai-shadow "" \
-     -f "$CUTOVER_VALUES" -f "$OFFICE_PRECHECK_VALUES" -f "$PRECHECK_DIR/settings.json" \
-     --set cutover.office.precheck=true,cutover.office.enabled=false || exit 1
-   kubectl -n depositarai-shadow port-forward --address 127.0.0.1 \
-     deployment/office-origin 18443:8443
-   ```
+    ```bash
+    bash scripts/operations/k3s-release.sh shadow depositarai-shadow "" \
+      -f "$CUTOVER_VALUES" -f "$OFFICE_PRECHECK_VALUES" -f "$PRECHECK_DIR/settings.json" \
+      --set cutover.office.precheck=true,cutover.office.enabled=false || exit 1
+    kubectl -n depositarai-shadow port-forward --address 127.0.0.1 \
+      deployment/office-origin 18443:8443
+    ```
 
 6. In a second terminal, set `PUBLIC_ORIGIN` to the address of the site and the other
-   names to the test files. This program tries the known client, a wrong host name, the
-   unknown client and no client at all:
+    names to the test files. This program tries the known client, a wrong host name, the
+    unknown client and no client at all:
 
-   ```bash
-   python3 - "$PUBLIC_ORIGIN" "$TEST_SERVER_CA" \
-     "$TEST_CLIENT_CRT" "$TEST_CLIENT_KEY" "$UNENROLLED_CRT" "$UNENROLLED_KEY" \
-     <<'PYTHON' && echo "All four answers are right."
-   import socket
-   import ssl
-   import sys
-   from contextlib import closing
-   from http.client import HTTPSConnection
-   from urllib.parse import urlsplit
+    ```bash
+    python3 - "$PUBLIC_ORIGIN" "$TEST_SERVER_CA" \
+      "$TEST_CLIENT_CRT" "$TEST_CLIENT_KEY" "$UNENROLLED_CRT" "$UNENROLLED_KEY" \
+      <<'PYTHON' && echo "All four answers are right."
+    import socket
+    import ssl
+    import sys
+    from contextlib import closing
+    from http.client import HTTPSConnection
+    from urllib.parse import urlsplit
 
-   origin, ca, client_cert, client_key, unregistered_cert, unregistered_key = sys.argv[1:]
-   authority = urlsplit(origin)
-   request_id = "89abcdef0123456789abcdef01234567"
+    origin, ca, client_cert, client_key, unregistered_cert, unregistered_key = sys.argv[1:]
+    authority = urlsplit(origin)
+    request_id = "89abcdef0123456789abcdef01234567"
 
-   def office_probe(host, cert=None, key=None, *, check_request_id=False):
-       context = ssl.create_default_context(cafile=ca)
-       if cert:
-           context.load_cert_chain(cert, key)
-       with socket.create_connection(("127.0.0.1", 18443), timeout=10) as peer:
-           with closing(HTTPSConnection(authority.hostname, context=context)) as conn:
-               conn.sock = context.wrap_socket(peer, server_hostname=authority.hostname)
-               conn.request("GET", "/_edge_healthz", headers={
-                   "Host": host, "X-Request-ID": request_id,
-               })
-               with conn.getresponse() as response:
-                   if check_request_id and response.getheader("X-Request-ID") != request_id:
-                       raise SystemExit("request ID mismatch")
-                   return response.status
+    def office_probe(host, cert=None, key=None, *, check_request_id=False):
+        context = ssl.create_default_context(cafile=ca)
+        if cert:
+            context.load_cert_chain(cert, key)
+        with socket.create_connection(("127.0.0.1", 18443), timeout=10) as peer:
+            with closing(HTTPSConnection(authority.hostname, context=context)) as conn:
+                conn.sock = context.wrap_socket(peer, server_hostname=authority.hostname)
+                conn.request("GET", "/_edge_healthz", headers={
+                    "Host": host, "X-Request-ID": request_id,
+                })
+                with conn.getresponse() as response:
+                    if check_request_id and response.getheader("X-Request-ID") != request_id:
+                        raise SystemExit("request ID mismatch")
+                    return response.status
 
-   if office_probe(authority.netloc, client_cert, client_key, check_request_id=True) != 200:
-       raise SystemExit("registered certificate rejected")
-   if office_probe("invalid.example.test", client_cert, client_key) != 421:
-       raise SystemExit("unexpected authority result")
-   if office_probe(authority.netloc, unregistered_cert, unregistered_key) != 403:
-       raise SystemExit("unexpected unregistered certificate result")
-   try:
-       no_client = office_probe(authority.netloc)
-   except ssl.SSLError:
-       pass
-   else:
-       if 200 <= no_client < 400:
-           raise SystemExit("request without a certificate accepted")
-   PYTHON
-   ```
+    if office_probe(authority.netloc, client_cert, client_key, check_request_id=True) != 200:
+        raise SystemExit("registered certificate rejected")
+    if office_probe("invalid.example.test", client_cert, client_key) != 421:
+        raise SystemExit("unexpected authority result")
+    if office_probe(authority.netloc, unregistered_cert, unregistered_key) != 403:
+        raise SystemExit("unexpected unregistered certificate result")
+    try:
+        no_client = office_probe(authority.netloc)
+    except ssl.SSLError:
+        pass
+    else:
+        if 200 <= no_client < 400:
+            raise SystemExit("request without a certificate accepted")
+    PYTHON
+    ```
 
 **Stop if** the last line isn't `All four answers are right.` Then the listener could let
 in somebody else, or nobody. Turn on `cutover.office.enabled` only after it. The next
@@ -323,149 +325,149 @@ need an administrator on the VM.
 `loopback_ipv4` is always the loopback address in numbers.
 
 1. **Set up the SSH server on the VM,** in the checkout. Set `sshd_bin` to the path of
-   `sshd`:
+    `sshd`:
 
-   ```sh
-   umask 077
-   vm_ssh="$HOME/.config/depositar-edge-tls"
-   install -d -m 0700 "$vm_ssh"
-   ssh-keygen -t ed25519 -N '' -f "$vm_ssh/host_key"
-   install -m 0700 src/depositarai/operations/deployment/edge_tls_ssh_stdio.py "$vm_ssh/sshd-stdio"
-   install -m 0600 deploy/edge-tls/ssh-reverse-sshd.conf "$vm_ssh/sshd.conf"
-   printf 'HostKey "%s"\nAllowUsers %s\n' "$vm_ssh/host_key" "$(id -un)" \
-     >> "$vm_ssh/sshd.conf"
-   "$sshd_bin" -t -f "$vm_ssh/sshd.conf"
-   ```
+    ```sh
+    umask 077
+    vm_ssh="$HOME/.config/depositar-edge-tls"
+    install -d -m 0700 "$vm_ssh"
+    ssh-keygen -t ed25519 -N '' -f "$vm_ssh/host_key"
+    install -m 0700 src/depositarai/operations/deployment/edge_tls_ssh_stdio.py "$vm_ssh/sshd-stdio"
+    install -m 0600 deploy/edge-tls/ssh-reverse-sshd.conf "$vm_ssh/sshd.conf"
+    printf 'HostKey "%s"\nAllowUsers %s\n' "$vm_ssh/host_key" "$(id -un)" \
+      >> "$vm_ssh/sshd.conf"
+    "$sshd_bin" -t -f "$vm_ssh/sshd.conf"
+    ```
 
 2. **Make two keys on the host,** `transport_id` and `id`, in
-   `~/.config/depositar-edge-tls/`, with `ssh-keygen -t ed25519 -f`. The folder has
-   mode 0700, and the files 0600. Copy the public halves to the VM in a way that you
-   trust, and compare the fingerprints. `transport_id.pub` becomes one line in
-   `~/.ssh/authorized_keys` of the VM:
+    `~/.config/depositar-edge-tls/`, with `ssh-keygen -t ed25519 -f`. The folder has
+    mode 0700, and the files 0600. Copy the public halves to the VM in a way that you
+    trust, and compare the fingerprints. `transport_id.pub` becomes one line in
+    `~/.ssh/authorized_keys` of the VM:
 
-   ```text
-   restrict,command=".config/depositar-edge-tls/sshd-stdio" ssh-ed25519 <transport_public_key>
-   ```
+    ```text
+    restrict,command=".config/depositar-edge-tls/sshd-stdio" ssh-ed25519 <transport_public_key>
+    ```
 
-   `id.pub` becomes one line in `~/.config/depositar-edge-tls/tunnel_authorized_keys`.
-   `<forward_port>` is a free port of the VM for the tunnel:
+    `id.pub` becomes one line in `~/.config/depositar-edge-tls/tunnel_authorized_keys`.
+    `<forward_port>` is a free port of the VM for the tunnel:
 
-   ```text
-   restrict,port-forwarding,permitlisten="<loopback IPv4>:<forward_port>" ssh-ed25519 <forward_public_key>
-   ```
+    ```text
+    restrict,port-forwarding,permitlisten="<loopback IPv4>:<forward_port>" ssh-ed25519 <forward_public_key>
+    ```
 
 3. **Write down the VM's keys on the host,** in `known_hosts` in the same folder. One
-   line is for the VM's own SSH server, and one for the name
-   `depositar-edge-tls-inner`, with the VM's new `host_key.pub`. If the port isn't 22,
-   the name has the form `[name]:port`. Then write `reverse.json` there. The ports are
-   numbers without quotes, and `k3s_origin_port` is the port of the listener on the
-   host:
+    line is for the VM's own SSH server, and one for the name
+    `depositar-edge-tls-inner`, with the VM's new `host_key.pub`. If the port isn't 22,
+    the name has the form `[name]:port`. Then write `reverse.json` there. The ports are
+    numbers without quotes, and `k3s_origin_port` is the port of the listener on the
+    host:
 
-   ```json
-   {
-     "ssh_target": "<專用 SSH 使用者與 VM 目的地>",
-     "ssh_port": 22,
-     "forward_port": 18443,
-     "k3s_origin_port": 29443
-   }
-   ```
+    ```json
+    {
+      "ssh_target": "<專用 SSH 使用者與 VM 目的地>",
+      "ssh_port": 22,
+      "forward_port": 18443,
+      "k3s_origin_port": 29443
+    }
+    ```
 
 4. **Check that the tunnel allows nothing else.** On the VM,
-   `"$sshd_bin" -T -f "$vm_ssh/sshd.conf"` must show `allowtcpforwarding remote`,
-   `allowstreamlocalforwarding no`, `gatewayports no`, `maxsessions 0`,
-   `clientaliveinterval 5` and `clientalivecountmax 3`. Then run this on the host, with
-   your own names and ports. **Each of the last five commands must fail at once,**
-   because a session or a forwarding is refused. If the message is about a key instead,
-   fix the keys first:
+    `"$sshd_bin" -T -f "$vm_ssh/sshd.conf"` must show `allowtcpforwarding remote`,
+    `allowstreamlocalforwarding no`, `gatewayports no`, `maxsessions 0`,
+    `clientaliveinterval 5` and `clientalivecountmax 3`. Then run this on the host, with
+    your own names and ports. **Each of the last five commands must fail at once,**
+    because a session or a forwarding is refused. If the message is about a key instead,
+    fix the keys first:
 
-   ```sh
-   cd "$HOME/.config/depositar-edge-tls"
-   vm_user=edge-operator
-   : "${vm_target:?請設定專用 SSH 使用者與 VM 目的地}"
-   ssh_port=22
-   unused_port=18444
-   outer_ssh() {
-     timeout 10s ssh -F none -T -o BatchMode=yes -o IdentitiesOnly=yes \
-       -o IdentityAgent=none -o StrictHostKeyChecking=yes \
-       -o UserKnownHostsFile=known_hosts -o GlobalKnownHostsFile=/dev/null \
-       -i transport_id -p "$ssh_port" -- "$vm_target" "$@"
-   }
-   proxy="ssh -F none -T -o BatchMode=yes -o IdentitiesOnly=yes"
-   proxy="$proxy -o IdentityAgent=none -o StrictHostKeyChecking=yes"
-   proxy="$proxy -o UserKnownHostsFile=known_hosts -o GlobalKnownHostsFile=/dev/null"
-   proxy="$proxy -i transport_id -p $ssh_port -- $vm_target edge-tls-transport"
-   inner_ssh() {
-     timeout 10s ssh -F none -T -o BatchMode=yes -o IdentitiesOnly=yes \
-       -o IdentityAgent=none -o StrictHostKeyChecking=yes \
-       -o UserKnownHostsFile=known_hosts -o GlobalKnownHostsFile=/dev/null \
-       -o ExitOnForwardFailure=yes -o "ProxyCommand=$proxy" -i id "$@"
-   }
-   outer_ssh true
-   inner_ssh -- "$vm_user@depositar-edge-tls-inner" true
-   inner_ssh -W "$loopback_ipv4:22" -- "$vm_user@depositar-edge-tls-inner"
-   inner_ssh -N -R "$loopback_ipv4:$unused_port:$loopback_ipv4:22" \
-     -- "$vm_user@depositar-edge-tls-inner"
-   inner_ssh -N -R ".config/depositar-edge-tls/denied.sock:$loopback_ipv4:22" \
-     -- "$vm_user@depositar-edge-tls-inner"
-   ```
+    ```sh
+    cd "$HOME/.config/depositar-edge-tls"
+    vm_user=edge-operator
+    : "${vm_target:?請設定專用 SSH 使用者與 VM 目的地}"
+    ssh_port=22
+    unused_port=18444
+    outer_ssh() {
+      timeout 10s ssh -F none -T -o BatchMode=yes -o IdentitiesOnly=yes \
+        -o IdentityAgent=none -o StrictHostKeyChecking=yes \
+        -o UserKnownHostsFile=known_hosts -o GlobalKnownHostsFile=/dev/null \
+        -i transport_id -p "$ssh_port" -- "$vm_target" "$@"
+    }
+    proxy="ssh -F none -T -o BatchMode=yes -o IdentitiesOnly=yes"
+    proxy="$proxy -o IdentityAgent=none -o StrictHostKeyChecking=yes"
+    proxy="$proxy -o UserKnownHostsFile=known_hosts -o GlobalKnownHostsFile=/dev/null"
+    proxy="$proxy -i transport_id -p $ssh_port -- $vm_target edge-tls-transport"
+    inner_ssh() {
+      timeout 10s ssh -F none -T -o BatchMode=yes -o IdentitiesOnly=yes \
+        -o IdentityAgent=none -o StrictHostKeyChecking=yes \
+        -o UserKnownHostsFile=known_hosts -o GlobalKnownHostsFile=/dev/null \
+        -o ExitOnForwardFailure=yes -o "ProxyCommand=$proxy" -i id "$@"
+    }
+    outer_ssh true
+    inner_ssh -- "$vm_user@depositar-edge-tls-inner" true
+    inner_ssh -W "$loopback_ipv4:22" -- "$vm_user@depositar-edge-tls-inner"
+    inner_ssh -N -R "$loopback_ipv4:$unused_port:$loopback_ipv4:22" \
+      -- "$vm_user@depositar-edge-tls-inner"
+    inner_ssh -N -R ".config/depositar-edge-tls/denied.sock:$loopback_ipv4:22" \
+      -- "$vm_user@depositar-edge-tls-inner"
+    ```
 
 5. **Make the settings of the VM.** Do the steps of [Set up the VM](#set-up-the-vm) up
-   to the functions, with a new folder in `reverse_vm_dir`, and fill the list
-   `office_allow` as shown there. This needs a Docker Compose that knows `!reset`. It
-   works with 5.5.0 and 5.6.0:
+    to the functions, with a new folder in `reverse_vm_dir`, and fill the list
+    `office_allow` as shown there. This needs a Docker Compose that knows `!reset`. It
+    works with 5.5.0 and 5.6.0:
 
-   ```bash
-   umask 077
-   export EDGE_TLS_UID="$(id -u)" EDGE_TLS_GID="$(id -g)"
-   export EDGE_TLS_VM_DIR="$reverse_vm_dir" EDGE_TLS_VM_BIND EDGE_TLS_PUBLIC_PORT
-   python3 scripts/depositarai.py edge-tls render-vm --transport ssh-reverse \
-     --public-origin "$public_origin" --vm-bind-address "$EDGE_TLS_VM_BIND" \
-     --origin-name "$origin_dns" --origin-address "$loopback_ipv4" \
-     --origin-port "$forward_port" "${office_allow[@]}" > "$EDGE_TLS_VM_DIR/nginx.conf" &&
-   docker compose version --short &&
-   office_vm_compose config --format json | python3 -c '
-   import json, sys
-   edge = json.load(sys.stdin)["services"]["edge"]
-   if edge.get("network_mode") != "host" or edge.get("ports"):
-       sys.exit("expected host network and no published ports")
-   ' &&
-   office_vm_compose pull
-   ```
+    ```bash
+    umask 077
+    export EDGE_TLS_UID="$(id -u)" EDGE_TLS_GID="$(id -g)"
+    export EDGE_TLS_VM_DIR="$reverse_vm_dir" EDGE_TLS_VM_BIND EDGE_TLS_PUBLIC_PORT
+    python3 scripts/depositarai.py edge-tls render-vm --transport ssh-reverse \
+      --public-origin "$public_origin" --vm-bind-address "$EDGE_TLS_VM_BIND" \
+      --origin-name "$origin_dns" --origin-address "$loopback_ipv4" \
+      --origin-port "$forward_port" "${office_allow[@]}" > "$EDGE_TLS_VM_DIR/nginx.conf" &&
+    docker compose version --short &&
+    office_vm_compose config --format json | python3 -c '
+    import json, sys
+    edge = json.load(sys.stdin)["services"]["edge"]
+    if edge.get("network_mode") != "host" or edge.get("ports"):
+        sys.exit("expected host network and no published ports")
+    ' &&
+    office_vm_compose pull
+    ```
 
 6. **Install the service on the host.** Its checkout must stay where it is, also when
-   you release from another one. The account needs lingering, so that the service runs
-   without a login. `systemctl --user show-environment` shows the `PATH` of the service. A
-   Python that works with this checkout must be in it:
+    you release from another one. The account needs lingering, so that the service runs
+    without a login. `systemctl --user show-environment` shows the `PATH` of the service. A
+    Python that works with this checkout must be in it:
 
-   ```sh
-   service_dir="$HOME/.local/share/depositar-edge-tls"
-   install -d -m 0700 "$service_dir"
-   ln -sfn "$(pwd -P)" "$service_dir/operator"
-   install -D -m 0644 deploy/edge-tls/ssh-reverse.service \
-     "$HOME/.config/systemd/user/depositar-edge-tls-reverse.service"
-   systemctl --user daemon-reload
-   ```
+    ```sh
+    service_dir="$HOME/.local/share/depositar-edge-tls"
+    install -d -m 0700 "$service_dir"
+    ln -sfn "$(pwd -P)" "$service_dir/operator"
+    install -D -m 0644 deploy/edge-tls/ssh-reverse.service \
+      "$HOME/.config/systemd/user/depositar-edge-tls-reverse.service"
+    systemctl --user daemon-reload
+    ```
 
-   Change the link and the unit together. An older checkout may not have the command
-   that the unit runs.
+    Change the link and the unit together. An older checkout may not have the command
+    that the unit runs.
 
 7. **Switch.** On the host, `ss -ltn` must show the port of the listener on the loopback
-   address only. Show the maintenance page on the old proxy and check it, as in
-   [Set up the VM](#set-up-the-vm). Stop the old proxy: for a direct connection, that is
-   `EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose stop edge`. Then start the
-   tunnel on the host:
+    address only. Show the maintenance page on the old proxy and check it, as in
+    [Set up the VM](#set-up-the-vm). Stop the old proxy: for a direct connection, that is
+    `EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose stop edge`. Then start the
+    tunnel on the host:
 
-   ```sh
-   systemctl --user enable --now depositar-edge-tls-reverse.service
-   ```
+    ```sh
+    systemctl --user enable --now depositar-edge-tls-reverse.service
+    ```
 
-   On the VM, `ss -ltn` must show the port of the tunnel on the loopback address only.
-   **Stop if** it shows another address: turn the service off at once and look at the SSH
-   settings. Otherwise start the VM:
+    On the VM, `ss -ltn` must show the port of the tunnel on the loopback address only.
+    **Stop if** it shows another address: turn the service off at once and look at the SSH
+    settings. Otherwise start the VM:
 
-   ```bash
-   EDGE_TLS_VM_DIR="$reverse_vm_dir" office_vm_start_with_retention office_vm_compose
-   ```
+    ```bash
+    EDGE_TLS_VM_DIR="$reverse_vm_dir" office_vm_start_with_retention office_vm_compose
+    ```
 
 8. **Check it** as in [Set up the VM](#set-up-the-vm). Then stop the service for a
    moment. Visitors must see the error page of the VM, and the site must come back when
@@ -577,58 +579,58 @@ another folder, and you would test and change the wrong file.
 
 1. Save the file that works. It is your way back:
 
-   ```sh
-   cp -p -- "$EDGE_TLS_VM_DIR/nginx.conf" "$EDGE_TLS_VM_DIR/nginx.conf.before"
-   ```
+    ```sh
+    cp -p -- "$EDGE_TLS_VM_DIR/nginx.conf" "$EDGE_TLS_VM_DIR/nginx.conf.before"
+    ```
 
 2. Make the new one, but write it to `nginx.conf.new` in the same folder. For a direct
-   connection, use the `render-vm` command of [Set up the VM](#set-up-the-vm). **With a tunnel,
-   use the one of [Use a tunnel](#use-a-tunnel), step 5,** with its `--transport ssh-reverse` and
-   the address and port of the tunnel. Then look at the difference:
+    connection, use the `render-vm` command of [Set up the VM](#set-up-the-vm). **With a tunnel,
+    use the one of [Use a tunnel](#use-a-tunnel), step 5,** with its `--transport ssh-reverse` and
+    the address and port of the tunnel. Then look at the difference:
 
-   ```sh
-   diff -- "$EDGE_TLS_VM_DIR/nginx.conf" "$EDGE_TLS_VM_DIR/nginx.conf.new"
-   ```
+    ```sh
+    diff -- "$EDGE_TLS_VM_DIR/nginx.conf" "$EDGE_TLS_VM_DIR/nginx.conf.new"
+    ```
 
-   **Stop if** more is different than what you wanted to change. Otherwise let the running
-   Nginx check the file, and put it in place only if it passes:
+    **Stop if** more is different than what you wanted to change. Otherwise let the running
+    Nginx check the file, and put it in place only if it passes:
 
-   ```bash
-   "$vm_compose" exec -T edge nginx -t -c /run/edge-tls/nginx.conf.new &&
-     mv -- "$EDGE_TLS_VM_DIR/nginx.conf.new" "$EDGE_TLS_VM_DIR/nginx.conf"
-   ```
+    ```bash
+    "$vm_compose" exec -T edge nginx -t -c /run/edge-tls/nginx.conf.new &&
+      mv -- "$EDGE_TLS_VM_DIR/nginx.conf.new" "$EDGE_TLS_VM_DIR/nginx.conf"
+    ```
 
 3. Load it. This loads the file without a break, and then looks at the answer of the site:
 
-   ```bash
-   "$vm_compose" exec -T edge \
-     nginx -t -c /run/edge-tls/nginx.conf &&
-   "$vm_compose" exec -T edge \
-     nginx -s reload -c /run/edge-tls/nginx.conf &&
-   python3 - "$public_origin" "$office_ca" <<'PYTHON'
-   import ssl
-   import sys
-   from contextlib import closing
-   from http.client import HTTPSConnection
-   from urllib.parse import urlsplit
+    ```bash
+    "$vm_compose" exec -T edge \
+      nginx -t -c /run/edge-tls/nginx.conf &&
+    "$vm_compose" exec -T edge \
+      nginx -s reload -c /run/edge-tls/nginx.conf &&
+    python3 - "$public_origin" "$office_ca" <<'PYTHON'
+    import ssl
+    import sys
+    from contextlib import closing
+    from http.client import HTTPSConnection
+    from urllib.parse import urlsplit
 
-   origin = urlsplit(sys.argv[1])
-   context = ssl.create_default_context(cafile=sys.argv[2])
-   with closing(HTTPSConnection(origin.hostname, origin.port, context=context, timeout=10)) as conn:
-       conn.request("GET", "/healthz", headers={"Host": origin.netloc})
-       with conn.getresponse() as response:
-           if response.status != 200:
-               raise SystemExit("HTTPS health check failed")
-           if response.headers.get_all("Strict-Transport-Security") != ["max-age=86400"]:
-               raise SystemExit("HSTS header mismatch")
-   PYTHON
-   ```
+    origin = urlsplit(sys.argv[1])
+    context = ssl.create_default_context(cafile=sys.argv[2])
+    with closing(HTTPSConnection(origin.hostname, origin.port, context=context, timeout=10)) as conn:
+        conn.request("GET", "/healthz", headers={"Host": origin.netloc})
+        with conn.getresponse() as response:
+            if response.status != 200:
+                raise SystemExit("HTTPS health check failed")
+            if response.headers.get_all("Strict-Transport-Security") != ["max-age=86400"]:
+                raise SystemExit("HSTS header mismatch")
+    PYTHON
+    ```
 
 4. If something is wrong, put the old file back, and do step 3 again:
 
-   ```sh
-   cp -p -- "$EDGE_TLS_VM_DIR/nginx.conf.before" "$EDGE_TLS_VM_DIR/nginx.conf"
-   ```
+    ```sh
+    cp -p -- "$EDGE_TLS_VM_DIR/nginx.conf.before" "$EDGE_TLS_VM_DIR/nginx.conf"
+    ```
 
 - **Another network.** Keep an SSH connection to the VM open while you change the list,
   so that you can go back. Then try the site from a computer in each network.
