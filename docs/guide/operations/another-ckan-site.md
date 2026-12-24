@@ -66,7 +66,8 @@ export DEPOSITAR_SITE='{"address": "https://ckan.example.org/data",
 - Places are known only for Taiwan, and the example searches on the home page
   are written for depositar.
 - The page is built with the name depositar, so visitors of another site see it
-  for a moment while the page loads.
+  for a moment while the page loads. **Help** also shows the AI summary and the
+  catalog file for this moment, if the site has none.
 - Dataset IDs must be in lower case, as CKAN itself creates them. The product
   asks for a dataset by its ID in lower case, so other IDs aren't supported.
 - A named field takes the place of a field that the site itself calls the same.
