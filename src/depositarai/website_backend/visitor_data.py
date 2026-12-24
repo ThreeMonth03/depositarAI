@@ -1,7 +1,8 @@
-"""What the page "Data and privacy" has to know about this site.
+"""What the pages for visitors have to know about this site.
 
-Some settings decide whether a sentence of that page is true. The page asks for
-them, because its own default would be wrong on another site.
+Some settings decide whether a sentence of "Data and privacy" or "Help" is
+true. The pages ask for them, because their own default would be wrong on
+another site.
 """
 
 import re
@@ -85,6 +86,16 @@ def switch(environment, name, default="0"):
     if value not in {"0", "1"}:
         raise ValueError(f"{name}: expected 0 or 1")
     return value == "1"
+
+
+def read_features(environment):
+    """Return what the reply says if the site lacks one of the features."""
+    features = {
+        "ai_summary": switch(environment, "WEB_AI_SUMMARY", "1"),
+        "catalog_file": switch(environment, "WEB_CATALOG_FILE", "1"),
+        "public_entry": switch(environment, "WEB_PUBLIC_ENTRY", "1"),
+    }
+    return {} if all(features.values()) else {"features": features}
 
 
 def _monitoring(path):

@@ -1591,6 +1591,31 @@
       "title": "PublicFacets",
       "type": "object"
     },
+    "PublicFeatures": {
+      "additionalProperties": false,
+      "description": "What a site can do without, and whether this one has it.",
+      "properties": {
+        "ai_summary": {
+          "title": "Ai Summary",
+          "type": "boolean"
+        },
+        "catalog_file": {
+          "title": "Catalog File",
+          "type": "boolean"
+        },
+        "public_entry": {
+          "title": "Public Entry",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ai_summary",
+        "catalog_file",
+        "public_entry"
+      ],
+      "title": "PublicFeatures",
+      "type": "object"
+    },
     "PublicFileQuote": {
       "additionalProperties": false,
       "properties": {
@@ -2353,6 +2378,9 @@
         },
         "ai_services": {
           "$ref": "#/$defs/PublicServices"
+        },
+        "features": {
+          "$ref": "#/$defs/PublicFeatures"
         },
         "deletion_contact": {
           "title": "Deletion Contact",

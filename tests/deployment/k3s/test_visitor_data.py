@@ -1,4 +1,4 @@
-"""The charts tell the website who runs the site and what its logs keep."""
+"""The charts tell the website what differs from site to site."""
 
 import json
 
@@ -11,6 +11,7 @@ from depositarai.website_backend.visitor_data import (
     NAME,
     Operator,
     RecordSettings,
+    read_features,
     read_services,
 )
 from tests.deployment.k3s.test_chart import CHART, NAMESPACE, helm
@@ -191,11 +192,38 @@ def test_a_service_outside_needs_a_name(role, provider, reason):
         ("entryPolicy.observability_access=true", ("0", "1", "1")),
         ("entryPolicy.observability_access=false", ("0", "0", "1")),
         ("monitoring=false", ("0", "0", "0")),
+        # The monitoring still has the addresses from before.
+        (
+            "publicEntry.enabled=false,route.enabled=false,"
+            "entryPolicy.observability_access=true",
+            ("0", "1", "1"),
+        ),
     ],
 )
 def test_the_website_learns_what_the_logs_keep(option, values):
     _, _, variables = website("--set", option)
     assert tuple(variables[name] for name in SWITCHES) == values
+
+
+@pytest.mark.parametrize(
+    ("options", "lacks"),
+    [
+        ((), set()),
+        (("--set", "models.reranker.enabled=false"), {"ai_summary"}),
+        (("--set-string", "inputs.catalogDownload="), {"catalog_file"}),
+        (("--set", "inputs.catalogDownload=null"), {"catalog_file"}),
+        (
+            ("--set", "publicEntry.enabled=false,route.enabled=false"),
+            {"public_entry"},
+        ),
+        # The fixture names a volume with the file.
+        (START, {"ai_summary", "public_entry"}),
+    ],
+)
+def test_the_website_learns_what_the_site_lacks(options, lacks):
+    _, _, variables = website(*options)
+    found = read_features(variables).get("features", {})
+    assert {name for name, present in found.items() if not present} == lacks
 
 
 def test_the_website_reads_the_days_that_the_monitoring_writes(tmp_path):

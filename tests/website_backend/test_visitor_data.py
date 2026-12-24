@@ -1,4 +1,4 @@
-"""The page about visitor data gets what differs from site to site."""
+"""The pages for visitors get what differs from site to site."""
 
 import json
 import re
@@ -70,6 +70,9 @@ def test_the_operator_reaches_the_page_and_the_consent(monkeypatch):
         ("WEB_ANSWER_PROVIDER", "geheim\nx"),
         ("WEB_SCOPE_PROVIDER", " geheim"),
         ("WEB_SUMMARY_PROVIDER", "geheim\nx"),
+        ("WEB_AI_SUMMARY", "geheim"),
+        ("WEB_CATALOG_FILE", "geheim"),
+        ("WEB_PUBLIC_ENTRY", "geheim"),
     ],
 )
 def test_a_wrong_setting_is_named_without_its_text(monkeypatch, name, value):
@@ -128,6 +131,28 @@ def test_the_page_learns_who_writes_the_summary(monkeypatch, summary, named):
         WEB_SUMMARY_PROVIDER=summary,
     )
     assert shown(options).get("ai_services") == named
+
+
+@pytest.mark.parametrize("path", ["/trace-policy.json", "/api/access"])
+def test_both_pages_learn_what_the_site_lacks(monkeypatch, path):
+    def features(options):
+        with ASGITestClient(create_app(options, FakeUpstream())) as client:
+            reply = client.get(path)
+        assert reply.status_code == 200
+        value = reply.json()
+        return value.get("trace_policy", value).get("features")
+
+    # Pages that are already open refuse a field that they don't know.
+    assert features(settings(monkeypatch)) is None
+    everything = {
+        "ai_summary": True,
+        "catalog_file": True,
+        "public_entry": True,
+    }
+    for name in everything:
+        with monkeypatch.context() as patch:
+            options = settings(patch, **{f"WEB_{name.upper()}": "0"})
+            assert features(options) == {**everything, name: False}
 
 
 def test_the_page_follows_the_days_of_the_monitoring(tmp_path):
