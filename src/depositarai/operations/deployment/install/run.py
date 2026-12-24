@@ -21,8 +21,11 @@ from depositarai.catalog.errors import CatalogError
 from depositarai.operations.deployment.install import catalog, inputs
 from depositarai.operations.deployment.refresh.record import API, SLOT
 from depositarai.operations.deployment.release import settings
-from depositarai.operations.deployment.release.commands import _require, _run
-from depositarai.operations.metadata_sync.sync import known_failure_diagnostic
+from depositarai.operations.deployment.release.commands import (
+    ReleaseError,
+    _require,
+    _run,
+)
 from depositarai.operations.shared.source_identity import (
     require_clean_revision,
 )
@@ -37,6 +40,7 @@ LABEL = "depositarai-folder"
 # Kubernetes puts these into each namespace.
 EMPTY = {"configmap/kube-root-ca.crt", "serviceaccount/default"}
 ERRORS = (OSError, ValueError, CatalogError, subprocess.SubprocessError)
+EXPLAINED = "docs/guide/operations/messages.md says what to do."
 WAY_IN = (
     f"kubectl --namespace {NAMESPACE} port-forward --address=127.0.0.1 "
     "deployment/web-nginx 18083:8080"
@@ -44,6 +48,8 @@ WAY_IN = (
 
 
 def install(file):
+    own = "the site needs a namespace of its own, and not default"
+    _require(NAMESPACE != "default", own)
     values = settings.merged_values(
         NAMESPACE,
         ["-f", file],
@@ -57,23 +63,51 @@ def install(file):
     with private_io.locked_directory(folder) as lock:
         made = _prepare(folder, values)
         manifest = made["identity"]["embeddingManifest"]
-        if not refresh:
-            _take_back()
+        if refresh:
+            known = catalog.read(folder, catalog.RECORD)
+            _require(known, "install the site once without refresh.root")
+            _, ended = _index_certificate()
+            _require(not ended, "the certificate of the index has ended")
+        else:
+            if _take_back(folder):
+                # The site runs on if the next one can't start. The names of
+                # the catalog don't matter for this.
+                names = {"queryBinding": "any", "queryCredentials": "any"}
+                whole = _whole(made, "0" * 64, "0" * 64, "any", names)
+                _release(folder, whole, file, lock, only_check=True)
+                print("Removing the programs, to start them anew.")
+                print("The data stays.", flush=True)
+                _run(
+                    "helm",
+                    SCOPE,
+                    timeout=300,
+                    action="uninstall",
+                    args=(RELEASE,),
+                )
             if not _get("service", API):
                 _release(folder, {**made, "onlyIndex": True}, file, lock)
             revision = require_clean_revision(inputs.ROOT)
             record = catalog.download(folder, revision, manifest)
             catalog.build(folder, record, *_builders(manifest))
         record = catalog.read(folder, catalog.RECORD)
-        _require(record, "install the site once without refresh.root")
-        made["identity"]["bundle"] = record["bundle_id"]
-        made["identity"]["manifest"] = record["manifest"]
-        bundle = os.path.relpath(record["bundle_path"], folder / "catalog")
-        made["storage"]["bundle"] = bundle
-        made["inputs"] |= _store(folder, inputs.reader(folder, record))
-        _release(folder, made, file, lock, refresh)
+        path = os.path.relpath(record["bundle_path"], folder / "catalog")
+        names = _store(folder, inputs.reader(folder, record))
+        whole = _whole(
+            made, record["bundle_id"], record["manifest"], path, names
+        )
+        _release(folder, whole, file, lock, refresh)
     print(f"The site runs. To open it, keep this running:\n  {WAY_IN}")
     print("Then go to http://127.0.0.1:18083 on this machine.")
+
+
+def _whole(made, bundle, manifest, path, names):
+    """Add a catalog and the names of its inputs to the values."""
+    parts = {
+        "identity": {"bundle": bundle, "manifest": manifest},
+        "storage": {"bundle": path},
+        "inputs": names,
+    }
+    return made | {name: made[name] | part for name, part in parts.items()}
 
 
 def _use_site(site):
@@ -171,10 +205,24 @@ def _store(folder, objects, owner="kubectl"):
     """Send the objects to the cluster, and return their names."""
     file = folder / "private/objects.json"
     file.parent.mkdir(mode=0o700, exist_ok=True)
-    rows = {"apiVersion": "v1", "kind": "List", "items": [*objects.values()]}
-    inputs.write(file, json.dumps(rows))
     how = ("--server-side", f"--field-manager={owner}", "-f", file)
-    _run("kubectl", SCOPE, "apply", how, timeout=60)
+
+    def apply(*rows, show):
+        rows = {"apiVersion": "v1", "kind": "List", "items": rows}
+        inputs.write(file, json.dumps(rows))
+        _run("kubectl", SCOPE, "apply", how, timeout=60, log_stderr=show)
+
+    try:
+        apply(*objects.values(), show=False)
+    except ReleaseError:
+        # Find the one that fails. The answer about a Secret can repeat it.
+        for row in objects.values():
+            kind, name = row["kind"], row["metadata"]["name"]
+            try:
+                apply(row, show=kind != "Secret")
+            except ReleaseError:
+                reason = f"Kubernetes didn't store the {kind} {name}"
+                raise ValueError(reason) from None
     return {key: row["metadata"]["name"] for key, row in objects.items()}
 
 
@@ -183,34 +231,55 @@ def _helm(action, *words) -> Any:
     return strict_json(_run("helm", SCOPE, action, words, timeout=60))
 
 
-def _take_back():
-    """Undo a release that broke off, because Helm refuses the next one."""
+def _take_back(folder):
+    """Undo a release that broke off, and tell if the programs must go."""
     api = _get("service", API)
     moved = api and api["spec"]["selector"].get(SLOT) != "seed"
     _require(not moved, "the nightly refresh is on, so set refresh.root")
     last = _helm("list", "--all", "--filter", f"^{RELEASE}$")
-    if last and last[0]["status"] != "deployed":
-        done = [
-            str(row["revision"])
-            for row in _helm("history", RELEASE)
-            if row["status"] in ("deployed", "superseded")
-        ]
-        action = "rollback" if done else "uninstall"
-        _run("helm", SCOPE, action, (RELEASE, *done[-1:]), timeout=300)
+    if not last:
+        return False
+    done = [
+        str(row["revision"])
+        for row in _helm("history", RELEASE)
+        if row["status"] in ("deployed", "superseded")
+    ]
+    if not done:
+        return True
+    if last[0]["status"] != "deployed":
+        _run("helm", SCOPE, "rollback", (RELEASE, done[-1]), timeout=300)
+    # Kubernetes never replaces the index while nobody trusts it.
+    ca, ended = _index_certificate()
+    return ended or ca != (folder / "private" / inputs.INDEX_CA).read_bytes()
 
 
-def _release(folder, made, file, lock, refresh=""):
-    """Release this commit with these values, and then the settings file."""
+def _index_certificate():
+    """Return the CA of the index, and whether its certificate has ended."""
+    name = _helm("get", "values", RELEASE)["inputs"]["catalogTLS"]
+    files = [Path(path).name for path in inputs.SECRETS["catalogTLS"][:2]]
+    ca, node = (settings.secret_key(NAMESPACE, name, key) for key in files)
+    return ca, inputs.ends(node)
+
+
+def _release(folder, made, file, lock, refresh="", *, only_check=False):
+    """Release this commit with these values, and then the settings file.
+
+    :param only_check: download the images, and change nothing in the site
+    """
     values = folder / "values.json"
     inputs.write(values, json.dumps(made))
-    script = ["bash", "scripts/operations/k3s-release.sh", "--only-given"]
-    subprocess.run(
+    script = ["bash", "scripts/operations/k3s-release.sh"]
+    script += ["--pull-only"] * only_check + ["--only-given"]
+    ended = subprocess.run(
         [*script, RELEASE, NAMESPACE, refresh, "-f", values, "-f", file],
         cwd=inputs.ROOT,
-        check=True,
+        check=False,
         env={"K3S_IMAGE_STORE": "/var/lib/rancher/k3s", **os.environ},
         # The folder stays locked until the release ends, also without us.
         pass_fds=(lock,),
+    )
+    _require(
+        not ended.returncode, "the release failed. The lines above say why"
     )
 
 
@@ -242,5 +311,4 @@ def main():
     except KeyboardInterrupt:
         parser.exit(130, "\nThe same command goes on from here.\n")
     except ERRORS as e:
-        reason = known_failure_diagnostic(e).get("error_description", e)
-        parser.exit(1, f"The installation stopped: {reason}\n")
+        parser.exit(1, f"The installation stopped: {e}\n{EXPLAINED}\n")

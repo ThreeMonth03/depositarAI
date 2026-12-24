@@ -13,7 +13,7 @@ import shutil
 import subprocess
 import sys
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -24,9 +24,9 @@ import yaml
 from depositarai import private_io
 from depositarai.operations import cli
 from depositarai.operations.catalog.access import BINDING_NAME, SECRET_NAME
+from depositarai.operations.deployment import certificates
 from depositarai.operations.deployment.install import catalog, inputs, run
 from depositarai.operations.deployment.refresh.record import SLOT
-from depositarai.operations.shared.tls import expiry
 from depositarai.secrets import read_secret
 from depositarai.serialization import compact_json
 from tests.deployment.k3s.test_chart import (
@@ -90,25 +90,35 @@ class Machine:
         self.helm = []  # the status of each revision of the release
         self.values = {}
         self.releases = []
+        self.checks = []
         self.changes = []
         self.programs = []
         self.record = RECORD
         self.fails = False
+        self.unpublished = False  # main has no images of this commit yet
+        self.refused = None  # the object that Kubernetes doesn't take
+        self.days = 0  # so far in the future is the command
         self.real = subprocess.run
         self.before = lambda: None
         self.race = lambda: None
 
     def run(self, words, **options):
         words = [str(word) for word in words]
-        self.before()
+        # A look at a certificate changes nothing.
+        if words[:3] != ["openssl", "x509", "-noout"]:
+            self.before()
         self.programs.append(words)
+        if words[0] == "openssl" and "-days" in words:
+            place = words.index("-days") + 1
+            words[place] = str(int(words[place]) + self.days)
         if words[0] in {"openssl", "kubeconform"} or "template" in words:
             return self.real(words, **options)
         if words[0] == "bash":
             words = words[1:]
         name = Path(words[0]).stem.replace("-", "_")
         answer = getattr(self, f"{name}_")(words, options)
-        return subprocess.CompletedProcess(words, 0, answer)
+        status = answer if isinstance(answer, int) else 0
+        return subprocess.CompletedProcess(words, status, answer)
 
     def htpasswd_(self, words, options):
         assert words[1:] == ["-niBC", "12", "admin"]
@@ -160,6 +170,11 @@ class Machine:
         assert words[0] == "--server-side"
         for row in json.loads(Path(words[-1]).read_text())["items"]:
             key = row["kind"].lower(), row["metadata"]["name"]
+            if self.refused and key[1].startswith(self.refused):
+                # Kubernetes repeats the whole patch in some of its answers.
+                patch = json.dumps(row)
+                answer = f'The request is invalid: patch: "{patch}"'.encode()
+                raise subprocess.CalledProcessError(1, words, stderr=answer)
             if key[0] == "namespace":
                 self.race()
                 [label] = row["metadata"]["labels"].items()
@@ -189,16 +204,23 @@ class Machine:
         if row is None:
             return b""
         if output.startswith("jsonpath={.data."):
-            return row["data"].get(output[16:-1], "").encode()
+            key = output[16:-1].replace(r"\.", ".")
+            return row["data"].get(key, "").encode()
         return json.dumps(row).encode()
 
     def k3s_release_(self, words, options):
-        assert words[1] == "--only-given" and options["check"]
+        only_check = "--pull-only" in words
+        if only_check:
+            words.remove("--pull-only")
+        assert words[1] == "--only-given"
         # The folder stays locked as long as this program runs.
         assert options["pass_fds"]
         made = json.loads(Path(words[6]).read_text())
-        if self.fails:
-            raise subprocess.CalledProcessError(1, words)
+        if self.fails or self.unpublished:
+            return 1
+        if only_check:
+            self.checks.append(made)
+            return 0
         # Helm refuses another release while one is pending.
         assert self.helm[-1:] in ([], ["deployed"])
         status = "pending-upgrade" if self.helm else "pending-install"
@@ -219,6 +241,7 @@ class Machine:
         count = len(self.helm) - 1
         self.helm = ["superseded"] * count + ["deployed"]
         self.before()
+        return 0
 
     def download(self, folder, revision, _manifest):
         assert revision == REVISION
@@ -304,14 +327,14 @@ def refused(file, machine):
     return err
 
 
-def render(tmp_path, made, file):
+def render(tmp_path, made, file, namespace="depositarai"):
     """Render what a release with these values installs."""
     names = []
     for name, values in (("made", made), ("release", RELEASE)):
         path = tmp_path / f"{name}.json"
         path.write_text(json.dumps(values))
         names += ["-f", str(path)]
-    options = ["--namespace", "depositarai", *names[:2], "-f", str(file)]
+    options = ["--namespace", namespace, *names[:2], "-f", str(file)]
     options += [*names[2:], "--kube-version", KUBERNETES_VERSION]
     result = subprocess.run(
         ["helm", "template", "depositarai", str(CHART), *options],
@@ -413,6 +436,21 @@ def test_the_chart_takes_what_the_command_makes(
                 assert volume["configMap"]["name"] in known
 
 
+@pytest.mark.parametrize("name", ["library", "2027", "on"])
+def test_a_site_can_have_any_namespace(machine, file, tmp_path, name):
+    installed(file)
+    for _, made, _ in machine.releases:
+        text = render(tmp_path, made, file, name)
+        assert validate(text).returncode == 0
+        for row in yaml.safe_load_all(text):
+            assert row["metadata"].get("namespace", name) == name
+            claim = row.get("spec", {}).get("claimRef", {})
+            assert claim.get("namespace", name) == name
+        # The names of the volumes count in the whole cluster.
+        assert f"name: {name}-index" in text
+        assert "namespace: depositarai" not in text
+
+
 def test_each_volume_is_a_folder_that_stays(machine, folder, file, tmp_path):
     installed(file)
     made = machine.releases[-1][1]
@@ -492,20 +530,235 @@ def test_it_goes_on_after_a_failed_build(machine, folder, file):
     assert only_index == [True, True, None]
 
 
-def test_certificates_are_renewed_before_they_end(machine, folder, file):
+@contextmanager
+def later(machine, days):
+    """Move the clock of the command, also for the certificates it makes."""
+
+    class Later(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) + timedelta(days)
+
+    machine.days = days
+    with patch.object(inputs, "datetime", Later):
+        yield
+    machine.days = 0
+
+
+def test_two_runs_a_year_keep_all_certificates(machine, folder):
+    """No release refuses one, also if each run comes a month late."""
+    gap, authorities = 184 + 31, set()
+    for day in range(0, 12 * 365, gap):
+        with later(machine, day):
+            inputs.make_files(folder)
+        secrets = {
+            row["metadata"]["name"]: row
+            for row in inputs.objects(folder).values()
+            if row["kind"] == "Secret"
+        }
+        mounts = [{"name": name} for name in secrets]
+        volumes = [
+            {"name": name, "secret": {"secretName": name}} for name in secrets
+        ]
+        spec = {"containers": [{"volumeMounts": mounts}], "volumes": volumes}
+        # The same certificates are in use until the next run.
+        for then in (day, day + gap):
+            report = certificates.inspect(
+                [{"kind": "Pod", "spec": spec}],
+                secrets.get,
+                now=datetime.now(timezone.utc) + timedelta(then),
+            )
+            assert report["code"] == "ok", (then, report)
+        authorities.add((folder / "private/index-ca/root-ca.pem").read_bytes())
+    # A CA is valid for ten years, and stays for more than seven.
+    assert len(authorities) == 2
+
+
+def test_a_new_certificate_is_not_replaced(machine, folder, file):
     installed(file)
-    node = folder / "private/index/node.pem"
-    authority = folder / "private/index-ca/root-ca.pem"
-    first, root = node.read_bytes(), authority.read_bytes()
     names = machine.releases[-1][1]["inputs"]
-    left = expiry(first) - datetime.now(timezone.utc)
-    assert timedelta(days=360) < left < timedelta(days=370)
-    with patch.object(inputs, "RENEW", timedelta(days=400)):
+    with later(machine, 60):
         installed(file)
-    assert node.read_bytes() != first and authority.read_bytes() == root
-    assert (
-        machine.releases[-1][1]["inputs"]["catalogTLS"] != names["catalogTLS"]
-    )
+    assert machine.releases[-1][1]["inputs"] == names
+
+
+def as_new(machine):
+    """Forget what the machine did so far."""
+    machine.releases.clear()
+    machine.changes.clear()
+
+
+@pytest.mark.parametrize("days", [364, 366])
+def test_an_ended_certificate_of_the_index_is_replaced_first(
+    machine, folder, file, tmp_path, days
+):
+    """Nothing can talk to the index, and its Pod is never ready again."""
+    installed(file)
+    before = tree(folder / "build")
+    kept = {key for key in machine.objects if key[0] != "service"}
+    as_new(machine)
+    with later(machine, days):
+        out = installed(file)
+    ended = days > 365
+    assert ("Removing the programs" in out) == ended
+    assert ("uninstall" in machine.changes) == ended
+    # The index runs with the new certificate before anybody asks it.
+    only_index = [made.get("onlyIndex") for _, made, _ in machine.releases]
+    assert only_index == ([True, None] if ended else [None])
+    names = {made["inputs"]["catalogTLS"] for _, made, _ in machine.releases}
+    assert len(names) == 1
+    assert kept <= machine.objects.keys()
+    assert tree(folder / "build") == before
+    # Before that, the release looked at the settings of the whole site.
+    assert len(machine.checks) == ended
+    for made in machine.checks:
+        text = render(tmp_path, made, file)
+        last = render(tmp_path, machine.releases[-1][1], file)
+        assert set(pods(text)) == set(pods(last))
+        for image in RELEASE["images"].values():
+            assert (image in text) == (image in last)
+
+
+def test_a_new_ca_replaces_the_index_too(machine, folder, file):
+    """No new program would trust the index that still runs."""
+    installed(file)
+    before = (folder / "private" / inputs.INDEX_CA).read_bytes()
+    # Everything but the CA is new.
+    with later(machine, 3100):
+        with patch.object(inputs, "RENEW_CA", timedelta()):
+            inputs.make_files(folder)
+        for key, row in inputs.objects(folder).items():
+            machine.objects["secret", row["metadata"]["name"]] = row
+            machine.values["inputs"][key] = row["metadata"]["name"]
+        installed(file)
+    assert "uninstall" in machine.changes
+    assert (folder / "private" / inputs.INDEX_CA).read_bytes() != before
+
+
+def test_the_site_runs_on_if_the_next_one_cannot_start(machine, folder, file):
+    installed(file)
+    site = dict(machine.objects)
+    as_new(machine)
+    machine.unpublished = True
+    with later(machine, 366):
+        for _ in range(2):
+            status, out, err = invoke(file)
+            assert status == 1 and "the release failed" in err
+            assert "Removing" not in out
+    assert "uninstall" not in machine.changes and not machine.releases
+    assert site.items() <= machine.objects.items()
+    machine.unpublished = False
+    with later(machine, 366):
+        installed(file)
+    assert "uninstall" in machine.changes
+
+
+@contextmanager
+def broken_openssl(machine, error):
+    """Let no look at a certificate succeed."""
+    real = machine.real
+
+    def answer(words, **options):
+        if words[0] == "openssl" and {"verify", "-noout"} & {*words}:
+            raise error
+        return real(words, **options)
+
+    machine.real = answer
+    yield
+    machine.real = real
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        FileNotFoundError(2, "No such file or directory", "openssl"),
+        subprocess.TimeoutExpired("openssl", 15),
+    ],
+)
+def test_without_openssl_nothing_is_replaced(machine, folder, file, error):
+    installed(file)
+    before = tree(folder / "private")
+    as_new(machine)
+    with broken_openssl(machine, error):
+        assert "local_tls_openssl_failed" in refused(file, machine)
+    assert tree(folder / "private") == before
+
+
+def test_an_index_certificate_nobody_can_see_is_no_ended_one(
+    machine, folder, file
+):
+    """Its Secret is gone, and the folder already has the next one."""
+    installed(file)
+    name = machine.values["inputs"]["catalogTLS"]
+    del machine.objects["secret", name]
+    as_new(machine)
+    with later(machine, 366):
+        status, _, err = invoke(file)
+    assert status == 1 and f"the Secret {name} has no root-ca.pem" in err
+    assert "uninstall" not in machine.changes and not machine.releases
+
+
+@pytest.mark.parametrize("name", ["index/node.pem", inputs.INDEX_CA])
+def test_a_certificate_nobody_can_read_is_no_ended_one(
+    machine, folder, file, name
+):
+    installed(file)
+    as_new(machine)
+    real = Path.read_bytes
+
+    def read(path):
+        if path == folder / "private" / name:
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path)
+
+    with patch.object(Path, "read_bytes", read):
+        assert "Permission denied" in refused(file, machine)
+
+
+@pytest.mark.parametrize("days", [300, 366])
+def test_with_the_refresh_an_ended_certificate_stops(
+    machine, folder, file, days
+):
+    installed(file)
+    values = yaml.safe_load(file.read_text())
+    file.write_text(yaml.safe_dump({**values, "refresh": {"root": "/r"}}))
+    as_new(machine)
+    with later(machine, days):
+        status, _, err = invoke(file)
+    ended = days > 365
+    assert ("the certificate of the index has ended" in err) == ended
+    assert (status, len(machine.releases)) == ((1, 0) if ended else (0, 1))
+    assert "uninstall" not in machine.changes
+
+
+@pytest.mark.parametrize(
+    ("kind", "name"),
+    [
+        ("Secret", "catalogtls"),
+        ("Secret", "entrycredentials"),
+        ("Secret", "querycredentials"),
+        ("ConfigMap", "catalogsettings"),
+    ],
+)
+def test_an_error_never_shows_a_password(machine, folder, file, kind, name):
+    machine.refused = name
+    status, out, err = invoke(file)
+    assert status == 1
+    assert f"Kubernetes didn't store the {kind} {name}-" in err
+    # The reason stays, unless it can have the values of a Secret.
+    assert ("The request is invalid" in err) == (kind != "Secret")
+    shown = out + err
+    for row in inputs.objects(folder).values():
+        if row["kind"] == "Secret":
+            assert not [
+                value for value in row["data"].values() if value in shown
+            ]
+
+
+def test_the_namespace_is_never_default(machine, folder, file):
+    with patch.object(run, "NAMESPACE", "default"):
+        assert "a namespace of its own" in refused(file, machine)
+    assert not list(folder.iterdir()) and not machine.programs
 
 
 @pytest.mark.parametrize(
@@ -678,7 +931,8 @@ def test_the_old_site_stays_whole_until_the_new_one_runs(
     }
     machine.record = {**RECORD, "bundle_id": "9" * 64}
     machine.fails = True
-    assert invoke(file)[0] == 1
+    status, _, err = invoke(file)
+    assert status == 1 and "the release failed. The lines above" in err
     assert before.items() <= machine.objects.items()
     machine.fails = False
     installed(file)
