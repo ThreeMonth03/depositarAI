@@ -1,6 +1,6 @@
 # Try the site on one machine with one GPU. Nobody else can reach it: open it with
-# kubectl port-forward. Use this file to build the catalog and to start the site.
-# Start it with cutover.enabled, gpuEnabled and redisEnabled in one step.
+# kubectl port-forward. depositarai.py trial start uses this file to build the
+# catalog and to start the site: docs/guide/operations/trial.md
 publicEntry:
   enabled: false
 route:

@@ -102,8 +102,9 @@ Keep using the current pin if an upstream tag moves. Validate the new
 model's quality before changing a pin.
 
 Set `scope_gguf` to the absolute path of the merged
-`ministral-r16-q4_k_m.gguf`. **We haven't published this file yet**, so for now nobody
-else can start a whole site. Use a standalone 5,198,393,184-byte file
+`ministral-r16-q4_k_m.gguf`. Its address is `SCOPE_WEIGHTS_URL` in
+[preparation.py](../src/depositarai/operations/models/preparation.py). As long as that is
+empty, the file isn't public. Use a standalone 5,198,393,184-byte file
 with SHA-256 digest
 `d98cbb86f1f4de79201085a29dbd1ffd80d3eeb8e455dbc6d29c8a6098c01c5e`.
 `fetch` rebuilds the serving store from the pinned config and manifest

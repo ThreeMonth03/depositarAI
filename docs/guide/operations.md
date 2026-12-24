@@ -12,6 +12,7 @@ short page in Chinese: [每天會用到的維運步驟](operations/daily.zh-TW.m
 | Renew a certificate | [Certificates](operations/certificates.md) |
 | Announce planned work, or change the entry for visitors | [The office entry](operations/office-entry.md) |
 | Know what is kept about visitors, and delete it | [Visitor data](operations/visitor-data.md) |
+| Try the site on one machine with one graphics card | [Try the site](operations/trial.md) |
 | Set up a new site | [Install the site](operations/install.md) |
 | Use the product with another CKAN site than depositar | [Another CKAN site](operations/another-ckan-site.md) |
 | Work on the machine of our own test site | [Only on our own machine](operations/depositar-site.md) |

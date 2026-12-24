@@ -91,8 +91,10 @@ x86-64 machine with k3s and NVIDIA GPUs:
 | Room for updates | 2.5 more cores and 2 GiB, because the nightly refresh and a release start a second copy of the API before they stop the old one |
 | Disk | 32 GiB for the search index, 1 GiB for the two Redis stores, 22 GB for the models and about 12 GB for the images |
 
-We don't know yet how small a card can be, or whether fewer cards are enough. We
-also haven't measured the disk space for the earlier catalogs that the nightly
+For a first look, a command can
+[start a trial on one machine](docs/guide/operations/trial.md) with one large card.
+Nobody has run it on a real machine yet, so we don't know how small a card can be.
+We also haven't measured the disk space for the earlier catalogs that the nightly
 refresh keeps. [Install the site](docs/guide/operations/install.md) has the steps.
 
 It is made for the depositar catalog, which runs on CKAN, open-source software for

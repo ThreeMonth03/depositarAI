@@ -3,7 +3,8 @@
 This page goes from an empty host to the first search. The whole site is one Helm
 release on a k3s cluster with a single node. See
 [what the product needs](https://github.com/ThreeMonth03/depositarAI/blob/main/README.md#what-the-whole-product-needs)
-for the hardware.
+for the hardware. To look at the product first,
+[try it on one machine](trial.md).
 
 Plan about four days. For most of that time the machine works alone. First it turns the
 description of every dataset into vectors on the CPU. Later you wait two days to see that old

@@ -15,6 +15,7 @@ nav:
       - Certificates: operations/certificates.md
       - Office Entry: operations/office-entry.md
       - Visitor Data: operations/visitor-data.md
+      - Try It on One Machine: operations/trial.md
       - Install the Site: operations/install.md
       - Another CKAN Site: operations/another-ckan-site.md
       - Only on Our Own Machine: operations/depositar-site.md

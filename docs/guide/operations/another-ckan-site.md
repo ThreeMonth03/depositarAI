@@ -1,7 +1,8 @@
 # Use another CKAN site
 
 The address and the names of the site stand in `src/depositarai/site.json`. For
-another site, write a file like this one. All five keys are required:
+another site, write a file like this one. All five keys are required. To see your site
+searched, [try it on one machine](trial.md).
 
 ```json
 {
