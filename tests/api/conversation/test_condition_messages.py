@@ -66,6 +66,19 @@ class ConditionMessageTests(ConversationHTTPCase):
                 self.assertEqual(applied, "PDF" in excluded)
                 self.assertEqual(applied, not value["notices"])
 
+    def test_a_refusal_without_the_planner_asks_for_nothing(self):
+        self.backend.plan = BackendTimeout("synthetic")
+        for query, field in (
+            ("不要英文資料", "language"),
+            ("no datasets in English", "language"),
+            ("不限於 2016 年", "time"),
+        ):
+            with self.subTest(query):
+                status, _, value = self.outcome(query)
+                self.assertEqual("ok", status)
+                self.assertEqual(SEARCH.get(field), value["state"].get(field))
+                self.assertEqual(1, len(value["notices"]), value["notices"])
+
     def test_a_condition_does_not_admit_another_request(self):
         for query in (
             "去年發生了什麼事？",

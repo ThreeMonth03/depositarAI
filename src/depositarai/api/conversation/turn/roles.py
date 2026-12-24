@@ -9,7 +9,8 @@ from dataclasses import replace
 from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES
 from depositarai.conditions.predicates import date_bounds
 
-from .mentions import Mention, numbered
+from .file_polarity import may_refuse
+from .mentions import Mention, numbered, words_beside
 
 SEARCH_KINDS = ("new_search", "refine")
 KINDS = ("clarify", *SEARCH_KINDS, "record_question", "unsafe")
@@ -88,12 +89,17 @@ def allowed_roles(mention: Mention, state) -> tuple[str, ...]:
     )
 
 
-def plain_roles(mentions, state) -> dict[str, str]:
+def plain_roles(query, mentions, state) -> dict[str, str]:
     """Return the roles that need no planner: 那 2016 年呢 asks for 2016.
 
     A CSV beside the format in force could join or replace it, so it stays
-    unsure and the person is told.
+    unsure and the person is told. The same holds for every wish beside a
+    word that may refuse it. No code reads the words beside a licence or a
+    language, so 不能商用 and the conditions near it ask for nothing.
     """
+    doubt = may_refuse(" ".join(words_beside(query, mentions))) or any(
+        item.field in CATALOG_FIELDS and item.values for item in mentions
+    )
     roles = {}
     for key, mention in numbered(mentions).items():
         offered = {*allowed_roles(mention, state)} - {"unsure", "topic"}
@@ -101,6 +107,8 @@ def plain_roles(mentions, state) -> dict[str, str]:
             offered = set()
         elif "include" in offered:
             offered = {"include"}
+        if doubt:
+            offered &= {"exclude", "remove"}
         roles[key] = offered.pop() if len(offered) == 1 else "unsure"
     return roles
 

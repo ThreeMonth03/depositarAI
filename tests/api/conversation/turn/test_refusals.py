@@ -10,7 +10,10 @@ import pytest
 
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.mentions import read_mentions
-from depositarai.api.conversation.turn.roles import allowed_roles
+from depositarai.api.conversation.turn.roles import (
+    allowed_roles,
+    plain_roles,
+)
 from depositarai.api.conversation.wire.types import SearchState
 
 CLOCK = {
@@ -314,6 +317,28 @@ def test_a_refusal_belongs_to_one_of_two_conditions(pair, wanted, refused):
     (left_out,) = [roles[text] for text in roles if refused in text]
     assert "include" in given
     assert left_out <= {"unsure", "exclude"}
+
+
+@pytest.mark.parametrize("value", [*VALUES, "英文資料", "英文的資料"])
+def test_without_the_planner_a_refused_value_is_no_wish(value):
+    beside = ("{A}，{B}都不要", "{B}和{A}都不要", "no {A} from {B}")
+    pairs = [
+        pair.replace("{A}", value).replace("{B}", other)
+        for pair, other in product(beside, ["PDF", "2019 年", "高雄"])
+    ]
+    more = ("不限於{}", "不只{}", "not just {}", "除了{}以外")
+    alone = [wording.format(value) for wording in REFUSALS + SHARED + more]
+    for query in (*alone, *pairs):
+        mentions = read_mentions(query, CLOCK)
+        roles = plain_roles(query, mentions, FIRST).values()
+        assert mentions, query
+        assert {*roles} <= {"unsure", "exclude"}, query
+
+
+def test_without_the_planner_a_plain_wish_is_applied():
+    for query in ("那 2019 年呢？", "PDF 就好", "台北的，謝謝"):
+        mentions = read_mentions(query, CLOCK)
+        assert plain_roles(query, mentions, FIRST) == {"1": "include"}
 
 
 @pytest.mark.parametrize(

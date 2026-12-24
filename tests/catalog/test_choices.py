@@ -151,6 +151,15 @@ def test_the_words_of_a_choice_become_conditions(
     assert bool(applied.notices) == bool(unused)
 
 
+@pytest.mark.parametrize("message", ["不要雷達", "雷達", "雷達，2019 年"])
+def test_without_the_planner_a_phrase_does_nothing(invented, message):
+    read = invented("depositarai.api.conversation.turn.mentions").read_mentions
+    rules = invented("depositarai.api.conversation.turn.roles")
+    wire = invented("depositarai.api.conversation.wire.types")
+    roles = rules.plain_roles(message, read(message), wire.SearchState())
+    assert {*roles.values()} == {"unsure"}
+
+
 RADARS = {"a": ("radar", "active"), "b": ("lidar", "active"), "c": None}
 
 
