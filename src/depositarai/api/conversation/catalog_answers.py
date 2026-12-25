@@ -40,6 +40,7 @@ from depositarai.catalog.coverage import dated_versions
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.formats import file_urls
 from depositarai.catalog.resources import MAX_RESOURCE_NAME_CHARS, resource_url
+from depositarai.conditions.predicates import resource_formats
 from depositarai.eligibility import EligibilityError
 
 from . import cues
@@ -299,12 +300,20 @@ def _catalog_rows(settings: Settings, identifiers: Iterable[str]):
     if len(eligible) == 1:
         identifier = eligible.pop()
         if identifier in bundle.by_id:
-            yield bundle.by_id[identifier], metadata[identifier]
+            yield (
+                bundle.by_id[identifier],
+                metadata[identifier],
+                bundle.condition_metadata[identifier],
+            )
         return
     for document in bundle.documents:
         identifier = document["dataset_id"]
         if identifier in eligible:
-            yield document, metadata[identifier]
+            yield (
+                document,
+                metadata[identifier],
+                bundle.condition_metadata[identifier],
+            )
 
 
 def _project(
@@ -344,7 +353,7 @@ def evidence(settings: Settings, identifier: str, question: str):
     The third part is what the card says of the licence, if the question is
     about it.
     """
-    for document, metadata in _catalog_rows(settings, (identifier,)):
+    for document, metadata, _ in _catalog_rows(settings, (identifier,)):
         rows = _project(document, metadata["resources"])
         terms = search_terms(question)
         ordered = sorted(
@@ -801,25 +810,26 @@ def resource_links(
     """Link the files of each card in one canonical format."""
     wanted = search_terms(query)
     matches = {}
-    for document, metadata in _catalog_rows(
+    for document, metadata, conditions in _catalog_rows(
         settings, (card.dataset_id for card in cards)
     ):
+        if not metadata["resources"]:
+            continue
+        rows = _project(document, metadata["resources"])
+        evidence = conditions["resource_evidence"]
         resources = sorted(
-            _project(document, metadata["resources"]),
+            (
+                row
+                for row, entry in zip(rows, evidence, strict=True)
+                if row.link and name in resource_formats(entry)[0]
+            ),
             key=lambda row: _relevance(row, wanted),
             reverse=True,
         )
-        links = [
-            row.link
-            for row in resources
-            if row.link and name in stated_formats(row.format)
-        ]
+        links = [row.link for row in resources if row.link]
         if links:
             matches[document["dataset_id"]] = links[:3]
-    excluded = withdrawals(settings).ids if matches else ()
-    return {
-        key: links for key, links in matches.items() if key not in excluded
-    }
+    return matches
 
 
 def _resource_month(text: str, request: TurnRequest):

@@ -11,7 +11,6 @@ from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.api.shared.config import Settings
 from depositarai.catalog.errors import BundleError
-from depositarai.eligibility import EligibilityError
 
 
 async def link_resources(
@@ -37,7 +36,7 @@ async def link_resources(
             named.pop(),
             message,
         )
-    except (BundleError, EligibilityError, OSError):
+    except (BundleError, OSError):
         return search
     search.cards = [
         type(card).model_validate(

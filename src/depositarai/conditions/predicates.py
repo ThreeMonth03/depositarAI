@@ -265,7 +265,7 @@ def _resource_evidence(document: Mapping[str, Any]):
     ]
 
 
-def _resource_formats(entry: Mapping[str, Any]):
+def resource_formats(entry: Mapping[str, Any]):
     """Formats one resource shows by any source, and whether it is resolved.
 
     A corroborated conflict removes the declaration as positive evidence.
@@ -297,7 +297,7 @@ def _project_formats(document: Mapping[str, Any]):
             "extensions_complete": False,
         }
     else:
-        judged = [_resource_formats(entry) for entry in evidence]
+        judged = [resource_formats(entry) for entry in evidence]
         formats = set().union(*(names for names, _ in judged))
         # Absence is provable only when every resource is resolved: one
         # clear format from some source, or a recognized web page.

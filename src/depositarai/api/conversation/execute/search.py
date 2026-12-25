@@ -26,6 +26,7 @@ from depositarai.api.retrieval.schemas import (
     RetrievalResponse,
     RetrievalText,
 )
+from depositarai.api.shared.catalog import withdrawals
 from depositarai.conditions.clock import normalize_context
 
 from .periods import BrowseAreaUnavailableError, browse_search
@@ -138,6 +139,10 @@ async def _found(
     )
     if ranking_query == committed.state.topic:
         ranking_query = None
+    if not withdrawals(turn.settings).ids.isdisjoint(
+        card.dataset_id for card in search.cards
+    ):
+        return turn.response("unavailable", UNAVAILABLE)
     return turn.response(
         "ok",
         f"找到 {len(search.cards)} 筆資料集。",
