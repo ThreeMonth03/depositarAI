@@ -247,6 +247,7 @@ class VisibilityTests(unittest.TestCase):
             (b"{}", 0o644),
             (b'{"k3s-refresh":', 0o600),
             (b'{"k3s-refresh":{}}', 0o600),
+            (b"[" * 20_000 + b"]" * 20_000, 0o600),
         ):
             with self.subTest(content=content, mode=mode):
                 self.configmap["data"][eligibility.FILE_NAME] = (

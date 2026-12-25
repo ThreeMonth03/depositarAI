@@ -72,6 +72,7 @@ def _read(fd):
         KeyError,
         TypeError,
         AttributeError,
+        RecursionError,
     ) as error:
         _LOGGER.warning(
             "differences_unreadable, so nothing is accepted: %s: %s",
