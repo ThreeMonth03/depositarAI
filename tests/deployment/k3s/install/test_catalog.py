@@ -31,7 +31,7 @@ from depositarai.operations.deployment.install import (
     nightly,
 )
 from depositarai.operations.deployment.refresh import run as refresh
-from depositarai.operations.metadata_sync import source, sync
+from depositarai.operations.metadata_sync import source, storage, sync
 from depositarai.site import SITE
 from depositarai.transport.http import HTTPResponse, UrllibTransport
 from tests.catalog.test_access import AccessClient
@@ -714,6 +714,8 @@ def refresh_once(cfg, seed):
             2026, 12, 17, 19, 30, tzinfo=timezone.utc
         )
         report = refresh.run(cfg)
-    baseline = (seed["bundle_path"], seed["manifest"])
-    assert copy.call_args.kwargs["baseline"] == baseline
+    baseline = copy.call_args.kwargs["baseline"]
+    assert isinstance(baseline, storage.Baseline)
+    assert baseline.path == Path(seed["bundle_path"])
+    assert baseline.manifest_sha256 == seed["manifest"]
     return report

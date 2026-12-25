@@ -9,8 +9,8 @@ from depositarai.catalog.presentation import (
     DOI_TEXT,
     DOI_WRAPPER,
     declared_identifiers,
+    public_key,
 )
-from depositarai.catalog.presentation import public_key as _key
 
 from .catalog_limits import MAX_PUBLIC_KEYS
 
@@ -47,7 +47,7 @@ def public_key_index(documents, source_records):
             *persistent.get(identifier, ()),
         )
         for value, kind in keys:
-            value = _key(value)
+            value = public_key(value)
             if value not in index:
                 index[value] = (identifier, kind)
             elif index[value] and index[value][0] != identifier:
@@ -72,11 +72,11 @@ def verified_public_keys(index, query, withdrawn):
         ):
             continue
         value = match.group()
-        key = _key(value)
+        key = public_key(value)
         if key not in index and value.endswith("."):
             # A sentence terminator is allowed after an otherwise whole key.
             value = value[:-1]
-            key = _key(value)
+            key = public_key(value)
         if _DATE.fullmatch(key) or not (entry := index.get(key)):
             continue
         identifier, kind = entry

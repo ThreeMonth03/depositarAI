@@ -8,7 +8,6 @@ from depositarai.catalog.choices import CATALOG_FIELDS, CatalogField
 from depositarai.catalog.query import (
     MAX_ALTERNATES,
     MAX_BRANCH_HITS,
-    MAX_TOP_K,
 )
 from depositarai.ckan_ids import UUID_PATTERN
 from depositarai.reranker.contract import MAX_BATCH_METRICS
@@ -35,7 +34,7 @@ ConditionState = Literal["match", "outside", "unknown", "not_checked"]
 PlanningField = Literal["time", "formats", "extensions", "place", CatalogField]
 MAX_FORMS = 1 + MAX_ALTERNATES
 # Both branches check two full windows per form before reserving area hits.
-MAX_INDEX_CHECKS = 2 * MAX_FORMS * (2 * MAX_TOP_K) + MAX_PUBLIC_KEYS
+MAX_INDEX_CHECKS = 2 * MAX_FORMS * MAX_RETRIEVED + MAX_PUBLIC_KEYS
 
 
 class Candidate(StrictModel):

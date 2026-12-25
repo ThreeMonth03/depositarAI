@@ -11,7 +11,7 @@ from depositarai.api.retrieval.schemas import (
     checked_resource_url,
 )
 from depositarai.api.shared.schemas import OMITTED, StrictModel
-from depositarai.catalog.query import MAX_QUERY_CHARS
+from depositarai.catalog.query import MAX_QUERY_CHARS, MAX_TOP_K
 from depositarai.catalog.resources import (
     MAX_COLUMN_TOTAL_CHARS,
     MAX_COLUMNS,
@@ -123,7 +123,10 @@ class TurnResponse(StrictModel):
         default=None, exclude_if=lambda value: value is None
     )
     comparison_visible_count: int | None = Field(
-        default=None, ge=1, le=20, exclude_if=lambda value: value is None
+        default=None,
+        ge=1,
+        le=MAX_TOP_K,
+        exclude_if=lambda value: value is None,
     )
     retrieval_text: RetrievalText | None = Field(
         default=None, exclude_if=lambda value: value is None

@@ -24,6 +24,7 @@ from depositarai.catalog.policy import (
 from depositarai.catalog.query import (
     MAX_ALTERNATES,
     MAX_QUERY_CHARS,
+    MAX_TOP_K,
     normalize_query,
 )
 from depositarai.catalog.resources import (
@@ -280,7 +281,7 @@ class RetrievalText(StrictModel):
 
 
 class RetrievalRequest(RetrievalText):
-    top_k: int = Field(default=5, ge=1, le=20)
+    top_k: int = Field(default=5, ge=1, le=MAX_TOP_K)
     conditions: Conditions = Field(default_factory=Conditions)
 
     @field_validator("conditions")
@@ -292,10 +293,10 @@ class RetrievalRequest(RetrievalText):
 
 
 class ConditionCounts(StrictModel):
-    match: int = Field(default=0, ge=0, le=20)
-    unknown: int = Field(default=0, ge=0, le=20)
-    outside: int = Field(default=0, ge=0, le=20)
-    not_checked: int = Field(default=0, ge=0, le=20)
+    match: int = Field(default=0, ge=0, le=MAX_TOP_K)
+    unknown: int = Field(default=0, ge=0, le=MAX_TOP_K)
+    outside: int = Field(default=0, ge=0, le=MAX_TOP_K)
+    not_checked: int = Field(default=0, ge=0, le=MAX_TOP_K)
 
 
 class TemporalCoverage(StrictModel):
@@ -326,7 +327,7 @@ ConditionName = Literal["time", "place", "formats", "extensions", CatalogField]
 
 class FacetOption(StrictModel):
     value: CatalogLabel
-    count: int = Field(ge=0, le=20)
+    count: int = Field(ge=0, le=MAX_TOP_K)
 
     @field_validator("value")
     @classmethod
@@ -482,7 +483,7 @@ class RetrievalResponse(StrictModel):
         "opensearch-haystack-rrf", "nvidia-rerank", "catalog-selection"
     ]
     rerank_status: Literal["disabled", "not_run", "applied", "fallback"]
-    candidate_count: int = Field(ge=0, le=20)
+    candidate_count: int = Field(ge=0, le=MAX_TOP_K)
     warnings: list[str]
     timing_ms: dict[str, float]
     context_used: ContextUsed | None
@@ -496,12 +497,12 @@ class RetrievalResponse(StrictModel):
     condition_counts: ConditionCounts
     # Relevant cards form a prefix. The first may qualify by catalog evidence.
     # Null when no reranker scores were applied.
-    relevant_count: int | None = Field(ge=0, le=20)
+    relevant_count: int | None = Field(ge=0, le=MAX_TOP_K)
     # Reranker score of each card, in card order; null when the reranker
     # reported none. Only the website trace keeps them.
     rerank_scores: (
         list[Annotated[float, Field(allow_inf_nan=False)]] | None
-    ) = Field(default=None, max_length=20)
+    ) = Field(default=None, max_length=MAX_TOP_K)
     # Check the full-pool cutoff before serialization.
     rerank_relevance_cutoff: (
         Annotated[

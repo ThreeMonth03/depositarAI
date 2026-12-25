@@ -161,9 +161,7 @@ class PublicFileQuote(PublicModel):
 
 
 class PublicResourceContext(PublicResourceLink):
-    resource_id: Annotated[
-        str, Field(pattern=rf"^{UUID_PATTERN}$")
-    ]
+    resource_id: Annotated[str, Field(pattern=rf"^{UUID_PATTERN}$")]
 
 
 class CsvResourceContext(PublicResourceContext):
@@ -263,7 +261,7 @@ class PublicCard(PublicModel):
 
 class PublicFacet(PublicModel):
     value: CatalogLabel
-    count: int = Field(ge=0, le=20)
+    count: int = Field(ge=0, le=MAX_TOP_K)
 
 
 @with_choices(list[PublicFacet] | MISSING, MISSING)
@@ -279,13 +277,13 @@ class PublicConditionCounts(PublicModel):
 
 
 class PublicSearch(PublicModel):
-    cards: list[PublicCard] = Field(max_length=20)
+    cards: list[PublicCard] = Field(max_length=MAX_TOP_K)
     facets: PublicFacets | MISSING = MISSING
     warnings: list[PublicWarning]
     parsed_conditions: PublicConditions | MISSING = MISSING
     applied_conditions: PublicConditions | None = None
     condition_counts: PublicConditionCounts | MISSING = MISSING
-    relevant_count: Annotated[int, Field(ge=0, le=20)] | None
+    relevant_count: Annotated[int, Field(ge=0, le=MAX_TOP_K)] | None
     data_version: (
         Annotated[str, Field(pattern=r"^data-[0-9a-f]{24}$")] | MISSING
     ) = MISSING
@@ -339,9 +337,9 @@ class PublicTurnResult(PublicModel):
     )
     answer: AgentAnswer | MISSING = MISSING
     version_resource: PublicVersionResource | MISSING = MISSING
-    comparison_visible_count: Annotated[int, Field(ge=1, le=20)] | MISSING = (
-        MISSING
-    )
+    comparison_visible_count: (
+        Annotated[int, Field(ge=1, le=MAX_TOP_K)] | MISSING
+    ) = MISSING
     search_anyway: Hex64 | MISSING = MISSING
 
 
@@ -441,7 +439,7 @@ class PublicTraceStatus(PublicTraceMetadata):
 
 class PublicInteraction(PublicModel):
     answer: Hex32
-    cards: list[Hex32] = Field(max_length=20)
+    cards: list[Hex32] = Field(max_length=MAX_TOP_K)
 
 
 class PublicContext(PublicModel):

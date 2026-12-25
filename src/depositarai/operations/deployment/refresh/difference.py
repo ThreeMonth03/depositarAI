@@ -7,7 +7,6 @@ the limits again.
 """
 
 import argparse
-import hashlib
 import json
 import logging
 import os
@@ -18,7 +17,8 @@ from pathlib import Path
 
 from depositarai import eligibility, private_io
 from depositarai.operations import refresh_policy
-from depositarai.serialization import canonical_json, strict_json
+from depositarai.operations.shared.digests import canonical_json_sha256
+from depositarai.serialization import strict_json
 
 FILE = "differences.json"
 # Two differences with 10,000 datasets each.
@@ -29,7 +29,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def _digest(states):
-    return hashlib.sha256(canonical_json(states)).hexdigest()[:12]
+    return canonical_json_sha256(states)[:12]
 
 
 def _time(later=timedelta()):

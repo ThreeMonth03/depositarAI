@@ -22,7 +22,7 @@ from depositarai.api.conversation.wire.types import (
 )
 from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.api.shared.schemas import OMITTED, Feedback, StrictModel
-from depositarai.catalog.query import MAX_QUERY_CHARS
+from depositarai.catalog.query import MAX_QUERY_CHARS, MAX_TOP_K
 from depositarai.http_server.abuse import mark_event
 from depositarai.serialization import strict_json
 from depositarai.website_backend.public_models import ErrorCode
@@ -268,7 +268,7 @@ class _Record(_RecordIdentity):
     retrieval_text: RetrievalText | None
     version: int = Field(ge=0, le=MAX_QUESTIONS)
     has_previous_results: bool
-    previous_dataset_ids: tuple[DatasetId, ...] = Field(max_length=20)
+    previous_dataset_ids: tuple[DatasetId, ...] = Field(max_length=MAX_TOP_K)
     focused_dataset_id: DatasetId | None
     record_question: str | None = Field(max_length=MAX_QUERY_CHARS)
     message: str | None = Field(max_length=MAX_QUERY_CHARS)

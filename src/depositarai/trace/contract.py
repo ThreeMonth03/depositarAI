@@ -22,7 +22,7 @@ from depositarai.api.retrieval.schemas import (
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.api.shared.stage_contract import OverviewStage, TurnStages
 from depositarai.catalog.policy import InferredLanguage
-from depositarai.catalog.query import MAX_QUERY_CHARS
+from depositarai.catalog.query import MAX_QUERY_CHARS, MAX_TOP_K
 from depositarai.limits import LIMITS
 from depositarai.reranker.contract import validate_replay
 
@@ -119,11 +119,11 @@ class Consent(StrictModel):
 class TraceInput(StrictModel):
     # A condition edit uses the previous topic, empty for a catalog browse.
     query: str = Field(max_length=MAX_QUERY_CHARS)
-    top_k: int = Field(ge=1, le=20)
+    top_k: int = Field(ge=1, le=MAX_TOP_K)
 
 
 class TraceCard(StrictModel):
-    rank: int = Field(ge=1, le=20)
+    rank: int = Field(ge=1, le=MAX_TOP_K)
     dataset_id: str = Field(min_length=1, max_length=128)
     title: str = Field(max_length=512)
     resource_formats: list[str] = Field(max_length=256)
@@ -141,18 +141,18 @@ class TraceSearch(StrictModel):
     revision: str = Field(max_length=128)
     catalog_manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     status: Literal["ok", "unavailable"]
-    cards: list[TraceCard] = Field(max_length=20)
+    cards: list[TraceCard] = Field(max_length=MAX_TOP_K)
     ranking: Literal[
         "opensearch-haystack-rrf", "nvidia-rerank", "catalog-selection"
     ]
     rerank_status: Literal["disabled", "not_run", "applied", "fallback"]
-    candidate_count: int = Field(ge=0, le=20)
+    candidate_count: int = Field(ge=0, le=MAX_TOP_K)
     condition_counts: ConditionCounts
     warnings: list[str] = Field(max_length=32)
     filter_scope: Literal["none", "index_prefilter", "catalog_selection"]
     parsed_conditions: Conditions
     applied_conditions: Conditions | None
-    relevant_count: int | None = Field(ge=0, le=20)
+    relevant_count: int | None = Field(ge=0, le=MAX_TOP_K)
     rerank_replay: dict | None = None
 
     @model_validator(mode="after")

@@ -8,6 +8,7 @@ from depositarai.api.retrieval.schemas import QueryContext, RetrievalText
 from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.choices import CatalogGroup
+from depositarai.catalog.query import MAX_TOP_K
 from depositarai.query_text import checked_query
 
 from .catalog_edits import GROUP_EDITS, CatalogValues
@@ -171,10 +172,12 @@ class ConditionEditRequest(StrictModel):
     )
     # The datasets on the page, in order. Only "Load more" uses them.
     previous_dataset_ids: list[DatasetId] = Field(
-        default_factory=list, max_length=20, exclude_if=lambda value: not value
+        default_factory=list,
+        max_length=MAX_TOP_K,
+        exclude_if=lambda value: not value,
     )
     context: QueryContext | None = None
-    top_k: int = Field(default=5, ge=1, le=20)
+    top_k: int = Field(default=5, ge=1, le=MAX_TOP_K)
 
     @field_validator("previous_message")
     @classmethod
