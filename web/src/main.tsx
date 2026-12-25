@@ -5,6 +5,7 @@ import {
   Suspense,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -165,7 +166,8 @@ function turnText(
 
 function TurnHeading({ label, current }: { label: string; current: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
+  // Scroll to the answer before the browser paints it, so that nothing jumps.
+  useLayoutEffect(() => {
     if (current && document.activeElement === document.body)
       heading.current?.focus();
   }, [current]);
