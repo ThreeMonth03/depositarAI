@@ -212,10 +212,7 @@ CAs:
 4. Put the new CA alone in the same place, and give the same parts a new Pod once more. Until then,
    they still trust the old one.
 
-If `install` made your site, it replaces the CAs by itself, two years before they end. The nightly
-refresh has a copy of the CA of the index, and doesn't trust the index any more after this. So [copy
-the files for its account](nightly-refresh.md#the-settings) again. This CA is valid for ten years,
-so you need this after eight years at the earliest.
+If `install` made your site, it replaces the CAs by itself, two years before they end.
 
 For the index, this is `root-ca.pem` in the Secret, and the file `ca` in the settings of the nightly
 refresh. OpenSearch and all search APIs read it. `conversation-api` gets a new Pod by [a restart

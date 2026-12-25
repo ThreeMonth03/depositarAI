@@ -105,20 +105,21 @@ name of the slot may differ. If you built the site again, there is nothing to co
 
 k3s starts everything by itself, and some minutes later visitors can search. **So show the
 [maintenance page](release.md#show-the-maintenance-page) before you turn the machine off, or as
-soon as you see that it was off.** Leave it on until the first four of these are done:
+soon as you see that it was off.** Leave it on until the first five of these are done:
 
 1. [What is too old is deleted](visitor-data.md#after-a-time-offline). This comes first, because old
    data must not be used or collected again.
 2. The node is `Ready`, and all Pods are `Running` with two equal numbers.
 3. The claims of the index and of both Redis stores have the same volumes as before.
-4. [What is running](#see-what-is-running) is what you wrote down in the [site
+4. The record of the refresh has no `pending` slot. It has one if the machine went down during a
+   refresh. Then [finish this refresh](#finish-an-interrupted-refresh), or the next check fails.
+5. [What is running](#see-what-is-running) is what you wrote down in the [site
    record](#the-site-record), and the [check of the
    refresh](nightly-refresh.md#check-it-without-running-it) passes.
-5. Take the page off, and search at once. If there are no results, show it again. [The
+6. Take the page off, and search at once. If there are no results, show it again. [The
    check](alarms.md#read-both-checks) of the office VM must say `ok`.
 
-If the machine went down during a refresh, also look for a `pending` slot, as in the next part. If
-you had turned off the timer of the refresh, turn it on now.
+If you had turned off the timer of the refresh, turn it on now.
 
 ## Finish an interrupted refresh
 
@@ -262,27 +263,8 @@ Write these down now, in a private place that doesn't depend on the site. They a
 
 ## The index is gone or damaged
 
-The index can be built again from the metadata that the machine still has. Until it is ready, the
-site finds nothing. This way is for a site that `install` made, and that has no nightly refresh.
-With a refresh, the newest catalog is in the folder of the refresh, so [start from
-nothing](#rebuild-from-empty-storage) instead.
-
-### Make room for a new index
-
-This keeps the damaged index beside the new, empty folder. Set `site_folder` to `storage.folder` of
-your settings:
-
-```sh
-kubectl --namespace "$SITE_NAMESPACE" scale statefulset/opensearch-search --replicas=0
-kubectl --namespace "$SITE_NAMESPACE" wait --for=delete pod/opensearch-search-0 --timeout=5m
-mv "$site_folder/index" "$site_folder/index.$(date +%F-%H%M)"
-mkdir -m 0700 "$site_folder/index"
-kubectl --namespace "$SITE_NAMESPACE" scale statefulset/opensearch-search --replicas=1
-kubectl --namespace "$SITE_NAMESPACE" rollout status statefulset/opensearch-search --timeout=10m
-```
-
-Then [start the installation](install.md#start-the-installation) again. It sees that the index is
-missing, computes the vectors and lets the site use the new index.
+If `install` made the site, [make the catalog anew](install.md#make-the-catalog-anew). Otherwise,
+[start from nothing](#rebuild-from-empty-storage). Until the index is ready, nobody can search.
 
 ## Rebuild from empty storage
 
@@ -299,27 +281,29 @@ This makes the whole site again in a new folder. You need the site record, and t
 
     ```sh
     helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
-    kubectl --namespace "$SITE_NAMESPACE" delete pvc --ignore-not-found models catalog dictionary \
+    kubectl --namespace "$SITE_NAMESPACE" delete deployments,pods --all
+    kubectl --namespace "$SITE_NAMESPACE" delete pvc --ignore-not-found \
+      models catalog cache dictionary \
       data-{index-opensearch-search,sessions-session-redis,quota-quota-redis}-0
     kubectl delete persistentvolume --ignore-not-found \
-      "$SITE_NAMESPACE"-{models,catalog,dictionary,index,sessions,quota}
+      "$SITE_NAMESPACE"-{models,catalog,cache,dictionary,index,sessions,quota}
     kubectl label namespace "$SITE_NAMESPACE" depositarai-folder-
     sudo install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" /srv/depositarai-new
     (umask 077 && printf new > /srv/depositarai-new/mark)
     ```
 
     The Secrets of the old site stay in the namespace. The last line lets the new folder take it
-    over nevertheless. If the site has a nightly refresh, also delete its claim `cache_claim` and
-    the volume of this claim.
+    over nevertheless. If `cache_claim` in the [settings of the
+    refresh](nightly-refresh.md#the-settings) isn't `cache`, delete this claim and its volume too.
 
-3. Write the settings from the site record. `storage.folder` is the new folder, and `refresh.root`
-   stays empty for now. If the site runs our own models, put [their
+3. Write the settings from the site record. `storage.folder` is the new folder. If the site runs our
+   own models, put [their
    files](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md) into the
    folder `models` in it.
 4. [Set the names](install.md#set-the-names) with the new folder, and [start the
    installation](install.md#start-the-installation).
-5. Give the refresh a new, empty folder, and [turn it on as for the first
-   time](nightly-refresh.md#turn-it-on-for-the-first-time). The old record doesn't fit any more.
+5. The refresh runs again, now as your account and in the new folder. If another account ran it
+   before, its timers must stay off.
 6. Take the datasets of your list [out of the search](nightly-refresh.md#withdraw-a-dataset) again.
 7. Check that [old data is deleted](visitor-data.md#set-up-the-deletion), because the volumes are
    new.

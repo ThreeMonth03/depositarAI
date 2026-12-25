@@ -45,7 +45,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 | --- | --- |
 | `outside_start_window` | The timer started at the wrong time. [Install it again](release.md#finish). |
 | `product_operation_busy` | Another program had the lock. Find out who worked on the site at that time. The next night does it again. |
-| `catalog_shadow_cache_miss_limit` | More than 5 % of the datasets need new vectors, and one night may be too short for that. [Build the index again](#when-the-index-must-be-built-again). |
+| `catalog_shadow_cache_miss_limit` | More than 50 datasets need new vectors, and these are more than 5 % of all. One night may be too short for that. [Build the index again](#when-the-index-must-be-built-again). |
 | Anything else, and the record has a `pending` slot | [Finish the refresh](recovery.md#finish-an-interrupted-refresh). |
 
 `stage` in the log says how far it came, and `seconds` how long each step took. These are the steps
@@ -128,8 +128,11 @@ new catalog.
 The search also finds words that are only in a file: the column names of a CSV file, and the
 beginning of a PDF file. So each night, the refresh downloads up to 30 files whose text isn't in the
 catalog yet. Each dataset gets one file before any gets its second, and the files that changed last
-come first. A site that you [installed](install.md) yourself has none of these texts until you turn
-the refresh on. For 5,000 files, it then needs about half a year.
+come first. A new site has none of these texts on its first day, and needs about half a year for
+5,000 files.
+
+It reads only files on the address of the CKAN site itself, and only if CKAN knows their size and
+the time of their last change. A file at another address stays unread.
 
 A problem with one file doesn't change the rest of the night. If the new catalog can't be built with
 the new texts, that night is lost, and the next one goes without files. The same file gets three
@@ -168,8 +171,8 @@ reading off. Then stop it yourself with
 
 ### How much a night may read
 
-These limits are the part `files` of [the settings](#the-settings). You need to write only what you
-change, for example `"files": {"per_night": 0}` to turn it off:
+These limits are `refresh.files` in the settings file of `install`. You need to write only what you
+change, for example `refresh: {enabled: true, files: {per_night: 0}}` to turn the reading off:
 
 | Limit | Default | Why |
 | --- | --- | --- |
@@ -250,7 +253,7 @@ command. Repair it, and run the command again:
 | `site_differs_from_record` | The searches go to another slot than the record of the refresh says, or the search API doesn't answer. | [See what is running](recovery.md#see-what-is-running), and compare the slot with `active` in `refresh.json`. |
 | `settings_unreadable` | The settings file isn't where the command looks for it, isn't valid JSON, or lacks a name. | Compare the path in step 2 and the content with [the settings](#the-settings). |
 | `refresh_root_unusable` | The folder in `root` is missing, or others may open it. | It needs mode 0700, and must belong to the account of the refresh. |
-| `api_key_unreadable` | The file in `api_key` is missing, others may read it, or it doesn't hold a key. | [Copy it again](#the-settings). |
+| `api_key_unreadable` | The file in `api_key` is missing, others may read it, or it doesn't hold a key. | Put back the file that [the settings](#the-settings) name, with mode 0600. |
 | `catalog_unreadable` | The folder of the current catalog is missing or damaged. | [Leave this catalog](recovery.md#leave-a-wrong-catalog). |
 | `list_not_changed` | Something else changed the list at the same moment, or the list is damaged. | Run the command again. If that doesn't help, [look at the list](#prepare-the-list). |
 
@@ -301,8 +304,8 @@ changes nothing, and you can do it at any time when the refresh isn't running:
 as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --preflight
 ```
 
-Before that, set the [names in the commands](../operations.md#names-in-the-commands).
-`REFRESH_CONFIG` is the path before `--scheduled` in the service:
+Before that, set the [names in the commands](../operations.md#names-in-the-commands). If your site
+isn't from `install`, `REFRESH_CONFIG` is the path before `--scheduled` in the service:
 
 ```sh
 as_refresh systemctl --user cat depositarai-k3s-refresh.service
@@ -311,11 +314,13 @@ as_refresh systemctl --user cat depositarai-k3s-refresh.service
 ## Make room on the disk
 
 Once a month, look at the size of `cache` in the refresh root. Nothing deletes the old catalogs in
-`cache/bundles` and `cache/snapshots`. When the disk gets full:
+`cache/bundles` and `cache/snapshots`. One for 3,700 datasets has about 30 MB. When the disk gets
+full:
 
 1. Turn the timer off, and wait until the service has ended.
-2. Move old catalogs to another disk, or delete them. These must stay: the ones that the record
-   names as `active` and `previous`, the `seed` in the settings, and what `cache/latest.json` names.
+2. Move old catalogs to another disk, or delete them. They are read-only, so this needs `sudo`.
+   These must stay: the ones that the record names as `active` and `previous`, the `seed` in the
+   settings, and what `cache/latest.json` names.
 3. Turn the timer on again.
 
 The refresh cleans `cache/runs` itself and keeps the last 14 reports. `metadata_run_kept` or
@@ -326,96 +331,40 @@ room for three catalogs: the first one, the one in use, and the new one.
 
 The refresh [copies the vectors](../reference/catalog.md#change-how-it-is-built) of all datasets
 that haven't changed. It can't do that when the model for the vectors changes, or the rules that
-make the search text. Then the site needs a new first catalog, and visitors see the maintenance page
-for hours while you [build it again](recovery.md#rebuild-from-empty-storage).
+make the search text. Then the site needs a new first catalog, and nobody can search for hours while
+you [make it anew](install.md#make-the-catalog-anew). If your site isn't from `install`, [rebuild it
+from empty storage](recovery.md#rebuild-from-empty-storage) instead.
 
 A record of more than 1 MiB doesn't get into the catalog. The result names up to 20 of them in
 `oversized_record_ids`. If more than 5 records can't be used, and more than 2 % of all, the refresh
 fails.
 
-## Turn it on for the first time
+## Turn it on or off
 
-**Not yet for every site.** The timers always ask depositar, and look for the site in the namespace
-`depositarai-shadow`. So a site with [another catalog](another-ckan-site.md) or another namespace
-can't have a refresh yet.
+[`install`](install.md#the-refresh-at-night) turns the refresh on with the first installation, as
+the example settings say. The refresh runs as your account, and its root is the folder of the site.
 
-The site must run already. Do these steps in this order, with your own account:
-
-1. **The account.** The refresh runs as the account of the site, whose UID is in `identity.uid`. This
-    is the one that started `install`. Let its timers run without a login:
-
-    ```sh
-    loginctl enable-linger "$site_account"
-    ```
-
-2. **Two folders.** One is the refresh root, for the record and the settings, with mode 0700. In it,
-   `cache` is the folder of a volume of its own, because the search API reads the catalogs from
-   there. Give `cache` a limit on the disk: a quota, or a file system in a file of fixed size that
-   is mounted before the refresh starts. The other one is the [folder for the
-   result](#the-folder-for-the-result). All of them belong to the account of the site.
-3. **The programs.** Set the [names in the commands](../operations.md#names-in-the-commands), and
-    take the version that runs with `git switch --detach "$COMMIT"`. Then do [See what would
-    change](release.md#see-what-would-change). This makes the checkout and the Python for the
-    refresh, and changes nothing on the site. The next steps need these names too:
-
-    ```sh
-    REFRESH_PYTHON=/var/lib/depositarai-release/tools/bin/python3
-    REFRESH_CONFIG=$REFRESH_ROOT/settings.json
-    REFRESH_KUBECONFIG=$REFRESH_ROOT/kubeconfig
-    ```
-
-4. **Rights in the cluster.** [Give the refresh its own user](#rights-in-the-cluster).
-5. **The settings.** [Write them](#the-settings).
-6. **The image of the vectors.** [Write down its digest](#write-down-the-image-of-the-vectors).
-7. **The checks.** [Check the refresh without running it](#check-it-without-running-it), and run the
-    hourly check once by hand. It also reads the first catalog, as the refresh will. It may take 21
-    minutes, and must print `"status": "checked"`:
-
-    ```sh
-    as_refresh "$REFRESH_PYTHON" -I -B scripts/depositarai.py k3s-visibility "$REFRESH_CONFIG" check-visibility
-    ```
-
-    **Stop if** one of the two fails. A refresh would fail for the same reason.
-
-8. **The timers.** This installs the units and turns on the timer of the refresh:
-
-    ```sh
-    as_refresh "$REFRESH_PYTHON" -B -m depositarai.operations.deployment.release.run --refresh-units \
-      "$REFRESH_PYTHON" "$REFRESH_CONFIG"
-    ```
-
-    It prints when the refresh runs next. This must be 19:30 UTC. Then turn on the timer of the
-    hourly check:
-
-    ```sh
-    as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
-    ```
-
-**Don't release before the first night is over.** The first run writes the record that a release
-with a refresh needs. Without the record, the release refuses to start. From then on, every release
-names the refresh root. In the settings file of `install`, this is `refresh.root`.
-
-**After the first night, release once more.** The same commit is enough. The first search API,
-`conversation-api`, belongs to the chart, and only a release stops it. Until then it keeps the
-two CPU cores that the second night needs. On a host with just enough room, that night ends
-with `deferred`. Later, each refresh first deletes the API that was replaced the night
-before, and then starts a new one.
-
-Look at the result after each of the first two nights.
+- **Off:** write `refresh: {enabled: false}` into your settings, and start `install`. The site keeps
+  its last catalog, and no program checks whether a dataset is still public.
+- **On again:** write `refresh: {enabled: true}`, and start `install`. If the site is from the time
+  before there was this setting, first type the last two commands of [Install
+  Kubernetes](install.md#install-kubernetes).
 
 ### The folder for the result
 
-Everybody may read this folder, because it holds only a status and two times:
+Everybody may read this folder, because it holds only a status and two times. It must belong to the
+account that runs the refresh. If this is yours:
 
 ```sh
-sudo install -d -m 0755 -o "$site_account" /var/lib/depositarai-refresh-status
+sudo install -d -m 0755 -o "$(id -un)" /var/lib/depositarai-refresh-status
 ```
 
 ### Rights in the cluster
 
-The refresh needs a kubeconfig with a user of its own, not that of an administrator. Put it into
-`REFRESH_KUBECONFIG`, with mode 0600 and the account of the site as its owner. This shows the name
-of the user:
+After `install`, the refresh uses the kubeconfig of your account, which may do everything. So you
+need this part only if the refresh has an account and a Kubernetes user of its own, as on our site.
+`REFRESH_KUBECONFIG` is the `kubeconfig` in [its settings](#the-settings). This shows the name of
+the user:
 
 ```bash
 refresh_user=$(as_refresh kubectl --kubeconfig "$REFRESH_KUBECONFIG" auth whoami \
@@ -425,14 +374,7 @@ refresh_user=$(as_refresh kubectl --kubeconfig "$REFRESH_KUBECONFIG" auth whoami
 This name must be in `refresh.user` in the values of the site. The chart then gives the user the
 rights to build a new search API, move the Service to it and delete the old one, to see how much
 room the node has, and to change the [list of withdrawn datasets](#prepare-the-list) and the
-[notice](release.md#tell-visitors-about-the-work). If the name isn't there yet, release it now. The
-site has no refresh yet, so the place of the refresh root in the command is empty, and the release
-[runs as you](release.md#what-the-host-needs):
-
-```sh
-bash scripts/operations/k3s-release.sh "$HELM_RELEASE" "$SITE_NAMESPACE" "" \
-  --set-string "refresh.user=$refresh_user"
-```
+[notice](release.md#tell-visitors-about-the-work).
 
 Then check each right. Set `list_name` to the ConfigMap in `inputs.eligibility`, and `notice_name`
 to the one in `inputs.notice`:
@@ -440,7 +382,7 @@ to the one in `inputs.notice`:
 ```bash
 may() {
   printf '%s: ' "$*"
-  as_refresh kubectl --kubeconfig "$REFRESH_KUBECONFIG" --namespace depositarai-shadow auth can-i "$@"
+  as_refresh kubectl --kubeconfig "$REFRESH_KUBECONFIG" --namespace "$SITE_NAMESPACE" auth can-i "$@"
 }
 for verb in get list watch create patch delete; do may "$verb" deployments.apps; done
 for verb in create delete; do may "$verb" configmaps; may "$verb" secrets; done
@@ -459,58 +401,19 @@ for verb in get patch; do may "$verb" configmaps; may "$verb" secrets; done
 
 ### The settings
 
-The refresh account must be able to read all files that the settings name, and nobody else. So give
-it copies of the API key, of the administrator's password for the index, and of the CA of the index.
-Set `site_folder` to `storage.folder` of your settings:
-
-```sh
-for file in api_key index-admin index-ca/root-ca.pem; do
-  sudo install -m 0600 -o "$site_account" -- "$site_folder/private/$file" "$REFRESH_ROOT/"
-done
-```
-
-Then write `REFRESH_CONFIG`, a JSON file that belongs to the same account and has mode 0600. All
+`install` writes `refresh-settings.json` into the folder of the site, and writes it anew each time.
+So change `my-site.yaml` and not this file. Only the account of the refresh may read it, and all
 paths in it are absolute:
 
-| Key | What to write |
+| Key | What it is |
 | --- | --- |
+| `environment` | The namespace of the site, and [your CKAN site](another-ckan-site.md) as JSON. Without it, the refresh takes `depositarai-shadow` and depositar. |
 | `root` | The refresh root |
-| `cache_claim` | The claim whose volume is `cache` |
-| `kubeconfig` | The file in `REFRESH_KUBECONFIG` |
-| `api_key`, `admin_password`, `ca` | The three copies |
-| `embedding`, `seed` | How the vectors were computed, and what the first catalog is. The next command prints both. |
-| `files` | Only if you want to change [how much a night may read](#how-much-a-night-may-read) |
-
-#### Read what the installation wrote down
-
-`COMMIT` must be the version that the site runs now:
-
-```sh
-first=$site_folder/build/$(jq -r .bundle_id "$site_folder/catalog.json")
-jq --arg revision "$COMMIT" --slurpfile service "$first/service.json" \
-  --slurpfile build "$first/catalog-build.json" \
-  '{embedding: $service[0].embedding, seed: {bundle_id, bundle_path, manifest, documents,
-    $revision, vectors_sha256: $build[0].vectors_sha256}}' "$site_folder/catalog.json"
-```
-
-### Write down the image of the vectors
-
-The vectors of a new dataset must come from the same image as those in the index. So the refresh
-root has a file with the digest of this image:
-
-```bash
-as_refresh bash -euc '
-  set -o pipefail
-  kubectl --kubeconfig "$1" --namespace depositarai-shadow \
-    get deployment filtered-embedding --output json |
-    jq -er ".spec.template.spec.containers[0].image | split(\"@\")[1]" \
-    >"$2/compared-embedding-digest"' _ "$REFRESH_KUBECONFIG" "$REFRESH_ROOT"
-as_refresh cat "$REFRESH_ROOT/compared-embedding-digest"
-```
-
-**Stop if** the last command shows another digest than
-`embedding.services["ollama-embedding"].image` in the settings of the refresh. That image built the
-index.
+| `cache_claim` | The claim whose volume is the folder `cache` in the root |
+| `kubeconfig` | The way into the cluster |
+| `api_key`, `admin_password`, `ca` | The files with the key of the search API, the administrator's password for the index, and the CA of the index |
+| `embedding`, `seed` | How the vectors were computed, and what the first catalog is |
+| `files` | [How much a night may read](#how-much-a-night-may-read) |
 
 ### Prepare the list
 
@@ -518,8 +421,8 @@ The list is the key `withdrawn.json` in the ConfigMap `inputs.eligibility`. All 
 same one. In a new ConfigMap, write what `depositarai.eligibility.encode(0, {})` returns. Never
 replace an existing list with an empty one, because withdrawn datasets would come back.
 
-The refresh account may change this ConfigMap and that of the notice, and no other. The [check of
-its rights](#rights-in-the-cluster) shows this.
+If the refresh has a user of its own, this user may change this ConfigMap and that of the notice, and
+no other. The [check of its rights](#rights-in-the-cluster) shows this.
 
 For the alarm, turn on `scrapeEligibility` in the monitoring, and set `eligibility.metricsNamespace`
 and `eligibility.metricsRelease` in the values of the site to where the monitoring runs.

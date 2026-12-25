@@ -3,7 +3,8 @@
   python -m tests.deployment.k3s.install.stand_ins FOLDER ADDRESS
 
 FOLDER has a certificate for the CKAN site, and ADDRESS is one of this machine
-that the Pods reach too. The datasets are invented, in the format of CKAN.
+that the Pods reach too. The datasets are invented, in the format of CKAN. Once
+FOLDER has a file `next-day`, one of them is about something else.
 """
 
 import json
@@ -30,6 +31,8 @@ SUBJECTS = {
     "河川水質": "河川測站的溶氧量、酸鹼值與濁度",
 }
 YEARS = range(2016, 2024)
+CHANGED = "海龜目擊", "潛水員在海灣看到的海龜隻數與大小"
+CONTENT = "測站,日期,數值\n一號,2020-06-01,12\n".encode()
 # With this much text, a dataset needs as many vectors as in a real catalog.
 PARAGRAPH = (
     "欄位包括測站編號、日期、時間、數值與單位；座標採用公開的地理座標系統。"
@@ -37,10 +40,11 @@ PARAGRAPH = (
 )
 
 
-def record(subject, notes, year, organization="parks"):
+def record(subject, notes, year, organization="parks", identifier=""):
     """Return a dataset as the action package_search of CKAN shows it."""
     title = f"{year} 年{subject}"
-    identifier = str(uuid.uuid5(uuid.NAMESPACE_URL, organization + title))
+    own = str(uuid.uuid5(uuid.NAMESPACE_URL, organization + title))
+    identifier = identifier or own
     time = f"{year}-06-01T08:00:00.000000"
     file = {
         "id": str(uuid.uuid5(uuid.NAMESPACE_URL, identifier)),
@@ -51,10 +55,10 @@ def record(subject, notes, year, organization="parks"):
         "url": f"https://ckan.example.org/files/{identifier}.csv",
         "url_type": None,
         "mimetype": "text/csv",
-        "size": 2048,
+        "size": len(CONTENT),
         "state": "active",
         "created": time,
-        "last_modified": None,
+        "last_modified": time,
         "position": 0,
     }
     tags = [{"name": subject, "display_name": subject, "state": "active"}]
@@ -102,27 +106,49 @@ RECORDS = sorted(
 )
 
 
+def records(folder):
+    """Return all datasets, as they are on this day."""
+    if not (folder / "next-day").exists():
+        return RECORDS
+    old = next(
+        row
+        for row in RECORDS
+        if "公園樹木" in row["title"]
+        and row["organization"]["name"] == "parks"
+    )
+    new = record(*CHANGED, 2016, identifier=old["id"])
+    return [new if row is old else row for row in RECORDS]
+
+
 class Catalog(BaseHTTPRequestHandler):
-    """Answer the two actions of CKAN that the download uses."""
+    """Answer what the first download and the nightly refresh ask of CKAN."""
 
     def do_GET(self):
         url = urlsplit(self.path)
         asked = dict(parse_qsl(url.query))
-        if url.path.endswith("/package_show"):
-            [result] = [row for row in RECORDS if row["id"] == asked["id"]]
+        rows = records(self.server.folder)
+        kind = "application/json"
+        if url.path == "/robots.txt":
+            kind, body = "text/plain", b"User-agent: *\nCrawl-delay: 1\n"
+        elif url.path.startswith("/files/"):
+            kind, body = "text/csv", CONTENT
         else:
-            result = search(asked.get("fq", ""), int(asked["rows"]))
-        body = json.dumps({"success": True, "result": result}).encode()
+            if url.path.endswith("/package_show"):
+                [result] = [row for row in rows if row["id"] == asked["id"]]
+            elif url.path.endswith("/package_list"):
+                result = [row["name"] for row in rows]
+            else:
+                result = search(rows, asked.get("fq", ""), int(asked["rows"]))
+            body = json.dumps({"success": True, "result": result}).encode()
         self.send_response(200)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
 
-def search(fq, size):
+def search(rows, fq, size):
     """Read the filter and the cursor that the download sends."""
-    rows = RECORDS
     if part := re.search(r"organization:(\w+)", fq):
         rows = [row for row in rows if row["organization"]["name"] == part[1]]
     if after := re.search(r"id:\{(\S+) TO \*\]", fq):
@@ -149,6 +175,7 @@ def main(folder, address):
     models = ThreadingHTTPServer((address, MODEL_PORT), handler_for(Models()))
     threading.Thread(target=models.serve_forever, daemon=True).start()
     catalog = ThreadingHTTPServer(("127.0.0.1", 443), Catalog)
+    catalog.folder = folder
     tls = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     tls.minimum_version = ssl.TLSVersion.TLSv1_2
     tls.load_cert_chain(folder / "certificate.pem", folder / "key.pem")

@@ -34,6 +34,8 @@ from depositarai.site import SITE
 NEXT_TRIES = (1, 7)
 NO_MORE_TRIES = len(NEXT_TRIES) + 1
 FAILURES_IN_A_ROW = 3
+# A small catalog may always have new vectors for 50 datasets in one night.
+LEAST = 40
 # The reader gets 65 seconds to start, and kubectl 35 to find its address.
 START_SECONDS = 100
 # The reader stops after 25 seconds, and the answer has to come back.
@@ -323,7 +325,7 @@ class NewFiles:
                 changed.add(row["dataset_id"])
         # A dataset with a new text gets all its vectors again. The refresh
         # gives up at 5 % of the datasets or 200 changes, so stay below that.
-        room = min(len(after) // 25, 160) - len(changed)
+        room = min(max(len(after) // 25, LEAST), 160) - len(changed)
         if room <= 0:
             raise StoppedError("many_changes")
         if time.monotonic() + START_SECONDS > deadline:

@@ -121,8 +121,8 @@ REFRESH_ROOT=    # the folder with the record of the nightly refresh
 SITE_LEASE=      # the lock file of the site lease, one and the same for all of you
 ```
 
-If [`install`](operations/install.md) made your site, `SITE_NAMESPACE` and `HELM_RELEASE` are both
-`depositarai`, unless you chose other names.
+If [`install`](operations/install.md) made your site, take the block [for such a
+site](#on-a-site-from-install) instead of these two.
 
 Any empty file can be `SITE_LEASE`, if all of you can read it. Type `REFRESH_ROOT` yourself. Don't
 copy it from the settings of the refresh, because your shell would run what is in that file.
@@ -152,6 +152,26 @@ folder on a disk of the host instead:
 mkdir -p ~/.kube
 sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 ```
+
+### On a site from install
+
+If [`install`](operations/install.md) made your site, your own account runs the refresh, from
+`~/depositarAI`. So you need only this block, with your own folder and names:
+
+```sh
+export PATH=~/depositarai-tools/tools/bin:$PATH KUBECONFIG=~/.kube/config
+SITE_NAMESPACE=depositarai HELM_RELEASE=depositarai
+REFRESH_ROOT=/srv/depositarai    # storage.folder in your settings
+REFRESH_CONFIG=$REFRESH_ROOT/refresh-settings.json
+as_refresh() { (cd ~/depositarAI && "$@"); }
+```
+
+Where a page says `make release`, start
+[`install`](operations/install.md#start-the-installation). You don't have to turn off a timer for
+it, because no refresh can start while it works.
+
+The refresh does nothing if its code isn't the version of the site. So start `install` on the same
+day as `git pull`. If `install` stops, start it again, or the next night has no refresh.
 
 ## Release a new version
 

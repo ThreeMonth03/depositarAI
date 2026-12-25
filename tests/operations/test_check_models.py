@@ -30,6 +30,7 @@ from tests.support.dataset_fixtures import (
 TOPICS = {
     "路燈": "路燈用電量",
     "紫斑蝶": "紫斑蝶數量",
+    "海龜": "海龜目擊",
     "railway": "railway noise",
     "fireflies": "firefly habitats",
 }

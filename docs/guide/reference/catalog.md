@@ -225,9 +225,9 @@ you](../operations/nightly-refresh.md#after-a-version-that-fills-a-new-field).
 
 **What a refresh reuses.** It copies the vectors of all datasets with the same title and
 text, if the embedding model, the template and the settings for the pieces are the same
-too. It stops if more than 5% of the catalog needs new vectors. So a new embedding model
-or template needs a
-[catalog built from empty storage](../operations/recovery.md#rebuild-from-empty-storage).
+too. It stops if more than 50 datasets need new vectors and these are more than 5% of the
+catalog. After a change of the embedding model or the template, [make the catalog
+anew](../operations/install.md#make-the-catalog-anew).
 
 ## Codes
 

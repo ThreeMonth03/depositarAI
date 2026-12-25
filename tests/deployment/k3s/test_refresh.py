@@ -1947,6 +1947,7 @@ class LegacyRecipeRefreshTests(RefreshFixture):
             self.embedding_inputs,
         )
 
+    @patch.object(vectors, "ALWAYS_ALLOWED", 0)
     def test_legacy_recipe_refuses_recomputation_above_five_percent(self):
         self.extent(EXTENT_A)
         self.rows[0]["title"] = "Revised first title"

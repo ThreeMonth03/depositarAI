@@ -56,9 +56,8 @@ Your catalog must run on CKAN, the software behind many public data portals, and
 10,000 datasets. You write [a short file](operations/another-ckan-site.md) with the address of
 your catalog and the names of its fields. For now, you then have to do without:
 
-- **The nightly refresh.** New datasets don't appear by themselves, and deleted ones stay. That is
-  why such a site isn't ready for visitors.
-- **The contents of files.** The search knows only the titles and descriptions.
+- **Files at other addresses.** Each night, the site reads the contents of some CSV and PDF
+  files, but only of those that are on the CKAN site itself.
 - **Places outside Taiwan.** Visitors can draw a box on the map, but the site doesn't know the
   names of your cities.
 - **Example searches.** Those on the first page are written for depositar.

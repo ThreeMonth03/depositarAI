@@ -14,7 +14,6 @@ commit=$1 repository=$2
 shift 2
 if [[ $1 != --pull-only ]]; then
   root=$3
-  [[ $1 != --only-given ]] || root=$4
   # The refresh takes the same lock. The dot accepts nothing but a folder.
   exec {lock}< "$root/."
   flock --timeout=20 "$lock" ||

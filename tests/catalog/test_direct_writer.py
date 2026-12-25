@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -270,6 +271,29 @@ class WriterTests(unittest.TestCase):
             limit=limit,
             deadline=time.monotonic() + 300,
         )
+
+    def test_a_night_takes_fifty_new_datasets_or_five_percent(self):
+        for documents, new, allowed in (
+            (60, 50, True),
+            (60, 51, False),
+            (1019, 51, False),
+            (1020, 51, True),
+            (3700, 185, True),
+            (3700, 186, False),
+        ):
+            row = {"dataset_id": "1", "content": "text"}
+            bundle = Mock(documents=[row] * documents)
+            known = [None] * new + [[VECTOR]] * (documents - new)
+            service = {"document_count": documents, "active": {}}
+            refusal = self.assertRaisesRegex(
+                CatalogBuildError, "cache_miss_limit"
+            )
+            with (
+                self.subTest(documents=documents, new=new),
+                nullcontext() if allowed else refusal,
+            ):
+                donor = Mock(side_effect=known)
+                self.assertEqual(new, vectors._admit(bundle, donor, service))
 
     def test_checkpoint_restarts_with_the_remaining_document(self):
         first = self.build(limit=1)

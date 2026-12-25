@@ -16,6 +16,10 @@ site:
 storage:
   folder: /srv/depositarai
 
+# Every day at 19:30 UTC, the site reads the catalog again. Left out: it keeps the
+# catalog of the first day.
+refresh: {enabled: true}
+
 # Nobody but this machine can open the site. Left out: the chart asks for the
 # settings of the entry for visitors.
 publicEntry: {enabled: false}

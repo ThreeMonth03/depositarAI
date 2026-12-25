@@ -62,7 +62,7 @@ def run(tmp_path):
         if name.startswith("COVERAGE_"):
             environment[name] = value
 
-    def release(*arguments, root=refresh, last=(), **changes):
+    def release(*arguments, root=refresh, last=(), locks=(), **changes):
         log.write_text("")
         options = ("shadow", "site", root, "-f", "private.yaml", *last)
         result = subprocess.run(
@@ -71,6 +71,7 @@ def run(tmp_path):
             capture_output=True,
             text=True,
             timeout=30,
+            pass_fds=locks,
         )
         assert list(scratch.iterdir()) == []
         return result, log.read_text().splitlines()
@@ -152,24 +153,50 @@ def test_root_releases_from_a_checkout_that_only_root_can_change(
     assert result.returncode == 1
 
 
-@pytest.mark.parametrize("mode", [(), ("--only-given",)])
-def test_only_a_release_needs_the_lock_of_the_refresh(launch, tmp_path, mode):
-    """The command `install` names the mode before the release."""
+def test_only_a_release_needs_the_lock_of_the_refresh(launch, tmp_path):
     flock = tmp_path / "state/tools/bin/flock"
     flock.write_text('#!/bin/sh\nshift\nexec /usr/bin/flock --nonblock "$@"\n')
     flock.chmod(0o755)
     descriptor = os.open(tmp_path / "refresh", os.O_RDONLY)
     try:
         fcntl.flock(descriptor, fcntl.LOCK_EX)
-        result, commands = launch(*mode, last=("--description", "--pull-only"))
+        result, commands = launch(last=("--description", "--pull-only"))
         assert f"probably runs: {tmp_path}/refresh stays" in result.stderr
         assert result.returncode == 1
         assert not any(line.startswith("git clone") for line in commands)
         assert launch("--pull-only")[0].returncode == 0
     finally:
         os.close(descriptor)
-    result, commands = launch(*mode)
+    result, commands = launch()
     assert result.returncode == 0, result.stderr
+    assert any(line.startswith(RELEASE) for line in commands)
+
+
+def test_the_command_install_releases_as_its_user(launch, tmp_path):
+    """Its user has the kubeconfig and holds the lock of the refresh."""
+    folder = tmp_path / "refresh"
+    lock, other = (os.open(folder, os.O_RDONLY) for _ in range(2))
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        # Without the lock, nobody gets around the check of the units.
+        for wrong in ("", str(other)):
+            result, commands = launch(
+                "--only-given", SITE_LOCK=wrong, locks=(other,)
+            )
+            assert result.returncode == 1
+            assert "Start install instead." in result.stderr
+            assert not any("--active-refresh-slot" in row for row in commands)
+        result, commands = launch(
+            "--only-given", SITE_LOCK=str(lock), locks=(lock,)
+        )
+    finally:
+        os.close(lock)
+        os.close(other)
+    assert result.returncode == 0, result.stderr
+    assert not any(line.startswith(("sudo", "git clone")) for line in commands)
+    # So no refresh can start, and its timers may stay on.
+    assert not any("--check-refresh-units" in line for line in commands)
+    assert any("--active-refresh-slot" in line for line in commands)
     assert any(line.startswith(RELEASE) for line in commands)
 
 
@@ -248,6 +275,8 @@ def test_a_host_with_a_refresh_timer_needs_the_refresh_root(run, tmp_path):
     assert "Pass its refresh root" in result.stderr
     assert (result.returncode, commands) == (1, [])
     assert run()[0].returncode == 0
+    # The command install knows itself whether the site has a refresh.
+    assert run("--only-given", root="")[0].returncode == 0
 
 
 @pytest.mark.parametrize(

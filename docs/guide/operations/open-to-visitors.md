@@ -4,14 +4,10 @@ After [the installation](install.md), only the machine itself can open the site.
 what you have to do before other people may come in. You need experience with Linux and Kubernetes
 for it, and about a week, because it takes two days to see that old logs are really deleted.
 
-**Don't do this for another catalog than depositar yet.** Such a site has no refresh at night. So
-it would still show a dataset that its owner has deleted.
+Three things that you should know:
 
-Three more things that you should know:
-
-- The refresh finds only a site in the namespace `depositarai-shadow`. The [name of the
-  namespace](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#the-settings-of-a-new-site)
-  can't change later, so set it before you install the site.
+- [The refresh at night](install.md#the-refresh-at-night) must be on. Without it, the site would
+  still show a dataset that its owner has deleted.
 - We have opened one site this way, our own, and only to the network of our institute. We haven't
   tried it on a machine that you installed with `install`.
 - If a service on the internet runs your language models, it gets every question of your visitors.
@@ -169,12 +165,13 @@ back](release.md) says how you show them a maintenance page meanwhile.
 
 ## Turn on what runs by itself
 
-1. [The nightly refresh](nightly-refresh.md#turn-it-on-for-the-first-time)
-2. [The hourly check for datasets that are no longer public](nightly-refresh.md#withdraw-a-dataset)
-3. [The monitoring](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md)
+The [nightly refresh and the hourly check](install.md#the-refresh-at-night) run since the
+installation. Two things are left:
+
+1. [The monitoring](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md)
    with its [alarms](alarms.md#get-the-alarms-by-e-mail). It may collect the logs of visitors only
    if the test of the deletion has passed.
-4. [The two checks from outside](#set-up-the-checks-from-outside)
+2. [The two checks from outside](#set-up-the-checks-from-outside)
 
 **The site is ready when** a search shows results, both checks from outside say `ok`, and the
 refresh worked in its first two nights.

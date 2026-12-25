@@ -18,9 +18,18 @@ from typing import Any
 from depositarai import private_io
 from depositarai.catalog.embedding import CATALOG_MANIFEST, MODEL_DIGEST
 from depositarai.catalog.errors import CatalogError
-from depositarai.operations.deployment.install import agents, catalog, inputs
-from depositarai.operations.deployment.refresh.record import API, SLOT
-from depositarai.operations.deployment.release import settings
+from depositarai.operations.deployment.install import (
+    agents,
+    catalog,
+    inputs,
+    nightly,
+)
+from depositarai.operations.deployment.refresh.record import (
+    API,
+    SLOT,
+    STATE,
+)
+from depositarai.operations.deployment.release import settings, units
 from depositarai.operations.deployment.release.commands import (
     ReleaseError,
     _require,
@@ -58,18 +67,22 @@ def install(file):
         CHART / "values.schema.json",
     )
     _use_site(values["site"] or "")
-    folder, refresh = values["storage"]["folder"], values["refresh"]["root"]
+    folder, refresh = values["storage"]["folder"], values["refresh"]
     _require(folder, "storage.folder must name a folder of this machine")
     folder = Path(folder)
     own = agents.read(values["agents"]["folder"])
+    if refresh["enabled"]:
+        nightly.require_prepared(folder)
     with private_io.locked_directory(folder) as lock:
         made = _prepare(folder, values, *own)
         manifest = made["identity"]["embeddingManifest"]
-        if refresh:
-            known = catalog.read(folder, catalog.RECORD)
-            _require(known, "install the site once without refresh.root")
+        revision = require_clean_revision(inputs.ROOT)
+        # The site then has its catalog from the nightly refresh.
+        refreshed = (folder / STATE).exists()
+        if refreshed:
             _, ended = _index_certificate()
             _require(not ended, "the certificate of the index has ended")
+            record = catalog.read(folder, nightly.SETTINGS)["seed"]
         else:
             if _take_back(folder):
                 # The site runs on if the next one can't start. The names of
@@ -88,16 +101,20 @@ def install(file):
                 )
             if not _get("service", API):
                 _release(folder, {**made, "onlyIndex": True}, file, lock)
-            revision = require_clean_revision(inputs.ROOT)
             record = catalog.download(folder, revision, manifest)
             catalog.build(folder, record, *_builders(manifest))
-        record = catalog.read(folder, catalog.RECORD)
         path = os.path.relpath(record["bundle_path"], folder / "catalog")
         names = _store(folder, inputs.reader(folder, record))
         whole = _whole(
             made, record["bundle_id"], record["manifest"], path, names
         )
-        _release(folder, whole, file, lock, refresh)
+        _release(folder, whole, file, lock, str(folder) if refreshed else "")
+        if refresh["enabled"]:
+            first = {**record, "revision": revision}
+            embedding, files = _builders(manifest)[1], refresh["files"]
+            nightly.turn_on(folder, NAMESPACE, first, embedding, files)
+        elif nightly.holder() == folder:
+            units.switch_timers("disable")
     print(f"The site runs. To open it, keep this running:\n  {WAY_IN}")
     print("Then go to http://127.0.0.1:18083 on this machine.")
 
@@ -248,7 +265,7 @@ def _take_back(folder):
     """Undo a release that broke off, and tell if the programs must go."""
     api = _get("service", API)
     moved = api and api["spec"]["selector"].get(SLOT) != "seed"
-    _require(not moved, "the nightly refresh is on, so set refresh.root")
+    _require(not moved, "the nightly refresh has lost its refresh.json")
     last = _helm("list", "--all", "--filter", f"^{RELEASE}$")
     if not last:
         return False
@@ -287,7 +304,8 @@ def _release(folder, made, file, lock, refresh="", *, only_check=False):
         [*script, RELEASE, NAMESPACE, refresh, "-f", values, "-f", file],
         cwd=inputs.ROOT,
         check=False,
-        env={"K3S_IMAGE_STORE": "/var/lib/rancher/k3s", **os.environ},
+        env={"K3S_IMAGE_STORE": "/var/lib/rancher/k3s", **os.environ}
+        | {"SITE_LOCK": str(lock)},
         # The folder stays locked until the release ends, also without us.
         pass_fds=(lock,),
     )
@@ -320,7 +338,10 @@ def main():
         os.environ.setdefault("KUBECONFIG", str(Path.home() / ".kube/config"))
         install(file)
     except BlockingIOError:
-        parser.exit(1, "Another install works in this folder.\n")
+        parser.exit(
+            1,
+            "Another install or the nightly refresh works in this folder.\n",
+        )
     except KeyboardInterrupt:
         parser.exit(130, "\nThe same command goes on from here.\n")
     except ERRORS as e:

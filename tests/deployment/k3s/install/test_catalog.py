@@ -25,7 +25,11 @@ from depositarai.operations.catalog import (
     vectors,
     writer,
 )
-from depositarai.operations.deployment.install import catalog
+from depositarai.operations.deployment.install import (
+    catalog,
+    inputs,
+    nightly,
+)
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.metadata_sync import source, sync
 from depositarai.site import SITE
@@ -33,7 +37,6 @@ from depositarai.transport.http import HTTPResponse, UrllibTransport
 from tests.catalog.test_access import AccessClient
 from tests.catalog.test_direct_writer import VECTOR, ShadowIndex
 from tests.catalog.test_transport import Response
-from tests.support.handbook import commands_under
 from tests.support.sealed_catalog_fixture import _record
 
 PEERS = ("172.30.0.2", "172.30.0.4")
@@ -584,35 +587,19 @@ def test_another_site_gets_a_cache_of_its_own(folder, record, snapshot):
 
 
 def test_the_nightly_refresh_can_go_on_from_here(folder, record, server):
-    """The handbook reads the first catalog of the refresh from the folder."""
+    """The first night starts with what the installation wrote down."""
     build(folder, record)
-    command = commands_under(
-        "nightly-refresh.md", "Read what the installation wrote down"
-    )
-    read = subprocess.run(
-        ["bash", "-euc", command],
-        env={
-            **os.environ,
-            "site_folder": str(folder),
-            "COMMIT": record["revision"],
-        },
-        capture_output=True,
-        check=True,
-    )
-    first = json.loads(read.stdout)
-    seed = first["seed"]
-    root = folder / "refresh"
-    root.mkdir(mode=0o700)
-    key = root / "key"
-    key.write_text("a" * 64)
-    key.chmod(0o600)
-    cfg = {
-        "root": str(root),
-        "kubeconfig": "fixture",
-        "api_key": str(key),
-        "files": {"per_night": 0},
-        **first,
-    }
+    inputs.write(folder / "private/api_key", "a" * 64)
+    done = subprocess.CompletedProcess([], 0)
+    with (
+        patch.dict(os.environ, KUBECONFIG="fixture"),
+        patch.object(nightly, "get", return_value=b"api-service"),
+        patch.object(nightly.subprocess, "run", return_value=done),
+        patch.object(nightly.units, "switch_timers"),
+    ):
+        nightly.turn_on(folder, "library", record, IMAGES, {"per_night": 0})
+    cfg = json.loads((folder / nightly.SETTINGS).read_text())
+    seed = cfg["seed"]
     assert refresh_once(cfg, seed)["status"] == "unchanged"
     bundle = _context(folder, record)["bundle"]
     donor, _ = reuse.routed_lookup(

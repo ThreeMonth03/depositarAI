@@ -33,7 +33,7 @@ it goes on where it was. If it stops with the same message, look here:
 | `Permission denied`, `private_io_…` | Your account must own the folder of the site and everything in it. Nobody else may read it, so folders have the mode 0700, and files 0600. |
 | `No space left on device` | Make room on the disk. |
 | `start this as yourself, not as root` | Start it without `sudo`, because your account must own the files. |
-| `Another install works in this folder` | The command runs in another shell, or the release of a run that was killed hasn't ended. Wait a few minutes. |
+| `Another install or the nightly refresh works in this folder` | The command runs in another shell, or the release of a run that was killed hasn't ended. Or [the refresh or its hourly check](install.md#the-refresh-at-night) runs. The check needs up to 21 minutes, and the refresh ends by 20:48 UTC. Wait for it. |
 | `the namespace … has things of others` | This folder didn't make what is in the namespace, so the command doesn't touch it. Use the folder of that site, or another namespace. |
 | `the site needs a namespace of its own` | [Set the names](install.md#set-the-names) with another namespace than `default`. |
 | `… must be empty, or made for this namespace and cluster` | The folder has other files, or belongs to another site. Only the folder `models` may be there before. If it is the folder of this site, and only Kubernetes is new, [say so](#the-folder-of-a-site-on-a-new-kubernetes). |
@@ -45,8 +45,12 @@ it goes on where it was. If it stops with the same message, look here:
 | `catalog_…` | The index or the model for the vectors didn't answer as it should. Wait until `kubectl --namespace "$SITE_NAMESPACE" get pods` shows all Pods as ready, and start again. If it stops again, [build the index again](recovery.md#the-index-is-gone-or-damaged). |
 | `index_tls_…`, `local_tls_…`, `tls_certificate_invalid` | A certificate couldn't be read or made. [Install the programs](install.md#install-the-programs), because `openssl` may be missing. If it is there, the machine was too slow, so start again. If that doesn't help, a file is damaged. Then delete the folders `index`, `site` and `hop` in `private`, and the command makes them again. |
 | `the certificate of the index has ended` | The nightly refresh is on, so the command can't start the index anew by itself. [Replace the certificate](certificates.md#replace-an-ended-certificate-of-the-index), and start again. |
-| `install the site once without refresh.root` | The nightly refresh needs a site that runs. Take `refresh.root` out of the settings, and write it in again after the installation. |
-| `the nightly refresh is on` | Write the [folder of the refresh](nightly-refresh.md#turn-it-on-for-the-first-time) into `refresh.root` of your settings. Without it, a release would show your visitors an old catalog. If the release stops afterwards, [How it ended](release.md#how-it-ended) says how to go on. |
+| `the machine isn't prepared for the nightly refresh` | Type the last two commands of [Install Kubernetes](install.md#install-kubernetes), and start again. |
+| `another site here has the nightly refresh` | Only one site of a machine can have it. For the others, write `refresh: {enabled: false}`. If the other site is gone, turn its timers off with `systemctl --user disable --now depositarai-k3s-{refresh,visibility}.timer`, and start again. |
+| `invalid public metadata cache marker` | The part `site` of your settings has changed. [Make the catalog anew](install.md#make-the-catalog-anew). |
+| `the timers of the refresh don't start` | The site runs, but without a refresh at night. The lines above the message say why. After you have repaired it, start `install` again. |
+| `the timer stays off until a comparison result names …` | The new version computes the vectors with another program than the one that made your index. A refresh would mix both, so it stays off. [Make the catalog anew](install.md#make-the-catalog-anew) when nobody needs the search for some hours. |
+| `the nightly refresh has lost its refresh.json` | Somebody deleted this file from the folder of the site. Put it back from a copy. If there is none, [make the catalog anew](install.md#make-the-catalog-anew). |
 | Any other message | We didn't expect it. [Tell us](https://github.com/ThreeMonth03/depositarAI/issues) what the last lines say. |
 
 ### The folder of a site on a new Kubernetes

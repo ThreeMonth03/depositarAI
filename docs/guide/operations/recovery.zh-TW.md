@@ -98,15 +98,16 @@ serving_api | diff "$SAVED_API" - && echo "The same API gets the searches."
 
 ## 主機重新啟動之後
 
-k3s 會自行啟動所有程式，幾分鐘後訪客就能搜尋。**因此請在關機之前顯示[維護頁](release.md#show-the-maintenance-page)，或在發現主機曾經關機時立即顯示。** 完成下列前四項之後，才能關閉維護頁：
+k3s 會自行啟動所有程式，幾分鐘後訪客就能搜尋。**因此請在關機之前顯示[維護頁](release.md#show-the-maintenance-page)，或在發現主機曾經關機時立即顯示。** 完成下列前五項之後，才能關閉維護頁：
 
 1. 確認[超過保存期限的資料已經刪除](visitor-data.md#after-a-time-offline)。這一項必須最先完成，以免舊資料再次被使用或收集。
 2. 確認節點的狀態為 `Ready`，所有 Pod 都是 `Running`，而且 `READY` 的兩個數字相同。
 3. 確認索引和兩個 Redis 使用的磁碟區與先前相同。
-4. 確認[網站的執行狀態](#see-what-is-running)與[網站紀錄](#the-site-record)相符，而且[更新的檢查](nightly-refresh.md#check-it-without-running-it)通過。
-5. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。辦公室 VM 的[檢查結果](alarms.zh-TW.md#read-both-checks)應為 `ok`。
+4. 確認更新的狀態檔中沒有 `pending` 的 slot。如果主機在更新期間關機，就會留下這種 slot。請先[完成這次更新](#finish-an-interrupted-refresh)，否則下一項檢查不會通過。
+5. 確認[網站的執行狀態](#see-what-is-running)與[網站紀錄](#the-site-record)相符，而且[更新的檢查](nightly-refresh.md#check-it-without-running-it)通過。
+6. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。辦公室 VM 的[檢查結果](alarms.zh-TW.md#read-both-checks)應為 `ok`。
 
-如果主機在更新期間關機，請依照下一節檢查是否有 `pending` 的 slot。如果先前停止了更新的排程，現在重新啟用。
+如果先前停止了更新的排程，現在重新啟用。
 
 <a id="finish-an-interrupted-refresh"></a>
 
@@ -238,24 +239,7 @@ df -h "$data_path"
 
 ## 索引遺失或損壞
 
-索引可以用主機上現有的資料重新建立。完成之前，網站找不到任何資料集。這個方法適用於以 `install` 安裝、而且沒有每晚更新的網站。如果有每晚更新，最新的資料集目錄存放在更新的資料夾中，請改為[從零重建](#rebuild-from-empty-storage)。
-
-<a id="make-room-for-a-new-index"></a>
-
-### 準備新的索引資料夾
-
-下列指令會保留損壞的索引，並建立一個空的資料夾。`site_folder` 是設定檔中的 `storage.folder`：
-
-```sh
-kubectl --namespace "$SITE_NAMESPACE" scale statefulset/opensearch-search --replicas=0
-kubectl --namespace "$SITE_NAMESPACE" wait --for=delete pod/opensearch-search-0 --timeout=5m
-mv "$site_folder/index" "$site_folder/index.$(date +%F-%H%M)"
-mkdir -m 0700 "$site_folder/index"
-kubectl --namespace "$SITE_NAMESPACE" scale statefulset/opensearch-search --replicas=1
-kubectl --namespace "$SITE_NAMESPACE" rollout status statefulset/opensearch-search --timeout=10m
-```
-
-接著再次[執行安裝指令](install.md#start-the-installation)（英文）。它會發現索引不存在，重新計算向量，並讓網站改用新的索引。
+如果網站是以 `install` 安裝的，請[重新建立資料集目錄](install.md#make-the-catalog-anew)（英文）。其他網站請[從零重建](#rebuild-from-empty-storage)。索引建立完成之前，網站無法搜尋。
 
 <a id="rebuild-from-empty-storage"></a>
 
@@ -268,22 +252,24 @@ kubectl --namespace "$SITE_NAMESPACE" rollout status statefulset/opensearch-sear
 
     ```sh
     helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
-    kubectl --namespace "$SITE_NAMESPACE" delete pvc --ignore-not-found models catalog dictionary \
+    kubectl --namespace "$SITE_NAMESPACE" delete deployments,pods --all
+    kubectl --namespace "$SITE_NAMESPACE" delete pvc --ignore-not-found \
+      models catalog cache dictionary \
       data-{index-opensearch-search,sessions-session-redis,quota-quota-redis}-0
     kubectl delete persistentvolume --ignore-not-found \
-      "$SITE_NAMESPACE"-{models,catalog,dictionary,index,sessions,quota}
+      "$SITE_NAMESPACE"-{models,catalog,cache,dictionary,index,sessions,quota}
     kubectl label namespace "$SITE_NAMESPACE" depositarai-folder-
     sudo install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" /srv/depositarai-new
     (umask 077 && printf new > /srv/depositarai-new/mark)
     ```
 
-    舊網站的 Secret 會留在 namespace 中。最後一個指令讓新的資料夾仍可接管這個 namespace。如果網站有每晚更新，也請刪除 `cache_claim` 所指的 claim 及其磁碟區。
+    舊網站的 Secret 會留在 namespace 中。最後一個指令讓新的資料夾仍可接管這個 namespace。如果[更新設定](nightly-refresh.md#the-settings)（英文）中的 `cache_claim` 不是 `cache`，也請刪除該 claim 及其磁碟區。
 
-3. 依照網站紀錄填寫設定檔。`storage.folder` 填入新的資料夾，`refresh.root` 暫時留空。如果網站執行我們自己的模型，請把[模型檔案](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md)（英文）放進該資料夾的 `models`。
+3. 依照網站紀錄填寫設定檔。`storage.folder` 填入新的資料夾。如果網站執行我們自己的模型，請把[模型檔案](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md)（英文）放進該資料夾的 `models`。
 4. 以新的資料夾[設定名稱](install.md#set-the-names)（英文），再[執行安裝指令](install.md#start-the-installation)（英文）。
-5. 為更新準備一個空的資料夾，並[依照首次啟用的步驟設定](nightly-refresh.md#turn-it-on-for-the-first-time)，因為舊的 `refresh.json` 已經不適用。
+5. 每晚的更新會自動恢復，並改以你的帳號在新的資料夾中執行。如果先前由另一個帳號執行，請勿啟用該帳號的排程。
 6. 再次[移除清單上的資料集](nightly-refresh.md#withdraw-a-dataset)。
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: 568624bc39a6 -->
+<!-- English: 2a380be8316e -->

@@ -78,10 +78,12 @@ def report_of(raw, text="", columns=(), **changes):
 class NewFilesFixture(RefreshFixture):
     # Room for 8 datasets a night. One of them changes at the source anyway.
     document_count = 200
+    least = 0
 
     def setUp(self):
         super().setUp()
         self.cfg["files"] = {}
+        self.use_patch(new_files, "LEAST", self.least)
         self.robots = b"User-agent: *\nDisallow: /api/\nCrawl-delay: 10\n"
         self.contents = {}
         self.requests = []
@@ -506,6 +508,21 @@ class BadNightTests(NewFilesFixture):
         result, errors = self.night()
         self.assertEqual(1, result["files"]["read"])
         self.assertEqual(2, errors.count("k3s_refresh_reader_failed"))
+
+
+class SmallCatalogTests(NewFilesFixture):
+    document_count, least = 12, new_files.LEAST
+
+    def test_a_small_catalog_can_get_many_datasets_in_one_night(self):
+        """Six of twelve are far more than 5 %."""
+        for row in self.rows[1:6]:
+            row["title"] += " (new)"
+        self.add_files(file_entry(1), file_entry(2))
+        result, _ = self.night()
+        self.assertEqual("refreshed", result["status"])
+        self.assertEqual(2, result["files"]["read"])
+        self.assertEqual(2, len(self.texts()))
+        self.assertEqual(self.document_count - 5, result["reused_documents"])
 
 
 class ThreeTriesTests(NewFilesFixture):

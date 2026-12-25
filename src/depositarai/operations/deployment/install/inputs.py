@@ -18,6 +18,7 @@ from depositarai.operations.catalog.access import BINDING_NAME, SECRET_NAME
 from depositarai.operations.deployment import opensearch_tls, tls
 from depositarai.operations.deployment.certificates import RENEW, RENEW_CA
 from depositarai.operations.deployment.release.settings import get, stored
+from depositarai.operations.metadata_sync import sync
 from depositarai.operations.models.preparation import import_embedding
 from depositarai.operations.shared.paths import repository_root
 from depositarai.operations.shared.tls import expiry
@@ -35,7 +36,8 @@ LISTS = {
     "entryMode": "entry-mode",
 }
 INDEX_CA = "index-ca/root-ca.pem"
-VOLUMES = ("models", "catalog", "dictionary", "index", "sessions", "quota")
+VOLUMES = ("models", "catalog", "cache", "dictionary", "index", "sessions")
+VOLUMES += ("quota",)
 # The inputs of the chart that are Secrets, and their files in `private`.
 SECRETS = {
     "catalogTLS": [
@@ -87,6 +89,10 @@ def make_files(folder):
     private = folder / "private"
     for path in (private, folder / "build", *(folder / v for v in VOLUMES)):
         path.mkdir(mode=0o700, exist_ok=True)
+    # The hourly check can write in this folder before the first refresh, and
+    # a refresh takes only an empty folder or one that it knows.
+    with sync.locked_cache(folder / "cache"):
+        pass
     for name in PASSWORDS:
         if not (private / name).exists():
             write(private / name, secrets.token_hex(32))
