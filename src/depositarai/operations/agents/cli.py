@@ -234,11 +234,14 @@ def _print_page(display):
     if isinstance(display, Table):
         rows = [display.columns, *display.rows]
     elif isinstance(display, List):
-        rows = [(item.text, item.note, item.url) for item in display.items]
+        rows = [
+            list(filter(None, (item.text, item.note, item.url)))
+            for item in display.items
+        ]
     else:
         rows = [[display.text]]
     for row in rows:
-        print(f"page:    {' | '.join(filter(None, row))}")
+        print(f"page:    {' | '.join(row)}")
 
 
 def choose(extensions, path):
