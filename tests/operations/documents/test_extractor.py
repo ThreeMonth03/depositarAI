@@ -329,6 +329,30 @@ class ReportContractTests(unittest.TestCase):
                 {**value, "text": "Station measurements"}
             )
 
+    def test_a_text_cover_can_still_need_ocr(self):
+        value = report()
+        value.update(
+            detected_mime="application/pdf",
+            columns=[],
+            text="Cover only",
+            rows_observed=None,
+            page_count=2,
+            pages_with_text=1,
+            may_require_ocr=True,
+        )
+        self.assertEqual(value, extractor.validate_report(value))
+        for changes in (
+            {"page_count": True},
+            {"page_count": -1},
+            {"pages_with_text": 3},
+            {"may_require_ocr": False},
+            {"pages_with_text": 2},
+            {"detected_mime": "text/csv"},
+        ):
+            with self.subTest(changes=changes):
+                with self.assertRaises(extractor.ExtractorError):
+                    extractor.validate_report({**value, **changes})
+
     def test_malformed_values_never_become_usable_profile_records(self):
         mutations = {
             "schema_version": [True, 2, "1"],

@@ -171,6 +171,31 @@ class ExtractorRuntimeTests(unittest.TestCase):
                 self.assertNotIn("\x00", report["text"])
                 self.assertFalse(report["may_require_ocr"])
 
+    def test_a_picture_after_a_text_cover_needs_ocr(self):
+        raw = _document(
+            (
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << /XObject << /Im 7 0 R >> >> "
+                b"/Contents 8 0 R >>",
+                b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+                _stream(b"BT /F1 12 Tf 10 50 Td (Cover only) Tj ET"),
+                b"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 "
+                b"/ColorSpace /DeviceGray /BitsPerComponent 8 /Length 1 >>"
+                b"\nstream\n\x00\nendstream",
+                _stream(b"q 100 0 0 100 0 0 cm /Im Do Q"),
+            )
+        )
+        report = self.extract_report(raw, "PDF")
+        self.assertEqual("ok", report["status"])
+        self.assertIn("Cover only", report["text"])
+        self.assertEqual(2, report["page_count"])
+        self.assertEqual(1, report["pages_with_text"])
+        self.assertTrue(report["may_require_ocr"])
+
     def test_nul_only_pdf_is_empty_with_an_ocr_hint(self):
         report = self.extract_report(pdf_fixture("\x00\x00\x00"), "PDF")
         self.assertEqual("empty_text", report["status"])

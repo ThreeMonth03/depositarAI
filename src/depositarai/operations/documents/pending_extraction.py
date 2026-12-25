@@ -135,18 +135,23 @@ def _priority(
         tried = {}
     if tried.get("reader_version", 1) < READER_VERSION:
         if text is not None:
-            return True if _suspicious(text, tried) else None
+            if _suspicious(text, tried):
+                return True
+            return None
         if tried.get("status") in {"empty", "unreadable"}:
             return True
-    if text is not None:
-        # A failed build can leave a newer report than the routed catalog.
-        if tried.get("profile_sha256") == text.get("profile_sha256"):
-            return None
-        if tried.get("status") in {"empty", "unreadable"}:
-            return None
-    if _is_due(tried or None, fingerprint, today):
-        return text is not None or bool(tried.get("reread"))
-    return None
+    elif text is not None and _settled(text, tried):
+        return None
+    if not _is_due(tried or None, fingerprint, today):
+        return None
+    return text is not None or bool(tried.get("reread"))
+
+
+def _settled(text: Mapping[str, Any], tried: Mapping[str, Any]):
+    # A failed build can leave a newer report than the routed catalog.
+    if tried.get("status") in {"empty", "unreadable"}:
+        return True
+    return tried.get("profile_sha256") == text.get("profile_sha256")
 
 
 def _changed_at(resource: Mapping[str, Any]):
@@ -279,18 +284,21 @@ def _entry(
     resource: Mapping[str, Any],
     dataset_url: str,
     manifest_sha256: str,
-    encoding: str,
+    attempt: dict[str, Any],
 ):
     """Return what came out of a file, and its entry for the catalog."""
     file_format = resource["format"].strip().upper()
     report = extractor.validate_report(
-        reader.read(raw, file_format, encoding),
+        reader.read(raw, file_format, attempt["encoding"]),
         expected_format=file_format,
         header_policy="first_record",
     )
     digest = hashlib.sha256(raw).hexdigest()
     if report["input_sha256"] != digest:
         raise extractor.ExtractorError("document_extractor_input_changed")
+    if "page_count" in report:
+        attempt["page_count"] = report["page_count"]
+        attempt["may_require_ocr"] = report["may_require_ocr"]
     if report["status"] in {"unsupported_format", "parse_error"}:
         return "unreadable", None
     text = normalize.resource_profile_content(
@@ -336,6 +344,9 @@ def _load(fd: int) -> dict[str, Any]:
             _is_due(entry, entry["fingerprint"], date.max)
             version = entry.get("reader_version", 1)
             if type(version) is not int or version < 1:
+                raise ValueError
+            pages = entry.get("page_count", 1)
+            if type(pages) is not int or pages < 0:
                 raise ValueError
     except FileNotFoundError:
         return {"tried": {}}
@@ -580,7 +591,7 @@ class PendingExtraction:
             resource,
             dataset["url"],
             manifest_sha256,
-            encoding,
+            entry,
         )
         if text:
             known = [

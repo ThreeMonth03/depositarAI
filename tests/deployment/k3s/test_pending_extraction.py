@@ -320,6 +320,23 @@ class RereadTests(PendingExtractionFixture):
         self.night(18)
         self.assertEqual([], self.requests)
 
+    def test_a_picture_after_a_cover_keeps_the_text_and_its_page_count(self):
+        pdf = file_entry(1)
+        self.add_files(pdf)
+        self.answer = lambda raw: report_of(
+            raw,
+            "Cover only",
+            page_count=2,
+            pages_with_text=1,
+            may_require_ocr=True,
+        )
+        self.night()
+        self.assertEqual("Cover only", self.texts()[pdf["id"]])
+        self.assertEqual(2, self.tried()[pdf["id"]]["page_count"])
+        self.assertTrue(self.tried()[pdf["id"]]["may_require_ocr"])
+        self.night(16)
+        self.assertEqual([], self.requests)
+
     def test_a_bad_reread_keeps_the_old_text(self):
         pdf = file_entry(1)
         self.add_files(pdf)
