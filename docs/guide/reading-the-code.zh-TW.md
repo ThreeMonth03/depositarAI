@@ -229,7 +229,7 @@ formats CSV ('CSV',)
 
 新增 `/api/example` 這類網址時，需要修改五個地方：
 
-1. [website app.py]：撰寫 view，並在 `create_app` 加入 `path(…)`。接著在 [boundary.py] 把網址加進 `_WEB_ROUTES`。如果它接受 `GET`，而且不會更動任何資料，也要加進 `access_check`。
+1. [website app.py]：撰寫 view，在 `create_app` 的 `routes` 裡加入 `path(…)` 和紀錄檔分類。如果它接受 `GET`，而且不會更動任何資料，也要加進 `access_check`。
 2. [public_models.py] 和 [public_reply.py]：定義回覆的欄位，加進 `PUBLIC_RESPONSES`，並在 view 設定 `public_reply`。
 3. [gateway_config.py]：加入 `route(…)`。少了這一步，網站伺服器的測試仍會通過，但公開的網站會回傳 404。
 4. [http.conf] 和 [abuse.conf]：設定這個網址在紀錄檔中屬於哪一類。
@@ -241,7 +241,7 @@ formats CSV ('CSV',)
 make test TESTS="tests/website_backend tests/deployment/public_entry"
 ```
 
-如果搜尋 API 也需要新的網址，請加進 [API app.py]、[middleware.py] 的 `ROUTE_CLASSES`，以及 [upstream.py]。
+如果搜尋 API 也需要新的網址，請在 [API app.py] 的 `routes` 裡加入網址和紀錄檔分類，再從 [upstream.py] 呼叫它。
 
 ## 如果你熟悉 FastAPI
 
@@ -301,4 +301,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
 
-<!-- English: 14fc4cbc33b1 -->
+<!-- English: 2e53b24894e6 -->

@@ -17,7 +17,8 @@ from depositarai.website_backend.identity import (
     client_network,
 )
 from depositarai.website_backend.sessions import SessionError, Sessions
-from depositarai.website_backend.upstream import UpstreamError, WebSettings
+from depositarai.website_backend.settings import WebSettings
+from depositarai.website_backend.upstream import UpstreamError
 from tests.support.asgi_client import ASGITestClient
 from tests.support.public_entry.networks import CLIENT_NETWORKS, REFUSED
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream

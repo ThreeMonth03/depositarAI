@@ -273,9 +273,9 @@ you can stop in the middle of a request:
 
 A new address such as `/api/example` needs a change in five places:
 
-1. [website app.py]: write the view, and add its `path(…)` in `create_app`. In
-   [boundary.py], add the address to `_WEB_ROUTES`. If it answers `GET`, add it to
-   `access_check` too, but only if it changes nothing.
+1. [website app.py]: write the view. In `create_app`, add its `path(…)` and log
+   class to `routes`. If it answers `GET` and changes nothing, add it to
+   `access_check` too.
 2. [public_models.py] and [public_reply.py]: describe the reply, add it to
    `PUBLIC_RESPONSES`, and set `public_reply` on the view.
 3. [gateway_config.py]: add a `route(…)`. Without it, the tests of the website server
@@ -290,8 +290,8 @@ have a list of all addresses, and fail until yours is in it:
 make test TESTS="tests/website_backend tests/deployment/public_entry"
 ```
 
-If the search API needs a new address too, add it in [API app.py], in
-`ROUTE_CLASSES` in [middleware.py], and in [upstream.py].
+If the search API needs a new address too, add its path and log class to
+`routes` in [API app.py] and call it from [upstream.py].
 
 ## If you know FastAPI
 

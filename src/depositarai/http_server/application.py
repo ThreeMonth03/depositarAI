@@ -1,7 +1,7 @@
 """Isolate Django application routes and lifetimes."""
 
 import asyncio
-from collections.abc import Awaitable, Callable, Coroutine, Iterable
+from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager, AsyncExitStack
 from threading import Lock
 from types import ModuleType
@@ -185,6 +185,11 @@ async def _join_cancelled(task: asyncio.Task[None]) -> None:
     # Retrieve any failure before propagating the caller's cancellation.
     if not task.cancelled():
         task.exception()
+
+
+def route_classes(routes: Mapping[URLPattern | URLResolver, str]):
+    """Key audit classes by the absolute paths of literal Django routes."""
+    return {f"/{route.pattern}": label for route, label in routes.items()}
 
 
 def application(

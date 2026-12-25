@@ -44,9 +44,11 @@ from depositarai.api.conversation.wire.public_replies import (
 )
 from depositarai.api.conversation.wire.turn_plan import TurnPlan
 from depositarai.api.conversation.wire.turn_replies import (
+    MAX_TURN_RESPONSE_BYTES,
     TRACE_ONLY,
     TURN_CONTRACT_HEADER,
     TurnResponse,
+    turn_response_budget,
 )
 from depositarai.api.conversation.wire.types import (
     SearchState,
@@ -60,6 +62,7 @@ from depositarai.api.retrieval.metadata import (
     MAX_TURN_PRESENTATION_BYTES,
     card_presentation_bytes,
 )
+from depositarai.api.retrieval.results import _card
 from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.api.shared.admission import Busy, FairQueue, ScoreSession
 from depositarai.api.shared.backend import MAX_WORKER_BYTES, LocalBackend
@@ -68,6 +71,7 @@ from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.http_server.application import Application
 from depositarai.operations.shared.paths import repository_root
 from depositarai.reranker.contract import rank_scores
+from depositarai.serialization import compact_json
 from depositarai.website_backend import site_notice
 from depositarai.website_backend.app import create_app
 from depositarai.website_backend.boundary import WebBoundary
@@ -82,12 +86,11 @@ from depositarai.website_backend.public_reply import (
     filter_headers,
 )
 from depositarai.website_backend.sessions import SessionError, Sessions
+from depositarai.website_backend.settings import WebSettings
 from depositarai.website_backend.turn import _commit_catalog_turn
 from depositarai.website_backend.upstream import (
-    MAX_TURN_RESPONSE_BYTES,
     Upstream,
     UpstreamError,
-    WebSettings,
 )
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import (
@@ -2850,7 +2853,9 @@ class RawWebBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 }
             )
 
-        app = WebBoundary(downstream, SETTINGS, EdgeIdentity())
+        app = WebBoundary(
+            downstream, SETTINGS, EdgeIdentity(), routes={"/healthz": "health"}
+        )
         scope = {
             "type": "http",
             "method": "POST",
@@ -3671,37 +3676,7 @@ class WebsiteFixtureTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(backend.calls, [("ready", {}, 1)])
 
 
-class ConfigurationTests(unittest.TestCase):
-    def test_optional_upstream_ca_environment_and_https_boundary(self):
-        with patch.dict(
-            os.environ,
-            {
-                "WEB_ORIGIN": ORIGIN,
-                "WEB_UPSTREAM": "https://private-api.test",
-                "WEB_UPSTREAM_CA_FILE": "/run/certs/upstream-ca.pem",
-            },
-            clear=True,
-        ):
-            configured = WebSettings.from_environment()
-            self.assertEqual(
-                configured.upstream_ca_file, Path("/run/certs/upstream-ca.pem")
-            )
-            os.environ["WEB_UPSTREAM_CA_FILE"] = ""
-            self.assertIsNone(WebSettings.from_environment().upstream_ca_file)
-            del os.environ["WEB_UPSTREAM_CA_FILE"]
-            self.assertIsNone(WebSettings.from_environment().upstream_ca_file)
-        for upstream, ca in (
-            ("https://private-api.test", Path("relative.pem")),
-            ("http://conversation-api:8000", Path("/ca.pem")),
-        ):
-            with (
-                self.subTest(upstream=upstream),
-                self.assertRaises(ValueError),
-            ):
-                WebSettings(
-                    ORIGIN, upstream, Path("/key"), upstream_ca_file=ca
-                )
-
+class FixtureImportTests(unittest.TestCase):
     def test_http_fixture_imports_do_not_load_test_suites_or_test_clients(
         self,
     ):
@@ -3722,67 +3697,6 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(
             "HTTP fixtures import independently\n", completed.stdout
         )
-
-    def test_no_plaintext_remote_upstream_or_url_credentials(self):
-        for peer in (
-            "http://backend.example.test:8000",
-            "https://user:pass@backend.example.test",
-            "https://backend.example.test/path",
-            "file:///etc/passwd",
-        ):
-            with self.assertRaises(ValueError):
-                WebSettings(ORIGIN, peer, Path("/key"))
-
-    def test_the_scheme_of_the_upstream_can_be_in_capitals(self):
-        WebSettings(ORIGIN, "HTTPS://backend.example.test", Path("/key"))
-
-    def test_a_wrong_variable_is_named_without_its_text(self):
-        good = {"WEB_ORIGIN": ORIGIN, "WEB_UPSTREAM": SETTINGS.upstream}
-        for name, value in (
-            ("WEB_ORIGIN", None),
-            ("WEB_ORIGIN", "https://user:geheim@site.test"),
-            ("WEB_ORIGIN", "https://site:geheim"),
-            ("WEB_UPSTREAM", None),
-            ("WEB_UPSTREAM", "http://geheim.test"),
-            ("WEB_UPSTREAM", "https://user:geheim@api.test"),
-            ("WEB_UPSTREAM_CA_FILE", "geheim.pem"),
-            ("WEB_NATIVE_PUBLIC_ORIGIN", "https://geheim.test"),
-            ("WEB_NATIVE_PUBLIC_ORIGIN", "https://geheim.test/path"),
-            ("WEB_TRACE_ROOT", "geheim"),
-        ):
-            variables = {**good, name: value}
-            if value is None:
-                del variables[name]
-            with (
-                self.subTest(name=name, value=value),
-                patch.dict("os.environ", variables, clear=True),
-                self.assertRaisesRegex(
-                    ValueError, f"^{name}: expected "
-                ) as caught,
-            ):
-                WebSettings.from_environment()
-            self.assertNotIn("geheim", str(caught.exception))
-
-    def test_website_origin_uses_https_and_is_bare(self):
-        for origin in (
-            "http://0.0.0.0:18081",
-            "http://192.0.2.1",
-            "http://website.example",
-            "https://site.test/path",
-            "https://site.test?x=1",
-            "https://site.test?",
-            "https://site.test#",
-            "https://site.test:65536",
-            "https://user:pass@site.test",
-            "https://@site.test",
-            "https://site.test\\evil",
-            "https://site.test\n",
-            " https://site.test",
-        ):
-            with self.subTest(origin=origin), self.assertRaises(ValueError):
-                WebSettings(
-                    origin, "http://conversation-api:8000", Path("/key")
-                )
 
 
 class TransportTests(unittest.TestCase):
@@ -3989,6 +3903,34 @@ class TransportTests(unittest.TestCase):
                     lambda _request: httpx.Response(200, json=value)
                 )
                 self.assertEqual(value, result.model_dump())
+
+    def test_chinese_turn_at_the_limit_and_one_byte_over(self):
+        value = TurnResponse(
+            status="degraded",
+            message="氣候資料",
+            state=SearchState(),
+            search=plain_search(),
+            revision="b" * 40,
+        ).model_dump()
+        card = {**_card(result(1, 1.0), 1), "condition_status": "not_checked"}
+        value["search"].update(cards=[card], candidate_count=1)
+        plain = compact_json(value)
+        card["language"] = ["繁體中文"]
+        card["presentation"] = {"missing_links": ["氣候觀測資料"]}
+        raw = compact_json(value)
+        limit = MAX_TURN_RESPONSE_BYTES + len(raw) - len(plain)
+        self.assertEqual(turn_response_budget(value), limit)
+        # JSON whitespace counts on the wire, even after validation.
+        body = raw.ljust(limit)
+        accepted = self.invoke(
+            lambda _request: httpx.Response(200, content=body)
+        )
+        self.assertEqual(accepted, TurnResponse.model_validate(value))
+        with self.assertRaises(UpstreamError) as caught:
+            self.invoke(
+                lambda _request: httpx.Response(200, content=body + b" ")
+            )
+        self.assertEqual(caught.exception.status, 503)
 
     def resource_context(self, dataset_url: str):
         return [

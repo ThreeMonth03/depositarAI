@@ -42,30 +42,10 @@ from .public_reply import public_reply
 from .sessions import (
     SessionError,
 )
+from .settings import WebSettings
 from .turn import WebsiteResponse
-from .upstream import WebSettings
 
-_WEB_ROUTES = {
-    "/api/access": "session",
-    "/trace-policy.json": "static",
-    "/api/session": "session",
-    "/api/turn": "turn",
-    "/api/overview": "overview",
-    "/api/interactions": "interaction",
-    "/healthz": "health",
-}
-_ROUTE_CLASSES = {
-    **_WEB_ROUTES,
-    **{
-        NATIVE_PUBLIC_PREFIX + path: route
-        for path, route in _WEB_ROUTES.items()
-    },
-    **{
-        OPERATOR_PREFIX + path: _WEB_ROUTES[path]
-        for path in ("/api/session", "/api/turn", "/api/overview")
-    },
-    NATIVE_PUBLIC_PREFIX + "/auth": "static",
-}
+_OPERATOR_ROUTES = {"/api/session", "/api/turn", "/api/overview"}
 _PROBLEM_EVENTS = {
     "session_capacity": "quota",
     "turn_limit": "quota",
@@ -136,6 +116,8 @@ class WebBoundary:
         app: Callable[..., Awaitable[None]],
         settings: WebSettings,
         identity: EdgeIdentity,
+        *,
+        routes: dict[str, str],
     ):
         origin = settings.origin
         native_public_origin = settings.native_public_origin
@@ -147,9 +129,13 @@ class WebBoundary:
         self.operator_available = not self.private_identity.required
         self.key_file = settings.key_file
         self.pseudonyms = SourcePseudonyms()
-        self.audit = RequestAudit(
-            self._dispatch, _ROUTE_CLASSES, internal_error
-        )
+        self.routes = routes
+        classes = {**routes, NATIVE_PUBLIC_PREFIX + "/auth": "static"}
+        for path, label in routes.items():
+            classes[NATIVE_PUBLIC_PREFIX + path] = label
+            if path in _OPERATOR_ROUTES:
+                classes[OPERATOR_PREFIX + path] = label
+        self.audit = RequestAudit(self._dispatch, classes, internal_error)
 
     async def __call__(
         self, scope: Scope, receive: ASGIReceiveCallable, send: Send
@@ -307,7 +293,7 @@ class WebBoundary:
         if (
             self.operator_available
             and path != scope["path"]
-            and path in {"/api/session", "/api/turn", "/api/overview"}
+            and path in _OPERATOR_ROUTES
         ):
             return {
                 **scope,
@@ -332,7 +318,7 @@ class WebBoundary:
             body = await json_body(receive, headers, limit=limit)
         except BodyError as error:
             return await reject(*_BODY_PROBLEMS[error.status])
-        if scope["path"] not in _WEB_ROUTES:
+        if scope["path"] not in self.routes:
             return await reject(404, "not_found")
         await self.app(
             scope,
