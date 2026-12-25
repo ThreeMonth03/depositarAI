@@ -12,6 +12,7 @@ from depositarai.api.retrieval.schemas import relevance_cutoff
 from depositarai.operations.evaluation import quality
 from depositarai.quality.comparison import compare
 from tests.quality.fixtures import capture, plan_for, turn
+from tests.support.dataset_fixtures import condition_document
 
 
 def survey(ids, judgments, number=1, *, scores=None):
@@ -50,6 +51,115 @@ def paired(before, after, judgments):
 
 
 class ComparisonTests(unittest.TestCase):
+    def test_refusal_changes_even_when_both_rankings_score_zero(self):
+        ids = ["moss", "reed"]
+        pool = dict.fromkeys(ids, "irrelevant")
+        before = capture(
+            survey(ids, pool, scores=[0, -7]),
+            survey(ids, pool, 2, scores=[-11, -12]),
+            survey(ids, pool, 3, scores=[0, -7]),
+        )
+        after = capture(
+            survey(ids, None, scores=[-11, -12]),
+            survey(ids, None, 2, scores=[0, -7]),
+            survey(ids, None, 3, scores=[-11, -12]),
+        )
+        report = compare(before, after, plan_for(before))
+        self.assertEqual(0, report["difference"])
+        strong = report["strong_matches"]
+        self.assertEqual(3, strong["no_relevant"])
+        self.assertEqual(2, strong["baseline"]["false_positive"])
+        self.assertEqual(1, strong["candidate"]["false_positive"])
+        self.assertEqual(
+            [
+                ("climate", 1, "false_positive", "correct"),
+                ("climate", 2, "correct", "false_positive"),
+                ("climate", 3, "false_positive", "correct"),
+            ],
+            [
+                (r["case"], r["turn"], r["baseline"], r["candidate"])
+                for r in strong["changed"]
+            ],
+        )
+
+    def test_missed_hit_counts_once_even_if_it_was_never_returned(self):
+        pool = {"moss": "irrelevant", "reed": "relevant"}
+        before = capture(survey(["moss"], pool, scores=[0]))
+        after = capture(survey(["reed", "reed"], None, scores=[0, 0]))
+        strong = compare(before, after, plan_for(before))["strong_matches"]
+        self.assertEqual(1, strong["has_relevant"])
+        self.assertEqual(1, strong["baseline"]["false_negative"])
+        self.assertEqual(0, strong["candidate"]["false_negative"])
+        self.assertEqual(0, strong["baseline"]["false_positive"])
+        self.assertEqual("false_negative", strong["changed"][0]["baseline"])
+
+    def test_unjudged_folded_cards_exclude_both_versions(self):
+        ids = [f"pond-{i}" for i in range(11)]
+        for verdict in (None, "undetermined"):
+            pool = dict.fromkeys(ids[:10], "irrelevant")
+            if verdict:
+                pool[ids[-1]] = verdict
+            before = capture(survey(ids[:10], pool, scores=[0] * 10))
+            after = capture(survey(ids, None, scores=[-11] * 11))
+            report = compare(before, after, plan_for(before))
+            strong = report["strong_matches"]
+            self.assertEqual(1, strong["unknown"])
+            self.assertEqual(0, strong["no_relevant"])
+            self.assertEqual(0, strong["baseline"]["false_positive"])
+            self.assertEqual([], strong["changed"])
+            row = report["cases"][0]["turns"][0]
+            self.assertEqual("unknown", row["baseline_strong"])
+            self.assertEqual("unknown", row["candidate_strong"])
+
+    def test_empty_lists_need_a_review_to_establish_no_answer(self):
+        empty = capture(survey([], None))
+        plan = plan_for(empty)
+        report = compare(empty, empty, plan)["strong_matches"]
+        self.assertEqual(1, report["unknown"])
+        self.assertEqual(0, report["no_relevant"])
+        reviewed = capture(survey([], {}))
+        report = compare(empty, reviewed, plan)["strong_matches"]
+        self.assertEqual(1, report["no_relevant"])
+        self.assertEqual(0, report["candidate"]["false_positive"])
+        self.assertEqual([], report["changed"])
+
+    def test_unscored_search_uses_the_primary_section(self):
+        report = paired(["moss"], [], {"moss": "irrelevant"})
+        strong = report["strong_matches"]
+        self.assertEqual(1, strong["baseline"]["false_positive"])
+        self.assertEqual(0, strong["candidate"]["false_positive"])
+
+    def test_a_folded_copy_is_not_a_second_strong_card(self):
+        ids = ["moss", "reed"]
+        pool = {"moss": "irrelevant", "reed": "relevant"}
+        before = capture(survey(ids, pool, scores=[0, 0]))
+        row = survey(ids, None, scores=[0, 0])
+        for card in row["response"]["result"]["search"]["cards"]:
+            card["presentation"] = {"duplicate_key": "a" * 64}
+        report = compare(before, capture(row), plan_for(before))
+        self.assertEqual(
+            1, report["strong_matches"]["candidate"]["false_negative"]
+        )
+        self.assertTrue(report["visible_loss"])
+
+    def test_unconfirmed_conditions_fold_even_a_high_scoring_card(self):
+        row = turn(
+            {"start": "2024", "end": "2024"},
+            source=condition_document(formats=["CSV"]),
+        )
+        result = row["response"]["result"]
+        search = result["search"]
+        search["relevant_count"] = 1
+        result["comparison_visible_count"] = None
+        row["relevance_review"] = {
+            "catalog_manifest_sha256": search["catalog_manifest_sha256"],
+            "judgments": {search["cards"][0]["dataset_id"]: "relevant"},
+        }
+        before = capture(row)
+        strong = compare(before, before, plan_for(before))["strong_matches"]
+        self.assertEqual(1, strong["baseline"]["false_negative"])
+        self.assertEqual([], strong["changed"])
+
     def test_folding_the_only_hit_overrides_a_ranking_tie(self):
         pool = {"moss": "irrelevant", "reed": "relevant"}
         ids = ["moss", "reed"]
@@ -87,8 +197,10 @@ class ComparisonTests(unittest.TestCase):
         after["cases"][0]["turns"][0]["response"]["result"][
             "comparison_visible_count"
         ] = 11
+        report = compare(before, after, plan_for(before))
+        self.assertEqual("tie", report["verdict"])
         self.assertEqual(
-            "tie", compare(before, after, plan_for(before))["verdict"]
+            0, report["strong_matches"]["candidate"]["false_negative"]
         )
 
     def test_zero_count_and_duplicates_use_the_actual_prefix(self):
