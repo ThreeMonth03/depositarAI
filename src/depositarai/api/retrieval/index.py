@@ -5,7 +5,6 @@ import hashlib
 import math
 import os
 import ssl
-import urllib.request
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from concurrent.futures import ThreadPoolExecutor
@@ -65,7 +64,6 @@ from depositarai.transport.http import (
     HTTPRequest,
     HTTPTransport,
     UrllibTransport,
-    _NoRedirect,
 )
 
 from .metadata import card_coverage, card_licence, card_presentation
@@ -151,13 +149,8 @@ class IndexClient:
         # authenticate OpenSearch. No proxy, redirect or caller-chosen URL.
         service_address("opensearch-search", 9200)
         self.origin = "https://opensearch-search:9200"
-        self.transport = UrllibTransport()
         context = ssl.create_default_context(cafile="/run/index/root-ca.pem")
-        self.transport._opener = urllib.request.build_opener(
-            urllib.request.ProxyHandler({}),
-            _NoRedirect(),
-            urllib.request.HTTPSHandler(context=context),
-        )
+        self.transport = UrllibTransport(context=context)
         self.embedding_transport = UrllibTransport()
         self.by_id = bundle.by_id
 

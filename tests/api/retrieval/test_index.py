@@ -508,6 +508,22 @@ class IndexBoundaryTests(unittest.TestCase):
                     index.search(payload, None)
             client.assert_not_called()
 
+    def test_index_transport_builds_the_pinned_opener_once(self):
+        context = object()
+        with (
+            patch.object(index, "load_binding", return_value=BINDING),
+            patch.object(index, "service_address"),
+            patch.object(
+                index.ssl, "create_default_context", return_value=context
+            ) as create,
+            patch("urllib.request.build_opener") as build,
+        ):
+            index.IndexClient(self.bundle, ())
+        create.assert_called_once_with(cafile="/run/index/root-ca.pem")
+        # One opener for the index and one for the embedding transport.
+        self.assertEqual(build.call_count, 2)
+        self.assertIs(build.call_args_list[0].args[-1]._context, context)
+
     def test_embedding_identity_cpu_and_no_truncation(self):
         client = index.IndexClient.__new__(index.IndexClient)
         client.embedding_transport = object()

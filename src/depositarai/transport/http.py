@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import re
 import socket
+import ssl
 import time
 import urllib.error
 import urllib.request
@@ -118,12 +119,16 @@ class _BoundHTTP(urllib.request.HTTPHandler):
 
 
 class _BoundHTTPS(urllib.request.HTTPSHandler):
-    def __init__(self, on_connect: _OnConnect):
-        super().__init__()
+    _context: ssl.SSLContext
+
+    def __init__(
+        self, on_connect: _OnConnect, context: ssl.SSLContext | None
+    ):
+        super().__init__(context=context)
         self._connection = partial(_BoundTLSConnection, on_connect=on_connect)
 
     def https_open(self, req: urllib.request.Request):
-        return self.do_open(self._connection, req)
+        return self.do_open(self._connection, req, context=self._context)
 
 
 def _set_read_timeout(reader: ClientResponse | IO[bytes], remaining: float):
@@ -147,11 +152,16 @@ def _remaining(deadline: float):
 class UrllibTransport:
     """Bounded proxy-free HTTP; callers own origin and operation policy."""
 
-    def __init__(self, *, on_connect: _OnConnect | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        on_connect: _OnConnect | None = None,
+        context: ssl.SSLContext | None = None,
+    ) -> None:
         handlers = (
-            [_BoundHTTP(on_connect), _BoundHTTPS(on_connect)]
+            [_BoundHTTP(on_connect), _BoundHTTPS(on_connect, context)]
             if on_connect is not None
-            else []
+            else [urllib.request.HTTPSHandler(context=context)]
         )
         self._opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({}), _NoRedirect(), *handlers
