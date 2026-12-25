@@ -203,9 +203,9 @@ Every change of the code must keep these rules:
 3. **The topic comes from the visitor.** Its words must stand in the message or in the
    topic in force. A topic copied from a title on the page is refused, because
    publishers write the titles.
-4. **Names from the catalog stay out of the prompt.** The model reads only "one
-   selected" for a publisher or a data type. It may read a language or a licence, because
-   these names are our own.
+4. **Names of publishers and data types stay out of the prompt.** The model reads only
+   "one selected" for them. It may read a language or a licence, because these names are
+   our own, and the numbered titles on the page, as data.
 
 ## A question about a dataset
 

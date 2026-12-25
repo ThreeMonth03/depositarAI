@@ -63,7 +63,8 @@ Look once a month, and after each restart of the machine. Run these commands on 
 ```sh
 systemctl list-timers 'depositarai-*'
 kubectl --namespace "$SITE_NAMESPACE" get pods session-redis-0 quota-redis-0
-sudo find /var/log/pods -path '/var/log/pods/depositarai*' -name '*.log.*' -mtime +2
+sudo find /var/log/pods \( -path '/var/log/pods/depositarai*' -o -path "/var/log/pods/${SITE_NAMESPACE}_*" \) \
+  -name '*.log.*' -mtime +2
 ```
 
 1. `depositarai-k3s-expiry.timer` must have run in the last 24 hours, and have a next time. If

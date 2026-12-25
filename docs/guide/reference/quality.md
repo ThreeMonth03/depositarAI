@@ -77,7 +77,7 @@ sha256sum "$refresh_root"/cache/bundles/*/bundle-manifest.json | grep "$manifest
 | Exit code | Meaning |
 | ---: | --- |
 | 0 | All is right (`passed`), or the plan is well formed (`plan_valid`). |
-| 1 | Something is wrong (`failed`), or something couldn't be checked (`incomplete`). |
+| 1 | Something is wrong (`failed`), or something couldn't be checked (`incomplete`). The command that reads a [shared search](logs.md#read-a-record) ends with 0 for `incomplete`. |
 | 2 | The files can't be read (`invalid_input`). |
 
 The report compares the conditions after each message, each card with the catalog, and

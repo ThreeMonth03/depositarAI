@@ -47,10 +47,13 @@ invented, and a small program played the language models.
 | --- | --- |
 | Machine | 4 cores, 16 GB of memory, no graphics card |
 | Datasets | 3,024, with two vectors each |
-| Memory | At most 5.4 GB in use, by everything on the machine |
+| Memory | At most 5.7 GB in use, by everything on the machine, during the refresh |
 | Disk | 2 GB for Kubernetes and the tools, and 13 GB for the site |
 | First `install` | 91 minutes, 85 of them for the vectors |
 | `install` again, without a change | 10 seconds |
+| One refresh, without its waits | 11 minutes, 5 of them for reading 30 files |
+
+A real refresh also waits, so that the searches move to the new catalog at 20:40 UTC.
 
 We haven't tested smaller machines, or other graphics cards than [our
 own](../is-it-for-you.md#what-it-needs).

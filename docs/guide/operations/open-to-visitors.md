@@ -52,11 +52,14 @@ these files have to stay small and disappear after a day:
       jq '.kubeletconfig | {containerLogMaxSize, containerLogMaxFiles}'
     ```
 
-3. Turn on the timer that deletes the older files:
+3. Turn on the timer that deletes the older files. The line with `sed` writes the namespace of your
+    site into it:
 
     ```sh
     cd ~/depositarAI
     sudo install -m 0644 deploy/systemd/depositarai-k3s-expiry.{service,timer} /etc/systemd/system/
+    sudo sed -i "s|/pods/depositarai_|/pods/${SITE_NAMESPACE}_|" \
+      /etc/systemd/system/depositarai-k3s-expiry.service
     sudo systemctl daemon-reload
     sudo systemctl enable --now depositarai-k3s-expiry.timer
     ```

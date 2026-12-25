@@ -12,8 +12,9 @@ The site lists up to ten datasets that fit, each with its publisher, its licence
 of its files. Select a title to open the page of the dataset on depositar, where you find the
 files and the terms of use.
 
-The site keeps your questions for one year, and only its maintainers and the administrators of
-the server can read them. [What happens to your question](#what-happens-to-your-question) says more.
+The site keeps your questions for one year. Copies in its log files have no fixed limit. Only its
+maintainers and the administrators of the server can read them. [What happens to your
+question](#what-happens-to-your-question) says more.
 
 ## Narrow the results
 

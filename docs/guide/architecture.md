@@ -36,7 +36,7 @@ A follow-up such as "change the year to 2022" goes the same way, but changes onl
 
 There are two exceptions:
 
-- **Many people ask at once.** The site answers one question at a time, and four can wait. If
+- **Many people ask at once.** The site answers one question at a time, and three can wait. If
   there is no room, or after 30 seconds, it does a plain search with the words as they were
   typed, without filters or a summary, and says so.
 - **Somebody writes about hurting themselves.** Then the site doesn't search. It shows a fixed
