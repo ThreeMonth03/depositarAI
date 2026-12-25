@@ -7,8 +7,7 @@ import tempfile
 import unittest
 from itertools import product
 from pathlib import Path
-from threading import Event
-from time import monotonic, sleep
+from threading import Barrier, Event
 from types import MappingProxyType, SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -1108,49 +1107,53 @@ class WithdrawnRecallTests(unittest.TestCase):
         return self.opensearch(None, None, body, authorization="fixture")
 
     def test_four_slow_query_forms_fit_the_retrieval_deadline(self):
-        def slow_search(body):
-            sleep(1.7)
-            return self.search_response(body)
-
-        area_client = self.area_client(unknown=20, inside=1)
+        # Each primary request must overlap its in-area request. A serial
+        # pair cannot reach the rendezvous, even on a fast machine.
+        pair = Barrier(2, timeout=3)
         queries = ["rain", "rainfall", "降雨", "雨量"]
-        elapsed = []
+        vectors = [[0.1] * 768] * len(queries)
         for client, conditions, expected_calls in (
             (self.client(()), {}, 8),
-            (area_client, {"place": "region:北部"}, 16),
+            (
+                self.area_client(unknown=20, inside=1),
+                {"place": "region:北部"},
+                16,
+            ),
         ):
-            with patch.object(
-                client, "_search", side_effect=slow_search
-            ) as mock:
-                start = monotonic()
-                backend_contract.CallDeadline(backend.RETRIEVAL_TIMEOUT_S).run(
-                    retrieve,
-                    client,
-                    queries,
-                    conditions,
-                    [[0.1] * 768] * 4,
-                    40,
+            deadline = backend_contract.CallDeadline(
+                backend.RETRIEVAL_TIMEOUT_S
+            )
+
+            def search(body):
+                self.assertIs(
+                    backend_contract.current_deadline.get(), deadline
                 )
-                elapsed.append(monotonic() - start)
+                if conditions:
+                    pair.wait()
+                return self.search_response(body)
+
+            with patch.object(client, "_search", side_effect=search) as mock:
+                fused, branches = deadline.run(
+                    retrieve, client, queries, conditions, vectors, 40
+                )
             self.assertEqual(expected_calls, mock.call_count)
-        ordinary, area = elapsed
-        self.assertLess(area, backend.RETRIEVAL_TIMEOUT_S)
-        self.assertLessEqual(area, 1.2 * ordinary)
-        print(f"Recall latency: ordinary={ordinary:.2f}s, area={area:.2f}s")
+            self.assertEqual({"lexical", "vector"}, branches.keys())
+            if conditions:
+                self.assertIn(self.ids[20], [hit.id for hit in fused])
 
     def test_optional_recall_cannot_consume_primary_deadline(self):
-        release = Event()
         client = self.area_client(unknown=1, inside=1)
-
-        def recall(query, conditions, branch, vector, *, in_area_only=False):
-            if in_area_only:
-                release.wait(3)
-                return [(self.ids[1], 1.0)]
-            return [(self.ids[0], 2.0)]
-
-        with patch.object(client, "_recall", side_effect=recall):
-            self.addCleanup(release.set)
-            fused, branches = backend_contract.CallDeadline(1).run(
+        pending = Mock()
+        pending.result.side_effect = TimeoutError
+        clock = SimpleNamespace(monotonic=lambda: 100)
+        with (
+            patch.object(backend_contract, "time", clock),
+            patch.object(
+                index._area_recall_workers, "submit", return_value=pending
+            ),
+            patch.object(client, "_recall", return_value=[(self.ids[0], 2.0)]),
+        ):
+            fused, branches = backend_contract.CallDeadline(0.25).run(
                 retrieve,
                 client,
                 ["rain"],
@@ -1158,8 +1161,12 @@ class WithdrawnRecallTests(unittest.TestCase):
                 [[0.1] * 768],
                 2,
             )
-            self.assertIn(self.ids[0], [hit.id for hit in fused])
-            self.assertEqual([self.ids[0]], branches["vector"])
+        self.assertEqual(
+            [0.125, 0.125],
+            [wait.kwargs["timeout"] for wait in pending.result.call_args_list],
+        )
+        self.assertIn(self.ids[0], [hit.id for hit in fused])
+        self.assertEqual([self.ids[0]], branches["vector"])
 
     def test_valid_vector_request_fits_with_area_and_withdrawals(self):
         urls = []
