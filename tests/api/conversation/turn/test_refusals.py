@@ -83,6 +83,24 @@ def offered(query, state=FIRST):
     ]
 
 
+@pytest.mark.parametrize(
+    "query",
+    ["not downloadable", "不能下載", "不要可以下載的", "not CC BY"],
+)
+def test_a_negated_choice_cannot_be_requested(query):
+    (mention,) = read_mentions(query, CLOCK)
+    held = SearchState.model_validate(
+        {"topic": "water", "file_access": {"include": ["none"]}}
+    )
+    for state, role in ((FIRST, "include"), (FIRST, "only"), (held, "also")):
+        assert role not in allowed_roles(mention, state)
+        result = apply_roles(
+            state, (mention,), {"1": role}, "water", "new_search"
+        )
+        assert getattr(result.state, mention.field) is None
+        assert mention.text in "".join(result.notices)
+
+
 @pytest.mark.parametrize("state", [FIRST, FOLLOW_UP], ids=["first", "next"])
 @pytest.mark.parametrize("subject", ["", "找河川水位，"])
 @pytest.mark.parametrize("value", VALUES)

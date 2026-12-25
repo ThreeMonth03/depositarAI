@@ -944,12 +944,16 @@ def test_reads_no_licence_in_a_subject(query):
         ("frog photos that I can download", "can download"),
         ("downloadable frog photos", "downloadable"),
         ("frog photos available for download", "available for download"),
-        # The planner decides what the phrase does here.
-        ("不能下載的蛙類照片", "能下載"),
     ],
 )
 def test_reads_that_files_must_be_there(query, phrase):
     assert read(query) == [("file_access", phrase, ("available",), "")]
+
+
+def test_reads_that_files_cannot_be_downloaded():
+    assert read("不能下載的蛙類照片") == [
+        ("file_access", "能下載", ("available",), "undecided")
+    ]
 
 
 @pytest.mark.parametrize(

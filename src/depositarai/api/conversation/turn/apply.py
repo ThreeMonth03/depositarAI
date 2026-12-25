@@ -252,10 +252,7 @@ def _applied(state, slots, roles, kept, *, needs_topic=False):
     notices, omitted, places, searched = (), [], [], []
     unset = defaultdict(list)
     for key, mention in left.items():
-        excluded = mention.cue != "refused_twice" and "exclude" in {
-            mention.cue,
-            roles.get(key),
-        }
+        excluded = _is_exclusion(mention, roles.get(key))
         if mention.field == "place" and len(mention.values) > 1:
             codes = [value.partition(":")[2] for value in mention.values]
             notices = (*notices, ambiguous_place_notice(mention.text, codes))
@@ -275,6 +272,10 @@ def _applied(state, slots, roles, kept, *, needs_topic=False):
     )
     notices = *notices, *filter(None, others)
     return Applied(state, notices, placed, tuple(left.values()), needs_topic)
+
+
+def _is_exclusion(mention, role):
+    return mention.cue != "refused_twice" and "exclude" in {mention.cue, role}
 
 
 def _shown(state, mention, place):
@@ -444,9 +445,6 @@ _WRITTEN_ROLES = {
 def _accepted_role(mention, role, state):
     """Return the role that the planner and the wording agree about."""
     accepted = {*allowed_roles(mention, state)} - {"unsure"}
-    if mention.cue == "undecided":
-        # The code sees a refusal, so a request would contradict it.
-        accepted &= {"exclude", "remove", "topic"}
     if mention.cue == "refused_twice":
         # Two refusals reject no value, but can lift an exclusion.
         condition = getattr(state, mention.field)
