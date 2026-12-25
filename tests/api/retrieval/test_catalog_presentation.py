@@ -285,6 +285,31 @@ class CatalogPresentationTests(unittest.TestCase):
             card_presentation(document, metadata[raw["id"]], specified),
         )
 
+    def test_idless_files_keep_their_own_links_after_cleaning_and_sorting(
+        self,
+    ):
+        raw = _record(1, "catalog-display")
+        raw["resources"] = [
+            {"name": "B"},
+            {"name": " Ａ ", "original_url": "https://example.test/2021.csv"},
+            {"name": "A", "edition": 2},
+            {"name": "A", "edition": 3},
+        ]
+        fixture = SealedCatalogFixture([raw])
+        self.addCleanup(fixture.close)
+        metadata = catalog_display_metadata(
+            fixture.path, fixture.manifest_sha256
+        )[raw["id"]]
+        presentation = card_presentation(
+            fixture.bundle.documents[0], metadata, self.coverage
+        )
+        self.assertEqual([2021], presentation["filename_years"])
+        self.assertEqual(["A", "A", "B"], presentation["missing_links"])
+        self.assertEqual(
+            [(), (2,), (3,), ()],
+            [row["edition"] for row in metadata["resources"]],
+        )
+
     def test_verified_bundle_bounds_raw_display_fields(self):
         raw = _record(1, "catalog-display")
         raw["resources"].append(

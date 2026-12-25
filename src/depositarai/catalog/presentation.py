@@ -10,7 +10,7 @@ from depositarai.serialization import canonical_json
 from depositarai.site import SITE
 
 from .display import edition_labels, file_urls
-from .metadata import STRING_LIMITS
+from .metadata import STRING_LIMITS, ordered_resources
 
 DOI_TEXT = r"10\.[0-9]{4,9}/[a-z0-9._/%~+;()-]+"
 _DOI = re.compile(DOI_TEXT, re.I | re.ASCII)
@@ -39,13 +39,6 @@ def declared_identifiers(source):
             doi = _DOI_PREFIX.sub("", value, count=1)
             if _DOI.fullmatch(doi):
                 yield doi, "doi"
-
-
-def _resource_identity(resource):
-    return str(resource.get("id") or "").strip().casefold() or (
-        resource.get("name") or "",
-        resource.get("url") or "",
-    )
 
 
 def _display_string(value, limit):
@@ -78,15 +71,12 @@ def _display_resource(resource, raw):
 
 
 def display_row(row, source) -> MappingProxyType[str, Any]:
-    original = {
-        _resource_identity(resource): resource
-        for resource in source.get("resources") or ()
-    }
+    original = ordered_resources(
+        source.get("resources") or (), {}, row["dataset_id"]
+    )
     resources = tuple(
-        _display_resource(
-            resource, original.get(_resource_identity(resource), {})
-        )
-        for resource in row["resources"]
+        _display_resource(resource, raw)
+        for resource, (_, raw) in zip(row["resources"], original, strict=True)
     )
     return MappingProxyType(
         {
