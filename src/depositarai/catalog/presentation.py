@@ -122,9 +122,7 @@ def presentation_digest(
     editions = edition_labels(
         (*row["edition"], *(v for file in files for v in file["edition"]))
     )
-    keys = sorted(
-        {(public_key(value), kind) for value, kind in identifiers}
-    )
+    keys = sorted({(public_key(value), kind) for value, kind in identifiers})
     evidence = (
         row["remarks"],
         row["process_step"],

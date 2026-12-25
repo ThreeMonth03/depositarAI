@@ -13,7 +13,11 @@ from .document import validate_document
 from .errors import BundleError, ProtocolError
 from .metadata import MAX_RESOURCES, MetadataError, normalize_package
 from .policy import inferred_region_text
-from .presentation import declared_identifiers, display_row, presentation_digest
+from .presentation import (
+    declared_identifiers,
+    display_row,
+    presentation_digest,
+)
 from .provenance import validate_enrichment_resources
 
 # Catalogs before version 3 have this field. Nothing reads it.
