@@ -17,7 +17,8 @@ where.
 [`install`](../docs/guide/operations/install.md#install).
 
 **Addresses in the pages.** `web/index.html` and `security.txt` contain an example address. Nginx
-replaces it with the address of the site. When you change the contact in `security.txt`, also look
-at its date `Expires`.
+replaces it with the address of the site. It also writes `operator.email` of the settings into
+`security.txt`, as the first contact. The second one is the form of this project. When you change it,
+also look at the date `Expires`.
 
 Values, passwords, models and the search index of your site don't belong in this repository.

@@ -186,6 +186,7 @@ web-nginx:
     # Only this folder of the catalog cache. The rest names contact persons.
     catalogDownload: {download: /download}
     gatewaySettings: /etc/nginx/k3s
+    operatorContact: /etc/nginx/operator
     gatewayTLS:
       ca.pem: /run/secrets/local-tls/ca.pem
       native-gateway.pem: /run/secrets/local-tls/native-gateway.pem

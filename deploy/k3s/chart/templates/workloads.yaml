@@ -99,8 +99,13 @@ spec:
   template:
     metadata:
       {{- $nonce := get $.Values.restartNonce $group }}
-      {{- if or $nonce $checksum }}
+      {{- $contact := and (eq $group "web-nginx") $.Values.operator.email }}
+      {{- if or $nonce $checksum $contact }}
       annotations:
+        {{- with $contact }}
+        # RFC 9116: the first contact in security.txt is the preferred one.
+        operator-contact: {{ printf "sub_filter 'Contact: ' 'Contact: mailto:%s\\nContact: ';" . | quote }}
+        {{- end }}
         {{- if $checksum }}
         checksum/config: {{ $checksum | quote }}
         {{- end }}
@@ -261,6 +266,12 @@ spec:
         - name: entry-settings
           configMap:
             name: {{ $.Values.countryCollector.entrySettings | quote }}
+        {{- else if eq $key "operatorContact" }}
+        - name: operator-contact
+          downwardAPI:
+            items:
+              - path: contact.conf
+                fieldRef: {fieldPath: "metadata.annotations['operator-contact']"}
         {{- else if eq $key "monitoring" }}
         # The monitoring release writes it, maybe after this Pod has started.
         - name: monitoring

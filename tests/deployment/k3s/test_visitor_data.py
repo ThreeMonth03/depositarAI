@@ -14,7 +14,7 @@ from depositarai.website_backend.visitor_data import (
     read_features,
     read_services,
 )
-from tests.deployment.k3s.test_chart import CHART, NAMESPACE, helm
+from tests.deployment.k3s.test_chart import CHART, DEPLOY, NAMESPACE, helm
 from tests.deployment.k3s.test_models import SITE, outside, setting
 from tests.deployment.k3s.test_my_site import START
 from tests.deployment.observability.test_chart import render as monitoring
@@ -32,16 +32,21 @@ def rendered(result):
     return [item for item in yaml.safe_load_all(result.stdout) if item]
 
 
+def pod(name, *options):
+    [found] = [
+        item["spec"]["template"]
+        for item in rendered(helm(*options))
+        if (item["kind"], item["metadata"]["name"]) == ("Deployment", name)
+    ]
+    return found
+
+
 def website(*options):
     """Return the volumes and the container of the website."""
-    [pod] = [
-        item["spec"]["template"]["spec"]
-        for item in rendered(helm(*options))
-        if (item["kind"], item["metadata"]["name"]) == ("Deployment", "web")
-    ]
-    [container] = pod["containers"]
+    spec = pod("web", *options)["spec"]
+    [container] = spec["containers"]
     variables = {item["name"]: item["value"] for item in container["env"]}
-    return pod["volumes"], container, variables
+    return spec["volumes"], container, variables
 
 
 def records(*options):
@@ -61,6 +66,26 @@ def test_the_website_learns_who_runs_the_site(name):
     assert variables["WEB_OPERATOR_EMAIL"] == "privacy@example.test"
     # The website must start with every name that Helm accepts.
     assert Operator(name, "privacy@example.test").name == name
+
+
+def test_security_txt_names_the_operator_first():
+    """Nginx reads this line from the annotation as a file."""
+    web = pod("web-nginx")
+    assert web["metadata"]["annotations"]["operator-contact"] == (
+        "sub_filter 'Contact: ' "
+        r"'Contact: mailto:privacy@example.test\nContact: ';"
+    )
+    [folder] = [
+        mount["mountPath"]
+        for mount in web["spec"]["containers"][0]["volumeMounts"]
+        if mount["name"] == "operator-contact"
+    ]
+    config = (DEPLOY / "config/web-nginx/website-static.conf").read_text()
+    assert f"include {folder}/*.conf;" in config
+    # Without an address, only the form of this project is left.
+    nobody = "operator.name=,operator.email="
+    closed = pod("web-nginx", *START, "--set-string", nobody)
+    assert "operator-contact" not in closed["metadata"].get("annotations", {})
 
 
 @pytest.mark.parametrize(

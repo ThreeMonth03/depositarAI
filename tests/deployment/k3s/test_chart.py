@@ -591,6 +591,7 @@ CONTAINER_MOUNTS = {
         # The rest of this volume names contact persons.
         "claim test-catalog-cache": {"/download": "download"},
         "config test-gateway-settings": {"/etc/nginx/k3s": None},
+        "annotation operator-contact": {"/etc/nginx/operator": None},
         "secret test-gateway-tls": files(
             "/run/secrets/local-tls",
             "ca.pem",
@@ -704,6 +705,8 @@ def volume_source(pod, name):
         return "config " + volume["configMap"]["name"]
     if "secret" in volume:
         return "secret " + volume["secret"]["secretName"]
+    if "downwardAPI" in volume:
+        return "annotation " + name
     return volume["emptyDir"]["medium"].lower() + " " + name
 
 
