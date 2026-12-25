@@ -1,6 +1,7 @@
 """Private conversation API with bounded, authenticated search turns."""
 
 import asyncio
+import json
 import re
 from collections.abc import Mapping, Sequence
 from contextlib import (
@@ -54,6 +55,7 @@ from depositarai.api.shared.middleware import (
     error_details,
     internal_error,
 )
+from depositarai.api.shared.model_calls import ModelCalls
 from depositarai.api.shared.model_slots import model_caller
 from depositarai.api.shared.readiness import BackendReadiness
 from depositarai.api.shared.stage_contract import OverviewStage, TurnStages
@@ -69,8 +71,6 @@ from depositarai.eligibility import CHECKED_AT, EligibilityError
 from depositarai.http_server.app_events import (
     EVENT_SESSION_HEADER,
     EVENT_SESSION_PATTERN,
-    AppEventSink,
-    ModelExchangeEvent,
     TurnEvent,
     configured_events,
     observe_turn,
@@ -89,7 +89,11 @@ from .wire.condition_edits import (
     InvalidCatalogConditionError,
 )
 from .wire.notice_codes import notice_details
-from .wire.public_replies import OverviewRequest, OverviewResponse
+from .wire.public_replies import (
+    OVERVIEW_COUNTS_HEADER,
+    OverviewRequest,
+    OverviewResponse,
+)
 from .wire.turn_replies import (
     OVERVIEW_PUBLISHER_HEADER,
     TURN_CONTRACT_HEADER,
@@ -419,12 +423,13 @@ class SlotSearch(PrivateView, Generic[_Payload, _Reply]):
         event: TurnEvent | None,
     ):
         value = None
+        calls = ModelCalls() if event is not None else None
         with (
             capture_stages(
                 request.headers.get(STAGE_TRACE_HEADER) == "1",
                 metrics=request.headers.get(STAGE_METRICS_HEADER) == "1",
             ) as trace,
-            model_caller(request_id, keys[1]),
+            model_caller(keys[1], calls),
         ):
             try:
                 value = await self.run(payload, request_id, keys)
@@ -436,6 +441,10 @@ class SlotSearch(PrivateView, Generic[_Payload, _Reply]):
                 response = error_response(503, request_id)
             else:
                 response = self.respond(value)
+            finally:
+                if event is not None and calls is not None:
+                    event.model_calls = calls.snapshot()
+                    event.planner_retry_reason = calls.retry_reason
         if value is not None:
             _attach_stages(response, trace, payload)
         if event is not None:
@@ -548,6 +557,14 @@ class Overview(SlotSearch[OverviewRequest, OverviewResponse]):
     engine: OverviewEngine | None = None
     request_model = TypeAdapter(OverviewRequest)
 
+    def respond(self, value: OverviewResponse):
+        response = super().respond(value)
+        if value._sentence_counts is not None:
+            response[OVERVIEW_COUNTS_HEADER] = json.dumps(
+                value._sentence_counts
+            )
+        return response
+
     async def run(
         self,
         payload: OverviewRequest,
@@ -566,27 +583,12 @@ async def missing_endpoint(request: ASGIRequest):
     return JsonResponse(data, status=404, headers=headers)
 
 
-def _model_backend(settings: Settings, events: AppEventSink | None):
-    tuned = max(
-        settings.turn_slots, settings.scope_slots, settings.answer_slots
-    )
-    observe_model = None
-    if tuned > 1 and events is not None:
-        submit = events.submit
-
-        def observe(
-            request_id: str, role: str, queue_ms: float, service_ms: float
-        ):
-            submit(ModelExchangeEvent(request_id, role, queue_ms, service_ms))
-
-        observe_model = observe
-
+def _model_backend(settings: Settings):
     return ConversationBackend(
         settings=settings,
         turn_slots=settings.turn_slots,
         scope_slots=settings.scope_slots,
         answer_slots=settings.answer_slots,
-        observe_model=observe_model,
     )
 
 
@@ -599,7 +601,7 @@ def create_app(
     events = configured_events("api")
     uses_local_backend = backend is None
     if backend is None:
-        backend = _model_backend(settings, events)
+        backend = _model_backend(settings)
     slots = (
         queue
         if queue is not None

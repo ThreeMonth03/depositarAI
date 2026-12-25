@@ -87,12 +87,40 @@ class OverviewSentence(StrictModel):
         return value
 
 
+OVERVIEW_COUNTS_HEADER = "X-Depositar-Overview-Counts"
+_SENTENCE_REASONS = {
+    "kept",
+    "metadata_fallback",
+    "invalid_sources",
+    "invalid_text",
+    "wrong_language",
+    "sentence_limit",
+    "no_confirmed_source",
+    "no_match",
+}
+
+
+def sentence_counts(value: object):
+    """Accept only bounded counts from the optional internal header."""
+    if not isinstance(value, dict) or not value.keys() <= _SENTENCE_REASONS:
+        return None
+    if not all(type(n) is int and 0 < n <= 65535 for n in value.values()):
+        return None
+    return value
+
+
 class OverviewResponse(StrictModel):
+    _sentence_counts: dict[str, int] | None = PrivateAttr(default=None)
+
     _stage_trace: dict | None = PrivateAttr(default=None)
     status: Literal["ok", "none", "unavailable"]
     sentences: list[OverviewSentence] = Field(max_length=3)
     revision: str
     timing_ms: dict[str, float] = Field(default_factory=dict)
+
+    @property
+    def counts(self):
+        return self._sentence_counts
 
     @model_validator(mode="after")
     def sentences_need_ok(self):

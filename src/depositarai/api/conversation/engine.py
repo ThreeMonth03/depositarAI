@@ -23,6 +23,7 @@ from depositarai.api.shared.backend import (
 )
 from depositarai.api.shared.catalog import sealed_bundle
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.model_calls import planner_attempt
 from depositarai.api.shared.model_service import checked_by_answer_model
 from depositarai.api.shared.session_cache import has_time_left
 from depositarai.api.shared.stages import Action, record_planning, stage_status
@@ -678,7 +679,8 @@ class ConversationEngine:
         begun = time.monotonic()
         ask = partial(self._try, turn, state, mentions, titles)
         first = _Try(titles)
-        reply, doubt = await ask(first)
+        with planner_attempt(None):
+            reply, doubt = await ask(first)
         if reply and not doubt:
             return reply
         spare = _spare(reply, doubt, first)
@@ -686,7 +688,8 @@ class ConversationEngine:
         if _left(turn) >= max(MIN_RETRY_S, spent):
             second = _second_try(doubt, titles, state)
             try:
-                reply, doubt = await ask(second)
+                with planner_attempt(doubt):
+                    reply, doubt = await ask(second)
             except PlanUnavailableError:
                 if not spare:
                     raise

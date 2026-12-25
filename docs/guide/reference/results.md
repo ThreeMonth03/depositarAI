@@ -222,20 +222,20 @@ reader to check the original record before quoting.
 
 ### Why a sentence is missing
 
-For each summary, the search API writes a line `overview_validation` with the
-reasons:
+The website's [summary event](logs.md#other-lines) counts drafts by reason.
+A draft with a rejected explanation can also count as `metadata_fallback`
+when the page gets its title and facts.
 
 | Reason | Meaning |
 | --- | --- |
+| `kept` | The explanation passed and went to the page. |
+| `metadata_fallback` | Only the title and facts went to the page. |
+| `no_confirmed_source` | No dataset met all conditions. |
 | `sentence_limit` | More than three datasets fit. |
 | `no_match` | The model says that the dataset is about something else. |
 | `invalid_sources` | The dataset isn't in the list or was described already. |
 | `invalid_text` | The explanation is missing or didn't pass the checks. |
 | `wrong_language` | The explanation isn't in the language of the answer. |
-
-After the last two reasons, the page still shows the dataset, but only with its title
-and facts. A [shared search](logs.md#shared-searches) also shows
-`no_confirmed_source`: there were conditions, and no dataset met all of them.
 
 There is no summary at all if no dataset is relevant, if the model takes longer than
 30 seconds, or if the search ran without the answer model.

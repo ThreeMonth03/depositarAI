@@ -1,10 +1,10 @@
 """The model explains a dataset and the code states its catalog facts."""
 
 import json
-import logging
 import os
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -1058,23 +1058,23 @@ class ExplanationCheckTests(unittest.TestCase):
             [row["decision"] for row in stage["candidates"][:6]],
         )
 
-    def test_the_log_has_counts_and_no_text(self):
-        with self.assertLogs("uvicorn.error.overview", logging.INFO) as logs:
-            shown(
-                draft(1, "收錄水溫"),
-                draft(2, "收錄 PRIVATE 1"),
-                draft(3, "收錄潮位", "no"),
-                request="PRIVATE",
-            )
-        [record] = logs.records
+    def test_the_counts_have_no_text(self):
+        counts = Counter()
+        shown(
+            draft(1, "收錄水溫"),
+            draft(2, "收錄 PRIVATE 1"),
+            draft(3, "收錄潮位", "no"),
+            request="PRIVATE",
+            counts=counts,
+        )
         self.assertEqual(
             {
-                "event": "overview_validation",
-                "input_sentences": 3,
-                "kept_sentences": 1,
-                "removed_by_reason": {"invalid_text": 1, "no_match": 1},
+                "kept": 1,
+                "metadata_fallback": 1,
+                "invalid_text": 1,
+                "no_match": 1,
             },
-            json.loads(record.getMessage()),
+            counts,
         )
 
 
@@ -1149,6 +1149,7 @@ class GenerateTests(unittest.TestCase):
                     }
                 ],
                 "model_ms": 12.5,
+                "sentence_counts": {"kept": 1},
             },
             result,
         )

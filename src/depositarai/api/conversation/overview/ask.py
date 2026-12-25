@@ -2,6 +2,7 @@
 
 import json
 import time
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -172,6 +173,7 @@ def generate(
         return worker_reply("unavailable", timing)
 
     tick = time.perf_counter()
+    counts: Counter[str] = Counter()
     sentences = checked_sentences(
         draft(result),
         datasets,
@@ -179,11 +181,15 @@ def generate(
         english=english,
         follow_up=request.submitted_query,
         confirmed_sources=request.confirmed_sources,
+        counts=counts,
     )
     require_eligible(request.dataset_ids, settings)
     timing["overview_check"] = _elapsed(tick)
     status = "ok" if sentences else "none"
-    return worker_reply(status, timing, sentences, result["model_http_ms"])
+    return {
+        **worker_reply(status, timing, sentences, result["model_http_ms"]),
+        "sentence_counts": counts,
+    }
 
 
 def _elapsed(tick: float):

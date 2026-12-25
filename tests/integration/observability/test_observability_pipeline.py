@@ -24,6 +24,7 @@ from depositarai.api.shared.config import Settings
 from depositarai.http_server.app_events import (
     AppEventSink,
     InteractionEvent,
+    OverviewEvent,
     TurnEvent,
 )
 from depositarai.operations.deployment.entry_settings import (
@@ -622,6 +623,68 @@ class ProducerCollectorTests(unittest.TestCase):
         self.assertEqual(loki_records(fixture.loki, start), Counter())
         self.assertEqual(loki_records(fixture.qa, start), Counter())
 
+    def test_searches_include_changed_conditions_and_plain_results(self):
+        fixture = self.rendered_fixture()
+        rows = [
+            TurnEvent(
+                "1" * 32,
+                "4" * 64,
+                "Water",
+                status="ok",
+                has_search=True,
+                relevant_count=1,
+                dataset_ids=["one"],
+            ),
+            TurnEvent(
+                "2" * 32,
+                "4" * 64,
+                None,
+                status="ok",
+                has_search=True,
+                relevant_count=0,
+            ),
+            TurnEvent(
+                "3" * 32,
+                "4" * 64,
+                "Water",
+                status="degraded",
+                has_search=True,
+                dataset_ids=["one"],
+            ),
+            TurnEvent(
+                "4" * 32, "4" * 64, "Water", status="ok", reason="agent_answer"
+            ),
+        ]
+        start = fixture.end - SECOND
+        fixture.push(
+            [
+                (start + i, row)
+                for i, row in enumerate(app_records("bff", rows))
+            ],
+            "web",
+        )
+
+        def counts():
+            status, raw = request(fixture.metrics, "/metrics")
+            self.assertEqual(200, status)
+            return {
+                (dict(labels)["search_kind"], dict(labels)["quality"]): value
+                for labels, value in metric_samples(
+                    raw.decode(), "depositar_turns_total"
+                ).items()
+            }
+
+        fixture.wait_for(lambda: sum(counts().values()) == 4)
+        self.assertEqual(
+            {
+                ("text", "results"): 1,
+                ("condition_edit", "zero"): 1,
+                ("plain", "na"): 1,
+                ("none", "na"): 1,
+            },
+            counts(),
+        )
+
     def test_producer_records_reach_their_retention_layer_once(self):
         fixture = self.rendered_fixture()
         request_id = "3" * 32
@@ -640,6 +703,7 @@ class ProducerCollectorTests(unittest.TestCase):
             "bff",
             [
                 turn,
+                OverviewEvent("5" * 32, session_id, 2, "shown", {"kept": 1}),
                 InteractionEvent(
                     request_id,
                     session_id,
@@ -710,6 +774,7 @@ class ProducerCollectorTests(unittest.TestCase):
         raw = raw.decode()
         expected = {
             "depositar_turns_total": 1,
+            "depositar_overviews_total": 1,
             "depositar_turn_duration_seconds_count": 1,
             "depositar_interactions_total": 2,
             "depositar_feedback_replaced_total": 1,

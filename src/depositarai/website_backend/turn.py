@@ -29,7 +29,7 @@ from depositarai.api.conversation.wire.types import PreviousAnswer, TurnRequest
 from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.api.shared.admission import Busy, FairQueue, ScoreSession
 from depositarai.conditions.clock import normalize_context
-from depositarai.http_server.app_events import TurnEvent
+from depositarai.http_server.app_events import OverviewEvent, TurnEvent
 from depositarai.http_server.request_audit import mark_event
 from depositarai.website_backend.upstream import UpstreamError
 
@@ -350,8 +350,15 @@ def _restore_overview(
         session.overview = request
 
 
-def _overview_options(capture: bool, client: str | None, network: str | None):
-    options: dict[str, Any] = {"capture_stages": True} if capture else {}
+def _overview_options(
+    session: Session,
+    link: object,
+    client: str | None,
+    network: str | None,
+):
+    options: dict[str, Any] = {}
+    if link is not None and session.capture_enabled:
+        options["capture_stages"] = True
     if client is not None:
         options["client"] = client
     if network is not None:
@@ -369,6 +376,7 @@ async def admitted_overview(
     latest: Callable[[], Awaitable[Session]] | None = None,
     trace: SearchTrace | None = None,
     locale: OverviewLanguage | None = None,
+    event: OverviewEvent | None = None,
     client: str | None = None,
     network: str | None = None,
 ):
@@ -393,15 +401,17 @@ async def admitted_overview(
             current = await latest() if latest is not None else session
             if current.version != version:
                 return problem(409, "overview_unavailable")
-            options = _overview_options(
-                link is not None and session.capture_enabled, client, network
-            )
+            options = _overview_options(session, link, client, network)
             result = await upstream.overview(request.model_dump(), **options)
     except Busy as busy:
+        if event is not None:
+            event.outcome = "busy"
         _restore_overview(session, version, saved)
         return problem(429, "busy", busy.retry_after)
     except UpstreamError as error:
         if error.status == 429:
+            if event is not None:
+                event.outcome = "busy"
             # Not admitted upstream: keep the request for a retry.
             _restore_overview(session, version, saved)
         else:
@@ -411,10 +421,23 @@ async def admitted_overview(
         _finish_overview(trace, session, link, request, None)
         raise
     _finish_overview(trace, session, link, request, result)
+    return _overview_reply(result, ranks, version, problem, event)
+
+
+def _overview_reply(
+    result: OverviewResponse,
+    ranks: Sequence[int],
+    version: int,
+    problem: Callable[..., WebsiteResponse],
+    event: OverviewEvent | None,
+):
     if result.status == "unavailable" or any(
         sentence.sources[-1] > len(ranks) for sentence in result.sentences
     ):
         return problem(503, "upstream_unavailable")
+    if event is not None:
+        event.outcome = "shown" if result.sentences else "none"
+        event.sentence_counts = result.counts
     return Response(
         {
             "version": version,

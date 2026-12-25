@@ -29,6 +29,7 @@ from depositarai.api.shared.schemas import StrictModel
 from depositarai.conditions.clock import normalize_context
 from depositarai.http_server.app_events import (
     AppEventSink,
+    OverviewEvent,
     TurnEvent,
     configured_events,
     observe_turn,
@@ -834,6 +835,40 @@ def _trace_policy_view(
     return TracePolicyView
 
 
+async def _request_overview(
+    request: Request,
+    session: Session,
+    payload: UserOverview,
+    upstream: Upstream,
+    line: FairQueue,
+    trace: SearchTrace,
+    sessions: Sessions,
+    events: AppEventSink | None,
+    latest: Callable[[], Awaitable[Session]],
+):
+    event = OverviewEvent(
+        request.scope["state"]["request_id"],
+        sessions.event_session_id(session),
+        payload.version,
+    )
+    try:
+        return await admitted_overview(
+            session,
+            payload.version,
+            upstream,
+            line,
+            problem,
+            latest=latest,
+            trace=trace,
+            locale=payload.locale,
+            event=event,
+            **_admission_keys(request, session, sessions),
+        )
+    finally:
+        if events is not None:
+            events.submit(event)
+
+
 def create_app(
     settings: WebSettings | None = None,
     upstream: Upstream | None = None,
@@ -913,16 +948,16 @@ def create_app(
             async with store.overview(
                 token, owner, payload.version
             ) as session:
-                return await admitted_overview(
+                return await _request_overview(
+                    request,
                     session,
-                    payload.version,
+                    payload,
                     upstream,
                     overview_line,
-                    problem,
+                    trace,
+                    sessions,
+                    events,
                     latest=partial(store.read, token, owner),
-                    trace=trace,
-                    locale=payload.locale,
-                    **_admission_keys(request, session, sessions),
                 )
 
     class TurnView(WebsiteView):

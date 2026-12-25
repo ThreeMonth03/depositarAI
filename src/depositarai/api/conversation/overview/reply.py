@@ -9,6 +9,7 @@ from depositarai.api.conversation.translation import needs_translation
 from depositarai.api.conversation.wire.public_replies import (
     OverviewRequest,
     OverviewResponse,
+    sentence_counts,
 )
 from depositarai.api.shared.admission import Busy, FairQueue, Slots
 from depositarai.api.shared.backend import BackendFailure, LocalBackend
@@ -68,6 +69,9 @@ class OverviewEngine:
                         "overview_model": value["model_ms"],
                         "total": round((time.monotonic() - start) * 1000, 3),
                     },
+                )
+                reply._sentence_counts = sentence_counts(
+                    value.get("sentence_counts")
                 )
                 if reply.sentences:
                     require_eligible(request.dataset_ids, self.settings)

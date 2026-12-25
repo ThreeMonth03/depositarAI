@@ -131,8 +131,11 @@ class TurnEvent:
     applied_conditions: BaseModel | None = None
     dataset_ids: list[str] = field(default_factory=list)
     relevant_count: int | None = None
+    has_search: bool = False
     timing_ms: dict[str, float] = field(default_factory=dict)
     duration_ms: float = 0
+    model_calls: dict[str, dict[str, int | float | None]] | None = None
+    planner_retry_reason: str | None = None
 
     def returned(self, result: _TurnReply):
         self.status, self.reason = result.status, result.reason
@@ -146,6 +149,7 @@ class TurnEvent:
                 result.plan.action,
                 getattr(result.plan, "reason", "none"),
             )
+        self.has_search = result.search is not None
         if result.search is not None:
             search = result.search
             self.applied_conditions = search.applied_conditions
@@ -184,8 +188,12 @@ class TurnEvent:
             ),
             "dataset_ids": self.dataset_ids,
             "relevant_count": self.relevant_count,
+            "has_search": self.has_search
+            and self.status in {"ok", "degraded"},
             "timing_ms": self.timing_ms,
             "duration_ms": self.duration_ms,
+            "model_calls": self.model_calls,
+            "planner_retry_reason": self.planner_retry_reason,
         }
         if keep_raw:
             value["question_raw"] = None if self.private else self.question
@@ -207,6 +215,25 @@ class TurnEvent:
                 return self.reason
             return "search"
         return None
+
+
+@dataclass
+class OverviewEvent:
+    request_id: str
+    session_id: str
+    turn_version: int
+    outcome: Literal["busy", "unavailable", "none", "shown"] = "unavailable"
+    sentence_counts: dict[str, int] | None = None
+
+    def fields(self, _keep_raw: bool):
+        return {
+            "event": "overview",
+            "request_id": self.request_id,
+            "session_id": self.session_id,
+            "turn_version": self.turn_version,
+            "outcome": self.outcome,
+            "sentence_counts": self.sentence_counts,
+        }
 
 
 @dataclass(frozen=True)
@@ -234,23 +261,6 @@ class InteractionEvent:
         if self.previous_action is not None:
             fields["previous_action"] = self.previous_action
         return fields
-
-
-@dataclass(frozen=True)
-class ModelExchangeEvent:
-    request_id: str
-    role: str
-    queue_ms: float
-    service_ms: float
-
-    def fields(self, _keep_raw: bool):
-        return {
-            "event": "model_exchange",
-            "request_id": self.request_id,
-            "role": self.role,
-            "queue_ms": self.queue_ms,
-            "service_ms": self.service_ms,
-        }
 
 
 @contextmanager
@@ -309,7 +319,7 @@ class AppEventSink:
         self.dropped = 0
         self.write_failures = 0
 
-    def submit(self, event: TurnEvent | InteractionEvent | ModelExchangeEvent):
+    def submit(self, event: TurnEvent | InteractionEvent | OverviewEvent):
         try:
             self.queue.put_nowait((time.time(), event))
         except (Full, ShutDown):

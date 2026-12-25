@@ -11,9 +11,11 @@ from unittest.mock import Mock, patch
 
 import httpx
 
+from depositarai.api.conversation.app import Overview
 from depositarai.api.conversation.app import create_app as create_api
 from depositarai.api.conversation.overview import ask as overview
 from depositarai.api.conversation.wire.public_replies import (
+    OVERVIEW_COUNTS_HEADER,
     OverviewRequest,
     OverviewResponse,
 )
@@ -21,12 +23,17 @@ from depositarai.api.conversation.wire.turn_plan import executed_plan
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.config import Settings
+from depositarai.http_server.app_events import AppEventSink, OverviewEvent
 from depositarai.reranker.contract import rank_scores
 from depositarai.website_backend.app import create_app, problem
 from depositarai.website_backend.redis_sessions import RedisSessions
 from depositarai.website_backend.sessions import Session, Sessions
 from depositarai.website_backend.turn import admitted_overview
-from depositarai.website_backend.upstream import Upstream, UpstreamError
+from depositarai.website_backend.upstream import (
+    Upstream,
+    UpstreamError,
+    _overview_counts,
+)
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import (
     IDS,
@@ -159,10 +166,14 @@ class OverviewRoundTripTests(unittest.TestCase):
                 ).json()["token"]
                 headers["Authorization"] = "Bearer " + token
                 transport = httpx.ASGITransport(app=api)
-                with patch(
-                    "depositarai.website_backend.upstream.httpx.AsyncClient",
-                    side_effect=lambda **options: async_client(
-                        transport=transport, **options
+                with (
+                    patch.object(AppEventSink, "submit") as submit,
+                    patch.object(
+                        httpx,
+                        "AsyncClient",
+                        side_effect=lambda **options: async_client(
+                            transport=transport, **options
+                        ),
                     ),
                 ):
                     turn = client.post(
@@ -185,9 +196,6 @@ class OverviewRoundTripTests(unittest.TestCase):
                             "sealed_bundle",
                             return_value=backend.bundle,
                         ),
-                        self.assertLogs(
-                            "uvicorn.error.overview", level="INFO"
-                        ) as logs,
                     ):
                         reply = client.post(
                             "/api/overview",
@@ -195,8 +203,17 @@ class OverviewRoundTripTests(unittest.TestCase):
                             headers=headers,
                         )
         self.assertEqual(200, reply.status_code, reply.text)
-        validation = json.loads(logs.records[0].getMessage())
-        self.assertEqual({"invalid_text": 1}, validation["removed_by_reason"])
+        rows = [call.args[0].fields(True) for call in submit.call_args_list]
+        (summary,) = [r for r in rows if r["event"] == "overview"]
+        (search,) = [
+            r for r in rows if r["event"] == "turn" and r["turn_version"] == 1
+        ]
+        self.assertEqual(search["session_id"], summary["session_id"])
+        self.assertEqual(1, summary["turn_version"])
+        self.assertEqual(reply.headers["X-Request-ID"], summary["request_id"])
+        self.assertEqual("shown", summary["outcome"])
+        self.assertEqual(1, summary["sentence_counts"]["invalid_text"])
+        self.assertNotIn("question_raw", summary)
         self.assertEqual(
             {
                 "status": "ok",
@@ -729,6 +746,55 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([], upstream.overviews)
         self.assertIs(request, latest.overview)
 
+    def test_old_website_can_read_the_new_api_body(self):
+        value = OverviewResponse(
+            status="none", sentences=[], revision="b" * 40
+        )
+        value._sentence_counts = {"no_confirmed_source": 2}
+        response = Overview().respond(value)
+        self.assertNotIn("sentence_counts", response.data)
+        previous = OverviewResponse.model_validate(response.data)
+        self.assertIsNone(previous.counts)
+        self.assertEqual(
+            value.counts, _overview_counts(response[OVERVIEW_COUNTS_HEADER])
+        )
+
+    def test_untrusted_or_absent_counts_stay_unknown(self):
+        for header in (
+            None,
+            "broken",
+            '{"private":1}',
+            '{"kept":true}',
+            '{"kept":-1}',
+            '{"kept":65536}',
+            '{"kept":"text"}',
+        ):
+            self.assertIsNone(_overview_counts(header))
+        self.assertEqual({"kept": 1}, _overview_counts('{"kept":1}'))
+
+    async def test_summary_outcomes_do_not_need_the_new_header(self):
+        request = OverviewRequest(
+            query="找氣候資料",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=IDS[:2],
+        )
+        for status in ("none", "unavailable"):
+            upstream = OverviewUpstream(None)
+            upstream.sentences = OverviewResponse(
+                status=status, sentences=[], revision="b" * 40
+            )
+            event = OverviewEvent("r", "s", 1)
+            await admitted_overview(
+                self.pending(request),
+                1,
+                upstream,
+                FairQueue(1),
+                problem,
+                event=event,
+            )
+            self.assertEqual(status, event.outcome)
+            self.assertIsNone(event.sentence_counts)
+
     def pending(self, request, card_ids=None):
         return Session(
             0,
@@ -780,7 +846,11 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         upstream = OverviewUpstream(None)
         line = FairQueue(1, waiting=0)
         async with line.claim("other"):
-            busy = await admitted_overview(session, 1, upstream, line, problem)
+            event = OverviewEvent("r", "s", 1)
+            busy = await admitted_overview(
+                session, 1, upstream, line, problem, event=event
+            )
+            self.assertEqual("busy", event.outcome)
         self.assertEqual(429, busy.status_code)
         self.assertIs(request, session.overview)
         self.assertEqual([], upstream.overviews)

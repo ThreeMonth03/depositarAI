@@ -19,7 +19,11 @@ from depositarai.api.conversation.wire.agent_settings import (
     ExtensionSettings,
     read_settings,
 )
-from depositarai.api.conversation.wire.public_replies import OverviewResponse
+from depositarai.api.conversation.wire.public_replies import (
+    OVERVIEW_COUNTS_HEADER,
+    OverviewResponse,
+    sentence_counts,
+)
 from depositarai.api.conversation.wire.turn_replies import (
     OVERVIEW_PUBLISHER_HEADER,
     TURN_CONTRACT_HEADER,
@@ -105,6 +109,15 @@ def _validate_stages(
     except (ValueError, TypeError, RecursionError):
         pass
     return None
+
+
+def _overview_counts(header: str | None):
+    if header is None or len(header) > 256:
+        return None
+    try:
+        return sentence_counts(strict_json(header.encode()))
+    except (ValueError, RecursionError):
+        return None
 
 
 def _overview_matches(
@@ -433,7 +446,7 @@ class Upstream:
         deadline: float,
         *,
         admission: Mapping[str, str] | None = None,
-    ):
+    ) -> _Reply:
         try:
             async with asyncio.timeout(deadline):
                 async with httpx.AsyncClient(
@@ -478,6 +491,10 @@ class Upstream:
                             if len(raw) > limit:
                                 raise ValueError("upstream response limit")
                         value = _upstream_value(raw, model, admission)
+                        if isinstance(value, OverviewResponse):
+                            value._sentence_counts = _overview_counts(
+                                response.headers.get(OVERVIEW_COUNTS_HEADER)
+                            )
                         if (response.status_code == 503) != (
                             value.status == "unavailable"
                         ):

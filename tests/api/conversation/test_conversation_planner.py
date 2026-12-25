@@ -25,7 +25,10 @@ from depositarai.api.conversation.wire.types import (
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.api.shared.config import Settings
+from depositarai.api.shared.model_calls import ModelCalls
+from depositarai.api.shared.model_slots import model_caller
 from depositarai.catalog.query import normalize_query
+from depositarai.http_server.app_events import AppEventSink
 from tests.api.conversation.test_conversation_backend import OurModel, dispatch
 from tests.support.conversation_http import (
     CLOCK,
@@ -56,6 +59,21 @@ def shown_in(messages):
 
 
 class ConversationHTTPTests(ConversationHTTPCase):
+    def test_a_second_plan_is_counted_on_the_turn(self):
+        with patch.object(AppEventSink, "submit") as submit:
+            self.planned_turn(
+                "只要冬天飛來的",
+                {"kind": "refine", "topic": CENSUS},
+                {"kind": "refine", "topic": "冬天飛來"},
+            )
+        (call,) = submit.call_args_list
+        row = call.args[0].fields(False)
+        self.assertEqual("topic from elsewhere", row["planner_retry_reason"])
+        self.assertEqual(
+            {"attempts": 2, "queue_ms": None, "service_ms": None},
+            row["model_calls"]["planner"],
+        )
+
     def test_a_reply_outside_the_schema_is_searched_plainly(self):
         for extras in (
             {"formats": {"include": ["CSV"]}},
@@ -638,6 +656,32 @@ class PlanningBoundaryTests(unittest.TestCase):
         )
         self.backend = ConversationFixture()
         self.engine = ConversationEngine(self.settings, self.backend)
+
+    def test_only_an_actual_retry_records_the_first_doubt(self):
+        for left, expected in ((0, None), (60, "unreadable reply")):
+            calls = ModelCalls()
+            attempt = AsyncMock(
+                side_effect=[
+                    (None, "unreadable reply"),
+                    (PLAN, ""),
+                ]
+            )
+            with (
+                model_caller(None, calls),
+                patch.object(self.engine, "_try", attempt),
+                patch.object(engine, "_left", return_value=left),
+            ):
+                proposed = self.engine._propose(None, SearchState(), (), [])
+                if expected is None:
+                    with self.assertRaises(engine.PlanUnavailableError):
+                        asyncio.run(proposed)
+                else:
+                    self.assertEqual(PLAN, asyncio.run(proposed))
+            self.assertEqual(expected, calls.retry_reason)
+            self.assertEqual(
+                1 if expected is None else 2,
+                calls.snapshot()["planner"]["attempts"],
+            )
 
     def test_capacity_lost_after_admission_is_not_a_busy_reply(self):
         # Callers read 429 busy as "never admitted"; a planned turn has run.

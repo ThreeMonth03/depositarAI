@@ -114,7 +114,7 @@ show the cases that are known already. `make test TESTS=…` runs them.
 | A dataset is missing | `_retrieve_with_embedding` in [pipeline.py] | `tests/api/retrieval` |
 | A strange order | `_as_shown` in [website turn.py], which sorts last, then `ordered_rows` in [ranking.py]. The scores come from `rerank_candidates` in [rerank.py]. | `tests/website_backend/test_website.py`, `tests/api/retrieval` |
 | "I searched using your original words", without conditions | `_run` in [engine.py]. The log has `conversation_degraded` with the cause. | `tests/api/conversation/test_degraded_search.py` |
-| No summary, or a sentence without an explanation | `checked_sentences` in [sentences.py]. The log has `overview_validation` with the reasons. | `tests/api/conversation/test_overview.py` |
+| No summary, or a sentence without an explanation | `checked_sentences` in [sentences.py]. The website logs the reasons in `overview`. | `tests/api/conversation/test_overview.py` |
 | An error message | The [log lines of this request](reference/logs.md#follow-one-request) | |
 
 **Replaced or left out?** After a follow-up, the page says what the message did, for

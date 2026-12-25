@@ -8,7 +8,6 @@ details or markup, and the record has its numbers and names.
 
 import calendar
 import json
-import logging
 import re
 import unicodedata
 from collections import Counter
@@ -23,8 +22,6 @@ from depositarai.api.shared.stages import current_trace
 from depositarai.catalog.formats import canonical_format
 
 from .publisher_text import clean_publisher_label, has_contact
-
-LOGGER = logging.getLogger("uvicorn.error.overview")
 
 MAX_SENTENCES = 3
 MAX_EXPLANATION_CHARS = 200
@@ -151,10 +148,11 @@ def checked_sentences(
     english: bool,
     follow_up: str | None = None,
     confirmed_sources: Sequence[int] | None = None,
+    counts: Counter[str] | None = None,
 ):
     """Compose the shown sentences from the model's drafts.
 
-    Record each draft's verdict in the trace and log the counts.
+    Record each draft's verdict in the trace and count the reasons.
 
     :param drafts: the model's list of described datasets, best first.
     :param datasets: the catalog facts of the datasets, in source order.
@@ -181,7 +179,9 @@ def checked_sentences(
         checked.append((draft, reason))
     shown, closest = _select(checked, confirmed_sources)
     shown.sort(key=lambda item: item[0]["match"] != "yes")
-    _record_verdicts(checked, shown)
+    verdicts = _record_verdicts(checked, shown)
+    if counts is not None:
+        counts.update(verdicts)
     leads = _leads([draft["match"] for draft, _ in shown])
     return [
         {
@@ -435,15 +435,7 @@ def _record_verdicts(checked: Sequence[_Checked], shown: Sequence[_Checked]):
         trace.overview_input(checked)
         for draft, verdict in verdicts:
             trace.overview_candidate([draft["source"]], verdict)
-    removed = Counter(verdict for _, verdict in verdicts)
-    del removed["kept"], removed["metadata_fallback"]
-    event = {
-        "event": "overview_validation",
-        "input_sentences": len(checked),
-        "kept_sentences": sum(not reason for _, reason in shown),
-        "removed_by_reason": removed,
-    }
-    LOGGER.info("%s", json.dumps(event, separators=(",", ":")))
+    return Counter(verdict for _, verdict in verdicts)
 
 
 def sentence(

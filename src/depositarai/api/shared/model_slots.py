@@ -25,6 +25,7 @@ from .backend_contract import (
     CallDeadline,
     current_deadline,
 )
+from .model_calls import ModelCalls, current_calls, planning
 from .model_service import server
 
 LOGGER = logging.getLogger(__name__)
@@ -42,9 +43,6 @@ MAX_WAITERS = 8
 model_network: ContextVar[str | None] = ContextVar(
     "model_network", default=None
 )
-_model_request_id: ContextVar[str | None] = ContextVar(
-    "model_request_id", default=None
-)
 readiness_call = ContextVar("readiness_call", default=False)
 current_model_slots: ContextVar["ModelSlots | None"] = ContextVar(
     "current_model_slots", default=None
@@ -53,13 +51,13 @@ held_model: ContextVar[str | None] = ContextVar("held_model", default=None)
 
 
 @contextmanager
-def model_caller(request_id: str | None, network: str | None = None):
+def model_caller(network: str | None, calls: ModelCalls | None = None):
     network_token = model_network.set(network)
-    id_token = _model_request_id.set(request_id)
+    token = current_calls.set(calls)
     try:
         yield
     finally:
-        _model_request_id.reset(id_token)
+        current_calls.reset(token)
         model_network.reset(network_token)
 
 
@@ -191,9 +189,7 @@ class ModelSlots:
         turns: int = 1,
         scope: int = 1,
         answer: int = 1,
-        observe: Callable[[str, str, float, float], None] | None = None,
     ):
-        self.observe = observe
         self.drain_seconds = (
             DRAIN_SECONDS if max(turns, scope, answer) > 1 else 0
         )
@@ -222,31 +218,38 @@ class ModelSlots:
             if readiness_call.get()
             else expires
         )
-        with slot.claim(deadline, wait_until) as lease:
-            token = held_model.set(role)
-            started = time.monotonic()
-            try:
-                if before:
-                    before()
-                return _exchange(
-                    role,
-                    lease,
-                    request,
-                    max_bytes,
-                    deadline,
-                    expires,
-                    0 if _elsewhere(request) else self.drain_seconds,
-                )
-            finally:
-                held_model.reset(token)
-                request_id = _model_request_id.get()
-                if self.observe is not None and request_id is not None:
-                    self.observe(
-                        request_id,
+        calls = current_calls.get()
+        kind = "planner" if planning.get() else role
+        if calls is not None and kind != "planner":
+            calls.start(kind)
+        started = None
+        try:
+            with slot.claim(deadline, wait_until) as lease:
+                token = held_model.set(role)
+                started = time.monotonic()
+                try:
+                    if before:
+                        before()
+                    return _exchange(
                         role,
-                        round((started - arrived) * 1000, 3),
-                        round((time.monotonic() - started) * 1000, 3),
+                        lease,
+                        request,
+                        max_bytes,
+                        deadline,
+                        expires,
+                        0 if _elsewhere(request) else self.drain_seconds,
                     )
+                finally:
+                    held_model.reset(token)
+        finally:
+            if calls is not None:
+                ended = time.monotonic()
+                calls.finish(
+                    kind,
+                    ((started if started is not None else ended) - arrived)
+                    * 1000,
+                    (ended - started) * 1000 if started is not None else None,
+                )
 
 
 def _one_per_server(**sizes: int):

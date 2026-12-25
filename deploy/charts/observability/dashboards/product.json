@@ -31,7 +31,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(depositar_turns_total{quality!=\"na\"}[1h]))",
+          "expr": "sum(increase(depositar_turns_total{search_kind=~\"text|condition_edit|plain\"}[1h]))",
           "legendFormat": "Searches per hour",
           "datasource": {
             "type": "prometheus",
@@ -46,8 +46,18 @@
             "type": "prometheus",
             "uid": "observability-metrics"
           }
+        },
+        {
+          "refId": "C",
+          "expr": "sum by (search_kind) (increase(depositar_turns_total{search_kind=~\"text|condition_edit|plain\"}[1h]))",
+          "legendFormat": "{{search_kind}} per hour",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
         }
-      ]
+      ],
+      "description": "Text, changed conditions and plain results. Counts start with the search flag."
     },
     {
       "id": 2,
@@ -161,7 +171,8 @@
             "uid": "observability-metrics"
           }
         }
-      ]
+      ],
+      "description": "Shares among searches with a measured relevant count."
     },
     {
       "id": 5,
@@ -311,6 +322,111 @@
         }
       ],
       "description": "Most recent cumulative drops per observed producer process, reset on producer restart."
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Planner time per turn",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "observability-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 32
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(depositar_planner_queue_ms_bucket[5m])))",
+          "legendFormat": "Wait (p95)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(depositar_planner_service_ms_bucket[5m])))",
+          "legendFormat": "Work (p95)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Second plans per hour",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "observability-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 32
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (retry) (increase(depositar_planner_retries_total[1h]))",
+          "legendFormat": "{{retry}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Summaries per hour",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "observability-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 40
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (outcome) (increase(depositar_overviews_total[1h]))",
+          "legendFormat": "{{outcome}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "observability-metrics"
+          }
+        }
+      ]
     }
   ]
 }
