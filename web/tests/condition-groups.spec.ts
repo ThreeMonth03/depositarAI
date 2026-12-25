@@ -715,6 +715,37 @@ test("says plainly when nothing can be confirmed, and why", async ({
   await expect(reason(page)).not.toContainText("比對的");
 });
 
+test("unconfirmed filters name the requested place and language", async ({
+  page,
+}) => {
+  const language = { mode: "any" as const, include: ["eng"], exclude: [] };
+  const place = "county:63000";
+  await mockTurns(page, {
+    both: {
+      applied_conditions: { ...applied(null, null), place, language },
+      cards: [card("d1", { place: "unknown", language: "unknown" })],
+    },
+    language: {
+      applied_conditions: { ...applied(null, null), language },
+      cards: [card("d2", { language: "unknown" })],
+    },
+  });
+  await page.goto("/?lang=en");
+  for (const [query, label] of [
+    ["both", "Taipei City, Language English"],
+    ["language", "Language English"],
+  ]) {
+    const box = page.getByRole("textbox");
+    await box.fill(query);
+    await box.press("Enter");
+    await expect(page.locator(".results")).toHaveCount(
+      query === "both" ? 1 : 2,
+    );
+    await notice(page).locator("summary").click();
+    await expect(reason(page)).toContainText(`Needs confirmation: ${label}.`);
+  }
+});
+
 test("unconfirmed cards below the relevance band stay in the counted disclosure", async ({
   page,
 }) => {

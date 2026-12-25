@@ -177,6 +177,7 @@ function AboutResult({
           (field !== "place" || !isAreaPreference(applied.place)),
       )
         .map((field) => goal(field, applied))
+        .filter(Boolean)
         .join(m.listSeparator)
     : "";
   return (
