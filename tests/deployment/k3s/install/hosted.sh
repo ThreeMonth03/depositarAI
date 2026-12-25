@@ -85,9 +85,7 @@ machine() { # As the page says, on a machine that has nothing of the site yet
   cd "$HOME/depositarAI"
   git pull --quiet --ff-only
   bash scripts/operations/k3s-release-tools.sh "$HOME/depositarai-tools"
-  # The firewall refuses everything that the page doesn't name.
-  follow 'Let the site through the firewall'
-  sudo ufw --force enable
+  follow 'Close the ports'
   sudo ufw status verbose
   follow 'Install Kubernetes'
 }
@@ -442,7 +440,37 @@ another_catalog() { # The site reads a second CKAN site, after nights with the f
 
 outside() { # Only what listened before the installation may listen now.
   listeners | diff "$HOME/listeners" -
+  other_computer
   echo 'Nothing new can be reached from outside.'
+}
+
+other_computer() { # It has an address of its own, and the firewall stops it.
+  local address log='UFW BLOCK.* SRC=192.0.2.2 .*PROTO=UDP .*DPT=8472 '
+  address=$(ip -4 -json route get 1.1.1.1 | jq -r '.[0].prefsrc')
+  sudo ip netns add other
+  sudo ip link add to-other type veth peer name eth0 netns other
+  sudo ip address add 192.0.2.1/24 dev to-other
+  sudo ip link set to-other up
+  sudo ip -n other address add 192.0.2.2/24 dev eth0
+  sudo ip -n other link set eth0 up
+  sudo ip -n other route add default via 192.0.2.1
+  # This port never answers, so the firewall has to say that it stopped us.
+  timeout 120 bash -c "until sudo journalctl --dmesg --since -3min | grep '$log'; do
+    sudo ip netns exec other bash -c 'echo > /dev/udp/$address/8472'; sleep 5; done"
+  never answers 6443
+  never answers 10250
+  # Without the firewall, both would answer.
+  sudo ufw allow from 192.0.2.2
+  answers 6443
+  answers 10250
+  sudo ufw delete allow from 192.0.2.2
+  never answers 6443
+  sudo ip netns delete other
+}
+
+answers() { # Ask as the page says, from the other computer.
+  sudo ip netns exec other curl --insecure --silent --show-error --max-time 5 \
+    --output /dev/null "https://$address:$1"
 }
 
 show() {

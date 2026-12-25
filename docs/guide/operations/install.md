@@ -31,11 +31,12 @@ Some things don't work yet, so this site is for trying and not for visitors:
 You don't need a graphics card. With one from NVIDIA, you can
 [run some models on this machine](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#choose-the-card-or-the-cpu).
 
-Your own work takes about an hour. After that, the machine computes the vectors that find
-descriptions with the same meaning. Most datasets need one to three. Machines with four cores
-computed between 0.8 and 2 vectors in a second. For 5,000 datasets with two vectors each, that would
-be one and a half to three and a half hours. Later, the site needs you twice a year, when you
-[renew the certificates](#renew-the-certificates).
+Your own work takes about an hour. Then one command does the rest. For about 100 datasets, it took 4
+to 10 minutes. Most of the time for a larger catalog goes into the vectors that find descriptions
+with the same meaning. Most datasets need one to three. Machines with four cores computed between 0.8
+and 2 vectors in a second. For 5,000 datasets with two vectors each, that would be one and a half to
+three and a half hours. Later, the site needs you twice a year, when you [renew the
+certificates](#renew-the-certificates).
 
 ### Tested
 
@@ -56,25 +57,39 @@ own](../is-it-for-you.md#what-it-needs).
 
 ## Prepare the machine
 
-Kubernetes opens the ports 6443 and 10250 (TCP) and 8472 (UDP) of the machine to the network.
-Close them in the firewall if other people can reach this machine.
+### Close the ports
 
-### Let the site through the firewall
+Kubernetes opens the ports 6443 and 10250 (TCP) and 8472 (UDP) of the machine to the network. If
+others can reach this machine, close them with `ufw`, the firewall of Ubuntu.
 
-If a firewall runs on this machine, it must not stop the parts of the site when they talk to each
-other. These are the two rules for `ufw`, the firewall of Ubuntu. The documentation of k3s has them
-for [`firewalld`](https://docs.k3s.io/installation/requirements#operating-systems) too.
+**If your SSH server has another port than 22,** first allow that one, for example with `sudo ufw
+allow 2222/tcp`. Otherwise the last of these commands locks you out:
 
 ```sh
+sudo ufw allow OpenSSH
 sudo ufw allow from 10.42.0.0/16
 sudo ufw allow from 10.43.0.0/16
+sudo ufw enable
+```
+
+- The first line keeps your own way in open.
+- The next two let the parts of the site talk to each other. The documentation of k3s has them for
+  [`firewalld`](https://docs.k3s.io/installation/requirements#operating-systems) too.
+- The last line closes every other port, also after a restart. If it asks whether to go on, answer
+  `y`.
+
+After you have installed Kubernetes, try it from another computer, with the address of your machine
+in place of `my-machine.example`. **It worked if** the answer is `Connection timed out`:
+
+```sh
+curl --max-time 5 --output /dev/null https://my-machine.example:6443
 ```
 
 ### Install the programs
 
 ```sh
 sudo apt-get update
-sudo apt-get install --yes apache2-utils curl git jq openssl
+sudo apt-get install --yes apache2-utils curl git jq openssl tmux
 ```
 
 ### Get the code and the tools
@@ -134,16 +149,20 @@ One file has all settings of your site:
     ```
 
 2. Under `site`, write the address and the names of your catalog.
-   [Use another CKAN site](another-ckan-site.md) explains the five keys. If your site uses other
-   field names than CKAN itself, the page also shows how to name them.
-3. Under `models`, write the address, the name of the model and who runs the service. The model
-   must be able to reply in a JSON schema. It does all the work of a language model here, and the
-   comments in the file say which other entries there are. The page **Data and privacy** of your
-   site names the service and says what it gets.
-4. Write the key of the service into a file that only you can read:
+   [Use another CKAN site](another-ckan-site.md) explains the keys. It also shows [how to see which
+   fields your site has](another-ckan-site.md#the-fields-of-your-site), and how to name them if they
+   differ from ours.
+3. Under `models`, write the address, the name of the model and who runs the service. [Use a service
+   on the internet](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#use-a-service-on-the-internet)
+   says which addresses are allowed. The model must be able to reply in a JSON schema. It does all
+   the work of a language model here, and the comments in the file say which other entries there
+   are. The page **Data and privacy** of your site names the service and says what it gets.
+4. Write the key of the service into a file that only you can read. A line break at the end does no
+   harm.
 
     ```sh
-    (umask 077 && nano ~/model-key.txt)
+    install -m 0600 /dev/null ~/model-key.txt
+    nano ~/model-key.txt
     ```
 
     Then store it in Kubernetes, because the settings contain no secrets.
@@ -168,14 +187,25 @@ cd ~/depositarAI
 python3 scripts/depositarai.py install ~/my-site.yaml
 ```
 
-The command makes the passwords and certificates, downloads the programs, copies the metadata of
-your catalog and computes the vectors. Then it starts the site. If it stops for any reason, start
-it again: it goes on where it was.
+First, the command asks the model one invented question. If the model doesn't reply in a JSON schema,
+the command stops before it changes anything. It doesn't ask a model that runs in the cluster.
+
+Then it makes the passwords and certificates, downloads the programs, copies the metadata of your
+catalog, computes the vectors and starts the site. If it stops for any reason, start it again: it
+goes on where it was. The list of images also names parts that your settings turn off. They don't
+start.
 
 If you named fields under `site`, it says after the copy how many datasets have a value in each. A
 `WARNING` means that no dataset has one. Then stop it, correct the path, and start it again.
 
-**It worked if** the last lines are `The site runs` and the command for the next step.
+**It worked if** these are the last lines:
+
+```text
+The site reads its catalog again every day at 19:30 UTC.
+The site runs. To open it, keep this running:
+  kubectl --namespace depositarai port-forward --address=127.0.0.1 deployment/web-nginx 18083:8080
+Then go to http://127.0.0.1:18083 on this machine.
+```
 
 ## Open the site
 
@@ -199,7 +229,8 @@ ssh -N -L 127.0.0.1:18083:127.0.0.1:18083 my-machine
 
 1. Go to `http://127.0.0.1:18083`.
 2. Ask in one sentence for something that your catalog has, for example
-   `Which datasets are about street lights?`. Use the subject of a dataset that you know.
+   `Which datasets are about street lights?`. Use the subject of a dataset that you know, and the
+   language of its title.
 3. The first answer can take a minute. You see how the site understood the question, and a list of
    datasets below. Yours should be among the first ten.
 
@@ -243,7 +274,7 @@ changes only what is different and keeps the catalog. The site doesn't answer fo
 A new version can read the metadata in another way. The next refresh then makes the new catalog. If
 you have more than 200 datasets, [you must agree
 first](nightly-refresh.md#after-a-version-that-fills-a-new-field). After a change under `site`,
-[make the catalog anew](#make-the-catalog-anew) yourself.
+except of `title`, [make the catalog anew](#make-the-catalog-anew) yourself.
 
 ### Get a new version
 
@@ -292,8 +323,8 @@ python3 scripts/depositarai.py install ~/my-site.yaml
 
 ### Make the catalog anew
 
-You need this after a change under `site`, if the index is damaged, and if [the refresh asks for
-it](nightly-refresh.md#when-the-index-must-be-built-again). These commands stop the refresh, remove
+You need this after a change under `site`, except of `title`, if the index is damaged, and if [the
+refresh asks for it](nightly-refresh.md#when-the-index-must-be-built-again). These commands stop the refresh, remove
 the programs and the index, copy the metadata, and compute all vectors again. Nobody can search
 until they have ended. [Set the names](#set-the-names) first:
 

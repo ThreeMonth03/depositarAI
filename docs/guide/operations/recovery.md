@@ -289,7 +289,7 @@ This makes the whole site again in a new folder. You need the site record, and t
       "$SITE_NAMESPACE"-{models,catalog,cache,dictionary,index,sessions,quota}
     kubectl label namespace "$SITE_NAMESPACE" depositarai-folder-
     sudo install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" /srv/depositarai-new
-    (umask 077 && printf new > /srv/depositarai-new/mark)
+    printf new | install -m 0600 /dev/stdin /srv/depositarai-new/mark
     ```
 
     The Secrets of the old site stay in the namespace. The last line lets the new folder take it
