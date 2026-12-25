@@ -35,7 +35,6 @@ UNUSED_MODULES = {
         "depositarai.private_io",
         "depositarai.reranker.server",
     },
-    "web": {"depositarai.transport.http"},
 }
 
 

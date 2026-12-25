@@ -1,9 +1,11 @@
 """Load the classes that the settings file names."""
 
 import os
+import sys
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from django.utils.module_loading import import_string
@@ -17,7 +19,9 @@ from depositarai.api.conversation.wire.agent_settings import (
     SettingsError,
     read_settings,
 )
-from depositarai.extension import Agent, Tool
+from depositarai.api.shared.model_service import read_key
+from depositarai.api.shared.setup_faults import SetupError
+from depositarai.extension import Agent, Service, Tool
 
 from .catalog_search import CatalogSearch
 from .foreign_code import ForeignCode
@@ -58,16 +62,35 @@ class Extensions:
 
 def extensions_from_environment() -> Extensions:
     """:raises SettingsError: naming what is wrong in the file."""
-    return load(read_settings(os.environ.get(VARIABLE)))
+    path = os.environ.get(VARIABLE)
+    return load(read_settings(path), Path(path).parent if path else None)
 
 
-def load(settings: ExtensionSettings) -> Extensions:
-    """:raises SettingsError: naming each class that can't be used."""
-    mistakes = []
+def load(
+    settings: ExtensionSettings, folder: Path | None = None
+) -> Extensions:
+    """:param folder: has the Python files of the operator, if any.
+
+    :raises SettingsError: naming each class that can't be used.
+    """
+    if folder:
+        # At the end, so that no file there can replace a module of Python.
+        sys.path.append(str(folder.resolve()))  # noqa: TID251
+    services, mistakes = {}, []
+    for name, service in settings.services.items():
+        with _noted(f"services.{name}", mistakes):
+            key = read_key(f"{name}_service_key")
+            services[name] = Service(address=service.address, key=key)
     tools = {CATALOG_SEARCH: _checked(CatalogSearch(), None)}
     for name, tool in settings.tools.items():
         with _noted(f"tools.{name}", mistakes):
-            tools[name] = _checked(_made(tool.path, Tool), tool.seconds)
+            code = _made(tool.path, Tool)
+            code.services = {
+                each: services[each]
+                for each in tool.services
+                if each in services
+            }
+            tools[name] = _checked(code, tool.seconds)
     agents, known = {}, [CATALOG_SEARCH, *settings.tools]
     for name, agent in settings.agents.items():
         mistakes += [
@@ -89,8 +112,10 @@ def _noted(place, mistakes):
     """Go on after a mistake, so that one run finds all of them."""
     try:
         yield
-    except SettingsError as error:
+    except (SettingsError, SetupError) as error:
         mistakes.append(f"{place}: {error}")
+    except ModuleNotFoundError as error:
+        mistakes.append(f"{place}: the site has no module {error.name}")
     except Exception as error:  # noqa: BLE001
         # The code of an operator can raise anything.
         mistakes.append(f"{place}: {type(error).__name__}: {error}")

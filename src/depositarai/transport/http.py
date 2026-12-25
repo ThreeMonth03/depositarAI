@@ -7,6 +7,7 @@ Transport failures use fixed, sanitized diagnostic strings.
 from __future__ import annotations
 
 import math
+import re
 import socket
 import time
 import urllib.error
@@ -15,7 +16,27 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
 from http.client import HTTPConnection, HTTPSConnection
+from ipaddress import IPv4Address
 from typing import Any, Optional, Protocol
+from urllib.parse import urlsplit
+
+# Where a service answers, without a key. The chart accepts the same addresses.
+ADDRESS = r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_.~-]+)*/?"
+
+
+def is_address(value: str) -> bool:
+    """Check the numbers too, which no pattern can do in a readable way."""
+    if not re.fullmatch(ADDRESS, value):
+        return False
+    try:
+        parts = urlsplit(value)
+        if re.fullmatch(r"[0-9.]+", parts.hostname or ""):
+            IPv4Address(parts.hostname)
+        port = parts.port
+    except ValueError:
+        return False
+    return port != 0
+
 
 _BodyReader = Optional[Callable[[int], bytes]]
 

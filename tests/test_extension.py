@@ -16,6 +16,7 @@ PUBLIC = {
     "Form": {},
     "Item": {"text": "required", "note": "''", "url": "''"},
     "List": {"kind": "'list'", "items": "required"},
+    "Service": {"address": "required", "key": "''"},
     "Step": {
         "tool": "required",
         "input": "required",
@@ -28,6 +29,7 @@ PUBLIC = {
         "purpose": "''",
         "seconds": "10",
         "Input": "{}",
+        "services": "mappingproxy({})",
         "run": "(self, request: Any) -> Any",
     },
     "ToolError": {},

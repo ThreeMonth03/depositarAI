@@ -5,18 +5,47 @@ the operator.
 """
 
 import json
+import re
+from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import Field, ValidationError, field_validator
+from pydantic import (
+    AfterValidator,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from depositarai.api.shared.schemas import StrictModel
+from depositarai.transport.http import is_address
 
 # The site's own search. No agent can have this name.
 SEARCH = "search"
 # The site's own tool. The settings can only use it.
 CATALOG_SEARCH = "catalog_search"
 MAX_TOOL_SECONDS = 30
+# The provider of a service that the operator of the site runs.
+OWN = "own"
+# One line without control characters, and without a space at either end.
+ONE_LINE = re.compile(
+    r"[^\x00-\x20\x7f-\x9f]"
+    r"(?:[^\x00-\x1f\x7f-\x9f]{0,118}[^\x00-\x20\x7f-\x9f])?"
+)
+# The names that the chart accepts.
+SECRET = re.compile(r"[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?")
+# For these, the chart opens the network to nothing else.
+NEAR = re.compile(
+    r"https?://(10(\.[0-9]{1,3}){3}|172\.(1[6-9]|2[0-9]|3[01])(\.[0-9]{1,3}){2}"
+    r"|192\.168(\.[0-9]{1,3}){2}"
+    r"|[a-z0-9-]+\.[a-z0-9-]+\.svc(\.cluster\.local)?)(:[0-9]+)?(/.*)?"
+)
+_NEAR_WORDS = (
+    "works only with the private IPv4 address or <service>.<namespace>.svc "
+    "of a service that you run yourself"
+)
 
 Name = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,30}$")]
 _ClassPath = Annotated[str, Field(pattern=r"^\w+(\.\w+)+$")]
@@ -30,6 +59,44 @@ class SettingsError(ValueError):
         self.mistakes = mistakes
 
 
+def _form(fits: Callable[[str], object], expected: str) -> AfterValidator:
+    def check(value: str) -> str:
+        if not fits(value):
+            raise ValueError(f"expected {expected}")
+        return value
+
+    return AfterValidator(check)
+
+
+class ServiceSettings(StrictModel):
+    """An address that gets data from a tool."""
+
+    address: Annotated[
+        str,
+        _form(
+            is_address,
+            "an address like https://models.example.org/v1, without a key",
+        ),
+    ]
+    # Who runs it. The page Data and privacy names it, except for "own".
+    provider: Annotated[
+        str, _form(ONE_LINE.fullmatch, "1 to 120 characters on one line")
+    ]
+    # The Secret of Kubernetes that has the key, as its entry "key".
+    key_secret: (
+        Annotated[str, _form(SECRET.fullmatch, "the name of a Secret")] | None
+    ) = Field(default=None, alias="keySecret")
+
+    @model_validator(mode="after")
+    def near(self) -> Self:
+        if not NEAR.fullmatch(self.address):
+            if self.address.startswith("http://"):
+                raise ValueError(f"http:// {_NEAR_WORDS}. Use https://")
+            if self.provider == OWN:
+                raise ValueError(f"provider: own {_NEAR_WORDS}")
+        return self
+
+
 class AgentTitle(StrictModel):
     zh: str = Field(min_length=1, max_length=60)
     en: str = Field(min_length=1, max_length=60)
@@ -38,6 +105,8 @@ class AgentTitle(StrictModel):
 class ToolSettings(StrictModel):
     path: _ClassPath = Field(alias="class")
     seconds: float | None = Field(default=None, gt=0, le=MAX_TOOL_SECONDS)
+    # Each service that gets data from this tool.
+    services: list[Name] = Field(default_factory=list, max_length=8)
 
 
 class AgentSettings(StrictModel):
@@ -59,6 +128,7 @@ class ExtensionSettings(StrictModel):
     # Who finds the agent for a message.
     chooser: Literal["model", "visitor"] = "model"
     agents: dict[Name, AgentSettings] = Field(default_factory=dict)
+    services: dict[Name, ServiceSettings] = Field(default_factory=dict)
     tools: dict[Name, ToolSettings] = Field(default_factory=dict)
 
     @field_validator("agents")
@@ -74,6 +144,55 @@ class ExtensionSettings(StrictModel):
         if CATALOG_SEARCH in tools:
             raise ValueError(f"the site already has a tool {CATALOG_SEARCH}")
         return tools
+
+    @field_validator("tools")
+    @classmethod
+    def services_exist(cls, tools, info: ValidationInfo):
+        # It isn't there if a service itself is wrong.
+        known = info.data.get("services")
+        missing = [
+            f"{name}: services has no {service}"
+            for name, tool in tools.items()
+            for service in tool.services
+            if known is not None and service not in known
+        ]
+        if missing:
+            raise ValueError("; ".join(missing))
+        return tools
+
+    @model_validator(mode="after")
+    def services_used(self) -> Self:
+        """Open the network only for what the page can name."""
+        used = {name for tool in self.tools.values() for name in tool.services}
+        unused = [
+            f"services.{name}: no tool uses it"
+            for name in self.services
+            if name not in used
+        ]
+        if unused:
+            raise ValueError("; ".join(unused))
+        return self
+
+    def data_users(self, model: str | None) -> dict[str, list[dict[str, Any]]]:
+        """Return who gets data outside, for the page Data and privacy.
+
+        :param model: who runs the answer model, unless it is the operator.
+        """
+        if not self.agents:
+            return {}
+        rows = []
+        for agent in self.agents.values():
+            names = {
+                self.services[service].provider
+                for name, tool in self.tools.items()
+                if name in agent.tools
+                for service in tool.services
+            }
+            names |= {model} if model else set()
+            providers = sorted(names - {OWN})
+            title = agent.title.model_dump()
+            rows.append({"title": title, "providers": providers})
+        return {"agents": rows}
 
     def offer(self) -> dict[str, list[dict[str, Any]]]:
         """Return the agents that the page lists, if the visitor chooses."""

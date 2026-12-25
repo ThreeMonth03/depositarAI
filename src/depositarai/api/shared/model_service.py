@@ -12,21 +12,20 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from depositarai.model_policy import MAX_REQUEST_BYTES
-from depositarai.secrets import read_secret
+from depositarai.secrets import SERVICE_KEY, read_secret
 from depositarai.serialization import strict_json
-from depositarai.transport.http import HTTPRequest
+from depositarai.transport.http import ADDRESS, HTTPRequest
 
 from .setup_faults import SetupError
 
 KEYS = Path("/run/secrets")
 # Hidden reasoning counts against this limit, also before a one-word answer.
 MAX_COMPLETION_TOKENS = 2048
-_ADDRESS = r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[\w.~-]+)*/?"
 # The form of each setting, and how to say it.
 _SETTINGS = {
     "ollama": {
         "ADDRESS": (
-            f"({_ADDRESS})?",
+            f"({ADDRESS})?",
             "an address like http://ollama.test:11434",
         ),
         "MODEL": ("", "nothing, because Ollama runs our own model"),
@@ -34,7 +33,7 @@ _SETTINGS = {
     },
     "openai": {
         "ADDRESS": (
-            _ADDRESS,
+            ADDRESS,
             "an address like https://models.test/v1, without a key",
         ),
         "MODEL": (r"[\w.:/@-]{1,200}", "the name that the service gives it"),
@@ -105,7 +104,7 @@ class ModelService:
             if not re.fullmatch(form, values[-1], re.ASCII):
                 raise SetupError(f"{prefix}{name}: expected {expected}")
         address, model, effort = values
-        key = _key(role) if api == "openai" else ""
+        key = read_key(f"{role}_model_key") if api == "openai" else ""
         return cls(address.rstrip("/"), model, effort, key)
 
     def check_pause(self):
@@ -202,10 +201,14 @@ class ModelService:
             raise SetupError(fault) from None
 
 
-def _key(role):
-    file = KEYS / f"{role}_model_key"
+def read_key(name):
+    """Return the key of a service, or nothing if there is no such file.
+
+    :raises SetupError: naming the file, but not its content.
+    """
+    file = KEYS / name
     try:
-        return read_secret(file, r"[!-~]+", range(1, 4097))
+        return read_secret(file, SERVICE_KEY, range(1, 4097))
     except FileNotFoundError:
         # A service in the same cluster may need none.
         return ""

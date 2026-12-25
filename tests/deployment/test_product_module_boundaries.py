@@ -52,6 +52,7 @@ STANDARD_MODULES = {
     "dataclasses",
     "functools",
     "http",
+    "ipaddress",
     "json",
     "math",
     "os",

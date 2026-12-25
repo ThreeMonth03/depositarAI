@@ -6,8 +6,9 @@ else in this package can change with every version.
 """
 
 import re
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -24,6 +25,7 @@ __all__ = [
     "Form",
     "Item",
     "List",
+    "Service",
     "Step",
     "Table",
     "Text",
@@ -116,6 +118,15 @@ class ToolError(Exception):
     """Says why a tool has no result. The model reads these words."""
 
 
+@dataclass(frozen=True, kw_only=True)
+class Service:
+    """An address that gets data from a tool. The settings file names it."""
+
+    address: str
+    # Empty if the settings name no key.
+    key: str = field(default="", repr=False)
+
+
 class Tool:
     """Something that an agent can do."""
 
@@ -125,6 +136,9 @@ class Tool:
     seconds: float = 10
     # What the model tells the tool. A form without fields says nothing.
     Input: type[Form] = Form
+    # Those of the settings file that this tool may use, by their names. The
+    # site fills them in after it has made the object.
+    services: Mapping[str, Service] = MappingProxyType({})
 
     def run(self, request: Any) -> Any:
         """Return a Text, a Table or a List to show it on the page.
