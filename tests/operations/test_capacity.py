@@ -168,13 +168,72 @@ class ClientTests(unittest.TestCase):
 
     def test_turn_and_overview_outcomes_are_both_read(self):
         for value, code in (
-            ({"result": {"status": "ok"}}, "ok"),
+            ({"version": 1, "result": {"status": "ok"}}, "ok"),
             ({"overview": {"status": "ok", "sentences": []}}, "ok"),
             ({"overview": {"status": "none", "sentences": []}}, "none"),
-            ({"version": 1}, "other"),
+            ({"version": 1}, "invalid_response"),
         ):
             with self.subTest(value=value):
-                self.assertEqual(code, capacity._code(200, value))
+                kind = "overview" if "overview" in value else "turn"
+                self.assertEqual(code, capacity._code(200, value, kind))
+
+    def test_bad_turns_use_the_budget_without_counting_as_completed(self):
+        for bad in (
+            (200, None, b"<html>"),
+            reply(200, {"version": 1}),
+            reply(200, {"version": 1, "overview": {"status": "ok"}}),
+            reply(200, {"version": 1, "result": {"status": "unknown"}}),
+            reply(200, {"result": {"status": "ok"}}),
+        ):
+            with self.subTest(bad=bad):
+                budget = capacity.Budget(1)
+                site = FakeSite(self.clock, [bad])
+                client = self.client(site, budget=budget)
+                client.run()
+                self.assertTrue(budget.halt.is_set())
+                summary = capacity.summarize(client.samples, 60)
+                self.assertEqual(0, summary["completed"])
+                self.assertEqual(
+                    {"200 invalid_response": 1}, summary["outcomes"]
+                )
+
+    def test_overview_failures_share_the_turn_budget(self):
+        for bad in (
+            reply(503, {"error": {"code": "upstream_unavailable"}}),
+            (200, None, b"<html>"),
+            reply(200, {"result": {"status": "ok"}}),
+        ):
+            with self.subTest(bad=bad):
+                site = FakeSite(self.clock, [turn_reply(1, relevant=1)])
+
+                def answer(method, path, body=None, token=None):
+                    if path == "/api/overview":
+                        return bad
+                    return site(method, path, body, token)
+
+                budget = capacity.Budget(1)
+                client = self.client(answer, budget=budget, overview=True)
+                client.run()
+                self.assertTrue(budget.halt.is_set())
+                self.assertEqual(1, budget.failures)
+                self.assertEqual(
+                    ["turn", "overview"],
+                    [sample.kind for sample in client.samples],
+                )
+
+    def test_refusals_and_busy_replies_keep_their_categories(self):
+        turns = [
+            reply(200, {"version": 0, "result": {"status": "rejected"}}),
+            reply(429, {"error": {"code": "busy"}}),
+        ]
+        client = self.client(FakeSite(self.clock, turns))
+        client.stop_at = 15
+        client.run()
+        summary = capacity.summarize(client.samples, 15)
+        self.assertEqual(0, client.budget.failures)
+        self.assertEqual(
+            {"200 rejected": 1, "429 busy": 1}, summary["outcomes"]
+        )
 
     def test_unexpected_failures_stop_every_client(self):
         budget = capacity.Budget(2)
@@ -246,7 +305,7 @@ class SummaryTests(unittest.TestCase):
             "error": {"code": "Token " + TOKEN},
             "result": {"timing_ms": {"x" * 41: 1, "nan": float("nan")}},
         }
-        self.assertEqual("other", capacity._code(503, value))
+        self.assertEqual("other", capacity._code(503, value, "turn"))
         self.assertEqual({}, capacity._stages(value, private_diagnostics=True))
 
 

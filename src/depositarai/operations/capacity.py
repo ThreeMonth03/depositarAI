@@ -102,6 +102,14 @@ class Sample:
     code: str
     stages: dict = field(default_factory=dict)
 
+    @property
+    def answered(self):
+        return self.status == 200 and self.code != "invalid_response"
+
+    @property
+    def failed(self):
+        return self.status != 429 and not self.answered
+
 
 class Budget:
     """Stop every client once unexpected failures pass the limit."""
@@ -125,16 +133,30 @@ def _decode(raw):
     return value if isinstance(value, dict) else None
 
 
-def _code(status, value):
+def _answer_code(value, kind):
+    result = value.get("result" if kind == "turn" else "overview")
+    if not isinstance(result, dict):
+        return "invalid_response"
+    code = result.get("status")
+    if kind == "overview":
+        return code if code in ("ok", "none") else "invalid_response"
+    version = value.get("version")
+    if type(version) is not int or version < 0:
+        return "invalid_response"
+    if code in ("ok", "degraded", "rejected", "clarification_required"):
+        return code
+    return "invalid_response"
+
+
+def _code(status, value, kind):
+    if not status:
+        return "io"
     if value is None:
         return "invalid_response"
     if status == 200:
-        # Turns answer under "result", AI overviews under "overview".
-        result = value.get("result", value.get("overview"))
-        code = result.get("status") if isinstance(result, dict) else None
-    else:
-        error = value.get("error")
-        code = error.get("code") if isinstance(error, dict) else None
+        return _answer_code(value, kind)
+    error = value.get("error")
+    code = error.get("code") if isinstance(error, dict) else None
     return code if isinstance(code, str) and CODE.fullmatch(code) else "other"
 
 
@@ -236,15 +258,14 @@ class Client:
     def _turn(self, query):
         body = {"query": query, "version": self.version, "top_k": 5}
         sample, retry, value = self._request("turn", "POST", "/api/turn", body)
-        sample.code = _code(sample.status, value) if sample.status else "io"
+        sample.code = _code(sample.status, value, sample.kind)
         self.samples.append(sample)
-        if sample.status == 200 and value is not None:
+        if sample.answered and value is not None:
             sample.stages = _stages(
                 value, private_diagnostics=self.private_diagnostics
             )
-            version = value.get("version")
-            self.version = version if type(version) is int else 0
-            if self.overview and _relevant(value):
+            self.version = value["version"]
+            if self.overview and sample.code == "ok" and _relevant(value):
                 self._overview()
             if self.version == 0 or self.version >= self.max_turns:
                 self._close()
@@ -258,8 +279,10 @@ class Client:
         sample, _, value = self._request(
             "overview", "POST", "/api/overview", body
         )
-        sample.code = _code(sample.status, value) if sample.status else "io"
+        sample.code = _code(sample.status, value, sample.kind)
         self.samples.append(sample)
+        if sample.failed:
+            self.budget.fail()
 
     def _pause(self, outcome):
         sample, retry = outcome
@@ -267,7 +290,7 @@ class Client:
             self.sleep(
                 _retry_seconds(retry) if self.patient else FLOOD_PAUSE_SECONDS
             )
-        elif sample.status == 200:
+        elif not sample.failed:
             if self.think:
                 self.sleep(self.think)
         else:
@@ -313,6 +336,16 @@ def _latency(samples):
     }
 
 
+def _slowest_stage(medians):
+    # Queue time and totals are not components.
+    components = [
+        name
+        for name in medians
+        if name != "queue" and not name.endswith("total")
+    ]
+    return max(components, key=medians.__getitem__, default=None)
+
+
 def summarize(samples, window):
     """Return throughput, latency, 429 and degraded ratios, stage medians.
 
@@ -320,15 +353,11 @@ def summarize(samples, window):
     models, so it is counted apart from completed turns.
     """
     turns = [sample for sample in samples if sample.kind == "turn"]
-    answered = [sample for sample in turns if sample.status == 200]
+    answered = [sample for sample in turns if sample.answered]
     plain = [sample for sample in answered if sample.code == "degraded"]
     done = [sample for sample in answered if sample.code != "degraded"]
     busy = sum(sample.status == 429 for sample in turns)
     medians = _stage_medians(done)
-    # Queue time and totals are not components; the slowest remaining stage
-    # points at the component to look at first.
-    components = [name for name in medians if not name.endswith("total")]
-    components = [name for name in components if name != "queue"]
     summary = {
         "turn_attempts": len(turns),
         "completed": len(done),
@@ -343,9 +372,7 @@ def summarize(samples, window):
             sorted(Counter(f"{s.status} {s.code}" for s in turns).items())
         ),
         "server_stage_median_ms": medians,
-        "slowest_stage": max(
-            components, key=medians.__getitem__, default=None
-        ),
+        "slowest_stage": _slowest_stage(medians),
     }
     overviews = [sample for sample in samples if sample.kind == "overview"]
     if overviews:
