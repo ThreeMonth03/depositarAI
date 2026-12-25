@@ -352,6 +352,19 @@ def _full_results():
 
 
 class PublicTraceStoreTests(unittest.IsolatedAsyncioTestCase):
+    def test_partial_redis_settings_cannot_silently_use_local_sessions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            configured = self.settings(Path(directory))
+            for missing in (
+                "session_redis_host",
+                "session_redis_password_file",
+            ):
+                with (
+                    self.subTest(missing=missing),
+                    self.assertRaisesRegex(ValueError, "session store"),
+                ):
+                    session_store(replace(configured, **{missing: None}))
+
     def settings(self, root):
         key = root / "edge-key"
         key.write_text("d" * 64)

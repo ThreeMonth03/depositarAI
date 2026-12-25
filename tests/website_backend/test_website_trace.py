@@ -315,6 +315,7 @@ class ReplayHTTPBridge:
         self.turn_rankings = []
         self.extra_stage = False
         self.bad_overview_citations = False
+        self.wrong_overview_source = False
         self.transport = httpx.ASGITransport(app=api)
         self.async_client = httpx.AsyncClient
 
@@ -343,6 +344,11 @@ class ReplayHTTPBridge:
             )
         if self.bad_overview_citations and request.url.path == "/v1/overview":
             value["stage_trace"]["dataset_cited"] = [False] * 5
+            return httpx.Response(response.status_code, json=value)
+        if self.wrong_overview_source and request.url.path == "/v1/overview":
+            stage = value["stage_trace"]
+            stage["candidates"][0]["sources"] = [2]
+            stage["dataset_cited"] = [False, True, False, False, False]
             return httpx.Response(response.status_code, json=value)
         return response
 
@@ -1071,6 +1077,16 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual(20, len(replay["inputs"]))
         self.assertGreater(len(canonical_json(replay)), 1024)
         self.assertLessEqual(len(canonical_json(replay)), MAX_REPLAY_BYTES)
+        _, headers = self.session(client)
+        with patch(
+            "depositarai.website_backend.upstream.MAX_REPLAY_BYTES",
+            len(canonical_json(replay)),
+        ):
+            self.turn(client, headers, top_k=20).raise_for_status()
+        self.assertEqual(
+            bridge.replay_reply,
+            self.sink.events[-1]["output"]["search"]["rerank_replay"],
+        )
         self._check_replay_field_limits(client, bridge)
 
     def _assert_no_replay_headers(self, headers):
@@ -1304,9 +1320,14 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 )
 
     def test_inconsistent_citation_results_are_unmeasured_in_trace(self):
+        for field in ("bad_overview_citations", "wrong_overview_source"):
+            with self.subTest(field=field):
+                self.check_inconsistent_citation(field)
+
+    def check_inconsistent_citation(self, field):
         with tempfile.TemporaryDirectory() as temporary:
             client, bridge, store = self._stage_website(Path(temporary))
-            bridge.bad_overview_citations = True
+            setattr(bridge, field, True)
             with patch(
                 "depositarai.website_backend.upstream.httpx.AsyncClient",
                 bridge.client,
@@ -1895,6 +1916,9 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 self.sink.deletion = deletion
                 status = client.get("/api/session", headers=first)
                 self.assertEqual(200, status.status_code, status.text)
+                self.assertEqual(
+                    deletion, status.json()["trace"]["deletion_status"]
+                )
                 refused, _ = record("203.0.113.0/24")
                 self.assertEqual(
                     "session_limit", refused["trace"]["capture_status"]
@@ -1955,6 +1979,11 @@ class ConsentedWebsiteTests(unittest.TestCase):
 
     def test_public_notice_and_trace_require_consent(self):
         client, root = self.public_client()
+        missing = client.post(
+            "/api/session", headers=public_headers(), json={"capture": True}
+        )
+        self.assertEqual(422, missing.status_code)
+        self.assertEqual(missing.json()["error"]["code"], "invalid_request")
         self.assertEqual(
             self.public_policy(client),
             {
@@ -2031,6 +2060,15 @@ class ConsentedWebsiteTests(unittest.TestCase):
         first_cache, recorded_cache = upstream.session_keys
         self.assertNotEqual(first_cache, recorded_cache)
 
+    def test_recorded_sessions_stay_out_of_the_allowance_store(self):
+        store = AllowanceStoreFixture()
+        self.sessions = store
+        client = self.start()
+        value, headers = self.session(client)
+        self.assertNotIn(value["token"], store.items)
+        self.turn(client, headers).raise_for_status()
+        self.assertEqual(len(self.sink.events), 1)
+
     def test_public_capture_limit_survives_new_identity_and_session_reset(
         self,
     ):
@@ -2106,6 +2144,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
 
 class TraceSettingsTests(unittest.TestCase):
     def test_limits_and_root_reject_unbounded_or_unsafe_values(self):
+        self.assertEqual(TraceLimits(shutdown_seconds=10).shutdown_seconds, 10)
         for values in (
             {"queue_items": 0},
             {"shutdown_seconds": float("inf")},

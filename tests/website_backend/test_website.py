@@ -235,6 +235,17 @@ class PublicReplyTests(unittest.TestCase):
         self.assertEqual(self.assert_public_turn(recovered), live)
         self.assertEqual(len(self.upstream.calls), 1)
 
+    def test_recovered_legacy_warning_and_missing_catalog_identity(self):
+        self.post_turn().raise_for_status()
+        search = self.store.get(self.token).last_turn.result["search"]
+        search.pop("catalog_manifest_sha256")
+        search["data_version"] = "data-" + "c" * 24
+        search["warnings"] = ["rerank_timeout"]
+        recovered = self.client.get("/api/session", headers=self.headers)
+        public = recovered.raise_for_status().json()["result"]["search"]
+        self.assertNotIn("data_version", public)
+        self.assertEqual(public["warnings"], ["rerank_fallback"])
+
     def test_public_recovery_projects_catalog_groups_and_facet_values(self):
         live = self.post_turn()
         self.assert_public_turn(live)
@@ -348,6 +359,7 @@ class PublicReplyTests(unittest.TestCase):
         self.assertEqual(
             self.assert_public_turn(reply)["result"]["status"], "degraded"
         )
+        self.assertEqual(reply.json()["result"]["message"]["code"], "degraded")
 
     def test_errors_and_overview_have_only_browser_fields(self):
         invalid = self.client.post("/api/turn", json={}, headers=self.headers)
@@ -499,6 +511,7 @@ class WebHTTPTests(unittest.TestCase):
         self.turn(query="改為 PDF", version=1)
         self.assertEqual(self.upstream.calls[-1]["state"]["topic"], "氣候")
         self.assertEqual(self.upstream.calls[0]["top_k"], 20)
+        self.assertEqual(self.upstream.calls[-1]["top_k"], 5)
         self.assertNotIn("messages", self.upstream.calls[-1])
 
     def test_catalog_followups_use_session_card_order_and_focus(self):
@@ -793,6 +806,8 @@ class WebHTTPTests(unittest.TestCase):
         self.assertIsNone(value["result"]["search"])
         self.assertNotIn("followup_notice", value["result"])
         self.assertEqual("颱風路徑", self.store.get(self.token).state.topic)
+        self.turn(query="找降雨資料", version=2).raise_for_status()
+        self.assertNotIn("previous_search", self.upstream.calls[-1])
 
     def edit(self, edit, version=1, *, attempt=None, **extra):
         return self.client.post(
@@ -918,6 +933,10 @@ class WebHTTPTests(unittest.TestCase):
                 self.assertEqual(
                     sent, self.upstream.calls[-1].get("previous_dataset_ids")
                 )
+                self.assertEqual(
+                    self.upstream.calls[-1].get("previous_message"),
+                    "找氣候資料" if sent else None,
+                )
 
     def test_a_browser_cannot_set_what_an_edit_starts_from(self):
         self.assertEqual(200, self.turn().status_code)
@@ -986,10 +1005,6 @@ class WebHTTPTests(unittest.TestCase):
         recovered = self.client.get("/api/session", headers=headers)
         self.assertEqual(200, recovered.status_code, recovered.text)
         self.assertEqual(saved.json(), recovered.json())
-        self.assertEqual(
-            saved.json()["condition_tools"],
-            recovered.json()["condition_tools"],
-        )
         self.assertEqual(2, len(self.upstream.calls))
 
     def test_recovery_cannot_label_an_old_reply_with_a_new_version(self):
@@ -1139,6 +1154,9 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(
             ["未套用的條件：2023 年、2024 年。"],
             [notice["text"] for notice in value["result"]["notices"]],
+        )
+        self.assertEqual(
+            value["result"]["notices"][0]["code"], "conditions_omitted"
         )
         self.assert_edit_error(
             {"op": "choose", "id": "a" * 64}, "invalid_condition_edit"
@@ -2265,6 +2283,13 @@ class WebHTTPTests(unittest.TestCase):
         )
 
     def test_body_bounds_duplicate_keys_and_compression(self):
+        raw = b"{}".ljust(4096)
+        reply = self.client.post(
+            "/api/session",
+            content=raw,
+            headers={**self.headers, "Content-Type": "application/json"},
+        )
+        self.assertEqual(200, reply.status_code)
         for raw, expected in (
             (b"a" * 4097, 413),
             (b'{"query":"a","query":"b"}', 400),
@@ -2904,6 +2929,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(recovered.json(), saved.json())
         self.assertEqual((await lookup(candidates[2:])).status_code, 409)
         for invalid in (
+            [""],
             [*candidates, "0:" + "e" * 32],
             [candidates[0], "1:" + winner],
             [candidates[0], "v2:0:" + winner],
@@ -2916,6 +2942,42 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(response.status_code, 422, response.text)
         self.assertEqual(len(self.upstream.calls), 1)
+
+    async def test_a_previous_version_attempt_cannot_label_a_new_turn(self):
+        token = self.store.create()
+        self.assertEqual(200, (await self.turn(token)).status_code)
+        stale = await self.turn(
+            token, version=1, **{"X-Search-Turn": "0:" + "a" * 32}
+        )
+        self.assertEqual(422, stale.status_code)
+        self.assertEqual(len(self.upstream.calls), 1)
+
+    async def test_private_reset_revokes_a_running_search(self):
+        token = self.store.create()
+        started = self.store.begin(token, 0)
+        self.assertTrue(started.busy)
+        reply = await self.client.delete(
+            "/api/session",
+            headers={"Origin": ORIGIN, "Authorization": "Bearer " + token},
+        )
+        self.assertEqual(200, reply.status_code)
+        self.assertNotIn(token, self.store.items)
+
+    async def test_invalid_edit_from_api_is_not_committed_as_a_reply(self):
+        token = self.store.create()
+        first = await self.turn(token)
+        key = first.json()["condition_tools"]["ids"]["formats_include"]
+        self.upstream.error = UpstreamError(422)
+        rejected = await self.client.post(
+            "/api/turn",
+            json={"version": 1, "edit": {"op": "remove", "id": key}},
+            headers={"Origin": ORIGIN, "Authorization": "Bearer " + token},
+        )
+        self.assertEqual(422, rejected.status_code)
+        self.assertEqual(
+            rejected.json()["error"]["code"], "invalid_condition_edit"
+        )
+        self.assertEqual(self.store.get(token).version, 1)
 
     async def test_batch_lookup_uses_primary_attempt_for_uncommitted_turn(
         self,
@@ -3205,6 +3267,10 @@ class WebsiteRouteTests(unittest.TestCase):
         replacement = notice | {"kind": "degraded", "text": "搜尋較慢。"}
         project("..two", json.dumps(replacement).encode())
         self.assertEqual(replacement, access())
+        project(
+            "..empty", json.dumps(notice | {"end": notice["start"]}).encode()
+        )
+        self.assertIsNone(access())
         clock.now.return_value = datetime(2030, 1, 15, 14, tzinfo=timezone.utc)
         self.assertIsNone(access())
         clock.now.return_value = datetime(2030, 1, 15, 12, tzinfo=timezone.utc)
@@ -3674,6 +3740,24 @@ class TransportTests(unittest.TestCase):
             [(o.value, o.count) for o in search.facets["data_type"]],
         )
         self.assertEqual(20, search.facets["data_type"][0].count)
+        upstream = FakeUpstream()
+        with (
+            patch.object(upstream, "turn", return_value=result),
+            ASGITestClient(create_app(SETTINGS, upstream)) as client,
+        ):
+            headers = {"Origin": ORIGIN}
+            token = client.post(
+                "/api/session", json={}, headers=headers
+            ).json()["token"]
+            visitor = client.post(
+                "/api/turn",
+                json={"query": "氣候", "version": 0, "top_k": 20},
+                headers={**headers, "Authorization": "Bearer " + token},
+            )
+            self.assertEqual(200, visitor.status_code)
+            self.assertEqual(
+                len(visitor.json()["result"]["search"]["cards"]), 20
+            )
 
     def test_compact_selected_facet_preserves_the_exact_bff_choice(self):
         selected = "🌍" * 512
@@ -4208,6 +4292,9 @@ class TransportTests(unittest.TestCase):
         with self.assertRaises(UpstreamError) as caught:
             self.invoke(lambda _request: httpx.Response(429))
         self.assertEqual(caught.exception.status, 429)
+        with self.assertRaises(UpstreamError) as caught:
+            self.invoke(lambda _request: httpx.Response(422))
+        self.assertEqual(caught.exception.status, 503)
         value = TurnResponse(
             status="unavailable",
             message="暫停",
@@ -4216,6 +4303,26 @@ class TransportTests(unittest.TestCase):
         ).model_dump()
         with self.assertRaises(UpstreamError):
             self.invoke(lambda _request: httpx.Response(200, json=value))
+
+    def test_eligibility_reply_at_the_byte_limit(self):
+        body = b'{"status":"eligible"}'.ljust(256)
+        factory = httpx.AsyncClient
+        transport = httpx.MockTransport(
+            lambda request: httpx.Response(200, content=body)
+        )
+        with (
+            patch(
+                "depositarai.website_backend.upstream.read_secret",
+                return_value="1" * 64,
+            ),
+            patch(
+                "depositarai.website_backend.upstream.httpx.AsyncClient",
+                side_effect=lambda **options: factory(
+                    transport=transport, **options
+                ),
+            ),
+        ):
+            self.assertTrue(asyncio.run(Upstream(SETTINGS).eligible(IDS[:1])))
 
 
 class PrivateUpstreamTLSTests(unittest.TestCase):

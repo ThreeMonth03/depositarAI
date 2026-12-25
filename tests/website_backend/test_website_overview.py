@@ -35,7 +35,12 @@ from tests.support.dataset_fixtures import (
     condition_document,
 )
 from tests.support.overview_fixtures import draft
-from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
+from tests.support.web_support import (
+    ORIGIN,
+    SETTINGS,
+    FakeUpstream,
+    plain_search,
+)
 
 
 class ScoredFixture(ConversationFixture):
@@ -556,6 +561,35 @@ class WebOverviewTests(unittest.TestCase):
                 self.assertEqual(code, self.overview(version).status_code)
         self.assertEqual(200, self.overview(2).status_code)
 
+    def test_an_unanswered_file_question_preserves_the_search(self):
+        self.turn().raise_for_status()
+        self.upstream.result = TurnResponse(
+            status="rejected",
+            reason="file_contents_unavailable",
+            message="The file is unavailable.",
+            revision=self.result.revision,
+            state=self.result.state,
+        )
+        self.turn(1, "Show the first row").raise_for_status()
+        self.turn(2, "Which one is newest?").raise_for_status()
+        self.assertEqual(
+            self.upstream.calls[-1]["previous_search"],
+            self.result.retrieval_text.model_dump(),
+        )
+
+    def test_plain_search_replaces_the_previous_card_order(self):
+        self.turn().raise_for_status()
+        self.upstream.result = TurnResponse(
+            status="degraded",
+            message="Plain search",
+            search=plain_search(),
+            state=self.result.state,
+            revision=self.result.revision,
+        )
+        self.turn(1, "Rain").raise_for_status()
+        self.turn(2, "The first one").raise_for_status()
+        self.assertFalse(self.upstream.calls[-1].get("previous_dataset_ids"))
+
     def test_turns_without_relevant_results_have_no_overview(self):
         for change in (
             {"relevant_count": 0},
@@ -645,6 +679,20 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertEqual(409, reply.status_code)
                 self.assertEqual([], upstream.overviews)
+
+    async def test_reordered_sources_are_not_cited_under_the_wrong_ranks(self):
+        request = OverviewRequest(
+            query="Coastal surveys",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=IDS[:2],
+        )
+        session = self.pending(request, tuple(reversed(IDS[:2])))
+        upstream = OverviewUpstream(None)
+        reply = await admitted_overview(
+            session, 1, upstream, FairQueue(1), problem
+        )
+        self.assertEqual(409, reply.status_code)
+        self.assertEqual([], upstream.overviews)
 
     async def test_busy_overview_keeps_the_request_for_a_retry(self):
         request = OverviewRequest(
