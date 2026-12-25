@@ -242,9 +242,10 @@ def test_a_site_starts_with_few_features():
 
 def test_the_website_reads_the_days_that_the_monitoring_writes(tmp_path):
     [written] = records(
+        "--set-string",
+        f"productNamespace={NAMESPACE}",
         "--set",
-        f"productNamespace={NAMESPACE},qa.retentionDays=200,"
-        "access.retentionDays=30,collectCountry=true",
+        "qa.retentionDays=200,access.retentionDays=30,collectCountry=true",
     )
     volumes, container, _ = website()
     [mount] = [
