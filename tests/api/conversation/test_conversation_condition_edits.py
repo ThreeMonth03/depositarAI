@@ -117,8 +117,10 @@ class ContractTests(unittest.TestCase):
 
 class ConversationHTTPTests(ConversationHTTPCase):
     def refine(self, query, state, topic=None, **roles):
+        """Change the search in force. A topic is the whole new subject."""
         self.backend.calls.clear()
-        self.backend.plan = {"kind": "refine", "topic": topic, "roles": roles}
+        kind = "replace" if topic else "refine"
+        self.backend.plan = {"kind": kind, "topic": topic, "roles": roles}
         value = self.send(query=query, state=state).json()
         self.assertEqual("ok", value["status"], value)
         return value

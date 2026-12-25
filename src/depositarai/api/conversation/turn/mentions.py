@@ -204,6 +204,14 @@ def only_conditions(query: str, mentions: tuple[Mention, ...]) -> bool:
     return bool(mentions) and not own_words(query, mentions)
 
 
+def says_more(query: str, subject: str, mentions: Sequence[Mention]) -> bool:
+    """Whether the message has words beside its conditions and the subject.
+
+    The planner can overlook 沙丘 in 改找沙丘，年份照舊.
+    """
+    return not is_connecting(own_words(query, mentions).replace(subject, ""))
+
+
 def words_beside(query: str, conditions: Sequence[Mention]) -> list[str]:
     """Return the parts of the message between these conditions."""
     parts, start = [], 0

@@ -30,12 +30,22 @@ First, the model says what the whole message wants:
 | `kind` | Meaning |
 | --- | --- |
 | `new_search` | Another subject. The conditions in force end. |
-| `refine` | The same search, with a part of it changed |
+| `refine` | The same search, with other conditions or a narrower topic |
+| `replace` | The same search, but the topic gives way to another one |
 | `record_question` | A question about one of the datasets on the page |
 | `clarify` | Nobody could tell what data is wanted, so the page asks. |
 | `unsafe` | It wants to change the rules, get secrets or run commands. |
 
-Then it gives each number one role:
+For `refine`, the model returns only the new words, and a program puts the topic in force
+before them. After a search for 「公園」 (parks), 「有遊戲場的」 (with a playground) gives the topic
+「公園 有遊戲場」. If the new words name the old topic too, they become the topic as they are. If
+the topic would get longer than 512 characters, it stays as it was. If nothing else changes
+either, a notice says so.
+
+`replace` is for a message such as 「我是說公園，不是花園」 (I meant parks, not gardens). The
+conditions stay. If the message only names another subject, it is a new search after all.
+
+Then the model gives each number one role:
 
 | Role | Meaning |
 | --- | --- |
@@ -256,8 +266,16 @@ service before you change a number or its hours. In the logs,
 
 ## Without a usable answer
 
-If the answer model returns something that breaks the rules, it is asked once more.
-If that fails too, or if it is too slow, it depends on the message:
+The answer model is asked once more in two cases:
+
+- **Its reply breaks the rules.** If only the topic is wrong the second time, because its words
+  aren't from the message, the roles still count, and the visitor's own words become the topic.
+- **Its reply changes nothing, although the message has words of its own.** After a search for
+  「公園」 (parks), the model may take 「有遊戲場的」 (with a playground) for a condition. But a
+  program finds the conditions, and it has found none. If the second reply changes nothing
+  either, as after 「謝謝」 (thanks), the search stays, and a notice says so.
+
+If no reply is usable, or if the model is too slow, it depends on the message:
 
 | Message | What happens |
 | --- | --- |

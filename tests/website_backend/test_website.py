@@ -1504,6 +1504,7 @@ class WebHTTPTests(unittest.TestCase):
         backend = self.use_conversation_engine()
         original = self.start_reference_session(backend, "JSON")
         backend.calls.clear()
+        backend.plan = {"kind": "refine", "topic": "河川"}
         reply = self.reference_turn("列出河川資料。" + "PDF。" * 33, 1)
         self.assertEqual(original, reply.state)
         self.assertIn("PDF", "".join(reply.notices))

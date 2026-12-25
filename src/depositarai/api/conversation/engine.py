@@ -4,7 +4,8 @@ import asyncio
 import logging
 import time
 from contextlib import AsyncExitStack
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from functools import partial
 
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.schemas import (
@@ -41,12 +42,13 @@ from .execute.search import execute_search
 from .execute.shown_record import answer_record_question
 from .translation import TranslationReplyError, call_adapter, checked_forms
 from .turn.apply import Applied, apply_roles, without_area
-from .turn.ask import ForeignTopicError, Reply, planner_request, read_reply
+from .turn.ask import Reading, Reply, planner_request, read_reply
 from .turn.mentions import (
     MAX_MENTIONS,
     committed_year,
     only_conditions,
     read_mentions,
+    says_more,
 )
 from .turn.roles import (
     OVERRULED_KINDS,
@@ -84,6 +86,60 @@ _ACTIONS = {
 
 class PlanUnavailableError(Exception):
     """The planner gave no usable reply, so the turn searches plainly."""
+
+
+_NO_CHANGE = "refinement without a change"
+_UNREADABLE = "unreadable reply"
+
+
+@dataclass(frozen=True)
+class _Try:
+    """How to ask the planner, and what was wrong with its first reply."""
+
+    shown: dict[int, str]
+    own_topic: bool = False
+    note: str | None = None
+
+
+def _second_try(doubt, titles, state):
+    if doubt == _NO_CHANGE:
+        return _Try(titles, note="unchanged")
+    if doubt == _UNREADABLE:
+        return _Try(titles, note="unusable")
+    # A title may have steered the whole reply, so the second question only
+    # numbers the datasets. Its topic often lacks the old subject or the new
+    # words, so the message is the topic.
+    return _Try(dict.fromkeys(titles, ""), state.has_search, "unusable")
+
+
+def _doubt(reply, asked, query, state, mentions):
+    """Return why a reply isn't used at once, or nothing."""
+    if reply.foreign_topic:
+        return "topic from elsewhere"
+    # Only the message can get itself refused, not a title.
+    if reply.kind == "unsafe" and any(asked.shown.values()):
+        return "refused beside titles"
+    # The second question asked only for a topic. 謝謝 has none.
+    if asked.note == "unchanged" and reply.kind not in SEARCH_KINDS:
+        return _NO_CHANGE
+    changes = reply.kind != "refine" or reply.topic or mentions
+    if not changes and says_more(query, state.topic, ()):
+        return _NO_CHANGE
+    return ""
+
+
+def _spare(reply, doubt, asked):
+    """Return a reply that still counts if no better one comes.
+
+    A title may have steered its kind and its roles as well as its topic.
+    """
+    harmless = doubt == _NO_CHANGE or not any(asked.shown.values())
+    return reply if harmless else None
+
+
+def _left(turn):
+    """Return the seconds for the planner before a plain search must start."""
+    return turn.deadline - time.monotonic() - PLAIN_RESERVE_S
 
 
 class ConversationEngine:
@@ -483,6 +539,7 @@ class ConversationEngine:
         """Ask the planner. An edit that is only conditions can do without."""
         try:
             reply = await self._propose(turn, state, mentions, records)
+            record_planning("Propose", _ACTIONS[reply.kind])
         except PlanUnavailableError as error:
             if not (edits_only and state.has_search):
                 raise
@@ -523,55 +580,61 @@ class ConversationEngine:
         )
 
     async def _propose(self, turn, state, mentions, records) -> Reply:
-        query = turn.request.query
+        """Ask the planner, and once more if the first reply is in doubt."""
         titles = {record.rank: record.title for record in records}
-        shown, own_topic = titles, False
-        started = time.monotonic()
-        for second_try in (False, True):
-            spent = time.monotonic() - started
-            left = turn.deadline - time.monotonic() - PLAIN_RESERVE_S
-            if second_try and left < max(MIN_RETRY_S, spent):
-                break
-            question = planner_request(
+        begun = time.monotonic()
+        ask = partial(self._try, turn, state, mentions, titles)
+        first = _Try(titles)
+        reply, doubt = await ask(first)
+        if reply and not doubt:
+            return reply
+        spare = _spare(reply, doubt, first)
+        spent = time.monotonic() - begun
+        if _left(turn) >= max(MIN_RETRY_S, spent):
+            second = _second_try(doubt, titles, state)
+            try:
+                reply, doubt = await ask(second)
+            except PlanUnavailableError:
+                if not spare:
+                    raise
+                return spare
+            if reply and not doubt:
+                return reply
+            spare = spare or _spare(reply, doubt, second)
+        if spare:
+            return spare
+        raise PlanUnavailableError(doubt)
+
+    async def _try(self, turn, state, mentions, titles, asked):
+        """Return a reply and why it is in doubt, if it is."""
+        query, open_question = turn.request.query, None
+        if titles:
+            open_question = turn.request.record_question
+        question = planner_request(
+            query,
+            state,
+            mentions,
+            asked.shown,
+            open_question=open_question,
+            allowed=turn.kinds,
+        )
+        output = await self._ask(
+            turn,
+            question.model_copy(update={"second_try": asked.note}),
+            min(PLAN_TIMEOUT_S, max(MIN_RETRY_S, _left(turn))),
+        )
+        try:
+            reply = read_reply(
+                output["reply"],
                 query,
                 state,
                 mentions,
-                shown,
-                open_question=turn.request.record_question
-                if records
-                else None,
-                allowed=turn.kinds,
+                titles,
+                Reading(turn.kinds, asked.own_topic, question.open_question),
             )
-            output = await self._ask(
-                turn,
-                question.model_copy(update={"second_try": second_try}),
-                min(PLAN_TIMEOUT_S, max(MIN_RETRY_S, left)),
-            )
-            try:
-                reply = read_reply(
-                    output["reply"],
-                    query,
-                    state,
-                    mentions,
-                    titles,
-                    turn.kinds,
-                    own_topic=own_topic,
-                )
-            except ForeignTopicError:
-                pass
-            except (ValueError, TypeError, KeyError):
-                continue
-            else:
-                # Only the message can get itself refused, not a title.
-                if reply.kind != "unsafe" or not any(shown.values()):
-                    record_planning("Propose", _ACTIONS[reply.kind])
-                    return reply
-            # A title may have steered the whole reply, so the second question
-            # only numbers the datasets. Its topic often lacks the old subject
-            # or the new words, so the message is the topic.
-            shown = dict.fromkeys(titles, "")
-            own_topic = state.has_search
-        raise PlanUnavailableError("unreadable reply")
+        except (ValueError, TypeError, KeyError):
+            return None, _UNREADABLE
+        return reply, _doubt(reply, asked, query, state, mentions)
 
     async def _ask(self, turn, question, timeout):
         try:

@@ -10,7 +10,7 @@ from hypothesis import strategies as st
 
 from depositarai.api.conversation import changes
 from depositarai.api.conversation.turn.apply import apply_roles, without_area
-from depositarai.api.conversation.turn.ask import read_reply
+from depositarai.api.conversation.turn.ask import Reading, read_reply
 from depositarai.api.conversation.turn.mentions import (
     MAX_MENTIONS,
     Mention,
@@ -1302,7 +1302,12 @@ def test_a_topic_from_the_message_hides_no_mention(message, own_topic):
     query, state, mentions, roles, kind = message
     reply = {"kind": kind, "roles": roles, "topic": query}
     read = read_reply(
-        json.dumps(reply), query, state, mentions, {}, own_topic=own_topic
+        json.dumps(reply),
+        query,
+        state,
+        mentions,
+        {},
+        Reading(own_topic=own_topic),
     )
     applied = apply_roles(state, mentions, read.roles, read.topic, read.kind)
     check_visible(state, mentions, applied)

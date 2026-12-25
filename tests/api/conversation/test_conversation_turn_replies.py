@@ -133,7 +133,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             with self.subTest(query=query):
                 word = next((w for w in ("NetCDF", "CSV") if w in query), None)
                 self.backend.plan = {
-                    "kind": "refine",
+                    "kind": "replace",
                     "topic": target,
                     "roles": {word: "topic"} if word else {},
                 }

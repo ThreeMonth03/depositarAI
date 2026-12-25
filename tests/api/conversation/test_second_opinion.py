@@ -292,13 +292,10 @@ class SecondOpinionTests(ConversationHTTPCase):
                 self.assertEqual(OVERRULED_CALLS, self.operations())
                 (_, question, _) = self.backend.calls[1]
                 self.assertTrue(question["doubted"])
-                refusal, search = question["reply_schema"]["anyOf"]
+                kinds = question["reply_schema"]["properties"]["kind"]
                 self.assertEqual(
-                    [["unsafe"], ["new_search", "refine"]],
-                    [
-                        option["properties"]["kind"]["enum"]
-                        for option in (refusal, search)
-                    ],
+                    ["unsafe", "new_search", "refine", "replace"],
+                    kinds["enum"],
                 )
 
     def test_a_search_without_a_subject_still_asks_for_one(self):

@@ -547,7 +547,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.backend.calls.clear()
         self.backend.plan = {
             **PLAN,
-            "kind": "refine",
+            "kind": "replace",
             "topic": "基隆 港口潮位",
         }
         second = self.send(query="改成基隆鄰近", state=first["state"]).json()
