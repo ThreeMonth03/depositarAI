@@ -1,11 +1,15 @@
-"""A ranking on the CPU leaves time for the reply, on a simulated clock."""
+"""A slow ranking leaves time for the reply, on a simulated clock."""
 
 import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from depositarai.api.conversation.agents.load import load
+from depositarai.api.conversation.agents.use_tool import use_tool
 from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.wire.agent_settings import checked_settings
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval import engine as retrieval
 from depositarai.api.shared.config import Settings
@@ -49,12 +53,25 @@ class SlowBackend(ConversationFixture):
         return await super().call(operation, payload, timeout)
 
 
+@pytest.fixture
+def simulate(monkeypatch):
+    """Return a function that runs a coroutine, and says how long it took."""
+
+    def run(coroutine):
+        with asyncio.Runner(loop_factory=SimulatedLoop) as runner:
+            loop = runner.get_loop()
+            monkeypatch.setattr("time.monotonic", loop.time)
+            return runner.run(coroutine), loop.time()
+
+    return run
+
+
 @pytest.mark.parametrize(
     ("ranking", "status", "warnings", "seconds"),
     [(39, "applied", [], 114), (46, "fallback", ["rerank_timeout"], 115)],
 )
 def test_a_slow_ranking_leaves_the_results(
-    monkeypatch, ranking, status, warnings, seconds
+    monkeypatch, simulate, ranking, status, warnings, seconds
 ):
     monkeypatch.setattr(retrieval, "REQUEST_DEADLINE_S", 60)
     monkeypatch.setattr(retrieval, "AFTER_RANKING_S", 5)
@@ -66,14 +83,43 @@ def test_a_slow_ranking_leaves_the_results(
             TurnRequest(query="找氣候資料"), "test"
         )
 
-    with asyncio.Runner(loop_factory=SimulatedLoop) as runner:
-        loop = runner.get_loop()
-        monkeypatch.setattr("time.monotonic", loop.time)
-        reply = runner.run(turn())
+    reply, spent = simulate(turn())
     assert reply.status == "ok"
     assert reply.search.cards
     assert (reply.search.rerank_status, reply.search.warnings) == (
         status,
         warnings,
     )
-    assert loop.now == seconds
+    assert spent == seconds
+
+
+@pytest.mark.parametrize(
+    ("limit", "reserve", "found", "seconds"),
+    [
+        pytest.param(8, 0, 18, 24, id="card"),
+        pytest.param(60, 5, 2, 19, id="cpu"),
+    ],
+)
+def test_a_slow_ranking_leaves_the_results_to_an_agent(
+    monkeypatch, simulate, limit, reserve, found, seconds
+):
+    monkeypatch.setattr(retrieval, "REQUEST_DEADLINE_S", limit)
+    monkeypatch.setattr(retrieval, "AFTER_RANKING_S", reserve)
+    backend = SlowBackend(retrieve=found, rerank=60)
+
+    async def search():
+        turn = SimpleNamespace(
+            retrieval=retrieval.RetrievalEngine(backend, SETTINGS),
+            request_id="test",
+            deadline=120,
+            timing={},
+        )
+        given = {"query": "ponds"}
+        return await use_tool(
+            turn, load(checked_settings({})), "catalog_search", given, 9000
+        )
+
+    (step, shown), spent = simulate(search())
+    assert not step.error
+    assert len(shown.items) == 5
+    assert spent == seconds
