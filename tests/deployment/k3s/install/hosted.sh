@@ -90,6 +90,14 @@ machine() { # As the page says, on a machine that has nothing of the site yet
   follow 'Install Kubernetes'
 }
 
+settings() { # What a person writes into the example of a version. Only the last site has a refresh.
+  local address
+  address=$(ip -4 -json route get 1.1.1.1 | jq -r '.[0].prefsrc')
+  git -C "$HOME/depositarAI" show "$1:deploy/k3s/my-site.yaml" |
+    sed -e "s|https://models.example/v1|http://${address}:8081/v1|" \
+      -e 's|filter: ""|filter: "organization:parks"|' -e '/^refresh:/d' > "$HOME/my-site.yaml"
+}
+
 stand_ins() {
   local address folder=$HOME/stand-ins
   mkdir -p "$folder"
@@ -103,10 +111,7 @@ stand_ins() {
   (ours stand_ins "$folder" "$address" > "$folder/log" 2>&1) &
   until grep -q 'stand-ins listen' "$folder/log"; do sleep 1; done
   listeners > "$HOME/listeners"
-  # What a person writes with the editor. Only the last site has a refresh.
-  sed -e "s|https://models.example/v1|http://${address}:8081/v1|" \
-    -e 's|filter: ""|filter: "organization:parks"|' -e '/^refresh:/d' \
-    "$HOME/depositarAI/deploy/k3s/my-site.yaml" > "$HOME/my-site.yaml"
+  settings main
   install -m 0600 "$folder/model-key.txt" "$HOME/model-key.txt"
   names
   follow 'Store the key'
@@ -340,9 +345,12 @@ renew() { # The certificates of Kubernetes too, long before they end
 
 go_back() { # The version before runs on the same data, and then the new one again.
   names
+  # As the page says, without the settings that only the new version knows.
+  settings 'main@{1}'
   follow 'Go back to the version before'
   runs 'main@{1}'
   search 路燈 before
+  settings main
   follow 'Get a new version'
   runs main
   search
