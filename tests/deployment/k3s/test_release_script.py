@@ -152,24 +152,31 @@ def test_root_releases_from_a_checkout_that_only_root_can_change(
     assert result.returncode == 1
 
 
-@pytest.mark.parametrize("mode", [(), ("--only-given",)])
-def test_only_a_release_needs_the_lock_of_the_refresh(launch, tmp_path, mode):
-    """The command `install` names the mode before the release."""
+def test_only_a_release_needs_the_lock_of_the_refresh(launch, tmp_path):
     flock = tmp_path / "state/tools/bin/flock"
     flock.write_text('#!/bin/sh\nshift\nexec /usr/bin/flock --nonblock "$@"\n')
     flock.chmod(0o755)
     descriptor = os.open(tmp_path / "refresh", os.O_RDONLY)
     try:
         fcntl.flock(descriptor, fcntl.LOCK_EX)
-        result, commands = launch(*mode, last=("--description", "--pull-only"))
+        result, commands = launch(last=("--description", "--pull-only"))
         assert f"probably runs: {tmp_path}/refresh stays" in result.stderr
         assert result.returncode == 1
         assert not any(line.startswith("git clone") for line in commands)
         assert launch("--pull-only")[0].returncode == 0
     finally:
         os.close(descriptor)
-    result, commands = launch(*mode)
+    result, commands = launch()
     assert result.returncode == 0, result.stderr
+    assert any(line.startswith(RELEASE) for line in commands)
+
+
+def test_the_command_install_releases_as_its_user(launch):
+    """Its user has the kubeconfig and holds the lock of the refresh."""
+    result, commands = launch("--only-given")
+    assert result.returncode == 0, result.stderr
+    assert not any(line.startswith(("sudo", "git clone")) for line in commands)
+    assert any("--check-refresh-units" in line for line in commands)
     assert any(line.startswith(RELEASE) for line in commands)
 
 
@@ -248,6 +255,8 @@ def test_a_host_with_a_refresh_timer_needs_the_refresh_root(run, tmp_path):
     assert "Pass its refresh root" in result.stderr
     assert (result.returncode, commands) == (1, [])
     assert run()[0].returncode == 0
+    # The command install knows itself whether the site has a refresh.
+    assert run("--only-given", root="")[0].returncode == 0
 
 
 @pytest.mark.parametrize(

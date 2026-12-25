@@ -814,6 +814,19 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         )
         self.assertEqual(self.rendered[units.VISIBILITY], service.read_bytes())
 
+    def test_only_a_machine_like_ours_pins_the_units_to_its_cpus(self):
+        for count, pinned in ((4, False), (None, False), (32, True)):
+            with (
+                self.subTest(count=count),
+                patch.object(os, "cpu_count", return_value=count),
+            ):
+                units_ = units.render_units(
+                    self.checkout, Path(sys.executable), self.config
+                )
+                for name in (units.SERVICE, units.VISIBILITY):
+                    self.assertEqual(pinned, b"\nCPUAffinity=" in units_[name])
+                    self.assertIn(b"\nNice=19\n", units_[name])
+
     def test_bootstrap_installs_missing_units_from_seed_binding(self):
         self.journal.unlink()
         with self.assertRaises(FileNotFoundError):

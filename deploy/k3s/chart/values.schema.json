@@ -262,7 +262,12 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "user": {"type": "string"}, "root": {"type": "string"}
+        "user": {"type": "string"}, "enabled": {"type": "boolean"},
+        "files": {
+          "type": "object",
+          "propertyNames": {"enum": ["per_night", "minutes", "mebibytes", "pause_seconds"]},
+          "additionalProperties": {"type": "integer", "minimum": 0}
+        }
       }
     },
     "aiConcurrency": {

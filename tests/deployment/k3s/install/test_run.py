@@ -9,6 +9,8 @@ import io
 import itertools
 import json
 import os
+import pwd
+import re
 import shutil
 import subprocess
 import sys
@@ -24,9 +26,17 @@ import yaml
 from depositarai import private_io
 from depositarai.operations import cli
 from depositarai.operations.catalog.access import BINDING_NAME, SECRET_NAME
+from depositarai.operations.catalog.vectors import COMPLETION
 from depositarai.operations.deployment import certificates
-from depositarai.operations.deployment.install import catalog, inputs, run
-from depositarai.operations.deployment.refresh.record import SLOT
+from depositarai.operations.deployment.install import (
+    catalog,
+    inputs,
+    nightly,
+    run,
+)
+from depositarai.operations.deployment.refresh.record import SLOT, STATE
+from depositarai.operations.deployment.release import units
+from depositarai.operations.metadata_sync import sync
 from depositarai.secrets import read_secret
 from depositarai.serialization import compact_json
 from tests.deployment.k3s.test_chart import (
@@ -40,6 +50,8 @@ from tests.deployment.k3s.test_chart import (
 from tests.support.handbook import commands_under
 
 EXAMPLE = DEPLOY / "k3s/my-site.yaml"
+[REFRESH] = re.findall("^refresh: .*", EXAMPLE.read_text(), re.M)
+OFF = "refresh: {enabled: false}"
 REVISION = "c" * 40
 RECORD = {
     "bundle_id": "1" * 64,
@@ -47,6 +59,9 @@ RECORD = {
     "documents": 2,
     "chunks": 3,
 }
+DIGEST = "sha256:" + "4" * 64
+IMAGE = "ollama@" + DIGEST
+FILES = "files: {per_night: 0}"
 # What a release adds to the values, as the release script does it
 RELEASE = {
     "sourceRevision": REVISION,
@@ -96,6 +111,8 @@ class Machine:
         self.record = RECORD
         self.fails = False
         self.unpublished = False  # main has no images of this commit yet
+        self.no_manager = False  # systemd doesn't run for this user
+        self.timers = False  # whether those of the refresh are on
         self.refused = None  # the object that Kubernetes doesn't take
         self.days = 0  # so far in the future is the command
         self.real = subprocess.run
@@ -116,6 +133,8 @@ class Machine:
         if words[0] == "bash":
             words = words[1:]
         name = Path(words[0]).stem.replace("-", "_")
+        if words[0] == sys.executable:
+            name = "refresh_units"
         answer = getattr(self, f"{name}_")(words, options)
         status = answer if isinstance(answer, int) else 0
         return subprocess.CompletedProcess(words, status, answer)
@@ -124,6 +143,22 @@ class Machine:
         assert words[1:] == ["-niBC", "12", "admin"]
         assert len(options["input"]) == 64
         return f"admin:$2y$12${'h' * 53}\n\n"
+
+    def refresh_units_(self, words, options):
+        """Read the settings as the refresh does, and start its first timer."""
+        assert words[3:5] == [nightly.RELEASE, "--refresh-units"]
+        file = Path(words[-1])
+        settings = json.loads(file.read_text())
+        units.require_absolute_paths(settings)
+        assert settings["environment"].items() <= options["env"].items()
+        assert (file.parent / units.COMPARED).read_text() == DIGEST
+        self.timers = not self.no_manager
+        return int(self.no_manager)
+
+    def systemctl_(self, words, _options):
+        assert words[-2:] == [units.TIMER, units._timer(units.VISIBILITY)]
+        self.timers = words[3] == "enable"
+        return b""
 
     def install_common_(self, words, _options):
         Path(words[-1]).write_text("weights")
@@ -203,6 +238,8 @@ class Machine:
         row = self.objects.get(tuple(what))
         if row is None:
             return b""
+        if output == "jsonpath={.metadata.uid}":
+            return b"service-1"
         if output.startswith("jsonpath={.data."):
             key = output[16:-1].replace(r"\.", ".")
             return row["data"].get(key, "").encode()
@@ -221,6 +258,10 @@ class Machine:
         if only_check:
             self.checks.append(made)
             return 0
+        # A release refuses to start while the refresh can start.
+        root = words[4]
+        assert not (root and self.timers)
+        assert (Path(words[6]).parent / STATE).exists() == bool(root)
         # Helm refuses another release while one is pending.
         assert self.helm[-1:] in ([], ["deployed"])
         status = "pending-upgrade" if self.helm else "pending-install"
@@ -234,7 +275,7 @@ class Machine:
         for name in services:
             spec = {"clusterIP": "172.20.0.2", "selector": {SLOT: "seed"}}
             self.objects["service", name] = {"spec": spec}
-        container = {"image": "ollama", "env": [{"name": "A", "value": "1"}]}
+        container = {"image": IMAGE, "env": [{"name": "A", "value": "1"}]}
         spec = {"template": {"spec": {"containers": [container]}}}
         self.objects["deployment", services[1]] = {"spec": spec}
         self.objects["persistentvolumeclaim", "catalog"] = {}
@@ -255,12 +296,13 @@ class Machine:
     def build(self, folder, record, peers, embedding, _searched=None):
         assert peers == ["172.20.0.2", "172.20.0.2"]
         model = embedding["services"]["ollama-embedding"]
-        assert model == {"image": "ollama", "environment": {"A": "1"}}
+        assert model == {"image": IMAGE, "environment": {"A": "1"}}
         work = folder / "build" / record["bundle_id"]
         work.mkdir(exist_ok=True)
         binding = {"index": f"index-{record['bundle_id'][0]}"}
         (work / BINDING_NAME).write_text(json.dumps(binding))
         (work / SECRET_NAME).write_text(record["bundle_id"])
+        inputs.write(work / COMPLETION, json.dumps({"vectors_sha256": "3"}))
 
     def of_kind(self, kind):
         return {name for of, name in self.objects if of == kind}
@@ -275,16 +317,21 @@ def folder(tmp_path):
 
 @pytest.fixture
 def file(tmp_path, folder):
-    """The example settings, with a folder of this test"""
+    """The example settings, with a folder of this test and no refresh"""
     text = EXAMPLE.read_text().replace("/srv/depositarai", str(folder))
+    text = text.replace(REFRESH, OFF)
     file = tmp_path / "my-site.yaml"
     file.write_text(text)
     return file
 
 
 @pytest.fixture
-def machine(file):
+def machine(file, tmp_path):
     machine = Machine()
+    result = tmp_path / "result/last-run.json"
+    result.parent.mkdir()
+    lingers = tmp_path / pwd.getpwuid(os.getuid()).pw_name
+    lingers.touch()
     site = compact_json(yaml.safe_load(file.read_text())["site"]).decode()
     # Some systems let the group change every new file.
     before = os.umask(0o002)
@@ -292,6 +339,8 @@ def machine(file):
         patch.dict(os.environ, DEPOSITAR_SITE=site, KUBECONFIG="fixture"),
         patch.object(subprocess, "run", side_effect=machine.run),
         patch.object(inputs, "import_embedding"),
+        patch.object(nightly, "LINGER", tmp_path),
+        patch.object(nightly.status, "STATUS_FILE", result),
         patch.object(run, "require_clean_revision", return_value=REVISION),
         patch.object(
             catalog, "download", side_effect=machine.download
@@ -301,6 +350,13 @@ def machine(file):
         machine.copy, machine.fill = copied, fill
         yield machine
     os.umask(before)
+
+
+@pytest.fixture
+def refreshed(file):
+    """The example settings as they are, so with the nightly refresh"""
+    file.write_text(file.read_text().replace(OFF, REFRESH))
+    return file
 
 
 def invoke(file):
@@ -716,19 +772,17 @@ def test_a_certificate_nobody_can_read_is_no_ended_one(
 
 
 @pytest.mark.parametrize("days", [300, 366])
-def test_with_the_refresh_an_ended_certificate_stops(
-    machine, folder, file, days
-):
-    installed(file)
-    values = yaml.safe_load(file.read_text())
-    file.write_text(yaml.safe_dump({**values, "refresh": {"root": "/r"}}))
+def test_with_the_refresh_an_ended_certificate_stops(machine, refreshed, days):
+    installed(refreshed)
     as_new(machine)
     with later(machine, days):
-        status, _, err = invoke(file)
+        status, _, err = invoke(refreshed)
     ended = days > 365
     assert ("the certificate of the index has ended" in err) == ended
     assert (status, len(machine.releases)) == ((1, 0) if ended else (0, 1))
     assert "uninstall" not in machine.changes
+    # The refresh of the next night still runs, and says it too.
+    assert machine.timers
 
 
 @pytest.mark.parametrize(
@@ -964,6 +1018,8 @@ def test_it_goes_on_from_every_step(machine, folder, file, tmp_path, rebuild):
     if rebuild:
         machine.objects["secret", "password-of-the-old-site"] = {}
         inputs.write(folder / "mark", "new")
+    else:
+        file.write_text(file.read_text().replace(OFF, REFRESH))
 
     def keep():
         copied = tmp_path / f"copy-{len(states)}"
@@ -1037,7 +1093,7 @@ def test_settings_without_a_folder_are_refused(machine, file):
 
 def test_two_runs_never_work_in_one_folder(machine, folder, file):
     with private_io.locked_directory(folder):
-        assert "Another install works" in refused(file, machine)
+        assert "Another install or the nightly" in refused(file, machine)
 
 
 def test_it_never_runs_as_root(machine, file):
@@ -1059,32 +1115,108 @@ def test_another_site_starts_the_program_again(machine, file):
     assert not machine.releases
 
 
-def test_a_nightly_refresh_owns_the_catalog(machine, folder, file):
-    installed(file)
-    root = str(folder / "refresh")
-    file.write_text(f"{file.read_text()}\nrefresh: {{root: {root}}}\n")
+def test_the_refresh_starts_with_the_first_installation(
+    machine, folder, refreshed
+):
+    out = installed(refreshed)
+    assert machine.timers and "every day at 19:30 UTC" in out
+    # Until then, the site has only its first catalog.
+    assert [scope[2] for scope, _, _ in machine.releases] == ["", ""]
+    state = json.loads((folder / STATE).read_text())
+    settings = json.loads((folder / nightly.SETTINGS).read_text())
+    assert state["active"] == {**settings["seed"], "slot": "seed"}
+    assert state["service_uid"] == "service-1"
+    assert settings["seed"]["revision"] == REVISION
+    # This volume of the chart is the folder `cache` in the root.
+    assert settings["cache_claim"] in inputs.VOLUMES
+    assert settings["root"] == str(folder)
+    # The hourly check writes its file before the first refresh.
+    (folder / "cache/download").mkdir()
+    with sync.locked_cache(folder / "cache"):
+        pass
+
+
+def test_a_later_run_leaves_the_catalog_to_the_refresh(
+    machine, folder, refreshed
+):
+    installed(refreshed)
+    state = json.loads((folder / STATE).read_text())
+    state["active"]["slot"] = "0123456789abcdef"
+    inputs.write(folder / STATE, json.dumps(state))
+    service = machine.objects["service", "conversation-api"]
+    service["spec"]["selector"][SLOT] = "0123456789abcdef"
+    # Only the refresh needs this file now, and it has its own copy.
+    (folder / catalog.RECORD).unlink()
+    text = refreshed.read_text().replace(REFRESH, f"{REFRESH[:-1]}, {FILES}}}")
+    refreshed.write_text(text)
     machine.copy.reset_mock()
-    installed(file)
-    assert machine.releases[-1][0][2] == root
+    machine.fill.reset_mock()
+    installed(refreshed)
+    assert machine.releases[-1][0][2] == str(folder) and machine.timers
+    assert json.loads((folder / STATE).read_text()) == state
+    settings = json.loads((folder / nightly.SETTINGS).read_text())
+    assert settings["files"] == {"per_night": 0}
     machine.copy.assert_not_called()
+    machine.fill.assert_not_called()
 
 
-def test_it_never_moves_the_visitors_of_a_refreshed_site(machine, file):
-    """The settings lost `refresh.root`, and the last release broke off."""
+def test_the_settings_turn_the_refresh_off(machine, folder, refreshed):
+    installed(refreshed)
+    refreshed.write_text(refreshed.read_text().replace(REFRESH, OFF))
+    installed(refreshed)
+    assert machine.releases[-1][0][2] == str(folder) and not machine.timers
+
+
+def test_a_machine_that_cannot_start_the_timers_says_so(
+    machine, folder, refreshed
+):
+    """The site runs then, and the next run tries the timers again."""
+    machine.no_manager = True
+    for _ in range(2):
+        status, _, err = invoke(refreshed)
+        assert status == 1 and "the timers of the refresh don't start" in err
+        assert machine.helm[-1] == "deployed"
+        assert not (folder / STATE).exists()
+    machine.no_manager = False
+    installed(refreshed)
+    assert machine.timers
+
+
+@pytest.mark.parametrize("missing", ["folder", "lingering"])
+def test_without_two_commands_of_the_page_it_stops_first(
+    machine, file, tmp_path, missing
+):
+    """Otherwise, nights would stop after the logout, or fail unseen."""
+    if missing == "folder":
+        (tmp_path / "result").rmdir()
+    else:
+        (tmp_path / pwd.getpwuid(os.getuid()).pw_name).unlink()
+    text = file.read_text()
+    file.write_text(text.replace(OFF, REFRESH))
+    assert "isn't prepared for the nightly refresh" in refused(file, machine)
+    file.write_text(text)
     installed(file)
+
+
+def test_a_wrong_limit_for_the_files_stops_first(machine, refreshed):
+    text = refreshed.read_text().replace(
+        REFRESH, "refresh: {files: {night: 0}}"
+    )
+    refreshed.write_text(text)
+    assert "night" in refused(refreshed, machine)
+
+
+def test_it_never_moves_the_visitors_of_a_refreshed_site(
+    machine, folder, refreshed
+):
+    """The record of the refresh is gone, and the last release broke off."""
+    installed(refreshed)
+    (folder / STATE).unlink()
     service = machine.objects["service", "conversation-api"]
     service["spec"]["selector"][SLOT] = "0123456789abcdef"
     machine.helm.append("pending-upgrade")
-    machine.releases.clear()
-    machine.changes.clear()
-    status, _, err = invoke(file)
+    as_new(machine)
+    status, _, err = invoke(refreshed)
     assert status == 1 and not machine.releases
     assert "rollback" not in machine.changes
-    assert "refresh.root" in err
-
-
-def test_a_refresh_needs_an_installed_site(machine, folder, file):
-    file.write_text(f"{file.read_text()}\nrefresh: {{root: /example}}\n")
-    status, _, err = invoke(file)
-    assert status == 1 and not machine.releases
-    assert "install the site once without refresh.root" in err
+    assert "the nightly refresh has lost its refresh.json" in err

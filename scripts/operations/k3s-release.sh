@@ -42,8 +42,8 @@ arguments=("$@") only_given='' pull_only=''
 release=${1:?release name} namespace=${2:?namespace}
 refresh_root=${3?refresh root, or an empty string without a refresh}
 shift 3
-# The unit of the release has this folder, where only root can write.
-if [[ -n $refresh_root && -z ${STATE_DIRECTORY-} ]]; then
+# The unit of the release has this folder. install runs as the owner of the lock.
+if [[ -n $refresh_root && -z $only_given && -z ${STATE_DIRECTORY-} ]]; then
   user=$(id -u)
   [[ $user != 0 ]] || stop 'Start the release as yourself, not as root.'
   exec python3 -B -m depositarai.operations.deployment.release.start \
@@ -55,7 +55,7 @@ work=$(mktemp -d)
 trap cleanup EXIT
 
 timer=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/depositarai-k3s-refresh.timer
-[[ -n $refresh_root || ! -e $timer ]] ||
+[[ -n $refresh_root || -n $only_given || ! -e $timer ]] ||
   stop 'This host has a refresh timer. Pass its refresh root.'
 changes=$(git status --porcelain --untracked-files=normal)
 [[ -z $changes ]] || stop 'This checkout has local changes. Use a clean one.'

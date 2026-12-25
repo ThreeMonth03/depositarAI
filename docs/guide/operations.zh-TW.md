@@ -103,7 +103,7 @@ REFRESH_ROOT=    # 存放每晚更新狀態檔的資料夾
 SITE_LEASE=      # 站台鎖的檔案，所有維運人員都必須使用同一個
 ```
 
-如果網站是以 [`install`](operations/install.md)（英文）安裝的，`SITE_NAMESPACE` 和 `HELM_RELEASE` 都是 `depositarai`，除非你另外指定名稱。
+如果網站是以 [`install`](operations/install.md)（英文）安裝的，請略過這兩段指令，改用[這類網站的指令](#on-a-site-from-install)。
 
 任何空白檔案都可以作為 `SITE_LEASE`，但所有維運人員都必須能讀取。`REFRESH_ROOT` 須自行輸入，不要從更新的設定檔複製，否則 shell 會執行該檔案中的內容。
 
@@ -129,6 +129,24 @@ as_refresh() {
 mkdir -p ~/.kube
 sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 ```
+
+<a id="on-a-site-from-install"></a>
+
+### 以 install 安裝的網站
+
+如果網站是以 [`install`](operations/install.md#the-refresh-at-night)（英文）安裝的，每晚的更新會以你自己的帳號，在 `~/depositarAI` 中執行。因此只需要下列這一段，並填入你的資料夾和名稱：
+
+```sh
+export PATH=~/depositarai-tools/tools/bin:$PATH KUBECONFIG=~/.kube/config
+SITE_NAMESPACE=depositarai HELM_RELEASE=depositarai
+REFRESH_ROOT=/srv/depositarai    # 設定檔中的 storage.folder
+REFRESH_CONFIG=$REFRESH_ROOT/refresh-settings.json
+as_refresh() { (cd ~/depositarAI && "$@"); }
+```
+
+文件中寫 `make release` 的地方，請改為[執行 `install`](operations/install.md#start-the-installation)（英文）。它會先停止更新的排程，完成後再重新啟用。
+
+更新的程式碼必須與網站的版本相同，否則當晚不會更新。因此執行 `git pull` 之後，請在同一天執行 `install`。如果 `install` 中途停止，請再執行一次，否則當晚也不會更新。
 
 ## 發行新版
 
@@ -221,4 +239,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 
 在[設定電子郵件通知](operations/alarms.zh-TW.md#get-the-alarms-by-e-mail)之前，Grafana 的告警只會顯示在 Grafana 中。設定完成後，可以[傳送測試告警](operations/alarms.zh-TW.md#send-a-test-alarm)，確認能收到通知。
 
-<!-- English: 38c4443defda -->
+<!-- English: c9d9df711fc1 -->

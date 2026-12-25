@@ -119,8 +119,10 @@ refresh:
   # The Kubernetes user in the kubeconfig of the nightly refresh. The chart gives
   # this user its rights.
   user: ""
-  # The folder of the refresh on this machine. Only the install command reads it.
-  root: ""
+  # Whether the install command turns the refresh on, and how much a night may read.
+  # docs/guide/operations/nightly-refresh.md has the names and the defaults.
+  enabled: false
+  files: {}
 # Public capture is allowed only after the node-side expiry timer is verified.
 trace:
   enabled: false

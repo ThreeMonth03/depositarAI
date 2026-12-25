@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
+from contextlib import suppress
 from importlib import import_module
 from pathlib import Path
 
@@ -477,7 +479,21 @@ def _run_k3s_notice(options):
     return 0
 
 
+def _name_site(arguments):
+    """Let a command of the refresh work on the site that its settings name.
+
+    The modules read these variables when they load. If the settings can't be
+    read, the command itself says so.
+    """
+    for argument in arguments:
+        with suppress(OSError, ValueError, AttributeError, TypeError):
+            settings = json.loads(Path(argument).read_bytes())
+            os.environ.update(settings.get("environment", {}))
+
+
 def _run_module(command, arguments):
+    if command.startswith("k3s-"):
+        _name_site(arguments)
     sys.argv = [f"{sys.argv[0]} {command}", *arguments]
     return import_module(MODULES[command][0]).main()
 

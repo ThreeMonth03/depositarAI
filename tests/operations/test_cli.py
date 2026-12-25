@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -9,7 +10,9 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import Mock, patch
 
+from depositarai.operations import cli
 from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
@@ -122,6 +125,39 @@ class CLIStartupTests(unittest.TestCase):
                 )
                 usage = f"usage: depositarai.py {command} "
                 self.assertEqual(usage, output[: len(usage)])
+
+    def test_the_refresh_works_on_the_site_that_its_settings_name(self):
+        """Its modules read these variables once, while they load."""
+        variables = {
+            "SITE_NAMESPACE": "library",
+            "DEPOSITAR_SITE": json.dumps({"id": "library"}),
+        }
+        settings = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        settings /= "settings.json"
+        seen = []
+
+        def load(_module):
+            seen.append({name: os.environ.get(name) for name in variables})
+            return Mock()
+
+        for text, expected in (
+            (json.dumps({"environment": variables}), variables),
+            # Our own site needs no names, and the command itself complains
+            # about settings that it can't read.
+            ("{}", dict.fromkeys(variables)),
+            ("[]", dict.fromkeys(variables)),
+            ("no JSON", dict.fromkeys(variables)),
+        ):
+            settings.write_text(text)
+            with (
+                self.subTest(text=text),
+                patch.dict(os.environ),
+                patch.object(cli, "import_module", side_effect=load),
+            ):
+                for name in variables:
+                    os.environ.pop(name, None)
+                cli.main(["k3s-refresh", str(settings), "--preflight"])
+                self.assertEqual(expected, seen[-1])
 
     def test_importing_launcher_does_not_expose_a_second_cli_interface(self):
         report = self.run_isolated("import_launcher")

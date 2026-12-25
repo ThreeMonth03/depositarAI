@@ -23,9 +23,14 @@ from depositarai.operations.deployment.release.commands import (
 )
 from depositarai.serialization import strict_json
 
+# The templates name CPUs of our own host. On a machine that doesn't have them,
+# systemd couldn't start the services.
+HOST_CPUS = 32
 SERVICE = "depositarai-k3s-refresh.service"
 TIMER = "depositarai-k3s-refresh.timer"
 VISIBILITY = "depositarai-k3s-visibility.service"
+# The digest of the embedding image whose vectors are in the index.
+COMPARED = "compared-embedding-digest"
 PATH_SETTINGS = ("root", "kubeconfig", "api_key", "admin_password", "ca")
 _SYSTEMD = "org.freedesktop.systemd1"
 UNIT_FIELDS = {
@@ -74,6 +79,8 @@ def render_units(checkout, python, config):
     units = {}
     for name in (SERVICE, VISIBILITY):
         template = (source / f"{name}.example").read_bytes().decode("utf-8")
+        if (os.cpu_count() or 1) < HOST_CPUS:
+            template = re.sub(r"CPUAffinity=.*\n", "", template)
         _require(
             all(placeholder in template for placeholder in values),
             f"{name} template placeholders",
@@ -182,6 +189,11 @@ def _show(name, *fields):
         f"{name} {', '.join(fields)} read-back mismatch",
     )
     return properties
+
+
+def switch_timers(action):
+    """Enable or disable the nightly refresh and its hourly check."""
+    _systemctl(action, "--now", TIMER, _timer(VISIBILITY))
 
 
 def require_stopped_refresh():
@@ -314,8 +326,7 @@ def require_vector_comparison(binding, result=Path()):
     live = strict_json(_run("kubectl", scope, "get", args, timeout=20))
     [container] = live["spec"]["template"]["spec"]["containers"]
     new = container["image"].rpartition("@")[2]
-    # The embedding image whose vectors match those in the catalog index.
-    record = Path(binding["root"]) / "compared-embedding-digest"
+    record = Path(binding["root"]) / COMPARED
     old = record.read_text().strip() if record.exists() else ""
     _require(old, f"first record the embedding image of the index in {record}")
     if old == new:

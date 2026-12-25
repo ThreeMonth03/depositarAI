@@ -22,12 +22,12 @@ variables of the two programs, so you rarely set a variable yourself.
 | `publicEntry.enabled` | `false` until you [open the site to visitors](guide/operations/open-to-visitors.md) |
 | `monitoring` | `false` as long as no monitoring collects the logs. The privacy page says so. |
 | `requests` | The CPU and memory that stay free for each part. A smaller machine needs smaller numbers. |
-| `refresh.root` | The folder of the [nightly refresh](guide/operations/nightly-refresh.md#turn-it-on-for-the-first-time), once it is on |
+| `refresh.enabled` | `true` for the [nightly refresh](guide/operations/install.md#the-refresh-at-night), and `false` if the site keeps the catalog of its first day |
+| `refresh.files` | [How much a night may read](guide/operations/nightly-refresh.md#how-much-a-night-may-read) of the files. Without it, the defaults. |
 
 `install` calls the namespace and the Helm release `depositarai`. For other names, set the variables
 `SITE_NAMESPACE` and `HELM_RELEASE` before you start it, and never change them later. Any namespace
-works, except for `default`. But the nightly refresh finds only `depositarai-shadow`, so a site for
-visitors needs this one.
+works, except for `default`.
 
 ## Chart values without a default
 
@@ -215,7 +215,7 @@ This command sends eight invented questions through the whole search, beside an 
 it before you open the site, and after each change of a model:
 
 ```sh
-kubectl -n "$SITE_NAMESPACE" exec deployment/conversation-api -- \
+kubectl -n "$SITE_NAMESPACE" exec service/conversation-api -- \
   python -m depositarai.operations.shared.check_models
 ```
 

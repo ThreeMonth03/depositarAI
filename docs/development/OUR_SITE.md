@@ -198,12 +198,11 @@ runs elsewhere, [test the models](../REFERENCE.md#test-the-models) instead.
 Do this after the first release, and after work on the GPUs or on k3s. First compare the cards. The
 scope model has one, the answer model two and the reranker one. No other program may use them. Then
 run this. It makes both language models answer, asks the search API for its version and state, and
-lets the reranker sort one text. After the first night, the searches may go to a slot. Then write
-`deployment/conversation-api-<slot>` instead:
+lets the reranker sort one text:
 
 ```bash
 timeout -k 2s "$((GPU_GATE_SECONDS + 2))s" \
-  kubectl -n "$SITE_NAMESPACE" exec -i deployment/conversation-api -- \
+  kubectl -n "$SITE_NAMESPACE" exec -i service/conversation-api -- \
   timeout -k 2s "${GPU_GATE_SECONDS}s" python -B - "$GPU_WARMUP_SECONDS" \
   "$EXPECTED_API_SHA" "$EXPECTED_MANIFEST" "$EXPECTED_DOCUMENTS" <<'PY'
 import json

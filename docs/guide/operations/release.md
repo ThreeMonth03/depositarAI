@@ -374,8 +374,8 @@ The command only checks that the file names both digests. Whether the vectors ar
 see yourself. If they differ, go back to the image from before. This needs no comparison, unless you
 have accepted the new one already.
 
-On a new site, you write this file yourself when you [turn on the
-refresh](nightly-refresh.md#write-down-the-image-of-the-vectors).
+[`install`](install.md) doesn't ask for this comparison. The person who starts it accepts the image
+with the version.
 
 ## Restart one part
 
