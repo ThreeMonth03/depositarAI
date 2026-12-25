@@ -100,8 +100,10 @@ def _input(form: type[_Input], given: dict[str, Any]) -> _Input:
     try:
         return form.model_validate(given)
     except ValidationError as error:
-        # The model can correct it in the next step.
-        raise ToolError(f"wrong input: {faults(error)[0]}") from None
+        # Let the model correct several fields in one use. A long list
+        # of errors in one field can otherwise fill the whole message.
+        details = "\n".join(faults(error)[:5])
+        raise ToolError(f"wrong input: {details}") from None
 
 
 def as_data(result: Any, size: int):
