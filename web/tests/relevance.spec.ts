@@ -37,9 +37,9 @@ test("shows a zero relevance count and folds all weaker candidates", async ({
   });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(weakRegion(page)).toBeHidden();
-  await expect(
-    results(page).getByRole("button", { name: "調整搜尋文字" }),
-  ).toBeVisible();
+  const rephrase = results(page).getByRole("group", { name: "調整搜尋文字" });
+  await expect(rephrase).toContainText("換個說法再試：");
+  await expect(rephrase.getByRole("button")).toHaveText(["調整搜尋文字"]);
   const feedback = results(page).getByRole("group", {
     name: "這次結果有幫助嗎？",
     includeHidden: true,

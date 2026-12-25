@@ -346,6 +346,8 @@ function sharing(facts: Facts) {
           <p data-promise="one-shared-search">
             Visitors on the same network, such as a school or a company, can
             share one search every <Limit name="sharingHours" /> between them.
+            The limit is counted with a code for the network, apart from the
+            records.
           </p>
         )}
         <h3>How long we keep the record</h3>
@@ -386,20 +388,13 @@ function sharing(facts: Facts) {
         <List items={consent.included} />
         <h3>Not added separately to the record</h3>
         <List items={consent.leftOut} />
-        <Details label="Where the record is stored">
-          <p>
-            The records are in a private folder on the server, apart from all
-            others. By default, it holds up to <Limit name="sharedRecords" />{" "}
-            searches. While the recording service is running, it regularly
-            deletes the records that have expired.
-          </p>
-          {facts.features.public_entry && (
-            <p>
-              The limit for each network is counted with a code, apart from the
-              records. It applies only at the public entrance.
-            </p>
-          )}
-        </Details>
+        <h3>Where the record is stored</h3>
+        <p>
+          The records are in a private folder on the server, apart from all
+          others. By default, it holds up to <Limit name="sharedRecords" />{" "}
+          searches. While the recording service is running, it regularly deletes
+          the records that have expired.
+        </p>
       </>
     ),
   };
@@ -562,7 +557,7 @@ function masked(keepsOriginals: Facts["keepsOriginals"]) {
     return (
       <p data-promise="only-masked-kept">
         {formats}, and only the masked version is kept. Other text isn’t masked
-        and may still identify you. “Essentials” says which questions are not
+        and may still identify you. “Key points” says which questions are not
         kept.
       </p>
     );
@@ -571,7 +566,7 @@ function masked(keepsOriginals: Facts["keepsOriginals"]) {
       {formats}
       {keepsOriginals &&
         ", but the site also keeps the original words of the question"}
-      . The records may still identify you. “Essentials” says which questions
+      . The records may still identify you. “Key points” says which questions
       are not kept.
     </p>
   );
@@ -973,9 +968,9 @@ const countries = ({ countsCountries, keepsAddresses }: Facts) => ({
 
 export const english: Texts = {
   tabs: {
-    essentials: "Essentials",
+    essentials: "Key points",
     sharing: "Help improve search",
-    allData: "Full list",
+    allData: "Details",
   },
   operator,
   records,

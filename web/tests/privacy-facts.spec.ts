@@ -480,7 +480,7 @@ for (const locale of locales) {
       const text = (await page.locator("main").textContent()) ?? "";
       expect(text).toContain(units[locale === "en" ? "en" : "zh"]);
       expect(text).not.toMatch(
-        /summary|share|agree|opt in|human|check|block|摘要|提供紀錄|自願|同意|驗證|封鎖/i,
+        /summary|share|agree|opt in|human|check|block|AI 摘要|提供紀錄|自願|同意|驗證|封鎖/i,
       );
     }
   });

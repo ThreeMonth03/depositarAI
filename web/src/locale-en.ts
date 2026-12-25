@@ -289,6 +289,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   formatFilter: "Format",
   applyFilters: "Apply",
   relaxHint: "Try fewer filters:",
+  rephraseHint: "Try other words:",
   editQuery: "Edit search",
   ...choices.en,
   adjustFilters: "Edit search filters",
