@@ -1,30 +1,20 @@
 """Answer a question about one of the displayed datasets."""
 
 import asyncio
-from collections.abc import Mapping
-from typing import Any
 
 from depositarai.api.conversation import catalog_answers, cues, file_quotes
+from depositarai.api.conversation.catalog_answers import Evidence
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.translation import needs_translation
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.turn_plan import CatalogTurnPlan
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import ShownRecord, TurnRequest
-from depositarai.catalog.choices import Text
 from depositarai.catalog.errors import BundleError
 from depositarai.conditions.clock import normalize_context
 from depositarai.eligibility import EligibilityError
 
 from . import periods
-
-Evidence = tuple[
-    Mapping[str, Any],
-    Mapping[str, Any] | None,
-    Text | None,
-    list[catalog_answers.Resource],
-    tuple[catalog_answers.Resource, ...],
-]
 
 ANSWER_TIMEOUT_S = 60
 # A file may answer the question, or say more than the catalog does.

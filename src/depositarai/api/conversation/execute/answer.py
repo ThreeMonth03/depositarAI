@@ -14,6 +14,8 @@ from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.conditions.query import is_area_preference
 
+from . import card_order
+
 FIRST_PAGE_CARDS = 10
 
 
@@ -31,7 +33,7 @@ async def finish_reply(turn: TurnContext, reply: TurnResponse) -> TurnResponse:
         return reply
     # A list without a subject stays in the order of its dates.
     if reply.search.ranking == "catalog-selection":
-        search = catalog_answers.order_as_shown(reply.search, turn.shown_ids)
+        search = card_order.order_as_shown(reply.search, turn.shown_ids)
         return reply.model_copy(update={"search": search})
     return await _ordered(turn, reply, reply.search)
 
@@ -79,17 +81,17 @@ async def _ordered(
             and search.cards
             and not (followup and cues.resource_version(query))
         ):
-            search = catalog_answers.order_by_recency(search)
+            search = card_order.order_by_recency(search)
             followup = MESSAGES["recency_order"]
     if is_area_preference(reply.state.place):
-        search, missing = await catalog_answers.apply_area_preference(
+        search, missing = await card_order.apply_area_preference(
             search, reply, turn.retrieval.preferred_area_matches
         )
         notices.extend(missing)
     if followup and MESSAGES["search_unchanged"] in notices:
         # The other notice already explains the message.
         notices.remove(MESSAGES["search_unchanged"])
-    search = catalog_answers.order_as_shown(search, turn.shown_ids)
+    search = card_order.order_as_shown(search, turn.shown_ids)
     visible = _comparison_visible_count(query, search) if query else None
     return reply.model_copy(
         update={

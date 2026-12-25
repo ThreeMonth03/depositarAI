@@ -48,6 +48,12 @@ def adapter_options(config):
 
 
 class AdapterRenderingTests(unittest.TestCase):
+    def test_guest_window_reaches_the_individual_counter(self):
+        options = adapter_options(policy(quota_guest_window_seconds=600))
+        self.assertEqual(options["windows"]["Individual"], 600)
+        self.assertEqual(options["windows"]["Network"], 86400)
+        self.assertEqual(options["windows"]["Global"], 86400)
+
     def test_adapter_passes_only_public_policy_to_the_lua_module(self):
         options = adapter_options(policy())
         self.assertEqual(options["quota_per_guest"], 3)

@@ -64,7 +64,6 @@ docstring-code-format = false
 "scripts/ci/runner/ci_image.py" = ["PLR0913"]
 # Existing files with untyped parameters. Remove ANN001 as each is typed.
 # Keep the reranker/server.py exceptions for the next image change.
-"src/depositarai/api/conversation/catalog_answers.py" = ["ANN001"]
 "src/depositarai/api/retrieval/engine.py" = ["ANN001", "PLR0913"]
 "src/depositarai/api/retrieval/query.py" = ["PLR0913"]
 "src/depositarai/catalog/bundle.py" = ["ANN001"]
@@ -73,13 +72,10 @@ docstring-code-format = false
 "src/depositarai/operations/catalog/access.py" = ["PLR0913"]
 "src/depositarai/operations/catalog/transport.py" = ["PLR0913"]
 "src/depositarai/operations/catalog/writer.py" = ["PLR0913"]
-"src/depositarai/operations/deployment/edge_tls_ssh_stdio.py" = ["ANN001"]
 "src/depositarai/operations/deployment/gateway_config.py" = ["PLR0913"]
 "src/depositarai/operations/deployment/office_proxy_config.py" = ["PLR0913"]
 "src/depositarai/operations/deployment/proxy_tls_config.py" = ["PLR0913"]
 "src/depositarai/operations/deployment/public_entry/antibot.py" = ["PLR0913"]
-"src/depositarai/operations/deployment/public_entry/quota.py" = ["ANN001"]
-"src/depositarai/operations/deployment/release/verify.py" = ["ANN001"]
 "src/depositarai/operations/documents/batches.py" = ["PLR0913"]
 "src/depositarai/operations/documents/controller.py" = ["PLR0913"]
 "src/depositarai/operations/documents/derivation.py" = ["PLR0913"]
@@ -89,7 +85,6 @@ docstring-code-format = false
 "src/depositarai/reranker/contract.py" = ["ANN001"]
 "src/depositarai/reranker/model.py" = ["ANN001"]
 "src/depositarai/reranker/server.py" = ["ANN001", "N818", "TRY300"]
-"src/depositarai/serialization.py" = ["ANN001"]
 "src/depositarai/website_backend/app.py" = ["PLR0913"]
 "src/depositarai/website_backend/turn.py" = ["PLR0913"]
 

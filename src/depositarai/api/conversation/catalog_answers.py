@@ -4,10 +4,11 @@ import asyncio
 import contextlib
 import re
 import unicodedata
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-from itertools import groupby, zip_longest
-from typing import Literal
+from itertools import zip_longest
+from typing import Any, Literal
 
 from pydantic import Field, ValidationError
 
@@ -19,8 +20,11 @@ from depositarai.api.retrieval.metadata import (
     derived_summary,
     licence_line,
 )
-from depositarai.api.retrieval.ranking import score_bands
-from depositarai.api.retrieval.schemas import Conditions, ResourceLink
+from depositarai.api.retrieval.schemas import (
+    Card,
+    ResourceLink,
+    RetrievalResponse,
+)
 from depositarai.api.shared.answer_model import ReplyError, ask
 from depositarai.api.shared.catalog import (
     catalog_display_metadata,
@@ -28,13 +32,14 @@ from depositarai.api.shared.catalog import (
     sealed_bundle,
     withdrawals,
 )
+from depositarai.api.shared.config import Settings
 from depositarai.api.shared.identifiers import verified_public_keys
 from depositarai.api.shared.schemas import StrictModel
+from depositarai.catalog.choices import Text
 from depositarai.catalog.coverage import dated_versions
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.formats import file_urls
 from depositarai.catalog.resources import MAX_RESOURCE_NAME_CHARS, resource_url
-from depositarai.conditions.predicates import date_bounds
 from depositarai.eligibility import EligibilityError
 
 from . import cues
@@ -48,9 +53,8 @@ from .dates.time import (
 from .format_wording import stated_formats
 from .turn.wording import names_choice
 from .wire.notice_codes import coded
-from .wire.public_replies import MESSAGES
-from .wire.turn_replies import VersionResource
-from .wire.types import ShownRecord
+from .wire.turn_replies import TurnResponse, VersionResource
+from .wire.types import SearchState, ShownRecord, TurnRequest
 
 MAX_EVIDENCE = 12
 MAX_CITATIONS = 8
@@ -69,13 +73,6 @@ _TAG = re.compile(
 )
 _WORD = re.compile(r"[a-z0-9]+|[\u3400-\u9fff]+")
 _HAN = re.compile(r"[\u3400-\u9fff]+")
-# Words that any catalog card may hold. They are no subject evidence.
-_GENERIC_TERMS = re.compile(
-    r"[資资]料集?|[數数][據据]|清[單单]|名[單单]|[統统][計计]|[紀記记][錄录]|"
-    r"[的之和與与及]|\b(?:a|an|and|or|the|of|for|in|on|to|by|with|from|"
-    r"data(?:sets?)?|lists?|records?|statistics|information|files?)\b",
-    re.I,
-)
 _LEADING_LABEL = re.compile(r"^(?:\[([^]\n]+)\]|\(([^)\n]+)\)|【([^】\n]+)】)")
 
 FieldName = Literal[
@@ -128,6 +125,17 @@ class Resource:
         }
 
 
+Evidence = tuple[
+    Mapping[str, Any],
+    Mapping[str, Any] | None,
+    Text | None,
+    list[Resource],
+    tuple[Resource, ...],
+]
+
+CitedResource = tuple[Resource, tuple[str, ...]]
+
+
 class Citation(StrictModel):
     resource: int = Field(ge=1, le=MAX_EVIDENCE)
     fields: list[FieldName] = Field(min_length=1, max_length=8)
@@ -141,7 +149,7 @@ class Selection(StrictModel):
     order: Literal["as_selected", "oldest_first", "latest"]
 
 
-def shown_records(settings, request):
+def shown_records(settings: Settings, request: TurnRequest):
     """Use eligibility and snapshot titles while keeping displayed ranks."""
     try:
         bundle = sealed_bundle(settings)
@@ -155,7 +163,7 @@ def shown_records(settings, request):
     ]
 
 
-async def condition_metadata(settings, identifiers):
+async def condition_metadata(settings: Settings, identifiers: Iterable[str]):
     """Read the current catalog rows of datasets that are still eligible."""
     try:
         bundle = await asyncio.to_thread(sealed_bundle, settings)
@@ -169,7 +177,7 @@ async def condition_metadata(settings, identifiers):
     }
 
 
-async def _public_keys(settings, message):
+async def _public_keys(settings: Settings, message: str):
     try:
         index = await asyncio.to_thread(public_keys, settings)
         withdrawn = withdrawals(settings).ids
@@ -178,7 +186,7 @@ async def _public_keys(settings, message):
     return verified_public_keys(index, message, withdrawn)
 
 
-async def named(settings, message):
+async def named(settings: Settings, message: str):
     """Return the datasets that a message names, without asking a model.
 
     The name of a dataset can also be a word or a number of any sentence, so
@@ -193,7 +201,9 @@ async def named(settings, message):
     )
 
 
-async def looked_up(settings, message, shown):
+async def looked_up(
+    settings: Settings, message: str | None, shown: Sequence[str]
+):
     """Return the shown datasets that the visitor asked for by their ID."""
     if not message or not shown:
         return []
@@ -205,11 +215,11 @@ async def looked_up(settings, message, shown):
     return found if len(found) > 1 or found == list(shown[:1]) else []
 
 
-def _compact(value, limit):
+def _compact(value: object, limit: int):
     return " ".join(value.split())[:limit] if isinstance(value, str) else ""
 
 
-def search_terms(text):
+def search_terms(text: str):
     """Return the words of a text, and each pair of Chinese characters."""
     words = _WORD.findall(unicodedata.normalize("NFKC", text).casefold())
     return set(words).union(
@@ -220,7 +230,7 @@ def search_terms(text):
     )
 
 
-def _valid_date(match):
+def _valid_date(match: re.Match[str]):
     year, month, day = (
         int(match[key] or 1) for key in ("year", "month", "day")
     )
@@ -231,7 +241,7 @@ def _valid_date(match):
     return value if match["day"] else value[:7]
 
 
-def filename_version(name, legacy_date=None):
+def filename_version(name: str, legacy_date: str | None = None):
     """Read filename labels separately from resource timestamps."""
     normalized = unicodedata.normalize("NFKC", name)
     dates = {
@@ -245,7 +255,9 @@ def filename_version(name, legacy_date=None):
     return version, tag["tag"] if tag else None, family
 
 
-def _resource(dataset_url, entry, legacy):
+def _resource(
+    dataset_url: str, entry: Mapping[str, Any], legacy: Mapping[str, str]
+):
     name = _compact(entry["name"], MAX_RESOURCE_NAME_CHARS) or UNNAMED
     fmt = _compact(entry["format"], 40)
     has_file_url = bool(file_urls(entry))
@@ -275,7 +287,7 @@ def _resource(dataset_url, entry, legacy):
     )
 
 
-def _catalog_rows(settings, identifiers):
+def _catalog_rows(settings: Settings, identifiers: Iterable[str]):
     bundle = sealed_bundle(settings)
     eligible = set(identifiers) - withdrawals(settings).ids
     if not eligible:
@@ -289,7 +301,9 @@ def _catalog_rows(settings, identifiers):
             yield document, metadata[identifier]
 
 
-def _project(document, entries):
+def _project(
+    document: Mapping[str, Any], entries: Sequence[Mapping[str, Any]]
+):
     url = document["url"]
     legacy = {
         link: day.isoformat()
@@ -308,7 +322,7 @@ def _project(document, entries):
     return tuple(_resource(url, row, legacy) for row in entries)
 
 
-def asks_licence(question):
+def asks_licence(question: str):
     """Whether the catalog answers, and no text in a file does.
 
     A question about the inside of a file is about the file.
@@ -318,7 +332,7 @@ def asks_licence(question):
     )
 
 
-def evidence(settings, identifier, question):
+def evidence(settings: Settings, identifier: str, question: str):
     """Return the entry of a dataset, and its files, the best ones first.
 
     The third part is what the card says of the licence, if the question is
@@ -340,16 +354,16 @@ def evidence(settings, identifier, question):
     return None
 
 
-def _licence(settings, document):
+def _licence(settings: Settings, document: Mapping[str, Any]):
     rows = sealed_bundle(settings).condition_metadata
     return licence_line(document, rows[document["dataset_id"]])
 
 
-def still_eligible(settings, identifier):
+def still_eligible(settings: Settings, identifier: str):
     return identifier not in withdrawals(settings).ids
 
 
-def version_file_available(settings, identifier, url):
+def version_file_available(settings: Settings, identifier: str, url: str):
     """Check the file behind a catalog version's resource landing page."""
     try:
         metadata = catalog_display_metadata(
@@ -364,14 +378,14 @@ def version_file_available(settings, identifier, url):
     return None
 
 
-def unlinked_version_notice(version):
+def unlinked_version_notice(version: VersionResource):
     text = f"檔案版本 {version.date} · {version.name}。{MISSING_LINK}。"
     return coded(
         "version_unlinked", text, value=version.name, date=version.date
     )
 
 
-def _relevance(row, terms):
+def _relevance(row: Resource, terms: set[str]):
     return (
         3 * len(terms & search_terms(row.name))
         + len(terms & search_terms(row.description))
@@ -416,7 +430,12 @@ PROMPT = (
 )
 
 
-def answer_payload(question, rows, total, reference_date):
+def answer_payload(
+    question: str,
+    rows: Sequence[Resource],
+    total: int,
+    reference_date: str | None,
+):
     return {
         "question": question,
         "reference_date": reference_date,
@@ -427,7 +446,7 @@ def answer_payload(question, rows, total, reference_date):
     }
 
 
-def generate(payload):
+def generate(payload: Mapping[str, Any]):
     # Lines and evidence are bounded by the calling engine and transport.
     schema = Selection.model_json_schema()
     schema["$defs"]["Citation"]["properties"]["resource"] = {
@@ -435,13 +454,15 @@ def generate(payload):
         "enum": list(range(1, len(payload["resources"]) + 1)),
     }
     try:
-        reply = ask("conversation_catalog_answer", PROMPT, payload, schema)
+        reply = ask(
+            "conversation_catalog_answer", PROMPT, dict(payload), schema
+        )
         return Selection.model_validate(reply).model_dump()
     except (ReplyError, ValidationError):
         return {}
 
 
-def _verified(output, offered):
+def _verified(output: Mapping[str, Any], offered: Sequence[Resource]):
     try:
         selection = Selection.model_validate(output)
     except ValidationError:
@@ -458,7 +479,7 @@ def _verified(output, offered):
     ]
 
 
-def _order_by_version_date(rows, latest):
+def _order_by_version_date(rows: Sequence[CitedResource], latest: bool):
     ordered = sorted(
         rows, key=lambda pair: pair[0].version_date or "", reverse=latest
     )
@@ -472,9 +493,9 @@ def _order_by_version_date(rows, latest):
     ]
 
 
-def _order_by_version_tag(rows, latest):
+def _order_by_version_tag(rows: Sequence[CitedResource], latest: bool):
     # Numeric components support ordering v2 and v10; suffixes remain tied.
-    def tag(pair):
+    def tag(pair: CitedResource):
         return tuple(map(int, re.findall(r"\d+", pair[0].version_tag or "")))
 
     ordered = sorted(rows, key=tag, reverse=latest)
@@ -484,7 +505,11 @@ def _order_by_version_tag(rows, latest):
     return [pair for pair in ordered if tag(pair) == newest]
 
 
-def _version_order(selected, all_rows, latest):
+def _version_order(
+    selected: Sequence[CitedResource],
+    all_rows: Sequence[Resource],
+    latest: bool,
+):
     groups = {}
     for index, (row, fields) in enumerate(selected):
         key = (row.family, row.format) if row.family else index
@@ -496,7 +521,11 @@ def _version_order(selected, all_rows, latest):
     return [pair for band in zip_longest(*ordered) for pair in band if pair]
 
 
-def _version_group(selected, all_rows, latest):
+def _version_group(
+    selected: Sequence[CitedResource],
+    all_rows: Sequence[Resource],
+    latest: bool,
+):
     first = selected[0][0]
     if not first.family:
         return selected
@@ -521,7 +550,9 @@ def _version_group(selected, all_rows, latest):
     ]
 
 
-def _render_resource(number, row, fields, lang):
+def _render_resource(
+    number: int, row: Resource, fields: Sequence[str], lang: int
+):
     verified = row.fields()
     parts = [f"[{number}] {row.name}" if row.link else row.name]
     if not row.has_file_url:
@@ -536,7 +567,9 @@ def _render_resource(number, row, fields, lang):
     return " · ".join(parts)
 
 
-def render_period_answer(evidence, matches, english):
+def render_period_answer(
+    evidence: Evidence, matches: Sequence[tuple[Resource, str]], english: bool
+):
     """Cite only resources verified for the requested period."""
     resources = evidence[-1]
     lang = int(english)
@@ -549,7 +582,7 @@ def render_period_answer(evidence, matches, english):
     return _record_text(evidence, message, rows, lang), links
 
 
-def _labels(name):
+def _labels(name: str):
     name = unicodedata.normalize("NFKC", name).casefold()
     label = _LEADING_LABEL.match(name)
     return (
@@ -559,7 +592,7 @@ def _labels(name):
     )
 
 
-def _named_resource(question, resources):
+def _named_resource(question: str, resources: Sequence[Resource]):
     text = unicodedata.normalize("NFKC", question).casefold()
     matches = [
         row
@@ -575,7 +608,12 @@ def _named_resource(question, resources):
     return matches[0] if len(matches) == 1 else None
 
 
-def _ambiguous_format(question, selection, selected, resources):
+def _ambiguous_format(
+    question: str,
+    selection: Selection | None,
+    selected: Sequence[CitedResource],
+    resources: Sequence[Resource],
+):
     if (
         len(selected) != 1
         or not selection
@@ -602,7 +640,12 @@ def _ambiguous_format(question, selection, selected, resources):
     return [] if named == [selected[0][0]] else candidates
 
 
-def _selection_status(selection, selected, question, all_rows):
+def _selection_status(
+    selection: Selection | None,
+    selected: Sequence[CitedResource],
+    question: str,
+    all_rows: Sequence[Resource],
+):
     status = (
         selection.status
         if selection and (selected or selection.status == "ambiguous_file")
@@ -618,7 +661,13 @@ def _selection_status(selection, selected, question, all_rows):
     return status, selected
 
 
-def _select_resources(output, evidence_rows, all_rows, question, lang):
+def _select_resources(
+    output: Mapping[str, Any],
+    evidence_rows: Sequence[Resource],
+    all_rows: Sequence[Resource],
+    question: str,
+    lang: int,
+):
     selection, selected = _verified(output, evidence_rows)
     if selection and selection.status == "needs_file_contents":
         return "needs_file_contents", "", ()
@@ -658,7 +707,7 @@ def _select_resources(output, evidence_rows, all_rows, question, lang):
     return status, message, selected[:MAX_CITATIONS]
 
 
-def _answer_status(selected, order):
+def _answer_status(selected: Sequence[CitedResource], order: str):
     """Tell whether the text of a file may say more than the catalog."""
     settled = order != "as_selected" or any(
         _SETTLED.intersection(fields) for _, fields in selected
@@ -666,7 +715,9 @@ def _answer_status(selected, order):
     return "answer" if settled else "described"
 
 
-def _record_text(evidence, message, rows, lang):
+def _record_text(
+    evidence: Evidence, message: str, rows: Sequence[str], lang: int
+):
     document, summary, licence, *_ = evidence
     lines = [f"《{document['title']}》"]
     if notes := _compact(document["notes"], 320):
@@ -681,7 +732,9 @@ def _record_text(evidence, message, rows, lang):
     return "\n".join([*lines, message, *rows])
 
 
-def _render_selection(selected, all_rows, lang):
+def _render_selection(
+    selected: Sequence[CitedResource], all_rows: Sequence[Resource], lang: int
+):
     rows, links = [], []
     for row, fields in selected:
         if row.link:
@@ -698,7 +751,9 @@ def _render_selection(selected, all_rows, lang):
     return rows, links
 
 
-def render_answer(output, evidence, question, english):
+def render_answer(
+    output: Mapping[str, Any], evidence: Evidence, question: str, english: bool
+):
     """Render verified record text and citations to resources with URLs."""
     *_, licence, offered, resources = evidence
     lang = int(english)
@@ -734,7 +789,9 @@ def render_answer(output, evidence, question, english):
     )
 
 
-def resource_links(settings, cards, name, query):
+def resource_links(
+    settings: Settings, cards: Sequence[Card], name: str, query: str
+):
     """Link the files of each card in one canonical format."""
     wanted = search_terms(query)
     matches = {}
@@ -759,141 +816,7 @@ def resource_links(settings, cards, name, query):
     }
 
 
-def _date_rank(card):
-    coverage = card.temporal_coverage
-    updated = card.metadata_modified[:10]
-    for text in (coverage.end, coverage.start, updated):
-        if text:
-            try:
-                return date_bounds(text)[1]
-            except ValueError:
-                continue
-    return 0
-
-
-def order_by_recency(search):
-    """Keep the relevance prefix and sort both bands stably by date."""
-    count = search.relevant_count
-    split = len(search.cards) if count is None else count
-    first = range(split)
-    rest = range(split, len(search.cards))
-
-    def date_rank(index):
-        card = search.cards[index]
-        return (
-            card.dataset_id == search._pinned_first,
-            card.condition_parts.get("place") != "unknown",
-            _date_rank(card),
-        )
-
-    order = sorted(first, key=date_rank, reverse=True) + sorted(
-        rest, key=date_rank, reverse=True
-    )
-    return search.reordered(order)
-
-
-def order_as_shown(search, shown):
-    """Put the cards of the page first, in their order.
-
-    Relevant cards still come before weaker ones, and a pinned one leads.
-    """
-    if not shown:
-        return search
-    count = search.relevant_count or 0
-    places = {key: place for place, key in enumerate(shown)}
-
-    def place(index):
-        key = search.cards[index].dataset_id
-        return (
-            key != search._pinned_first,
-            index >= count,
-            places.get(key, len(places)),
-        )
-
-    return search.reordered(sorted(range(len(search.cards)), key=place))
-
-
-def order_by_area(search, matched):
-    if not matched or search.rerank_scores is None:
-        return search
-    bands = score_bands(dict(enumerate(search.rerank_scores)))
-    count = search.relevant_count or 0
-
-    def band(index):
-        return (
-            search.cards[index].dataset_id == search._pinned_first,
-            index < count,
-            bands[index],
-        )
-
-    def in_area(index):
-        return search.cards[index].dataset_id in matched
-
-    # Recency can interleave score bands. Promote only in contiguous runs
-    # so this preference cannot move a card across a different score band.
-    order = [
-        index
-        for _, group in groupby(range(len(search.cards)), key=band)
-        for index in sorted(group, key=in_area, reverse=True)
-    ]
-    return search.reordered(order)
-
-
-async def apply_area_preference(search, result, preferred_area_matches):
-    place = result.state.place
-    matched = (
-        await preferred_area_matches(
-            place, (card.dataset_id for card in search.cards)
-        )
-        if search.cards
-        else set()
-    )
-    # A missing catalog cannot establish coverage for the returned cards.
-    notices = (
-        [MESSAGES["no_preferred_area_match"]]
-        if matched is not None and not matched
-        else []
-    )
-    search = order_by_area(
-        search,
-        _with_subject(search.cards, matched or (), result.retrieval_text),
-    )
-    applied = search.applied_conditions or Conditions()
-    return search.model_copy(
-        update={
-            "applied_conditions": applied.model_copy(update={"place": place})
-        }
-    ), notices
-
-
-def _with_subject(cards, matched, text):
-    """Return the covered cards whose text shares the subject.
-
-    The ranked text also names the preferred area, so a card that only names
-    the area can score near the subject matches. A covered card moves within
-    its band only when at least half of the subject terms of one language,
-    without generic words, appear in its title or snippet.
-    """
-    forms = (text.query, text.query_zh or "", *text.query_en) if text else ()
-    subjects = [terms for form in forms if (terms := _subject_terms(form))]
-    return {
-        card.dataset_id
-        for card in cards
-        if card.dataset_id in matched
-        and (found := search_terms(f"{card.title} {card.snippet}"))
-        and any(2 * len(terms & found) >= len(terms) for terms in subjects)
-    }
-
-
-def _subject_terms(text):
-    return {
-        term
-        for term in search_terms(_GENERIC_TERMS.sub(" ", text))
-        if not _HAN.fullmatch(term) or len(term) == 2
-    }
-
-
-def _resource_month(text, request):
+def _resource_month(text: str, request: TurnRequest):
     try:
         if text in relative_literals(text):
             mode, unit, value = literal_spec(text)
@@ -913,8 +836,9 @@ def _resource_month(text, request):
         return None
 
 
-def _known_version_dataset(request, result, operand):
-    search = result.search
+def _known_version_dataset(
+    request: TurnRequest, search: RetrievalResponse, operand: str
+):
     if request.previous_search and cues.resource_version_followup(
         request.query
     ):
@@ -929,7 +853,12 @@ def _known_version_dataset(request, result, operand):
     return None
 
 
-def _pick_version(versions, request, state, month):
+def _pick_version(
+    versions: Iterable[tuple[date, str, str, str]],
+    request: TurnRequest,
+    state: SearchState,
+    month: str | None,
+):
     explicit = stated_formats(request.query)
     group = state.formats
     allowed = explicit or (set(group.include) if group else set())
@@ -952,12 +881,14 @@ def _pick_version(versions, request, state, month):
     return VersionResource(name=name, date=day.isoformat(), url=url)
 
 
-async def version_answer(request, result, settings):
+async def version_answer(
+    request: TurnRequest, result: TurnResponse, settings: Settings
+):
     if result.status != "ok" or result.search is None:
         return result
     operand = cues.resource_version(request.query)
     if not operand or not (
-        identifier := _known_version_dataset(request, result, operand)
+        identifier := _known_version_dataset(request, result.search, operand)
     ):
         return result
     month = None if operand == "latest" else _resource_month(operand, request)

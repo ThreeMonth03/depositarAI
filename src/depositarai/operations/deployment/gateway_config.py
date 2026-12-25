@@ -291,7 +291,9 @@ def render_policy_routes(
             ]
             if quotas.tightened_quotas:
                 identity.append(
-                    render_quota_selection(quotas, session=session, turn=turn)
+                    render_quota_selection(
+                        quotas.tightened_quotas, session=session, turn=turn
+                    )
                 )
             plugins["serverless-post-function"] = {
                 "phase": "rewrite",

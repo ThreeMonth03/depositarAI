@@ -3,12 +3,14 @@
 import os
 import re
 import time
+from collections.abc import Iterable, Mapping
 from contextlib import closing, suppress
 from http.client import HTTPConnection, HTTPException
 from ipaddress import IPv4Address
 from pathlib import Path
-from socket import SHUT_RDWR
+from socket import SHUT_RDWR, socket
 from threading import Timer
+from typing import Any
 
 from depositarai.operations.deployment.opensearch_tls import read_bounded
 from depositarai.operations.deployment.refresh.record import (
@@ -37,18 +39,18 @@ RS_REVISION = "deployment.kubernetes.io/revision"
 class RoutedVerification(ReleaseCommands):
     """Read the new routed endpoint and API version after rollout."""
 
-    def items(self, resource, *filters, timeout):
+    def items(self, resource: str, *filters: str, timeout: float):
         output = self.kube(
             "get", resource, *filters, "-o", "json", timeout=timeout
         )
         return strict_json(output)["items"]
 
-    def routed_service(self, *, timeout=20):
+    def routed_service(self, *, timeout: float = 20):
         if (service := self.check_route(timeout=timeout)) is None:
             raise ReleaseError("missing routed API Service")
         return service
 
-    def template_hash(self, row, timeout):
+    def template_hash(self, row: Mapping[str, Any], timeout: float):
         meta, selector = row["metadata"], row["spec"]["selector"]
         labels = _labels(selector["matchLabels"])
         sets = self.items("replicasets", "-l", labels, timeout=timeout)
@@ -62,7 +64,7 @@ class RoutedVerification(ReleaseCommands):
         ]
         return current
 
-    def wait_endpoint(self, row, grace):
+    def wait_endpoint(self, row: Mapping[str, Any], grace: int):
         deadline = time.monotonic() + grace + ENDPOINT_MARGIN
 
         def remaining():
@@ -87,7 +89,9 @@ class RoutedVerification(ReleaseCommands):
                 return str(IPv4Address(service["spec"]["clusterIP"]))
             time.sleep(min(0.5, wait))
 
-    def read_versions(self, row):
+    def read_versions(self, row: Mapping[str, Any]):
+        if self.refresh_root is None:
+            raise ReleaseError("missing refresh root")
         key, expected = _version_plan(row, self.manifest, self.refresh_root)
         peer = str(IPv4Address(self.routed_service()["spec"]["clusterIP"]))
         # The incumbent's revision identifies answers from a draining Pod.
@@ -100,7 +104,7 @@ class RoutedVerification(ReleaseCommands):
         return key, expected, stale
 
 
-def _new(pod, template_hash):
+def _new(pod: Mapping[str, Any], template_hash: str):
     return pod["metadata"]["labels"].get(
         "pod-template-hash"
     ) == template_hash and any(
@@ -109,7 +113,7 @@ def _new(pod, template_hash):
     )
 
 
-def _active_pods(pods):
+def _active_pods(pods: Iterable[Mapping[str, Any]]):
     return [
         pod
         for pod in pods
@@ -118,7 +122,7 @@ def _active_pods(pods):
     ]
 
 
-def _ready_uids(slices):
+def _ready_uids(slices: Iterable[Mapping[str, Any]]):
     return [
         endpoint.get("targetRef", {}).get("uid")
         for item in slices
@@ -127,11 +131,13 @@ def _ready_uids(slices):
     ]
 
 
-def _labels(selector):
+def _labels(selector: Mapping[str, str]):
     return ",".join(f"{key}={value}" for key, value in selector.items())
 
 
-def _version_plan(row, expected_manifest, refresh_root):
+def _version_plan(
+    row: Mapping[str, Any], expected_manifest: str | None, refresh_root: Path
+):
     revision = os.environ.get("K3S_RELEASE_REVISION", "")
     _require(re.fullmatch(r"[0-9a-f]{40}", revision), "routed API revision")
     [manifest] = [
@@ -156,12 +162,12 @@ def _version_plan(row, expected_manifest, refresh_root):
     }
 
 
-def _end_request(sock):
+def _end_request(sock: socket):
     with suppress(OSError):
         sock.shutdown(SHUT_RDWR)
 
 
-def read_routed_version(peer, key, timeout):
+def read_routed_version(peer: str, key: str, timeout: float):
     """Read the authenticated Service version within the call budget."""
     deadline = time.monotonic() + timeout
     with closing(HTTPConnection(peer, 8000, timeout=timeout)) as connection:
@@ -183,7 +189,7 @@ def read_routed_version(peer, key, timeout):
         raise ReleaseError("routed version JSON") from None
 
 
-def _read_version(connection, key):
+def _read_version(connection: HTTPConnection, key: str):
     connection.request(
         "GET", "/v1/version", headers={"Authorization": "Bearer " + key}
     )
@@ -195,14 +201,16 @@ def _read_version(connection, key):
             raise ReleaseError("routed version response read") from None
 
 
-def version_matches(version, expected):
+def version_matches(version: object, expected: Mapping[str, Any]):
     """Check the version fields required by the caller."""
     return isinstance(version, dict) and all(
         version.get(key) == value for key, value in expected.items()
     )
 
 
-def _check_version(peer, key, expected, stale):
+def _check_version(
+    peer: str, key: str, expected: Mapping[str, Any], stale: str | None
+):
     deadline = time.monotonic() + VERSION_SECONDS
     attempts, stale_answers, first_error = 0, 0, None
     try:

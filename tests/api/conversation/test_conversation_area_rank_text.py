@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from depositarai.api.conversation.catalog_answers import _with_subject
+from depositarai.api.conversation.execute.card_order import _with_subject
 from depositarai.api.conversation.execute.ranking_text import (
     with_preferred_area,
 )
