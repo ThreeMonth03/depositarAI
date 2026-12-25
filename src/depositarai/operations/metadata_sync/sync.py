@@ -623,7 +623,7 @@ def _stage_snapshot(
         raise storage.SyncError(
             "metadata snapshot contains duplicate dataset IDs"
         )
-    rows = [item for _, item in ordered]
+    rows = [metadata.public_package(item) for _, item in ordered]
     if any(
         len(source.canonical(item) + b"\n") > policy.MAX_LINE_BYTES
         for item in rows

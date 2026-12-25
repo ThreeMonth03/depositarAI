@@ -17,6 +17,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from depositarai.catalog.public_values import public_value
+from depositarai.catalog.resources import is_active
 from depositarai.site import SITE
 
 SCHEMA = """
@@ -47,10 +48,6 @@ def read_records(path):
             record = json.loads(line)
             if record.get("private", False) is False and is_active(record):
                 yield record
-
-
-def is_active(item):
-    return item.get("state", "active") == "active"
 
 
 def read_contents(path):

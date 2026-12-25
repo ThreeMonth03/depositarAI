@@ -43,6 +43,11 @@ _ENRICHMENT_FIELDS = {
 }
 
 
+def is_active(item):
+    """CKAN omits the state on some active files."""
+    return item.get("state", "active") == "active"
+
+
 def _text(value, maximum, *, required=False):
     if (
         type(value) is not str

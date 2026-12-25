@@ -456,6 +456,24 @@ def _normalize_resource(
     }
 
 
+def public_package(package):
+    """Keep only active files before the snapshot feeds all catalog readers."""
+    files = package.get("resources")
+    if not isinstance(files, list):
+        return package
+    # Leave malformed entries for the metadata validator to refuse.
+    active = [
+        item
+        for item in files
+        if not isinstance(item, dict) or resources.is_active(item)
+    ]
+    return (
+        package
+        if len(active) == len(files)
+        else {**package, "resources": active}
+    )
+
+
 def package_identity(
     package: Any, counters: MutableMapping[str, Any]
 ) -> tuple[str, str, str]:

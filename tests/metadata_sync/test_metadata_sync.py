@@ -8,8 +8,10 @@ import gzip
 import hashlib
 import json
 import os
+import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from copy import deepcopy
 from pathlib import Path
 from time import perf_counter
@@ -17,7 +19,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.error import URLError
 
-from depositarai.catalog import spatial
+from depositarai.catalog import export, spatial
 from depositarai.catalog.build import builder
 from depositarai.catalog.build import snapshot as snapshots
 from depositarai.catalog.build.policy import BundleError
@@ -123,6 +125,31 @@ class CatalogSyncTests(unittest.TestCase):
             report, json.loads(Path(report["receipt_path"]).read_text())
         )
         self.assertEqual(0o600, self.pointer().stat().st_mode & 0o777)
+
+    def test_retired_files_leave_both_the_search_and_the_download(self):
+        old = {"id": "old", "format": "PDF", "state": "active"}
+        self.rows = [dataset(resources=[old])]
+        first = self.sync()
+        old["state"] = "deleted"
+        self.rows[0].update(
+            title="River samples",
+            license_id="cc-by",
+            resources=[old, {"id": "new", "format": "CSV"}],
+        )
+        report = self.sync(baseline=self.baseline(first))
+        path, digest = self.baseline(report)
+        bundle = CatalogBundle.load(path, expected_manifest_sha256=digest)
+        [row] = bundle.documents
+        output = self.root / "catalog.sqlite"
+        export.export(export.read_records(path / "source.jsonl.gz"), output)
+        with closing(sqlite3.connect(output)) as db:
+            formats = [
+                fmt for (fmt,) in db.execute("SELECT format FROM files")
+            ]
+        self.assertEqual(["CSV"], formats)
+        self.assertEqual(formats, list(row["resource_formats"]))
+        self.assertEqual(1, row["resource_count"])
+        self.assertTrue(self.sync(ttl_seconds=3600)["cache_hit"])
 
     def test_default_always_fetches_and_deduplicates_immutable_objects(self):
         first, second = self.sync(), self.sync()
