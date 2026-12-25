@@ -244,14 +244,15 @@ message.
 ## Check an answer
 
 A model can write something that no tool has returned. With a class of your own, you can check each
-answer before a visitor sees it. The method `answer` returns the words for the page. If it raises
-`ValueError`, the message goes to the search. For many messages, the visitor then only reads that the
-search needs a subject. So if your class can say what the tools found, return that instead.
+answer before a visitor sees it, or write it yourself. The method `answer` returns the words for the
+page. If it raises `ValueError`, the message goes to the search. For many messages, the visitor then
+only reads that the search needs a subject. So if your class can say what the tools found, return that
+instead.
 
-For 3 feet, the model could say "3 feet are 3 metres" even though the table says 0.914 metres.
-Here `answer` writes one sentence for each call to `convert`. It takes the length and unit from
-the call and the other two lengths from the table. Write this into `my_agent.py` and add
-`class: my_agent.Careful` to the agent.
+For 3 feet, a model could write "3 feet are 3 metres", although the table says 0.914. This example
+doesn't use the words of the model. It writes one sentence for each use of `convert`, with the length
+from `input` and the results from the table. Write it into `my_agent.py`, and add
+`class: my_agent.Careful` to the agent:
 
 ```python
 from depositarai.extension import Agent, Turn
@@ -444,8 +445,8 @@ is a tool like one of your own.
 - **The page shows a table** if the server returns `structuredContent` with a list of rows, and the
   rows fit into the [limits](#limits). The model alone reads everything else, such as texts and links.
   Images, sounds and files are left out.
-- **Without a table, the visitor sees only the answer.** If you know the form of the result,
-  [write the answer](#check-an-answer) from it as `Careful` does for conversions.
+- **Without a table, the visitor sees only the words of the model.** If you know how the result looks,
+  [write the answer yourself](#check-an-answer), as `Careful` does.
 - **If the server needs a key,** put it into a file [as above](#ask-another-service), here
   `maps_service_key`, before you start the command. The server gets it as
   `Authorization: Bearer`. There is no other way to log in. The command then also prints
@@ -509,7 +510,7 @@ If you start the two programs without `install`, `SEARCH_API_EXTENSIONS_FILE` an
 | A message | 512 characters. An agent also knows the subject of the current search, and the message before if an agent answered it. It knows nothing older. |
 | A tool | 10 seconds. `seconds` allows up to 30. |
 | All steps of an agent | 60 seconds, and at most 8 uses of a tool. On a busy site it can be less, down to 20 seconds, because the search needs 40 seconds if the agent fails. |
-| All results of a message | The model reads up to 8,000 characters. The site keeps 500 for each possible later use. The tools in the current batch share the rest, and what one leaves goes to the next. The model reads only the start of a longer result, but the page shows all of it. |
+| All results of a message | The model reads at most 8,000 characters. If it uses several tools at once, they share them, and 500 stay free for each use that may still come. It reads only the start of a longer result, but the page shows all of it. |
 | A reply of an MCP server | 256 KB |
 | The tools of an agent | Their `purpose` and their fields have 16,000 characters together. |
 | An answer | 2,000 characters |

@@ -240,7 +240,9 @@ cause at once, [show the maintenance page](release.md#show-the-maintenance-page)
 repaired.**
 
 With `withdrawal_dataset_invalid` or `withdrawal_dataset_unknown`, the ID is wrong, or the catalog
-doesn't have it. Do step 1 again. With `k3s_visibility_blocked`, `cause` says what stopped the
+doesn't have it. Do step 1 again. With `withdrawal_list_full`, the list already holds 10,000 datasets,
+and takes no more. Use `restore-dataset` for one that the source shows again, and run the command
+again. With `k3s_visibility_blocked`, `cause` says what stopped the
 command. Repair it, and run the command again:
 
 | `cause` | What it means | What to do |
