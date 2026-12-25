@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Mapping
 from pathlib import Path
 from typing import Any, Callable
 
-from asgiref.typing import ASGIReceiveCallable, Scope
+from asgiref.typing import ASGIReceiveCallable, HTTPScope, Scope
 from django.http import JsonResponse
 
 from depositarai.http_server.body import (
@@ -98,7 +98,7 @@ class BoundaryMiddleware:
     ):
         await self.audit(scope, receive, send)
 
-    def _authenticate(self, scope: Any, headers: Mapping[bytes, str]):
+    def _authenticate(self, scope: HTTPScope, headers: Mapping[bytes, str]):
         if scope["path"] in ("/healthz", "/metrics"):
             return None
         try:
@@ -115,7 +115,7 @@ class BoundaryMiddleware:
 
     async def _dispatch(
         self,
-        scope: Mapping[str, Any],
+        scope: Scope,
         receive: ASGIReceiveCallable,
         send: Callable[..., Awaitable[None]],
     ):
@@ -124,7 +124,8 @@ class BoundaryMiddleware:
         headers, ambiguous = request_headers(scope["headers"])
 
         async def reject(status: int):
-            data, headers = error_details(status, scope["state"]["request_id"])
+            state = scope.get("state", {})
+            data, headers = error_details(status, state["request_id"])
             await json_response(data, status=status, headers=headers)(
                 scope, receive, send
             )

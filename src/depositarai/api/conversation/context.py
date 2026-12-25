@@ -32,7 +32,7 @@ class TurnContext(Generic[_Request]):
     settings: Any
     backend: Any
     retrieval: RetrievalEngine
-    request: _Request
+    _request: _Request
     request_id: str
     session: ScoreSession | None = None
     capture_replay: bool = False
@@ -56,6 +56,10 @@ class TurnContext(Generic[_Request]):
     # A failure after the commit still reports the plan.
     plan: CommittedPlan | None = None
     latest_first: bool = False
+
+    @property
+    def request(self) -> _Request:
+        return self._request
 
     @property
     def deadline(self) -> float:

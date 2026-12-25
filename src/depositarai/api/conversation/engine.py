@@ -255,17 +255,16 @@ class ConversationEngine:
             the turn never started.
         """
         now = time.monotonic()
-        turn = TurnContext[Any](
-            self.settings,
-            self.backend,
-            self.search,
-            request,
-            request_id,
-            session,
-            capture_replay,
-            arrived=now,
-            started=now,
-        )
+        services = (self.settings, self.backend, self.search)
+        options = (request_id, session, capture_replay)
+        if isinstance(request, ConditionEditRequest):
+            turn = TurnContext[ConditionEditRequest](
+                *services, request, *options, arrived=now, started=now
+            )
+        else:
+            turn = TurnContext[TurnRequest](
+                *services, request, *options, arrived=now, started=now
+            )
         async with AsyncExitStack() as admitted:
             queue_busy = await self._admit_turn(
                 turn, client, network, admitted

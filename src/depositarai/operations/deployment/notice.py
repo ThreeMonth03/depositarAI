@@ -1,5 +1,7 @@
 """Publish a site notice through the k3s web Deployment's ConfigMap."""
 
+from __future__ import annotations
+
 import argparse
 import subprocess
 from base64 import b64decode

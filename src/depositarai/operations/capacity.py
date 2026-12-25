@@ -31,7 +31,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from depositarai.limits import LIMITS
 from depositarai.transport.http import _NoRedirect
@@ -203,8 +203,8 @@ def _retry_seconds(header: str | None):
 
 
 _SiteRequest = Callable[
-    [str, str, dict[str, Any] | None, str | None],
-    tuple[int, str | None, bytes],
+    [str, str, Optional[dict[str, Any]], Optional[str]],
+    tuple[int, Optional[str], bytes],
 ]
 
 

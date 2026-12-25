@@ -213,7 +213,7 @@ class WebBoundary:
     ):
         await self.audit(scope, receive, send)
 
-    def _adopt_ingress_id(self, scope: Any):
+    def _adopt_ingress_id(self, scope: HTTPScope):
         # Uvicorn disables proxy headers. The native mTLS listener is the
         # only public gateway on the private website network, and APISIX
         # replaces the edge credential before that listener forwards it.

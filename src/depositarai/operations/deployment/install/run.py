@@ -398,9 +398,12 @@ def _release(
 
 def _builders(manifest: str):
     """Return the addresses, the model and the present catalog of the site."""
-    services = ("opensearch-search", "filtered-embedding")
-    peers = [_get("service", name)["spec"]["clusterIP"] for name in services]
-    template = _get("deployment", services[1])["spec"]["template"]
+    embedding = "filtered-embedding"
+    peers = (
+        _get("service", "opensearch-search")["spec"]["clusterIP"],
+        _get("service", embedding)["spec"]["clusterIP"],
+    )
+    template = _get("deployment", embedding)["spec"]["template"]
     [container] = template["spec"]["containers"]
     environment = {row["name"]: row["value"] for row in container["env"]}
     model = {"image": container["image"], "environment": environment}

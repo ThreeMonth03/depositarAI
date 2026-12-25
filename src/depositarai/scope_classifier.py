@@ -9,7 +9,15 @@ import time
 import unicodedata
 import urllib.parse
 from collections.abc import Mapping, Sequence
-from typing import Any, Callable, NotRequired, Optional, TypedDict, Union
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Callable,
+    NotRequired,
+    Optional,
+    TypedDict,
+    Union,
+)
 
 from depositarai.catalog.query import MAX_QUERY_BYTES, MAX_QUERY_CHARS
 from depositarai.model_policy import (
@@ -28,6 +36,9 @@ from depositarai.transport.http import (
     HTTPTransport,
     UrllibTransport,
 )
+
+if TYPE_CHECKING:
+    from depositarai.catalog.presentation import PublicKey
 
 MAX_PROMPT_UTF8_BYTES = 64 * 1024
 
@@ -275,7 +286,7 @@ def _validate_query(value: Any) -> str:
     return normalized
 
 
-def scope_schema(public_keys: Sequence[Any] = ()) -> dict[str, Any]:
+def scope_schema(public_keys: Sequence[PublicKey] = ()) -> dict[str, Any]:
     schema = {
         "type": "object",
         "properties": {
@@ -317,7 +328,10 @@ class ScopeVerdict(TypedDict):
 
 
 def scope_messages(
-    query: str, *, reconsider: bool = False, public_keys: Sequence[Any] = ()
+    query: str,
+    *,
+    reconsider: bool = False,
+    public_keys: Sequence[PublicKey] = (),
 ) -> list[dict[str, str]]:
     prompt = (
         _SCOPE_RECONSIDERATION_PROMPT if reconsider else _SCOPE_SYSTEM_PROMPT
@@ -592,7 +606,7 @@ class OllamaScopeClassifier:
         query: str,
         *,
         initial_turn: bool = False,
-        public_keys: Sequence[Any] = (),
+        public_keys: Sequence[PublicKey] = (),
     ) -> ScopeVerdict:
         """Classify the whole query and select only verified lookup targets."""
         normalized = _validate_query(query)
@@ -615,7 +629,7 @@ class OllamaScopeClassifier:
         query: str,
         *,
         reconsider: bool = False,
-        public_keys: Sequence[Any] = (),
+        public_keys: Sequence[PublicKey] = (),
     ) -> ScopeVerdict:
         schema = scope_schema(public_keys)
         content = self._complete(
@@ -647,7 +661,7 @@ class OllamaScopeClassifier:
                     verdict["exact_ids"] = identifiers
         return verdict
 
-    def _lookup_ids(self, query: str, selected: Sequence[Any]):
+    def _lookup_ids(self, query: str, selected: Sequence[PublicKey]):
         # A coincident catalog match can bias the scope decision for a bare
         # number. Check its role without showing any catalog evidence.
         numeric = [key.value for key in selected if key.value.isdecimal()]
@@ -706,7 +720,7 @@ def _numeric_roles(content: str, count: int):
     return roles
 
 
-def _selected_public_keys(numbers: Any, keys: Sequence[Any]):
+def _selected_public_keys(numbers: Any, keys: Sequence[PublicKey]):
     if (
         type(numbers) is not list
         or len(numbers) > len(keys)

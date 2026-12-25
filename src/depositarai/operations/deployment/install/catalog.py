@@ -94,7 +94,7 @@ def _show_fields(records: Sequence[Mapping[str, Any]]):
 def build(
     folder: Path,
     record: Mapping[str, Any],
-    peers: Sequence[str],
+    peers: tuple[str, str],
     embedding: Mapping[str, Any],
     installed_bundle_id: str | None = None,
 ):

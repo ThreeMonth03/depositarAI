@@ -3,13 +3,13 @@
 import re
 import unicodedata
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
 from depositarai.catalog.presentation import (
     DOI_TEXT,
     DOI_WRAPPER,
+    PublicKey,
     declared_identifiers,
     public_key,
 )
@@ -25,13 +25,6 @@ _TOKEN = re.compile(
 )
 _DATE = re.compile(r"[12][0-9]{3}(?:[-./][0-9]{1,4}){0,2}")
 _UNSPACED_SCRIPTS = ("CJK", "HIRAGANA", "KATAKANA", "BOPOMOFO", "HANGUL")
-
-
-@dataclass(frozen=True)
-class PublicKey:
-    value: str
-    kind: str
-    dataset_id: str
 
 
 def public_key_index(

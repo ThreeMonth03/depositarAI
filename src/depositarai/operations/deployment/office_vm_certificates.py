@@ -1,5 +1,7 @@
 """Report office VM certificate expiry and private key file metadata."""
 
+from __future__ import annotations
+
 import errno
 import os
 import re

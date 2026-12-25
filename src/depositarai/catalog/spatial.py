@@ -10,7 +10,7 @@ from itertools import chain, pairwise
 from operator import itemgetter
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Generic, TypeVar
 
 from . import geometry_limits
 from .geometry_limits import GeometryLimitError as _WorkLimitError
@@ -812,16 +812,21 @@ def regions():
     return json.loads((DATA / "regions.json").read_text(encoding="utf-8"))
 
 
+_Item = TypeVar("_Item")
+_BoxEntry = tuple[tuple[float, ...], _Item]
+Town = tuple[str, Sequence["_MembershipRing"]]
+TownEntry = _BoxEntry[Town]
+
+
 @lru_cache(maxsize=1)
 def _town_polygons():
-    return _box_index(
-        [
-            (rings[0].bounds, (code, rings))
-            for code, shape in boundaries().items()
-            for _, part in _parts(shape)
-            for rings in (_membership_rings(part),)
-        ]
-    )
+    entries: list[TownEntry] = [
+        (rings[0].bounds, (code, rings))
+        for code, shape in boundaries().items()
+        for _, part in _parts(shape)
+        for rings in (_membership_rings(part),)
+    ]
+    return _box_index(entries)
 
 
 def _cover_boxes(boxes: Iterable[tuple[float, ...]]):
@@ -829,16 +834,16 @@ def _cover_boxes(boxes: Iterable[tuple[float, ...]]):
     return min(west), min(south), max(east), max(north)
 
 
-def _box_index(entries: list[tuple[tuple[float, ...], Any]]):
+def _box_index(entries: list[_BoxEntry[_Item]]):
     # Sort once by west edge, then group adjacent boxes into enclosing nodes.
     entries.sort(key=itemgetter(0))
     return _BoxIndex(entries)
 
 
-class _BoxIndex:
-    def __init__(self, entries: list[tuple[tuple[float, ...], Any]]):
+class _BoxIndex(Generic[_Item]):
+    def __init__(self, entries: list[_BoxEntry[_Item]]):
         self.children = ()
-        self.entries = entries
+        self.entries: Sequence[_BoxEntry[_Item]] = entries
         if len(entries) > 12:
             middle = len(entries) // 2
             self.children = (
@@ -851,7 +856,7 @@ class _BoxIndex:
             self.bounds = _cover_boxes(box for box, _ in entries)
 
     def nearby(self, box: tuple[float, ...], tolerance: float, work: _Work):
-        pending: list[_BoxIndex] = [self]
+        pending: list[_BoxIndex[_Item]] = [self]
         while pending:
             node = pending.pop()
             work.charge(MEMBERSHIP_PROBE_WEIGHT)

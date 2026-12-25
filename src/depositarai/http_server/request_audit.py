@@ -14,7 +14,6 @@ from dataclasses import dataclass, field
 from functools import partial
 from queue import Full, Queue, ShutDown
 from threading import Thread
-from typing import TypedDict
 
 from asgiref.typing import (
     ASGI3Application,
@@ -206,12 +205,7 @@ _current: ContextVar[_Request | None] = ContextVar(
 )
 
 
-class _AuditedScope(TypedDict):
-    headers: Iterable[tuple[bytes, bytes]]
-    state: dict[str, object]
-
-
-def adopt_authenticated_id(scope: _AuditedScope) -> None:
+def adopt_authenticated_id(scope: HTTPScope) -> None:
     """Reuse a validated ID after authenticating the forwarding hop."""
     request = _current.get()
     incoming = _forwarded_id(scope["headers"])
@@ -220,7 +214,7 @@ def adopt_authenticated_id(scope: _AuditedScope) -> None:
         request.observe_turn = [
             value for key, value in scope["headers"] if key == _OBSERVE_TURN
         ] == [b"1"]
-        scope["state"]["request_id"] = incoming
+        scope.setdefault("state", {})["request_id"] = incoming
 
 
 def mark_turn_signal(question: str | None, *, unsafe: bool):

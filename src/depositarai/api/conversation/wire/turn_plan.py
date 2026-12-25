@@ -1,6 +1,5 @@
 """Describe how a turn changed the committed search."""
 
-from collections.abc import Callable
 from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
@@ -8,7 +7,6 @@ from pydantic import Field, model_validator
 from depositarai.api.retrieval.schemas import (
     CatalogCondition,
     ExtensionCondition,
-    FormatCondition,
 )
 from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.schemas import OMITTED, StrictModel, with_choices
@@ -17,12 +15,16 @@ from depositarai.catalog.query import MAX_TOP_K
 from depositarai.conditions.query import PLACE_KEY
 from depositarai.query_text import checked_query
 
-from .catalog_edits import GROUP_EDITS, CatalogEdit, CatalogInclude
+from .catalog_edits import (
+    GROUP_EDITS,
+    CatalogEdit,
+    Group,
+    GroupEdit,
+    GroupInclude,
+)
 from .file_edits import (
     ExtensionEdit,
-    ExtensionInclude,
     FormatEdit,
-    IncludeEdit,
     apply_format_edit,
     canonical_format_edit,
 )
@@ -196,18 +198,20 @@ def _time_edit(base: SearchState, state: SearchState):
 
 
 def _group_edit(
-    base: FormatCondition | ExtensionCondition | CatalogCondition | None,
-    group: FormatCondition | ExtensionCondition | CatalogCondition | None,
-    edit: Callable[..., FormatEdit | ExtensionEdit | CatalogEdit],
-    include: Callable[..., IncludeEdit | ExtensionInclude | CatalogInclude],
+    base: Group | None,
+    group: Group | None,
+    edit: type[GroupEdit],
+    include: type[GroupInclude],
 ):
     if base == group:
         return "keep"
     if group is None:
         return edit(include="clear", exclude="clear")
-    return edit(
-        include=include(mode=group.mode, values=group.include)
+    required = (
+        include.model_validate({"mode": group.mode, "values": group.include})
         if group.include
-        else "clear",
-        exclude=list(group.exclude) or "clear",
+        else "clear"
+    )
+    return edit.model_validate(
+        {"include": required, "exclude": list(group.exclude) or "clear"}
     )

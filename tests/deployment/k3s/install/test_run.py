@@ -343,7 +343,7 @@ class Machine:
     def build(
         self, folder, record, peers, embedding, _installed_bundle_id=None
     ):
-        assert peers == ["172.20.0.2", "172.20.0.2"]
+        assert peers == ("172.20.0.2", "172.20.0.2")
         # The model of the version before still runs at this moment.
         model = embedding["services"]["ollama-embedding"]
         assert model == {"image": IMAGE, "environment": {"A": "1"}}

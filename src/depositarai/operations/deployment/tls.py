@@ -1,5 +1,7 @@
 """Issue private local CAs and immutable TLS certificate generations."""
 
+from __future__ import annotations
+
 import argparse
 import re
 import secrets

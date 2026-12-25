@@ -3,6 +3,7 @@
 import hashlib
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
@@ -19,6 +20,13 @@ _DOI = re.compile(DOI_TEXT, re.I | re.ASCII)
 DOI_WRAPPER = r"(?:https?://(?:dx\.)?doi\.org/|doi:)"
 _DOI_PREFIX = re.compile("^" + DOI_WRAPPER, re.I)
 _ARK = re.compile(r"ark:/?[0-9]+/[a-z0-9._/%~+-]+", re.I | re.ASCII)
+
+
+@dataclass(frozen=True)
+class PublicKey:
+    value: str
+    kind: str
+    dataset_id: str
 
 
 def public_key(value: str):

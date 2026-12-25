@@ -1,5 +1,7 @@
 """Gate k3s releases and refreshes on the certificates they use."""
 
+from __future__ import annotations
+
 import base64
 import re
 import ssl

@@ -1,5 +1,7 @@
 """Bounded Ollama wire protocol and shared model identity."""
 
+from __future__ import annotations
+
 import json
 import math
 import os

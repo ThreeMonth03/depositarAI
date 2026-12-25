@@ -3,7 +3,7 @@
 import re
 import unicodedata
 from collections import defaultdict
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from functools import partial
@@ -29,6 +29,7 @@ from depositarai.api.conversation.places.matching import (
     supported_anchor,
 )
 from depositarai.api.conversation.places.names import names_feature
+from depositarai.api.conversation.wire.catalog_edits import Group
 from depositarai.api.conversation.wire.types import (
     PLACE_FIELDS,
     LunarTime,
@@ -656,7 +657,7 @@ def _check_limits(edits: Sequence[Edit]):
 
 def _edit_files(
     field: str,
-    condition: type[CatalogCondition | FormatCondition | ExtensionCondition],
+    condition: type[Group],
     state: SearchState,
     edits: Sequence[Edit],
 ):
@@ -676,11 +677,9 @@ def _edit_files(
 
 
 def _with_values(
-    group: CatalogCondition | FormatCondition | ExtensionCondition | None,
+    group: Group | None,
     edits: Sequence[Edit],
-    condition: Callable[
-        ..., CatalogCondition | FormatCondition | ExtensionCondition
-    ],
+    condition: type[Group],
 ):
     """Replace the required values once, then edit in written order."""
     replaced = any(role == "only" for _, role in edits)
@@ -697,15 +696,17 @@ def _with_values(
             target.update(dict.fromkeys(mention.values))
     if not (include or exclude):
         return None
-    return condition(
-        mode=getattr(kept, "mode", "any"),
-        include=list(include),
-        exclude=list(exclude),
+    return condition.model_validate(
+        {
+            "mode": getattr(kept, "mode", "any"),
+            "include": list(include),
+            "exclude": list(exclude),
+        }
     )
 
 
 def _satisfied(
-    group: CatalogCondition | FormatCondition | ExtensionCondition | None,
+    group: Group | None,
     mention: Mention,
     role: str,
 ):

@@ -9,8 +9,11 @@ import sys
 import unittest
 from pathlib import Path
 
+import tomllib
+
 from scripts.ci.images.source_imports import (
     dependencies,
+    imported_files,
     module_context,
     source_dependencies,
 )
@@ -66,16 +69,55 @@ STANDARD_MODULES = {
 }
 
 
-def evaluated_unions(path):
-    """List the `X | Y` annotations that Python 3.9 fails to evaluate."""
-    tree = ast.parse(path.read_text(encoding="utf-8"), feature_version=(3, 9))
-    if "__future__.annotations" in dependencies(tree, ""):
-        return []
-    hints = (
-        getattr(node, field, None)
-        for node in ast.walk(tree)
-        for field in ("annotation", "returns")
+def host_sources():
+    """Follow the host contract through packages and deferred imports."""
+    config = tomllib.loads(
+        (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     )
+    contract = next(
+        item
+        for item in config["tool"]["importlinter"]["contracts"]
+        if item["id"] == "host-python"
+    )
+    programs = list(NEUTRAL_SOURCES)
+    for name in contract["source_modules"]:
+        path = Path(*name.split("."))
+        if path.parts[0] == "depositarai":
+            path = Path("src") / path
+        if (ROOT / path).is_dir():
+            programs.extend(
+                source.relative_to(ROOT)
+                for source in (ROOT / path).rglob("*.py")
+            )
+        else:
+            programs.append(path.with_suffix(".py"))
+    return imported_files(*programs)
+
+
+def evaluated_unions(path):
+    """List the type unions that Python 3.9 must evaluate."""
+    tree = ast.parse(path.read_text(encoding="utf-8"), feature_version=(3, 9))
+    # A type alias such as Callable[[str | None], bytes] is an expression
+    # even with postponed annotations. A local variable annotation never runs.
+    hints = [
+        node.value
+        for node in tree.body
+        if isinstance(node, (ast.Assign, ast.AnnAssign))
+        and isinstance(node.value, ast.Subscript)
+    ]
+    _, package = module_context(path.relative_to(ROOT))
+    if "__future__.annotations" not in dependencies(tree, package):
+        for node in ast.walk(tree):
+            if isinstance(node, ast.arg):
+                hints.append(node.annotation)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                hints.append(node.returns)
+            elif isinstance(node, (ast.Module, ast.ClassDef)):
+                hints.extend(
+                    field.annotation
+                    for field in node.body
+                    if isinstance(field, ast.AnnAssign)
+                )
     return [
         ast.unparse(hint)
         for hint in hints
@@ -134,12 +176,7 @@ class ProductModuleBoundaryTests(unittest.TestCase):
                 self.assertEqual([], unexpected)
 
     def test_host_commands_start_with_the_python_of_the_host(self):
-        for relative in (
-            *NEUTRAL_SOURCES,
-            # The runbook starts `edge-tls` with `python3`.
-            "src/depositarai/operations/deployment/proxy_tls_config.py",
-            "src/depositarai/operations/deployment/public_entry/policy.py",
-        ):
+        for relative in sorted(host_sources()):
             with self.subTest(source=relative):
                 self.assertEqual([], evaluated_unions(ROOT / relative))
 

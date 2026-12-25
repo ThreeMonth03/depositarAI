@@ -1,5 +1,7 @@
 """Render the office VM HTTPS listener and its maintenance responses."""
 
+from __future__ import annotations
+
 from collections.abc import Sequence
 from ipaddress import IPv4Network
 

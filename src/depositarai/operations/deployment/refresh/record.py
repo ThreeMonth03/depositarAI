@@ -1,5 +1,7 @@
 """Read and lock the k3s refresh journal shared by refresh and release."""
 
+from __future__ import annotations
+
 import os
 import pwd
 from collections.abc import Mapping

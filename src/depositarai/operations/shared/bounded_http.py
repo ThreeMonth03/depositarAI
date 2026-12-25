@@ -13,6 +13,12 @@ import socket
 import threading
 from collections.abc import Callable, Iterable
 from http.client import HTTPConnection
+from typing import Union
+
+SocketAddress = Union[
+    tuple[str, int], tuple[str, int, int, int], tuple[int, bytes]
+]
+AddressInfo = tuple[int, int, int, str, SocketAddress]
 
 
 class AbortableConnection(HTTPConnection):
@@ -33,17 +39,7 @@ class AbortableConnection(HTTPConnection):
 
     def _connect_first(
         self,
-        addresses: Iterable[
-            tuple[
-                int,
-                int,
-                int,
-                str,
-                tuple[str, int]
-                | tuple[str, int, int, int]
-                | tuple[int, bytes],
-            ]
-        ],
+        addresses: Iterable[AddressInfo],
         timeout: Callable[[], float],
     ):
         """Connect to the first address that accepts, within `timeout()`."""

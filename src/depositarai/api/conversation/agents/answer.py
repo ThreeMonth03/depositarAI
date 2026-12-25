@@ -5,7 +5,7 @@ import json
 import logging
 import time
 from collections.abc import Mapping, Sequence
-from typing import Literal
+from typing import Any, Literal
 
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.wire.agent_settings import SEARCH

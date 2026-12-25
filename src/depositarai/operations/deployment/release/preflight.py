@@ -1,5 +1,7 @@
 """Read-only admission for an isolated k3s deployment on the storage node."""
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
@@ -9,7 +11,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from depositarai import private_io
 from depositarai.operations.deployment import certificate_check, opensearch_tls
@@ -124,13 +126,17 @@ def _uuid(value: str):
     return value.lower()
 
 
+T = TypeVar("T")
+U = TypeVar("U")
+
+
 def _list(
-    values: list[str] | list[dict[str, Any]],
-    convert: Callable[[Any], Any],
+    values: list[T],
+    convert: Callable[[T], U],
     *,
     minimum: int = 0,
     maximum: int = 4096,
-):
+) -> list[U]:
     if type(values) is not list or not minimum <= len(values) <= maximum:
         raise ValueError("invalid list")
     return [convert(value) for value in values]
