@@ -334,7 +334,7 @@ class FetchPageTests(unittest.TestCase):
     def test_request_deadline_uses_initial_remaining_time_and_cap(self):
         for initial, expected in ((4, 10), (-80, -20)):
             with self.subTest(initial=initial):
-                self.fetch(self.response(), ticks=[initial] * 3)
+                self.fetch(self.response(), ticks=[initial] * 4)
                 self.assertEqual(expected, self.read.call_args.args[1])
                 self.assertEqual(1, self.read.call_count)
 
@@ -512,6 +512,14 @@ class FetchPageTests(unittest.TestCase):
         ):
             self.fetch(response, ticks=[0, 9, 10])
         self.assertEqual([65536], self.read_sizes())
+        self.assertNotIn("parse", self.event_names())
+        self.assertEqual(1, response.closed)
+
+    def test_eof_after_deadline_refuses_the_page_before_parsing(self):
+        response = self.response()
+        with self.assertRaises(source.MetadataSourceError) as caught:
+            self.fetch(response, ticks=[0, 1, 9, 10])
+        self.assertEqual("timeout", caught.exception.code)
         self.assertNotIn("parse", self.event_names())
         self.assertEqual(1, response.closed)
 

@@ -45,7 +45,9 @@ def test_browsing_by_year_keeps_unknown_coverage_after_matches():
     rows = bundle.condition_metadata
     rows[newest["dataset_id"]] = condition_document(formats=["CSV"])
     rows[second["dataset_id"]] = condition_document("2019", "2019")
-    state = SearchState(browse=True, time={"start": "2020", "end": None})
+    state = SearchState.model_validate(
+        {"browse": True, "time": {"start": "2020", "end": None}}
+    )
     request = TurnRequest(query="since 2020", top_k=4)
     settings = SimpleNamespace(revision="a" * 40, eligibility_root=None)
     with patch(
@@ -53,6 +55,7 @@ def test_browsing_by_year_keeps_unknown_coverage_after_matches():
         return_value=bundle,
     ):
         search = browse_search(settings, request, state, "test", None)
+    assert search is not None
     assert [card.condition_status for card in search.cards] == [
         "match",
         "match",

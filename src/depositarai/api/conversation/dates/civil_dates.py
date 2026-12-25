@@ -353,6 +353,16 @@ def _catalog_era(year, eras, coverage_years):
     return None
 
 
+def _short_year_era(match, year, coverage_years):
+    eras = _short_year_eras(match)
+    era = _catalog_era(year, eras, coverage_years)
+    if era in eras:
+        return era, ""
+    if len(eras) == 1:
+        return eras[0], ""
+    return None, "ambiguous_era" if eras else "invalid_date"
+
+
 def _resolve_short_years(query, coverage_years=None):
     """Return the era of each short year, or the reason that one has none."""
     inferred = _inherited_eras(query)
@@ -372,11 +382,10 @@ def _resolve_short_years(query, coverage_years=None):
             return inferred, "invalid_date"
         if year is None or _unmarked_year(match):
             continue
-        eras = _short_year_eras(match)
-        era = _catalog_era(year, eras, coverage_years)
-        if era not in eras and len(eras) != 1:
-            return inferred, "ambiguous_era" if eras else "invalid_date"
-        inferred[match.span()] = era if era in eras else eras[0]
+        era, reason = _short_year_era(match, year, coverage_years)
+        if reason:
+            return inferred, reason
+        inferred[match.span()] = era
     return inferred, ""
 
 
@@ -544,27 +553,31 @@ def stated_month_ranges(query):
     return ranges
 
 
+def _period_bounds(query, first, last, years):
+    if first.span() in years and last.span() in years:
+        low = _civil_period(query, first, years[first.span()])[0]
+        high = _civil_period(query, last, years[last.span()])[1]
+        return low, high
+    start = _range_endpoint(query, first, last)
+    end = _range_endpoint(query, last, first)
+    if start is None or end is None:
+        return None
+    return date_bounds(start)[0], date_bounds(end)[1]
+
+
 def stated_civil_periods(query):
     """Read explicit civil dates and periods as ordinal bounds."""
     dates = stated_years(query)
     years = {match.span(): year for match, year in dates}
     periods, endpoints = set(), set()
     for first, last in _range_pairs(query):
-        first_span, last_span = first.span(), last.span()
         try:
-            if first_span in years and last_span in years:
-                low = _civil_period(query, first, years[first_span])[0]
-                high = _civil_period(query, last, years[last_span])[1]
-            else:
-                start = _range_endpoint(query, first, last)
-                end = _range_endpoint(query, last, first)
-                if start is None or end is None:
-                    continue
-                low, high = date_bounds(start)[0], date_bounds(end)[1]
+            bounds = _period_bounds(query, first, last, years)
         except ValueError:
             continue
-        periods.add((low, high))
-        endpoints.update((first_span, last_span))
+        if bounds is not None:
+            periods.add(bounds)
+            endpoints.update((first.span(), last.span()))
     for match, year in dates:
         if match.span() in endpoints:
             continue
@@ -575,8 +588,7 @@ def stated_civil_periods(query):
     return periods
 
 
-def stated_date_literals(query):
-    """Return the written civil dates with their individual ordinal bounds."""
+def _literal_years(query):
     years = {
         match.span(): (match, year)
         for match, year in stated_years(query)
@@ -591,7 +603,12 @@ def stated_date_literals(query):
             years[span] = match, _gregorian_year(number(match["year"]), era)
         except ValueError:
             continue
-    for _, (match, year) in sorted(years.items()):
+    return sorted(years.items())
+
+
+def stated_date_literals(query):
+    """Return the written civil dates with their individual ordinal bounds."""
+    for _, (match, year) in _literal_years(query):
         try:
             yield match, _civil_period(query, match, year)
         except ValueError:

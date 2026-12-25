@@ -26,6 +26,7 @@ from depositarai.api.conversation.turn.roles import (
     allowed_roles,
     keeps,
 )
+from depositarai.api.conversation.wire.notice_codes import NoticeText
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.conditions.predicates import date_bounds
@@ -79,9 +80,9 @@ def test_a_reversed_relative_range_reports_the_correction():
     assert conditions(applied.state) == {"time": "2024/2025"}
     mentions = read_mentions(query, CLOCK)
     notices = turn_notices(query, previous, mentions, applied)
-    assert [item["code"] for notice in notices for item in notice.items] == [
-        "range_corrected"
-    ]
+    (notice,) = notices
+    assert isinstance(notice, NoticeText)
+    assert [item.get("code") for item in notice.items] == ["range_corrected"]
 
 
 def conditions(state):

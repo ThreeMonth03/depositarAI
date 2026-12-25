@@ -14,11 +14,13 @@ an explicit restore.
 
 from __future__ import annotations
 
+import hashlib
 import math
 import time
 
 from depositarai import eligibility
 from depositarai.operations.metadata_sync import source, visibility
+from depositarai.serialization import canonical_json
 
 # Room for every confirmation and the pause before it. The hourly check that
 # starts 25 minutes before the refresh still ends before it.
@@ -79,19 +81,45 @@ def manual_restoration(previous, dataset_id):
     }
 
 
-def _candidates(catalog, previous, public):
+def _candidates(catalog, datasets, public):
     """Return newly missing datasets, and withdrawn ones to ask about again."""
     missing = sorted(
         key
         for key, name in catalog.items()
-        if name not in public and key not in previous.datasets
+        if name not in public and key not in datasets
     )
     automatic = sorted(
         key
-        for key, entry in previous.datasets.items()
+        for key, entry in datasets.items()
         if entry["evidence"] != "manual" and key in catalog
     )
     return missing, automatic
+
+
+def _cursor(catalog, datasets, candidates, index):
+    # The prefix is safe to skip only if it still describes the same checks.
+    prefix = [
+        (key, catalog[key], key in datasets) for key in candidates[:index]
+    ]
+    digest = hashlib.sha256(canonical_json(prefix)).hexdigest()
+    return candidates[index] + ":" + digest
+
+
+def _start(catalog, datasets, candidates, resume):
+    key = (resume or "").partition(":")[0]
+    if key in candidates:
+        index = candidates.index(key)
+        if resume == _cursor(catalog, datasets, candidates, index):
+            return index
+    return 0
+
+
+def _resume(catalog, public, plan, key):
+    # Account for withdrawals and restorations published with the cursor.
+    datasets = planned_datasets(plan)
+    missing, automatic = _candidates(catalog, datasets, public)
+    remaining = missing + automatic
+    return _cursor(catalog, datasets, remaining, remaining.index(key))
 
 
 def plan_visibility(
@@ -116,7 +144,7 @@ def plan_visibility(
     except (OSError, ValueError):
         raise WithdrawalError("withdrawal_source_unavailable") from None
     now = time.time()
-    missing, automatic = _candidates(catalog, previous, public)
+    missing, automatic = _candidates(catalog, previous.datasets, public)
     plan = {
         "previous": previous,
         "withdraw": {},
@@ -134,10 +162,10 @@ def plan_visibility(
     last_start = deadline - pause - visibility.REQUEST_SECONDS
     # Renamed public datasets can stay missing until the next refresh.
     candidates = missing + automatic
-    start = candidates.index(resume) if resume in candidates else 0
+    start = _start(catalog, previous.datasets, candidates, resume)
     for index, key in enumerate(candidates[start:], start):
         if budget <= 0 or time.monotonic() >= last_start:
-            plan["resume"] = key
+            plan["resume"] = _resume(catalog, public, plan, key)
             plan["unknown"] += len(candidates) - index
             break
         budget -= 1

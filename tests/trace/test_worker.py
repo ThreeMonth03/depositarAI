@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from depositarai import private_io
 from depositarai.trace.limits import TraceLimits
+from depositarai.trace.store import TraceStore
 from depositarai.trace.worker import TraceSink
 
 from .fixtures import (
@@ -149,6 +150,19 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(
             exported["manifest"]["gaps"][0]["status"], "projection_invalid"
         )
+
+    def test_late_overview_gap_cannot_reopen_an_operator_deleted_turn(self):
+        self.sink.enqueue(event())
+        self.sink.start()
+        wait_for(
+            lambda: (
+                self.sink.status(IDENTIFIER)["capture_status"] == "captured"
+            )
+        )
+        self.assertTrue(TraceStore(self.root).delete(IDENTIFIER))
+        self.sink.note_gap(IDENTIFIER, 0, 1, "projection_invalid")
+        self.sink.close()
+        self.assertFalse((self.root / IDENTIFIER).exists())
 
     def test_withdraw_fences_inflight_overview_update_and_deletes_turn(self):
         entered, release = threading.Event(), threading.Event()

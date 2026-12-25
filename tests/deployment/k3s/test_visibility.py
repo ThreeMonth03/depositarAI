@@ -307,6 +307,38 @@ class VisibilityTests(unittest.TestCase):
             self.assertEqual("checked", self.check(["third"], state)["status"])
         self.assertEqual({IDS[1]: visibility.PRIVATE}, self.listed())
 
+    def test_resume_rechecks_a_new_missing_name_before_the_cursor(self):
+        with patch.object(withdrawals, "MAX_CONFIRMATIONS", 1):
+            self.check(["first"], [visibility.PUBLIC])
+            report = self.check(["another"], [visibility.PRIVATE])
+        self.assertEqual("incomplete", report["status"])
+        self.assertEqual({IDS[0]: visibility.PRIVATE}, self.listed())
+        self.assertNotIn(eligibility.CHECKED_AT, self.configmap["data"])
+
+    def test_resume_after_manual_changes_and_a_new_catalog(self):
+        config = {"root": self.root}
+        with patch.object(withdrawals, "MAX_CONFIRMATIONS", 1):
+            watchdog.run(config, watchdog.WITHDRAW, IDS[0])
+            self.check(["first"], [visibility.PUBLIC])
+            watchdog.run(config, watchdog.WITHDRAW, IDS[1])
+            watchdog.run(config, watchdog.RESTORE, IDS[0])
+            self.enterContext(
+                patch.object(
+                    watchdog,
+                    "catalog_datasets",
+                    return_value={**CATALOG, IDS[0]: "renamed"},
+                )
+            )
+            report = self.check(["first"], [visibility.PRIVATE])
+            self.assertEqual("incomplete", report["status"])
+            self.assertEqual(
+                {IDS[0]: visibility.PRIVATE, IDS[1]: "manual"}, self.listed()
+            )
+            self.check(["first"], [visibility.PUBLIC])
+            report = self.check(["first"], [visibility.PUBLIC])
+        self.assertEqual("checked", report["status"])
+        self.assertEqual({IDS[1]: "manual"}, self.listed())
+
     def test_every_confirmation_waits(self):
         self.check(["third"], [visibility.PUBLIC, visibility.PUBLIC])
         self.assertEqual([call(10)] * 2, self.sleep.call_args_list)

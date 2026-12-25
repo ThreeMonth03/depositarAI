@@ -320,11 +320,37 @@ class LoadMoreTests(unittest.TestCase):
         self.send(query="CSV、2020 年")
         self.load_more()
         self.client.close()
+        assert sink.store is not None
         record = sink.store.export(opened["trace"]["test_session_id"])
         self.assertEqual([], record["manifest"]["gaps"])
         first, more = record["events"]
         self.assertEqual(first["state_after"], more["state_before"])
         self.assertEqual("", more["input"]["query"])
+
+    def test_browse_more_keeps_unknowns_after_confirmed_cards(self):
+        self.catalog.plan = {"kind": "new_search", "topic": None}
+        bundle = self.catalog.bundle
+        for number in (1, 2, 3, 4, 5, 14):
+            bundle.condition_metadata[dataset_id(number)] = condition_document(
+                formats=["CSV"]
+            )
+        with patch(
+            "depositarai.api.conversation.execute.periods.sealed_bundle",
+            return_value=bundle,
+        ):
+            first = self.send(query="CSV、2020 年")
+            self.assertEqual([*range(13, 5, -1), 14, 5], first)
+            self.assertEqual(
+                {"match": 8, "unknown": 2, "outside": 0, "not_checked": 0},
+                self.search["condition_counts"],
+            )
+            self.assertEqual([*first, 4, 3, 2, 1], self.load_more())
+        self.assertEqual(6, self.search["condition_counts"]["unknown"])
+        self.assertIsNone(self.search["relevant_count"])
+        self.assertEqual(
+            ["match"] * 8 + ["unknown"] * 6,
+            [card["condition_status"] for card in self.search["cards"]],
+        )
 
     def test_a_list_without_a_subject_keeps_its_cards(self):
         self.catalog.plan = {"kind": "new_search", "topic": None}

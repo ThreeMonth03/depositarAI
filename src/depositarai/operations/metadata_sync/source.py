@@ -118,12 +118,10 @@ def _response_body(response, deadline, kind, limit):
         )
     raw = bytearray()
     while True:
-        if time.monotonic() >= deadline:
-            raise MetadataSourceError(
-                "refresh deadline exceeded", code="timeout"
-            )
+        _remaining(deadline)
         chunk = response.read1(min(65536, limit + 1 - len(raw)))
         if not chunk:
+            _remaining(deadline)
             break
         raw.extend(chunk)
         if len(raw) > limit:
@@ -587,9 +585,12 @@ def _stored_record(item):
         canonical([resource.get(field) for field in PROFILE_SOURCE_FIELDS])
         for resource in item.get("resources") or ()
     )
-    # The search also reads flags such as isopen from the source itself.
-    groups = tuple(choice.declared_groups(item) for choice in CHOICES)
-    return canonical(corpus), resources, groups
+    # Prose cleanup alone loses both unusable labels and flags like isopen.
+    choices = tuple(
+        (choice.declared_labels(item), choice.declared_groups(item))
+        for choice in CHOICES
+    )
+    return canonical(corpus), resources, choices
 
 
 def _confirm_record(identifier, scanned, show, refused, unconfirmed):

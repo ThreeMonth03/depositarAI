@@ -41,6 +41,7 @@ class _Session:
     capture_status: str = "queued"
     deletion_status: str = "none"
     accepted: int = 0
+    recorded: bool = False
     gaps: dict[int, str] = field(default_factory=dict)
     has_gaps: bool = False
     retry_at: float = 0.0
@@ -275,6 +276,23 @@ class TraceSink:
                 )
             )
 
+    def _next_gap(self):
+        # A later gap can outrun the queued first turn.
+        starting = {
+            event["test_session_id"]
+            for event, _ in self._queue
+            if event["turn"] == 1
+        }
+        now = time.monotonic()
+        for identifier, session in self._sessions.items():
+            if not session.gaps or session.retry_at > now:
+                continue
+            if identifier in starting and 1 not in session.gaps:
+                continue
+            gaps, session.gaps = session.gaps, {}
+            return identifier, gaps
+        return None
+
     def _next(self):
         with self._condition:
             if (
@@ -284,10 +302,8 @@ class TraceSink:
                 return "stop", None
             if self._deletes:
                 return "delete", self._deletes.pop()
-            for identifier, session in self._sessions.items():
-                if session.gaps and time.monotonic() >= session.retry_at:
-                    gaps, session.gaps = session.gaps, {}
-                    return "gaps", (identifier, gaps)
+            if gaps := self._next_gap():
+                return "gaps", gaps
             if self._queue:
                 event, size = self._queue.popleft()
                 self._inflight_size = size
@@ -356,6 +372,8 @@ class TraceSink:
         with self._condition:
             session = self._sessions[identifier]
             if session.deletion_status == "none":
+                if status == "captured":
+                    session.recorded = True
                 session.capture_status = status
                 if status != "captured":
                     self._gap(session, event["turn"], status)
@@ -377,11 +395,14 @@ class TraceSink:
             self._sessions[identifier].deletion_status = "complete"
 
     def _gaps(self, store: TraceStore, identifier, gaps):
-        for turn, status in gaps.items():
+        for turn, status in sorted(gaps.items()):
             with self._condition:
-                if self._sessions[identifier].deletion_status != "none":
+                session = self._sessions[identifier]
+                if session.deletion_status != "none":
                     return
-            store.gap(identifier, turn, status)
+            # An overview failure can refer back to turn one after deletion.
+            store.gap(identifier, turn, status, first=not session.recorded)
+            session.recorded = True
 
     def _failure(self, operation, value):
         with self._condition:

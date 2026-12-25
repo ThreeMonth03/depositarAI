@@ -101,6 +101,19 @@ class StoreTests(unittest.TestCase):
         self.assertTrue(self.store.seal(IDENTIFIER))
         self.assertEqual(len(self.store.export(IDENTIFIER)["events"]), 20)
 
+    def test_delete_blocks_later_turns_and_gaps_across_writers(self):
+        self.store.append(event())
+        self.store.append(event(identifier=OTHER))
+        operator = TraceStore(self.root)
+        self.assertTrue(operator.delete(IDENTIFIER))
+        for writer in (self.store, TraceStore(self.root)):
+            self.assertEqual("revoked", writer.append(event(2)))
+            writer.gap(IDENTIFIER, 3, "queue_full")
+            self.assertFalse((self.root / IDENTIFIER).exists())
+        self.assertEqual(
+            "captured", self.store.append(event(2, identifier=OTHER))
+        )
+
     def test_new_writer_cannot_seal_or_extend_open_old_generation(self):
         self.store.append(event())
         restarted = TraceStore(self.root, clock=lambda: self.now[0])
@@ -304,8 +317,8 @@ class StoreTests(unittest.TestCase):
         sink = TraceSink(self.root)
         self.addCleanup(sink.close)
         gaps = {
-            100: "shutdown",
             1: "oversize",
+            100: "shutdown",
             2: "queue_full",
             3: "session_limit",
             4: "total_limit",

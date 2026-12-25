@@ -13,6 +13,7 @@ import unittest
 from copy import deepcopy
 from pathlib import Path
 from time import perf_counter
+from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.error import URLError
 
@@ -22,6 +23,7 @@ from depositarai.catalog.build import snapshot as snapshots
 from depositarai.catalog.build.policy import BundleError
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import CatalogError
+from depositarai.operations import refresh_policy
 from depositarai.operations.catalog import chunks
 from depositarai.operations.metadata_sync import source, storage
 from depositarai.operations.metadata_sync import sync as syncer
@@ -1480,6 +1482,40 @@ class CatalogSyncTests(unittest.TestCase):
         self.assertEqual(["resource_evidence"], evidence["fields"])
         for change in (licence, evidence):
             self.assertEqual(change["before_sha256"], change["after_sha256"])
+
+    def test_only_search_changes_count_toward_the_limit(self):
+        def catalog(count):
+            documents = [
+                {"dataset_id": str(n), "depositar_document_sha256": "a" * 64}
+                for n in range(201)
+            ]
+            return SimpleNamespace(
+                documents=documents,
+                condition_metadata={
+                    str(n): {"licence": ("open",) if n < count else ()}
+                    for n in range(201)
+                },
+                bundle_id=str(count),
+                recipe_version=1,
+                embedding_identity=None,
+            )
+
+        before = catalog(0)
+        for count, status in ((200, "changed"), (201, "paused")):
+            diff = syncer.compare(before, catalog(count))
+            result = refresh_policy.review(diff, 20, 200)
+            self.assertEqual(status, result[0])
+            self.assertEqual(count, result[2]["changed"])
+        self.assertEqual("refresh_changed_limit", result[1])
+
+        # An approval covers the same search data in a different key order.
+        candidate = catalog(1)
+        row = candidate.condition_metadata["0"]
+        row["temporal"] = {"start": "2020", "end": "2022"}
+        first = syncer.compare(before, candidate)["changed"][0]
+        row["temporal"] = {"end": "2022", "start": "2020"}
+        second = syncer.compare(before, candidate)["changed"][0]
+        self.assertEqual(first["after_state"], second["after_state"])
 
     def test_resource_remarks_only_language_change_requires_review(self):
         row = self.rows[0]

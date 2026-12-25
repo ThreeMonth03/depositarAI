@@ -39,8 +39,10 @@ from depositarai.catalog.build import policy
 from depositarai.catalog.build import snapshot as snapshots
 from depositarai.catalog.build import storage as build_storage
 from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.codec import _json_wire_copy
 from depositarai.operations.metadata_sync import options, source, storage
 from depositarai.operations.shared import paths
+from depositarai.serialization import canonical_json
 
 CONSISTENCY_RETRY_DELAYS = ((120, 150), (240, 270))
 MAX_RETRIES = len(CONSISTENCY_RETRY_DELAYS)
@@ -266,7 +268,12 @@ def compare(before, after):
                     "after_sha256": b["depositar_document_sha256"],
                     # The points, for example, aren't in the document.
                     "after_state": hashlib.sha256(
-                        repr((b["depositar_document_sha256"], now)).encode()
+                        canonical_json(
+                            [
+                                b["depositar_document_sha256"],
+                                _json_wire_copy(now),
+                            ]
+                        )
                     ).hexdigest(),
                 }
             )

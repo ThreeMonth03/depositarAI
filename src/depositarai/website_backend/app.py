@@ -333,35 +333,36 @@ class WebBoundary:
         adopt_authenticated_id(scope)
 
     def _admit(self, scope, headers, duplicate, origin, identity):
-        if scope["path"] == "/trace-policy.json":
-            if duplicate or scope.get("query_string"):
-                return 400, "invalid_request"
+        path = scope["path"]
+        if path != "/trace-policy.json" and not path.startswith("/api/"):
+            return None
+        if duplicate or scope.get("query_string"):
+            return 400, "invalid_request"
+        if path == "/trace-policy.json":
             if headers.get(b"origin") not in {None, origin}:
                 return 403, "origin_denied"
             scope.setdefault("state", {})["public_entry"] = identity.required
-        elif scope["path"].startswith("/api/"):
-            if duplicate or scope.get("query_string"):
-                return 400, "invalid_request"
-            # Same-origin browser GET requests may omit Origin. Only these
-            # read-only endpoints accept its absence.
-            access_check = scope["method"] == "GET" and scope["path"] in {
-                "/api/access",
-                "/api/session",
-            }
-            if headers.get(b"origin") != origin and not (
-                access_check and b"origin" not in headers
-            ):
-                return 403, "origin_denied"
-            try:
-                access = identity.authenticate(scope["headers"])
-            except SessionError as error:
-                return error.status, error.code
-            identify_source(self.pseudonyms, access.network)
-            state = scope.setdefault("state", {})
-            state["access"] = access
-            state["public_entry"] = identity.required
-            state["owner"] = access.principal.owner
-            state["edge_identity"] = identity
+            return None
+        # Same-origin browser GET requests may omit Origin. Only these
+        # read-only endpoints accept its absence.
+        access_check = scope["method"] == "GET" and path in {
+            "/api/access",
+            "/api/session",
+        }
+        if headers.get(b"origin") != origin and not (
+            access_check and b"origin" not in headers
+        ):
+            return 403, "origin_denied"
+        try:
+            access = identity.authenticate(scope["headers"])
+        except SessionError as error:
+            return error.status, error.code
+        identify_source(self.pseudonyms, access.network)
+        state = scope.setdefault("state", {})
+        state["access"] = access
+        state["public_entry"] = identity.required
+        state["owner"] = access.principal.owner
+        state["edge_identity"] = identity
         return None
 
     async def _public(self, scope, receive, send, headers, duplicate):

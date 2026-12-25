@@ -9,6 +9,7 @@ import unittest
 from contextlib import redirect_stdout
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 from depositarai.api.shared.stages import StageTrace
 from depositarai.catalog.bundle import CatalogBundle
@@ -251,6 +252,26 @@ class CLITests(unittest.TestCase):
         code, value = self.run_cli("quality", *arguments)
         self.assertEqual(code, 2)
         self.assertEqual(value["error"], "trace_operation_failed")
+
+    def test_failed_quality_writes_report_and_returns_one(self):
+        bundle, manifest = sealed_bundle(self, self.base)
+        first = event(manifest=manifest)
+        card = first["output"]["search"]["cards"][0]
+        card["temporal_coverage"]["start"] = "2021"
+        self.store.append(first)
+        self.store.append(event(2, manifest=manifest))
+        self.assertTrue(self.store.seal(IDENTIFIER))
+        expected = plan()
+        args = self._quality_arguments(bundle, manifest, expected)
+        with (
+            patch("depositarai.trace.cli.load_cases", return_value=expected),
+            patch("depositarai.trace.cli.capture_run") as capture,
+        ):
+            code, value = self.run_cli("quality", *args)
+        self.assertEqual((1, "failed"), (code, value["quality"]))
+        output = capture.return_value.__enter__.return_value
+        name, report = output.write_json.call_args.args
+        self.assertEqual(("report.json", "failed"), (name, report["status"]))
 
     def _quality_arguments(self, bundle, manifest, plan_value):
         expected = self.base / "plan.json"

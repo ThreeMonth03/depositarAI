@@ -296,6 +296,21 @@ def _skip_reason(result, identity, policy):
     return reason
 
 
+def _add_context(entries, raw, context_bytes):
+    context_bytes += len(private_io.canonical(raw)) - 1 + bool(entries)
+    if context_bytes > MAX_CONTEXT_BYTES:
+        raise EnrichmentError("document_enrichment_limit_exceeded")
+    entries.append(raw)
+    entries.sort(key=lambda item: item["context"]["resource_id"])
+    try:
+        resources.validate_enrichment_resources(entries)
+    except ValueError as error:
+        raise EnrichmentError(
+            "document_enrichment_selection_invalid"
+        ) from error
+    return context_bytes
+
+
 def load_profiles(
     paths,
     bundle_path,
@@ -398,17 +413,7 @@ def load_profiles(
             "truncated": result["text_truncated"] or prepared["truncated"],
         }
         entries = contexts.setdefault(dataset_id, [])
-        context_bytes += len(private_io.canonical(raw)) - 1 + bool(entries)
-        if context_bytes > MAX_CONTEXT_BYTES:
-            raise EnrichmentError("document_enrichment_limit_exceeded")
-        entries.append(raw)
-        entries.sort(key=lambda item: item["context"]["resource_id"])
-        try:
-            resources.validate_enrichment_resources(entries)
-        except ValueError as error:
-            raise EnrichmentError(
-                "document_enrichment_selection_invalid"
-            ) from error
+        context_bytes = _add_context(entries, raw, context_bytes)
         report_row({**row, "status": "included"})
     _check_deadline(deadline)
     return contexts, {

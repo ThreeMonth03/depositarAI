@@ -363,6 +363,15 @@ class NewFiles:
         tried = self.memory["tried"]
         self.memory["tried"] = {key: tried[key] for key in waits & {*tried}}
 
+    def _wait_for_reader(self, site):
+        # The last file can have ended the service, which then comes back.
+        while not self.reader.answers():
+            if not site.has_time():
+                raise StoppedError("reader_failed")
+            time.sleep(2)
+        if not site.has_time():
+            raise StoppedError("time_up")
+
     def _read_all(self, files, site, texts, corpus, manifest_sha256, most):
         failures = 0
         for dataset_id, resource, fingerprint in files:
@@ -370,13 +379,7 @@ class NewFiles:
                 break
             if resource["size"] > site.bytes_left:
                 continue
-            # The last file can have ended the service, which then comes back.
-            while not self.reader.answers():
-                if not site.has_time():
-                    raise StoppedError("reader_failed")
-                time.sleep(2)
-            if not site.has_time():
-                raise StoppedError("time_up")
+            self._wait_for_reader(site)
             self._write_down(resource["id"], fingerprint)
             most -= 1
             self.counts["waiting"] -= 1
