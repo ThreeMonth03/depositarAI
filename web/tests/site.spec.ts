@@ -146,8 +146,8 @@ test("the privacy page links to the other site", async ({ page }) => {
     route.fulfill({
       json: {
         available: true,
-        notice_version: "search-trace-v3",
-        notice_versions: ["search-trace-v3", "search-trace-v4"],
+        consent_version: "search-trace-v3",
+        consent_versions: ["search-trace-v3", "search-trace-v4"],
         retention_days: 3,
         site,
       },

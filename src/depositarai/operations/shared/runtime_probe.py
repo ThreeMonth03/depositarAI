@@ -16,7 +16,7 @@ import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
-from depositarai.api.shared.peers import service_address
+from depositarai.api.shared.service_address import service_address
 from depositarai.model_policy import (
     OLLAMA_BASE_URL,
     PLANNER_MODEL,
@@ -27,7 +27,7 @@ from depositarai.model_policy import (
     SCOPE_NUM_PREDICT,
 )
 from depositarai.ollama import OPTIONS as PLANNER_OPTIONS
-from depositarai.scope import scope_messages, scope_schema
+from depositarai.scope_classifier import scope_messages, scope_schema
 from depositarai.serialization import strict_json
 from depositarai.transport.http import (
     HTTPRequest,

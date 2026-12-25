@@ -11,7 +11,7 @@ import hashlib
 import ipaddress
 from urllib.parse import urlsplit
 
-from depositarai.operations.deployment import edge_tls_assets, tls
+from depositarai.operations.deployment import proxy_tls_config, tls
 from depositarai.operations.shared.paths import repository_root
 
 from .policy import (
@@ -57,7 +57,7 @@ def _mtls_gateway(nginx, host, *, required):
 
 
 def _abuse_assets(networks):
-    base = (edge_tls_assets.ASSETS / edge_tls_assets.ABUSE_SCRIPT).read_text(
+    base = (proxy_tls_config.ASSETS / proxy_tls_config.ABUSE_SCRIPT).read_text(
         encoding="utf-8"
     )
     policy = (ASSET_ROOT / "abuse-control.js").read_text(encoding="utf-8")
@@ -113,7 +113,7 @@ def render_challenge_assets(
         "FILE_BURST": str(FILE_LIMIT["burst"]),
         "TRUSTED_PROXIES": trusted,
         "AUDIT_PEER": f"        {audit_peer} 1;" if audit_peer else "",
-        "ABUSE": (edge_tls_assets.ASSETS / "abuse.conf")
+        "ABUSE": (proxy_tls_config.ASSETS / "abuse.conf")
         .read_text(encoding="utf-8")
         .replace("@ABUSE_SCRIPT@", "/etc/nginx/abuse.js"),
         "ABUSE_CONTROL": abuse_config,
@@ -124,14 +124,14 @@ def render_challenge_assets(
         ),
         "MODE_OPEN": MODE_OPEN_FILE if mode_enabled else "",
         "MAINTENANCE_CODE": MAINTENANCE_CODE,
-        "MAINTENANCE_HTML": edge_tls_assets.status_page(
+        "MAINTENANCE_HTML": proxy_tls_config.status_page(
             zh_title="搜尋服務維護中",
             en_title="Search is down for maintenance",
             zh_message="請稍後重新載入此頁。",
             en_message="Please reload this page later.",
             marker=MAINTENANCE_MARKER.decode("ascii"),
         ),
-        "VERIFICATION_HTML": edge_tls_assets.status_page(
+        "VERIFICATION_HTML": proxy_tls_config.status_page(
             zh_title="目前無法驗證瀏覽器",
             en_title="We can’t verify your browser at the moment",
             zh_message="搜尋前必須先驗證瀏覽器，但驗證服務目前無法使用。"

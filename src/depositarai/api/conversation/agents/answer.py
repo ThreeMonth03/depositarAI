@@ -62,12 +62,12 @@ async def answer(
         return None
     name = SEARCH
     try:
-        name = await chosen(turn, extensions, is_edit)
+        name = await choose_agent(turn, extensions, is_edit)
         if name == SEARCH:
             return None
         left = turn.deadline - time.monotonic() - SEARCH_S
         async with asyncio.timeout(min(AGENT_S, left)):
-            return await _answered(turn, extensions, name)
+            return await _run_agent(turn, extensions, name)
     except (BackendFailure, Busy, NoAnswerError, TimeoutError) as error:
         LOGGER.warning(
             "conversation_agent_failed request_id=%s agent=%s kind=%s",
@@ -93,7 +93,7 @@ def _is_harmless(turn):
     )
 
 
-async def chosen(
+async def choose_agent(
     turn: TurnContext, extensions: Extensions, is_edit: bool = False
 ) -> str:
     """Return the name of the agent that takes the message, or ``search``."""
@@ -111,7 +111,7 @@ async def chosen(
     return name if name in [*extensions.agents] else SEARCH
 
 
-async def _answered(turn, extensions, name):
+async def _run_agent(turn, extensions, name):
     agent = extensions.agents[name]
     steps, displays = [], []
     space = MAX_RESULTS_CHARS
@@ -124,7 +124,7 @@ async def _answered(turn, extensions, name):
         reply = await turn.call(STEP, request, STEP_S)
         if type(reply) is dict and reply.keys() == {"answer"}:
             language = request["payload"]["language"]
-            text = await _checked(
+            text = await _run_answer_check(
                 turn, agent, reply["answer"], steps, language
             )
             return turn.response(
@@ -140,18 +140,27 @@ async def _answered(turn, extensions, name):
         batch = _batch(reply, tools, remaining, seen)
         # Leave room for later calls even if this batch fills its share.
         reserved = MIN_RESULT_CHARS * (remaining - len(batch))
-        for index, use in enumerate(batch):
-            size = (space - reserved) // (len(batch) - index)
-            step, shown = await use_tool(
-                turn, extensions, use["tool"], use["input"], size
-            )
-            if not step.error:
-                space -= len(json.dumps(step.result, ensure_ascii=False))
-            steps.append(step)
-            if shown:
-                displays.append(shown)
+        results, space = await _run_batch(
+            turn, extensions, batch, space, reserved
+        )
+        steps.extend(step for step, _ in results)
+        displays.extend(shown for _, shown in results if shown)
         # A reply with only repeats makes no progress. Ask for the answer.
         remaining = remaining - len(batch) if batch else 0
+
+
+async def _run_batch(turn, extensions, batch, space, reserved):
+    """Share the available space again after each tool returns."""
+    results = []
+    for index, use in enumerate(batch):
+        size = (space - reserved) // (len(batch) - index)
+        step, shown = await use_tool(
+            turn, extensions, use["tool"], use["input"], size
+        )
+        if not step.error:
+            space -= len(json.dumps(step.result, ensure_ascii=False))
+        results.append((step, shown))
+    return results, space
 
 
 def _for_model(step):
@@ -193,7 +202,7 @@ def _check_use(use, tools):
         raise NoAnswerError("the input of a tool must be an object")
 
 
-async def _checked(turn, agent, reply, steps, language):
+async def _run_answer_check(turn, agent, reply, steps, language):
     """Let the agent judge the reply of its model."""
     if type(reply) is not str:
         raise NoAnswerError("the answer of the model is no text")

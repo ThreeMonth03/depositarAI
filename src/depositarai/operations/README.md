@@ -7,10 +7,10 @@
 | --- | --- |
 | `agents` | [agents/cli.py](agents/cli.py) |
 | `install` | [deployment/install/run.py](deployment/install/run.py) |
-| `sync` | [lifecycle.py](lifecycle.py) and [metadata_sync/](metadata_sync/sync.py) |
+| `stage-catalog` | [metadata_sync/stage_catalog.py](metadata_sync/stage_catalog.py) and [metadata_sync/](metadata_sync/sync.py) |
 | `k3s-refresh` | [deployment/refresh/run.py](deployment/refresh/run.py) |
 | `k3s-difference` | [deployment/refresh/difference.py](deployment/refresh/difference.py) |
-| `k3s-visibility` | [deployment/refresh/visibility.py](deployment/refresh/visibility.py) |
+| `withdrawals` | [deployment/refresh/visibility.py](deployment/refresh/visibility.py) |
 | `profile-resources` | [documents/controller.py](documents/controller.py) |
 | `prepare-search-models` | [models/preparation.py](models/preparation.py) |
 | `edge-tls` | [deployment/edge_tls_cli.py](deployment/edge_tls_cli.py) |

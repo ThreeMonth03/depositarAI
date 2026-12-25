@@ -352,7 +352,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash scripts/ci/ci.sh duplication
 
-  private-website-fixture:
+  website-fixture:
     needs: main-mode
     if: *full-run
     runs-on: ubuntu-24.04
@@ -388,7 +388,7 @@ jobs:
         if: steps.scope.outputs.run != 'false'
         env:
           CI_NPM_CACHE: ${{ runner.temp }}/depositar-npm
-        run: bash scripts/ci/ci.sh private-website-fixture
+        run: bash scripts/ci/ci.sh website-fixture
       - name: Upload website fixtures for this run
         if: steps.scope.outputs.run != 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -411,23 +411,23 @@ jobs:
           path: ${{ runner.temp }}/depositar-npm/_cacache
           key: ${{ steps.npm-cache.outputs.cache-primary-key }}
 
-  private-website-suites:
+  website-suites:
     name: ${{ matrix.suite }}
-    needs: private-website-fixture
-    if: needs.private-website-fixture.outputs.affected == 'true'
+    needs: website-fixture
+    if: needs.website-fixture.outputs.affected == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         suite:
-          - private-website-nginx
-          - private-website-oss-policy
-          - private-website-oss-policy-common
-          - private-website-oss-policy-native
-          - private-website-oss-policy-runtime
-          - private-website-oss-gateway
-          - private-website-oss-gateway-b
+          - website-nginx
+          - entry-policy
+          - entry-policy-common
+          - entry-policy-native
+          - entry-policy-runtime
+          - entry-gateway
+          - entry-gateway-identity-and-updates
     steps:
       - *checkout
       - name: Prepare Docker Engine, Compose and the pull mirror
@@ -440,7 +440,7 @@ jobs:
       - name: Download this run's website fixture
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.private-website-fixture.outputs.image_artifact }}
+          name: ${{ needs.website-fixture.outputs.image_artifact }}
           path: ${{ runner.temp }}/web-fixture
       - *tool-versions
       - name: Set up Python
@@ -453,10 +453,10 @@ jobs:
         env:
           SUITE: ${{ matrix.suite }}
           CI_ENV: ${{ runner.temp }}/packages
-          CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
+          CI_WEB_FIXTURE_ATTEMPT: ${{ needs.website-fixture.outputs.attempt }}
         run: bash scripts/ci/ci.sh "$SUITE"
 
-  private-website-browser:
+  website-browser:
     needs: prepare-ci-image
     runs-on: ubuntu-24.04
     permissions: *ci-image-read
@@ -470,13 +470,13 @@ jobs:
         env:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           CI_HEAD_SHA: ${{ github.sha }}
-        run: python3 -B -m scripts.ci.runner.changed_scope private-website-browser >> "$GITHUB_OUTPUT"
+        run: python3 -B -m scripts.ci.runner.changed_scope website-browser >> "$GITHUB_OUTPUT"
       - name: Install the npm packages of the website
         if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/install/install-npm.sh web
       - name: Run the browser specs
         if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/ci.sh private-website-browser
+        run: bash scripts/ci/ci.sh website-browser
       - name: Upload the pictures of the browser specs
         if: steps.scope.outputs.run != 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -489,7 +489,7 @@ jobs:
   private-website:
     # Keep the required check pending until the full run.
     name: ${{ github.event.pull_request.draft && 'private-website (draft)' || 'private-website' }}
-    needs: [main-mode, private-website-fixture, private-website-suites, private-website-browser]
+    needs: [main-mode, website-fixture, website-suites, website-browser]
     if: *required-check
     runs-on: ubuntu-24.04
     permissions: {}
@@ -499,11 +499,11 @@ jobs:
       - name: Require every website job
         if: always()
         env:
-          AFFECTED: ${{ needs.private-website-fixture.outputs.affected }}
+          AFFECTED: ${{ needs.website-fixture.outputs.affected }}
           MODE: ${{ needs.main-mode.result }}
-          FIXTURE: ${{ needs.private-website-fixture.result }}
-          SUITES: ${{ needs.private-website-suites.result }}
-          BROWSER: ${{ needs.private-website-browser.result }}
+          FIXTURE: ${{ needs.website-fixture.result }}
+          SUITES: ${{ needs.website-suites.result }}
+          BROWSER: ${{ needs.website-browser.result }}
         run: |
           case "$GITHUB_EVENT_NAME $AFFECTED $MODE $FIXTURE $SUITES $BROWSER" in
             *" true success success success success") ;;

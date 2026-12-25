@@ -151,7 +151,7 @@ class RuntimeDependencyTests(unittest.TestCase):
             "src/depositarai/api/retrieval/__init__.py",
             "src/depositarai/api/retrieval/engine.py",
             "src/depositarai/api/retrieval/schemas.py",
-            "src/depositarai/api/retrieval/worker.py",
+            "src/depositarai/api/retrieval/retrieval_backend.py",
             "src/depositarai/api/shared/schemas.py",
         ):
             with self.subTest(source=source):

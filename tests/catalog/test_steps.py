@@ -11,7 +11,7 @@ from depositarai.catalog.build.identity import RECIPE_VERSION
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import BundleError
 from depositarai.operations.metadata_sync.comparison import compare
-from tests.catalog.test_projection import make_bundle
+from tests.catalog.test_verify_projection import make_bundle
 
 MAP = {"title": "Topographic map 1:25000"}
 ROWS = {1: MAP, 2: {**MAP, "keywords": ["1:5000"]}}

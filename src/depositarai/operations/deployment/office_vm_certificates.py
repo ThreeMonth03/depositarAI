@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from depositarai import private_io
-from depositarai.operations.shared import tls as pem_tls
+from depositarai.operations.shared import openssl
 
 _VM_GENERATION = re.compile(r"generation-[0-9a-f]{32}")
 _FILES = {
@@ -71,12 +71,12 @@ def _read_public_certificate(parent, name):
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
             raise OSError("tls_certificate_unreadable")
-        return stream.read(pem_tls.CERT_LIMIT + 1)
+        return stream.read(openssl.CERT_LIMIT + 1)
 
 
 def _expiration_dates(parent, name):
     raw = _read_public_certificate(parent, name)
-    return [pem_tls.expiry(pem) for pem in pem_tls.certificates(raw)]
+    return [openssl.expiry(pem) for pem in openssl.certificates(raw)]
 
 
 def _expiry_status(remaining):

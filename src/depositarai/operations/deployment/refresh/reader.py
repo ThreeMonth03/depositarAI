@@ -12,7 +12,7 @@ import time
 from contextlib import contextmanager
 from http.client import HTTPException
 
-from depositarai.operations.documents import extractor, new_files
+from depositarai.operations.documents import extractor, pending_extraction
 from depositarai.operations.metadata_sync import source
 from depositarai.serialization import strict_json
 
@@ -74,7 +74,9 @@ class Reader:
             _, self.image = container["image"].split("@")
             self.address = f"http://{pod['status']['podIP']}:{PORT}"
         except _ERRORS:
-            raise new_files.StoppedError("reader_not_started") from None
+            raise pending_extraction.StoppedError(
+                "reader_not_started"
+            ) from None
 
     def answers(self):
         """Tell whether the service in the Pod runs.
@@ -91,7 +93,9 @@ class Reader:
         """Return the report of the Pod, which nobody has checked yet."""
         path = f"/read/{file_format}/{encoding}/first_record"
         limit = extractor.MAX_REPORT_BYTES
-        return strict_json(self._ask(path, new_files.READ_SECONDS, limit, raw))
+        return strict_json(
+            self._ask(path, pending_extraction.READ_SECONDS, limit, raw)
+        )
 
     def _ask(self, path, seconds, limit, body=None):
         deadline = time.monotonic() + seconds
@@ -101,12 +105,12 @@ class Reader:
 
 def limits(config):
     """Read the settings for the files, or raise an error for a wrong one."""
-    return new_files.Limits(**config.get("files", {}))
+    return pending_extraction.Limits(**config.get("files", {}))
 
 
 @contextmanager
 def reading(cluster, config, active):
-    """Run the Pod, and yield the step for ``sync`` that reads new files.
+    """Run the Pod and yield the new-file step for ``stage-catalog``.
 
     The step is None if the settings switch it off.
     """
@@ -115,6 +119,6 @@ def reading(cluster, config, active):
         yield None
         return
     with Reader(cluster) as reader:
-        yield new_files.NewFiles(
+        yield pending_extraction.PendingExtraction(
             reader, tonight, config["root"], active["manifest"]
         )

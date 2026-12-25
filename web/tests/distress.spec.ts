@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { namesSubject } from "../src/help-lines";
+import { namesSubject } from "../src/crisis-lines";
 
 const languages = {
   "zh-TW": {
@@ -194,7 +194,7 @@ test("the full help text never comes with the line", async ({ page }) => {
   await page.goto("/?lang=zh-TW");
   await ask(page, "求助測試，自殺");
   await expect(numbers(page)).toHaveText(NUMBERS);
-  await expect(page.locator(".help-lines")).toHaveCount(1);
+  await expect(page.locator(".crisis-lines")).toHaveCount(1);
   await expect(page.locator(".help-note")).toHaveCount(0);
 });
 

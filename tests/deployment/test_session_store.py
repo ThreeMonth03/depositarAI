@@ -4,7 +4,7 @@ import unittest
 
 import yaml
 
-from depositarai.operations.deployment import redis_session_assets
+from depositarai.operations.deployment import session_redis_config
 from depositarai.operations.shared.paths import repository_root
 from depositarai.website_backend import session_limits
 
@@ -13,7 +13,7 @@ class SessionStoreTests(unittest.TestCase):
     def test_redis_memory_reserves_all_session_slots_and_snapshots(self):
         config = dict(
             line.split(maxsplit=1)
-            for line in redis_session_assets.CONFIG.splitlines()
+            for line in session_redis_config.CONFIG.splitlines()
         )
         maxmemory = int(config["maxmemory"])
         self.assertGreaterEqual(session_limits.SESSION_CAPACITY, 1000)
@@ -32,7 +32,7 @@ class SessionStoreTests(unittest.TestCase):
         workloads = yaml.safe_load(
             (repository_root() / "deploy/k3s/chart/workloads.yaml").read_text()
         )
-        memory = workloads[redis_session_assets.SERVICE]["memory"]
+        memory = workloads[session_redis_config.SERVICE]["memory"]
         limit = int(memory.removesuffix("Mi")) * 1024**2
         self.assertEqual(limit, session_limits.REDIS_CONTAINER_MEMORY)
         self.assertGreaterEqual(limit, maxmemory * 2)

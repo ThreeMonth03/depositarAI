@@ -8,7 +8,7 @@ import type {
   ResourceLink,
 } from "./api/endpoints";
 import { safeDatasetUrl, safePublisherUrl } from "./api/endpoints";
-import { languageLabel, valueLabel } from "./condition-tools";
+import { languageLabel, valueLabel } from "./condition-editor";
 import { useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 import { areaLabel } from "./map-area";

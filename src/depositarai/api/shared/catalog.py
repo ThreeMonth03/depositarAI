@@ -10,7 +10,7 @@ from functools import lru_cache
 from types import MappingProxyType
 
 from depositarai import eligibility
-from depositarai.api.shared import setup_faults
+from depositarai.api.shared import setup_errors
 from depositarai.api.shared.identifiers import public_key_index
 from depositarai.catalog.bundle import (
     MAX_ARTIFACT_EXPANDED_BYTES,
@@ -136,7 +136,7 @@ def withdrawals(settings):
         if reader is None:
             reader = _readers[root] = eligibility.Reader(root)
         try:
-            with setup_faults.noted("withdrawal list"):
+            with setup_errors.noted("withdrawal list"):
                 return reader.current()
         except OSError:
             raise eligibility.EligibilityError(

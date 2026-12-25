@@ -27,8 +27,8 @@ import yaml
 from depositarai import private_io
 from depositarai.operations import cli
 from depositarai.operations.catalog.access import BINDING_NAME, SECRET_NAME
-from depositarai.operations.catalog.vectors import COMPLETION
-from depositarai.operations.deployment import certificates
+from depositarai.operations.catalog.build_index import COMPLETION
+from depositarai.operations.deployment import certificate_check
 from depositarai.operations.deployment.install import (
     catalog,
     inputs,
@@ -340,7 +340,9 @@ class Machine:
         inputs.write(folder / catalog.RECORD, json.dumps(record))
         return record
 
-    def build(self, folder, record, peers, embedding, _searched=None):
+    def build(
+        self, folder, record, peers, embedding, _installed_bundle_id=None
+    ):
         assert peers == ["172.20.0.2", "172.20.0.2"]
         # The model of the version before still runs at this moment.
         model = embedding["services"]["ollama-embedding"]
@@ -413,7 +415,7 @@ def machine(file, tmp_path):
 
 
 @pytest.fixture
-def refreshed(file):
+def refresh_config(file):
     """The example settings as they are, so with the nightly refresh"""
     file.write_text(file.read_text().replace(OFF, REFRESH))
     return file
@@ -504,7 +506,7 @@ def test_visitors_need_only_the_settings_of_their_page(
     for heading in ("Turn on the entry", step):
         text = commands_under("open-to-visitors.md", heading, "yaml")
         visitors |= yaml.safe_load(text)
-    office = visitors["cutover"]["office"]
+    office = visitors["entry"]["proxy"]
     office |= {"clientFingerprints": ["a" * 64], "tls": "office-tls"}
     visitors["images"]["office-origin"] = RELEASE["images"]["office-origin"]
     values = yaml.safe_load(file.read_text()) | visitors
@@ -679,7 +681,7 @@ def test_two_runs_a_year_keep_all_certificates(machine, folder):
         spec = {"containers": [{"volumeMounts": mounts}], "volumes": volumes}
         # The same certificates are in use until the next run.
         for then in (day, day + gap):
-            report = certificates.inspect(
+            report = certificate_check.inspect(
                 [{"kind": "Pod", "spec": spec}],
                 secrets.get,
                 now=datetime.now(timezone.utc) + timedelta(then),
@@ -832,11 +834,13 @@ def test_a_certificate_nobody_can_read_is_no_ended_one(
 
 
 @pytest.mark.parametrize("days", [300, 366])
-def test_with_the_refresh_an_ended_certificate_stops(machine, refreshed, days):
-    installed(refreshed)
+def test_with_the_refresh_an_ended_certificate_stops(
+    machine, refresh_config, days
+):
+    installed(refresh_config)
     as_new(machine)
     with later(machine, days):
-        status, _, err = invoke(refreshed)
+        status, _, err = invoke(refresh_config)
     ended = days > 365
     assert ("the certificate of the index has ended" in err) == ended
     assert (status, len(machine.releases)) == ((1, 0) if ended else (0, 1))
@@ -1140,9 +1144,19 @@ def test_a_missing_key_stops_before_anything_is_made(machine, folder, file):
 
 
 def test_wrong_settings_stop_first(machine, folder, file):
-    file.write_text(file.read_text().replace("monitoring:", "monitorring:"))
+    file.write_text(
+        file.read_text().replace("monitoringKeepsLogs:", "monitorring:")
+    )
     assert "monitorring" in refused(file, machine)
     assert not list(folder.iterdir())
+
+
+def test_install_reads_old_settings_without_editing_the_file(machine, file):
+    original = file.read_text().replace("monitoringKeepsLogs:", "monitoring:")
+    file.write_text(original + "cutover: {enabled: true}\n")
+    installed(file)
+    assert file.read_text() == original + "cutover: {enabled: true}\n"
+    assert machine.releases[-1][1]["placement"]["nodeName"]
 
 
 def test_settings_without_a_folder_are_refused(machine, file):
@@ -1207,9 +1221,9 @@ def test_another_site_starts_the_program_again(machine, file):
 
 
 def test_the_refresh_starts_with_the_first_installation(
-    machine, folder, refreshed
+    machine, folder, refresh_config
 ):
-    out = installed(refreshed)
+    out = installed(refresh_config)
     assert machine.timers
     assert out.endswith(
         commands_under("install.md", "Start the installation", "text")
@@ -1231,9 +1245,9 @@ def test_the_refresh_starts_with_the_first_installation(
 
 
 def test_a_later_run_leaves_the_catalog_to_the_refresh(
-    machine, folder, refreshed
+    machine, folder, refresh_config
 ):
-    installed(refreshed)
+    installed(refresh_config)
     state = json.loads((folder / STATE).read_text())
     state["active"]["slot"] = "0123456789abcdef"
     inputs.write(folder / STATE, json.dumps(state))
@@ -1241,11 +1255,13 @@ def test_a_later_run_leaves_the_catalog_to_the_refresh(
     service["spec"]["selector"][SLOT] = "0123456789abcdef"
     # Only the refresh needs this file now, and it has its own copy.
     (folder / catalog.RECORD).unlink()
-    text = refreshed.read_text().replace(REFRESH, f"{REFRESH[:-1]}, {FILES}}}")
-    refreshed.write_text(text)
+    text = refresh_config.read_text().replace(
+        REFRESH, f"{REFRESH[:-1]}, {FILES}}}"
+    )
+    refresh_config.write_text(text)
     machine.copy.reset_mock()
     machine.fill.reset_mock()
-    installed(refreshed)
+    installed(refresh_config)
     assert machine.releases[-1][0][2] == str(folder) and machine.timers
     assert json.loads((folder / STATE).read_text()) == state
     settings = json.loads((folder / nightly.SETTINGS).read_text())
@@ -1254,50 +1270,56 @@ def test_a_later_run_leaves_the_catalog_to_the_refresh(
     machine.fill.assert_not_called()
 
 
-def test_the_settings_turn_the_refresh_off(machine, folder, refreshed):
-    installed(refreshed)
-    refreshed.write_text(refreshed.read_text().replace(REFRESH, OFF))
-    installed(refreshed)
+def test_the_settings_turn_the_refresh_off(machine, folder, refresh_config):
+    installed(refresh_config)
+    refresh_config.write_text(refresh_config.read_text().replace(REFRESH, OFF))
+    installed(refresh_config)
     assert machine.releases[-1][0][2] == str(folder) and not machine.timers
 
 
 def test_turning_off_the_refresh_also_stops_a_lone_hourly_check(
-    machine, refreshed
+    machine, refresh_config
 ):
-    installed(refreshed)
+    installed(refresh_config)
     # The operator stopped the nightly timer before a repair.
     machine.timers, machine.hourly_only = False, True
-    refreshed.write_text(refreshed.read_text().replace(REFRESH, OFF))
-    installed(refreshed)
+    refresh_config.write_text(refresh_config.read_text().replace(REFRESH, OFF))
+    installed(refresh_config)
     assert not machine.hourly_only
 
 
-def test_a_machine_that_cannot_start_the_timers_says_so(machine, refreshed):
+def test_a_machine_that_cannot_start_the_timers_says_so(
+    machine, refresh_config
+):
     """The site runs then, and the next run tries the timers again."""
     machine.no_manager = True
     for _ in range(2):
-        status, _, err = invoke(refreshed)
+        status, _, err = invoke(refresh_config)
         assert status == 1 and "the timers of the refresh don't start" in err
         assert machine.helm[-1] == "deployed" and not machine.timers
     machine.no_manager = False
-    installed(refreshed)
+    installed(refresh_config)
     assert machine.timers
 
 
 @pytest.mark.parametrize("switch", [REFRESH, OFF])
-def test_a_release_that_fails_leaves_the_timers_on(machine, refreshed, switch):
+def test_a_release_that_fails_leaves_the_timers_on(
+    machine, refresh_config, switch
+):
     """For example, a night broke off, and its slot is still pending."""
-    installed(refreshed)
-    refreshed.write_text(refreshed.read_text().replace(REFRESH, switch))
+    installed(refresh_config)
+    refresh_config.write_text(
+        refresh_config.read_text().replace(REFRESH, switch)
+    )
     machine.fails = True
-    assert invoke(refreshed)[0] == 1 and machine.timers
+    assert invoke(refresh_config)[0] == 1 and machine.timers
     machine.fails = False
-    installed(refreshed)
+    installed(refresh_config)
     assert machine.timers == (switch == REFRESH)
 
 
 def test_a_run_that_broke_off_leaves_no_timer_that_nobody_turns_off(
-    machine, folder, refreshed
+    machine, folder, refresh_config
 ):
     """The command ends as soon as systemd has the first timer."""
 
@@ -1306,39 +1328,39 @@ def test_a_run_that_broke_off_leaves_no_timer_that_nobody_turns_off(
             raise KeyboardInterrupt
 
     machine.before = end
-    assert invoke(refreshed)[0] == 130 and machine.timers
+    assert invoke(refresh_config)[0] == 130 and machine.timers
     machine.before = lambda: None
-    refreshed.write_text(refreshed.read_text().replace(REFRESH, OFF))
-    installed(refreshed)
+    refresh_config.write_text(refresh_config.read_text().replace(REFRESH, OFF))
+    installed(refresh_config)
     assert not machine.timers and (folder / STATE).exists()
 
 
 def test_vectors_of_another_image_keep_the_refresh_off(
-    machine, folder, refreshed
+    machine, folder, refresh_config
 ):
     """A refresh would mix the vectors of both images in one index."""
-    refreshed.write_text(refreshed.read_text().replace(REFRESH, OFF))
-    installed(refreshed)
+    refresh_config.write_text(refresh_config.read_text().replace(REFRESH, OFF))
+    installed(refresh_config)
     machine.image = "ollama@sha256:" + "5" * 64
-    refreshed.write_text(refreshed.read_text().replace(OFF, REFRESH))
+    refresh_config.write_text(refresh_config.read_text().replace(OFF, REFRESH))
     for _ in range(2):
-        status, _, err = invoke(refreshed)
+        status, _, err = invoke(refresh_config)
         assert status == 1 and "the timers of the refresh don't start" in err
         assert machine.helm[-1] == "deployed" and not machine.timers
         assert (folder / units.COMPARED).read_text() == DIGEST
 
 
-def test_two_sites_never_share_the_timers(machine, folder, refreshed):
+def test_two_sites_never_share_the_timers(machine, folder, refresh_config):
     """The units have fixed names, so the second site would take them away."""
-    installed(refreshed)
+    installed(refresh_config)
     unit = units.user_unit_directory() / units.SERVICE
     unit.write_text(unit.read_text().replace(str(folder), "/srv/library"))
     machine.releases.clear()
     machine.changes.clear()
     reason = "another site here has the nightly refresh"
-    assert reason in refused(refreshed, machine)
-    refreshed.write_text(refreshed.read_text().replace(REFRESH, OFF))
-    installed(refreshed)
+    assert reason in refused(refresh_config, machine)
+    refresh_config.write_text(refresh_config.read_text().replace(REFRESH, OFF))
+    installed(refresh_config)
     assert machine.timers
 
 
@@ -1358,21 +1380,23 @@ def test_without_two_commands_of_the_page_it_stops_first(
     installed(file)
 
 
-def test_a_wrong_limit_for_the_files_stops_first(machine, refreshed):
-    text = refreshed.read_text().replace(
+def test_a_wrong_limit_for_the_files_stops_first(machine, refresh_config):
+    text = refresh_config.read_text().replace(
         REFRESH, "refresh: {files: {night: 0}}"
     )
-    refreshed.write_text(text)
-    assert "night" in refused(refreshed, machine)
+    refresh_config.write_text(text)
+    assert "night" in refused(refresh_config, machine)
 
 
 @pytest.mark.parametrize("name", ["minutes", "mebibytes", "pause_seconds"])
-def test_only_the_file_count_can_be_zero(machine, refreshed, name):
-    text = refreshed.read_text().replace(
+def test_only_the_file_count_can_be_zero(machine, refresh_config, name):
+    text = refresh_config.read_text().replace(
         REFRESH, f"refresh: {{enabled: true, files: {{{name}: 0}}}}"
     )
-    refreshed.write_text(text)
-    assert f"files.{name}: expected 1 or more" in refused(refreshed, machine)
+    refresh_config.write_text(text)
+    assert f"files.{name}: expected 1 or more" in refused(
+        refresh_config, machine
+    )
 
 
 @pytest.mark.parametrize(
@@ -1380,9 +1404,9 @@ def test_only_the_file_count_can_be_zero(machine, refreshed, name):
     [("pending-upgrade", "deployed"), ("failed", "superseded")],
 )
 def test_a_refreshed_site_goes_back_before_reading_its_settings(
-    machine, folder, refreshed, status, good
+    machine, folder, refresh_config, status, good
 ):
-    installed(refreshed)
+    installed(refresh_config)
     slot = "0123456789abcdef"
     state = json.loads((folder / STATE).read_text())
     state["active"]["slot"] = slot
@@ -1392,13 +1416,20 @@ def test_a_refreshed_site_goes_back_before_reading_its_settings(
     # The release synced the slot before starting the interrupted upgrade.
     machine.saved[2] = copy.deepcopy(machine.values)
     machine.saved[3] = copy.deepcopy(machine.values)
-    machine.saved[3]["cutover"]["refreshSlot"] = slot
+    machine.saved[3]["refresh"]["slot"] = slot
+    if status == "failed":
+        # The previous chart still calls this slot cutover.refreshSlot.
+        old = machine.saved[3]
+        old["cutover"] = {
+            "nodeName": old.pop("placement")["nodeName"],
+            "refreshSlot": old.pop("refresh")["slot"],
+        }
     machine.helm = ["superseded", "superseded", good, status]
     machine.values["inputs"]["catalogTLS"] = "never-stored"
     machine.programs.clear()
     as_new(machine)
 
-    installed(refreshed)
+    installed(refresh_config)
     assert machine.changes.count("rollback") == 1
     assert "uninstall" not in machine.changes
     assert len(machine.releases) == 1 and machine.timers
@@ -1411,9 +1442,9 @@ def test_a_refreshed_site_goes_back_before_reading_its_settings(
 
 
 def test_the_release_itself_goes_on_with_the_slot_of_the_refresh(
-    machine, folder, refreshed
+    machine, folder, refresh_config
 ):
-    installed(refreshed)
+    installed(refresh_config)
     slot = "0123456789abcdef"
     state = json.loads((folder / STATE).read_text())
     state["active"]["slot"] = slot
@@ -1424,34 +1455,36 @@ def test_the_release_itself_goes_on_with_the_slot_of_the_refresh(
     # The newest good revision still names `seed`, which has no programs.
     machine.saved[2] = copy.deepcopy(machine.values)
     machine.helm.append("pending-upgrade")
-    machine.values["cutover"]["refreshSlot"] = slot
+    machine.values["refresh"]["slot"] = slot
     machine.syncs_slot = True
     as_new(machine)
 
-    installed(refreshed)
+    installed(refresh_config)
     assert "rollback" not in machine.changes and len(machine.releases) == 1
 
 
-def test_a_refreshed_site_without_a_good_revision_stops(machine, refreshed):
-    installed(refreshed)
+def test_a_refreshed_site_without_a_good_revision_stops(
+    machine, refresh_config
+):
+    installed(refresh_config)
     machine.helm = ["failed", "pending-upgrade"]
     as_new(machine)
-    status, _, err = invoke(refreshed)
+    status, _, err = invoke(refresh_config)
     assert status == 1 and "no good Helm revision" in err
     assert not machine.changes and not machine.releases
 
 
 def test_it_never_moves_the_visitors_of_a_refreshed_site(
-    machine, folder, refreshed
+    machine, folder, refresh_config
 ):
     """The record of the refresh is gone, and the last release broke off."""
-    installed(refreshed)
+    installed(refresh_config)
     (folder / STATE).unlink()
     service = machine.objects["service", "conversation-api"]
     service["spec"]["selector"][SLOT] = "0123456789abcdef"
     machine.helm.append("pending-upgrade")
     as_new(machine)
-    status, _, err = invoke(refreshed)
+    status, _, err = invoke(refresh_config)
     assert status == 1 and not machine.releases
     assert "rollback" not in machine.changes
     assert "the nightly refresh has lost its refresh.json" in err

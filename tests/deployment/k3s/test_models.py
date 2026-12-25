@@ -11,7 +11,7 @@ import yaml
 
 from depositarai.api.shared import model_service
 from depositarai.api.shared.model_service import ModelService
-from depositarai.api.shared.setup_faults import SetupError
+from depositarai.api.shared.setup_errors import SetupError
 from tests.deployment.k3s.test_chart import (
     GPU_MODELS,
     LISTENER,
@@ -33,7 +33,7 @@ SITE = (
     "--set",
     "rawQuestionEvents=true,trace.enabled=true,trace.expiryReady=true",
     "--set-string",
-    "cutover.refreshSlot=0123456789abcdef,"
+    "refresh.slot=0123456789abcdef,"
     "trace.hostPath=/example/trace,trace.nodeHostname=storage-node",
 )
 PROFILES = ((), SITE)

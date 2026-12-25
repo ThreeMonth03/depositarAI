@@ -23,9 +23,9 @@ IMAGE = "depositar-runtime:unit-test"
 ROLE_MODULES = {
     "conversation": (
         "depositarai.api.conversation.app",
-        "depositarai.api.conversation.worker",
+        "depositarai.api.conversation.conversation_backend",
         "depositarai.api.retrieval.engine",
-        "depositarai.api.retrieval.worker",
+        "depositarai.api.retrieval.retrieval_backend",
         "depositarai.api.retrieval.pipeline",
         "depositarai.operations.shared.check_models",
         "depositarai.operations.shared.runtime_probe",

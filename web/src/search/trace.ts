@@ -6,7 +6,7 @@ import { decodeTraceReply } from "../api/turn";
 import type { LocalizedText } from "../locale";
 
 const refusals: Partial<Record<CaptureStatus, LocalizedText>> = {
-  visitor_limit: (m) => m.traceVisitorLimit,
+  network_limit: (m) => m.traceVisitorLimit,
   session_limit: (m) => m.traceNotStarted,
   unavailable: (m) => m.traceNotStarted,
 };
@@ -39,12 +39,12 @@ export function useTrace(isOpen: (session: Session) => boolean) {
   }
 
   function poll(current: Session, turn: number) {
-    const identifier = current.trace?.test_session_id;
+    const identifier = current.trace?.shared_search_id;
     if (!identifier) return;
     const isCurrent = () =>
       generation.current === turn &&
       isOpen(current) &&
-      current.trace?.test_session_id === identifier;
+      current.trace?.shared_search_id === identifier;
     void (async () => {
       for (const delay of [100, 500, 1500]) {
         await new Promise((resolve) => setTimeout(resolve, delay));
@@ -64,7 +64,7 @@ export function useTrace(isOpen: (session: Session) => boolean) {
           // Status checks never alter search state or recovery actions.
           return;
         }
-        if (!isCurrent() || next.test_session_id !== identifier) return;
+        if (!isCurrent() || next.shared_search_id !== identifier) return;
         current.trace = next;
         setStatus(next);
         if (
@@ -100,7 +100,7 @@ export function useTrace(isOpen: (session: Session) => boolean) {
   }
 
   async function withdraw(current: Session) {
-    if (!current.trace?.test_session_id || busy.current) return;
+    if (!current.trace?.shared_search_id || busy.current) return;
     // A late turn response must not restore a choice the user has withdrawn.
     begin();
     busy.current = true;

@@ -4,9 +4,9 @@ import math
 from datetime import datetime, timezone
 from typing import Annotated, Literal, get_args
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 
-from depositarai.api.conversation.wire.planner_models import (
+from depositarai.api.conversation.wire.turn_plan import (
     CommittedPlan,
     TurnPlan,
 )
@@ -44,7 +44,7 @@ CaptureStatus = Literal[
     "oversize",
     "queue_full",
     "session_limit",
-    "visitor_limit",
+    "network_limit",
     "total_limit",
     "unavailable",
     "revoked",
@@ -81,9 +81,16 @@ UNAVAILABLE_TRACE = [
 ]
 
 
+# Remove after 2027-03-31: open pages and saved traces use these keys.
+_SEARCH_ID = AliasChoices("shared_search_id", "test_session_id")
+_CONSENT = AliasChoices("consent_version", "notice_version")
+
+
 class CaptureChoice(StrictModel):
     capture: bool = False
-    notice_version: ConsentVersion | None = None
+    consent_version: ConsentVersion | None = Field(
+        default=None, validation_alias=_CONSENT
+    )
 
 
 class WithdrawChoice(StrictModel):
@@ -107,7 +114,7 @@ def utc_timestamp(value):
 
 
 class Consent(StrictModel):
-    notice_version: ConsentVersion
+    consent_version: ConsentVersion = Field(validation_alias=_CONSENT)
     consented_at: str = Field(min_length=20, max_length=40)
 
     @field_validator("consented_at")
@@ -222,9 +229,27 @@ class CaptureCompleteness(StrictModel):
         return self
 
 
-class TraceEvent(StrictModel):
+class TraceRecord(StrictModel):
+    shared_search_id: str = Field(
+        pattern=r"^[0-9a-f]{32}$", validation_alias=_SEARCH_ID
+    )
+
+
+class TraceMarker(TraceRecord):
+    trace_version: int = Field(ge=1, le=1)
+    writer_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+
+
+class TraceManifest(TraceMarker):
+    created_at: int | float
+    expires_at: int | float
+    turns: list[int]
+    gaps: list[dict]
+    sealed: bool
+
+
+class TraceEvent(TraceRecord):
     trace_version: Literal[7]
-    test_session_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     epoch: int = Field(ge=0)
     turn: int = Field(ge=1, le=100)
     request_id: str = Field(pattern=r"^[0-9a-f]{32}$")
@@ -318,7 +343,7 @@ class TraceEvent(StrictModel):
 
 
 class OverviewUpdate(StrictModel):
-    test_session_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    shared_search_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     epoch: int = Field(ge=0)
     turn: int = Field(ge=1, le=100)
     request_id: str = Field(pattern=r"^[0-9a-f]{32}$")

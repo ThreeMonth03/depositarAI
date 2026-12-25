@@ -17,7 +17,7 @@ from depositarai.api.shared.admission import Busy, FairQueue
 from depositarai.api.shared.backend import BackendFailure, observe_stage
 from depositarai.api.shared.catalog import sealed_bundle
 from depositarai.api.shared.model_service import checked_by_answer_model
-from depositarai.api.shared.session_cache import is_running
+from depositarai.api.shared.session_cache import has_time_left
 from depositarai.api.shared.stages import Action, record_planning, stage_status
 from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.catalog.errors import BundleError
@@ -74,8 +74,8 @@ from .wire.condition_edits import (
     SetCatalogCondition,
     SetCondition,
 )
-from .wire.planner_models import executed_plan
 from .wire.public_replies import MESSAGES, UNAVAILABLE
+from .wire.turn_plan import executed_plan
 from .wire.turn_replies import TurnResponse
 from .wire.types import SearchState
 
@@ -174,7 +174,7 @@ class ConversationEngine:
         key = session and (session.key, topic.casefold())
         cache = self.search.session_cache
         if (
-            is_running(session)
+            has_time_left(session)
             and (forms := cache.get("translation", key)) is not None
         ):
             return forms

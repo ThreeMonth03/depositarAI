@@ -7,7 +7,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import get_args
 
-from depositarai.http_server.abuse import mark_event
+from depositarai.http_server.request_audit import mark_event
 from depositarai.secrets import read_secret
 from depositarai.trace.contract import (
     CAPTURE_STATUSES,
@@ -141,11 +141,11 @@ class SearchTrace:
         return {
             "available": replay_consent and reason is None,
             **(
-                {"notice_versions": list(get_args(ConsentVersion))}
+                {"consent_versions": list(get_args(ConsentVersion))}
                 if replay_consent
                 else {}
             ),
-            "notice_version": PREVIOUS_NOTICE_VERSION
+            "consent_version": PREVIOUS_NOTICE_VERSION
             if replay_consent
             else LEGACY_NOTICE_VERSION,
             "retention_days": self.retention_days,
@@ -173,7 +173,7 @@ class SearchTrace:
         try:
             # The last admitted turn can finish after the session expires.
             status = self.sink.reserve(
-                session.test_session_id, session.expires + TURN_TIMEOUT
+                session.shared_search_id, session.expires + TURN_TIMEOUT
             )
         except Exception:  # noqa: BLE001
             # Any reservation failure makes optional capture unavailable.
@@ -181,12 +181,12 @@ class SearchTrace:
         return None if status == "ready" else status
 
     def release_reservation(self, session):
-        self.sink.release_reservation(session.test_session_id)
+        self.sink.release_reservation(session.shared_search_id)
 
-    def status(self, session=None, *, start_limit=None, notice_version=None):
-        if session is not None and session.test_session_id is not None:
+    def status(self, session=None, *, start_limit=None, consent_version=None):
+        if session is not None and session.shared_search_id is not None:
             try:
-                value = self.sink.status(session.test_session_id)
+                value = self.sink.status(session.shared_search_id)
                 if (
                     value["capture_status"] not in CAPTURE_STATUSES
                     or value["deletion_status"] not in DELETION_STATUSES
@@ -203,12 +203,12 @@ class SearchTrace:
             except Exception:  # noqa: BLE001
                 # Report an unavailable capture status when the sink fails.
                 session.capture_status = "unavailable"
-        identifier = session.test_session_id if session else None
+        identifier = session.shared_search_id if session else None
         return {
             "enabled": session.capture_enabled if session else False,
-            "test_session_id": identifier,
-            "notice_version": (session and session.notice_version)
-            or notice_version
+            "shared_search_id": identifier,
+            "consent_version": (session and session.consent_version)
+            or consent_version
             or LEGACY_NOTICE_VERSION,
             "retention_days": self.retention_days,
             "capture_status": start_limit
@@ -218,7 +218,7 @@ class SearchTrace:
 
     def withdraw(self, session):
         if (
-            session.test_session_id is None
+            session.shared_search_id is None
             or session.deletion_status == "complete"
         ):
             return self.status(session)
@@ -231,7 +231,7 @@ class SearchTrace:
         session.deletion_status = "pending"
         try:
             status = self.sink.revoke(
-                session.test_session_id, session.trace_epoch
+                session.shared_search_id, session.trace_epoch
             )
             if status not in DELETION_STATUSES - {"none"}:
                 raise ValueError("trace_deletion_status_invalid")
@@ -247,13 +247,13 @@ class SearchTrace:
         session.trace_attempt += 1
         return {
             "trace_version": TRACE_VERSION,
-            "test_session_id": session.test_session_id,
+            "shared_search_id": session.shared_search_id,
             "epoch": session.trace_epoch,
             "turn": session.trace_attempt,
             "request_id": secrets.token_hex(16),
             "timestamp": utc_now(),
             "consent": {
-                "notice_version": session.notice_version,
+                "consent_version": session.consent_version,
                 "consented_at": session.consented_at,
             },
             "context": dict(data["context"]),
@@ -268,7 +268,7 @@ class SearchTrace:
             return
         try:  # noqa: SIM105
             self.sink.note_gap(
-                session.test_session_id,
+                session.shared_search_id,
                 session.trace_epoch,
                 max(1, session.trace_attempt),
                 code,
@@ -280,7 +280,7 @@ class SearchTrace:
     def finish(self, session, snapshot, result, started):
         if snapshot is None:
             return
-        if result is None or result.private:
+        if result is None or result.log_without_question:
             # The record goes on as if this message had not been sent. A turn
             # without a reply was not judged either.
             session.trace_attempt -= 1
@@ -321,7 +321,7 @@ class SearchTrace:
                 stage = None
             update = OverviewUpdate.model_validate(
                 {
-                    "test_session_id": session.test_session_id,
+                    "shared_search_id": session.shared_search_id,
                     "epoch": epoch,
                     "turn": turn,
                     "request_id": request_id,
@@ -340,7 +340,7 @@ class SearchTrace:
             # Any overview trace failure must preserve the overview response.
             try:  # noqa: SIM105
                 self.sink.note_gap(
-                    session.test_session_id, epoch, turn, "projection_invalid"
+                    session.shared_search_id, epoch, turn, "projection_invalid"
                 )
             except Exception:  # noqa: BLE001
                 # A failed gap write must preserve the unavailable status.
@@ -408,7 +408,7 @@ class SearchTrace:
 
 
 async def open_shared_session(
-    sessions, captured, access: AccessIdentity, trace, notice_version
+    sessions, captured, access: AccessIdentity, trace, consent_version
 ):
     """Open a session that is recorded, or say why there is none."""
     network, owner = access.network, access.principal.owner
@@ -420,7 +420,7 @@ async def open_shared_session(
             network=network,
             capture=True,
             consented_at=utc_now(),
-            notice_version=notice_version,
+            consent_version=consent_version,
         )
     except SessionError as error:
         return None, (
@@ -439,7 +439,7 @@ async def open_shared_session(
             return None, limit
         admitted = await sessions.claim_trace_slot(network)
         if not admitted:
-            return None, "visitor_limit"
+            return None, "network_limit"
     except SessionError as error:
         if error.code == "session_store_unavailable":
             raise

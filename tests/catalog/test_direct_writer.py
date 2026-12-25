@@ -16,14 +16,14 @@ from depositarai import private_io
 from depositarai.api.retrieval.index import IndexClient
 from depositarai.catalog import embedding, spatial
 from depositarai.catalog.index_name import catalog_index, valid_catalog_index
-from depositarai.conditions import index_filters as filters
+from depositarai.conditions import index_fields as filters
 from depositarai.operations.catalog import (
+    build_index,
+    build_records,
     chunks,
-    execution,
-    projection,
     reuse,
     schema,
-    vectors,
+    verify_projection,
     writer,
 )
 from depositarai.operations.catalog.errors import (
@@ -31,7 +31,7 @@ from depositarai.operations.catalog.errors import (
 )
 from depositarai.operations.catalog.transport import OFF_INDEX, _operation
 from depositarai.operations.shared.paths import repository_root
-from tests.catalog.test_projection import make_bundle
+from tests.catalog.test_verify_projection import make_bundle
 
 VECTOR = [1.0] + [0.0] * 767
 SHARDS = {"total": 1, "successful": 1, "failed": 0}
@@ -220,20 +220,22 @@ class WriterTests(unittest.TestCase):
             return {"status": "checkpoint"}
 
         with (
-            patch.object(vectors, "time", clock),
-            patch.object(vectors, "_inputs", return_value={"index": ""}),
+            patch.object(build_index, "time", clock),
+            patch.object(build_index, "_inputs", return_value={"index": ""}),
             patch.object(
-                vectors, "_direct_gate", side_effect=FileNotFoundError
+                build_index, "_direct_gate", side_effect=FileNotFoundError
             ),
-            patch.object(vectors.connection, "materials", load_materials),
-            patch.object(vectors, "OpenSearchClient"),
-            patch.object(vectors, "_donor", read_routed),
-            patch.object(vectors, "_admit", return_value=0),
-            patch.object(vectors, "_blocked", return_value=False),
+            patch.object(
+                build_index.admin_secret, "materials", load_materials
+            ),
+            patch.object(build_index, "OpenSearchClient"),
+            patch.object(build_index, "_donor", read_routed),
+            patch.object(build_index, "_admit", return_value=0),
+            patch.object(build_index, "_blocked", return_value=False),
             patch.object(writer, "slot_embedding"),
             patch.object(writer, "write_documents", write_documents),
         ):
-            report = vectors._build(context, 2400, None)
+            report = build_index._build(context, 2400, None)
         self.assertEqual("checkpoint", report["status"])
 
     def test_writer_requires_a_recorded_identity_to_match_its_configuration(
@@ -249,7 +251,7 @@ class WriterTests(unittest.TestCase):
         with self.assertRaisesRegex(
             CatalogBuildError, "catalog_vector_inputs_changed"
         ):
-            vectors._donor(context, None, None, None, deadline=0)
+            build_index._donor(context, None, None, None, deadline=0)
 
     def build(self, *, limit=10):
         def embed(inputs):
@@ -286,14 +288,16 @@ class WriterTests(unittest.TestCase):
             known = [None] * new + [[VECTOR]] * (documents - new)
             service = {"document_count": documents, "active": {}}
             refusal = self.assertRaisesRegex(
-                CatalogBuildError, "cache_miss_limit"
+                CatalogBuildError, "catalog_datasets_to_embed_limit"
             )
             with (
                 self.subTest(documents=documents, new=new),
                 nullcontext() if allowed else refusal,
             ):
                 donor = Mock(side_effect=known)
-                self.assertEqual(new, vectors._admit(bundle, donor, service))
+                self.assertEqual(
+                    new, build_index._admit(bundle, donor, service)
+                )
 
     def test_checkpoint_restarts_with_the_remaining_document(self):
         first = self.build(limit=1)
@@ -332,7 +336,9 @@ class WriterTests(unittest.TestCase):
 
     def test_ambiguous_write_resumes_and_counts_origins(self):
         self.index.interrupted = True
-        with self.assertRaisesRegex(projection.ProjectionError, "transport"):
+        with self.assertRaisesRegex(
+            verify_projection.ProjectionError, "transport"
+        ):
             self.build()
         self.assertEqual(1, len(self.index.documents))
         self.index.interrupted = False
@@ -354,7 +360,7 @@ class WriterTests(unittest.TestCase):
 
     def test_changed_vector_or_origin_is_rejected_after_lost_ack(self):
         self.index.interrupted = True
-        with self.assertRaises(projection.ProjectionError):
+        with self.assertRaises(verify_projection.ProjectionError):
             self.build()
         self.index.interrupted = False
         document = next(iter(self.index.documents.values()))
@@ -396,8 +402,10 @@ class WriterTests(unittest.TestCase):
         self.build()
         document = next(iter(self.index.documents.values()))
         document["title"] = "changed"
-        with self.assertRaisesRegex(projection.ProjectionError, "changed"):
-            projection.verify_vectors(
+        with self.assertRaisesRegex(
+            verify_projection.ProjectionError, "changed"
+        ):
+            verify_projection.verify_vectors(
                 IndexProxy(self.index), self.bundle, self.index.index
             )
 
@@ -411,17 +419,29 @@ class WriterTests(unittest.TestCase):
         self.assertEqual("10009", first[county])
         self.assertNotIn(county, second)
         client = IndexProxy(self.index)
-        projection.verify_vectors(client, self.bundle, self.index.index)
+        verify_projection.verify_vectors(client, self.bundle, self.index.index)
         del first[county]
-        with self.assertRaisesRegex(projection.ProjectionError, "county"):
-            projection.verify_vectors(client, self.bundle, self.index.index)
+        with self.assertRaisesRegex(
+            verify_projection.ProjectionError, "county"
+        ):
+            verify_projection.verify_vectors(
+                client, self.bundle, self.index.index
+            )
         first[county] = "10013"
-        with self.assertRaisesRegex(projection.ProjectionError, "county"):
-            projection.verify_vectors(client, self.bundle, self.index.index)
+        with self.assertRaisesRegex(
+            verify_projection.ProjectionError, "county"
+        ):
+            verify_projection.verify_vectors(
+                client, self.bundle, self.index.index
+            )
         first[county] = "10009"
         second[county] = "10009"
-        with self.assertRaisesRegex(projection.ProjectionError, "county"):
-            projection.verify_vectors(client, self.bundle, self.index.index)
+        with self.assertRaisesRegex(
+            verify_projection.ProjectionError, "county"
+        ):
+            verify_projection.verify_vectors(
+                client, self.bundle, self.index.index
+            )
 
 
 class IndexProxy:
@@ -642,7 +662,7 @@ class ContractTests(unittest.TestCase):
         c1 = reuse._direct_profile(c1_compose)
         self.assertEqual(a["request"], c1["request"])
         self.assertNotEqual(
-            execution.digest_record(a), execution.digest_record(c1)
+            build_records.digest_record(a), build_records.digest_record(c1)
         )
         client = IndexClient.__new__(IndexClient)
         self.enterContext(

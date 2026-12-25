@@ -36,7 +36,12 @@ class Site:
         self.monkeypatch.setattr(refresh_status, "datetime", Clock)
 
     def refresh(
-        self, result, *, night=0, length=RUN, options=("--scheduled",)
+        self,
+        result,
+        *,
+        night=0,
+        length=RUN,
+        options=("--record-scheduled-result",),
     ):
         def run(*_args, **_options):
             if isinstance(result, Exception):
@@ -89,12 +94,20 @@ def test_manual_runs_do_not_change_the_record(site, options):
     assert site.check() == "refresh_failed"
 
 
-def test_the_alert_says_when_the_index_needs_rebuilding(site):
-    code = "catalog_shadow_cache_miss_limit"
+@pytest.mark.parametrize(
+    "code",
+    ["catalog_datasets_to_embed_limit", "catalog_shadow_cache_miss_limit"],
+)
+def test_the_alert_says_when_the_index_needs_rebuilding(site, code):
     assert site.refresh(CatalogBuildError(code)) == 1
     record = json.loads(site.status_file.read_bytes())
     assert record["reason"] == code
     assert "build a new index" in record["next_step"]
+    assert site.check() == "refresh_failed"
+
+
+def test_previous_timer_still_records_a_result(site):
+    site.refresh(ValueError("blocked"), options=("--scheduled",))
     assert site.check() == "refresh_failed"
 
 

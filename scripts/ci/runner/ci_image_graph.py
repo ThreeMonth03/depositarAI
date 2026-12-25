@@ -13,7 +13,7 @@ MAX_LANES = 4
 # depositar-search-api:ci.
 EXCLUSIVE_LANES = {
     "core-api",
-    "private-website-fixture",
+    "website-fixture",
 }
 
 
@@ -28,7 +28,7 @@ def image_lane(name: str, needs: tuple[str, ...] = ()) -> Lane:
     """Keep a lane that changes shared images apart from their users."""
     if name in EXCLUSIVE_LANES:
         return Lane(needs, images="changes")
-    if name.startswith("private-website-"):
+    if name.startswith(("website-", "entry-")):
         # Consumers load identical images from the same fixture archive.
         return Lane(needs, images="uses")
     return Lane(needs)

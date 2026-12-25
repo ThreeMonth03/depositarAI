@@ -9,6 +9,7 @@ from depositarai import private_io
 from depositarai.private_files import is_private_file
 from depositarai.serialization import strict_json
 
+from .contract import TraceManifest
 from .limits import MAXIMA
 
 SESSION_ID = re.compile(r"[0-9a-f]{32}")
@@ -95,28 +96,9 @@ def read_manifest(fd, identifier, maximum=MAXIMA["max_turns"]):
     raw = private_io.read_file(
         fd, "manifest.json", mode=0o600, max_bytes=MANIFEST_BYTES
     )
-    value = strict_json(raw)
-    required = {
-        "trace_version",
-        "test_session_id",
-        "created_at",
-        "expires_at",
-        "turns",
-        "gaps",
-        "sealed",
-        "writer_id",
-    }
-    if type(value) is not dict or set(value) != required:
-        raise ValueError("trace_manifest_invalid")
+    value = TraceManifest.model_validate(strict_json(raw)).model_dump()
     if (
-        type(value["trace_version"]) is not int
-        or value["trace_version"] != 1
-        or type(value["writer_id"]) is not str
-        or SESSION_ID.fullmatch(value["writer_id"]) is None
-        or type(value["sealed"]) is not bool
-        or value["test_session_id"] != identifier
-        or type(value["created_at"]) not in {int, float}
-        or type(value["expires_at"]) not in {int, float}
+        value["shared_search_id"] != identifier
         or not 0 <= value["created_at"] < value["expires_at"] < 1e12
     ):
         raise ValueError("trace_manifest_invalid")
@@ -197,7 +179,7 @@ def _discard_staging(fd, name, expected, records, alias, event_bytes):
         records[alias] = linked
 
 
-def inventory(
+def recover_and_inventory(
     fd, maximum=MAXIMA["max_turns"], event_bytes=MAXIMA["max_event_bytes"]
 ):
     """Recover one interrupted publication while holding the writer lock.

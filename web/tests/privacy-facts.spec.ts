@@ -20,8 +20,8 @@ const monitoring = {
 const records = { raw_questions: false, addresses: false, monitoring };
 const policy: TracePolicy = {
   available: true,
-  notice_version: "search-trace-v3",
-  notice_versions: ["search-trace-v3", "search-trace-v4"],
+  consent_version: "search-trace-v3",
+  consent_versions: ["search-trace-v3", "search-trace-v4"],
   retention_days: 3,
   operator,
   records,

@@ -313,7 +313,7 @@ class LoadMoreTests(unittest.TestCase):
         opened = self.client.post(
             "/api/session",
             headers={"Origin": ORIGIN},
-            json={"capture": True, "notice_version": NOTICE_VERSION},
+            json={"capture": True, "consent_version": NOTICE_VERSION},
         ).json()
         self.headers["Authorization"] = "Bearer " + opened["token"]
         self.catalog.plan = {"kind": "new_search", "topic": None}
@@ -321,7 +321,7 @@ class LoadMoreTests(unittest.TestCase):
         self.load_more()
         self.client.close()
         assert sink.store is not None
-        record = sink.store.export(opened["trace"]["test_session_id"])
+        record = sink.store.export(opened["trace"]["shared_search_id"])
         self.assertEqual([], record["manifest"]["gaps"])
         first, more = record["events"]
         self.assertEqual(first["state_after"], more["state_before"])

@@ -78,10 +78,10 @@
 
 | 名稱 | 呼叫對象 | 函式 |
 | --- | --- | --- |
-| `scope` | 範圍模型 | [worker.py] 的 `run` |
-| `conversation_…` | 回答模型。如果網站沒有範圍模型，也由它判斷提問是否在找資料。如果另外設定了撰寫摘要的模型，`conversation_overview` 會呼叫該模型。 | [conversation worker.py] 的 `ConversationBackend.dispatch` |
+| `scope` | 範圍模型 | [backend_operations.py] 的 `run` |
+| `conversation_…` | 回答模型。如果網站沒有範圍模型，也由它判斷提問是否在找資料。如果另外設定了撰寫摘要的模型，`conversation_overview` 會呼叫該模型。 | [conversation_backend.py] 的 `ConversationBackend.dispatch` |
 | `retrieve` | OpenSearch 和向量模型 | [index.py] 的 `search` |
-| `rerank` | 重排模型 | [worker.py] 的 `run` |
+| `rerank` | 重排模型 | [backend_operations.py] 的 `run` |
 
 ## 搜尋為什麼出錯
 
@@ -158,7 +158,7 @@ formats CSV ('CSV',)
 
 1. [website app.py]：撰寫 view，在 `create_app` 加入 `path(…)`，並把網址加進 `_WEB_ROUTES`。如果它接受 `GET`，而且不會更動任何資料，也要加進 `access_check`。
 2. [public_models.py] 和 [public_reply.py]：定義回覆的欄位，加進 `PUBLIC_RESPONSES`，並在 view 設定 `public_reply`。
-3. [edge_assets.py]：加入 `route(…)`。少了這一步，網站伺服器的測試仍會通過，但公開的網站會回傳 404。
+3. [gateway_config.py]：加入 `route(…)`。少了這一步，網站伺服器的測試仍會通過，但公開的網站會回傳 404。
 4. [http.conf] 和 [abuse.conf]：設定這個網址在紀錄檔中屬於哪一類。
 5. [endpoints.ts]：從網頁呼叫它。
 
@@ -198,8 +198,8 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [public_reply.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_reply.py
 [API app.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/app.py
 [middleware.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/middleware.py
-[worker.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/worker.py
-[conversation worker.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/worker.py
+[backend_operations.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/backend_operations.py
+[conversation_backend.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/conversation_backend.py
 [engine.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/engine.py
 [mentions.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/mentions.py
 [scope.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/scope.py
@@ -214,8 +214,8 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [ranking.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/ranking.py
 [index.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/index.py
 [predicates.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/conditions/predicates.py
-[edge_assets.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/edge_assets.py
+[gateway_config.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/gateway_config.py
 [http.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/http.conf
 [abuse.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/abuse.conf
 
-<!-- English: d70bea742c9f -->
+<!-- English: c43d833df259 -->

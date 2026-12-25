@@ -39,7 +39,7 @@ MODULES = {
         "depositarai.operations.deployment.refresh.run",
         "refresh the catalog of the k3s site or roll it back",
     ),
-    "k3s-visibility": (
+    "withdrawals": (
         "depositarai.operations.deployment.refresh.visibility",
         "withdraw datasets that are no longer public",
     ),
@@ -67,15 +67,15 @@ SITE_NAMES = {
 
 
 def _lifecycle_error_policy(_owner):
-    from depositarai.operations import lifecycle_errors
+    from depositarai.operations.metadata_sync import errors
 
-    return lifecycle_errors.ProductLifecycleError, lifecycle_errors.ERROR_CODES
+    return errors.ProductLifecycleError, errors.ERROR_CODES
 
 
 def _state_error_policy(_owner):
-    from depositarai.operations import state
+    from depositarai.operations.metadata_sync import receipts
 
-    return state.ProductStateError, state.ERROR_CODES
+    return receipts.ProductStateError, receipts.ERROR_CODES
 
 
 def _document_error_policy(owner):
@@ -107,8 +107,14 @@ def _document_error_policy(owner):
 # The literal registry is authority for both owners and commands. Resolvers use
 # static imports; an exception's metadata can never select another module.
 _ERROR_POLICIES = {
-    "depositarai.operations.lifecycle_errors": (None, _lifecycle_error_policy),
-    "depositarai.operations.state": (None, _state_error_policy),
+    "depositarai.operations.metadata_sync.errors": (
+        None,
+        _lifecycle_error_policy,
+    ),
+    "depositarai.operations.metadata_sync.receipts": (
+        None,
+        _state_error_policy,
+    ),
     "depositarai.operations.documents.extractor": (
         frozenset({"profile-resources"}),
         _document_error_policy,
@@ -126,11 +132,11 @@ _ERROR_POLICIES = {
         _document_error_policy,
     ),
     "depositarai.operations.documents.sets": (
-        frozenset({"profile-resources", "sync"}),
+        frozenset({"profile-resources", "stage-catalog"}),
         _document_error_policy,
     ),
     "depositarai.operations.documents.enrichment": (
-        frozenset({"sync"}),
+        frozenset({"stage-catalog"}),
         _document_error_policy,
     ),
 }
@@ -306,9 +312,13 @@ def parser():
     )
     status.add_argument("--state-root", type=Path, required=True)
     status.add_argument("--expected-plan-sha256", required=True)
+    # Remove after 2027-03-31: older scripts call sync.
     sync = commands.add_parser(
-        "sync", help="cache public metadata; never alter the live index"
+        "stage-catalog",
+        aliases=["sync"],
+        help="stage a local catalog without changing the live index",
     )
+    sync.set_defaults(command="stage-catalog")
     sync.add_argument(
         "--state-root",
         type=_real_path,
@@ -331,14 +341,14 @@ def parser():
 
 
 def _sync_report(options):
-    from depositarai.operations import lifecycle
+    from depositarai.operations.metadata_sync import stage_catalog
 
     baseline = (
         (options.baseline_bundle, options.baseline_manifest_sha256)
         if options.baseline_bundle
         else None
     )
-    return lifecycle.sync_metadata(
+    return stage_catalog.sync_metadata(
         options.state_root,
         cache_ttl_seconds=options.cache_ttl_seconds,
         snapshot=options.snapshot,
@@ -410,7 +420,7 @@ def _validate_options(arguments, options):
         options.kubeconfig and options.namespace
     ):
         arguments.error("k3s notice requires --kubeconfig and --namespace")
-    if options.command != "sync":
+    if options.command != "stage-catalog":
         return
     if options.profile_baseline_bundle and options.profile_set is None:
         arguments.error("--profile-baseline-bundle requires --profile-set")
@@ -433,7 +443,7 @@ def _handled_error(error):
 
 
 def _metadata_diagnostic(error, command):
-    if command != "sync":
+    if command != "stage-catalog":
         return {}
     from depositarai.operations.metadata_sync.sync import (
         known_failure_diagnostic,
@@ -509,7 +519,7 @@ def _name_site(arguments):
 
 
 def _run_module(command, arguments):
-    if command.startswith("k3s-"):
+    if command.startswith("k3s-") or command == "withdrawals":
         _name_site(arguments)
     sys.argv = [f"{sys.argv[0]} {command}", *arguments]
     return import_module(MODULES[command][0]).main()
@@ -517,6 +527,9 @@ def _run_module(command, arguments):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    # Remove after 2027-03-31: installed timers may use the old command.
+    if argv and argv[0] == "k3s-visibility":
+        return _run_module("withdrawals", argv[1:])
     if argv and argv[0] in MODULES:
         return _run_module(argv[0], argv[1:])
     arguments = parser()

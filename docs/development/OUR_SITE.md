@@ -29,9 +29,9 @@ starts for the first time:
 
 | File | Goes to |
 | --- | --- |
-| `phase2.yaml` | The settings of k3s, `/etc/rancher/k3s/config.yaml` |
+| `k3s-config.yaml` | The settings of k3s, `/etc/rancher/k3s/config.yaml` |
 | `depositaraipods.slice` | `/etc/systemd/system/` |
-| `phase2-slice.conf` | `/etc/systemd/system/k3s.service.d/` |
+| `k3s-slice.conf` | `/etc/systemd/system/k3s.service.d/` |
 
 To check it, set `K3S_RUNTIME_ENDPOINT` to the socket of containerd, `K3S_RUNTIME_NAMESPACE` to
 `k8s.io`, and `K3S_POD_CGROUP` to the folder of the slice below `/sys/fs/cgroup`. The first command
@@ -63,7 +63,7 @@ models](#check-the-models-on-the-gpus).
 
 ### Check that the time is enough
 
-Run this in the shell before such work. It defines `phase2_window`, which fails if a step doesn't
+Run this in the shell before such work. It defines `maintenance_window`, which fails if a step doesn't
 fit before the next refresh. Its three numbers are the seconds for the step, for checking it and for
 undoing it. `mutate` checks the time and then runs a command. Undoing is always allowed.
 
@@ -71,7 +71,7 @@ undoing it. `mutate` checks the time and then runs a command. Undoing is always 
 set -euo pipefail
 export KUBECONFIG="$HOME/.kube/config"
 umask 077
-phase2_window() {
+maintenance_window() {
   local now opens clock reserve=0 seconds
   local day=86400 refresh_start=$((19 * 3600 + 25 * 60))
   local refresh_end=$((20 * 3600 + 48 * 60))
@@ -99,7 +99,7 @@ phase2_window() {
   fi
 }
 mutate() {
-  phase2_window "${@:1:3}" || return 1
+  maintenance_window "${@:1:3}" || return 1
   shift 3
   "$@"
 }
@@ -211,7 +211,7 @@ import sys
 import time
 from urllib.request import build_opener, ProxyHandler, Request
 
-from depositarai.api.shared.peers import service_address
+from depositarai.api.shared.service_address import service_address
 from depositarai.model_policy import OLLAMA_BASE_URL
 from depositarai.operations.shared.runtime_probe import ProbeTransport, probe_models
 from depositarai.reranker.contract import validate_order
@@ -299,8 +299,8 @@ fixed. Folders have the mode 0700, and files 0600:
 | `office-ca.crt` | VM | The CA of that certificate |
 | `client.crt`, `client.key` | VM | With these, the VM proves to the host who it is. |
 | `origin-ca.crt` | VM | The CA of the listener's certificate |
-| `server.crt`, `server.key` | Secret `cutover.office.tls` | The listener's certificate. Its name differs from the public host name. |
-| `vm-ca.crt` | Secret `cutover.office.tls` | The CA of the VM's `client.crt` |
+| `server.crt`, `server.key` | Secret `entry.proxy.tls` | The listener's certificate. Its name differs from the public host name. |
+| `vm-ca.crt` | Secret `entry.proxy.tls` | The CA of the VM's `client.crt` |
 
 This shows how long those on the VM are still valid. Run it there. `EDGE_TLS_VM_DIR` is the folder
 of the running proxy:
@@ -320,7 +320,7 @@ CAs:
 | What changes | Order |
 | --- | --- |
 | `server.crt` on the VM | [Start the proxy](#set-up-the-vm) with the new folder. |
-| `client.crt` on the VM | Release with the fingerprints of the old **and** the new one in `cutover.office.clientFingerprints`, and with both CAs in `vm-ca.crt` if the CA changes. Start the proxy with the new folder. When it works, release without the old one. |
+| `client.crt` on the VM | Release with the fingerprints of the old **and** the new one in `entry.proxy.clientFingerprints`, and with both CAs in `vm-ca.crt` if the CA changes. Start the proxy with the new folder. When it works, release without the old one. |
 | `server.crt` of the listener | If its CA changes, put both into `origin-ca.crt` on the VM first. Then release with a new Secret. |
 
 If the site doesn't answer 60 seconds after you stopped the old proxy, [start the old
@@ -343,7 +343,7 @@ At last, [search like a visitor](#search-like-a-visitor).
 
 ## Set up the listener on the host
 
-The listener is the Deployment `office-origin`. Fill in `cutover.office` in the values of the site:
+The listener is the Deployment `office-origin`. Fill in `entry.proxy` in the values of the site:
 
 | Value | What it is |
 | --- | --- |
@@ -371,8 +371,8 @@ entry](../guide/operations/certificates.md#create-the-certificates-inside-the-si
 1. Write these values into the file `OFFICE_PRECHECK_VALUES`:
 
     ```yaml
-    cutover:
-      office:
+    entry:
+      proxy:
         precheck: true
         enabled: false
         vmCIDR: 127.0.0.1/32
@@ -828,6 +828,10 @@ search on the site, and give back the lease.
   hand](../guide/operations/release.md#go-back-by-hand).
 - If its `deploy/k3s/chart/values.yaml` has no `operator`, but `helm get values` shows one for the
   site, its chart refuses this setting. So go back by hand too.
+- If that file has a `cutover`, its chart refuses the names that the site stores now. Go back by hand
+  here too. `helm rollback` brings back the old names together with the old version. The old
+  version can't list the shared records if one of them is from the newer one, so read them with the
+  newer checkout until they expire. A page that is still open has to be loaded again.
 - If that file has an `antibotStore`, it needs a Secret whose name newer releases don't keep. Take
   the newest one, and add it to `ARGS` in both commands with `make release` as
   `--set inputs.antibotStore=` and the name without `secret/`:

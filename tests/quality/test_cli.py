@@ -42,6 +42,31 @@ class QualityCLITests(unittest.TestCase):
                     )
                     self.assertNotIn("PRIVATE_ORACLE", output.getvalue())
 
+    def test_both_manifest_spellings_accept_the_same_digest(self):
+        digest = "a" * 64
+        with redirect_stdout(io.StringIO()):
+            code = cli.main(
+                [
+                    "--input",
+                    "missing",
+                    "--bundle",
+                    "missing",
+                    "--manifest",
+                    digest,
+                    "--expected-manifest-sha256",
+                    digest,
+                ]
+            )
+        self.assertEqual(2, code)
+
+    def test_manifest_spellings_must_agree(self):
+        options = ["--input", "input", "--bundle", "bundle"]
+        old = ["--manifest", "a" * 64]
+        new = ["--expected-manifest-sha256", "b" * 64]
+        with self.assertRaises(SystemExit) as error:
+            cli.main([*options, *old, *new])
+        self.assertEqual(2, error.exception.code)
+
     def test_domain_functions_are_not_forwarded_through_the_cli(self):
         for name in (
             "validate_cases",

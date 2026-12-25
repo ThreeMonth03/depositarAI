@@ -14,14 +14,14 @@ export type Status = "ok";
 export type Mode = "private" | "anonymous";
 export type Kind = "private" | "guest";
 export type Id = string | null;
-export type CanSearch = true;
+export type AccessVerified = true;
 export type Turns = number | null;
 export type WindowSeconds = number | null;
-export type NoticeVersion =
+export type ConsentVersion =
   ("search-trace-v3" | "search-trace-v4") | "search-trace-v2";
 export type RetentionDays = number;
 export type Available = boolean;
-export type NoticeVersions = ("search-trace-v3" | "search-trace-v4")[];
+export type ConsentVersions = ("search-trace-v3" | "search-trace-v4")[];
 export type Address = string;
 export type Zh = string;
 export type En = string;
@@ -83,11 +83,11 @@ export type Code =
   | "turn_limit"
   | "unavailable"
   | "upstream_unavailable";
-export type NoticeVersion1 =
+export type ConsentVersion1 =
   ("search-trace-v3" | "search-trace-v4") | "search-trace-v2";
 export type RetentionDays1 = number;
 export type Enabled = boolean;
-export type TestSessionId = string | null;
+export type SharedSearchId = string | null;
 export type CaptureStatus =
   | "disabled"
   | "ready"
@@ -96,7 +96,7 @@ export type CaptureStatus =
   | "oversize"
   | "queue_full"
   | "session_limit"
-  | "visitor_limit"
+  | "network_limit"
   | "total_limit"
   | "unavailable"
   | "revoked"
@@ -413,7 +413,7 @@ export interface PublicHealth {
 export interface PublicAccess {
   mode: Mode;
   principal: PublicPrincipal;
-  can_search: CanSearch;
+  access_verified: AccessVerified;
   limits: PublicAccessLimits;
   trace_policy?: PublicTracePolicy;
   site_notice?: PublicSiteNotice;
@@ -429,10 +429,10 @@ export interface PublicAccessLimits {
   window_seconds: WindowSeconds;
 }
 export interface PublicTracePolicy {
-  notice_version: NoticeVersion;
+  consent_version: ConsentVersion;
   retention_days: RetentionDays;
   available: Available;
-  notice_versions?: NoticeVersions;
+  consent_versions?: ConsentVersions;
   site?: PublicSite;
   operator?: PublicOperator;
   records?: PublicRecords;
@@ -517,10 +517,10 @@ export interface PublicErrorCode {
   code: Code;
 }
 export interface PublicTraceStatus {
-  notice_version: NoticeVersion1;
+  consent_version: ConsentVersion1;
   retention_days: RetentionDays1;
   enabled: Enabled;
-  test_session_id: TestSessionId;
+  shared_search_id: SharedSearchId;
   capture_status: CaptureStatus;
   deletion_status: DeletionStatus;
 }
@@ -587,7 +587,7 @@ export interface PublicTurnReply {
   result: PublicTurnResult;
   context_used: PublicContext;
   trace?: PublicTraceStatus;
-  condition_tools?: PublicConditionTools;
+  condition_editor?: PublicConditionEditor;
   search_versions?: SearchVersions;
 }
 export interface PublicInteraction {
@@ -873,7 +873,7 @@ export interface PublicContext {
   reference_time?: ReferenceTime;
   local_datetime?: LocalDatetime;
 }
-export interface PublicConditionTools {
+export interface PublicConditionEditor {
   ids: PublicConditionIds;
   formats: Formats1;
   max_formats: MaxFormats;

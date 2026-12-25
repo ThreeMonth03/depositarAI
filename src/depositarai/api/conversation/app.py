@@ -60,7 +60,6 @@ from depositarai.api.shared.stages import (
     capture_stages,
 )
 from depositarai.eligibility import CHECKED_AT, EligibilityError
-from depositarai.http_server.abuse import mark_event
 from depositarai.http_server.app_events import (
     EVENT_SESSION_HEADER,
     EVENT_SESSION_PATTERN,
@@ -70,10 +69,12 @@ from depositarai.http_server.app_events import (
     observe_turn,
 )
 from depositarai.http_server.application import application
+from depositarai.http_server.request_audit import mark_event
 from depositarai.http_server.views import APIView, JSONRenderer
 from depositarai.serialization import canonical_json
 
 from .agents.load import extensions_from_environment
+from .conversation_backend import ConversationBackend
 from .engine import ConversationEngine
 from .overview.reply import OverviewEngine
 from .wire.condition_edits import (
@@ -82,9 +83,12 @@ from .wire.condition_edits import (
 )
 from .wire.notice_codes import notice_details
 from .wire.public_replies import OverviewRequest
-from .wire.turn_replies import OVERVIEW_PUBLISHER_HEADER, TurnResponse
+from .wire.turn_replies import (
+    OVERVIEW_PUBLISHER_HEADER,
+    TURN_CONTRACT_HEADER,
+    TurnResponse,
+)
 from .wire.types import EligibilityCheck, EligibilityReply, TurnRequest
-from .worker import ConversationBackend
 
 
 def error_response(status, request_id, retry_after=2):
@@ -267,7 +271,7 @@ class Version(PrivateView):
                 ),
                 "geography": False,
                 "persistent_memory": False,
-                "generated_answers": False,
+                "free_text_search_answers": False,
                 "dataset_overview": True,
                 "filter_scope": "index_prefilter",
                 # Release acceptance compares this with the state file.
@@ -461,12 +465,20 @@ class Turn(SlotSearch):
 
     def response_data(self, value):
         data = super().response_data(value)
-        if (
-            self.request.headers.get(OVERVIEW_PUBLISHER_HEADER) != "1"
-            and data["search"]
-        ):
+        headers = self.request.headers
+        if headers.get(OVERVIEW_PUBLISHER_HEADER) != "1" and data["search"]:
             for card in data["search"]["cards"]:
                 card.pop("organization_id", None)
+        # Remove after 2027-03-31: the previous website requests publisher
+        # IDs and strictly validates the old turn and retrieval fields.
+        if (
+            headers.get(OVERVIEW_PUBLISHER_HEADER) == "1"
+            and TURN_CONTRACT_HEADER not in headers
+        ):
+            if "log_without_question" in data:
+                data["private"] = data.pop("log_without_question")
+            if data["search"]:
+                data["search"]["api_version"] = "1-draft"
         _fit_turn_facets(data)
         replay = value.search._rerank_replay if value.search else None
         if (

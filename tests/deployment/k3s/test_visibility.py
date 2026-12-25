@@ -23,6 +23,7 @@ from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh import visibility as watchdog
 from depositarai.operations.metadata_sync import visibility
 from depositarai.operations.shared.paths import repository_root
+from tests.support.handbook import PAGES
 
 IDS = [f"00000000-0000-4000-8000-{n:012d}" for n in range(3)]
 CATALOG = dict(zip(IDS, ("first", "second", "third"), strict=True))
@@ -86,14 +87,14 @@ class VisibilityTests(unittest.TestCase):
         ):
             return watchdog.run({"root": self.root}, watchdog.CHECK)
 
-    def run_cli(self, *arguments):
+    def run_cli(self, *arguments, command="withdrawals"):
         root = repository_root()
         launcher = root / "scripts/depositarai.py"
         stdout, stderr = StringIO(), StringIO()
         with TemporaryDirectory() as temporary:
             config = Path(temporary) / "config.json"
             config.write_text(json.dumps({"root": temporary}))
-            argv = [str(launcher), "k3s-visibility", str(config), *arguments]
+            argv = [str(launcher), command, str(config), *arguments]
             with (
                 patch.object(sys, "argv", argv),
                 patch.object(sys, "path", list(sys.path)),
@@ -103,6 +104,37 @@ class VisibilityTests(unittest.TestCase):
             ):
                 runpy.run_path(str(launcher), run_name="__main__")
         return result.exception.code, stdout.getvalue(), stderr.getvalue()
+
+    def test_the_previous_timer_still_checks_the_catalog(self):
+        with patch.object(
+            visibility, "public_names", return_value=set(CATALOG.values())
+        ):
+            code, output, _ = self.run_cli(
+                "check-visibility", command="k3s-visibility"
+            )
+        self.assertEqual(0, code)
+        self.assertEqual("checked", json.loads(output)["status"])
+
+    def test_the_handbook_withdraws_with_either_hourly_unit(self):
+        page = (PAGES / "nightly-refresh.md").read_text()
+        command = page.split("check=$(sed", 1)[1].split("' _ ", 1)[0]
+        command = command.split("\n", 1)[1]
+        for unit in ("k3s-visibility check-visibility", "withdrawals check"):
+            name, action = unit.split()
+            with self.subTest(unit=unit):
+                check = f"printf '%s\\n' {name} test.json {action}"
+                result = subprocess.run(
+                    ["bash", "-ec", command, "_", IDS[0]],
+                    env={"check": check},
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                    timeout=5,
+                )
+                self.assertEqual(
+                    result.stdout.splitlines(),
+                    [name, "test.json", "add", "--dataset-id", IDS[0]],
+                )
 
     def test_launcher_runs_scheduled_and_manual_commands(self):
         with patch.object(
@@ -139,7 +171,7 @@ class VisibilityTests(unittest.TestCase):
         def run(command, *arguments):
             config = Path(root) / "config.json"
             config.write_text(json.dumps({"root": root}))
-            argv = ["k3s-visibility", str(config), command, *arguments]
+            argv = ["withdrawals", str(config), command, *arguments]
             with (
                 patch.object(sys, "argv", argv),
                 redirect_stdout(StringIO()),
@@ -569,7 +601,7 @@ def withdraw(tmp_path, monkeypatch, capsys):
             (tmp_path / missing).unlink()
         arguments = [str(config), watchdog.WITHDRAW]
         arguments += ["--dataset-id", dataset_id]
-        monkeypatch.setattr(sys, "argv", ["k3s-visibility", *arguments])
+        monkeypatch.setattr(sys, "argv", ["withdrawals", *arguments])
         assert watchdog.main() == 1
         line, *others = capsys.readouterr().err.splitlines()
         assert all("k3s_refresh_catalog_file_failed" in row for row in others)

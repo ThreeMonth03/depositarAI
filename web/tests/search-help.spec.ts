@@ -188,7 +188,7 @@ test("help leaves out the summary and the file of a site without them", async ({
           ...privateAccess,
           trace_policy: {
             available: false,
-            notice_version: "search-trace-v3",
+            consent_version: "search-trace-v3",
             retention_days: 3,
             features: { ...features, ...lacks },
           },
@@ -238,8 +238,8 @@ test("both pages and the record panel keep Chinese text together", async ({
 }) => {
   const tracePolicy = {
     available: true,
-    notice_version: "search-trace-v3",
-    notice_versions: ["search-trace-v3", "search-trace-v4"],
+    consent_version: "search-trace-v3",
+    consent_versions: ["search-trace-v3", "search-trace-v4"],
     retention_days: 3,
   };
   // innerText uses newlines to separate blocks such as headings and paragraphs.

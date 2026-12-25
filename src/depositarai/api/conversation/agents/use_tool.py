@@ -30,7 +30,7 @@ async def use_tool(turn, extensions, name, given, size):
             result = as_data(found, size)
         else:
             found, result = await tool.threads.run(
-                _used, tool.code, given, size, seconds=tool.seconds
+                _run_tool, tool.code, given, size, seconds=tool.seconds
             )
         if isinstance(found, Text | Table | List):
             shown = found
@@ -55,7 +55,7 @@ async def use_tool(turn, extensions, name, given, size):
     return Step(tool=name, input=given, result=result, error=error), shown
 
 
-def _used(code, given, size):
+def _run_tool(code, given, size):
     """Run all code of the operator, in a thread that nobody else needs.
 
     The fields of a form can have checks of the operator, and a huge result

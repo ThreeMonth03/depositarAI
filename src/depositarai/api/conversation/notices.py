@@ -8,7 +8,7 @@ from depositarai.conditions.query import is_area_preference
 from depositarai.query_text import checked_query
 
 from .dates.calendar_ranges import excluded_range_label
-from .file_grounding import (
+from .format_wording import (
     stated_formats,
 )
 from .places import english_regions

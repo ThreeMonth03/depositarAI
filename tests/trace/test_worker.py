@@ -1,5 +1,6 @@
 """Exercise actual thread admission, stalled publication and withdrawal."""
 
+import json
 import tempfile
 import threading
 import time
@@ -380,15 +381,15 @@ class WorkerTests(unittest.TestCase):
                 self.sink.status(IDENTIFIER)["capture_status"] == "captured"
             )
         )
-        original = private_io.write_json
+        original = private_io.write_file
         write = StalledWrite(original)
 
-        def sealing(fd, name, value, **kwargs):
-            seals = name == "manifest.json" and value.get("sealed") is True
+        def sealing(fd, name, raw, **kwargs):
+            seals = name == "manifest.json" and json.loads(raw)["sealed"]
             save = write if seals else original
-            return save(fd, name, value, **kwargs)
+            return save(fd, name, raw, **kwargs)
 
-        with patch.object(private_io, "write_json", sealing):
+        with patch.object(private_io, "write_file", sealing):
             yield write
 
     def test_stalled_seal_keeps_marker_after_bounded_close_expires(self):

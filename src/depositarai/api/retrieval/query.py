@@ -12,7 +12,7 @@ from depositarai.catalog.policy import (
     CATALOG_VIRTUAL_HOST,
 )
 from depositarai.catalog.query import MAX_TOP_K, normalize_query
-from depositarai.conditions.index_filters import (
+from depositarai.conditions.index_fields import (
     FIELD,
     FIELDS,
     VECTOR_FIELD,

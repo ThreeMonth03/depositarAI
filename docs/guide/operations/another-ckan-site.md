@@ -119,9 +119,9 @@ anonymous readers, so something is wrong at the source.
 
 ### Give the keys to another command
 
-Commands such as [`sync`](../reference/catalog.md#build-one-yourself) read the same
+Commands such as [`stage-catalog`](../reference/catalog.md#build-one-yourself) read the same
 keys as JSON from the variable `DEPOSITAR_SITE`. After any change of the keys, give
-`sync` a new, empty folder. It refuses the old one, because the records in it were read
+`stage-catalog` a new, empty folder. It refuses the old one, because the records in it were read
 with the old keys.
 
 ```sh

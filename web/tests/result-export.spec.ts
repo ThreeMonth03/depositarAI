@@ -155,7 +155,7 @@ test("export projects one reply deeply and excludes unapproved fields", () => {
       cookie: "forbidden-cookie",
       "x-api-key": "forbidden-api-key",
     },
-    trace: { test_session_id: "forbidden-trace" },
+    trace: { shared_search_id: "forbidden-trace" },
     context_used: { ...input.context_used, extra: "forbidden-context" },
     result: {
       ...input.result,

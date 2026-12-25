@@ -155,7 +155,9 @@ def test_the_variable_runs_every_docker_check(checks, run_lanes, monkeypatch):
         == source[f"scan-build-{extractor}"]
     )
     assert source["scan-build-web"] != source["scan-build-web-nginx"]
-    website = {name for name in source if name.startswith("private-website-")}
+    website = {
+        name for name in source if name.startswith(("website-", "entry-"))
+    }
     assert len({source[name] for name in website}) == len(website)
     temporary = Path(started["core-api"][2]["TMPDIR"])
     # nginx refuses a socket path of more than 107 bytes. A test adds 87.

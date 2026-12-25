@@ -20,7 +20,10 @@ from depositarai.api.shared.stages import (
     capture_stages,
 )
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
-from tests.api.conversation.test_worker import OurModel, request_body
+from tests.api.conversation.test_conversation_backend import (
+    OurModel,
+    request_body,
+)
 from tests.support.dataset_fixtures import (
     IDS,
     ConversationHTTPFixture,
@@ -1505,12 +1508,12 @@ class OverviewHTTPTests(unittest.TestCase):
             {key: response.json()[key] for key in ("status", "sentences")},
         )
 
-    def test_version_reports_overview_without_generated_answers(self):
+    def test_version_reports_overview_without_free_text_search_answers(self):
         version = self.fixture.client.get(
             "/v1/version", headers=self.fixture.headers
         ).json()
         self.assertIs(True, version["dataset_overview"])
-        self.assertIs(False, version["generated_answers"])
+        self.assertIs(False, version["free_text_search_answers"])
         self.assertEqual(
             CONVERSATION_CONTRACT_VERSION,
             version["conversation_contract_version"],

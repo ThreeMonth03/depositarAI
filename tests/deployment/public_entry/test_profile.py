@@ -9,7 +9,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from depositarai.operations.deployment import chart_assets, edge_assets, tls
+from depositarai.operations.deployment import (
+    entry_settings,
+    gateway_config,
+    tls,
+)
 from depositarai.operations.deployment.public_entry.policy import (
     MODE_OPEN_FILE,
     QUOTA_DEFAULTS,
@@ -27,13 +31,13 @@ from depositarai.operations.shared.paths import repository_root
 
 def entry(**settings):
     """Render the files of the entry for an ``entryPolicy``."""
-    policy = chart_assets.K3sEntryPolicy(
+    policy = entry_settings.K3sEntryPolicy(
         "https://office.example.test",
         Path("/fixture/tls"),
         **validate_entry_policy(settings),
     )
     with patch.object(tls, "certificate_serial", return_value="AA"):
-        return chart_assets.render(
+        return entry_settings.render(
             policy,
             dns_service_ip="203.0.113.53",
             internal_cidrs=["203.0.113.0/25"],
@@ -103,6 +107,31 @@ class PublicEntryTests(unittest.TestCase):
         self.assertNotEqual(retry.returncode, 0)
         self.assertEqual(retry.stderr, b"quota_redis_disk_capacity\n")
 
+    def test_old_policy_keeps_the_same_limits_and_counters(self):
+        ceilings = {name: QUOTA_DEFAULTS[name] // 2 for name in CEILINGS}
+        old = dict(ceilings)
+        old["session_limit"] = old.pop("session_per_guest")
+        self.assertEqual(
+            routes(
+                session_limit=10,
+                quota_individual_window_seconds=1800,
+                tightened_quotas=old,
+            ),
+            routes(
+                session_per_guest=10,
+                quota_guest_window_seconds=1800,
+                tightened_quotas=ceilings,
+            ),
+        )
+        self.assertEqual(
+            self.identity_options(quota_individual_window_seconds=1800)[
+                "windows"
+            ]["Individual"],
+            1800,
+        )
+        self.rejects("fields", session_limit=10, session_per_guest=9)
+        self.rejects("fields", tightened_quotas=old | {"session_per_guest": 4})
+
     def test_tightened_ceilings_share_normal_counter_keys_and_windows(self):
         original = routes()
         ceilings = {name: QUOTA_DEFAULTS[name] // 2 for name in CEILINGS}
@@ -142,7 +171,7 @@ class PublicEntryTests(unittest.TestCase):
             ("session_limits_invalid", {"session_global": 39}),
             (
                 "session_limits_invalid",
-                {"session_limit": 50, "session_per_network": 45},
+                {"session_per_guest": 50, "session_per_network": 45},
             ),
             # One network may start at most a quarter of the site's sessions.
             ("session_limits_invalid", {"session_global": 159}),
@@ -343,7 +372,7 @@ class PublicEntryTests(unittest.TestCase):
             with self.subTest(route=name):
                 upstream = route["upstream"]
                 self.assertEqual("https", upstream["scheme"])
-                node = f"web-nginx:{edge_assets.PUBLIC_GATEWAY_PORT}"
+                node = f"web-nginx:{gateway_config.PUBLIC_GATEWAY_PORT}"
                 self.assertEqual({node: 1}, upstream["nodes"])
                 idle_timeout = upstream["keepalive_pool"]["idle_timeout"]
                 self.assertEqual(idle_timeout, 4)
@@ -453,17 +482,20 @@ class PublicEntryTests(unittest.TestCase):
             ["127.0.0.1"], config["nginx_config"]["http"]["real_ip_from"]
         )
         # The adapter refuses a request still from a proxy or a container.
-        (options,) = {
-            route["plugins"]["serverless-post-function"]["functions"][0]
-            for route in routes().values()
-            if "serverless-post-function" in route["plugins"]
-        }
-        decoded = json.loads(
-            json.loads(options.split("decode(", 1)[1].rsplit("))", 1)[0])
-        )
+        decoded = self.identity_options()
         self.assertEqual(
             ["127.0.0.1/32", "203.0.113.0/25"],
             decoded["internal_networks"],
+        )
+
+    def identity_options(self, **settings):
+        (options,) = {
+            route["plugins"]["serverless-post-function"]["functions"][0]
+            for route in routes(**settings).values()
+            if "serverless-post-function" in route["plugins"]
+        }
+        return json.loads(
+            json.loads(options.split("decode(", 1)[1].rsplit("))", 1)[0])
         )
 
     def test_anonymous_api_requests_are_rate_limited_per_network(self):
@@ -493,13 +525,13 @@ class PublicEntryTests(unittest.TestCase):
         accepted = (
             {},
             # A personal burst window inside the hourly network allowance.
-            {"quota_individual_window_seconds": 600},
+            {"quota_guest_window_seconds": 600},
             # Each shorter global window fits within one network window.
             {"quota_global_window_seconds": 600},
             # A two-hour personal allowance may exceed one network hour.
             {
                 "quota_per_guest": 100,
-                "quota_individual_window_seconds": 7200,
+                "quota_guest_window_seconds": 7200,
             },
             {"quota_per_guest": 60},
             # One network may use up to a quarter of the site's turns.
@@ -521,7 +553,7 @@ class PublicEntryTests(unittest.TestCase):
             },
             {
                 "quota_per_guest": 130,
-                "quota_individual_window_seconds": 7200,
+                "quota_guest_window_seconds": 7200,
             },
         ):
             self.rejects("network_limits_invalid", **extra)

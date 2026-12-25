@@ -26,7 +26,7 @@ def pull_job_images(job):
         PROBE_IMAGE,
         office_vm_service()["image"],
     )
-    if job == "private-website-oss-policy":
+    if job == "entry-policy":
         images += (OLD_ANUBIS_IMAGE,)
     return pull_images(images)
 

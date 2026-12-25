@@ -30,7 +30,7 @@ from depositarai.api.shared.backend_contract import (
     before_rerank_deadline,
 )
 from depositarai.api.shared.catalog import withdrawals
-from depositarai.api.shared.session_cache import SessionCache, is_running
+from depositarai.api.shared.session_cache import SessionCache, has_time_left
 from depositarai.api.shared.stages import current_trace, stage_status
 from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES, empty_choices
 from depositarai.catalog.errors import BundleError
@@ -665,7 +665,7 @@ class RetrievalEngine:
             raise EligibilityError("withdrawals changed during ranking")
 
     def _score_cache_identity(self, session):
-        if not is_running(session):
+        if not has_time_left(session):
             return None
         return (
             session.key,
@@ -909,7 +909,7 @@ class RetrievalEngine:
         start = time.monotonic()
         deadline = min(start + 120, request_deadline)
         result = {
-            "api_version": "1-draft",
+            "api_version": "1",
             "request_id": request_id,
             "revision": self.settings.revision,
             "catalog_manifest_sha256": self.settings.manifest_sha256,

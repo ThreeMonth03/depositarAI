@@ -9,7 +9,6 @@ import {
   useState,
 } from "react";
 
-import { loadMap } from "./later-parts";
 import { localize, useMessages } from "./locale";
 import type { Bounds } from "./map-area";
 import {
@@ -21,6 +20,7 @@ import {
   MAX_BOX_DEGREES,
   regions,
 } from "./map-area";
+import { loadMap } from "./preload";
 
 import "./map.css";
 

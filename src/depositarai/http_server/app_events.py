@@ -16,7 +16,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from depositarai.http_server.abuse import mark_turn_signal
+from depositarai.http_server.request_audit import mark_turn_signal
 
 SCHEMA_VERSION = 1
 QUEUE_CAPACITY = 256
@@ -91,7 +91,7 @@ class TurnEvent:
 
     def returned(self, result):
         self.status, self.reason = result.status, result.reason
-        self.private = result.private
+        self.private = result.log_without_question
         # Even without its words, a request ID leads to the other searches.
         self.recorded = result.reason != "distress"
         for name, verdict in getattr(result, "_verdicts", {}).items():

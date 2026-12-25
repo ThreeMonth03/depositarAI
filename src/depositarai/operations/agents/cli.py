@@ -32,7 +32,7 @@ from pydantic import TypeAdapter, ValidationError
 from depositarai.api.conversation.agents.answer import (
     MAX_RESULTS_CHARS,
     NoAnswerError,
-    chosen,
+    choose_agent,
 )
 from depositarai.api.conversation.agents.load import load
 from depositarai.api.conversation.agents.use_tool import use_tool
@@ -50,7 +50,7 @@ from depositarai.api.conversation.wire.agent_settings import (
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.schemas import QueryContext
-from depositarai.api.shared import setup_faults
+from depositarai.api.shared import setup_errors
 from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.mcp import McpError
@@ -256,7 +256,7 @@ def choose(extensions, path):
         for message in messages:
             turn = _turn(str(message), Models())
             try:
-                got = asyncio.run(chosen(turn, extensions))
+                got = asyncio.run(choose_agent(turn, extensions))
             except (BackendFailure, TimeoutError):
                 print(_NO_MODEL)
                 return 1
@@ -276,7 +276,7 @@ def print_tools(name, address, provider, at):
     """Print settings for each tool that an MCP server has."""
     try:
         key = read_key(f"{name}_service_key")
-    except setup_faults.SetupError as error:
+    except setup_errors.SetupError as error:
         raise SettingsError(str(error)) from None
     service = {"address": address, "provider": provider}
     if key:
@@ -366,7 +366,7 @@ def _show_setup_faults():
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(logging.Formatter("why: %(message)s"))
     logging.basicConfig(handlers=[handler], level=logging.CRITICAL, force=True)
-    setup_faults.LOGGER.setLevel(logging.WARNING)
+    setup_errors.LOGGER.setLevel(logging.WARNING)
 
 
 @contextmanager

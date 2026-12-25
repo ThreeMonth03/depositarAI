@@ -10,8 +10,9 @@
   "opensearch-search" (list "opensearch-search") }}
 {{- include "shadow.placeModels" (dict "models" .Values.models "contracts" $contracts "groups" $groups) }}
 {{- include "shadow.placeAgents" (dict "Values" .Values "contracts" $contracts) }}
-{{- $cutover := .Values.cutover }}
-{{- $office := or $cutover.office.precheck $cutover.office.enabled }}
+{{- $proxy := .Values.entry.proxy }}
+{{- $slot := (.Values.refresh | default dict).slot }}
+{{- $office := or $proxy.precheck $proxy.enabled }}
 {{- $ai := .Values.aiConcurrency }}
 {{- if or (gt (int $ai.scope_slots) (int $ai.scope_ollama_parallel)) (gt (int $ai.answer_slots) (int $ai.answer_ollama_parallel)) }}
 {{- fail "each AI model slot count must be at most its Ollama parallelism" }}
@@ -47,8 +48,8 @@
 {{- $claim := get $storage $group }}
 {{- $privateFiles := $primary.privateInputs }}
 {{- $trace := and $.Values.trace.enabled (eq $group "web") }}
-{{- $refreshAPI := and $cutover.refreshSlot (eq $group "conversation-api") }}
-{{- $recreate := or $primary.gpu $primary.recreate (eq $group "office-origin") (and (eq $group "public-edge") (not $cutover.office.enabled)) }}
+{{- $refreshAPI := and $slot (eq $group "conversation-api") }}
+{{- $recreate := or $primary.gpu $primary.recreate (eq $group "office-origin") (and (eq $group "public-edge") (not $proxy.enabled)) }}
 {{- $drain := and (not $recreate) (has $group (list "conversation-api" "web" "web-nginx" "public-edge")) }}
 {{- $checksum := get $.Values.inputChecksums $group }}
 {{- $preStopSeconds := ternary 8 0 $drain }}
@@ -63,7 +64,7 @@ metadata:
     {{- include "shadow.selector" $group | nindent 4 }}
 spec:
   {{- $replicas := ternary 0 1 (eq true $primary.onDemand) }}
-  {{- if and $refreshAPI (ne $cutover.refreshSlot "seed") }}
+  {{- if and $refreshAPI (ne $slot "seed") }}
   {{- $replicas = 0 }}
   {{- end }}
   replicas: {{ $replicas }}
@@ -154,7 +155,7 @@ spec:
               - matchFields:
                   - key: metadata.name
                     operator: In
-                    values: [{{ $cutover.nodeName | quote }}]
+                    values: [{{ $.Values.placement.nodeName | quote }}]
       {{- if $privateFiles }}
       initContainers:
         {{- include "shadow.privateFiles" (dict "root" $ "name" $group "contract" $primary "trace" $trace) | nindent 8 }}
@@ -188,11 +189,11 @@ spec:
         {{- $_ := set $contract.env "OLLAMA_NUM_PARALLEL" (toString $ai.answer_ollama_parallel) }}
         {{- end }}
         {{- if eq $name "public-edge" }}
-        {{- $_ := set $contract "probeHost" (get (urlParse $cutover.publicOrigin) "host") }}
+        {{- $_ := set $contract "probeHost" (get (urlParse $.Values.entry.origin) "host") }}
         {{- else if eq $name "office-origin" }}
         {{- $_ := set $contract "image" (required "office origin needs its own image pin" (get $.Values.images $name)) }}
-        {{- if $cutover.office.enabled }}
-        {{- $_ := set $contract "hostPort" (int $cutover.office.bindPort) }}
+        {{- if $proxy.enabled }}
+        {{- $_ := set $contract "hostPort" (int $proxy.bindPort) }}
         {{- end }}
         {{- end }}
         {{- if $trace }}
@@ -234,11 +235,11 @@ spec:
         {{- if eq $key "officeOriginSettings" }}
         - name: office-origin-settings
           configMap:
-            name: {{ required "office origin ConfigMap required" $cutover.office.settings | quote }}
+            name: {{ required "office origin ConfigMap required" $proxy.settings | quote }}
         {{- else if eq $key "officeOriginTLS" }}
         - name: office-origin-tls
           secret:
-            secretName: {{ required "office origin TLS Secret required" $cutover.office.tls | quote }}
+            secretName: {{ required "office origin TLS Secret required" $proxy.tls | quote }}
             defaultMode: 288
         {{- else if hasSuffix "ModelKey" $key }}
         - name: {{ $key | kebabcase }}
@@ -290,7 +291,7 @@ spec:
   selector:
     {{- include "shadow.selector" $group | nindent 4 }}
     {{- if $refreshAPI }}
-    depositarai-catalog-slot: {{ $cutover.refreshSlot | quote }}
+    depositarai-catalog-slot: {{ $slot | quote }}
     {{- end }}
   ports:
     - {name: service, port: {{ ternary 9444 $primary.port (eq $group "public-edge") }}}

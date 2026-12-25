@@ -26,6 +26,7 @@ from depositarai.operations.deployment.refresh.record import (
 )
 from depositarai.operations.deployment.release import commands, units, verify
 from depositarai.operations.deployment.release import run as release
+from depositarai.operations.deployment.release.slot import stored_slot
 from depositarai.operations.shared.paths import repository_root
 from tests.deployment.k3s.test_capacity import scheduled_pod
 from tests.deployment.k3s.test_chart import helm
@@ -224,7 +225,7 @@ class FakeCommands:
             "info": {"status": state},
             "config": {
                 "images": {release.API: image},
-                "cutover": {"refreshSlot": slot},
+                "refresh": {"slot": slot},
             },
             "manifest": manifest(seed, slot),
         }
@@ -272,7 +273,7 @@ class FakeCommands:
 
     def render(self, args):
         assert Path(args[2]).name == "incumbent"
-        slot = self.values(args)["cutover"]["refreshSlot"]
+        slot = stored_slot(self.values(args))
         if self.mode == "sync-wrong-selector":
             slot = FORMER_SLOT
         return self.synced(0, "", slot)["manifest"]
@@ -293,10 +294,11 @@ class FakeCommands:
         if self.mode == "sync-fails":
             return False
         version = 8 if self.mode == "sync-readback" else 7
-        slot = self.live_slot = config["cutover"]["refreshSlot"]
+        slot = self.live_slot = stored_slot(config)
         self.current = self.history[version] = self.synced(
             version, "deployed", slot
         )
+        self.current["config"] = config
         return True
 
     def rollback(self, args):
@@ -317,7 +319,7 @@ class FakeCommands:
             row["spec"]["template"]["metadata"].pop("annotations", None)
         row["metadata"]["resourceVersion"] = "2"
         target = self.history[int(args[2])]
-        self.live_slot = target["config"]["cutover"]["refreshSlot"]
+        self.live_slot = stored_slot(target["config"])
         version = self.current["version"] + 1
         self.current = {**target, "version": version}
         self.current["info"] = {"status": "deployed"}
@@ -529,12 +531,17 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.argv = {
             f"{command}.service": [
                 *(sys.executable, "-I", "-B", launcher),
-                *(command.removeprefix("depositarai-"), str(self.config)),
+                action,
+                str(self.config),
                 option,
             ]
-            for command, option in (
-                ("depositarai-k3s-refresh", "--scheduled"),
-                ("depositarai-k3s-visibility", "check-visibility"),
+            for command, action, option in (
+                (
+                    "depositarai-k3s-refresh",
+                    "k3s-refresh",
+                    "--record-scheduled-result",
+                ),
+                ("depositarai-k3s-visibility", "withdrawals", "check"),
             )
         }
         self.live_argv = dict(self.argv)
@@ -712,7 +719,9 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         installed = service_path.read_text()
         self.assertIn(f"WorkingDirectory={self.checkout}\n", installed)
         self.assertIn(f'"{sys.executable}" -I -B ', installed)
-        self.assertIn(f'"{self.config}" --scheduled\n', installed)
+        self.assertIn(
+            f'"{self.config}" --record-scheduled-result\n', installed
+        )
         self.assert_systemctl(ctl)
         self.assert_receipt(out, "installed")
 
@@ -1232,7 +1241,7 @@ class ReleaseTests(unittest.TestCase):
 
         def change(fake):
             on = chart(
-                "--set", "rawQuestionEvents=true,sourceLogExpiryReady=true"
+                "--set", "rawQuestionEvents=true,logCleanupConfirmed=true"
             )
             slot = {"slot": SLOT, "bundle_id": BUNDLE, "manifest": MANIFEST}
             spec = candidate_spec(on["spec"], "catalog", slot)
@@ -1349,7 +1358,7 @@ class ReleaseTests(unittest.TestCase):
         fake, code, out, err = self.run_release("helm-first", promoted=True)
         self.assertEqual(0, code, err)
         config = deepcopy(fake.previous["config"])
-        config["cutover"]["refreshSlot"] = SLOT
+        config["refresh"]["slot"] = SLOT
         self.assertEqual(
             [("slot-sync", config), ("upgrade", NEW), (ROUTED, NEW)],
             fake.mutations,
@@ -1427,6 +1436,30 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(1, code)
                 self.assertIn(guard, err)
                 self.assertEqual([], fake.mutations)
+
+    def test_rollback_restores_the_old_keys_of_the_synced_chart(self):
+        def previous_chart(fake):
+            config = fake.previous["config"]
+            config["cutover"] = {
+                "refreshSlot": config.pop("refresh")["slot"],
+                "publicOrigin": "https://search.example.org",
+                "nodeName": "fixture",
+                "office": {"precheck": True},
+            }
+            config["monitoring"] = False
+            config["sourceLogExpiryReady"] = True
+            config["entryPolicy"] = {"session_limit": 7}
+
+        self.change = previous_chart
+        fake, code, _, err = self.run_release("failed", promoted=True)
+        self.assertEqual(1, code)
+        self.assertIn("release_rollback=ok", err)
+        old = deepcopy(fake.previous["config"])
+        old["cutover"]["refreshSlot"] = SLOT
+        self.assertEqual(old, fake.history[7]["config"])
+        self.assertEqual(old, fake.current["config"])
+        self.assertEqual(SLOT, fake.live_slot)
+        self.assertIn(("upgrade", NEW), fake.mutations)
 
     def test_failed_upgrade_rolls_back_to_sync_and_restores_drain(self):
         fake, code, _, err = self.run_release("failed", promoted=True)

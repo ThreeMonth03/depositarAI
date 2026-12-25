@@ -71,7 +71,7 @@ def test_make_test_runs_browser_specs_like_their_job(
 ):
     monkeypatch.setenv("TESTS", tests)
     command = ci_image_run.selected_command("test")
-    job = ci_job.manifest(ROOT)["private-website-browser"]
+    job = ci_job.manifest(ROOT)["website-browser"]
     assert command == [*job["command"].split(), *names]
 
 
@@ -80,8 +80,8 @@ def test_make_test_runs_browser_specs_like_their_job(
     [
         ("web/tests/search.spec.ts tests/http_server", "separately"),
         ("web/tests/nothing.spec.ts", "does not exist"),
-        ("web/tests/gateway.spec.ts", "LANES=private-website-nginx"),
-        ("./web//tests/gateway.spec.ts", "LANES=private-website-nginx"),
+        ("web/tests/gateway.spec.ts", "LANES=website-nginx"),
+        ("./web//tests/gateway.spec.ts", "LANES=website-nginx"),
     ],
 )
 def test_make_test_refuses_specs_that_it_cannot_run(

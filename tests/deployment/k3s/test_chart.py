@@ -22,12 +22,12 @@ import yaml
 
 from depositarai.api.retrieval.index import load_binding
 from depositarai.catalog.index_name import catalog_index, scoped_query_user
-from depositarai.conditions import index_filters
+from depositarai.conditions import index_fields
 from depositarai.model_policy import SCOPE_MODEL, SCOPE_MODEL_DIGEST
 from depositarai.operations.deployment import (
-    certificates,
-    chart_assets,
-    redis_session_assets,
+    certificate_check,
+    entry_settings,
+    session_redis_config,
     tls,
 )
 from depositarai.operations.deployment.public_entry import redis_disk
@@ -287,7 +287,7 @@ def validate(manifests, extra_schemas=None):
 
 
 def cluster_policy():
-    return chart_assets.K3sEntryPolicy(ORIGIN, Path("/fixture/tls"))
+    return entry_settings.K3sEntryPolicy(ORIGIN, Path("/fixture/tls"))
 
 
 def assert_restricted(case, pod):
@@ -310,18 +310,20 @@ class AssetsTests(unittest.TestCase):
     def test_country_destination_requires_service_and_raw_access_off(self):
         marker = "    access_log /dev/stdout abuse_sampled if=$abuse_keep;\n"
         destination = "fixture-obs-country.observability.svc"
-        result = chart_assets.enable_country_observations(marker, destination)
+        result = entry_settings.enable_country_observations(
+            marker, destination
+        )
         self.assertIn('1 "-";', result)
         self.assertIn("~^health: 0;", result)
         self.assertIn(
             "log_format country_observation '$country_address';", result
         )
         with self.assertRaisesRegex(ValueError, "raw_access_off"):
-            chart_assets.enable_country_observations(
+            entry_settings.enable_country_observations(
                 "access_log /dev/stdout abuse_traffic;\n" + marker, destination
             )
         with self.assertRaisesRegex(ValueError, "service_invalid"):
-            chart_assets.enable_country_observations(
+            entry_settings.enable_country_observations(
                 marker, destination + "; off"
             )
 
@@ -335,7 +337,7 @@ class AssetsTests(unittest.TestCase):
                 with patch.object(
                     tls, "certificate_serial", return_value="AA"
                 ):
-                    assets = chart_assets.render(
+                    assets = entry_settings.render(
                         cluster_policy(),
                         dns_service_ip="203.0.113.53",
                         internal_cidrs=["203.0.113.0/25", "198.51.100.64/26"],
@@ -347,7 +349,7 @@ class AssetsTests(unittest.TestCase):
                 edge = assets["entrySettings"]["antibot-nginx.conf"]
                 self.assertIn(
                     "set $office_edge public-edge.site.svc.cluster.local:"
-                    f"{chart_assets.OFFICE_EDGE_PORT};",
+                    f"{entry_settings.OFFICE_EDGE_PORT};",
                     origin,
                 )
                 self.assertIn("proxy_pass https://$office_edge;", origin)
@@ -367,7 +369,7 @@ class AssetsTests(unittest.TestCase):
 
     def test_rendered_redis_assets_schedule_rewrite_with_aof_enabled(self):
         with patch.object(tls, "certificate_serial", return_value="AA"):
-            assets = chart_assets.render(
+            assets = entry_settings.render(
                 cluster_policy(),
                 **ASSETS,
             )
@@ -417,7 +419,7 @@ class AssetsTests(unittest.TestCase):
         )
         with patch.object(tls, "certificate_serial", return_value="AA"):
             started = render_public_entry(config)["apisix_routes"]
-            data = chart_assets.render(
+            data = entry_settings.render(
                 cluster_policy(),
                 **ASSETS,
             )
@@ -461,13 +463,13 @@ class AssetsTests(unittest.TestCase):
         self.assertIn("listen 127.0.0.1:8080;", gateway)
         self.assertIn("location = /healthz { return 200; }", gateway)
         self.assertEqual(
-            redis_session_assets.START, data["sessionsSettings"]["start.sh"]
+            session_redis_config.START, data["sessionsSettings"]["start.sh"]
         )
 
     def test_session_store_starts_only_on_an_empty_volume_or_with_its_log(
         self,
     ):
-        check = redis_session_assets.START.split("password=", 1)[0]
+        check = session_redis_config.START.split("password=", 1)[0]
         with tempfile.TemporaryDirectory() as data:
             log = Path(data) / "appendonlydir"
             unnamed = Path(data) / "\n"
@@ -498,7 +500,7 @@ class AssetsTests(unittest.TestCase):
 
     def test_country_observations_render_from_cluster_policy(self):
         with patch.object(tls, "certificate_serial", return_value="AA"):
-            result = chart_assets.render(
+            result = entry_settings.render(
                 cluster_policy(),
                 **ASSETS,
                 country_collector="fixture.metrics.svc",
@@ -1233,8 +1235,8 @@ class HelmTests(unittest.TestCase):
         for option in (
             "images.web=web:mutable",
             "inputs.entryCredentials=",
-            "cutover.nodeName=",
-            "cutover.publicOrigin=http://office.example.test",
+            "placement.nodeName=",
+            "entry.origin=http://office.example.test",
         ):
             with self.subTest(option=option):
                 self.assertNotEqual(0, helm("--set", option).returncode)
@@ -1254,7 +1256,9 @@ class HelmTests(unittest.TestCase):
             self.assertNotIn("edge", self.containers)
 
     def test_container_logs_have_size_and_file_limits(self):
-        host = yaml.safe_load((DEPLOY / "k3s/host/phase2.yaml").read_text())
+        host = yaml.safe_load(
+            (DEPLOY / "k3s/host/k3s-config.yaml").read_text()
+        )
         self.assertLessEqual(
             {"container-log-max-size=10Mi", "container-log-max-files=3"},
             set(host["kubelet-arg"]),
@@ -1358,7 +1362,7 @@ class HelmTests(unittest.TestCase):
 
     def test_raw_questions_reach_the_logs_of_both_programs(self):
         enabled = helm(
-            "--set", "rawQuestionEvents=true,sourceLogExpiryReady=true"
+            "--set", "rawQuestionEvents=true,logCleanupConfirmed=true"
         )
         self.assertEqual(enabled.returncode, 0, enabled.stderr)
         raw = {
@@ -1587,7 +1591,7 @@ class SiteChartTests(unittest.TestCase):
         return result.stdout
 
     def test_release_check_names_every_entry_certificate(self):
-        required = certificates.references(
+        required = certificate_check.references(
             filter(None, yaml.safe_load_all(self.render_office()))
         )
         self.assertEqual(
@@ -1616,7 +1620,7 @@ class SiteChartTests(unittest.TestCase):
     def test_serving_deployments_and_refresh_slots_have_time_to_drain(self):
         from depositarai.operations.deployment.refresh import run as refresh
 
-        result = helm("--set-string", "cutover.refreshSlot=0123456789abcdef")
+        result = helm("--set-string", "refresh.slot=0123456789abcdef")
         self.assertEqual(0, result.returncode, result.stderr)
         objects = list(yaml.safe_load_all(result.stdout))
         rolling, recreated = drained_deployments(self, objects)
@@ -1842,7 +1846,7 @@ class SiteChartTests(unittest.TestCase):
         def render(capacity):
             result = helm(
                 "--set",
-                "cutover.refreshSlot=seed",
+                "refresh.slot=seed",
                 "--set-json",
                 "aiConcurrency=" + json.dumps(capacity),
             )
@@ -1994,7 +1998,7 @@ class SiteChartTests(unittest.TestCase):
                         )
 
     def test_refresh_slot_routes_to_one_generation_without_changing_seed(self):
-        result = helm("--set-string", "cutover.refreshSlot=0123456789abcdef")
+        result = helm("--set-string", "refresh.slot=0123456789abcdef")
         self.assertEqual(0, result.returncode, result.stderr)
         api = {
             item["kind"]: item["spec"]
@@ -2011,7 +2015,7 @@ class SiteChartTests(unittest.TestCase):
         def api_objects(slot):
             result = helm(
                 "--set-string",
-                f"cutover.refreshSlot={slot}",
+                f"refresh.slot={slot}",
             )
             self.assertEqual(0, result.returncode, result.stderr)
             return {
@@ -2105,7 +2109,7 @@ class SiteChartTests(unittest.TestCase):
             "username": scoped_query_user(index),
             "bundle_id": bundle.bundle_id,
             "manifest_sha256": bundle.manifest_sha256,
-            "projection_schema": index_filters.VERSION,
+            "projection_schema": index_fields.VERSION,
         }
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -2147,7 +2151,7 @@ class SiteChartTests(unittest.TestCase):
     def test_office_precheck_has_only_the_pod_port(self):
         result = helm(
             "--set",
-            "cutover.office.precheck=true,cutover.office.settings=office,cutover.office.tls=office-tls",
+            "entry.proxy.precheck=true,entry.proxy.settings=office,entry.proxy.tls=office-tls",
         )
         self.assertEqual(0, result.returncode, result.stderr)
         schema = validate(result.stdout)
@@ -2519,11 +2523,11 @@ class SiteChartTests(unittest.TestCase):
     def test_the_listener_refuses_what_would_open_it_wrongly(self):
         for setting, message in (
             ("precheck=true", "precheck and enabled can't both be true"),
-            ("bindAddress=0.0.0.0", "cutover.office.bindAddress"),
-            ("vmCIDR=192.0.2.0/24", "cutover.office.vmCIDR"),
+            ("bindAddress=0.0.0.0", "entry.proxy.bindAddress"),
+            ("vmCIDR=192.0.2.0/24", "entry.proxy.vmCIDR"),
         ):
             with self.subTest(setting=setting):
-                result = helm(*LISTENER, "--set", f"cutover.office.{setting}")
+                result = helm(*LISTENER, "--set", f"entry.proxy.{setting}")
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(message, result.stderr)
                 if setting.startswith("vmCIDR"):

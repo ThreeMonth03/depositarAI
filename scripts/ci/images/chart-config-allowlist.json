@@ -161,7 +161,7 @@
     "owner": "ThreeMonth03",
     "reviewed": "2026-12-25",
     "expires": "2027-01-22",
-    "reason": "Visitors reach the site through this listener, so it needs a port of the machine. Nothing else in the chart opens one. It binds one address, and the chart refuses 0.0.0.0. The NetworkPolicy office-to-origin lets in only the address in cutover.office.vmCIDR. The nginx settings that a release writes accept only clients with a certificate whose fingerprint is in cutover.office.clientFingerprints. The chart tests check the port, the address and the policy.",
+    "reason": "Visitors reach the site through this listener, so it needs a port of the machine. Nothing else in the chart opens one. It binds one address, and the chart refuses 0.0.0.0. The NetworkPolicy office-to-origin lets in only the address in entry.proxy.vmCIDR. The nginx settings that a release writes accept only clients with a certificate whose fingerprint is in entry.proxy.clientFingerprints. The chart tests check the port, the address and the policy.",
     "findings": [
       {
         "id": "KSV-0024",

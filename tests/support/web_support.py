@@ -4,8 +4,8 @@ from pathlib import Path
 
 from pydantic import Field, model_validator
 
-from depositarai.api.conversation.wire.planner_models import TurnPlan
 from depositarai.api.conversation.wire.public_replies import MESSAGES
+from depositarai.api.conversation.wire.turn_plan import TurnPlan
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.schemas import RetrievalResponse
@@ -30,6 +30,8 @@ class BrowserTurnResponse(TurnResponse):
     def without_private_fields(cls, value):
         private = {
             "plan",
+            "log_without_question",
+            "private",
             "catalog_record_id",
             "retrieval_text",
             "ranking_query",
@@ -54,7 +56,7 @@ class FakeUpstream:
         self.error = None
         self.status = "ok"
         self.reason = "none"
-        self.private = False
+        self.log_without_question = False
 
     async def eligible(self, _dataset_ids):
         return True
@@ -83,7 +85,7 @@ class FakeUpstream:
                 state=SearchState.model_validate(payload["state"]),
                 search=plain_search(),
                 revision="b" * 40,
-                private=self.private,
+                log_without_question=self.log_without_question,
             )
         if self.status != "ok":
             # A reply that commits nothing keeps the request's state.
@@ -93,7 +95,7 @@ class FakeUpstream:
                 state=SearchState.model_validate(payload["state"]),
                 revision="b" * 40,
                 reason=self.reason,
-                private=self.private,
+                log_without_question=self.log_without_question,
             )
         return TurnResponse(
             status=self.status,
@@ -102,7 +104,7 @@ class FakeUpstream:
             revision="b" * 40,
             reason=self.reason,
             plan=SEARCH_PLAN,
-            private=self.private,
+            log_without_question=self.log_without_question,
         )
 
 

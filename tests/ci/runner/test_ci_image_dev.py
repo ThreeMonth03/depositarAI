@@ -153,8 +153,8 @@ def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
         local["core-host"]["command"]
         == "bash scripts/ci/runner/run-pytest.sh core-host"
     )
-    assert ("private-website-browser" in local) is website
-    assert (outcomes["private-website-nginx"]["result"] == "hosted") is website
+    assert ("website-browser" in local) is website
+    assert (outcomes["website-nginx"]["result"] == "hosted") is website
     assert {
         name
         for name, row in outcomes.items()
@@ -272,7 +272,7 @@ def test_main_push_skips_full_graph_in_manifest(checkout, monkeypatch):
         "lint",
         "core-api",
         "scan",
-        "private-website-browser",
+        "website-browser",
         "python-audit",
         "observability-offline",
         "contribution",
@@ -293,7 +293,7 @@ def test_nightly_selects_full_inventory_without_source_changes(checkout):
         assert outcomes[f"scan-{name}"]["result"] == "hosted"
         if "dockerfile" in image:
             assert outcomes[f"scan-build-{name}"]["result"] == "hosted"
-    assert outcomes["private-website-nginx"]["result"] == "hosted"
+    assert outcomes["website-nginx"]["result"] == "hosted"
     assert outcomes["python-audit"]["result"] == "hosted"
     assert outcomes["verify-main-tree"]["result"] == "skipped"
     assert {"lint", "core-host", "observability-offline"} <= local.keys()
@@ -308,7 +308,7 @@ def test_divergent_main_push_selects_full_graph(checkout, monkeypatch):
     assert {"lint", "core-host", "observability-offline"} <= local.keys()
     assert outcomes["verify-main-tree"]["result"] == "hosted"
     assert outcomes["python-audit"]["result"] == "hosted"
-    assert outcomes["private-website-nginx"]["result"] == "hosted"
+    assert outcomes["website-nginx"]["result"] == "hosted"
     for image in ci_image_scope.container_inventory.inventory():
         assert outcomes[f"scan-{image['name']}"]["result"] == "hosted"
 
@@ -333,7 +333,7 @@ def test_ready_and_push_keep_affected_container_lanes(
     for name in ("scan-build-web-nginx", "scan-web-nginx"):
         assert outcomes[name]["result"] == "hosted"
     assert ("scan-web" in outcomes) is False
-    for name in ("private-website-nginx", "core-api"):
+    for name in ("website-nginx", "core-api"):
         assert outcomes[name]["result"] == ("hosted" if ready else "skipped")
         assert name not in local
     assert ("duplication" in local) is ready

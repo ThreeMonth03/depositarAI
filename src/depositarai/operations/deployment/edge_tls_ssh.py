@@ -5,7 +5,7 @@ import re
 from shlex import join
 
 from depositarai import private_io
-from depositarai.operations.deployment.edge_tls_assets import (
+from depositarai.operations.deployment.proxy_tls_config import (
     LOOPBACK,
     port_number,
 )

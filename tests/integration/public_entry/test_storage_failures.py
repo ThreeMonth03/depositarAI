@@ -11,7 +11,7 @@ import pytest
 from tests.integration.public_entry import test_runtime
 from tests.integration.public_entry.entry_fixture import with_redis_acl_user
 
-pytestmark = pytest.mark.docker(job="private-website-oss-policy-common")
+pytestmark = pytest.mark.docker(job="entry-policy-common")
 
 
 FIXTURES = Path(__file__).with_name("fixtures")

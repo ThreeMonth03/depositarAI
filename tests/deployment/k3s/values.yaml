@@ -1,5 +1,5 @@
 prepared: true
-sourceLogExpiryReady: true
+logCleanupConfirmed: true
 operator:
   name: Fixture Operator
   email: privacy@example.test
@@ -38,6 +38,7 @@ inputs:
   entryCredentials: test-entry-credentials
   entryTLS: test-entry-tls
   entryMode: test-entry-mode
-cutover:
-  publicOrigin: https://office.example.test
+entry:
+  origin: https://office.example.test
+placement:
   nodeName: fixture

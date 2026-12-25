@@ -10,7 +10,7 @@ def main():
     for namespace in (
         "depositarai.operations.metadata_sync.sync",
         "depositarai.operations.catalog",
-        "depositarai.operations.lifecycle",
+        "depositarai.operations.metadata_sync.stage_catalog",
         "depositarai.operations.deployment",
     ):
         assert not any(

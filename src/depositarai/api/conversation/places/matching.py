@@ -5,7 +5,7 @@ from functools import lru_cache
 
 from depositarai.api.conversation import cues
 from depositarai.api.conversation.dates.calendar_eras import number
-from depositarai.api.conversation.file_grounding import (
+from depositarai.api.conversation.format_wording import (
     _exclusion_clauses,
     _mask_spans,
 )

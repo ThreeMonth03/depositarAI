@@ -5,19 +5,21 @@ from dataclasses import fields
 from math import gcd
 
 from depositarai.environment import number_fault
+from depositarai.operations.deployment.release.commands import ReleaseError
+from depositarai.operations.deployment.release.retired_settings import migrate
 
 from .policy import QUOTA_DEFAULTS, EntryQuotas
-from .quota import CEILINGS
+from .quota import CEILINGS, WINDOWS
 
 LIMIT_BOUNDS = {
     "quota_global": (1, 100000),
     "quota_per_guest": (1, 10000),
     "quota_per_network": (1, 100000),
     "quota_window_seconds": (60, 604800),
-    "quota_individual_window_seconds": (60, 604800),
+    "quota_guest_window_seconds": (60, 604800),
     "quota_network_window_seconds": (60, 604800),
     "quota_global_window_seconds": (60, 604800),
-    "session_limit": (1, 1000),
+    "session_per_guest": (1, 1000),
     "session_per_network": (1, 10000),
     "session_global": (1, 100000),
     "session_window_seconds": (60, 86400),
@@ -67,17 +69,12 @@ def _network_share_fits(network, total):
     return network_count * windows * NETWORK_SHARE <= total_count
 
 
-WINDOWS = {
-    "quota_per_guest": "quota_individual_window_seconds",
-    "quota_per_network": "quota_network_window_seconds",
-    "quota_global": "quota_global_window_seconds",
-}
 # Each count must fit into the wider one.
 NESTING = (
     ("quota_per_guest", "quota_per_network", _fits),
     ("quota_per_network", "quota_global", _network_share_fits),
     ("quota_per_guest", "quota_global", _fits),
-    ("session_limit", "session_per_network", _fits),
+    ("session_per_guest", "session_per_network", _fits),
     ("session_per_network", "session_global", _network_share_fits),
 )
 
@@ -95,7 +92,8 @@ def _validate_quota_limits(value, where=""):
     )
 
     def limit(count):
-        window = limits.get(WINDOWS.get(count, "session_window_seconds"))
+        name = WINDOWS.get(count, "session_window_seconds")
+        window = limits.get(name)
         return limits[count], window or limits["quota_window_seconds"]
 
     for name, larger, fits in NESTING:
@@ -177,6 +175,12 @@ def _parse_abuse_settings(value, parsed):
 
 def validate_entry_policy(value):
     """Validate ``entryPolicy``. A field without a value has its default."""
+    # Remove after 2027-03-31: callers can supply a policy on its own.
+    if isinstance(value, dict):
+        try:
+            value = migrate({"entryPolicy": value})["entryPolicy"]
+        except ReleaseError as error:
+            raise PublicEntryError("public_entry_fields", str(error)) from None
     quotas = {field.name for field in fields(EntryQuotas)}
     allowed = quotas | {"abuse_allowlist", "observability_access"}
     _require(

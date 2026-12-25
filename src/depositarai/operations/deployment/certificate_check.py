@@ -8,7 +8,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
 from depositarai.operations.deployment.opensearch_tls import secret_data
-from depositarai.operations.shared import tls
+from depositarai.operations.shared import openssl
 
 # How long a certificate must still be valid. A release refuses one that ends
 # sooner, so `install` has to replace it long before.
@@ -105,7 +105,7 @@ def _row(secret, key, code, **fields):
 def _dates(certificates, now, **source):
     rows = []
     for index, cert in enumerate(certificates, start=1):
-        end = tls.expiry(cert)
+        end = openssl.expiry(cert)
         left = end - now
         if left <= WARN:
             code = (
@@ -146,7 +146,7 @@ def _secret_findings(name, keys, get_secret, now):
     for key in sorted(scoped):
         try:
             pem = base64.b64decode(data[key], validate=True)
-            certs = tls.certificates(pem, allow_other_pem=True)
+            certs = openssl.certificates(pem, allow_other_pem=True)
             rows.extend(_dates(certs, now, secret=name, key=key))
         except (KeyError, TypeError, ValueError, OverflowError):
             rows.append(_row(name, key, "certificate_input_invalid"))
@@ -176,7 +176,7 @@ def inspect_refresh(ca, peer_certificates, *, now=None):
     """Check the configured trust bundle and the chain sent by the index."""
     now = datetime.now(timezone.utc) if now is None else now
     try:
-        certs = tls.certificates(ca, allow_other_pem=True)
+        certs = openssl.certificates(ca, allow_other_pem=True)
         findings = _dates(certs, now, source="ca")
     except (ValueError, OverflowError):
         findings = [{"source": "ca", "code": "certificate_input_invalid"}]

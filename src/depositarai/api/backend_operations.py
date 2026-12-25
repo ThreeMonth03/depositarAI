@@ -21,11 +21,11 @@ from depositarai.reranker.contract import (
     validate_order,
     validate_request,
 )
-from depositarai.scope import OllamaScopeClassifier
+from depositarai.scope_classifier import OllamaScopeClassifier
 from depositarai.serialization import strict_json
 from depositarai.transport.http import HTTPRequest, UrllibTransport
 
-from .shared import setup_faults
+from .shared import setup_errors
 from .shared.backend import LocalBackend
 from .shared.backend_contract import (
     BackendBusy,
@@ -37,7 +37,7 @@ from .shared.catalog import public_keys, sealed_bundle, withdrawals
 from .shared.model_service import checked_by_answer_model
 from .shared.model_slots import send_model
 from .shared.model_transport import ModelTransport
-from .shared.peers import service_address
+from .shared.service_address import service_address
 from .shared.stages import MAX_MODEL_CALLS, current_trace
 
 
@@ -97,7 +97,7 @@ def run(operation, payload, settings):
 
         return search(payload, settings)
     if operation == "ready":
-        with setup_faults.noted("not ready"):
+        with setup_errors.noted("not ready"):
             return _ready(settings)
     raise ValueError("unknown worker operation")
 
@@ -194,7 +194,7 @@ def _check_model(role, name, digest):
         model.get("name") == name and model.get("digest") == digest
         for model in data.get("models", [])
     ):
-        raise setup_faults.SetupError(
+        raise setup_errors.SetupError(
             f"model identity mismatch: Ollama for {role} has no "
             f"{name} with the digest {digest}"
         )
@@ -217,7 +217,7 @@ def _ready(settings):
             settings,
         )
         if report.get("vector_fallback"):
-            raise setup_faults.SetupError(
+            raise setup_errors.SetupError(
                 "required vector recall unavailable, check the embedding"
             )
     if not checked_by_answer_model():

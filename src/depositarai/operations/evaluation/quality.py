@@ -11,6 +11,7 @@ from typing import Any, cast
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import BundleError
 from depositarai.quality import contract, evaluator
+from depositarai.quality.capture import expected_manifest
 from depositarai.serialization import strict_json
 
 MAX_INPUT_BYTES = 8 * 1024 * 1024
@@ -29,14 +30,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--input", type=Path)
     parser.add_argument("--plan", type=Path)
     parser.add_argument("--bundle", type=Path)
-    parser.add_argument("--manifest")
+    parser.add_argument("--expected-manifest-sha256")
+    parser.add_argument("--manifest", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     input_path: Path | None = args.input
     plan_path: Path | None = args.plan
     bundle_path: Path | None = args.bundle
-    manifest: str | None = args.manifest
+    manifest = expected_manifest(parser, args)
     if bool(bundle_path) != bool(manifest) or (bundle_path and not input_path):
-        parser.error("provide --bundle and --manifest together with --input")
+        parser.error(
+            "provide --bundle and --expected-manifest-sha256 with --input"
+        )
     if input_path is None and plan_path is None:
         parser.error("provide --input or --plan")
     try:

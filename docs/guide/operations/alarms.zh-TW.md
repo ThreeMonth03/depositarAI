@@ -307,7 +307,7 @@ kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
 
 變更之後，請從公開的網址確認網站的狀態。如果是計畫中的維護，應改用[維護頁](release.md#show-the-maintenance-page)，因為它會告訴訪客網站正在維護。
 
-只有 `entryPolicy` 包含 `tightened_quotas` 時，`tightened` 才有作用，因此需要事先準備。它有六個數字：`quota_per_guest`、`quota_per_network`、`quota_global`、`session_limit`、`session_per_network` 和 `session_global`。每個數字都不得大於一般的額度，而且至少要有一個較小。
+只有 `entryPolicy` 包含 `tightened_quotas` 時，`tightened` 才有作用，因此需要事先準備。它有六個數字：`quota_per_guest`、`quota_per_network`、`quota_global`、`session_per_guest`、`session_per_network` 和 `session_global`。每個數字都不得大於一般的額度，而且至少要有一個較小。
 
 <a id="follow-one-request"></a>
 
@@ -442,4 +442,4 @@ kubectl --namespace "$OBS_NAMESPACE" delete pod --selector \
 
 如果要停止寄信，請清空 `grafana.healthchecks.secret`，更新監控，撤銷 ping key，再暫停檢查項目。
 
-<!-- English: c1f83a2700eb -->
+<!-- English: 4a1e1459c5d2 -->

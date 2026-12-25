@@ -6,9 +6,11 @@ import secrets
 import shutil
 from pathlib import Path
 
-from depositarai.operations.shared.tls import new_directory as _new_directory
-from depositarai.operations.shared.tls import openssl as _openssl
-from depositarai.operations.shared.tls import (
+from depositarai.operations.shared import openssl
+from depositarai.operations.shared.openssl import (
+    new_directory as _new_directory,
+)
+from depositarai.operations.shared.openssl import (
     private_directory as _private_directory,
 )
 
@@ -26,7 +28,7 @@ MOUNT_ROOT = "/run/secrets/local-tls"
 def create_ca(directory, *, days=1825):
     """Create a CA in a new directory owned by the local operator."""
     with _new_directory(directory):
-        _openssl(
+        openssl.run(
             "req",
             "-x509",
             "-newkey",
@@ -65,7 +67,7 @@ def _issue(ca, directory, name, usage, days):
         f"subjectAltName=DNS:{name}\n",
         encoding="ascii",
     )
-    _openssl(
+    openssl.run(
         "req",
         "-new",
         "-newkey",
@@ -81,7 +83,7 @@ def _issue(ca, directory, name, usage, days):
         "-out",
         request,
     )
-    _openssl(
+    openssl.run(
         "x509",
         "-req",
         "-in",
@@ -126,7 +128,7 @@ def issue_generation(ca, directory, peers, *, days=90):
 
 def certificate_serial(path):
     """Return the serial in the format used by nginx ssl_client_serial."""
-    response = _openssl("x509", "-in", path, "-noout", "-serial").strip()
+    response = openssl.run("x509", "-in", path, "-noout", "-serial").strip()
     serial = response.removeprefix(b"serial=")
     if not re.fullmatch(rb"[0-9A-F]{2,40}", serial):
         raise ValueError("local_tls_serial_invalid")

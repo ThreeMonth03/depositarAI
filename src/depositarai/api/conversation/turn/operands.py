@@ -17,7 +17,7 @@ from depositarai.api.conversation.dates.civil_dates import (
     stated_years,
 )
 from depositarai.api.conversation.dates.time import durations
-from depositarai.api.conversation.file_grounding import (
+from depositarai.api.conversation.format_wording import (
     EXTENSION_LIST,
     FORMAT_WORD,
     LIST_SEPARATOR,

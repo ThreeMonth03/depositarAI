@@ -10,12 +10,14 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 
 from depositarai.api.conversation import translation
+from depositarai.api.conversation.conversation_backend import (
+    ConversationBackend,
+)
 from depositarai.api.conversation.engine import (
     TRANSLATION_DEADLINE_S,
     ConversationEngine,
 )
 from depositarai.api.conversation.wire.types import SearchState
-from depositarai.api.conversation.worker import ConversationBackend
 from depositarai.api.shared.admission import (
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,

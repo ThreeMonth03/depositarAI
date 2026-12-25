@@ -17,7 +17,7 @@ from depositarai.api.retrieval import index, pipeline
 from depositarai.api.retrieval.query import retrieval_query
 from depositarai.api.retrieval.results import ValidatedSearch
 from depositarai.api.shared import backend, backend_contract
-from depositarai.api.shared.setup_faults import SetupError
+from depositarai.api.shared.setup_errors import SetupError
 from depositarai.api.shared.stages import capture_stages
 from depositarai.catalog import embedding, spatial
 from depositarai.catalog.build import builder
@@ -29,7 +29,7 @@ from depositarai.catalog.policy import (
     CATALOG_SEARCH_ROLE,
     CATALOG_VIRTUAL_HOST,
 )
-from depositarai.conditions import index_filters
+from depositarai.conditions import index_fields
 from depositarai.conditions.predicates import project
 from depositarai.conditions.query import classify_parts, validate_conditions
 from depositarai.transport.http import HTTPResponse
@@ -70,7 +70,7 @@ class IndexBoundaryTests(unittest.TestCase):
         )
         self.source = {
             **self.doc,
-            index_filters.FIELD: index_filters.metadata(
+            index_fields.FIELD: index_fields.metadata(
                 self.bundle.condition_metadata[IDS[0]], "a" * 64
             ),
         }
@@ -96,7 +96,7 @@ class IndexBoundaryTests(unittest.TestCase):
     def test_valid_native_hit_and_unknown_are_retained(self):
         self.assertEqual(self.check_hits(self.response), [(IDS[0], 1.0)])
         self.bundle.condition_metadata[IDS[0]] = condition_document(None, None)
-        self.source[index_filters.FIELD] = index_filters.metadata(
+        self.source[index_fields.FIELD] = index_fields.metadata(
             self.bundle.condition_metadata[IDS[0]], "a" * 64
         )
         self.assertEqual(len(self.check_hits(self.response)), 1)
@@ -119,7 +119,7 @@ class IndexBoundaryTests(unittest.TestCase):
         root_filter = lexical["query"]["bool"]["filter"][0]
         native_filter = vector["query"]["bool"]["must"][0]["nested"]["query"][
             "knn"
-        ][index_filters.VECTOR_FIELD]["filter"]
+        ][index_fields.VECTOR_FIELD]["filter"]
         self.assertEqual(root_filter, native_filter)
         area = root_filter["bool"]["filter"][-1]["bool"]
         self.assertEqual(1, area["minimum_should_match"])
@@ -263,7 +263,7 @@ class IndexBoundaryTests(unittest.TestCase):
         self.bundle.condition_metadata[IDS[0]] = condition_document(
             "1995", "1995"
         )
-        self.source[index_filters.FIELD] = index_filters.metadata(
+        self.source[index_fields.FIELD] = index_fields.metadata(
             self.bundle.condition_metadata[IDS[0]], "a" * 64
         )
         with capture_stages(True) as trace, self.assertRaises(ValueError):
@@ -289,7 +289,7 @@ class IndexBoundaryTests(unittest.TestCase):
             ("role", ["admin"]),
             ("depositar_document_sha256", "0" * 64),
             ("resource_context", None),
-            (index_filters.FIELD, {}),
+            (index_fields.FIELD, {}),
         ):
             changed = copy.deepcopy(self.response)
             changed["hits"]["hits"][0]["_source"][field] = value
@@ -361,7 +361,7 @@ class IndexBoundaryTests(unittest.TestCase):
         self.bundle.condition_metadata[IDS[0]] = condition_document(
             "2000", "2000"
         )
-        self.source[index_filters.FIELD] = index_filters.metadata(
+        self.source[index_fields.FIELD] = index_fields.metadata(
             self.bundle.condition_metadata[IDS[0]], "a" * 64
         )
         with self.assertRaises(ValueError):
@@ -430,7 +430,7 @@ class IndexBoundaryTests(unittest.TestCase):
                 **BINDING,
                 "manifest_sha256": "b" * 64,
                 "bundle_id": "a" * 64,
-                "projection_schema": index_filters.VERSION,
+                "projection_schema": index_fields.VERSION,
             }
             path.write_text(json.dumps(value))
             path.chmod(0o600)
@@ -745,14 +745,14 @@ class WithdrawnRecallTests(unittest.TestCase):
                 }
             )
             metadata[identifier] = condition_document("2025", "2025")
-            projected = index_filters.metadata(metadata[identifier], "a" * 64)
+            projected = index_fields.metadata(metadata[identifier], "a" * 64)
             fields = {
-                index_filters.FIELD + "." + key: value
+                index_fields.FIELD + "." + key: value
                 for key, value in projected.items()
             }
             source = {
                 **documents[-1],
-                index_filters.FIELD: projected,
+                index_fields.FIELD: projected,
             }
             flat = {
                 "_id": identifier,
@@ -775,7 +775,7 @@ class WithdrawnRecallTests(unittest.TestCase):
         outer = body["query"]["bool"]["filter"][0]
         nested = body["query"]["bool"]["must"][0].get("nested")
         inner = (
-            nested["query"]["knn"][index_filters.VECTOR_FIELD]["filter"]
+            nested["query"]["knn"][index_fields.VECTOR_FIELD]["filter"]
             if nested
             else outer
         )
@@ -1080,7 +1080,7 @@ class WithdrawnRecallTests(unittest.TestCase):
         outer = request.call_args.args[0]["query"]["bool"]
         expected = {"bool": {"must_not": [{"ids": {"values": excluded}}]}}
         knn = outer["must"][0]["nested"]["query"]["knn"]
-        inner = knn[index_filters.VECTOR_FIELD]["filter"]["bool"]
+        inner = knn[index_fields.VECTOR_FIELD]["filter"]["bool"]
         self.assertEqual(expected, inner["filter"][-1])
 
     def test_ids_outside_the_bundle_change_nothing(self):
@@ -1219,7 +1219,7 @@ class LanguageIndexTests(unittest.TestCase):
             (declared, b'["zho"]'),
             (override, b'["eng","nld"]'),
         ):
-            projected = index_filters.metadata(
+            projected = index_fields.metadata(
                 rows[key], built.bundle.bundle_id
             )
             self.assertEqual(

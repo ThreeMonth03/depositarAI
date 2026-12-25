@@ -8,13 +8,13 @@ from depositarai.api.shared import answer_model
 
 @contextlib.contextmanager
 def answering(output, **counts):
-    """Reply with a text, and yield the mock of ``LocalPlanner.generate``.
+    """Reply with a text, and yield the mock of ``AnswerModelClient.generate``.
 
     Without a text, the reply is cut off. The task must ask exactly once.
     """
     with (
         patch.object(answer_model, "ModelTransport") as transport,
-        patch.object(answer_model, "LocalPlanner") as planner,
+        patch.object(answer_model, "AnswerModelClient") as planner,
     ):
         generate = planner.return_value.generate
         generate.return_value = {

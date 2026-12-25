@@ -24,8 +24,8 @@ from depositarai.api.shared.catalog_limits import (
     MAX_RETRIEVED,
 )
 from depositarai.api.shared.model_slots import send_model
-from depositarai.api.shared.peers import service_address
-from depositarai.api.shared.setup_faults import SetupError
+from depositarai.api.shared.service_address import service_address
+from depositarai.api.shared.setup_errors import SetupError
 from depositarai.api.shared.stages import current_trace
 from depositarai.catalog import embedding, spatial
 from depositarai.catalog.choices import CHOICES
@@ -43,7 +43,7 @@ from depositarai.catalog.query import (
 )
 from depositarai.catalog.resources import validate_resource_context
 from depositarai.ckan_ids import CKAN_UUID
-from depositarai.conditions import index_filters as filters
+from depositarai.conditions import index_fields as filters
 from depositarai.conditions.predicates import choice_state, combine, project
 from depositarai.conditions.query import (
     ADDED_FORMATS,

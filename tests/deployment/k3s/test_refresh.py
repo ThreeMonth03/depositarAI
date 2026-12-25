@@ -32,11 +32,11 @@ from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.index_name import scoped_query_user
 from depositarai.operations.catalog import (
     access,
+    build_index,
     chunks,
-    projection,
     reuse,
     transport,
-    vectors,
+    verify_projection,
     writer,
 )
 from depositarai.operations.catalog import errors as catalog_errors
@@ -130,7 +130,10 @@ def test_host_units_match_operator_windows():
     _, start, zone = timer["Timer"]["OnCalendar"].split()
     assert zone == "UTC"
     assert not timer["Timer"].getboolean("Persistent")
-    assert service["Service"]["ExecStart"].split()[-1] == "--scheduled"
+    assert (
+        service["Service"]["ExecStart"].split()[-1]
+        == "--record-scheduled-result"
+    )
     now = datetime.fromisoformat(f"2026-12-18T{start}+00:00")
     schedule = refresh.window(now)
     assert schedule.prepare_end - now == refresh.PREPARE_BUDGET
@@ -899,7 +902,7 @@ class RefreshTests(RefreshFixture):
             "findings": [{"source": "ca", "code": "certificate_refused"}],
         }
         self.tls_check.side_effect = (
-            refresh.certificates.CertificateRefusalError(report)
+            refresh.certificate_check.CertificateRefusalError(report)
         )
         self.assertEqual(
             (1, {**report, "idle_api": "skipped"}), self.run_cli()
@@ -920,7 +923,7 @@ class RefreshTests(RefreshFixture):
     def test_late_scheduled_start_fails_but_manual_start_skips(self):
         self.set_window(minute=2)
         for args, code, status in (
-            (("--scheduled",), 1, "failed"),
+            (("--record-scheduled-result",), 1, "failed"),
             ((), 0, "skipped"),
         ):
             with self.subTest(args=args):
@@ -941,7 +944,7 @@ class RefreshTests(RefreshFixture):
         self.set_window()
         with private_io.locked_directory(self.root):
             code, result = self.run_cli()
-            scheduled = self.run_cli("--scheduled")
+            scheduled = self.run_cli("--record-scheduled-result")
         self.assertEqual(0, code)
         self.assertEqual(
             {
@@ -1090,7 +1093,7 @@ class RefreshTests(RefreshFixture):
         self.set_window()
         stderr = StringIO()
         with redirect_stderr(stderr):
-            code, result = self.run_cli("--scheduled")
+            code, result = self.run_cli("--record-scheduled-result")
         self.assertEqual((0, "refreshed"), (code, result["status"]))
         record = json.loads((self.root / "last-run.json").read_bytes())
         self.assertEqual("refreshed", record["status"])
@@ -1284,7 +1287,7 @@ class RefreshTests(RefreshFixture):
         self.set_window()
         with (
             patch(f"{__name__}.EMBEDDING_IMAGE", "ollama:latest"),
-            patch.object(refresh.vectors, "build") as build,
+            patch.object(refresh.build_index, "build") as build,
         ):
             code, report = self.run_cli()
         self.assertEqual((1, "stage_candidate"), (code, report["stage"]))
@@ -1312,7 +1315,7 @@ class RefreshTests(RefreshFixture):
                 "reason": "k3s_refresh_blocked",
                 "stage": "stage_candidate",
                 "exception": "CatalogBuildError",
-                "error_code": "catalog_shadow_write_block_unverified",
+                "error_code": "catalog_index_write_block_unverified",
                 "idle_api": "ok",
                 "capacity": CAPACITY,
             },
@@ -1456,7 +1459,7 @@ class RefreshTests(RefreshFixture):
 
     def test_vector_checkpoint_defers_with_the_candidate_retained(self):
         with patch.object(
-            refresh.vectors, "build", return_value={"status": "checkpoint"}
+            refresh.build_index, "build", return_value={"status": "checkpoint"}
         ):
             report = self.run_window()
         self.assertEqual("deferred", report["status"])
@@ -1542,7 +1545,7 @@ class RefreshTests(RefreshFixture):
             ],
             deletes,
         )
-        index = refresh.release_index(standby)
+        index = refresh.catalog_index_name(standby)
         self.assertNotIn(index, self.indexes)
 
     def test_scale_down_failure_is_reported_and_candidate_is_retirable(self):
@@ -1661,7 +1664,7 @@ class RefreshTests(RefreshFixture):
             ],
             self.probes[-4:],
         )
-        active_index = self.indexes[refresh.release_index(active)]
+        active_index = self.indexes[refresh.catalog_index_name(active)]
         self.assertEqual(
             "true",
             active_index.definition["settings"]["index"]["blocks.write"],
@@ -1725,12 +1728,12 @@ class RefreshTests(RefreshFixture):
         self.assertEqual((1, "ok"), (code, report["idle_api"]))
         previous = self.state()["previous"]
         self.assertEqual(0, self.replicas[previous["slot"]])
-        self.assertIn(refresh.release_index(previous), self.indexes)
+        self.assertIn(refresh.catalog_index_name(previous), self.indexes)
 
         self.candidate_status.side_effect = None
         self.assertEqual("refreshed", self.run_window(day=16)["status"])
         self.assertNotIn(previous["slot"], self.replicas)
-        self.assertNotIn(refresh.release_index(previous), self.indexes)
+        self.assertNotIn(refresh.catalog_index_name(previous), self.indexes)
 
     def test_idle_wait_counts_pods_until_they_exit(self):
         def pod(phase, **metadata):
@@ -1902,7 +1905,9 @@ class RefreshTests(RefreshFixture):
         with (
             patch.object(identity, "RECIPE_VERSION", old_version + 1),
             patch.object(refresh, "RECIPE_VERSION", old_version + 1),
-            patch.object(refresh.backend, "RECIPE_VERSION", old_version + 1),
+            patch.object(
+                refresh.build_inputs, "RECIPE_VERSION", old_version + 1
+            ),
         ):
             result = self.run_window()
             unchanged = self.run_window(day=16)
@@ -1916,7 +1921,7 @@ class RefreshTests(RefreshFixture):
         self.assertEqual([], self.embedding_inputs)
         self.assertNotEqual(incumbent["bundle_id"], active["bundle_id"])
         self.assertNotEqual("seed", active["slot"])
-        index = self.indexes[refresh.release_index(active)]
+        index = self.indexes[refresh.catalog_index_name(active)]
         self.assertEqual(len(self.rows), len(index.documents))
         self.assertEqual("unchanged", unchanged["status"])
 
@@ -1928,7 +1933,9 @@ class RefreshTests(RefreshFixture):
         self.assertEqual(len(self.rows), second["reused_documents"])
         restored = self.state()["active"]
         self.assertEqual(self.cfg["seed"]["bundle_id"], restored["bundle_id"])
-        self.assertNotEqual(self.seed.index, refresh.release_index(restored))
+        self.assertNotEqual(
+            self.seed.index, refresh.catalog_index_name(restored)
+        )
 
         self.extent(EXTENT_B)
         with patch.object(refresh, "retire"):
@@ -1937,9 +1944,12 @@ class RefreshTests(RefreshFixture):
         active = state["active"]
         self.assertEqual(first["bundle_id"], active["bundle_id"])
         self.assertNotEqual(
-            refresh.release_index(first), refresh.release_index(active)
+            refresh.catalog_index_name(first),
+            refresh.catalog_index_name(active),
         )
-        self.assertNotEqual(self.seed.index, refresh.release_index(active))
+        self.assertNotEqual(
+            self.seed.index, refresh.catalog_index_name(active)
+        )
         for method, _ in self.seed.calls:
             self.assertNotIn(method, {"PUT", "DELETE"})
 
@@ -1992,13 +2002,13 @@ class LegacyRecipeRefreshTests(RefreshFixture):
             self.embedding_inputs,
         )
 
-    @patch.object(vectors, "ALWAYS_ALLOWED", 0)
+    @patch.object(build_index, "ALWAYS_ALLOWED", 0)
     def test_legacy_recipe_refuses_recomputation_above_five_percent(self):
         self.extent(EXTENT_A)
         self.rows[0]["title"] = "Revised first title"
         self.rows[1]["notes"] = "Revised second dataset notes"
         with self.assertRaisesRegex(
-            catalog_errors.CatalogBuildError, "catalog_shadow_cache_miss_limit"
+            catalog_errors.CatalogBuildError, "catalog_datasets_to_embed_limit"
         ):
             self.run_window()
 
@@ -2045,7 +2055,7 @@ class VectorReuseLimitTests(RefreshFixture):
         for number, document in enumerate(self.seed.documents.values(), 1):
             vector = [number, 0.1 * number, -1e-7] + [0.0] * 765
             document["content_chunk_vector"] = [{"vector": vector}]
-        proof = projection.verify_vectors(
+        proof = verify_projection.verify_vectors(
             self.seed, self.bundle, self.seed.index
         )
         self.cfg["seed"]["vectors_sha256"] = proof["vectors_sha256"]
@@ -2067,7 +2077,7 @@ class VectorReuseLimitTests(RefreshFixture):
         )
         self.assertEqual([], self.embedding_inputs)
         active = self.state()["active"]
-        index = self.indexes[refresh.release_index(active)]
+        index = self.indexes[refresh.catalog_index_name(active)]
         self.assertEqual(self.vectors(self.seed), self.vectors(index))
 
     def test_result_counts_the_datasets_above_the_limit(self):
@@ -2127,7 +2137,9 @@ class EmbeddingIdentityRefreshTests(RefreshFixture):
             patch.object(
                 CatalogBundle, "load", wraps=CatalogBundle.load
             ) as load,
-            patch.object(vectors, "_admit", return_value=self.document_count),
+            patch.object(
+                build_index, "_admit", return_value=self.document_count
+            ),
         ):
             load.side_effect = chain(
                 [replace(self.bundle, embedding_identity=None)],
@@ -2163,7 +2175,7 @@ class EmbeddingIdentityRefreshTests(RefreshFixture):
         retire.assert_not_called()
         self.assertEqual(state, self.state())
         self.assertIn(refresh.name(previous["slot"]), self.standbys)
-        self.assertIn(refresh.release_index(previous), self.indexes)
+        self.assertIn(refresh.catalog_index_name(previous), self.indexes)
 
     def test_model_digest_change_misses_every_document(self):
         self.cfg["embedding"][embedding.CATALOG_MANIFEST] = (

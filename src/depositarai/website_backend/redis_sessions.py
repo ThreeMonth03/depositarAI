@@ -13,7 +13,7 @@ from redis.backoff import NoBackoff
 from redis.exceptions import RedisError, ResponseError
 
 from depositarai.api.shared.schemas import Feedback
-from depositarai.http_server.abuse import mark_event
+from depositarai.http_server.request_audit import mark_event
 from depositarai.serialization import strict_json
 from depositarai.website_backend.public_models import ErrorCode
 from depositarai.website_backend.session_limits import (

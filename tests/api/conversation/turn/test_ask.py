@@ -35,7 +35,7 @@ from depositarai.api.conversation.turn.roles import (
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.query import MAX_QUERY_CHARS
-from depositarai.ollama import LocalPlanner
+from depositarai.ollama import AnswerModelClient
 
 YILAN = "10002"
 CLOCK = {
@@ -615,7 +615,7 @@ def test_message_bounds_the_shown_titles():
 
 @pytest.mark.parametrize("wrong", [*SECOND_TRY])
 def test_a_second_try_says_what_was_wrong(wrong):
-    planner = Mock(spec_set=LocalPlanner)
+    planner = Mock(spec_set=AnswerModelClient)
     request = planner_request("蛙類", IBIS, (), {})
     generate(planner, request.model_copy(update={"second_try": wrong}))
     ((prompt, message, _), _) = planner.generate.call_args
@@ -624,7 +624,7 @@ def test_a_second_try_says_what_was_wrong(wrong):
 
 
 def test_the_question_about_the_list_names_each_subject():
-    planner = Mock(spec_set=LocalPlanner)
+    planner = Mock(spec_set=AnswerModelClient)
     generate(planner, list_request("水質的第二筆？", "公車", ["水質"]))
     ((prompt, message, schema), _) = planner.generate.call_args
     assert prompt == WHICH_LIST
@@ -686,7 +686,7 @@ def test_an_earlier_subject_like_the_present_one_is_the_page():
 
 @pytest.mark.parametrize("allowed", [KINDS, OVERRULED_KINDS])
 def test_only_a_doubted_message_gets_the_note_about_unsafe(allowed):
-    planner = Mock(spec_set=LocalPlanner)
+    planner = Mock(spec_set=AnswerModelClient)
     request = planner_request("竊盜", SearchState(), (), {}, allowed=allowed)
     generate(planner, request)
     ((prompt, _, _), _) = planner.generate.call_args
@@ -696,7 +696,7 @@ def test_only_a_doubted_message_gets_the_note_about_unsafe(allowed):
 
 @pytest.mark.parametrize("question", [None, "第幾期有這個地區？"])
 def test_asks_through_the_planner_with_a_constrained_reply(question):
-    planner = Mock(spec_set=LocalPlanner)
+    planner = Mock(spec_set=AnswerModelClient)
     mentions = read_mentions("也要 CSV")
     request = planner_request(
         "也要 CSV", IBIS, mentions, SHOWN, open_question=question

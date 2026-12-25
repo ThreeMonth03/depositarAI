@@ -48,7 +48,9 @@ def launcher_help(*arguments):
 def import_launcher():
     namespace = runpy.run_path(LAUNCHER, run_name="launcher_probe")
     exposed = sorted(
-        name for name in ("main", "parser", "lifecycle") if name in namespace
+        name
+        for name in ("main", "parser", "stage_catalog")
+        if name in namespace
     )
     loaded = loaded_search_modules()
     print(json.dumps({"exposed": exposed, "loaded": loaded}))
@@ -57,7 +59,8 @@ def import_launcher():
 def unhandled_error(metadata):
     output, errors = io.StringIO(), io.StringIO()
     from depositarai.catalog.errors import CatalogError
-    from depositarai.operations import cli, lifecycle
+    from depositarai.operations import cli
+    from depositarai.operations.metadata_sync import stage_catalog
 
     reads = []
 
@@ -76,13 +79,13 @@ def unhandled_error(metadata):
     def fail(*args, **kwargs):
         raise UnhandledError("private-error-fixture")
 
-    lifecycle.sync_metadata = fail
+    stage_catalog.sync_metadata = fail
     with (
         contextlib.redirect_stdout(output),
         contextlib.redirect_stderr(errors),
     ):
         try:
-            cli.main(["sync", "--state-root", "/unused"])
+            cli.main(["stage-catalog", "--state-root", "/unused"])
         except UnhandledError:
             raised = True
         else:
@@ -101,7 +104,8 @@ def unhandled_error(metadata):
 
 def foreign_error(metadata):
     output, errors = io.StringIO(), io.StringIO()
-    from depositarai.operations import cli, lifecycle
+    from depositarai.operations import cli
+    from depositarai.operations.metadata_sync import stage_catalog
 
     class Metadata(str):
         def __eq__(self, other):
@@ -120,12 +124,12 @@ def foreign_error(metadata):
     def fail(*args, **kwargs):
         raise ForeignError("catalog_vector_inputs_changed")
 
-    lifecycle.sync_metadata = fail
+    stage_catalog.sync_metadata = fail
     with (
         contextlib.redirect_stdout(output),
         contextlib.redirect_stderr(errors),
     ):
-        code = cli.main(["sync", "--state-root", "/unused"])
+        code = cli.main(["stage-catalog", "--state-root", "/unused"])
     print(
         json.dumps(
             {

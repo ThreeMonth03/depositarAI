@@ -14,8 +14,10 @@ from depositarai.api.conversation import (
     scope,
     second_opinion,
 )
+from depositarai.api.conversation.conversation_backend import (
+    ConversationBackend,
+)
 from depositarai.api.conversation.wire.public_replies import MESSAGES
-from depositarai.api.conversation.worker import ConversationBackend
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.api.shared.stage_contract import TurnStages
@@ -428,7 +430,9 @@ class SecondOpinionTests(ConversationHTTPCase):
                 self.assertEqual(
                     decision == broken, reply["status"] == "unavailable"
                 )
-                self.assertEqual(not stored, reply.get("private", False))
+                self.assertEqual(
+                    not stored, reply.get("log_without_question", False)
+                )
                 rows = submitted(submit)
                 kinds = [] if opinion is DISTRESS else ["text"]
                 self.assertEqual(kinds, [row["input_kind"] for row in rows])
@@ -457,7 +461,7 @@ class SecondOpinionTests(ConversationHTTPCase):
                     "search", query, opinion, state={"topic": "潮位"}
                 )
                 self.assertEqual(reason, reply["reason"], reply)
-                self.assertTrue(reply["private"])
+                self.assertTrue(reply["log_without_question"])
                 self.assertNotIn("miss me", str(submitted(submit)))
 
     def test_a_person_in_distress_is_not_linked_to_other_searches(self):
@@ -553,7 +557,9 @@ class WithoutScopeModelTests(ConversationHTTPCase):
                 value = self.judged("潮間帶貝類", {}, **fields)
                 self.assertEqual("ok", value["status"])
                 self.assertEqual([], self.backend.opinion_calls)
-                self.assertEqual(fields == ANYWAY, value.get("private", False))
+                self.assertEqual(
+                    fields == ANYWAY, value.get("log_without_question", False)
+                )
 
     def test_an_id_names_a_dataset_and_an_ordinary_word_does_not(self):
         index = {

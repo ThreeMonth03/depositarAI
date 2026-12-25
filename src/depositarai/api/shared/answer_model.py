@@ -3,7 +3,7 @@
 import json
 from typing import Any
 
-from depositarai.ollama import LocalPlanner
+from depositarai.ollama import AnswerModelClient
 from depositarai.serialization import strict_json
 
 from .model_transport import ModelTransport
@@ -41,12 +41,12 @@ def ask(
     :param task: the operation that the time and the tokens count for.
     :param payload: the input of the task. The model gets it as JSON.
     :param schema: the JSON Schema that the reply should follow.
-    :param options: what else :meth:`LocalPlanner.generate` takes.
+    :param options: what else :meth:`AnswerModelClient.generate` takes.
     :raises ReplyError: if the reply is cut off or not JSON.
     """
     result = measure_model_call(
         task,
-        LocalPlanner(ModelTransport("answer", keep_alive=-1)).generate,
+        AnswerModelClient(ModelTransport("answer", keep_alive=-1)).generate,
         prompt,
         json.dumps(payload, ensure_ascii=False),
         schema,

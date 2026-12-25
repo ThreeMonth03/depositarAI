@@ -5,8 +5,8 @@ import asyncio
 from depositarai.api.conversation import catalog_answers, cues, file_quotes
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.translation import needs_translation
-from depositarai.api.conversation.wire.planner_models import CatalogTurnPlan
 from depositarai.api.conversation.wire.public_replies import MESSAGES
+from depositarai.api.conversation.wire.turn_plan import CatalogTurnPlan
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import ShownRecord, TurnRequest
 from depositarai.catalog.errors import BundleError

@@ -5,10 +5,12 @@ import json
 import os
 import tempfile
 import unittest
+import zlib
 from contextlib import nullcontext
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import httpx
@@ -43,6 +45,7 @@ from depositarai.secrets import read_secret
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 from depositarai.website_backend import redis_sessions, sessions
 from depositarai.website_backend.app import create_app
+from depositarai.website_backend.public_reply import browser_turn
 from depositarai.website_backend.redis_sessions import (
     KEY_PREFIX,
     RedisSessions,
@@ -52,7 +55,9 @@ from depositarai.website_backend.session_limits import (
     REDIS_MAX_MEMORY,
     SESSION_CAPACITY,
     SNAPSHOT_CAPACITY,
+    SNAPSHOT_TTL_SECONDS,
 )
+from depositarai.website_backend.session_status import session_status
 from depositarai.website_backend.sessions import (
     CommittedTurn,
     Session,
@@ -60,6 +65,7 @@ from depositarai.website_backend.sessions import (
 )
 from depositarai.website_backend.sessions import encode_session as _encode
 from depositarai.website_backend.stores import session_store
+from depositarai.website_backend.trace import SearchTrace
 from depositarai.website_backend.upstream import UpstreamError
 from depositarai.website_backend.visitor_data import Operator
 from tests.support import dataset_fixtures
@@ -89,8 +95,8 @@ class SessionSchemaTests(unittest.TestCase):
         self.assertEqual(
             (
                 34,
-                "7a2611ed97402d9573e1f923e2a3d88f"
-                "27cd12420ee9419cf3fcf28be2a8a265",
+                "a8d0702d30164bd9a1a99bc17744373"
+                "e53438ad10b483027272aaf8473307484",
             ),
             (CONVERSATION_CONTRACT_VERSION, fingerprint.hexdigest()),
             "Add an entry to CHANGES in transport/version.py. Review the "
@@ -263,6 +269,73 @@ class RedisCommandTests(unittest.IsolatedAsyncioTestCase):
             )
             command.assert_awaited_once()
             disconnect.assert_awaited_once()
+
+    async def test_previous_release_session_and_saved_reply(self):
+        # Version 5 from the previous writer, with a compressed turn.
+        attempt = "2" * 32
+        raw = (
+            b'{"owner":null,"network":null,"schema_version":5,'
+            b'"state":{"topic":"water"},"retrieval_text":null,"version":1,'
+            b'"has_previous_results":false,"previous_dataset_ids":[],'
+            b'"focused_dataset_id":null,"record_question":null,"message":null,'
+            b'"overview":null,"overview_version":null,"client":"'
+            + b"3" * 32
+            + b'","last_attempt":"'
+            + attempt.encode()
+            + b'","snapshot_id":"'
+            + b"1" * 32
+            + b'"}'
+        )
+        saved = {
+            "revision": "a" * 40,
+            "result": {
+                "status": "degraded",
+                "message": "Example",
+                "state": SearchState(topic="water").model_dump(),
+                "search": {
+                    **plain_search().model_dump(),
+                    "api_version": "1-draft",
+                },
+                "reason": "none",
+                "timing_ms": {},
+                "revision": "a" * 40,
+                "notices": [],
+            },
+            "context_used": {
+                "reference_date": "2026-01-02",
+                "timezone": "Asia/Taipei",
+            },
+        }
+        store = RedisSessions("example.test", "fixture")
+        self.addAsyncCleanup(store.close)
+        request = SimpleNamespace(
+            headers=httpx.Headers(
+                {
+                    "Authorization": "Bearer " + "a" * 43,
+                    "X-Search-Turn": "0:" + attempt,
+                }
+            ),
+            scope={"state": {"owner": None}},
+        )
+        with (
+            mock.patch.object(
+                store, "_script", return_value=[raw, None, None, 999999]
+            ),
+            mock.patch.object(
+                store,
+                "_call",
+                return_value=zlib.compress(json.dumps(saved).encode()),
+            ),
+        ):
+            response = await session_status(
+                request, store, SearchTrace(SETTINGS, None), FakeUpstream()
+            )
+        self.assertEqual(SNAPSHOT_TTL_SECONDS, 600)
+        wire = browser_turn(response.data, SETTINGS.key_file)
+        self.assertEqual(wire["version"], 1)
+        self.assertEqual(wire["result"]["state"]["topic"], "water")
+        self.assertNotIn("api_version", wire["result"]["search"])
+        self.assertEqual(wire["condition_editor"], wire["condition_tools"])
 
     async def test_disabled_trace_index_reports_capture_unavailable(self):
         store = RedisSessions("depositarai.test", "fixture")
@@ -520,7 +593,7 @@ class PublicTraceStoreTests(unittest.IsolatedAsyncioTestCase):
                         "/api/session",
                         json={
                             "capture": True,
-                            "notice_version": NOTICE_VERSION,
+                            "consent_version": NOTICE_VERSION,
                         },
                     )
         self.assertEqual(503, plain.status_code, plain.text)
@@ -704,7 +777,7 @@ class SharedSessionsTests(SharedSessionsFixture):
         )
         response = await client.post(
             "/api/session",
-            json={"capture": True, "notice_version": NOTICE_VERSION},
+            json={"capture": True, "consent_version": NOTICE_VERSION},
         )
         self.assertEqual(response.status_code, 200, response.text)
         token = response.json()["token"]
@@ -730,9 +803,9 @@ class SharedSessionsTests(SharedSessionsFixture):
         token = await self.start(self.a)
         first = await self.turn(self.a, token, 0, attempt="a" * 32)
         self.assertEqual(200, first.status_code, first.text)
-        tools = first.json()["condition_tools"]
+        tools = first.json()["condition_editor"]
         reconciled = await self.reconcile(token)
-        self.assertEqual(tools, reconciled.json()["condition_tools"])
+        self.assertEqual(tools, reconciled.json()["condition_editor"])
         edit = {"op": "remove", "id": tools["ids"]["time"]}
         second = await self.b.post(
             "/api/turn",
@@ -755,7 +828,7 @@ class SharedSessionsTests(SharedSessionsFixture):
     async def test_concurrent_edits_recover_only_the_winning_attempt(self):
         token = await self.start(self.a)
         first = await self.turn(self.a, token, 0)
-        condition_id = first.json()["condition_tools"]["ids"]["time"]
+        condition_id = first.json()["condition_editor"]["ids"]["time"]
         winner, loser = "a" * 32, "b" * 32
         update = {
             "op": "update",
@@ -812,7 +885,7 @@ class SharedSessionsTests(SharedSessionsFixture):
                 first = await self.turn(self.a, token, 0, message)
                 self.assertEqual(200, first.status_code, first.text)
                 if needs_id:
-                    ids = first.json()["condition_tools"]["ids"]
+                    ids = first.json()["condition_editor"]["ids"]
                     edit["id"] = ids["time"]
                 reply = await self.edit(self.b, token, edit, "b" * 32)
                 self.assertEqual(200, reply.status_code, reply.text)
@@ -844,7 +917,7 @@ class SharedSessionsTests(SharedSessionsFixture):
         self.assertIsNone(record["snapshot_id"])
         remove = {
             "op": "remove",
-            "id": first.json()["condition_tools"]["ids"]["time"],
+            "id": first.json()["condition_editor"]["ids"]["time"],
         }
         reply = await self.edit(self.b, token, remove, "b" * 32)
         self.assertEqual(200, reply.status_code, reply.text)
@@ -933,6 +1006,7 @@ class SharedSessionsTests(SharedSessionsFixture):
                 "context_used",
                 "trace",
                 "interaction",
+                "condition_editor",
                 "condition_tools",
                 "search_versions",
             },
@@ -1839,7 +1913,7 @@ class RestartCheckpointReadTests(SharedSessionsFixture):
             409,
             "attempt_failed",
         )
-        tools = response.json()["condition_tools"]
+        tools = response.json()["condition_editor"]
         edit = {"op": "remove", "id": tools["ids"]["time"]}
         updated = await self.edit(self.b, token, edit, "b" * 32)
         self.assertEqual(updated.status_code, 200, updated.text)

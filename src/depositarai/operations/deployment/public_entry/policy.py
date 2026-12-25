@@ -20,7 +20,7 @@ QUOTA_DEFAULTS = {
     "quota_per_network": 60,
     "quota_global": 300,
     "quota_window_seconds": 3600,
-    "session_limit": 10,
+    "session_per_guest": 10,
     "session_per_network": 40,
     "session_global": 1000,
     "session_window_seconds": 3600,
@@ -35,10 +35,10 @@ class EntryQuotas:
     quota_per_network: int = QUOTA_DEFAULTS["quota_per_network"]
     quota_global: int = QUOTA_DEFAULTS["quota_global"]
     quota_window_seconds: int = QUOTA_DEFAULTS["quota_window_seconds"]
-    quota_individual_window_seconds: int | None = None
+    quota_guest_window_seconds: int | None = None
     quota_network_window_seconds: int | None = None
     quota_global_window_seconds: int | None = None
-    session_limit: int = QUOTA_DEFAULTS["session_limit"]
+    session_per_guest: int = QUOTA_DEFAULTS["session_per_guest"]
     session_per_network: int = QUOTA_DEFAULTS["session_per_network"]
     session_global: int = QUOTA_DEFAULTS["session_global"]
     session_window_seconds: int = QUOTA_DEFAULTS["session_window_seconds"]

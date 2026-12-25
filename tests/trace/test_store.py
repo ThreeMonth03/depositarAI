@@ -9,8 +9,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 from depositarai.private_io import canonical
-from depositarai.trace.contract import CAPTURE_STATUSES, validate_event
+from depositarai.trace.contract import (
+    CAPTURE_STATUSES,
+    validate_event,
+)
 from depositarai.trace.limits import TraceLimits
+from depositarai.trace.replay import render
 from depositarai.trace.store import TraceStore
 from depositarai.trace.worker import TraceSink
 
@@ -46,6 +50,38 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o700)
         for path in directory.iterdir():
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+
+    def test_old_record_is_readable_and_deletable_after_restart(self):
+        self.assertEqual(self.store.append(event()), "captured")
+        folder = self.root / IDENTIFIER
+        manifest = (folder / "manifest.json").read_bytes()
+        self.assertIn(b'"test_session_id"', manifest)
+        self.assertNotIn(b'"shared_search_id"', manifest)
+        for name in (".unsealed.json", "turn-001.json"):
+            raw = (folder / name).read_bytes()
+            self.assertIn(b'"shared_search_id"', raw)
+            self.assertNotIn(b'"test_session_id"', raw)
+            old = raw.replace(b'"shared_search_id"', b'"test_session_id"')
+            (folder / name).write_bytes(
+                old.replace(b'"consent_version"', b'"notice_version"')
+            )
+        self.assertIn(b'"consent_version"', raw)
+        self.assertNotIn(b'"notice_version"', raw)
+        restarted = TraceStore(self.root, clock=lambda: self.now[0])
+        exported = restarted.export(IDENTIFIER)
+        self.assertEqual(exported["manifest"]["shared_search_id"], IDENTIFIER)
+        self.assertEqual(exported["events"], [event()])
+        self.assertIn("| 1 |", render(exported))
+        self.assertTrue(restarted.delete(IDENTIFIER))
+        self.assertFalse(folder.exists())
+
+    def test_conflicting_record_fields_are_refused(self):
+        turn = event()
+        with self.assertRaises(ValueError):
+            validate_event({**turn, "test_session_id": IDENTIFIER})
+        turn["consent"]["notice_version"] = turn["consent"]["consent_version"]
+        with self.assertRaises(ValueError):
+            validate_event(turn)
 
     def test_nothing_prolongs_a_record(self):
         turn = event()

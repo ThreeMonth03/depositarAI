@@ -21,6 +21,7 @@ from depositarai.api.conversation.wire.agent_settings import (
 from depositarai.api.conversation.wire.public_replies import OverviewResponse
 from depositarai.api.conversation.wire.turn_replies import (
     OVERVIEW_PUBLISHER_HEADER,
+    TURN_CONTRACT_HEADER,
     TurnResponse,
 )
 from depositarai.api.conversation.wire.types import EligibilityReply
@@ -48,16 +49,17 @@ from depositarai.api.shared.stages import (
     STAGE_TRACE_HEADER,
 )
 from depositarai.environment import number
-from depositarai.http_server.abuse import (
+from depositarai.http_server.app_events import EVENT_SESSION_HEADER
+from depositarai.http_server.request_audit import (
     REQUEST_ID_HEADER,
     correlation_headers,
     mark_event,
 )
-from depositarai.http_server.app_events import EVENT_SESSION_HEADER
 from depositarai.reranker.contract import validate_replay
 from depositarai.secrets import read_secret
 from depositarai.serialization import canonical_json, strict_json
 from depositarai.trace.limits import TraceLimits
+from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 from depositarai.website_backend.origin import validate_origin
 from depositarai.website_backend.site_notice import MOUNT
 from depositarai.website_backend.visitor_data import (
@@ -322,6 +324,7 @@ class Upstream:
         """Run one turn with any opaque keys set by the website."""
         keys = {
             OVERVIEW_PUBLISHER_HEADER: "1",
+            TURN_CONTRACT_HEADER: str(CONVERSATION_CONTRACT_VERSION),
             CLIENT_HEADER: client,
             NETWORK_HEADER: network,
             RERANK_REPLAY_HEADER: "1" if capture_replay else None,

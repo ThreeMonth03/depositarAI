@@ -5,6 +5,7 @@ import {
   Suspense,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -14,16 +15,16 @@ import TextareaAutosize from "react-textarea-autosize";
 import { AgentChoice, useAgentTitle } from "./agents";
 import { inDistress } from "./api/turn";
 import { CopyLink } from "./copy-link";
-import { EarlierResults, RestoreSearch } from "./earlier-results";
 import {
   bringsHelp,
   HelpLines,
   HelpNote,
   helpPlace,
   helpText,
-} from "./help-lines";
-import { loadLaterParts } from "./later-parts";
+} from "./crisis-lines";
+import { EarlierResults, RestoreSearch } from "./earlier-results";
 import { localize, useMessages } from "./locale";
+import { loadLaterParts } from "./preload";
 import { conditionChanges } from "./result-conditions";
 import { TurnNotice } from "./result-notices";
 import { DEFAULT_RESULT_LIMIT } from "./search/attempt";
@@ -165,7 +166,8 @@ function turnText(
 
 function TurnHeading({ label, current }: { label: string; current: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
+  // Scroll to the answer before the browser paints it, so that nothing jumps.
+  useLayoutEffect(() => {
     if (current && document.activeElement === document.body)
       heading.current?.focus();
   }, [current]);
@@ -364,7 +366,7 @@ function SearchApp() {
   if (!isRunning && help?.isNew && (help.reply || notice))
     announcement = `${m.helpNote} ${announcement}`;
   const showConditionAccess =
-    verification?.condition && latestResultId && conditionTurn?.conditionTools;
+    verification?.condition && latestResultId && conditionTurn?.conditionEditor;
   const siteNotice = accessInfo?.site_notice;
   const agents = accessInfo?.agents;
   const asked = agents?.find(({ name }) => name === agent);
@@ -634,11 +636,11 @@ function SearchApp() {
                               }
                               onRetryOverview={() => retryOverview(source.id)}
                               conditionEditor={
-                                conditionTurn?.conditionTools &&
+                                conditionTurn?.conditionEditor &&
                                 conditionTurn.result
                                   ? {
                                       state: conditionTurn.result.state,
-                                      tools: conditionTurn.conditionTools,
+                                      tools: conditionTurn.conditionEditor,
                                       disabled: composerDisabled,
                                       notice: showConditionAccess
                                         ? accessNotice

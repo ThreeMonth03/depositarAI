@@ -22,7 +22,7 @@ from depositarai.api.conversation.dates.civil_dates import (
     stated_years,
 )
 from depositarai.api.conversation.dates.time import _E, _N
-from depositarai.api.conversation.file_grounding import (
+from depositarai.api.conversation.format_wording import (
     _ARCHIVE_FORMAT,
     _EXTENSION_WORD,
     _FORMAT_SCOPE,

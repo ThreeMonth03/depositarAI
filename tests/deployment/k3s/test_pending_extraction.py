@@ -27,7 +27,7 @@ from depositarai.catalog.errors import CatalogError
 from depositarai.operations.catalog import chunks
 from depositarai.operations.deployment.refresh import reader, status
 from depositarai.operations.deployment.refresh import run as refresh
-from depositarai.operations.documents import new_files
+from depositarai.operations.documents import pending_extraction
 from depositarai.operations.metadata_sync import source, storage, sync
 from depositarai.site import SITE
 from tests.deployment.k3s.test_refresh import RefreshFixture
@@ -75,7 +75,7 @@ def report_of(raw, text="", columns=(), **changes):
     }
 
 
-class NewFilesFixture(RefreshFixture):
+class PendingExtractionFixture(RefreshFixture):
     # Room for 8 datasets a night. One of them changes at the source anyway.
     document_count = 200
     least = 0
@@ -83,7 +83,7 @@ class NewFilesFixture(RefreshFixture):
     def setUp(self):
         super().setUp()
         self.cfg["files"] = {}
-        self.use_patch(new_files, "LEAST", self.least)
+        self.use_patch(pending_extraction, "LEAST", self.least)
         self.robots = b"User-agent: *\nDisallow: /api/\nCrawl-delay: 10\n"
         self.contents = {}
         self.requests = []
@@ -96,8 +96,8 @@ class NewFilesFixture(RefreshFixture):
         self.use_patch(source, "_read_page", self.read_page)
         self.use_patch(source, "time", self.time)
         self.use_patch(sync, "time", self.time)
-        self.use_patch(new_files, "time", self.time)
-        self.use_patch(new_files, "datetime", self.clock)
+        self.use_patch(pending_extraction, "time", self.time)
+        self.use_patch(pending_extraction, "datetime", self.clock)
         self.clock.now.side_effect = lambda _: self.wall
 
     def add_files(self, *entries):
@@ -121,7 +121,9 @@ class NewFilesFixture(RefreshFixture):
         return content
 
     def ask_reader(self, request, deadline):
-        self.assertLessEqual(deadline, self.tick + new_files.READ_SECONDS)
+        self.assertLessEqual(
+            deadline, self.tick + pending_extraction.READ_SECONDS
+        )
         if self.reader_is_away:
             self.reader_is_away -= 1
             raise OSError("connection refused")
@@ -159,7 +161,7 @@ class NewFilesFixture(RefreshFixture):
         self.reads.clear()
         errors = StringIO()
         with redirect_stderr(errors):
-            _, result = self.run_cli("--scheduled")
+            _, result = self.run_cli("--record-scheduled-result")
         return result, errors.getvalue()
 
     def without_files(self):
@@ -194,13 +196,15 @@ class NewFilesFixture(RefreshFixture):
             }
 
     def tried(self):
-        return json.loads((self.root / new_files.MEMORY).read_bytes())["tried"]
+        return json.loads(
+            (self.root / pending_extraction.MEMORY).read_bytes()
+        )["tried"]
 
     def last_run(self):
         return json.loads((self.root / "last-run.json").read_bytes())
 
 
-class GoodNightTests(NewFilesFixture):
+class GoodNightTests(PendingExtractionFixture):
     def test_a_new_file_is_in_the_catalog_after_the_next_refresh(self):
         pdf, table = file_entry(1), file_entry(2, format="CSV")
         self.add_files(pdf, table)
@@ -266,7 +270,7 @@ class GoodNightTests(NewFilesFixture):
         ]
 
 
-class BadNightTests(NewFilesFixture):
+class BadNightTests(PendingExtractionFixture):
     """The site gets the catalog that it would have had without the step."""
 
     def assert_nothing_happened(self, result, expected, stopped_by):
@@ -478,9 +482,9 @@ class BadNightTests(NewFilesFixture):
         self.assertEqual([], self.requests)
 
     def test_a_damaged_list_of_tries_starts_again(self):
-        self.use_patch(new_files, "MAX_MEMORY_BYTES", 1000)
+        self.use_patch(pending_extraction, "MAX_MEMORY_BYTES", 1000)
         self.add_files(file_entry(1))
-        path = self.root / new_files.MEMORY
+        path = self.root / pending_extraction.MEMORY
         damaged = (
             *(b"", b"[]", b"{", b'{"tried": []}', b'{"tried": {"a": {}}}'),
             b'{"tried": {"a": {"fingerprint": "", "tries": 1, "day": 1}}}',
@@ -513,8 +517,8 @@ class BadNightTests(NewFilesFixture):
         self.assertEqual(2, errors.count("k3s_refresh_reader_failed"))
 
 
-class SmallCatalogTests(NewFilesFixture):
-    document_count, least = 12, new_files.LEAST
+class SmallCatalogTests(PendingExtractionFixture):
+    document_count, least = 12, pending_extraction.LEAST
 
     def test_oversized_files_cannot_block_a_smaller_one_every_night(self):
         self.cfg["files"] = {"mebibytes": 1, "per_night": 1}
@@ -547,7 +551,7 @@ class SmallCatalogTests(NewFilesFixture):
         self.assertEqual(self.document_count - 5, result["reused_documents"])
 
 
-class ThreeTriesTests(NewFilesFixture):
+class ThreeTriesTests(PendingExtractionFixture):
     document_count = 75
 
     def test_a_text_that_breaks_the_night_gets_three_tries(self):
@@ -579,10 +583,10 @@ class ThreeTriesTests(NewFilesFixture):
         self.assertEqual({}, self.tried())
 
 
-class NextNightTests(NewFilesFixture):
+class NextNightTests(PendingExtractionFixture):
     def test_a_file_that_ends_the_refresh_cannot_do_it_twice_in_a_row(self):
         self.add_files(file_entry(1))
-        memory = self.root / new_files.MEMORY
+        memory = self.root / pending_extraction.MEMORY
 
         def kill(raw):
             self.left_behind = memory.read_bytes()
@@ -673,7 +677,7 @@ def test_a_reader_that_sends_byte_by_byte_is_cut_off(monkeypatch):
         def log_message(self, *_):
             pass
 
-    monkeypatch.setattr(new_files, "READ_SECONDS", 0.5)
+    monkeypatch.setattr(pending_extraction, "READ_SECONDS", 0.5)
     pod = reader.Reader(None)
     pod.address = f"http://pod:{reader.PORT}"
     # These tests may not open an Internet socket, so the Pod has a Unix one.
@@ -715,7 +719,7 @@ def test_newest_instant_goes_first(older, newer, renamed):
     )
     second = file_entry(2, last_modified="2026-12-14T" + newer)
     for files in (entries([first, second]), entries([first], [second])):
-        due = new_files.waiting(files, {}, {}, date(2026, 12, 15))
+        due = pending_extraction.waiting(files, {}, {}, date(2026, 12, 15))
         assert names(due) == ["File 2", "File 1"]
 
 
@@ -731,7 +735,7 @@ def test_each_dataset_gets_its_turn_and_keeps_its_room():
             {"context": {"resource_id": file_entry(1)["id"]}},
         ]
     }
-    due = new_files.waiting(files, texts, {}, today)
+    due = pending_extraction.waiting(files, texts, {}, today)
     assert names(due) == ["File 7", "File 9", "File 5", "File 6", "File 4"]
 
 
@@ -750,7 +754,7 @@ def test_each_dataset_gets_its_turn_and_keeps_its_room():
 )
 def test_a_file_that_the_catalog_cannot_keep_is_never_asked_for(changes):
     files = entries([file_entry(1, **changes)])
-    assert not new_files.waiting(files, {}, {}, date(2026, 12, 15))
+    assert not pending_extraction.waiting(files, {}, {}, date(2026, 12, 15))
 
 
 @pytest.mark.parametrize(
@@ -763,8 +767,8 @@ def test_a_file_that_the_catalog_cannot_keep_is_never_asked_for(changes):
     ],
 )
 def test_encodings_of_csv_files(content, encoding):
-    assert new_files._encoding(content, "CSV") == encoding
-    assert new_files._encoding(content, "PDF") == "utf-8"
+    assert pending_extraction._encoding(content, "CSV") == encoding
+    assert pending_extraction._encoding(content, "PDF") == "utf-8"
 
 
 @pytest.mark.parametrize(

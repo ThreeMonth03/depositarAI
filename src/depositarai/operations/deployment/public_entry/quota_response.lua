@@ -73,7 +73,7 @@ end
 
 local QUOTA_CODES = {
     Global = "global_quota_exceeded",
-    -- A source network shares its allowance like a pool does.
+    -- Remove after 2027-03-31: open pages still read pool_quota_exceeded.
     Network = "pool_quota_exceeded",
     Individual = "guest_quota_exceeded",
 }

@@ -13,8 +13,8 @@ const noticeVersion = "search-trace-v4";
 function status(enabled = false): TraceStatus {
   return {
     enabled,
-    test_session_id: enabled ? "a".repeat(32) : null,
-    notice_version: noticeVersion,
+    shared_search_id: enabled ? "a".repeat(32) : null,
+    consent_version: noticeVersion,
     retention_days: 3,
     capture_status: enabled ? "queued" : "disabled",
     deletion_status: "none",
@@ -28,7 +28,7 @@ async function installAPI(page: Page) {
     versions: [
       "search-trace-v3",
       noticeVersion,
-    ] as TracePolicy["notice_versions"],
+    ] as TracePolicy["consent_versions"],
     unavailableReason: undefined as TracePolicy["unavailable_reason"],
     features: undefined as TracePolicy["features"],
     operator: { name: "Example Operator", email: "privacy@example.test" },
@@ -56,8 +56,8 @@ async function installAPI(page: Page) {
   };
   const policy = (): TracePolicy => ({
     available: state.available,
-    notice_version: "search-trace-v3",
-    notice_versions: state.versions,
+    consent_version: "search-trace-v3",
+    consent_versions: state.versions,
     retention_days: 3,
     operator: state.operator,
     unavailable_reason: state.unavailableReason,
@@ -105,7 +105,7 @@ async function installAPI(page: Page) {
           max_turns: 20,
           trace:
             body.capture === true && state.limitCapture
-              ? { ...state.trace, capture_status: "visitor_limit" }
+              ? { ...state.trace, capture_status: "network_limit" }
               : state.trace,
         } satisfies PublicSession,
       });
@@ -236,7 +236,7 @@ test("public opt-in continues the search when the recording allowance is used", 
     page.getByText("每 24 小時只能提供一次", { exact: false }),
   ).toBeVisible();
   expect(state.sessionBodies).toEqual([
-    { capture: true, notice_version: noticeVersion },
+    { capture: true, consent_version: noticeVersion },
   ]);
   expect(state.turns).toEqual([{ query: "尋找海岸潮位觀測資料", version: 0 }]);
   await expect(page.locator(".trace-id")).toHaveCount(0);
@@ -256,7 +256,7 @@ test("a server that doesn’t know the words of the page still searches", async 
   await expect(page.getByText("目前無法提供搜尋紀錄。")).toBeVisible();
   await expect(page.locator(".trace-id")).toHaveCount(0);
   expect(state.sessionBodies).toEqual([
-    { capture: true, notice_version: noticeVersion },
+    { capture: true, consent_version: noticeVersion },
     {},
   ]);
   expect(state.turns).toHaveLength(1);
@@ -425,7 +425,7 @@ for (const [server, versions] of [
     expect(api.sessionBodies).toEqual([{}]);
   });
 
-test("consent uses the notice version and withdrawal distinguishes pending from deleted", async ({
+test("consent uses the agreed version and withdrawal distinguishes pending from deleted", async ({
   page,
 }) => {
   const api = await installAPI(page);
@@ -457,7 +457,7 @@ test("consent uses the notice version and withdrawal distinguishes pending from 
   await openTrace(page);
   await expect(completedReplies(page)).toHaveCount(2);
   expect(api.sessionBodies).toEqual([
-    { capture: true, notice_version: noticeVersion },
+    { capture: true, consent_version: noticeVersion },
   ]);
   await page.getByRole("button", { name: "撤回並刪除紀錄" }).click();
   await expect(page.locator(".trace-state")).toContainText("還在等候刪除");
@@ -684,7 +684,7 @@ test("a new search after deletion starts with capture off", async ({
   await submit(page, "新的搜尋");
   await expect(completedReplies(page)).toHaveCount(1);
   expect(api.sessionBodies).toEqual([
-    { capture: true, notice_version: noticeVersion },
+    { capture: true, consent_version: noticeVersion },
     {},
   ]);
 });

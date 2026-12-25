@@ -80,7 +80,7 @@ def replay_sync(responses, outer_deadline):
     stdout, stderr = StringIO(), StringIO()
     with TemporaryDirectory(prefix="depositar-metadata-parity-") as temporary:
         cache = Path(temporary)
-        cli_args = ["sync", "--state-root", str(cache / "unused")]
+        cli_args = ["stage-catalog", "--state-root", str(cache / "unused")]
         # Use the retry-enabled sync from staging and the CLI's real output
         # and exit handling.
         with (

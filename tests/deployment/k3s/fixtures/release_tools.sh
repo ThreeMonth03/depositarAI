@@ -31,6 +31,8 @@ case $command in
     ;;
   *release.settings\ *)
     [[ $4 != --pull-only ]] || shift
+    cp -- "$5/values.json" "$COMMAND_LOG.values"
+    echo '{}' > "$5/normalized.json"
     echo '{}' > "$5/settings.json"
     exit "${NO_POLICY:-0}"
     ;;
@@ -54,7 +56,6 @@ case $command in
     ;;
   'kubectl wait '*) exit "${PULL_FAILS:-0}" ;;
   *release.run\ shadow*)
-    cp -- "${11}" "$COMMAND_LOG.values"
     printf '%s\n' "${K3S_RELEASE_REVISION-} after ${K3S_INCUMBENT_REVISION-}" \
       "${KUBECONFIG-}"
     ;;

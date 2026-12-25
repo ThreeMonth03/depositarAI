@@ -11,7 +11,7 @@ import sys
 from contextlib import suppress
 from pathlib import Path
 
-from depositarai.operations.catalog import execution, vectors
+from depositarai.operations.catalog import build_index, build_records
 from depositarai.operations.deployment.install import catalog, inputs
 from depositarai.operations.deployment.refresh import status
 from depositarai.operations.deployment.refresh.record import API, START, STATE
@@ -53,7 +53,7 @@ def turn_on(folder, namespace, record, embedding, files):
     work, private = folder / "build" / record["bundle_id"], folder / "private"
     known = ("bundle_id", "bundle_path", "manifest", "documents", "revision")
     seed = {name: record[name] for name in known}
-    built = catalog.read(work, vectors.COMPLETION)
+    built = catalog.read(work, build_index.COMPLETION)
     seed["vectors_sha256"] = built["vectors_sha256"]
     value = {
         "environment": site,
@@ -67,7 +67,7 @@ def turn_on(folder, namespace, record, embedding, files):
         "seed": seed,
         "files": files,
     }
-    execution.write_record(folder, SETTINGS, value, replace=True)
+    build_records.write_record(folder, SETTINGS, value, replace=True)
     if not (folder / STATE).exists():
         # The image that made the vectors, which can be older than this one
         made = catalog.read(work, catalog.SERVICE)["embedding"]["services"]
@@ -76,7 +76,7 @@ def turn_on(folder, namespace, record, embedding, files):
         uid = get(namespace, "service", API, output="jsonpath={.metadata.uid}")
         active = {**seed, "slot": "seed"}
         state = {"active": active, "service_uid": uid.decode()}
-        execution.write_record(folder, STATE, state)
+        build_records.write_record(folder, STATE, state)
     python = sys.executable
     ended = subprocess.run(
         [python, "-B", "-m", RELEASE, "--refresh-units"]

@@ -26,7 +26,7 @@ COMMANDS = (
 )
 REVISION = "a" * 40
 INSTALLED = "b" * 40
-SLOT = "cutover.refreshSlot=0123456789abcdef"
+SLOT = "refresh.slot=0123456789abcdef"
 REPOSITORY = "https://github.com/ThreeMonth03/depositarAI.git"
 RELEASE = "python3 -B -m depositarai.operations.deployment.release.run shadow"
 
@@ -81,7 +81,9 @@ def run(tmp_path):
 
 def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
     # A Pod that stays behind doesn't fail the release.
-    result, commands = run(CLEANUP_FAILS="1")
+    result, commands = run(
+        CLEANUP_FAILS="1", last=("--set-file", "cutover.nodeName=name")
+    )
     assert result.returncode == 0, result.stderr
     order = [
         "git status",
@@ -107,18 +109,23 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
     assert len(commands) == len(order)
     for command, text in zip(commands, order, strict=True):
         assert text in command
-    # Helm uses the last file, and the last --set option. So the new names of
-    # the settings win over the installed ones.
-    assert commands[-2].endswith("/settings.json")
-    assert f"--set-string sourceRevision={REVISION} -f " in commands[-2]
-    assert "values.json -f private.yaml -f " in commands[-2]
+    # Only the merger reads the options. Preview and upgrade use its files.
+    merged, preview = commands[8:10]
+    assert f"--set-string sourceRevision={REVISION} -f " in merged
+    assert "values.json -f private.yaml --set-file cutover.nodeName=" in merged
+    assert merged.endswith(f"images.json --set-string {SLOT}")
+    work = merged.split()[5]
+    for command in (preview, commands[-2]):
+        assert command.endswith(
+            f"-f {work}/normalized.json -f {work}/settings.json"
+        )
+        assert "--set" not in command
     values = json.loads((tmp_path / "commands.log.values").read_text())
     assert values["images"] == {"office-origin": "own@sha256:pin"}
     assert values["inputs"] == {"notice": "own"}
     assert values["eligibility"] == {"metricsRelease": "own"}
     assert values["refresh"] == {}
     assert "notice" not in values
-    assert f"images.json --set-string {SLOT} -f " in commands[-2]
     assert f"{REVISION} after {INSTALLED}\n/kubeconfig\n" in result.stdout
 
 
@@ -143,7 +150,7 @@ def test_root_releases_from_a_checkout_that_only_root_can_change(
     assert "--property=StateDirectory=depositarai-release " in unit
     assert "RuntimeMaxSec=80min" in unit
     [release] = [line for line in commands if line.startswith(RELEASE)]
-    assert "--set note=$HOME -f " in release
+    assert "note=$HOME" not in release
     assert "\n/etc/rancher/k3s/k3s.yaml\n" in result.stdout
     [clone] = [line for line in commands if line.startswith("git clone")]
     assert f" {REPOSITORY} " in clone

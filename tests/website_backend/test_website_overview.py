@@ -13,11 +13,11 @@ import httpx
 
 from depositarai.api.conversation.app import create_app as create_api
 from depositarai.api.conversation.overview import ask as overview
-from depositarai.api.conversation.wire.planner_models import executed_plan
 from depositarai.api.conversation.wire.public_replies import (
     OverviewRequest,
     OverviewResponse,
 )
+from depositarai.api.conversation.wire.turn_plan import executed_plan
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.config import Settings

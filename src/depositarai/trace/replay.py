@@ -7,7 +7,7 @@ from depositarai.api.shared.stages import PLANNING_STAGES, TURN_STAGES
 from depositarai.serialization import strict_json
 
 from . import files
-from .contract import validate_event
+from .contract import TraceManifest, validate_event
 
 
 def _read(fd, name, limit, remaining):
@@ -68,7 +68,7 @@ def _events(trace, manifest):
     by_turn = {}
     for event in map(validate_event, events):
         if (
-            event["test_session_id"] != manifest["test_session_id"]
+            event["shared_search_id"] != manifest["shared_search_id"]
             or event["turn"] in by_turn
         ):
             raise ValueError("trace_replay_event_mismatch")
@@ -151,8 +151,8 @@ def _row(turn, event, has_gap):
 
 def render(trace):
     """Print only fixed stage labels and turn numbers, including gaps."""
-    manifest = trace["manifest"]
-    files.session_id(manifest["test_session_id"])
+    manifest = TraceManifest.model_validate(trace["manifest"]).model_dump()
+    files.session_id(manifest["shared_search_id"])
     files._turns(manifest["turns"], 100)
     files._gaps(manifest["gaps"])
     events = _events(trace, manifest)

@@ -19,7 +19,7 @@ from depositarai.catalog.policy import (
     CATALOG_SEARCH_ROLE,
     CATALOG_VIRTUAL_HOST,
 )
-from depositarai.conditions import index_filters as index
+from depositarai.conditions import index_fields as index
 from depositarai.conditions.predicates import project
 from depositarai.conditions.query import (
     compile_filters,

@@ -205,7 +205,6 @@ end
 local native = '{"error":{"code":"quota_exceeded"}}'
 for _, case in ipairs({
     {"Individual", "guest", "guest_quota_exceeded"},
-    -- A source network's allowance is shared like a pool.
     {"Network", "guest", "pool_quota_exceeded",
         {["X-Individual-RateLimit-Remaining"] = 5}},
     {"Global", "guest", "global_quota_exceeded",

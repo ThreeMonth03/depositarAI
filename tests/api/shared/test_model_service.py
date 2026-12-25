@@ -16,6 +16,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from depositarai.api.conversation.catalog_answers import Selection
+from depositarai.api.conversation.conversation_backend import (
+    ConversationBackend,
+)
 from depositarai.api.conversation.file_quotes import Choice
 from depositarai.api.conversation.overview import ask as overview
 from depositarai.api.conversation.second_opinion import Opinion
@@ -26,8 +29,7 @@ from depositarai.api.conversation.wire.public_replies import (
     UNAVAILABLE,
 )
 from depositarai.api.conversation.wire.types import SearchState
-from depositarai.api.conversation.worker import ConversationBackend
-from depositarai.api.shared import model_service, setup_faults
+from depositarai.api.shared import model_service, setup_errors
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.model_service import ModelService
 from depositarai.api.shared.model_transport import ModelTransport
@@ -36,8 +38,8 @@ from depositarai.model_policy import (
     PLANNER_MODEL,
     PLANNER_MODEL_DIGEST,
 )
-from depositarai.ollama import LocalPlanner
-from depositarai.scope import scope_schema
+from depositarai.ollama import AnswerModelClient
+from depositarai.scope_classifier import scope_schema
 from depositarai.transport.http import HTTPResponse
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import ConversationFixture
@@ -48,7 +50,7 @@ SECRET = "planted-planted"
 SHORT = 2
 MODEL = "vendor/some-model"
 PLAN = {"kind": "new_search", "roles": {}, "topic": "氣候"}
-LOGGER = "depositarai.api.shared.setup_faults"
+LOGGER = "depositarai.api.shared.setup_errors"
 
 
 class PauseTests(unittest.TestCase):
@@ -62,10 +64,10 @@ class PauseTests(unittest.TestCase):
             for delay in ("60", "5"):
                 headers = (("Retry-After", delay),)
                 refused = HTTPResponse(429, headers, b"", service.address)
-                with self.assertRaises(setup_faults.SetupError):
+                with self.assertRaises(setup_errors.SetupError):
                     service.reply({}, refused)
             clock.monotonic.return_value = 1006
-            with self.assertRaises(setup_faults.SetupError):
+            with self.assertRaises(setup_errors.SetupError):
                 service.check_pause()
             clock.monotonic.return_value = 1060
             service.check_pause()
@@ -88,10 +90,10 @@ class PauseTests(unittest.TestCase):
         ):
             clock.time.return_value = 90.5
             clock.monotonic.return_value = 1000
-            with self.assertRaises(setup_faults.SetupError):
+            with self.assertRaises(setup_errors.SetupError):
                 service.reply({}, refusal)
             clock.monotonic.return_value = 999.5 + wait
-            with self.assertRaises(setup_faults.SetupError):
+            with self.assertRaises(setup_errors.SetupError):
                 service.request({"messages": [], "format": {}})
             clock.monotonic.return_value = 1000 + wait
             service.check_pause()
@@ -199,9 +201,12 @@ class ServiceCase(unittest.TestCase):
             key.chmod(0o600)
         self.enterContext(patch.object(model_service, "KEYS", self.keys))
         self.enterContext(
-            patch("depositarai.api.worker.public_keys", return_value={})
+            patch(
+                "depositarai.api.backend_operations.public_keys",
+                return_value={},
+            )
         )
-        self.enterContext(patch.dict(setup_faults._reasons, clear=True))
+        self.enterContext(patch.dict(setup_errors._reasons, clear=True))
         self.enterContext(patch.dict(model_service._pauses, clear=True))
         self.service = self.stand_in(self)
         self.enterContext(
@@ -334,7 +339,7 @@ class ServiceCallTests(ServiceCase):
         ):
             for answer, reason in failures:
                 with self.subTest(operation=operation, reason=reason):
-                    setup_faults._reasons.clear()
+                    setup_errors._reasons.clear()
                     self.answers(answer)
                     with (
                         self.assertLogs(level=logging.DEBUG) as logs,
@@ -502,11 +507,13 @@ class ServersTests(ServiceCase):
         key.chmod(0o600)
         settings = other.settings("summary", MODEL="a-large-model")
         with patch.dict(os.environ, settings):
-            planner = LocalPlanner(ModelTransport("summary", keep_alive=-1))
+            planner = AnswerModelClient(
+                ModelTransport("summary", keep_alive=-1)
+            )
             planner.generate("", "", {})
             with (
                 self.assertLogs(LOGGER) as logs,
-                self.assertRaises(setup_faults.SetupError),
+                self.assertRaises(setup_errors.SetupError),
             ):
                 planner.generate("", "", {})
         self.assertEqual([], self.service.requests)
@@ -575,7 +582,7 @@ class SettingTests(ServiceCase):
                 self.subTest(name=name, value=value),
                 patch.dict(os.environ, {variable: value}),
                 self.assertRaisesRegex(
-                    setup_faults.SetupError, "^SEARCH_API_ANSWER_"
+                    setup_errors.SetupError, "^SEARCH_API_ANSWER_"
                 ) as caught,
             ):
                 ModelTransport("answer")
@@ -585,7 +592,7 @@ class SettingTests(ServiceCase):
         for key in (b"", b"two words", SECRET.encode() + b"\nX: y", b"\xff\n"):
             (self.keys / "answer_model_key").write_bytes(key)
             with self.assertRaisesRegex(
-                setup_faults.SetupError,
+                setup_errors.SetupError,
                 "^answer_model_key: expected one line of ASCII without ",
             ):
                 ModelTransport("answer")
@@ -605,7 +612,7 @@ class SettingTests(ServiceCase):
             "SEARCH_API_ANSWER_MODEL": "",
         }
         with patch.dict(os.environ, settings):
-            LocalPlanner(ModelTransport("answer"))
+            AnswerModelClient(ModelTransport("answer"))
         ((path, headers, _),) = self.service.requests
         self.assertEqual("/api/tags", path)
         self.assertNotIn("Authorization", headers)

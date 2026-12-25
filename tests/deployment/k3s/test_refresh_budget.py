@@ -21,7 +21,7 @@ def cpu_request(spec):
 
 class RefreshBudgetTests(unittest.TestCase):
     def requests(self, slot):
-        rendered = helm("--set-string", f"cutover.refreshSlot={slot}")
+        rendered = helm("--set-string", f"refresh.slot={slot}")
         self.assertEqual(0, rendered.returncode, rendered.stderr)
         specs = {
             row["metadata"]["name"]: row["spec"]

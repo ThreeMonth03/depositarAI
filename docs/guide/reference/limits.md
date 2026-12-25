@@ -104,7 +104,7 @@ each part outside waits ten seconds longer than the one behind it. A request may
 | Searches of one visitor in an hour | 20 | `entryPolicy.quota_per_guest` |
 | Searches of one network in an hour | 60 | `entryPolicy.quota_per_network` |
 | Searches of everybody in an hour | 300 | `entryPolicy.quota_global` |
-| New conversations of one visitor in an hour | 10 | `entryPolicy.session_limit` |
+| New conversations of one visitor in an hour | 10 | `entryPolicy.session_per_guest` |
 | New conversations of one network in an hour | 40 | `entryPolicy.session_per_network` |
 | New conversations of everybody in an hour | 1000 | `entryPolicy.session_global` |
 | The monitoring keeps its measurements for | 395 days | `metrics.retentionDays` |
@@ -137,8 +137,9 @@ The numbers must fit together: a visitor may not have more than the network, and
 network not more than a quarter of everybody. If they don't fit, the release stops and
 names the field.
 
-- The windows are `quota_window_seconds` and `session_window_seconds`. They start at
-  fixed times for everybody, for example at each full hour.
+- The windows are `quota_window_seconds` and `session_window_seconds`.
+  Set `quota_guest_window_seconds` to give each visitor a different window for searches.
+  They start at fixed times for everybody, for example at each full hour.
 - `tightened_quotas` is a second set of smaller numbers for bad days. You can
   [switch to it](../operations/alarms.md#close-or-limit-the-entry) without a release.
 
@@ -212,7 +213,7 @@ take, and stops after too many unexpected errors.
 
 | In the report | What it tells you |
 | --- | --- |
-| `completed_per_minute` | How many messages got a complete reply. That can also be a refusal: `outcomes` counts each kind. |
+| `non_degraded_replies_per_minute` | Valid turn replies per minute, including refusals. Both this rate and `completed` exclude degraded replies. |
 | `latency_seconds` | How long they took, with the wait: the middle one (`p50`), 95 of 100 (`p95`), and the longest |
 | `degraded_ratio`, `rejected_429_ratio` | How many got plain results, and how many were refused |
 | `slowest_stage` | The step to look at first |

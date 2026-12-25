@@ -9,7 +9,7 @@ from .admission import ScoreSession
 SIZES = {"score": 2048, "translation": 256}
 
 
-def is_running(session: ScoreSession | None) -> bool:
+def has_time_left(session: ScoreSession | None) -> bool:
     return session is not None and session.seconds_left() > 0
 
 
@@ -32,7 +32,7 @@ class SessionCache:
 
     def put(self, kind, session, values):
         """Keep values; the least recently used ones of the kind give way."""
-        if not is_running(session):
+        if not has_time_left(session):
             return
         kept = self.kinds[kind]
         for key, value in values.items():

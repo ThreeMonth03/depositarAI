@@ -16,12 +16,12 @@ from depositarai import eligibility, private_io
 from depositarai.catalog import embedding
 from depositarai.operations.catalog.access import BINDING_NAME, SECRET_NAME
 from depositarai.operations.deployment import opensearch_tls, tls
-from depositarai.operations.deployment.certificates import RENEW, RENEW_CA
+from depositarai.operations.deployment.certificate_check import RENEW, RENEW_CA
 from depositarai.operations.deployment.release.settings import get, stored
 from depositarai.operations.metadata_sync import sync
 from depositarai.operations.models.preparation import import_embedding
+from depositarai.operations.shared.openssl import expiry
 from depositarai.operations.shared.paths import repository_root
-from depositarai.operations.shared.tls import expiry
 from depositarai.secrets import read_secret
 
 ROOT = repository_root()

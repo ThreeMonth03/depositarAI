@@ -536,7 +536,7 @@ class Release(SlotSync, RoutedVerification):
                 "planned Service selector",
             )
             _require(
-                preview.get("config", {}).get("cutover", {}).get("refreshSlot")
+                preview.get("config", {}).get("refresh", {}).get("slot")
                 == self.slot,
                 "planned Helm slot",
             )
@@ -802,7 +802,7 @@ def _release_refresh_units(*paths):
     revision = source_identity.require_clean_revision(checkout)
     active = _refresh_active(binding["root"], seed=binding["seed"])
     _require(active["revision"] == revision, "refresh binding revision")
-    release_units.require_vector_comparison(binding, *comparison)
+    release_units.confirm_and_record_embedding_digest(binding, *comparison)
     status, next_elapse = release_units.install_units(directory, rendered)
     print(f"refresh_units={status}")
     _print_receipt(

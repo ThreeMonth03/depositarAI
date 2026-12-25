@@ -20,7 +20,7 @@ from depositarai.api.conversation.dates.civil_dates import (
     date_edit_text,
     stated_month_ranges,
 )
-from depositarai.api.conversation.file_grounding import (
+from depositarai.api.conversation.format_wording import (
     excludes_formats,
     split_clauses,
 )

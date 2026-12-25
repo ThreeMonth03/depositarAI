@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from depositarai.api.retrieval import index
 from depositarai.api.retrieval.query import condition_filter
-from depositarai.conditions import index_filters
+from depositarai.conditions import index_fields
 from tests.support.sealed_catalog_fixture import (
     SealedCatalogFixture,
     _record,
@@ -65,9 +65,9 @@ def language_report(built, payload):
         query = condition_filter(conditions)
         hits = []
         for identifier, row in bundle.condition_metadata.items():
-            projected = index_filters.metadata(row, bundle.bundle_id)
+            projected = index_fields.metadata(row, bundle.bundle_id)
             flat = {
-                f"{index_filters.FIELD}.{key}": value
+                f"{index_fields.FIELD}.{key}": value
                 for key, value in projected.items()
             }
             if identifier not in client.excluded and evaluate(query, flat):

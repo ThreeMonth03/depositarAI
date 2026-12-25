@@ -14,11 +14,6 @@ from unittest.mock import patch
 from depositarai.api.retrieval.schemas import CatalogCondition, Conditions
 from depositarai.api.shared.schemas import Feedback
 from depositarai.http_server import app_events
-from depositarai.http_server.abuse import (
-    RequestAudit,
-    adopt_authenticated_id,
-    correlation_headers,
-)
 from depositarai.http_server.app_events import (
     AppEventSink,
     InteractionEvent,
@@ -26,6 +21,11 @@ from depositarai.http_server.app_events import (
     configured_events,
     observe_turn,
     redact,
+)
+from depositarai.http_server.request_audit import (
+    RequestAudit,
+    adopt_authenticated_id,
+    correlation_headers,
 )
 from depositarai.website_backend.app import create_app
 from depositarai.website_backend.upstream import Upstream
@@ -218,7 +218,7 @@ class AppEventTests(unittest.TestCase):
                         plan=None,
                         search=None,
                         timing_ms={},
-                        private=True,
+                        log_without_question=True,
                     )
                 )
                 event.applied_conditions = Conditions.model_construct(
@@ -228,6 +228,8 @@ class AppEventTests(unittest.TestCase):
                 )
                 event.http_status = 200
         (row,) = records(output)
+        self.assertEqual(row["event"], "turn")
+        self.assertEqual(row["status"], "rejected")
         self.assertEqual(row["scope_outcome"], "out_of_scope")
         self.assertIsNone(row["question_analysis"])
         self.assertIsNone(row["question_raw"])
@@ -251,7 +253,7 @@ class AppEventTests(unittest.TestCase):
             plan=None,
             search=None,
             timing_ms={},
-            private=True,
+            log_without_question=True,
         )
         for require_session in (False, True):
             for error in (None, RuntimeError, CancelledError):
@@ -312,7 +314,7 @@ class AppEventTests(unittest.TestCase):
                     relevant_count=1,
                 ),
                 timing_ms={"total": 12.5},
-                private=False,
+                log_without_question=False,
             )
         )
         for keep_raw in (False, True):

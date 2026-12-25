@@ -7,8 +7,8 @@ from depositarai.api.conversation import catalog_answers, cues
 from depositarai.api.conversation.commit import pack_notices
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.wire.notice_codes import coded
-from depositarai.api.conversation.wire.planner_models import CatalogTurnPlan
 from depositarai.api.conversation.wire.public_replies import MESSAGES
+from depositarai.api.conversation.wire.turn_plan import CatalogTurnPlan
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.conditions.query import is_area_preference
@@ -79,7 +79,7 @@ async def _ordered(turn, reply):
             search = catalog_answers.order_by_recency(search)
             followup = MESSAGES["recency_order"]
     if is_area_preference(reply.state.place):
-        search, missing = await catalog_answers.publish_area_preference(
+        search, missing = await catalog_answers.apply_area_preference(
             search, reply, turn.retrieval.preferred_area_matches
         )
         notices.extend(missing)

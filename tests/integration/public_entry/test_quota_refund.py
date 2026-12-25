@@ -20,7 +20,7 @@ from depositarai.operations.deployment.public_entry.quota import render_refund
 from depositarai.operations.image_recipes import APISIX_IMAGE, REDIS_BASE
 from depositarai.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")
+pytestmark = pytest.mark.docker(job="entry-policy-runtime")
 
 
 ROOT = repository_root()
@@ -79,7 +79,7 @@ class QuotaRefundRuntimeTests(unittest.TestCase):
             quota_global=300,
             quota_window_seconds=3600,
             quota_global_window_seconds=600,
-            session_limit=10,
+            session_per_guest=10,
             session_per_network=40,
             session_global=1000,
         )

@@ -10,7 +10,7 @@ import type {
 import {
   catalogFields,
   isConditionField,
-  placeKey,
+  isPlaceKey,
   safeDatasetUrl,
 } from "../api/endpoints";
 import limits from "../generated/limits";
@@ -135,7 +135,7 @@ function instant(value: unknown): string {
 
 function conditions(value: unknown): SearchConditions {
   const source = record(value);
-  if (source.place !== null && !placeKey(source.place))
+  if (source.place !== null && !isPlaceKey(source.place))
     throw new ResultExportError("invalid_metadata");
   let time: SearchConditions["time"] = null;
   if (source.time !== null) {
@@ -197,7 +197,7 @@ function catalogConditions(source: Partial<Record<CatalogField, unknown>>) {
 function state(value: SearchState): SearchState {
   return {
     topic: text(value.topic, limits.questionCharacters),
-    ...(placeKey(value.place) ? { place: value.place } : {}),
+    ...(isPlaceKey(value.place) ? { place: value.place } : {}),
     time:
       value.time === null
         ? null

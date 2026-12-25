@@ -7,7 +7,7 @@ knows the model and keeps to a JSON schema.
 from urllib.parse import urlsplit
 
 from depositarai.api.shared.model_service import ModelService
-from depositarai.api.shared.setup_faults import SetupError
+from depositarai.api.shared.setup_errors import SetupError
 from depositarai.serialization import strict_json
 from depositarai.transport.http import UrllibTransport
 

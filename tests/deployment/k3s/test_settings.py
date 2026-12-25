@@ -11,7 +11,9 @@ from depositarai.operations.deployment.release import (
     commands as release_commands,
 )
 from depositarai.operations.deployment.release import settings
-from depositarai.operations.shared.tls import openssl
+from depositarai.operations.deployment.release.slot import stored_slot
+from depositarai.operations.shared import openssl
+from tests.deployment.k3s.test_my_site import render
 
 VALUES = {
     "inputs": {
@@ -20,9 +22,9 @@ VALUES = {
     },
     "entryPolicy": {"quota_per_guest": 30, "quota_per_network": 60},
     "countryCollector": {"namespace": "monitoring", "release": "metrics"},
-    "cutover": {
-        "publicOrigin": "https://office.example.test",
-        "office": {
+    "entry": {
+        "origin": "https://office.example.test",
+        "proxy": {
             "vmCIDR": "192.0.2.7/32",
             "enabled": True,
             "clientFingerprints": ["a" * 64],
@@ -37,7 +39,7 @@ def folder(tmp_path):
     for name in ("public-edge", "public-entry"):
         subject = ("-subj", f"/CN={name}", "-keyout", tmp_path / "key")
         curve = ("-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1")
-        openssl(
+        openssl.run(
             "req",
             "-x509",
             "-nodes",
@@ -105,7 +107,7 @@ def test_a_release_names_the_settings_after_their_content(site, capsys):
     render, reads = site
     items, values, _ = render(capsys)
     entry = values["inputs"]["entrySettings"]
-    office = values["cutover"]["office"]["settings"]
+    office = values["entry"]["proxy"]["settings"]
     assert values["countryCollector"] == {"entrySettings": entry}
     assert {*values["inputs"].values(), office} == set(items)
     assert all(item["immutable"] for item in items.values())
@@ -153,7 +155,7 @@ def test_a_site_without_visitors_gets_the_inner_settings(site, capsys):
     render, _ = site
     named = render(capsys)[1]["inputs"]
     inputs = {"entryTLS": "entry-tls"}
-    items, values, shown = render(capsys, inputs=inputs, cutover={})
+    items, values, shown = render(capsys, inputs=inputs, entry={})
     # They are the same as those of a site with an office VM.
     del named["entrySettings"]
     assert values == {"inputs": named}
@@ -163,14 +165,14 @@ def test_a_site_without_visitors_gets_the_inner_settings(site, capsys):
 
 def test_the_check_without_visitors_needs_the_whole_entry(site, capsys):
     open_to_all = site[0](capsys)
-    office = VALUES["cutover"]["office"] | {"enabled": False, "precheck": True}
-    cutover = VALUES["cutover"] | {"office": office}
-    assert site[0](capsys, cutover=cutover)[:2] == open_to_all[:2]
+    office = VALUES["entry"]["proxy"] | {"enabled": False, "precheck": True}
+    entry = VALUES["entry"] | {"proxy": office}
+    assert site[0](capsys, entry=entry)[:2] == open_to_all[:2]
 
 
 def test_named_settings_of_a_site_without_visitors_stay(site, capsys):
     inputs = {"entryTLS": "entry-tls", "gatewaySettings": "own"}
-    items, values, _ = site[0](capsys, inputs=inputs, cutover={})
+    items, values, _ = site[0](capsys, inputs=inputs, entry={})
     assert (items, values) == ({}, {})
 
 
@@ -199,8 +201,8 @@ def test_named_settings_of_a_site_without_visitors_stay(site, capsys):
         ),
         (
             {"session_per_network": 9},
-            "session_limits_invalid: session_limit: 10 in 3600 s doesn't fit "
-            "into session_per_network, 9 in 3600 s",
+            "session_limits_invalid: session_per_guest: 10 in 3600 s doesn't "
+            "fit into session_per_network, 9 in 3600 s",
         ),
         (
             {"abuse_allowlist": ["192.0.2.0/24", "198.51.100.7/24"]},
@@ -232,9 +234,9 @@ def failure(folder, monkeypatch, values):
     return str(stopped.value)
 
 
-ORIGIN = "cutover.publicOrigin: expected https:// and the name of the site"
-VM = "cutover.office.vmCIDR: expected one IPv4 address with /32"
-FINGERPRINTS = "cutover.office.clientFingerprints: expected a list of one or"
+ORIGIN = "entry.origin: expected https:// and the name of the site"
+VM = "entry.proxy.vmCIDR: expected one IPv4 address with /32"
+FINGERPRINTS = "entry.proxy.clientFingerprints: expected a list of one or"
 
 
 @pytest.mark.parametrize(
@@ -258,16 +260,16 @@ FINGERPRINTS = "cutover.office.clientFingerprints: expected a list of one or"
         (
             "",
             {"vmCIDR": ""},
-            "set cutover.publicOrigin, cutover.office.vmCIDR",
+            "set entry.origin, entry.proxy.vmCIDR",
         ),
     ],
 )
 def test_a_typing_error_in_the_listener_is_named(
     site, folder, monkeypatch, origin, office, message
 ):
-    office = VALUES["cutover"]["office"] | office
-    cutover = {"publicOrigin": origin, "office": office}
-    printed = failure(folder, monkeypatch, VALUES | {"cutover": cutover})
+    office = VALUES["entry"]["proxy"] | office
+    entry = {"origin": origin, "proxy": office}
+    printed = failure(folder, monkeypatch, VALUES | {"entry": entry})
     assert printed.startswith(f"k3s_settings_failed ({message}")
 
 
@@ -286,9 +288,9 @@ def test_a_wrong_policy_stops_the_release(site, capsys, policy, message):
 
 
 def test_a_missing_value_stops_the_release_and_is_named(site, capsys):
-    office = VALUES["cutover"]["office"] | {"clientFingerprints": []}
+    office = VALUES["entry"]["proxy"] | {"clientFingerprints": []}
     with pytest.raises(ValueError, match="clientFingerprints"):
-        site[0](capsys, cutover=VALUES["cutover"] | {"office": office})
+        site[0](capsys, entry=VALUES["entry"] | {"proxy": office})
     for output, message in (
         (r"jsonpath={.data.public-edge\.pem}", "entry-tls has no public-edge"),
         ("jsonpath={.spec.clusterIP}", "kube-dns has no IPv4 address"),
@@ -332,14 +334,144 @@ def test_the_values_of_a_chart_can_come_first(tmp_path):
 def test_helm_merges_the_options(tmp_path):
     installed = tmp_path / "installed.json"
     installed.write_text(
-        '{"entryPolicy": {"quota_global": 1400, "session_limit": 60}}'
+        '{"entryPolicy": {"quota_global": 1400, "session_per_guest": 60}}'
     )
     (tmp_path / "images.json").write_text("{}")
     options = ("-f", installed, "--set", "entryPolicy.quota_global=900")
     assert settings.merged_values("site", options) == {
-        "entryPolicy": {"quota_global": 900, "session_limit": 60}
+        "entryPolicy": {"quota_global": 900, "session_per_guest": 60}
     }
     # Without an office entry, the site keeps the names that it has.
     settings.main("site", tmp_path, *options)
     assert (tmp_path / "settings.json").read_text() == "{}"
     assert not (tmp_path / "objects.json").exists()
+
+
+def test_old_options_are_written_with_new_names(tmp_path):
+    name = tmp_path / "name"
+    name.write_text("fixture")
+    old = tmp_path / "old.yaml"
+    old.write_text("monitoring: false")
+    options = (
+        "-f",
+        old,
+        "--set-file",
+        f"cutover.nodeName={name}",
+        "--set",
+        "entryPolicy.session_limit=7",
+    )
+    normalized = tmp_path / "normalized.json"
+    settings._release_values("site", tmp_path, options)
+    assert json.loads(normalized.read_bytes()) == {
+        "monitoringKeepsLogs": False,
+        "placement": {"nodeName": "fixture"},
+        "entryPolicy": {"session_per_guest": 7},
+    }
+    assert render("-f", normalized) == render(
+        "--set",
+        "monitoringKeepsLogs=false,placement.nodeName=fixture,"
+        "entryPolicy.session_per_guest=7",
+    )
+
+
+def test_old_overrides_win_over_installed_values(tmp_path):
+    proxy = {"clientFingerprints": ["a", "b"], "settings": {"x": 1, "y": 2}}
+    installed = {
+        "cutover": {"office": proxy},
+        "entryPolicy": {"session_limit": 5, "quota_global": 300},
+        "monitoring": False,
+    }
+    stored = tmp_path / "values.json"
+    stored.write_text(json.dumps(installed))
+    given = tmp_path / "given.yaml"
+    given.write_text("entryPolicy:\n  session_limit: 7\n")
+    sets = (
+        "monitoring=true",
+        "cutover.office.settings.y=3",
+        "entry.proxy.clientFingerprints[0]=c",
+    )
+    options = ("-f", stored, "-f", given, "--set", ",".join(sets))
+    assert settings._release_values("site", tmp_path, options) == {
+        "entry": {
+            "proxy": {
+                "clientFingerprints": ["c", "b"],
+                "settings": {"x": 1, "y": 3},
+            }
+        },
+        "entryPolicy": {"session_per_guest": 7, "quota_global": 300},
+        "monitoringKeepsLogs": True,
+    }
+
+
+@pytest.mark.parametrize(
+    ("installed", "sets"),
+    [
+        ({"monitoring": False, "monitoringKeepsLogs": True}, "a=1"),
+        (
+            {"monitoring": False},
+            "monitoring=false,monitoringKeepsLogs=true",
+        ),
+    ],
+)
+def test_an_old_and_a_new_name_must_agree(tmp_path, installed, sets):
+    stored = tmp_path / "values.json"
+    stored.write_text(json.dumps(installed))
+    options = ("-f", stored, "--set", sets)
+    with pytest.raises(ValueError, match="monitoringKeepsLogs disagree"):
+        settings._release_values("site", tmp_path, options)
+
+
+def test_installed_values_move_before_new_overrides(tmp_path):
+    previous = {
+        "cutover": {
+            "publicOrigin": "https://search.example.org",
+            "nodeName": "fixture",
+            "refreshSlot": "seed",
+            "office": {"enabled": False, "settings": "old", "tls": "tls"},
+            "gpuEnabled": True,
+        },
+        "monitoring": False,
+        "sourceLogExpiryReady": True,
+        "entryPolicy": {
+            "session_limit": 7,
+            "quota_individual_window_seconds": 7200,
+            "tightened_quotas": {"session_limit": 4},
+        },
+        "placement": {"gpuNodeLabel": "gpu"},
+        "refresh": {"user": "reader"},
+    }
+    installed = tmp_path / "installed.json"
+    values = tmp_path / "values.json"
+    for file in (installed, values):
+        file.write_text(json.dumps(previous))
+    options = (
+        "-f",
+        values,
+        "--set",
+        "entry.proxy.precheck=true,entryPolicy.session_per_guest=8",
+        "--set-string",
+        "refresh.slot=0123456789abcdef",
+    )
+    result = settings._release_values("site", tmp_path, options)
+    expected = {
+        "entry": {
+            "origin": "https://search.example.org",
+            "proxy": previous["cutover"]["office"] | {"precheck": True},
+        },
+        "placement": {"nodeName": "fixture", "gpuNodeLabel": "gpu"},
+        "refresh": {"user": "reader", "slot": "0123456789abcdef"},
+        "monitoringKeepsLogs": False,
+        "logCleanupConfirmed": True,
+        "entryPolicy": {
+            "session_per_guest": 8,
+            "quota_guest_window_seconds": 7200,
+            "tightened_quotas": {"session_per_guest": 4},
+        },
+    }
+    assert result == expected
+    new = tmp_path / "new.json"
+    new.write_text(json.dumps(expected))
+    assert render("-f", tmp_path / "normalized.json") == render("-f", new)
+    assert json.loads(installed.read_text()) == previous
+    assert stored_slot(previous) == "seed"
+    assert stored_slot(result) == "0123456789abcdef"

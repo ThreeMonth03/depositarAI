@@ -198,8 +198,12 @@ test("gateway API routes stay distinct from frontend files", async ({
   // of the logs are only in /trace-policy.json.
   expect(await access.json()).toEqual({
     ...privateAccess,
+    // Remove after 2027-03-31: open pages require the old reply fields.
+    can_search: true,
     trace_policy: {
       available: true,
+      consent_version: "search-trace-v3",
+      consent_versions: ["search-trace-v3", "search-trace-v4"],
       notice_version: "search-trace-v3",
       notice_versions: ["search-trace-v3", "search-trace-v4"],
       retention_days: 3,

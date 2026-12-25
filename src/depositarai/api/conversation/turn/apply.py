@@ -12,7 +12,7 @@ from typing import Literal
 from depositarai.api.conversation import cues
 from depositarai.api.conversation.dates.calendar_masking import QUOTED_TITLE
 from depositarai.api.conversation.dates.calendar_ranges import open_bound_parts
-from depositarai.api.conversation.file_grounding import (
+from depositarai.api.conversation.format_wording import (
     _FORMAT_DESCRIPTION,
     _FORMAT_SCOPE,
 )

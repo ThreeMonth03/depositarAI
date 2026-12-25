@@ -2,7 +2,13 @@
 
 from typing import Literal
 
-from pydantic import Field, PrivateAttr, field_validator, model_validator
+from pydantic import (
+    AliasChoices,
+    Field,
+    PrivateAttr,
+    field_validator,
+    model_validator,
+)
 
 from depositarai.api.retrieval.schemas import (
     ResourceLink,
@@ -22,7 +28,7 @@ from depositarai.extension import List, Table, Text
 
 from .agent_settings import AgentTitle, Name
 from .notice_codes import NoticeDetails, NoticeString
-from .planner_models import CatalogTurnPlan, CommittedPlan
+from .turn_plan import CatalogTurnPlan, CommittedPlan
 from .types import ConditionChanges, DatasetId, SearchState
 
 
@@ -98,8 +104,13 @@ class TurnResponse(StrictModel):
     )
     search: RetrievalResponse | None = None
     reason: Reason = "none"
-    # Nobody may store the words of this message: see TurnContext.private.
-    private: bool = Field(default=False, exclude_if=lambda value: not value)
+    # Log the turn without its question or conditions. See TurnContext.private.
+    # Remove after 2027-03-31: old APIs reply with private.
+    log_without_question: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("log_without_question", "private"),
+        exclude_if=lambda value: not value,
+    )
     notice_details: NoticeDetails | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -179,11 +190,13 @@ class TurnResponse(StrictModel):
 
 
 # Optional extension to the strict API-to-BFF turn response.
+# Remove after 2027-03-31: distinguish the previous website on /v1/turn.
+TURN_CONTRACT_HEADER = "X-Depositar-Turn-Contract"
 OVERVIEW_PUBLISHER_HEADER = "X-Depositar-Overview-Publishers"
 
 # Private response fields the website removes before replying to the browser.
 TRACE_ONLY = {
-    "private": True,
+    "log_without_question": True,
     "plan": True,
     "catalog_record_id": True,
     "search": {

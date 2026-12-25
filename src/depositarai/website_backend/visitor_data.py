@@ -75,7 +75,19 @@ def read_services(environment):
     }
 
 
+# Remove after 2027-03-31: older launchers supply these variables.
+OLD_SWITCHES = {
+    "WEB_MONITORING_KEEPS_LOGS": "WEB_MONITORING",
+    "WEB_CATALOG_DOWNLOAD": "WEB_CATALOG_FILE",
+}
+
+
 def switch(environment, name, default="0"):
+    old = OLD_SWITCHES.get(name)
+    if old and old in environment:
+        default = environment[old]
+        if name in environment and environment[name] != default:
+            raise ValueError(f"{name} and {old} disagree")
     value = environment.get(name, default)
     if value not in {"0", "1"}:
         raise ValueError(f"{name}: expected 0 or 1")
@@ -86,7 +98,7 @@ def read_features(environment):
     """Return what the reply says if the site lacks one of the features."""
     features = {
         "ai_summary": switch(environment, "WEB_AI_SUMMARY", "1"),
-        "catalog_file": switch(environment, "WEB_CATALOG_FILE", "1"),
+        "catalog_file": switch(environment, "WEB_CATALOG_DOWNLOAD", "1"),
         "public_entry": switch(environment, "WEB_PUBLIC_ENTRY", "1"),
         "sharing": switch(environment, "WEB_SHARING", "1"),
     }
@@ -119,7 +131,7 @@ class RecordSettings:
         return cls(
             raw_questions=switch(environment, "DEPOSITAR_APP_EVENTS_RAW_TEXT"),
             addresses=switch(environment, "WEB_ENTRY_KEEPS_ADDRESSES"),
-            monitoring=switch(environment, "WEB_MONITORING", "1"),
+            monitoring=switch(environment, "WEB_MONITORING_KEEPS_LOGS", "1"),
         )
 
     def public(self):

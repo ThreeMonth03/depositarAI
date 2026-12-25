@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from depositarai import private_io
 from depositarai.operations import refresh_policy
-from depositarai.operations.catalog import vectors
+from depositarai.operations.catalog import build_index
 from depositarai.operations.cli import main as run_command
 from depositarai.operations.deployment.refresh import difference
 from depositarai.operations.metadata_sync import visibility
@@ -23,7 +23,7 @@ class NightlyDifferenceTests(RefreshFixture):
     def night(self, day):
         """Run the timer of one night, and return the last line of its log."""
         self.set_window(day)
-        return self.run_cli("--scheduled")[1]
+        return self.run_cli("--record-scheduled-result")[1]
 
     def command(self, *args):
         output = StringIO()
@@ -122,12 +122,12 @@ class NightlyDifferenceTests(RefreshFixture):
         self.accept(paused)
         self.assertEqual("refreshed", self.night(17)["status"])
 
-    @patch.object(vectors, "ALWAYS_ALLOWED", 0)
+    @patch.object(build_index, "ALWAYS_ALLOWED", 0)
     def test_too_many_new_texts_need_a_new_index(self):
         for row in self.rows[:3]:
             row["title"] += " (revised)"
         result = self.night(15)
-        code = "catalog_shadow_cache_miss_limit"
+        code = "catalog_datasets_to_embed_limit"
         self.assertEqual(
             ("failed", code), (result["status"], result["error_code"])
         )

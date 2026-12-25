@@ -329,7 +329,7 @@ def install_units(unit_dir, rendered):
     return "installed" if drift else "unchanged", next_elapse
 
 
-def require_vector_comparison(binding, result=Path()):
+def confirm_and_record_embedding_digest(binding, result=Path()):
     """Refuse a new embedding image until a result names both digests."""
     namespace = (
         binding["environment"]["SITE_NAMESPACE"]

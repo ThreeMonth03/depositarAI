@@ -91,7 +91,7 @@ class CLIStartupTests(unittest.TestCase):
             (["recover-public-entry"], 2),
             (["up-private"], 2),
             (["notice", "show"], 2),
-            (["sync"], 2),
+            (["stage-catalog"], 2),
             (["profile-resources", "derive"], 2),
             (["--", "edge-tls"], 2),
         ):
@@ -125,6 +125,10 @@ class CLIStartupTests(unittest.TestCase):
                 )
                 usage = f"usage: depositarai.py {command} "
                 self.assertEqual(usage, output[: len(usage)])
+
+    def test_previous_stage_command_uses_the_same_error_dispatch(self):
+        options = cli.parser().parse_args(["sync", "--state-root", "/state"])
+        self.assertEqual("stage-catalog", options.command)
 
     def test_the_refresh_works_on_the_site_that_its_settings_name(self):
         """Its modules read these variables once, while they load."""
@@ -347,7 +351,7 @@ class ResourceBatchCLITests(unittest.TestCase):
                 extractor.ExtractorError("/private/resource token=secret"),
                 "profile-resources",
             ),
-            (extractor.ExtractorError(code), "sync"),
+            (extractor.ExtractorError(code), "stage-catalog"),
         ):
             with self.subTest(error=type(error).__name__, command=command):
                 self.assertIsNone(cli._operator_error_code(error, command))
@@ -564,8 +568,8 @@ class ResourceBatchCLITests(unittest.TestCase):
         profile_file = ["--profile-file", EXISTING]
         carry = ["--carry-active-profiles"]
         for command, selection in (
-            ("sync", profile_set + profile_file),
-            ("sync", carry),
+            ("stage-catalog", profile_set + profile_file),
+            ("stage-catalog", carry),
         ):
             with (
                 self.subTest(command=command, selection=selection),
@@ -585,11 +589,12 @@ class ResourceBatchCLITests(unittest.TestCase):
     def assert_lifecycle_profile_dispatch(self, command, action, *options):
         from unittest.mock import patch
 
-        from depositarai.operations import cli, lifecycle
+        from depositarai.operations import cli
+        from depositarai.operations.metadata_sync import stage_catalog
 
         with (
             patch.object(
-                lifecycle, action, return_value={"status": "ready"}
+                stage_catalog, action, return_value={"status": "ready"}
             ) as run,
             redirect_stdout(io.StringIO()),
         ):
@@ -614,12 +619,12 @@ class ResourceBatchCLITests(unittest.TestCase):
         return run.call_args.kwargs
 
     def test_profile_set_reaches_each_existing_lifecycle_owner(self):
-        for command, action in (("sync", "sync_metadata"),):
+        for command, action in (("stage-catalog", "sync_metadata"),):
             with self.subTest(command=command):
                 self.assert_lifecycle_profile_dispatch(command, action)
 
     def test_profile_baseline_reaches_each_existing_lifecycle_owner(self):
-        for command, action in (("sync", "sync_metadata"),):
+        for command, action in (("stage-catalog", "sync_metadata"),):
             with self.subTest(command=command):
                 forwarded = self.assert_lifecycle_profile_dispatch(
                     command,
@@ -635,13 +640,14 @@ class ResourceBatchCLITests(unittest.TestCase):
     def test_profile_baseline_requires_a_set_before_lifecycle_dispatch(self):
         from unittest.mock import patch
 
-        from depositarai.operations import cli, lifecycle
+        from depositarai.operations import cli
+        from depositarai.operations.metadata_sync import stage_catalog
 
-        for command, action in (("sync", "sync_metadata"),):
+        for command, action in (("stage-catalog", "sync_metadata"),):
             for selection in ([], ["--profile-file", EXISTING]):
                 with (
                     self.subTest(command=command, selection=selection),
-                    patch.object(lifecycle, action) as run,
+                    patch.object(stage_catalog, action) as run,
                     redirect_stderr(io.StringIO()),
                 ):
                     with self.assertRaises(SystemExit) as caught:
@@ -661,7 +667,6 @@ class ResourceBatchCLITests(unittest.TestCase):
 
 class OperatorErrorOwnerTests(unittest.TestCase):
     def owners(self):
-        from depositarai.operations import lifecycle_errors
         from depositarai.operations.documents import (
             batches,
             controller,
@@ -669,10 +674,11 @@ class OperatorErrorOwnerTests(unittest.TestCase):
             extractor,
             sets,
         )
+        from depositarai.operations.metadata_sync import errors
 
         return (
             (
-                lifecycle_errors.ProductLifecycleError,
+                errors.ProductLifecycleError,
                 "product_candidate_invalid",
                 None,
             ),
@@ -696,7 +702,11 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                 "document_derivation_identity_changed",
                 "profile-resources",
             ),
-            (sets.ProfileSetError, "document_profile_set_invalid", "sync"),
+            (
+                sets.ProfileSetError,
+                "document_profile_set_invalid",
+                "stage-catalog",
+            ),
         )
 
     def test_fixed_owners_keep_their_exact_class_and_command_boundaries(self):
@@ -704,7 +714,9 @@ class OperatorErrorOwnerTests(unittest.TestCase):
 
         for error_type, code, command in self.owners():
             with self.subTest(owner=error_type.__module__):
-                for allowed in (command,) if command else ("notice", "sync"):
+                for allowed in (
+                    (command,) if command else ("notice", "stage-catalog")
+                ):
                     self.assertEqual(
                         code,
                         cli._operator_error_code(error_type(code), allowed),
@@ -788,11 +800,11 @@ class OperatorErrorOwnerTests(unittest.TestCase):
 
         for owner in (
             "untrusted.fixture.side_effect",
-            "depositarai.operations.lifecycle_errors.extra",
+            "depositarai.operations.metadata_sync.errors.extra",
             None,
             17,
-            ["depositarai.operations.lifecycle_errors"],
-            HostileOwner("depositarai.operations.lifecycle_errors"),
+            ["depositarai.operations.metadata_sync.errors"],
+            HostileOwner("depositarai.operations.metadata_sync.errors"),
         ):
             foreign = type(
                 "ProductLifecycleError", (ValueError,), {"__module__": owner}
@@ -853,8 +865,12 @@ class ExtractorDiagnosticCLITests(unittest.TestCase):
             "a" * 64,
         ]
         owner, action = batches, "run"
-        if command == "sync":
-            arguments = ["sync", "--state-root", "/private/never-read-state"]
+        if command == "stage-catalog":
+            arguments = [
+                "stage-catalog",
+                "--state-root",
+                "/private/never-read-state",
+            ]
             owner, action = cli, "_sync_report"
         output, errors = io.StringIO(), io.StringIO()
         with (
@@ -941,7 +957,7 @@ class ExtractorDiagnosticCLITests(unittest.TestCase):
         for code in sorted(self.CODES):
             with self.subTest(code=code):
                 self.assert_failure(
-                    extractor.ExtractorError(code), command="sync"
+                    extractor.ExtractorError(code), command="stage-catalog"
                 )
 
     def test_synthetic_nul_report_preserves_its_fixed_cli_diagnostic(self):

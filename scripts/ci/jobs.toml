@@ -118,96 +118,96 @@ needs = [
 ]
 local = { command = "bash scripts/ci/source/report-python-coverage.sh --local" }
 
-[jobs.private-website-fixture]
+[jobs.website-fixture]
 workflow = "ci"
-job = "private-website-fixture"
+job = "website-fixture"
 step = "Build and export the website fixtures"
 command = '''
-bash scripts/ci/web/test-search-web.sh private-website-fixture
+bash scripts/ci/web/test-search-web.sh website-fixture
 bash scripts/ci/web/web-fixture.sh save
 '''
 container = true
 scope = "website"
 
-[jobs.private-website-oss-policy-common]
+[jobs.entry-policy-common]
 suites = [
-  "pytest/private-website-oss-policy-common",
+  "pytest/entry-policy-common",
   "unittest/tests.website_backend.test_shared_sessions.SharedSessionsTests",
   "unittest/tests.website_backend.test_shared_sessions.RestartCheckpointWriteTests",
   "unittest/tests.website_backend.test_shared_sessions.RestartCheckpointReadTests",
 ]
 workflow = "ci"
-job = "private-website-suites"
+job = "website-suites"
 step = "Run the tests of this suite"
-command = "bash scripts/ci/web/test-search-web.sh private-website-oss-policy-common"
+command = "bash scripts/ci/web/test-search-web.sh entry-policy-common"
 container = true
-needs = ["private-website-fixture"]
+needs = ["website-fixture"]
 scope = "website"
 
-[jobs.private-website-oss-policy]
-suites = ["pytest/private-website-oss-policy"]
+[jobs.entry-policy]
+suites = ["pytest/entry-policy"]
 workflow = "ci"
-job = "private-website-suites"
+job = "website-suites"
 step = "Run the tests of this suite"
-command = "bash scripts/ci/web/test-search-web.sh private-website-oss-policy"
+command = "bash scripts/ci/web/test-search-web.sh entry-policy"
 container = true
-needs = ["private-website-fixture"]
+needs = ["website-fixture"]
 scope = "website"
 
-[jobs.private-website-oss-policy-native]
-suites = ["pytest/private-website-oss-policy-native"]
+[jobs.entry-policy-native]
+suites = ["pytest/entry-policy-native"]
 workflow = "ci"
-job = "private-website-suites"
+job = "website-suites"
 step = "Run the tests of this suite"
-command = "bash scripts/ci/web/test-search-web.sh private-website-oss-policy-native"
+command = "bash scripts/ci/web/test-search-web.sh entry-policy-native"
 container = true
-needs = ["private-website-fixture"]
+needs = ["website-fixture"]
 scope = "website"
 
-[jobs.private-website-oss-policy-runtime]
-suites = ["pytest/private-website-oss-policy-runtime"]
+[jobs.entry-policy-runtime]
+suites = ["pytest/entry-policy-runtime"]
 workflow = "ci"
-job = "private-website-suites"
+job = "website-suites"
 step = "Run the tests of this suite"
-command = "bash scripts/ci/web/test-search-web.sh private-website-oss-policy-runtime"
+command = "bash scripts/ci/web/test-search-web.sh entry-policy-runtime"
 container = true
-needs = ["private-website-fixture"]
+needs = ["website-fixture"]
 scope = "website"
 
-[jobs.private-website-oss-gateway]
-suites = ["pytest/private-website-oss-gateway"]
+[jobs.entry-gateway]
+suites = ["pytest/entry-gateway"]
 workflow = "ci"
-job = "private-website-suites"
+job = "website-suites"
 step = "Run the tests of this suite"
-command = "bash scripts/ci/web/test-search-web.sh private-website-oss-gateway"
+command = "bash scripts/ci/web/test-search-web.sh entry-gateway"
 container = true
-needs = ["private-website-fixture"]
+needs = ["website-fixture"]
 scope = "website"
 
-[jobs.private-website-oss-gateway-b]
-suites = ["pytest/private-website-oss-gateway-b"]
+[jobs.entry-gateway-identity-and-updates]
+suites = ["pytest/entry-gateway-identity-and-updates"]
 workflow = "ci"
-job = "private-website-suites"
+job = "website-suites"
 step = "Run the tests of this suite"
-command = "bash scripts/ci/web/test-search-web.sh private-website-oss-gateway-b"
+command = "bash scripts/ci/web/test-search-web.sh entry-gateway-identity-and-updates"
 container = true
-needs = ["private-website-fixture"]
+needs = ["website-fixture"]
 scope = "website"
 
-[jobs.private-website-nginx]
+[jobs.website-nginx]
 suites = ["playwright/nginx", "playwright/complete-search"]
 workflow = "ci"
-job = "private-website-suites"
+job = "website-suites"
 step = "Run the tests of this suite"
-command = "bash scripts/ci/web/test-search-web.sh private-website-nginx"
+command = "bash scripts/ci/web/test-search-web.sh website-nginx"
 container = true
-needs = ["private-website-fixture"]
+needs = ["website-fixture"]
 scope = "website"
 
-[jobs.private-website-browser]
+[jobs.website-browser]
 suites = ["playwright/search-slot", "playwright/browser"]
 workflow = "ci"
-job = "private-website-browser"
+job = "website-browser"
 step = "Run the browser specs"
 command = "bash scripts/ci/web/web-spec.sh"
 container = false

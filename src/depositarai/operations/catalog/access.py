@@ -18,8 +18,8 @@ from depositarai import private_io
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.index_name import scoped_query_user
 from depositarai.catalog.policy import MAX_DOCUMENTS
-from depositarai.conditions import index_filters as filters
-from depositarai.operations.catalog import projection
+from depositarai.conditions import index_fields as filters
+from depositarai.operations.catalog import verify_projection
 from depositarai.operations.catalog.transport import OFF_INDEX
 from depositarai.serialization import strict_json
 
@@ -36,7 +36,7 @@ class AccessError(ValueError):
 
 
 def role_definition(index):
-    projection.require_index(index)
+    verify_projection.require_index(index)
     return {
         "cluster_permissions": [],
         "index_permissions": [
@@ -50,7 +50,7 @@ def role_definition(index):
 
 
 def _binding(bundle, index):
-    projection.require_index(index)
+    verify_projection.require_index(index)
     if (
         not isinstance(bundle, CatalogBundle)
         or not 1 <= len(bundle.documents) <= MAX_DOCUMENTS
@@ -72,8 +72,10 @@ def _binding(bundle, index):
 
 def _request(client, method, path, payload=None, **kwargs):
     try:
-        return projection.request(client, method, path, payload, **kwargs)
-    except projection.ProjectionError:
+        return verify_projection.request(
+            client, method, path, payload, **kwargs
+        )
+    except verify_projection.ProjectionError:
         raise AccessError("catalog_access_transport_failed") from None
 
 
@@ -95,7 +97,7 @@ def _local(fd, root, expected, *, require_complete):
         binding = strict_json(values[BINDING_NAME])
     except (ValueError, UnicodeError, RecursionError):
         raise AccessError("catalog_access_binding_invalid") from None
-    if not projection.same_json(binding, expected):
+    if not verify_projection.same_json(binding, expected):
         raise AccessError("catalog_access_binding_changed")
     private_io.verify_directory(fd, root)
     return values[SECRET_NAME].decode("ascii").removesuffix("\n")
@@ -145,8 +147,8 @@ def _verify_remote(values, index, name):
         raise AccessError("catalog_access_permissions_changed")
     item = permissions[0]
     if (
-        not projection.same_json(item.get("index_patterns"), [index])
-        or not projection.same_json(
+        not verify_projection.same_json(item.get("index_patterns"), [index])
+        or not verify_projection.same_json(
             item.get("allowed_actions"),
             expected_role["index_permissions"][0]["allowed_actions"],
         )
@@ -263,15 +265,15 @@ def _probes(client, bundle, index, password, user):
             raise AccessError("catalog_access_privilege_probe_failed")
         if name == "search_allowed":
             try:
-                projection.require_complete_shards(body)
-            except (projection.ProjectionError, AttributeError):
+                verify_projection.require_complete_shards(body)
+            except (verify_projection.ProjectionError, AttributeError):
                 raise AccessError("catalog_access_search_incomplete") from None
             hits = body.get("hits")
             if (
                 body.get("timed_out") is not False
                 or body.get("terminated_early", False) is not False
                 or type(hits) is not dict
-                or not projection.same_json(
+                or not verify_projection.same_json(
                     hits.get("total"),
                     {"value": len(bundle.documents), "relation": "eq"},
                 )

@@ -14,7 +14,10 @@ import pytest
 from depositarai.limits import LIMITS
 from depositarai.operations.image_recipes import ANUBIS_IMAGE
 from depositarai.reranker.contract import validate_request
-from depositarai.scope import OllamaAdapterError, OllamaScopeClassifier
+from depositarai.scope_classifier import (
+    OllamaAdapterError,
+    OllamaScopeClassifier,
+)
 
 ROOT = Path(__file__).parents[1]
 CHANGED = {
@@ -122,13 +125,13 @@ def test_the_server_uses_a_changed_file(tmp_path):
         ),
         (
             "logFiles",
-            "deploy/k3s/host/phase2.yaml",
+            "deploy/k3s/host/k3s-config.yaml",
             r"container-log-max-files=(\d+)\n",
             1,
         ),
         (
             "logFileMebibytes",
-            "deploy/k3s/host/phase2.yaml",
+            "deploy/k3s/host/k3s-config.yaml",
             r"container-log-max-size=(\d+)Mi\n",
             1,
         ),
@@ -188,6 +191,13 @@ def test_the_table_for_operators_has_the_same_numbers():
     units |= {unit: f"{unit.title()}s" for unit in ("minute", "hour", "day")}
     for _, unit, name in rows:
         assert name.endswith(units[unit.removesuffix("s")])
+
+
+def test_the_session_capacity_reference_leads_to_its_definition():
+    page = (ROOT / "docs/guide/reference/limits.md").read_text()
+    [file] = re.findall(r"^\| `SESSION_CAPACITY` .*?\| `([^`]+)`", page, re.M)
+    source = ROOT / "src/depositarai" / file
+    assert re.search(r"^SESSION_CAPACITY = ", source.read_text(), re.M)
 
 
 def test_the_browser_check_is_the_version_that_was_read():

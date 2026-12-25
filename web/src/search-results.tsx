@@ -2,13 +2,13 @@ import type { ReactNode } from "react";
 import { useId, useRef, useState } from "react";
 
 import type {
-  ConditionTools,
+  ConditionEditor as EditorOptions,
   ReportInteraction,
   SearchState,
   TurnResult,
 } from "./api/endpoints";
-import type { SubmitEdit } from "./condition-tools";
-import { ConditionToolbar, RelaxConditions } from "./condition-tools";
+import type { SubmitEdit } from "./condition-editor";
+import { ConditionToolbar, RelaxConditions } from "./condition-editor";
 import { useMessages } from "./locale";
 import { isAreaPreference } from "./map-area";
 import { cardAnchor, ResultCard } from "./result-cards";
@@ -180,7 +180,7 @@ function ExportControls({
 
 type ConditionEditor = {
   state: SearchState;
-  tools: ConditionTools;
+  tools: EditorOptions;
   disabled: boolean;
   notice?: ReactNode;
   onEdit: SubmitEdit;

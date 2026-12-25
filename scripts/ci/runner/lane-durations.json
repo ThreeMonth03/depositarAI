@@ -13,7 +13,7 @@
   "network-probe": 0.008,
   "observability-offline": 0.256,
   "observability-producers": 0.710,
-  "private-website-browser": 4.236,
+  "website-browser": 4.236,
   "public-diff": 0.014,
   "python-coverage": 0.273,
   "python-types": 0.632,

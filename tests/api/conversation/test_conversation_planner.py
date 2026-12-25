@@ -8,6 +8,9 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from depositarai.api.conversation import engine
+from depositarai.api.conversation.conversation_backend import (
+    plan as worker_plan,
+)
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.turn.ask import (
     MAX_TOPIC_CHARS,
@@ -19,7 +22,6 @@ from depositarai.api.conversation.wire.types import (
     ShownRecord,
     TurnRequest,
 )
-from depositarai.api.conversation.worker import plan as worker_plan
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.api.shared.config import Settings
@@ -570,7 +572,9 @@ class ConversationHTTPTests(ConversationHTTPCase):
 
 class WorkerTests(unittest.TestCase):
     def setUp(self):
-        transport = patch("depositarai.api.conversation.worker.ModelTransport")
+        transport = patch(
+            "depositarai.api.conversation.conversation_backend.ModelTransport"
+        )
         transport.start()
         self.addCleanup(transport.stop)
 
@@ -590,7 +594,7 @@ class WorkerTests(unittest.TestCase):
             with (
                 self.subTest(output=output),
                 patch(
-                    "depositarai.api.conversation.worker.LocalPlanner"
+                    "depositarai.api.conversation.conversation_backend.AnswerModelClient"
                 ) as model,
             ):
                 model.return_value.generate.return_value = output

@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from depositarai.api.shared.model_transport import ModelTransport
-from depositarai.api.shared.peers import service_address
+from depositarai.api.shared.service_address import service_address
 from depositarai.model_policy import OLLAMA_BASE_URL
 from depositarai.transport.http import HTTPRequest, HTTPResponse
 

@@ -5,12 +5,12 @@ import time
 from depositarai import private_io
 from depositarai.catalog.index_name import catalog_index
 from depositarai.operations.catalog import (
+    admin_secret,
+    build_records,
     chunks,
-    connection,
-    execution,
-    projection,
     reuse,
     schema,
+    verify_projection,
     writer,
 )
 from depositarai.operations.catalog.errors import CatalogBuildError
@@ -25,9 +25,9 @@ COMPLETION = "catalog-build.json"
 
 def _inputs(context):
     return {
-        **execution.catalog_identity(context),
+        **build_records.catalog_identity(context),
         "profile": reuse._direct_profile(context["compose"]),
-        "runtime_sha256": execution.digest_record(context["service"]),
+        "runtime_sha256": build_records.digest_record(context["service"]),
         "document_count": context["plan"]["document_count"],
         "index": catalog_index(
             context["bundle"].bundle_id, context.get("generation")
@@ -37,19 +37,19 @@ def _inputs(context):
 
 def _direct_gate(context):
     expected = _inputs(context)
-    value = execution.read_record(context["root"], COMPLETION)
+    value = build_records.read_record(context["root"], COMPLETION)
     count = expected["document_count"]
     if (
-        not projection.same_json(
+        not verify_projection.same_json(
             {key: value.get(key) for key in expected}, expected
         )
-        or value.get("recipe_sha256") != execution.digest_record(expected)
+        or value.get("recipe_sha256") != build_records.digest_record(expected)
         or value.get("status") != "vectors-complete"
         or value.get("done_count") != count
         or value.get("pending_count") != 0
         or not _valid_counts(value, count)
         or value.get("after_state_sha256")
-        != projection.complete_state_digest(context["bundle"])
+        != verify_projection.complete_state_digest(context["bundle"])
     ):
         raise CatalogBuildError("catalog_vector_completion_evidence_missing")
     return value
@@ -81,14 +81,14 @@ def build(context, *, wall_seconds=7200, outer_deadline=None):
 def _build(context, seconds, outer_deadline):
     service = context["service"]
     identity = _inputs(context)
-    digest = execution.digest_record(identity)
+    digest = build_records.digest_record(identity)
     try:
         existing = _direct_gate(context)
     except FileNotFoundError:
         existing = None
 
     bundle = context["bundle"]
-    admin, ca = connection.materials(context)
+    admin, ca = admin_secret.materials(context)
     deadline = min(time.monotonic() + seconds, outer_deadline or float("inf"))
     index = identity["index"]
     peer = service["index_peer"]
@@ -132,7 +132,7 @@ def _build(context, seconds, outer_deadline):
         "completed_passes": 1,
     }
     if existing is None:
-        execution.write_record(context["root"], COMPLETION, completion)
+        build_records.write_record(context["root"], COMPLETION, completion)
     return {**completion, "passes_this_invocation": int(existing is None)}
 
 
@@ -153,7 +153,7 @@ def _donor(context, peer, ca, admin, deadline):
 
 def _admit(bundle, donor, service):
     if len(bundle.documents) != service["document_count"]:
-        raise CatalogBuildError("catalog_shadow_baseline_mismatch")
+        raise CatalogBuildError("catalog_index_baseline_mismatch")
     if service["active"] is None:
         return len(bundle.documents)
     # The routed vectors are in memory, so a hit here stays a hit.
@@ -162,7 +162,7 @@ def _admit(bundle, donor, service):
         for row in bundle.documents
     )
     if misses > max(ALWAYS_ALLOWED, len(bundle.documents) // 20):
-        raise CatalogBuildError("catalog_shadow_cache_miss_limit")
+        raise CatalogBuildError("catalog_datasets_to_embed_limit")
     return misses
 
 
@@ -180,7 +180,7 @@ def _write(client, context, digest, donor, deadline, existing):
         )
         return result, True
     if existing:
-        raise CatalogBuildError("catalog_shadow_write_block_unverified")
+        raise CatalogBuildError("catalog_index_write_block_unverified")
     result = writer.write_documents(
         client,
         bundle,
@@ -196,11 +196,11 @@ def _write(client, context, digest, donor, deadline, existing):
 
 
 def _blocked(client, index):
-    status, value = projection.request(client, "GET", f"/{index}")
+    status, value = verify_projection.request(client, "GET", f"/{index}")
     if status == 404:
         return False
     if status != 200 or value is None or set(value) != {index}:
-        raise CatalogBuildError("catalog_shadow_write_block_unverified")
+        raise CatalogBuildError("catalog_index_write_block_unverified")
     settings = value[index]["settings"]["index"]
     return schema._settings(settings).get("blocks.write") == "true"
 
@@ -210,17 +210,17 @@ def _accept(inputs, client, index, result, misses, blocked):
         result["vector_chunk_count"] != inputs["vector_chunk_count"]
         or result["computed_documents"] != misses
     ):
-        raise CatalogBuildError("catalog_shadow_baseline_mismatch")
+        raise CatalogBuildError("catalog_index_baseline_mismatch")
     identifier = inputs["known_id"]
-    [hit] = projection._inventory_page(
+    [hit] = verify_projection._inventory_page(
         client, index, 0, 1, query={"ids": {"values": [identifier]}}
     )
     if (hit["_index"], hit["_id"]) != (index, identifier):
-        raise CatalogBuildError("catalog_shadow_known_id_unverified")
+        raise CatalogBuildError("catalog_index_known_id_unverified")
     if not blocked:
-        ack = projection._ok(client, "PUT", f"/{index}/_block/write")
+        ack = verify_projection._ok(client, "PUT", f"/{index}/_block/write")
         required = ("acknowledged", "shards_acknowledged")
         if not all(ack.get(key) is True for key in required):
-            raise CatalogBuildError("catalog_shadow_write_block_unverified")
+            raise CatalogBuildError("catalog_index_write_block_unverified")
     if not _blocked(client, index):
-        raise CatalogBuildError("catalog_shadow_write_block_unverified")
+        raise CatalogBuildError("catalog_index_write_block_unverified")

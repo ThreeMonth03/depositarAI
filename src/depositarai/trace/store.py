@@ -10,7 +10,11 @@ from depositarai import private_io
 from depositarai.serialization import strict_json
 
 from . import files
-from .contract import OverviewUpdate, validate_event
+from .contract import (
+    OverviewUpdate,
+    TraceMarker,
+    validate_event,
+)
 from .limits import MAXIMA, TraceLimits
 
 UNREADABLE = (OSError, ValueError, TypeError, KeyError, RecursionError)
@@ -23,6 +27,14 @@ def _accepts_overview(event, update):
         and event["request_id"] == update["request_id"]
         and event["output"]["status"] == "ok"
     )
+
+
+# Remove after 2027-03-31: rollback needs the original manifest to
+# prune at expires_at rather than a full lifetime after the last write.
+def _manifest_bytes(manifest):
+    value = manifest.copy()
+    value["test_session_id"] = value.pop("shared_search_id")
+    return private_io.canonical(value)
 
 
 class TraceStore:
@@ -39,7 +51,7 @@ class TraceStore:
         now = self.clock()
         return {
             "trace_version": 1,
-            "test_session_id": identifier,
+            "shared_search_id": identifier,
             "created_at": now,
             "expires_at": now + self.limits.ttl_seconds,
             "turns": [],
@@ -49,7 +61,7 @@ class TraceStore:
         }
 
     def _read(self, fd, identifier):
-        owned = files.inventory(
+        owned = files.recover_and_inventory(
             fd, self.limits.max_turns, self.limits.max_event_bytes
         )
         manifest = files.read_manifest(fd, identifier, self.limits.max_turns)
@@ -64,14 +76,16 @@ class TraceStore:
                     max_bytes=files.MANIFEST_BYTES,
                 )
             )
-            if marker != self._marker(manifest):
+            if TraceMarker.model_validate(marker).model_dump() != self._marker(
+                manifest
+            ):
                 raise ValueError("trace_marker_invalid")
         return manifest, owned
 
     def _marker(self, manifest):
         return {
             key: manifest[key]
-            for key in ("trace_version", "test_session_id", "writer_id")
+            for key in ("trace_version", "shared_search_id", "writer_id")
         }
 
     def _unseal(self, fd, manifest, owned):
@@ -89,7 +103,7 @@ class TraceStore:
             if identifier == ".trace.lock":
                 continue
             with files.child(root, identifier) as fd:
-                owned = files.inventory(fd)
+                owned = files.recover_and_inventory(fd)
                 total += sum(info.st_size for info in owned.values())
             count += 1
         return total, count
@@ -107,17 +121,18 @@ class TraceStore:
             if count >= self.limits.max_sessions:
                 return "session_limit"
             manifest = self._manifest(identifier)
-            size = len(private_io.canonical(manifest))
+            raw = _manifest_bytes(manifest)
+            size = len(raw)
             size += len(private_io.canonical(self._marker(manifest)))
             if size > self.limits.max_session_bytes:
                 return "session_limit"
             if total + size > self.limits.max_total_bytes:
                 return "total_limit"
             with files.child(root, identifier, create=True) as fd:
-                private_io.write_json(
+                private_io.write_file(
                     fd,
                     "manifest.json",
-                    manifest,
+                    raw,
                     max_bytes=files.MANIFEST_BYTES,
                 )
                 self._unseal(fd, manifest, {})
@@ -136,14 +151,14 @@ class TraceStore:
             return "oversize"
         with self._root() as root:
             status = self._ensure(
-                root, event["test_session_id"], first=event["turn"] == 1
+                root, event["shared_search_id"], first=event["turn"] == 1
             )
             if status != "ready":
                 return status
             return self._append(root, event, raw, allowed)
 
     def _append(self, root, event, raw, allowed):
-        identifier = event["test_session_id"]
+        identifier = event["shared_search_id"]
         with files.child(root, identifier) as fd:
             manifest, owned = self._read(fd, identifier)
             if manifest["writer_id"] != self.generation:
@@ -157,7 +172,8 @@ class TraceStore:
                 sealed=False,
                 turns=sorted(manifest["turns"] + [event["turn"]]),
             )
-            delta = len(raw) + len(private_io.canonical(updated))
+            encoded = _manifest_bytes(updated)
+            delta = len(raw) + len(encoded)
             delta -= owned["manifest.json"].st_size
             if ".unsealed.json" not in owned:
                 delta += len(private_io.canonical(self._marker(manifest)))
@@ -173,10 +189,10 @@ class TraceStore:
                 raw,
                 max_bytes=self.limits.max_event_bytes,
             )
-            private_io.write_json(
+            private_io.write_file(
                 fd,
                 "manifest.json",
-                updated,
+                encoded,
                 replace=True,
                 max_bytes=files.MANIFEST_BYTES,
             )
@@ -194,7 +210,7 @@ class TraceStore:
     def attach_overview(self, value, *, allowed=lambda: True):
         """Atomically attach an overview to its consented turn."""
         update = OverviewUpdate.model_validate(value).model_dump()
-        identifier = update["test_session_id"]
+        identifier = update["shared_search_id"]
         try:
             with self._root() as root, files.child(root, identifier) as fd:
                 manifest, owned = self._read(fd, identifier)
@@ -212,11 +228,11 @@ class TraceStore:
             or name not in owned
         ):
             return "incomplete"
-        event = self._event_file(fd, manifest["test_session_id"], name)
+        event = self._event_file(fd, manifest["shared_search_id"], name)
         if not _accepts_overview(event, update):
             return "incomplete"
         event["overview"] = update["overview_update"]
-        raw = private_io.canonical(validate_event(event))
+        raw = private_io.canonical(event)
         if len(raw) > self.limits.max_event_bytes:
             return "oversize"
         delta = len(raw) - owned[name].st_size
@@ -261,7 +277,8 @@ class TraceStore:
                     gaps=[gaps[n] for n in sorted(gaps)],
                 )
                 files._gaps(updated["gaps"])
-                delta = len(private_io.canonical(updated))
+                encoded = _manifest_bytes(updated)
+                delta = len(encoded)
                 delta -= owned["manifest.json"].st_size
                 if ".unsealed.json" not in owned:
                     delta += len(private_io.canonical(self._marker(manifest)))
@@ -273,10 +290,10 @@ class TraceStore:
                 ):
                     raise ValueError("trace_gap_capacity")
                 self._unseal(fd, manifest, owned)
-                private_io.write_json(
+                private_io.write_file(
                     fd,
                     "manifest.json",
-                    updated,
+                    encoded,
                     replace=True,
                     max_bytes=files.MANIFEST_BYTES,
                 )
@@ -295,7 +312,7 @@ class TraceStore:
         )
         event = validate_event(strict_json(raw))
         if (
-            event["test_session_id"] != identifier
+            event["shared_search_id"] != identifier
             or name != f"turn-{event['turn']:03d}.json"
         ):
             raise ValueError("trace_event_identity_invalid")
@@ -340,10 +357,10 @@ class TraceStore:
                 return False
             if not allowed():
                 return False
-            private_io.write_json(
+            private_io.write_file(
                 fd,
                 "manifest.json",
-                dict(manifest, sealed=True),
+                _manifest_bytes(dict(manifest, sealed=True)),
                 replace=True,
                 max_bytes=files.MANIFEST_BYTES,
             )
@@ -371,7 +388,7 @@ class TraceStore:
             value = self.export(name)
             rows.append(
                 {
-                    "test_session_id": name,
+                    "shared_search_id": name,
                     "turns": len(value["events"]),
                     "complete": value["complete"],
                     "expires_at": value["manifest"]["expires_at"],
@@ -399,7 +416,7 @@ class TraceStore:
 
     def _remove(self, root, identifier, *, expired_only):
         with files.child(root, identifier) as fd:
-            owned = files.inventory(fd)
+            owned = files.recover_and_inventory(fd)
             if (
                 expired_only
                 and owned

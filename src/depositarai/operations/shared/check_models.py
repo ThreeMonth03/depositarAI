@@ -17,14 +17,16 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from depositarai.api.conversation.conversation_backend import (
+    ConversationBackend,
+)
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.overview import ask as overview
 from depositarai.api.conversation.overview.reply import OVERVIEW_DEADLINE_S
 from depositarai.api.conversation.overview.sentences import checked_sentences
 from depositarai.api.conversation.wire.types import TurnRequest
-from depositarai.api.conversation.worker import ConversationBackend
 from depositarai.api.retrieval.results import RANKING
-from depositarai.api.shared import setup_faults
+from depositarai.api.shared import setup_errors
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_service import (
@@ -37,8 +39,8 @@ from depositarai.api.shared.stages import (
     measure_model_call,
 )
 from depositarai.catalog.query import normalize_query
-from depositarai.ollama import LocalPlanner
-from depositarai.scope import OllamaScopeClassifier
+from depositarai.ollama import AnswerModelClient
+from depositarai.scope_classifier import OllamaScopeClassifier
 
 NO_CATALOG = "0" * 64
 # Of eight questions, a good model may miss one.
@@ -186,7 +188,7 @@ def _summary(question, dataset, fact):
     english = question.isascii()
     result = measure_model_call(
         "conversation_overview",
-        LocalPlanner(ModelTransport("summary", keep_alive=-1)).generate,
+        AnswerModelClient(ModelTransport("summary", keep_alive=-1)).generate,
         overview.prompt(english=english),
         overview.model_input(question, [dataset]),
         overview.schema(1),
@@ -333,7 +335,7 @@ def main(arguments=None):
     options = parser.parse_args(arguments)
     # Say why a model can't answer. All else in the logs is for the site.
     logging.basicConfig(format="   Why: %(message)s", level=logging.CRITICAL)
-    setup_faults.LOGGER.setLevel(logging.WARNING)
+    setup_errors.LOGGER.setLevel(logging.WARNING)
     numbers = (
         [options.question]
         if options.question

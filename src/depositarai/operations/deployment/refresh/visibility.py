@@ -20,9 +20,16 @@ from depositarai.operations.deployment.refresh import status as refresh_status
 from depositarai.operations.metadata_sync import visibility
 from depositarai.serialization import strict_json
 
-CHECK = "check-visibility"
-WITHDRAW = "withdraw-dataset"
-RESTORE = "restore-dataset"
+CHECK = "check"
+WITHDRAW = "add"
+RESTORE = "remove"
+# Remove after 2027-03-31: old launchers and the reader of differences.json
+# use this spelling. Keep one entry per program across a rollback.
+OLD_ACTIONS = {
+    CHECK: "check-visibility",
+    WITHDRAW: "withdraw-dataset",
+    RESTORE: "restore-dataset",
+}
 RESUME = "visibility_resume"
 # What stopped the command, by the step that it reached. The section
 # "If it can't be taken out" of nightly-refresh.md has an answer for each.
@@ -231,7 +238,11 @@ def run(config, command, dataset_id=None, progress=None):
                 "eligibility": previous.report(),
                 "reason": reason,
                 "difference": difference.stop(
-                    config["root"], command, reason, states, catalog
+                    config["root"],
+                    OLD_ACTIONS[command],
+                    reason,
+                    states,
+                    catalog,
                 ),
             }
             return report | refresh_policy.next_step(report)
@@ -293,9 +304,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path)
     actions = parser.add_subparsers(dest="command", required=True)
-    actions.add_parser(CHECK)
-    for command in (WITHDRAW, RESTORE):
-        actions.add_parser(command).add_argument("--dataset-id", required=True)
+    for command, old in OLD_ACTIONS.items():
+        action = actions.add_parser(command, aliases=[old])
+        action.set_defaults(command=command)
+        if command != CHECK:
+            action.add_argument("--dataset-id", required=True)
     args = parser.parse_args()
     progress = refresh_status.Progress()
     try:

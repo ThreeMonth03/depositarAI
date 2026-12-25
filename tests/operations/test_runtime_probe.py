@@ -16,14 +16,17 @@ from depositarai.model_policy import (
     SCOPE_MODEL,
     SCOPE_MODEL_DIGEST,
 )
-from depositarai.ollama import LocalPlanner
+from depositarai.ollama import AnswerModelClient
 from depositarai.operations.shared import runtime_probe
 from depositarai.operations.shared.paths import repository_root
 from depositarai.operations.shared.runtime_probe import (
     ProbeTransport,
     probe_models,
 )
-from depositarai.scope import OllamaAdapterError, OllamaScopeClassifier
+from depositarai.scope_classifier import (
+    OllamaAdapterError,
+    OllamaScopeClassifier,
+)
 from depositarai.transport.http import HTTPRequest, HTTPResponse
 
 
@@ -212,7 +215,7 @@ class RuntimeProbeTests(unittest.TestCase):
                     raise RuntimeError("captured")
                 return self.upstream.send(request, timeout=5, max_bytes=65536)
 
-        planner = LocalPlanner(
+        planner = AnswerModelClient(
             Capture("planner", ModelHTTP("planner", Clock()))
         )
         with self.assertRaisesRegex(RuntimeError, "captured"):

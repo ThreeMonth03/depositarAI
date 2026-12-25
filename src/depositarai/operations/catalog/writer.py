@@ -10,8 +10,8 @@ from depositarai.catalog import embedding, spatial
 from depositarai.catalog.codec import _json_wire_copy
 from depositarai.catalog.index_name import catalog_index
 from depositarai.catalog.policy import SHA256_RE
-from depositarai.conditions import index_filters as filters
-from depositarai.operations.catalog import chunks, projection, schema
+from depositarai.conditions import index_fields as filters
+from depositarai.operations.catalog import chunks, schema, verify_projection
 from depositarai.operations.catalog.errors import CatalogBuildError
 from depositarai.operations.catalog.transport import MAX_REQUEST_BYTES
 from depositarai.transport.http import UrllibTransport
@@ -71,9 +71,11 @@ def _index(client, index, recipe, *, create=False, write_block=False):
         definition["settings"]["index"]["blocks.write"] = True
     definition["mappings"]["_meta"] = {"catalog_build_sha256": recipe}
     path = "/" + index
-    status, value = projection.request(client, "GET", path)
+    status, value = verify_projection.request(client, "GET", path)
     if create and status == 404:
-        status, value = projection.request(client, "PUT", path, definition)
+        status, value = verify_projection.request(
+            client, "PUT", path, definition
+        )
         _require(
             status == 200
             and type(value) is dict
@@ -82,7 +84,7 @@ def _index(client, index, recipe, *, create=False, write_block=False):
             and value.get("index") == index,
             "catalog_direct_index_create_ack_invalid",
         )
-        status, value = projection.request(client, "GET", path)
+        status, value = verify_projection.request(client, "GET", path)
     _require(
         status == 200 and type(value) is dict and set(value) == {index},
         "catalog_direct_index_response_invalid",
@@ -174,7 +176,9 @@ def _expect_document(actual, data, content):
             filters.VECTOR_PATH,
             "depositar_embedding_reused",
         }
-        and projection.same_json({key: actual[key] for key in data}, data)
+        and verify_projection.same_json(
+            {key: actual[key] for key in data}, data
+        )
         and actual["content"] == content
         and type(actual["depositar_embedding_reused"]) is bool,
         "catalog_direct_document_mismatch",
@@ -183,7 +187,7 @@ def _expect_document(actual, data, content):
 
 
 def _post(client, path, code, payload=None, **options):
-    status, value = projection.request(
+    status, value = verify_projection.request(
         client, "POST", path, payload, **options
     )
     _require(status == 200 and type(value) is dict, code)
@@ -246,7 +250,7 @@ def _bulk(client, index, identifiers, body):
             "catalog_direct_bulk_item_invalid",
         )
         _require(
-            projection.complete_shards(item),
+            verify_projection.complete_shards(item),
             "catalog_direct_bulk_shards_invalid",
         )
 
@@ -446,7 +450,7 @@ def _build(client, bundle, intents, donor, embed, limit, deadline, index):
         "catalog_direct_refresh_request_failed",
     )
     _require(
-        projection.complete_shards(refresh),
+        verify_projection.complete_shards(refresh),
         "catalog_direct_refresh_shards_invalid",
     )
     result = _verified(verify, bundle, index, intents, written)
@@ -456,7 +460,7 @@ def _build(client, bundle, intents, donor, embed, limit, deadline, index):
 
 def _verified(client, bundle, index, intents, written):
     counters = {}
-    proof = projection.verify_vectors(
+    proof = verify_projection.verify_vectors(
         client, bundle, index, counters=counters, verify_payload=intents.verify
     )
     return {**proof, **counters, "written_this_invocation": written}

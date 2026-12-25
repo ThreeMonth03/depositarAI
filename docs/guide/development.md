@@ -184,7 +184,7 @@ CI_DEV_BASE=FETCH_HEAD make ci-dev LANES=web-static
 | --- | --- | --- |
 | `lint` | `lint` | Format and rules of Python and shell, links in pages |
 | `web-static` | `web-static` | Format, types and rules of the page |
-| `private-website-browser` | `private-website-browser` | The page in a real browser |
+| `website-browser` | `website-browser` | The page in a real browser |
 | `core-host`, `core-host-api` | `core-host`, `core-host-api` | The Python tests |
 | Build reader handbook | `docs` | This handbook |
 | Copy-paste ratchet | `duplication` | Code that you copied |
@@ -205,11 +205,11 @@ If you can't find the reason, ask in the pull request.
 | A page of this handbook | `docs/guide/` | `make ci-dev LANES="docs lint"` |
 
 One test of the page, `gateway.spec.ts`, needs nginx in a container. `make test` refuses it, and
-GitHub runs it in the check `private-website-nginx`. If you have Docker, you can run this check
+GitHub runs it in the check `website-nginx`. If you have Docker, you can run this check
 yourself, but never on a machine that runs a site:
 
 ```sh
-CI_DEV_DOCKER=1 make ci-dev LANES=private-website-nginx
+CI_DEV_DOCKER=1 make ci-dev LANES=website-nginx
 ```
 
 To find out which function does something, read [Follow one search](reading-the-code.md).

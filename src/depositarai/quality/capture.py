@@ -2,6 +2,7 @@
 queries.
 """
 
+import argparse
 import copy
 import hashlib
 import os
@@ -15,6 +16,18 @@ from depositarai.pinned_directories import PinnedDirectories
 from depositarai.private_files import is_private_file
 from depositarai.quality.contract import validate_cases
 from depositarai.serialization import strict_json
+
+
+# Remove after 2027-03-31: both quality commands used --manifest.
+def expected_manifest(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> str | None:
+    new: str | None = args.expected_manifest_sha256
+    old: str | None = args.manifest
+    if new is not None and old is not None and new != old:
+        parser.error("--manifest and --expected-manifest-sha256 disagree")
+    return new if new is not None else old
+
 
 MAX_CASE_BYTES = 64 * 1024
 MAX_OUTPUT_BYTES = 8 * 1024**2

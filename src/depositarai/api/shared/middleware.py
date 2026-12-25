@@ -4,16 +4,16 @@ import hmac
 
 from django.http import JsonResponse
 
-from depositarai.http_server.abuse import (
-    REQUEST_ID_HEADER,
-    RequestAudit,
-    adopt_authenticated_id,
-)
 from depositarai.http_server.body import (
     BodyError,
     json_body,
     replay_body,
     request_headers,
+)
+from depositarai.http_server.request_audit import (
+    REQUEST_ID_HEADER,
+    RequestAudit,
+    adopt_authenticated_id,
 )
 from depositarai.http_server.responses import json_response, with_headers
 from depositarai.secrets import read_secret

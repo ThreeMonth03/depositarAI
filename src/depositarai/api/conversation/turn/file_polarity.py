@@ -5,7 +5,7 @@ import unicodedata
 from typing import Literal
 
 from depositarai.api.conversation.dates.calendar_masking import DATE_CLAUSE
-from depositarai.api.conversation.file_grounding import (
+from depositarai.api.conversation.format_wording import (
     EXTENSION_LIST,
     FORMAT_WORD,
     LIST_SEPARATOR,

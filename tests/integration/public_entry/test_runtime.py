@@ -42,7 +42,7 @@ from tests.integration.public_entry.session_fixture import (
 )
 from tests.support.public_entry_compose import PublicEntryConfig
 
-pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")
+pytestmark = pytest.mark.docker(job="entry-policy-runtime")
 
 
 ROOT = repository_root()
@@ -634,7 +634,7 @@ class PublicEntrySessionManagementTests(PublicEntryRuntimeFixture):
             self.assertEqual(set(response["value"]), {"trace"})
             trace = response["value"]["trace"]
             self.assertFalse(trace["enabled"])
-            self.assertIsNone(trace["test_session_id"])
+            self.assertIsNone(trace["shared_search_id"])
             self.assertEqual(trace["capture_status"], "disabled")
             self.assertEqual(trace["deletion_status"], "none")
         self.assertEqual(status["value"], withdrawn["value"])
@@ -1089,7 +1089,7 @@ class PublicEntryConcurrencyTests(PublicEntryRuntimeFixture):
             for result in self.burst("session", ["alice"] * 12)
         )
         refused = sessions.pop((429, "quota_exceeded"))
-        self.assertEqual(refused, 13 - QUOTA_DEFAULTS["session_limit"])
+        self.assertEqual(refused, 13 - QUOTA_DEFAULTS["session_per_guest"])
         self.assertEqual([200], [status for status, _ in sessions], sessions)
         # One visitor cannot monopolize another guest's session allowance.
         time.sleep(1)
@@ -1116,12 +1116,12 @@ class PublicEntryTracePolicyTests(PublicEntryRuntimeFixture):
         opened = self.probe(
             "session",
             account,
-            {"capture": True, "notice_version": policy["notice_version"]},
+            {"capture": True, "consent_version": policy["consent_version"]},
         )
         self.assertEqual(opened["status"], 200, opened)
         trace = opened["value"]["trace"]
         self.assertFalse(trace["enabled"])
-        self.assertIsNone(trace["test_session_id"])
+        self.assertIsNone(trace["shared_search_id"])
         self.assertEqual("unavailable", trace["capture_status"])
         response = self.probe(
             "turn", account, {"query": "尋找海岸潮位觀測", "version": 0}

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from depositarai import private_io
-from depositarai.operations.deployment import certificates, opensearch_tls
+from depositarai.operations.deployment import certificate_check, opensearch_tls
 from depositarai.operations.deployment.refresh import record as refresh_record
 from depositarai.operations.deployment.release.affinity import check_affinity
 from depositarai.operations.shared import persistent_usage
@@ -483,7 +483,7 @@ def release_tls_preflight(parser, args):
         ):
             report = _slot_refusal()
         else:
-            report = certificates.inspect(
+            report = certificate_check.inspect(
                 workloads, lambda name: get_resource("secret", name)
             )
     except (OSError, TypeError, ValueError, KeyError, RecursionError):

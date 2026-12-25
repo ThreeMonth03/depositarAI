@@ -7,7 +7,8 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
-from depositarai.operations import cli, lifecycle_errors
+from depositarai.operations import cli
+from depositarai.operations.metadata_sync import errors
 from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
@@ -16,9 +17,10 @@ ROOT = repository_root()
 class ClosedCodeInventoryTests(unittest.TestCase):
     def test_lifecycle_codes_cover_every_raised_literal(self):
         tree = ast.parse(
-            (ROOT / "src/depositarai/operations/lifecycle.py").read_text(
-                encoding="utf-8"
-            )
+            (
+                ROOT
+                / "src/depositarai/operations/metadata_sync/stage_catalog.py"
+            ).read_text(encoding="utf-8")
         )
         raised = set()
         for node in ast.walk(tree):
@@ -30,7 +32,7 @@ class ClosedCodeInventoryTests(unittest.TestCase):
                 and isinstance(node.exc.args[0], ast.Constant)
             ):
                 raised.add(node.exc.args[0].value)
-        self.assertLessEqual(raised, lifecycle_errors.ERROR_CODES)
+        self.assertLessEqual(raised, errors.ERROR_CODES)
         # Plain ValueError would lose its code at the CLI boundary.
         self.assertFalse(
             [
@@ -64,22 +66,22 @@ class FailureReportTests(unittest.TestCase):
         ):
             with self.subTest(code=code):
                 report = self.run_error(
-                    "sync",
-                    lifecycle_errors.ProductLifecycleError(code),
+                    "stage-catalog",
+                    errors.ProductLifecycleError(code),
                 )
                 self.assertEqual(code, report["error_code"])
                 self.assertEqual("ProductLifecycleError", report["error_type"])
 
     def test_untrusted_codes_types_and_arguments_stay_closed(self):
-        class Subclass(lifecycle_errors.ProductLifecycleError):
+        class Subclass(errors.ProductLifecycleError):
             pass
 
         for error in (
-            lifecycle_errors.ProductLifecycleError("/private/path"),
+            errors.ProductLifecycleError("/private/path"),
             Subclass("product_candidate_invalid"),
             ValueError("product_candidate_invalid"),
         ):
             with self.subTest(error=type(error).__name__):
-                report = self.run_error("sync", error)
+                report = self.run_error("stage-catalog", error)
                 self.assertNotIn("error_code", report)
                 self.assertNotIn("/private/path", json.dumps(report))

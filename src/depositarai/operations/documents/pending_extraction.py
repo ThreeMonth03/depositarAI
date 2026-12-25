@@ -263,8 +263,8 @@ def _memory(root):
         os.close(fd)
 
 
-class NewFiles:
-    """The step for ``sync``. Whatever goes wrong here, the refresh goes on."""
+class PendingExtraction:
+    """The step for ``stage-catalog``. The refresh goes on if it fails."""
 
     def __init__(self, reader, limits, root, manifest_sha256):
         self.reader = reader

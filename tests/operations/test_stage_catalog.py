@@ -14,10 +14,11 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from depositarai.operations import cli, lifecycle, state
+from depositarai.operations import cli
+from depositarai.operations.metadata_sync import receipts, stage_catalog
+from depositarai.operations.metadata_sync.receipts import locked_state
 from depositarai.operations.metadata_sync.source import MetadataSourceError
 from depositarai.operations.shared import persistent_usage
-from depositarai.operations.state import locked_state
 from depositarai.site import SITE
 from tests.metadata_sync.fixtures import keyset_page
 
@@ -46,19 +47,19 @@ class ProductLifecycleTests(unittest.TestCase):
         self.state_root = self.root / "product"
         self.rows, self.fetch_calls = [dataset()], 0
         self.addCleanup(patch.stopall)
-        patch.object(lifecycle, "revision", return_value=REVISION).start()
+        patch.object(stage_catalog, "revision", return_value=REVISION).start()
 
     def fetch(self, after_id, rows, _deadline):
         self.fetch_calls += 1
         return keyset_page(self.rows, after_id, rows)
 
     def operation(self, store):
-        return state.operation(
+        return receipts.operation(
             store, REVISION, record_failure=lambda *_arguments: None
         )
 
     def sync(self, **options):
-        return lifecycle.sync_metadata(
+        return stage_catalog.sync_metadata(
             self.state_root, fetch=self.fetch, **options
         )
 
@@ -67,7 +68,7 @@ class ProductLifecycleTests(unittest.TestCase):
         with locked_state(self.state_root) as store:
             return (
                 store.read("candidate.json"),
-                state.operation_receipts(store),
+                receipts.operation_receipts(store),
             )
 
     def test_first_and_repeat_sync_do_not_invent_an_active_release(self):
@@ -108,7 +109,7 @@ class ProductLifecycleTests(unittest.TestCase):
 
             with (
                 self.subTest(filter=site.filter),
-                patch.object(lifecycle, "SITE", site),
+                patch.object(stage_catalog, "SITE", site),
                 patch.object(self, "fetch", fetch),
                 patch("time.sleep"),
             ):
@@ -121,7 +122,7 @@ class ProductLifecycleTests(unittest.TestCase):
     def test_download_failure_keeps_previous_candidate(self):
         first = self.sync()
         with self.assertRaises(ValueError):
-            lifecycle.sync_metadata(
+            stage_catalog.sync_metadata(
                 self.state_root,
                 fetch=lambda *args: {"count": 2, "results": []},
             )
@@ -184,23 +185,23 @@ class ProductLifecycleTests(unittest.TestCase):
         private.mkdir(mode=0o700)
         link = self.root / "link"
         link.symlink_to(private)
-        inside = lifecycle.ROOT / "sync-state"
+        inside = stage_catalog.ROOT / "sync-state"
         for path, message in (
             (Path("relative"), "path_unsafe"),
             (link, "path_unsafe"),
             (shared, "directory_unsafe"),
             (inside, "not_dedicated"),
-            (lifecycle.ROOT.parent, "not_dedicated"),
+            (stage_catalog.ROOT.parent, "not_dedicated"),
         ):
             with (
                 self.subTest(path=path),
                 self.assertRaisesRegex(ValueError, message),
             ):
-                lifecycle.sync_metadata(path, fetch=self.fetch)
+                stage_catalog.sync_metadata(path, fetch=self.fetch)
         self.assertFalse(inside.exists())
         self.assertEqual([], list(private.iterdir()))
         with self.assertRaises(FileNotFoundError):
-            lifecycle.sync_metadata(
+            stage_catalog.sync_metadata(
                 self.root / "missing" / "state", fetch=self.fetch
             )
 
@@ -208,7 +209,7 @@ class ProductLifecycleTests(unittest.TestCase):
         shared = self.root / "shared"
         shared.mkdir(mode=0o755)
         with self.assertRaisesRegex(ValueError, "directory_unsafe"):
-            lifecycle.sync_metadata(shared / "state", fetch=self.fetch)
+            stage_catalog.sync_metadata(shared / "state", fetch=self.fetch)
         self.assertEqual([], list(shared.iterdir()))
         home = self.root / "home"
         home.mkdir(mode=0o700)
@@ -216,7 +217,7 @@ class ProductLifecycleTests(unittest.TestCase):
             patch.dict(os.environ, HOME=str(home)),
             self.assertRaisesRegex(ValueError, "not_dedicated"),
         ):
-            lifecycle.sync_metadata(home, fetch=self.fetch)
+            stage_catalog.sync_metadata(home, fetch=self.fetch)
         self.assertEqual([], list(home.iterdir()))
 
     def test_a_wrong_option_writes_nothing(self):
@@ -284,7 +285,7 @@ class ProductLifecycleTests(unittest.TestCase):
             root.mkdir(mode=0o700)
             with (
                 self.subTest(step=step.__name__),
-                patch.object(state.os, name, step),
+                patch.object(receipts.os, name, step),
                 self.assertRaisesRegex(error, message),
                 locked_state(self.state_root, create=True),
             ):
@@ -297,9 +298,9 @@ class ProductLifecycleTests(unittest.TestCase):
         self.state_root.mkdir(mode=0o700)
         with (
             patch.object(
-                state.private_io.fcntl, "flock", side_effect=BlockingIOError
+                receipts.private_io.fcntl, "flock", side_effect=BlockingIOError
             ),
-            patch.object(state.os, "fsync", wraps=os.fsync) as fsync,
+            patch.object(receipts.os, "fsync", wraps=os.fsync) as fsync,
             self.assertRaisesRegex(ValueError, "busy"),
             locked_state(self.state_root, create=True),
         ):
@@ -322,9 +323,12 @@ class ProductLifecycleTests(unittest.TestCase):
 
         try:
             with (
-                patch("depositarai.operations.state.os.open", new=open_file),
                 patch(
-                    "depositarai.operations.state.os.fsync",
+                    "depositarai.operations.metadata_sync.receipts.os.open",
+                    new=open_file,
+                ),
+                patch(
+                    "depositarai.operations.metadata_sync.receipts.os.fsync",
                     side_effect=failure,
                 ) as fsync,
                 self.assertRaises(OSError) as raised,
@@ -400,8 +404,8 @@ class ProductLifecycleTests(unittest.TestCase):
                     )
                 with (
                     self.subTest(statuses=statuses),
-                    patch.object(state, "MAX_OPERATIONS", 2),
-                    patch.object(state.uuid, "uuid4") as identity,
+                    patch.object(receipts, "MAX_OPERATIONS", 2),
+                    patch.object(receipts.uuid, "uuid4") as identity,
                     patch.object(store, "write") as write,
                     self.assertRaisesRegex(ValueError, "^" + expected + "$"),
                     self.operation(store),
@@ -433,10 +437,10 @@ class ProductLifecycleTests(unittest.TestCase):
                     raise failure
         self.assertIs(raised.exception, failure)
         with locked_state(self.state_root) as store:
-            receipts = state.operation_receipts(store)
-            self.assertEqual(len(receipts), 1)
-            self.assertEqual(receipts[0]["status"], "started")
-            self.assertNotIn("error_type", receipts[0])
+            records = receipts.operation_receipts(store)
+            self.assertEqual(len(records), 1)
+            self.assertEqual(records[0]["status"], "started")
+            self.assertNotIn("error_type", records[0])
             with (
                 self.assertRaisesRegex(ValueError, "recovery_required"),
                 self.operation(store),
@@ -459,7 +463,8 @@ class ProductLifecycleTests(unittest.TestCase):
     def test_state_write_fsyncs_file_and_directory(self):
         with locked_state(self.state_root, create=True) as store:
             with patch(
-                "depositarai.operations.state.os.fsync", wraps=os.fsync
+                "depositarai.operations.metadata_sync.receipts.os.fsync",
+                wraps=os.fsync,
             ) as fsync:
                 store.write("test.json", {"value": 1})
             self.assertGreaterEqual(fsync.call_count, 2)
@@ -486,7 +491,7 @@ class ProductLifecycleTests(unittest.TestCase):
             pending.write_bytes(b"x" * 256)
             with (
                 patch.object(
-                    persistent_usage, "RECEIPT_BYTES", 2 * state.MAX_BYTES
+                    persistent_usage, "RECEIPT_BYTES", 2 * receipts.MAX_BYTES
                 ),
                 self.assertRaisesRegex(
                     ValueError, "product_operation_retention_limit"
@@ -499,11 +504,11 @@ class ProductLifecycleTests(unittest.TestCase):
     def test_sync_failure_companion_counts_against_locked_receipt_budget(self):
         with locked_state(self.state_root, create=True) as store:
             store.write(
-                state.sync_failure_name("a" * 32), {"schema_version": 1}
+                receipts.sync_failure_name("a" * 32), {"schema_version": 1}
             )
             with (
                 patch.object(
-                    persistent_usage, "RECEIPT_BYTES", 2 * state.MAX_BYTES
+                    persistent_usage, "RECEIPT_BYTES", 2 * receipts.MAX_BYTES
                 ),
                 self.assertRaisesRegex(
                     ValueError, "product_operation_retention_limit"
@@ -531,7 +536,7 @@ class ProductLifecycleTests(unittest.TestCase):
         previous, _ = self.records()
         with (
             patch.object(
-                lifecycle, "revision", side_effect=[REVISION, "b" * 40]
+                stage_catalog, "revision", side_effect=[REVISION, "b" * 40]
             ),
             self.assertRaisesRegex(
                 ValueError, "^product_invocation_source_changed$"
@@ -553,12 +558,15 @@ class ProductLifecycleTests(unittest.TestCase):
             side_effect=[
                 CompletedProcess([], 0, REVISION + "\n"),
                 CompletedProcess(
-                    [], 0, " M src/depositarai/operations/lifecycle.py\n"
+                    [],
+                    0,
+                    " M src/depositarai/operations/metadata_sync/"
+                    "stage_catalog.py\n",
                 ),
             ],
         ):
             with self.assertRaisesRegex(ValueError, "source_dirty"):
-                lifecycle.revision()
+                stage_catalog.revision()
 
     def test_duplicate_json_fields_are_rejected(self):
         self.sync()
@@ -599,14 +607,16 @@ class ProductLifecycleTests(unittest.TestCase):
             path.write_bytes(b'{"value":0}')
             with (
                 patch(
-                    "depositarai.operations.state.strict_json",
+                    "depositarai.operations.metadata_sync.receipts.strict_json",
                     side_effect=RecursionError,
                 ),
                 self.assertRaises(RecursionError),
             ):
                 store.read("record.json")
             path.write_bytes(b'{"value":"over the byte cap"}')
-            with patch("depositarai.operations.state.MAX_BYTES", 8):
+            with patch(
+                "depositarai.operations.metadata_sync.receipts.MAX_BYTES", 8
+            ):
                 with self.assertRaisesRegex(ValueError, "file_size_invalid"):
                     store.read("record.json")
 
@@ -635,11 +645,11 @@ class ProductLifecycleTests(unittest.TestCase):
         ):
             with (
                 self.subTest(options=options),
-                patch.object(lifecycle, "sync_metadata") as sync,
+                patch.object(stage_catalog, "sync_metadata") as sync,
                 redirect_stderr(StringIO()) as shown,
                 self.assertRaises(SystemExit) as stopped,
             ):
-                cli.main(["sync", "--state-root", "/state", *options])
+                cli.main(["stage-catalog", "--state-root", "/state", *options])
             self.assertEqual(2, stopped.exception.code)
             self.assertIn(message, shown.getvalue())
             self.assertNotIn("geheim", shown.getvalue())
@@ -655,7 +665,7 @@ class ProductLifecycleTests(unittest.TestCase):
                 self.subTest(name=name),
                 self.assertRaisesRegex(ValueError, "_profile_invalid"),
             ):
-                lifecycle.sync_metadata(
+                stage_catalog.sync_metadata(
                     self.state_root, profile_files=[wrong], fetch=fetch
                 )
         fetch.assert_not_called()
@@ -668,13 +678,15 @@ class ProductLifecycleTests(unittest.TestCase):
 
         with (
             patch.object(
-                lifecycle,
+                stage_catalog,
                 "sync_metadata",
                 side_effect=ProtocolError("private-response-not-for-output"),
             ),
             patch("builtins.print") as output,
         ):
-            self.assertEqual(1, cli.main(["sync", "--state-root", "/state"]))
+            self.assertEqual(
+                1, cli.main(["stage-catalog", "--state-root", "/state"])
+            )
         printed = output.call_args.args[0]
         self.assertNotIn("private-response-not-for-output", printed)
         self.assertEqual(
@@ -685,7 +697,7 @@ class ProductLifecycleTests(unittest.TestCase):
         self,
     ):
         from depositarai.operations.documents.sets import ProfileSetError
-        from depositarai.operations.lifecycle_errors import (
+        from depositarai.operations.metadata_sync.errors import (
             ProductLifecycleError,
         )
 
@@ -702,7 +714,7 @@ class ProductLifecycleTests(unittest.TestCase):
             with self.subTest(error_type=type(error).__name__):
                 with (
                     patch.object(
-                        lifecycle, "sync_metadata", side_effect=error
+                        stage_catalog, "sync_metadata", side_effect=error
                     ),
                     patch.object(
                         type(error),
@@ -715,7 +727,7 @@ class ProductLifecycleTests(unittest.TestCase):
                 ):
                     self.assertEqual(
                         1,
-                        cli.main(["sync", "--state-root", "/state"]),
+                        cli.main(["stage-catalog", "--state-root", "/state"]),
                     )
                 render.assert_not_called()
                 self.assertEqual(
@@ -735,7 +747,7 @@ class ProductLifecycleTests(unittest.TestCase):
         self,
     ):
         from depositarai.operations.documents.sets import ProfileSetError
-        from depositarai.operations.lifecycle_errors import (
+        from depositarai.operations.metadata_sync.errors import (
             ProductLifecycleError,
         )
 
@@ -781,13 +793,13 @@ class ProductLifecycleTests(unittest.TestCase):
             with self.subTest(position=position):
                 with (
                     patch.object(
-                        lifecycle, "sync_metadata", side_effect=error
+                        stage_catalog, "sync_metadata", side_effect=error
                     ),
                     patch("builtins.print") as output,
                 ):
                     self.assertEqual(
                         1,
-                        cli.main(["sync", "--state-root", "/state"]),
+                        cli.main(["stage-catalog", "--state-root", "/state"]),
                     )
                 printed = output.call_args.args[0]
                 self.assertNotIn("private-response-not-for-output", printed)

@@ -24,10 +24,10 @@ from .upstream import UpstreamError
 TURN_ATTEMPT = re.compile(r"(v2:)?(0|[1-9][0-9]{0,2}):([0-9a-f]{32})")
 MAX_LOOKUP_ATTEMPTS = 4
 BFF_REVISION = "X-BFF-Revision"
-CONDITION_TOOLS = "X-Search-Condition-Tools"
+CONDITION_EDITOR = "X-Search-Condition-Editor"
 
 
-def _condition_tools(session, sessions):
+def _condition_editor(session, sessions):
     return {
         "ids": sessions.condition_ids(session),
         "formats": list(FORMATS),
@@ -45,13 +45,13 @@ def add_turn_metadata(response, session, sessions, revision, *, operator):
             saved.version for saved in session.history
         ]
     if session.state.has_search:
-        tools = _condition_tools(session, sessions)
+        tools = _condition_editor(session, sessions)
         if operator:
-            response[CONDITION_TOOLS] = json.dumps(
+            response[CONDITION_EDITOR] = json.dumps(
                 tools, separators=(",", ":")
             )
         else:
-            response.data["condition_tools"] = tools
+            response.data["condition_editor"] = tools
     return response
 
 

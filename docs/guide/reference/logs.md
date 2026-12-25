@@ -53,7 +53,7 @@ code helps only within one day and one program. In a [search event](#search-even
 field with the same name means something else: which program wrote the line.
 
 If a program stops with an error, a line has `exception` with the kind of the error.
-The code is in [abuse.py].
+The code is in [request_audit.py].
 
 **Who may read them.** Only the people who run the site or handle an incident. They read
 them on the machine or in the monitoring, and nowhere else.
@@ -205,7 +205,7 @@ anything, so treat each record as private. A message about distress isn't record
 Run the commands as the user of the website server, with the
 [tools](../operations/install.md#get-the-code-and-the-tools) of the version that is running.
 `trace_root` is the folder `records` inside `trace.hostPath` of your Helm values, and
-`record_id` is a `test_session_id` from the output of `inspect`. It is the ID that the
+`record_id` is a `shared_search_id` from the output of `inspect`. It is the ID that the
 visitor saw:
 
 ```sh
@@ -258,7 +258,7 @@ gap.
 The public entry counts the shared conversations of each network under names that are made
 with `trace-allowance-key`. If you replace this key, all networks may share again at once.
 
-[abuse.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/http_server/abuse.py
+[request_audit.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/http_server/request_audit.py
 [app_events.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/http_server/app_events.py
 [limits.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/trace/limits.py
 [monitoring chart]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md

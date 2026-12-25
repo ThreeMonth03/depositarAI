@@ -9,13 +9,13 @@ from dataclasses import replace
 from unittest.mock import patch
 
 from depositarai.api.retrieval import index
-from depositarai.api.retrieval.worker import run
+from depositarai.api.retrieval.retrieval_backend import run
 from depositarai.catalog import steps
 from depositarai.catalog.build import identity
 from depositarai.catalog.choices import CKAN_CHOICES
 from depositarai.catalog.index_name import catalog_index
 from depositarai.catalog.resources import publisher_url
-from depositarai.conditions import index_filters
+from depositarai.conditions import index_fields
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import ConversationFixture, formats
 from tests.support.sealed_catalog_fixture import (
@@ -48,17 +48,17 @@ class IndexServer(index.IndexClient):
         outer = body["query"]["bool"]
         filters = [*outer["filter"]]
         if vector := outer["must"][0].get("nested"):
-            knn = vector["query"]["knn"][index_filters.VECTOR_FIELD]
+            knn = vector["query"]["knn"][index_fields.VECTOR_FIELD]
             filters.append(knn["filter"])
         hits = []
         for key, row in self.by_id.items():
             metadata = self.bundle.condition_metadata[key]
-            fields = index_filters.metadata(metadata, self.bundle.bundle_id)
+            fields = index_fields.metadata(metadata, self.bundle.bundle_id)
             source = json.loads(json.dumps(dict(row), default=list))
-            flat = {f"{index_filters.FIELD}.{k}": v for k, v in fields.items()}
+            flat = {f"{index_fields.FIELD}.{k}": v for k, v in fields.items()}
             flat |= {**source, "_id": key}
             if all(evaluate(query, flat) for query in filters):
-                source[index_filters.FIELD] = fields
+                source[index_fields.FIELD] = fields
                 hit = {"_index": self.binding["index"], "_source": source}
                 hits.append(hit | {"_score": 1.0})
         return {

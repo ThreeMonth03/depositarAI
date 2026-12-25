@@ -3,7 +3,7 @@ settings."""
 
 import unittest
 
-from depositarai import scope
+from depositarai import scope_classifier
 from depositarai.catalog import codec as catalog_codec
 from depositarai.catalog.build import codec as build_codec
 from depositarai.catalog.build.policy import BundleError
@@ -29,7 +29,10 @@ class CanonicalJSONTests(unittest.TestCase):
 
     def test_callers_report_a_value_without_json_form_as_their_own_error(self):
         for encode, error in (
-            (scope._canonical_json, scope.OllamaInputError),
+            (
+                scope_classifier._canonical_json,
+                scope_classifier.OllamaInputError,
+            ),
             (catalog_codec._canonical_json, ProtocolError),
             (build_codec.canonical_json, BundleError),
         ):

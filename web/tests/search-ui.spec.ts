@@ -77,7 +77,7 @@ async function syntheticResults(route: Route, query: string) {
       card.condition_status = "match";
       card.condition_parts = { time: "match", formats: "match" };
     }
-    reply.condition_tools!.ids.formats_include = "f".repeat(64);
+    reply.condition_editor!.ids.formats_include = "f".repeat(64);
     reply.result.notices = [
       {
         code: "conditions_omitted",
@@ -554,8 +554,8 @@ async function captureHeaderPanel(page: Page, prefix: string, width: number) {
         ...privateAccess,
         trace_policy: {
           available: true,
-          notice_version: "search-trace-v3",
-          notice_versions: ["search-trace-v3", "search-trace-v4"],
+          consent_version: "search-trace-v3",
+          consent_versions: ["search-trace-v3", "search-trace-v4"],
           retention_days: 3,
         },
       },

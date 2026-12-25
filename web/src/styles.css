@@ -841,7 +841,7 @@ h1[tabindex="-1"]:focus,
   overflow-wrap: anywhere;
 }
 
-.help-lines {
+.crisis-lines {
   display: grid;
   gap: var(--space-1);
   margin: var(--space-3) 0;
@@ -849,13 +849,13 @@ h1[tabindex="-1"]:focus,
   list-style: none;
 }
 
-.help-lines li {
+.crisis-lines li {
   display: grid;
   grid-template-columns: 4.5rem minmax(0, 1fr);
   align-items: center;
 }
 
-.help-lines a[href^="tel:"] {
+.crisis-lines a[href^="tel:"] {
   display: flex;
   align-items: center;
   min-height: var(--target);

@@ -14,7 +14,7 @@ import {
   isPublicTurnReply,
 } from "../generated/public-validators.mjs";
 import { catalogFields, consentVersion, type Session } from "./endpoints";
-import { ApiError, isAttemptCapacity, record } from "./errors";
+import { ApiError, isAttemptCapacity, isRecord } from "./errors";
 import { fetchApi, request, REQUEST_TIMEOUT_MS } from "./http";
 
 export type ConditionGroup = keyof PublicConditionIds;
@@ -575,7 +575,7 @@ export async function openSession(
   signal: AbortSignal,
 ): Promise<Session> {
   if (!capture) return requestSession({}, signal);
-  const choice = { capture, notice_version: consentVersion };
+  const choice = { capture, consent_version: consentVersion };
   try {
     return await requestSession(choice, signal);
   } catch (error) {
@@ -610,7 +610,7 @@ export function decodeResetReply(
 }
 
 export function decodeReply(value: unknown, session: Session): Reply {
-  if (!record(value)) throw new Error("invalid_turn_response");
+  if (!isRecord(value)) throw new Error("invalid_turn_response");
   const { interaction, ...body } = value;
   if (
     !isPublicTurnReply(body) ||
@@ -618,7 +618,7 @@ export function decodeReply(value: unknown, session: Session): Reply {
     body.version !== session.version + (inDistress(body.result) ? 0 : 1) ||
     body.version > session.max_turns ||
     !validResult(body.result) ||
-    !validTools(body.condition_tools)
+    !validTools(body.condition_editor)
   )
     throw new Error("invalid_turn_response");
   const full = { ...body, interaction };
@@ -683,7 +683,7 @@ function validCardMetadata(
   );
 }
 
-function validTools(tools: Reply["condition_tools"]): boolean {
+function validTools(tools: Reply["condition_editor"]): boolean {
   return (
     !tools ||
     (tools.max_formats <= tools.formats.length &&

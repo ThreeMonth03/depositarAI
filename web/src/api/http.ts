@@ -1,5 +1,5 @@
 import type { ErrorCode } from "./errors";
-import { ApiError, optionalTrace, record } from "./errors";
+import { ApiError, isRecord, optionalTrace } from "./errors";
 
 // Longer than the proxies wait, so that their answer still arrives.
 export const REQUEST_TIMEOUT_MS = 135_000;
@@ -13,7 +13,7 @@ function retryAfter(response: Response, error: unknown): number | undefined {
     if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds);
   }
   if (
-    record(error) &&
+    isRecord(error) &&
     typeof error.retry_after_seconds === "number" &&
     Number.isSafeInteger(error.retry_after_seconds) &&
     error.retry_after_seconds >= 0
@@ -59,8 +59,8 @@ export async function fetchApi(
   });
   if (!response.ok) {
     const value: unknown = await response.json().catch(() => null);
-    const error = record(value) ? value.error : undefined;
-    const code = record(error) ? error.code : undefined;
+    const error = isRecord(value) ? value.error : undefined;
+    const code = isRecord(error) ? error.code : undefined;
     const hasErrorCode = typeof code === "string";
     const retryDate = response.headers.get("Retry-After") ?? "";
     const until =

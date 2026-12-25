@@ -13,7 +13,7 @@ Every night, the [refresh](../operations/nightly-refresh.md) takes these steps:
 | Download | The records of all public datasets are read twice and compared. Ten seconds pass between two requests, because the `robots.txt` of our source asks for it. | `operations/metadata_sync/source.py` |
 | Build | A program leaves out contact details, works out period, formats and places, and writes a *bundle*: compressed JSON files with a manifest. | `catalog/build/builder.py` |
 | Vectors | The text of each dataset is cut into pieces, and the embedding model turns each piece into a vector. Unchanged datasets keep theirs. | `operations/catalog/writer.py` |
-| Index | OpenSearch gets a new index, which is checked and then locked. | `operations/catalog/vectors.py` |
+| Index | OpenSearch gets a new index, which is checked and then locked. | `operations/catalog/build_index.py` |
 | Switch | The searches go to the new index. The old one stays for the way back. | `operations/deployment/refresh/run.py` |
 
 A bundle never changes. Its manifest holds the digest of each file, and the digest of
@@ -111,10 +111,10 @@ to you.
     ```
 
 4. Build a bundle with the contents. `profile_set_file` stands in the output of the last
-   run, and `snapshot_path` in that of the first `sync`:
+   run, and `snapshot_path` in that of the first `stage-catalog`:
 
     ```sh
-    python3 scripts/depositarai.py sync --state-root "$private_dir/sync" \
+    python3 scripts/depositarai.py stage-catalog --state-root "$private_dir/sync" \
       --snapshot "$snapshot_path" --profile-set "$private_dir/profiles/$profile_set_file"
     ```
 
@@ -132,11 +132,11 @@ the places of all of them.
 
 ## Build one yourself
 
-`sync` downloads all public records and builds a bundle from them. It never touches a
+`stage-catalog` downloads all public records and builds a bundle from them. It never touches a
 running site. Use it to try a change of the build, or to see what is new at the source:
 
 ```sh
-python3 scripts/depositarai.py sync --state-root "$private_dir/sync"
+python3 scripts/depositarai.py stage-catalog --state-root "$private_dir/sync"
 ```
 
 You need [the tools](../operations/install.md#get-the-code-and-the-tools) and a checkout without local
@@ -153,10 +153,10 @@ The output is JSON:
 | `source_count_checks` | Records that were left out, because they can't be read or are too big |
 
 A record of more than 1 MiB is too big. If a page of the source has more than 8 MiB,
-`sync` asks for smaller ones, down to a single record. It stops if it has to leave out
+`stage-catalog` asks for smaller ones, down to a single record. It stops if it has to leave out
 more than 5 records and more than 2% of all.
 
-Always use the same folder, because `sync` compares each result with the last one. After a
+Always use the same folder, because `stage-catalog` compares each result with the last one. After a
 change in how the catalog is built, it can't read the old bundle any more, so start with
 a new folder.
 
@@ -269,7 +269,7 @@ anew](../operations/install.md#make-the-catalog-anew).
 
 ## Codes
 
-`sync`, `profile-resources` and the refresh print JSON. If they fail,
+`stage-catalog`, `profile-resources` and the refresh print JSON. If they fail,
 `error_code` says why, and the last good result stays.
 
 ### Exit codes
@@ -297,11 +297,11 @@ anew](../operations/install.md#make-the-catalog-anew).
 | `sync_invalid`, `evidence_invalid` | An option or an earlier result in the folder is wrong. Start again with a new folder. |
 | `unexpected_failure` | We didn't expect this. [Tell us](https://github.com/ThreeMonth03/depositarAI/issues) about it. |
 
-`sync` doesn't try again by itself, but `install` and the refresh do, up to two more times. The
+`stage-catalog` doesn't try again by itself, but `install` and the refresh do, up to two more times. The
 file `sync-failure-….json` in the folder keeps the details. For `install`, the file is
 `failure.json`, and the message says where it is. If the file has
 `candidate_publish_started: true`, the fault happened while the result was written, for
-example because the disk was full. Repair that, and run `sync` again before you use a
+example because the disk was full. Repair that, and run `stage-catalog` again before you use a
 bundle.
 
 ### If a file can't be read

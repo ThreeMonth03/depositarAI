@@ -93,7 +93,7 @@ def run_at(now, shell):
             "bash",
             "-c",
             read_fixture("runbook_fixed_clock.sh") + shell,
-            "phase2-test",
+            "k3s-test",
             str(epoch),
         ],
         capture_output=True,

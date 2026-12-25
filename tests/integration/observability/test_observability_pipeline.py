@@ -26,7 +26,7 @@ from depositarai.http_server.app_events import (
     InteractionEvent,
     TurnEvent,
 )
-from depositarai.operations.deployment.chart_assets import (
+from depositarai.operations.deployment.entry_settings import (
     enable_country_observations,
 )
 from tests.deployment.observability.test_chart import (

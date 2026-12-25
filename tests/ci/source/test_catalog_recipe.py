@@ -31,7 +31,7 @@ from depositarai.catalog.policy import (
     recipe_source_identity,
     valid_bundle_builder,
 )
-from depositarai.operations.catalog import backend, chunks, reuse
+from depositarai.operations.catalog import build_inputs, chunks, reuse
 from depositarai.operations.shared.paths import repository_root
 from scripts.ci.source.catalog_recipe_check import (
     IDENTITY,
@@ -457,12 +457,12 @@ def test_writer_context_admits_the_bundle_recipe_version(tmp_path):
         "state": str(tmp_path),
         "embedding": {},
     }
-    context = backend.service_context(
+    context = build_inputs.service_context(
         service, expected_recipe_version=RECIPE_VERSION
     )
     assert context["bundle"].bundle_id == built["bundle_id"]
     with pytest.raises(BundleError, match="recipe version mismatch"):
-        backend.service_context(
+        build_inputs.service_context(
             service, expected_recipe_version=RECIPE_VERSION + 1
         )
 

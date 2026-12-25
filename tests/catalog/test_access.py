@@ -15,7 +15,7 @@ from depositarai import private_io
 from depositarai.api.retrieval import index as index_client
 from depositarai.catalog.index_name import catalog_index, scoped_query_user
 from depositarai.operations.catalog import access, transport
-from tests.catalog.test_projection import (
+from tests.catalog.test_verify_projection import (
     OTHER_INDEX,
     make_bundle,
     shards,

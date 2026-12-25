@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from depositarai.operations.deployment import tls, tls_expiry
+from depositarai.operations.deployment import office_vm_certificates, tls
 
 VM_ROLES = {"vm_server", "vm_client", "vm_origin_ca", "vm_office_ca"}
 KEY_BYTES = b"synthetic-private-key-fixture-do-not-report\n"
@@ -30,7 +30,7 @@ class TLSExpiryTests(unittest.TestCase):
         cls.certificates = {
             path.name: path.read_bytes() for path in issued.glob("*.pem")
         }
-        end = tls._openssl(
+        end = tls.openssl.run(
             "x509", "-in", issued / "native-gateway.pem", "-noout", "-enddate"
         )
         cls.deadline = datetime.fromtimestamp(
@@ -68,7 +68,10 @@ class TLSExpiryTests(unittest.TestCase):
         return generation
 
     def rows(self):
-        return {row["role"]: row for row in tls_expiry.vm_expiry(self.vm)}
+        return {
+            row["role"]: row
+            for row in office_vm_certificates.vm_expiry(self.vm)
+        }
 
     def assert_diagnostic(self, rows, role, code):
         key_names = {"key_code", "key_status"}
@@ -223,7 +226,7 @@ class TLSExpiryTests(unittest.TestCase):
             with (
                 self.subTest(days=days, seconds=seconds),
                 mock.patch.object(
-                    tls_expiry, "datetime", wraps=datetime
+                    office_vm_certificates, "datetime", wraps=datetime
                 ) as clock,
             ):
                 clock.now.return_value = self.deadline - remaining

@@ -27,7 +27,10 @@ def policy(**changes):
             "session_per_network": 25,
             "session_global": 100,
             "quota_window_seconds": 86400,
-            "session_limit": 10,
+            "quota_guest_window_seconds": None,
+            "quota_network_window_seconds": None,
+            "quota_global_window_seconds": None,
+            "session_per_guest": 10,
             "session_window_seconds": 3600,
             **changes,
         }
@@ -126,6 +129,8 @@ class AdapterRenderingTests(unittest.TestCase):
             quota_per_network=60,
             quota_global=300,
             quota_window_seconds=3600,
+            quota_guest_window_seconds=1800,
+            quota_network_window_seconds=2700,
             quota_global_window_seconds=600,
             trusted_proxy_cidrs=("10.253.250.49/32",),
             network_subnets={"website": "10.253.250.0/28"},
@@ -151,8 +156,8 @@ class AdapterRenderingTests(unittest.TestCase):
         self.assertEqual(
             options["windows"],
             {
-                "Individual": 3600,
-                "Network": 3600,
+                "Individual": 1800,
+                "Network": 2700,
                 "Global": 600,
                 "Session": 3600,
             },

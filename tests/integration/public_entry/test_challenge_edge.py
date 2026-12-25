@@ -19,7 +19,7 @@ from tests.support.public_entry_compose import (
     render_public_entry,
 )
 
-pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")
+pytestmark = pytest.mark.docker(job="entry-policy-runtime")
 
 ROOT = repository_root()
 SOURCE = "/source/tests/integration/public_entry"
