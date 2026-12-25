@@ -339,10 +339,6 @@ def _near_place(text: str):
     return None
 
 
-def _administrative_text(text: str):
-    return _EN_SEARCH_PREFIX.sub("", _place_prefix(text))
-
-
 def _query_area_codes(name: str) -> tuple[str, ...]:
     codes = lookup_query_place(name)
     if len(codes) <= 1:
@@ -357,7 +353,7 @@ def _query_area_codes(name: str) -> tuple[str, ...]:
 
 
 def _administrative_prefix(text: str) -> tuple[tuple[str, ...], str]:
-    name = _administrative_text(text)
+    name = _EN_SEARCH_PREFIX.sub("", _place_prefix(text))
     match = _turn_place_names().match(name)
     if match and match[0].isascii() and not match["region"]:
         return _english_admin(match[0]), name[match.end() :]

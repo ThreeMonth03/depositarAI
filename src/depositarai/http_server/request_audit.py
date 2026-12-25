@@ -225,12 +225,8 @@ def mark_turn_signal(question: str | None, *, unsafe: bool):
     if unsafe:
         request.turn_signal = "unsafe"
     elif question and (normalized := " ".join(question.casefold().split())):
-        request.turn_signal = _turn_fingerprint(normalized)
-
-
-def _turn_fingerprint(question: str):
-    # Rotate with the process-local audit key; it is never written out.
-    return _turn_pseudonyms.digest(question.encode("utf-8"))
+        # Rotate with the process-local audit key; it is never written out.
+        request.turn_signal = _turn_pseudonyms.digest(normalized.encode())
 
 
 _turn_pseudonyms = SourcePseudonyms()

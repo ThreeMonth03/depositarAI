@@ -582,15 +582,6 @@ async def missing_endpoint(request: ASGIRequest):
     return JsonResponse(data, status=404, headers=headers)
 
 
-def _model_backend(settings: Settings):
-    return ConversationBackend(
-        settings=settings,
-        turn_slots=settings.turn_slots,
-        scope_slots=settings.scope_slots,
-        answer_slots=settings.answer_slots,
-    )
-
-
 def create_app(
     settings: Settings | None = None,
     backend: LocalBackend | None = None,
@@ -600,7 +591,12 @@ def create_app(
     events = configured_events("api")
     uses_local_backend = backend is None
     if backend is None:
-        backend = _model_backend(settings)
+        backend = ConversationBackend(
+            settings=settings,
+            turn_slots=settings.turn_slots,
+            scope_slots=settings.scope_slots,
+            answer_slots=settings.answer_slots,
+        )
     slots = (
         queue
         if queue is not None

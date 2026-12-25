@@ -257,19 +257,17 @@ def open_directory(
             os.close(fd)
 
 
-def open_child_directory(
-    parent_fd: int, name: str, *, mode: int = 0o700, create: bool = False
-):
+def open_child_directory(parent_fd: int, name: str, *, create: bool = False):
     """Open a private child using an already trusted, retained parent FD."""
     _name(name)
     if create:
-        os.mkdir(name, mode=mode, dir_fd=parent_fd)
+        os.mkdir(name, mode=0o700, dir_fd=parent_fd)
         os.fsync(parent_fd)
     fd = os.open(name, DIRECTORY, dir_fd=parent_fd)
     try:
         actual = os.fstat(fd)
         named = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
-        if not is_private_directory(actual, mode) or (
+        if not is_private_directory(actual) or (
             directory_identity(actual) != directory_identity(named)
         ):
             raise ValueError("private_io_directory_unsafe")
