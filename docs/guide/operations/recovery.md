@@ -124,8 +124,12 @@ If you had turned off the timer of the refresh, turn it on now.
 
 ## Finish an interrupted refresh
 
-The refresh builds a new copy of the catalog, called a slot, and then moves the searches to it. If
-it stops between the two, its record keeps the new slot as `pending`. Until you clear this, no
+The refresh builds a new copy of the catalog, called a slot, and then moves the searches to it.
+Before it builds the index, it notes the new slot as `pending` in its record. It removes this note
+when the searches have moved. After a failure, it first checks that the old slot answers, and then
+removes the note too.
+
+If this check also fails, or if the refresh is cut off, the note stays. Until you clear it, no
 refresh and no release starts, and the hourly check and the command to withdraw a dataset fail. This
 shows whether there is one:
 

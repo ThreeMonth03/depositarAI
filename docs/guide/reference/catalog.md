@@ -61,7 +61,8 @@ results, and it appears in no card and in no summary. After a change, it takes a
 minute until the API sees the new list.
 
 **Without a readable list, there are no results.** The search then answers
-`unavailable`, because finding nothing is better than showing what was withdrawn.
+`unavailable`, because finding nothing is better than showing what was withdrawn. The same
+happens if a dataset goes on the list while a search is ranking it. The next search works.
 [Withdraw a dataset](../operations/withdraw-a-dataset.md) explains how
 you do it by hand.
 

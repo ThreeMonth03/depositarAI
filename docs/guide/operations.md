@@ -20,7 +20,7 @@ on the host: entry → website server → search API → index and models
 | Host | The machine that runs the whole site. It has k3s, a small Kubernetes, which manages containers. |
 | Machine in front | [The only machine that visitors reach](operations/machine-in-front.md). It passes requests on to the host, and shows the maintenance page. Settings and alarms call it `vm` or `office`. A site for yourself has none. |
 | Pod | One running program, such as the search API or the website server |
-| Slot | A copy of the catalog with its own index and its own search API. The nightly refresh builds a new one and then moves the searches to it. The first one is called `seed`. |
+| Slot | A copy of the catalog with its own index and its own search API. The nightly refresh builds a new one and then moves the searches to it. The first one is called `seed`. All slots use the same models. |
 | Release | Putting a new version of the programs on the site. Helm does it, and keeps the last ten versions, which it calls revisions. |
 | Site lease | A lock file on the host. Only the person who holds it may change the site. |
 | Healthchecks | A service outside that writes to you when something is wrong. The machine in front, the host and Grafana report to it. |

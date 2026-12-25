@@ -25,13 +25,13 @@ Suppose that somebody writes:
    meaning, so it also finds a dataset about "monitoring of streams". Both leave out datasets
    that clearly don't fit the filters, for example one that ended in 2019. The two lists become
    one, and a dataset that is near the top of both comes first.
-5. **It puts the best 40 in a better order.** Another model, the reranker, reads the question
-   together with each of these datasets and says how well they fit. This is more exact than the
+5. **It puts the best ones in a better order.** Another model, the reranker, reads the question
+   together with each of up to 40 datasets and says how well they fit. This is more exact than the
    search before, but too slow for the whole catalog. A site without a graphics card can leave this
    step out. Then it has no summary either, because only datasets that fit well get into one.
-6. **It shows the list.** Datasets that clearly fit come first, and the weaker ones are behind
-   a button. If a dataset doesn't say which years it covers, it stays in the list with the mark
-   "Unconfirmed".
+6. **It shows the list,** which has up to 20 datasets. Those that clearly fit come first, and the
+   weaker ones are behind a button. If a dataset doesn't say which years it covers, it stays in the
+   list with the mark "Unconfirmed".
 
 A follow-up such as "change the year to 2022" goes the same way, but changes only one filter.
 
@@ -49,10 +49,11 @@ There are two exceptions:
 The page shows the list first and then asks for the summary. If the site is busy,
 you may have to ask for the summary again.
 
-The answer model chooses up to three datasets from the list and describes each in a few words.
-The program adds the title, the years and the formats from the catalog, so these always agree
-with the list. It also checks the description, and removes it if it contains a link, contact
-details, or a number, format or name that isn't in the catalog.
+The answer model gets up to five datasets that fit well, at most two from the same publisher. It
+chooses up to three of them and describes each in a few words. The program adds the title, the
+years and the formats from the catalog, so these always agree with the list. It also checks the
+description, and removes it if it contains a link, contact details, or a number, format or name
+that isn't in the catalog.
 
 But the program can't check whether the description is right. So each sentence has a number that
 leads to its dataset. Look there before you rely on it.
@@ -96,7 +97,7 @@ the old copy until its operator has checked the reason.
 
 | Part | What it does |
 | --- | --- |
-| Entry | Keeps out automated programs, and counts the questions of each visitor and network |
+| Entry | Checks that the browser has solved the puzzle, and limits the questions of each visitor and network |
 | Website server | Remembers your search for 30 minutes, and gives the page only what is public |
 | Search API | Does the steps above |
 | Models | Up to four, each in a program of its own |

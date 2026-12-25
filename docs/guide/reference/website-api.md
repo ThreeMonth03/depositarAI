@@ -41,6 +41,10 @@ for deletion. A `network_limit` stops sharing for this search.
 `session_changed`, so an old page can't overwrite a newer search. `Origin` must be the
 address of the site.
 
+`/api/overview` takes this number too, as in `{"version": 1}`. It gives the summary of a search
+once. A second request, or one after a newer search, gets 409 `overview_unavailable`. So does a
+search without a relevant dataset. After 429 `busy`, ask again.
+
 The replies leave out what only operators need, such as the versions of the code and the
 time of each step. [public-schema.json] describes them, and `make format` writes the
 TypeScript types from it.
@@ -54,12 +58,23 @@ sends them in `X-Search-Condition-Editor`.
 
 ## If the connection breaks
 
-A page can lose the reply of a search that has run. So it sends `X-Search-Turn` with the
-version and a random number of its own. With `GET /api/session` and the same header, it
-then gets the reply, or learns that the search never started. The public entry never
-sends a search twice by itself, because each one counts toward the quota. The rules are
-in [errors.ts] and [session.ts].
+A page can lose the reply of a search that has run. So it sends the header `X-Search-Turn`,
+which is `v2:0:` and 32 random characters from 0–9 and a–f. The 0 is the `version`. With
+`GET /api/session` and the same header, it then learns what became of the search:
+
+| Reply | Meaning |
+| --- | --- |
+| The reply of the search | It has ended. The site keeps the reply for ten minutes. |
+| `{"status": "committed", "version": 1}` | It has ended, but the reply is too old, or one of its datasets is no longer public. Go on with this `version`. |
+| `{"status": "failed"}` with `trace` | It has started and failed. |
+| 204 without a body | It never started. |
+| 429 `busy` | It is still running. Ask again. |
+| 409 `session_changed` | The conversation has gone on with another search. |
+
+On a public site, each search counts toward the quota. So neither the entry nor the page sends it
+again by itself. The page there leaves out `v2:`, and 204 can then also mean that the search failed.
+The rules are in [turn.ts] and [session.ts].
 
 [public-schema.json]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/generated/public-schema.json
-[errors.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/errors.ts
+[turn.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/turn.ts
 [session.ts]: https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/search/session.ts

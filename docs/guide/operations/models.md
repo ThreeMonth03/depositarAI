@@ -39,10 +39,10 @@ question, the subject of the search and public information about datasets, but n
    site](install.md#store-the-key), you have done this already, with the name
    `model-key`:
 
-   ```sh
-   kubectl -n "$SITE_NAMESPACE" create secret generic answer-model-key \
-     --from-file=key="$HOME/model-key.txt"
-   ```
+    ```sh
+    kubectl -n "$SITE_NAMESPACE" create secret generic answer-model-key \
+      --from-file=key="$HOME/model-key.txt"
+    ```
 
 2. Give the settings to the site. If `install` made it, write them into its settings file and [start
    `install` again](update-the-site.md#change-a-setting). Otherwise see
@@ -82,7 +82,8 @@ python3 scripts/depositarai.py install ~/my-site.yaml
 nothing changes on the site, and the message names the Secret. Otherwise only the search API
 restarts. A service inside the cluster gets no question, so try a search yourself.
 
-The site keeps copies of earlier keys in Secrets of its namespace. Revoke the old key at the service.
+Then revoke the old key at the service, because the site keeps copies of earlier keys in Secrets of
+its namespace.
 
 ## Let the answer model do the subject check
 

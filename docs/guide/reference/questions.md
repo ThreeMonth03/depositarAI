@@ -49,7 +49,7 @@ Then the model gives each number one role:
 
 | Role | Meaning |
 | --- | --- |
-| `include` | The data must match it. |
+| `include` | The data must match it. For a place such as 臺南, this is so only with 「只要臺南」 (only Tainan). Otherwise its datasets come first, and others follow. |
 | `only`, `also` | This format replaces the ones in force, or joins them. |
 | `from`, `until` | One end of the period. The other end stays. |
 | `near` | Data from around the place counts too. |

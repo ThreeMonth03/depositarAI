@@ -265,13 +265,14 @@ without duplicate keys.
 | --- | --- |
 | `query` | The topic of the search |
 | `catalog_manifest_sha256` | From `search` in the reply. If the catalog has changed since then, there is no summary. |
-| `dataset_ids` | The first relevant cards, at most five, in their order |
-| `confirmed_sources` | The places in this list, from 1, of the datasets that meet all conditions. Leave it out if there were no conditions. |
+| `dataset_ids` | The first relevant cards, at most five, in their order. The website takes at most two of the same publisher. If the publishers of the cards are A, A, A, B and C, it sends cards 1, 2, 4 and 5. |
+| `confirmed_sources` | The places in this list, from 1, of the datasets that meet all conditions. Leave it out if there were no conditions. With an empty list, there is no summary. |
 | `output_language` | `zh-TW` or `en`. Without it, the language of the query decides. |
 
 The reply has a `status`: `ok` with `sentences`, `none` if no sentence passed the
 [checks](results.md#what-is-checked), or `unavailable` with the HTTP status 503. Each
-sentence has `text` and `sources`, the places of its datasets in your list.
+sentence has `text` and `sources`, the places of its datasets in your list. The website server
+turns them into the numbers of the cards. In the example with A, B and C, source 3 is card 4.
 
 ## Other addresses
 

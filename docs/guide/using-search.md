@@ -117,10 +117,10 @@ service.
 
 To make the search better, the site also keeps your questions, your filters and the results that you
 open. Its monitoring keeps them for one year at most, and its log files have no fixed limit. Before
-that, the site masks e-mail addresses, telephone numbers and Taiwanese ID numbers in their usual
-forms, unless its operator has chosen to keep your own words. It can't recognize names and postal
-addresses, so please leave them out. Only the people who maintain the site and its server can read
-these records.
+that, the site masks e-mail addresses, telephone numbers, and the numbers of Taiwanese IDs and
+residence permits in their usual forms, unless its operator has chosen to keep your own words. It
+can't recognize names and postal addresses, so please leave them out. Only the people who maintain
+the site and its server can read these records.
 
 If you turn on **Help improve search**, the site also records your whole next search in your own
 words, without masking anything. It deletes this record after seven days, or earlier if you ask for
