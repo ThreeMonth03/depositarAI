@@ -9,8 +9,8 @@ Chinese or English, for example:
 
 It lists the datasets that fit, says in a short summary what they contain, and links to the page
 of each one. It also finds datasets that say the same in other words or in the other language,
-and it marks what it couldn't confirm. By default, all its models run on the site's own machine, so
-no question goes to an AI service of another company.
+and it marks what it couldn't confirm. All its models can run on the site's own machine. Then no
+question goes to an AI service of another company.
 
 ![The page in Chinese after a search for historical maps and old photos of Tainan, with a summary, filters and the first dataset](docs/guide/images/results.png)
 
@@ -33,6 +33,15 @@ uv run --project dependencies --only-group checkout npm --prefix web run dev
 Open the address after `Listening on`, and search for `coastal erosion data for 2024, CSV only`.
 [Try it on your machine](https://www.threemonth03.com/depositarAI/try-it/) says what you should
 see, and what this doesn't show.
+
+This shows the pages, but no real search. These are the ways to run it:
+
+| | On your machine, as above | [With your own catalog](docs/guide/operations/install.md) | Our own site |
+| --- | --- | --- | --- |
+| Datasets | A few invented ones | Yours, from a CKAN site | Those of depositar |
+| Who reads the questions | Nobody. The answers are prepared. | The AI service that you choose, or models on your own graphics card | Models on our own machine |
+| AI summary | Prepared | Only with an NVIDIA card | Yes |
+| What it takes | A few minutes | About an hour of your time, then some hours of computing | Four graphics cards |
 
 ## Where to go on
 
