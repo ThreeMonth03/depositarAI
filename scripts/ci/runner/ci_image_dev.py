@@ -332,6 +332,15 @@ def print_outcome(name, outcome, directory):
         print(f"  {directory / outcome['log']}", flush=True)
 
 
+def print_failures(results, directory):
+    """Print the last lines of each failed lane and how to repeat it."""
+    for name, outcome in results.items():
+        if outcome["result"] == "fail":
+            log = directory / outcome["log"]
+            with suppress(OSError), log.open(errors="replace") as stream:
+                print(failure(name, map(clean, stream)), end="")
+
+
 def run_lanes(checkout, packages, scratch, identity, report, directory):
     selection = select(checkout, packages, scratch, identity, report)
     report["cpu_affinity"] = selection["cpu_affinity"]
@@ -409,12 +418,7 @@ def run_lanes(checkout, packages, scratch, identity, report, directory):
         write_receipt(directory, report)
 
     run_graph(graph, run_lane, complete)
-    for name, outcome in results.items():
-        if outcome["result"] != "fail":
-            continue
-        log = directory / outcome["log"]
-        with suppress(OSError), log.open(errors="replace") as stream:
-            print(failure(name, map(clean, stream)), end="")
+    print_failures(results, directory)
     return int(any(results[name]["result"] != "pass" for name in local))
 
 
