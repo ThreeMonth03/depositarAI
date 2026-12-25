@@ -15,7 +15,7 @@ from typing import Any
 from unittest.mock import patch
 
 from depositarai import private_io
-from depositarai.catalog import metadata
+from depositarai.catalog import metadata, rows
 from depositarai.catalog import policy as catalog_policy
 from depositarai.catalog.build import normalize
 from depositarai.catalog.bundle import CatalogBundle
@@ -1521,14 +1521,19 @@ class ResourceEnrichmentTests(unittest.TestCase):
                     rows_observed=None if file_format == "PDF" else 1,
                 )
                 validator = enrichment.provenance.validate_enrichment_resources
-                with patch.object(
-                    enrichment.provenance,
-                    "validate_enrichment_resources",
-                    wraps=validator,
-                ) as checked:
+                with (
+                    patch.object(
+                        enrichment.provenance,
+                        "validate_enrichment_resources",
+                        wraps=validator,
+                    ) as prepared,
+                    patch.object(
+                        rows, "validate_enrichment_resources", wraps=validator
+                    ) as sealed,
+                ):
                     contexts, report = self.load([self.publish()])
-                self.assertEqual(checked.call_count, 2)
-                self.assertEqual(checked.call_args.args[0], contexts[DATASET])
+                prepared.assert_called_once_with(contexts[DATASET])
+                sealed.assert_called_once_with([])
                 entry = contexts[DATASET][0]
                 expected = "A" * 320 + "é" if file_format == "PDF" else "é"
                 self.assertEqual(entry["index_text"], expected)
