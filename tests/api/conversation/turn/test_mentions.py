@@ -572,6 +572,16 @@ def test_an_optional_format_can_not_become_a_filter(query):
     assert set(allowed_roles(mention, SearchState())) == {"topic", "unsure"}
 
 
+@pytest.mark.parametrize("period", ["2024年1月至3月", "2024年1至3月"])
+@pytest.mark.parametrize("separator", ["，", ", ", "、"])
+def test_a_shared_end_month_leaves_the_next_year_free(period, separator):
+    items = read(f"{period}{separator}2025年也要")
+    assert [item[1:3] for item in items] == [
+        (period, ("2024-01", "2024-03")),
+        ("2025年", ("2025", "2025")),
+    ]
+
+
 def test_an_exclusion_stays_at_its_own_place():
     assert read("exclude Taipei, include New Taipei City") == [
         ("place", "Taipei", (f"county:{TAIPEI}",), "exclude"),
