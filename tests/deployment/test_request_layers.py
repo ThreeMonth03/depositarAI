@@ -54,9 +54,7 @@ def values(pattern, text):
 @cache
 def servers():
     """Render the servers of the site, from the website outwards."""
-    policy = chart_assets.K3sEntryPolicy(
-        ORIGIN, Path("/tls"), ("fd00::5/128",)
-    )
+    policy = chart_assets.K3sEntryPolicy(ORIGIN, Path("/tls"))
     with patch.object(tls, "certificate_serial", return_value="AA"):
         assets = chart_assets.render(
             policy,

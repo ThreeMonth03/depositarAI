@@ -197,8 +197,7 @@ def test_a_service_outside_needs_a_name(role, provider, reason):
         ("monitoring=false", ("0", "0", "0")),
         # The monitoring still has the addresses from before.
         (
-            "publicEntry.enabled=false,route.enabled=false,"
-            "entryPolicy.observability_access=true",
+            "publicEntry.enabled=false,entryPolicy.observability_access=true",
             ("0", "1", "1"),
         ),
     ],

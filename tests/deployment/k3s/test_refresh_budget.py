@@ -21,15 +21,7 @@ def cpu_request(spec):
 
 class RefreshBudgetTests(unittest.TestCase):
     def requests(self, slot):
-        rendered = helm(
-            "--set-string",
-            "storage.className=,cutover.nodeName=fixture,"
-            "cutover.publicOrigin=https://office.example.test,"
-            f"placement.gpuNodeLabel=,cutover.refreshSlot={slot}",
-            "--set",
-            "route.enabled=false,cutover.enabled=true,"
-            "cutover.gpuEnabled=true,cutover.redisEnabled=true",
-        )
+        rendered = helm("--set-string", f"cutover.refreshSlot={slot}")
         self.assertEqual(0, rendered.returncode, rendered.stderr)
         specs = {
             row["metadata"]["name"]: row["spec"]

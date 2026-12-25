@@ -3,8 +3,8 @@
 {{- fail "trace.enabled and trace.expiryReady must be booleans" }}
 {{- end }}
 {{- if $trace.enabled }}
-{{- if not (and .Values.cutover.enabled .Values.cutover.redisEnabled $trace.expiryReady) }}
-{{- fail "trace requires cutover, persistent session Redis and verified node trace expiry" }}
+{{- if not $trace.expiryReady }}
+{{- fail "trace.enabled requires trace.expiryReady: the machine must delete old records every day" }}
 {{- end }}
 {{- $absolute := "^(/[a-zA-Z0-9_.-]+)+$" }}
 {{- range list $trace.hostPath $trace.directory }}

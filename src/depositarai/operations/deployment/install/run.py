@@ -104,12 +104,12 @@ def install(file):
 
 def _whole(made, bundle, manifest, path, names):
     """Add a catalog and the names of its inputs to the values."""
-    parts = {
-        "identity": {"bundle": bundle, "manifest": manifest},
+    catalog = {"bundle": bundle, "manifest": manifest}
+    return made | {
+        "identity": made["identity"] | catalog,
         "storage": {"bundle": path},
-        "inputs": names,
+        "inputs": made["inputs"] | names,
     }
-    return made | {name: made[name] | part for name, part in parts.items()}
 
 
 def _use_site(site):
@@ -150,16 +150,12 @@ def _prepare(folder, values, own, services):
     manifest = values["identity"]["embeddingManifest"] or MODEL_DIGEST
     return {
         "prepared": True,
-        "storage": {"className": ""},
         "identity": {
             "uid": os.getuid(),
             "gid": os.getgid(),
             "embeddingManifest": manifest,
         },
         "cutover": {
-            "enabled": True,
-            "gpuEnabled": True,
-            "redisEnabled": True,
             "nodeName": nodes[0]["metadata"]["name"],
             "refreshSlot": "seed",
         },

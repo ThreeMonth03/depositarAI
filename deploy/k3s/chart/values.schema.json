@@ -1,5 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft-07/schema#",
+  "$comment": "Remove after 2027-03-31: storage.className, route, and enabled, gpuEnabled and redisEnabled in cutover. No template reads them. Running sites have them in their stored values, and a site that goes back to an older release needs them there. From that day, installed-values.jq has to delete them.",
   "type": "object",
   "additionalProperties": false,
   "required": ["aiConcurrency", "models", "limits"],
@@ -189,24 +190,25 @@
       "properties": {
         "folder": {"$ref": "#/definitions/folder"},
         "bundle": {"type": "string", "pattern": "^[a-z0-9_/-]*$"},
-        "className": {}, "index": {}, "sessions": {}, "quota": {}
+        "className": {"const": ""}, "index": {}, "sessions": {}, "quota": {}
       }
     },
     "cutover": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": {},
+        "enabled": {"const": true},
         "publicOrigin": {},
         "nodeName": {},
-        "gpuEnabled": {},
-        "redisEnabled": {},
+        "gpuEnabled": {"const": true},
+        "redisEnabled": {"const": true},
         "refreshSlot": {},
         "office": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "precheck": {}, "enabled": {}, "bindAddress": {}, "bindPort": {},
+            "precheck": {"type": "boolean"}, "enabled": {"type": "boolean"},
+            "bindAddress": {}, "bindPort": {},
             "vmCIDR": {}, "clientFingerprints": {}, "settings": {}, "tls": {}
           }
         }
@@ -216,7 +218,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": {}, "tlsSecret": {}, "traefikNamespace": {},
+        "enabled": {"const": false}, "tlsSecret": {}, "traefikNamespace": {},
         "traefikPodLabel": {}
       }
     },

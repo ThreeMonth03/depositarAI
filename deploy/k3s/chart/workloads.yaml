@@ -9,7 +9,7 @@ web:
     SOURCE_REVISION: '{{ .Values.sourceRevision }}'
     DEPOSITAR_SITE: '{{ include "shadow.site" . }}'
     WEB_ORIGIN: http://127.0.0.1:18083
-    WEB_NATIVE_PUBLIC_ORIGIN: https://depositarai.test
+    WEB_NATIVE_PUBLIC_ORIGIN: '{{ .Values.cutover.publicOrigin }}'
     WEB_PROJECTED_NOTICE_ROOT: /run/site-notice
     WEB_OPERATOR_NAME: '{{ .Values.operator.name }}'
     WEB_OPERATOR_EMAIL: '{{ .Values.operator.email }}'
@@ -62,6 +62,7 @@ conversation-api:
 scope-model: &ollama_gpu
   gpu: 1
   cpu: "8"
+  cpuRequest: 500m
   memory: 16Gi
   port: 11434
   tmp: 64Mi
@@ -112,6 +113,7 @@ answer-model:
 reranker:
   gpu: 1
   cpu: "8"
+  cpuRequest: 500m
   memory: 20Gi
   port: 8001
   http: /healthz
@@ -122,13 +124,14 @@ reranker:
     modelCache: {reranker: /model}
 filtered-embedding:
   cpu: "8"
+  cpuRequest: "1"
   memory: 8Gi
   port: 11434
   tmp: 128Mi
   command: *ollama_command
   args: *ollama_args
   exec: [ollama, list]
-  env: &embedding_env
+  env:
     HOME: /tmp/ollama-home
     CUDA_VISIBLE_DEVICES: "-1"
     OLLAMA_HOST: "0.0.0.0:11434"
@@ -142,6 +145,7 @@ filtered-embedding:
     modelCache: {embedding: /models}
 opensearch-search:
   cpu: "4"
+  cpuRequest: "1"
   memory: 8Gi
   port: 9200
   tmp: 256Mi
@@ -154,6 +158,7 @@ opensearch-search:
     cluster.name: depositar-catalog
     node.name: opensearch-search
     node.store.allow_mmap: "false"
+    action.auto_create_index: "false"
     OPENSEARCH_JAVA_OPTS: -Xms2g -Xmx2g -Djava.io.tmpdir=/run/opensearch-native
   scratch:
     opensearch-native: [64Mi, /run/opensearch-native]
@@ -170,21 +175,6 @@ opensearch-search:
       node.pem: /usr/share/opensearch/config/node.pem
       node-key.pem: /usr/share/opensearch/config/node-key.pem
       internal_users.yml: /usr/share/opensearch/config/opensearch-security/internal_users.yml
-ollama-embedding:
-  imageKey: filtered-embedding
-  cpu: "12"
-  memory: 8Gi
-  tmp: 1Gi
-  command: *ollama_command
-  args: *ollama_args
-  exec: [ollama, list]
-  env:
-    <<: *embedding_env
-    OLLAMA_HOST: 127.0.0.1:11434
-    OLLAMA_KEEP_ALIVE: 10m
-    DEPOSITAR_EMBEDDING_MODEL: embeddinggemma-2:270m-q8-local
-  mounts:
-    modelCache: {embedding: /models}
 web-nginx:
   cpu: 500m
   memory: 64Mi
@@ -241,7 +231,6 @@ public-edge:
   command: [nginx]
   args: [-g, daemon off;]
   http: /_edge_healthz
-  probeHost: depositarai.test
   mounts:
     entrySettings:
       antibot-nginx.conf: /etc/nginx/nginx.conf
@@ -267,7 +256,7 @@ public-entry:
       printf 'GET /healthz HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n' "$SHADOW_AUTHORITY" >&3;
       read -r protocol status message <&3; test "$status" = 200
   env:
-    SHADOW_AUTHORITY: depositarai.test
+    SHADOW_AUTHORITY: '{{ get (urlParse .Values.cutover.publicOrigin) "host" }}'
   scratch:
     apisix-conf: [16Mi, /usr/local/apisix/conf]
     apisix-logs: [16Mi, /usr/local/apisix/logs]
@@ -308,8 +297,8 @@ antibot:
     COOKIE_PARTITIONED: "false"
     COOKIE_DYNAMIC_DOMAIN: "false"
     JWT_RESTRICTION_HEADER: X-Real-IP
-    REDIRECT_DOMAINS: depositarai.test
-    # Keep Anubis request metadata out of the logs in every profile.
+    REDIRECT_DOMAINS: '{{ get (urlParse .Values.cutover.publicOrigin) "host" }}'
+    # Keep Anubis request metadata out of the logs.
     SLOG_LEVEL: ERROR+1
     METRICS_BIND: 127.0.0.1:9090
     GOMAXPROCS: "1"

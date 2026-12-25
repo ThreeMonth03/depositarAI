@@ -50,8 +50,7 @@ models:
 limits: {}
 # CPU and memory that Kubernetes keeps free for a container, by its name in
 # workloads.yaml: {reranker: {cpu: 250m, memory: 4Gi}}. The limits stay as they are,
-# and the chart refuses more than the limit. Without cutover.gpuEnabled and
-# cutover.redisEnabled, cutover.enabled lowers some CPU limits.
+# and the chart refuses more than the limit.
 requests: {}
 identity:
   uid: 1000
@@ -77,7 +76,7 @@ site:
 # make release sets the published digest of each image that we build.
 # Pin images.office-origin separately so edge releases leave its listener up.
 images: {}
-# All references are scoped to the shadow namespace. No inline credentials.
+# All references are scoped to the namespace of the site. No inline credentials.
 inputs:
   modelCache: ""
   catalogBundle: ""
@@ -135,21 +134,22 @@ storage:
   folder: ""
   # Where the catalog is in its volume. Empty for a volume that holds only one.
   bundle: ""
-  className: local-path
   index: 32Gi
   sessions: 512Mi
   quota: 512Mi
-# Cutover keeps the staged index claim in the existing release.
+# Where the site runs and how visitors reach it. The group has its name from our
+# move to k3s, and keeps it because the settings of running sites use it.
 cutover:
-  enabled: false
+  # The address of the site for visitors, such as https://search.example.org.
   publicOrigin: ""
+  # The name of the machine in Kubernetes. The install command fills it in.
   nodeName: ""
-  gpuEnabled: false
-  redisEnabled: false
   # Empty until refresh is enabled. A generation slot idles seed on upgrades.
   refreshSlot: ""
   office:
-    # Precheck starts the origin with Pod port 8443 for loopback port-forward.
+    # Starts the listener, but opens no port of the machine for it. Set this to true
+    # to try the entry on the machine itself before you let visitors in, and back to
+    # false together with enabled: true.
     precheck: false
     enabled: false
     bindAddress: ""
@@ -159,11 +159,6 @@ cutover:
     clientFingerprints: []
     settings: ""
     tls: ""
-route:
-  enabled: false
-  tlsSecret: ""
-  traefikNamespace: kube-system
-  traefikPodLabel: traefik
 
 # Start only the index and the embedding, which build the first catalog. The
 # install command sets it for its first step.

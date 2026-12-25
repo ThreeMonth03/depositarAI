@@ -186,6 +186,10 @@ and look up the result in the table above.
 
 ## Go back
 
+**Did `install` make your site?** Then [go back with
+`install`](install.md#go-back-to-the-version-before) too. An older `make release` can refuse the
+settings that a newer `install` has stored.
+
 You release the version before once more. The catalog and your settings stay as they are. On the
 maintainers' own site, [a version from before the end of
 2026](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#going-back-to-a-commit-from-before-the-end-of-2026)
