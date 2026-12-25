@@ -66,7 +66,8 @@ class LocalPlanner:
         }
         if constrain_final:
             # A whitespace-only assistant prefill opens GPT-OSS's final
-            # channel without consuming any of the JSON grammar.
+            # channel without consuming any of the JSON grammar. The model
+            # then answers at once: faster, but without any reasoning.
             body["messages"].append({"role": "assistant", "content": " "})
         tick = time.perf_counter()
         response = self.transport.send(

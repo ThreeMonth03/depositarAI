@@ -3,14 +3,17 @@
 import asyncio
 import json
 import unittest
+from itertools import count
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+from depositarai.api.conversation import engine
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.turn.ask import (
     MAX_TOPIC_CHARS,
     planner_request,
 )
+from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.types import (
     SearchState,
     ShownRecord,
@@ -18,6 +21,7 @@ from depositarai.api.conversation.wire.types import (
 )
 from depositarai.api.conversation.worker import plan as worker_plan
 from depositarai.api.shared.admission import Busy
+from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.api.shared.config import Settings
 from depositarai.catalog.query import normalize_query
 from tests.support.conversation_http import (
@@ -41,6 +45,13 @@ WATERBIRDS = {
 }
 
 
+UNCHANGED = [MESSAGES["search_unchanged"]]
+
+
+def shown_in(messages):
+    return [message["shown"] for message in messages]
+
+
 class ConversationHTTPTests(ConversationHTTPCase):
     def test_a_reply_outside_the_schema_is_searched_plainly(self):
         for extras in (
@@ -48,7 +59,6 @@ class ConversationHTTPTests(ConversationHTTPCase):
             {"time": {"start": "2020", "end": "2021"}},
             {"kind": "off_topic"},
             {"roles": {"CSV": "start"}},
-            {"topic": "火山"},
         ):
             with self.subTest(extras=extras):
                 self.backend.calls.clear()
@@ -73,7 +83,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             for operation, payload, _ in self.backend.calls
             if operation == "conversation_plan"
         )
-        self.assertEqual((False, True), (first, second))
+        self.assertEqual((None, "unusable"), (first, second))
         retrieval = self.backend.calls[-1][1]
         self.assertEqual(normalize_query(query), retrieval["query"])
         self.assertEqual({}, retrieval["conditions"])
@@ -176,14 +186,34 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     "retrieve", [op for op, _, _ in self.backend.calls]
                 )
 
-    def planned_turn(self, query, *plans, state=WATERBIRDS, **fields):
+    def second_tries(self):
+        return [
+            sent["second_try"]
+            for op, sent, _ in self.backend.calls
+            if op == "conversation_plan"
+        ]
+
+    def retrieved(self):
+        (payload,) = (
+            sent for op, sent, _ in self.backend.calls if op == "retrieve"
+        )
+        return payload
+
+    def planned_turn(
+        self, query, *plans, state=WATERBIRDS, shown=(CENSUS,), **fields
+    ):
         """Return a turn's reply and the messages that the planner read."""
-        shown = [ShownRecord(rank=1, dataset_id=IDS[0], title=CENSUS)]
+        shown = [
+            ShownRecord(rank=rank, dataset_id=dataset, title=title)
+            for rank, dataset, title in zip(count(1), IDS, shown, strict=False)
+        ]
         call, left = self.backend.call, [*plans]
 
         async def answer(operation, payload, timeout):
             if operation == "conversation_plan":
                 self.backend.plan = left.pop(0)
+                if isinstance(self.backend.plan, Exception):
+                    raise self.backend.plan
             return await call(operation, payload, timeout)
 
         self.backend.calls.clear()
@@ -283,9 +313,21 @@ class ConversationHTTPTests(ConversationHTTPCase):
             {"kind": "refine", "topic": "火山", "place": "x"},
             {"kind": "refine", "topic": "冬天飛來的水鳥"},
         )
-        self.assertEqual([{"1": CENSUS}] * 2, [q["shown"] for q in asked])
+        self.assertEqual([{"1": CENSUS}] * 2, shown_in(asked))
         self.assertEqual("ok", value["status"], value)
         self.assertEqual("冬天飛來的水鳥", value["state"]["topic"])
+
+    def test_a_reply_that_is_cut_off_gets_a_second_try(self):
+        """The model may think until its limit and never reach the reply."""
+        value, asked = self.planned_turn(
+            "只要冬天飛來的",
+            {"error": "planner_incomplete"},
+            {"kind": "refine", "topic": "冬天飛來"},
+        )
+        self.assertEqual([{"1": CENSUS}] * 2, shown_in(asked))
+        self.assertEqual("ok", value["status"], value)
+        self.assertEqual("水鳥 冬天飛來", value["state"]["topic"])
+        self.assertEqual("2011", value["state"]["time"]["start"])
 
     def test_a_question_without_titles_can_still_choose_a_dataset(self):
         """The program has asked which dataset an earlier question means."""
@@ -308,8 +350,110 @@ class ConversationHTTPTests(ConversationHTTPCase):
         copied = {"kind": "new_search", "topic": "冬天普查"}
         value, asked = self.planned_turn("冬天的鳥", copied, copied, state={})
         self.assertEqual({"1": ""}, asked[1]["shown"])
-        self.assertEqual("plan_unavailable", value["reason"])
+        self.assertEqual("ok", value["status"], value)
         self.assertEqual("冬天的鳥", value["state"]["topic"])
+
+    def test_a_first_search_keeps_its_conditions_without_a_usable_topic(self):
+        """The planner may say the topic twice in words of its own."""
+        query = "lapwing counts, 2014-2016"
+        reworded = {**PLAN, "topic": "winter shorebird census"}
+        for second in (reworded, {"error": "planner_incomplete"}):
+            with (
+                self.subTest(second=second),
+                self.assertNoLogs("depositarai.api.conversation.engine"),
+            ):
+                value, asked = self.planned_turn(
+                    query, reworded, second, state={}, shown=()
+                )
+                self.assertEqual(2, len(asked))
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual("lapwing counts", value["state"]["topic"])
+                self.assertEqual(
+                    {"start": "2014-01-01", "end": "2016-12-31"},
+                    self.retrieved()["conditions"]["time"],
+                )
+                self.assertEqual([], value["notices"])
+
+    def test_a_failing_second_call_does_not_lose_the_first_reply(self):
+        reworded = {**PLAN, "topic": "winter shorebird census"}
+        nothing = {"kind": "refine", "topic": None}
+        for failure in (BackendTimeout(), BackendFailure(), Busy()):
+            with self.subTest(failure=type(failure).__name__):
+                value, _ = self.planned_turn(
+                    "lapwing counts, 2014-2016",
+                    reworded,
+                    failure,
+                    state={},
+                    shown=(),
+                )
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual("lapwing counts", value["state"]["topic"])
+                self.assertIsNotNone(value["state"]["time"])
+                value, _ = self.planned_turn("只要冬天的", nothing, failure)
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(UNCHANGED, value["notices"])
+                # A title may have steered a topic from elsewhere.
+                value, _ = self.planned_turn(
+                    "只要冬天的", {**nothing, "topic": CENSUS}, failure
+                )
+                self.assertEqual("unavailable", value["status"])
+
+    def test_a_refinement_without_a_change_is_asked_about_once_more(self):
+        """No phrase has a number, so 冬天 can't be a condition."""
+        nothing = {"kind": "refine", "topic": None}
+        copied = {"kind": "refine", "topic": CENSUS}
+        broken = {"error": "planner_incomplete"}
+        for query, second, topic, notices in (
+            ("只要冬天的", {**nothing, "topic": "冬天"}, "水鳥 冬天", []),
+            # The first reply counts if the second one is no better.
+            ("謝謝", nothing, "水鳥", UNCHANGED),
+            ("謝謝", {"kind": "clarify"}, "水鳥", UNCHANGED),
+            ("謝謝", {"kind": "record_question"}, "水鳥", UNCHANGED),
+            ("great, thanks", broken, "水鳥", UNCHANGED),
+            ("不要簡報", copied, "水鳥", UNCHANGED),
+        ):
+            with self.subTest(query, second=second):
+                value, asked = self.planned_turn(query, nothing, second)
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(topic, value["state"]["topic"])
+                self.assertEqual("2011", value["state"]["time"]["start"])
+                self.assertEqual(notices, value["notices"])
+                # The titles weren't in doubt.
+                self.assertEqual([{"1": CENSUS}] * 2, shown_in(asked))
+                self.assertEqual([None, "unchanged"], self.second_tries())
+
+    def test_other_messages_are_not_asked_about_again(self):
+        """A condition can be the change, and 再找找看 says nothing."""
+        nothing = {"kind": "refine", "topic": None}
+        for query, plan in (
+            ("只要 PDF", {**nothing, "roles": {"1": "only"}}),
+            ("冬天的，2012 年", {**nothing, "roles": {"1": "unsure"}}),
+            ("再找找看", nothing),
+            ("ok", nothing),
+            ("水鳥", nothing),
+        ):
+            with self.subTest(query):
+                value, asked = self.planned_turn(query, plan)
+                self.assertEqual("ok", value["status"], value)
+                self.assertEqual(1, len(asked))
+
+    def test_the_log_says_why_there_is_no_plan(self):
+        copied = {"kind": "refine", "topic": CENSUS}
+        broken = {"error": "planner_incomplete"}
+        for first, retry_s, cause in (
+            ([copied], 999, "topic from elsewhere"),
+            ([{"kind": "unsafe"}], 999, "refused beside titles"),
+            ([copied, broken], 0, "unreadable reply"),
+        ):
+            with (
+                self.subTest(cause=cause),
+                patch.object(engine, "MIN_RETRY_S", retry_s),
+                self.assertLogs(engine.LOGGER, "WARNING") as logs,
+            ):
+                value, _ = self.planned_turn("只要冬天的鳥", *first)
+                self.assertEqual("unavailable", value["status"])
+                self.assertEqual(WATERBIRDS["topic"], value["state"]["topic"])
+                self.assertIn(f"cause={cause}", " ".join(logs.output))
 
     def test_a_title_as_the_topic_does_not_lose_the_conditions(self):
         title = "度冬族群同步普查"
@@ -382,7 +526,7 @@ class WorkerTests(unittest.TestCase):
                 model.return_value.generate.return_value = output
                 self.assertEqual(expected, worker_plan(request.model_dump()))
                 self.assertEqual(
-                    {"think": "low", "constrain_final": True},
+                    {"think": "low"},
                     model.return_value.generate.call_args.kwargs,
                 )
 

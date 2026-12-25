@@ -32,12 +32,17 @@ ROLES = {
 
 # The wording around a mention may rule out every other role.
 _BOUND_ROLES = {"topic", "remove", "include"}
+# The planner reads 2016 年以後 as "from". It gets that word where the code
+# has read the same bound, and "include" then means the same.
+_START_ROLES = _BOUND_ROLES | {"from"}
+_END_ROLES = _BOUND_ROLES | {"until"}
 _CUE_ROLES = {
-    "from": _BOUND_ROLES,
-    "until": _BOUND_ROLES,
-    "start": _BOUND_ROLES,
-    "end": _BOUND_ROLES,
+    "from": _START_ROLES,
+    "until": _END_ROLES,
+    "start": _START_ROLES,
+    "end": _END_ROLES,
     # Lifting a limit on PDF would let in the PDF files that the user rejects.
+    # If the planner may lift it, it does so for 不要 PDF as well.
     "exclude": {"exclude"},
     "remove": {"remove"},
     "topic": {"topic"},
@@ -67,7 +72,7 @@ def allowed_roles(mention: Mention, state) -> tuple[str, ...]:
     """
     allowed = _CUE_ROLES.get(mention.cue, set(ROLES[mention.field]))
     ruled_out = set() if holds(state, mention) else {"remove"}
-    if mention.cue != "unclear_bound":
+    if mention.cue not in {"unclear_bound", "from", "until", "start", "end"}:
         ruled_out |= {"from", "until"}
     if mention.alone:
         ruled_out.add("exclude")

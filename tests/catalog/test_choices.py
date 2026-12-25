@@ -291,7 +291,11 @@ def test_one_more_choice_reaches_the_planner(invented, phrase):
         "dataset sensor (remote)": "one selected",
     }
     assert message["conditions"] == {
-        "1": {"field": "dataset sensor (remote)", "phrase": phrase}
+        "1": {
+            "field": "dataset sensor (remote)",
+            "phrase": phrase,
+            "roles": ["unsure", "topic", "remove"],
+        }
     }
 
 

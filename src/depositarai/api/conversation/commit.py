@@ -16,8 +16,7 @@ from .dates.calendar import reading_notices
 from .dates.civil_dates import compares_quantities
 from .file_grounding import split_clauses
 from .turn.apply import Applied
-from .turn.mentions import Mention, own_words
-from .turn.wording import is_connecting
+from .turn.mentions import Mention, says_more
 from .wire.catalog_edits import GROUP_EDITS
 from .wire.condition_edits import MAX_CONDITION_YEAR, MIN_CONDITION_YEAR
 from .wire.notice_codes import join_notices
@@ -130,9 +129,7 @@ def _is_without_effect(query, previous, mentions, applied):
     """Whether the search stays as it was, although the message says more."""
     if applied.state != previous or "order" in applied.placed.values():
         return False
-    # The planner can overlook 沙丘 in 改找沙丘，年份照舊.
-    rest = own_words(query, mentions).replace(previous.topic, "")
-    return not is_connecting(rest)
+    return says_more(query, previous.topic, mentions)
 
 
 def _unread_clauses(query, mentions):

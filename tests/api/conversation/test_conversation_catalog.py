@@ -95,7 +95,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             language=format_state(["zho"]),
             licence=format_state(["open"]),
         ).model_dump()
-        self.backend.plan = {"kind": "refine", "topic": "河口鳥類"}
+        self.backend.plan = {"kind": "replace", "topic": "河口鳥類"}
         result = self.catalog_text_snapshot("河口鳥類", state=state)
         self.assertEqual("ok", result["status"])
         self.assertEqual({**state, "topic": "河口鳥類"}, result["state"])

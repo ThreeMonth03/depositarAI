@@ -6,6 +6,7 @@ from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.types import SearchState
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.shared.backend import BackendTimeout
+from depositarai.catalog.query import MAX_QUERY_CHARS
 from tests.support.conversation_http import ConversationHTTPCase
 
 SEARCH = {
@@ -13,6 +14,7 @@ SEARCH = {
     "time": {"start": "2020", "end": "2021"},
     "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]},
 }
+FULL = {**SEARCH, "topic": "水位 " * (MAX_QUERY_CHARS // 3)}
 BIRDS = {"topic": "鳥類調查", "time": {"start": "2012", "end": "2012"}}
 EXCLUDES_YEAR = {"kind": "new_search", "roles": {"1": "exclude"}}
 # The planner can read such a message as another search or as no request.
@@ -293,10 +295,15 @@ class ConditionMessageTests(ConversationHTTPCase):
     def test_a_message_without_effect_says_so(self):
         """The planner overlooks a new subject, or there is nothing to do."""
         said = [MESSAGES["search_unchanged"]]
-        for query, plan, notices in (
+        for query, plan, notices, *state in (
             ("改找沙丘遷移，沿用剛才的年份", {}, said),
             ("look for sand dunes instead, same years", {}, said),
             ("改找沙丘", {"topic": "河川水位"}, said),
+            # The planner takes the wish for a condition that nobody numbered.
+            ("只要無人測站量的", {}, said),
+            ("unmanned gauges, no estimates", {}, said),
+            # The subject has no room for another word.
+            ("只看高山湖泊", {"topic": "高山湖泊"}, said, FULL),
             # The search has all that these messages say.
             ("河川水位", {"topic": "河川水位"}, []),
             ("CSV", {"roles": {"1": "only"}}, []),
@@ -307,7 +314,7 @@ class ConditionMessageTests(ConversationHTTPCase):
         ):
             with self.subTest(query, plan=plan):
                 self.backend.plan = {"kind": "refine", **plan}
-                status, _, value = self.outcome(query)
+                status, _, value = self.outcome(query, *state)
                 self.assertEqual("ok", status, value)
                 self.assertEqual(notices, value["notices"])
 
@@ -356,6 +363,23 @@ class ConditionMessageTests(ConversationHTTPCase):
         (notice,) = value["notices"]
         self.assertIn("2016", notice)
 
+    def test_a_narrower_wish_joins_the_subject_and_ends_nothing(self):
+        kept = {name: SEARCH[name] for name in ("time", "formats")}
+        for query, topic, words in (
+            ("只看高山的", "高山", "高山"),
+            # The page shows the subject without the last 的.
+            ("那自動測站量的呢", "自動測站量的", "自動測站量"),
+            ("only electric gauges", "electric gauges", "electric gauges"),
+        ):
+            with self.subTest(query):
+                self.backend.plan = {"kind": "refine", "topic": topic}
+                status, _, value = self.outcome(query)
+                self.assertEqual("ok", status, value)
+                state = value["state"]
+                self.assertEqual(f"河川水位 {words}", state["topic"])
+                self.assertEqual(kept, {name: state[name] for name in kept})
+                self.assertEqual([], value["notices"])
+
     def test_a_subject_that_ends_the_conditions_says_so(self):
         for query, topic in (
             ("只看高山的", "高山"),
@@ -363,7 +387,7 @@ class ConditionMessageTests(ConversationHTTPCase):
             ("only electric ones", "electric"),
             ("look for ferries too", "ferries"),
         ):
-            for kind in ("refine", "new_search"):
+            for kind in ("replace", "new_search"):
                 with self.subTest(query, kind=kind):
                     self.backend.plan = {"kind": kind, "topic": topic}
                     status, _, value = self.outcome(query)

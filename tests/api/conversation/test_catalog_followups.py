@@ -409,7 +409,8 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
                 )
                 kinds = self.backend.calls[2][1]["reply_schema"]["properties"]
                 self.assertEqual(
-                    ["unsafe", "new_search", "refine"], kinds["kind"]["enum"]
+                    ["unsafe", "new_search", "refine", "replace"],
+                    kinds["kind"]["enum"],
                 )
 
     async def test_answer_step_can_identify_a_file_contents_request(self):
@@ -631,7 +632,7 @@ class SearchSubjectTests(unittest.IsolatedAsyncioTestCase):
         reply = await self.turn(
             "只查下游2021年，要 CSV",
             "雙溪站 流速",
-            kind="refine",
+            kind="replace",
             topic="雙溪站下游2021年流速",
         )
         self.assertEqual("ok", reply.status)
@@ -643,7 +644,7 @@ class SearchSubjectTests(unittest.IsolatedAsyncioTestCase):
         reply = await self.turn(
             "Can you switch to juvenile fish? 2021 works.",
             "Orchid Island reef survey",
-            kind="refine",
+            kind="replace",
             topic="Orchid Island juvenile fish",
         )
         self.assertEqual("Orchid Island juvenile fish", reply.state.topic)
@@ -657,7 +658,7 @@ class SearchSubjectTests(unittest.IsolatedAsyncioTestCase):
             (
                 "放寬到全高雄，有網頁上看的嗎",
                 "旗津港 舊航圖",
-                "refine",
+                "replace",
                 "高雄",
                 f"prefer:{KAOHSIUNG}",
                 "舊航圖",
@@ -673,7 +674,7 @@ class SearchSubjectTests(unittest.IsolatedAsyncioTestCase):
             (
                 "改成鹿港鎮，同一帶也找地圖",
                 "旗津港 舊航圖",
-                "refine",
+                "replace",
                 "鹿港鎮",
                 "near:10007020",
                 "舊航圖",
