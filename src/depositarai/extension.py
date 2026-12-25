@@ -74,11 +74,14 @@ _Shown = Annotated[str, BeforeValidator(_visible)]
 _Cell = Annotated[str, BeforeValidator(_cell), Field(max_length=200)]
 
 
+MAX_REPLY_CHARS = 2000
+
+
 class Text(Form):
     """A result of a tool that the page shows as text."""
 
     kind: Literal["text"] = "text"
-    text: _Shown = Field(min_length=1, max_length=2000)
+    text: _Shown = Field(min_length=1, max_length=MAX_REPLY_CHARS)
 
 
 class Table(Form):

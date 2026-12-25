@@ -3,12 +3,13 @@
 import inspect
 import re
 from abc import ABC, abstractmethod
-from collections.abc import Callable
 from types import UnionType
 from typing import Any, ClassVar, NamedTuple
 
+from depositarai.api.shared.model_slots import CHAT_ROLES
+
 from .agents.classes import collect_mistakes, create
-from .context import Request, TurnContext
+from .context import Request
 from .wire.agent_settings import SettingsError
 from .wire.turn_replies import TurnResponse
 
@@ -28,7 +29,10 @@ class Piece(ABC):
 
     @abstractmethod
     async def run(self, turn: Any, value: Any) -> tuple[str, object]:
-        """Use the turn's services and return an outcome and its value."""
+        """Use the turn's services and return an outcome and its value.
+
+        This runs in the event loop. Put slow synchronous work in a thread.
+        """
 
 
 class PlacedPiece(NamedTuple):
@@ -36,63 +40,58 @@ class PlacedPiece(NamedTuple):
     targets: dict[str, str]
 
 
+_ROLES = sorted(CHAT_ROLES | {"embedding", "reranker"})
+
+
 def _piece(path: object) -> Piece:
     if not isinstance(path, str) or not path:
-        raise SettingsError(f"class {path!r}: use module.Class for a Piece")
+        raise SettingsError("class: use module.Class for a Piece")
     try:
         piece = create(path, Piece)
-    except SettingsError:
-        raise
-    except ModuleNotFoundError as error:
-        raise SettingsError(
-            f"cannot import {path}: no module {error.name}. "
-            "Use module.Class for a Piece"
-        ) from None
+        _check_piece(piece)
+    except SettingsError as error:
+        raise SettingsError(f"class: {error}") from None
     except Exception as error:  # noqa: BLE001
         raise SettingsError(
-            f"cannot import {path} ({type(error).__name__}). "
-            "Use module.Class for a Piece"
+            f"class: cannot import a Piece ({type(error).__name__}). "
+            "Use module.Class"
         ) from None
-
-    _check_piece(path, piece)
     return piece
 
 
-def _check_piece(path: str, piece: Piece):
+def _check_piece(piece: Piece):
     if not callable(getattr(piece, "run", None)):
-        raise SettingsError(
-            f"{path}: missing run. Define async run(turn, value)"
-        )
+        raise SettingsError("define async run(turn, value)")
     if not inspect.iscoroutinefunction(piece.run):
-        raise SettingsError(f"{path}: use async def run(self, turn, value)")
+        raise SettingsError("use async def run(self, turn, value)")
     try:
         inspect.signature(piece.run).bind(None, None)
     except (TypeError, ValueError):
-        raise SettingsError(f"{path}: run must take (turn, value)") from None
-    _check_types(path, piece)
-    if hasattr(piece, "models"):
-        raise SettingsError(f"{path}: use possible_models instead of models")
+        raise SettingsError("run must take (turn, value)") from None
+    _check_types(piece)
+    if hasattr(piece, "models") or hasattr(piece, "possible_model"):
+        raise SettingsError("use possible_models")
     models = piece.possible_models
     if not isinstance(models, tuple) or any(
-        not isinstance(model, str) or not model for model in models
+        not isinstance(m, str) or m not in _ROLES for m in models
     ):
         raise SettingsError(
-            f"{path}: possible_models must be a tuple of names"
+            f"possible_models: use a tuple of roles from {_ROLES}"
         )
 
 
-def _check_types(path: str, piece: Piece):
+def _check_types(piece: Piece):
     declared = getattr(piece, "Input", None)
     if not isinstance(declared, type) and declared != Request:
-        raise SettingsError(f"{path}: declare an Input type")
+        raise SettingsError("declare an Input type")
     outputs = getattr(piece, "Output", None)
     if not isinstance(outputs, dict) or not outputs:
-        raise SettingsError(f"{path}: declare Output as a nonempty mapping")
+        raise SettingsError("declare Output as a nonempty mapping")
     for name, kind in outputs.items():
         if not isinstance(name, str) or not name:
-            raise SettingsError(f"{path}: Output keys must be nonempty names")
+            raise SettingsError("Output keys must be nonempty names")
         if not isinstance(kind, type):
-            raise SettingsError(f"{path}: Output.{name} must be a type")
+            raise SettingsError("Output values must be types")
 
 
 def _row(row: object, steps: dict[str, PlacedPiece]) -> None:
@@ -101,19 +100,17 @@ def _row(row: object, steps: dict[str, PlacedPiece]) -> None:
     name = row.get("id")
     if not isinstance(name, str) or not re.fullmatch("[a-z][a-z0-9_]*", name):
         raise SettingsError(
-            f"id {name!r}: start with a lowercase letter, "
+            "id: start with a lowercase letter, "
             "then use lowercase letters, digits or _"
         )
     if name in steps or name == "end":
-        raise SettingsError(f"{name}: choose a unique id other than end")
-    if extra := row.keys() - {"id", "class", "next"}:
-        raise SettingsError(f"remove {list(extra)}. Use id, class and next")
+        raise SettingsError("id: choose a unique name other than end")
+    if row.keys() - {"id", "class", "next"}:
+        raise SettingsError("use only id, class and next")
     piece = _piece(row.get("class"))
     targets = row.get("next")
     if not isinstance(targets, dict) or targets.keys() != piece.Output.keys():
-        raise SettingsError(
-            f"next {targets!r}: use exactly {list(piece.Output)}"
-        )
+        raise SettingsError(f"next: use exactly {list(piece.Output)}")
     steps[name] = PlacedPiece(piece, targets)
 
 
@@ -125,37 +122,40 @@ def prepare(
     steps: dict[str, PlacedPiece] = {}
     mistakes: list[str] = []
     for index, row in enumerate(rows, 1):
-        name = row.get("id") if isinstance(row, dict) else None
-        place = f"row {index}" + (f": {name}" if isinstance(name, str) else "")
-        with collect_mistakes(place, mistakes):
+        with collect_mistakes(f"row {index}", mistakes):
             _row(row, steps)
     if mistakes:
         raise SettingsError(*mistakes)
     first = next(iter(steps))
     if steps[first].piece.Input != start:
         expected = start.__name__ if isinstance(start, type) else "Request"
-        raise SettingsError(f"row 1: {first}: start with Input = {expected}")
+        raise SettingsError(f"row 1: class: start with Input = {expected}")
     _check(steps, first, finish)
     return steps
 
 
 def _check(steps: dict[str, PlacedPiece], first: str, finish: type):
-    reached, later = {first}, list(steps)
+    reached = {first}
+    later = {name: f"row {n}" for n, name in enumerate(steps, 1)}
     for index, (name, (piece, targets)) in enumerate(steps.items(), 1):
-        place = f"row {index}: {name}"
-        later.remove(name)
+        place = f"row {index}: "
+        del later[name]
         if name not in reached:
-            raise SettingsError(f"{place}: connect an earlier outcome to it")
+            raise SettingsError(f"{place}id: connect an earlier outcome to it")
         for port, target in targets.items():
             given = piece.Output[port]
-            allowed = [key for key in later if steps[key].piece.Input is given]
+            allowed = {
+                key: row
+                for key, row in later.items()
+                if steps[key].piece.Input is given
+            }
             if given is finish:
-                allowed.append("end")
+                allowed["end"] = "end"
             if target not in allowed:
                 raise SettingsError(
-                    f"{place}.next.{port}: {target!r} cannot receive "
-                    f"{given.__name__}. Choose a later step or end "
-                    f"for {finish.__name__}. Allowed: {allowed}"
+                    f"{place}next.{port}: send {given.__name__} to a later "
+                    f"step or end for {finish.__name__}. "
+                    f"Allowed: {list(allowed.values())}"
                 )
             reached.add(target)
 
@@ -163,7 +163,6 @@ def _check(steps: dict[str, PlacedPiece], first: str, finish: type):
 async def run(
     steps: dict[str, PlacedPiece],
     turn: Any,
-    observe: Callable[[TurnContext, object], None] | None = None,
 ) -> object:
     name = next(iter(steps))
     value: object = turn.request
@@ -182,7 +181,5 @@ async def run(
         if type(value) is not expected:
             turn.failure = f"{port} requires {expected.__name__}"
             raise TypeError(turn.failure)
-        if observe is not None:
-            observe(turn, value)
         name = targets[port]
     return value

@@ -159,6 +159,8 @@ class PlanSearch(Piece):
     possible_models = ("answer",)
 
     async def run(self, turn: TurnContext[TurnRequest], value: Judged):
+        if not value.allowed_kinds:
+            return "refused", rejected(turn, "off_topic")
         request, state = turn.request, value.read.state
         if (
             state.topic
@@ -177,8 +179,8 @@ class PlanSearch(Piece):
         try:
             reply = await self._reply(turn, value, records)
         except PlanUnavailableError as error:
-            if value.refusal:
-                return "refused", rejected(turn, value.refusal)
+            if value.fallback:
+                return "refused", rejected(turn, value.fallback)
             return "no_plan", NoPlan(str(error))
         if reply.kind == "unsafe":
             return "refused", rejected(turn, reply.kind)

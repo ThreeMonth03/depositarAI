@@ -1,7 +1,9 @@
 """Print the conversation graph in Mermaid."""
 
 from .agents.load import extensions_from_environment
-from .flow import PlacedPiece
+from .engine import PlainSearch
+from .flow import Piece, PlacedPiece
+from .message import JudgeMessage
 
 
 def picture(
@@ -11,7 +13,8 @@ def picture(
     lines = [
         "flowchart TD",
         f"    queue[Queue and deadline] -->|admitted| step_{first}",
-        "    queue -->|full, first search, skip steps| bypass[PlainSearch]",
+        "    queue -->|full, first search, skip steps| "
+        f"bypass[{_label(PlainSearch())}]",
         "    queue -->|full, other request, skip steps| busy[Busy]",
         "    bypass --> end_reply[Reply]",
     ]
@@ -29,15 +32,20 @@ def picture(
     return "\n".join(lines)
 
 
+def _label(piece: Piece):
+    name = type(piece).__name__
+    if not piece.possible_models:
+        return name
+    roles = ", ".join(piece.possible_models)
+    if isinstance(piece, JudgeMessage) and len(piece.possible_models) == 2:
+        roles += " in parallel"
+    return f"{name}<br>may ask {roles}"
+
+
 def _edges(steps: dict[str, PlacedPiece], prefix: str, end: str):
     for name, step in steps.items():
         node, piece = f"{prefix}_{name}", step.piece
-        asks = (
-            f"<br>asks {', '.join(piece.possible_models)}"
-            if piece.possible_models
-            else ""
-        )
-        yield f"    {node}[{type(piece).__name__}{asks}]"
+        yield f"    {node}[{_label(piece)}]"
         for port, target in step.targets.items():
             dest = end if target == "end" else f"{prefix}_{target}"
             kind = piece.Output[port].__name__

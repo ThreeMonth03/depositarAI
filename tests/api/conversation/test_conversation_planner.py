@@ -674,9 +674,7 @@ class PlanningBoundaryTests(unittest.TestCase):
             ):
                 proposed = planning.PlanSearch()._propose(
                     None,
-                    planning.Judged(
-                        Read(SearchState(), (), False), None, (), {}
-                    ),
+                    planning.Judged(Read(SearchState(), (), False), ()),
                     [],
                 )
                 if expected is None:

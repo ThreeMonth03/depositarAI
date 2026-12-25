@@ -139,7 +139,7 @@ def _load_flow(folder: Path | None):
         if candidate.exists() or candidate.is_symlink():
             path = candidate
     ours = read_yaml(DEFAULT, None)
-    plan = read_yaml(path, None)
+    plan = ours if path == DEFAULT else read_yaml(path, None)
     if not isinstance(plan, dict) or not plan or plan.keys() - ours.keys():
         raise SettingsError(f"{path.name}: use the lists message and summary")
     # A site only writes down the list that it changes.

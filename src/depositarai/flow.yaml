@@ -17,11 +17,11 @@ message:
     class: depositarai.api.conversation.message.JudgeMessage
     next:
       judged: agents
+      refused: end
   - id: agents
     class: depositarai.api.conversation.message.AskAgents
     next:
       answered: end
-      refused: end
       search: plan
   - id: plan
     class: depositarai.api.conversation.planning.PlanSearch

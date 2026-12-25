@@ -28,20 +28,30 @@ def collect_mistakes(place: str, mistakes: list[str]):
 
 def create(path: str, base: type[_Code]) -> _Code:
     """Create an object of a class in the code of the operator."""
-    found = import_string(path)
+    piece = inspect.isabstract(base)
+    label = "the class" if piece else path
+    try:
+        found = import_string(path)
+    except SettingsError:
+        if not piece:
+            raise
+        raise SettingsError(
+            "cannot import a Piece. Use module.Class"
+        ) from None
     if isinstance(found, type) and issubclass(found, base):
         if inspect.isabstract(found):
             methods = vars(found)["__abstractmethods__"]
             raise SettingsError(
-                f"{path} needs a concrete method " + ", ".join(sorted(methods))
+                f"{label} needs a concrete method "
+                + ", ".join(sorted(methods))
             )
         try:
             return found()
         except Exception as error:
-            if not inspect.isabstract(base):
+            if not piece:
                 raise
             raise SettingsError(
-                f"{path} constructor failed ({type(error).__name__}). "
+                f"{label} constructor failed ({type(error).__name__}). "
                 "Construct it without arguments"
             ) from None
-    raise SettingsError(f"{path} is no subclass of {base.__name__}")
+    raise SettingsError(f"{label} is no subclass of {base.__name__}")

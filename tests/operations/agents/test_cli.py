@@ -417,7 +417,11 @@ class Hours(Piece):
         ("flow.yaml", "[]", "use the lists message and summary"),
         ("flow.yaml", "messages: []", "use the lists message and summary"),
         ("flow.yaml", "message:\n- id: x\n  class: x\n class: y", "line 4"),
-        ("flow.yaml", "message: [{id: x, class: a, 1: x}]", "remove [1]"),
+        (
+            "flow.yaml",
+            "message: [{id: x, class: a, 1: x}]",
+            "use only id, class and next",
+        ),
         (
             "flow.yaml",
             "message: [{id: hours, class: builtins.str}]",

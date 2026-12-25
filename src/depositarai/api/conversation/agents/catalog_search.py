@@ -10,6 +10,7 @@ from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.extension import Form, Item, List, Tool, ToolError
 
 MAX_FOUND = 5
+SEARCH_MODELS = ("embedding", "reranker")
 
 
 class CatalogSearch(Tool):

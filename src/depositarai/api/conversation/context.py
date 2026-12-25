@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
 
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.shared.admission import ScoreSession
-from depositarai.extension import List, Table, Text
+from depositarai.extension import MAX_REPLY_CHARS, List, Table, Text
 
 if TYPE_CHECKING:
     from .agents.load import Extensions
@@ -56,6 +56,7 @@ class TurnContext(Generic[_Request]):
     shown_ids: Sequence[str] = ()
     # Who judged the message and how, for the event log.
     verdicts: dict[str, str] = field(default_factory=dict)
+    let_through: bool | None = None
 
     # A failure after the commit still reports the plan.
     plan: CommittedPlan | None = None
@@ -80,6 +81,10 @@ class TurnContext(Generic[_Request]):
     @property
     def request(self) -> _Request:
         return self._request
+
+    def use_message(self: "TurnContext[TurnRequest]", request: TurnRequest):
+        """Use the message that reached ReadMessage from here on."""
+        self._request = request
 
     @property
     def deadline(self) -> float:
@@ -117,13 +122,34 @@ class TurnContext(Generic[_Request]):
         characters) and text of 1–2,000 characters. Invalid arguments
         raise ValueError before a reply is made.
         """
-        if not isinstance(text, str) or not text.strip() or len(text) > 2000:
-            raise ValueError("text must have 1–2,000 characters")
         if not isinstance(zh, str) or not zh.strip():
             raise ValueError("zh must be a Chinese title")
         if not isinstance(en, str) or not en.strip():
             raise ValueError("en must be an English title")
-        title = AgentTitle(zh=zh, en=en)
+        return self.agent_answer(
+            text,
+            agent=agent,
+            title=AgentTitle(zh=zh, en=en),
+            displays=displays,
+        )
+
+    def agent_answer(
+        self,
+        text: str,
+        *,
+        agent: str,
+        title: AgentTitle,
+        displays: Sequence[Text | Table | List],
+    ) -> TurnResponse:
+        """Use the title already checked with the agent settings."""
+        if (
+            not isinstance(text, str)
+            or not text.strip()
+            or len(text) > MAX_REPLY_CHARS
+        ):
+            raise ValueError(
+                f"text must have 1–{MAX_REPLY_CHARS:,} characters"
+            )
         answer = AgentAnswer(agent=agent, title=title, displays=list(displays))
         return self.response("ok", text, reason="agent_answer", answer=answer)
 
@@ -157,6 +183,7 @@ class TurnContext(Generic[_Request]):
             **fields,
         )
         reply._verdicts = self.verdicts
+        reply._let_through = self.let_through
         return reply
 
 

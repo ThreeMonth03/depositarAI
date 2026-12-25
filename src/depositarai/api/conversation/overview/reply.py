@@ -71,6 +71,11 @@ class OverviewEngine:
                         "total": round((time.monotonic() - start) * 1000, 3),
                     },
                 )
+                if any(
+                    sentence.sources[-1] > len(request.dataset_ids)
+                    for sentence in reply.sentences
+                ):
+                    raise ValueError("overview source outside the request")
                 counts = sentence_counts(value.get("sentence_counts"))
                 if reply.sentences:
                     require_eligible(request.dataset_ids, self.settings)

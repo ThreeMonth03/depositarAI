@@ -12,13 +12,11 @@ from depositarai.api.conversation.wire.agent_settings import SettingsError
 class Loader(yaml.SafeLoader):
     """Refuse a key that stands twice. YAML would drop the first one."""
 
+    flow = False
+
     def construct_document(self, node: yaml.Node):
         self.rows = []
-        if isinstance(node, yaml.SequenceNode):
-            self.rows.extend(
-                ("", n, row) for n, row in enumerate(node.value, 1)
-            )
-        elif isinstance(node, yaml.MappingNode):
+        if self.flow and isinstance(node, yaml.MappingNode):
             for key, value in node.value:
                 if key.value in ("message", "summary") and isinstance(
                     value, yaml.SequenceNode
@@ -29,29 +27,55 @@ class Loader(yaml.SafeLoader):
                     )
         return super().construct_document(node)
 
-    def _place(self, line: int):
-        place = ""
+    def _place(self, node: yaml.Node):
+        line = f"line {node.start_mark.line + 1}: "
         for section, number, row in self.rows:
-            if row.start_mark.line > line:
-                break
-            place = f"{section}row {number}: "
-            if isinstance(row, yaml.MappingNode):
-                for key, value in row.value:
-                    if key.value == "id" and isinstance(
-                        value, yaml.ScalarNode
-                    ):
-                        place += f"{value.value}: "
-                        break
-        return place
+            if (
+                row.start_mark.index
+                <= node.start_mark.index
+                < row.end_mark.index
+            ):
+                return f"{section}row {number}: {line}", row
+        return line, None
+
+    def construct_object(self, node: yaml.Node, deep: bool = False):
+        try:
+            return super().construct_object(node, deep)
+        except (KeyError, ValueError, TypeError, OverflowError) as error:
+            place, row = self._place(node)
+            raise SettingsError(
+                f"{place}{self._field(row, node)}: use a valid YAML value "
+                f"({type(error).__name__})"
+            ) from None
+
+    def _field(self, row: yaml.Node | None, node: yaml.Node):
+        if isinstance(row, yaml.MappingNode):
+            for key, value in row.value:
+                if key.value in ("id", "class", "next") and (
+                    value.start_mark.index
+                    <= node.start_mark.index
+                    < value.end_mark.index
+                ):
+                    return key.value
+        return "key"
 
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False):
         names = Counter(str(key.value) for key, _ in node.value)
         for key, _ in reversed(node.value):
             if names[str(key.value)] > 1:
+                place, row = self._place(key)
+                name = key.value
+                if self.flow and name not in (
+                    "message",
+                    "summary",
+                    "id",
+                    "class",
+                    "next",
+                ):
+                    name = self._field(row, key)
                 raise SettingsError(
-                    f"{self._place(key.start_mark.line)}"
-                    f"line {key.start_mark.line + 1}: {key.value} stands "
-                    "twice. Put everything below the first one"
+                    f"{place}{name} stands twice. "
+                    "Put everything below the first one"
                 )
         return super().construct_mapping(node, deep)
 
@@ -63,7 +87,9 @@ def read_yaml(
 ):
     """:param form: the Python type that the file has to contain."""
     try:
-        value: Any = loader(path.read_text(encoding="utf-8")).get_single_data()
+        reader = loader(path.read_text(encoding="utf-8"))
+        reader.flow = path.name == "flow.yaml"
+        value: Any = reader.get_single_data()
     except SettingsError as error:
         raise SettingsError(f"{path.name}: {error}") from None
     except (OSError, UnicodeError) as error:

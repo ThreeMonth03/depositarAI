@@ -1,6 +1,7 @@
 """Exercise the checked conversation graph and its operator file."""
 
 import asyncio
+import json
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -9,6 +10,7 @@ from typing import ClassVar
 import pytest
 import yaml
 
+from depositarai.api.conversation.agents import load
 from depositarai.api.conversation.agents.load import (
     DEFAULT,
     VARIABLE,
@@ -20,8 +22,12 @@ from depositarai.api.conversation.conversation_backend import (
 )
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.flow import Piece, prepare
-from depositarai.api.conversation.message import Judged, Read
+from depositarai.api.conversation.message import Judged, Read, rejected
 from depositarai.api.conversation.overview.ask import WriteDrafts
+from depositarai.api.conversation.overview.reply import (
+    OverviewEngine,
+    WorkerReply,
+)
 from depositarai.api.conversation.planning import Planned
 from depositarai.api.conversation.show_flow import picture
 from depositarai.api.conversation.turn.ask import Reply
@@ -30,6 +36,7 @@ from depositarai.api.conversation.wire.agent_settings import SettingsError
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
+from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.conversation.wire.turn_plan import executed_plan
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import (
@@ -37,6 +44,7 @@ from depositarai.api.conversation.wire.types import (
     ShownRecord,
     TurnRequest,
 )
+from depositarai.api.shared.backend import BackendFailure
 from tests.api.conversation import test_conversation_retrieval as retrieval
 from tests.api.conversation import test_overview as overview
 from tests.api.conversation.agents.test_answer import SETTINGS, Site
@@ -55,7 +63,7 @@ def rows():
     ("name", "change", "error"),
     [
         ("judge", {"class": "unknown.Check"}, "cannot import"),
-        ("judge", {"model": "scope"}, "remove.*model"),
+        ("judge", {"model": "scope"}, "only id"),
         ("judge", {"next": {}}, "next"),
         ("judge", {"next": {"judged": "agents", "other": "end"}}, "next"),
         ("read", {"next": {"read": "agents"}}, "Read"),
@@ -72,14 +80,14 @@ def rows():
 def test_bad_edges_fail_before_a_turn(name, change, error):
     plan = rows()
     next(row for row in plan if row["id"] == name).update(change)
-    with pytest.raises(ValueError, match=f"{name}.*{error}"):
+    with pytest.raises(ValueError, match=f"row .*{error}"):
         prepare(plan)
 
 
 def test_every_step_must_be_reachable():
     plan = rows()
     plan.append({**plan[-1], "id": "unused"})
-    with pytest.raises(ValueError, match="unused.*earlier"):
+    with pytest.raises(ValueError, match="row .*earlier"):
         prepare(plan)
 
 
@@ -102,7 +110,7 @@ def operator(tmp_path, monkeypatch):
     monkeypatch.setenv(VARIABLE, str(file))
     (tmp_path / "site_steps.py").write_text("""
 from depositarai.api.conversation.flow import Piece
-from depositarai.api.conversation.message import Judged, Read
+from depositarai.api.conversation.message import Judged, Read, rejected
 from depositarai.api.conversation.turn.roles import KINDS
 
 class Review(Piece):
@@ -119,11 +127,13 @@ class Decide(Piece):
 
     async def run(self, turn, value):
         assert value is turn.backend.reviewed
-        return "judged", Judged(value, None, KINDS, {"second_opinion": "data"})
+        turn.verdicts["second_opinion"] = "data"
+        return "judged", Judged(value, KINDS)
 """)
     plan = rows()
     plan[1]["next"]["read"] = "review"
     plan[2]["class"] = "site_steps.Decide"
+    del plan[2]["next"]["refused"]
     plan.insert(
         2,
         {
@@ -231,7 +241,8 @@ async def _substitute(name, turn, value):
     if name == "read":
         return "read", Read(value.state, (), False)
     if name == "judge":
-        return "judged", Judged(value, None, KINDS, {"second_opinion": "data"})
+        turn.verdicts["second_opinion"] = "data"
+        return "judged", Judged(value, KINDS)
     if name == "agents":
         return "search", value
     if name == "plan":
@@ -254,13 +265,13 @@ def test_replaced_judge_supplies_evidence_for_agents_and_privacy(opinion):
 
     class Judge(Piece):
         Input = Read
-        Output: ClassVar = {"judged": Judged}
+        Output: ClassVar = {"judged": Judged, "refused": TurnResponse}
 
         async def run(self, turn, value):
-            verdicts = {"second_opinion": opinion}
+            turn.verdicts["second_opinion"] = opinion
             if opinion == "distress":
-                return "judged", Judged(value, opinion, (), verdicts)
-            return "judged", Judged(value, None, KINDS, verdicts)
+                return "refused", rejected(turn, opinion)
+            return "judged", Judged(value, KINDS)
 
     site.extensions.steps["judge"] = step._replace(piece=Judge())
     reply = site.ask()
@@ -354,6 +365,16 @@ def test_failed_step_logs_only_the_contract(caplog, returned, expected):
         ("async def run(self, turn): pass", "take"),
         (
             "async def run(self, turn, value): pass\n"
+            "    possible_model = ('summary',)",
+            "possible_models",
+        ),
+        (
+            "async def run(self, turn, value): pass\n"
+            "    possible_models = ('EXAMPLE_PRIVATE_TEXT',)",
+            "possible_models",
+        ),
+        (
+            "async def run(self, turn, value): pass\n"
             "    possible_models = (42,)",
             "possible_models",
         ),
@@ -377,7 +398,7 @@ def test_invalid_methods_fail_at_start(tmp_path, monkeypatch, code, error):
     plan[2]["class"] = "bad_step.Bad"
     (tmp_path / "flow.yaml").write_text(yaml.safe_dump({"message": plan}))
     try:
-        with pytest.raises(SettingsError, match=f"flow.yaml.*judge.*{error}"):
+        with pytest.raises(SettingsError, match=f"flow.yaml.*row 3.*{error}"):
             extensions_from_environment()
     finally:
         sys.modules.pop("bad_step", None)
@@ -401,8 +422,9 @@ def test_duplicate_keys_fail_at_start(tmp_path, monkeypatch, name):
             "- id: judge", "- id: judge\n" + line
         )
     (tmp_path / "flow.yaml").write_text(source)
+    key = "class" if name == "class" else "next"
     with pytest.raises(
-        SettingsError, match=f"flow.yaml.*judge.*line .*{name} stands twice"
+        SettingsError, match=f"flow.yaml.*row 3.*line .*{key} stands twice"
     ):
         extensions_from_environment()
 
@@ -457,6 +479,13 @@ def test_read_uses_the_message_it_receives():
     engine.extensions.steps["dispatch"] = step._replace(
         piece=Rewrite(), targets={"message": "read"}
     )
+    original = TurnRequest(query="氣候")
+    asyncio.run(engine.turn(original, "test"))
+    backend = engine.backend
+    assert original.query == "氣候"
+    assert backend.calls[0][1]["literal_query"] == "只要 CSV"
+    assert backend.opinion_calls[0][1]["message"] == "只要 CSV"
+    assert json.loads(backend.calls[1][1]["message"])["message"] == "只要 CSV"
     received = []
 
     class Judge(Piece):
@@ -488,9 +517,9 @@ def test_read_uses_the_message_it_receives():
             },
             "start with Input = OverviewRequest",
         ),
-        (0, {"next": {"records": "end"}}, "Records.*write"),
+        (0, {"next": {"records": "end"}}, "Records.*row 2"),
         (1, {"next": {"drafts": "check"}}, "use exactly.*incomplete"),
-        (1, {"next": {"incomplete": "end", "drafts": "end"}}, "Drafts.*check"),
+        (1, {"next": {"incomplete": "end", "drafts": "end"}}, "Drafts.*row 3"),
         (2, {"class": "missing.Check"}, "cannot import"),
     ],
 )
@@ -506,7 +535,7 @@ def test_summary_errors_name_the_row_and_repair(
     (tmp_path / "flow.yaml").write_text(yaml.safe_dump(plan))
     with pytest.raises(
         SettingsError,
-        match=f"flow.yaml: summary: row {index + 1}: {row['id']}.*{error}",
+        match=f"flow.yaml: summary: row {index + 1}: .*{error}",
     ):
         extensions_from_environment()
 
@@ -520,7 +549,7 @@ def test_duplicate_summary_key_names_its_row(tmp_path, monkeypatch):
         DEFAULT.read_text().replace(line, f"{line}\n{line}")
     )
     with pytest.raises(
-        SettingsError, match="flow.yaml: summary: row 2: write: line .*drafts"
+        SettingsError, match="flow.yaml: summary: row 2: line .*next"
     ):
         extensions_from_environment()
 
@@ -582,3 +611,164 @@ class Translate(Piece):
     finally:
         case.doCleanups()
         sys.modules.pop("site_summary", None)
+
+
+@pytest.mark.parametrize("error", [RuntimeError, asyncio.CancelledError])
+def test_piece_exception_respects_cancellation(error, caplog):
+    engine = ConversationEngine(SETTINGS, ConversationFixture())
+    step = engine.extensions.steps["read"]
+
+    class Broken(Piece):
+        Input = TurnRequest
+        Output: ClassVar = {"read": Read}
+
+        async def run(self, turn, value):
+            raise error("private words")
+
+    engine.extensions.steps["read"] = step._replace(piece=Broken())
+    task = engine.turn(TurnRequest(query="氣候"), "test")
+    if error is asyncio.CancelledError:
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(task)
+    else:
+        assert asyncio.run(task).status == "unavailable"
+        assert "step=read" in caplog.text
+        assert "kind=RuntimeError" in caplog.text
+        assert "private words" not in caplog.text
+    assert engine.slots.used == 0
+
+
+@pytest.mark.parametrize("reason", ["unsafe", "distress", "off_topic"])
+def test_judge_before_a_site_answer(reason):
+    site = Site({"answer": "Open"})
+    site.scope = {
+        "decision": "unsafe" if reason == "unsafe" else "out_of_scope"
+    }
+    if reason == "distress":
+        site.opinion = {"asks_for": "distress"}
+
+    class Hours(Piece):
+        Input = Judged
+        Output: ClassVar = {"reply": TurnResponse}
+
+        async def run(self, turn, value):
+            return "reply", turn.answer(
+                "Open", agent="hours", zh="營業時間", en="Hours"
+            )
+
+    steps = site.extensions.steps
+    steps["judge"].targets["judged"] = "hours"
+    steps["hours"] = steps["agents"]._replace(
+        piece=Hours(), targets={"reply": "end"}
+    )
+    reply = site.ask()
+    if reason == "off_topic":
+        assert reply.message == "Open"
+    else:
+        assert reply.reason == reason
+        assert reply.log_without_question == (reason == "distress")
+
+
+def test_worker_reports_broken_contract(caplog, monkeypatch):
+    monkeypatch.setattr(
+        overview.overview.Settings, "from_environment", lambda: SETTINGS
+    )
+
+    class Broken(Piece):
+        Input = OverviewRequest
+        Output: ClassVar = {"reply": WorkerReply}
+
+        async def run(self, turn, value):
+            return "reply", {"private words": value}
+
+    backend = ConversationBackend()
+    step = extensions_from_environment().summary["collect"]
+    backend.summary = {
+        "broken": step._replace(piece=Broken(), targets={"reply": "end"})
+    }
+    request = OverviewRequest(
+        query="氣候", dataset_ids=IDS[:1], catalog_manifest_sha256="b" * 64
+    )
+    with pytest.raises(BackendFailure, match="backend unavailable"):
+        backend._exchange(
+            "conversation_overview", request.model_dump_json().encode()
+        )
+    assert "step=broken" in caplog.text
+    assert "reply requires WorkerReply" in caplog.text
+    assert "private words" not in caplog.text
+
+
+def test_overview_rejects_a_source_outside_the_request(monkeypatch):
+    backend = ConversationFixture()
+    backend.overview["sentences"][0]["sources"] = [1, 5]
+    request = OverviewRequest(
+        query="氣候", dataset_ids=IDS[:2], catalog_manifest_sha256="b" * 64
+    )
+    monkeypatch.setattr(
+        "depositarai.api.conversation.overview.reply.require_eligible",
+        lambda *_: None,
+    )
+    reply = asyncio.run(
+        OverviewEngine(SETTINGS, backend).overview(request, "test")
+    )
+    assert reply.status == "unavailable"
+    assert not reply.sentences
+
+
+def test_picture_includes_models_on_both_plain_paths():
+    site = extensions_from_environment()
+    graph = picture(site.steps, site.summary)
+    assert graph.count("PlainSearch<br>may ask embedding") == 2
+    assert "AskAgents<br>may ask answer, embedding, reranker" in graph
+    assert "scope, answer in parallel" in graph
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("summary: [{id: x}]\nsummary: []", "line 2: summary stands twice"),
+        (
+            "summary:\n- id: EXAMPLE_PRIVATE_TEXT\n  class: !!int xyz",
+            "summary: row 1: line 3: class",
+        ),
+        (
+            "message: [{id: EXAMPLE_PRIVATE_TEXT, class: missing.Bad}]",
+            "message: row 1: id",
+        ),
+        (
+            "message: [{id: x, class: EXAMPLE_PRIVATE_TEXT.Bad}]",
+            "message: row 1: class",
+        ),
+        (
+            "summary: [{id: x, class: "
+            "depositarai.api.conversation.overview.ask.CollectRecords, "
+            "next: {records: EXAMPLE_PRIVATE_TEXT}}]",
+            "row 1: next.records",
+        ),
+        (
+            "summary: [{id: x, class: "
+            "depositarai.api.conversation.overview.ask.CollectRecords, "
+            "next: {records: EXAMPLE_PRIVATE_TEXT, extra: end}}]",
+            "row 1: next",
+        ),
+    ],
+)
+def test_flow_location_without_values(tmp_path, source, expected):
+    (tmp_path / "flow.yaml").write_text(source)
+    with pytest.raises(SettingsError) as caught:
+        load.load(load.read_settings(None), tmp_path)
+    assert expected in str(caught.value)
+    assert "EXAMPLE_PRIVATE_TEXT" not in str(caught.value)
+
+
+def test_installed_flow_is_read_once(monkeypatch):
+    calls = []
+    read = load.read_yaml
+
+    def record(*args):
+        calls.append(args[0])
+        return read(*args)
+
+    monkeypatch.setattr(load, "read_yaml", record)
+    load._load_flow(None)
+    assert calls == [DEFAULT]

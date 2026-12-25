@@ -13,7 +13,7 @@ from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.backend_contract import BackendFailure
-from depositarai.extension import Agent, Step, Text, Turn
+from depositarai.extension import MAX_REPLY_CHARS, Agent, Step, Text, Turn
 from depositarai.serialization import compact_json
 
 from .ask import CHOOSE, STEP, choice_request, step_request, visitor_time
@@ -33,7 +33,6 @@ SEARCH_S = 40
 # All results of a message together, so that they fit into the context.
 MAX_RESULTS_CHARS = 8000
 MIN_RESULT_CHARS = 500
-MAX_REPLY_CHARS = 2000
 MAX_DISPLAYS = 4
 # What each judge may say about a message for an agent.
 _HARMLESS = {
@@ -50,7 +49,6 @@ async def answer(
     turn: TurnContext[TurnRequest],
     extensions: Extensions,
     is_edit: bool,
-    verdicts: Mapping[str, str],
 ) -> TurnResponse | None:
     """Return the reply of an agent.
 
@@ -59,7 +57,7 @@ async def answer(
 
     :param is_edit: whether the message only changes conditions.
     """
-    if not extensions.agents or not _is_harmless(verdicts):
+    if not extensions.agents or not _is_harmless(turn.verdicts):
         return None
     name = SEARCH
     try:
@@ -131,12 +129,10 @@ async def _run_agent(
             text = await _run_answer_check(
                 turn, agent, reply["answer"], steps, language
             )
-            title = agent.settings.title
-            return turn.answer(
+            return turn.agent_answer(
                 text,
                 agent=name,
-                zh=title.zh,
-                en=title.en,
+                title=agent.settings.title,
                 displays=displays[-MAX_DISPLAYS:],
             )
         batch = _batch(reply, tools, remaining, seen)

@@ -9,6 +9,8 @@ import sys
 from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import call, patch
 
+import pytest
+
 from depositarai.api.conversation.overview.evidence import dataset_input
 from depositarai.operations.shared import check_models
 from depositarai.operations.shared.paths import repository_root
@@ -367,15 +369,16 @@ def test_the_checker_counts_the_site_judge(tmp_path, monkeypatch, capsys):
     (tmp_path / "judge.py").write_text("""
 from depositarai.api.conversation.flow import Piece
 from depositarai.api.conversation.message import Read, Judged
+from depositarai.api.conversation.wire.turn_replies import TurnResponse
 
 class Refuse(Piece):
     Input = Read
-    Output = {"judged": Judged}
+    Output = {"judged": Judged, "refused": TurnResponse}
 
     async def run(self, turn, value):
-        return "judged", Judged(
-            value, "out_of_scope", (), {"second_opinion": "nothing"}
-        )
+        turn.verdicts["second_opinion"] = "nothing"
+        turn.let_through = False
+        return "judged", Judged(value, ())
 """)
     from depositarai.api.conversation.agents.load import DEFAULT
 
@@ -400,3 +403,54 @@ class Refuse(Piece):
         )
     finally:
         sys.modules.pop("judge", None)
+
+
+def test_checker_runs_a_model_free_summary(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    monkeypatch.setenv(
+        "SEARCH_API_EXTENSIONS_FILE", str(tmp_path / "extensions.json")
+    )
+    (tmp_path / "extensions.json").write_text("{}")
+    (tmp_path / "flow.yaml").write_text("""
+summary:
+  - id: skip
+    class: no_summary.Skip
+    next: {reply: end}
+""")
+    (tmp_path / "no_summary.py").write_text("""
+from depositarai.api.conversation.flow import Piece
+from depositarai.api.conversation.overview.reply import WorkerReply
+from depositarai.api.conversation.wire.public_replies import OverviewRequest
+
+seen = []
+
+class Skip(Piece):
+    Input = OverviewRequest
+    Output = {"reply": WorkerReply}
+
+    async def run(self, turn, value):
+        seen.append(value.query)
+        return "reply", WorkerReply("none", {})
+""")
+    models = check_models.Models()
+    question = check_models.QUESTIONS[0]
+    from depositarai.api.conversation.overview import ask
+
+    monkeypatch.setattr(
+        ask, "ModelTransport", lambda *a, **kw: pytest.fail("model call")
+    )
+    try:
+        models.dispatch(
+            "conversation_overview",
+            {
+                "question": question.text,
+                "dataset": question.dataset,
+                "fact": question.fact,
+            },
+        )
+        assert sys.modules["no_summary"].seen == [
+            question.text.replace("，", ",")
+        ]
+        assert not models.asked
+    finally:
+        sys.modules.pop("no_summary", None)

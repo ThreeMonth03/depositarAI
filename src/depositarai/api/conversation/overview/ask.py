@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -10,6 +11,7 @@ from typing import Any, ClassVar, NamedTuple
 from depositarai.api.conversation.agents.load import default_summary
 from depositarai.api.conversation.flow import Piece, PlacedPiece, run
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
+from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.catalog import sealed_bundle
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_transport import ModelTransport
@@ -31,6 +33,7 @@ from .sentences import (
 # The model's context holds this much, also in Chinese, with room for the
 # prompt and the answer. A real request needs a third of it.
 MAX_INPUT_BYTES = 32 * 1024
+LOGGER = logging.getLogger(__name__)
 
 _PROMPT = """\
 You help people choose datasets on {site}, a public research data
@@ -154,6 +157,19 @@ class Summary:
     step: str = ""
     failure: str = ""
 
+    def records(self, request: OverviewRequest):
+        if request.catalog_manifest_sha256 != self.settings.manifest_sha256:
+            raise ValueError("overview catalog mismatch")
+        return select_datasets(
+            request.dataset_ids, sealed_bundle(self.settings), self.settings
+        )
+
+    def check_eligibility(self):
+        require_eligible(self.request.dataset_ids, self.settings)
+
+    def drafts(self, result: Mapping[str, Any]):
+        return draft(result)
+
 
 class Records(NamedTuple):
     request: OverviewRequest
@@ -175,7 +191,18 @@ def generate(
     """Run the summary inside the backend worker's single deadline."""
     request = OverviewRequest.model_validate(payload)
     turn = Summary(request, settings or Settings.from_environment(), planner)
-    reply = asyncio.run(run(steps or default_summary(), turn))
+    try:
+        reply = asyncio.run(run(steps or default_summary(), turn))
+    except Exception as error:
+        if turn.failure:
+            LOGGER.warning(
+                "overview_failed step=%s kind=%s %s",
+                turn.step,
+                type(error).__name__,
+                turn.failure,
+            )
+            raise BackendFailure("backend unavailable") from None
+        raise
     assert isinstance(reply, WorkerReply)
     return dict(reply)
 
@@ -186,11 +213,7 @@ class CollectRecords(Piece):
 
     async def run(self, turn: Summary, value: OverviewRequest):
         tick = time.perf_counter()
-        if value.catalog_manifest_sha256 != turn.settings.manifest_sha256:
-            raise ValueError("overview catalog mismatch")
-        records = select_datasets(
-            value.dataset_ids, sealed_bundle(turn.settings), turn.settings
-        )
+        records = turn.records(value)
         turn.timing["overview_metadata"] = _elapsed(tick)
         return "records", Records(value, records)
 
@@ -226,7 +249,7 @@ class CheckSentences(Piece):
         tick = time.perf_counter()
         request = value.records.request
         sentences, counts = checked_sentences(
-            draft(value.result),
+            turn.drafts(value.result),
             value.records.datasets,
             request.query,
             english=request.output_language == "en",
@@ -235,7 +258,7 @@ class CheckSentences(Piece):
         )
         status = "ok" if sentences else "none"
         try:
-            require_eligible(turn.request.dataset_ids, turn.settings)
+            turn.check_eligibility()
         except EligibilityError:
             status, sentences = "unavailable", []
         turn.timing["overview_check"] = _elapsed(tick)

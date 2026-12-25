@@ -7,6 +7,7 @@ from typing import ClassVar
 
 from depositarai.api.conversation import cues
 from depositarai.api.conversation import notices as condition_notices
+from depositarai.api.conversation.agents.catalog_search import SEARCH_MODELS
 from depositarai.api.conversation.commit import SearchToRun, record_commit
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.flow import Piece
@@ -51,7 +52,7 @@ class Search(Piece):
 
     Input = SearchToRun
     Output: ClassVar[dict[str, type]] = {"reply": TurnResponse}
-    possible_models = ("answer", "embedding", "reranker")
+    possible_models = ("answer", *SEARCH_MODELS)
 
     async def run(self, turn: TurnContext, value: SearchToRun):
         if turn.request.state.place != value.state.place and (

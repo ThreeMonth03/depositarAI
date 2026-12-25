@@ -91,6 +91,7 @@ WITHOUT_SEARCH: set[Reason] = {
 class TurnResponse(StrictModel):
     _stage_trace: dict | None = PrivateAttr(default=None)
     _verdicts: dict[str, str] = PrivateAttr(default_factory=dict)
+    _let_through: bool | None = PrivateAttr(default=None)
     # degraded: the planner was absent, so the latest text ran through CPU
     # search alone. New replies commit the literal topic with retrieval_text.
     status: Literal[

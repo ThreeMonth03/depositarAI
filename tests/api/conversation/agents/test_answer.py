@@ -198,6 +198,13 @@ def use(*words):
 DONE = {"answer": "Here you are."}
 
 
+def test_configured_title_is_kept_as_validated():
+    title = {"en": " ", "zh": "幫手"}
+    reply = Site(DONE, title=title).ask()
+    assert reply.reason == "agent_answer"
+    assert reply.answer.title.model_dump() == title
+
+
 def test_an_agent_answers_and_the_search_in_force_stays():
     site = Site(use("table", "hello"), DONE)
     site.scope = {"decision": "out_of_scope"}

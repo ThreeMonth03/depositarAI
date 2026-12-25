@@ -14,15 +14,12 @@ from depositarai.api.retrieval.schemas import (
 )
 from depositarai.api.shared.admission import Busy, FairQueue, ScoreSession
 from depositarai.api.shared.backend import (
-    BackendFailure,
     LocalBackend,
     observe_stage,
 )
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.stages import Action
-from depositarai.catalog.errors import BundleError
 from depositarai.conditions.clock import normalize_context
-from depositarai.eligibility import EligibilityError
 
 from .agents.load import Extensions, extensions_from_environment
 from .changes import conditions
@@ -33,7 +30,6 @@ from .context import TurnContext
 from .dates.calendar_cache import calendar_turn_cache
 from .execute.answer import finish_reply
 from .flow import Piece, run
-from .message import Judged
 from .planning import NoPlan
 from .wire.condition_edits import (
     ConditionEditRequest,
@@ -139,11 +135,6 @@ class ConversationEngine:
             return True
         return False
 
-    def _observe(self, turn: TurnContext, value: object):
-        """Record the judges' decisions and protect private messages."""
-        if isinstance(value, Judged):
-            turn.verdicts = value.verdicts
-
     async def _run(
         self,
         turn: TurnContext,
@@ -157,23 +148,14 @@ class ConversationEngine:
                     turn.step = "plain"
                     _, reply = await PlainSearch().run(turn, NoPlan(None))
                     return reply
-                reply = await run(self.extensions.steps, turn, self._observe)
+                reply = await run(self.extensions.steps, turn)
                 assert isinstance(reply, TurnResponse)
                 return reply
         except InvalidCatalogConditionError:
             raise
-        except (
-            BackendFailure,
-            BundleError,
-            EligibilityError,
-            # Capacity lost after admission: the turn already ran, so it
+        except Exception as error:
+            # A piece can raise anything. After admission, even lost capacity
             # must not answer 429, which callers read as never admitted.
-            Busy,
-            ValueError,
-            TypeError,
-            KeyError,
-            TimeoutError,
-        ) as error:
             if queue_busy and isinstance(error, Busy):
                 raise
             # No query, model output, credentials or exception text in
@@ -193,6 +175,7 @@ class PlainSearch(Piece):
     """Search literally for a first message, keeping any existing search."""
 
     Input = NoPlan
+    possible_models = ("embedding",)
     Output: ClassVar[dict[str, type]] = {"reply": TurnResponse}
 
     async def run(self, turn: TurnContext, value: NoPlan):

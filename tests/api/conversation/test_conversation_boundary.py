@@ -258,19 +258,22 @@ class ConversationBoundaryTests(unittest.TestCase):
     def test_unexpected_backend_exception_has_no_diagnostic_or_secret_echo(
         self,
     ):
-        with patch.object(
-            self.fixture.backend,
-            "call",
-            side_effect=RuntimeError("PRIVATE " + KEY),
+        with (
+            patch.object(
+                self.fixture.backend,
+                "call",
+                side_effect=RuntimeError("PRIVATE " + KEY),
+            ),
+            self.assertLogs("depositarai.api.conversation") as logs,
         ):
             response = self.fixture.turn()
-        self.assertEqual(response.status_code, 500)
-        self.assertEqual(response.json()["error"]["code"], "internal_error")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["status"], "unavailable")
         self.assertNotIn("PRIVATE", response.text)
         self.assertNotIn(KEY, response.text)
-        self.assertEqual(
-            response.headers["x-request-id"], response.json()["request_id"]
-        )
+        self.assertIn(response.headers["x-request-id"], logs.output[0])
+        self.assertNotIn("PRIVATE", logs.output[0])
+        self.assertNotIn(KEY, logs.output[0])
 
     def test_json_contract_does_not_negotiate_html_or_browsable_api(self):
         response = self.client.get(
