@@ -1,0 +1,113 @@
+"""What the page sends for a turn, and what the private API gets."""
+
+from typing import Annotated, Literal
+
+from pydantic import AfterValidator, Field, ValidationError
+
+from depositarai.api.conversation.wire.agent_settings import Name
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
+    ConditionValue,
+    RepeatCondition,
+)
+from depositarai.api.conversation.wire.types import MapArea, TurnRequest
+from depositarai.api.shared.schemas import StrictModel
+from depositarai.query_text import checked_query
+
+from .session_limits import MAX_QUESTIONS
+from .sessions import SessionError
+
+
+class TurnSettings(StrictModel):
+    top_k: int = Field(default=5, ge=1, le=20)
+    timezone: str = Field(default="Asia/Taipei", max_length=64)
+    version: int = Field(ge=0, le=MAX_QUESTIONS)
+
+
+class UserTurn(TurnSettings):
+    map_area: MapArea | None = None
+    query: Annotated[str, AfterValidator(checked_query)]
+    search_anyway: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    agent: Name | None = None
+
+
+class RemoveById(StrictModel):
+    op: Literal["remove"]
+    id: str = Field(max_length=64)
+
+
+class UpdateById(StrictModel):
+    op: Literal["update"]
+    id: str = Field(max_length=64)
+    value: ConditionValue
+
+
+class AddCondition(StrictModel):
+    op: Literal["add"]
+    value: ConditionValue
+
+
+class UserConditionTurn(TurnSettings):
+    edit: Annotated[
+        RemoveById | UpdateById | AddCondition | RepeatCondition,
+        Field(discriminator="op"),
+    ]
+
+
+def user_turn(data):
+    """Check what the page sent."""
+    if not isinstance(data, dict) or "edit" not in data:
+        return UserTurn.model_validate(data)
+    try:
+        return UserConditionTurn.model_validate(data)
+    except ValidationError as error:
+        invalid_id = any(
+            entry["loc"] in {("edit", op, "id") for op in ("remove", "update")}
+            for entry in error.errors()
+        )
+        code = (
+            "invalid_condition_id" if invalid_id else "invalid_condition_edit"
+        )
+        raise SessionError(422, code) from None
+
+
+def _condition_edit(edit, ids):
+    if isinstance(edit, (AddCondition, RepeatCondition)):
+        return edit.model_dump()
+    group = next((kind for kind, key in ids.items() if key == edit.id), None)
+    if (
+        group is None
+        or isinstance(edit, UpdateById)
+        and edit.value.group != group
+    ):
+        raise SessionError(422, "invalid_condition_id")
+    if isinstance(edit, RemoveById):
+        return {"op": "remove", "group": group}
+    return edit.model_dump(exclude={"id"})
+
+
+def upstream_turn(payload, session, sessions, context):
+    """Add the search so far, for the private API."""
+    fields = {
+        "state": session.state,
+        "context": context,
+        "top_k": payload.top_k,
+    }
+    if isinstance(payload, UserTurn):
+        anyway = payload.search_anyway is not None
+        return TurnRequest(
+            query=payload.query,
+            map_area=payload.map_area,
+            scope_override=anyway,
+            judged=anyway and sessions.was_judged(session, payload),
+            agent=payload.agent,
+            **session.previous_turn(),
+            **fields,
+        )
+    edit = _condition_edit(payload.edit, sessions.condition_ids(session))
+    try:
+        return ConditionEditRequest.model_validate(
+            {"edit": edit, **session.previous_search(edit), **fields}
+        )
+    except ValidationError:
+        raise SessionError(422, "invalid_condition_edit") from None

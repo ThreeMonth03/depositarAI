@@ -10,7 +10,7 @@ from depositarai.catalog import steps
 from depositarai.catalog.build.identity import RECIPE_VERSION
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import BundleError
-from depositarai.operations.metadata_sync import sync
+from depositarai.operations.metadata_sync.comparison import compare
 from tests.catalog.test_projection import make_bundle
 
 MAP = {"title": "Topographic map 1:25000"}
@@ -124,7 +124,7 @@ def test_each_step_belongs_to_a_version_that_exists():
 
 
 def test_the_comparison_of_two_catalogs_names_the_new_field(build):
-    [changed] = sync.compare(
-        build("old", Scale()), build("new", OtherScale())
-    )["changed"]
+    [changed] = compare(build("old", Scale()), build("new", OtherScale()))[
+        "changed"
+    ]
     assert changed["fields"] == ["inferred_scale"]

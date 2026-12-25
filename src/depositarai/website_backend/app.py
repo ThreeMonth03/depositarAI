@@ -4,27 +4,22 @@ import asyncio
 import json
 import re
 from contextlib import asynccontextmanager, nullcontext
-from typing import Annotated, ClassVar, Literal
+from typing import ClassVar
 from urllib.parse import urlsplit
 
 from django.http import JsonResponse
 from django.urls import path
-from pydantic import AfterValidator, Field, TypeAdapter, ValidationError
+from pydantic import Field, TypeAdapter, ValidationError
 from rest_framework.exceptions import MethodNotAllowed
 from rest_framework.response import Response
 
 from depositarai import site
-from depositarai.api.conversation.wire.agent_settings import Name
 from depositarai.api.conversation.wire.condition_edits import (
     MAX_CONDITION_YEAR,
     MIN_CONDITION_YEAR,
-    ConditionEditRequest,
-    ConditionValue,
-    RepeatCondition,
 )
 from depositarai.api.conversation.wire.file_edits import MAX_FORMAT_VALUES
 from depositarai.api.conversation.wire.public_replies import OverviewLanguage
-from depositarai.api.conversation.wire.types import MapArea, TurnRequest
 from depositarai.api.shared.admission import (
     SEARCH_SLOTS,
     SEARCH_WAITING,
@@ -57,7 +52,6 @@ from depositarai.http_server.responses import (
     with_headers,
 )
 from depositarai.http_server.views import APIView
-from depositarai.query_text import checked_query
 from depositarai.trace.contract import (
     CaptureChoice,
     WithdrawChoice,
@@ -90,99 +84,7 @@ from .stores import capture_store, session_store
 from .trace import SearchTrace, open_shared_session, utc_now
 from .turn import WebsiteResponse, admitted_overview, admitted_turn
 from .upstream import Upstream, UpstreamError, WebSettings
-
-
-class TurnSettings(StrictModel):
-    top_k: int = Field(default=5, ge=1, le=20)
-    timezone: str = Field(default="Asia/Taipei", max_length=64)
-    version: int = Field(ge=0, le=MAX_QUESTIONS)
-
-
-class UserTurn(TurnSettings):
-    map_area: MapArea | None = None
-    query: Annotated[str, AfterValidator(checked_query)]
-    search_anyway: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-    agent: Name | None = None
-
-
-class RemoveById(StrictModel):
-    op: Literal["remove"]
-    id: str = Field(max_length=64)
-
-
-class UpdateById(StrictModel):
-    op: Literal["update"]
-    id: str = Field(max_length=64)
-    value: ConditionValue
-
-
-class AddCondition(StrictModel):
-    op: Literal["add"]
-    value: ConditionValue
-
-
-class UserConditionTurn(TurnSettings):
-    edit: Annotated[
-        RemoveById | UpdateById | AddCondition | RepeatCondition,
-        Field(discriminator="op"),
-    ]
-
-
-def _user_turn(data):
-    if not isinstance(data, dict) or "edit" not in data:
-        return UserTurn.model_validate(data)
-    try:
-        return UserConditionTurn.model_validate(data)
-    except ValidationError as error:
-        invalid_id = any(
-            entry["loc"] in {("edit", op, "id") for op in ("remove", "update")}
-            for entry in error.errors()
-        )
-        code = (
-            "invalid_condition_id" if invalid_id else "invalid_condition_edit"
-        )
-        raise SessionError(422, code) from None
-
-
-def _condition_edit(edit, ids):
-    if isinstance(edit, (AddCondition, RepeatCondition)):
-        return edit.model_dump()
-    group = next((kind for kind, key in ids.items() if key == edit.id), None)
-    if (
-        group is None
-        or isinstance(edit, UpdateById)
-        and edit.value.group != group
-    ):
-        raise SessionError(422, "invalid_condition_id")
-    if isinstance(edit, RemoveById):
-        return {"op": "remove", "group": group}
-    return edit.model_dump(exclude={"id"})
-
-
-def _upstream_turn(payload, session, sessions, context):
-    fields = {
-        "state": session.state,
-        "context": context,
-        "top_k": payload.top_k,
-    }
-    if isinstance(payload, UserTurn):
-        anyway = payload.search_anyway is not None
-        return TurnRequest(
-            query=payload.query,
-            map_area=payload.map_area,
-            scope_override=anyway,
-            judged=anyway and sessions.was_judged(session, payload),
-            agent=payload.agent,
-            **session.previous_turn(),
-            **fields,
-        )
-    edit = _condition_edit(payload.edit, sessions.condition_ids(session))
-    try:
-        return ConditionEditRequest.model_validate(
-            {"edit": edit, **session.previous_search(edit), **fields}
-        )
-    except ValidationError:
-        raise SessionError(422, "invalid_condition_edit") from None
+from .user_turn import UserTurn, upstream_turn, user_turn
 
 
 def _condition_tools(session, sessions):
@@ -632,7 +534,7 @@ async def _turn(
                 protect_attempt=attempt is not None and attempt[2],
             ) as session:
                 event.session_id = sessions.event_session_id(session)
-                turn = _upstream_turn(payload, session, sessions, context)
+                turn = upstream_turn(payload, session, sessions, context)
                 event.scope_override = getattr(turn, "scope_override", False)
                 response, upstream_result = await admitted_turn(
                     turn,
@@ -663,7 +565,7 @@ async def _turn(
 async def _observe_website_turn(
     request, upstream, sessions, admission, slots, trace, revision, events
 ):
-    payload = _user_turn(request.data)
+    payload = user_turn(request.data)
     with observe_turn(
         events,
         request.scope["state"]["request_id"],
