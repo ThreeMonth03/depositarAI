@@ -9,7 +9,7 @@ e-mails. Until you set this up, the alarms show only in Grafana.
 
 Each alarm gets its own check, because Healthchecks writes only when a check changes. With one check
 for all, a certificate that ends in 30 days would hide everything after it. A free account has 20
-checks. This takes 14, and the checks from outside take 2.
+checks. This takes 15, and the checks from outside take 2.
 
 ## Set it up
 
@@ -43,7 +43,7 @@ the file with your settings of the monitoring.
     unset api_key
     ```
 
-    You should see 14 lines with 201, or with 200 for a check that was there already. The numbers
+    You should see 15 lines with 201, or with 200 for a check that was there already. The numbers
     are the time in seconds that a check may stay silent: a year for an alarm, and 5 minutes for the
     sign of life, with 10 more as grace. Now revoke the API key in Healthchecks.
 
@@ -99,7 +99,8 @@ its check, but a day after its end you get one more `DOWN` for no reason.
 
 A report has the name of the alarm, whether it is active or over, the link to its section in
 [Alarms](alarms.md), and those of its labels that are called `edge`, `key`, `rule`, `secret` or
-`workload`. Questions and addresses of visitors are never in it.
+`workload`. For plain results, it also gives `queue` or `planner`. Questions and addresses
+of visitors are never in it.
 
 A NetworkPolicy can't name a host. So the chart opens port 443 of the four addresses of
 `hc-ping.com`, and only for the Pod of Grafana. Another website at one of these addresses would be

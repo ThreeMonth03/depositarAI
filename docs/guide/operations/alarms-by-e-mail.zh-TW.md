@@ -4,7 +4,7 @@
 
 Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Healthchecks 已有[兩項從外部進行的檢查](open-to-visitors.md#set-up-the-checks-from-outside)。完成下列設定之前，告警只會顯示在 Grafana 中。
 
-每個告警都有自己的檢查項目，因為 Healthchecks 只在狀態改變時寄信。如果所有告警共用一個項目，30 天後才到期的憑證就會遮蓋後續的其他告警。免費帳號可以建立 20 個項目，告警使用 14 個，從外部進行的檢查使用 2 個。
+每個告警都有自己的檢查項目，因為 Healthchecks 只在狀態改變時寄信。如果所有告警共用一個項目，30 天後才到期的憑證就會遮蓋後續的其他告警。免費帳號可以建立 20 個項目，告警使用 15 個，從外部進行的檢查使用 2 個。
 
 <a id="set-it-up"></a>
 
@@ -36,7 +36,7 @@ Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Hea
     unset api_key
     ```
 
-    畫面應顯示 14 行 201。已經存在的項目會顯示 200。指令中的數字是檢查項目可以沒有回報的秒數：告警為一年，Grafana 的定期回報為 5 分鐘，另有 10 分鐘的寬限。完成後，在 Healthchecks 撤銷 API key。
+    畫面應顯示 15 行 201。已經存在的項目會顯示 200。指令中的數字是檢查項目可以沒有回報的秒數：告警為一年，Grafana 的定期回報為 5 分鐘，另有 10 分鐘的寬限。完成後，在 Healthchecks 撤銷 API key。
 
 3. 將 ping key 存入 Secret。執行指令後，貼上 ping key，按 Enter，再按 Ctrl+D：
 
@@ -84,7 +84,7 @@ Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Hea
 
 ## 傳送到外部的內容
 
-回報的內容包括告警名稱、告警是否仍在發生、[告警](alarms.zh-TW.md)頁面中對應段落的連結，以及名稱為 `edge`、`key`、`rule`、`secret` 或 `workload` 的標籤。其中不包含訪客的提問或位址。
+回報的內容包括告警名稱、告警是否仍在發生、[告警](alarms.zh-TW.md)頁面中對應段落的連結，以及名稱為 `edge`、`key`、`rule`、`secret` 或 `workload` 的標籤。搜尋只顯示字面結果時，也會回報 `queue` 或 `planner`。其中不包含訪客的提問或位址。
 
 NetworkPolicy 無法指定網域名稱。因此 chart 只允許 Grafana 的 Pod 連線到 `hc-ping.com` 的四個位址的 443 連接埠。如果這些位址上還有其他網站，Grafana 的 Pod 也能連線到那些網站。如果 Healthchecks 更換位址，回報會中斷，並由 [Grafana](alarms.zh-TW.md#grafana) 這項檢查通知你。
 
@@ -104,4 +104,4 @@ kubectl --namespace "$OBS_NAMESPACE" delete pod --selector \
 
 如果要停止寄信，請清空 `grafana.healthchecks.secret`，更新監控，撤銷 ping key，再暫停檢查項目。
 
-<!-- English: c722dc7ff243 -->
+<!-- English: cc624316353d -->
