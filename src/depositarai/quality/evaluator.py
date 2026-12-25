@@ -602,6 +602,18 @@ def _relevance_conditions(rows: Sequence[Mapping[str, Any]], card_count: int):
     }
 
 
+def relevance_prefix(search: Mapping[str, Any], card_count: int) -> int | None:
+    """Return the number of strong cards when the capture supplies it."""
+    count = search.get("relevant_count")
+    if (
+        search.get("rerank_status") == "applied"
+        and type(count) is int
+        and 0 <= count <= card_count
+    ):
+        return count
+    return None
+
+
 def _evaluate_replay_and_relevance(
     turn: Mapping[str, Any],
     report: dict[str, Any],
@@ -623,13 +635,7 @@ def _evaluate_replay_and_relevance(
         _record_replay_coverage(search, report, identifiers, reply)
         return
     judgments = review_judgments(turn, report.get("catalog_manifest_sha256"))
-    relevant_count = search.get("relevant_count")
-    if not (
-        search.get("rerank_status") == "applied"
-        and type(relevant_count) is int
-        and 0 <= relevant_count <= len(cards)
-    ):
-        relevant_count = None
+    relevant_count = relevance_prefix(search, len(cards))
     replay = _replay_status(
         search, report, identifiers, bundle, stages=reply.get("stages")
     )

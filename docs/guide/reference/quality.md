@@ -104,11 +104,21 @@ question are judged one by one.
    not relevant, or can't be decided. Let two people or two models do this separately,
    and decide only where they differ.
 4. **Compare the captures** with `check-search-quality --plan plan.json --input old.json
-   --compare new.json` to score both lists against the same ideal order of all judged
-   datasets, counting each once and giving more weight to early matches (nDCG@10).
-   The report counts wins, losses and ties by conversation, resamples whole conversations
-   to estimate uncertainty and shows each side's share of unjudged results in the first
-   ten, with no winner if those results could erase or reverse the lead.
+   --compare new.json`. For `--compare`, exit 0 means a win or tie, 1 means a loss or
+   an inconclusive result, and 2 means invalid input. Read `verdict` for the outcome.
+
+If the new version folds away the only relevant card, `visible_loss` is true and the
+comparison reports a loss even if the order stays the same. For an ordinary search,
+the first `relevant_count` cards count as visible. A missing judgment that could
+change the verdict leaves it inconclusive.
+
+For example, `next_judgment` can point to rank 2 of turn 1 in the candidate capture.
+Judge that card, update `relevance_review` and compare again. The program asks first
+for the largest change in rank weight and stops asking once the verdict is certain.
+
+Both lists still score against the same ideal order (nDCG@10). Each dataset counts
+once, with more weight near the top. The report shows how many of the first ten lack
+judgments and resamples whole conversations to estimate uncertainty.
 
 Include questions that have no answer in the catalog, because the site should say so.
 Include some that aren't a search for data at all.

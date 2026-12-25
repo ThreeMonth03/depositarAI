@@ -8,12 +8,13 @@ from contextlib import redirect_stdout
 from math import log2
 from pathlib import Path
 
+from depositarai.api.retrieval.schemas import relevance_cutoff
 from depositarai.operations.evaluation import quality
 from depositarai.quality.comparison import compare
 from tests.quality.fixtures import capture, plan_for, turn
 
 
-def survey(ids, judgments, number=1):
+def survey(ids, judgments, number=1, *, scores=None):
     row = turn(None, version=number, retain_topic=number > 1)
     search = row["response"]["result"]["search"]
     card = search["cards"][0]
@@ -25,6 +26,13 @@ def survey(ids, judgments, number=1):
         candidate_count=len(ids),
     )
     search["condition_counts"]["not_checked"] = len(ids)
+    if scores is not None:
+        cutoff = relevance_cutoff(max(scores))
+        search.update(
+            rerank_scores=scores,
+            rerank_relevance_cutoff=cutoff,
+            relevant_count=sum(score >= cutoff for score in scores),
+        )
     source = row["source_metadata"][card["dataset_id"]]
     row["source_metadata"] = dict.fromkeys(ids, source)
     if judgments is not None:
@@ -42,6 +50,108 @@ def paired(before, after, judgments):
 
 
 class ComparisonTests(unittest.TestCase):
+    def test_folding_the_only_hit_overrides_a_ranking_tie(self):
+        pool = {"moss": "irrelevant", "reed": "relevant"}
+        ids = ["moss", "reed"]
+        before = capture(survey(ids, pool, scores=[0, -7]))
+        after = capture(survey(ids, None, scores=[2, -7]))
+        report = compare(before, after, plan_for(before))
+        self.assertEqual(0, report["difference"])
+        self.assertEqual("loss", report["verdict"])
+        self.assertEqual(1, report["losses"])
+        self.assertTrue(report["cases"][0]["turns"][0]["visible_loss"])
+        self.assertIsNone(report["next_judgment"])
+
+    def test_a_visible_unknown_can_prevent_a_loss(self):
+        ids = ["moss", "reed"]
+        pool = {"reed": "relevant", "moss": "undetermined"}
+        before = capture(survey(ids, pool, scores=[0, -7]))
+        after = capture(survey(ids, None, scores=[2, -7]))
+        report = compare(before, after, plan_for(before))
+        self.assertEqual("inconclusive", report["verdict"])
+        self.assertEqual(1, report["next_judgment"]["rank"])
+        pool["moss"] = "relevant"
+        report = compare(before, after, plan_for(before))
+        self.assertEqual("tie", report["verdict"])
+        self.assertIsNone(report["next_judgment"])
+
+    def test_prefix_uses_card_positions_even_after_rank_ten(self):
+        ids = [f"pond-{i}" for i in range(11)]
+        pool = dict.fromkeys(ids, "irrelevant")
+        pool[ids[-1]] = "relevant"
+        before = capture(survey(ids, pool, scores=[0] * 11))
+        after = capture(survey(ids, None, scores=[0] * 10 + [-9]))
+        self.assertEqual(
+            "loss", compare(before, after, plan_for(before))["verdict"]
+        )
+        after["cases"][0]["turns"][0]["response"]["result"][
+            "comparison_visible_count"
+        ] = 11
+        self.assertEqual(
+            "tie", compare(before, after, plan_for(before))["verdict"]
+        )
+
+    def test_zero_count_and_duplicates_use_the_actual_prefix(self):
+        ids = ["moss", "moss", "reed"]
+        pool = {"moss": "irrelevant", "reed": "relevant"}
+        before = capture(survey(ids, pool, scores=[0, 0, -7]))
+        after = capture(survey(ids, None, scores=[2, 2, -7]))
+        plan = plan_for(before)
+        self.assertEqual("loss", compare(before, after, plan)["verdict"])
+        empty = capture(survey(ids, None, scores=[-11, -11, -12]))
+        self.assertEqual("loss", compare(before, empty, plan)["verdict"])
+        self.assertEqual("tie", compare(empty, after, plan)["verdict"])
+
+    def test_same_capture_then_swap_the_hit_down_one_or_more_places(self):
+        ids = ["reed", "moss", "fern", "pond"]
+        pool = dict.fromkeys(ids, "irrelevant")
+        pool["reed"] = "relevant"
+        before = capture(survey(ids, pool))
+        plan = plan_for(before)
+        self.assertEqual("tie", compare(before, before, plan)["verdict"])
+        for index in (1, 3):
+            order = ids.copy()
+            order[0], order[index] = order[index], order[0]
+            after = capture(survey(order, None))
+            report = compare(before, after, plan)
+            self.assertEqual("loss", report["verdict"])
+            self.assertAlmostEqual(
+                1 / log2(index + 2) - 1, report["difference"]
+            )
+            self.assertEqual("win", compare(after, before, plan)["verdict"])
+
+    def test_ask_for_the_biggest_change_then_stop_at_a_certain_win(self):
+        before = ["moss", "fern", "reed"]
+        after = ["pond", "moss", "fern"]
+        pool = {"pond": "undetermined"}
+        report = paired(before, after, pool)
+        self.assertEqual("inconclusive", report["verdict"])
+        self.assertEqual(
+            {"case": "climate", "turn": 1, "capture": "candidate", "rank": 1},
+            report["next_judgment"],
+        )
+        pool["pond"] = "relevant"
+        report = paired(before, after, pool)
+        self.assertEqual("inconclusive", report["verdict"])
+        self.assertEqual("baseline", report["next_judgment"]["capture"])
+        self.assertEqual(3, report["next_judgment"]["rank"])
+        pool["reed"] = "irrelevant"
+        report = paired(before, after, pool)
+        self.assertEqual("win", report["verdict"])
+        self.assertIsNone(report["next_judgment"])
+        self.assertEqual(2, report["baseline_top10"]["unjudged"])
+
+    def test_request_can_point_to_a_card_leaving_the_top_ten(self):
+        ids = [f"pond-{i}" for i in range(11)]
+        pool = dict.fromkeys(ids[1:10], "irrelevant")
+        report = paired(ids, ids[1:] + ids[:1], pool)
+        self.assertEqual("baseline", report["next_judgment"]["capture"])
+        self.assertEqual(1, report["next_judgment"]["rank"])
+        pool[ids[0]] = "relevant"
+        report = paired(ids, ids[1:] + ids[:1], pool)
+        self.assertEqual("loss", report["verdict"])
+        self.assertIsNone(report["next_judgment"])
+
     def test_votes_and_resampling_use_whole_conversations(self):
         pool = {"reed": "relevant", "moss": "irrelevant"}
         before = capture(
@@ -143,8 +253,24 @@ class ComparisonTests(unittest.TestCase):
                 "--compare",
                 str(second),
             ]
+            for candidate, code, verdict in (
+                (after, 1, "loss"),
+                (before, 0, "tie"),
+            ):
+                second.write_text(json.dumps(candidate))
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    self.assertEqual(code, quality.main(args))
+                report = json.loads(output.getvalue())
+                self.assertEqual("compared", report["status"])
+                self.assertEqual(verdict, report["verdict"])
+                self.assertEqual(-code, report["difference"])
+                self.assertNotIn("reed", output.getvalue())
+            first.write_text(json.dumps(after))
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(0, quality.main(args))
+            first.write_text(json.dumps(before))
             for change, code in (
-                (lambda row: None, 0),
                 (lambda row: row.pop("relevance_review"), 1),
                 (lambda row: row.update(query="different"), 2),
                 (

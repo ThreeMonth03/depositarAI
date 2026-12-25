@@ -109,4 +109,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 2
     print(json.dumps(report, ensure_ascii=False, sort_keys=True))
+    if report.get("verdict") == "loss":
+        return 1
     return 0 if report["status"] in {"passed", "plan_valid", "compared"} else 1
