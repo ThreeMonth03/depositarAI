@@ -76,6 +76,9 @@ def checked_file(path, expected, size=None, output=None):
     # scope.
     directory(path.parent)
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    # On Ubuntu, a new account gives its group the right to write, so Git does
+    # it too. That is fine here, because this reads such a file only once.
+    others = 0o002 if path.is_relative_to(PINNED_MANIFESTS) else 0o022
     digest = hashlib.sha256()
     with os.fdopen(fd, "rb") as source:
         before = os.fstat(source.fileno())
@@ -84,7 +87,7 @@ def checked_file(path, expected, size=None, output=None):
             or before.st_nlink != 1
             # Existing Ollama downloads may be root-owned, read-only to us.
             or before.st_uid not in {0, os.getuid()}
-            or before.st_mode & 0o022
+            or before.st_mode & others
             or (size is not None and before.st_size != size)
         ):
             raise ValueError("unsafe source file or size mismatch")

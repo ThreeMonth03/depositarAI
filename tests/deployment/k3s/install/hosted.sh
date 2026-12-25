@@ -6,6 +6,8 @@ set -euo pipefail
   echo 'Only for a hosted runner, because it installs k3s.' >&2
   exit 1
 }
+# As an account of Ubuntu has it. Others in its group may then write its files.
+umask 0002
 checkout=${GITHUB_WORKSPACE:?}
 checks=$HOME/checks/checks/bin/python3
 
