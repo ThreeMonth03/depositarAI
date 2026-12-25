@@ -35,6 +35,8 @@ START = (
     + "exec redis-server /etc/redis/redis.conf\n"
 )
 
+# Every counter ends by itself. Without room for a new one, Redis forgets those
+# that are used least.
 CONFIG = """bind 0.0.0.0
 port 6379
 protected-mode yes
@@ -45,7 +47,7 @@ appendfsync always
 no-appendfsync-on-rewrite no
 save ""
 maxmemory 64mb
-maxmemory-policy noeviction
+maxmemory-policy volatile-lfu
 maxclients 128
 timeout 30
 tcp-keepalive 30

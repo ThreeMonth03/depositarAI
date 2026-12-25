@@ -68,7 +68,7 @@ class PublicEntryTests(unittest.TestCase):
         )
         self.assertEqual(rewrite, 100)
         self.assertIn("appendfsync always", config)
-        self.assertIn("maxmemory-policy noeviction", config)
+        self.assertIn("maxmemory-policy volatile-lfu", config)
 
     def test_quota_aof_limit_reserves_existing_files_and_blocks_growth(self):
         temporary = tempfile.TemporaryDirectory()
