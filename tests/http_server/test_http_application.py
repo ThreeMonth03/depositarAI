@@ -12,6 +12,7 @@ import httpx
 from asgi_lifespan import LifespanManager
 from asgiref.testing import ApplicationCommunicator
 from django.conf import settings
+from django.http import JsonResponse
 from django.urls import path
 from rest_framework.response import Response
 
@@ -38,6 +39,26 @@ def http_scope():
 
 
 class HTTPSettingsTests(unittest.TestCase):
+    def test_foreign_django_settings_are_refused(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-c",
+                "from django.conf import settings\n"
+                "from django.core.exceptions import ImproperlyConfigured\n"
+                "from depositarai.http_server.settings import configure\n"
+                "settings.configure()\n"
+                "try: configure()\n"
+                "except ImproperlyConfigured: print('refused')\n",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        )
+        self.assertEqual(result.stdout.strip(), "refused")
+
     def test_standalone_configuration_preserves_process_timezone(self):
         result = subprocess.run(
             [
@@ -165,6 +186,24 @@ class HTTPApplicationTests(unittest.IsolatedAsyncioTestCase):
         await connection.wait(timeout=2)
         self.assertTrue(cleaned.is_set())
         self.assertTrue(connection.output_queue.empty())
+
+    async def test_view_error_uses_the_application_failure_response(self):
+        class Endpoint(APIView):
+            async def get(self, request):
+                raise RuntimeError("private detail")
+
+        app = application(
+            [path("", Endpoint.as_view())],
+            failure_response=lambda scope: JsonResponse(
+                {"error": "unavailable"}, status=503
+            ),
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app), base_url="http://testserver"
+        ) as client:
+            response = await client.get("/")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json(), {"error": "unavailable"})
 
     async def test_repeated_cancellation_waits_for_view_cleanup(self):
         entered, cleaning, release, cleaned = (

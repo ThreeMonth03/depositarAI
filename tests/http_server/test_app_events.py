@@ -44,7 +44,62 @@ def records(stream):
 
 
 class TurnSignalTests(unittest.IsolatedAsyncioTestCase):
-    async def signal(self, *, question, unsafe=False, trusted=True):
+    async def test_disconnect_after_headers_cancels_an_unfinished_reply(self):
+        async def app(scope, receive, send):
+            del scope
+            await send({"type": "http.response.start", "status": 200})
+            await receive()
+
+        async def receive():
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            pass
+
+        scope = {"type": "http", "path": "/turn", "headers": []}
+        with self.assertLogs("depositar.abuse", level="INFO") as logged:
+            await RequestAudit(app, {}, None)(scope, receive, send)
+        self.assertEqual(
+            [json.loads(row.getMessage())["event"] for row in logged.records],
+            ["cancel", "request"],
+        )
+
+    async def test_failure_after_headers_ends_the_body_once(self):
+        sent = []
+
+        async def send(message):
+            sent.append(message)
+
+        async def app(scope, receive, send):
+            del scope, receive
+            await send({"type": "http.response.start", "status": 200})
+            await send(
+                {
+                    "type": "http.response.body",
+                    "body": b"part",
+                    "more_body": True,
+                }
+            )
+            raise RuntimeError("interrupted")
+
+        def failure(scope):
+            self.fail("The response already started")
+
+        scope = {"type": "http", "path": "/turn", "headers": []}
+        await RequestAudit(app, {}, failure)(scope, None, send)
+        self.assertEqual(
+            [message["type"] for message in sent],
+            [
+                "http.response.start",
+                "http.response.body",
+                "http.response.body",
+            ],
+        )
+        self.assertEqual(sent[-1], {"type": "http.response.body", "body": b""})
+
+    async def signal(
+        self, *, question, unsafe=False, trusted=True, status=200
+    ):
         async def app(scope, receive, send):
             del receive
             if trusted:
@@ -57,7 +112,11 @@ class TurnSignalTests(unittest.IsolatedAsyncioTestCase):
                 turn.status = "rejected" if unsafe else "ok"
                 turn.reason = "unsafe" if unsafe else "none"
             await send(
-                {"type": "http.response.start", "status": 200, "headers": []}
+                {
+                    "type": "http.response.start",
+                    "status": status,
+                    "headers": [],
+                }
             )
 
         messages = []
@@ -71,6 +130,7 @@ class TurnSignalTests(unittest.IsolatedAsyncioTestCase):
         ]
         scope = {"type": "http", "path": "/turn", "headers": headers}
         await RequestAudit(app, {}, None)(scope, None, send)
+        self.assertEqual(correlation_headers(), {})
         return dict(messages[0]["headers"]).get(b"x-depositar-turn-signal")
 
     async def test_authenticated_signal_contains_only_equality_or_outcome(
@@ -91,6 +151,7 @@ class TurnSignalTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(
             await self.signal(question="synthetic", trusted=False)
         )
+        self.assertIsNone(await self.signal(question="synthetic", status=503))
 
 
 class BlockedStream(StringIO):
@@ -127,17 +188,61 @@ class AppEventTests(unittest.TestCase):
             },
         )
 
-    def test_catalogue_answer_has_its_own_scope_outcome(self):
-        event = TurnEvent(
-            REQUEST_ID,
-            SESSION_ID,
-            QUESTION,
-            status="ok",
-            reason="catalog_metadata",
-        )
-        self.assertEqual(
-            event.fields(False)["scope_outcome"], "catalog_metadata"
-        )
+    def test_answers_without_a_search_keep_their_own_scope_outcome(self):
+        for reason in ("catalog_metadata", "agent_answer"):
+            event = TurnEvent(
+                REQUEST_ID, SESSION_ID, QUESTION, status="ok", reason=reason
+            )
+            with self.subTest(reason=reason):
+                self.assertEqual(event.fields(False)["scope_outcome"], reason)
+
+    def test_private_turns_hide_text_even_with_raw_logging_on(self):
+        output = StringIO()
+        sink = AppEventSink("bff", keep_raw=True, stream=output)
+        with sink.running():
+            with observe_turn(
+                sink, REQUEST_ID, QUESTION, require_session=True
+            ) as missing:
+                missing.http_status = 401
+            with observe_turn(
+                sink,
+                REQUEST_ID,
+                QUESTION,
+                session_id=SESSION_ID,
+                require_session=True,
+            ) as event:
+                event.returned(
+                    SimpleNamespace(
+                        status="rejected",
+                        reason="off_topic",
+                        plan=None,
+                        search=None,
+                        timing_ms={},
+                        private=True,
+                    )
+                )
+                event.applied_conditions = Conditions.model_construct(
+                    publisher=CatalogCondition.model_construct(
+                        include=["private publisher"]
+                    )
+                )
+                event.http_status = 200
+        (row,) = records(output)
+        self.assertEqual(row["scope_outcome"], "out_of_scope")
+        self.assertIsNone(row["question_analysis"])
+        self.assertIsNone(row["question_raw"])
+        self.assertIsNone(row["applied_conditions"])
+
+    def test_cancelled_turn_has_no_http_response_status(self):
+        output = StringIO()
+        sink = AppEventSink("api", stream=output)
+        with sink.running(), self.assertRaises(CancelledError):
+            with observe_turn(sink, REQUEST_ID, QUESTION):
+                raise CancelledError
+        (row,) = records(output)
+        self.assertEqual(row["status"], "cancelled")
+        self.assertIsNone(row["http_status"])
+        self.assertIsNone(row["question_analysis"])
 
     def test_a_message_of_distress_is_neither_written_nor_counted(self):
         result = SimpleNamespace(
@@ -282,6 +387,32 @@ class AppEventTests(unittest.TestCase):
         (drop,) = records(output)
         self.assertEqual(drop["app_events_dropped_total"], 1)
         self.assertEqual(drop["write_failures_total"], 1)
+
+    def test_failed_drop_report_is_retried_on_shutdown(self):
+        output = StringIO()
+        write = output.write
+        tried = Event()
+        reported = Event()
+
+        def fail_once(value):
+            if json.loads(value)["event"] != "app_event_drops":
+                return write(value)
+            if not tried.is_set():
+                tried.set()
+                raise OSError("stream unavailable")
+            reported.set()
+            return write(value)
+
+        with patch.object(output, "write", fail_once):
+            sink = AppEventSink("bff", capacity=1, stream=output)
+            sink.submit(EVENT)
+            sink.submit(EVENT)
+            with sink.running():
+                self.assertTrue(tried.wait(3))
+        self.assertTrue(reported.is_set())
+        _, drop = records(output)
+        self.assertEqual(drop["queue_drops_total"], 1)
+        self.assertEqual(drop["write_failures_total"], 0)
 
     def test_disable_and_raw_switches(self):
         with patch.dict(os.environ, {"DEPOSITAR_APP_EVENTS": "0"}):
