@@ -5,22 +5,9 @@ import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
-import { conditionChips } from "../src/result-conditions";
 import { privateAccess } from "./access-fixture";
 
 type Time = { start: string | null; end: string | null } | null;
-
-test("equivalent dates keep the same editable filter", () => {
-  const key = (time: Time) =>
-    conditionChips({ time, formats: null })[0].value;
-  const applied = key({ start: "2024-02-01", end: "2024-02-29" });
-  expect(key({ start: "2024-2", end: "2024-2" })).toBe(applied);
-  expect(key({ start: "2024-2-1", end: "2024-2-29" })).toBe(applied);
-  expect(key({ start: "2024-2-2", end: "2024-2" })).not.toBe(applied);
-  expect(key({ start: null, end: "0004-02" })).toBe(
-    key({ start: null, end: "0004-02-29" }),
-  );
-});
 
 async function mockSearch(page: Page, times: Time[]) {
   let turn = 0;

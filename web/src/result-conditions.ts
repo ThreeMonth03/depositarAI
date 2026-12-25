@@ -17,8 +17,7 @@ import { getMessages } from "./locale";
 import { areaLabel, isAreaPreference } from "./map-area";
 
 function lastDay(year: number, month: number): number {
-  // Date.UTC treats years 0–99 as 1900–1999. Leap years repeat every 400.
-  return new Date(Date.UTC(year + 400, month, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
 function timeBound(value: string | null, end: boolean): string | null {
@@ -26,7 +25,7 @@ function timeBound(value: string | null, end: boolean): string | null {
   const [year, month, day] = value.split("-");
   if (!month) return `${year}-${end ? "12-31" : "01-01"}`;
   const date =
-    day ?? (end ? String(lastDay(Number(year), Number(month))) : "1");
+    day || (end ? String(lastDay(Number(year), Number(month))) : "1");
   return `${year}-${month.padStart(2, "0")}-${date.padStart(2, "0")}`;
 }
 

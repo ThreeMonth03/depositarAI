@@ -1,10 +1,7 @@
 import type { Page, Request, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import {
-  classifySearchError,
-  isVerificationRequired,
-} from "../src/api/errors";
+import { classifySearchError, isVerificationRequired } from "../src/api/errors";
 import { sendTurn } from "../src/api/turn";
 import { anonymousAccess } from "./access-fixture";
 

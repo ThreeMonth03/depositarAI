@@ -38,13 +38,13 @@ address at the beginning. It shows two datasets as the catalog gets them:
 https://ckan.example.org/data/api/3/action/package_search?rows=2
 ```
 
-If several offices fill your catalog, their datasets can have different fields. This counts the
-fields of a hundred datasets:
+If several offices fill your catalog, their datasets can have different fields. Open the same
+address with `rows=100`, save the page as `datasets.json`, and count the fields of these hundred
+datasets:
 
 ```sh
-curl -fsS 'https://ckan.example.org/data/api/3/action/package_search?rows=100' |
-  jq -r '.result.results[] | (to_entries[] | select(.value | . != null and . != "" and . != []) | .key),
-    (.extras[]? | "extras.\(.key)")' | sort | uniq -c | sort -rn
+jq -r '.result.results[] | (to_entries[] | select(.value | . != null and . != "" and . != []) | .key),
+  (.extras[]? | "extras.\(.key)")' datasets.json | sort | uniq -c | sort -rn
 ```
 
 The search reads these ten fields. Without a setting, it takes the field with the
