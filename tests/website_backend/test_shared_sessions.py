@@ -910,6 +910,7 @@ class SharedSessionsTests(SharedSessionsFixture):
                 "trace",
                 "interaction",
                 "condition_tools",
+                "search_versions",
             },
         )
         recovered = await self.b.get("/api/session", headers=headers)

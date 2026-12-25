@@ -14,8 +14,8 @@ from depositarai.catalog.spatial import areas, regions
 from depositarai.conditions.query import MAX_BOX_DEGREES
 from depositarai.limits import LIMITS
 from depositarai.site import BUILT_IN
-from depositarai.website_backend.app import MAX_LOOKUP_ATTEMPTS
 from depositarai.website_backend.public_reply import PUBLIC_RESPONSES
+from depositarai.website_backend.session_status import MAX_LOOKUP_ATTEMPTS
 
 
 def browser_schema():

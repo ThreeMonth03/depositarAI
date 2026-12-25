@@ -1,9 +1,6 @@
 """Same-origin website API. Browser tokens are not GPU service credentials."""
 
 import asyncio
-import json
-import re
-import time
 from contextlib import asynccontextmanager, nullcontext
 from typing import ClassVar
 from urllib.parse import urlsplit
@@ -15,11 +12,6 @@ from rest_framework.exceptions import MethodNotAllowed
 from rest_framework.response import Response
 
 from depositarai import site
-from depositarai.api.conversation.wire.condition_edits import (
-    MAX_CONDITION_YEAR,
-    MIN_CONDITION_YEAR,
-)
-from depositarai.api.conversation.wire.file_edits import MAX_FORMAT_VALUES
 from depositarai.api.conversation.wire.public_replies import OverviewLanguage
 from depositarai.api.shared.admission import (
     SEARCH_SLOTS,
@@ -30,8 +22,6 @@ from depositarai.api.shared.admission import (
 )
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.conditions.clock import normalize_context
-from depositarai.conditions.predicates import MAX_CATALOG_VALUES
-from depositarai.conditions.query import FORMATS
 from depositarai.http_server.abuse import (
     RequestAudit,
     SourcePseudonyms,
@@ -79,41 +69,19 @@ from .origin import (
 from .public_models import ErrorCode
 from .public_reply import browser_turn, filter_headers, public_reply
 from .session_limits import MAX_QUESTIONS
+from .session_status import (
+    add_turn_metadata,
+    read_attempt,
+    session_status,
+    session_token,
+)
 from .sessions import CommittedTurn, SessionError, encode_session
 from .site_notice import public_notice
 from .stores import capture_store, session_store
 from .trace import SearchTrace, open_shared_session, utc_now
 from .turn import WebsiteResponse, admitted_overview, admitted_turn
-from .upstream import Upstream, UpstreamError, WebSettings
+from .upstream import Upstream, WebSettings
 from .user_turn import UserTurn, upstream_turn, user_turn
-
-
-def _condition_tools(session, sessions):
-    return {
-        "ids": sessions.condition_ids(session),
-        "formats": list(FORMATS),
-        "max_formats": MAX_FORMAT_VALUES,
-        "max_catalog_values": MAX_CATALOG_VALUES,
-        "min_year": MIN_CONDITION_YEAR,
-        "max_year": MAX_CONDITION_YEAR,
-    }
-
-
-def _turn_metadata(response, session, sessions, revision, *, operator):
-    response[BFF_REVISION] = revision
-    if session.history:
-        response.data["search_versions"] = [
-            saved.version for saved in session.history
-        ]
-    if session.state.has_search:
-        tools = _condition_tools(session, sessions)
-        if operator:
-            response[CONDITION_TOOLS] = json.dumps(
-                tools, separators=(",", ":")
-            )
-        else:
-            response.data["condition_tools"] = tools
-    return response
 
 
 class UserOverview(StrictModel):
@@ -126,10 +94,6 @@ class UserOverview(StrictModel):
 # admitted turn, excess requests still reach the API and get its wait hint.
 # The same cap also fits four in-flight turns, four waiters and a plain turn.
 UPSTREAM_TURNS = 2 * (SEARCH_SLOTS + SEARCH_WAITING)
-TURN_ATTEMPT = re.compile(r"(v2:)?(0|[1-9][0-9]{0,2}):([0-9a-f]{32})")
-MAX_LOOKUP_ATTEMPTS = 4
-BFF_REVISION = "X-BFF-Revision"
-CONDITION_TOOLS = "X-Search-Condition-Tools"
 _WEB_ROUTES = {
     "/api/access": "session",
     "/trace-policy.json": "static",
@@ -421,35 +385,6 @@ class WebsiteView(APIView):
         raise exc
 
 
-def _token(request):
-    auth = request.headers.get("authorization", "")
-    if not auth.startswith("Bearer ") or len(auth) != 50:
-        raise SessionError(401, "session_required")
-    return auth[7:]
-
-
-def _attempt(header):
-    match = TURN_ATTEMPT.fullmatch(header)
-    if match is None:
-        raise SessionError(422, "invalid_request")
-    return int(match[2]), match[3], bool(match[1])
-
-
-def _lookup_attempts(header):
-    parts = header.split(",", MAX_LOOKUP_ATTEMPTS)
-    if len(parts) > MAX_LOOKUP_ATTEMPTS:
-        raise SessionError(422, "invalid_request")
-    version, first, protected = _attempt(parts[0])
-    if len(parts) == 1:
-        return version, (first,)
-    candidates = [_attempt(part) for part in parts[1:]]
-    if protected or any(
-        other != version or fenced for other, _, fenced in candidates
-    ):
-        raise SessionError(422, "invalid_request")
-    return version, (first, *(attempt for _, attempt, _ in candidates))
-
-
 def _record_turn(
     response,
     session,
@@ -474,7 +409,7 @@ def _record_turn(
             session, payload.query, judged=not upstream_result.private
         )
     if session.version == payload.version:
-        _turn_metadata(
+        add_turn_metadata(
             response, session, sessions, revision, operator=operator
         )
         return  # Nothing was committed, so there is no turn to rate.
@@ -493,7 +428,7 @@ def _record_turn(
     if session.history:
         # Publish only versions that fit in the actual committed record.
         encode_session(session)
-    _turn_metadata(response, session, sessions, revision, operator=operator)
+    add_turn_metadata(response, session, sessions, revision, operator=operator)
 
 
 def _event_result(event, response):
@@ -526,7 +461,7 @@ async def _turn(
     event,
 ):
     header = request.headers.get("X-Search-Turn")
-    attempt = _attempt(header) if header is not None else None
+    attempt = read_attempt(header) if header is not None else None
     if attempt is not None and attempt[0] != payload.version:
         return problem(422, "invalid_request")
     context = {"reference_time": utc_now(), "timezone": payload.timezone}
@@ -538,7 +473,7 @@ async def _turn(
     try:
         async with slots.claim(public=network is not None):
             async with sessions.turn(
-                _token(request),
+                session_token(request),
                 payload.version,
                 request.scope["state"]["owner"],
                 attempt=attempt[1] if attempt is not None else None,
@@ -633,76 +568,8 @@ def _lifecycle(stores, sink, limits, events):
     return lifespan
 
 
-async def _can_replay(reply, upstream):
-    try:
-        ids = reply.dataset_ids()
-        return not ids or await upstream.eligible(ids)
-    except (KeyError, TypeError, ValueError, UpstreamError):
-        return False
-
-
-async def _session_status(request, sessions, trace, upstream):
-    token, owner = _token(request), request.scope["state"]["owner"]
-    header = request.headers.get("X-Search-Turn")
-    if header is None:
-        session = await sessions.read(token, owner)
-        data = {"trace": trace.status(session)}
-        remaining = session.expires_at_ms / 1000 - time.time()
-        if session.history and remaining > 0:
-            data["resume"] = {
-                "version": session.version,
-                "expires_in": remaining,
-                "max_turns": sessions.max_turns,
-                "searches": [
-                    {
-                        "version": saved.version,
-                        "state": saved.state.model_dump(),
-                    }
-                    for saved in session.history
-                ],
-            }
-        return Response(data)
-    version, attempts = _lookup_attempts(header)
-    session, status, reply = await sessions.reconcile(
-        token, owner, version, attempts
-    )
-    if status == "not_admitted":
-        return Response(
-            status=204, headers={"X-Search-Turn-Status": "not_admitted"}
-        )
-    if status == "failed":
-        return Response({"status": status, "trace": trace.status(session)})
-    if reply is not None:
-        replayable = await _can_replay(reply, upstream)
-        # During the check the session can end, advance, or lose its reply.
-        # Reconcile again against the store, including across Redis workers.
-        session, _, current = await sessions.reconcile(
-            token, owner, version, attempts
-        )
-        if not replayable or current != reply:
-            reply = None
-    if reply is None:
-        return Response({"status": "committed", "version": session.version})
-    response = Response(
-        {
-            "version": session.version,
-            "result": reply.result,
-            "context_used": reply.context_used,
-            "trace": trace.status(session),
-            "interaction": interaction_proofs(session, reply.result),
-        }
-    )
-    return _turn_metadata(
-        response,
-        session,
-        sessions,
-        reply.revision,
-        operator=request.scope["state"].get("operator", False),
-    )
-
-
 async def _reset_session(request, sessions, trace):
-    token, owner = _token(request), request.scope["state"]["owner"]
+    token, owner = session_token(request), request.scope["state"]["owner"]
     value = await sessions.clear(token, owner, trace.withdraw)
     return Response({"status": "cleared", "trace": value})
 
@@ -754,7 +621,7 @@ def _session_view(sessions, captured, backend, trace, settings, upstream):
         }
 
         async def get(self, request):
-            return await _session_status(
+            return await session_status(
                 request, backend(request), trace, upstream
             )
 
@@ -816,7 +683,7 @@ def _session_view(sessions, captured, backend, trace, settings, upstream):
         async def patch(self, request):
             WithdrawChoice.model_validate(request.data)
             session = await backend(request).read(
-                _token(request), request.scope["state"]["owner"]
+                session_token(request), request.scope["state"]["owner"]
             )
             return Response({"trace": trace.withdraw(session)})
 
@@ -862,7 +729,10 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
     stores = (sessions,) if captured is sessions else (captured, sessions)
 
     def backend(request):
-        if captured is not sessions and _token(request) in captured.items:
+        if (
+            captured is not sessions
+            and session_token(request) in captured.items
+        ):
             return captured
         return sessions
 
@@ -920,7 +790,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
             payload = UserOverview.model_validate(request.data)
             store = backend(request)
             async with store.overview(
-                _token(request),
+                session_token(request),
                 request.scope["state"]["owner"],
                 payload.version,
             ) as session:
@@ -968,7 +838,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
             await record_interaction(
                 events,
                 store,
-                _token(request),
+                session_token(request),
                 state["owner"],
                 payload,
                 state["request_id"],

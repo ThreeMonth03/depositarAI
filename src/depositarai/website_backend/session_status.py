@@ -1,0 +1,152 @@
+"""Tell the page what became of a search or of one turn.
+
+A page that lost the connection, or was loaded again, asks for both.
+"""
+
+import json
+import re
+import time
+
+from rest_framework.response import Response
+
+from depositarai.api.conversation.wire.condition_edits import (
+    MAX_CONDITION_YEAR,
+    MIN_CONDITION_YEAR,
+)
+from depositarai.api.conversation.wire.file_edits import MAX_FORMAT_VALUES
+from depositarai.conditions.predicates import MAX_CATALOG_VALUES
+from depositarai.conditions.query import FORMATS
+
+from .interactions import interaction_proofs
+from .sessions import SessionError
+from .upstream import UpstreamError
+
+TURN_ATTEMPT = re.compile(r"(v2:)?(0|[1-9][0-9]{0,2}):([0-9a-f]{32})")
+MAX_LOOKUP_ATTEMPTS = 4
+BFF_REVISION = "X-BFF-Revision"
+CONDITION_TOOLS = "X-Search-Condition-Tools"
+
+
+def _condition_tools(session, sessions):
+    return {
+        "ids": sessions.condition_ids(session),
+        "formats": list(FORMATS),
+        "max_formats": MAX_FORMAT_VALUES,
+        "max_catalog_values": MAX_CATALOG_VALUES,
+        "min_year": MIN_CONDITION_YEAR,
+        "max_year": MAX_CONDITION_YEAR,
+    }
+
+
+def add_turn_metadata(response, session, sessions, revision, *, operator):
+    response[BFF_REVISION] = revision
+    if session.history:
+        response.data["search_versions"] = [
+            saved.version for saved in session.history
+        ]
+    if session.state.has_search:
+        tools = _condition_tools(session, sessions)
+        if operator:
+            response[CONDITION_TOOLS] = json.dumps(
+                tools, separators=(",", ":")
+            )
+        else:
+            response.data["condition_tools"] = tools
+    return response
+
+
+def session_token(request):
+    auth = request.headers.get("authorization", "")
+    if not auth.startswith("Bearer ") or len(auth) != 50:
+        raise SessionError(401, "session_required")
+    return auth[7:]
+
+
+def read_attempt(header):
+    match = TURN_ATTEMPT.fullmatch(header)
+    if match is None:
+        raise SessionError(422, "invalid_request")
+    return int(match[2]), match[3], bool(match[1])
+
+
+def _lookup_attempts(header):
+    parts = header.split(",", MAX_LOOKUP_ATTEMPTS)
+    if len(parts) > MAX_LOOKUP_ATTEMPTS:
+        raise SessionError(422, "invalid_request")
+    version, first, protected = read_attempt(parts[0])
+    if len(parts) == 1:
+        return version, (first,)
+    candidates = [read_attempt(part) for part in parts[1:]]
+    if protected or any(
+        other != version or fenced for other, _, fenced in candidates
+    ):
+        raise SessionError(422, "invalid_request")
+    return version, (first, *(attempt for _, attempt, _ in candidates))
+
+
+async def _can_replay(reply, upstream):
+    try:
+        ids = reply.dataset_ids()
+        return not ids or await upstream.eligible(ids)
+    except (KeyError, TypeError, ValueError, UpstreamError):
+        return False
+
+
+async def session_status(request, sessions, trace, upstream):
+    token, owner = session_token(request), request.scope["state"]["owner"]
+    header = request.headers.get("X-Search-Turn")
+    if header is None:
+        session = await sessions.read(token, owner)
+        data = {"trace": trace.status(session)}
+        remaining = session.expires_at_ms / 1000 - time.time()
+        if session.history and remaining > 0:
+            data["resume"] = {
+                "version": session.version,
+                "expires_in": remaining,
+                "max_turns": sessions.max_turns,
+                "searches": [
+                    {
+                        "version": saved.version,
+                        "state": saved.state.model_dump(),
+                    }
+                    for saved in session.history
+                ],
+            }
+        return Response(data)
+    version, attempts = _lookup_attempts(header)
+    session, status, reply = await sessions.reconcile(
+        token, owner, version, attempts
+    )
+    if status == "not_admitted":
+        return Response(
+            status=204, headers={"X-Search-Turn-Status": "not_admitted"}
+        )
+    if status == "failed":
+        return Response({"status": status, "trace": trace.status(session)})
+    if reply is not None:
+        replayable = await _can_replay(reply, upstream)
+        # During the check the session can end, advance, or lose its reply.
+        # Reconcile again against the store, including across Redis workers.
+        session, _, current = await sessions.reconcile(
+            token, owner, version, attempts
+        )
+        if not replayable or current != reply:
+            reply = None
+    if reply is None:
+        return Response({"status": "committed", "version": session.version})
+    response = Response(
+        {
+            "version": session.version,
+            "result": reply.result,
+            "context_used": reply.context_used,
+            "trace": trace.status(session),
+            "interaction": interaction_proofs(session, reply.result),
+        }
+    )
+    return add_turn_metadata(
+        response,
+        session,
+        sessions,
+        reply.revision,
+        operator=request.scope["state"].get("operator", False),
+    )
