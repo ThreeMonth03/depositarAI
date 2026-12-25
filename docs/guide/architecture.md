@@ -37,8 +37,9 @@ A follow-up such as "change the year to 2022" goes the same way, but changes onl
 There are two exceptions:
 
 - **Many people ask at once.** The site answers one question at a time, and three can wait. If
-  there is no room, or after 30 seconds, it does a plain search with the words as they were
-  typed, without filters or a summary, and says so.
+  there is no room or you wait 30 seconds, the site can do a plain search for your first question
+  without filters or a summary. If you already have a search, the page keeps your results and
+  filters and tries again up to three times. If the site is still busy, you can retry yourself.
 - **Somebody writes about hurting themselves.** Then the site doesn't search. It shows a fixed
   text with telephone numbers for help, which no model has written.
 
