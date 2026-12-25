@@ -48,7 +48,7 @@ reranker = [
     # Spin 0.18 in the base caps Click below the Hub 2 minimum.
     "spin==0.19",
     "tokenizers==0.23.3",
-    "tqdm==4.70.1",
+    "tqdm==4.70.2",
     "transformers==5.27.1",
 ]
 
@@ -98,7 +98,7 @@ lint-ci = [
     "click==8.5.1",
     "grimp==3.21",
     "import-linter==2.17",
-    "markdown-it-py==4.3.0",
+    "markdown-it-py==4.4.0",
     "mdurl==0.1.2",
     "pathspec==1.1.1",
     "pre-commit==4.7.0",
