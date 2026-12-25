@@ -80,6 +80,24 @@ def test_only_active_files_and_their_contents_are_written(tmp_path):
     ]
 
 
+def test_an_extra_cannot_restore_a_deleted_file(tmp_path):
+    deleted = {"id": "gone", "state": "deleted"}
+    output = write(
+        tmp_path,
+        package(
+            1,
+            resources=[deleted],
+            extras=[{"key": "resources", "value": [deleted]}],
+        ),
+        contents=saved_contents(
+            tmp_path, ("id-0001", "gone", "PDF", [], "Deleted text")
+        ),
+    )
+    assert rows(output, "SELECT file_count FROM datasets") == [(0,)]
+    assert rows(output, "SELECT id FROM files") == []
+    assert rows(output, "SELECT text FROM file_contents") == []
+
+
 ODD_VALUES = [None, {"en": "Water"}, ["x"], 7, 10**30, True, "\ud800"]
 
 
@@ -264,12 +282,12 @@ def test_what_the_site_withdraws_is_gone_from_the_next_file(tmp_path):
     contents = [
         ("id-0001", "kept", "PDF", [], "Kept text"),
         ("id-0001", "gone", "PDF", [], "Withdrawn file"),
-        ("id-0002", "other", "PDF", [], "Withdrawn dataset"),
+        ("id-0002", "kept", "PDF", [], "Withdrawn dataset"),
     ]
     before = write(
         tmp_path,
         package(1, resources=files),
-        package(2, resources=[{"id": "other"}]),
+        package(2, resources=[{"id": "kept"}]),
         contents=saved_contents(tmp_path, *contents),
     )
     assert len(rows(before, "SELECT * FROM file_contents")) == 3
@@ -292,6 +310,9 @@ def test_fields_of_another_site_stay_beside_the_clean_columns(tmp_path):
             1,
             start_time="2015-03",
             end_time="0280",
+            license_id="cc-by",
+            metadata_created="2015-04-01",
+            metadata_modified="2024-05-02",
             update_cycle="monthly",
             extras=[{"key": "river name", "value": "Tamsui"}],
             tags=[{"name": "water", "display_name": "Water"}],
@@ -306,14 +327,18 @@ def test_fields_of_another_site_stay_beside_the_clean_columns(tmp_path):
 
     assert rows(
         output,
-        "SELECT start, start_year, end_year,"
+        "SELECT start, start_year, end_year, license, created, modified,"
         " json_extract(raw, '$.update_cycle'),"
-        " json_extract(raw, '$.\"river name\"'), link FROM datasets LIMIT 1",
+        " json_extract(raw, '$.\"river name\"'), link FROM datasets"
+        " WHERE id = 'id-0001'",
     ) == [
         (
             "2015-03",
             2015,
             280,
+            "cc-by",
+            "2015-04-01",
+            "2024-05-02",
             "monthly",
             "Tamsui",
             "https://ckan.example.test/dataset/dataset-1",
