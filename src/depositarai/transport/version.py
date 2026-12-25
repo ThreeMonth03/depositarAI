@@ -53,7 +53,9 @@ CHANGES = (
     "Cards can say that a location comes from the files or from the text.",
     "A filter for how to get the files. A card can carry notes from the table "
     "of the filters, with a link to the page of the publisher. "
-    "A condition edit can restore a search resolved by the website.",
+    "A condition edit can restore a search resolved by the website. "
+    "A turn can offer earlier topics, newest first. A dataset question "
+    "can point to one by number without running a search.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 

@@ -32,7 +32,11 @@ from depositarai.api.conversation.wire.turn_replies import (
     AgentAnswer,
     TurnResponse,
 )
-from depositarai.api.conversation.wire.types import SearchState, TurnRequest
+from depositarai.api.conversation.wire.types import (
+    SearchState,
+    ShownRecord,
+    TurnRequest,
+)
 from depositarai.api.retrieval.schemas import CALIBRATED_RELEVANCE_FLOOR
 from depositarai.api.shared.admission import (
     MAX_REPLAY_BYTES,
@@ -80,7 +84,9 @@ from depositarai.website_backend.upstream import (
 from depositarai.website_backend.visitor_data import Operator
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import (
+    IDS,
     KEY,
+    SHOWN_RECORDS,
     ConversationFixture,
     ConversationHTTPFixture,
     formats,
@@ -709,6 +715,43 @@ class ConsentedWebsiteTests(unittest.TestCase):
         recorded = validate_event(self.sink.events[1])
         self.assertEqual(plan.model_dump(), recorded["execution"]["plan"])
         self.assertEqual(recorded["state_before"], recorded["state_after"])
+
+    def test_earlier_question_is_recorded_without_a_new_search(self):
+        upstream = EngineUpstream()
+        client = self.start(upstream)
+        _, headers = self.session(client)
+        plans = {
+            "氣候": {"kind": "new_search", "topic": "氣候"},
+            "公車": {"kind": "new_search", "topic": "公車"},
+            "氣候的第一筆是什麼？": {
+                "kind": "record_question",
+                "words": "氣候的",
+                "list": "氣候",
+            },
+        }
+        call = upstream.backend.call
+
+        async def choose(operation, payload, timeout):
+            if operation == "conversation_plan":
+                upstream.backend.plan = plans[query]
+            return await call(operation, payload, timeout)
+
+        shown = [ShownRecord(rank=1, dataset_id=IDS[0], title="公車")]
+        with (
+            patch(SHOWN_RECORDS, return_value=shown),
+            patch.object(upstream.backend, "call", choose),
+        ):
+            for version, query in enumerate(plans):
+                reply = self.turn(
+                    client, headers, version=version, query=query
+                )
+        self.assertEqual(200, reply.status_code)
+        self.assertEqual([], self.sink.gaps)
+        recorded = validate_event(self.sink.events[2])
+        self.assertEqual("earlier_search", recorded["output"]["reason"])
+        self.assertIsNone(recorded["output"]["search"])
+        self.assertEqual(recorded["state_before"], recorded["state_after"])
+        self.assertEqual(1, recorded["execution"]["plan"]["earlier_search"])
 
     def test_the_answer_of_an_agent_leaves_the_search_in_force(self):
         client = self.start()

@@ -16,6 +16,39 @@ function describe(state: SearchState) {
     .join(" · ");
 }
 
+export function RestoreSearch({
+  source,
+  disabled,
+  onEdit,
+}: {
+  source: SearchMessage;
+  disabled: boolean;
+  onEdit: SubmitEdit;
+}) {
+  const m = useMessages();
+  const state = source.savedSearch?.state ?? source.result?.state;
+  const version = source.searchVersion;
+  if (!state || !version) return null;
+  const description = describe(state);
+  return (
+    <button
+      className="show-more-results"
+      type="button"
+      disabled={disabled}
+      aria-label={m.restoreSearchLabel(version, description)}
+      onClick={(event) => {
+        // The new heading takes focus unless the visitor moved elsewhere.
+        event.currentTarget.blur();
+        void onEdit({ op: "restore", version }, (messages) =>
+          messages.restoredSearch(describe(state)),
+        );
+      }}
+    >
+      {m.restoreSearch}
+    </button>
+  );
+}
+
 export function EarlierResults({
   source,
   count,
@@ -35,30 +68,14 @@ export function EarlierResults({
 }) {
   const m = useMessages();
   const state = source.savedSearch?.state ?? source.result?.state;
-  const version = source.searchVersion;
-  if (!state || !version) return null;
-  const description = describe(state);
+  if (!state || !source.searchVersion) return null;
   const action = available && (
-    <button
-      className="show-more-results"
-      type="button"
-      disabled={disabled}
-      aria-label={m.restoreSearchLabel(version, description)}
-      onClick={(event) => {
-        // The new heading takes focus unless the visitor moved elsewhere.
-        event.currentTarget.blur();
-        void onEdit({ op: "restore", version }, (messages) =>
-          messages.restoredSearch(describe(state)),
-        );
-      }}
-    >
-      {m.restoreSearch}
-    </button>
+    <RestoreSearch source={source} disabled={disabled} onEdit={onEdit} />
   );
   if (!children)
     return (
       <div className="previous-results">
-        <p>{description}</p>
+        <p>{describe(state)}</p>
         {action}
       </div>
     );

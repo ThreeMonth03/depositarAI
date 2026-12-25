@@ -363,6 +363,7 @@ export type Date2 = string;
 export type Url6 = string;
 export type ComparisonVisibleCount = number;
 export type SearchAnyway = string;
+export type EarlierSearchVersion = number;
 export type ReferenceDate = string;
 export type Timezone = string;
 export type ReferenceTime = string;
@@ -608,6 +609,7 @@ export interface PublicTurnResult {
   version_resource?: PublicVersionResource;
   comparison_visible_count?: ComparisonVisibleCount;
   search_anyway?: SearchAnyway;
+  earlier_search_version?: EarlierSearchVersion;
 }
 export interface Coded {
   code: Code1;

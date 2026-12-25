@@ -471,6 +471,8 @@ const en = (site: string, siteTitle: string): Messages => ({
   turnConditionsUnapplied: (text: string) =>
     `${text} New filters haven’t been applied.`,
   searchAnyway: (query: string) => `Search for “${query}” anyway`,
+  earlierSearchQuestion: (topic: string) =>
+    `This seems to be about your earlier search for “${topic}”. To ask about its datasets, go back to that search first, then ask again. If you mean the current list, add “on this page” to your question.`,
   restoreSearch: "Go back to this search",
   restoreSearchLabel: (version: number, description: string) =>
     `Go back to this search (number ${String(version)}): ${description}`,

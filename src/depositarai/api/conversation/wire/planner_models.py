@@ -23,6 +23,7 @@ from .file_edits import (
     canonical_format_edit,
 )
 from .types import (
+    MAX_SAVED_SEARCHES,
     PLACE_FIELDS,
     LunarTime,
     PlaceAnchor,
@@ -43,13 +44,32 @@ ConditionGroup = Literal[
 
 
 class CatalogTurnPlan(StrictModel):
-    """A question about one of the displayed cards, which changes nothing."""
+    """A question about a dataset, which changes nothing."""
 
-    action: Literal["ask_about_identified_record", "needs_file_contents"]
+    action: Literal[
+        "ask_about_identified_record",
+        "needs_file_contents",
+        "ask_about_earlier_search",
+    ]
+    earlier_search: int | None = Field(
+        default=None,
+        ge=1,
+        le=MAX_SAVED_SEARCHES,
+        exclude_if=lambda value: value is None,
+    )
     record_rank: int | None = Field(ge=1, le=MAX_TOP_K)
     continue_record_question: bool = Field(
         default=False, exclude_if=lambda value: not value
     )
+
+    @model_validator(mode="after")
+    def one_list(self):
+        earlier = self.earlier_search is not None
+        if earlier != (self.action == "ask_about_earlier_search"):
+            raise ValueError("earlier search requires its own action")
+        if earlier and self.record_rank is not None:
+            raise ValueError("earlier search cannot name a displayed card")
+        return self
 
 
 class PlaceEdit(StrictModel):

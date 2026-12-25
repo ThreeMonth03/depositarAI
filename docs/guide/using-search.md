@@ -79,6 +79,9 @@ You can ask about a dataset in the list, for example: "Does number 2 record wate
 and how was it measured?" The page then shows what the catalog says about it, and quotes up to
 three passages from its files, word for word, with links to the files.
 
+The page can only describe the datasets of the current list. If you ask about one of an earlier
+search, it says so and shows **Go back to this search**. Select it, then ask again.
+
 We have read only the beginning of some PDF files and the names of the columns in some CSV
 files. If nothing fits, the page says so, but the answer can still be in the file. To look
 up, calculate or compare values, open the file yourself.

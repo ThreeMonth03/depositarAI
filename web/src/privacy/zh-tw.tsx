@@ -247,7 +247,7 @@ const outsideInShort = (services: Service[], facts: Facts) => (
 
 const forQuestions = {
   gets: "提問原文、搜尋的主題和條件",
-  sent: "提問的原文；目前搜尋的主題、條件和列出的資料集標題；找到的資料集的公開資訊，包括部分檔案內容",
+  sent: "提問的原文；目前搜尋的主題、條件和列出的資料集標題，以及之前幾次搜尋的主題；找到的資料集的公開資訊，包括部分檔案內容",
 };
 const outside = {
   search: "搜尋在我們管理的伺服器上執行。",

@@ -24,6 +24,27 @@ NOTHING_IN_FILES = (
 )
 
 
+def earlier_search_notice(
+    turn: TurnContext, request: TurnRequest, number: int
+) -> TurnResponse:
+    """Stop before a rank or the focus can select a card from this list."""
+    turn.plan = CatalogTurnPlan(
+        action="ask_about_earlier_search",
+        earlier_search=number,
+        record_rank=None,
+    )
+    topic = request.earlier_topics[number - 1]
+    text = (
+        f"This seems to be about your earlier search for “{topic}”. To ask "
+        "about its datasets, go back to that search first, then ask again. "
+        "If you mean the current list, add “on this page” to your question."
+        if needs_translation(request.query)
+        else f"這個問題看起來是指先前的搜尋「{topic}」。請先回到那次搜尋，再問"
+        "一次。如果你指的是目前的清單，請在問題中加上「這一頁的」。"
+    )
+    return turn.response("ok", text, reason="earlier_search")
+
+
 async def answer_record_question(
     turn: TurnContext,
     request: TurnRequest,

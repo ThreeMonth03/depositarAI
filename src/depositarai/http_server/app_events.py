@@ -154,7 +154,11 @@ class TurnEvent:
                 self.reason
             )
         if self.status == "ok":
-            if self.reason in {"catalog_metadata", "agent_answer"}:
+            if self.reason in {
+                "catalog_metadata",
+                "earlier_search",
+                "agent_answer",
+            }:
                 return self.reason
             return "search"
         return None

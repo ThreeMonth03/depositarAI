@@ -70,12 +70,14 @@ Reason = Literal[
     "plan_unavailable",
     "catalog_metadata",
     "catalog_reference",
+    "earlier_search",
     "agent_answer",
 ]
 # The search in force stays as it is.
 WITHOUT_SEARCH: set[Reason] = {
     "catalog_metadata",
     "catalog_reference",
+    "earlier_search",
     "agent_answer",
 }
 
@@ -150,7 +152,9 @@ class TurnResponse(StrictModel):
         ):
             if self.search or self.followup_notice or self.notices:
                 raise ValueError("catalog replies do not run search")
-            if self.reason == "catalog_metadata" and self.status != "ok":
+            if self.reason in {"catalog_metadata", "earlier_search"} and (
+                self.status != "ok"
+            ):
                 raise ValueError("catalog metadata reply needs ok status")
             return self
         if self.status == "ok" and (

@@ -27,6 +27,7 @@ IDS = [f"00000000-0000-0000-0000-{index:012d}" for index in range(1, 8)]
 PLAN = {"kind": "new_search", "topic": "氣候"}
 # The model calls of a message that both models refuse.
 REFUSAL_CALLS = ["scope"]
+SHOWN_RECORDS = "depositarai.api.conversation.catalog_answers.shown_records"
 
 
 _USES = ("include", "also", "only", "exclude", "remove")
@@ -40,6 +41,10 @@ def planner_reply(payload, plan):
     """
     if "error" in plan:
         return plan
+    plan = {**plan}
+    words, subject = plan.pop("words", None), plan.pop("list", None)
+    if payload.get("which_list"):
+        return {"reply": json.dumps({"words": words, "list": subject})}
     schema = payload["reply_schema"]
     # Both forms of a reply without conditions have the same other fields.
     fields = schema.get("anyOf", [schema])[0]["properties"]

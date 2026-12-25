@@ -14,7 +14,7 @@ import TextareaAutosize from "react-textarea-autosize";
 import { AgentChoice, useAgentTitle } from "./agents";
 import { inDistress } from "./api/turn";
 import { CopyLink } from "./copy-link";
-import { EarlierResults } from "./earlier-results";
+import { EarlierResults, RestoreSearch } from "./earlier-results";
 import {
   bringsHelp,
   HelpLines,
@@ -145,6 +145,22 @@ function SearchComposer({
 function shortQuery(text: string): string {
   const characters = [...text];
   return characters.length > 24 ? `${characters.slice(0, 24).join("")}…` : text;
+}
+
+function topicOf(message?: SearchMessage) {
+  return (message?.savedSearch ?? message?.result)?.state.topic;
+}
+
+function turnText(
+  source: SearchMessage,
+  earlier: SearchMessage | undefined,
+  m: ReturnType<typeof useMessages>,
+) {
+  const topic = topicOf(earlier);
+  if (topic) return m.earlierSearchQuestion(topic);
+  if (source.result?.search) return resultSummary(source.result.search);
+  if (source.result) return renderNotice(source.result.message, m.notices);
+  return localize(source.localizedText ?? source.text, m);
 }
 
 function TurnHeading({ label, current }: { label: string; current: boolean }) {
@@ -447,11 +463,11 @@ function SearchApp() {
                 {messages.map((source, position) => {
                   const previous = messages[position - 1];
                   const search = source.result?.search;
-                  const displayText = search
-                    ? resultSummary(search)
-                    : source.result
-                      ? renderNotice(source.result.message, m.notices)
-                      : localize(source.localizedText ?? source.text, m);
+                  const version = source.result?.earlier_search_version;
+                  const earlier = version
+                    ? messages.find((item) => item.searchVersion === version)
+                    : undefined;
+                  const displayText = turnText(source, earlier, m);
                   const override =
                     source === latest && previous?.role === "user"
                       ? source.result?.search_anyway
@@ -505,6 +521,13 @@ function SearchApp() {
                         {source === help?.reply && <HelpNote />}
                         {displayText && (
                           <p className="message-text">{displayText}</p>
+                        )}
+                        {earlier && goesBack(earlier) && (
+                          <RestoreSearch
+                            source={earlier}
+                            disabled={composerDisabled}
+                            onEdit={editConditions}
+                          />
                         )}
                         {position === 0 &&
                           source.role === "user" &&

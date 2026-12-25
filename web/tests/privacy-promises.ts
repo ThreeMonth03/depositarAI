@@ -66,9 +66,9 @@ export const promisedWords = {
 };
 
 const sentInChinese =
-  "提問的原文；目前搜尋的主題、條件和列出的資料集標題；找到的資料集的公開資訊，包括部分檔案內容";
+  "提問的原文；目前搜尋的主題、條件和列出的資料集標題，以及之前幾次搜尋的主題；找到的資料集的公開資訊，包括部分檔案內容";
 const sentInEnglish =
-  "The original words of your question; the subject, filters and listed titles of your search so far; public information about the datasets found, including parts of their files";
+  "The original words of your question; the subject, filters and listed titles of your current search, and the subjects of the searches before it; public information about the datasets found, including parts of their files";
 
 /** For each work of a service, the first and the last cell of its row. */
 export const wordsOfWork = {

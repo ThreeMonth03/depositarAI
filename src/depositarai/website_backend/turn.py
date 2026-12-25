@@ -242,6 +242,11 @@ async def admitted_turn(
             if not (_is_catalog_turn(result) or result.private):
                 _link_overview(session, snapshot)
             projected = result.model_dump(exclude=TRACE_ONLY)
+            if isinstance(result.plan, CatalogTurnPlan) and (
+                number := result.plan.earlier_search
+            ):
+                saved = session.earlier_searches()[number - 1]
+                projected["earlier_search_version"] = saved.version
             if not result.notice_details and (
                 details := notice_details(result)
             ):

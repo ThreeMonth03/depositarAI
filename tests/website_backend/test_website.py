@@ -42,7 +42,11 @@ from depositarai.api.conversation.wire.turn_replies import (
     TRACE_ONLY,
     TurnResponse,
 )
-from depositarai.api.conversation.wire.types import SearchState, TurnRequest
+from depositarai.api.conversation.wire.types import (
+    SearchState,
+    ShownRecord,
+    TurnRequest,
+)
 from depositarai.api.retrieval import index as retrieval_index
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.metadata import (
@@ -80,6 +84,7 @@ from tests.support.dataset_fixtures import (
     IDS,
     PLAN,
     REFUSAL_CALLS,
+    SHOWN_RECORDS,
     ConversationFixture,
     ConversationHTTPFixture,
     browse_bundle,
@@ -849,6 +854,48 @@ class WebHTTPTests(unittest.TestCase):
             "search_unchanged",
             [notice["code"] for notice in reply["result"]["notices"]],
         )
+
+    def test_question_about_an_earlier_list_keeps_the_current_one(self):
+        backend = self.use_conversation_engine()
+        for version, topic in enumerate(("公車", "水質", "自行車道")):
+            backend.plan = {"kind": "new_search", "topic": topic}
+            reply = self.turn(query=topic, version=version)
+            self.assertEqual(200, reply.status_code)
+        self.assertNotIn("earlier_topics", self.upstream.calls[0])
+        self.assertNotIn("earlier_topics", self.upstream.calls[1])
+        session = self.store.get(self.token)
+        session.focused_dataset_id = session.previous_dataset_ids[0]
+        before = copy.deepcopy(session)
+        backend.calls.clear()
+        backend.plan = {"kind": "record_question"}
+        backend.plan |= {"words": "公車的", "list": "公車"}
+        shown = [ShownRecord(rank=1, dataset_id=IDS[0], title="自行車道")]
+        question = "公車的第二筆是什麼資料？"
+        with patch(SHOWN_RECORDS, return_value=shown):
+            reply = self.turn(query=question, version=3).json()
+        self.assertEqual(4, reply["version"])
+        self.assertEqual([1, 2, 3], reply["search_versions"])
+        result = reply["result"]
+        self.assertEqual(1, result["earlier_search_version"])
+        self.assertIn("公車", result["message"]["text"])
+        self.assertIsNone(result["search"])
+        self.assertNotIn("quotes", result)
+        self.assertNotIn("catalog_sources", result)
+        self.assertEqual(
+            ["水質", "公車"], self.upstream.calls[-1]["earlier_topics"]
+        )
+        self.assertEqual(
+            ["scope", "conversation_plan", "conversation_plan"],
+            [op for op, *_ in backend.calls],
+        )
+        self.assertEqual(before.state, session.state)
+        self.assertEqual(before.history, session.history)
+        self.assertEqual(before.retrieval_text, session.retrieval_text)
+        self.assertEqual(
+            before.previous_dataset_ids, session.previous_dataset_ids
+        )
+        self.assertEqual(before.focused_dataset_id, session.focused_dataset_id)
+        self.assertEqual(4, session.version)
 
     def test_restore_uses_the_saved_search_and_then_the_fresh_results(self):
         backend = self.use_conversation_engine()

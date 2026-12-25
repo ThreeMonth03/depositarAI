@@ -278,7 +278,11 @@ class TraceEvent(StrictModel):
             and plan.action == "refine"
         ):
             raise ValueError("trace_query_missing")
-        no_search = self.output.reason in {"catalog_metadata", "agent_answer"}
+        no_search = self.output.reason in {
+            "catalog_metadata",
+            "earlier_search",
+            "agent_answer",
+        }
         if no_search and (
             isinstance(plan, TurnPlan)
             or self.output.search is not None

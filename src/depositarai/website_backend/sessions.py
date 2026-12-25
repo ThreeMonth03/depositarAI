@@ -14,6 +14,8 @@ from depositarai.api.conversation.wire.condition_edits import (
 )
 from depositarai.api.conversation.wire.public_replies import OverviewRequest
 from depositarai.api.conversation.wire.types import (
+    MAX_SAVED_SEARCHES,
+    MAX_SAVED_TOPIC_CHARS,
     DatasetId,
     PreviousAnswer,
     SearchState,
@@ -31,7 +33,6 @@ from depositarai.limits import LIMITS
 from depositarai.website_backend.public_models import ErrorCode
 from depositarai.website_backend.session_limits import (
     MAX_QUESTIONS,
-    MAX_SAVED_SEARCHES,
     MAX_SESSION_STATE_BYTES,
     MAX_TURN_ATTEMPTS,
     SESSION_CAPACITY,
@@ -160,10 +161,27 @@ class Session:
                 return saved
         raise SessionError(422, "earlier_search_unavailable")
 
+    def earlier_searches(self):
+        """Return the last search of each other topic, newest first.
+
+        A question can only be told apart by its topic, so other filters
+        for the present one are no choice.
+        """
+        latest = {}
+        for saved in reversed(self.history):
+            topic = saved.state.topic
+            if topic and topic != self.state.topic:
+                latest.setdefault(topic, saved)
+        return list(latest.values())
+
     def previous_turn(self):
         """Return what a new message can go on with."""
         found = self.has_previous_results
         return {
+            "earlier_topics": [
+                saved.state.topic[:MAX_SAVED_TOPIC_CHARS]
+                for saved in self.earlier_searches()
+            ],
             "previous_answer": self.previous_answer,
             "previous_search": self.retrieval_text if found else None,
             "previous_dataset_ids": list(self.previous_dataset_ids),

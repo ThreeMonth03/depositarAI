@@ -19,13 +19,27 @@ async function earlier(page: Page) {
   }));
   await fixture(page, (route) => {
     const { version, edit } = route.request().postDataJSON();
-    const result = version === 0 ? first : edit?.version === 1 ? fresh : second;
+    const question = version === 2 && !edit;
+    const result = question
+      ? {
+          ...second,
+          message: { text: "River water quality" },
+          search: null,
+          earlier_search_version: 1,
+        }
+      : version === 0
+        ? first
+        : edit?.version === 1
+          ? fresh
+          : second;
     return route.fulfill({
       json: {
         version: version + 1,
-        search_versions: version
-          ? [1, 2, 3, 4, 5, 6].slice(Math.max(0, version - 4), version + 1)
-          : undefined,
+        search_versions: question
+          ? [1, 2]
+          : version
+            ? [1, 2, 3, 4, 5, 6].slice(Math.max(0, version - 4), version + 1)
+            : undefined,
         context_used: { reference_date: "2026-12-25", timezone: "UTC" },
         result,
       },
@@ -110,6 +124,58 @@ test("the earlier list runs once by keyboard and moves focus to the new results"
   await expect(
     page.getByRole("button", { name: /Go back to this search/ }),
   ).toHaveCount(4);
+});
+
+test("a question about an earlier list offers its own restore button", async ({
+  page,
+}) => {
+  await earlier(page);
+  await search(page, "What was the second river dataset about?");
+  const answer = page.locator(".message.assistant").last();
+  await expect(answer).toContainText(
+    "If you mean the current list, add “on this page” to your question.",
+  );
+  await expect(answer).toContainText("River water quality");
+  await expect(answer.locator(".result-card")).toHaveCount(0);
+  const restore = answer.getByRole("button", {
+    name: /Go back to this search \(number 1\).*River water quality/,
+  });
+  await expect(restore).toBeVisible();
+  const request = page.waitForRequest("**/api/turn");
+  await restore.click();
+  expect((await request).postDataJSON()).toMatchObject({
+    version: 3,
+    edit: { op: "restore", version: 1 },
+  });
+  await expect(page.locator(".results").last()).toContainText(
+    "River water quality",
+  );
+  await expect(restore).toHaveCount(0);
+});
+
+test("a dropped list keeps its notice without the restore button", async ({
+  page,
+}) => {
+  await earlier(page);
+  await page.route("**/api/turn", (route) =>
+    route.fulfill({
+      json: {
+        version: 3,
+        search_versions: [2],
+        context_used: { reference_date: "2026-12-25", timezone: "UTC" },
+        result: {
+          ...results(),
+          message: { text: "River water quality" },
+          search: null,
+          earlier_search_version: 1,
+        },
+      },
+    }),
+  );
+  await search(page, "What was the second river dataset about?");
+  const answer = page.locator(".message.assistant").last();
+  await expect(answer).toContainText("River water quality");
+  await expect(action(page, 1)).toHaveCount(0);
 });
 
 test("reload uses the server’s searches and a reset clears them", async ({

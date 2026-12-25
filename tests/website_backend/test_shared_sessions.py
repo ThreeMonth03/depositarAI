@@ -89,8 +89,8 @@ class SessionSchemaTests(unittest.TestCase):
         self.assertEqual(
             (
                 34,
-                "ffe853c9cf636682166cb447d7049bf2"
-                "40422470a7ec089cd36ba812b87b884f",
+                "7a2611ed97402d9573e1f923e2a3d88f"
+                "27cd12420ee9419cf3fcf28be2a8a265",
             ),
             (CONVERSATION_CONTRACT_VERSION, fingerprint.hexdigest()),
             "Add an entry to CHANGES in transport/version.py. Review the "
@@ -177,6 +177,30 @@ class SessionSchemaTests(unittest.TestCase):
         self.assertEqual(7, trimmed.version)
         with self.assertRaises(SessionError):
             trimmed.saved_search(3)
+
+    def test_only_topics_from_saved_searches_go_to_the_planner(self):
+        session = Session(1)
+        for version, topic in enumerate(
+            ("bus", "bird", "bus", "公車", "河" * 300, "cycle"), 1
+        ):
+            session.version = version
+            session.state = SearchState(topic=topic)
+            session.remember_search()
+        self.assertEqual(
+            ["河" * 128, "公車", "bus", "bird"],
+            session.previous_turn()["earlier_topics"],
+        )
+        self.assertEqual(3, session.earlier_searches()[2].version)
+        # Other filters for the same topic are no other choice.
+        session.state = SearchState(
+            topic="cycle", formats={"include": ["CSV"]}
+        )
+        self.assertEqual(4, len(session.earlier_searches()))
+        session.history = ()
+        turn = TurnRequest(
+            query="What is it?", state=session.state, **session.previous_turn()
+        )
+        self.assertNotIn("earlier_topics", turn.model_dump())
 
     def test_memory_and_redis_keep_their_own_owner_formats(self):
         session = Session(0, owner="guest:" + "a" * 64)

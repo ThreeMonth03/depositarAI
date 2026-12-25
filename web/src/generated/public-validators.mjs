@@ -8138,6 +8138,12 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 				"pattern": "^[0-9a-f]{64}$",
 				"title": "Search Anyway",
 				"type": "string"
+			},
+			"earlier_search_version": {
+				"maximum": 20,
+				"minimum": 1,
+				"title": "Earlier Search Version",
+				"type": "integer"
 			}
 		},
 		"required": [
@@ -21993,6 +21999,52 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																			}
 																			var valid0 = _errs94 === errors;
 																		} else var valid0 = true;
+																		if (valid0) {
+																			if (data.earlier_search_version !== void 0) {
+																				let data30 = data.earlier_search_version;
+																				const _errs96 = errors;
+																				if (!(typeof data30 == "number" && !(data30 % 1) && !isNaN(data30) && isFinite(data30))) {
+																					validate62.errors = [{
+																						instancePath: instancePath + "/earlier_search_version",
+																						schemaPath: "#/properties/earlier_search_version/type",
+																						keyword: "type",
+																						params: { type: "integer" },
+																						message: "must be integer"
+																					}];
+																					return false;
+																				}
+																				if (errors === _errs96) {
+																					if (typeof data30 == "number" && isFinite(data30)) {
+																						if (data30 > 20 || isNaN(data30)) {
+																							validate62.errors = [{
+																								instancePath: instancePath + "/earlier_search_version",
+																								schemaPath: "#/properties/earlier_search_version/maximum",
+																								keyword: "maximum",
+																								params: {
+																									comparison: "<=",
+																									limit: 20
+																								},
+																								message: "must be <= 20"
+																							}];
+																							return false;
+																						} else if (data30 < 1 || isNaN(data30)) {
+																							validate62.errors = [{
+																								instancePath: instancePath + "/earlier_search_version",
+																								schemaPath: "#/properties/earlier_search_version/minimum",
+																								keyword: "minimum",
+																								params: {
+																									comparison: ">=",
+																									limit: 1
+																								},
+																								message: "must be >= 1"
+																							}];
+																							return false;
+																						}
+																					}
+																				}
+																				var valid0 = _errs96 === errors;
+																			} else var valid0 = true;
+																		}
 																	}
 																}
 															}
@@ -22036,7 +22088,8 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			"answer": true,
 			"version_resource": true,
 			"comparison_visible_count": true,
-			"search_anyway": true
+			"search_anyway": true,
+			"earlier_search_version": true
 		},
 		"dynamicProps": false,
 		"dynamicItems": false

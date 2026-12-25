@@ -421,6 +421,8 @@ const zhTW = (site: string, siteTitle: string) => ({
   turnFound: (label: string) => `找到 ${label}。`,
   turnConditionsUnapplied: (text: string) => `${text} 新條件尚未套用。`,
   searchAnyway: (query: string) => `仍要搜尋「${query}」`,
+  earlierSearchQuestion: (topic: string) =>
+    `這個問題看起來是指先前的搜尋「${topic}」。請先回到那次搜尋，再問一次。如果你指的是目前的清單，請在問題中加上「這一頁的」。`,
   restoreSearch: "回到這次搜尋",
   restoreSearchLabel: (version: number, description: string) =>
     `回到這次搜尋（第 ${String(version)} 次）：${description}`,

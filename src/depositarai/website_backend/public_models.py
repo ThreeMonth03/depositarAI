@@ -13,6 +13,7 @@ from depositarai.api.conversation.wire.public_replies import (
     MAX_OVERVIEW_SENTENCE_CHARS,
 )
 from depositarai.api.conversation.wire.turn_replies import AgentAnswer
+from depositarai.api.conversation.wire.types import MAX_SAVED_SEARCHES
 from depositarai.api.retrieval.schemas import CatalogLabel
 from depositarai.api.shared.schemas import with_choices
 from depositarai.catalog.choices import CatalogField
@@ -24,10 +25,7 @@ from depositarai.trace.contract import (
     ConsentVersion,
     DeletionStatus,
 )
-from depositarai.website_backend.session_limits import (
-    MAX_QUESTIONS,
-    MAX_SAVED_SEARCHES,
-)
+from depositarai.website_backend.session_limits import MAX_QUESTIONS
 
 
 class PublicModel(BaseModel):
@@ -353,6 +351,9 @@ class PublicTurnResult(PublicModel):
         Annotated[int, Field(ge=1, le=MAX_TOP_K)] | MISSING
     ) = MISSING
     search_anyway: Hex64 | MISSING = MISSING
+    earlier_search_version: (
+        Annotated[int, Field(ge=1, le=MAX_QUESTIONS)] | MISSING
+    ) = MISSING
 
 
 class PublicTraceMetadata(PublicModel):

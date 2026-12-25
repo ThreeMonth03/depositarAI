@@ -271,7 +271,7 @@ const outsideInShort = (services: Service[], facts: Facts) => (
 
 const forQuestions = {
   gets: "the original words of your question, the subject and the filters of your search",
-  sent: "The original words of your question; the subject, filters and listed titles of your search so far; public information about the datasets found, including parts of their files",
+  sent: "The original words of your question; the subject, filters and listed titles of your current search, and the subjects of the searches before it; public information about the datasets found, including parts of their files",
 };
 const outside = {
   search: "The search runs on servers that we manage. ",

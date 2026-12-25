@@ -2891,6 +2891,12 @@
           "pattern": "^[0-9a-f]{64}$",
           "title": "Search Anyway",
           "type": "string"
+        },
+        "earlier_search_version": {
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Earlier Search Version",
+          "type": "integer"
         }
       },
       "required": [

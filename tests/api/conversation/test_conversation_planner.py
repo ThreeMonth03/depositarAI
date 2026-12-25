@@ -31,11 +31,11 @@ from tests.support.conversation_http import (
 from tests.support.dataset_fixtures import (
     IDS,
     PLAN,
+    SHOWN_RECORDS,
     ConversationFixture,
 )
 from tests.support.dataset_fixtures import formats as format_state
 
-SHOWN_RECORDS = "depositarai.api.conversation.catalog_answers.shown_records"
 EVIDENCE = "depositarai.api.conversation.catalog_answers.evidence"
 CENSUS = "度冬族群同步普查"
 WATERBIRDS = {
@@ -228,6 +228,76 @@ class ConversationHTTPTests(ConversationHTTPCase):
             for op, payload, _ in self.backend.calls
             if op == "conversation_plan"
         ]
+
+    def test_a_question_can_mean_the_list_of_an_earlier_search(self):
+        question = "What was the second bus dataset about?"
+        asked = {"kind": "record_question", "record": 2}
+        with patch(EVIDENCE) as evidence:
+            result, messages = self.planned_turn(
+                question,
+                asked,
+                {"words": "bus", "list": "bus"},
+                shown=(CENSUS, "水鳥"),
+                earlier_topics=["bus"],
+            )
+        evidence.assert_not_called()
+        self.assertEqual(
+            {"page": "水鳥", "before": ["bus"], "question": question},
+            messages[1],
+        )
+        self.assertEqual("earlier_search", result["reason"])
+        self.assertIn("bus", result["message"])
+        self.assertIsNone(result["search"])
+        self.assertIsNone(result["plan"]["record_rank"])
+        self.assertEqual(1, result["plan"]["earlier_search"])
+        self.assertEqual(
+            SearchState.model_validate(WATERBIRDS).model_dump(),
+            result["state"],
+        )
+
+    def test_a_question_means_the_list_on_the_page_in_doubt(self):
+        asked = {"kind": "record_question", "record": 1}
+        for given in (
+            {"words": None, "list": "水鳥"},
+            {"words": "first", "list": "tram"},
+            # The question never says so.
+            {"words": None, "list": "bus"},
+            {"words": "the bus list", "list": "bus"},
+            TimeoutError(),
+        ):
+            with self.subTest(given=given):
+                result, _ = self.planned_turn(
+                    "Who made the first one?",
+                    asked,
+                    given,
+                    earlier_topics=["bus"],
+                )
+                self.assertEqual(1, result["plan"]["record_rank"])
+
+    def test_only_a_question_about_a_dataset_asks_for_its_list(self):
+        for plan, fields in (
+            ({"kind": "new_search", "topic": "bus"}, {}),
+            (
+                {"kind": "record_question", "record": 1},
+                {"record_question": "Who made it?"},
+            ),
+        ):
+            with self.subTest(plan=plan):
+                _, messages = self.planned_turn(
+                    "the bus one", plan, earlier_topics=["bus"], **fields
+                )
+                self.assertNotIn("bus", json.dumps(messages[0]["search"]))
+                self.assertEqual(1, len(messages))
+
+    def test_the_answer_about_the_dataset_keeps_its_time(self):
+        with patch.object(engine, "ANSWER_TIMEOUT_S", 120):
+            result, messages = self.planned_turn(
+                "Who made the first one?",
+                {"kind": "record_question", "record": 1},
+                earlier_topics=["bus"],
+            )
+        self.assertEqual(1, len(messages))
+        self.assertEqual(1, result["plan"]["record_rank"])
 
     def test_a_topic_from_a_title_gets_a_question_without_titles(self):
         """The title may have steered the kind and the roles as well."""
