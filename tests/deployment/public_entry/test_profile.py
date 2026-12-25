@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from depositarai.operations.deployment import chart_assets, edge_assets, tls
 from depositarai.operations.deployment.public_entry.policy import (
+    MODE_OPEN_FILE,
     QUOTA_DEFAULTS,
 )
 from depositarai.operations.deployment.public_entry.profile import (
@@ -104,12 +105,13 @@ class PublicEntryTests(unittest.TestCase):
 
     def test_tightened_ceilings_share_normal_counter_keys_and_windows(self):
         original = routes()
-        tightened = routes(
-            tightened_quotas={
-                name: QUOTA_DEFAULTS[name] // 2 for name in CEILINGS
-            }
-        )
+        ceilings = {name: QUOTA_DEFAULTS[name] // 2 for name in CEILINGS}
+        tightened = routes(tightened_quotas=ceilings)
+        nginx = entry(tightened_quotas=ceilings)["antibot-nginx.conf"]
+        self.assertIn(f"set $entry_open '{MODE_OPEN_FILE}';", nginx)
         for route in ("turn", "session-create"):
+            functions = tightened[route]["plugins"]["serverless-post-function"]
+            self.assertIn(MODE_OPEN_FILE, "\n".join(functions["functions"]))
             for plugin in ("limit-count", "depositar-quota-refund"):
                 self.assertEqual(
                     original[route]["plugins"][plugin],
@@ -152,6 +154,7 @@ class PublicEntryTests(unittest.TestCase):
 
     def test_abuse_allowlist_uses_nginx_address_families(self):
         for cidr in (
+            "2001:db8::/63",
             "fe80::%fixture/64",
             "::ffff:192.0.2.5/128",
             "::ffff:c000:200/120",

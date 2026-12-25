@@ -74,6 +74,11 @@ class EdgeTransportTests(unittest.TestCase):
 
     def test_reverse_command_uses_the_verified_origin_port(self):
         (self.root / "id").touch(mode=0o600)
+        settings = self.reverse_settings(forward_port=65535)
+        self.assertIn(
+            "127.0.0.1:65535:127.0.0.1:29443",
+            edge_tls_ssh.reverse_command(settings),
+        )
         command = edge_tls_ssh.reverse_command(self.reverse_settings())
         self.assertEqual(command.count("-R"), 1)
         self.assertEqual(
