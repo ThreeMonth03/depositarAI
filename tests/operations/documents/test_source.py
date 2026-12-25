@@ -239,19 +239,21 @@ class DocumentSourceTests(unittest.TestCase):
                 self.assertEqual(expected, caught.exception.code)
 
     def test_run_has_a_total_deadline_and_output_cap(self):
-        for command, expected in (
+        for command, seconds, expected in (
             (
                 [sys.executable, "-c", "import time; time.sleep(5)"],
+                0.1,
                 "document_source_timeout",
             ),
             (
                 [sys.executable, "-c", "import os; os.write(1,b'x'*4096)"],
+                30,
                 "document_source_too_large",
             ),
         ):
             with (
                 self.subTest(expected=expected),
-                patch.object(source, "DEADLINE_SECONDS", 0.1),
+                patch.object(source, "DEADLINE_SECONDS", seconds),
                 patch.object(source, "MAX_CAPTURE_BYTES", 64),
             ):
                 with self.assertRaisesRegex(

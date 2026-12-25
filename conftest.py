@@ -26,6 +26,10 @@ settings.register_profile("fixed", shared, derandomize=True)
 settings.register_profile("random", shared, derandomize=False)
 settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "fixed"))
 
+# On Ubuntu, the group of a new account may change its files. The product
+# refuses many files like that, also those that a test makes.
+os.umask(0o022)
+
 for name in (
     # A Git hook sets these. Then Git ignores the folder of a test and changes
     # this checkout.
