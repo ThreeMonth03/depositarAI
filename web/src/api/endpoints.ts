@@ -41,6 +41,10 @@ export type CatalogField = keyof typeof choices.en.catalogNames;
 export const catalogFields = Object.keys(
   choices.en.catalogNames,
 ) as CatalogField[];
+/** Those that many searches need. The table of the catalog says which. */
+export const commonFields = catalogFields.filter((field) =>
+  choices.common.includes(field),
+);
 export type ConditionField =
   "time" | "place" | "formats" | "extensions" | CatalogField;
 
@@ -129,10 +133,17 @@ export async function requestTracePolicy(): Promise<TracePolicy> {
   return value;
 }
 
-export function safeDatasetUrl(value: string): string | undefined {
+const datasetPages = "/dataset/";
+export const publisherPages = "/organization/";
+
+/** Return a link to one of these pages of the source site, and no other. */
+export function safeDatasetUrl(
+  value: string,
+  pages = datasetPages,
+): string | undefined {
   try {
     const { href } = new URL(value);
-    if (href.startsWith(getSiteAddress() + "/dataset/")) return href;
+    if (href.startsWith(getSiteAddress() + pages)) return href;
   } catch {
     /* invalid data is displayed as text only */
   }

@@ -159,6 +159,7 @@ def test_a_period_before_1900_becomes_the_time_condition(query, time):
             {"language": "zho-eng"},
         ),
         ("可以商用的", ["include"], {"licence": "open"}),
+        ("可以下載的", ["include"], {"file_access": "available"}),
         ("CC BY 或 CC0", ["include"] * 2, {"licence": "cc-by|cc-zero"}),
         (
             "for non-commercial use",
@@ -826,6 +827,7 @@ CUES = {
     "place": ("", "exclude", "only"),
     "language": ("",),
     "licence": ("",),
+    "file_access": ("",),
 }
 OTHERS = {
     "time": (
@@ -857,6 +859,7 @@ OTHERS = {
         Mention("licence", "any license", cue="any"),
         Mention("licence", "授權不變", cue="keep"),
     ),
+    "file_access": (Mention("file_access", "不限取得方式", cue="any"),),
     "publisher": (Mention("publisher", "不限發布者", cue="any"),),
     "data_type": (
         Mention("data_type", "any data type", cue="any"),
@@ -878,6 +881,7 @@ VALUES = {
         ("CC BY", ("cc-by",)),
         ("非商業使用", ("open", "cc-by-nc-sa")),
     ),
+    "file_access": (("可以下載", ("available",)),),
 }
 
 

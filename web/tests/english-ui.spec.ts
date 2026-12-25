@@ -38,12 +38,14 @@ const overviewText =
 const longitudeError = /West longitude must be less than east longitude/;
 
 async function showFilters(page: Page) {
-  const toggle = toolbar(page).getByRole("button", { name: /^More filters/ });
-  if (
-    (await toggle.isVisible()) &&
-    (await toggle.getAttribute("aria-expanded")) === "false"
-  )
-    await toggle.click();
+  for (const name of [/^More filters/, /^More$/]) {
+    const toggle = toolbar(page).getByRole("button", { name });
+    if (
+      (await toggle.isVisible()) &&
+      (await toggle.getAttribute("aria-expanded")) === "false"
+    )
+      await toggle.click();
+  }
 }
 
 async function openFilter(page: Page, name: string) {

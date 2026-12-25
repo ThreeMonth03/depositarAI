@@ -14,9 +14,12 @@ from depositarai.api.retrieval.engine import result_facets
 from depositarai.catalog.choices import (
     CATALOG_FIELDS,
     CHOICES,
+    CKAN_CHOICES,
     CatalogField,
     CatalogGroup,
+    empty_choices,
 )
+from depositarai.catalog.resources import publisher_url
 from depositarai.conditions import index_filters
 from depositarai.conditions.predicates import project
 from depositarai.conditions.query import classify_parts
@@ -49,6 +52,8 @@ def invented():
             unknown_if_missing=True,
             gaps=("no sensor",),
             groups={"active": "emits"},
+            on_card={"sonar": table.Text("聲納。", "By sound.")},
+            ask_publisher=("sonar",),
             aliases=("instrument",),
             words={
                 "雷達": ("radar",),
@@ -62,6 +67,7 @@ def invented():
             table,
             CHOICES=(*CHOICES, sensor),
             CATALOG_FIELDS=(*CATALOG_FIELDS, "sensor"),
+            CKAN_CHOICES=(*CKAN_CHOICES, sensor),
         ):
             yield importlib.import_module
 
@@ -92,6 +98,25 @@ def test_one_more_choice_filters_without_a_new_index(invented):
 
     assert left_out(include=["radar"]) == {"other"}
     assert left_out(exclude=["radar"]) == {"declared", "derived"}
+
+
+@pytest.mark.parametrize(
+    ("publisher", "link"),
+    [("harbour", {"url": publisher_url("harbour")}), ("", {}), ("..", {})],
+)
+def test_a_card_says_what_the_table_says(invented, publisher, link):
+    results = invented("depositarai.api.retrieval.results")
+    row = {"organization_name": publisher}
+    for metadata, notes in (
+        ({"sensor": ("radar",)}, None),
+        ({}, None),
+        ({"sensor": ("radar", "sonar")}, [{"value": "sonar"} | link]),
+        ({"guessed_sensor": "sonar"}, [{"value": "sonar"} | link]),
+    ):
+        card = {}
+        results.add_card_facts(card, row, metadata)
+        expected = notes and [{"condition": "sensor", **n} for n in notes]
+        assert card.get("notes") == expected
 
 
 @pytest.mark.parametrize(
@@ -343,6 +368,19 @@ def test_the_open_licences_are_those_that_the_site_marks():
         "new-licence": 1,
         "other": 1,
     }
+
+
+@pytest.mark.parametrize("choice", CHOICES, ids=lambda choice: choice.name)
+def test_a_choice_without_any_value_is_not_offered(choice):
+    """One dataset with a value is enough, also if no result has it."""
+    records = {"a": {}, "b": {choice.name: ()}}
+    assert empty_choices(records) == {*CATALOG_FIELDS}
+    records["c"] = (
+        {choice.derived: "x"} if choice.derived else {choice.name: ("x",)}
+    )
+    empty = empty_choices(records)
+    assert empty == {*CATALOG_FIELDS} - {choice.name}
+    assert result_facets([{}, {}], {}, empty) == {choice.name: []}
 
 
 @pytest.mark.parametrize(

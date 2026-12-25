@@ -45,13 +45,28 @@ def choice_texts(locale):
             }
             for choice in CHOICES
         },
+        "examples": {
+            choice.name: getattr(choice.examples, locale)
+            for choice in CHOICES
+            if choice.examples
+        },
+        "cardNotes": {
+            choice.name: {
+                value: getattr(text, locale)
+                for value, text in choice.on_card.items()
+            }
+            for choice in CHOICES
+        },
     }
 
 
 if __name__ == "__main__":
     contract = {
         "schema": browser_schema(),
-        "choices": {locale: choice_texts(locale) for locale in Text._fields},
+        "choices": {
+            **{locale: choice_texts(locale) for locale in Text._fields},
+            "common": [choice.name for choice in CHOICES if choice.common],
+        },
         "site": {
             "address": BUILT_IN.address,
             "name": BUILT_IN.name,

@@ -1096,6 +1096,18 @@ h1[tabindex="-1"]:focus,
   overflow-wrap: anywhere;
 }
 
+.card-note {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+}
+
+/* Large enough for a finger, without moving the lines apart. */
+.card-note a {
+  display: inline-block;
+  padding-block: 0.625rem;
+  margin-block: -0.625rem;
+}
+
 /* The rank stays beside the text while both have room. */
 .card-source {
   flex: 1 1 12rem;
@@ -1891,6 +1903,15 @@ figure.resource-context,
   display: none;
 }
 
+/* Its buttons are items of the row, so that they wrap with the others. */
+.other-conditions {
+  display: contents;
+}
+
+.condition-action.tucked {
+  display: none;
+}
+
 .condition-tools .condition-chip,
 .place-exclusion-notice .condition-chip {
   display: inline-flex;
@@ -2196,7 +2217,8 @@ figure.resource-context,
     gap: var(--space-2);
   }
 
-  .excerpt {
+  .excerpt,
+  .card-note {
     font-size: 0.9375rem;
   }
 
@@ -2214,5 +2236,14 @@ figure.resource-context,
 
   .filter-disclosure[aria-expanded="false"] + .filter-actions {
     display: none;
+  }
+
+  /* The button above has already asked for more. */
+  .more-conditions {
+    display: none;
+  }
+
+  .condition-action.tucked {
+    display: revert;
   }
 }

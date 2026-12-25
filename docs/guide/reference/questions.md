@@ -180,6 +180,13 @@ may not use. So the notice names only the phrase, and not what the model took it
 would find every open licence. So the narrower one counts, which is the one whose datasets are
 all among those of the other.
 
+## Files to download
+
+「可以下載的」 and "that I can download" ask for datasets with
+[at least one link](results.md#files-that-you-cant-download). As with licences, a question can't
+leave out such datasets. The **File access** button can, and it can also find those whose files
+aren't public.
+
 ## What a search can't express
 
 A search holds one topic, one period and one area. The rest gets a notice:

@@ -195,14 +195,14 @@ class Scale(Step):
     """The scale of a map, such as 1:25000."""
 
     field = "inferred_scale"
-    since = 4
+    since = 5
 
     def given(self, catalog):
         return False
 
     def find(self, record):
         found = re.search(r"1:(\d+)", record.catalog["title"])
-        return found and int(found[1])
+        return found and found[0]
 ```
 
 - `since` is the new `RECIPE_VERSION`. A site that runs already keeps its old catalog until
@@ -217,11 +217,46 @@ class Scale(Step):
 
 Put `Scale()` into the list `STEPS` at the end of the file, and raise `RECIPE_VERSION` as
 above. The rest works by itself. The build saves the value with the record, the check of a
-finished bundle computes it again, and the search finds it in `condition_metadata`. To let
-visitors choose by it, add an entry to [choices.py].
+finished bundle computes it again, and the search finds it in `condition_metadata`.
 
 If the new field fills more than 200 datasets, the refresh stops once and [waits for
 you](../operations/nightly-refresh.md#after-a-version-that-fills-a-new-field).
+
+### Let visitors choose by a field
+
+The conditions of the search are a table in [choices.py]. One entry makes a filter out of a
+field, whether it comes from CKAN or from a step:
+
+```python
+Choice(
+    "map_scale",
+    Text("比例尺", "Scale"),
+    derived="inferred_scale",
+    unknown_if_missing=True,
+)
+```
+
+Also add `map_scale` to the two types at the top of the file. The button, the list with its
+counts, the search, the notices, the help page and the downloaded list read the table, so
+none of them needs a change. The other fields of an entry are optional:
+
+| Field | What it does |
+| --- | --- |
+| `source` | The field in CKAN. If it is empty, only the step gives a value. |
+| `common` | The button is always in the row. All others are behind **More**, until a search uses them. |
+| `value_labels` | What people read in place of a value |
+| `on_card` | What a result says if it has this value, such as "No files provided." |
+| `ask_publisher` | For these values, the result also has a link to the page of the publisher. |
+| `words` | What people write for a value. The answer model still decides whether a search should include it. |
+| `examples` | Some of these words, for the help page |
+
+[File access](results.md#files-that-you-cant-download) uses all of them except `source`. A new
+condition changes what the website and the search API send each other, so
+[raise the contract](api.md#when-the-format-changes) too.
+
+As long as no dataset in the catalog has a value, the page doesn't show the button. If a
+question asks for the condition, a notice says that it wasn't applied. This is so until the
+first refresh after a new step, and for good on a CKAN site that never fills the field.
 
 **What a refresh reuses.** It copies the vectors of all datasets with the same title and
 text, if the embedding model, the template and the settings for the pieces are the same

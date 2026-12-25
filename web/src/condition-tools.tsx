@@ -7,7 +7,7 @@ import type {
   ConditionTools,
   SearchState,
 } from "./api/endpoints";
-import { catalogFields } from "./api/endpoints";
+import { catalogFields, commonFields } from "./api/endpoints";
 import type { ConditionEdit, ConditionGroup, ConditionValue } from "./api/turn";
 import type { LocalizedText } from "./locale";
 import { getLocale, getMessages, localize, useMessages } from "./locale";
@@ -68,6 +68,10 @@ function catalogConditionBytes(
 function catalogField(group: ConditionGroup) {
   return catalogFields.find((field) => group.startsWith(field + "_"));
 }
+
+const otherFields = catalogFields.filter(
+  (field) => !commonFields.includes(field),
+);
 
 export type ConditionChip = {
   group: ConditionGroup;
@@ -356,11 +360,14 @@ export function ConditionToolbar({
   const [editor, setEditor] = useState<Editor | null>(null);
   const [value, setValue] = useState<ConditionValue | "remove" | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
   const filtersId = useId();
   const filtersTrigger = useRef<HTMLButtonElement>(null);
+  const moreId = useId();
+  const moreTrigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (editor?.group === "place") {
@@ -423,11 +430,47 @@ export function ConditionToolbar({
       );
   }
 
-  const timeEditor: Editor = {
-    group: "time",
-    id: tools.ids.time,
-    source: "filter",
-  };
+  function filterButton(
+    name: string,
+    group: Editor["group"],
+    target?: string,
+    className = "condition-action",
+  ) {
+    const isOpen = editor?.source === "filter" && editor.group === group;
+    return (
+      <button
+        key={group}
+        type="button"
+        className={className}
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? id : undefined}
+        disabled={disabled}
+        onClick={(event) =>
+          open(event.currentTarget, { group, id: target, source: "filter" })
+        }
+      >
+        {name}{" "}
+        <span className="disclosure-caret" aria-hidden="true">
+          ▾
+        </span>
+      </button>
+    );
+  }
+
+  // The reply leaves out a condition for which the catalog has no data.
+  const offered = (fields: CatalogField[]) =>
+    fields.filter((field) => !facets || facets[field] || state[field]);
+  const others = offered(otherFields);
+
+  function catalogButton(field: CatalogField) {
+    const isShown = moreOpen || commonFields.includes(field) || state[field];
+    return filterButton(
+      m.catalogNames[field],
+      `${field}_include`,
+      undefined,
+      isShown ? undefined : "condition-action tucked",
+    );
+  }
 
   return (
     <div
@@ -447,6 +490,10 @@ export function ConditionToolbar({
           event.preventDefault();
           setFiltersOpen(false);
           filtersTrigger.current.focus();
+        } else if (moreOpen && moreTrigger.current?.getClientRects().length) {
+          event.preventDefault();
+          setMoreOpen(false);
+          moreTrigger.current.focus();
         }
       }}
     >
@@ -546,98 +593,36 @@ export function ConditionToolbar({
         </span>
       </button>
       <div className="filter-actions" id={filtersId}>
-        <button
-          type="button"
-          className="condition-action"
-          aria-expanded={editor?.source === "filter" && editor.group === "time"}
-          aria-controls={
-            editor?.source === "filter" && editor.group === "time"
-              ? id
-              : undefined
-          }
-          disabled={disabled}
-          onClick={(event) => open(event.currentTarget, timeEditor)}
-        >
-          {m.timeFilter}{" "}
-          <span className="disclosure-caret" aria-hidden="true">
-            ▾
-          </span>
-        </button>
-        <button
-          type="button"
-          className="condition-action"
-          aria-expanded={editor?.group === "place"}
-          aria-controls={editor?.group === "place" ? id : undefined}
-          disabled={disabled}
-          onClick={(event) =>
-            open(event.currentTarget, {
-              group: "place",
-              id: tools.ids.place,
-              source: "filter",
-            })
-          }
-        >
-          {m.areaFilter}{" "}
-          <span className="disclosure-caret" aria-hidden="true">
-            ▾
-          </span>
-        </button>
-        <button
-          type="button"
-          className="condition-action"
-          aria-expanded={
-            editor?.source === "filter" && editor.group === "formats_include"
-          }
-          aria-controls={
-            editor?.source === "filter" && editor.group === "formats_include"
-              ? id
-              : undefined
-          }
-          disabled={disabled}
-          onClick={(event) =>
-            open(event.currentTarget, {
-              group: "formats_include",
-              source: "filter",
-            })
-          }
-        >
-          {m.formatFilter}{" "}
-          <span className="disclosure-caret" aria-hidden="true">
-            ▾
-          </span>
-        </button>
-        {tools.max_catalog_values &&
-          catalogFields.map((field) => {
-            const name = m.catalogNames[field];
-            const group = `${field}_include` as const;
-            return (
+        {filterButton(m.timeFilter, "time", tools.ids.time)}
+        {filterButton(m.areaFilter, "place", tools.ids.place)}
+        {filterButton(m.formatFilter, "formats_include")}
+        {tools.max_catalog_values && (
+          <>
+            {offered(commonFields).map(catalogButton)}
+            {others.length > 0 && (
               <button
-                key={field}
                 type="button"
-                className="condition-action"
-                aria-expanded={
-                  editor?.source === "filter" && editor.group === group
-                }
-                aria-controls={
-                  editor?.source === "filter" && editor.group === group
-                    ? id
-                    : undefined
-                }
-                disabled={disabled}
-                onClick={(event) =>
-                  open(event.currentTarget, {
-                    group,
-                    source: "filter",
-                  })
-                }
+                ref={moreTrigger}
+                className="condition-action more-conditions"
+                aria-expanded={moreOpen}
+                aria-controls={moreId}
+                onClick={() => {
+                  if (moreOpen && trigger.current?.closest(".other-conditions"))
+                    setEditor(null);
+                  setMoreOpen(!moreOpen);
+                }}
               >
-                {name}{" "}
+                {m.moreConditions}{" "}
                 <span className="disclosure-caret" aria-hidden="true">
                   ▾
                 </span>
               </button>
-            );
-          })}
+            )}
+            <div className="other-conditions" id={moreId}>
+              {others.map(catalogButton)}
+            </div>
+          </>
+        )}
       </div>
       {editor && (
         <form

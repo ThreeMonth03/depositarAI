@@ -10,8 +10,11 @@ from unittest.mock import patch
 
 from depositarai.api.retrieval import index
 from depositarai.api.retrieval.worker import run
-from depositarai.catalog.choices import CHOICES
+from depositarai.catalog import steps
+from depositarai.catalog.build import identity
+from depositarai.catalog.choices import CKAN_CHOICES
 from depositarai.catalog.index_name import catalog_index
+from depositarai.catalog.resources import publisher_url
 from depositarai.conditions import index_filters
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import ConversationFixture, formats
@@ -77,13 +80,18 @@ class RealRetrieval(ConversationFixture):
 
 
 class ChoiceSearchTests(ConversationHTTPCase):
-    def publish(self, records):
+    def publish(self, records, *, recipe=identity.RECIPE_VERSION):
         """Search these CKAN records from now on."""
         rows = [
             _record(number, name) | record
             for number, (name, record) in enumerate(records.items(), 1)
         ]
-        built = SealedCatalogFixture(rows)
+        known = [step for step in steps.STEPS if step.since <= recipe]
+        with (
+            patch.object(steps, "STEPS", known),
+            patch.object(identity, "RECIPE_VERSION", recipe),
+        ):
+            built = SealedCatalogFixture(rows)
         self.addCleanup(built.close)
         self.settings = replace(
             self.settings,
@@ -95,23 +103,64 @@ class ChoiceSearchTests(ConversationHTTPCase):
         # The labels of the catalog are loaded here.
         self.client = self.facet_test_client()
 
-    def found(self, query, state=None, **plan):
-        """Return the names of the matches and of the unconfirmed datasets."""
+    def test_a_catalog_from_before_a_step_does_not_offer_its_condition(self):
+        """The new code runs on the old catalog until the next refresh."""
+        entry = _record(1, "one")["resources"][0]
+        records = {
+            "linked": {"resources": [entry]},
+            "closed": {"resources": [{**entry, "description": "未公開"}]},
+            "empty": {"resources": []},
+        }
+        self.publish(records, recipe=3)
+        search = self.search("找水質資料")
+        self.assertNotIn("file_access", search["facets"])
+        self.assertIn("licence", search["facets"])
+        self.assertFalse(any("notes" in card for card in search["cards"]))
+        for query, role, phrase in (
+            ("可以下載的水質資料", "include", "可以下載"),
+            ("water data that I can download", "include", "can download"),
+            ("水質資料，不要可以下載的", "unsure", "可以下載"),
+        ):
+            with self.subTest(query):
+                reply = self.reply(query, roles={phrase: role})
+                self.assertNotIn("file_access", reply["state"])
+                # No condition is left, so no result is uncertain.
+                cards = reply["search"]["cards"]
+                self.assertEqual(
+                    ["not_checked"] * len(records),
+                    [card["condition_status"] for card in cards],
+                )
+                # It names no button, because the page doesn't show one.
+                self.assertEqual(
+                    [f"未套用的條件：{phrase}。"], reply["notices"]
+                )
+
+    def reply(self, query, state=None, **plan):
         topic = "water" if query.isascii() else "水質"
         self.backend.plan = {"kind": "new_search", "topic": topic, **plan}
         reply = self.send(query=query, state=state or {})
         self.assertEqual(200, reply.status_code, reply.text)
-        search = reply.json()["search"]
+        return reply.json()
+
+    def search(self, query, state=None, **plan):
+        search = self.reply(query, state, **plan)["search"]
         # The page shows no more than five cards, and here it shows them all.
         self.assertEqual(search["candidate_count"], len(search["cards"]))
+        return search
+
+    def cards(self, query, state=None, **plan):
+        return self.search(query, state, **plan)["cards"]
+
+    def found(self, query, state=None, **plan):
+        """Return the names of the matches and of the unconfirmed datasets."""
         names = {"match": set(), "unknown": set()}
-        for card in search["cards"]:
+        for card in self.cards(query, state, **plan):
             name = card["url"].rsplit("/", 1)[-1]
             names[card["condition_status"]].add(name)
         return names["match"], names["unknown"]
 
     def test_every_choice_leaves_out_the_other_datasets(self):
-        for choice in CHOICES:
+        for choice in CKAN_CHOICES:
             names = [*choice.value_labels.keys() - choice.groups.keys()]
             one, two = sorted(names)[:2] or ("Bay Lab", "Hill Lab")
             owner, _, field = choice.source.rpartition(".")
@@ -167,4 +216,45 @@ class ChoiceSearchTests(ConversationHTTPCase):
                 self.assertEqual(
                     ({*matches}, {"unspecified"}),
                     self.found(query, roles=roles),
+                )
+
+    def test_a_dataset_without_a_file_says_so_and_can_be_left_out(self):
+        entry = _record(1, "one")["resources"][0]
+        linked = {**entry, "url": "https://depositarai.test/a.csv"}
+        closed = {**entry, "description": "未公開，意者請洽研究室"}
+        self.publish(
+            {
+                "linked": {"resources": [linked]},
+                "closed": {"resources": [closed]},
+                "no-publisher": {"resources": [closed], "organization": None},
+                "empty": {"resources": []},
+            }
+        )
+        asked = {"condition": "file_access", "value": "on_request"}
+        self.assertEqual(
+            {
+                "linked": None,
+                "closed": [{**asked, "url": publisher_url("lab")}],
+                "no-publisher": [asked],
+                "empty": [{**asked, "value": "none"}],
+            },
+            {
+                card["url"].rsplit("/", 1)[-1]: card.get("notes")
+                for card in self.cards("找水質資料")
+            },
+        )
+        for query in ("可以下載的水質資料", "water data I can download"):
+            with self.subTest(query):
+                self.assertEqual(({"linked"}, set()), self.found(query))
+        self.assertIn("file_access", self.search("找水質資料")["facets"])
+        for include, exclude, *matches in (
+            (["on_request"], [], "closed", "no-publisher"),
+            ([], ["on_request"], "linked", "empty"),
+        ):
+            with self.subTest(include=include, exclude=exclude):
+                group = formats(include, exclude=exclude)
+                state = {"topic": "水質", "file_access": group}
+                self.assertEqual(
+                    ({*matches}, set()),
+                    self.found("找水質資料", state, kind="refine"),
                 )

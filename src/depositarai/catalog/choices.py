@@ -1,8 +1,9 @@
 """Declare the conditions that pick from the values of one catalog field.
 
-The search, the website and the page read this table. A new condition needs
-its names in the two types and an entry in CHOICES. The index stays the same,
-because a search leaves out the datasets that a choice rules out by their IDs.
+The search, the website and the page read this table, also for the buttons,
+the help page and what a result says. A new condition needs its names in the
+two types and an entry in CHOICES. The index stays the same, because a search
+leaves out the datasets that a choice rules out by their IDs.
 """
 
 from __future__ import annotations
@@ -15,7 +16,9 @@ from typing import Any, Literal, NamedTuple
 
 from .policy import catalog_label
 
-CatalogField = Literal["publisher", "data_type", "language", "licence"]
+CatalogField = Literal[
+    "publisher", "data_type", "language", "licence", "file_access"
+]
 CatalogGroup = Literal[
     "publisher_include",
     "publisher_exclude",
@@ -25,6 +28,8 @@ CatalogGroup = Literal[
     "language_exclude",
     "licence_include",
     "licence_exclude",
+    "file_access_include",
+    "file_access_exclude",
 ]
 
 
@@ -38,13 +43,21 @@ class Choice:
     name: CatalogField
     label: Text
     # The list of the values in a CKAN record, or one text, also in an object.
-    source: str
-    # The field with the value that the catalog derived for the others.
+    # It is empty if CKAN has no field for them.
+    source: str = ""
+    # The field with the value that a step of the catalog found.
     derived: str = ""
+    # Many searches need the condition, so its button is always in the row.
+    # The others are behind "More" until they are set.
+    common: bool = False
     # A record without a value may still match, so a filter keeps it.
     unknown_if_missing: bool = False
     # The names of values that the page doesn't show as they are.
     value_labels: Mapping[str, Text] = field(default_factory=dict)
+    # What a result says if it has this value. For other values, it is silent.
+    on_card: Mapping[str, Text] = field(default_factory=dict)
+    # Then the result also links to the page of the publisher.
+    ask_publisher: tuple[str, ...] = ()
     # Values that only say that the record has none.
     gaps: tuple[str, ...] = ()
     # A value for several others, with the CKAN field that is true for them.
@@ -55,6 +68,8 @@ class Choice:
     # What people write for values. The planner decides what a phrase does.
     # A phrase without values can't be a condition, and a notice says so.
     words: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    # A few of them, for the help page.
+    examples: Text | None = None
     # What the condition says about a dataset, for the planner.
     meaning: str = ""
     # What a question can do with a value. A notice names the rest, which the
@@ -120,6 +135,7 @@ CHOICES = (
         "licence",
         Text("授權", "Licence"),
         "license_id",
+        common=True,
         unknown_if_missing=True,
         gaps=("notspecified",),
         # True for the licences that allow any use, also a commercial one.
@@ -142,6 +158,7 @@ CHOICES = (
         # visitor may not use.
         from_question=("include",),
         aliases=("授權條款", "授权", "license"),
+        examples=Text("可以商用、CC BY", "for commercial use, CC BY"),
         words={
             "可以商用": ("open",),
             "可商用": ("open",),
@@ -213,8 +230,66 @@ CHOICES = (
             "BSD License": (),
         },
     ),
+    Choice(
+        "file_access",
+        # Not "Files", because "any files about rivers" would lift it then.
+        Text("取得方式", "File access"),
+        derived="inferred_file_access",
+        common=True,
+        # A catalog from before the step has no value.
+        unknown_if_missing=True,
+        value_labels={
+            "available": Text("可以下載", "Available to download"),
+            "on_request": Text(
+                "未公開（可洽發布者）", "Not public (ask the publisher)"
+            ),
+            "none": Text("沒有提供檔案", "No files provided"),
+        },
+        on_card={
+            "on_request": Text(
+                "檔案未公開，請洽發布者。",
+                "Files not public. Ask the publisher.",
+            ),
+            "none": Text("沒有提供檔案。", "No files provided."),
+        },
+        ask_publisher=("on_request",),
+        meaning="whether people can download its files",
+        from_question=("include",),
+        examples=Text("可以下載", "that I can download"),
+        words={
+            "可以下載": ("available",),
+            "可以下载": ("available",),
+            "可下載": ("available",),
+            "可下载": ("available",),
+            "能下載": ("available",),
+            "能下载": ("available",),
+            "直接下載": ("available",),
+            "直接下载": ("available",),
+            "can download": ("available",),
+            "be downloaded": ("available",),
+            "downloadable": ("available",),
+            "available for download": ("available",),
+            "available to download": ("available",),
+        },
+    ),
 )
 CATALOG_FIELDS = tuple(choice.name for choice in CHOICES)
+# Those that a publisher can fill in. A step fills the others.
+CKAN_CHOICES = tuple(choice for choice in CHOICES if choice.source)
+
+
+def empty_choices(records) -> frozenset[CatalogField]:
+    """Return the choices for which no record has a value.
+
+    A catalog from before a new step has none for it yet, and another site
+    may never fill a field. Such a condition could only make every result
+    uncertain, so the search doesn't offer it.
+    """
+    return frozenset(
+        choice.name
+        for choice in CHOICES
+        if not any(map(choice.values, records.values()))
+    )
 
 
 def group_by_values(records):

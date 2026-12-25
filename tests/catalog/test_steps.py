@@ -54,6 +54,11 @@ def build(tmp_path, monkeypatch):
     return make
 
 
+@pytest.fixture
+def build_records(tmp_path):
+    return lambda rows: make_bundle(tmp_path, len(rows), overrides=rows)
+
+
 def test_a_new_step_is_built_and_ready_for_the_search(build, tmp_path):
     built = build("new", Scale())
     value = {"source": "title", "scale": 25000}
@@ -117,6 +122,34 @@ def test_a_catalog_with_the_field_of_a_former_step_can_still_be_read(
     )
     [first, *_] = again.condition_metadata.values()
     assert "derived_coverage" not in first
+
+
+LINKED = {"url": "https://depositarai.test/files/data.csv"}
+CLOSED = {"description": "未公開，意者請洽惡地協作"}
+
+
+@pytest.mark.parametrize(
+    ("files", "access"),
+    [
+        ([LINKED], "available"),
+        ([CLOSED, LINKED], "available"),
+        ([CLOSED], "on_request"),
+        ([CLOSED, CLOSED], "on_request"),
+        # The record says it only of one file.
+        ([CLOSED, {"description": "調查報告"}], "none"),
+        ([{"description": "整理未公開的日記"}], "none"),
+        ([{"url": " "}], "none"),
+        ([], "none"),
+        (None, "none"),
+    ],
+)
+def test_a_record_says_how_to_get_its_files(build_records, files, access):
+    built = build_records({1: {"resources": files, "notes": "未公開"}})
+    [found] = built.condition_metadata.values()
+    assert found["inferred_file_access"] == access
+    # No CKAN field has it, so the condition takes it from the step.
+    assert "file_access" not in found
+    assert built.condition_values["file_access"] == {access}
 
 
 def test_each_step_belongs_to_a_version_that_exists():

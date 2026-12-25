@@ -51,6 +51,8 @@ CHANGES = (
     "A turn can name the agent that the visitor chose, and the message before "
     "if an agent answered it. An agent answers with tables, lists and texts.",
     "Cards can say that a location comes from the files or from the text.",
+    "A filter for how to get the files. A card can carry notes from the table "
+    "of the filters, with a link to the page of the publisher.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 

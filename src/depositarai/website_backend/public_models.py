@@ -15,6 +15,7 @@ from depositarai.api.conversation.wire.public_replies import (
 from depositarai.api.conversation.wire.turn_replies import AgentAnswer
 from depositarai.api.retrieval.schemas import CatalogLabel
 from depositarai.api.shared.schemas import with_choices
+from depositarai.catalog.choices import CatalogField
 from depositarai.catalog.query import MAX_TOP_K
 from depositarai.ckan_ids import UUID_PATTERN
 from depositarai.conditions.query import PLACE_KEY
@@ -223,6 +224,12 @@ class PublicOwnLicence(PublicModel):
     text: CatalogLabel
 
 
+class PublicCardNote(PublicModel):
+    condition: CatalogField
+    value: CatalogLabel
+    url: Annotated[str, Field(max_length=2048)] | MISSING = MISSING
+
+
 class PublicCard(PublicModel):
     rank: int | MISSING = MISSING
     dataset_id: str
@@ -244,6 +251,7 @@ class PublicCard(PublicModel):
         | MISSING
     ) = MISSING
     coverage_source: Literal["files", "text"] | MISSING = MISSING
+    notes: list[PublicCardNote] | MISSING = MISSING
     presentation: PublicCardPresentation | MISSING = MISSING
     language: Annotated[list[CatalogLabel], Field(max_length=32)] | MISSING = (
         MISSING

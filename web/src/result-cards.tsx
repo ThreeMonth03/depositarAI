@@ -7,7 +7,7 @@ import type {
   ResourceContext,
   ResourceLink,
 } from "./api/endpoints";
-import { safeDatasetUrl } from "./api/endpoints";
+import { publisherPages, safeDatasetUrl } from "./api/endpoints";
 import { languageLabel, valueLabel } from "./condition-tools";
 import { useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
@@ -162,6 +162,10 @@ function licenceText(
   );
 }
 
+/** Whether a note says that there is no file to open. */
+const lacksFiles = ({ notes, file_count: files, presentation }: Card) =>
+  notes && files === (presentation?.missing_links?.length ?? 0);
+
 /** Who publishes the dataset, under which licence, and how much there is. */
 function CardSource({ card }: { card: Card }) {
   const m = useMessages();
@@ -171,8 +175,41 @@ function CardSource({ card }: { card: Card }) {
   // stored has neither fact.
   if (licence !== undefined)
     facts.push(licence ? licenceText(licence, m) : m.noLicence);
-  if (files !== undefined) facts.push(m.fileCount(files));
+  // Without a file to open, the number would mislead.
+  if (files !== undefined && !lacksFiles(card)) facts.push(m.fileCount(files));
   return <span className="card-source">{facts.join("\u00a0· ")}</span>;
+}
+
+/** What the table of conditions says about a dataset, such as "not public". */
+function CardNotes({ card }: { card: Card }) {
+  const m = useMessages();
+  // A newer site can have a note that this page has no text for.
+  const texts: Partial<Record<string, Partial<Record<string, string>>>> =
+    m.cardNotes;
+  return card.notes?.map(({ condition, value, url }) => {
+    const text = texts[condition]?.[value];
+    const href = url && safeDatasetUrl(url, publisherPages);
+    return (
+      text && (
+        <p className="card-note" key={`${condition} ${value}`}>
+          {text}
+          {href && (
+            <>
+              {" "}
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={m.publisherPageOf(card.organization_title)}
+              >
+                {m.publisherPage} <span aria-hidden="true">↗</span>
+              </a>
+            </>
+          )}
+        </p>
+      )
+    );
+  });
 }
 
 function DatasetChip({
@@ -320,6 +357,7 @@ export function ResultCard({
           <span className="card-rank">{String(rank).padStart(2, "0")}</span>
         </span>
       </div>
+      <CardNotes card={card} />
       {summary && (
         <p className="excerpt">
           <strong className="summary-source">
@@ -381,7 +419,9 @@ export function ResultCard({
       )}
       {missing_links.length > 0 && (
         <details>
-          <summary>{m.missingFileLinks}</summary>
+          <summary>
+            {lacksFiles(card) ? m.namedFiles : m.missingFileLinks}
+          </summary>
           <ul>
             {missing_links.map((name, index) => (
               <li key={index}>{name || m.unnamedFile}</li>

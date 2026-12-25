@@ -213,6 +213,11 @@ export type Source = "metadata" | "title";
  */
 export type CoverageCounties = string[];
 export type CoverageSource = "files" | "text";
+export type Condition =
+  "publisher" | "data_type" | "language" | "licence" | "file_access";
+export type Value4 = string;
+export type Url1 = string;
+export type Notes = PublicCardNote[];
 export type Source1 =
   "remarks" | "process_step" | "resource_description" | "archived_extract";
 export type Text10 = string;
@@ -232,14 +237,14 @@ export type Language = string[];
 export type InferredLanguage = "zho" | "eng";
 export type Name2 = string;
 export type Format = string;
-export type Url1 = string;
+export type Url2 = string;
 /**
  * @maxItems 3
  */
 export type MatchedResources = PublicResourceLink[];
 export type Name3 = string;
 export type Format1 = "CSV";
-export type Url2 = string;
+export type Url3 = string;
 export type ResourceId = string;
 /**
  * @minItems 1
@@ -249,7 +254,7 @@ export type Columns = string[];
 export type Excerpt = "";
 export type Name4 = string;
 export type Format2 = "PDF";
-export type Url3 = string;
+export type Url4 = string;
 export type ResourceId1 = string;
 /**
  * @maxItems 0
@@ -269,16 +274,18 @@ export type Publisher = "match" | "unknown";
 export type DataType = "match" | "unknown";
 export type Language1 = "match" | "unknown";
 export type Licence1 = "match" | "unknown";
+export type FileAccess = "match" | "unknown";
 /**
  * @maxItems 20
  */
 export type Cards1 = PublicCard[];
-export type Value4 = string;
+export type Value5 = string;
 export type Count1 = number;
 export type Publisher1 = PublicFacet[];
 export type DataType1 = PublicFacet[];
 export type Language2 = PublicFacet[];
 export type Licence2 = PublicFacet[];
+export type FileAccess1 = PublicFacet[];
 export type Warnings = (
   | "condition_filter_unavailable"
   | "unknown_condition_results_retained"
@@ -331,7 +338,7 @@ export type Rows = string[][];
 export type Kind5 = "list";
 export type Text14 = string;
 export type Note = string;
-export type Url4 = string;
+export type Url5 = string;
 /**
  * @minItems 1
  * @maxItems 20
@@ -343,7 +350,7 @@ export type Items = Item[];
 export type Displays = (Text12 | Table | List)[];
 export type Name5 = string;
 export type Date2 = string;
-export type Url5 = string;
+export type Url6 = string;
 export type ComparisonVisibleCount = number;
 export type SearchAnyway = string;
 export type ReferenceDate = string;
@@ -364,6 +371,8 @@ export type LanguageInclude = string;
 export type LanguageExclude = string;
 export type LicenceInclude = string;
 export type LicenceExclude = string;
+export type FileAccessInclude = string;
+export type FileAccessExclude = string;
 export type Formats1 = string[];
 export type MaxFormats = number;
 export type MaxCatalogValues = 4;
@@ -607,6 +616,7 @@ export interface PublicState {
   data_type?: CatalogGroup | null;
   language?: CatalogGroup | null;
   licence?: CatalogGroup | null;
+  file_access?: CatalogGroup | null;
   place?: Place;
   time: DateRange | null;
   formats: ValueGroup | null;
@@ -642,6 +652,7 @@ export interface PublicConditionSet {
   data_type?: CatalogGroup | null;
   language?: CatalogGroup | null;
   licence?: CatalogGroup | null;
+  file_access?: CatalogGroup | null;
   place?: Place1;
   time: DateRange | null;
   formats: ValueGroup | null;
@@ -672,6 +683,7 @@ export interface PublicCard {
   temporal_coverage: PublicCoverage;
   coverage_counties?: CoverageCounties;
   coverage_source?: CoverageSource;
+  notes?: Notes;
   presentation?: PublicCardPresentation;
   language?: Language;
   inferred_language?: InferredLanguage;
@@ -692,6 +704,11 @@ export interface PublicCoverage {
   status: Status4;
   source?: Source;
 }
+export interface PublicCardNote {
+  condition: Condition;
+  value: Value4;
+  url?: Url1;
+}
 export interface PublicCardPresentation {
   summary?: PublicCardSummary;
   filename_years?: FilenameYears;
@@ -705,12 +722,12 @@ export interface PublicCardSummary {
 export interface PublicResourceLink {
   name: Name2;
   format: Format;
-  url: Url1;
+  url: Url2;
 }
 export interface CsvResourceContext {
   name: Name3;
   format: Format1;
-  url: Url2;
+  url: Url3;
   resource_id: ResourceId;
   columns: Columns;
   excerpt: Excerpt;
@@ -718,7 +735,7 @@ export interface CsvResourceContext {
 export interface PdfResourceContext {
   name: Name4;
   format: Format2;
-  url: Url3;
+  url: Url4;
   resource_id: ResourceId1;
   columns: Columns1;
   excerpt: Excerpt1;
@@ -732,15 +749,17 @@ export interface PublicConditionParts {
   data_type?: DataType;
   language?: Language1;
   licence?: Licence1;
+  file_access?: FileAccess;
 }
 export interface PublicFacets {
   publisher?: Publisher1;
   data_type?: DataType1;
   language?: Language2;
   licence?: Licence2;
+  file_access?: FileAccess1;
 }
 export interface PublicFacet {
-  value: Value4;
+  value: Value5;
   count: Count1;
 }
 export interface PublicConditions {
@@ -748,6 +767,7 @@ export interface PublicConditions {
   data_type?: CatalogGroup | null;
   language?: CatalogGroup | null;
   licence?: CatalogGroup | null;
+  file_access?: CatalogGroup | null;
   time: SearchTime | null;
   place: Place3;
   formats: ValueGroup | null;
@@ -811,12 +831,12 @@ export interface List {
 export interface Item {
   text: Text14;
   note: Note;
-  url: Url4;
+  url: Url5;
 }
 export interface PublicVersionResource {
   name: Name5;
   date: Date2;
-  url: Url5;
+  url: Url6;
 }
 export interface PublicContext {
   reference_date: ReferenceDate;
@@ -847,6 +867,8 @@ export interface PublicConditionIds {
   language_exclude?: LanguageExclude;
   licence_include?: LicenceInclude;
   licence_exclude?: LicenceExclude;
+  file_access_include?: FileAccessInclude;
+  file_access_exclude?: FileAccessExclude;
 }
 export interface PublicOverviewReply {
   version: Version3;

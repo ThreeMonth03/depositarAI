@@ -12,6 +12,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from depositarai.catalog import steps
 from depositarai.catalog.build import storage
 from depositarai.catalog.build.identity import (
     RECIPE_VERSION,
@@ -305,9 +306,13 @@ def test_bumped_recipe_rejects_stale_fingerprint(recipe_repo, monkeypatch):
 @pytest.mark.parametrize(
     "rollback_base", [ROLLBACK_BASE, VERSIONED_ROLLBACK_BASE]
 )
-def test_previous_release_reader_loads_written_bundle(tmp_path, rollback_base):
-    # It refuses a location from a file. release.md says how to go back then.
-    built = build_sample(tmp_path, located=False)
+def test_previous_release_reader_loads_written_bundle(
+    tmp_path, monkeypatch, rollback_base
+):
+    # It refuses what a newer step finds. release.md says how to go back.
+    known = [step for step in steps.STEPS if step.since < 3]
+    monkeypatch.setattr(steps, "STEPS", known)
+    built = build_sample(tmp_path)
     manifest = built["manifest"]
     legacy_tree = tmp_path / "legacy"
     legacy_tree.mkdir()

@@ -26,7 +26,7 @@ from depositarai.private_files import (
 from . import coverage, spatial, steps
 from . import formats as format_contract
 from . import resources as resource_contract
-from .choices import CHOICES, group_by_values
+from .choices import CKAN_CHOICES, group_by_values
 from .codec import (
     RecordedEmbeddingIdentity,
     _canonical_json,
@@ -906,7 +906,7 @@ def _validate_steps(source, corpus, files, verified, recipe_version):
             shape_codes=(),
             verified_spatial=verified,
             files=files,
-            recipe_version=recipe_version or 1,
+            recipe_version=recipe_version or steps.version_shown(corpus),
         )
     except MetadataError as exc:
         raise BundleError("sealed source metadata is invalid") from exc
@@ -1048,7 +1048,7 @@ def _condition_entry(
             "resource_formats": tuple(corpus["resource_formats"]),
             **{
                 choice.name: _choice_labels(corpus, document, source, choice)
-                for choice in CHOICES
+                for choice in CKAN_CHOICES
             },
             # Validates each resource as a mapping before names are read.
             "resource_evidence": _resource_evidence(corpus, contexts),

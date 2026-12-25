@@ -5,7 +5,8 @@ export default {
       "publisher": "發布者",
       "data_type": "資料類型",
       "language": "語言",
-      "licence": "授權"
+      "licence": "授權",
+      "file_access": "取得方式"
     },
     "valueLabels": {
       "publisher": {},
@@ -30,6 +31,25 @@ export default {
         "odc-odbl": "ODbL 1.0",
         "gfdl": "GFDL",
         "other": "其他授權"
+      },
+      "file_access": {
+        "available": "可以下載",
+        "on_request": "未公開（可洽發布者）",
+        "none": "沒有提供檔案"
+      }
+    },
+    "examples": {
+      "licence": "可以商用、CC BY",
+      "file_access": "可以下載"
+    },
+    "cardNotes": {
+      "publisher": {},
+      "data_type": {},
+      "language": {},
+      "licence": {},
+      "file_access": {
+        "on_request": "檔案未公開，請洽發布者。",
+        "none": "沒有提供檔案。"
       }
     }
   },
@@ -38,7 +58,8 @@ export default {
       "publisher": "Publisher",
       "data_type": "Data type",
       "language": "Language",
-      "licence": "Licence"
+      "licence": "Licence",
+      "file_access": "File access"
     },
     "valueLabels": {
       "publisher": {},
@@ -63,7 +84,30 @@ export default {
         "odc-odbl": "ODbL 1.0",
         "gfdl": "GFDL",
         "other": "Another licence"
+      },
+      "file_access": {
+        "available": "Available to download",
+        "on_request": "Not public (ask the publisher)",
+        "none": "No files provided"
+      }
+    },
+    "examples": {
+      "licence": "for commercial use, CC BY",
+      "file_access": "that I can download"
+    },
+    "cardNotes": {
+      "publisher": {},
+      "data_type": {},
+      "language": {},
+      "licence": {},
+      "file_access": {
+        "on_request": "Files not public. Ask the publisher.",
+        "none": "No files provided."
       }
     }
-  }
+  },
+  "common": [
+    "licence",
+    "file_access"
+  ]
 };

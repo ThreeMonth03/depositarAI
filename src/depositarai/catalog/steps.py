@@ -161,7 +161,53 @@ class Coordinates(Step):
         return found and spatial.points_extent(found, named)
 
 
-STEPS: tuple[Step, ...] = (Places(), Language(), County(), Coordinates())
+# How a record says that its files aren't public. A record with other words
+# gets "none", which is true as well. So this needs no list.
+_NOT_PUBLIC = "未公開"
+
+
+class FileAccess(Step):
+    """How a visitor gets the files. CKAN has no field for it."""
+
+    field = "inferred_file_access"
+    since = 4
+
+    def given(self, catalog):
+        return False
+
+    def find(self, record):
+        files = record.catalog["resources"]
+        if any(file["url"] for file in files):
+            return "available"
+        if files and all(
+            file["description"].startswith(_NOT_PUBLIC) for file in files
+        ):
+            return "on_request"
+        return "none"
+
+
+STEPS: tuple[Step, ...] = (
+    Places(),
+    Language(),
+    County(),
+    Coordinates(),
+    FileAccess(),
+)
+
+
+def version_shown(record):
+    """Tell which steps have run, for a catalog that names no version.
+
+    The extent says nothing, because it is older than the steps.
+    """
+    return max(
+        (
+            step.since
+            for step in STEPS
+            if step.field in record and step.field != "extent"
+        ),
+        default=1,
+    )
 
 
 def reasons():

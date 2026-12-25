@@ -252,9 +252,14 @@ def test_two_numbers_that_fit_both_zones(build):
     assert hualien["codes"] == ("10015080",)
 
 
+def _steps_until(version):
+    return tuple(step for step in steps.STEPS if step.since <= version)
+
+
 def test_the_check_reads_the_files_again(build, monkeypatch):
     own = steps.STEPS
-    monkeypatch.setattr(steps, "STEPS", own[:-1])
+    others = [step for step in own if step.field != "extent"]
+    monkeypatch.setattr(steps, "STEPS", others)
     built, _ = build((MARK + "178000 2500000", {"title": "護岸工程"}))
     monkeypatch.setattr(steps, "STEPS", own)
     with pytest.raises(BundleError, match="extent disagrees with source"):
@@ -265,10 +270,9 @@ def test_the_check_reads_the_files_again(build, monkeypatch):
 
 
 def test_a_catalog_from_before_can_still_be_read(build, monkeypatch):
-    own = steps.STEPS
     before = policy.recipe_source_identity(2)
     with monkeypatch.context() as older:
-        older.setattr(steps, "STEPS", own[:-1])
+        older.setattr(steps, "STEPS", _steps_until(2))
         older.setattr(policy, "recipe_source_identity", lambda _: before)
         built, _ = build((MARK + "178000 2500000", {"title": "護岸工程"}))
     bundle = CatalogBundle.load(

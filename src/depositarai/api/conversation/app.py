@@ -122,8 +122,6 @@ def _fit_turn_facets(data):
     available = remaining + len(renderer.render(facets))
     applied = search["applied_conditions"]
     choices = bounded_facets(facets, applied, available)
-    if not any(choices.values()) and hard_room >= 0:
-        return
     if len(renderer.render(choices)) > available:
         choices = _compact_selected_facets(choices, applied)
     if hard_room >= 0:

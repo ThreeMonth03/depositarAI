@@ -116,12 +116,8 @@ def _located_samples():
     }
 
 
-def sample(*, located=True):
-    """Return the records and the texts of their files.
-
-    :param located: Releases before version 3 can't read a location that
-        comes from a file.
-    """
+def sample():
+    """Return the records and the texts of their files."""
     csv = _dataset(
         1,
         _CSV,
@@ -181,9 +177,13 @@ def sample(*, located=True):
             ],
         },
     )
+    closed = _dataset(17, _PDF, title="Siraya villages")
+    closed["resources"][0] |= {"url": "", "description": "未公開，意者請洽"}
+    located, texts = _located_samples()
     profiles = {
         csv["id"]: [_profile(csv, "CSV", "date rainfall_mm")],
         pdf["id"]: [_profile(pdf, "PDF", "測站　觀測　月報")],
+        **texts,
     }
     tail = ("b" * 254 + "@ ") * 50
     rows = [
@@ -196,9 +196,7 @@ def sample(*, located=True):
         _aggregate_text(7, tail[: 43 * 256] + "Station summary"),
         _aggregate_text(8, tail + "Runoff station summary " * 12),
         *_geometry_samples(),
+        *located,
+        closed,
     ]
-    if located:
-        more, texts = _located_samples()
-        rows += more
-        profiles |= texts
     return rows, profiles

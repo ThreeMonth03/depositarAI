@@ -32,7 +32,7 @@ from depositarai.api.shared.backend_contract import (
 from depositarai.api.shared.catalog import withdrawals
 from depositarai.api.shared.session_cache import SessionCache, is_running
 from depositarai.api.shared.stages import current_trace, stage_status
-from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES
+from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES, empty_choices
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.policy import MAX_FACET_OPTIONS
 from depositarai.catalog.query import normalize_query
@@ -58,7 +58,7 @@ from depositarai.reranker.contract import (
 
 from .pins import _exact_title, _literal, _verified_conditions, exact_pin
 from .ranking import merged_ranking, ordered_rows, ranking_calls
-from .results import RANKING, ValidatedSearch, add_card_area
+from .results import RANKING, ValidatedSearch, add_card_facts
 
 # True while a plain search runs: CPU retrieval in its own slots, never the
 # reranker. A context variable holds only for the task that set it.
@@ -279,14 +279,15 @@ def bounded_facets(options, conditions, budget=MAX_FACET_BYTES):
     return facets
 
 
-def result_facets(metadata, conditions):
-    """Count each exact label once per displayed dataset."""
+def result_facets(metadata, conditions, empty=frozenset()):
+    """Count each label once per displayed dataset, but no empty choice."""
     return bounded_facets(
         {
             choice.name: _facet_options(
                 metadata, choice, conditions.get(choice.name) or {}
             )
             for choice in CHOICES
+            if choice.name not in empty
         },
         conditions,
     )
@@ -486,6 +487,7 @@ class RetrievalEngine:
         self.session_cache = SessionCache()
         self.reranker_scores = None
         self.facet_metadata = None
+        self.empty_choices = frozenset()
         self._facet_preload: asyncio.Task | None = None
         # Separate, so plain searches never take an admitted turn's room.
         self.plain_slots = Slots(PLAIN_SEARCH_SLOTS)
@@ -510,6 +512,7 @@ class RetrievalEngine:
         try:
             Thread(target=self._read_facets, args=(read,), daemon=True).start()
             self.facet_metadata = await asyncio.wrap_future(read)
+            self.empty_choices = empty_choices(self.facet_metadata)
         except Exception:  # noqa: BLE001
             # Optional labels stay absent for the rest of this process.
             pass
@@ -1042,11 +1045,8 @@ class RetrievalEngine:
         if labels is None:
             return
         applied = result["applied_conditions"] or {}
-        metadata = tuple(
-            labels.get(card["dataset_id"], {}) for card in result["cards"]
-        )
-        if any(metadata) or applied.keys() & set(CATALOG_FIELDS):
-            result["facets"] = result_facets(metadata, applied)
+        rows = [labels.get(card["dataset_id"], {}) for card in result["cards"]]
+        result["facets"] = result_facets(rows, applied, self.empty_choices)
 
     def label_cards(self, result, found):
         """Write the cards with their condition labels and, when the
@@ -1061,7 +1061,7 @@ class RetrievalEngine:
                 card["organization_id"] = organization
             card["condition_status"] = states.get(identifier, "not_checked")
             card["condition_parts"] = parts.get(identifier, {})
-            add_card_area(card, metadata.get(identifier, {}))
+            add_card_facts(card, row, metadata.get(identifier, {}))
         scores = result.get("_scores")
         if scores is not None:
             result["rerank_scores"] = [

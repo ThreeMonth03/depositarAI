@@ -809,6 +809,13 @@
           "title": "Coverage Source",
           "type": "string"
         },
+        "notes": {
+          "items": {
+            "$ref": "#/$defs/PublicCardNote"
+          },
+          "title": "Notes",
+          "type": "array"
+        },
         "presentation": {
           "$ref": "#/$defs/PublicCardPresentation"
         },
@@ -879,6 +886,39 @@
         "condition_parts"
       ],
       "title": "PublicCard",
+      "type": "object"
+    },
+    "PublicCardNote": {
+      "additionalProperties": false,
+      "properties": {
+        "condition": {
+          "enum": [
+            "publisher",
+            "data_type",
+            "language",
+            "licence",
+            "file_access"
+          ],
+          "title": "Condition",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Value",
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 2048,
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "condition",
+        "value"
+      ],
+      "title": "PublicCardNote",
       "type": "object"
     },
     "PublicCardPresentation": {
@@ -1090,6 +1130,16 @@
           "pattern": "^[0-9a-f]{64}$",
           "title": "Licence Exclude",
           "type": "string"
+        },
+        "file_access_include": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "File Access Include",
+          "type": "string"
+        },
+        "file_access_exclude": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "File Access Exclude",
+          "type": "string"
         }
       },
       "title": "PublicConditionIds",
@@ -1161,6 +1211,14 @@
           ],
           "title": "Licence",
           "type": "string"
+        },
+        "file_access": {
+          "enum": [
+            "match",
+            "unknown"
+          ],
+          "title": "File Access",
+          "type": "string"
         }
       },
       "title": "PublicConditionParts",
@@ -1203,6 +1261,17 @@
           "default": null
         },
         "licence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "file_access": {
           "anyOf": [
             {
               "$ref": "#/$defs/CatalogGroup"
@@ -1349,6 +1418,17 @@
           "default": null
         },
         "licence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "file_access": {
           "anyOf": [
             {
               "$ref": "#/$defs/CatalogGroup"
@@ -1616,6 +1696,13 @@
             "$ref": "#/$defs/PublicFacet"
           },
           "title": "Licence",
+          "type": "array"
+        },
+        "file_access": {
+          "items": {
+            "$ref": "#/$defs/PublicFacet"
+          },
+          "title": "File Access",
           "type": "array"
         }
       },
@@ -2287,6 +2374,17 @@
           "default": null
         },
         "licence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CatalogGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "file_access": {
           "anyOf": [
             {
               "$ref": "#/$defs/CatalogGroup"

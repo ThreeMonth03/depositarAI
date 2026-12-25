@@ -122,6 +122,83 @@ test("the site sends both facts with a search", async ({ page }) => {
   ]);
 });
 
+const closed = {
+  "zh-TW": {
+    notes: ["檔案未公開，請洽發布者。 發布者的頁面 ↗", "沒有提供檔案。"],
+    asked: "檔案未公開，請洽發布者。",
+    names: "資料集列出的檔案",
+    link: "發布者的頁面：River Monitoring Center",
+    files: "1 個檔案",
+  },
+  en: {
+    notes: [
+      "Files not public. Ask the publisher. Publisher’s page ↗",
+      "No files provided.",
+    ],
+    asked: "Files not public. Ask the publisher.",
+    names: "Files that the dataset names",
+    link: "Publisher’s page: River Monitoring Center",
+    files: "1 file",
+  },
+};
+const siteAddress = "https://data.depositar.io";
+const publisher = `${siteAddress}/organization/river-center`;
+const onRequest = { condition: "file_access", value: "on_request" } as const;
+
+for (const language of ["zh-TW", "en"] as const)
+  test(`a card without a file says so in ${language}`, async ({ page }) => {
+    const text = closed[language];
+    await show(page, language, [
+      {
+        file_count: 2,
+        presentation: { missing_links: ["A", "B"] },
+        notes: [{ ...onRequest, url: publisher }],
+      },
+      {
+        file_count: 0,
+        presentation: undefined,
+        notes: [{ condition: "file_access", value: "none" }],
+      },
+      // One file of three has no link, so the others can be downloaded.
+      { file_count: 3, presentation: { missing_links: ["A"] } },
+      // An open page can be older than a condition.
+      {
+        file_count: 1,
+        notes: [{ condition: "newer" as "file_access", value: "note" }],
+      },
+    ]);
+    await expect(page.locator(".card-note")).toHaveText(text.notes);
+    const cards = page.locator(".result-card");
+    const link = cards.nth(0).getByRole("link", { name: text.link });
+    await expect(link).toHaveAttribute("href", publisher);
+    await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    await expect(cards.nth(1).locator(".card-note a")).toHaveCount(0);
+    // The names of the files still say what the dataset is made of.
+    await cards.nth(0).getByText(text.names).click();
+    await expect(cards.nth(0).getByRole("listitem")).toHaveText(["A", "B"]);
+    // A number of files would say that there is something to download.
+    await expect(bylines(page).nth(0)).not.toContainText("2");
+    await expect(bylines(page).nth(1)).not.toContainText("0");
+    await expect(bylines(page).nth(2)).toContainText("3");
+    await expect(bylines(page).nth(3)).toContainText(text.files);
+  });
+
+test("a note links to a publisher of this site only", async ({ page }) => {
+  await show(
+    page,
+    "en",
+    [
+      "https://example.org/organization/river-center",
+      `${siteAddress}/dataset/river-center`,
+      undefined,
+    ].map((url) => ({ notes: [{ ...onRequest, url }] })),
+  );
+  await expect(page.locator(".card-note")).toHaveText(
+    Array(3).fill(closed.en.asked),
+  );
+  await expect(page.locator(".card-note a")).toHaveCount(0);
+});
+
 const sources = {
   "zh-TW": {
     city: "高雄市",

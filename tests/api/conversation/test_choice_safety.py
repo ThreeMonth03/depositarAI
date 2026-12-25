@@ -45,12 +45,12 @@ def group(include=(), exclude=()):
 
 
 def is_data(value):
-    """Whether a value is only text, or yes or no, and never code."""
+    """Whether a value is only text, yes, no or nothing, and never code."""
     if isinstance(value, Mapping):
         return is_data((*value.keys(), *value.values()))
     if isinstance(value, tuple):
         return all(map(is_data, value))
-    return type(value) in {str, bool}
+    return value is None or type(value) in {str, bool}
 
 
 def phrases(choice):
@@ -66,12 +66,16 @@ def test_the_table_makes_only_the_known_statements():
         "label",
         "source",
         "derived",
+        "common",
         "unknown_if_missing",
         "value_labels",
+        "on_card",
+        "ask_publisher",
         "gaps",
         "groups",
         "aliases",
         "words",
+        "examples",
         "meaning",
         "from_question",
     }
