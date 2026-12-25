@@ -187,7 +187,7 @@ class ClusterCallTests(unittest.TestCase):
 
     @staticmethod
     def pod(uid, address, *, terminating=False):
-        metadata = {"uid": uid}
+        metadata = {"name": f"conversation-api-{uid}", "uid": uid}
         if terminating:
             metadata["deletionTimestamp"] = "2026-12-16T00:00:00Z"
         return {
@@ -1428,6 +1428,7 @@ class RefreshTests(RefreshFixture):
         self.assertEqual("refreshed", report["status"])
         self.assertEqual(self.state()["active"]["slot"], self.routed)
         self.assertEqual([self.routed], self.patches)
+        self.assertIn(f"conversation-api-{self.routed}", self.standbys)
         [rollout] = [
             c for c in kube.call_args_list if c.args[0][5] == "rollout"
         ]
