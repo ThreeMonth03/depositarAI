@@ -26,14 +26,7 @@ observability() {
 }
 
 k3s k3s-full
-cutover_args=(
-  --set-string storage.className=
-  --set "route.enabled=false,cutover.enabled=true,cutover.nodeName=fixture"
-  --set-string "cutover.publicOrigin=https://office.example.test,placement.gpuNodeLabel="
-  --set cutover.redisEnabled=true
-)
-k3s k3s-cutover "${cutover_args[@]}"
-k3s k3s-my-site -f deploy/k3s/my-site.yaml "${cutover_args[@]}"
+k3s k3s-my-site -f deploy/k3s/my-site.yaml
 k3s k3s-eligibility --set \
   eligibility.metricsNamespace=fixture-observability,eligibility.metricsRelease=fixture,refresh.user=fixture-refresh
 
@@ -47,7 +40,7 @@ observability obs-eligibility fixture-observability 1.34.0 \
   --set productNamespace=fixture-product,scrapeEligibility=true,scrapeK3sCertificates=true
 
 if [[ ${3:-} == --yaml ]]; then
-  k3s k3s-trace "${cutover_args[@]}" \
+  k3s k3s-trace \
     --set trace.enabled=true,trace.expiryReady=true --set-string trace.hostPath=/example/trace
   observability obs-product-health fixture-observability "$k3s_schema_version" \
     --set 'productNamespace=fixture-product,productHealth.secretNames={fixture-tls}' \

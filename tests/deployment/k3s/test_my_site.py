@@ -8,35 +8,28 @@ import yaml
 from depositarai.operations.shared.paths import repository_root
 from tests.deployment.k3s.test_chart import (
     DEPLOY,
+    LISTENER,
     cpu_millicores,
     helm,
 )
 
-RUNNING = (
-    "--set",
-    "cutover.enabled=true,cutover.nodeName=fixture,"
-    "cutover.gpuEnabled=true,cutover.redisEnabled=true",
-)
-# The fixture names inputs and labels that this site doesn't have.
+# The fixture has an address and inputs that this site doesn't have.
 START = (
     "-f",
     str(DEPLOY / "k3s/my-site.yaml"),
-    *RUNNING,
     "--set-string",
-    "storage.className=,inputs.entrySettings=,inputs.entryCredentials=,"
-    "inputs.entryTLS=,inputs.entryMode=,placement.gpuNodeLabel=,"
-    "placement.dataNodeLabel=",
-    "--set",
-    "route.enabled=false",
+    "inputs.entrySettings=,inputs.entryCredentials=,inputs.entryTLS=,"
+    "inputs.entryMode=,cutover.publicOrigin=",
 )
 BUILD = (*START, "--set", "onlyIndex=true")
-SITE = (
-    *RUNNING,
-    "--set-string",
-    "storage.className=,cutover.publicOrigin=https://office.example.test",
-    "--set",
-    "route.enabled=false",
-)
+# Sites have these in their stored values. No template reads them.
+RETIRED = {
+    "cutover.enabled": "true",
+    "cutover.gpuEnabled": "true",
+    "cutover.redisEnabled": "true",
+    "storage.className": "",
+    "route.enabled": "false",
+}
 ENTRY = {"public-edge", "public-entry", "antibot", "quota-redis"}
 ELSEWHERE = {"answer-model", "scope-model", "reranker"}
 MEBIBYTES = {"Mi": 1, "Gi": 1024}
@@ -80,7 +73,7 @@ def amounts(resources):
 class MySiteTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.site = render(*SITE)
+        cls.site = render()
         cls.start = render(*START)
         cls.steps = {"build": render(*BUILD), "start": cls.start}
 
@@ -125,19 +118,29 @@ class MySiteTests(unittest.TestCase):
                     f"models.reranker.{place}",
                 )
 
-    def test_a_folder_needs_a_site_on_this_machine(self):
-        self.assert_refused(
-            "storage.folder requires cutover and an empty storage.className",
-            "--set-string",
-            "storage.folder=/srv/example",
-        )
+    def test_the_stored_values_of_a_site_change_nothing(self):
+        # A repeated upgrade also brings the defaults of the chart before.
+        old = [f"{name}={value}" for name, value in RETIRED.items()]
+        old = ("--set", ",".join((*old, "route.traefikPodLabel=traefik")))
+        for site in ((), LISTENER, START, BUILD):
+            with self.subTest(site=site):
+                self.assertEqual(render(*site), render(*site, *old))
+
+    def test_a_retired_name_takes_no_other_value(self):
+        other = {"true": "false", "false": "true", "": "local-path"}
+        refused = {name: other[value] for name, value in RETIRED.items()}
+        for name, value in (refused | {"route": "true"}).items():
+            with self.subTest(name=name):
+                place = f"at '/{name.replace('.', '/')}'"
+                self.assert_refused(place, "--set", f"{name}={value}")
+        self.assert_refused("'enabld' not", "--set", "route.enabld=false")
 
     def test_the_site_is_a_table_or_a_text(self):
         """Our own releases name a file, which Helm reads as text."""
         text = '{"address": "https://ckan.example.org"}'
         for option in ("--set-literal", "--set-json"):
             with self.subTest(option=option):
-                site = containers(render(*SITE, option, f"site={text}"))
+                site = containers(render(option, f"site={text}"))
                 sent = environment(site["web"])["DEPOSITAR_SITE"]
                 self.assertEqual(json.loads(text), json.loads(sent))
 
@@ -153,10 +156,9 @@ class MySiteTests(unittest.TestCase):
                 with self.subTest(step=step, container=name):
                     self.assertLessEqual(requests[0], limits[0])
                     self.assertLessEqual(requests[1], limits[1])
-                    if step == "start":
-                        self.assertEqual(
-                            amounts(site[name]["resources"]["limits"]), limits
-                        )
+                    self.assertEqual(
+                        amounts(site[name]["resources"]["limits"]), limits
+                    )
             cpu, memory = map(sum, zip(*reserved, strict=True))
             self.assertLessEqual(cpu, 3000)
             self.assertLessEqual(memory, 8 * 1024)
@@ -168,7 +170,6 @@ class MySiteTests(unittest.TestCase):
 
     def test_visitors_need_the_public_entry(self):
         for way_in in (
-            "route.enabled=true",
             "cutover.office.precheck=true",
             "cutover.office.enabled=true",
             "countryCollector.namespace=a,countryCollector.release=b,"
@@ -177,7 +178,6 @@ class MySiteTests(unittest.TestCase):
             with self.subTest(way_in=way_in):
                 self.assert_refused(
                     "countryCollector require publicEntry.enabled=true",
-                    *SITE,
                     "--set",
                     f"publicEntry.enabled=false,{way_in}",
                 )
@@ -211,19 +211,9 @@ class MySiteTests(unittest.TestCase):
             with self.subTest(setting=setting):
                 self.assert_refused(
                     f"requests.{name} is {quantity}, but the limit is {limit}",
-                    *SITE,
                     "--set-string",
                     f"requests.{setting}",
                 )
-
-    def test_a_reservation_compares_with_the_limit_before_the_start(self):
-        # Until the models and Redis run, the chart gives the rest less CPU.
-        self.assert_refused(
-            "cpu is 500m, but the limit is 200m",
-            *START,
-            "--set",
-            "cutover.gpuEnabled=false,cutover.redisEnabled=false",
-        )
 
 
 if __name__ == "__main__":

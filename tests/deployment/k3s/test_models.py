@@ -14,6 +14,7 @@ from depositarai.api.shared.model_service import ModelService
 from depositarai.api.shared.setup_faults import SetupError
 from tests.deployment.k3s.test_chart import (
     GPU_MODELS,
+    LISTENER,
     assert_restricted,
     helm,
     validate,
@@ -28,18 +29,11 @@ from tests.deployment.k3s.test_my_site import (
 MODELS = ("-f", str(Path(__file__).with_name("values-models.yaml")))
 # What is public of the settings of our own installation.
 SITE = (
-    "--set-string",
-    "storage.className=,placement.gpuNodeLabel=",
+    *LISTENER,
     "--set",
-    "route.enabled=false,cutover.enabled=true,cutover.nodeName=fixture,"
-    "cutover.gpuEnabled=true,cutover.redisEnabled=true,"
-    "cutover.office.enabled=true,rawQuestionEvents=true,"
-    "sourceLogExpiryReady=true,trace.enabled=true,trace.expiryReady=true",
+    "rawQuestionEvents=true,trace.enabled=true,trace.expiryReady=true",
     "--set-string",
-    "cutover.publicOrigin=https://office.example.test,"
-    "cutover.office.settings=office,cutover.office.tls=office-tls,"
-    "cutover.office.bindAddress=192.0.2.7,cutover.office.bindPort=9443,"
-    "cutover.office.vmCIDR=192.0.2.8/32,cutover.refreshSlot=0123456789abcdef,"
+    "cutover.refreshSlot=0123456789abcdef,"
     "trace.hostPath=/example/trace,trace.nodeHostname=storage-node",
 )
 PROFILES = ((), SITE)
@@ -171,7 +165,8 @@ class PlaceTests(ModelsCase):
                 *setting("answer", device="cpu"),
                 *setting("scope", device="cpu"),
                 "--set-string",
-                "limits.answer-model.memory=32Gi,limits.answer-model.cpu=16",
+                "limits.answer-model.memory=32Gi,limits.answer-model.cpu=16,"
+                "placement.dataNodeLabel=fixture",
             )
             deployments = objects(text, "Deployment")
             for name in ("answer-model", "scope-model"):
@@ -191,23 +186,6 @@ class PlaceTests(ModelsCase):
                 )
             limits = containers(text)["answer-model"]["resources"]["limits"]
             self.assertEqual({"cpu": "16", "memory": "32Gi"}, limits)
-
-    def test_models_on_cards_wait_for_the_gpus_and_others_do_not(self):
-        text = render(
-            *SITE,
-            *setting("answer", device="cpu"),
-            *on_cards(roles=("scope", "reranker")),
-            *gpu_label(),
-            "--set",
-            "cutover.gpuEnabled=false,cutover.office.enabled=false",
-        )
-        replicas = {
-            name: item["spec"]["replicas"]
-            for name, item in objects(text, "Deployment").items()
-        }
-        self.assertEqual(1, replicas["answer-model"])
-        self.assertEqual(0, replicas["scope-model"])
-        self.assertEqual(0, replicas["reranker"])
 
     def test_places_that_do_not_go_together(self):
         for reason, options in (
@@ -231,17 +209,13 @@ class PlaceTests(ModelsCase):
             ),
             (
                 "requests.answer-model.cpu is 500m, but the limit is 250m",
-                (*SITE, "--set-string", "limits.answer-model.cpu=250m"),
+                ("--set-string", "limits.answer-model.cpu=250m"),
             ),
             (
                 "models.reranker has an address and a device",
                 setting(
                     "reranker", device="0", address="http://172.20.0.4:8001"
                 ),
-            ),
-            (
-                "GPU node label required",
-                ("--set-string", "placement.gpuNodeLabel=", *on_cards()),
             ),
             ("at '/models/scope/device'", setting("scope", device="gpu0")),
             ("at '/models/scope/device'", setting("scope", device="0;1")),

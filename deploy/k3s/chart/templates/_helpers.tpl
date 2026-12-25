@@ -8,15 +8,6 @@
 {{- if and .Values.onlyIndex (lookup "v1" "Service" .Release.Namespace "conversation-api") -}}
 {{- fail "onlyIndex would remove the search API that runs here" -}}
 {{- end -}}
-{{- if not (kindIs "bool" .Values.route.enabled) -}}
-{{- fail "route.enabled must be a boolean" -}}
-{{- end -}}
-{{- if and (not .Values.cutover.enabled) (empty .Values.storage.className) -}}
-{{- fail "local storage class required" -}}
-{{- end -}}
-{{- if and .Values.storage.folder (or (not .Values.cutover.enabled) (ne .Values.storage.className "")) -}}
-{{- fail "storage.folder requires cutover and an empty storage.className" -}}
-{{- end -}}
 {{- if or (not (kindIs "bool" .Values.rawQuestionEvents)) (not (kindIs "bool" .Values.sourceLogExpiryReady)) -}}
 {{- fail "rawQuestionEvents and sourceLogExpiryReady must be booleans" -}}
 {{- end -}}
@@ -30,12 +21,12 @@
 {{- $country := .Values.countryCollector -}}
 {{- $dnsLabel := "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" -}}
 {{- if or $country.namespace $country.release $country.entrySettings -}}
-{{- if or (not .Values.cutover.enabled) (not (regexMatch $dnsLabel $country.namespace)) (not (regexMatch $dnsLabel $country.release)) (not (regexMatch $dnsLabel $country.entrySettings)) -}}
-{{- fail "countryCollector requires cutover, the observability namespace and release, and the entry ConfigMap" -}}
+{{- if or (not (regexMatch $dnsLabel $country.namespace)) (not (regexMatch $dnsLabel $country.release)) (not (regexMatch $dnsLabel $country.entrySettings)) -}}
+{{- fail "countryCollector requires the observability namespace and release, and the entry ConfigMap" -}}
 {{- end -}}
 {{- end -}}
-{{- if and (not .Values.publicEntry.enabled) (or .Values.route.enabled $country.namespace .Values.cutover.office.enabled .Values.cutover.office.precheck) -}}
-{{- fail "the route, the office entry and countryCollector require publicEntry.enabled=true" -}}
+{{- if and (not .Values.publicEntry.enabled) (or $country.namespace .Values.cutover.office.enabled .Values.cutover.office.precheck) -}}
+{{- fail "the office entry and countryCollector require publicEntry.enabled=true" -}}
 {{- end -}}
 {{- include "shadow.checkCutover" . }}
 {{- include "shadow.checkModels" . }}
@@ -57,37 +48,19 @@
 
 {{- define "shadow.checkCutover" -}}
 {{- $c := .Values.cutover -}}
-{{- range list $c.enabled $c.gpuEnabled $c.redisEnabled $c.office.enabled $c.office.precheck -}}
-{{- if not (kindIs "bool" .) -}}
-{{- fail "cutover switches must be booleans" -}}
-{{- end -}}
-{{- end -}}
-{{- if and (not $c.enabled) (or $c.gpuEnabled $c.redisEnabled $c.office.enabled $c.office.precheck) -}}
-{{- fail "cutover switches require the cutover profile" -}}
-{{- end -}}
-{{- if and $c.refreshSlot (or (not $c.enabled) (not (regexMatch "^(seed|[a-f0-9]{16})$" (toString $c.refreshSlot)))) -}}
-{{- fail "cutover.refreshSlot requires cutover and a valid catalog slot" -}}
-{{- end -}}
-{{- if $c.enabled -}}
-{{- if and .Values.route.enabled (or $c.office.enabled $c.office.precheck) -}}
-{{- fail "the office profile requires route.enabled=false" -}}
-{{- end -}}
-{{- if or .Values.route.enabled (ne .Values.storage.className "") -}}
-{{- fail "cutover requires pre-bound claims and no shadow route" -}}
+{{- if and $c.refreshSlot (not (regexMatch "^(seed|[a-f0-9]{16})$" (toString $c.refreshSlot))) -}}
+{{- fail "cutover.refreshSlot must be a slot of the catalog" -}}
 {{- end -}}
 {{- if and .Values.publicEntry.enabled (not (regexMatch "^https://[a-zA-Z0-9.-]+(:[0-9]+)?$" $c.publicOrigin)) -}}
-{{- fail "cutover requires its HTTPS public origin" -}}
+{{- fail "cutover.publicOrigin must be the https:// address of the site" -}}
 {{- end -}}
 {{- if not (regexMatch "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$" $c.nodeName) -}}
-{{- fail "cutover requires the approved node name" -}}
+{{- fail "cutover.nodeName must be the name of the node" -}}
 {{- end -}}
 {{- if and $c.office.precheck $c.office.enabled -}}
-{{- fail "office precheck and production entry are mutually exclusive" -}}
+{{- fail "cutover.office: precheck and enabled can't both be true" -}}
 {{- end -}}
 {{- if $c.office.enabled -}}
-{{- if or (not $c.redisEnabled) (not $c.gpuEnabled) -}}
-{{- fail "office entry requires GPU and state workloads enabled" -}}
-{{- end -}}
 {{- $ipv4 := "([1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5]|0)" -}}
 {{- $ipv4 = printf "%s(\\.%s){3}" $ipv4 $ipv4 -}}
 {{- if or (eq $c.office.bindAddress "0.0.0.0") (not (regexMatch (printf "^%s$" $ipv4) $c.office.bindAddress)) (not (regexMatch (printf "^%s/32$" $ipv4) $c.office.vmCIDR)) -}}
@@ -95,7 +68,6 @@
 {{- end -}}
 {{- if or (not (regexMatch "^[1-9][0-9]{0,4}$" (toString $c.office.bindPort))) (gt (int $c.office.bindPort) 65535) -}}
 {{- fail "office entry requires a valid bind port" -}}
-{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -214,9 +186,6 @@ timeoutSeconds: 5
 - name: {{ $name }}
   image: {{ include "shadow.image" . | quote }}
   imagePullPolicy: IfNotPresent
-  {{- if .sidecar }}
-  restartPolicy: Always
-  {{- end }}
   {{- with .preStopSeconds }}
   lifecycle:
     preStop:

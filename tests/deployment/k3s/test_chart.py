@@ -44,6 +44,15 @@ CHART = DEPLOY / "k3s/chart"
 SCHEMAS = DEPLOY / "k3s/schemas"
 FIXTURE = Path(__file__).with_name("values.yaml")
 NAMESPACE = "2027"  # A number in YAML, unless a template quotes it
+ORIGIN = "https://office.example.test"  # As in FIXTURE
+LISTENER = (
+    "--set-string",
+    "cutover.office.settings=office,cutover.office.tls=office-tls,"
+    "cutover.office.bindAddress=192.0.2.7,cutover.office.bindPort=9443,"
+    "cutover.office.vmCIDR=192.0.2.8/32",
+    "--set",
+    "cutover.office.enabled=true",
+)
 KUBERNETES_VERSION = "1.36.0"
 DRAIN_ALLOWANCE_SECONDS = 130
 SERVING = {
@@ -532,7 +541,6 @@ class AssetsTests(unittest.TestCase):
 # These containers run another container's image.
 SHARED_IMAGES = {
     "answer-model": "scope-model",
-    "ollama-embedding": "filtered-embedding",
     "quota-redis": "session-redis",
 }
 CONTAINER_GPUS = {"scope-model": 1, "answer-model": 2, "reranker": 1}
@@ -582,7 +590,6 @@ CONTAINER_MOUNTS = {
     "answer-model": {"claim test-model-cache": {"/models": "api"}},
     "reranker": {"claim test-model-cache": {"/model": "reranker"}},
     "filtered-embedding": {"claim test-model-cache": {"/models": "embedding"}},
-    "ollama-embedding": {"claim test-model-cache": {"/models": "embedding"}},
     "resource-extractor": {},
     "opensearch-search": {
         "claim test-catalog-dictionary": {
@@ -801,7 +808,7 @@ class HelmTests(unittest.TestCase):
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(f"restartNonce target {name}", result.stderr)
 
-    def test_gpu_shadow_suppresses_anubis_request_metadata(self):
+    def test_the_logs_have_no_anubis_request_metadata(self):
         _, antibot = self.containers["antibot"]
         self.assertIn(
             {"name": "SLOG_LEVEL", "value": "ERROR+1"}, antibot["env"]
@@ -1001,7 +1008,7 @@ class HelmTests(unittest.TestCase):
         )
 
     def test_the_reader_of_files_is_off_and_isolated(self):
-        office = yaml.safe_load_all(CutoverChartTests().render_office())
+        office = yaml.safe_load_all(SiteChartTests().render_office())
         for objects in (self.objects, list(office)):
             # No Service, so no other Pod finds it by a name.
             (reader,) = (
@@ -1109,7 +1116,7 @@ class HelmTests(unittest.TestCase):
         self.assertNotIn("download", result.stdout)
 
     def test_pods_run_without_root_or_extra_privileges(self):
-        office = yaml.safe_load_all(CutoverChartTests().render_office())
+        office = yaml.safe_load_all(SiteChartTests().render_office())
         for obj in (*self.objects, *office):
             if obj["kind"] in {"Deployment", "StatefulSet"}:
                 with self.subTest(name=obj["metadata"]["name"]):
@@ -1208,7 +1215,7 @@ class HelmTests(unittest.TestCase):
         env = {item["name"]: item["value"] for item in web["env"]}
         origin = validate_origin(env["WEB_ORIGIN"])
         self.assertEqual("127.0.0.1", origin.hostname)
-        self.assertEqual(chart_assets.ORIGIN, env["WEB_NATIVE_PUBLIC_ORIGIN"])
+        self.assertEqual(ORIGIN, env["WEB_NATIVE_PUBLIC_ORIGIN"])
         self.assertEqual("session-redis", env["WEB_SESSION_REDIS_HOST"])
         self.assertNotIn("hostNetwork", pod)
         volume = next(
@@ -1221,7 +1228,6 @@ class HelmTests(unittest.TestCase):
             "scope-model",
             "answer-model",
             "reranker",
-            "ollama-embedding",
             "filtered-embedding",
         ):
             with self.subTest(role=role):
@@ -1237,30 +1243,6 @@ class HelmTests(unittest.TestCase):
                 )
                 self.assertTrue(volume["persistentVolumeClaim"]["readOnly"])
 
-    def test_route_is_opt_in_and_can_only_reach_admission(self):
-        routes = [obj for obj in self.objects if obj["kind"] == "Ingress"]
-        self.assertEqual(1, len(routes))
-        route = routes[0]
-        self.assertEqual(
-            "migration",
-            route["metadata"]["annotations"][
-                "traefik.ingress.kubernetes.io/router.entrypoints"
-            ],
-        )
-        (rule,) = route["spec"]["rules"]
-        self.assertEqual("depositarai.test", rule["host"])
-        (path,) = rule["http"]["paths"]
-        self.assertEqual("public-edge", path["backend"]["service"]["name"])
-        self.assertEqual("test-https", route["spec"]["tls"][0]["secretName"])
-        for obj in self.objects:
-            if obj["kind"] == "Service":
-                self.assertEqual(
-                    "ClusterIP", obj["spec"].get("type", "ClusterIP")
-                )
-        result = helm("--set", "route.enabled=false")
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertNotIn("kind: Ingress", result.stdout)
-
     def test_chart_refuses_unsafe_or_unprepared_inputs(self):
         for result, reason in (
             (helm(fixture=False, namespace="depositarai"), "prepared must be"),
@@ -1269,13 +1251,14 @@ class HelmTests(unittest.TestCase):
         ):
             self.assertNotEqual(0, result.returncode)
             self.assertIn(reason, result.stderr)
-        for option in ("prepared=false", "route.enabled=false"):
-            self.assertNotEqual(0, helm("--set-string", option).returncode)
+        self.assertNotEqual(
+            0, helm("--set-string", "prepared=false").returncode
+        )
         for option in (
             "images.web=web:mutable",
             "inputs.entryCredentials=",
-            "route.tlsSecret=",
-            "placement.gpuNodeLabel=",
+            "cutover.nodeName=",
+            "cutover.publicOrigin=http://office.example.test",
         ):
             with self.subTest(option=option):
                 self.assertNotEqual(0, helm("--set", option).returncode)
@@ -1452,13 +1435,13 @@ class HelmTests(unittest.TestCase):
                 spec["persistentVolumeClaimRetentionPolicy"],
             )
             (claim,) = spec["volumeClaimTemplates"]
-            self.assertEqual("local-path", claim["spec"]["storageClassName"])
+            self.assertEqual("", claim["spec"]["storageClassName"])
         self.assertEqual(
             {"public-edge", "public-entry", "antibot"},
             {c["name"] for c in self.pods["public-edge"]["containers"]},
         )
         self.assertEqual(
-            {"opensearch-search", "ollama-embedding"},
+            {"opensearch-search"},
             {c["name"] for c in self.pods["opensearch-search"]["containers"]},
         )
 
@@ -1530,13 +1513,7 @@ class OnlyIndexChartTests(unittest.TestCase):
                     ]
                     self.assertTrue(cache["readOnly"])
         self.assertEqual(
-            {
-                "scope-model",
-                "answer-model",
-                "filtered-embedding",
-                "ollama-embedding",
-            },
-            seen,
+            {"scope-model", "answer-model", "filtered-embedding"}, seen
         )
 
     def test_embedding_starts_with_a_legacy_read_only_model_store(self):
@@ -1618,28 +1595,9 @@ class OnlyIndexChartTests(unittest.TestCase):
                 self.assertIn(value, result.stderr)
 
 
-class CutoverChartTests(unittest.TestCase):
-    def render(self, *settings):
-        return helm(
-            "--set-string",
-            "storage.className=",
-            "--set",
-            "route.enabled=false,cutover.enabled=true,cutover.nodeName=fixture",
-            "--set-string",
-            "cutover.publicOrigin=https://office.example.test,placement.gpuNodeLabel=",
-            *settings,
-        )
-
+class SiteChartTests(unittest.TestCase):
     def render_office(self, *settings):
-        result = self.render(
-            "--set",
-            "cutover.gpuEnabled=true,cutover.redisEnabled=true,cutover.office.enabled=true",
-            "--set",
-            "cutover.office.settings=office,cutover.office.tls=office-tls",
-            "--set-string",
-            "cutover.office.bindAddress=192.0.2.7,cutover.office.bindPort=9443,cutover.office.vmCIDR=192.0.2.8/32",
-            *settings,
-        )
+        result = helm(*LISTENER, *settings)
         self.assertEqual(0, result.returncode, result.stderr)
         return result.stdout
 
@@ -1673,9 +1631,7 @@ class CutoverChartTests(unittest.TestCase):
     def test_serving_deployments_and_refresh_slots_have_time_to_drain(self):
         from depositarai.operations.deployment.refresh import run as refresh
 
-        result = self.render(
-            "--set-string", "cutover.refreshSlot=0123456789abcdef"
-        )
+        result = helm("--set-string", "cutover.refreshSlot=0123456789abcdef")
         self.assertEqual(0, result.returncode, result.stderr)
         objects = list(yaml.safe_load_all(result.stdout))
         rolling, recreated = drained_deployments(self, objects)
@@ -1707,13 +1663,13 @@ class CutoverChartTests(unittest.TestCase):
             active = {"slot": slot}
 
     def test_trace_is_off_by_default(self):
-        result = self.render("--set", "cutover.redisEnabled=true")
+        result = helm()
         self.assertEqual(result.returncode, 0, result.stderr)
         for value in ("WEB_TRACE_ROOT", "search-traces", "trace-notice"):
             self.assertNotIn(value, result.stdout)
 
     def test_web_mounts_live_notice_without_trace_storage(self):
-        result = self.render()
+        result = helm()
         self.assertEqual(result.returncode, 0, result.stderr)
         objects = {
             (item["kind"], item["metadata"]["name"]): item
@@ -1742,20 +1698,15 @@ class CutoverChartTests(unittest.TestCase):
             {m["mountPath"] for m in web["volumeMounts"]},
         )
 
-    def test_trace_requires_retention_and_redis(self):
-        for settings in (
-            "trace.enabled=true,cutover.redisEnabled=true",
-            "trace.enabled=true,trace.expiryReady=true",
-        ):
-            with self.subTest(settings=settings):
-                result = self.render("--set", settings)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("persistent session Redis", result.stderr)
+    def test_shared_records_need_their_deletion(self):
+        result = helm("--set", "trace.enabled=true")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("requires trace.expiryReady", result.stderr)
 
     def test_trace_storage_and_secrets_are_private_to_web(self):
-        result = self.render(
+        result = helm(
             "--set",
-            "cutover.redisEnabled=true,trace.enabled=true,trace.expiryReady=true",
+            "trace.enabled=true,trace.expiryReady=true",
             "--set-string",
             "trace.hostPath=/example/trace,trace.directory=/recordings,trace.nodeHostname=storage-node",
         )
@@ -1853,7 +1804,7 @@ class CutoverChartTests(unittest.TestCase):
                     self.assertNotIn(value, template)
 
     def test_country_egress_only_allows_the_named_collector(self):
-        result = self.render(
+        result = helm(
             "--set",
             "countryCollector.namespace=obs,countryCollector.release=test,"
             "countryCollector.entrySettings=country-entry",
@@ -1898,15 +1849,15 @@ class CutoverChartTests(unittest.TestCase):
             },
         )
         self.assertNotEqual(
-            self.render("--set", "countryCollector.namespace=obs").returncode,
+            helm("--set", "countryCollector.namespace=obs").returncode,
             0,
         )
 
     def test_ai_concurrency_only_changes_expected_workload_environment(self):
         def render(capacity):
-            result = self.render(
+            result = helm(
                 "--set",
-                "cutover.gpuEnabled=true,cutover.refreshSlot=seed",
+                "cutover.refreshSlot=seed",
                 *(
                     arg
                     for key, value in capacity.items()
@@ -1995,12 +1946,12 @@ class CutoverChartTests(unittest.TestCase):
             "unknown=1",
         ):
             with self.subTest(option=option):
-                result = self.render("--set", f"aiConcurrency.{option}")
+                result = helm("--set", f"aiConcurrency.{option}")
                 self.assertNotEqual(0, result.returncode)
                 self.assertRegex(result.stderr, r"aiConcurrency|slot count")
 
     def test_scope_startup_and_readiness_require_pinned_serving_model(self):
-        result = self.render("--set", "cutover.gpuEnabled=true")
+        result = helm()
         self.assertEqual(0, result.returncode, result.stderr)
         deployment = next(
             item
@@ -2070,9 +2021,7 @@ class CutoverChartTests(unittest.TestCase):
                         )
 
     def test_refresh_slot_routes_to_one_generation_without_changing_seed(self):
-        result = self.render(
-            "--set-string", "cutover.refreshSlot=0123456789abcdef"
-        )
+        result = helm("--set-string", "cutover.refreshSlot=0123456789abcdef")
         self.assertEqual(0, result.returncode, result.stderr)
         api = {
             item["kind"]: item["spec"]
@@ -2087,9 +2036,7 @@ class CutoverChartTests(unittest.TestCase):
 
     def test_refresh_slot_release_only_changes_seed_replicas(self):
         def api_objects(slot):
-            result = self.render(
-                "--set",
-                "cutover.gpuEnabled=true",
+            result = helm(
                 "--set-string",
                 f"cutover.refreshSlot={slot}",
             )
@@ -2115,44 +2062,8 @@ class CutoverChartTests(unittest.TestCase):
             {"cpu": "2", "memory": "2Gi"}, api["resources"]["requests"]
         )
 
-    def test_cutover_starts_with_gpu_redis_and_office_disabled(self):
-        result = self.render()
-        self.assertEqual(0, result.returncode, result.stderr)
-        objects = {
-            item["metadata"]["name"]: item
-            for item in yaml.safe_load_all(result.stdout)
-            if item["kind"] in {"Deployment", "StatefulSet"}
-        }
-        for name in (
-            "scope-model",
-            "answer-model",
-            "reranker",
-            "session-redis",
-            "quota-redis",
-        ):
-            self.assertEqual(0, objects[name]["spec"]["replicas"])
-        index = objects["opensearch-search"]["spec"]
-        self.assertEqual(
-            "", index["volumeClaimTemplates"][0]["spec"]["storageClassName"]
-        )
-        self.assertEqual(
-            ["opensearch-search"],
-            [c["name"] for c in index["template"]["spec"]["containers"]],
-        )
-        self.assertNotIn("hostPort", result.stdout)
-        self.assertEqual(2000, self.active_cpu(objects, "limits"))
-        self.assertEqual(2000, self.active_cpu(objects, "requests"))
-
-    def active_cpu(self, workloads, kind):
-        return sum(
-            cpu_millicores(c["resources"][kind]["cpu"])
-            for item in workloads.values()
-            if item["spec"]["replicas"]
-            for c in item["spec"]["template"]["spec"]["containers"]
-        )
-
     def test_private_inputs_are_copied_under_the_pod_identity(self):
-        result = self.render("--set", "identity.uid=12345,identity.gid=12346")
+        result = helm("--set", "identity.uid=12345,identity.gid=12346")
         self.assertEqual(0, result.returncode, result.stderr)
         pods = {
             item["metadata"]["name"]: item["spec"]["template"]["spec"]
@@ -2205,7 +2116,7 @@ class CutoverChartTests(unittest.TestCase):
         )
 
     def test_loader_reads_the_files_created_by_the_rendered_init_command(self):
-        result = self.render()
+        result = helm()
         self.assertEqual(0, result.returncode, result.stderr)
         (pod,) = (
             item["spec"]["template"]["spec"]
@@ -2261,7 +2172,7 @@ class CutoverChartTests(unittest.TestCase):
             )
 
     def test_office_precheck_has_only_the_pod_port(self):
-        result = self.render(
+        result = helm(
             "--set",
             "cutover.office.precheck=true,cutover.office.settings=office,cutover.office.tls=office-tls",
         )
@@ -2325,6 +2236,14 @@ class CutoverChartTests(unittest.TestCase):
             {"cidr": "192.0.2.8/32"},
             policy["ingress"][0]["from"][0]["ipBlock"],
         )
+
+    def test_every_service_stays_inside_the_cluster(self):
+        for row in yaml.safe_load_all(self.render_office()):
+            if row["kind"] == "Service":
+                with self.subTest(service=row["metadata"]["name"]):
+                    self.assertEqual(
+                        "ClusterIP", row["spec"].get("type", "ClusterIP")
+                    )
 
     def test_office_edge_service_pins_origin_connections(self):
         (service,) = (
@@ -2624,34 +2543,10 @@ class CutoverChartTests(unittest.TestCase):
                     report["largest_cpu_surge"],
                 )
 
-    def test_cutover_refuses_shadow_route_dynamic_storage_and_early_office(
-        self,
-    ):
-        for value, message in (
-            ("route.enabled=true", "no shadow route"),
-            (
-                "cutover.office.enabled=true,route.enabled=true",
-                "the office profile requires route.enabled=false",
-            ),
-            (
-                "cutover.office.precheck=true,route.enabled=true",
-                "the office profile requires route.enabled=false",
-            ),
-            ("storage.className=local-path", "pre-bound claims"),
-            ("cutover.office.enabled=true", "requires GPU and state"),
-            (
-                "cutover.office.enabled=true,cutover.office.precheck=true",
-                "mutually exclusive",
-            ),
-        ):
-            with self.subTest(value=value):
-                result = (
-                    self.render("--set-string", value)
-                    if value.startswith("storage")
-                    else self.render("--set", value)
-                )
-                self.assertNotEqual(0, result.returncode)
-                self.assertIn(message, result.stderr)
+    def test_the_listener_opens_its_port_or_waits_for_a_check(self):
+        result = helm(*LISTENER, "--set", "cutover.office.precheck=true")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("precheck and enabled can't both", result.stderr)
 
 
 class GPUPluginTests(unittest.TestCase):

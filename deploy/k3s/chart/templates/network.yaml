@@ -1,4 +1,4 @@
-{{- $ports := dict "public-edge" 8080 "web-nginx" 8081 "web" 8000
+{{- $ports := dict "public-edge" 9444 "web-nginx" 8081 "web" 8000
   "conversation-api" 8000 "session-redis" 6379 "quota-redis" 6379
   "scope-model" 11434 "answer-model" 11434 "reranker" 8001
   "filtered-embedding" 11434 "opensearch-search" 9200 }}
@@ -17,7 +17,6 @@
 {{- end }}
 {{- if or .Values.cutover.office.enabled .Values.cutover.office.precheck }}
 {{- $_ := set $peers "office-origin" (list "public-edge") }}
-{{- $_ := set $ports "public-edge" 9444 }}
 {{- end }}
 {{- if .Values.onlyIndex }}
 {{- $peers = dict }}

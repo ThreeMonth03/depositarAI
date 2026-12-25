@@ -102,18 +102,14 @@ def _chart_embedding(workloads, values, workload):
 
 
 def _chart_profile(workloads, values):
-    # The chart shares workload contracts across its shadow and cutover modes.
     # Answer and reranking select their identities in the product runtime.
     scope_name, scope_digest = workloads["scope-model"]["exec"][-2:]
-    pins = [
+    return [
         ("scope", scope_name, scope_digest),
         ANSWER,
         RERANKER,
         _chart_embedding(workloads, values, "filtered-embedding"),
     ]
-    if not values["cutover"]["enabled"]:
-        pins.append(_chart_embedding(workloads, values, "ollama-embedding"))
-    return pins
 
 
 @pytest.fixture(scope="module")
@@ -121,16 +117,9 @@ def workloads():
     return _read_yaml(CHART / "workloads.yaml")
 
 
-@pytest.mark.parametrize(
-    "overrides",
-    [
-        pytest.param({}, id="gpu-shadow"),
-        pytest.param({"cutover": {"enabled": True}}, id="cutover"),
-    ],
-)
-def test_k3s_serving_profile(records, workloads, overrides):
+def test_k3s_serving_profile(records, workloads):
     files = [CHART / "values.yaml", K3S_FIXTURES / "values.yaml"]
-    values = _model_values(*map(_read_yaml, files), overrides)
+    values = _model_values(*map(_read_yaml, files))
     _check_profile(_chart_profile(workloads, values), records)
 
 
@@ -140,7 +129,11 @@ def test_checked_in_k3s_embedding_values(records, workloads):
             values = _read_yaml(path)
             if values.get("identity", {}).get("embeddingManifest"):
                 _check_profile(
-                    [_chart_embedding(workloads, values, "ollama-embedding")],
+                    [
+                        _chart_embedding(
+                            workloads, values, "filtered-embedding"
+                        )
+                    ],
                     records,
                 )
 
@@ -150,7 +143,6 @@ def test_k3s_model_workloads_use_local_artifacts(workloads):
         "scope-model",
         "answer-model",
         "filtered-embedding",
-        "ollama-embedding",
     }
     assert {
         name

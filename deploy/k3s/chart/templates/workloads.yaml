@@ -7,7 +7,7 @@
   "web-nginx" (list "web-nginx") "session-redis" (list "session-redis")
   "quota-redis" (list "quota-redis") "resource-extractor" (list "resource-extractor")
   "public-edge" (list "public-edge" "public-entry" "antibot")
-  "opensearch-search" (list "opensearch-search" "ollama-embedding") }}
+  "opensearch-search" (list "opensearch-search") }}
 {{- include "shadow.placeModels" (dict "models" .Values.models "contracts" $contracts "groups" $groups) }}
 {{- include "shadow.placeAgents" (dict "Values" .Values "contracts" $contracts) }}
 {{- $cutover := .Values.cutover }}
@@ -16,11 +16,8 @@
 {{- if or (gt (int $ai.scope_slots) (int $ai.scope_ollama_parallel)) (gt (int $ai.answer_slots) (int $ai.answer_ollama_parallel)) }}
 {{- fail "each AI model slot count must be at most its Ollama parallelism" }}
 {{- end }}
-{{- if $cutover.enabled }}
-{{- $_ := set $groups "opensearch-search" (list "opensearch-search") }}
 {{- if $office }}
 {{- $_ := set $groups "office-origin" (list "office-origin") }}
-{{- end }}
 {{- end }}
 {{- $storage := dict "opensearch-search" "index"
                       "session-redis" "sessions" "quota-redis" "quota" }}
@@ -45,11 +42,6 @@
 {{- fail (printf "restartNonce target %s must be a rendered Deployment" $target) }}
 {{- end }}
 {{- end }}
-{{- $cutoverCPU := dict "scope-model" "500m" "answer-model" "500m"
-  "reranker" "500m" "filtered-embedding" "1" "opensearch-search" "1" }}
-{{- $prewarmCPU := dict "opensearch-search" "750m" "filtered-embedding" "500m"
-  "conversation-api" "200m" "web" "100m" "web-nginx" "100m"
-  "public-edge" "50m" "public-entry" "200m" "antibot" "100m" }}
 {{- range $group, $containers := $groups }}
 {{- $primary := get $contracts $group }}
 {{- $claim := get $storage $group }}
@@ -71,11 +63,6 @@ metadata:
     {{- include "shadow.selector" $group | nindent 4 }}
 spec:
   {{- $replicas := ternary 0 1 (eq true $primary.onDemand) }}
-  {{- if $cutover.enabled }}
-  {{- if or (and (or $primary.gpu $primary.cards) (not $cutover.gpuEnabled)) (and (has $group (list "session-redis" "quota-redis")) (not $cutover.redisEnabled)) }}
-  {{- $replicas = 0 }}
-  {{- end }}
-  {{- end }}
   {{- if and $refreshAPI (ne $cutover.refreshSlot "seed") }}
   {{- $replicas = 0 }}
   {{- end }}
@@ -87,7 +74,7 @@ spec:
     - metadata:
         name: data-{{ $claim }}
       spec:
-        storageClassName: {{ $.Values.storage.className | quote }}
+        storageClassName: ""
         accessModes: [ReadWriteOnce]
         resources:
           requests:
@@ -146,21 +133,20 @@ spec:
       {{- $gpuLabel := $.Values.placement.gpuNodeLabel }}
       {{- $dataLabel := $.Values.placement.dataNodeLabel }}
       {{- /* The chart is pinned to one node below, so these labels may be missing. */}}
-      {{- if or (not $cutover.enabled) $primary.gpu (ternary $gpuLabel $dataLabel (hasKey $primary "cards")) }}
+      {{- if or $primary.gpu (ternary $gpuLabel $dataLabel (hasKey $primary "cards")) }}
       nodeSelector:
-        {{- if and $cutover.enabled $primary.gpu }}
+        {{- if $primary.gpu }}
         depositarai-gpu-handoff: approved
         depositarai-gpu-product: approved
-        {{- else if or $primary.gpu $primary.cards }}
-        depositarai-gpu: {{ required "GPU node label required" $gpuLabel | quote }}
+        {{- else if $primary.cards }}
+        depositarai-gpu: {{ $gpuLabel | quote }}
         {{- else }}
-        depositarai-data: {{ required "data node label required" $dataLabel | quote }}
+        depositarai-data: {{ $dataLabel | quote }}
         {{- end }}
       {{- end }}
       {{- if or $primary.gpu $primary.cards }}
-      runtimeClassName: {{ ternary "depositarai-nvidia" $.Values.placement.gpuRuntimeClass (and $cutover.enabled (not $primary.cards)) | required "GPU runtime class required" }}
+      runtimeClassName: {{ ternary "depositarai-nvidia" $.Values.placement.gpuRuntimeClass (empty $primary.cards) | required "GPU runtime class required" }}
       {{- end }}
-      {{- if $cutover.enabled }}
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -169,7 +155,6 @@ spec:
                   - key: metadata.name
                     operator: In
                     values: [{{ $cutover.nodeName | quote }}]
-      {{- end }}
       {{- if $privateFiles }}
       initContainers:
         {{- include "shadow.privateFiles" (dict "root" $ "name" $group "contract" $primary "trace" $trace) | nindent 8 }}
@@ -202,33 +187,12 @@ spec:
         {{- else if eq $name "answer-model" }}
         {{- $_ := set $contract.env "OLLAMA_NUM_PARALLEL" (toString $ai.answer_ollama_parallel) }}
         {{- end }}
-        {{- if $cutover.enabled }}
-        {{- if eq $name "opensearch-search" }}
-        {{- $_ := set $contract.env "action.auto_create_index" "false" }}
-        {{- end }}
-        {{- with (get $cutoverCPU $name) }}
-        {{- $_ := set $contract "cpuRequest" . }}
-        {{- end }}
-        {{- if and (not $cutover.gpuEnabled) (not $cutover.redisEnabled) }}
-        {{- with (get $prewarmCPU $name) }}
-        {{- $_ := set $contract "cpu" . }}
-        {{- $_ := set $contract "cpuRequest" . }}
-        {{- end }}
-        {{- end }}
-        {{- if and (eq $name "web") $.Values.publicEntry.enabled }}
-        {{- $_ := set $contract.env "WEB_NATIVE_PUBLIC_ORIGIN" $cutover.publicOrigin }}
-        {{- else if eq $name "public-edge" }}
-        {{- $host := get (urlParse $cutover.publicOrigin) "host" }}
-        {{- $_ := set $contract "probeHost" $host }}
-        {{- else if eq $name "public-entry" }}
-        {{- $_ := set $contract.env "SHADOW_AUTHORITY" (get (urlParse $cutover.publicOrigin) "host") }}
-        {{- else if eq $name "antibot" }}
-        {{- $_ := set $contract.env "REDIRECT_DOMAINS" (get (urlParse $cutover.publicOrigin) "host") }}
+        {{- if eq $name "public-edge" }}
+        {{- $_ := set $contract "probeHost" (get (urlParse $cutover.publicOrigin) "host") }}
         {{- else if eq $name "office-origin" }}
         {{- $_ := set $contract "image" (required "office origin needs its own image pin" (get $.Values.images $name)) }}
         {{- if $cutover.office.enabled }}
         {{- $_ := set $contract "hostPort" (int $cutover.office.bindPort) }}
-        {{- end }}
         {{- end }}
         {{- end }}
         {{- if $trace }}
@@ -307,7 +271,7 @@ spec:
         {{- include "shadow.input" (dict "root" $ "key" $key) | nindent 8 }}
         {{- end }}
         {{- end }}
-{{- if and (ne $group "office-origin") (not $primary.onDemand) (or (ne $group "public-edge") (not $cutover.enabled) $office) }}
+{{- if and (ne $group "office-origin") (not $primary.onDemand) (or (ne $group "public-edge") $office) }}
 ---
 apiVersion: v1
 kind: Service
@@ -316,7 +280,6 @@ metadata:
 spec:
   {{- if eq $group "public-edge" }}
   type: ClusterIP
-  {{- if $office }}
   # Keep the office origin on one edge's local limits during a rollout.
   sessionAffinity: ClientIP
   sessionAffinityConfig:
@@ -324,14 +287,13 @@ spec:
       # Match the release's Helm wait budget. Removing an endpoint re-pins traffic.
       timeoutSeconds: 300
   {{- end }}
-  {{- end }}
   selector:
     {{- include "shadow.selector" $group | nindent 4 }}
     {{- if $refreshAPI }}
     depositarai-catalog-slot: {{ $cutover.refreshSlot | quote }}
     {{- end }}
   ports:
-    - {name: service, port: {{ ternary 9444 $primary.port (and $office (eq $group "public-edge")) }}}
+    - {name: service, port: {{ ternary 9444 $primary.port (eq $group "public-edge") }}}
 {{- end }}
 {{- if $claim }}
 ---

@@ -3,9 +3,6 @@ sourceLogExpiryReady: true
 operator:
   name: Fixture Operator
   email: privacy@example.test
-placement:
-  dataNodeLabel: fixture
-  gpuNodeLabel: fixture
 identity:
   bundle: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
   manifest: cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
@@ -41,6 +38,6 @@ inputs:
   entryCredentials: test-entry-credentials
   entryTLS: test-entry-tls
   entryMode: test-entry-mode
-route:
-  enabled: true
-  tlsSecret: test-https
+cutover:
+  publicOrigin: https://office.example.test
+  nodeName: fixture
