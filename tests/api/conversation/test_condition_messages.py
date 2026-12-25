@@ -110,6 +110,21 @@ class ConditionMessageTests(ConversationHTTPCase):
                     ["eng"], value["state"]["language"]["include"]
                 )
 
+    def test_a_timeout_cannot_reverse_a_language_request(self):
+        state = {"topic": "水質", "language": formats(["zho"])}
+        self.backend.plan = BackendTimeout("synthetic")
+        for query, phrase in (
+            ("English only", "English"),
+            ("只要英文的", "英文"),
+            ("只要英文資料", "英文資料"),
+        ):
+            with self.subTest(query):
+                status, _, reply = self.outcome(query, state)
+                self.assertEqual("ok", status)
+                self.assertEqual(state["language"], reply["state"]["language"])
+                (notice,) = reply["notices"]
+                self.assertIn(phrase, notice)
+
     def test_language_and_format_keep_the_subject_and_year(self):
         for query, topic in (
             ("English only, CSV", "English"),

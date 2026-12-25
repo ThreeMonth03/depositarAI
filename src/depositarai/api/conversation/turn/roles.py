@@ -120,8 +120,8 @@ def plain_roles(
             offered = set()
         elif "include" in offered:
             offered = {"include"}
-        if doubt:
-            offered &= {"exclude", "remove"}
+        if doubt and not offered <= {"exclude", "remove"}:
+            offered = set()
         roles[key] = offered.pop() if len(offered) == 1 else "unsure"
     return roles
 
