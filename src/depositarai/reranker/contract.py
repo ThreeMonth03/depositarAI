@@ -29,12 +29,6 @@ REQUEST_DEADLINE_S = 8
 INFERENCE_BUDGET_S = 6
 # Longest wait for the one GPU slot, capped by the request deadline.
 LOCK_WAIT_S = 2
-# Provisional floor on this model revision's logit. In a 12-query offline
-# calibration, queries with relevant datasets peaked at 0.33..11.1, while
-# topics absent from the catalog or filtered down to unrelated datasets peaked
-# at -4.1..-16.8. Recalibrate with human relevance judgments and whenever
-# MODEL_REVISION changes.
-RELEVANCE_FLOOR = -2.0
 
 
 def passage(card):
