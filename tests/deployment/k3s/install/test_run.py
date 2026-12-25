@@ -1307,7 +1307,11 @@ def test_a_site_can_name_its_embedding_and_download(machine, file):
 def test_install_reads_old_settings_without_editing_the_file(machine, file):
     original = file.read_text().replace("monitoringKeepsLogs:", "monitoring:")
     file.write_text(original + "cutover: {enabled: true}\n")
-    installed(file)
+    lines = installed(file).splitlines()
+    assert (
+        lines.count("monitoring: use monitoringKeepsLogs by 2027-03-31.") == 1
+    )
+    assert lines.count("cutover.enabled: remove by 2027-03-31.") == 1
     assert file.read_text() == original + "cutover: {enabled: true}\n"
     assert machine.releases[-1][1]["placement"]["nodeName"]
 

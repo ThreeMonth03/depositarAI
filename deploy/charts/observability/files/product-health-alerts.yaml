@@ -95,6 +95,13 @@ groups:
               # A change of conditions doesn't. A refusal says nothing about it,
               # because the scope model can refuse while the answer model hangs.
               expr: >-
+                sum by (cause) (count_over_time({job="web",event="turn"}
+                | json kind="input_kind", status="status", reason="reason"
+                | kind="text" | status="degraded"
+                | label_format cause=`{{ if eq .reason "none" }}queue
+                {{- else if eq .reason "plan_unavailable" }}planner{{ end }}`
+                [30m]))
+                and on() (
                 sum(count_over_time({job="web",event="turn"}
                 | json kind="input_kind", status="status" | kind="text"
                 | status="degraded" [30m])) >= 3
@@ -105,7 +112,7 @@ groups:
                 / sum(count_over_time({job="web",event="turn"}
                 | json kind="input_kind", status="status" | kind="text"
                 | status=~"ok|clarification_required|degraded" [30m]))
-                >= 0.5
+                >= 0.5)
         labels:
           severity: critical
         annotations:

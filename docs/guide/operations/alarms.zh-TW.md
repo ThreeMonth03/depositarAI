@@ -132,6 +132,21 @@ kubectl --namespace "$OBS_NAMESPACE" logs --since 20m --tail=-1 \
 - 如果紀錄中有 `Notify for alerts failed`，就查看 `err=`。逾時或連線遭拒，代表對外的連線不通，須比對 `grafana.healthchecks.addresses` 和 [Healthchecks 的位址清單](https://healthchecks.io/ipv4.txt)。404 代表 ping key 有誤。
 - 如果一切看似正常，就刪除 Grafana 的 Pod，讓它重新啟動，指令見[更換 ping key](alarms-by-e-mail.zh-TW.md#change-the-ping-key) 的最後一行。
 
+### Log collection interrupted
+
+**意思。** Prometheus 連續五分鐘無法取得 Alloy 或其中一個 Loki 的監控資料。即使沒有訪客，也會進行這項檢查。
+
+**是否緊急？** 請在當天處理。這段期間，搜尋即使出錯或只顯示字面搜尋結果，你也可能收不到告警。
+
+**首先，** 查看監控命名空間 `OBS_NAMESPACE` 中的 Pod。請確認名稱中有
+`-alloy-`、`-qa-` 和 `-access-` 的三個 Pod 都已就緒。
+
+```sh
+kubectl --namespace "$OBS_NAMESPACE" get pods
+```
+
+**如果仍未解決，** 請用 `kubectl describe pod` 查看未就緒的 Pod。如果三個都已就緒，請查看 Prometheus 的紀錄。
+
 ## 與搜尋有關的告警
 
 ### Search workload has unready or missing Pods
@@ -182,7 +197,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 
 **是否緊急？** 是，須立即處理。訪客仍可看到結果，但品質較差。如果模型已經停止回應，情況不會自行恢復。
 
-**首先，** 在主機上設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，再統計原因：
+**首先，** 看信中的原因。`queue` 表示等候隊伍已滿或等候逾時。`planner` 表示回答模型未能擬定搜尋計畫。如果你看到 `planner`，請在主機上統計原因：
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
@@ -270,9 +285,8 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 | `invalid_pass` | 2 分鐘內，12 次使用無效的通行憑證 |
 | `quota` | 個人的搜尋額度用完之後，2 分鐘內又搜尋 12 次 |
 | `unsafe_refusal` | 3 分鐘內，有 5 個問題因不安全而遭拒絕 |
-| `repeated_query` | 2 分鐘內，相同的問題搜尋 8 次 |
 
-**是否緊急？** 否。入口已將這位訪客封鎖 10 分鐘，同一個網路的其他人不受影響。如果是 `repeated_query`，則沒有封鎖任何人。
+**是否緊急？** 否。入口已將這位訪客封鎖 10 分鐘，同一個網路的其他人不受影響。
 
 **首先，** 觀察即可，不需要採取任何行動。只有告警整天反覆出現時，才需要進一步查看。
 
@@ -383,4 +397,4 @@ AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只�
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 44b1d7f9ea01 -->
+<!-- English: 5c1dd6657a93 -->

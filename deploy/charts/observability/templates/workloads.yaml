@@ -153,6 +153,12 @@ spec:
             - {name: data, mountPath: /var/lib/grafana}
             - {name: config, mountPath: /etc/grafana/provisioning/datasources/datasources.yaml, subPath: datasources.yaml, readOnly: true}
             {{- if $.Values.collectLogs }}
+            {{- if not $.Values.grafana.alertRulesConfigMap }}
+            - name: config
+              mountPath: /etc/grafana/provisioning/alerting/log-collection-alerts.yaml
+              subPath: log-collection-alerts.yaml
+              readOnly: true
+            {{- end }}
             - {name: config, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml, subPath: dashboards.yaml, readOnly: true}
             - {name: config, mountPath: /opt/dashboards/product.json, subPath: product.json, readOnly: true}
             - {name: config, mountPath: /opt/dashboards/country.json, subPath: country.json, readOnly: true}
@@ -259,7 +265,15 @@ spec:
         {{- end }}
         {{- if and (eq $component "grafana") $.Values.grafana.alertRulesConfigMap }}
         - name: alerts
-          configMap: {name: {{ $.Values.grafana.alertRulesConfigMap | quote }}}
+          projected:
+            sources:
+              - configMap:
+                  name: {{ $.Values.grafana.alertRulesConfigMap | quote }}
+              - configMap:
+                  name: {{ $name }}-config
+                  items:
+                    - key: log-collection-alerts.yaml
+                      path: log-collection-alerts.yaml
         {{- end }}
         {{- if and (eq $component "grafana") $.Values.grafana.healthchecks.secret }}
         - name: healthchecks

@@ -164,6 +164,23 @@ kubectl --namespace "$OBS_NAMESPACE" logs --since 20m --tail=-1 \
 - If all looks well, delete the Pod of Grafana, as in the last command of [Change the ping
   key](alarms-by-e-mail.md#change-the-ping-key).
 
+### Log collection interrupted
+
+**What it means.** For five minutes, Prometheus couldn't read metrics from Alloy or one of
+the two Loki stores. It checks them even when nobody visits.
+
+**Is it urgent?** Today. You may miss alarms for server errors and plain results.
+
+**First,** check the Pods in the monitoring namespace `OBS_NAMESPACE`. Look
+for `-alloy-`, `-qa-` and `-access-` in their names. All three should be ready.
+
+```sh
+kubectl --namespace "$OBS_NAMESPACE" get pods
+```
+
+**If that doesn't help,** use `kubectl describe pod` on the one that isn't
+ready. If all three are ready, read the log of Prometheus.
+
 ## Alarms about the search
 
 ### Search workload has unready or missing Pods
@@ -233,8 +250,9 @@ do without it. They show results only for the words.
 **Is it urgent?** Yes, act now. Visitors still get results, but worse ones, and it doesn't end by
 itself if the model hangs.
 
-**First,** count the reasons, with the [names in the
-commands](../operations.md#names-in-the-commands) on the host:
+**First,** read the e-mail. `queue` means the line was full or the wait too
+long. `planner` means the answer model couldn't plan the search. If you see
+`planner`, count the reasons on the host:
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
@@ -335,10 +353,9 @@ e-mail says how:
 | `invalid_pass` | An invalid pass, 12 times in 2 minutes |
 | `quota` | 12 more searches in 2 minutes after the visitor's quota was used up |
 | `unsafe_refusal` | 5 questions in 3 minutes that the search refused as unsafe |
-| `repeated_query` | The same question 8 times in 2 minutes |
 
 **Is it urgent?** No. The entry has blocked this one visitor for 10 minutes. Others in the same
-network can go on. After `repeated_query`, nobody is blocked.
+network can go on.
 
 **First,** do nothing. Look closer only if the alarm comes back all day.
 

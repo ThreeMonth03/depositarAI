@@ -250,10 +250,17 @@ loki.source.api "fixture" {{
         ]
 
     def check_repeated_query(self, event):
-        self.push([(self.end - SECOND, event)])
+        block = {
+            **event,
+            "event": "abuse_block_started",
+            "rule": "quota",
+            "ttl_seconds": 600,
+        }
+        self.push([(self.end - SECOND, event), (self.end, block)])
         rule = self.rule("depositar-edge-block")
-        expected = [({"rule": "repeated_query"}, 1)]
+        expected = [({"rule": "quota"}, 1)]
         self.wait_for(lambda: self.query(rule, self.end) == expected)
+        self.case.assertEqual(self.query(rule, self.end - 1), [])
 
     def check_shared_saturation(self, sample):
         rule = self.rule("depositar-edge-burst")
@@ -305,7 +312,7 @@ class AbuseAlertTests(unittest.TestCase):
 
         self.enterContext(patch(f"{__name__}.loopback_port", taken_port))
 
-    def test_repeated_query_reaches_alert_with_raw_access_off(self):
+    def test_only_a_block_raises_the_alarm_with_raw_access_off(self):
         config = render_plan(observability_access=False)["assets"][
             "antibot-nginx.conf"
         ]

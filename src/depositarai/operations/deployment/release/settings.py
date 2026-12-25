@@ -172,7 +172,7 @@ def site_overrides(
     namespace: str, options: Sequence[str | Path], *, install: bool
 ):
     """Check only the operator's settings, before any other values win."""
-    given = migrate(merged_values(namespace, options))
+    given = migrate(merged_values(namespace, options), announce=True)
     schema = strict_json((CHART / "values.schema.json").read_bytes())
     owners = {"release", "command"}
     if install:

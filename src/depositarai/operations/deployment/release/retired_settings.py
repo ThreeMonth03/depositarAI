@@ -70,18 +70,28 @@ def _rename(
     return type(current) is type(value) and current == value
 
 
-def migrate(overrides: dict, installed: dict | None = None) -> dict:
+def _announce(old: str, new: str | None):
+    action = f"use {new}" if new else "remove"
+    print(f"{old}: {action} by 2027-03-31.")
+
+
+def migrate(
+    overrides: dict, installed: dict | None = None, *, announce: bool = False
+) -> dict:
     """Return a copy with only current names and no chart defaults.
 
     :param installed: the values of the last release with current names, if
         they are part of ``overrides``. An old name then wins over them,
         because only the operator can have given it.
+    :param announce: print the changes once, when checking the site file.
     """
     values = deepcopy(overrides)
     for old, new in RENAMES.items():
         source, key = _parent(values, old)
         if key not in source:
             continue
+        if announce:
+            _announce(old, new)
         value = source.pop(key)
         if new is None:
             if value is not True:

@@ -24,6 +24,10 @@ contactPoints:
               else if .Labels.rulename }}no measurement{{
               else }}active{{ end }}
               {{ range .Labels.SortedPairs }}{{
+              if and (eq .Name "cause")
+              (or (eq .Value "queue") (eq .Value "planner")) -}}
+              {{ .Value }}
+              {{ end }}{{
               if match "^(edge|key|rule|secret|workload)$" .Name -}}
               {{ .Name }}: {{ .Value }}
               {{ end }}{{ end -}}

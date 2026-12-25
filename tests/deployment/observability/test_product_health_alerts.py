@@ -284,11 +284,18 @@ class ProductHealthAlertTests(unittest.TestCase):
             if item["kind"] == "ConfigMap" and mount["subPath"] in item["data"]
         ]
         group = yaml.safe_load(data)["groups"][0]
+        logs = next(
+            item["data"]["log-collection-alerts.yaml"]
+            for item in items
+            if "log-collection-alerts.yaml" in item.get("data", {})
+        )
+        (log_group,) = yaml.safe_load(logs)["groups"]
+        self.assertEqual(log_group["interval"], group["interval"])
         # The rule for plain results reads logs. Loki runs it in
         # tests/integration/observability.
         self.rules = {
             rule["uid"]: rule
-            for rule in group["rules"]
+            for rule in group["rules"] + log_group["rules"]
             if rule["uid"] != "depositar-plain-results"
         }
         self.interval = group["interval"]
@@ -340,6 +347,35 @@ class ProductHealthAlertTests(unittest.TestCase):
                 "exp_annotations": rule["annotations"],
             }
         ]
+
+    def test_log_targets_missing_stopped_and_recovered(self):
+        uid = "depositar-log-collection"
+        alarm = self.alert(uid)
+        collector = 'up{job="observability-collector"}'
+        store = 'up{job="observability-storage",instance="%s"}'
+        healthy = "1x24"
+        stores = [(store % key, healthy) for key in ("qa", "access")]
+        self.run_fixture(
+            [
+                scenario(
+                    [(collector, healthy), *stores],
+                    [("10m", uid, [])],
+                ),
+                scenario(
+                    [(collector, healthy), stores[0]],
+                    [("4m30s", uid, []), ("5m", uid, alarm)],
+                ),
+                scenario([], [("5m", uid, alarm)]),
+                scenario(
+                    [(collector, "1 0x10 1x12"), *stores],
+                    [
+                        ("5m", uid, []),
+                        ("5m30s", uid, alarm),
+                        ("6m", uid, []),
+                    ],
+                ),
+            ]
+        )
 
     def test_certificate_warning_and_critical_at_exact_thresholds(self):
         warning = "depositar-certificate-expiry-warning"

@@ -92,6 +92,32 @@ class NotificationTests(unittest.TestCase):
             url = receiver["settings"]["url"]
             self.assertTrue(url.startswith(PING + key), url)
 
+    def test_log_alarm_follows_log_collection(self):
+        result = render()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        files = self.provisioned(list(yaml.safe_load_all(result.stdout)))
+        group = files["log-collection-alerts.yaml"]["groups"][0]
+        (rule,) = group["rules"]
+        self.assertEqual(rule["for"], "5m")
+        self.assertEqual(rule["uid"], "depositar-log-collection")
+        (query,) = rule["data"]
+        self.assertEqual(query["datasourceUid"], "observability-metrics")
+        self.assertIn("or vector(0)", query["model"]["expr"])
+
+    def test_plain_results_message_accepts_only_fixed_causes(self):
+        files = self.provisioned(self.objects(*WITH_SECRET))
+        rules = files["product-health-alerts.yaml"]["groups"][0]["rules"]
+        rule = next(r for r in rules if r["uid"] == "depositar-plain-results")
+        expr = rule["data"][0]["model"]["expr"]
+        self.assertIn("sum by (cause)", expr)
+        self.assertIn("and on()", expr)
+        point = files["notifications.yaml"]["contactPoints"][0]
+        payload = point["receivers"][0]["settings"]["payload"]["template"]
+        self.assertIn('eq .Name "cause"', payload)
+        self.assertIn('eq .Value "queue"', payload)
+        self.assertIn('eq .Value "planner"', payload)
+        self.assertNotIn("reason", payload)
+
     def test_each_rule_is_a_check_that_the_guide_explains(self):
         items = self.objects(*WITH_SECRET)
         rules = [
