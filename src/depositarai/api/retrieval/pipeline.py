@@ -20,6 +20,7 @@ from depositarai.api.shared.backend_contract import (
     current_deadline,
 )
 from depositarai.api.shared.stages import current_trace, stage_status
+from depositarai.catalog.query import AREA_RESERVE
 
 LOGGER = logging.getLogger(__name__)
 BRANCHES = ("lexical", "vector")
@@ -198,7 +199,7 @@ def _fuse(rankings, top_k, area_ids, *, reserve_unknown=False, exact_ids=()):
 
     reserved = set([hit.id for hit in ranked if hit.id in exact_ids][:top_k])
     if area_ids:
-        reserve = min(10, ceil(top_k / 4))
+        reserve = min(AREA_RESERVE, ceil(top_k / 4))
         inside = [hit.id for hit in ranked if hit.id in area_ids]
         reserved.update(inside[: min(reserve, top_k - len(reserved))])
         if reserve_unknown and top_k > 1:

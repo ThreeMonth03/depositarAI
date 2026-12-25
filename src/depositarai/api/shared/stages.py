@@ -8,6 +8,8 @@ from enum import StrEnum
 from threading import Lock
 from typing import Literal, get_args
 
+from depositarai.catalog.query import MAX_BRANCH_HITS
+
 STAGE_TRACE_HEADER = "X-Search-Stages-V1"
 STAGE_METRICS_HEADER = "X-Search-Stage-Metrics-V1"
 ModelStage = Literal[
@@ -190,7 +192,7 @@ class StageTrace:
             self.supplemental_failures += 1
 
     def recalled(self, name, form, hits, count):
-        candidates = [_candidate(*hit) for hit in hits[:20]]
+        candidates = [_candidate(*hit) for hit in hits[:MAX_BRANCH_HITS]]
         with self.lock:
             self.recall[name][form] = {"form": form, "candidates": candidates}
             if len(self.recall[name]) == count:

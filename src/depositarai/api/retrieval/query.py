@@ -11,7 +11,7 @@ from depositarai.catalog.policy import (
     CATALOG_SEARCH_ROLE,
     CATALOG_VIRTUAL_HOST,
 )
-from depositarai.catalog.query import normalize_query
+from depositarai.catalog.query import MAX_TOP_K, normalize_query
 from depositarai.conditions.index_filters import (
     FIELD,
     FIELDS,
@@ -177,7 +177,7 @@ def retrieval_query(
     bundle_id,
     *,
     branch,
-    top_k=20,
+    top_k=MAX_TOP_K,
     vector=None,
     dataset_filter=None,
     format_keys=None,
@@ -194,8 +194,8 @@ def retrieval_query(
     paths, validate_hits refuses a hit that should not be there. BM25 weights
     here are fixed settings shared by every product query.
     """
-    if type(top_k) is not int or not 1 <= top_k <= 20:
-        raise ValueError("top_k outside 1..20")
+    if type(top_k) is not int or not 1 <= top_k <= MAX_TOP_K:
+        raise ValueError(f"top_k outside 1..{MAX_TOP_K}")
     literal = normalize_query(query)
     filt = {
         "bool": {
