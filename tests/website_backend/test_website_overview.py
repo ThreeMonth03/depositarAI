@@ -783,7 +783,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
                 upstream,
                 FairQueue(1),
                 problem,
-                event=event,
+                event,
             )
         self.assertEqual("cancelled", event.fields(False)["outcome"])
 
@@ -844,7 +844,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
                 upstream,
                 FairQueue(1),
                 problem,
-                event=event,
+                event,
             )
             self.assertEqual(status, event.outcome)
             self.assertIsNone(event.sentence_counts)
@@ -871,7 +871,12 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
                 session = self.pending(request, ids)
                 upstream = OverviewUpstream(None)
                 reply = await admitted_overview(
-                    session, 1, upstream, FairQueue(1), problem
+                    session,
+                    1,
+                    upstream,
+                    FairQueue(1),
+                    problem,
+                    OverviewEvent("r", "s", 1),
                 )
                 self.assertEqual(409, reply.status_code)
                 self.assertEqual([], upstream.overviews)
@@ -885,7 +890,12 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         session = self.pending(request, tuple(reversed(IDS[:2])))
         upstream = OverviewUpstream(None)
         reply = await admitted_overview(
-            session, 1, upstream, FairQueue(1), problem
+            session,
+            1,
+            upstream,
+            FairQueue(1),
+            problem,
+            OverviewEvent("r", "s", 1),
         )
         self.assertEqual(409, reply.status_code)
         self.assertEqual([], upstream.overviews)
@@ -902,13 +912,15 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         async with line.claim("other"):
             event = OverviewEvent("r", "s", 1)
             busy = await admitted_overview(
-                session, 1, upstream, line, problem, event=event
+                session, 1, upstream, line, problem, event
             )
             self.assertEqual("busy", event.outcome)
         self.assertEqual(429, busy.status_code)
         self.assertIs(request, session.overview)
         self.assertEqual([], upstream.overviews)
-        done = await admitted_overview(session, 1, upstream, line, problem)
+        done = await admitted_overview(
+            session, 1, upstream, line, problem, OverviewEvent("r", "s", 1)
+        )
         self.assertEqual(200, done.status_code)
         self.assertIsNone(session.overview)
 
@@ -937,6 +949,7 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
                 upstream,
                 line,
                 problem,
+                OverviewEvent("r", "s", 1),
                 client=name * 64,
                 network=network * 64,
             )
@@ -967,7 +980,12 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         upstream.overview_error = UpstreamError(429, 5)
         first = OverviewEvent("r", "s", 1)
         busy = await admitted_overview(
-            session, 1, upstream, FairQueue(1), problem, event=first
+            session,
+            1,
+            upstream,
+            FairQueue(1),
+            problem,
+            first,
         )
         self.assertEqual("busy", first.outcome)
         self.assertEqual(429, busy.status_code)
@@ -977,7 +995,12 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         upstream.overview_error = None
         second = OverviewEvent("r2", "s", 1)
         done = await admitted_overview(
-            session, 1, upstream, FairQueue(1), problem, event=second
+            session,
+            1,
+            upstream,
+            FairQueue(1),
+            problem,
+            second,
         )
         self.assertEqual("shown", second.outcome)
         self.assertEqual(200, done.status_code)
@@ -996,7 +1019,14 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         upstream.gate = asyncio.Event()
         upstream.overview_error = UpstreamError(429)
         pending = asyncio.create_task(
-            admitted_overview(session, 1, upstream, FairQueue(1), problem)
+            admitted_overview(
+                session,
+                1,
+                upstream,
+                FairQueue(1),
+                problem,
+                OverviewEvent("r", "s", 1),
+            )
         )
         await asyncio.sleep(0)
         self.assertIsNone(session.overview)

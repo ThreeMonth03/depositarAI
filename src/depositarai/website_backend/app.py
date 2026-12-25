@@ -858,10 +858,10 @@ async def _request_overview(
             upstream,
             line,
             problem,
+            event,
             latest=latest,
             trace=trace,
             locale=payload.locale,
-            event=event,
             **_admission_keys(request, session, sessions),
         )
     finally:
