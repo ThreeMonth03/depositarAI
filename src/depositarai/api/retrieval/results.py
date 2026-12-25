@@ -44,8 +44,10 @@ MAX_RETRIEVED = 2 * MAX_TOP_K
 MAX_SNIPPET_CHARS = 2_000
 _MAX_SNIPPET_SOURCE_CHARS = 4 * MAX_SNIPPET_CHARS
 
-_MARKDOWN_HEADING = re.compile(r"(?m)^\s{0,3}#{1,6}[ \t]*(?=\w)")
-_MARKDOWN_LINK = re.compile(r"!?(?<!\\)\[([^\[\]\n]+)\]\([^()\n]+\)")
+_MARKDOWN_HEADING = re.compile(
+    r"(?m)^\s{0,3}#{1,6}[ \t]*(?=(?:\*{1,3}|_{1,3})?\w)"
+)
+_MARKDOWN_LINK = re.compile(r"(?<!\\)!?\[([^\[\]\n]*)\]\([^()\n]+\)")
 _MARKDOWN_EMPHASIS = re.compile(
     r"(?<!\w)(\*{1,3}|_{1,3}|~~|`)(?=\S)(.{1,256}?)(?<=\S)\1(?!\w)"
 )
@@ -279,6 +281,7 @@ def _card_snippet(notes: str) -> str:
     text = _MARKDOWN_HEADING.sub("", notes[:_MAX_SNIPPET_SOURCE_CHARS])
     text = _MARKDOWN_LINK.sub(r"\1", text)
     text = _MARKDOWN_EMPHASIS.sub(r"\2", text).strip()
+    text = re.sub(r" {2,}", " ", text)
     if (
         len(text) <= MAX_SNIPPET_CHARS
         and len(notes) <= _MAX_SNIPPET_SOURCE_CHARS

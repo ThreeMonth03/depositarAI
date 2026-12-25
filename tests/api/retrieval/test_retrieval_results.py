@@ -25,6 +25,14 @@ from tests.support.dataset_fixtures import IDS, formats, report, result
 
 
 class RetrievalResultTests(unittest.TestCase):
+    def test_an_emphasized_heading_and_an_empty_image_become_plain_text(self):
+        self.assertEqual(
+            "Overview Water",
+            results._card_snippet(
+                "## **Overview** ![](https://example.test/a.png) Water"
+            ),
+        )
+
     def test_card_snippets_match_fixture_goldens(self):
         query = "氣候"
         source = report(query)
