@@ -178,7 +178,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 
 ### Many searches show only plain results
 
-**意思。** 回答模型負責理解訪客的條件，例如年份或格式。最近 30 分鐘內，至少有三次搜尋未能使用這個模型，而且占需要這個模型的搜尋一半以上。這些搜尋只得到[原文搜尋](../architecture.zh-TW.md#from-a-question-to-a-list)的結果。
+**意思。** 回答模型負責理解訪客的條件，例如年份或格式。最近 30 分鐘內，至少有三次搜尋未能使用這個模型，而且占需要這個模型的搜尋一半以上。這些搜尋只得到[簡易搜尋](../architecture.zh-TW.md#from-a-question-to-a-list)的結果。
 
 **是否緊急？** 是，須立即處理。訪客仍可看到結果，但品質較差。如果模型已經停止回應，情況不會自行恢復。
 
@@ -196,7 +196,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
 | `unreadable reply`、`refinement without a change` | 模型有回應，但格式不符合搜尋的需要。如果剛更換模型或修改它的設定，請改回原本的設定。 |
 | 其他原因，例如 `BackendTimeout` | 模型沒有回應。 |
 
-**如果沒有回應的模型在你的叢集中執行，** 請刪除它的 Pod，叢集會啟動新的 Pod。模型重新載入 GPU 需要幾分鐘，期間所有搜尋都只有原文搜尋的結果：
+**如果沒有回應的模型在你的叢集中執行，** 請刪除它的 Pod，叢集會啟動新的 Pod。模型重新載入 GPU 需要幾分鐘，期間所有搜尋都只有簡易搜尋的結果：
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/component=answer-model

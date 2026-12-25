@@ -51,7 +51,8 @@ imports `Piece` from `depositarai.api.conversation.flow`, and the types from the
 `extensions.yaml`, with only `{}` in it.
 
 **A step can't reach every message.** If the queue is full, a first question skips all of them, and
-`PlainSearch` answers it. A rule for every message belongs in `admitted_turn` of the website.
+`PlainSearch` answers it. If `JudgeMessage` refuses a message, or finds that somebody is in distress,
+the steps after it never see it. A rule for every message belongs in `admitted_turn` of the website.
 
 This command draws the picture from our file:
 
@@ -65,7 +66,7 @@ For a `flow.yaml` of your own, put `extensions.json` with `{}` beside it, and se
 ```mermaid
 flowchart TD
     queue[Queue and deadline] -->|admitted| step_dispatch
-    queue -->|full, first search, skip steps| bypass[PlainSearch]
+    queue -->|full, first search, skip steps| bypass[PlainSearch<br>may ask embedding]
     queue -->|full, other request, skip steps| busy[Busy]
     bypass --> end_reply[Reply]
     step_dispatch[Dispatch]
@@ -73,34 +74,34 @@ flowchart TD
     step_dispatch -->|edit · ConditionEditRequest| step_edit
     step_read[ReadMessage]
     step_read -->|read · Read| step_judge
-    step_judge[JudgeMessage<br>asks scope, answer]
+    step_judge[JudgeMessage<br>may ask scope, answer in parallel]
     step_judge -->|judged · Judged| step_agents
-    step_agents[AskAgents<br>asks answer]
+    step_judge -->|refused · TurnResponse| end_reply
+    step_agents[AskAgents<br>may ask answer, embedding, reranker]
     step_agents -->|answered · TurnResponse| end_reply
-    step_agents -->|refused · TurnResponse| end_reply
     step_agents -->|search · Judged| step_plan
-    step_plan[PlanSearch<br>asks answer]
+    step_plan[PlanSearch<br>may ask answer]
     step_plan -->|refused · TurnResponse| end_reply
     step_plan -->|about_a_dataset · Question| step_answer
     step_plan -->|planned · Planned| step_apply
     step_plan -->|no_plan · NoPlan| step_plain
-    step_answer[AnswerAboutDataset<br>asks answer]
+    step_answer[AnswerAboutDataset<br>may ask answer]
     step_answer -->|answered · TurnResponse| end_reply
     step_apply[ApplyPlan]
     step_apply -->|needs_topic · TurnResponse| end_reply
     step_apply -->|committed · SearchToRun| step_search
     step_edit[EditConditions]
     step_edit -->|edited · SearchToRun| step_search
-    step_search[Search<br>asks answer, embedding, reranker]
+    step_search[Search<br>may ask answer, embedding, reranker]
     step_search -->|reply · TurnResponse| end_reply
-    step_plain[PlainSearch]
+    step_plain[PlainSearch<br>may ask embedding]
     step_plain -->|reply · TurnResponse| end_reply
     overview[Overview slot and deadline] -->|admitted| summary_collect
     overview -->|busy| busy
     summary_reply[Overview reply]
     summary_collect[CollectRecords]
     summary_collect -->|records · Records| summary_write
-    summary_write[WriteDrafts<br>asks summary]
+    summary_write[WriteDrafts<br>may ask summary]
     summary_write -->|incomplete · WorkerReply| summary_reply
     summary_write -->|drafts · Drafts| summary_check
     summary_check[CheckSentences]

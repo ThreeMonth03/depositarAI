@@ -35,7 +35,7 @@
 
 網站經營者也可以在 `extensions.yaml` 旁放一份自己的 `flow.yaml`，不必修改本專案。檔案裡只需要寫出要更改的清單，也就是 `message` 或 `summary`。自己的類別從 `depositarai.api.conversation.flow` 匯入 `Piece`，資料型別則從前一個步驟所在的檔案匯入。這些內容和 `depositarai.extension` 不同，每次改版都可能改變。網站即使沒有代理，仍然需要 `extensions.yaml`，內容只要寫 `{}`。
 
-**並非每則訊息都會經過這些步驟。** 排隊名額已滿時，第一個問題會略過所有步驟，由 `PlainSearch` 回答。適用於所有訊息的規則，應寫在網站伺服器的 `admitted_turn`。
+**並非每則訊息都會經過這些步驟。** 排隊名額已滿時，第一個問題會略過所有步驟，由 `PlainSearch` 回答。如果 `JudgeMessage` 拒絕訊息，或判斷訪客可能想傷害自己，後面的步驟也不會收到這則訊息。適用於所有訊息的規則，應寫在網站伺服器的 `admitted_turn`。
 
 以下指令會依照本專案的檔案畫出流程圖：
 
@@ -48,7 +48,7 @@ PYTHONPATH=src python -m depositarai.api.conversation.show_flow
 ```mermaid
 flowchart TD
     queue[Queue and deadline] -->|admitted| step_dispatch
-    queue -->|full, first search, skip steps| bypass[PlainSearch]
+    queue -->|full, first search, skip steps| bypass[PlainSearch<br>may ask embedding]
     queue -->|full, other request, skip steps| busy[Busy]
     bypass --> end_reply[Reply]
     step_dispatch[Dispatch]
@@ -56,34 +56,34 @@ flowchart TD
     step_dispatch -->|edit · ConditionEditRequest| step_edit
     step_read[ReadMessage]
     step_read -->|read · Read| step_judge
-    step_judge[JudgeMessage<br>asks scope, answer]
+    step_judge[JudgeMessage<br>may ask scope, answer in parallel]
     step_judge -->|judged · Judged| step_agents
-    step_agents[AskAgents<br>asks answer]
+    step_judge -->|refused · TurnResponse| end_reply
+    step_agents[AskAgents<br>may ask answer, embedding, reranker]
     step_agents -->|answered · TurnResponse| end_reply
-    step_agents -->|refused · TurnResponse| end_reply
     step_agents -->|search · Judged| step_plan
-    step_plan[PlanSearch<br>asks answer]
+    step_plan[PlanSearch<br>may ask answer]
     step_plan -->|refused · TurnResponse| end_reply
     step_plan -->|about_a_dataset · Question| step_answer
     step_plan -->|planned · Planned| step_apply
     step_plan -->|no_plan · NoPlan| step_plain
-    step_answer[AnswerAboutDataset<br>asks answer]
+    step_answer[AnswerAboutDataset<br>may ask answer]
     step_answer -->|answered · TurnResponse| end_reply
     step_apply[ApplyPlan]
     step_apply -->|needs_topic · TurnResponse| end_reply
     step_apply -->|committed · SearchToRun| step_search
     step_edit[EditConditions]
     step_edit -->|edited · SearchToRun| step_search
-    step_search[Search<br>asks answer, embedding, reranker]
+    step_search[Search<br>may ask answer, embedding, reranker]
     step_search -->|reply · TurnResponse| end_reply
-    step_plain[PlainSearch]
+    step_plain[PlainSearch<br>may ask embedding]
     step_plain -->|reply · TurnResponse| end_reply
     overview[Overview slot and deadline] -->|admitted| summary_collect
     overview -->|busy| busy
     summary_reply[Overview reply]
     summary_collect[CollectRecords]
     summary_collect -->|records · Records| summary_write
-    summary_write[WriteDrafts<br>asks summary]
+    summary_write[WriteDrafts<br>may ask summary]
     summary_write -->|incomplete · WorkerReply| summary_reply
     summary_write -->|drafts · Drafts| summary_check
     summary_check[CheckSentences]
@@ -301,4 +301,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [flow.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/flow.py
 [flow.yaml]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/flow.yaml
 
-<!-- English: 12b8f624245a -->
+<!-- English: 14fc4cbc33b1 -->
