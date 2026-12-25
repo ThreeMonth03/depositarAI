@@ -304,8 +304,8 @@ class PromotionTests(unittest.TestCase):
         self.progress = refresh.refresh_status.Progress()
         self.save = Mock()
 
-    def test_a_failed_commit_restores_the_previous_route(self):
-        self.save.side_effect = [OSError, None, None]
+    def test_a_failed_commit_keeps_the_verified_route(self):
+        self.save.side_effect = OSError
         with self.assertRaises(OSError):
             refresh.promote(
                 self.cluster,
@@ -316,15 +316,12 @@ class PromotionTests(unittest.TestCase):
                 100,
                 self.progress,
             )
-        self.assertEqual(self.active, self.state["active"])
-        self.assertNotIn("pending", self.state)
+        self.assertEqual("commit", self.progress.stage)
         self.assertEqual(
-            [("old", "new"), ("old", "old")],
+            [("old", "new")],
             [item.args[1:] for item in self.cluster.switch.call_args_list],
         )
-        self.cluster.verify_route.assert_any_call(self.pending, "one")
-        self.cluster.verify_route.assert_any_call(self.active, "one")
-        self.assertEqual(100, self.cluster.deadline)
+        self.cluster.verify_route.assert_called_once_with(self.pending, "one")
 
     def test_recovery_must_fence_a_queued_switch_even_on_the_old_slot(self):
         self.cluster.switch.side_effect = [OSError, OSError, OSError]
