@@ -30,9 +30,8 @@ from depositarai.catalog.bundle import (
     DOCUMENTS_NAME,
     CatalogBundle,
     _validated_document,
-    file_years,
-    title_coverage,
 )
+from depositarai.catalog.coverage import file_years, title_coverage
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.policy import recipe_source_identity
 from depositarai.conditions import index_filters
@@ -1601,7 +1600,7 @@ class CatalogBundleTests(unittest.TestCase):
             )
         ]
         built = builder.build_bundle(self.write_jsonl(rows), self.output)
-        with mock.patch("depositarai.catalog.bundle.SITE") as site:
+        with mock.patch("depositarai.catalog.coverage.SITE") as site:
             site.address = "https://open.example.org"
             bundle = CatalogBundle.load(
                 built["bundle_path"],
@@ -2658,7 +2657,7 @@ class TitleCoverageTests(unittest.TestCase):
         return None if found is None else (found["start"], found["end"])
 
     def test_other_catalogs_keep_the_precision_of_four_digit_dates(self):
-        with mock.patch("depositarai.catalog.bundle.SITE") as site:
+        with mock.patch("depositarai.catalog.coverage.SITE") as site:
             site.address = "https://open.example.org"
             for title, expected in (
                 ("2022 - River levels", ("2022", "2022")),

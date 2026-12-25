@@ -302,7 +302,7 @@ def _filenames(resources, urls=()):
 
 def _filename_years(names, modified):
     # The website uses this module's validators without a bundle reader.
-    from depositarai.catalog.bundle import file_years, title_coverage
+    from depositarai.catalog.coverage import file_years, title_coverage
 
     modified = modified or "2098"
     years = set(file_years(names, modified))

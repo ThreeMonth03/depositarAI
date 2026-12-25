@@ -31,7 +31,7 @@ from depositarai.api.shared.catalog import (
 )
 from depositarai.api.shared.identifiers import verified_public_keys
 from depositarai.api.shared.schemas import StrictModel
-from depositarai.catalog.bundle import dated_versions
+from depositarai.catalog.coverage import dated_versions
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.resources import MAX_RESOURCE_NAME_CHARS, resource_url
 from depositarai.conditions.predicates import date_bounds

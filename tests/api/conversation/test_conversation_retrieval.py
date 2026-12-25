@@ -35,7 +35,7 @@ from depositarai.api.shared.admission import (
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.session_cache import SIZES
-from depositarai.catalog.bundle import dated_versions
+from depositarai.catalog.coverage import dated_versions
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.conditions.predicates import combine, project
 from depositarai.conditions.query import classify_parts
