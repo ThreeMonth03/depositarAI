@@ -322,6 +322,13 @@ class ReportContractTests(unittest.TestCase):
         )
         self.assertEqual(value, extractor.validate_report(value))
 
+        with self.assertRaises(extractor.ExtractorError):
+            extractor.validate_report(value, expected_format="CSV")
+        with self.assertRaises(extractor.ExtractorError):
+            extractor.validate_report(
+                {**value, "text": "Station measurements"}
+            )
+
     def test_malformed_values_never_become_usable_profile_records(self):
         mutations = {
             "schema_version": [True, 2, "1"],

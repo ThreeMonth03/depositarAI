@@ -113,13 +113,18 @@ class DocumentCacheTests(unittest.TestCase):
         self.acquire(now=100)
         identity = source.source_identity(self.item)
         with cache.locked(self.root, read_only=True) as descriptor:
+            key = cache.key_for(identity)
+            record = cache.load(
+                descriptor, key, identity, max_body_bytes=len(self.body)
+            )
+            self.assertEqual(len(self.body), record["bytes"])
             with patch.object(
                 cache.private_io, "read_file", wraps=cache.private_io.read_file
             ) as read:
                 with self.assertRaisesRegex(cache.CacheError, "body_limit"):
                     cache.load(
                         descriptor,
-                        cache.key_for(identity),
+                        key,
                         identity,
                         max_body_bytes=1,
                     )
@@ -226,7 +231,7 @@ class DocumentCacheTests(unittest.TestCase):
                 result, _ = self.acquire(now=100)
                 body = result["local_path"]
                 if corruption == "changed":
-                    body.write_bytes(b"different")
+                    body.write_bytes(self.body.replace(b"7.2", b"7.3"))
                 elif corruption == "missing":
                     body.unlink()
                 elif corruption == "mode":

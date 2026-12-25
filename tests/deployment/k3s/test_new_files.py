@@ -458,11 +458,14 @@ class BadNightTests(NewFilesFixture):
 
     def test_a_file_that_is_too_large_for_tonight_waits(self):
         large = file_entry(2, size=2 * 1024**2)
-        self.add_files(file_entry(1), large)
+        # The robots file has already used part of the nightly allowance.
+        exact = file_entry(1, size=1024**2 - len(self.robots))
+        self.add_files(exact, large)
         self.cfg["files"] = {"mebibytes": 1}
         result, _ = self.night()
         self.assertEqual(1, result["files"]["read"])
         self.assertEqual(1, result["files"]["waiting"])
+        self.assertEqual({exact["id"]}, self.texts().keys())
         self.assertNotIn(large["url"], [url for url, _ in self.requests])
 
     def test_many_changes_at_the_source_leave_no_room_for_files(self):
