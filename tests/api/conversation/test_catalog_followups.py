@@ -5,8 +5,15 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from depositarai.api.conversation import engine
-from depositarai.api.conversation.catalog_answers import filename_version
+from depositarai.api.conversation.catalog_answers import (
+    Resource,
+    filename_version,
+)
 from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.execute.periods import (
+    adjacent_request,
+    adjacent_resources,
+)
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
@@ -593,6 +600,41 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ResourceMatchingTests(unittest.TestCase):
+    def test_adjacent_period_uses_the_full_span_of_annual_files(self):
+        rows = [
+            Resource(
+                name=f"rain_{year}.csv",
+                format="CSV",
+                link=None,
+                has_file_url=False,
+                description="",
+                created="",
+                modified="",
+                size=None,
+                version_date=None,
+                version_tag=None,
+                family=f"rain{year}csv",
+            )
+            for year in range(2020, 2029)
+        ]
+        for start, end in (
+            ("2023", "2025"),
+            ("2023-01", "2025-12"),
+            ("2023-01-01", "2025-12-31"),
+        ):
+            metadata = {"temporal": {"start": start, "end": end}}
+            for query, expected in (
+                ("這份的前一期是哪個檔案？", rows[:3]),
+                ("這份的下一期是哪個檔案？", rows[-3:]),
+            ):
+                with self.subTest(start=start, query=query):
+                    direction = adjacent_request(query)
+                    assert direction is not None
+                    matches = adjacent_resources(
+                        query, rows, metadata, [], *direction
+                    )
+                    self.assertEqual(expected, [row for row, _ in matches])
+
     def test_filename_dates_and_versions_are_distinct(self):
         for name, day, tag in (
             ("monitor_2024-02_archive.csv", "2024-02", None),
