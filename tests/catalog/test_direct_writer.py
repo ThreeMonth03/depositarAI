@@ -532,6 +532,9 @@ class ContractTests(unittest.TestCase):
             return respond(url.removeprefix("http://127.0.0.1:11434"), payload)
 
         self.enterContext(patch.object(embedding, "json_request", post))
+        # On a machine with four cores, neither the writer nor the search asks
+        # for more threads.
+        self.enterContext(patch.object(os, "cpu_count", return_value=4))
         embed = writer.slot_embedding(
             {"service": {"active": True}, "compose": {}},
             time.monotonic() + 200,
@@ -551,7 +554,7 @@ class ContractTests(unittest.TestCase):
                 "input": ["title: 水質 | text: 原文\n\t x "],
                 "model": embedding.MODEL,
                 "truncate": True,
-                "options": {"num_gpu": 0, "num_thread": 8},
+                "options": {"num_gpu": 0, "num_thread": 4},
             },
             calls[1][1],
         )
@@ -568,18 +571,24 @@ class ContractTests(unittest.TestCase):
         def send(_transport, url, payload=None):
             return respond(url.removeprefix(EMBEDDING_ORIGIN), payload)
 
-        with patch.object(client, "json_request", side_effect=send):
-            self.assertEqual([vector], client.embed(["水質"]))
+        self.enterContext(
+            patch.object(client, "json_request", side_effect=send)
+        )
+        self.assertEqual([vector], client.embed(["水質"]))
         self.assertEqual(
             {
                 "input": ["task: search result | query: 水質"],
                 "model": embedding.MODEL,
                 "truncate": False,
-                "options": {"num_gpu": 0, "num_thread": 8},
+                "options": {"num_gpu": 0, "num_thread": 4},
                 "keep_alive": -1,
             },
             calls[-1][1],
         )
+        with patch.object(os, "cpu_count", return_value=64):
+            for ask in (embed, client.embed):
+                self.assertEqual([vector], list(ask(["水質"])))
+                self.assertEqual(8, calls[-1][1]["options"]["num_thread"])
         properties = schema.index_definition()["mappings"]["properties"]
         vector_mapping = properties[filters.VECTOR_PATH]["properties"][
             "vector"

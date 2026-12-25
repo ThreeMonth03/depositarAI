@@ -91,7 +91,9 @@ def _check(root, base, head):
     )
 
 
-def test_sample_matches_recorded_recipe():
+def test_sample_matches_recorded_recipe(monkeypatch):
+    # It must be the same on every machine.
+    monkeypatch.setattr(os, "cpu_count", lambda: 4)
     assert sample_digest() == SAMPLE_SHA256
 
 
