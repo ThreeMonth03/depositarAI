@@ -8,14 +8,14 @@
 
 1. 開啟網站並搜尋一次，以確認訪客看到的情形。
 2. 如果最近 24 小時內有人發行新版或進行修復，先聯絡對方，再變更任何項目。如果聯絡不到對方，而訪客看到的內容有誤，就繼續處理。
-3. 確認目前的時間。臺灣時間 3:25 到 4:48，也就是 19:25 到 20:48 UTC，是每晚更新的時間，不可變更主機上的任何項目。如果訪客看到的內容有誤，就[顯示維護頁](release.md#show-the-maintenance-page)，並等到更新結束。
+3. 確認目前的時間。臺灣時間 3:25 到 4:48，也就是 19:25 到 20:48 UTC，是每晚更新的時間，不可變更主機上的任何項目。如果訪客看到的內容有誤，就[顯示維護頁](release.md#show-the-maintenance-page)，並等到每晚更新結束。
 4. 前往該告警的段落，從「首先」之後的指令開始。`depositar-office-vm` 的指令在[前置機器](machine-in-front.md)（英文）上執行，也就是位於網站前方、負責轉送請求的機器。其他告警的指令都在執行網站的主機上執行。在主機上執行之前，先設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)。
 
 <a id="checks-from-outside"></a>
 
 ## 從外部進行的檢查
 
-前置機器每五分鐘開啟一次網站，主機每五分鐘檢查一次最近的更新結果。兩者都會回報給 Healthchecks。Grafana 也會定期回報自己仍在執行。
+前置機器每五分鐘開啟一次網站，主機每五分鐘檢查一次最近的每晚更新結果。兩者都會回報給 Healthchecks。Grafana 也會定期回報自己仍在執行。
 
 ### depositar-office-vm
 
@@ -46,7 +46,7 @@ sudo journalctl --no-pager -n 3 _SYSTEMD_USER_UNIT="depositarai-heartbeat@$check
     docker ps --all --filter name=depositar-office-edge
     ```
 
-    `STATUS` 應以 `Up` 開頭。如果不是，就用 `docker start` 加上最後一欄的名稱，重新啟動 proxy。如果它再次停止，可以用 `docker logs --tail 20` 加上這個名稱查看原因。如果清單是空的，就[重新設定這台機器](machine-in-front.md#set-up-the-machine)（英文）（英文）。
+    `STATUS` 應以 `Up` 開頭。如果不是，就用 `docker start` 加上最後一欄的名稱，重新啟動 proxy。如果它再次停止，可以用 `docker logs --tail 20` 加上這個名稱查看原因。如果清單是空的，就[重新設定這台機器](machine-in-front.md#set-up-the-machine)（英文）。
 
 2. **通道。** 只有前置機器使用 [SSH 通道](tunnel.md)（英文）時才需要檢查。在主機上，以執行通道的帳號查看。可能的帳號列在 `ls /var/lib/systemd/linger` 的結果中：
 
@@ -54,7 +54,7 @@ sudo journalctl --no-pager -n 3 _SYSTEMD_USER_UNIT="depositarai-heartbeat@$check
     systemctl --user is-active depositar-edge-tls-reverse.service
     ```
 
-    結果應為 `active`。如果不是，就用 `systemctl --user restart` 加上相同的名稱重新啟動通道，再用 `journalctl --user -n 20 -u` 加上這個名稱查看停止的原因。proxy 和通道隨時都可以重新啟動，更新期間也可以。
+    結果應為 `active`。如果不是，就用 `systemctl --user restart` 加上相同的名稱重新啟動通道，再用 `journalctl --user -n 20 -u` 加上這個名稱查看停止的原因。proxy 和通道隨時都可以重新啟動，每晚更新期間也可以。
 
 3. **主機上的程式。** 如果前置機器顯示自己的 502 或 504 錯誤頁，代表主機沒有回應。如果主機曾經關機，就依照[主機重新啟動之後](recovery.zh-TW.md#after-a-restart-of-the-machine)處理。否則找出[尚未就緒的 Pod](#search-workload-has-unready-or-missing-pods)，尤其是 `office-origin`、`public-edge` 或 `web-nginx`。
 
@@ -73,9 +73,9 @@ uptime --since                          # 在主機上：何時啟動
 
 ### depositar-k3s-refresh
 
-**意思。** 每晚的更新沒有完成，或正在等待你確認。網站仍使用最近一次成功更新的資料。
+**意思。** 每晚更新沒有完成，或正在等待你確認。網站仍使用最近一次成功時的資料。
 
-**是否緊急？** 應在當天處理，但訪客通常不會察覺。下一次更新在臺灣時間凌晨 3:30 開始，也就是 19:30 UTC，請在此之前查看。如果[還有 `pending` 的 slot](recovery.zh-TW.md#finish-an-interrupted-refresh)，就無法開始下一次更新，也無法發行新版。
+**是否緊急？** 應在當天處理，即使搜尋仍然正常。下一次每晚更新在臺灣時間凌晨 3:30 開始，也就是 19:30 UTC。請在此之前確認[是否還有 `pending` 的 slot](recovery.zh-TW.md#finish-an-interrupted-refresh)。如果有，就無法開始每晚更新，也無法發行新版或移除資料集。
 
 **首先，** 在主機上查看結果和紀錄：
 
@@ -91,12 +91,12 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 | `code` | 處理方式 |
 | --- | --- |
-| `refresh_failed` | 最近一次更新失敗，或正在等待你確認。原因列在前述頁面的表格中。 |
-| `refresh_overdue` | 已有 26 小時沒有任何更新結束。如果你在前一晚停止了排程，屬於正常情形。否則用 `as_refresh systemctl --user list-timers --all` 檢查排程。如果下次執行的時間不是 19:30 UTC，也就是臺灣時間凌晨 3:30，就[重新安裝排程](release.md#finish)。 |
-| `refresh_stale` | 已有 50 小時沒有成功的更新。查看每晚紀錄中的 `reason`。 |
-| `refresh_unavailable` | 存放結果的檔案遺失或損壞。如果紀錄中有 `k3s_refresh_status_write_failed`，代表更新無法寫入這個檔案。確認[該資料夾](nightly-refresh.md#the-folder-for-the-result)屬於執行更新的帳號。 |
+| `refresh_failed` | 最近一次每晚更新失敗，或正在等待你確認。原因列在前述頁面的表格中。 |
+| `refresh_overdue` | 已有 26 小時沒有任何每晚更新結束。如果你在前一晚停止了排程，屬於正常情形。否則用 `as_refresh systemctl --user list-timers --all` 檢查排程。如果下次執行的時間不是 19:30 UTC，也就是臺灣時間凌晨 3:30，就[重新安裝排程](release.md#finish)。 |
+| `refresh_stale` | 每晚更新已有 50 小時沒有成功。查看每晚紀錄中的 `reason`。 |
+| `refresh_unavailable` | 存放結果的檔案遺失或損壞。如果紀錄中有 `k3s_refresh_status_write_failed`，代表每晚更新無法寫入這個檔案。確認[該資料夾](nightly-refresh.md#the-folder-for-the-result)屬於執行每晚更新的帳號。 |
 
-手動執行更新無法解除這個告警，必須等到下一次排定的更新成功。
+手動執行每晚更新無法解除這個告警，必須等到下一次排定的執行成功。
 
 <a id="read-both-checks"></a>
 
@@ -118,7 +118,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 **是否緊急？** 應在當天處理。網站仍可正常使用，但修復之前，Grafana 的其他告警都不會寄出。
 
-**首先，** 自行在網站上搜尋一次，再檢查 Grafana。`OBS_NAMESPACE` 是監控所在的命名空間：
+**首先，** 自行在網站上搜尋一次，再於主機上設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)，並檢查 Grafana：
 
 ```sh
 kubectl --namespace "$OBS_NAMESPACE" get pods
@@ -151,7 +151,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 
 第二個指令的結尾會說明原因，例如資源不足、缺少映像或磁碟區，或健康檢查失敗。
 
-**臺灣時間 3:25 到 4:48，** 也就是 19:25 到 20:48 UTC，只能查看，不可變更。每晚的更新在這段時間執行，新的 `conversation-api` Pod 可能只是正在啟動。如果訪客受到影響，請[顯示維護頁](release.md#show-the-maintenance-page)，直到更新結束。
+**臺灣時間 3:25 到 4:48，** 也就是 19:25 到 20:48 UTC，只能查看，不可變更。每晚更新在這段時間執行，新的 `conversation-api` Pod 可能只是正在啟動。如果訪客受到影響，請[顯示維護頁](release.md#show-the-maintenance-page)，直到每晚更新結束。
 
 **如果仍未解決：**
 
@@ -214,7 +214,7 @@ k3s 本身的憑證告警詳見[更新 k3s](k3s-update.md#the-alarm)（英文）
 
 **意思。** 網站的某張憑證即將到期。信中有它的 Secret 名稱或網址。
 
-**是否緊急？** 剩 30 天時，應在兩週內處理，因為剩 14 天以內時，無法發行新版，每晚的更新也不會開始。剩 7 天時，應在當天處理。
+**是否緊急？** 剩 30 天時，應在兩週內處理，因為剩 14 天以內時，無法發行新版，每晚更新也不會開始。剩 7 天時，應在當天處理。
 
 **首先，** [查看哪些憑證即將到期](certificates.md#see-what-expires)，再[更換憑證](certificates.md#renew-a-certificate)。
 
@@ -292,22 +292,39 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 
 ### 關閉或限制入口
 
-入口的狀態寫在 `inputs.entryMode` 所指的 ConfigMap 中，鍵名為 `open`。`ENTRY_MODE` 是這個 ConfigMap 的名稱。變更約在一分鐘後生效，不需要重新啟動：
+入口的開關是某個 ConfigMap 中的 `open`。**只有 `entryPolicy` 包含 `tightened_quotas` 時，這個開關才有作用，** 關閉入口時也是如此。因此請事先依照 [Turn on the entry](open-to-visitors.md#turn-on-the-entry) 的範例（英文），將這組較小的額度寫入設定。下列第一個指令顯示這個 ConfigMap 的名稱，第二個指令顯示六個額度：
+
+```sh
+ENTRY_MODE=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
+  jq -r .inputs.entryMode) && echo "$ENTRY_MODE"
+helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
+  jq .entryPolicy.tightened_quotas
+```
+
+如果第二個指令顯示 `null`，這個開關就沒有任何作用，此時只能用[維護頁](release.md#show-the-maintenance-page)阻擋訪客。否則，下列變更約在一分鐘後生效，不需要重新啟動。變更之後，請從公開的網址確認網站的狀態。
+
+**限制入口，** 改用較小的額度：
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
   --type merge --patch '{"data":{"open":"tightened"}}'
 ```
 
-| `open` | 結果 |
-| --- | --- |
-| `"normal"` | 使用一般的額度。 |
-| `"tightened"` | 改用 `tightened_quotas` 中較小的額度。 |
-| `null` | 網站關閉，首頁回應 503。 |
+**關閉入口。** 這個指令會刪除 `open`。沒有這個鍵時，首頁和所有搜尋都回應 503：
 
-變更之後，請從公開的網址確認網站的狀態。如果是計畫中的維護，應改用[維護頁](release.md#show-the-maintenance-page)，因為它會告訴訪客網站正在維護。
+```sh
+kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
+  --type merge --patch '{"data":{"open":null}}'
+```
 
-只有 `entryPolicy` 包含 `tightened_quotas` 時，`tightened` 才有作用，因此需要事先準備。它有六個數字：`quota_per_guest`、`quota_per_network`、`quota_global`、`session_per_guest`、`session_per_network` 和 `session_global`。每個數字都不得大於一般的額度，而且至少要有一個較小。
+**重新開放入口，** 恢復一般的額度：
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
+  --type merge --patch '{"data":{"open":"normal"}}'
+```
+
+如果是計畫中的維護，應改用維護頁，因為它會告訴訪客網站正在維護。
 
 <a id="follow-one-request"></a>
 
@@ -332,9 +349,29 @@ request_lines conversation-api conversation-api
 
 指令的順序就是請求經過的路徑，從接收前置機器連線的程式，一直到搜尋 API。**最後一個有紀錄的部分，就是請求停止的位置。** 請比較 `event`、`status` 和 `duration_ms`，錯誤代碼的意思，詳見[訊息與代碼](messages.md#the-entry-answers-with-an-error)（英文）。
 
-- 第一次更新之後，最後一個名稱會變為 `conversation-api-<slot>`，可用 `kubectl get deployments` 查詢。
+- 第一次每晚更新之後，最後一個名稱會變為 `conversation-api-<slot>`，可用 `kubectl get deployments` 查詢。
 - 指令只讀取一個 Pod 最新的紀錄檔。需要查看其他 Pod 時，改寫為 `pod/<name>`。較舊的檔案在主機的 `/var/log/pods`。
 - 在前置機器上，使用 `docker logs --since "$from_utc"` 和容器的 ID，並加上相同的 `jq` 指令。
+
+<a id="if-one-search-was-slow"></a>
+
+### 單次搜尋太慢時
+
+如果搜尋成功但花費的時間太長，請在瀏覽器中開啟開發人員工具的 **Network**，再搜尋一次。將 `POST /api/turn` 的 `X-Request-ID` 設為 `request_id`，再以搜尋 API 目前的名稱執行下列指令，查看時間花在哪裡：
+
+```bash
+request_lines conversation-api conversation-api |
+  jq 'select(.event == "turn") | {timing_ms, model_calls}'
+```
+
+| 輸出的欄位 | 意思 |
+| --- | --- |
+| `timing_ms.queue` | 其他人正在搜尋，這次搜尋排隊等待的時間。 |
+| `model_calls.planner.queue_ms` | 等待回答模型的時間。 |
+| `model_calls.planner.service_ms` | 回答模型處理的時間。如果 `attempts` 是 2，代表模型[規劃了兩次](../reference/logs.md#one-plan-or-two)（英文）。 |
+| `timing_ms` 的其他數字 | [搜尋的各個步驟](../reference/limits.md#where-the-time-goes)（英文）。 |
+
+AI 摘要使用另一個請求 `POST /api/overview`。這個請求的紀錄只有 `duration_ms`。
 
 <a id="get-the-alarms-by-e-mail"></a>
 <a id="set-it-up"></a>
@@ -346,4 +383,4 @@ request_lines conversation-api conversation-api
 
 [完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-<!-- English: 9bd86e2df636 -->
+<!-- English: 44b1d7f9ea01 -->

@@ -8,8 +8,9 @@ builds a new copy of the index and of the search API beside the old one, checks 
 the searches to it. Such a copy is called a slot. Until the last step, visitors use the old one.
 
 **After a failed night, the site normally runs on with the old catalog,** so nobody has to get up
-for it. Look at it before the next refresh starts. Only an error during the last step can disturb
-the searches. Then the record has a [`pending` slot](recovery.md#finish-an-interrupted-refresh).
+for it. **But see the same day whether [a slot is still
+`pending`](recovery.md#finish-an-interrupted-refresh),** also if the searches work. With one, no
+refresh and no release starts, and you can't take a dataset out of the search.
 
 ## What happens at night
 
@@ -40,17 +41,16 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 | `status` | What it means | What to do |
 | --- | --- | --- |
 | `refreshed`, `unchanged` | It worked. With `unchanged`, there was nothing new for the search. | Nothing, unless `reason` starts with `files_`. Then it couldn't read [the files of new datasets](#files-of-new-datasets). |
-| `skipped` | It had started already that day, and was cut off early. It starts only once a day. | Nothing, if `last_success_at` is less than 50 hours old |
+| `skipped` | It had started already that day, and was cut off early. It starts only once a day. | [See whether a slot is `pending`](recovery.md#finish-an-interrupted-refresh). If not, there is nothing to do, as long as `last_success_at` is less than 50 hours old. |
 | `deferred` | There wasn't enough time or room for the new slot. | Nothing, if `last_success_at` is less than 50 hours old. Otherwise read `reason` in the log: `prepare_deadline` and `promotion_window_missed` are about time, and `scheduler_capacity` is about CPU, memory or GPUs. If a new site has no room in its second night, start `install` again. It stops the first search API, which nothing uses any more. |
 | `paused` | The source looks wrong, and the refresh waits for you. | Look up `reason` [below](#it-has-paused). |
-| `failed` | Something broke. | Read `stage`, `exception` and `error_code` in the log. The next table has the usual reasons. |
+| `failed` | Something broke. | First [see whether a slot is `pending`](recovery.md#finish-an-interrupted-refresh). Then read `stage`, `exception` and `error_code` in the log. The next table has the usual reasons. |
 
 | If it has failed with | What to do |
 | --- | --- |
 | `outside_start_window` | The timer started at the wrong time. [Install it again](release.md#finish). |
 | `product_operation_busy` | Another program had the lock. Find out who worked on the site at that time. The next night does it again. |
 | `catalog_datasets_to_embed_limit` | More than 50 datasets need new vectors, and these are more than 5 % of all. One night may be too short for that. [Build the index again](#when-the-index-must-be-built-again). |
-| Anything else, and the record has a `pending` slot | [Finish the refresh](recovery.md#finish-an-interrupted-refresh). |
 
 `stage` in the log says how far it came, and `seconds` how long each step took. These are the steps
 in the order of the night:
@@ -323,7 +323,7 @@ paths in it are absolute:
 | Key | What it is |
 | --- | --- |
 | `environment` | The namespace of the site, and [your CKAN site](another-ckan-site.md) as JSON. Without it, the refresh takes `depositarai-shadow` and depositar. |
-| `root` | The refresh root |
+| `root` | The refresh root, which is `REFRESH_ROOT` in the commands |
 | `cache_claim` | The claim whose volume is the folder `cache` in the root |
 | `kubeconfig` | The way into the cluster |
 | `api_key`, `admin_password`, `ca` | The files with the key of the search API, the administrator's password for the index, and the CA of the index |

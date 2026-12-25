@@ -96,10 +96,10 @@ repair](recovery.md#when-you-are-done), and only then take the page off.
 **What it means.** The nightly refresh didn't do its work, or it waits for you. The site still shows
 the catalog of the last good night.
 
-**Is it urgent?** Today, but visitors normally notice nothing. Look at it before the next refresh
-starts at 19:30 UTC, which is 3:30 in Taiwan. If [the record still has a `pending`
-catalog](recovery.md#finish-an-interrupted-refresh), that refresh doesn't start, and neither does a
-release.
+**Is it urgent?** Today, also if the searches work. The next refresh starts at 19:30 UTC, which is
+3:30 in Taiwan. Before that, [see whether a slot is still
+`pending`](recovery.md#finish-an-interrupted-refresh). With one, no refresh and no release starts,
+and you can't take a dataset out of the search.
 
 **First,** read the result and the log on the host:
 
@@ -145,8 +145,8 @@ it can't send.
 
 **Is it urgent?** Today. The site itself goes on, but no other alarm of Grafana reaches you.
 
-**First,** search on the site yourself. Then look at Grafana. `OBS_NAMESPACE` is the namespace of
-the monitoring:
+**First,** search on the site yourself. Then look at Grafana, with the [names in the
+commands](../operations.md#names-in-the-commands) on the host:
 
 ```sh
 kubectl --namespace "$OBS_NAMESPACE" get pods
@@ -361,28 +361,44 @@ they are real visitors, compare their number with the
 
 ### Close or limit the entry
 
-The entry reads its state from the key `open` in the ConfigMap of `inputs.entryMode`. `ENTRY_MODE`
-is the name of this ConfigMap. The change works after about a minute, without a restart:
+The switch for this is the key `open` in a ConfigMap. **It works only if `entryPolicy` has
+`tightened_quotas`,** also for closing. So put these smaller quotas into your settings before you
+need them, as in the example of [Turn on the entry](open-to-visitors.md#turn-on-the-entry). The
+first command prints the name of the ConfigMap, and the second one the six numbers:
+
+```sh
+ENTRY_MODE=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
+  jq -r .inputs.entryMode) && echo "$ENTRY_MODE"
+helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
+  jq .entryPolicy.tightened_quotas
+```
+
+If the second one prints `null`, the switch changes nothing. Then only the [maintenance
+page](release.md#show-the-maintenance-page) keeps visitors out. Otherwise, each of these changes
+works after about a minute, without a restart. Look at the site through its public address then.
+
+**Limit the entry** to the smaller quotas:
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
   --type merge --patch '{"data":{"open":"tightened"}}'
 ```
 
-| `open` | What happens |
-| --- | --- |
-| `"normal"` | The usual quotas |
-| `"tightened"` | The smaller quotas in `tightened_quotas` |
-| `null` | The site is closed. The home page answers with 503. |
+**Close it.** This deletes the key. Without it, the home page and every search answer with 503:
 
-Afterwards, look at the site through its public address. For planned work, use the [maintenance
-page](release.md#show-the-maintenance-page) instead, because it says that somebody works on the
-site.
+```sh
+kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
+  --type merge --patch '{"data":{"open":null}}'
+```
 
-`tightened` works only if `entryPolicy` has `tightened_quotas`, so prepare it before you need it. It
-has six numbers: `quota_per_guest`, `quota_per_network`, `quota_global`, `session_per_guest`,
-`session_per_network` and `session_global`. None may be larger than the usual one, and at least one
-must be smaller.
+**Open it again** with the usual quotas:
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
+  --type merge --patch '{"data":{"open":"normal"}}'
+```
+
+For planned work, use the maintenance page instead, because it says that somebody works on the site.
 
 ## Follow one request
 
@@ -414,6 +430,27 @@ and look up the errors in [Messages and codes](messages.md#the-entry-answers-wit
   files are in `/var/log/pods` on the host.
 - On the machine in front, use `docker logs --since "$from_utc"` with the ID of the container, and
   the same `jq`.
+
+### If one search was slow
+
+The search worked, but took too long. In the browser, open the developer tools at **Network**, and
+search again. Copy the `X-Request-ID` of `POST /api/turn` into `request_id`. Then ask the search
+API, under the name that it has now, where the time went:
+
+```bash
+request_lines conversation-api conversation-api |
+  jq 'select(.event == "turn") | {timing_ms, model_calls}'
+```
+
+| In the output | What it means |
+| --- | --- |
+| `timing_ms.queue` | The search waited for its turn, because others were searching. |
+| `model_calls.planner.queue_ms` | It waited for the answer model. |
+| `model_calls.planner.service_ms` | The answer model worked on it. If `attempts` is 2, it had to [plan twice](../reference/logs.md#one-plan-or-two). |
+| The other numbers in `timing_ms` | They are the [steps of a search](../reference/limits.md#where-the-time-goes). |
+
+The AI summary comes with a request of its own, `POST /api/overview`. For this one, the logs have
+only `duration_ms`.
 
 <a id="set-it-up"></a>
 <a id="send-a-test-alarm"></a>

@@ -98,7 +98,9 @@ machine of the site itself may reach it, with certificates for a test:
     ```
 
 3. Add this part to your settings. In `~/my-site.yaml`, `publicEntry` is there already, so change
-   it instead of writing it twice. [Limits](../reference/limits.md#quotas) explains the quotas:
+   it instead of writing it twice. [Limits](../reference/limits.md#quotas) explains the quotas. Only
+   with `tightened_quotas` can you [limit or close the entry](alarms.md#close-or-limit-the-entry)
+   later without a release:
 
     ```yaml
     operator:
@@ -106,7 +108,17 @@ machine of the site itself may reach it, with certificates for a test:
       email: search@example.org
     publicEntry: {enabled: true}
     logCleanupConfirmed: true
-    entryPolicy: {quota_per_guest: 20, quota_per_network: 60, quota_global: 300}
+    entryPolicy:
+      quota_per_guest: 20
+      quota_per_network: 60
+      quota_global: 300
+      tightened_quotas:
+        quota_per_guest: 5
+        quota_per_network: 20
+        quota_global: 100
+        session_per_guest: 5
+        session_per_network: 20
+        session_global: 200
     entry:
       origin: https://search.example.org
       proxy:
@@ -136,9 +148,10 @@ has passed, nobody may come in, and nothing may collect logs except for the test
 
 ## Let visitors in
 
-1. Replace `entry` in your settings and set `monitoringKeepsLogs` to `true`. Otherwise the
-   privacy page tells your visitors that nobody keeps the logs. Then start `install` again. [Set up
-   the listener](machine-in-front.md#set-up-the-listener) explains the values of `entry`:
+1. Replace `entry` in your settings, and set `monitoringKeepsLogs` to `true`. **Do this before the
+   first visitor comes in,** because the monitoring from the last section collects the logs from
+   then on. Otherwise the privacy page says that nobody keeps them. Then start `install` again. [Set
+   up the listener](machine-in-front.md#set-up-the-listener) explains the values of `entry`:
 
     ```yaml
     monitoringKeepsLogs: true
@@ -166,12 +179,11 @@ back](release.md) says how you show them a maintenance page meanwhile.
 ## Turn on what runs by itself
 
 The [nightly refresh and the hourly check](install.md#the-refresh-at-night) run since the
-installation. Two things are left:
+installation, and the monitoring since the [test of the deletion](#see-that-old-data-is-deleted).
+Two things are left:
 
-1. [The monitoring](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md)
-   with its [alarms](alarms-by-e-mail.md). It may collect the logs of visitors only if the test of
-   the deletion has passed.
-2. [The two checks from outside](#set-up-the-checks-from-outside)
+1. [The two checks from outside](#set-up-the-checks-from-outside)
+2. [The alarms of the monitoring by e-mail](alarms-by-e-mail.md)
 
 **The site is ready when** a search shows results, both checks from outside say `ok`, and the
 refresh worked in its first two nights.
