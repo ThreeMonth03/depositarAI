@@ -1,8 +1,9 @@
 """Search in an installed site as a browser does, and check the answer.
 
-python -m tests.deployment.k3s.install.first_search [before]
+python -m tests.deployment.k3s.install.first_search [WORD [before]]
 
-With ``before``, the site runs the version before, which can have old faults.
+WORD chooses the question, and must be in the title of the first dataset. With
+``before``, the site runs the version before, which can have old faults.
 """
 
 import json
@@ -14,15 +15,15 @@ from pathlib import Path
 from depositarai.operations.capacity import Site
 
 ADDRESS = "http://127.0.0.1:18083"
-QUESTION = "想找路燈的用電資料"
+QUESTIONS = {"路燈": "想找路燈的用電資料", "海龜": "想找海龜的目擊資料"}
 SLOW = Path.home() / "slow-search"
 
 
-def ask():
+def ask(question):
     """Return the answer to one question in a new conversation."""
     site = Site(ADDRESS)
     token = json.loads(site("POST", "/api/session", {})[2])["token"]
-    body = {"query": QUESTION, "version": 0}
+    body = {"query": question, "version": 0}
     status, _, raw = site("POST", "/api/turn", body, token)
     site("DELETE", "/api/session", token=token)
     return status, json.loads(raw)
@@ -43,10 +44,10 @@ def wait_for_page(seconds=60):
             return
 
 
-def main():
+def main(word="路燈", version="now"):
     wait_for_page()
     started = time.monotonic()
-    status, answer = ask()
+    status, answer = ask(QUESTIONS[word])
     seconds = time.monotonic() - started
     print(json.dumps(answer, ensure_ascii=False)[:4000])
     result = answer["result"]
@@ -55,7 +56,7 @@ def main():
         "unavailable",
     }
     titles = [card["title"] for card in result["search"]["cards"]]
-    assert titles and "路燈" in titles[0], titles
+    assert titles and word in titles[0], titles
     print(f"Found {len(titles)} datasets in {seconds:.1f} s.")
     warnings = result["search"]["warnings"]
     print(f"Warnings: {warnings}")
@@ -63,7 +64,7 @@ def main():
     own_images = os.environ.get("GITHUB_REF") == "refs/heads/main"
     if (
         own_images
-        and sys.argv[1:] != ["before"]
+        and version != "before"
         and "vector_recall_unavailable" in warnings
     ):
         # A busy runner can make one search of a trial slow. A second try at
@@ -73,4 +74,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main(*sys.argv[1:])
