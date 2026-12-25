@@ -4,7 +4,7 @@
 
 {{- define "observability.selector" -}}
 app.kubernetes.io/name: depositarai-observability
-app.kubernetes.io/instance: {{ . -}}
+app.kubernetes.io/instance: {{ . | quote -}}
 {{- end -}}
 
 {{- define "observability.check" -}}
