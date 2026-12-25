@@ -1,5 +1,6 @@
 """Ask the answer model who takes a message, and what an agent does next."""
 
+import json
 from datetime import datetime
 
 from depositarai.api.conversation.second_opinion import MAX_TOKENS
@@ -65,7 +66,8 @@ a result, never from memory. The page shows tables and lists from the results
 below your words, so don't repeat them.
 """
 TOOL_OFFER = """\
-- {"tool": <name>, "input": {...}} to use one of these tools:
+- {"tool": <name>, "input": {...}} to use one of these tools. Below each stand
+  the fields of its input, as JSON Schema:
 """
 
 
@@ -113,7 +115,12 @@ def step_request(request, agent, tools, steps):
 
     :param tools: those that it may use now. Without any it has to answer.
     """
-    offer = "".join(f"  - {name}: {t.code.purpose}\n" for name, t in tools)
+    # Ollama uses the form only to restrict the reply. The model never reads
+    # it, so the prompt has the fields and their descriptions, too.
+    offer = "".join(
+        f"  - {name}: {t.code.purpose}\n    {_fields(t.form)}\n"
+        for name, t in tools
+    )
     rules = RULES.format(offer=offer and TOOL_OFFER + offer)
     answer = closed_object({"answer": {"type": "string", "minLength": 1}})
     uses = [
@@ -133,6 +140,10 @@ def step_request(request, agent, tools, steps):
     }
 
 
+def _fields(form):
+    return json.dumps(form.get("properties", {}), ensure_ascii=False)
+
+
 def choose(request):
     """Return which agent takes a message, or the search."""
     return ask(
@@ -144,8 +155,13 @@ def choose(request):
 
 
 def next_step(request):
-    """Return the next use of a tool, or the answer."""
-    return ask(STEP, **request)
+    """Return the next use of a tool, or the answer.
+
+    After its reasoning, gpt-oss asks for a tool in its own way instead of our
+    form. So it goes straight to the reply. There is no other limit for the
+    tokens than for each request, because an answer that is cut off is lost.
+    """
+    return ask(STEP, **request, constrain_final=True)
 
 
 TASKS = {CHOOSE: choose, STEP: next_step}
