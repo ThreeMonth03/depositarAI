@@ -201,12 +201,13 @@ class K3sNoticeTests(unittest.TestCase):
         self.config_map.write_text(
             json.dumps(
                 {
+                    "data": {"other": "preserved"},
                     "binaryData": {
                         "notice.json": b64encode(
                             canonical_json(notice)
                         ).decode(),
                         "other": "AA==",
-                    }
+                    },
                 }
             )
         )

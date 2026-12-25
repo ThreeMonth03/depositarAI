@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from depositarai.api.shared.schemas import Feedback, StrictModel
+from depositarai.catalog.query import MAX_TOP_K
 from depositarai.http_server.app_events import InteractionEvent
 from depositarai.website_backend.session_limits import MAX_QUESTIONS
 from depositarai.website_backend.sessions import SessionError
@@ -24,7 +25,7 @@ class AnswerFeedback(Interaction):
 class CardInteraction(Interaction):
     action: Literal["result_click", "not_relevant"]
     dataset_id: str = Field(min_length=1, max_length=256)
-    rank: int = Field(ge=1, le=20)
+    rank: int = Field(ge=1, le=MAX_TOP_K)
 
 
 BrowserInteraction = Annotated[

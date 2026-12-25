@@ -448,6 +448,8 @@ class AddressTests(ModelsCase):
             ),
             ("https://models.example/v1", None, [{"port": 443}]),
             ("https://models.example:8443/v1", None, [{"port": 8443}]),
+            ("https://models.example:00443/v1", None, [{"port": 443}]),
+            ("https://models.example:08080/v1", None, [{"port": 8080}]),
         ):
             with self.subTest(address=address):
                 text = render(*outside("answer", address=address))
@@ -472,6 +474,14 @@ class AddressTests(ModelsCase):
     def test_building_the_catalog_needs_no_address(self):
         text = render("--set", "onlyIndex=true", *MODELS)
         self.assertNotIn("-address", text)
+
+    def test_ports_outside_the_tcp_range_are_refused(self):
+        for port in ("00000", "65536"):
+            with self.subTest(port=port):
+                address = f"https://models.example:{port}/v1"
+                self.assert_refused(
+                    "1 to 65535", *outside("answer", address=address)
+                )
 
     def test_addresses_that_are_refused(self):
         for reason, options in (

@@ -247,6 +247,7 @@ class VisibilityTests(unittest.TestCase):
             (b"{}", 0o644),
             (b'{"k3s-refresh":', 0o600),
             (b'{"k3s-refresh":{}}', 0o600),
+            (b"[" * 20_000 + b"]" * 20_000, 0o600),
         ):
             with self.subTest(content=content, mode=mode):
                 self.configmap["data"][eligibility.FILE_NAME] = (
@@ -261,6 +262,36 @@ class VisibilityTests(unittest.TestCase):
                 self.assertEqual("checked", report["status"])
                 self.assertEqual({IDS[0]: visibility.PRIVATE}, self.listed())
                 self.assertEqual(1, len(logs.output))
+
+    def test_malformed_approvals_cannot_stop_or_waive_checks(self):
+        path = Path(self.root, difference.FILE)
+        name = "check-visibility"
+        digest = difference.stop(
+            self.root,
+            name,
+            "withdrawal_missing_limit",
+            {IDS[0]: None},
+            CATALOG,
+        )
+        difference.run({"root": self.root}, digest)
+        original = json.loads(path.read_bytes())
+        for changes in (
+            {"accepted_until": 7},
+            {"accepted_until": "never"},
+            {"accepted_until": "2026-02-30T12:00:00+00:00"},
+            {"states": {IDS[0]: []}},
+            {"states": {IDS[0]: "invalid"}},
+        ):
+            with self.subTest(changes=changes):
+                damaged = {name: original[name] | changes}
+                path.write_text(json.dumps(damaged))
+                with self.assertLogs(level="WARNING"):
+                    self.assertEqual(set(), difference.accepted(self.root))
+        original[name].update({"accepted_until": 7, "states": {IDS[0]: None}})
+        path.write_text(json.dumps(original))
+        report = self.check(["second", "third"], [visibility.PRIVATE])
+        self.assertEqual("checked", report["status"])
+        self.assertEqual({IDS[0]: visibility.PRIVATE}, self.listed())
 
     def test_manual_withdrawal_survives_check_until_restored(self):
         config = {"root": "fixture"}
@@ -395,6 +426,38 @@ class VisibilityTests(unittest.TestCase):
         with patch.object(watchdog, "catalog_datasets", return_value=returned):
             self.check(returned.values(), [visibility.PUBLIC])
         self.assertEqual({IDS[0]: "manual"}, self.listed())
+
+    def test_full_list_reports_both_failed_withdrawals(self):
+        entries = {
+            f"00000000-0000-4000-8000-{n:012d}": {
+                "evidence": visibility.NOT_FOUND,
+                "observed_at": "2026-12-01T00:00:00Z",
+            }
+            for n in range(3, 3 + eligibility.MAX_DATASETS)
+        }
+        next(iter(entries.values()))["evidence"] = "manual"
+        data = self.configmap["data"]
+        original = eligibility.encode(1, entries).decode()
+        data[eligibility.FILE_NAME] = original
+        with (
+            patch.object(
+                visibility, "public_names", return_value={"second", "third"}
+            ),
+            patch.object(
+                visibility, "dataset_state", return_value=visibility.PRIVATE
+            ),
+        ):
+            for args in (
+                (watchdog.CHECK,),
+                (watchdog.WITHDRAW, "--dataset-id", IDS[0]),
+            ):
+                with self.subTest(args=args):
+                    code, _, errors = self.run_cli(*args)
+                    self.assertEqual(1, code)
+                    report = json.loads(errors.removeprefix("<3>"))
+                    self.assertEqual("withdrawal_list_full", report["reason"])
+        self.assertEqual([], self.calls)
+        self.assertEqual(original, data[eligibility.FILE_NAME])
 
     def test_invalid_manual_requests_change_nothing(self):
         config = {"root": "fixture"}

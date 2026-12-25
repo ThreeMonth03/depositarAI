@@ -19,7 +19,7 @@ from depositarai.catalog import metadata
 from depositarai.catalog.build import policy
 from depositarai.catalog.build.codec import strict_json
 from depositarai.catalog.choices import CHOICES
-from depositarai.eligibility import DATASET_ID
+from depositarai.ckan_ids import CKAN_UUID
 from depositarai.operations.shared.bounded_http import AbortableConnection
 from depositarai.serialization import compact_json as canonical
 from depositarai.site import SITE
@@ -294,10 +294,18 @@ def fetch_page(after_id, rows, deadline, **options):
     return _fetch_result(_page_request(after_id, rows, **options), deadline)
 
 
+def _public_record(record):
+    # Mapped fields such as resources.language must see the same files
+    # as the catalog, including during admission and reconciliation.
+    if isinstance(record, dict):
+        record = metadata.public_package(record)
+    return SITE.translate(record)
+
+
 def _fetch_package(identifier, deadline):
     endpoint = ENDPOINT.rsplit("/", 1)[0] + "/package_show"
     request = _action_request(endpoint, {"id": identifier})
-    return SITE.translate(_fetch_result(request, deadline))
+    return _public_record(_fetch_result(request, deadline))
 
 
 def _fetch_result(request, deadline):
@@ -375,16 +383,22 @@ def _page_items(page, rows):
             "CKAN returned an invalid page", code="source_page_invalid"
         )
     count, items = page.get("count"), page.get("results")
+    if type(count) is int and count > policy.MAX_ROWS:
+        raise MetadataSourceError(
+            f"CKAN returned {count} datasets. Set site.filter to select "
+            f"at most {policy.MAX_ROWS}.",
+            code="source_catalog_too_large",
+        )
     if (
         type(count) is not int
-        or not 0 <= count <= policy.MAX_ROWS
+        or count < 0
         or not isinstance(items, list)
         or len(items) > min(count, rows)
     ):
         raise MetadataSourceError(
             "incomplete or oversized CKAN page", code="source_incomplete"
         )
-    return count, [SITE.translate(item) for item in items]
+    return count, [_public_record(item) for item in items]
 
 
 class _Pages:
@@ -428,7 +442,7 @@ def _record_id(item):
     # CKAN shows an anonymous reader only public records. Another one means
     # that something is wrong at the source.
     if (
-        not DATASET_ID.fullmatch(identifier)
+        not CKAN_UUID.fullmatch(identifier)
         or record.get("private") is not False
         or record.get("state") != "active"
     ):
@@ -532,7 +546,9 @@ def _scan(fetch, deadline, rows, seen, skipped):
         )
     if len(skipped) > max(5, len(seen) // 50):
         raise MetadataSourceError(
-            "too many invalid CKAN records", code="source_record_invalid"
+            "Too many invalid CKAN records. Check site.types, site.fields "
+            "and the refusal counts.",
+            code="source_record_invalid",
         )
     if not records:
         raise MetadataSourceError(

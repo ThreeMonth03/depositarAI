@@ -13,6 +13,7 @@ import type {
   PublicSession,
   PublicTurnReply,
 } from "../src/generated/public-types";
+import { getMessages } from "../src/locale";
 import { resultSections } from "../src/search/summary";
 import { privateAccess } from "./access-fixture";
 
@@ -252,11 +253,21 @@ test.describe("resultSections", () => {
     const sections = resultSections({ ...search, cards });
     expect(sections).toMatchObject({ pending: [1], weaker: [4, 5] });
     expect(sections.duplicates.get(1)).toEqual([3, 6]);
+    const mixed = cards.with(2, {
+      ...cards[2],
+      presentation: cards[3].presentation,
+    });
+    // Only the group with no known location counts against the map.
+    expect(
+      resultSections({ ...search, cards: mixed }).unknownLocationCount,
+    ).toBe(1);
   });
 
   test("honors the comparison range and unscored searches", () => {
     const search = mixedMapSearch();
-    expect(resultSections(search, 5)).toMatchObject({
+    const compared = resultSections(search, 5);
+    expect(compared.label).toBe(getMessages().resultCountGeneral(2));
+    expect(compared).toMatchObject({
       primary: [0, 3],
       pending: [1, 4],
       noLocation: [2],
@@ -328,8 +339,8 @@ for (const locale of ["zh-TW", "en"] as const)
         );
         await expect(results.locator(".result-context")).toContainText(
           en
-            ? "5 in the selected city or county · 2 with unknown locations"
-            : "縣市範圍內 5 筆 · 位置未知 2 筆",
+            ? "5 in the selected city or county · 2 not clear"
+            : "縣市範圍內 5 筆 · 無法確認 2 筆",
         );
         const disclosure = results.locator(".more-results");
         const toggle = disclosure.getByRole("button", {
@@ -349,10 +360,10 @@ for (const locale of ["zh-TW", "en"] as const)
           en
             ? [
                 "Conditions not confirmed",
-                "No location information",
+                "Not clear whether they cover this area",
                 "Possible matches",
               ]
-            : ["條件無法確認", "沒有地點資訊", "可能相關"],
+            : ["條件無法確認", "無法確認是否涵蓋這個範圍", "可能相關"],
         );
         await expect(sections.locator(":scope > p")).toHaveText(
           en
@@ -702,6 +713,37 @@ test("says plainly when nothing can be confirmed, and why", async ({
     "顯示的資料都缺少足夠資訊。待確認：至少列有 CSV",
   );
   await expect(reason(page)).not.toContainText("比對的");
+});
+
+test("unconfirmed filters name the requested place and language", async ({
+  page,
+}) => {
+  const language = { mode: "any" as const, include: ["eng"], exclude: [] };
+  const place = "county:63000";
+  await mockTurns(page, {
+    both: {
+      applied_conditions: { ...applied(null, null), place, language },
+      cards: [card("d1", { place: "unknown", language: "unknown" })],
+    },
+    language: {
+      applied_conditions: { ...applied(null, null), language },
+      cards: [card("d2", { language: "unknown" })],
+    },
+  });
+  await page.goto("/?lang=en");
+  for (const [query, label] of [
+    ["both", "Taipei City, Language English"],
+    ["language", "Language English"],
+  ]) {
+    const box = page.getByRole("textbox");
+    await box.fill(query);
+    await box.press("Enter");
+    await expect(page.locator(".results")).toHaveCount(
+      query === "both" ? 1 : 2,
+    );
+    await notice(page).locator("summary").click();
+    await expect(reason(page)).toContainText(`Needs confirmation: ${label}.`);
+  }
 });
 
 test("unconfirmed cards below the relevance band stay in the counted disclosure", async ({

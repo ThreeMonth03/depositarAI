@@ -63,8 +63,13 @@
 {{- if $c.office.enabled -}}
 {{- $ipv4 := "([1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5]|0)" -}}
 {{- $ipv4 = printf "%s(\\.%s){3}" $ipv4 $ipv4 -}}
-{{- if or (eq $c.office.bindAddress "0.0.0.0") (not (regexMatch (printf "^%s$" $ipv4) $c.office.bindAddress)) (not (regexMatch (printf "^%s/32$" $ipv4) $c.office.vmCIDR)) -}}
-{{- fail "office entry requires an explicit bind address and a single VM peer" -}}
+{{- $bind := $c.office.bindAddress -}}
+{{- $valid := regexMatch (printf "^%s$" $ipv4) $bind -}}
+{{- if or (eq $bind "0.0.0.0") (not $valid) -}}
+{{- fail "cutover.office.bindAddress needs an IPv4 address other than 0.0.0.0" -}}
+{{- end -}}
+{{- if not (regexMatch (printf "^%s/32$" $ipv4) $c.office.vmCIDR) -}}
+{{- fail "cutover.office.vmCIDR must be one IPv4 address with /32" -}}
 {{- end -}}
 {{- if or (not (regexMatch "^[1-9][0-9]{0,4}$" (toString $c.office.bindPort))) (gt (int $c.office.bindPort) 65535) -}}
 {{- fail "office entry requires a valid bind port" -}}

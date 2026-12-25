@@ -7,17 +7,18 @@ the limits again.
 """
 
 import argparse
-import hashlib
 import json
 import logging
 import os
+import re
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from depositarai import eligibility, private_io
 from depositarai.operations import refresh_policy
-from depositarai.serialization import canonical_json, strict_json
+from depositarai.operations.shared.digests import canonical_json_sha256
+from depositarai.serialization import strict_json
 
 FILE = "differences.json"
 # Two differences with 10,000 datasets each.
@@ -28,12 +29,26 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def _digest(states):
-    return hashlib.sha256(canonical_json(states)).hexdigest()[:12]
+    return canonical_json_sha256(states)[:12]
 
 
 def _time(later=timedelta()):
     now = datetime.now(timezone.utc) + later
     return now.isoformat(timespec="seconds")
+
+
+def _validate_approval(entry):
+    until = entry["accepted_until"]
+    if until is not None:
+        date = datetime.fromisoformat(until)
+        if (
+            date.tzinfo != timezone.utc
+            or date.isoformat(timespec="seconds") != until
+        ):
+            raise ValueError("expected a UTC approval deadline")
+    for state in entry["states"].values():
+        if state is not None and not re.fullmatch("[0-9a-f]{64}", state):
+            raise ValueError("expected a state digest or a missing dataset")
 
 
 def _read(fd):
@@ -47,6 +62,7 @@ def _read(fd):
             private_io.read_file(fd, FILE, mode=0o600, max_bytes=MAX_BYTES)
         )
         for item in found.items():
+            _validate_approval(item[1])
             _report(*item)  # This needs every field.
     except FileNotFoundError:
         return {}
@@ -56,6 +72,7 @@ def _read(fd):
         KeyError,
         TypeError,
         AttributeError,
+        RecursionError,
     ) as error:
         _LOGGER.warning(
             "differences_unreadable, so nothing is accepted: %s: %s",

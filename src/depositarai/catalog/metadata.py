@@ -456,6 +456,24 @@ def _normalize_resource(
     }
 
 
+def public_package(package):
+    """Keep only active files before the snapshot feeds all catalog readers."""
+    files = package.get("resources")
+    if not isinstance(files, list):
+        return package
+    # Leave malformed entries for the metadata validator to refuse.
+    active = [
+        item
+        for item in files
+        if not isinstance(item, dict) or resources.is_active(item)
+    ]
+    return (
+        package
+        if len(active) == len(files)
+        else {**package, "resources": active}
+    )
+
+
 def package_identity(
     package: Any, counters: MutableMapping[str, Any]
 ) -> tuple[str, str, str]:
@@ -545,6 +563,18 @@ def fill_gaps(package, corpus, counters, *, files=(), recipe_version=None):
         _increment(counters, "extent_invalid_geometry")
 
 
+def ordered_resources(resources, counters, dataset_id):
+    """Pair cleaned resources with their source rows in stable corpus order."""
+    pairs = [
+        (_normalize_resource(raw, counters, dataset_id), raw)
+        for raw in resources
+    ]
+    pairs.sort(
+        key=lambda pair: (pair[0]["id"], pair[0]["url"], pair[0]["name"])
+    )
+    return pairs
+
+
 def clean_package(
     package: Any,
     counters: MutableMapping[str, Any],
@@ -565,10 +595,9 @@ def clean_package(
             "dataset %s exceeds the resource limit" % dataset_id
         )
     resources = [
-        _normalize_resource(item, counters, dataset_id)
-        for item in resources_raw
+        item
+        for item, _ in ordered_resources(resources_raw, counters, dataset_id)
     ]
-    resources.sort(key=lambda item: (item["id"], item["url"], item["name"]))
     resource_ids = [item["id"] for item in resources if item["id"]]
     if len(set(resource_ids)) != len(resource_ids):
         raise MetadataError(

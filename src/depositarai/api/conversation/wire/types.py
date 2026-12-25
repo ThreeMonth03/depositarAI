@@ -13,7 +13,8 @@ from depositarai.api.retrieval.schemas import (
 )
 from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.schemas import OMITTED, StrictModel
-from depositarai.catalog.query import MAX_QUERY_CHARS
+from depositarai.catalog.query import MAX_QUERY_CHARS, MAX_TOP_K
+from depositarai.ckan_ids import UUID_PATTERN
 from depositarai.conditions.query import (
     MAP_AREA,
     PLACE_KEY,
@@ -131,15 +132,13 @@ class ConditionChanges(StrictModel):
     kept: SearchState
 
 
-DatasetId = Annotated[
-    str, Field(pattern=r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
-]
+DatasetId = Annotated[str, Field(pattern=rf"^{UUID_PATTERN}$")]
 
 
 class EligibilityCheck(StrictModel):
     """Check the datasets a saved reply would publish."""
 
-    dataset_ids: list[DatasetId] = Field(min_length=1, max_length=20)
+    dataset_ids: list[DatasetId] = Field(min_length=1, max_length=MAX_TOP_K)
 
 
 class EligibilityReply(StrictModel):
@@ -160,12 +159,14 @@ class TurnRequest(StrictModel):
     )
     state: SearchState = Field(default_factory=SearchState)
     context: QueryContext | None = None
-    top_k: int = Field(default=5, ge=1, le=20)
+    top_k: int = Field(default=5, ge=1, le=MAX_TOP_K)
     previous_search: RetrievalText | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     previous_dataset_ids: list[DatasetId] = Field(
-        default_factory=list, max_length=20, exclude_if=lambda value: not value
+        default_factory=list,
+        max_length=MAX_TOP_K,
+        exclude_if=lambda value: not value,
     )
     focused_dataset_id: DatasetId | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -201,6 +202,6 @@ class TurnRequest(StrictModel):
 
 
 class ShownRecord(StrictModel):
-    rank: int = Field(ge=1, le=20)
+    rank: int = Field(ge=1, le=MAX_TOP_K)
     dataset_id: DatasetId
     title: str = Field(max_length=250)

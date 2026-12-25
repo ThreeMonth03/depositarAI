@@ -12,12 +12,13 @@ from unittest.mock import Mock, patch
 
 from depositarai.api.retrieval import results
 from depositarai.api.retrieval.results import (
-    MAX_RETRIEVED,
     MAX_SNIPPET_CHARS,
     TOP_K,
     ResultError,
     ValidatedSearch,
 )
+from depositarai.api.shared.catalog_limits import MAX_RETRIEVED
+from depositarai.catalog.errors import UnsafeQueryError
 from depositarai.catalog.metadata import STRING_LIMITS
 from depositarai.catalog.query import normalize_query
 from depositarai.operations.shared.paths import repository_root
@@ -25,6 +26,24 @@ from tests.support.dataset_fixtures import IDS, formats, report, result
 
 
 class RetrievalResultTests(unittest.TestCase):
+    def test_marks_without_words_cannot_supply_a_literal_search(self):
+        for text in ("☀️", "\u0301", "…️"):
+            with (
+                self.subTest(text=text),
+                self.assertRaises(UnsafeQueryError),
+            ):
+                normalize_query(text)
+        self.assertEqual("河川水質", normalize_query("☀️ 河川水質"))
+        self.assertEqual("कि", normalize_query("कि"))
+
+    def test_an_emphasized_heading_and_an_empty_image_become_plain_text(self):
+        self.assertEqual(
+            "Overview Water",
+            results._card_snippet(
+                "## **Overview** ![](https://example.test/a.png) Water"
+            ),
+        )
+
     def test_card_snippets_match_fixture_goldens(self):
         query = "氣候"
         source = report(query)
@@ -239,6 +258,10 @@ class RetrievalResultTests(unittest.TestCase):
             "dataset_id"
         ]
         mutations.append(duplicate)
+        duplicate_link = copy.deepcopy(baseline)
+        first, second = duplicate_link["results"][:2]
+        second.update(name=first["name"], url=first["url"])
+        mutations.append(duplicate_link)
         unordered = copy.deepcopy(baseline)
         unordered["results"][1]["rank_fusion_score"] = 2.0
         mutations.append(unordered)
@@ -374,32 +397,26 @@ class RetrievalResultTests(unittest.TestCase):
             ).cards(),
             [],
         )
-        # The API may request twenty; the shared default remains five.
+        tied = report(query, count=2)
+        for row in tied["results"]:
+            row["rank_fusion_score"] = 0.5
+        found = ValidatedSearch.from_report(
+            query, tied, conditions={}, manifest_sha256="b" * 64
+        )
         self.assertEqual(
-            len(
-                ValidatedSearch.from_report(
+            [card["dataset_id"] for card in found.cards()], IDS[:2]
+        )
+        # The worker can return twice the page size for ranking.
+        for maximum in (20, 40):
+            with self.subTest(maximum=maximum):
+                full = ValidatedSearch.from_report(
                     query,
-                    report(query, count=6),
-                    maximum=20,
+                    report(query, count=maximum),
+                    maximum=maximum,
                     conditions={},
                     manifest_sha256="b" * 64,
-                ).cards()
-            ),
-            6,
-        )
-        # The worker may return up to twice the cards for ranking.
-        self.assertEqual(
-            len(
-                ValidatedSearch.from_report(
-                    query,
-                    report(query, count=6),
-                    maximum=MAX_RETRIEVED,
-                    conditions={},
-                    manifest_sha256="b" * 64,
-                ).cards()
-            ),
-            6,
-        )
+                )
+                self.assertEqual(len(full.cards()), maximum)
         for maximum in (False, 0, MAX_RETRIEVED + 1):
             with self.subTest(maximum=maximum), self.assertRaises(ResultError):
                 ValidatedSearch.from_report(
@@ -429,6 +446,24 @@ class RetrievalResultTests(unittest.TestCase):
         cards[0]["temporal_coverage"]["end"] = "2099"
         self.assertEqual(found.cards()[0]["resource_formats"], ["CSV", "PDF"])
         self.assertEqual(found.cards()[0]["temporal_coverage"]["end"], "2025")
+
+    def test_card_keeps_the_full_language_list_and_distinct_file_years(self):
+        source = report("氣候", count=1)
+        row = source["results"][0]
+        row["language"] = [f"lang-{n}" for n in range(32)]
+        row["presentation"] = {"filename_years": [1950, 2099]}
+        found = ValidatedSearch.from_report(
+            "氣候", source, conditions={}, manifest_sha256="b" * 64
+        )
+        card = found.cards()[0]
+        self.assertEqual(card["language"], row["language"])
+        self.assertEqual(card["presentation"], row["presentation"])
+        for years in ([1949], [2100], [1950, 1950]):
+            with self.subTest(years=years), self.assertRaises(ResultError):
+                row["presentation"] = {"filename_years": years}
+                ValidatedSearch.from_report(
+                    "氣候", source, conditions={}, manifest_sha256="b" * 64
+                )
 
     def test_temporal_coverage_preserves_precision_and_exposes_all_statuses(
         self,

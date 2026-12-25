@@ -244,29 +244,47 @@ message.
 ## Check an answer
 
 A model can write something that no tool has returned. With a class of your own, you can check each
-answer before a visitor sees it. The method `answer` returns the words for the page. If it raises
-`ValueError`, the message goes to the search. For many messages, the visitor then only reads that the
-search needs a subject. So if your class can say what the tools found, return that instead.
+answer before a visitor sees it, or write it yourself. The method `answer` returns the words for the
+page. If it raises `ValueError`, the message goes to the search. For many messages, the visitor then
+only reads that the search needs a subject. So if your class can say what the tools found, return that
+instead.
 
-This example refuses an answer with a number that no message and no result contains. Write it into `my_agent.py`, and add `class: my_agent.Careful` to the agent:
+For 3 feet, a model could write "3 feet are 3 metres", although the table says 0.914. This example
+doesn't use the words of the model. It writes one sentence for each use of `convert`, with the length
+from `input` and the results from the table. Write it into `my_agent.py`, and add
+`class: my_agent.Careful` to the agent:
 
 ```python
-import re
-
-from depositarai.extension import Agent
-
-NUMBER = r"\d+(?:\.\d+)?"
+from depositarai.extension import Agent, Turn
 
 
 class Careful(Agent):
-    def answer(self, turn):
-        results = [step.result for step in turn.steps]
-        found = f"{turn.message} {turn.previous} {turn.now} {results}"
-        for number in re.findall(NUMBER, turn.reply):
-            if number not in re.findall(NUMBER, found):
-                raise ValueError(f"no tool returned {number}")
-        note = "（由程式換算）" if turn.language == "zh" else " (computed)"
-        return turn.reply + note
+    def answer(self, turn: Turn) -> str:
+        if turn.language == "zh":
+            units = {"metre": "公尺", "foot": "英尺", "mile": "英里"}
+            sentence = "{}約為 {}。（由程式換算）"
+            between, gap = " 或 ", ""
+            failed, empty = "這次換算失敗。", "沒有換算結果。"
+        else:
+            units = {"metre": "m", "foot": "ft", "mile": "mi"}
+            sentence = "{} is about {}. (computed)"
+            between, gap = " or ", " "
+            failed, empty = "Conversion failed.", "No conversion."
+
+        sentences = []
+        for step in turn.steps:
+            if step.error or "rows" not in step.result:
+                sentences.append(failed)
+                continue
+            unit = step.input["unit"]
+            source = f"{step.input['length']} {units[unit]}"
+            values = [
+                f"{length} {units[name]}"
+                for name, length in step.result["rows"]
+                if name != unit
+            ]
+            sentences.append(sentence.format(source, between.join(values)))
+        return gap.join(sentences) or empty
 ```
 
 | Field of `turn` | Meaning |
@@ -405,7 +423,7 @@ again.
 | `mcp` | The name of the service |
 | `tool` | The name that the server gives the tool |
 | `purpose` | Tells the model what the tool is for |
-| `input` | What the model fills in. `type` is `string`, `integer`, `number` or `boolean`. With `enum`, only these texts are possible, and `list: true` means several values. The model may leave out a field with `optional: true`. |
+| `input` | What the model fills in. `type` is `string`, `integer`, `number` or `boolean`. With `enum`, only these texts are possible, and `list: true` means several values. The model may leave out a field with `optional: true`, and give no value (`null`) in one with `nullable: true`. |
 
 The site checks the input before the server gets it. If a field of the server needs more than this,
 the command leaves it out and says so. If the tool can't do without the field, it leaves out the tool.
@@ -427,8 +445,8 @@ is a tool like one of your own.
 - **The page shows a table** if the server returns `structuredContent` with a list of rows, and the
   rows fit into the [limits](#limits). The model alone reads everything else, such as texts and links.
   Images, sounds and files are left out.
-- **Without a table, the visitor sees only the words of the model.** So let
-  [a check](#check-an-answer) such as `Careful` compare the numbers in them with the result.
+- **Without a table, the visitor sees only the words of the model.** If you know how the result looks,
+  [write the answer yourself](#check-an-answer), as `Careful` does.
 - **If the server needs a key,** put it into a file [as above](#ask-another-service), here
   `maps_service_key`, before you start the command. The server gets it as
   `Authorization: Bearer`. There is no other way to log in. The command then also prints
@@ -492,7 +510,7 @@ If you start the two programs without `install`, `SEARCH_API_EXTENSIONS_FILE` an
 | A message | 512 characters. An agent also knows the subject of the current search, and the message before if an agent answered it. It knows nothing older. |
 | A tool | 10 seconds. `seconds` allows up to 30. |
 | All steps of an agent | 60 seconds, and at most 8 uses of a tool. On a busy site it can be less, down to 20 seconds, because the search needs 40 seconds if the agent fails. |
-| All results of a message | The model reads 8,000 characters, in equal shares for the `steps` that the agent may use: 2,000 for each result with `steps: 4`, and 1,000 with `steps: 8`. It reads only the start of a longer result, but the page shows all of it. |
+| All results of a message | The model reads at most 8,000 characters. If it uses several tools at once, they share them, and 500 stay free for each use that may still come. It reads only the start of a longer result, but the page shows all of it. |
 | A reply of an MCP server | 256 KB |
 | The tools of an agent | Their `purpose` and their fields have 16,000 characters together. |
 | An answer | 2,000 characters |

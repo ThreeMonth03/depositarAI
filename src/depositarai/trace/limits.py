@@ -7,7 +7,11 @@ from depositarai.environment import number_fault
 from depositarai.limits import LIMITS
 from depositarai.private_io import canonical
 
-MAXIMA = {"max_turns": 100, "max_sessions": 10000}
+MAXIMA = {
+    "max_turns": 100,
+    "max_sessions": 10000,
+    "max_event_bytes": 1073741824,
+}
 
 
 @dataclass(frozen=True)

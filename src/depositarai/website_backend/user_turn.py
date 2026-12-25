@@ -12,6 +12,7 @@ from depositarai.api.conversation.wire.condition_edits import (
 )
 from depositarai.api.conversation.wire.types import MapArea, TurnRequest
 from depositarai.api.shared.schemas import StrictModel
+from depositarai.catalog.query import MAX_TOP_K
 from depositarai.query_text import checked_query
 
 from .session_limits import MAX_QUESTIONS
@@ -19,7 +20,7 @@ from .sessions import SessionError
 
 
 class TurnSettings(StrictModel):
-    top_k: int = Field(default=5, ge=1, le=20)
+    top_k: int = Field(default=5, ge=1, le=MAX_TOP_K)
     timezone: str = Field(default="Asia/Taipei", max_length=64)
     version: int = Field(ge=0, le=MAX_QUESTIONS)
 

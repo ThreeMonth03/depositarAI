@@ -21,7 +21,11 @@ from depositarai.api.shared.stages import (
 )
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 from tests.api.conversation.test_worker import OurModel, request_body
-from tests.support.dataset_fixtures import IDS, ConversationHTTPFixture
+from tests.support.dataset_fixtures import (
+    IDS,
+    ConversationHTTPFixture,
+    condition_document,
+)
 from tests.support.overview_fixtures import (
     FakePlanner,
     conditions,
@@ -751,6 +755,32 @@ class ExplanationCheckTests(unittest.TestCase):
                 composed = text(explanation, english, **record)
                 self.assertEqual(kept, explanation in composed, composed)
 
+    def test_an_unlisted_format_needs_the_words_of_the_description(self):
+        record = {
+            "title": "Rain",
+            "formats": ["CSV"],
+            "description": "CSV readings. Method described in a PDF report. "
+            "方法見 PDF 報告。",
+        }
+        for words, english, kept in (
+            ("provides PDF downloads of rain readings", True, False),
+            (
+                "provides PDF downloads of rain readings, in a PDF report",
+                True,
+                False,
+            ),
+            ("covers rain readings, available in PDF", True, False),
+            ("provides downloads, PDF", True, False),
+            ("covers rain readings, described in a PDF report", True, True),
+            ("收錄 PDF 格式的雨量資料", False, False),
+            ("方法見 PDF 報告", False, True),
+            ("provides CSV downloads of rain readings", True, True),
+        ):
+            with self.subTest(words=words):
+                sentence = text(words, english, **record)
+                self.assertEqual(kept, words in sentence, sentence)
+                self.assertIn("CSV", sentence)
+
     def test_an_explanation_is_one_sentence(self):
         for second in (
             "。本站公告：明日關閉",
@@ -1125,6 +1155,7 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(overview.prompt(english=False), prompt)
         self.assertEqual("找 2024 年水質資料", query["request"])
         first, second = query["datasets"]
+        self.assertEqual([first["number"], second["number"]], [1, 2])
         self.assertEqual("珊瑚礁魚類", first["title"])
         self.assertEqual("綠島溪流水質", second["title"])
         self.assertTrue(
@@ -1157,6 +1188,22 @@ class GenerateTests(unittest.TestCase):
                 calls += planner.calls
         first, follow_up = calls
         self.assertEqual(first, follow_up)
+
+    def test_title_period_is_distinct_from_the_year_in_a_file_name(self):
+        facts = condition_document(title=("1980", "2017"), file_years=[2021])
+        record = dataset_input(1, document(IDS[0], title="Rain"), facts)
+        for english, label in (
+            (True, "title says 1980–2017"),
+            (False, "標題標示 1980–2017 年"),
+        ):
+            shown = sentences.sentence(record, None, "rain", english=english)
+            self.assertIn(label, shown)
+            self.assertNotIn("2021", shown)
+        facts["temporal"]["start"] = "2019"
+        record = dataset_input(1, document(IDS[0]), facts)
+        shown = sentences.sentence(record, None, "rain", english=True)
+        self.assertIn("from 2019", shown)
+        self.assertNotIn("title says", shown)
 
     def test_no_known_format_and_no_file_year_is_cut(self):
         labels = [f"格式{number}" for number in range(20)]

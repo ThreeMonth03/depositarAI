@@ -31,9 +31,7 @@ export function CopyLink({ question }: { question: string }) {
         {m.copyLink}
       </button>
       {/* A screen reader reads what changes in it, so it comes empty first. */}
-      {outcome && (
-        <span aria-live="polite">{outcome === "copied" && m.linkCopied}</span>
-      )}
+      <span aria-live="polite">{outcome === "copied" && m.linkCopied}</span>
       {outcome === "refused" && (
         <label>
           {m.copyLinkByHand}

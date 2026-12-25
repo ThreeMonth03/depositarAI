@@ -158,10 +158,10 @@ def test_a_server_can_send_its_tools_on_several_pages(server, capsys):
         ({"type": "string"}, {"type": "string"}),
         ({"enum": ["a", "b"]}, {"type": "string", "enum": ["a", "b"]}),
         ({"const": "a"}, {"type": "string", "enum": ["a"]}),
-        ({"type": ["integer", "null"]}, {"type": "integer"}),
+        ({"type": ["integer", "null"]}, {"type": "integer", "nullable": True}),
         (
             {"anyOf": [{"$ref": "#/$defs/Kind"}, {"type": "null"}]},
-            {"type": "string", "enum": ["park"]},
+            {"type": "string", "enum": ["park"], "nullable": True},
         ),
         (
             {"type": "array", "items": {"type": "number"}, "maxItems": 3},

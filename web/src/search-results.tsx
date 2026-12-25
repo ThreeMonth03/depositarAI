@@ -439,7 +439,7 @@ export function Results({
           )}
           {noLocation.length > 0 && (
             <MoreResultSection
-              title={m.noLocationInformation}
+              title={m.areaNotConfirmed}
               reason={m.sentenceEnd(m.placeMissing)}
             >
               {renderSection(noLocation, "h4")}

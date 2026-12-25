@@ -8,6 +8,7 @@ import re
 import unicodedata
 from urllib.parse import unquote, urlsplit
 
+from depositarai.ckan_ids import UUID_PATTERN
 from depositarai.site import SITE
 
 # Per-resource format evidence keeps each source separate: the CKAN-declared
@@ -119,9 +120,8 @@ _RESOLVER_HOSTS = frozenset(
 _EMBEDDED_URL = re.compile(r"://|/https?:")
 _SITE = urlsplit(SITE.address)
 _LOCALE = re.escape(_SITE.path) + r"(?:/[A-Za-z]{2}(?:_[A-Za-z]{2})?)?"
-_UUID_PATH = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
 _UPLOAD_PATH = re.compile(
-    _LOCALE + r"/dataset/[^/]+/resource/" + _UUID_PATH + r"/download/([^/]+)"
+    _LOCALE + r"/dataset/[^/]+/resource/" + UUID_PATTERN + r"/download/([^/]+)"
 )
 _ID = r"[A-Za-z0-9_-]+"
 # Exact hosts and path shapes of public pages that are viewed, not
@@ -174,7 +174,7 @@ _LINK_RULES = (
     (
         "dataset_page",
         (_SITE.netloc,),
-        _LOCALE + r"/dataset/[^/]+(?:/resource/" + _UUID_PATH + r")?/?",
+        _LOCALE + r"/dataset/[^/]+(?:/resource/" + UUID_PATTERN + r")?/?",
     ),
     ("dataset_page", ("pid.depositar.io",), r"/ark:[0-9]+/[a-z0-9]+/?"),
 )

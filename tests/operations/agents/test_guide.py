@@ -78,6 +78,7 @@ def test_the_commands_of_the_guide_work(blocks, folder, capsys, monkeypatch):
     monkeypatch.setattr(cli.Models, "dispatch", _model)
     monkeypatch.setattr(mcp, "UrllibTransport", _Maps)
     ran = []
+    shown = ""
     for (kind, text), (shows, output) in zip(blocks, [*blocks[1:], ("", "")]):
         if kind != "sh" or not text.startswith("agents "):
             continue
@@ -95,24 +96,58 @@ def test_the_commands_of_the_guide_work(blocks, folder, capsys, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("message", "answer", "shown"),
+    ("message", "uses", "answer", "shown"),
     [
-        ("3 feet in metres?", "It is 0.914 m.", "0.914 m. (computed)"),
-        ("3 英尺是幾公尺？", "是 0.914 公尺。", "公尺。（由程式換算）"),
-        ("3 feet in metres?", "It is 0.9 m.", "no tool returned 0.9"),
+        (
+            "3 feet in metres?",
+            [(3, "foot")],
+            "3 feet are 3 metres.",
+            "3 ft is about 0.914 m or 0.001 mi. (computed)",
+        ),
+        (
+            "3 英尺是幾公尺？",
+            [(3, "foot")],
+            "是 0.914 公尺。",
+            "3 英尺約為 0.914 公尺 或 0.001 英里。（由程式換算）",
+        ),
+        (
+            "3 feet in metres?",
+            [(3, "foot")],
+            "It is 0.9 m.",
+            "3 ft is about 0.914 m or 0.001 mi. (computed)",
+        ),
+        (
+            "How many metres are 3 feet and 1 mile?",
+            [(3, "foot"), (1, "mile")],
+            "3 feet are 1609.344 metres and 1 mile is 0.914 metres.",
+            "3 ft is about 0.914 m or 0.001 mi. (computed) "
+            "1 mi is about 1609.344 m or 5280.0 ft. (computed)",
+        ),
+        (
+            "3 英尺和負 1 英里各是幾公尺？",
+            [(3, "foot"), (-1, "mile")],
+            "都是 3 公尺。",
+            "3 英尺約為 0.914 公尺 或 0.001 英里。（由程式換算）"
+            "這次換算失敗。",
+        ),
+        ("3 feet in metres?", [], "3 feet are 3 metres.", "No conversion."),
     ],
 )
 def test_the_own_check_of_the_guide_works(
-    folder, capsys, message, answer, shown
+    folder, capsys, message, uses, answer, shown
 ):
     settings = folder / "extensions.yaml"
     settings.write_text(settings.read_text() + "    class: my_agent.Careful\n")
     replies = folder / "replies.yaml"
-    use = "- uses: [{tool: convert, input: {length: 3, unit: foot}}]\n"
-    replies.write_text(f"{use}- {{answer: {answer}}}\n")
+    calls = [
+        {"tool": "convert", "input": {"length": length, "unit": unit}}
+        for length, unit in uses
+    ]
+    trial = [{"uses": calls}] if calls else []
+    replies.write_text(json.dumps([*trial, {"answer": answer}]))
     options = ("--agent", "units", "--replies", str(replies))
     cli.main(["ask", str(settings), message, *options])
-    assert shown in capsys.readouterr().out
+    assert f"page: {shown}\n" in capsys.readouterr().out
 
 
 def test_the_flow_of_the_guide_is_one_tool(folder, capsys, monkeypatch):

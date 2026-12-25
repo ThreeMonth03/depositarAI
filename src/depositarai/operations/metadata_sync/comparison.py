@@ -1,10 +1,8 @@
 """What differs between two catalogs, for the approval of a new one."""
 
-import hashlib
-
 from depositarai.catalog import spatial
 from depositarai.catalog.codec import _json_wire_copy
-from depositarai.serialization import canonical_json
+from depositarai.operations.shared.digests import canonical_json_sha256
 
 
 def _ring_key(ring):
@@ -42,6 +40,7 @@ def _search_conditions(bundle, identifier):
     # Filters also depend on values outside the indexed document, such
     # as isopen. Normalize the extent before comparing or approving it.
     values = dict(found)
+    values["presentation"] = bundle.presentation.get(identifier)
     values["extent"] = _extent_key(found.get("extent", spatial.UNKNOWN))
     # The digest of an approval is written as JSON, which has no dates.
     values["dated_versions"] = tuple(
@@ -90,14 +89,12 @@ def compare(before, after):
                     "before_sha256": a["depositar_document_sha256"],
                     "after_sha256": b["depositar_document_sha256"],
                     # The points, for example, aren't in the document.
-                    "after_state": hashlib.sha256(
-                        canonical_json(
-                            [
-                                b["depositar_document_sha256"],
-                                _json_wire_copy(now),
-                            ]
-                        )
-                    ).hexdigest(),
+                    "after_state": canonical_json_sha256(
+                        [
+                            b["depositar_document_sha256"],
+                            _json_wire_copy(now),
+                        ]
+                    ),
                 }
             )
     reasons = []

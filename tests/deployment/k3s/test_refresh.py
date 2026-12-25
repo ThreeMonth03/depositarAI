@@ -11,8 +11,10 @@ import time
 import unittest
 from configparser import ConfigParser
 from contextlib import closing, redirect_stderr, redirect_stdout
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from io import StringIO
+from itertools import chain, repeat
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -23,6 +25,7 @@ import pytest
 
 from depositarai import eligibility, private_io
 from depositarai.api.retrieval.index import load_binding
+from depositarai.api.shared.catalog import catalog_display_metadata
 from depositarai.catalog import embedding, policy
 from depositarai.catalog.build import identity
 from depositarai.catalog.bundle import CatalogBundle
@@ -187,7 +190,7 @@ class ClusterCallTests(unittest.TestCase):
 
     @staticmethod
     def pod(uid, address, *, terminating=False):
-        metadata = {"uid": uid}
+        metadata = {"name": f"conversation-api-{uid}", "uid": uid}
         if terminating:
             metadata["deletionTimestamp"] = "2026-12-16T00:00:00Z"
         return {
@@ -376,6 +379,7 @@ class RefreshFixture(unittest.TestCase):
         )
         self.clock = self.use_patch(refresh, "datetime")
         self.clock.now.side_effect = lambda _: self.wall
+        self.clock.fromisoformat.side_effect = datetime.fromisoformat
         # Whole seconds keep sums and differences exact.
         self.tick = float(int(time.monotonic()))
         self.time = self.use_patch(refresh, "time", wraps=time)
@@ -837,6 +841,46 @@ class RefreshFixture(unittest.TestCase):
 
 
 class RefreshTests(RefreshFixture):
+    def test_only_a_new_file_size_reaches_the_routed_catalog(self):
+        self.extent(EXTENT_A)
+        file: dict[str, str | int] = {
+            "name": "samples.csv",
+            "format": "CSV",
+            "size": 100,
+        }
+        self.rows[0]["resources"] = [file]
+        self.assertEqual(self.run_window()["status"], "refreshed")
+        file["size"] = 120
+        result = self.run_window(day=16)
+        self.assertEqual(result["status"], "refreshed")
+        self.assertEqual(
+            result["diff"], {"added": 0, "missing": 0, "changed": 1}
+        )
+        active = self.state()["active"]
+        display = catalog_display_metadata(
+            Path(active["bundle_path"]), active["manifest"]
+        )
+        [resource] = display[self.rows[0]["id"]]["resources"]
+        self.assertEqual(resource["size"], 120)
+        file["size"] = "120.0"
+        self.assertEqual(self.run_window(day=17)["status"], "unchanged")
+
+    def test_refresh_validates_the_active_catalog_once_before_sync(self):
+        active = self.cfg["seed"]["manifest"]
+        self.extent(EXTENT_A)
+        self.rows[0]["internal_note"] = "new"
+        with patch.object(
+            CatalogBundle, "load", wraps=CatalogBundle.load
+        ) as load:
+            result = self.run_window()
+        self.assertEqual(result["status"], "unchanged")
+        reads = [
+            call
+            for call in load.call_args_list
+            if call.kwargs["expected_manifest_sha256"] == active
+        ]
+        self.assertEqual(len(reads), 1)
+
     def test_read_only_preflight_does_not_start_a_refresh(self):
         code, report = self.run_cli("--preflight")
         self.assertEqual(0, code)
@@ -1428,6 +1472,7 @@ class RefreshTests(RefreshFixture):
         self.assertEqual("refreshed", report["status"])
         self.assertEqual(self.state()["active"]["slot"], self.routed)
         self.assertEqual([self.routed], self.patches)
+        self.assertIn(f"conversation-api-{self.routed}", self.standbys)
         [rollout] = [
             c for c in kube.call_args_list if c.args[0][5] == "rollout"
         ]
@@ -2080,14 +2125,14 @@ class EmbeddingIdentityRefreshTests(RefreshFixture):
         # Exercise the writer after proving the production guard rejects it.
         with (
             patch.object(
-                refresh, "CatalogBundle", wraps=CatalogBundle
-            ) as reader,
+                CatalogBundle, "load", wraps=CatalogBundle.load
+            ) as load,
             patch.object(vectors, "_admit", return_value=self.document_count),
         ):
-            reader.load.side_effect = [
-                SimpleNamespace(embedding_identity=None),
-                DEFAULT,
-            ]
+            load.side_effect = chain(
+                [replace(self.bundle, embedding_identity=None)],
+                repeat(DEFAULT),
+            )
             result = self.run_window(day=16)
         self.assertEqual("refreshed", result["status"])
         self.assertEqual(0, result["reused_documents"])

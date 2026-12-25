@@ -139,7 +139,7 @@ export function classifySearchError(
           return {
             recovery: "retry",
             message: (m) =>
-              m.searchQuota + m.retryHint(error.retryAfterSeconds),
+              m.newSearchQuota + m.retryHint(error.retryAfterSeconds),
           };
         if (error.code === "session_capacity")
           return {

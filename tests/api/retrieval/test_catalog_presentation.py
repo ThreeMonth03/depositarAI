@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from depositarai.api.retrieval import metadata as presentation_metadata
 from depositarai.api.retrieval.metadata import (
+    DISPLAY_STRING_LIMITS,
     _display_text,
     card_coverage,
     card_licence,
@@ -12,7 +13,6 @@ from depositarai.api.retrieval.metadata import (
 )
 from depositarai.api.retrieval.results import catalog_card
 from depositarai.api.shared.catalog import catalog_display_metadata
-from depositarai.api.shared.schemas import DISPLAY_STRING_LIMITS
 from depositarai.catalog.metadata import STRING_LIMITS
 from depositarai.conditions.predicates import project
 from depositarai.conditions.query import classify_parts
@@ -247,6 +247,7 @@ class CatalogPresentationTests(unittest.TestCase):
         raw = _record(1, "catalog-display")
         raw["notes"] = raw["title"]
         raw["remarks"] = "逐月彙整後校正。"
+        raw["edition"] = 2
         raw["resources"].extend(
             [
                 {
@@ -266,6 +267,7 @@ class CatalogPresentationTests(unittest.TestCase):
         metadata = catalog_display_metadata(
             fixture.path, fixture.manifest_sha256
         )
+        self.assertEqual(metadata[raw["id"]]["edition"], (2,))
         presentation = card_presentation(
             document, metadata[raw["id"]], coverage
         )
@@ -281,6 +283,31 @@ class CatalogPresentationTests(unittest.TestCase):
         self.assertNotIn(
             "filename_years",
             card_presentation(document, metadata[raw["id"]], specified),
+        )
+
+    def test_idless_files_keep_their_own_links_after_cleaning_and_sorting(
+        self,
+    ):
+        raw = _record(1, "catalog-display")
+        raw["resources"] = [
+            {"name": "B"},
+            {"name": " Ａ ", "original_url": "https://example.test/2021.csv"},
+            {"name": "A", "edition": 2},
+            {"name": "A", "edition": 3},
+        ]
+        fixture = SealedCatalogFixture([raw])
+        self.addCleanup(fixture.close)
+        metadata = catalog_display_metadata(
+            fixture.path, fixture.manifest_sha256
+        )[raw["id"]]
+        presentation = card_presentation(
+            fixture.bundle.documents[0], metadata, self.coverage
+        )
+        self.assertEqual([2021], presentation["filename_years"])
+        self.assertEqual(["A", "A", "B"], presentation["missing_links"])
+        self.assertEqual(
+            [(), (2,), (3,), ()],
+            [row["edition"] for row in metadata["resources"]],
         )
 
     def test_verified_bundle_bounds_raw_display_fields(self):

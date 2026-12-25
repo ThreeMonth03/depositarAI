@@ -236,6 +236,11 @@ def _anchor_period(metadata, dated, named):
 
 
 def _record_cadence(anchor, dated, named, metadata, shown):
+    # A period spanning several files moves by its own length, even when
+    # the files have the same precision as its endpoints.
+    span = _interval_cadence(anchor)
+    if anchor.start != anchor.end and span:
+        return span
     cohorts = {}
     for row, (period, _, family) in dated:
         if named is None or named[2] == family:
@@ -247,8 +252,8 @@ def _record_cadence(anchor, dated, named, metadata, shown):
     }
     if len(cadences) == 1:
         return cadences.pop()
-    if cadence := _interval_cadence(anchor):
-        return cadence
+    if span:
+        return span
     if family := _series_key(metadata, anchor):
         dates = [anchor]
         dates.extend(

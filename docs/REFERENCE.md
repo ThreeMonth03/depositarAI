@@ -58,7 +58,7 @@ the first six rows, except for the labels and `catalogDownload`, which its site 
 | `SEARCH_API_EMBEDDING_MANIFEST_SHA256` | the digest in the code | SHA-256 of the embedding model that must be running |
 | `SEARCH_API_BUNDLE_PATH` | `/catalog` | Folder of the catalog bundle |
 | `SEARCH_API_RERANK_ENABLED` | `0`, chart `1` | `1` turns the reranker on |
-| `SEARCH_API_RERANK_CANDIDATES` | `10`, chart `20` | How many results the reranker sorts, 1 to 20 |
+| `SEARCH_API_RERANK_CANDIDATES` | `10`, chart `20` | How many results the search keeps for a page at least, 1 to 20. The reranker sorts up to twice as many, so 40 with the setting of the chart. |
 | `SEARCH_API_TURN_SLOTS` | `1` | Searches at the same time, 1 to 4 (`aiConcurrency.max_inflight_turns`) |
 | `SEARCH_API_SCOPE_SLOTS`, `SEARCH_API_ANSWER_SLOTS` | `1` | Calls to each language model at the same time, 1 or 2 (`aiConcurrency`) |
 | `SEARCH_API_SCOPE_USE` | none | `answer` if the answer model does [the subject check](#let-the-answer-model-do-the-subject-check) (`models.scope.use`) |

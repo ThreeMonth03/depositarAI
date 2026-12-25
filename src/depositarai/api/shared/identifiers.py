@@ -5,20 +5,19 @@ import unicodedata
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from depositarai.eligibility import DATASET_ID
-from depositarai.site import SITE
+from depositarai.catalog.presentation import (
+    DOI_TEXT,
+    DOI_WRAPPER,
+    declared_identifiers,
+    public_key,
+)
 
-MAX_PUBLIC_KEYS = 3
+from .catalog_limits import MAX_PUBLIC_KEYS
 
-_DOI_TEXT = r"10\.[0-9]{4,9}/[a-z0-9._/%~+;()-]+"
-_DOI = re.compile(_DOI_TEXT, re.I | re.ASCII)
-_DOI_WRAPPER = r"(?:https?://(?:dx\.)?doi\.org/|doi:)"
-_DOI_PREFIX = re.compile("^" + _DOI_WRAPPER, re.I)
-_ARK = re.compile(r"ark:/?[0-9]+/[a-z0-9._/%~+-]+", re.I | re.ASCII)
 # Match whole tokens, including filename and path separators. CJK text can
 # directly adjoin an ASCII key. A DOI suffix can also include parentheses.
 _TOKEN = re.compile(
-    rf"{_DOI_WRAPPER}?{_DOI_TEXT}(?![a-z0-9_./%~@+-])"
+    rf"{DOI_WRAPPER}?{DOI_TEXT}(?![a-z0-9_./%~@+-])"
     r"|(?:https?://|(?:ark|doi):)?[a-z0-9_./%~@+-]+",
     re.I | re.ASCII,
 )
@@ -31,28 +30,6 @@ class PublicKey:
     value: str
     kind: str
     dataset_id: str
-
-
-def _key(value):
-    if DATASET_ID.fullmatch(value.lower()):
-        return value.lower()
-    if value.startswith(SITE.address + "/dataset/"):
-        return value.removeprefix(SITE.address)
-    doi = _DOI_PREFIX.sub("", value, count=1)
-    return doi.lower() if _DOI.fullmatch(doi) else value
-
-
-def declared_identifiers(source):
-    """Read only explicit dataset-level persistent identifiers."""
-    ark = source.get("ark")
-    if isinstance(ark, str) and len(ark) <= 256 and _ARK.fullmatch(ark):
-        yield ark, "ark"
-    for field in ("doi", "url"):
-        value = source.get(field)
-        if isinstance(value, str) and len(value) <= 256:
-            doi = _DOI_PREFIX.sub("", value, count=1)
-            if _DOI.fullmatch(doi):
-                yield doi, "doi"
 
 
 def public_key_index(documents, source_records):
@@ -70,7 +47,7 @@ def public_key_index(documents, source_records):
             *persistent.get(identifier, ()),
         )
         for value, kind in keys:
-            value = _key(value)
+            value = public_key(value)
             if value not in index:
                 index[value] = (identifier, kind)
             elif index[value] and index[value][0] != identifier:
@@ -95,11 +72,11 @@ def verified_public_keys(index, query, withdrawn):
         ):
             continue
         value = match.group()
-        key = _key(value)
+        key = public_key(value)
         if key not in index and value.endswith("."):
             # A sentence terminator is allowed after an otherwise whole key.
             value = value[:-1]
-            key = _key(value)
+            key = public_key(value)
         if _DATE.fullmatch(key) or not (entry := index.get(key)):
             continue
         identifier, kind = entry

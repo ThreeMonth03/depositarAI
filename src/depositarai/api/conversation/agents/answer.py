@@ -1,6 +1,7 @@
 """Let an agent of the operator answer a message, within fixed limits."""
 
 import asyncio
+import json
 import logging
 import time
 from typing import cast
@@ -33,6 +34,7 @@ AGENT_S = 60
 SEARCH_S = 40
 # All results of a message together, so that they fit into the context.
 MAX_RESULTS_CHARS = 8000
+MIN_RESULT_CHARS = 500
 MAX_REPLY_CHARS = 2000
 MAX_DISPLAYS = 4
 # What each judge may say about a message for an agent.
@@ -112,7 +114,7 @@ async def chosen(
 async def _answered(turn, extensions, name):
     agent = extensions.agents[name]
     steps, displays = [], []
-    size = MAX_RESULTS_CHARS // agent.settings.steps
+    space = MAX_RESULTS_CHARS
     tools = {name: extensions.tools[name] for name in agent.settings.tools}
     remaining = agent.settings.steps
     seen = set()
@@ -136,10 +138,15 @@ async def _answered(turn, extensions, name):
                 ),
             )
         batch = _batch(reply, tools, remaining, seen)
-        for use in batch:
+        # Leave room for later calls even if this batch fills its share.
+        reserved = MIN_RESULT_CHARS * (remaining - len(batch))
+        for index, use in enumerate(batch):
+            size = (space - reserved) // (len(batch) - index)
             step, shown = await use_tool(
                 turn, extensions, use["tool"], use["input"], size
             )
+            if not step.error:
+                space -= len(json.dumps(step.result, ensure_ascii=False))
             steps.append(step)
             if shown:
                 displays.append(shown)

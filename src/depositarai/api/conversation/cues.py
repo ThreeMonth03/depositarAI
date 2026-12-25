@@ -140,9 +140,11 @@ _RESULT_RANK = re.compile(
 )
 # "number 5" alone is a dataset, unless a noun stands before it, as in
 # "station number 5", or it begins a name, as in "No. 3 Reservoir".
+# A hash still marks a rank before an uppercase format, as in "#2 PDF".
 _PLAIN_RANK = re.compile(
     r"(?P<alone>(?:^|[,;:.!?]|\b(?:in|of|from|for|about|to|does|is|has|what))"
-    r"\s*)?(?:\bnumber|\bno\.|#)\s*(?P<number>\d{1,2})\b(?!\s+(?-i:[A-Z]))",
+    r"\s*)?(?:\bnumber|\bno\.|(?P<hash>#))\s*(?P<number>\d{1,2})\b"
+    r"(?(hash)|(?!\s+(?-i:[A-Z])))",
     re.IGNORECASE,
 )
 # Statistic or comparison wording: about one shown result, it asks about
@@ -579,10 +581,11 @@ def stated_rank(text):
         }
     except ValueError:  # 第二十十筆 is no number.
         return None
-    if not ranks:
-        plain = [*_PLAIN_RANK.finditer(text)]
-        if len(plain) == 1 and plain[0]["alone"] is not None:
-            return number(plain[0]["number"])
+    plain = list(_PLAIN_RANK.finditer(text))
+    if ranks:
+        ranks.update(number(m["number"]) for m in plain if m["hash"])
+    elif len(plain) == 1 and plain[0]["alone"] is not None:
+        return number(plain[0]["number"])
     return ranks.pop() if len(ranks) == 1 else None
 
 

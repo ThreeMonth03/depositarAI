@@ -7,7 +7,7 @@ from itertools import chain
 
 import pytest
 
-from depositarai.operations.metadata_sync.sync import FAILURE_DESCRIPTIONS
+from depositarai.operations.metadata_sync.failures import FAILURE_DESCRIPTIONS
 from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()

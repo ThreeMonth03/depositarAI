@@ -41,6 +41,7 @@ from depositarai.catalog.build import storage as build_storage
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.operations.metadata_sync import options, source, storage
 from depositarai.operations.metadata_sync.comparison import compare
+from depositarai.operations.metadata_sync.failures import FAILURE_DESCRIPTIONS
 from depositarai.operations.shared import paths
 
 CONSISTENCY_RETRY_DELAYS = ((120, 150), (240, 270))
@@ -68,33 +69,6 @@ ONLINE_CONSISTENCY = frozenset(
     {"two_matching_full_scans", "two_reconciled_full_scans"}
 )
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
-FAILURE_DESCRIPTIONS = {
-    "timeout": "Metadata download timed out or the sync budget expired.",
-    "source_incomplete": "The source page was incomplete or oversized.",
-    "source_page_missing": "An empty source page reported remaining datasets.",
-    "source_count_changed": "The dataset count changed during download.",
-    "source_content_changed": "Metadata differed between complete scans.",
-    "source_http_5xx": "The metadata source returned a server error.",
-    "source_connection_failed": "The metadata source connection failed.",
-    "source_http_status": "The source returned an unexpected HTTP status.",
-    "source_http_headers": "Source response headers failed validation.",
-    "source_page_limit": "The source page failed its byte limit check.",
-    "source_tls_certificate": "Source TLS certificate verification failed.",
-    "source_json_invalid": "The source response failed strict JSON decoding.",
-    "source_action_failed": "The source action did not report success.",
-    "source_page_invalid": "The source result was not a page object.",
-    "source_record_invalid": "Too many invalid records, or one without an ID.",
-    "source_id_order": "Source dataset IDs repeated or were out of order.",
-    "source_snapshot_limit": "The source snapshot exceeded a dataset limit.",
-    "source_invalid": "The source response failed validation.",
-    "clock_invalid": "The operator clock returned an invalid timestamp.",
-    "clock_reversed": "The operator clock moved backward during observation.",
-    "clock_future": "Retained source evidence has a future timestamp.",
-    "evidence_invalid": "Source observation evidence failed validation.",
-    "io_failure": "Metadata sync could not complete an I/O operation.",
-    "sync_invalid": "Metadata sync inputs or local records failed validation.",
-    "unexpected_failure": "Metadata sync failed unexpectedly.",
-}
 
 
 class ObservationError(storage.SyncError):
@@ -176,16 +150,14 @@ def _open_run(runs_fd):
 
 
 def _baseline(value):
-    if value is None:
-        return None
+    if value is None or isinstance(value, storage.Baseline):
+        return value
     if not isinstance(value, tuple) or len(value) != 2:
         raise storage.SyncError(
             "baseline must be (bundle_path, manifest_sha256)"
         )
     path, manifest = value
-    return CatalogBundle.load(
-        storage.real_path(path), expected_manifest_sha256=manifest
-    )
+    return storage.Baseline(Path(path), manifest)
 
 
 def _observation(kind, snapshot_sha256, run_id, interval=(None, None)):
@@ -607,6 +579,7 @@ def _stage_snapshot(
         records, interval = download.acquire(fetch)
     else:
         records = snapshots.load_source(str(storage.real_path(snapshot)))
+        records = [metadata.public_package(item) for item in records]
         interval = (None, None)
     _check_deadline(cutoff)
     _verify_cache_directories(root, root_fd, folders, run_id, run_fd)
@@ -999,8 +972,8 @@ def sync(
 ):
     """Stage an immutable snapshot, bundle, and change report.
 
-    Pass a baseline as (sealed_bundle_path, manifest_sha256). ``read_files``
-    can add texts to the carried ones, in what is left of the download time.
+    Pass a baseline as (path, manifest_sha256) or a verified Baseline.
+    ``read_files`` can add texts in the remaining download time.
     """
     options.check_ttl(ttl_seconds)
     if type(force) is not bool:
@@ -1017,10 +990,11 @@ def sync(
             "offline snapshot and network fetch are mutually exclusive"
         )
     # Refuse bad active identity before any network request.
-    before = _baseline(baseline)
+    baseline = _baseline(baseline)
+    before = baseline.catalog if baseline else None
     routed_bundle = (
-        (Path(baseline[0]), before)
-        if carry_profiles and baseline is not None and before is not None
+        (baseline.path, baseline.catalog)
+        if carry_profiles and baseline is not None
         else None
     )
     started = time.monotonic()

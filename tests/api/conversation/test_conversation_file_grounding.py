@@ -1,14 +1,13 @@
 """Ground file formats and extensions in the user's words."""
 
 import unittest
-from typing import get_args
 
 from depositarai.api.conversation.file_grounding import (
     excludes_formats,
     required_together,
     stated_formats,
 )
-from depositarai.conditions.query import FORMATS, FormatName
+from depositarai.conditions.query import FORMATS
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import PLAN
 from tests.support.dataset_fixtures import formats as format_state
@@ -68,7 +67,6 @@ class ContractTests(unittest.TestCase):
 
     def test_format_vocabulary_has_one_ordered_source(self):
         self.assertTrue({"CSV", "PDF", "HEIC", "WAV", "KML"} <= set(FORMATS))
-        self.assertEqual(FORMATS, get_args(FormatName))
         self.assertEqual(len(set(FORMATS)), len(FORMATS))
 
 

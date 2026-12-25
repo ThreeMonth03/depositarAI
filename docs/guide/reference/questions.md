@@ -293,7 +293,7 @@ and only what is surely refused is left out of the results.
 | --- | --- | --- |
 | Read a phrase that isn't found | The readers in [turn] and [dates]. Don't add a list of words for one sentence, because a notice is enough for it. | `make test TESTS=tests/api/conversation/turn` |
 | Correct a role that the model gets wrong | The description of this role in [ask.py], not `apply_roles` | The replay below |
-| Name another licence, or another word for one | The table in [choices.py] | `make test TESTS=tests/catalog/test_choices.py` |
+| Name another licence, or another word for one | The table in [choices.py] | `make test TESTS=tests/api/conversation/turn/test_mentions.py` |
 | Change what a role does | `apply_roles` in [apply.py] | `make test TESTS=tests/api/conversation` |
 
 The tests replace the model. After a change of the prompt, replay recorded messages

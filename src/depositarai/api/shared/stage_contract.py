@@ -5,8 +5,14 @@ from typing import Annotated, Literal
 from pydantic import Field, field_validator, model_validator
 
 from depositarai.catalog.choices import CATALOG_FIELDS, CatalogField
+from depositarai.catalog.query import (
+    MAX_ALTERNATES,
+    MAX_BRANCH_HITS,
+)
+from depositarai.ckan_ids import UUID_PATTERN
 from depositarai.reranker.contract import MAX_BATCH_METRICS
 
+from .catalog_limits import MAX_PUBLIC_KEYS, MAX_RETRIEVED
 from .schemas import StrictModel
 from .stages import (
     MAX_DRAFT_SOURCES,
@@ -22,11 +28,13 @@ from .stages import (
 )
 
 Status = Literal["executed", "failed", "skipped", "unmeasured"]
-DatasetID = Annotated[
-    str, Field(pattern=r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
-]
+DatasetID = Annotated[str, Field(pattern=rf"^{UUID_PATTERN}$")]
 Score = Annotated[float, Field(allow_inf_nan=False)]
 ConditionState = Literal["match", "outside", "unknown", "not_checked"]
+PlanningField = Literal["time", "formats", "extensions", "place", CatalogField]
+MAX_FORMS = 1 + MAX_ALTERNATES
+# Both branches check two full windows per form before reserving area hits.
+MAX_INDEX_CHECKS = 2 * MAX_FORMS * MAX_RETRIEVED + MAX_PUBLIC_KEYS
 
 
 class Candidate(StrictModel):
@@ -35,17 +43,16 @@ class Candidate(StrictModel):
 
 
 class Recall(StrictModel):
-    form: int = Field(ge=0, le=3)
-    candidates: list[Candidate] = Field(max_length=20)
+    form: int = Field(ge=0, le=MAX_ALTERNATES)
+    candidates: list[Candidate] = Field(max_length=MAX_BRANCH_HITS)
 
 
 class ConditionCheck(StrictModel):
     dataset_id: DatasetID
     state: ConditionState
-    parts: dict[
-        Literal["time", "formats", "extensions", CatalogField],
-        ConditionState,
-    ] = Field(max_length=3 + len(CATALOG_FIELDS))
+    parts: dict[PlanningField, ConditionState] = Field(
+        max_length=4 + len(CATALOG_FIELDS)
+    )
     retained: bool
 
 
@@ -69,9 +76,6 @@ class RerankBatch(StrictModel):
 class RerankCall(StrictModel):
     model_http_ms: Milliseconds
     batches: list[RerankBatch] = Field(max_length=MAX_BATCH_METRICS)
-
-
-PlanningField = Literal["time", "formats", "extensions", "place", CatalogField]
 
 
 PlanningAction = Annotated[Action, Field(strict=False)]
@@ -142,13 +146,14 @@ class TurnStages(StrictModel):
     supplemental_recall_failures: int = Field(
         default=0, ge=0, exclude_if=lambda count: count == 0
     )
-    bm25: list[Recall] = Field(max_length=4)
-    vector: list[Recall] = Field(max_length=4)
-    # Four forms per lexical and vector branch, plus three exact lookups.
-    index_filter: dict[DatasetID, ConditionState] = Field(max_length=163)
-    rrf: list[Candidate] = Field(max_length=40)
-    conditions: list[ConditionCheck] = Field(max_length=40)
-    rerank: list[Candidate] = Field(max_length=40)
+    bm25: list[Recall] = Field(max_length=MAX_FORMS)
+    vector: list[Recall] = Field(max_length=MAX_FORMS)
+    index_filter: dict[DatasetID, ConditionState] = Field(
+        max_length=MAX_INDEX_CHECKS
+    )
+    rrf: list[Candidate] = Field(max_length=MAX_RETRIEVED)
+    conditions: list[ConditionCheck] = Field(max_length=MAX_RETRIEVED)
+    rerank: list[Candidate] = Field(max_length=MAX_RETRIEVED)
 
     @field_validator("status")
     @staticmethod

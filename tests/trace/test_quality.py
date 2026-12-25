@@ -169,6 +169,11 @@ class QualityTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "identity_mismatch"):
             self.convert(exported=exported)
+        exported = self.store.export(IDENTIFIER)
+        search = exported["events"][1]["output"]["search"]
+        search["parsed_conditions"]["time"] = None
+        with self.assertRaisesRegex(ValueError, "identity_mismatch"):
+            self.convert(exported=exported)
 
     def test_missing_source_revision_is_not_claimed_as_bound_evidence(self):
         exported = self.store.export(IDENTIFIER)
@@ -205,6 +210,11 @@ class QualityTests(unittest.TestCase):
                     self.convert(exported=value)
 
     def test_a_turn_without_a_model_or_a_skipped_version_is_rejected(self):
+        exported = self.store.export(IDENTIFIER)
+        exported["events"][1]["identities"]["backend_revision"] = None
+        with self.assertRaisesRegex(ValueError, "search_prefix_required"):
+            self.convert(exported=exported)
+
         for number, status, version in (
             (0, "unavailable", 0),
             (0, "degraded", 1),
@@ -243,4 +253,14 @@ class QualityTests(unittest.TestCase):
         exported = self.store.export(IDENTIFIER)
         exported["events"][1]["epoch"] = 1
         with self.assertRaisesRegex(ValueError, "session_identity_changed"):
+            self.convert(exported=exported)
+        exported = self.store.export(IDENTIFIER)
+        exported["events"][1]["consent"]["consented_at"] = (
+            "2026-10-02T00:00:00+00:00"
+        )
+        with self.assertRaisesRegex(ValueError, "session_identity_changed"):
+            self.convert(exported=exported)
+        exported = self.store.export(IDENTIFIER)
+        exported["events"][0]["pending_after"] = "Which year?"
+        with self.assertRaisesRegex(ValueError, "state_discontinuous"):
             self.convert(exported=exported)

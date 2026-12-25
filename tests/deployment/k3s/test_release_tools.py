@@ -56,7 +56,7 @@ def test_the_tools_are_installed_once_for_the_same_pins(install):
     assert run() == []
 
 
-@pytest.mark.parametrize("path", PINS)
+@pytest.mark.parametrize("path", (*PINS, SCRIPT))
 def test_a_changed_pin_or_installer_installs_the_tools_again(install, path):
     run, checkout, _ = install
     run()

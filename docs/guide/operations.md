@@ -163,6 +163,8 @@ export PATH=~/depositarai-tools/tools/bin:$PATH KUBECONFIG=~/.kube/config
 SITE_NAMESPACE=depositarai HELM_RELEASE=depositarai
 REFRESH_ROOT=/srv/depositarai    # storage.folder in your settings
 REFRESH_CONFIG=$REFRESH_ROOT/refresh-settings.json
+SITE_LEASE=~/depositarai.lock    # an empty file, only for the site lease
+touch "$SITE_LEASE"
 as_refresh() { (cd ~/depositarAI && "$@"); }
 ```
 

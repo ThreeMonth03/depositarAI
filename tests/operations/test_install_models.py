@@ -36,6 +36,18 @@ def check(service, *answers, keys=None, **roles):
     models.check(roles, keys or {"model-key": SECRET})
 
 
+def test_a_truncated_reply_with_valid_json_fails_preflight(monkeypatch):
+    reply = completion('{"colour": "green"}', finish_reason="length")
+    monkeypatch.setattr(models.UrllibTransport, "send", lambda *a, **kw: reply)
+    answer = {
+        "api": "openai",
+        "address": "https://models.example/v1",
+        "model": MODEL,
+    }
+    with pytest.raises(ValueError, match="incomplete"):
+        models.check({"answer": answer}, {})
+
+
 def test_a_good_service_gets_one_question(service, capsys):
     check(service, GOOD)
     [(path, headers, body)] = service.requests

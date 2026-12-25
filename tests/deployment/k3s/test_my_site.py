@@ -102,9 +102,15 @@ class MySiteTests(unittest.TestCase):
             self.assertNotIn(word, self.start)
 
     def test_the_search_works_without_the_reranker(self):
-        api = environment(containers(self.start)["conversation-api"])
-        self.assertEqual("0", api["SEARCH_API_RERANK_ENABLED"])
-        self.assertNotIn("reranker", self.start)
+        disabled = render("--set", "models.reranker.enabled=false")
+        for profile, text in (("start", self.start), ("disabled", disabled)):
+            with self.subTest(profile=profile):
+                found = containers(text)
+                self.assertNotIn("reranker", found)
+                api = environment(found["conversation-api"])
+                self.assertEqual("0", api["SEARCH_API_RERANK_ENABLED"])
+                web = environment(found["web"])
+                self.assertEqual("0", web["WEB_AI_SUMMARY"])
         site = environment(containers(self.site)["conversation-api"])
         self.assertEqual("1", site["SEARCH_API_RERANK_ENABLED"])
 

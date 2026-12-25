@@ -199,7 +199,7 @@ def time_guard(query, mention) -> Guard | None:
     ):
         return "ambiguous"
     if bound := coverage_bound(before, after):
-        return "until" if bound[0] else "from"
+        return bound
     clause = (
         DATE_CLAUSE.split(before)[-1]
         + mention.text

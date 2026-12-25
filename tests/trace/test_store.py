@@ -39,6 +39,8 @@ class StoreTests(unittest.TestCase):
             exported["events"][0]["input"]["query"], "climate 2024 CSV"
         )
         self.assertEqual(self.store.append(event()), "incomplete")
+        self.assertEqual(self.store.append(event(2)), "incomplete")
+        self.assertEqual(self.store.export(IDENTIFIER), exported)
         self.assertEqual(stat.S_IMODE(self.root.stat().st_mode), 0o700)
         directory = self.root / IDENTIFIER
         self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o700)
@@ -129,6 +131,16 @@ class StoreTests(unittest.TestCase):
         self.assertFalse(restarted.seal(IDENTIFIER))
         self.assertFalse(restarted.export(IDENTIFIER)["complete"])
 
+    def test_a_suffix_without_the_first_turn_cannot_be_sealed(self):
+        self.store.append(event())
+        self.store.append(event(2))
+        directory = self.root / IDENTIFIER
+        manifest = self.store.export(IDENTIFIER)["manifest"]
+        manifest["turns"] = [2]
+        (directory / "manifest.json").write_bytes(canonical(manifest))
+        (directory / "turn-001.json").unlink()
+        self.assertFalse(self.store.seal(IDENTIFIER))
+
     def test_expiry_refuses_export_and_prune_only_expired_session(self):
         self.store.append(event())
         self.now[0] += self.store.limits.ttl_seconds - 1
@@ -193,6 +205,16 @@ class StoreTests(unittest.TestCase):
         self.assertTrue((directory / "manifest.json").exists())
         self.assertEqual("preserve", external.read_text())
 
+    def test_two_staged_files_are_not_a_single_interrupted_publication(self):
+        self.store.append(event())
+        directory = self.root / IDENTIFIER
+        for suffix in ("a", "b"):
+            (directory / (".record-" + suffix * 32)).touch(mode=0o600)
+        before = set(directory.iterdir())
+        with self.assertRaisesRegex(ValueError, "trace_directory_limit"):
+            self.store.delete(IDENTIFIER)
+        self.assertEqual(set(directory.iterdir()), before)
+
     def test_prune_continues_past_a_foreign_file_above_the_cap(self):
         self.assertEqual(self.store.limits.max_sessions, 100)
         for number in range(100):
@@ -224,9 +246,56 @@ class StoreTests(unittest.TestCase):
         self.store.append(event())
         self.store.append(event(identifier=OTHER))
         smaller = TraceStore(self.root, replace(TraceLimits(), max_sessions=1))
+        self.assertEqual(
+            "session_limit", smaller.append(event(identifier="3" * 32))
+        )
         self.assertTrue(smaller.delete(IDENTIFIER))
         self.assertFalse(smaller.delete(IDENTIFIER))
         self.assertTrue((self.root / OTHER / "turn-001.json").is_file())
+
+    def test_old_records_count_and_expire_after_lowering_limits(self):
+        first = event()
+        first["output"]["message"] = "a" * 1000
+        new = event(identifier=OTHER)
+        size = len(canonical(validate_event(new)))
+        for limits in (
+            replace(TraceLimits(), max_turns=1),
+            replace(TraceLimits(), max_event_bytes=size),
+        ):
+            with self.subTest(limits=limits):
+                self.now[0] = 1000.0
+                self.store.append(first)
+                self.store.append(event(2))
+                folder = self.root / IDENTIFIER
+                used = sum(path.stat().st_size for path in folder.iterdir())
+                smaller = TraceStore(
+                    self.root,
+                    replace(limits, max_total_bytes=used),
+                    clock=lambda: self.now[0],
+                )
+                self.assertEqual("total_limit", smaller.append(new))
+                expiry = self.now[0] + self.store.limits.ttl_seconds
+                self.now[0] = expiry - 1
+                self.assertEqual(0, smaller.prune())
+                self.now[0] = expiry
+                self.assertEqual(1, smaller.prune())
+                self.store.append(first)
+                self.store.append(event(2))
+                self.assertTrue(smaller.delete(IDENTIFIER))
+
+    def test_old_record_allows_a_new_session_under_a_lower_turn_limit(self):
+        self.store.append(event())
+        self.store.append(event(2))
+        smaller = TraceStore(
+            self.root,
+            replace(TraceLimits(), max_turns=1),
+            clock=lambda: self.now[0],
+        )
+        self.assertEqual("captured", smaller.append(event(identifier=OTHER)))
+        self.assertEqual(
+            "session_limit", smaller.append(event(2, identifier=OTHER))
+        )
+        self.assertTrue(smaller.delete(IDENTIFIER))
 
     def test_a_record_with_an_unreadable_manifest_expires_and_is_deleted(self):
         folder = self.root / IDENTIFIER
@@ -283,6 +352,8 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(
             bounded.append(event(identifier=OTHER)), "total_limit"
         )
+        self.assertEqual(bounded.append(event(2)), "total_limit")
+        self.assertEqual(len(bounded.export(IDENTIFIER)["events"]), 1)
 
     def test_a_damaged_record_counts_but_does_not_stop_new_ones(self):
         def size(identifier):
@@ -319,6 +390,17 @@ class StoreTests(unittest.TestCase):
             [{"turn": 2, "status": "projection_invalid"}],
         )
         self.assertEqual(len(value["events"]), 1)
+
+    def test_repeated_turn_in_manifest_is_not_a_valid_export(self):
+        self.store.append(event())
+        manifest = self.store.export(IDENTIFIER)["manifest"]
+        manifest["turns"] = [1, 1]
+        path = self.root / IDENTIFIER / "manifest.json"
+        path.write_bytes(canonical(manifest))
+        with self.assertRaisesRegex(
+            ValueError, "trace_manifest_turns_invalid"
+        ):
+            self.store.export(IDENTIFIER)
 
     def test_gap_admission_preserves_manifest_bytes(self):
         self.store.generation = "a" * 32

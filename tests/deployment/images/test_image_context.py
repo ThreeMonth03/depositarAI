@@ -151,6 +151,20 @@ def test_api_context_matches(tmp_path: Path, capsys):
     assert "API context inventory matched:" in capsys.readouterr().out
 
 
+def test_api_context_checks_bytes_and_symlinks(tmp_path: Path):
+    stage_context("conversation-api", tmp_path)
+    relative = "src/depositarai/api/conversation/app.py"
+    target = tmp_path / relative
+    target.write_text("# old build")
+    with pytest.raises(SystemExit, match="context bytes differ"):
+        check_api_context(tmp_path)
+
+    target.unlink()
+    target.symlink_to(ROOT / relative)
+    with pytest.raises(SystemExit, match="context bytes differ"):
+        check_api_context(tmp_path)
+
+
 def test_product_context_checks_bytes_and_paths(tmp_path: Path, capsys):
     stage_context("web-nginx", tmp_path)
     check_product_context("web-nginx", tmp_path)

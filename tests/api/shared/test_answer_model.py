@@ -31,3 +31,10 @@ def test_an_error_of_the_connection_stays_as_it_is():
         generate.side_effect = TimeoutError
         with pytest.raises(TimeoutError):
             ask(TASK, "Rules", {}, {})
+
+
+def test_a_cut_reply_is_rejected_even_if_its_json_is_complete():
+    with answering("{}") as generate:
+        generate.return_value["status"] = "incomplete"
+        with pytest.raises(ReplyError, match=TASK):
+            ask(TASK, "Rules", {}, {})

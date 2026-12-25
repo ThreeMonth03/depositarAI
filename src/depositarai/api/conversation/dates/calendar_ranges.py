@@ -159,15 +159,14 @@ _COVERAGE_UPPER = re.compile(
 
 
 def coverage_bound(before, after):
-    """Read an explicit open coverage bound and year-end precision."""
+    """Read the direction of an explicit open coverage bound."""
     prefix, suffix = open_bound_parts(before, after)
     if suffix and suffix[0].strip() not in {"至今", "迄今"}:
-        return upper_bound(suffix), False
-    year_end = bool(re.match(r"\s*年?[底末]", after))
+        return "until" if upper_bound(suffix) else "from"
     if prefix and upper_bound(prefix) or _COVERAGE_UPPER.search(before):
-        return True, year_end
+        return "until"
     if prefix and prefix["lower"]:
-        return False, False
+        return "from"
     return None
 
 

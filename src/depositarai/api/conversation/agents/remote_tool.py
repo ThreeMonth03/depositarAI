@@ -23,10 +23,16 @@ class RemoteTool(Tool):
     def run(self, request):
         service = self.services[self.settings.mcp]
         deadline = time.monotonic() + self.seconds
+        values = request.model_dump(by_alias=True)
+        arguments = {
+            name: value
+            for name, value in values.items()
+            if value is not None or not self.settings.input[name].optional
+        }
         result = Server(service.address, service.key, deadline).ask(
             "tools/call",
             name=self.settings.tool,
-            arguments=request.model_dump(by_alias=True, exclude_none=True),
+            arguments=arguments,
         )
         return read_result(result)
 
@@ -40,7 +46,7 @@ def _form(fields):
             kind = Literal[tuple(given.enum)]
         if given.many:
             kind = list[kind]
-        if given.optional:
+        if given.optional or given.nullable:
             kind = kind | None
         about = Field(
             default=None if given.optional else ...,

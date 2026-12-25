@@ -7,8 +7,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from depositarai.api.conversation.overview import ask as overview
-from depositarai.api.shared import identifiers
 from depositarai.catalog import export, formats, resources
+from depositarai.catalog.presentation import public_key
 from depositarai.operations.documents import source as documents
 from depositarai.operations.metadata_sync import source, storage, visibility
 from depositarai.site import PUBLIC, SITE
@@ -48,7 +48,7 @@ if __name__ == "__main__":
         json.dumps(
             {
                 "link": url,
-                "pasted_link": identifiers._key(url),
+                "pasted_link": public_key(url),
                 "link_kind": [
                     formats.link_kind(url),
                     formats.link_kind(ours + "/dataset/bridges"),

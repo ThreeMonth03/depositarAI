@@ -13,13 +13,17 @@ import os
 import re
 import shutil
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
 
 from depositarai import private_io
 from depositarai.catalog.build import builder
-from depositarai.catalog.bundle import MANIFEST_NAME, MAX_MANIFEST_BYTES
+from depositarai.catalog.bundle import (
+    MANIFEST_NAME,
+    MAX_MANIFEST_BYTES,
+    CatalogBundle,
+)
 from depositarai.catalog.codec import EmbeddingIdentity
 from depositarai.operations.metadata_sync import source
 from depositarai.site import BUILT_IN, SITE
@@ -69,6 +73,21 @@ def real_path(path):
     if not path.is_absolute() or path.resolve() != path:
         raise SyncError("use an absolute real path without symlink components")
     return path
+
+
+@dataclass(frozen=True)
+class Baseline:
+    """Bind one fully verified catalog to its sealed location for one sync."""
+
+    path: Path
+    manifest_sha256: str
+    catalog: CatalogBundle = field(init=False)
+
+    def __post_init__(self):
+        catalog = CatalogBundle.load(
+            real_path(self.path), expected_manifest_sha256=self.manifest_sha256
+        )
+        object.__setattr__(self, "catalog", catalog)
 
 
 def file_bytes(parent_fd, name, *, mode, limit):

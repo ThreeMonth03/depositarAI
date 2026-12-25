@@ -8,13 +8,33 @@ from depositarai.conditions.clock import normalize_context
 class ClockTests(unittest.TestCase):
     def test_same_instant_crosses_year_in_taipei_not_utc(self):
         for zone, expected in (
-            ("Asia/Taipei", "2027-01-01"),
-            ("UTC", "2026-12-31"),
+            ("Asia/Taipei", "2027-01-01T00:30:00+08:00"),
+            ("UTC", "2026-12-31T16:30:00+00:00"),
         ):
             clock = normalize_context(
                 {"reference_time": "2026-12-31T16:30:00Z", "timezone": zone}
             )
-            self.assertEqual(clock["reference_date"], expected)
+            self.assertEqual(clock["reference_date"], expected[:10])
+            self.assertEqual(clock["local_datetime"], expected)
+
+    def test_research_year_limits_apply_after_zone_conversion(self):
+        for year, accepted in (
+            (1899, False),
+            (1900, True),
+            (2100, True),
+            (2101, False),
+        ):
+            context = {
+                "reference_time": f"{year - 1}-12-31T16:00:00Z",
+                "timezone": "Asia/Taipei",
+            }
+            with self.subTest(year=year):
+                if accepted:
+                    clock = normalize_context(context)
+                    self.assertEqual(clock["reference_date"], f"{year}-01-01")
+                else:
+                    with self.assertRaisesRegex(ValueError, "reference year"):
+                        normalize_context(context)
 
     def test_missing_context_never_uses_host_clock(self):
         self.assertIsNone(normalize_context(None))

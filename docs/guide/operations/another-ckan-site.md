@@ -19,8 +19,8 @@ site:
 | `address` | Everything before `/dataset/` in the site's links. Only `https` with a host name, and a path if the site has one |
 | `name` | The name of the catalog on the Chinese and the English page, for example in **Explore Open Data**. Texts for the models use the English one. If your catalog has only one name, write it twice |
 | `title` | The name of the search itself, with at most 40 characters. Visitors read it at the top of each page and in the tab of the browser. Left out: `depositar AI` |
-| `filter` | A CKAN filter with one field and one value, for a part of the site. `""` takes everything. The catalog takes at most 10,000 datasets |
-| `types` | Other values of the site's `type` field that count as a dataset. `[]` for none |
+| `filter` | A CKAN filter with one field and one value, for a part of the site. `""` takes everything. A larger site than 10,000 datasets [needs one](#the-size-of-your-site) |
+| `types` | Other values of the site's `type` field that count as a dataset, besides `dataset` itself. `[]` for none |
 | `fields` | Our field, and the path to the site's field with the same meaning. A path can go through objects, lists and `extras` |
 
 If a key is wrong, `install` stops before it changes anything. The message names the
@@ -28,6 +28,26 @@ key and what it should be. After a change of these keys, [make the catalog
 anew](install.md#make-the-catalog-anew). Only another `title` doesn't need that.
 
 The nightly refresh and the hourly check for withdrawn datasets use the same keys.
+
+## The size of your site
+
+The catalog takes at most 10,000 datasets. To see how many your site has, open this address in a
+browser, with your own address at the beginning, and look at `count`:
+
+```text
+https://ckan.example.org/data/api/3/action/package_search?rows=0
+```
+
+If it is more, choose a part of the site, such as one organization. This is the same address for the
+filter `organization:parks`. Write the filter into `filter` when its `count` fits:
+
+```text
+https://ckan.example.org/data/api/3/action/package_search?rows=0&fq=organization:parks
+```
+
+The hourly check reads the names of all public datasets of the site, also with a filter. It can read
+at most 100,000. On a larger site it fails each time, so a dataset that is no longer public stays in
+the search until the night.
 
 ## The fields of your site
 
@@ -47,6 +67,13 @@ jq -r '.result.results[] | (to_entries[] | select(.value | . != null and . != ""
   (.extras[]? | "extras.\(.key)")' datasets.json | sort | uniq -c | sort -rn
 ```
 
+Count the values of `type` as well. Every value that is a dataset for you, such as `info`, belongs
+into `types`, because the copy skips all others:
+
+```sh
+jq -r '.result.results[].type' datasets.json | sort | uniq -c
+```
+
 The search reads these ten fields. Without a setting, it takes the field with the
 same name, and only if it stands directly in the dataset, not in `extras`:
 
@@ -55,7 +82,7 @@ same name, and only if it stands directly in the dataset, not in `extras`:
 | `title`, `notes` | The title and the description. CKAN itself has both. |
 | `keywords` | Words for the subject. The search also reads the `tags` of CKAN itself, so a site that has only tags needs no setting. |
 | `remarks` | More text about the dataset |
-| `language` | The languages of the data, for the condition **Language**. The page knows the names of codes such as `zho` and `eng`, and shows other values as they are. |
+| `language` | The languages of the data, for the condition **Language**. The page knows the names of codes such as `zho` and `eng`, and shows other values as they are. If each file has its own language, the path is `resources.language`. |
 | `data_type` | The kind of data, for the condition **Data type** |
 | `start_time`, `end_time` | The first and the last day that the data is about, not the day of the upload |
 | `created_time` | The day on which somebody made the data. No search uses it yet. |
@@ -69,8 +96,10 @@ dataset:
 fields: {notes: extras.abstract, spatial: extras.spatial, keywords: themes}
 ```
 
-Without such a line, the search still works, but knows less. For example, without `start_time`,
-it takes the years from the title. A person has to check that the meaning fits.
+Without such a line, the search still works, but knows less. Without `start_time` and `end_time`, it
+takes the years from the title, such as 1980–2017, and the result says so. Such a year can also be
+the year of publication. Without `language`, it guesses Chinese or English from the text, so it takes
+some Japanese titles for Chinese. A person has to check that the meaning fits.
 Three rules apply to a named field, even if the site uses the same name:
 
 - One text counts as a list with one entry, and an empty text as no value.
@@ -80,8 +109,8 @@ Three rules apply to a named field, even if the site uses the same name:
 `install` can't know whether a path is right. So it says after the copy how many
 datasets have a description and a value in each named field. A `WARNING` means none.
 
-A record that the catalog can't read is skipped, for example because it is too
-large or has too many tags. The
+A record that the catalog can't read is skipped, for example because it is larger than 1 MiB, or has
+more than 128 tags or 256 files. The
 [receipt](../reference/catalog.md#build-one-yourself)
 counts such records and says why. If there are more than 5 and more than 2 % of
 all records, the download stops, because the table probably misses a field. A

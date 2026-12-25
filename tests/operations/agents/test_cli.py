@@ -230,6 +230,19 @@ def test_a_whole_answer_needs_no_model(folder, run):
     )
 
 
+def test_the_trial_keeps_empty_cells_under_their_columns(folder, run):
+    source = folder / "my_code.py"
+    source.write_text(
+        source.read_text().replace(
+            'columns=["letters"], rows=[[len(request.word)]]',
+            'columns=["name", "area", "deep"], rows=[["Lake", "", "True"]]',
+        )
+    )
+    code, shown = run("tool", "measure", '{"word": "pond"}')
+    assert code == 0, shown
+    assert "page:    name | area | deep\npage:    Lake |  | True\n" in shown
+
+
 def test_the_trial_prints_all_results_in_order(folder, run):
     replies = """\
 - uses:

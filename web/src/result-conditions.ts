@@ -22,10 +22,11 @@ function lastDay(year: number, month: number): number {
 
 function timeBound(value: string | null, end: boolean): string | null {
   if (!value) return value;
-  const [year, month, day] = value.split("-");
+  const parts = value.split("-");
+  const [year, month] = parts;
   if (!month) return `${year}-${end ? "12-31" : "01-01"}`;
   const date =
-    day || (end ? String(lastDay(Number(year), Number(month))) : "1");
+    parts.at(2) ?? (end ? String(lastDay(Number(year), Number(month))) : "1");
   return `${year}-${month.padStart(2, "0")}-${date.padStart(2, "0")}`;
 }
 
@@ -191,7 +192,8 @@ function extensionChip({ mode, include, exclude }: ExtensionCondition): string {
   ].join(" · ");
 }
 
-function placeConditionLabel(place: string): string | undefined {
+function placeConditionLabel(place?: string | null): string | undefined {
+  if (!place) return undefined;
   const m = getMessages();
   const label = areaLabel(place);
   return isAreaPreference(place) && label ? m.preferredPlace(label) : label;
@@ -359,6 +361,20 @@ export function goal(field: ConditionField, applied: SearchConditions): string {
   if (field === "extensions" && applied.extensions)
     return extensionParts(applied.extensions).join(m.listSeparator);
   return "";
+}
+
+/** The same for a list, where the name of a place or a language is enough. */
+export function wantedLabel(
+  field: ConditionField,
+  applied: SearchConditions,
+): string {
+  const wanted = goal(field, applied);
+  if (wanted) return wanted;
+  if (field === "place") return placeConditionLabel(applied.place) ?? "";
+  return catalogChips(applied)
+    .filter(({ group }) => group.startsWith(field + "_"))
+    .map(({ label }) => label())
+    .join(getMessages().listSeparator);
 }
 
 export function stateParts(

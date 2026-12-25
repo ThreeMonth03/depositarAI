@@ -14,13 +14,12 @@ an explicit restore.
 
 from __future__ import annotations
 
-import hashlib
 import math
 import time
 
-from depositarai import eligibility
+from depositarai.ckan_ids import CKAN_UUID
 from depositarai.operations.metadata_sync import source, visibility
-from depositarai.serialization import canonical_json
+from depositarai.operations.shared.digests import canonical_json_sha256
 
 # Room for every confirmation and the pause before it. The hourly check that
 # starts 25 minutes before the refresh still ends before it.
@@ -50,10 +49,7 @@ def observed_at(now):
 
 
 def validate_dataset_id(dataset_id):
-    if (
-        type(dataset_id) is not str
-        or eligibility.DATASET_ID.fullmatch(dataset_id) is None
-    ):
+    if type(dataset_id) is not str or CKAN_UUID.fullmatch(dataset_id) is None:
         raise WithdrawalError("withdrawal_dataset_invalid")
 
 
@@ -101,7 +97,7 @@ def _cursor(catalog, datasets, candidates, index):
     prefix = [
         (key, catalog[key], key in datasets) for key in candidates[:index]
     ]
-    digest = hashlib.sha256(canonical_json(prefix)).hexdigest()
+    digest = canonical_json_sha256(prefix)
     return candidates[index] + ":" + digest
 
 

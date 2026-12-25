@@ -462,9 +462,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
             name: "Remove filter: Map selection",
           }),
         ).toBeVisible();
-        await expect(
-          latest(page).getByText(/with unknown locations/),
-        ).toBeVisible();
+        await expect(latest(page).getByText(/\d not clear/)).toBeVisible();
         await capture("map-box");
       });
 

@@ -171,7 +171,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   showPossibleMatches: (count: number) =>
     `Show ${count} more possible ${count === 1 ? "match" : "matches"}`,
   conditionsNotConfirmed: "Conditions not confirmed",
-  noLocationInformation: "No location information",
+  areaNotConfirmed: "Not clear whether they cover this area",
   weakerReason: "These datasets are a looser match for your search.",
   exportUnavailable: "These results aren’t available for download.",
   exportTooLarge: "These results are too large to download.",
@@ -182,7 +182,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   keywordSearchNotice: "Used keyword search. Some results may be missing.",
   resultDuration: (seconds: number) => `${seconds.toFixed(1)} sec`,
   mapResultCounts: (box: boolean, visible: number, unknown: number) =>
-    `${visible} in the ${box ? "drawn area" : "selected city or county"} · ${unknown} with unknown locations`,
+    `${visible} in the ${box ? "drawn area" : "selected city or county"} · ${unknown} not clear`,
   loadMoreResults: "Load more results",
   endOfList: "That’s the end of the list.",
   noConfirmedConditions: "No results could be confirmed against the filters",
@@ -351,7 +351,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "Browser verification couldn’t finish. Try again in a moment.",
   searchOutOfSync:
     "This search expired or fell out of sync. Start a new search.",
-  searchQuota: `The AI search limit has been reached. Try again later. You can still explore public data on ${site}.`,
+  newSearchQuota: `The limit for new searches has been reached. Try again later. You can still explore public data on ${site}.`,
   searchCapacity: "Search is at capacity. Try again in a moment.",
   searchesRunning:
     "Your earlier searches are still running. Try again when one of them has finished.",
@@ -362,7 +362,7 @@ const en = (site: string, siteTitle: string): Messages => ({
     "This search-anyway option expired. Enter your query again.",
   conditionExpired: "Your filters changed or expired. Start a new search.",
   invalidCondition:
-    "These filters couldn’t be applied. Choose the year or file format again.",
+    "This filter couldn’t be applied. Check what you changed, and try again.",
   invalidQuery: "We couldn’t read that query. Edit it and try again.",
   sessionStoreUnavailable:
     "We couldn’t verify your search conversation. Start a new search when service returns. You can still see this conversation for now.",

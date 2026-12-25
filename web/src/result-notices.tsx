@@ -10,8 +10,8 @@ import {
   conditionChanges,
   FIELDS,
   gaps,
-  goal,
   stateParts,
+  wantedLabel,
 } from "./result-conditions";
 import { hasNoticeCode, noticeLabels, renderNotice } from "./search/notices";
 
@@ -176,7 +176,8 @@ function AboutResult({
           applied[field] &&
           (field !== "place" || !isAreaPreference(applied.place)),
       )
-        .map((field) => goal(field, applied))
+        .map((field) => wantedLabel(field, applied))
+        .filter(Boolean)
         .join(m.listSeparator)
     : "";
   return (

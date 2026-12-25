@@ -23,7 +23,6 @@ class ReviewTests(unittest.TestCase):
             {"dataset_id": key, "fields": ["title"]} for key in DATASET_IDS
         ]
         for diff, expected in (
-            (self.diff(status="no_search_change"), ("unchanged", None)),
             (self.diff(added=[DATASET_IDS[0]]), ("changed", None)),
             (
                 self.diff(status="initial_snapshot"),

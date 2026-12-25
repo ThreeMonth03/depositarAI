@@ -10,7 +10,9 @@ from depositarai.api.retrieval import pipeline
 from depositarai.api.retrieval.pipeline import retrieve_with_embedding
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
 from depositarai.api.shared.backend_contract import CallDeadline
-from depositarai.api.shared.stages import capture_stages
+from depositarai.api.shared.stage_contract import TurnStages
+from depositarai.api.shared.stages import MAX_STAGE_BYTES, capture_stages
+from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.operations.shared.paths import repository_root
 from tests.support.recall_fixture import retrieve
 
@@ -144,6 +146,51 @@ class PipelineTests(unittest.TestCase):
                 ],
                 stages[branch],
             )
+
+    def test_trace_keeps_place_with_the_other_conditions(self):
+        key = "00000000-0000-4000-8000-000000000001"
+        parts = dict.fromkeys(
+            ("time", "formats", "extensions", "place", *CATALOG_FIELDS),
+            "match",
+        )
+        with capture_stages(True) as trace:
+            assert trace is not None
+            trace.checked_conditions(
+                [key], {key: "match"}, {key: parts}, {key}
+            )
+        stages = TurnStages.model_validate(trace.turn_data())
+        self.assertEqual(parts, stages.conditions[0].parts)
+
+    def test_trace_keeps_all_area_hits_and_index_checks(self):
+        ids = iter(f"00000000-0000-4000-8000-{n:012d}" for n in range(323))
+        with capture_stages(True) as trace:
+            assert trace is not None
+            for branch in ("bm25", "vector"):
+                for form in range(4):
+                    checked = [next(ids) for _ in range(40)]
+                    for key in checked:
+                        trace.checked_index(key, "unknown")
+                    hits = [(key, 1.0) for key in checked[:30]]
+                    trace.recalled(branch, form, hits, 4)
+            for key in ids:
+                trace.checked_index(key, "match")
+            candidates = list(trace.index_filter)[:40]
+            states = dict.fromkeys(candidates, "unknown")
+            parts = {key: {"place": "unknown"} for key in candidates}
+            trace.checked_conditions(
+                candidates, states, parts, set(candidates)
+            )
+            trace.ranked([{"dataset_id": key} for key in candidates], {})
+        data = trace.turn_data()
+        for branch in ("bm25", "vector"):
+            self.assertEqual(
+                [30] * 4, [len(row["candidates"]) for row in data[branch]]
+            )
+        stages = TurnStages.model_validate(data)
+        self.assertEqual(323, len(stages.index_filter))
+        self.assertLessEqual(
+            len(stages.model_dump_json().encode()), MAX_STAGE_BYTES
+        )
 
     def test_keyword_failure_returns_before_vector_drains(self):
         entered, release = Event(), Event()

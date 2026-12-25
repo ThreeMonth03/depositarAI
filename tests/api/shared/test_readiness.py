@@ -49,10 +49,14 @@ class ReadinessTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_positive_cache_expires_and_does_not_mutate(self):
+        self.backend.result["documents"] = 10000
         first = await self.readiness.check()
         first["documents"] = 1
+        same_tick = await self.readiness.check()
+        self.assertEqual(10000, same_tick["documents"])
+        same_tick["documents"] = 2
         self.tick = 29
-        self.assertEqual(5, (await self.readiness.check())["documents"])
+        self.assertEqual(10000, (await self.readiness.check())["documents"])
         self.assertEqual([("ready", {}, 25)], self.backend.calls)
         self.tick = 30
         await self.readiness.check()
@@ -130,8 +134,11 @@ class ReadinessTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0)
         second = asyncio.create_task(self.readiness.check())
         await asyncio.sleep(0)
+        first.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await first
         second_release.set()
-        await asyncio.wait_for(asyncio.gather(first, second), 2)
+        self.assertTrue((await second)["ready"])
         self.assertEqual(2, len(self.backend.calls))
 
     async def test_optional_reranker_failure_not_misreported(self):

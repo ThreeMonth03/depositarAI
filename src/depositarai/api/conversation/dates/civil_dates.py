@@ -235,7 +235,18 @@ def _date_matches(query):
     # Keep the original matches and offsets for date scopes and corrections.
     quantities = _quantity_spans(query)
     matches = []
-    for match in _DATE.finditer(query):
+    at = 0
+    while match := _DATE.search(query, at):
+        at = match.end()
+        # In 2024年1月至3月,2025年 the 3月 already belongs to 2024.
+        if match["month"] or "-" in (match["iso"] or ""):
+            end = _SHARED_YEAR_MONTH.match(query, at)
+        elif match["year"] and not match["leading_month"]:
+            end = _COMPACT_MONTH_RANGE.match(query, at)
+        else:
+            end = None
+        if end:
+            at = end.end()
         if (
             match["iso"]
             and not _dated_iso(match)
@@ -595,7 +606,7 @@ def _literal_years(query):
         if _written_date(query, match)
     }
     inferred, _ = _resolve_short_years(query)
-    for match in _DATE.finditer(query) if inferred else ():
+    for match in _date_matches(query) if inferred else ():
         span = match.span()
         if (era := inferred.get(span)) is None:
             continue

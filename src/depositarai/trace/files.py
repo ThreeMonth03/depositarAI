@@ -9,6 +9,8 @@ from depositarai import private_io
 from depositarai.private_files import is_private_file
 from depositarai.serialization import strict_json
 
+from .limits import MAXIMA
+
 SESSION_ID = re.compile(r"[0-9a-f]{32}")
 EVENT_NAME = re.compile(r"turn-([0-9]{3})\.json")
 MANIFEST_BYTES = 65536
@@ -89,7 +91,7 @@ def child(root, identifier, *, create=False):
         os.close(fd)
 
 
-def read_manifest(fd, identifier, maximum):
+def read_manifest(fd, identifier, maximum=MAXIMA["max_turns"]):
     raw = private_io.read_file(
         fd, "manifest.json", mode=0o600, max_bytes=MANIFEST_BYTES
     )
@@ -195,8 +197,14 @@ def _discard_staging(fd, name, expected, records, alias, event_bytes):
         records[alias] = linked
 
 
-def inventory(fd, maximum, event_bytes):
-    """Recover one interrupted publication while holding the writer lock."""
+def inventory(
+    fd, maximum=MAXIMA["max_turns"], event_bytes=MAXIMA["max_event_bytes"]
+):
+    """Recover one interrupted publication while holding the writer lock.
+
+    Accounting and removal must recognize everything an earlier writer
+    could admit, even after the operator lowers the capture limits.
+    """
     entries = names(fd, maximum + 3)
     staged = [
         name for name in entries if private_io.RECORD_TEMP.fullmatch(name)

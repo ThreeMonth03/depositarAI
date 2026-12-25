@@ -402,6 +402,8 @@ class FakeCommands:
         pods = [pod("new", "new-hash", ready=not unready)]
         if self.mode == "slow-endpoint":
             pods.append(pod("old", "old-hash", deleting=True))
+        if self.mode == "old-still-running" and not self.endpoint_reads:
+            pods.append(pod("old", "old-hash", ready=False))
         if self.mode == "failed-leftover":
             pods.append(pod("evicted", "old-hash", phase="Failed"))
         return pods
@@ -1457,6 +1459,43 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual([], fake.mutations)
         self.assertIn('"reasons": ["cpu"]', out)
 
+    def test_one_more_replica_must_fit_without_a_template_change(self):
+        runner = release.Release("fixture", "fixture", None)
+        original = deployment("web", OLD)
+        desired = deepcopy(original)
+        desired["spec"]["replicas"] = 2
+        history = {
+            "info": {"status": "deployed"},
+            "manifest": json.dumps(original),
+        }
+        inventory = {
+            "service": service("seed"),
+            "deployments": {"items": [original]},
+            "nodes": {
+                "items": [
+                    {
+                        "metadata": {"name": "fixture"},
+                        "status": {
+                            "allocatable": {"cpu": "3", "memory": "8Gi"}
+                        },
+                    }
+                ]
+            },
+            "pods": {
+                "items": [scheduled_pod({"cpu": "2", "memory": "2Gi"}, "web")]
+            },
+        }
+        with (
+            patch.object(runner, "helm", return_value=b'[{"name":"fixture"}]'),
+            patch.object(runner, "status", return_value=history),
+            patch.object(runner, "kube") as kube,
+            self.assertRaisesRegex(release.ReleaseError, "scheduler capacity"),
+        ):
+            kube.side_effect = lambda _, kind, *args, **kw: json.dumps(
+                inventory[kind]
+            ).encode()
+            runner.plan({"web": desired})
+
     def test_release_capacity_uses_seed_scale_down_to_fit_web_rollout(self):
         incumbent = {
             name: deployment(name, OLD)
@@ -1604,7 +1643,11 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("routed_version_attempts=1", out)
 
     def test_endpoint_wait_needs_the_ready_new_pod_only(self):
-        for mode, reads in (("endpoint-unready", 2), ("failed-leftover", 1)):
+        for mode, reads in (
+            ("endpoint-unready", 2),
+            ("old-still-running", 2),
+            ("failed-leftover", 1),
+        ):
             with self.subTest(mode=mode):
                 fake, code, _, err = self.run_release(mode)
                 self.assertEqual(0, code, err)

@@ -103,7 +103,13 @@ spec:
 {{- if and $address (hasKey $peers "conversation-api") }}
 {{- $url := urlParse $address }}
 {{- $near := include "shadow.nearAddress" $address }}
-{{- $port := regexFind "[0-9]+$" (regexFind ":[0-9]+$" $url.host) | default (ternary 443 80 (eq $url.scheme "https")) }}
+{{- $port := ternary 443 80 (eq $url.scheme "https") }}
+{{- with regexFind ":[0-9]+$" $url.host }}
+{{- $port = regexReplaceAll "^:0*" . "" | int }}
+{{- if or (lt $port 1) (gt $port 65535) }}
+{{- fail (printf "%s address needs a port from 1 to 65535" $name) }}
+{{- end }}
+{{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

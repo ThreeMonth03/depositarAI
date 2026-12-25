@@ -19,7 +19,10 @@ from depositarai.api.shared.catalog import (
     catalog_display_metadata,
     sealed_bundle,
 )
-from depositarai.api.shared.identifiers import MAX_PUBLIC_KEYS
+from depositarai.api.shared.catalog_limits import (
+    MAX_PUBLIC_KEYS,
+    MAX_RETRIEVED,
+)
 from depositarai.api.shared.model_slots import send_model
 from depositarai.api.shared.peers import service_address
 from depositarai.api.shared.setup_faults import SetupError
@@ -32,8 +35,14 @@ from depositarai.catalog.index_name import (
     scoped_query_user,
     valid_catalog_index,
 )
-from depositarai.catalog.query import MAX_ALTERNATES, normalize_query
+from depositarai.catalog.query import (
+    AREA_RESERVE,
+    MAX_ALTERNATES,
+    MAX_TOP_K,
+    normalize_query,
+)
 from depositarai.catalog.resources import validate_resource_context
+from depositarai.ckan_ids import CKAN_UUID
 from depositarai.conditions import index_filters as filters
 from depositarai.conditions.predicates import choice_state, combine, project
 from depositarai.conditions.query import (
@@ -53,14 +62,12 @@ from depositarai.transport.http import UrllibTransport, _NoRedirect
 from .metadata import card_coverage, card_licence, card_presentation
 from .query import catalog_filter, one_of, retrieval_query
 from .results import (
-    MAX_RETRIEVED,
     METADATA_FIELDS,
     RANKING,
     SEARCHERS,
     ValidatedSearch,
 )
 
-_AREA_RESERVE = 10
 _AREA_RECALL_WAIT_S = 0.25
 # Pair each admitted search's recall with an in-area request on a bounded pool.
 _area_recall_workers = ThreadPoolExecutor(
@@ -250,7 +257,7 @@ class IndexClient:
         finally:
             area_future.cancel()
         known = {key for key, _ in hits}
-        reserve = min(_AREA_RESERVE, MAX_RETRIEVED - len(hits))
+        reserve = min(AREA_RESERVE, MAX_RETRIEVED - len(hits))
         return hits + [hit for hit in inside if hit[0] not in known][:reserve]
 
     def _in_area_wait(self, hits, area_ids: frozenset[str]):
@@ -258,7 +265,9 @@ class IndexClient:
         # Map search needs the in-area ranking and the unknown ranking.
         if self.map_area:
             return deadline.remaining() if deadline is not None else None
-        if len(hits) == 20 and area_ids.issuperset(key for key, _ in hits):
+        if len(hits) == MAX_TOP_K and area_ids.issuperset(
+            key for key, _ in hits
+        ):
             return 0
         if deadline is None:
             return _AREA_RECALL_WAIT_S
@@ -397,7 +406,7 @@ def validate_hits(
     the search rather than quietly returning fewer results.
     """
     hits = complete_hits(response)
-    if type(hits) is not list or len(hits) > 20:
+    if type(hits) is not list or len(hits) > MAX_TOP_K:
         raise ValueError("invalid index hits")
     by_id = {r["dataset_id"]: r for r in bundle.documents}
     seen, result = set(), []
@@ -452,7 +461,7 @@ def withdrawn_ids(value):
         type(value) is not list
         or len(value) > eligibility.MAX_DATASETS
         or any(
-            type(key) is not str or not eligibility.DATASET_ID.fullmatch(key)
+            type(key) is not str or not CKAN_UUID.fullmatch(key)
             for key in value
         )
         or len(set(value)) != len(value)

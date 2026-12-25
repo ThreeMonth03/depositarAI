@@ -65,7 +65,9 @@ export async function expectEnglish(page: Page, state: string) {
     ];
   });
   strings.push(await page.locator("body").ariaSnapshot());
-  const catalogData = [datasetTitle, ...longPublishers].flatMap((value) => [
+  // Help names one district in Chinese, because the search needs it that way.
+  const chineseText = [datasetTitle, ...longPublishers, "淡水區"];
+  const catalogData = chineseText.flatMap((value) => [
     value,
     JSON.stringify(value).slice(1, -1),
   ]);

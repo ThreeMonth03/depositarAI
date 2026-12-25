@@ -131,6 +131,16 @@ test("export omits the area preference from filter metadata", () => {
     input.result.search!.applied_conditions!.time,
   );
   expect(exported.items[0].condition_parts).not.toHaveProperty("place");
+  const extensions = { mode: "any" as const, include: ["csv"], exclude: [] };
+  input.result.search!.applied_conditions = {
+    place: preference,
+    formats: null,
+    time: null,
+    extensions,
+  };
+  expect(snapshot(input).metadata.applied_conditions?.extensions).toEqual(
+    extensions,
+  );
 });
 
 test("export projects one reply deeply and excludes unapproved fields", () => {
@@ -304,7 +314,7 @@ test("a title's period keeps its source in both formats", () => {
   const input = reply(1);
   input.result.search!.cards[0].temporal_coverage = {
     start: "2025-05",
-    end: "2025-05",
+    end: "2025-08",
     status: "complete",
     source: "title",
   };
@@ -315,11 +325,11 @@ test("a title's period keeps its source in both formats", () => {
   const csv = csvRows(serializeResultExport(saved, "csv", EXPORTED).content);
   expect(json.items[0].temporal_coverage).toEqual({
     start: "2025-05",
-    end: "2025-05",
+    end: "2025-08",
     status: "complete",
     source: "title",
   });
-  expect(csv[2].slice(8, 11)).toEqual(["complete", "2025-05", "2025-05"]);
+  expect(csv[2].slice(8, 11)).toEqual(["complete", "2025-05", "2025-08"]);
   expect(csv[2][15]).toBe("title");
 });
 
@@ -368,6 +378,9 @@ test("export-only guards reject missing metadata, bounds and ambiguous ranks", (
   const missingClock = reply();
   delete missingClock.context_used.reference_time;
   cases.push(missingClock);
+  const blankZone = reply();
+  blankZone.context_used.timezone = " ";
+  cases.push(blankZone);
   cases.push(reply(21, 1), reply(1, 21));
   const missingDataVersion = reply();
   delete missingDataVersion.result.search!.data_version;
@@ -379,6 +392,10 @@ test("export-only guards reject missing metadata, bounds and ambiguous ranks", (
   expect(createResultExport(reply(), 21, RECEIVED)).toBeNull();
   expect(createResultExport(reply(), 0, RECEIVED)).toBeNull();
   expect(snapshot(reply(20), 20).items).toHaveLength(20);
+  const formats = reply();
+  const include = ["CSV", "JSON", "PDF", "XML"];
+  formats.result.state.formats!.include = include;
+  expect(snapshot(formats).metadata.state.formats?.include).toEqual(include);
 });
 
 test("a download is possible up to changed limits", () => {
@@ -403,9 +420,14 @@ test("a download is possible up to changed limits", () => {
 test("unsafe URLs stay absent while JSON text values remain unchanged", () => {
   const input = reply();
   input.result.search!.cards[0].url = "javascript:forbidden-url";
+  input.result.search!.cards[1].url = new URL(
+    "/other",
+    input.result.search!.cards[1].url,
+  ).href;
   const saved = snapshot(input);
   const file = serializeResultExport(saved, "json", EXPORTED);
   expect(saved.items[0].url).toBeNull();
+  expect(saved.items[1].url).toBeNull();
   expect(file.content).not.toContain("javascript:");
   expect(JSON.parse(file.content).items[0].title).toBe(
     input.result.search!.cards[0].title,

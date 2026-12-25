@@ -8,8 +8,10 @@ import gzip
 import hashlib
 import json
 import os
+import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from copy import deepcopy
 from pathlib import Path
 from time import perf_counter
@@ -17,7 +19,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.error import URLError
 
-from depositarai.catalog import spatial
+from depositarai.catalog import export, spatial
 from depositarai.catalog.build import builder
 from depositarai.catalog.build import snapshot as snapshots
 from depositarai.catalog.build.policy import BundleError
@@ -123,6 +125,31 @@ class CatalogSyncTests(unittest.TestCase):
             report, json.loads(Path(report["receipt_path"]).read_text())
         )
         self.assertEqual(0o600, self.pointer().stat().st_mode & 0o777)
+
+    def test_retired_files_leave_both_the_search_and_the_download(self):
+        old = {"id": "old", "format": "PDF", "state": "active"}
+        self.rows = [dataset(resources=[old])]
+        first = self.sync()
+        old["state"] = "deleted"
+        self.rows[0].update(
+            title="River samples",
+            license_id="cc-by",
+            resources=[old, {"id": "new", "format": "CSV"}],
+        )
+        report = self.sync(baseline=self.baseline(first))
+        path, digest = self.baseline(report)
+        bundle = CatalogBundle.load(path, expected_manifest_sha256=digest)
+        [row] = bundle.documents
+        output = self.root / "catalog.sqlite"
+        export.export(export.read_records(path / "source.jsonl.gz"), output)
+        with closing(sqlite3.connect(output)) as db:
+            formats = [
+                fmt for (fmt,) in db.execute("SELECT format FROM files")
+            ]
+        self.assertEqual(["CSV"], formats)
+        self.assertEqual(formats, list(row["resource_formats"]))
+        self.assertEqual(1, row["resource_count"])
+        self.assertTrue(self.sync(ttl_seconds=3600)["cache_hit"])
 
     def test_default_always_fetches_and_deduplicates_immutable_objects(self):
         first, second = self.sync(), self.sync()
@@ -543,6 +570,24 @@ class CatalogSyncTests(unittest.TestCase):
             self.rows, snapshots.load_source(report["snapshot_path"])
         )
         self.assertTrue(self.pointer().is_file())
+
+    def test_three_timeouts_leave_the_last_good_catalog_in_place(self):
+        self.sync()
+        previous = self.pointer().read_bytes()
+        attempts = []
+
+        def unavailable(*_args):
+            attempts.append(None)
+            raise TimeoutError
+
+        with (
+            patch.object(syncer.time, "sleep"),
+            self.assertRaises(syncer.MetadataDownloadError) as caught,
+        ):
+            syncer.sync(self.cache, fetch=unavailable, retry_source=True)
+        self.assertEqual("timeout", caught.exception.code)
+        self.assertEqual(3, len(attempts))
+        self.assertEqual(previous, self.pointer().read_bytes())
 
     def test_consistency_retry_requires_time_for_a_full_pair(self):
         now = 1000.0
@@ -972,6 +1017,17 @@ class CatalogSyncTests(unittest.TestCase):
                     self.sync(**options)
                 self.assertEqual([], list(self.cache.iterdir()))
                 self.assertEqual([], self.calls)
+
+    def test_twenty_files_reach_profile_validation_before_download(self):
+        files = [self.root / str(n) for n in range(21)]
+        with self.assertRaisesRegex(storage.SyncError, "profile_files"):
+            self.sync(profile_files=files)
+        with self.assertRaisesRegex(
+            ValueError, "^document_enrichment_profile_invalid$"
+        ):
+            self.sync(profile_files=files[:20])
+        self.assertEqual([], self.calls)
+        self.assertEqual([], list(self.cache.iterdir()))
 
     def test_profile_baseline_comparison_keeps_types_and_remaining_fields(
         self,
@@ -1468,6 +1524,84 @@ class CatalogSyncTests(unittest.TestCase):
         self.assertEqual(1, diff["unchanged_count"])
         self.assertFalse(report["promotion_allowed"])
 
+    def test_review_flags_exactly_a_tenth_missing_but_only_more_than_double(
+        self,
+    ):
+        self.rows = [dataset(n) for n in range(1, 11)]
+        baseline = self.baseline(self.sync())
+        self.rows.pop()
+        diff = self.sync(baseline=baseline)["diff"]
+        self.assertIn(
+            "at_least_ten_percent_of_baseline_missing", diff["review_reasons"]
+        )
+
+        self.rows = [dataset(n) for n in range(1, 21)]
+        for size, expected in ((20, "changed"), (21, "paused")):
+            with self.subTest(size=size):
+                diff = self.sync(baseline=baseline)["diff"]
+                status, _, _ = refresh_policy.review(diff, 20, 200)
+                self.assertEqual(expected, status)
+            self.rows.append(dataset(size + 1))
+
+    def test_presentation_changes_are_reviewed_once_per_dataset(self):
+        file = {
+            "id": "00000000-0000-4000-8000-000000000009",
+            "name": "samples.csv",
+            "format": "CSV",
+            "url": "https://example.org/samples.csv",
+            "size": 100,
+        }
+        row = self.rows[0]
+        row["resources"] = [file]
+        first = self.baseline(self.sync())
+        approvals = set()
+        for changes in (
+            {"size": 120},
+            {"size": 121},
+            {"created": "2026-01-01"},
+            {"last_modified": "2026-02-01"},
+            {"id": "00000000-0000-4000-8000-000000000010"},
+            {"url": "https://example.org/archive.csv"},
+            {"file_name": "samples_2025.csv"},
+            {"edition": "2"},
+            {"original_url": "https://example.org/old.csv"},
+            {"ckan_url": "https://example.org/data.csv"},
+            {"cache_url": "https://example.org/cached.csv"},
+            {"size": 120, "created": "2026-01-01"},
+        ):
+            with self.subTest(changes=changes):
+                row["resources"] = [{**file, **changes}]
+                diff = self.sync(baseline=first)["diff"]
+                status, _, counts = refresh_policy.review(diff, 0, 1)
+                self.assertEqual((status, counts["changed"]), ("changed", 1))
+                [entry] = diff["changed"]
+                self.assertEqual(entry["dataset_id"], row["id"])
+                self.assertNotIn(entry["after_state"], approvals)
+                approvals.add(entry["after_state"])
+
+    def test_display_and_public_keys_use_only_accepted_values(self):
+        row = self.rows[0]
+        row["resources"] = [{"name": "samples.csv", "size": 100}]
+        first = self.baseline(self.sync())
+        for field, value in (
+            ("version", "2"),
+            ("doi", "10.1234/samples"),
+            ("ark", "ark:/12345/samples"),
+        ):
+            with self.subTest(field=field):
+                row[field] = value
+                diff = self.sync(baseline=first)["diff"]
+                self.assertEqual(len(diff["changed"]), 1)
+                del row[field]
+
+        row["doi"] = "invalid"
+        row["resources"][0].update(
+            size="100.0", file_name="x" * 513, internal_note="new"
+        )
+        diff = self.sync(baseline=first)["diff"]
+        self.assertEqual(diff["status"], "no_search_change")
+        self.assertEqual(diff["unchanged_count"], 2)
+
     def test_filter_changes_without_document_changes_require_review(self):
         dated = {
             "id": "00000000-0000-4000-8000-000000000009",
@@ -1485,7 +1619,9 @@ class CatalogSyncTests(unittest.TestCase):
         self.assertEqual("review_required", diff["status"])
         licence, evidence = diff["changed"]
         self.assertEqual(["licence"], licence["fields"])
-        self.assertEqual(["resource_evidence"], evidence["fields"])
+        self.assertEqual(
+            ["presentation", "resource_evidence"], evidence["fields"]
+        )
         for change in (licence, evidence):
             self.assertEqual(change["before_sha256"], change["after_sha256"])
 
@@ -1497,6 +1633,7 @@ class CatalogSyncTests(unittest.TestCase):
             ]
             return SimpleNamespace(
                 documents=documents,
+                presentation={},
                 condition_metadata={
                     str(n): {"licence": ("open",) if n < count else ()}
                     for n in range(201)

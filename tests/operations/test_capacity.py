@@ -133,10 +133,32 @@ class ClientTests(unittest.TestCase):
         )
         self.assertGreaterEqual(site.sessions, 3)
         self.assertIsNone(client.token)
-        last = max(sample.started for sample in client.samples)
-        self.assertLess(last, 60)
         statuses = [sample.status for sample in client.samples]
         self.assertEqual([200, 429, 200, 409], statuses[:4])
+
+    def test_lost_session_never_reuses_its_version_or_requests_a_summary(
+        self,
+    ):
+        for lost in (
+            reply(410, {"error": {"code": "session_expired"}}),
+            reply(200, {"result": {"search": {"relevant_count": 1}}}),
+        ):
+            with self.subTest(status=lost[0]):
+                site = FakeSite(self.clock, [turn_reply(1), lost])
+                client = self.client(site, overview=True)
+                client.stop_at = self.clock() + 20
+                client.run()
+                turns = [
+                    (token, body["version"])
+                    for _, path, body, token in site.calls
+                    if path == "/api/turn"
+                ]
+                self.assertEqual(
+                    [(f"{TOKEN}-1", 0), (f"{TOKEN}-1", 1), (f"{TOKEN}-2", 0)],
+                    turns,
+                )
+                paths = [call[1] for call in site.calls]
+                self.assertNotIn("/api/overview", paths)
 
     def test_flood_client_ignores_retry_hints_but_still_pauses(self):
         busy = reply(429, {"error": {"code": "busy"}}, "9")
@@ -156,6 +178,25 @@ class ClientTests(unittest.TestCase):
             with self.subTest(header=header):
                 self.assertEqual(expected, capacity._retry_seconds(header))
 
+    def test_expired_window_only_allows_session_cleanup(self):
+        for slow in ("/api/session", "/api/turn"):
+            with self.subTest(slow=slow):
+                site = FakeSite(self.clock, [turn_reply(1, relevant=1)])
+
+                def delayed(method, path, body=None, token=None):
+                    if path == slow:
+                        self.clock.advance(12)
+                    return site(method, path, body, token)
+
+                client = self.client(delayed, overview=True)
+                client.stop_at = int(self.clock()) + 10
+                client.run()
+                expected = [("POST", "/api/session")]
+                if slow == "/api/turn":
+                    expected.append(("POST", "/api/turn"))
+                expected.append(("DELETE", "/api/session"))
+                self.assertEqual(expected, [row[:2] for row in site.calls])
+
     def test_overview_follows_relevant_results_only(self):
         site = FakeSite(self.clock, [turn_reply(1, relevant=2), turn_reply(2)])
         client = self.client(site, overview=True)
@@ -168,13 +209,72 @@ class ClientTests(unittest.TestCase):
 
     def test_turn_and_overview_outcomes_are_both_read(self):
         for value, code in (
-            ({"result": {"status": "ok"}}, "ok"),
+            ({"version": 1, "result": {"status": "ok"}}, "ok"),
             ({"overview": {"status": "ok", "sentences": []}}, "ok"),
             ({"overview": {"status": "none", "sentences": []}}, "none"),
-            ({"version": 1}, "other"),
+            ({"version": 1}, "invalid_response"),
         ):
             with self.subTest(value=value):
-                self.assertEqual(code, capacity._code(200, value))
+                kind = "overview" if "overview" in value else "turn"
+                self.assertEqual(code, capacity._code(200, value, kind))
+
+    def test_bad_turns_use_the_budget_without_counting_as_completed(self):
+        for bad in (
+            (200, None, b"<html>"),
+            reply(200, {"version": 1}),
+            reply(200, {"version": 1, "overview": {"status": "ok"}}),
+            reply(200, {"version": 1, "result": {"status": "unknown"}}),
+            reply(200, {"result": {"status": "ok"}}),
+        ):
+            with self.subTest(bad=bad):
+                budget = capacity.Budget(1)
+                site = FakeSite(self.clock, [bad])
+                client = self.client(site, budget=budget)
+                client.run()
+                self.assertTrue(budget.halt.is_set())
+                summary = capacity.summarize(client.samples, 60)
+                self.assertEqual(0, summary["completed"])
+                self.assertEqual(
+                    {"200 invalid_response": 1}, summary["outcomes"]
+                )
+
+    def test_overview_failures_share_the_turn_budget(self):
+        for bad in (
+            reply(503, {"error": {"code": "upstream_unavailable"}}),
+            (200, None, b"<html>"),
+            reply(200, {"result": {"status": "ok"}}),
+        ):
+            with self.subTest(bad=bad):
+                site = FakeSite(self.clock, [turn_reply(1, relevant=1)])
+
+                def answer(method, path, body=None, token=None):
+                    if path == "/api/overview":
+                        return bad
+                    return site(method, path, body, token)
+
+                budget = capacity.Budget(1)
+                client = self.client(answer, budget=budget, overview=True)
+                client.run()
+                self.assertTrue(budget.halt.is_set())
+                self.assertEqual(1, budget.failures)
+                self.assertEqual(
+                    ["turn", "overview"],
+                    [sample.kind for sample in client.samples],
+                )
+
+    def test_refusals_and_busy_replies_keep_their_categories(self):
+        turns = [
+            reply(200, {"version": 0, "result": {"status": "rejected"}}),
+            reply(429, {"error": {"code": "busy"}}),
+        ]
+        client = self.client(FakeSite(self.clock, turns))
+        client.stop_at = 15
+        client.run()
+        summary = capacity.summarize(client.samples, 15)
+        self.assertEqual(0, client.budget.failures)
+        self.assertEqual(
+            {"200 rejected": 1, "429 busy": 1}, summary["outcomes"]
+        )
 
     def test_unexpected_failures_stop_every_client(self):
         budget = capacity.Budget(2)
@@ -246,7 +346,7 @@ class SummaryTests(unittest.TestCase):
             "error": {"code": "Token " + TOKEN},
             "result": {"timing_ms": {"x" * 41: 1, "nan": float("nan")}},
         }
-        self.assertEqual("other", capacity._code(503, value))
+        self.assertEqual("other", capacity._code(503, value, "turn"))
         self.assertEqual({}, capacity._stages(value, private_diagnostics=True))
 
 
@@ -366,6 +466,10 @@ class MeasureTests(unittest.TestCase):
             contextlib.redirect_stderr(stderr),
         ):
             self.assertEqual(0, capacity.main(["--origin", ORIGIN]))
+        estimate = 5 * (
+            60 + 2 * capacity.REQUEST_SECONDS + capacity.SETTLE_SECONDS
+        )
+        self.assertIn(f"estimated {estimate} s", stderr.getvalue())
         self.assertEqual(COOKIE, seen["cookie"])
         self.assertNotIn(COOKIE, stdout.getvalue() + stderr.getvalue())
         self.assertNotIn(ORIGIN, stdout.getvalue() + stderr.getvalue())

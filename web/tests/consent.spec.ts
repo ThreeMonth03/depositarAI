@@ -6,6 +6,7 @@ import { consentVersion } from "../src/api/endpoints";
 import english from "../src/locale-en";
 import chinese from "../src/locale-zh-tw";
 import { consent } from "../src/privacy/consent";
+import { withNames } from "../src/privacy/names";
 import versions from "./consent-versions.json" with { type: "json" };
 
 // People agree to these words, and each record names the version that they
@@ -49,5 +50,11 @@ test("a Chinese name of the operator has no spaces beside it", () => {
     expect(words).toMatch(/^勾選後，\p{Script=Han}+會另外保存/u);
   expect(panel.traceSummary("Example Lab")).toContain(
     "，Example Lab 會另外保存",
+  );
+  expect(withNames`本網站由 ${"研究室 A"} 經營。`).toBe(
+    "本網站由研究室 A 經營。",
+  );
+  expect(withNames`本網站由 ${"A 研究室"} 經營。`).toBe(
+    "本網站由 A 研究室經營。",
   );
 });

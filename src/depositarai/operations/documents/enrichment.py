@@ -9,7 +9,7 @@ import json
 import math
 import re
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from depositarai import private_io
@@ -17,6 +17,7 @@ from depositarai.catalog import metadata, resources
 from depositarai.catalog.build import normalize, snapshot
 from depositarai.catalog.build import policy as build_policy
 from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME, BundleError
+from depositarai.ckan_ids import CKAN_UUID
 from depositarai.operations.documents import (
     controller,
     extractor,
@@ -117,7 +118,7 @@ def _profile_fields(profile, manifest_sha256=None):
         )
         or any(
             type(origin[key]) is not str
-            or controller.UUID.fullmatch(origin[key]) is None
+            or CKAN_UUID.fullmatch(origin[key]) is None
             for key in ("dataset_id", "resource_id")
         )
         or type(origin["bytes"]) is not int
@@ -446,18 +447,22 @@ def snapshot_resources(bundle_path, manifest_sha256):
     }
 
 
-def _valid_file_timestamp(value):
+def file_timestamp(value):
+    """Parse a CKAN instant, treating an omitted offset as UTC."""
     # fromisoformat also accepts dates alone and normalizes offset minutes
     # above 59. The lexical check rules those out before calendar validation.
-    if value is None or _FILE_TIMESTAMP.fullmatch(value) is None:
-        return False
-    if value.endswith("Z"):
-        value = value[:-1] + "+00:00"
+    if not isinstance(value, str) or not _FILE_TIMESTAMP.fullmatch(value):
+        return None
     try:
-        datetime.fromisoformat(value)
+        instant = datetime.fromisoformat(value)
     except ValueError:
-        return False
-    return True
+        return None
+    return instant if instant.tzinfo else instant.replace(tzinfo=timezone.utc)
+
+
+def version_signals(resource):
+    """Keep the optional CKAN version fields omitted from the corpus."""
+    return resource.get("hash"), resource.get("metadata_modified")
 
 
 def carry_identity(resource):
@@ -466,12 +471,11 @@ def carry_identity(resource):
         identity = source.source_identity(resource)
     except source.SourceError:
         return None
-    if identity["declared_size"] is None or not _valid_file_timestamp(
-        identity["declared_last_modified"]
+    if identity["declared_size"] is None or (
+        file_timestamp(identity["declared_last_modified"]) is None
     ):
         return None
-    # These extra CKAN signals are optional. Compare them whenever supplied.
-    return identity, resource.get("hash"), resource.get("metadata_modified")
+    return identity, *version_signals(resource)
 
 
 def _carry_dataset(entries, before, after, dataset_url):

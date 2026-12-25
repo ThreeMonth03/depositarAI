@@ -235,6 +235,14 @@ def run(config, command, dataset_id=None, progress=None):
                 ),
             }
             return report | refresh_policy.next_step(report)
+        # Even IDs outside this catalog may be needed on rollback.
+        if len(datasets) > eligibility.MAX_DATASETS:
+            return {
+                "status": "failed",
+                "reason": "withdrawal_list_full",
+                "eligibility": previous.report(),
+                "limit": eligibility.MAX_DATASETS,
+            }
         if datasets != previous.datasets:
             # A withdrawn dataset must not stay in the file for download.
             refresh_export.offered(config["root"]).unlink(missing_ok=True)

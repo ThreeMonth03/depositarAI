@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from depositarai.catalog import spatial
 from depositarai.operations.metadata_sync import source, sync
+from depositarai.site import BUILT_IN
 from tests.metadata_sync.fixtures import keyset_page
 
 
@@ -688,10 +689,37 @@ class CollectTests(unittest.TestCase):
                 self.assertEqual("source_page_invalid", caught.exception.code)
                 self.assertEqual([(None, 1, 10)], self.calls)
 
+    def test_only_active_files_supply_mapped_fields(self):
+        site = replace(BUILT_IN, fields={"language": "resources.language"})
+        files = [
+            {"language": "eng"},
+            {"state": "deleted", "language": "fra"},
+        ]
+        item = dataset(resources=files)
+        pages = [
+            {"count": 1, "results": [item]},
+            {"count": 0, "results": []},
+        ]
+        with patch.object(source, "SITE", site):
+            records, _ = self.collect(pages)
+        self.assertEqual(records[0]["language"], ["eng"])
+        self.assertEqual(records[0]["resources"], files[:1])
+
+    def test_large_catalog_names_the_setting_in_the_failure_receipt(self):
+        page = {"count": 10001, "results": [dataset()]}
+        with self.assertRaisesRegex(
+            source.MetadataSourceError, "10001.*site.filter.*10000"
+        ) as caught:
+            self.collect([page])
+        failure = sync.failure_diagnostic(caught.exception)
+        self.assertEqual("source_catalog_too_large", failure["error_code"])
+        self.assertIn("site.filter", failure["error_description"])
+        self.assertIn("10000", failure["error_description"])
+
     def test_invalid_count_and_results_refuse_before_normalization(self):
         pages = [
             {"count": count, "results": [dataset()]}
-            for count in (True, False, -1, 10001, 1.0, "1", None)
+            for count in (True, False, -1, 1.0, "1", None)
         ]
         pages.extend(
             {"count": 1, "results": items}
@@ -725,14 +753,15 @@ class CollectTests(unittest.TestCase):
 
     def test_short_nonfinal_page_still_advances_to_empty_page(self):
         first, second = dataset(), dataset(2)
-        records, check = self.collect(
-            [
-                {"count": 1, "results": [first]},
-                {"count": 2, "results": [second]},
-                {"count": 0, "results": []},
-            ],
-            rows=2,
-        )
+        with patch.object(source.policy, "MAX_ROWS", 2):
+            records, check = self.collect(
+                [
+                    {"count": 1, "results": [first]},
+                    {"count": 2, "results": [second]},
+                    {"count": 0, "results": []},
+                ],
+                rows=2,
+            )
         self.assertEqual([first, second], records)
         self.assertEqual(
             {

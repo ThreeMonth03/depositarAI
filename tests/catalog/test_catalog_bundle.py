@@ -30,9 +30,8 @@ from depositarai.catalog.bundle import (
     DOCUMENTS_NAME,
     CatalogBundle,
     _validated_document,
-    file_years,
-    title_coverage,
 )
+from depositarai.catalog.coverage import file_years, title_coverage
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.policy import recipe_source_identity
 from depositarai.conditions import index_filters
@@ -325,6 +324,9 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertEqual(spatial.UNKNOWN, condition["extent"])
         self.assertEqual("absent", condition["bbox"]["status"])
         self.assertNotIn("推定地區", bundle.documents[0]["content"])
+        package.update(tags=[], keywords=["雲林縣"])
+        corpus = catalog_metadata.normalize_package(package, {})[2]
+        self.assertEqual("10009", corpus["inferred_county"])
         package["spatial"] = {"type": "Point", "coordinates": [139, 35]}
         corpus = catalog_metadata.normalize_package(package, {})[2]
         self.assertNotIn("inferred_county", corpus)
@@ -1084,6 +1086,7 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertEqual(corpus["notes"], "Contact owner@example.org")
         self.assertEqual(corpus["bbox"]["status"], "complete")
         self.assertEqual(corpus["temporal"]["status"], "complete")
+        self.assertEqual(corpus["resources"][0]["last_modified"], "2022-01-02")
         self.assertEqual(corpus["keywords"], ["rainfall", "temperature"])
         self.assertEqual(corpus["language"], ["en", "zh_TW"])
         self.assertEqual(corpus["data_type"], ["CSV"])
@@ -1223,6 +1226,12 @@ class CatalogBundleTests(unittest.TestCase):
             ("DOI 10.5555/east-gauges 的資料集是什麼？", (), (UUID_1,)),
             ("Find doi:10.5555/ANOTHER-gauge(2)", (), (UUID_2,)),
             ("Look up the catalog link /dataset/2025.", (), (UUID_2,)),
+            (
+                f"{UUID_1} {UUID_2} raingauge-east",
+                (),
+                (UUID_1, UUID_2, UUID_1),
+            ),
+            (f"{UUID_1} {UUID_2} raingauge-east /dataset/2025", (), ()),
             ("Find monitoring files from 2025.", (), ()),
             ("Find archive-raingauge-east.csv in the inventory.", (), ()),
             ("Find the code caféraingauge-east.", (), ()),
@@ -1576,6 +1585,34 @@ class CatalogBundleTests(unittest.TestCase):
             date(2024, 12, 31).toordinal(),
         )
 
+    def test_external_title_period_never_overrides_a_declared_endpoint(self):
+        rows = [
+            dict(
+                _dataset(identifier, slug),
+                title="River levels 1990–2020",
+                start_time=start,
+                end_time=None,
+                metadata_modified="2025-01-01",
+            )
+            for identifier, slug, start in (
+                (UUID_1, "first", None),
+                (UUID_2, "second", "2019-01-01"),
+            )
+        ]
+        built = builder.build_bundle(self.write_jsonl(rows), self.output)
+        with mock.patch("depositarai.catalog.coverage.SITE") as site:
+            site.address = "https://open.example.org"
+            bundle = CatalogBundle.load(
+                built["bundle_path"],
+                expected_manifest_sha256=built["manifest_sha256"],
+            )
+        first = project(bundle.condition_metadata[UUID_1])
+        second = project(bundle.condition_metadata[UUID_2])
+        self.assertEqual(first["time_source"], "title")
+        self.assertEqual(first["end_hi"], date(2020, 12, 31).toordinal())
+        self.assertEqual(second["time_source"], "metadata")
+        self.assertEqual(second["time_status"], "partial")
+
     def test_nested_script_close_cannot_reopen_outer_noscript(self):
         package = _dataset()
         package["notes"] = (
@@ -1899,6 +1936,7 @@ class CatalogBundleTests(unittest.TestCase):
         changes = (
             ("private", True),
             ("state", "deleted"),
+            ("state", "draft"),
             ("type", "showcase"),
         )
         for index, (key, value) in enumerate(changes):
@@ -2052,7 +2090,7 @@ class CatalogBundleTests(unittest.TestCase):
         with self.assertRaisesRegex(policy.BundleError, "non-finite JSON"):
             builder.build_bundle(overflow, self.output)
 
-    def test_rejects_too_many_resources(self):
+    def test_resource_limit_and_duplicate_ids(self):
         package = _dataset()
         package["resources"] = [
             {"id": "resource-%d" % index, "url": "https://example/%d" % index}
@@ -2060,6 +2098,22 @@ class CatalogBundleTests(unittest.TestCase):
         ]
         source = self.write_jsonl([package], "resources.jsonl")
         with self.assertRaisesRegex(policy.BundleError, "resource limit"):
+            builder.build_bundle(source, self.output)
+
+        package["resources"].pop()
+        package["start_time"] = None
+        source = self.write_jsonl([package], "at-limit.jsonl")
+        result = builder.build_bundle(source, self.output)
+        corpus = self.read_jsonl(
+            Path(result["bundle_path"]) / "corpus.v2.jsonl.gz"
+        )[0]
+        self.assertEqual(len(corpus["resources"]), policy.MAX_RESOURCES)
+        self.assertEqual(corpus["temporal"]["status"], "partial")
+        self.assertEqual(corpus["temporal"]["end"], package["end_time"])
+
+        package["resources"][-1]["id"] = package["resources"][0]["id"]
+        source = self.write_jsonl([package], "duplicate-file.jsonl")
+        with self.assertRaisesRegex(policy.BundleError, "duplicate resource"):
             builder.build_bundle(source, self.output)
 
     def test_rejects_symlink_hardlink_and_writable_input(self):
@@ -2601,6 +2655,26 @@ class TitleCoverageTests(unittest.TestCase):
     def coverage(self, title, modified="2026-06-01T00:00:00"):
         found = title_coverage(title, modified)
         return None if found is None else (found["start"], found["end"])
+
+    def test_other_catalogs_keep_the_precision_of_four_digit_dates(self):
+        with mock.patch("depositarai.catalog.coverage.SITE") as site:
+            site.address = "https://open.example.org"
+            for title, expected in (
+                ("2022 - River levels", ("2022", "2022")),
+                ("Counts 1980-2017", ("1980", "2017")),
+                ("River levels (2023-04)", ("2023-04", "2023-04")),
+                ("2024年2月29日", ("2024-02-29", "2024-02-29")),
+                ("昭和49年12月1日", None),
+                ("Survey 2021-22", None),
+                ("Survey 2019 and 2021", None),
+                ("Survey 2021-02-29", None),
+                ("Survey 2024-2020", None),
+                ("Station A2020", None),
+                ("Station 12-2020", None),
+                ("Station 2020-12-A", None),
+            ):
+                with self.subTest(title=title):
+                    self.assertEqual(expected, self.coverage(title))
 
     def test_fiscal_years_ranges_and_months(self):
         for title, expected in (

@@ -20,11 +20,7 @@ API_OPERATIONS = {
 
 def check_api_context(root: Path) -> None:
     """Validate the local export of BuildKit's context-inventory stage."""
-    files = {
-        path.relative_to(root)
-        for path in root.rglob("*")
-        if path.is_symlink() or not path.is_dir()
-    }
+    files = _inventory(root)
     forbidden_parts = (
         "deploy",
         "operations",
@@ -36,37 +32,34 @@ def check_api_context(root: Path) -> None:
         "__pycache__",
     )
     forbidden = {
-        path.as_posix()
-        for path in files
-        if not set(path.parts).isdisjoint(forbidden_parts)
+        relative
+        for relative, path in files.items()
+        if not set(Path(relative).parts).isdisjoint(forbidden_parts)
         or path.name.startswith("test_")
     } - API_OPERATIONS
     if forbidden:
         raise SystemExit(f"excluded files in API context: {sorted(forbidden)}")
-    context = {path.as_posix() for path in files}
+    context = files.keys()
     imports = imported_files(API_PROGRAM)
     if missing := imports - context:
         raise SystemExit(f"API context missing imports: {sorted(missing)}")
     expected = image_recipes.reviewed_recipes()["conversation-api"]["inputs"]
-    if context != expected:
-        raise SystemExit(
-            f"API context differs: missing={sorted(expected - context)}, "
-            f"extra={sorted(context - expected)}"
-        )
+    _compare("API", files, expected)
     print(
         f"API context inventory matched: {len(context)} files, "
         f"{len(imports)} runtime imports"
     )
 
 
-def check_product_context(name: str, root: Path) -> None:
-    """Compare a BuildKit context export with its committed inventory."""
-    expected = image_recipes.reviewed_recipes()[name]["inputs"]
-    files = {
+def _inventory(root: Path) -> dict[str, Path]:
+    return {
         path.relative_to(root).as_posix(): path
         for path in root.rglob("*")
         if path.is_symlink() or not path.is_dir()
     }
+
+
+def _compare(name: str, files: dict[str, Path], expected: set[str]) -> None:
     if files.keys() != expected:
         missing = sorted(expected - files.keys())
         extra = sorted(files.keys() - expected)
@@ -77,6 +70,13 @@ def check_product_context(name: str, root: Path) -> None:
             or path.read_bytes() != (ROOT / relative).read_bytes()
         ):
             raise SystemExit(f"{name} context bytes differ: {relative}")
+
+
+def check_product_context(name: str, root: Path) -> None:
+    """Compare a BuildKit context export with its committed inventory."""
+    files = _inventory(root)
+    expected = image_recipes.reviewed_recipes()[name]["inputs"]
+    _compare(name, files, expected)
     print(f"{name} context inventory matched: {len(files)} files")
 
 

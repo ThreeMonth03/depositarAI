@@ -1,6 +1,16 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { boxKey } from "../src/map-area";
+
+test("a box must still have an area after rounding for the search", () => {
+  expect(boxKey([120, 22, 120.00000001, 23])).toBeUndefined();
+  expect(boxKey([120, 22, 121, 22])).toBeUndefined();
+  expect(boxKey([120, 22, 120.0000001, 23])).toBe(
+    "bbox:120.0000000,22.0000000,120.0000001,23.0000000",
+  );
+});
+
 const map = (page: Page) =>
   page.getByRole("region", { name: "搜尋範圍地圖", exact: true });
 const input = (page: Page) => page.getByRole("textbox", { name: "搜尋或追問" });
@@ -192,7 +202,7 @@ test("drawing applies to the current result and keeps the two result groups", as
     },
   });
   await expect(
-    latest(page).getByText(/框選範圍內 1 筆 · 位置未知 1 筆/),
+    latest(page).getByText(/框選範圍內 1 筆 · 無法確認 1 筆/),
   ).toBeVisible();
   await expect(
     latest(page).getByRole("link", { name: "臺北土壤樣本" }),
@@ -208,7 +218,7 @@ test("drawing applies to the current result and keeps the two result groups", as
   await expect(unknown).toBeVisible();
   await query(page, "請繼續搜尋");
   await expect(
-    latest(page).getByText(/框選範圍內 1 筆 · 位置未知 1 筆/),
+    latest(page).getByText(/框選範圍內 1 筆 · 無法確認 1 筆/),
   ).toBeVisible();
   await expect(map(page)).toHaveCount(0);
 });
@@ -300,7 +310,7 @@ test("keyboard previews coordinates, cancels changes, applies a county and clear
     .selectOption({ label: "臺北市" });
   await apply(page).press("Enter");
   await expect(
-    latest(page).getByText(/縣市範圍內 1 筆 · 位置未知 1 筆/),
+    latest(page).getByText(/縣市範圍內 1 筆 · 無法確認 1 筆/),
   ).toBeVisible();
   await expect(
     latest(page).getByRole("link", { name: "臺北土壤樣本" }),

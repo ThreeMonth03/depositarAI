@@ -4,7 +4,7 @@ Adapters run on a small dedicated thread pool inside the API process, so the
 sealed catalog is verified once per process instead of once per request.
 Every call still crosses a strict JSON boundary: adapters receive a fresh copy
 of the request, callers receive a fresh copy of the result, and both sides keep
-the same byte limit. Exception text never leaves the adapter.
+independent byte limits. Exception text never leaves the adapter.
 """
 
 import asyncio
@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from contextvars import copy_context as _copy_context
 from typing import Protocol, TypeVar
 
+from depositarai.catalog.policy import MAX_DOCUMENT_LINE_BYTES
 from depositarai.serialization import strict_json
 
 from .admission import Busy
@@ -25,11 +26,13 @@ from .backend_contract import (
     CallDeadline,
     rerank_deadline,
 )
+from .catalog_limits import MAX_RETRIEVED
 from .stages import stage_status
 
-# Up to twenty bounded metadata records; still capped independently of HTTP
-# input.
+# Requests and other replies are capped independently of HTTP input.
 MAX_WORKER_BYTES = 4 * 1024 * 1024
+# Each candidate can fill a catalog line, plus card data and JSON framing.
+MAX_RETRIEVAL_REPLY_BYTES = MAX_RETRIEVED * (MAX_DOCUMENT_LINE_BYTES + 65536)
 # Admission slots bound concurrent turns, retrieval and reranking; this pool
 # also absorbs calls that outlived their deadline. Container PID limits count
 # threads, so keep it small and fixed.
@@ -51,9 +54,11 @@ def observe_stage(name):
         stage_status(name, "executed")
 
 
-def _bounded(value):
+def _bounded(value, limit=None):
+    if limit is None:
+        limit = MAX_WORKER_BYTES
     encoded = json.dumps(value, ensure_ascii=False, allow_nan=False).encode()
-    if len(encoded) > MAX_WORKER_BYTES:
+    if len(encoded) > limit:
         raise BackendFailure("worker payload exceeds limit")
     return encoded
 
@@ -105,7 +110,12 @@ class LocalBackend:
     def _exchange(self, operation, encoded):
         try:
             value = self.dispatch(operation, strict_json(encoded))
-            return strict_json(_bounded(value))
+            limit = (
+                MAX_RETRIEVAL_REPLY_BYTES
+                if operation == "retrieve"
+                else MAX_WORKER_BYTES
+            )
+            return strict_json(_bounded(value, limit))
         except BackendFailure:
             raise
         except Exception:  # noqa: BLE001

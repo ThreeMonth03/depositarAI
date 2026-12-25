@@ -77,7 +77,8 @@ const conditions = (clock?: string) => ({
         If you name a county or city, its datasets come first, but others stay
         in the list. To see only local data, write “only Yilan County”. “Near”
         works with the counties and cities of Taiwan. For a district or
-        township, write its full Chinese name. For a place outside Taiwan, the
+        township, write its full Chinese name, as in “near{" "}
+        <span lang="zh-Hant">淡水區</span>”. For a place outside Taiwan, the
         site looks for its name in the descriptions.
       </p>
       <p>

@@ -709,7 +709,9 @@ class SourcePseudonymTests(unittest.TestCase):
             self.assertEqual(pseudonyms.digest(NETWORK), old)
             expiry, expire = loop.call_at.call_args.args
             self.assertEqual(expiry, 100 + 24 * 60 * 60)
-            expire()
-            self.assertIsNone(pseudonyms._key)
+            # A request can arrive before the scheduled expiry callback.
             loop.time.return_value = expiry
             self.assertNotEqual(pseudonyms.digest(NETWORK), old)
+            _, expire = loop.call_at.call_args.args
+            expire()
+            self.assertIsNone(pseudonyms._key)

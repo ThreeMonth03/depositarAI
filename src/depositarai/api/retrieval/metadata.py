@@ -7,8 +7,10 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from depositarai.api.shared.catalog_limits import DISPLAY_STRING_LIMITS
+from depositarai.api.shared.catalog_limits import MAX_CARD_LANGUAGES
 from depositarai.catalog.choices import CHOICES, Text
+from depositarai.catalog.coverage import file_years, title_coverage
+from depositarai.catalog.display import edition_labels, file_urls
 from depositarai.catalog.policy import MAX_CATALOG_LABEL, catalog_label
 from depositarai.catalog.query import MAX_TOP_K
 from depositarai.catalog.resources import (
@@ -19,16 +21,26 @@ from depositarai.catalog.resources import (
 from depositarai.conditions.predicates import date_bounds, project
 from depositarai.serialization import canonical_json
 
+# Keep these values aligned with the catalog normalization limits.
+DISPLAY_STRING_LIMITS = {
+    "notes": 32_768,
+    "remarks": 32_768,
+    "process_step": 32_768,
+    "resource_name": 512,
+    "resource_description": 16_384,
+    "resource_url": 2_048,
+    "list_item": 512,
+}
+
+MAX_CARD_PRESENTATION_BYTES = 10 * 1024
 COVERAGE_KEYS = frozenset({"start", "end", "status"})
 COVERAGE_SOURCES = ("metadata", "title")
-MAX_CARD_LANGUAGES = 32
 MAX_SUMMARY_CHARS = 320
 # A sealed dataset can carry 256 resource rows.
 MAX_MISSING_LINKS = 256
 MAX_MISSING_NAME_CHARS = 80
 MAX_FILENAME_YEARS = 150
 MAX_MISSING_NAMES_CHARS = 1600
-MAX_CARD_PRESENTATION_BYTES = 10 * 1024
 MAX_TURN_PRESENTATION_BYTES = MAX_TOP_K * MAX_CARD_PRESENTATION_BYTES
 MISSING_LINK = "此目錄未提供檔案連結"
 SUMMARY_LABELS = {
@@ -272,17 +284,6 @@ def derived_summary(document, metadata):
     )
 
 
-def file_urls(resource):
-    """Read actual file URLs, excluding a generated resource landing page."""
-    return tuple(
-        stripped
-        for url in (resource.get("url"), *resource.get("alternate_urls", ()))
-        if isinstance(url, str)
-        and len(url) <= DISPLAY_STRING_LIMITS["resource_url"]
-        and (stripped := url.strip())
-    )
-
-
 def _basename(url):
     try:
         path = urlsplit(url).path
@@ -307,9 +308,6 @@ def _filenames(resources, urls=()):
 
 
 def _filename_years(names, modified):
-    # The website uses this module's validators without a bundle reader.
-    from depositarai.catalog.bundle import file_years, title_coverage
-
     modified = modified or "2098"
     years = set(file_years(names, modified))
     for name in names:
@@ -320,16 +318,6 @@ def _filename_years(names, modified):
     return sorted(year for year in years if year <= 2099)
 
 
-def _edition_labels(values):
-    return sorted(
-        {
-            unicodedata.normalize("NFKC", str(value)).casefold().strip()
-            for value in values
-            if type(value) in (str, int) and str(value).strip()
-        }
-    )
-
-
 def _editions(document, metadata, resources, names):
     title = unicodedata.normalize("NFKC", document["title"])
     markers = (
@@ -338,7 +326,7 @@ def _editions(document, metadata, resources, names):
         for match in _EDITION.finditer(text.casefold())
         if match["label"] is not None
     )
-    return _edition_labels(
+    return edition_labels(
         (
             *metadata.get("edition", ()),
             *(item for row in resources for item in row.get("edition", ())),

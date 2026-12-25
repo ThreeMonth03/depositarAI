@@ -19,6 +19,12 @@ MAX_QUERY_TERMS = 64
 
 
 MAX_TOP_K = 20
+
+# Each branch checks a full window and, for an area, a second window.
+# Only half of the second window can add candidates to the first.
+AREA_RESERVE = MAX_TOP_K // 2
+MAX_BRANCH_HITS = MAX_TOP_K + AREA_RESERVE
+
 # Other-language forms of a query that a search also retrieves with: one
 # translation and at most two common synonyms or abbreviations.
 MAX_ALTERNATES = 3
@@ -60,9 +66,16 @@ def normalize_query(value: str) -> str:
         else " "
         for character in normalized
     )
+    # A variation selector after an emoji is a mark, but on its own
+    # it supplies no searchable word. Keep marks attached to a word.
+    words = [
+        term
+        for term in literal.split()
+        if any(char.isalnum() or char == "_" for char in term)
+    ]
     terms = [
         term.casefold() if term in _QUERY_OPERATOR_WORDS else term
-        for term in literal.split()[:MAX_QUERY_TERMS]
+        for term in words[:MAX_QUERY_TERMS]
     ]
     if not terms:
         raise UnsafeQueryError("query has no words")

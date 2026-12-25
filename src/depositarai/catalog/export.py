@@ -17,6 +17,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from depositarai.catalog.public_values import public_value
+from depositarai.catalog.resources import is_active
 from depositarai.site import SITE
 
 SCHEMA = """
@@ -47,10 +48,6 @@ def read_records(path):
             record = json.loads(line)
             if record.get("private", False) is False and is_active(record):
                 yield record
-
-
-def is_active(item):
-    return item.get("state", "active") == "active"
 
 
 def read_contents(path):
@@ -85,13 +82,13 @@ def entries(value):
 def public_record(package):
     """Return the publishable fields, with CKAN extras beside the others."""
     package = dict(package)
-    package["resources"] = [
-        item for item in entries(package.get("resources")) if is_active(item)
-    ]
+    resources = entries(package.get("resources"))
     for extra in entries(package.pop("extras", None)):
         key = str(extra.get("key"))
         if package.get(key) in (None, "", [], {}):
             package[key] = extra.get("value")
+    # Only the site's file list can supply files, even when it is empty.
+    package["resources"] = [item for item in resources if is_active(item)]
     return public_value(package)
 
 

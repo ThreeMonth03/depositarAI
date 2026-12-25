@@ -8,8 +8,8 @@ const cooldownMs = 10 * 60 * 1000;
 const replayWindowMs = limits.resendMinutes * 60 * 1000;
 
 type Search = { query: string; agent?: string };
-type PendingQuery = Search & { id: string; leftAt: number };
-type PendingDraft = { draft: string };
+export type PendingQuery = Search & { id: string; leftAt: number };
+type PendingDraft = { draft: string; agent?: string };
 
 function redirectedRecently() {
   const timestamp = Number(sessionStorage.getItem(redirectKey));
@@ -69,7 +69,8 @@ export function takeVerificationText(): PendingQuery | PendingDraft | null {
     sessionStorage.removeItem(textKey);
     try {
       const pending: Partial<PendingQuery & PendingDraft> = JSON.parse(stored);
-      if (typeof pending?.draft === "string") return { draft: pending.draft };
+      if (typeof pending?.draft === "string")
+        return { draft: pending.draft, agent: pending.agent };
       if (
         typeof pending?.query === "string" &&
         typeof pending.id === "string" &&
@@ -103,8 +104,8 @@ export function returnedFromVerification() {
   );
 }
 
-export function canReplay(pending: PendingQuery, arrivedAt: number) {
-  const elapsed = arrivedAt - pending.leftAt;
+export function canReplay(pending: PendingQuery) {
+  const elapsed = Date.now() - pending.leftAt;
   return !!pending.id && elapsed >= 0 && elapsed < replayWindowMs;
 }
 

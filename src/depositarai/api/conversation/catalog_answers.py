@@ -6,7 +6,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import date
-from itertools import groupby
+from itertools import groupby, zip_longest
 from typing import Literal
 
 from pydantic import Field, ValidationError
@@ -31,7 +31,7 @@ from depositarai.api.shared.catalog import (
 )
 from depositarai.api.shared.identifiers import verified_public_keys
 from depositarai.api.shared.schemas import StrictModel
-from depositarai.catalog.bundle import dated_versions
+from depositarai.catalog.coverage import dated_versions
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.resources import MAX_RESOURCE_NAME_CHARS, resource_url
 from depositarai.conditions.predicates import date_bounds
@@ -485,23 +485,37 @@ def _order_by_version_tag(rows, latest):
 
 
 def _version_order(selected, all_rows, latest):
-    first, fields = selected[0]
-    family = {row.family for row, _ in selected}
-    if len(family) != 1 or not first.family:
+    groups = {}
+    for index, (row, fields) in enumerate(selected):
+        key = (row.family, row.format) if row.family else index
+        groups.setdefault(key, []).append((row, fields))
+    ordered = [
+        _version_group(group, all_rows, latest) for group in groups.values()
+    ]
+    # Give each cited group a place before ties fill the citation limit.
+    return [pair for band in zip_longest(*ordered) for pair in band if pair]
+
+
+def _version_group(selected, all_rows, latest):
+    first = selected[0][0]
+    if not first.family:
         return selected
-    selected = [
+    fields = tuple(
+        dict.fromkeys(name for _, names in selected for name in names)
+    )
+    rows = [
         (row, fields)
         for row in all_rows
         if row.family == first.family and row.format == first.format
     ]
-    if all(row.version_date for row, _ in selected):
+    if all(row.version_date for row, _ in rows):
         key = "version_date"
-        ordered = _order_by_version_date(selected, latest)
-    elif all(row.version_tag for row, _ in selected):
+        ordered = _order_by_version_date(rows, latest)
+    elif all(row.version_tag for row, _ in rows):
         key = "version_tag"
-        ordered = _order_by_version_tag(selected, latest)
+        ordered = _order_by_version_tag(rows, latest)
     else:
-        return selected
+        return rows
     return [
         (row, tuple(dict.fromkeys((key, *names)))) for row, names in ordered
     ]
@@ -588,10 +602,7 @@ def _ambiguous_format(question, selection, selected, resources):
     return [] if named == [selected[0][0]] else candidates
 
 
-def _select_resources(output, evidence_rows, all_rows, question, lang):
-    selection, selected = _verified(output, evidence_rows)
-    if selection and selection.status == "needs_file_contents":
-        return "needs_file_contents", "", ()
+def _selection_status(selection, selected, question, all_rows):
     status = (
         selection.status
         if selection and (selected or selection.status == "ambiguous_file")
@@ -603,10 +614,17 @@ def _select_resources(output, evidence_rows, all_rows, question, lang):
         else []
     )
     if ambiguous:
-        status, selected = (
-            "ambiguous_file",
-            [(row, ("format",)) for row in ambiguous],
-        )
+        return "ambiguous_file", [(row, ("format",)) for row in ambiguous]
+    return status, selected
+
+
+def _select_resources(output, evidence_rows, all_rows, question, lang):
+    selection, selected = _verified(output, evidence_rows)
+    if selection and selection.status == "needs_file_contents":
+        return "needs_file_contents", "", ()
+    status, selected = _selection_status(
+        selection, selected, question, all_rows
+    )
     named = (
         _named_resource(question, all_rows)
         if status == "insufficient"

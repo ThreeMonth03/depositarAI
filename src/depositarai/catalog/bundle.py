@@ -2,21 +2,20 @@
 
 from __future__ import annotations
 
-import calendar
 import gzip
 import hashlib
 import os
-import re
 import stat
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date
+from dataclasses import field as data_field
 from functools import cached_property
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Optional
 
+from depositarai.ckan_ids import CKAN_UUID
 from depositarai.private_files import (
     identity,
     is_private_directory,
@@ -24,9 +23,9 @@ from depositarai.private_files import (
     unchanged,
 )
 
+from . import coverage, spatial, steps
 from . import formats as format_contract
 from . import resources as resource_contract
-from . import spatial, steps
 from .choices import CHOICES, group_by_values
 from .codec import (
     RecordedEmbeddingIdentity,
@@ -51,22 +50,18 @@ from .policy import (
     CATALOG_SEARCH_ROLE,
     CATALOG_VIRTUAL_HOST,
     INFERRED_CONDITION_ROWS,
+    MAX_DOCUMENT_LINE_BYTES,
     MAX_DOCUMENTS,
     SHA256_RE,
     bundle_recipe_version,
     inferred_region_text,
     valid_bundle_builder,
 )
+from .presentation import presentation_digest
 
 MANIFEST_NAME = "bundle-manifest.json"
-
-
 DOCUMENTS_NAME = "fess-documents.jsonl.gz"
-
-
 RESOURCE_CONTEXT_NAME = "resource-context.v1.jsonl.gz"
-
-
 ARTIFACT_NAMES = (
     "source.jsonl.gz",
     "corpus.v2.jsonl.gz",
@@ -74,26 +69,10 @@ ARTIFACT_NAMES = (
     RESOURCE_CONTEXT_NAME,
 )
 
-
 MAX_MANIFEST_BYTES = 64 * 1024
-
-
 MAX_ARTIFACT_FILE_BYTES = 64 * 1024 * 1024
-
-
 MAX_ARTIFACT_EXPANDED_BYTES = 128 * 1024 * 1024
-
-
 MAX_DOCUMENT_EXPANDED_BYTES = 128 * 1024 * 1024
-
-
-MAX_DOCUMENT_LINE_BYTES = 2 * 1024 * 1024
-
-
-DATASET_ID_RE = re.compile(
-    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-)
-
 
 _MANIFEST_KEYS = frozenset(
     (
@@ -110,7 +89,6 @@ _MANIFEST_KEYS = frozenset(
     )
 )
 
-
 _ARTIFACT_KEYS = frozenset(
     (
         "sha256",
@@ -121,7 +99,6 @@ _ARTIFACT_KEYS = frozenset(
         "media_type",
     )
 )
-
 
 _DOCUMENT_FIELDS = frozenset(
     (
@@ -153,7 +130,6 @@ _DOCUMENT_FIELDS = frozenset(
         "virtual_host",
     )
 )
-
 
 CATALOG_MANIFEST_POLICY = {
     "input": {
@@ -495,7 +471,7 @@ def _validated_document(value: Any) -> dict[str, Any]:
     dataset_id = value.get("dataset_id")
     if (
         not isinstance(dataset_id, str)
-        or DATASET_ID_RE.fullmatch(dataset_id) is None
+        or CKAN_UUID.fullmatch(dataset_id) is None
     ):
         raise BundleError("catalog dataset identifier is malformed")
     result = dict(value)
@@ -758,7 +734,7 @@ def _validate_source_and_corpus(
     source_id = source.get("id") if isinstance(source, Mapping) else None
     if (
         not isinstance(source_id, str)
-        or DATASET_ID_RE.fullmatch(source_id.casefold()) is None
+        or CKAN_UUID.fullmatch(source_id.casefold()) is None
         or source.get("private") is not False
         or source.get("state") != "active"
         or source.get("type") != "dataset"
@@ -952,7 +928,11 @@ def _bound_row(
     verify_membership: bool,
     recipe_version: Optional[int],
 ) -> tuple[
-    dict[str, Any], list[dict[str, Any]], Mapping[str, Any], Mapping[str, Any]
+    dict[str, Any],
+    list[dict[str, Any]],
+    Mapping[str, Any],
+    Mapping[str, Any],
+    str,
 ]:
     source, corpus, document, context_row = _parse_row(
         source_line, corpus_line, document_line, context_line
@@ -969,7 +949,8 @@ def _bound_row(
     )
     if any(text not in document["content"] for text in files):
         raise BundleError("catalog indexed content omits resource enrichment")
-    return document, contexts, corpus, source
+    digest = presentation_digest(corpus, source, enrichment)
+    return document, contexts, corpus, source, digest
 
 
 def _frozen_document(
@@ -991,38 +972,6 @@ def _frozen_document(
             for key, value in outbound.items()
         }
     )
-
-
-_VERSION_DATE = re.compile(
-    r"(?:^|[-_ ])(?:v(?:ersion[-_ ])?|snapshot[-_ ]|release[-_ ])"
-    r"(?P<year>[12][0-9]{3})(?P<sep>[-_]?)(?P<month>[0-9]{2})"
-    r"(?P=sep)(?P<day>[0-9]{2})"
-    r"(?:\.[a-z0-9]{1,8})?$",
-    re.I,
-)
-
-
-def dated_versions(dataset_url, resources):
-    """Project date-labelled versions from the sealed resource list."""
-    versions = []
-    for resource in resources:
-        name = resource["name"]
-        if not (match := _VERSION_DATE.search(name)):
-            continue
-        try:
-            day = date(
-                int(match["year"]), int(match["month"]), int(match["day"])
-            )
-            resource_contract._text(
-                name, resource_contract.MAX_RESOURCE_NAME_CHARS, required=True
-            )
-            url = resource_contract.resource_url(
-                dataset_url, resource["id"].lower()
-            )
-        except ValueError:
-            continue
-        versions.append((day, resource["format"].strip().upper(), name, url))
-    return tuple(versions)
 
 
 def _resource_evidence(
@@ -1050,159 +999,6 @@ def _resource_evidence(
             value["extensions"] = tuple(value["extensions"])
         evidence.append(MappingProxyType(value))
     return tuple(evidence)
-
-
-FIRST_FILE_YEAR = 1950
-# A year touching an ASCII letter or digit is more often a version
-# (v2023a), a product (JPEG2000) or part of a longer number (20240320).
-_FILE_YEAR = re.compile(r"(?<![0-9A-Za-z])[0-9]{4}(?![0-9A-Za-z])")
-_YEAR_PREFIX = re.compile(r"[0-9]{4}(?![0-9])")
-
-
-def file_years(names: list[Any], modified: Any) -> tuple[int, ...]:
-    """Return the distinct years that resource names show, ascending.
-
-    A year counts from 1950 to the year after the dataset's last metadata
-    change, so plans (2050) and lot numbers (2187) stay out. The years are
-    separate time evidence and never replace the declared coverage: a file
-    year may be a publication or report year.
-
-    :param names: resource names from the sealed corpus.
-    :param modified: the dataset's ``metadata_modified`` text; without a
-        leading four-digit year no name year counts.
-    :raises BundleError: when a name is not text.
-    """
-    if any(not isinstance(name, str) for name in names):
-        raise BundleError("condition metadata shape is invalid")
-    if not isinstance(modified, str) or not _YEAR_PREFIX.match(modified):
-        return ()
-    last = int(modified[:4]) + 1
-    found = {int(year) for name in names for year in _FILE_YEAR.findall(name)}
-    return tuple(sorted(y for y in found if FIRST_FILE_YEAR <= y <= last))
-
-
-# Republic of China (民國) year N is Western year N + 1911.
-ROC_OFFSET = 1911
-_ROC_TO = r"[~\-〜–—至到]"
-# Leftmost first: a range (108~109年度, 104-111年), a year with its month
-# or day (114年5月, 110年1月14日), a fiscal year (111年度) or a bare year
-# (113年-...). A number after a digit, letter, ".", "+" or "第" is a
-# chainage (1K+450), a code or an ordinal, not a year.
-_ROC_PERIOD = re.compile(
-    r"(?<![0-9A-Za-z.+第])(?P<roc>民國\s*)?(?P<year>[0-9]{2,3})\s*(?:"
-    r"(?:年度?\s*)?" + _ROC_TO + r"\s*(?:民國\s*)?(?P<until>[0-9]{2,3})\s*年"
-    r"(?P<fiscal_until>度)?"
-    r"|年\s*(?P<month>[0-9]{1,2})\s*月(?:\s*(?P<day>[0-9]{1,2})\s*日)?"
-    r"(?P<months>\s*(?:[及和與、,]|" + _ROC_TO + r")\s*[0-9]{1,2}\s*月)?"
-    r"|年(?P<fiscal>度)"
-    r"|年(?P<bare>)"
-    r")"
-)
-# A plain "年" followed by these counts years or names a decade or a
-# semester: 100年來, 100年前, 120年歷史, 民國70年代, 108年下學期.
-_NOT_A_YEAR = re.compile(
-    r"\s*(?:[來来間间內内以多餘余之老]|代(?!表)|前(?!瞻)|後(?!續)|左右"
-    r"|歷史|历史|紀念|纪念|[週周]年|[上下]?[學学]期)"
-)
-
-
-def _reading(match: re.Match, title: str) -> str:
-    """Read one match as a "year", a "count" or "unclear".
-
-    Two-digit numbers are years only with 民國, 年度 or a month. A bare
-    three-digit number right after a CJK character may be a count
-    (創校110年) or a year (107年與110年), so it is unclear.
-    """
-    plain = match["bare"] is not None or (
-        match["until"] is not None and match["fiscal_until"] is None
-    )
-    if plain and _NOT_A_YEAR.match(title, match.end()):
-        return "count"
-    if match["roc"] or match["fiscal"] or match["fiscal_until"]:
-        return "year"
-    if match["month"] is not None:
-        return "year"
-    if len(match["year"]) != 3 or len(match["until"] or "000") != 3:
-        return "count"
-    if match["until"] is not None or match.start() == 0:
-        return "year"
-    before = title[match.start() - 1]
-    if unicodedata.name(before, "").startswith("CJK "):
-        return "unclear"
-    return "year"
-
-
-def _roc_period(match: re.Match, last: int) -> tuple[date, date, str, str]:
-    """Return one match's first and last days and endpoint texts.
-
-    :raises ValueError: when a year lies outside 1950 to *last*, a range
-        does not ascend, or a month or day does not exist.
-    """
-    first = int(match["year"]) + ROC_OFFSET
-    until = int(match["until"] or match["year"]) + ROC_OFFSET
-    if not FIRST_FILE_YEAR <= first <= until <= last or (
-        match["until"] is not None and first == until
-    ):
-        raise ValueError("implausible ROC year")
-    if match["month"] is None or match["months"]:
-        return date(first, 1, 1), date(until, 12, 31), str(first), str(until)
-    month = int(match["month"])
-    if match["day"] is None:
-        low = date(first, month, 1)
-        high = date(first, month, calendar.monthrange(first, month)[1])
-        return low, high, low.isoformat()[:7], low.isoformat()[:7]
-    day = date(first, month, int(match["day"]))
-    return day, day, day.isoformat(), day.isoformat()
-
-
-def title_coverage(title: Any, modified: Any) -> Optional[Mapping[str, str]]:
-    """Return the period a title names in ROC years, or None.
-
-    Every year must lie from 1950 to the year after the last metadata
-    change, the named years must be consecutive, no number may be unclear
-    and any four-digit year in the title must fall among them; otherwise
-    the title is ambiguous and names no period. Counts (100年來) are
-    skipped. The start keeps the precision of its earliest period, the end
-    that of its latest: 114年5月 is 2025-05 to 2025-05.
-
-    :param title: the sealed corpus title, NFKC-normalized.
-    :param modified: the dataset's ``metadata_modified`` text.
-    :return: ``{"start", "end"}`` date texts or None.
-    :raises BundleError: when the title is not text.
-    """
-    if not isinstance(title, str):
-        raise BundleError("condition metadata shape is invalid")
-    if not isinstance(modified, str) or not _YEAR_PREFIX.match(modified):
-        return None
-    last = int(modified[:4]) + 1
-    readings = [(m, _reading(m, title)) for m in _ROC_PERIOD.finditer(title)]
-    if any(reading == "unclear" for _, reading in readings):
-        return None
-    try:
-        periods = [
-            _roc_period(match, last)
-            for match, reading in readings
-            if reading == "year"
-        ]
-    except ValueError:
-        return None
-    years = {
-        year
-        for low, high, _, _ in periods
-        for year in range(low.year, high.year + 1)
-    }
-    western = {int(year) for year in _FILE_YEAR.findall(title)}
-    if not years or len(years) != max(years) - min(years) + 1:
-        return None
-    if any(
-        FIRST_FILE_YEAR <= year <= last and year not in years
-        for year in western
-    ):
-        return None
-    # On equal days the coarser endpoint wins, so it never claims more.
-    start = min(periods, key=lambda p: (p[0], -p[1].toordinal()))[2]
-    end = max(periods, key=lambda p: (p[1], -p[0].toordinal()))[3]
-    return MappingProxyType({"start": start, "end": end})
 
 
 def _choice_labels(corpus, document, source, choice):
@@ -1262,14 +1058,14 @@ def _condition_entry(
                 if "@" not in (name := resource["name"])
                 and "@" not in (fmt := resource["format"])
             ),
-            "dated_versions": dated_versions(
+            "dated_versions": coverage.dated_versions(
                 corpus["url"], corpus["resources"]
             ),
-            "file_years": file_years(
+            "file_years": coverage.file_years(
                 [resource.get("name") for resource in corpus["resources"]],
                 corpus.get("metadata_modified"),
             ),
-            "title_coverage": title_coverage(
+            "title_coverage": coverage.title_coverage(
                 corpus.get("title"), corpus.get("metadata_modified")
             ),
         }
@@ -1286,10 +1082,12 @@ def _load_documents(
     tuple[Mapping[str, Any], ...],
     dict[str, Mapping[str, Any]],
     dict[str, Mapping[str, Any]],
+    dict[str, str],
 ]:
     documents: list[Mapping[str, Any]] = []
     by_url: dict[str, Mapping[str, Any]] = {}
     condition_metadata: dict[str, Mapping[str, Any]] = {}
+    presentation = {}
     dataset_ids = set()
     dataset_id_digest = hashlib.sha256()
     summed_resource_count = 0
@@ -1299,13 +1097,14 @@ def _load_documents(
         artifact_lines[DOCUMENTS_NAME],
         artifact_lines[RESOURCE_CONTEXT_NAME],
     ):
-        document, contexts, corpus, source = _bound_row(
+        document, contexts, corpus, source, digest = _bound_row(
             *row_lines,
             verify_membership=verify_membership,
             recipe_version=recipe_version,
         )
         url = document["url"]
         dataset_id = document["dataset_id"]
+        presentation[dataset_id] = digest
         if url in by_url or dataset_id in dataset_ids:
             raise BundleError("catalog bundle contains duplicate datasets")
         frozen = _frozen_document(document, contexts, manifest["bundle_id"])
@@ -1322,7 +1121,7 @@ def _load_documents(
     if summed_resource_count != manifest["resource_count"]:
         raise BundleError("catalog resource count differs from its manifest")
     _validate_extent_totals(condition_metadata, manifest)
-    return tuple(documents), by_url, condition_metadata
+    return tuple(documents), by_url, condition_metadata, presentation
 
 
 def _validate_extent_totals(documents, manifest):
@@ -1352,6 +1151,7 @@ class CatalogBundle:
     recipe_version: Optional[int] = None
     embedding_identity: Optional[RecordedEmbeddingIdentity] = None
     source_records_sha256: str = ""
+    presentation: Mapping[str, str] = data_field(default_factory=dict)
 
     @cached_property
     def ids_by_choice(self) -> dict[str, dict[tuple[str, ...], list[str]]]:
@@ -1405,7 +1205,7 @@ class CatalogBundle:
         artifact_lines, embedding_identity = _load_artifact_lines(
             directory, manifest
         )
-        documents, by_url, condition_metadata = _load_documents(
+        documents, by_url, condition_metadata, presentation = _load_documents(
             artifact_lines,
             manifest,
             verify_membership=verify_membership,
@@ -1421,6 +1221,7 @@ class CatalogBundle:
             documents=documents,
             by_url=MappingProxyType(by_url),
             condition_metadata=MappingProxyType(condition_metadata),
+            presentation=MappingProxyType(presentation),
             recipe_version=recipe_version,
             embedding_identity=embedding_identity,
             source_records_sha256=source_digest.hexdigest(),

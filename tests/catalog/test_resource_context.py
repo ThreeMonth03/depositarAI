@@ -153,6 +153,9 @@ class ResourceContextTests(unittest.TestCase):
 
     def test_type_unicode_and_total_column_budgets_fail_closed(self):
         item = self.context()
+        at_limit = [{**item, "columns": ["x" * 128] * 16}]
+        checked = resources.validate_resource_context(at_limit)
+        self.assertEqual(checked, at_limit)
         for changes in (
             {"name": "someone@example.test"},
             {"name": "fullwidthＡ"},

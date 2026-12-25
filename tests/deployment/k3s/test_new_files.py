@@ -458,11 +458,14 @@ class BadNightTests(NewFilesFixture):
 
     def test_a_file_that_is_too_large_for_tonight_waits(self):
         large = file_entry(2, size=2 * 1024**2)
-        self.add_files(file_entry(1), large)
+        # The robots file has already used part of the nightly allowance.
+        exact = file_entry(1, size=1024**2 - len(self.robots))
+        self.add_files(exact, large)
         self.cfg["files"] = {"mebibytes": 1}
         result, _ = self.night()
         self.assertEqual(1, result["files"]["read"])
         self.assertEqual(1, result["files"]["waiting"])
+        self.assertEqual({exact["id"]}, self.texts().keys())
         self.assertNotIn(large["url"], [url for url, _ in self.requests])
 
     def test_many_changes_at_the_source_leave_no_room_for_files(self):
@@ -695,6 +698,25 @@ def entries(*files):
 
 def names(due):
     return [resource["name"] for _, resource, _ in due]
+
+
+@pytest.mark.parametrize(
+    ("older", "newer", "renamed"),
+    [
+        ("08:00:00+08:00", "01:00:00Z", None),
+        ("00:00:00Z", "00:00:00.1Z", None),
+        ("00:00:00", "00:00:00.1Z", "invalid"),
+        ("00:00:00Z", "00:00:01Z", "2026-12-14T08:00:00+08:00"),
+    ],
+)
+def test_newest_instant_goes_first(older, newer, renamed):
+    first = file_entry(
+        1, last_modified="2026-12-14T" + older, metadata_modified=renamed
+    )
+    second = file_entry(2, last_modified="2026-12-14T" + newer)
+    for files in (entries([first, second]), entries([first], [second])):
+        due = new_files.waiting(files, {}, {}, date(2026, 12, 15))
+        assert names(due) == ["File 2", "File 1"]
 
 
 def test_each_dataset_gets_its_turn_and_keeps_its_room():

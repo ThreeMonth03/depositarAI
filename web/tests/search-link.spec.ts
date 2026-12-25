@@ -75,8 +75,12 @@ for (const language of ["zh-TW", "en"] as const)
       await expect(page.locator(".message.user")).toHaveCount(2);
       const button = page.getByRole("button", { name: copy, exact: true });
       await expect(button).toHaveCount(1);
+      const status = page.locator('.copy-link [aria-live="polite"]');
+      await expect(status).toBeEmpty();
+      const region = await status.elementHandle();
       await button.click();
       await expect(page.getByText(copied)).toBeVisible();
+      expect(await region.evaluate((node) => node.textContent)).toBe(copied);
       const link = await page.evaluate(() => navigator.clipboard.readText());
       expect(link).toMatch(new RegExp(`^${baseURL}/#q=[^\\s]+$`));
 

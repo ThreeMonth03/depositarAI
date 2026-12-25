@@ -192,8 +192,12 @@ function TraceDisclosure({
         details.open &&
         event.target instanceof Node &&
         !details.contains(event.target)
-      )
-        close();
+      ) {
+        const focused = document.activeElement;
+        if (!focused || focused === document.body || details.contains(focused))
+          close();
+        else details.open = false;
+      }
     };
     const dismissOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape" && details.open && !event.defaultPrevented) {

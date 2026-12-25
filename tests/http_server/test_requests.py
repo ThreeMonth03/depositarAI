@@ -83,6 +83,10 @@ def test_a_body_is_json_of_the_declared_length(limit, headers, body, status):
     [
         ([(b"origin", b"a"), (b"host", b"\xff"), (b"cookie", b"c")], False),
         ([(b"cookie", b"a"), (b"cookie", b"b")], False),
+        (
+            [(b"accept", b"text/plain"), (b"accept", b"application/json")],
+            False,
+        ),
         ([(b"Origin", b"a")], True),
         *(
             ([(name, b"a"), (b"accept", b"b"), (name, b"a")], True)
@@ -101,6 +105,15 @@ def test_a_name_that_must_be_unique_is_ambiguous_when_repeated(raw, ambiguous):
     headers, found = request_headers(raw)
     assert found is ambiguous
     assert headers == {name: value.decode("latin-1") for name, value in raw}
+
+
+def test_body_timeout_is_distinct_from_malformed_json():
+    async def stalled():
+        raise TimeoutError
+
+    with pytest.raises(BodyError) as refused:
+        asyncio.run(json_body(stalled, SENT, limit=2))
+    assert refused.value.status == 408
 
 
 def test_our_response_headers_replace_those_of_the_application():

@@ -1,5 +1,6 @@
 """Select the summary's datasets and project their catalog records."""
 
+from depositarai.api.retrieval.metadata import card_coverage
 from depositarai.api.shared.catalog import withdrawals
 from depositarai.catalog.formats import canonical_format
 from depositarai.eligibility import EligibilityError
@@ -40,12 +41,18 @@ def dataset_input(number, document, conditions):
     """Project one sealed catalog document and its condition metadata into
     bounded model input."""
     temporal = conditions["temporal"]
+    if conditions.get("title_coverage"):
+        temporal = card_coverage(conditions)
     return {
         "number": number,
         "title": without_contacts(document["title"][:MAX_TITLE_CHARS]),
         "organization": clean_publisher_label(document["organization_title"]),
         "description": clean_publisher_text(document["notes"], 600),
-        "coverage": {"start": temporal["start"], "end": temporal["end"]},
+        "coverage": {
+            "start": temporal["start"],
+            "end": temporal["end"],
+            "source": temporal.get("source", "metadata"),
+        },
         "file_years": sorted(conditions["file_years"]),
         "formats": _formats(document["resource_formats"]),
         "tags": [clean_publisher_label(tag) for tag in document["tags"][:12]],
