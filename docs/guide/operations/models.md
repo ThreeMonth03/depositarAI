@@ -25,7 +25,7 @@ models:
     address: https://models.example/v1
     model: the-name-at-the-service
     effort: low
-    keySecret: answer-model-key
+    keySecret: model-key
     provider: Example Models Ltd.
 ```
 
@@ -36,11 +36,10 @@ gets. If it only does the subject check (`models.scope`, with the same settings)
 question, the subject of the search and public information about datasets, but no files.
 
 1. Put the key into a file with one line, and the file into a Secret. If you follow [Install the
-   site](install.md#store-the-key), you have done this already, with the name
-   `model-key`:
+   site](install.md#store-the-key), you have done this already:
 
     ```sh
-    kubectl -n "$SITE_NAMESPACE" create secret generic answer-model-key \
+    kubectl -n "$SITE_NAMESPACE" create secret generic model-key \
       --from-file=key="$HOME/model-key.txt"
     ```
 
@@ -158,7 +157,7 @@ two](#choose-the-card-or-the-cpu). We have tried the `/v1` of Ollama only with a
   on. The chart accepts it only with one of these two kinds of address.
 - Set `OLLAMA_CONTEXT_LENGTH` to 16,384 in that Ollama. Its default can be 4,096 tokens, which is
   enough only for a subject check.
-- Ollama asks nobody for a key. Let only the search API reach it.
+- Ollama asks nobody for a key, so there is no `keySecret`. Let only the search API reach it.
 
 `models.reranker.address` is for our own reranker image on another machine, for example
 `http://reranker.models.svc:8001`.

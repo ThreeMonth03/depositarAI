@@ -139,8 +139,9 @@ sudo install -d -m 0755 -o "$(id -un)" /var/lib/depositarai-refresh-status
 sudo loginctl enable-linger "$(id -un)"
 ```
 
-After half a minute, see whether Kubernetes works. **It worked if** the `STATUS` is `Ready`. If it is
-`NotReady`, wait a little and try again:
+After half a minute, see whether Kubernetes works. The program `kubectl` came with k3s, so it is
+there already. **It worked if** the `STATUS` is `Ready`. If it is `NotReady`, wait a little and try
+again:
 
 ```sh
 KUBECONFIG=~/.kube/config kubectl get nodes
@@ -178,7 +179,8 @@ OBS_NAMESPACE= OBS_RELEASE=    # the monitoring, when you have installed it
 
 One file has all settings of your site:
 
-1. Copy the example, and open the copy in an editor. Each part of it says what it is for.
+1. Copy the example, and open the copy in an editor. Each part of it says what it is for. It already
+    fits a machine without a graphics card, so you change only `site` and `answer`.
 
     ```sh
     cp ~/depositarAI/deploy/k3s/my-site.yaml ~/my-site.yaml
@@ -196,6 +198,12 @@ One file has all settings of your site:
    to reply in a JSON schema. It does all the work of a language model here, and the comments in the
    file say which other entries there are. The page **Data and privacy** of your site names the
    service and says what it gets.
+
+    **If the model runs on [your own Ollama](models.md#use-a-model-on-your-own-ollama),** write
+    `answer` as in the example there, without `keySecret`. Then leave out step 4 and [Store the
+    key](#store-the-key), and go on with [Install](#install). The command makes the namespace
+    itself.
+
 4. Write the key of the service into a file that only you can read. A line break at the end does no
    harm.
 
@@ -241,8 +249,10 @@ and then makes the change anew. The list of images also names parts that your se
 don't start.
 
 After the copy, it says how many datasets have a description (`notes`), and a value in each field
-that you named under `site`. A `WARNING` means that no dataset has one. Then stop it, correct the
-path, and start it again.
+that you named under `site`. A `WARNING` means that no dataset has one, and asks whether the path is
+right. The installation goes on without your answer, and the vectors take most of its time. So
+decide at once. If you expected values, stop it with Ctrl+C, correct the path, and start it again.
+If the field is empty on purpose, let it go on.
 
 **It worked if** these are the last lines:
 
