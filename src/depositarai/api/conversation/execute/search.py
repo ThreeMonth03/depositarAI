@@ -3,12 +3,19 @@
 import asyncio
 import logging
 from dataclasses import replace
+from typing import ClassVar
 
 from depositarai.api.conversation import cues
 from depositarai.api.conversation import notices as condition_notices
-from depositarai.api.conversation.commit import CommittedTurn
+from depositarai.api.conversation.commit import CommittedTurn, record_commit
 from depositarai.api.conversation.context import TurnContext
-from depositarai.api.conversation.translation import needs_translation
+from depositarai.api.conversation.flow import Piece
+from depositarai.api.conversation.translation import (
+    TranslationReplyError,
+    call_adapter,
+    checked_forms,
+    needs_translation,
+)
 from depositarai.api.conversation.turn.apply import without_area
 from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
@@ -26,7 +33,9 @@ from depositarai.api.retrieval.schemas import (
     RetrievalResponse,
     RetrievalText,
 )
+from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.catalog import withdrawals
+from depositarai.api.shared.session_cache import has_time_left
 from depositarai.conditions.clock import normalize_context
 
 from .periods import BrowseAreaUnavailableError, browse_search
@@ -34,11 +43,37 @@ from .ranking_text import subject_text, with_preferred_area
 from .resources import link_resources
 
 LOGGER = logging.getLogger(__name__)
+TRANSLATION_DEADLINE_S = 15
 
 
-async def execute_search(
-    turn: TurnContext, committed: CommittedTurn
-) -> TurnResponse:
+class Search(Piece):
+    """Search the catalog and record a successful change."""
+
+    Input = CommittedTurn
+    Output: ClassVar[dict[str, type]] = {"reply": TurnResponse}
+    models = ("answer", "embedding", "reranker")
+
+    async def run(self, turn: TurnContext, value: CommittedTurn):
+        if turn.request.state.place != value.state.place and (
+            value.state.has_map_area
+            and not turn.retrieval.facets.supports_place
+        ):
+            return "reply", turn.response("unavailable", UNAVAILABLE)
+        turn.plan = value.plan
+        turn.latest_first = value.latest_first
+        turn.stage = "retrieval_pipeline"
+        reply = await _search(turn, value)
+        if reply.status == "ok":
+            record_commit(
+                value.plan.action,
+                turn.request.state,
+                reply.state,
+                value.omitted,
+            )
+        return "reply", reply
+
+
+async def _search(turn: TurnContext, committed: CommittedTurn) -> TurnResponse:
     """List the newest matches without a subject, or rank by the subject."""
     if committed.state.browse:
         try:
@@ -89,7 +124,7 @@ async def _browse(turn: TurnContext, committed: CommittedTurn):
 async def _rank(turn: TurnContext, committed: CommittedTurn):
     request, state = turn.request, committed.state
     message = request.message
-    text = await _subject_text(request, committed)
+    text = await _subject_text(turn, committed.state)
     ranked = with_preferred_area(text, state.place)
     result = await turn.retrieval.search(
         RetrievalRequest(
@@ -105,7 +140,7 @@ async def _rank(turn: TurnContext, committed: CommittedTurn):
         request_deadline=turn.deadline,
         hints=SearchHints(
             literal_query=message or request.query,
-            exact_ids=turn.exact_ids,
+            exact_ids=committed.exact_ids,
             exclude_version=cues.version_exclusion(message)
             if message
             else None,
@@ -155,9 +190,9 @@ async def _found(
 
 
 async def _subject_text(
-    request: TurnRequest | ConditionEditRequest, committed: CommittedTurn
+    turn: TurnContext, state: SearchState
 ) -> RetrievalText:
-    state = committed.state
+    request = turn.request
     if isinstance(request, ConditionEditRequest):
         # A condition edit keeps the subject, so its translation stands.
         saved = request.retrieval_text or RetrievalText(query=state.topic)
@@ -171,9 +206,41 @@ async def _subject_text(
         return subject_text(
             state, chinese or None, list(filter(None, english))
         )
-    forms = (
-        await committed.translate(state.topic) if committed.translate else ()
-    )
+    forms = await topic_forms(turn, state.topic)
     if needs_translation(state.topic):
         return subject_text(state, next(iter(forms), None), [])
     return subject_text(state, None, forms)
+
+
+async def topic_forms(turn: TurnContext, topic: str):
+    """Return checked forms, reusing only this session's translations.
+
+    A failed or late call leaves this turn to search with the original
+    topic. Later turns can try again.
+    """
+    session = turn.session
+    key = (session.key, topic.casefold()) if session else None
+    cache = turn.retrieval.session_cache
+    if (
+        key is not None
+        and has_time_left(session)
+        and (forms := cache.get("translation", key)) is not None
+    ):
+        return forms
+    try:
+        value = checked_forms(
+            topic,
+            await call_adapter(
+                turn.call, {"topic": topic}, TRANSLATION_DEADLINE_S
+            ),
+        )
+    except (BackendFailure, TimeoutError, TranslationReplyError) as error:
+        logging.getLogger(__name__).warning(
+            "conversation_translation_failed request_id=%s kind=%s",
+            turn.request_id,
+            type(error).__name__,
+        )
+        return ()
+    if key is not None:
+        cache.put("translation", session, {key: value})
+    return value

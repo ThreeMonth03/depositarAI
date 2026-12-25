@@ -39,6 +39,7 @@ from depositarai.api.conversation.agents.load import Extensions, load
 from depositarai.api.conversation.agents.use_tool import use_tool
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.flow import load as load_flow
 from depositarai.api.conversation.wire.agent_settings import (
     OWN,
     SEARCH,
@@ -71,7 +72,7 @@ _SITE = Settings("development", NO_CATALOG, Path("/"), Path("/"))
 NOT_ON_THE_SITE = (
     *("asgi_lifespan", "certifi", "httpcore", "httpx", "hypothesis"),
     *("iniconfig", "packaging", "pluggy", "py", "pygments", "pytest"),
-    *("sniffio", "sortedcontainers", "yaml"),
+    *("sniffio", "sortedcontainers"),
 )
 _NO_MODEL = (
     "There is no usable reply from the models. SEARCH_API_ANSWER_API, "
@@ -410,6 +411,7 @@ def _run(options: argparse.Namespace):
     extensions = with_invented_datasets(load(settings, options.file.parent))
     extensions = replace(extensions, explain=_explain)
     if options.command == "check":
+        load_flow(options.file.parent)
         return check(settings, extensions)
     if options.command == "tool":
         return try_tool(extensions, options.name, options.input)

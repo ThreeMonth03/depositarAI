@@ -620,7 +620,7 @@ class ColleagueSearchTests(unittest.TestCase):
             with (
                 self.subTest(query=query),
                 patch(
-                    "depositarai.api.conversation.engine.sealed_bundle",
+                    "depositarai.api.conversation.actions.sealed_bundle",
                     return_value=SimpleNamespace(condition_metadata=metadata),
                 ),
             ):
@@ -639,7 +639,7 @@ class ColleagueSearchTests(unittest.TestCase):
             "title": "河口水質 - 113年8月",
         }
         with patch(
-            "depositarai.api.conversation.engine.sealed_bundle"
+            "depositarai.api.conversation.actions.sealed_bundle"
         ) as bundle:
             bundle.return_value.condition_metadata = metadata
             reply = self.turn(

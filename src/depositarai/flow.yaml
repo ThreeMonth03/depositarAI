@@ -1,0 +1,45 @@
+# What happens to a message, step by step. The first step gets each message.
+# "next" says for each outcome of a step which step comes after it, and "end"
+# sends the reply. api/conversation/flow.py has the base class of all steps.
+- id: dispatch
+  class: depositarai.api.conversation.message.Dispatch
+  next:
+    message: read
+    edit: edit
+- id: read
+  class: depositarai.api.conversation.message.ReadMessage
+  next:
+    read: check
+- id: check
+  class: depositarai.api.conversation.message.CheckMessage
+  next:
+    checked: agents
+- id: agents
+  class: depositarai.api.conversation.message.AskAgents
+  next:
+    answered: end
+    refused: end
+    search: plan
+- id: plan
+  class: depositarai.api.conversation.planning.PlanSearch
+  next:
+    refused: end
+    about_a_dataset: answer
+    planned: apply
+- id: answer
+  class: depositarai.api.conversation.planning.AnswerAboutDataset
+  next:
+    answered: end
+- id: apply
+  class: depositarai.api.conversation.actions.ApplyPlan
+  next:
+    needs_topic: end
+    committed: search
+- id: edit
+  class: depositarai.api.conversation.actions.EditConditions
+  next:
+    edited: search
+- id: search
+  class: depositarai.api.conversation.execute.search.Search
+  next:
+    reply: end

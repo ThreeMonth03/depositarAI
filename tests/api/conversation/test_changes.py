@@ -263,7 +263,7 @@ class ChangesInRepliesTests(ConversationHTTPCase):
     def test_a_failed_planner_changes_nothing(self):
         before = named(PDF)
         self.backend.plan = BackendTimeout("synthetic")
-        with self.assertLogs("depositarai.api.conversation.engine"):
+        with self.assertLogs("depositarai.api.conversation"):
             value = self.send(
                 query="地點跟前面一樣", state=before.model_dump()
             ).json()

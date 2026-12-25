@@ -95,7 +95,7 @@ def test_check_names_every_mistake_in_a_line_of_its_own(folder, run):
     ]
 
 
-@pytest.mark.parametrize("package", ["httpx", "yaml"])
+@pytest.mark.parametrize("package", ["httpx", "hypothesis"])
 def test_the_code_finds_no_package_that_the_image_lacks(folder, run, package):
     code = folder / "my_code.py"
     code.write_text(f"import {package}\n{code.read_text()}")

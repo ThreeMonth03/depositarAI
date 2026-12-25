@@ -20,8 +20,8 @@ import yaml
 
 from depositarai.api.conversation.engine import (
     ConversationEngine,
-    PlannerRetry,
 )
+from depositarai.api.conversation.planning import PlannerRetry
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.config import Settings
 from depositarai.http_server.app_events import (
@@ -113,7 +113,7 @@ def search_record(backend, status):
     question = "氣候"
     conversation = "depositarai.api.conversation"
     with (
-        patch(f"{conversation}.engine.PLAN_TIMEOUT_S", 0.01),
+        patch(f"{conversation}.planning.PLAN_TIMEOUT_S", 0.01),
         patch(f"{conversation}.second_opinion.SECOND_OPINION_TIMEOUT_S", 0.01),
     ):
         reply = asyncio.run(

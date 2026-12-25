@@ -3,13 +3,14 @@
 import time
 from collections.abc import Sequence
 from dataclasses import KW_ONLY, dataclass, field
-from typing import Any, Generic, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
 
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.shared.admission import ScoreSession
 
+if TYPE_CHECKING:
+    from .agents.load import Extensions
 from .changes import condition_changes
-from .turn.roles import KINDS
 from .wire.condition_edits import ConditionEditRequest
 from .wire.turn_plan import CommittedPlan
 from .wire.turn_replies import TurnResponse
@@ -38,16 +39,14 @@ class TurnContext(Generic[_Request]):
     capture_replay: bool = False
     _: KW_ONLY
     arrived: float
+    extensions: "Extensions | None" = None
     # Set again when a slot is free, so the total excludes the wait.
     started: float
     timing: dict[str, float] = field(default_factory=dict)
     # Names the step that failed, for the log.
     stage: str = "scope"
-    exact_ids: Sequence[str] = ()
     # The cards that "Load more" leaves in their places.
     shown_ids: Sequence[str] = ()
-    # What the scope step lets this message become.
-    kinds: Sequence[str] = KINDS
     # Who judged the message and how, for the event log.
     verdicts: dict[str, str] = field(default_factory=dict)
     # The logs and the optional search records may keep the words of a message

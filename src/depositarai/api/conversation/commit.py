@@ -1,6 +1,6 @@
 """Describe one committed search: its edits, its notices and its trace."""
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from depositarai.api.shared.stages import (
@@ -38,7 +38,7 @@ class CommittedTurn:
     # The fields of the conditions that a notice names.
     omitted: Sequence[str] = ()
     latest_first: bool = False
-    translate: Callable[[str], Awaitable[tuple[str, ...]]] | None = None
+    exact_ids: Sequence[str] = ()
 
 
 def turn_notices(

@@ -98,7 +98,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 with (
                     self.assertRaises(Busy),
                     self.assertLogs(
-                        "depositarai.api.conversation.engine", level="WARNING"
+                        "depositarai.api.conversation", level="WARNING"
                     ),
                 ):
                     await engine.turn(TurnRequest(query="氣候"), "test")

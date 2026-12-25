@@ -7,11 +7,12 @@ from itertools import count
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from depositarai.api.conversation import engine
+from depositarai.api.conversation import engine, planning
 from depositarai.api.conversation.conversation_backend import (
     plan as worker_plan,
 )
 from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.message import Read
 from depositarai.api.conversation.turn.ask import (
     MAX_TOPIC_CHARS,
     planner_request,
@@ -183,7 +184,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         query = "找不是台北的空氣品質資料，也不要 2020 年以前的"
         self.backend.plan = {"error": "planner_incomplete"}
         with self.assertLogs(
-            "depositarai.api.conversation.engine", "WARNING"
+            "depositarai.api.conversation", "WARNING"
         ) as logs:
             value = self.send(query=query).json()
         self.assertIn("cause=unreadable reply", " ".join(logs.output))
@@ -196,7 +197,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         for query in ("地點跟前面一樣", "same places as before", "改查野薑花"):
             with self.subTest(query=query):
                 self.backend.calls.clear()
-                with self.assertLogs("depositarai.api.conversation.engine"):
+                with self.assertLogs("depositarai.api.conversation"):
                     reply = self.send(query=query, state=state.model_dump())
                 self.assertEqual(503, reply.status_code)
                 value = reply.json()
@@ -311,7 +312,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 self.assertEqual(1, len(messages))
 
     def test_the_answer_about_the_dataset_keeps_its_time(self):
-        with patch.object(engine, "ANSWER_TIMEOUT_S", 120):
+        with patch.object(planning, "ANSWER_TIMEOUT_S", 120):
             result, messages = self.planned_turn(
                 "Who made the first one?",
                 {"kind": "record_question", "record": 1},
@@ -476,7 +477,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         for second in (reworded, {"error": "planner_incomplete"}):
             with (
                 self.subTest(second=second),
-                self.assertNoLogs("depositarai.api.conversation.engine"),
+                self.assertNoLogs("depositarai.api.conversation"),
             ):
                 value, asked = self.planned_turn(
                     query, reworded, second, state={}, shown=()
@@ -563,7 +564,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         ):
             with (
                 self.subTest(cause=cause),
-                patch.object(engine, "MIN_RETRY_S", retry_s),
+                patch.object(planning, "MIN_RETRY_S", retry_s),
                 self.assertLogs(engine.LOGGER, "WARNING") as logs,
             ):
                 value, _ = self.planned_turn("只要冬天的鳥", *first)
@@ -594,7 +595,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
     def test_a_reply_outside_the_schema_still_ends_a_follow_up(self):
         state = SearchState(topic="水鳥", formats=format_state(["CSV"]))
         self.backend.plan = {"kind": "refine", "topic": "火山", "place": "x"}
-        with self.assertLogs("depositarai.api.conversation.engine"):
+        with self.assertLogs("depositarai.api.conversation"):
             reply = self.send(query="只要冬天的", state=state.model_dump())
         self.assertEqual(503, reply.status_code)
         self.assertEqual(state.model_dump(), reply.json()["state"])
@@ -607,7 +608,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         backend.plan = {"error": "planner_invalid_output"}
         engine = ConversationEngine(self.settings, backend)
         engine.search.plain_slots.used = engine.search.plain_slots.capacity
-        with self.assertLogs("depositarai.api.conversation.engine", "WARNING"):
+        with self.assertLogs("depositarai.api.conversation", "WARNING"):
             result = asyncio.run(
                 engine.turn(TurnRequest(query="氣候", context=CLOCK), "full")
             )
@@ -668,10 +669,14 @@ class PlanningBoundaryTests(unittest.TestCase):
             )
             with (
                 model_caller(None, calls),
-                patch.object(self.engine, "_try", attempt),
-                patch.object(engine, "_left", return_value=left),
+                patch.object(planning.PlanSearch, "_try", attempt),
+                patch.object(planning, "_left", return_value=left),
             ):
-                proposed = self.engine._propose(None, SearchState(), (), [])
+                proposed = planning.PlanSearch()._propose(
+                    None,
+                    planning.Checked(Read(SearchState(), (), False), None, ()),
+                    [],
+                )
                 if expected is None:
                     with self.assertRaises(engine.PlanUnavailableError):
                         asyncio.run(proposed)

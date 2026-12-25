@@ -641,7 +641,7 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.object(self.backend, "call", hold_scope),
-            self.assertLogs("depositarai.api.conversation.engine"),
+            self.assertLogs("depositarai.api.conversation"),
         ):
             async with asyncio.timeout(5), asyncio.TaskGroup() as group:
                 first = group.create_task(turn("1" * 32, "a"))

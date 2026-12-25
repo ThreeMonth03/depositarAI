@@ -203,7 +203,7 @@ class ConversationBoundaryTests(unittest.TestCase):
             self.fixture.backend.calls.clear()
             self.fixture.backend.scope = verdict
             with self.assertLogs(
-                "depositarai.api.conversation.engine", level="WARNING"
+                "depositarai.api.conversation", level="WARNING"
             ):
                 response = self.fixture.turn(state={"topic": "河川"})
             self.assertEqual(response.status_code, 503)
@@ -215,9 +215,7 @@ class ConversationBoundaryTests(unittest.TestCase):
 
     def test_invalid_model_plan_never_applies_its_fields(self):
         self.fixture.backend.plan["model_data"] = "PRIVATE"
-        with self.assertLogs(
-            "depositarai.api.conversation.engine", level="WARNING"
-        ):
+        with self.assertLogs("depositarai.api.conversation", level="WARNING"):
             response = self.fixture.turn()
         self.assertEqual(response.status_code, 200)
         result = response.json()
@@ -1215,9 +1213,7 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_failed_turn_releases_capacity_for_readiness(self):
         self.backend.fail = "scope"
-        with self.assertLogs(
-            "depositarai.api.conversation.engine", level="WARNING"
-        ):
+        with self.assertLogs("depositarai.api.conversation", level="WARNING"):
             self.assertEqual((await self.turn()).status_code, 503)
         self.backend.fail = None
         self.assertEqual((await self.client.get("/readyz")).status_code, 200)

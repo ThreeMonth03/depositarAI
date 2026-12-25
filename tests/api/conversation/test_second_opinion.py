@@ -237,7 +237,7 @@ class SecondOpinionTests(ConversationHTTPCase):
                 with (
                     self.subTest(opinion=repr(opinion), decision=decision),
                     self.assertLogs(
-                        "depositarai.api.conversation.engine", "WARNING"
+                        "depositarai.api.conversation", "WARNING"
                     ) as logs,
                 ):
                     if isinstance(opinion, Exception):
@@ -528,7 +528,7 @@ class WithoutScopeModelTests(ConversationHTTPCase):
         self.assertEqual(scope.SCOPE_TIMEOUT_S, timeout)
 
     def test_without_a_usable_answer_nothing_is_searched(self):
-        with self.assertLogs("depositarai.api.conversation.engine") as logs:
+        with self.assertLogs("depositarai.api.conversation") as logs:
             value = self.judged("找氣候資料", {"asks_for": "maybe"})
         self.assertEqual("unavailable", value["status"], value)
         self.assertEqual([], self.backend.calls)
