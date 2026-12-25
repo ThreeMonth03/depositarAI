@@ -1345,6 +1345,15 @@ def test_a_wrong_limit_for_the_files_stops_first(machine, refreshed):
     assert "night" in refused(refreshed, machine)
 
 
+@pytest.mark.parametrize("name", ["minutes", "mebibytes", "pause_seconds"])
+def test_only_the_file_count_can_be_zero(machine, refreshed, name):
+    text = refreshed.read_text().replace(
+        REFRESH, f"refresh: {{enabled: true, files: {{{name}: 0}}}}"
+    )
+    refreshed.write_text(text)
+    assert f"files.{name}: expected 1 or more" in refused(refreshed, machine)
+
+
 def test_it_never_moves_the_visitors_of_a_refreshed_site(
     machine, folder, refreshed
 ):

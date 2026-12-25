@@ -25,6 +25,7 @@ from depositarai.operations.deployment.install import (
     models,
     nightly,
 )
+from depositarai.operations.deployment.refresh import reader
 from depositarai.operations.deployment.refresh.record import (
     API,
     SLOT,
@@ -75,6 +76,7 @@ def install(file):
     folder = Path(folder)
     own = agents.read(values["agents"]["folder"])
     if refresh["enabled"]:
+        reader.limits(refresh)
         nightly.require_prepared(folder)
     with private_io.locked_directory(folder) as lock:
         made = _prepare(folder, values, *own)
