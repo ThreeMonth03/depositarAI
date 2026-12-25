@@ -18,6 +18,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Optional
 
+from depositarai.ckan_ids import CKAN_UUID
 from depositarai.private_files import (
     identity,
     is_private_directory,
@@ -76,9 +77,6 @@ MAX_ARTIFACT_FILE_BYTES = 64 * 1024 * 1024
 MAX_ARTIFACT_EXPANDED_BYTES = 128 * 1024 * 1024
 MAX_DOCUMENT_EXPANDED_BYTES = 128 * 1024 * 1024
 MAX_DOCUMENT_LINE_BYTES = 2 * 1024 * 1024
-DATASET_ID_RE = re.compile(
-    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-)
 
 _MANIFEST_KEYS = frozenset(
     (
@@ -477,7 +475,7 @@ def _validated_document(value: Any) -> dict[str, Any]:
     dataset_id = value.get("dataset_id")
     if (
         not isinstance(dataset_id, str)
-        or DATASET_ID_RE.fullmatch(dataset_id) is None
+        or CKAN_UUID.fullmatch(dataset_id) is None
     ):
         raise BundleError("catalog dataset identifier is malformed")
     result = dict(value)
@@ -740,7 +738,7 @@ def _validate_source_and_corpus(
     source_id = source.get("id") if isinstance(source, Mapping) else None
     if (
         not isinstance(source_id, str)
-        or DATASET_ID_RE.fullmatch(source_id.casefold()) is None
+        or CKAN_UUID.fullmatch(source_id.casefold()) is None
         or source.get("private") is not False
         or source.get("state") != "active"
         or source.get("type") != "dataset"

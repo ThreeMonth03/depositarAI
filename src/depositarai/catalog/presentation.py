@@ -5,7 +5,7 @@ import re
 from types import MappingProxyType
 from typing import Any
 
-from depositarai.eligibility import DATASET_ID
+from depositarai.ckan_ids import CKAN_UUID
 from depositarai.serialization import canonical_json
 from depositarai.site import SITE
 
@@ -20,7 +20,7 @@ _ARK = re.compile(r"ark:/?[0-9]+/[a-z0-9._/%~+-]+", re.I | re.ASCII)
 
 
 def public_key(value):
-    if DATASET_ID.fullmatch(value.lower()):
+    if CKAN_UUID.fullmatch(value.lower()):
         return value.lower()
     if value.startswith(SITE.address + "/dataset/"):
         return value.removeprefix(SITE.address)

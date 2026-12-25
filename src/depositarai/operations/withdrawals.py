@@ -18,7 +18,7 @@ import hashlib
 import math
 import time
 
-from depositarai import eligibility
+from depositarai.ckan_ids import CKAN_UUID
 from depositarai.operations.metadata_sync import source, visibility
 from depositarai.serialization import canonical_json
 
@@ -52,7 +52,7 @@ def observed_at(now):
 def validate_dataset_id(dataset_id):
     if (
         type(dataset_id) is not str
-        or eligibility.DATASET_ID.fullmatch(dataset_id) is None
+        or CKAN_UUID.fullmatch(dataset_id) is None
     ):
         raise WithdrawalError("withdrawal_dataset_invalid")
 

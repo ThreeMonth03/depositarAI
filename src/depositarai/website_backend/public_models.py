@@ -16,6 +16,7 @@ from depositarai.api.conversation.wire.turn_replies import AgentAnswer
 from depositarai.api.retrieval.schemas import CatalogLabel
 from depositarai.api.shared.schemas import with_choices
 from depositarai.catalog.query import MAX_TOP_K
+from depositarai.ckan_ids import UUID_PATTERN
 from depositarai.conditions.query import PLACE_KEY
 from depositarai.trace.contract import (
     CaptureStatus,
@@ -161,7 +162,7 @@ class PublicFileQuote(PublicModel):
 
 class PublicResourceContext(PublicResourceLink):
     resource_id: Annotated[
-        str, Field(pattern=r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
+        str, Field(pattern=rf"^{UUID_PATTERN}$")
     ]
 
 

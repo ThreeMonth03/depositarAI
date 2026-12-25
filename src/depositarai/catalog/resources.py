@@ -7,6 +7,7 @@ import re
 import unicodedata
 from urllib.parse import quote, unquote
 
+from depositarai.ckan_ids import CKAN_UUID
 from depositarai.site import SITE
 
 MAX_RESOURCES = 3
@@ -20,7 +21,6 @@ MAX_URL_CHARS = 2048
 MAX_SLUG_CHARS = 256
 DATASET_URL_PREFIX = SITE.address + "/dataset/"
 
-_UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\Z")
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _CONTEXT_FIELDS = {
     "resource_id",
@@ -64,7 +64,7 @@ def _text(value, maximum, *, required=False):
 
 
 def _uuid(value):
-    if type(value) is not str or _UUID.fullmatch(value) is None:
+    if type(value) is not str or CKAN_UUID.fullmatch(value) is None:
         raise ValueError("invalid resource UUID")
     return value
 

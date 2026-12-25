@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 
+from depositarai.ckan_ids import CKAN_UUID
 from depositarai.serialization import strict_json
 
 SCHEMA_VERSION = 1
@@ -31,9 +32,6 @@ MAX_BYTES = 2 * 1024 * 1024
 # not_found and private come from upstream checks; manual is an operator
 # decision, such as a takedown request, that no upstream check reverses.
 EVIDENCE = frozenset({"not_found", "private", "manual"})
-DATASET_ID = re.compile(
-    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-)
 OBSERVED_AT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 
 
@@ -109,7 +107,7 @@ def parse(raw: bytes) -> Withdrawals:
         )
     for position, (key, entry) in enumerate(value["datasets"].items(), 1):
         if (
-            DATASET_ID.fullmatch(key) is None
+            CKAN_UUID.fullmatch(key) is None
             or type(entry) is not dict
             or set(entry) != {"evidence", "observed_at"}
             or type(entry["evidence"]) is not str

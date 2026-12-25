@@ -14,6 +14,7 @@ from depositarai.api.retrieval.schemas import (
 from depositarai.api.shared.dates import Interval
 from depositarai.api.shared.schemas import OMITTED, StrictModel
 from depositarai.catalog.query import MAX_QUERY_CHARS
+from depositarai.ckan_ids import UUID_PATTERN
 from depositarai.conditions.query import (
     MAP_AREA,
     PLACE_KEY,
@@ -132,7 +133,7 @@ class ConditionChanges(StrictModel):
 
 
 DatasetId = Annotated[
-    str, Field(pattern=r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
+    str, Field(pattern=rf"^{UUID_PATTERN}$")
 ]
 
 

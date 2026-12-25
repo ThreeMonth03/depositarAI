@@ -7,6 +7,7 @@
 # The other packages belong to the API, the catalog or operators. The web image
 # borrows only the modules it imports; list a new one here when it needs it.
 !src/depositarai/__init__.py
+!src/depositarai/ckan_ids.py
 !src/depositarai/environment.py
 !src/depositarai/extension.py
 !src/depositarai/serialization.py

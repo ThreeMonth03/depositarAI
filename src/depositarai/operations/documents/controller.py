@@ -15,13 +15,13 @@ from pathlib import Path
 
 from depositarai import private_io
 from depositarai.catalog.bundle import CatalogBundle
+from depositarai.ckan_ids import CKAN_UUID
 from depositarai.operations.metadata_sync import storage
 from depositarai.operations.metadata_sync.source import strict_json
 from depositarai.operations.shared.digests import canonical_json_sha256
 
 MAX_RESOURCES = 20
 MAX_RECORD_BYTES = 512 * 1024
-UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\Z")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 ENCODINGS = frozenset({"utf-8", "cp950", "utf-16"})
 HEADER_POLICIES = frozenset({"first_record", "absent"})
@@ -100,7 +100,7 @@ def _selected_resources(
         not isinstance(resource_ids, (list, tuple))
         or not 1 <= len(resource_ids) <= max_resources
         or any(
-            type(value) is not str or UUID.fullmatch(value) is None
+            type(value) is not str or CKAN_UUID.fullmatch(value) is None
             for value in resource_ids
         )
         or len(set(resource_ids)) != len(resource_ids)

@@ -12,6 +12,7 @@ from copy import deepcopy
 from depositarai import private_io
 from depositarai.catalog.policy import MAX_DOCUMENTS
 from depositarai.catalog.resources import MAX_RESOURCES
+from depositarai.ckan_ids import CKAN_UUID
 from depositarai.operations.documents import controller
 from depositarai.private_files import is_private_directory
 
@@ -71,7 +72,7 @@ def validate(value):
                 or set(row) != {"dataset_id", "resource_id", extra}
                 or any(
                     type(row[key]) is not str
-                    or controller.UUID.fullmatch(row[key]) is None
+                    or CKAN_UUID.fullmatch(row[key]) is None
                     for key in ("dataset_id", "resource_id")
                 )
                 or type(row[extra]) is not str

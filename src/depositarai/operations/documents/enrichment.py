@@ -17,6 +17,7 @@ from depositarai.catalog import metadata, resources
 from depositarai.catalog.build import normalize, snapshot
 from depositarai.catalog.build import policy as build_policy
 from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME, BundleError
+from depositarai.ckan_ids import CKAN_UUID
 from depositarai.operations.documents import (
     controller,
     extractor,
@@ -117,7 +118,7 @@ def _profile_fields(profile, manifest_sha256=None):
         )
         or any(
             type(origin[key]) is not str
-            or controller.UUID.fullmatch(origin[key]) is None
+            or CKAN_UUID.fullmatch(origin[key]) is None
             for key in ("dataset_id", "resource_id")
         )
         or type(origin["bytes"]) is not int

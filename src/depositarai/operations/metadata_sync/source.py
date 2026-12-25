@@ -19,7 +19,7 @@ from depositarai.catalog import metadata
 from depositarai.catalog.build import policy
 from depositarai.catalog.build.codec import strict_json
 from depositarai.catalog.choices import CHOICES
-from depositarai.eligibility import DATASET_ID
+from depositarai.ckan_ids import CKAN_UUID
 from depositarai.operations.shared.bounded_http import AbortableConnection
 from depositarai.serialization import compact_json as canonical
 from depositarai.site import SITE
@@ -434,7 +434,7 @@ def _record_id(item):
     # CKAN shows an anonymous reader only public records. Another one means
     # that something is wrong at the source.
     if (
-        not DATASET_ID.fullmatch(identifier)
+        not CKAN_UUID.fullmatch(identifier)
         or record.get("private") is not False
         or record.get("state") != "active"
     ):

@@ -15,6 +15,7 @@ from pathlib import Path
 from depositarai import private_io
 from depositarai.catalog import resources
 from depositarai.catalog.errors import BundleError
+from depositarai.ckan_ids import CKAN_UUID
 from depositarai.operations.documents import (
     controller,
     extractor,
@@ -126,8 +127,7 @@ def _selection_file(path):
         type(values) is not list
         or not 1 <= len(values) <= sets.MAX_SELECTED
         or any(
-            type(v) is not str or not controller.UUID.fullmatch(v)
-            for v in values
+            type(v) is not str or not CKAN_UUID.fullmatch(v) for v in values
         )
         or len(values) != len(set(values))
     ):
@@ -200,7 +200,7 @@ def _validate_plan(plan):
                 != {"dataset_id", "resource_id", "format", "url_sha256"}
                 or any(
                     type(row[key]) is not str
-                    or not controller.UUID.fullmatch(row[key])
+                    or not CKAN_UUID.fullmatch(row[key])
                     for key in ("dataset_id", "resource_id")
                 )
                 or row["format"] not in {"CSV", "PDF"}

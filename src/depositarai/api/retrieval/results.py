@@ -25,6 +25,7 @@ from depositarai.catalog.resources import (
     is_dataset_url,
     validate_resource_context,
 )
+from depositarai.ckan_ids import CKAN_UUID
 
 from .metadata import (
     bounded_text,
@@ -59,9 +60,6 @@ _MARKDOWN_EMPHASIS = re.compile(
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
-_DATASET_ID_RE = re.compile(
-    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-)
 
 
 METADATA_FIELDS = (
@@ -165,7 +163,7 @@ def validate_result(row: Any) -> dict[str, Any]:
     _inferred_language(row)
     if (
         type(row.get("dataset_id")) is not str
-        or _DATASET_ID_RE.fullmatch(row["dataset_id"]) is None
+        or CKAN_UUID.fullmatch(row["dataset_id"]) is None
         or not is_dataset_url(row.get("url"), row.get("name"))
         or not _exact_int(row.get("resource_count"), 0, 100_000)
         or not _positive_score(row.get("rank_fusion_score"))

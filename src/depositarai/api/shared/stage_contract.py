@@ -10,6 +10,7 @@ from depositarai.catalog.query import (
     MAX_BRANCH_HITS,
     MAX_TOP_K,
 )
+from depositarai.ckan_ids import UUID_PATTERN
 from depositarai.reranker.contract import MAX_BATCH_METRICS
 
 from .catalog_limits import MAX_RETRIEVED
@@ -30,7 +31,7 @@ from .stages import (
 
 Status = Literal["executed", "failed", "skipped", "unmeasured"]
 DatasetID = Annotated[
-    str, Field(pattern=r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
+    str, Field(pattern=rf"^{UUID_PATTERN}$")
 ]
 Score = Annotated[float, Field(allow_inf_nan=False)]
 ConditionState = Literal["match", "outside", "unknown", "not_checked"]

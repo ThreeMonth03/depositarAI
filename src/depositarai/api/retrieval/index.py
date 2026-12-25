@@ -39,6 +39,7 @@ from depositarai.catalog.query import (
     normalize_query,
 )
 from depositarai.catalog.resources import validate_resource_context
+from depositarai.ckan_ids import CKAN_UUID
 from depositarai.conditions import index_filters as filters
 from depositarai.conditions.predicates import choice_state, combine, project
 from depositarai.conditions.query import (
@@ -458,7 +459,7 @@ def withdrawn_ids(value):
         type(value) is not list
         or len(value) > eligibility.MAX_DATASETS
         or any(
-            type(key) is not str or not eligibility.DATASET_ID.fullmatch(key)
+            type(key) is not str or not CKAN_UUID.fullmatch(key)
             for key in value
         )
         or len(set(value)) != len(value)
