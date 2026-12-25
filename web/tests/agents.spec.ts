@@ -213,6 +213,33 @@ test("the chosen agent survives the browser check", async ({ page }) => {
   expect(sent.map(({ agent }) => agent)).toEqual(["units"]);
 });
 
+test("a table breaks no word beside a long text", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const hours = "Mon, Tue, Thu, Fri 08:00-12:00, 13:30-17:30; Wed 08:00-12:00";
+  await serve(page, { ...anonymousAccess, agents }, [
+    {
+      kind: "table",
+      columns: ["Office", "Floor", "Opening hours"],
+      rows: [["Household Registration", "1", hours]],
+    },
+  ]);
+  await page.goto("/?lang=en");
+  await ask(page, languages.en.question);
+  const heading = page.getByRole("columnheader", { name: "Floor" });
+  await expect(heading).toBeVisible();
+  const lines = await heading.evaluate((cell) => {
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    return new Set([...range.getClientRects()].map(({ top }) => top)).size;
+  });
+  expect(lines).toBe(1);
+  expect(await fitsTheScreen(page)).toBe(true);
+  await page.screenshot({
+    path: "test-results/ui-preview/agents-table-en-390.png",
+    animations: "disabled",
+  });
+});
+
 test("the result of a tool is text and never HTML", async ({ page }) => {
   await serve(page, privateAccess, [
     { ...table, rows: [[attack, "1"]] },

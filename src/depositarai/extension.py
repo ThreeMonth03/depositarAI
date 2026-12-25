@@ -174,6 +174,8 @@ class Turn:
     steps: Sequence[Step] = ()
     # The message before, if an agent answered it.
     previous: str = ""
+    # Where the visitor is, as in "Friday 2026-12-25 14:30 (Asia/Taipei)".
+    now: str = ""
 
 
 class Agent:

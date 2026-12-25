@@ -38,6 +38,7 @@ from depositarai.model_policy import (
 )
 from depositarai.ollama import LocalPlanner
 from depositarai.scope import scope_schema
+from depositarai.transport.http import HTTPResponse
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import ConversationFixture
 from tests.support.loopback import serve_loopback
@@ -48,6 +49,52 @@ SHORT = 2
 MODEL = "vendor/some-model"
 PLAN = {"kind": "new_search", "roles": {}, "topic": "氣候"}
 LOGGER = "depositarai.api.shared.setup_faults"
+
+
+class PauseTests(unittest.TestCase):
+    def test_a_late_refusal_cannot_shorten_an_existing_pause(self):
+        service = ModelService("https://models.example/v1", MODEL)
+        with (
+            patch.dict(model_service._pauses, clear=True),
+            patch.object(model_service, "time") as clock,
+        ):
+            clock.monotonic.return_value = 1000
+            for delay in ("60", "5"):
+                headers = (("Retry-After", delay),)
+                refused = HTTPResponse(429, headers, b"", service.address)
+                with self.assertRaises(setup_faults.SetupError):
+                    service.reply({}, refused)
+            clock.monotonic.return_value = 1006
+            with self.assertRaises(setup_faults.SetupError):
+                service.check_pause()
+            clock.monotonic.return_value = 1060
+            service.check_pause()
+
+    def test_a_date_to_retry_after_counts_from_the_clock_of_the_service(self):
+        service = ModelService("https://models.example/v1", MODEL)
+        headers = (
+            ("Retry-After", "Thu, 01 Jan 1970 00:02:00 GMT"),
+            ("Date", "Thu, 01 Jan 1970 00:01:15 GMT"),
+        )
+        for sent, wait in ((headers, 45), (headers[:1], 30)):
+            with self.subTest(sent=sent):
+                self.check_pause(service, sent, wait)
+
+    def check_pause(self, service, headers, wait):
+        refusal = HTTPResponse(429, headers, b"", service.address)
+        with (
+            patch.dict(model_service._pauses, clear=True),
+            patch.object(model_service, "time") as clock,
+        ):
+            clock.time.return_value = 90.5
+            clock.monotonic.return_value = 1000
+            with self.assertRaises(setup_faults.SetupError):
+                service.reply({}, refusal)
+            clock.monotonic.return_value = 999.5 + wait
+            with self.assertRaises(setup_faults.SetupError):
+                service.request({"messages": [], "format": {}})
+            clock.monotonic.return_value = 1000 + wait
+            service.check_pause()
 
 
 @dataclass

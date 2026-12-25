@@ -60,8 +60,8 @@ def test_an_operator_adds_a_real_server(server, tmp_path, capsys, revision):
     assert "The model fills in: query, kind, limit" in capsys.readouterr().out
     replies = tmp_path / "replies.yaml"
     replies.write_text(
-        "- {tool: search_places, input: "
-        "{query: lake, kind: null, limit: null}}\n- {answer: Two lakes.}\n"
+        "- uses: [{tool: search_places, input: "
+        "{query: lake, kind: null, limit: null}}]\n- {answer: Two lakes.}\n"
     )
     options = ("--agent", "places", "--replies", str(replies), *at)
     assert cli.main(["ask", str(file), "Which lakes?", *options]) == 0
@@ -126,6 +126,21 @@ def test_the_operator_reads_why_a_server_did_nothing(server, tmp_path, capsys):
         "why: the tool find failed: it is no MCP server, or it fails "
         '(HTTP 500)\nThe model reads: "the tool failed"\n'
     )
+
+
+def test_a_repeated_cursor_stops_discovery(monkeypatch):
+    calls = []
+
+    def ask(self, method, **params):
+        calls.append(params)
+        if len(calls) > 2:
+            raise AssertionError("requested the same page again")
+        return {"tools": [], "nextCursor": "next"}
+
+    monkeypatch.setattr(mcp.Server, "ask", ask)
+    with pytest.raises(mcp.SettingsError, match="cursor"):
+        mcp.ask_for_tools(SERVICE["address"], "")
+    assert calls == [{}, {"cursor": "next"}]
 
 
 def test_a_server_can_send_its_tools_on_several_pages(server, capsys):
@@ -222,6 +237,18 @@ def test_the_words_beside_a_field_are_about_this_field():
         assert f"description: '{words}, default: \"今天\"'" in text
 
 
+def test_a_tool_with_an_undescribed_required_field_is_left_out():
+    text, tools = written(
+        {
+            "type": "object",
+            "properties": {"query": {"type": "string"}},
+            "required": ["query", "region"],
+        }
+    )
+    assert tools is None
+    assert "Without find" in text and "region" in text
+
+
 def test_a_tool_whose_input_is_no_list_of_fields_is_left_out():
     text, tools = written({"anyOf": [{"properties": {}}]})
     assert "its input isn't a plain list of fields" in text
@@ -238,6 +265,15 @@ def test_a_server_can_not_hide_words_from_the_operator():
     assert yaml.safe_load(text).keys() == {"services", "tools"}
     hidden = {"properties": {"a\u200bb": {"type": "string"}}}
     assert "it has a name with hidden characters" in written(hidden)[0]
+
+
+def test_a_long_name_of_a_company_stays_in_one_line():
+    company = "The Company for Maps and Places of the Northern District Ltd."
+    service = {"address": SERVICE["address"], "provider": company}
+    text = mcp.as_settings("maps", {**service, "keySecret": "maps-key"}, [])
+    [line] = [line for line in text.splitlines() if "provider" in line]
+    assert company in line
+    assert line.endswith("}")
 
 
 def test_each_tool_gets_a_name_of_its_own():

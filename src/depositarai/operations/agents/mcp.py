@@ -49,10 +49,14 @@ def ask_for_tools(address, key):
     """:raises SettingsError: if the server gives no list."""
     server = Server(address, key, time.monotonic() + _SECONDS, _MAX_BYTES)
     tools, more = [], {}
+    seen = set()
     try:
         while more is not None:
             page = _Page.model_validate(server.ask("tools/list", **more))
             tools += page.tools
+            if page.nextCursor in seen:
+                raise SettingsError(f"{address}: it repeats a page cursor")
+            seen.add(page.nextCursor)
             more = {"cursor": page.nextCursor} if page.nextCursor else None
     except TimeoutError:
         raise SettingsError(f"{address}: it took too long") from None
@@ -65,7 +69,8 @@ def ask_for_tools(address, key):
 
 def as_settings(name, service, tools):
     """Return the text for the settings file."""
-    text = _START + _yaml({"services": {name: service}}) + "tools:\n"
+    # Nobody should have to read a name that goes on in the next line.
+    text = _START + _yaml({"services": {name: service}}, 1000) + "tools:\n"
     taken = {CATALOG_SEARCH}
     for tool in tools:
         try:
@@ -92,13 +97,13 @@ def _remark(text):
     return f"  # {_short(text, 300)}\n"
 
 
-def _yaml(value):
+def _yaml(value, width=88):
     return yaml.safe_dump(
         value,
         allow_unicode=True,
         default_flow_style=None,
         sort_keys=False,
-        width=88,
+        width=width,
     )
 
 
@@ -126,6 +131,10 @@ def _entry(service, tool):
             continue
         if optional:
             fields[name]["optional"] = True
+    missing = set(form.get("required", [])) - fields.keys()
+    if missing:
+        names = ", ".join(sorted(missing))
+        raise _UnusableError(f"it needs {names} but doesn't describe it")
     about = _short(tool.description or tool.title or tool.name, 1000)
     entry = {"mcp": service, "tool": tool.name, "purpose": about}
     if fields:

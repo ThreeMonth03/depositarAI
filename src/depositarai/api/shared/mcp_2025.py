@@ -48,7 +48,10 @@ def ask(server, client, method, params):
     if session := answer.headers.get("mcp-session-id"):
         headers["Mcp-Session-Id"] = session
     try:
-        server.post(headers, "notifications/initialized")
+        notice = server.post(headers, "notifications/initialized")
+        if not 200 <= notice.status < 300 or notice.reply.error:
+            notice.reply.result = None
+            return notice
         return server.post(headers, method, params)
     finally:
         if session:

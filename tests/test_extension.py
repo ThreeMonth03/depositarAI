@@ -39,6 +39,7 @@ PUBLIC = {
         "reply": "required",
         "steps": "()",
         "previous": "''",
+        "now": "''",
     },
 }
 

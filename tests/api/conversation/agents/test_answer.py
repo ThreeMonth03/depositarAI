@@ -119,6 +119,11 @@ class Follows(Agent):
         return turn.previous
 
 
+class Knows(Agent):
+    def answer(self, turn):
+        return f"now: {turn.now}"
+
+
 class Empty(Agent):
     def answer(self, _turn):
         return " "
@@ -161,10 +166,11 @@ class Site(ConversationFixture):
                 raise self.agent
             return {"agent": self.agent}
         self.asked.append(payload)
-        step = len(payload["payload"]["steps"])
-        return self.replies[min(step, len(self.replies) - 1)]
+        reply = self.replies[min(len(self.asked), len(self.replies)) - 1]
+        return reply(payload["payload"]) if callable(reply) else reply
 
     def ask(self, query="氣候觀測資料的說明", **fields):
+        self.asked.clear()
         engine = ConversationEngine(SETTINGS, self, extensions=self.extensions)
         request = TurnRequest(query=query, **fields)
         return asyncio.run(engine.turn(request, "test"))
@@ -176,15 +182,19 @@ class Site(ConversationFixture):
         return self.asked[-1]["payload"]["steps"]
 
 
-def use(word):
+def echo(word):
     return {"tool": "echo", "input": {"word": word}}
+
+
+def use(*words):
+    return {"uses": [echo(word) for word in words]}
 
 
 DONE = {"answer": "Here you are."}
 
 
 def test_an_agent_answers_and_the_search_in_force_stays():
-    site = Site(use("table"), use("hello"), DONE)
+    site = Site(use("table", "hello"), DONE)
     site.scope = {"decision": "out_of_scope"}
     reply = site.ask(state=SHOWN)
     assert (reply.status, reply.reason) == ("ok", "agent_answer")
@@ -196,6 +206,7 @@ def test_an_agent_answers_and_the_search_in_force_stays():
     assert table.rows == [["1", "2.5"]]
     assert text.text == "hello"
     question = site.asked[-1]["payload"]
+    assert len(site.asked) == 2
     assert question["search"] == "ponds"
     assert question["steps"][0] == {
         "tool": "echo",
@@ -205,14 +216,76 @@ def test_an_agent_answers_and_the_search_in_force_stays():
     assert "conversation_plan" not in site.operations()
 
 
+def test_a_later_use_can_read_a_result_and_spend_the_last_slot():
+    def follow(question):
+        return use(str(question["steps"][0]["result"]))
+
+    site = Site(use("zero", "hello"), follow, DONE, steps=3)
+    assert site.ask().answer
+    first, second, last = site.asked
+    assert second["payload"]["steps"][0]["result"] == 0
+    assert last["payload"]["steps"][-1]["input"] == {"word": "0"}
+    for request, limit in [(first, 3), (second, 1)]:
+        batch, answer = request["schema"]["anyOf"]
+        uses = batch["properties"]["uses"]
+        assert uses["minItems"] == 1
+        assert uses["maxItems"] == limit
+        assert len(uses["items"]["anyOf"]) == 4
+        assert answer["required"] == ["answer"]
+        assert f"You have {limit} uses left" in request["prompt"]
+    assert last["schema"]["required"] == ["answer"]
+    assert '"uses"' not in last["prompt"]
+
+
+def test_an_overlong_batch_runs_none_of_its_tools():
+    Threads.seen.clear()
+    call = {"tool": "threads", "input": {"word": "a"}}
+    site = Site(use("first"), {"uses": [call, echo("last")]}, steps=2)
+    assert site.ask().search
+    assert Threads.seen == []
+
+
+def test_repeats_cost_nothing_even_across_replies():
+    Threads.seen.clear()
+    call = {"tool": "threads", "input": {"word": "a"}}
+    site = Site({"uses": [call, call]}, {"uses": [call, echo("b")]}, DONE)
+    assert site.ask().answer
+    assert Threads.seen.count("run apart") == 1
+    assert [step["tool"] for step in site.last_steps()] == ["threads", "echo"]
+
+
+def test_only_repeats_lead_to_an_answer_only_form():
+    site = Site(use("again"), use("again"), DONE)
+    assert site.ask().answer
+    assert len(site.last_steps()) == 1
+    assert site.asked[-1]["schema"]["required"] == ["answer"]
+
+
+def test_one_failure_does_not_stop_the_batch():
+    site = Site(use("first", "known", "last"), DONE)
+    reply = site.ask()
+    assert [item.text for item in reply.answer.displays] == ["first", "last"]
+    assert site.last_steps() == [
+        {**echo("first"), "result": {"text": "first"}},
+        {**echo("known"), "error": "the word is taken"},
+        {**echo("last"), "result": {"text": "last"}},
+    ]
+
+
+def test_the_page_shows_only_the_last_four_displays():
+    site = Site(use("a", "b", "c", "d", "e"), DONE, steps=5)
+    reply = site.ask()
+    assert len(site.last_steps()) == 5
+    assert [item.text for item in reply.answer.displays] == list("bcde")
+
+
 def test_the_last_step_offers_no_tool_so_the_agent_always_ends():
-    site = Site(use("again"), steps=2)
+    site = Site(use("one", "two"), use("again"), steps=2)
     reply = site.ask()
     assert reply.answer is None
     assert reply.search
-    assert site.operations().count(STEP) == 3
-    *earlier, last = [asked["schema"] for asked in site.asked]
-    assert all(len(schema["anyOf"]) == 5 for schema in earlier)
+    assert site.operations().count(STEP) == 2
+    last = site.asked[-1]["schema"]
     assert list(last["properties"]) == ["answer"]
 
 
@@ -232,13 +305,13 @@ def test_the_model_reads_only_the_errors_that_a_tool_chose(
     caplog.set_level(logging.DEBUG)
     site = Site(use(word), DONE)
     assert site.ask().message == "Here you are."
-    assert site.last_steps() == [{**use(word), "error": error}]
+    assert site.last_steps() == [{**echo(word), "error": error}]
     assert "hunter2" not in caplog.text
 
 
 def test_all_code_of_a_tool_runs_in_its_own_thread():
     Threads.seen.clear()
-    site = Site({"tool": "threads", "input": {"word": "a"}}, DONE)
+    site = Site({"uses": [{"tool": "threads", "input": {"word": "a"}}]}, DONE)
     assert site.ask().answer
     assert Threads.seen == ["input apart", "run apart", "result apart"]
 
@@ -254,13 +327,13 @@ def test_a_table_can_grow_after_its_checks():
 
 
 def test_a_wrong_input_goes_back_to_the_model():
-    site = Site({"tool": "echo", "input": {"word": 3}}, DONE)
+    site = Site(use(3), DONE)
     site.ask()
     assert site.last_steps()[0]["error"].startswith("wrong input: word:")
 
 
 def test_a_result_reaches_the_model_also_if_it_is_zero_or_long():
-    site = Site(use("zero"), use("long"), DONE)
+    site = Site(use("zero", "long"), DONE)
     site.ask()
     zero, long = site.last_steps()
     assert zero["result"] == 0
@@ -268,7 +341,7 @@ def test_a_result_reaches_the_model_also_if_it_is_zero_or_long():
 
 
 def test_a_tool_that_hangs_stops_no_search():
-    site = Site({"tool": "hanging", "input": {}}, DONE, steps=1)
+    site = Site({"uses": [{"tool": "hanging", "input": {}}]}, DONE, steps=1)
     try:
         for _ in range(MAX_THREADS + 1):
             assert site.ask().message == "Here you are."
@@ -290,7 +363,7 @@ def test_after_a_long_wait_the_agent_leaves_time_for_the_search(monkeypatch):
     short = agents.SEARCH_S + 0.05
     monkeypatch.setattr(context, "TURN_DEADLINE_S", short)
     monkeypatch.setattr(Hanging, "seconds", 30)
-    site = Site({"tool": "hanging", "input": {}}, DONE)
+    site = Site({"uses": [{"tool": "hanging", "input": {}}]}, DONE)
     RELEASED.clear()
     try:
         reply = site.ask()
@@ -310,7 +383,8 @@ def test_the_search_in_force_adds_nothing_to_an_answer():
 
 
 def test_an_agent_can_search_the_catalog():
-    site = Site({"tool": "catalog_search", "input": {"query": "ponds"}}, DONE)
+    call = {"tool": "catalog_search", "input": {"query": "ponds"}}
+    site = Site({"uses": [call]}, DONE)
     [shown] = site.ask().answer.displays
     assert isinstance(shown, List)
     assert shown.items[0].url.startswith("https://")
@@ -322,9 +396,26 @@ def test_the_own_check_gets_the_message_its_language_and_the_steps():
     assert site.ask("How tall?").message == (
         "How tall? en Here you are. echo hello"
     )
+    assert site.asked[0]["payload"]["language"] == "en"
     assert (
         site.ask("這有多高").message == "這有多高 zh Here you are. echo hello"
     )
+    assert site.asked[0]["payload"]["language"] == "zh"
+
+
+@pytest.mark.parametrize(
+    ("message", "language", "words"),
+    [
+        ("Can you help?", "en", "I can't answer that."),
+        ("你能幫忙嗎？", "zh", "我無法回答這個問題。"),
+    ],
+)
+def test_the_first_reply_can_say_no_tool_helps(message, language, words):
+    site = Site({"answer": words})
+    assert site.ask(message).message == words
+    [request] = site.asked
+    assert request["payload"]["language"] == language
+    assert request["payload"]["steps"] == []
 
 
 @pytest.mark.parametrize("name", ["Strict", "Empty"])
@@ -338,9 +429,12 @@ def test_an_agent_can_refuse_the_reply_of_its_model(name):
         [],
         {},
         {"answer": 3},
-        {"tool": "unknown", "input": {}},
-        {"tool": ["echo"], "input": {}},
-        {"tool": "echo"},
+        echo("old"),
+        {"uses": []},
+        {"uses": [echo("a")], "answer": "both"},
+        {"uses": [{"tool": "unknown", "input": {}}]},
+        {"uses": [{"tool": ["echo"], "input": {}}]},
+        {"uses": [{"tool": "echo"}]},
     ],
 )
 def test_after_a_reply_in_another_form_the_site_searches(reply):
@@ -455,6 +549,28 @@ def test_the_choice_and_the_agent_know_what_was_before():
         "additionalProperties": False,
     }
     assert all(step["payload"]["previous"] == before for step in site.asked)
+
+
+@pytest.mark.parametrize(
+    ("zone", "now"),
+    [
+        ("Asia/Taipei", "Friday 2026-12-25 07:30 (Asia/Taipei)"),
+        # The same moment is another day elsewhere.
+        ("America/New_York", "Thursday 2026-12-24 18:30 (America/New_York)"),
+        (None, None),
+    ],
+)
+def test_the_agent_knows_the_day_of_the_visitor(zone, now):
+    site = Site(use("hello"), DONE, **{"class": f"{HERE}.Knows"})
+    stamp = "2026-12-24T23:30:12.345Z"
+    clock = {"reference_time": stamp, "timezone": zone} if zone else None
+    reply = site.ask("Is it open?", context=clock)
+    assert [step["payload"]["now"] for step in site.asked] == [now, now]
+    assert "now the visitor's local date and time" in site.asked[0]["prompt"]
+    assert reply.message == f"now: {now or ''}".strip()
+    # The question who gets the message is the one that we measured.
+    [chosen] = [given for name, given, _ in site.calls if name == CHOOSE]
+    assert "now" not in chosen["payload"]
 
 
 def test_a_search_in_spite_of_a_refusal_reaches_no_agent():

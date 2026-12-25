@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 import tomllib
 
+from depositarai.api.conversation.agents import answer, ask
 from depositarai.operations.agents import cli
 from depositarai.operations.shared.paths import repository_root
 
@@ -54,6 +55,7 @@ def test_check_shows_what_the_file_adds(run):
     )
     assert "The model fills in: nothing, without Input" in shown
     assert "agent counter: 計數, Counter" in shown
+    assert "At most 4 uses per message" in shown
     assert "the model chooses the agent" in shown
 
 
@@ -187,14 +189,39 @@ def play(folder, run, replies, message="How long is pond?"):
     return run("ask", message, *options)
 
 
-USE = "- {tool: measure, input: {word: pond}}\n"
+USE = "- {uses: [{tool: measure, input: {word: pond}}]}\n"
+
+
+def test_a_date_in_the_trial_is_the_same_text_a_model_sends(folder, run):
+    source = folder / "my_code.py"
+    source.write_text(
+        "from datetime import date\n"
+        + source.read_text()
+        .replace("word: str", "word: date")
+        .replace("len(request.word)", "request.word.day")
+    )
+    replies = "- uses: [{tool: measure, input: {word: 2026-12-04}}]\n"
+    code, shown = play(folder, run, replies + "- {answer: Day 4.}")
+    assert code == 0, shown
+    assert '"word": "2026-12-04"' in shown
+    assert "page:    4" in shown
+
+
+def test_a_date_in_the_settings_needs_quotes_as_on_the_site(folder, run):
+    file = folder / "extensions.yaml"
+    text, changed = re.subn("when: .*", "when: 2026-12-25", file.read_text())
+    assert changed == 1
+    file.write_text(text)
+    code, shown = run("check")
+    assert code == 1
+    assert "when" in shown
 
 
 def test_a_whole_answer_needs_no_model(folder, run):
     code, shown = play(folder, run, USE + "- {answer: It has 4.}")
     assert code == 0
     assert shown == (
-        'model: {"tool": "measure", "input": {"word": "pond"}}\n'
+        'model: {"uses": [{"tool": "measure", "input": {"word": "pond"}}]}\n'
         'tool: {"columns": ["letters"], "rows": [["4"]]}\n'
         'model: {"answer": "It has 4."}\n'
         "page: It has 4.\n"
@@ -203,15 +230,28 @@ def test_a_whole_answer_needs_no_model(folder, run):
     )
 
 
+def test_the_trial_prints_all_results_in_order(folder, run):
+    replies = """\
+- uses:
+  - {tool: measure, input: {word: pond}}
+  - {tool: measure, input: {word: puddle}}
+- {answer: They have 4 and 6.}
+"""
+    code, shown = play(folder, run, replies)
+    assert code == 0
+    assert re.findall(r'^tool: .*"rows": \[\["(.)"', shown, re.M) == ["4", "6"]
+    assert re.findall(r"^page:    (\d)$", shown, re.M) == ["4", "6"]
+
+
 @pytest.mark.parametrize(
     ("replies", "why"),
     [
         (USE, "why: .*the file has no more replies"),
         ("- {answer: Long.}", "why: .*method answer: ValueError: no number"),
         ("- {answer: ''}", "why: .*method answer: ValueError"),
-        ("- {tool: weigh, input: {}}", "asked for weigh, but the agent has"),
-        ("- {answr: a}", "neither an answer nor a tool with its input"),
-        (USE * 5, "it may use only 4 tools for one message"),
+        ("- {uses: [{tool: weigh, input: {}}]}", "the agent has measure"),
+        ("- {answr: a}", "expected an answer or a nonempty list of uses"),
+        (USE * 3, "only 0 uses left for this message"),
     ],
 )
 def test_a_refused_answer_shows_the_reason_and_the_page(
@@ -222,6 +262,64 @@ def test_a_refused_answer_shows_the_reason_and_the_page(
     assert re.search(why, shown), shown
     assert "No agent answers, so the site goes on without one:" in shown
     assert "page: " in shown.splitlines()[-1]
+
+
+def test_an_answer_that_a_comma_has_cut_is_refused(folder, run):
+    code, shown = play(folder, run, USE + "- {answer: Open, until 4.}")
+    assert code == 1
+    assert "reply 2: an answer has nothing beside it" in shown
+    assert "page:" not in shown
+
+
+@pytest.mark.parametrize("command", ["tool", "ask"])
+@pytest.mark.parametrize(
+    ("path", "works"),
+    [
+        ('Path(__file__).with_name("words.txt")', True),
+        # On the site, the code runs in another folder than its files.
+        ('Path("words.txt")', False),
+    ],
+)
+def test_a_file_needs_its_folder_as_on_the_site(
+    folder, run, monkeypatch, command, path, works
+):
+    (folder / "words.txt").write_text("pond")
+    code = folder / "my_code.py"
+    text = code.read_text().replace("request.word)]", f"{path}.read_text())]")
+    code.write_text(
+        text.replace('"""\n', '"""\n\nfrom pathlib import Path\n', 1)
+    )
+    monkeypatch.chdir(folder)
+    if command == "tool":
+        _, shown = run("tool", "measure", '{"word": "pond"}')
+    else:
+        _, shown = play(folder, run, USE + "- {answer: It has 4.}")
+    assert ("page:    4" in shown) == works, shown
+    assert ("FileNotFoundError" in shown) != works
+    assert Path.cwd() == folder
+
+
+def test_the_files_can_be_named_from_their_folder(folder, monkeypatch, capsys):
+    (folder / "replies.yaml").write_text(USE + "- {answer: It has 4.}")
+    monkeypatch.chdir(folder)
+    options = ("--agent", "counter", "--replies", "replies.yaml")
+    assert cli.main(["ask", "extensions.yaml", "How long?", *options]) == 0
+    assert "page: It has 4." in capsys.readouterr().out
+
+
+def test_a_trial_has_the_time_that_the_page_would_send(
+    folder, run, monkeypatch
+):
+    seen = []
+
+    def step_request(request, *given):
+        seen.append(ask.visitor_time(request))
+        return ask.step_request(request, *given)
+
+    monkeypatch.setattr(answer, "step_request", step_request)
+    play(folder, run, "- {answer: It has 4.}")
+    pattern = r"[A-Z][a-z]+day 20\d\d-\d\d-\d\d \d\d:\d\d \(Asia/Taipei\)"
+    assert re.fullmatch(pattern, *seen)
 
 
 def test_a_message_that_is_too_long_says_so(folder, run):

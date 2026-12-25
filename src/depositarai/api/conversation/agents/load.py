@@ -1,5 +1,6 @@
 """Load the classes that the settings file names."""
 
+import json
 import os
 import sys
 from collections.abc import Callable
@@ -29,6 +30,8 @@ from .foreign_code import ForeignCode
 from .remote_tool import RemoteTool
 
 VARIABLE = "SEARCH_API_EXTENSIONS_FILE"
+# The model reads them for each step, beside the prompt and the results.
+MAX_OFFER_CHARS = 16_000
 
 
 @dataclass(frozen=True)
@@ -108,6 +111,9 @@ def load(
         with _noted(f"agents.{name}", mistakes):
             code = _made(agent.path, Agent) if agent.path else Agent()
             agents[name] = LoadedAgent(agent, code)
+            _check_offer(
+                [tools[tool] for tool in agent.tools if tool in tools]
+            )
     if mistakes:
         raise SettingsError(*mistakes)
     return Extensions(settings.chooser, agents, tools)
@@ -150,6 +156,19 @@ def _checked(code, seconds):
         raise SettingsError("the form Input contains itself") from None
 
 
+def _check_offer(tools):
+    """Refuse what would make every request of the agent too long."""
+    size = sum(
+        len(tool.code.purpose) + len(json.dumps(tool.form, ensure_ascii=False))
+        for tool in tools
+    )
+    if size > MAX_OFFER_CHARS:
+        raise SettingsError(
+            f"tools: their purposes and fields have {size} characters, and "
+            f"the model can read {MAX_OFFER_CHARS}. Give the agent fewer tools"
+        )
+
+
 def input_form(form: type[BaseModel]) -> dict[str, Any]:
     """Return the JSON Schema of a form, without references and defaults.
 
@@ -173,10 +192,10 @@ def _plain(node, definitions) -> Any:
     plain = {
         key: _plain(item, definitions)
         for key, item in node.items()
-        if key not in {"$ref", "default", "title"}
+        if key not in {"$ref", "default", "title", "properties"}
     }
     if "properties" in node:
-        # A field can have the name title.
+        # Field names can also be schema keywords such as title or $ref.
         plain["properties"] = {
             name: _plain(field, definitions)
             for name, field in node["properties"].items()
