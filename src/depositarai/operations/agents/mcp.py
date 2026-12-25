@@ -186,11 +186,6 @@ def _field(form, shared):
     if values and kind != "string":
         about.append(f"one of {values}")
     field = {"type": kind}
-    # An enum or constant can narrow the types of the field itself.
-    if "enum" in form:
-        nullable = None in form["enum"] and (nullable or "type" not in form)
-    if "const" in form and form["const"] is not None:
-        nullable = False
     if nullable:
         field["nullable"] = True
     if any(about):

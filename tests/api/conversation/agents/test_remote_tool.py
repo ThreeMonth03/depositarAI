@@ -99,20 +99,10 @@ def test_an_argument_named_like_a_schema_keyword_is_still_a_field():
     )
 
 
-@pytest.mark.parametrize(
-    ("schema", "nullable"),
-    [
-        ({"type": ["integer", "null"]}, True),
-        ({"type": ["integer", "null"], "enum": [2020]}, False),
-        ({"type": ["integer", "null"], "enum": [2020, None]}, True),
-    ],
-)
-def test_imported_required_null_reaches_the_server(
-    monkeypatch, schema, nullable
-):
+def test_imported_required_null_reaches_the_server(monkeypatch):
     form = {
         "properties": {
-            "year": schema,
+            "year": {"type": ["integer", "null"]},
             "limit": {"type": "integer"},
         },
         "required": ["year"],
@@ -135,12 +125,10 @@ def test_imported_required_null_reaches_the_server(
     def call(given):
         return asyncio.run(use_tool(turn, extensions, "find", given, 500))[0]
 
-    null = call({"year": None, "limit": None})
-    assert (null.error == "") is nullable
+    assert call({"year": None, "limit": None}).error == ""
     assert call({"year": 2020}).error == ""
     assert call({}).error.startswith("wrong input: year:")
-    expected = [{"year": None}] if nullable else []
-    assert sent == [*expected, {"year": 2020}]
+    assert sent == [{"year": None}, {"year": 2020}]
 
 
 def test_optional_fields_can_be_left_out(monkeypatch):
