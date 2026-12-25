@@ -15,7 +15,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import TextIO, cast
 
-from .failure import TAIL_SIZE, clean, failure
+from scripts.ci.runner.failure import TAIL_SIZE, clean, failure
 
 try:
     import tomllib

@@ -35,8 +35,7 @@ from scripts.ci.runner.ci_image import (
 )
 from scripts.ci.runner.ci_image_graph import Lane, image_lane, run_graph
 from scripts.ci.runner.ci_worker_budget import worker_slots
-
-from .failure import clean, failure
+from scripts.ci.runner.failure import clean, failure
 
 TEMP_ROOT = Path("/var/tmp")
 COVERAGE_LANE = "python-coverage"
