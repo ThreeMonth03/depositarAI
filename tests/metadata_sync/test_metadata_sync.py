@@ -1466,6 +1466,21 @@ class CatalogSyncTests(unittest.TestCase):
         self.assertEqual(1, diff["unchanged_count"])
         self.assertFalse(report["promotion_allowed"])
 
+    def test_filter_changes_without_document_changes_require_review(self):
+        file = {"id": "file", "format": "PDF", "url": "https://example.org/a"}
+        self.rows[1]["resources"] = [file]
+        first = self.sync()
+        self.rows[0]["isopen"] = True
+        file["url"] += ".pdf"
+        diff = self.sync(baseline=self.baseline(first))["diff"]
+
+        self.assertEqual("review_required", diff["status"])
+        licence, evidence = diff["changed"]
+        self.assertEqual(["licence"], licence["fields"])
+        self.assertEqual(["resource_evidence"], evidence["fields"])
+        for change in (licence, evidence):
+            self.assertEqual(change["before_sha256"], change["after_sha256"])
+
     def test_resource_remarks_only_language_change_requires_review(self):
         row = self.rows[0]
         row.update(title="流量", notes="", resources=[{"name": "CSV"}])

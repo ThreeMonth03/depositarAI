@@ -34,7 +34,7 @@ from pathlib import Path
 from ssl import SSLCertVerificationError
 
 from depositarai import private_io
-from depositarai.catalog import metadata, spatial, steps
+from depositarai.catalog import metadata, spatial
 from depositarai.catalog.build import policy
 from depositarai.catalog.build import snapshot as snapshots
 from depositarai.catalog.build import storage as build_storage
@@ -217,11 +217,13 @@ def _extent_key(extent):
     }
 
 
-def _found_by_steps(bundle, identifier):
+def _search_conditions(bundle, identifier):
     found = bundle.condition_metadata[identifier]
-    return {step.field: found.get(step.field) for step in steps.STEPS} | {
-        "extent": _extent_key(found.get("extent", spatial.UNKNOWN))
-    }
+    # Filters also depend on values outside the indexed document, such
+    # as isopen. Normalize the extent before comparing or approving it.
+    values = dict(found)
+    values["extent"] = _extent_key(found.get("extent", spatial.UNKNOWN))
+    return values
 
 
 def _changed_fields(old, new, a, b):
@@ -231,7 +233,11 @@ def _changed_fields(old, new, a, b):
         if key not in {"depositar_bundle_id", "depositar_document_sha256"}
         and a.get(key) != b.get(key)
     }
-    fields.update(field for field in old if old[field] != new[field])
+    fields.update(
+        field
+        for field in old.keys() | new.keys()
+        if old.get(field) != new.get(field)
+    )
     return sorted(fields)
 
 
@@ -245,8 +251,8 @@ def compare(before, after):
     changed = []
     for identifier in sorted(old.keys() & new.keys()):
         a, b = old[identifier], new[identifier]
-        was = _found_by_steps(before, identifier)
-        now = _found_by_steps(after, identifier)
+        was = _search_conditions(before, identifier)
+        now = _search_conditions(after, identifier)
         fields = _changed_fields(was, now, a, b)
         if (
             fields

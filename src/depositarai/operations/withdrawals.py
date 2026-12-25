@@ -95,7 +95,14 @@ def _candidates(catalog, previous, public):
 
 
 def plan_visibility(
-    catalog, previous, *, names, state, now, deadline, accepted=frozenset()
+    catalog,
+    previous,
+    *,
+    names,
+    state,
+    deadline,
+    accepted=frozenset(),
+    resume=None,
 ):
     """Decide changes from upstream answers without writing anything.
 
@@ -108,12 +115,14 @@ def plan_visibility(
         public = names(deadline)
     except (OSError, ValueError):
         raise WithdrawalError("withdrawal_source_unavailable") from None
+    now = time.time()
     missing, automatic = _candidates(catalog, previous, public)
     plan = {
         "previous": previous,
         "withdraw": {},
         "restore": [],
         "unknown": 0,
+        "resume": "",
     }
     limit = max(ANOMALY_MINIMUM, math.ceil(len(catalog) * ANOMALY_FRACTION))
     if len(set(missing) - accepted) > limit:
@@ -123,10 +132,14 @@ def plan_visibility(
     # Only ask if a slow answer still fits. An answer that the end of the
     # check cut off would discard the earlier ones.
     last_start = deadline - pause - visibility.REQUEST_SECONDS
-    for key in missing + automatic:
+    # Renamed public datasets can stay missing until the next refresh.
+    candidates = missing + automatic
+    start = candidates.index(resume) if resume in candidates else 0
+    for index, key in enumerate(candidates[start:], start):
         if budget <= 0 or time.monotonic() >= last_start:
-            plan["unknown"] += 1
-            continue
+            plan["resume"] = key
+            plan["unknown"] += len(candidates) - index
+            break
         budget -= 1
         time.sleep(pause)
         answer = state(key, deadline)

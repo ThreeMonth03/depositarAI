@@ -480,10 +480,13 @@ def _carry_dataset(entries, before, after, dataset_url):
             continue
         if old_identity != new_identity:
             continue
-        context = {
-            **context,
-            "url": resources.resource_url(dataset_url, identifier),
-        }
+        try:
+            url = resources.resource_url(dataset_url, identifier)
+        except ValueError:
+            # A renamed dataset can still fit when its file link no longer
+            # does. Keep the metadata and drop this optional text.
+            continue
+        context = {**context, "url": url}
         truncated = entry["truncated"]
         if old.get("name") != new.get("name"):
             display = normalize.resource_profile_content(

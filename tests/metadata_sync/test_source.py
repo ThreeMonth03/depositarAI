@@ -11,6 +11,7 @@ import time
 import unittest
 from dataclasses import replace
 from email.message import Message
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from ssl import SSLCertVerificationError
 from types import SimpleNamespace
@@ -312,6 +313,15 @@ class FetchPageTests(unittest.TestCase):
             body=None,
             headers=dict(request.header_items()),
         )
+
+    def test_file_request_encodes_unicode_but_keeps_existing_escapes(self):
+        url = "https://example.org/水%20溫.csv"
+        with patch.object(source, "_read_page") as read:
+            source.fetch_file(url, self.deadline, limit=100)
+        request = read.call_args.args[0]
+        # putrequest encodes the request line without opening a socket.
+        HTTPConnection("example.org").putrequest("GET", request.selector)
+        self.assertEqual("/%E6%B0%B4%20%E6%BA%AB.csv", request.selector)
 
     def test_first_request_has_no_range_or_offset(self):
         self.fetch(self.response())

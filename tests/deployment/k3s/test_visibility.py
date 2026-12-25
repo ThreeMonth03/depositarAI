@@ -297,6 +297,16 @@ class VisibilityTests(unittest.TestCase):
         self.assertEqual({IDS[1]: visibility.NOT_FOUND}, self.listed())
         self.assertNotIn(eligibility.CHECKED_AT, self.configmap["data"])
 
+    def test_incomplete_check_resumes_after_renamed_public_datasets(self):
+        def state(key, _deadline):
+            return visibility.PRIVATE if key == IDS[1] else visibility.PUBLIC
+
+        with patch.object(withdrawals, "MAX_CONFIRMATIONS", 1):
+            first = self.check(["third"], state)
+            self.assertEqual("incomplete", first["status"])
+            self.assertEqual("checked", self.check(["third"], state)["status"])
+        self.assertEqual({IDS[1]: visibility.PRIVATE}, self.listed())
+
     def test_every_confirmation_waits(self):
         self.check(["third"], [visibility.PUBLIC, visibility.PUBLIC])
         self.assertEqual([call(10)] * 2, self.sleep.call_args_list)

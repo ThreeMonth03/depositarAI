@@ -57,6 +57,14 @@ class Choice:
     # visitor can still choose from the list on the page.
     from_question: tuple[str, ...] = ("include", "exclude")
 
+    def declared_groups(self, source: Mapping[str, Any]) -> tuple[str, ...]:
+        """Read the publisher's flags that add groups to this choice."""
+        return tuple(
+            name
+            for name, key in self.groups.items()
+            if source.get(key) is True
+        )
+
     def values(self, record: Mapping[str, Any]) -> tuple[str, ...]:
         """Return the values of a catalog record, or else the derived one."""
         derived = record.get(self.derived)

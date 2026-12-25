@@ -1240,7 +1240,7 @@ def _choice_labels(corpus, document, source, choice):
         declared = [declared]
     own = choice.groups
     clean = _source_condition_labels(declared).difference(choice.gaps, own)
-    groups = (group for group in own if source.get(own[group]) is True)
+    groups = choice.declared_groups(source)
     return (*(value for value in values if value in clean), *groups)
 
 

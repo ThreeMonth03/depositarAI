@@ -23,6 +23,7 @@ from depositarai.serialization import strict_json
 CHECK = "check-visibility"
 WITHDRAW = "withdraw-dataset"
 RESTORE = "restore-dataset"
+RESUME = "visibility_resume"
 # What stopped the command, by the step that it reached. The section
 # "If it can't be taken out" of nightly-refresh.md has an answer for each.
 CAUSES = {
@@ -97,7 +98,9 @@ def catalog_datasets(active):
     return {row["dataset_id"]: row["name"] for row in bundle.documents}
 
 
-def publish(cluster, configmap, previous, datasets, *, checked_at):
+def publish(
+    cluster, configmap, previous, datasets, *, checked_at, resume=None
+):
     changed = datasets != previous.datasets
     value = previous
     metadata = configmap["metadata"]
@@ -123,7 +126,9 @@ def publish(cluster, configmap, previous, datasets, *, checked_at):
                 "value": str(checked_at),
             }
         )
-    if changed or checked_at is not None:
+    if resume is not None and resume != configmap["data"].get(RESUME, ""):
+        patch.append({"op": "add", "path": "/data/" + RESUME, "value": resume})
+    if len(patch) > 2:
         cluster.call(
             "patch",
             "configmap",
@@ -136,7 +141,9 @@ def publish(cluster, configmap, previous, datasets, *, checked_at):
     return value.report()
 
 
-def plan_changes(command, catalog, previous, dataset_id, deadline, *, root):
+def plan_changes(
+    command, catalog, previous, dataset_id, deadline, *, root, resume
+):
     if command == CHECK:
         accepted = difference.accepted(root)
         deadline = min(deadline, time.monotonic() + withdrawals.CHECK_SECONDS)
@@ -145,8 +152,8 @@ def plan_changes(command, catalog, previous, dataset_id, deadline, *, root):
             previous,
             names=visibility.public_names,
             state=confirmed_state,
-            now=time.time(),
             deadline=deadline,
+            resume=resume,
             accepted=frozenset(
                 key for key, state in accepted if state is None
             ),
@@ -158,6 +165,7 @@ def plan_changes(command, catalog, previous, dataset_id, deadline, *, root):
             ("checked" if checked_at else "incomplete"),
             withdrawals.planned_datasets(plan),
             checked_at,
+            plan["resume"],
         )
     if command == WITHDRAW:
         if dataset_id not in catalog:
@@ -168,10 +176,12 @@ def plan_changes(command, catalog, previous, dataset_id, deadline, *, root):
                 previous, dataset_id, now=time.time()
             ),
             None,
+            None,
         )
     return (
         "restored",
         withdrawals.manual_restoration(previous, dataset_id),
+        None,
         None,
     )
 
@@ -205,13 +215,14 @@ def run(config, command, dataset_id=None, progress=None):
         catalog = {} if command == RESTORE else catalog_datasets(active)
         progress.stage = "change_list"
         try:
-            status, datasets, checked_at = plan_changes(
+            status, datasets, checked_at, resume = plan_changes(
                 command,
                 catalog,
                 previous,
                 dataset_id,
                 cluster.deadline - 10,
                 root=config["root"],
+                resume=configmap["data"].get(RESUME),
             )
         except withdrawals.MissingLimitError as error:
             reason, states = str(error), dict.fromkeys(error.datasets)
@@ -230,7 +241,12 @@ def run(config, command, dataset_id=None, progress=None):
         return {
             "status": status,
             "eligibility": publish(
-                cluster, configmap, previous, datasets, checked_at=checked_at
+                cluster,
+                configmap,
+                previous,
+                datasets,
+                checked_at=checked_at,
+                resume=resume,
             ),
         }
 

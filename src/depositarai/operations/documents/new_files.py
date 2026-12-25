@@ -98,7 +98,7 @@ def _changed_at(resource):
     return max(changed, renamed) if isinstance(renamed, str) else changed
 
 
-def waiting(files, texts, tried, today):
+def waiting(files, texts, tried, today, *, byte_limit=None):
     """List the files that could be read tonight, in their order.
 
     Each dataset gets one file before any gets its second, the latest change
@@ -121,6 +121,10 @@ def waiting(files, texts, tried, today):
             and _is_due(tried.get(identifier), fingerprint, today)
         ]
         due.sort(key=lambda item: item[0], reverse=True)
+        # A file that can never fit tonight mustn't occupy a slot ahead
+        # of a smaller file from the same dataset.
+        if byte_limit is not None:
+            due.sort(key=lambda item: item[2]["size"] > byte_limit)
         found += enumerate(due[: resources.MAX_RESOURCES - len(known)])
     found.sort(key=lambda item: item[1][0], reverse=True)
     found.sort(key=lambda item: item[0])
@@ -307,7 +311,13 @@ class NewFiles:
         new = built["bundle_path"], built["manifest_sha256"]
         files = enrichment.snapshot_resources(*new)
         self._forget(files, texts)
-        due = waiting(files, texts, self.memory["tried"], self.today)
+        due = waiting(
+            files,
+            texts,
+            self.memory["tried"],
+            self.today,
+            byte_limit=self.limits.mebibytes * 1024**2,
+        )
         self.counts["waiting"] = len(due)
         if not due:
             return
@@ -340,7 +350,7 @@ class NewFiles:
         if not due:
             raise StoppedError("source_refused")
         most = min(self.limits.per_night, room)
-        self._read_all(due[:most], site, texts, corpus, new[1])
+        self._read_all(due, site, texts, corpus, new[1], most)
 
     def _forget(self, files, texts):
         """Keep only files that still need a text, also if one was read.
@@ -353,9 +363,11 @@ class NewFiles:
         tried = self.memory["tried"]
         self.memory["tried"] = {key: tried[key] for key in waits & {*tried}}
 
-    def _read_all(self, files, site, texts, corpus, manifest_sha256):
+    def _read_all(self, files, site, texts, corpus, manifest_sha256, most):
         failures = 0
         for dataset_id, resource, fingerprint in files:
+            if not most:
+                break
             if resource["size"] > site.bytes_left:
                 continue
             # The last file can have ended the service, which then comes back.
@@ -366,6 +378,7 @@ class NewFiles:
             if not site.has_time():
                 raise StoppedError("time_up")
             self._write_down(resource["id"], fingerprint)
+            most -= 1
             self.counts["waiting"] -= 1
             reason = "source_refused"
             try:
