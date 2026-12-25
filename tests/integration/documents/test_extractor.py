@@ -245,6 +245,48 @@ class ExtractorRuntimeTests(unittest.TestCase):
             'name score site\nA, B 7 East\nRoom "2"', absent["text"]
         )
 
+    def test_csv_without_utf16_mark_keeps_original_digest(self):
+        for encoding in ("utf-16-le", "utf-16-be"):
+            for names in ("site,temp", "測站,水溫"):
+                with self.subTest(encoding=encoding, names=names):
+                    raw = f"{names}\nA,23\nB,24\n".encode(encoding)
+                    report = self.extract_report(raw, "CSV")
+                    self.assertEqual(names.split(","), report["columns"])
+                    self.assertEqual(2, report["rows_observed"])
+
+    def test_csv_titles_are_skipped_only_for_a_confirmed_table(self):
+        for titles, separator, encoding in (
+            ("River survey\nMarch 2024\nDraft\n", ",", "utf-8"),
+            ('"Survey, 2024\nPreliminary"\n', ";", "utf-16"),
+            ("水質調查\n", "\t", "cp950"),
+        ):
+            with self.subTest(titles=titles):
+                raw = (
+                    titles
+                    + f"測站{separator}水溫\nA{separator}1\nB{separator}2\n"
+                ).encode(encoding)
+                report = self.extract_report(raw, "CSV", encoding)
+                self.assertEqual(["測站", "水溫"], report["columns"])
+                self.assertEqual(2, report["rows_observed"])
+                absent = self.extract_report(raw, "CSV", encoding, "absent")
+                self.assertEqual([], absent["columns"])
+                self.assertIn(
+                    titles.splitlines()[0].strip('"'), absent["text"]
+                )
+
+    def test_csv_unsafe_names_leave_the_records_as_data(self):
+        for raw in (
+            b"Survey\nsite,depth\nA,1\n",
+            b"Survey\nsite,depth\nA,1\nB\n",
+            b"Survey\nEast,Oak\nWest,Pine\nNorth,Fir\n",
+            b"Survey\n1,2\n3,4\n5,6\n",
+            b'"Title\nsite,temp\nA,1\nB,2"\n',
+        ):
+            with self.subTest(raw=raw):
+                report = self.extract_report(raw, "CSV")
+                self.assertEqual("ok", report["status"])
+                self.assertEqual([], report["columns"])
+
     def test_csv_cp950_and_malformed_bytes(self):
         raw = csv_fixture(["測站", "數值"], ["臺灣", "7"], "cp950")
         good = self.extract_report(raw, "CSV", "cp950")
