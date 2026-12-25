@@ -10,7 +10,7 @@ from depositarai.api.conversation.overview import ask as overview
 from depositarai.catalog import export, formats, resources
 from depositarai.catalog.presentation import public_key
 from depositarai.operations.documents import source as documents
-from depositarai.operations.metadata_sync import source, storage, visibility
+from depositarai.operations.metadata_sync import ckan, storage, visibility
 from depositarai.site import PUBLIC, SITE
 
 FILE = (
@@ -19,7 +19,7 @@ FILE = (
 
 
 def filters(after_id):
-    request = source._page_request(after_id, 1)
+    request = ckan.page_request(after_id, 1)
     return parse_qs(urlsplit(request.full_url).query).get("fq")
 
 
@@ -75,7 +75,7 @@ if __name__ == "__main__":
                     if takes_document(SITE.address + path)
                 ],
                 "cache": storage.MARKER,
-                "search": source.ENDPOINT,
+                "search": ckan.ENDPOINT,
                 "filters": [filters(None), filters("a")],
                 "visibility": visibility.ACTIONS,
                 "prompt": "datasets on Open Data, a public"

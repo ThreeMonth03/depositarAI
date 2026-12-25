@@ -25,7 +25,7 @@ from depositarai.operations.documents import (
     enrichment,
     sets,
 )
-from depositarai.operations.metadata_sync import storage, sync
+from depositarai.operations.metadata_sync import profiles, storage
 from depositarai.operations.shared.paths import repository_root
 
 
@@ -180,8 +180,12 @@ class MetadataStorageTests(unittest.TestCase):
             built = {"bundle_path": path, "manifest_sha256": sealed}
             with (
                 patch.object(sets, "read", return_value=(record, "")),
-                patch.object(sync.CatalogBundle, "load", return_value=catalog),
-                sync._profile_baseline(built, catalog, captured, "") as used,
+                patch.object(
+                    profiles.CatalogBundle, "load", return_value=catalog
+                ),
+                profiles._profile_baseline(
+                    built, catalog, captured, ""
+                ) as used,
             ):
                 return used[0]
 

@@ -23,14 +23,16 @@ from typing import Any
 
 from depositarai import private_io
 from depositarai.catalog.build import builder
+from depositarai.catalog.build.codec import strict_json
 from depositarai.catalog.bundle import (
     MANIFEST_NAME,
     MAX_MANIFEST_BYTES,
     CatalogBundle,
 )
 from depositarai.catalog.codec import EmbeddingIdentity
-from depositarai.operations.metadata_sync import source
 from depositarai.site import BUILT_IN, SITE
+
+from .ckan import ENDPOINT
 
 _LOGGER = logging.getLogger(__name__)
 MAX_RECORD_BYTES = 4 * 1024**2
@@ -42,7 +44,7 @@ _OWN = {} if SITE.source() == BUILT_IN.source() else {"site": SITE.source()}
 MARKER = {
     "schema_version": 1,
     "kind": "depositar-public-metadata-cache",
-    "endpoint": source.ENDPOINT,
+    "endpoint": ENDPOINT,
     **_OWN,
 }
 
@@ -125,7 +127,7 @@ def read_manifest(
     private_io.verify_directory(bundle_fd, path, mode=0o500)
     if hashlib.sha256(raw).hexdigest() != expected:
         raise changed
-    return source.strict_json(raw)
+    return strict_json(raw)
 
 
 def bundle_manifest(
@@ -176,7 +178,7 @@ def _snapshot_records_sha256(raw: bytes, expanded_bytes: int):
 
 def read_record(parent_fd: int, name: str):
     """Read a mode-0600 record with the bounded metadata-source JSON policy."""
-    return source.strict_json(
+    return strict_json(
         file_bytes(parent_fd, name, mode=0o600, limit=MAX_RECORD_BYTES)
     )
 

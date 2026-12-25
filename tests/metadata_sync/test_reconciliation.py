@@ -9,9 +9,15 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from depositarai.catalog.build import snapshot
-from depositarai.operations.metadata_sync import source, sync
-from tests.metadata_sync.fixtures import keyset_page
-from tests.metadata_sync.test_source import dataset, wire
+from depositarai.operations.metadata_sync import (
+    download,
+    scan,
+    sync,
+    transport,
+)
+from depositarai.operations.metadata_sync.errors import MetadataSourceError
+from depositarai.operations.metadata_sync.options import SyncPolicy
+from tests.metadata_sync.fixtures import dataset, keyset_page, wire
 
 
 class ReconciliationTests(unittest.TestCase):
@@ -34,9 +40,9 @@ class ReconciliationTests(unittest.TestCase):
         self.lookups = []
         self.request_times = []
         pages = deque(
-            (cursor, keyset_page(scan, cursor, source.PAGE_ROWS))
-            for scan in scans
-            for cursor in (None, scan[-1]["id"])
+            (cursor, keyset_page(rows, cursor, scan.PAGE_ROWS))
+            for rows in scans
+            for cursor in (None, rows[-1]["id"])
         )
 
         def read(request, deadline):
@@ -70,26 +76,29 @@ class ReconciliationTests(unittest.TestCase):
             self.now += delay
 
         with (
-            patch.object(source, "_read_page", side_effect=read),
+            patch.object(transport, "read_page", side_effect=read),
             patch.object(
-                source.time, "monotonic", side_effect=lambda: self.now
+                transport.time, "monotonic", side_effect=lambda: self.now
             ),
-            patch.object(source.time, "sleep", side_effect=sleep),
+            patch.object(transport.time, "sleep", side_effect=sleep),
             patch.object(
-                sync.random,
+                download.random,
                 "uniform",
                 side_effect=lambda low, high: (low + high) / 2,
             ),
         ):
             return sync.sync(
-                self.cache, outer_deadline=outer_deadline, retry_source=retry
+                self.cache,
+                settings=SyncPolicy(
+                    outer_deadline=outer_deadline, retry_source=retry
+                ),
             )
 
     def assert_refused(self, scans, shows, code, **options):
         self.replay([[self.common]] * 2, {})
         previous = self.latest.read_bytes()
         previous_snapshots = set((self.cache / "snapshots").iterdir())
-        with self.assertRaises(source.MetadataSourceError) as caught:
+        with self.assertRaises(MetadataSourceError) as caught:
             self.replay(scans, shows, **options)
         self.assertEqual(code, caught.exception.code)
         self.assertEqual(previous, self.latest.read_bytes())
@@ -127,7 +136,7 @@ class ReconciliationTests(unittest.TestCase):
         self.assertNotIn(
             self.first_id, json.dumps(report["source_count_checks"])
         )
-        cached = sync.sync(self.cache, ttl_seconds=60)
+        cached = sync.sync(self.cache, settings=SyncPolicy(ttl_seconds=60))
         self.assertTrue(cached["cache_hit"])
         self.assertEqual(
             report["source_consistency"], cached["source_consistency"]
@@ -153,7 +162,7 @@ class ReconciliationTests(unittest.TestCase):
 
     def test_missing_or_nonpublic_disputed_record_fails_closed(self):
         unavailable = [
-            source.MetadataSourceError("not found", code="source_http_status"),
+            MetadataSourceError("not found", code="source_http_status"),
             {**self.show, "state": "deleted"},
             {**self.show, "private": True},
             {**self.show, "type": "harvest"},

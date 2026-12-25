@@ -38,7 +38,7 @@ from depositarai.operations.deployment.install import (
 )
 from depositarai.operations.deployment.refresh.record import SLOT, STATE
 from depositarai.operations.deployment.release import settings, units
-from depositarai.operations.metadata_sync import sync
+from depositarai.operations.metadata_sync import cache
 from depositarai.secrets import read_secret
 from depositarai.serialization import compact_json
 from depositarai.transport.http import HTTPResponse
@@ -1240,7 +1240,7 @@ def test_the_refresh_starts_with_the_first_installation(
     assert settings["root"] == str(folder)
     # The hourly check writes its file before the first refresh.
     (folder / "cache/download").mkdir()
-    with sync.locked_cache(folder / "cache"):
+    with cache.locked_cache(folder / "cache"):
         pass
 
 

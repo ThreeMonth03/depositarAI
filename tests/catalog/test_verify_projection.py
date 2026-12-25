@@ -19,7 +19,7 @@ from depositarai.conditions import index_fields as filters
 from depositarai.conditions.predicates import combine, project
 from depositarai.conditions.query import classify_parts
 from depositarai.operations.catalog import chunks, verify_projection
-from tests.metadata_sync.test_metadata_sync import dataset
+from tests.metadata_sync.sync_fixture import dataset
 
 INDEX = catalog_index("a" * 64)
 OTHER_INDEX = catalog_index("b" * 64)

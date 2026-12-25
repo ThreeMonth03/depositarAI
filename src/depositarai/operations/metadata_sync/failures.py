@@ -1,6 +1,16 @@
 """Say in words why a sync failed, for each code."""
 
+from __future__ import annotations
+
+import urllib.error
+from typing import Any
+
 from depositarai.catalog.build import policy
+
+from . import storage
+from .download import Download, MetadataDownloadError
+from .errors import MetadataSourceError
+from .evidence import ObservationError
 
 FAILURE_DESCRIPTIONS = {
     "source_catalog_too_large": (
@@ -35,3 +45,78 @@ FAILURE_DESCRIPTIONS = {
     "sync_invalid": "Metadata sync inputs or local records failed validation.",
     "unexpected_failure": "Metadata sync failed unexpectedly.",
 }
+
+
+def _failure_details(error: Exception):
+    if isinstance(error, (MetadataSourceError, ObservationError)):
+        code = error.code
+        if type(code) is not str or code not in FAILURE_DESCRIPTIONS:
+            code = "source_invalid"
+        label = (
+            "MetadataSourceError"
+            if isinstance(error, MetadataSourceError)
+            else "ObservationError"
+        )
+        return code, label
+    if isinstance(error, TimeoutError) or (
+        isinstance(error, urllib.error.URLError)
+        and isinstance(error.reason, TimeoutError)
+    ):
+        return "timeout", "TimeoutError"
+    if isinstance(error, OSError):
+        return "io_failure", "OSError"
+    if isinstance(error, ValueError):
+        label = (
+            "SyncError"
+            if isinstance(error, storage.SyncError)
+            else "ValueError"
+        )
+        return "sync_invalid", label
+    return "unexpected_failure", "Exception"
+
+
+def failure_diagnostic(error: Exception):
+    """Return closed fields for a sync failure, without exception text."""
+    code, _ = _failure_details(error)
+    fields: dict[str, Any] = {
+        "error_code": code,
+        "error_description": FAILURE_DESCRIPTIONS[code],
+    }
+    download = getattr(error, "_metadata_download", None)
+    if type(download) is Download:
+        return {**fields, **download.receipt_fields()}
+    if type(error) is MetadataSourceError:
+        fields.update(retry_count=0, retry_reasons=[])
+    checks = getattr(error, "count_checks", None)
+    if checks is not None:
+        fields["source_count_checks"] = checks
+    return fields
+
+
+def known_failure_diagnostic(error: Exception):
+    if type(error) in (
+        MetadataSourceError,
+        MetadataDownloadError,
+        ObservationError,
+    ):
+        return failure_diagnostic(error)
+    return {}
+
+
+def record_failure(run_fd: int, error: Exception, download: Download):
+    vars(error)["_metadata_download"] = download
+    code, error_type = _failure_details(error)
+    storage.write_record(
+        run_fd,
+        "failure.json",
+        {
+            "schema_version": 2,
+            "status": "quarantined",
+            "error_type": error_type,
+            "failure_code": code,
+            "error_description": FAILURE_DESCRIPTIONS[code],
+            **download.receipt_fields(),
+            "promotion_allowed": False,
+            "live_index_modified": False,
+        },
+    )

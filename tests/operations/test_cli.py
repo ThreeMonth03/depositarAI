@@ -613,10 +613,10 @@ class ResourceBatchCLITests(unittest.TestCase):
             )
         self.assertEqual(
             Path(EXISTING),
-            run.call_args.kwargs["profile_set"],
+            run.call_args.kwargs["selection"].profile_set,
         )
-        self.assertEqual([], run.call_args.kwargs["profile_files"])
-        return run.call_args.kwargs
+        self.assertEqual([], run.call_args.kwargs["selection"].profile_files)
+        return run.call_args.kwargs["selection"]
 
     def test_profile_set_reaches_each_existing_lifecycle_owner(self):
         for command, action in (("stage-catalog", "sync_metadata"),):
@@ -634,7 +634,7 @@ class ResourceBatchCLITests(unittest.TestCase):
                 )
                 self.assertEqual(
                     Path(EXISTING),
-                    forwarded["profile_baseline_bundle"],
+                    forwarded.profile_baseline_bundle,
                 )
 
     def test_profile_baseline_requires_a_set_before_lifecycle_dispatch(self):

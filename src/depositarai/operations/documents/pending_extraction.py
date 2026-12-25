@@ -28,7 +28,7 @@ from depositarai.catalog.build import normalize
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import CatalogError
 from depositarai.operations.documents import enrichment, extractor
-from depositarai.operations.metadata_sync import source
+from depositarai.operations.metadata_sync import transport
 from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.serialization import strict_json
 from depositarai.site import SITE
@@ -158,22 +158,22 @@ class _Site:
     def __init__(self, limits: Limits, deadline: float):
         self.deadline = deadline
         self.bytes_left = limits.mebibytes * 1024**2
-        self.pace = source.Pace(limits.pause_seconds)
+        self.pace = transport.Pace(limits.pause_seconds)
         # The last request was for the records.
         self.pace.wait_from_now()
         self.rules = urllib.robotparser.RobotFileParser()
         rules = self.get(urljoin(SITE.address, "/robots.txt"))
         self.rules.parse(rules.decode("utf-8").splitlines())
-        asked = int(self.rules.crawl_delay(source.USER_AGENT) or 0)
+        asked = int(self.rules.crawl_delay(transport.USER_AGENT) or 0)
         self.pace.seconds = max(limits.pause_seconds, asked)
         self.pace.wait_from_now()
 
     def allows(self, url: str):
-        return self.rules.can_fetch(source.USER_AGENT, url)
+        return self.rules.can_fetch(transport.USER_AGENT, url)
 
     def get(self, url: str):
         raw = self.pace.fetch(
-            source.fetch_file,
+            transport.fetch_file,
             url,
             deadline=self.deadline,
             limit=extractor.MAX_INPUT_BYTES,
@@ -182,7 +182,9 @@ class _Site:
         return raw
 
     def has_time(self):
-        needed = self.pace.seconds + source.FILE_TIMEOUT_SECONDS + READ_SECONDS
+        needed = (
+            self.pace.seconds + transport.FILE_TIMEOUT_SECONDS + READ_SECONDS
+        )
         return time.monotonic() + needed < self.deadline
 
 

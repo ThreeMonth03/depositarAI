@@ -28,6 +28,7 @@ from depositarai.api.retrieval.index import load_binding
 from depositarai.api.shared.catalog import catalog_display_metadata
 from depositarai.catalog import embedding, policy
 from depositarai.catalog.build import identity
+from depositarai.catalog.build.policy import MAX_LINE_BYTES
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.index_name import scoped_query_user
 from depositarai.operations.catalog import (
@@ -46,14 +47,14 @@ from depositarai.operations.deployment.refresh import (
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh.record import start_on
 from depositarai.operations.deployment.release import preflight
-from depositarai.operations.metadata_sync import source, storage, sync
+from depositarai.operations.metadata_sync import storage, sync
 from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import canonical_json
 from depositarai.transport.http import HTTPResponse, UrllibTransport
 from tests.catalog.test_access import AccessClient
 from tests.catalog.test_direct_writer import VECTOR, ShadowIndex
 from tests.metadata_sync.fixtures import keyset_page
-from tests.metadata_sync.test_metadata_sync import dataset
+from tests.metadata_sync.sync_fixture import dataset
 
 SERVICE_IP = "10.91.0.10"
 POD_IP = "10.91.0.11"
@@ -1301,7 +1302,7 @@ class RefreshTests(RefreshFixture):
         self.assertEqual("seed", self.routed)
 
     def test_a_record_that_is_too_large_is_left_out_and_named(self):
-        self.rows[0]["notes"] = "x" * source.policy.MAX_LINE_BYTES
+        self.rows[0]["notes"] = "x" * MAX_LINE_BYTES
         self.set_window()
         _, result = self.run_cli()
         self.assertEqual("refreshed", result["status"])

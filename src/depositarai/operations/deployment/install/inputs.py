@@ -21,7 +21,7 @@ from depositarai.operations.catalog.access import BINDING_NAME, SECRET_NAME
 from depositarai.operations.deployment import opensearch_tls, tls
 from depositarai.operations.deployment.certificate_check import RENEW, RENEW_CA
 from depositarai.operations.deployment.release.settings import get, stored
-from depositarai.operations.metadata_sync import sync
+from depositarai.operations.metadata_sync import cache
 from depositarai.operations.models.preparation import import_embedding
 from depositarai.operations.shared.openssl import expiry
 from depositarai.operations.shared.paths import repository_root
@@ -94,7 +94,7 @@ def make_files(folder: Path):
         path.mkdir(mode=0o700, exist_ok=True)
     # The hourly check can write in this folder before the first refresh, and
     # a refresh takes only an empty folder or one that it knows.
-    with sync.locked_cache(folder / "cache"):
+    with cache.locked_cache(folder / "cache"):
         pass
     for name in PASSWORDS:
         if not (private / name).exists():

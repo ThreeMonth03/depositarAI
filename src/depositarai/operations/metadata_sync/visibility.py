@@ -15,8 +15,11 @@ import urllib.parse
 import urllib.request
 from collections.abc import Mapping
 
-from depositarai.operations.metadata_sync import source
+from depositarai.catalog.build.codec import strict_json
 from depositarai.site import SITE
+
+from . import transport
+from .errors import MetadataSourceError
 
 ACTIONS = SITE.address + "/api/3/action/"
 MAX_NAMES = 100000
@@ -32,7 +35,7 @@ PUBLIC, NOT_FOUND, PRIVATE, UNKNOWN = (
 def _get(action: str, query: Mapping[str, str], deadline: float):
     remaining = deadline - time.monotonic()
     if remaining <= 0:
-        raise source.MetadataSourceError(
+        raise MetadataSourceError(
             "visibility deadline exceeded", code="timeout"
         )
     request = urllib.request.Request(
@@ -44,17 +47,17 @@ def _get(action: str, query: Mapping[str, str], deadline: float):
         },
     )
     opener = urllib.request.build_opener(
-        urllib.request.ProxyHandler({}), source.NoRedirect()
+        urllib.request.ProxyHandler({}), transport.NoRedirect()
     )
     with opener.open(
         request, timeout=min(REQUEST_SECONDS, remaining)
     ) as response:
-        raw = source._response_body(
-            response, deadline, "application/json", source.MAX_PAGE_BYTES
+        raw = transport.response_body(
+            response, deadline, "application/json", transport.MAX_PAGE_BYTES
         )
-    payload = source.strict_json(bytes(raw))
+    payload = strict_json(bytes(raw))
     if type(payload) is not dict or payload.get("success") is not True:
-        raise source.MetadataSourceError("CKAN action failed")
+        raise MetadataSourceError("CKAN action failed")
     return payload.get("result")
 
 
@@ -66,7 +69,7 @@ def public_names(deadline: float):
         or not 0 < len(names) <= MAX_NAMES
         or any(type(name) is not str for name in names)
     ):
-        raise source.MetadataSourceError(
+        raise MetadataSourceError(
             "invalid public dataset list", code="source_incomplete"
         )
     return frozenset(names)

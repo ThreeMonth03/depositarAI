@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -16,8 +16,7 @@ from depositarai.operations.shared.source_identity import (
 )
 from depositarai.site import SITE
 
-from . import options
-from . import sync as catalog_sync
+from . import failures, options, profiles, sync
 from .errors import ProductLifecycleError
 from .receipts import (
     StateStore,
@@ -25,6 +24,7 @@ from .receipts import (
     operation,
     sync_failure_name,
 )
+from .scan import PageFetch
 from .storage import Baseline
 
 ROOT = repository_root()
@@ -78,12 +78,10 @@ def sync_metadata(
     *,
     cache_ttl_seconds: int = 0,
     snapshot: str | Path | None = None,
-    profile_files: Sequence[str | Path] = (),
-    profile_set: str | Path | None = None,
-    profile_baseline_bundle: str | Path | None = None,
+    selection: profiles.ProfileSelection | None = None,
     baseline: Baseline | tuple[str | Path, str] | None = None,
     repo_root: Path = ROOT,
-    fetch: Callable[..., dict[str, Any]] | None = None,
+    fetch: PageFetch | None = None,
 ):
     """Download two matching public scans or use one bounded offline snapshot.
 
@@ -92,16 +90,16 @@ def sync_metadata(
     commit.
     """
     # A wrong option must not create the folder or use up a receipt.
+    if selection is None:
+        selection = profiles.ProfileSelection()
     options.check_ttl(cache_ttl_seconds)
-    options.check_profile_selection(
-        profile_files, profile_set, profile_baseline_bundle
-    )
+    profiles.check_profile_selection(selection)
     source_revision = revision(repo_root)
     publishing = False
     report = None
 
     def record_failure(operation_id: str, error: Exception):
-        diagnostic = catalog_sync.failure_diagnostic(error)
+        diagnostic = failures.failure_diagnostic(error)
         if report is not None:
             diagnostic.update(
                 retry_count=report["retry_count"],
@@ -134,17 +132,16 @@ def sync_metadata(
             else:
                 baseline = Path(old["bundle_path"]), old["manifest_sha256"]
                 comparison = "previous_staged_metadata"
-        report = catalog_sync.sync(
+        report = sync.sync(
             cache,
             baseline=baseline,
             snapshot=snapshot,
-            profile_files=profile_files,
-            profile_set=profile_set,
-            profile_baseline_bundle=profile_baseline_bundle,
-            ttl_seconds=cache_ttl_seconds,
+            selection=selection,
             fetch=fetch,
             # With a filter, only another download can settle a difference.
-            retry_source=SITE.filter != "",
+            settings=options.SyncPolicy(
+                ttl_seconds=cache_ttl_seconds, retry_source=SITE.filter != ""
+            ),
         )
         if revision(repo_root) != source_revision:
             raise ProductLifecycleError("product_invocation_source_changed")

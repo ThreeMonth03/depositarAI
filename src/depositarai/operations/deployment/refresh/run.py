@@ -52,7 +52,12 @@ from depositarai.operations.deployment.refresh.record import (
     start_on,
 )
 from depositarai.operations.deployment.release import capacity
-from depositarai.operations.metadata_sync import sync
+from depositarai.operations.metadata_sync import (
+    failures,
+    options,
+    profiles,
+    sync,
+)
 from depositarai.operations.metadata_sync.storage import (
     Baseline,
     CatalogTarget,
@@ -513,11 +518,12 @@ def prepare_catalog(
         report = sync.sync(
             CatalogTarget(cache, RECIPE_VERSION, current),
             baseline=baseline,
-            force=True,
-            carry_profiles=True,
-            read_files=read_files,
-            retry_source=True,
-            outer_deadline=cluster.deadline,
+            selection=profiles.ProfileSelection(
+                carry_profiles=True, read_files=read_files
+            ),
+            settings=options.SyncPolicy(
+                force=True, retry_source=True, outer_deadline=cluster.deadline
+            ),
         )
     progress.files = report["resource_profiles"].get("files")
     [*_, last] = report["source_count_checks"]
@@ -817,7 +823,7 @@ def main(argv: Sequence[str] | None = None):
             "reason": "k3s_refresh_blocked",
             "stage": progress.stage,
             "exception": type(error).__name__,
-            **sync.known_failure_diagnostic(error),
+            **failures.known_failure_diagnostic(error),
         }
         if isinstance(error, CatalogBuildError):
             result["error_code"] = str(error)

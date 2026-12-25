@@ -16,8 +16,9 @@ from unittest.mock import Mock, patch
 
 from depositarai.operations import cli
 from depositarai.operations.metadata_sync import receipts, stage_catalog
+from depositarai.operations.metadata_sync.errors import MetadataSourceError
+from depositarai.operations.metadata_sync.profiles import ProfileSelection
 from depositarai.operations.metadata_sync.receipts import locked_state
-from depositarai.operations.metadata_sync.source import MetadataSourceError
 from depositarai.operations.shared import persistent_usage
 from depositarai.site import SITE
 from tests.metadata_sync.fixtures import keyset_page
@@ -140,7 +141,7 @@ class ProductLifecycleTests(unittest.TestCase):
         invalid.write_bytes(b"{}")
         invalid.chmod(0o600)
         with self.assertRaises(ProfileSetError):
-            self.sync(profile_set=invalid)
+            self.sync(selection=ProfileSelection(profile_set=invalid))
         self.assertEqual(first["bundle_id"], self.records()[0]["bundle_id"])
 
     def test_profile_baseline_reaches_sync_without_candidate_loss(
@@ -160,8 +161,9 @@ class ProductLifecycleTests(unittest.TestCase):
         ) as sync:
             with self.assertRaises(ProfileSetError):
                 self.sync(
-                    profile_set=invalid,
-                    profile_baseline_bundle=baseline,
+                    selection=ProfileSelection(
+                        profile_set=invalid, profile_baseline_bundle=baseline
+                    ),
                 )
             # The wrong set is refused before a download can start.
             sync.assert_not_called()
@@ -224,7 +226,11 @@ class ProductLifecycleTests(unittest.TestCase):
         for option, message in (
             ({"cache_ttl_seconds": -1}, "TTL: expected 0 to 604800"),
             (
-                {"profile_files": ["profile.json"] * 21},
+                {
+                    "selection": ProfileSelection(
+                        profile_files=["profile.json"] * 21
+                    )
+                },
                 "profile_files: expected a list of at most 20",
             ),
         ):
@@ -666,7 +672,9 @@ class ProductLifecycleTests(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "_profile_invalid"),
             ):
                 stage_catalog.sync_metadata(
-                    self.state_root, profile_files=[wrong], fetch=fetch
+                    self.state_root,
+                    selection=ProfileSelection(profile_files=[wrong]),
+                    fetch=fetch,
                 )
         fetch.assert_not_called()
         self.assertFalse(self.state_root.exists())

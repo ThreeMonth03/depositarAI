@@ -1,0 +1,93 @@
+"""Construct CKAN actions and translate the public fields of their records."""
+
+from __future__ import annotations
+
+import ssl
+import urllib.parse
+import urllib.request
+from collections.abc import Mapping
+from typing import Any
+
+from depositarai.catalog import metadata
+from depositarai.catalog.build.codec import strict_json
+from depositarai.site import SITE
+
+from . import transport
+from .errors import MetadataSourceError
+
+ENDPOINT = SITE.address + "/api/3/action/package_search"
+REQUEST_TIMEOUT_SECONDS = 60
+
+
+def page_request(after_id: str | None, rows: int, *, only_id: bool = False):
+    params: dict[str, str | int] = {
+        "include_private": "false",
+        "sort": "id asc",
+        "rows": rows,
+    }
+    # The previous page's validated CKAN UUID is a Solr range literal.
+    after = after_id and f"id:{{{after_id} TO *]"
+    if conditions := [part for part in (SITE.filter, after) if part]:
+        params["fq"] = " AND ".join(conditions)
+    if only_id:
+        params["fl"] = "id"
+    return _action_request(ENDPOINT, params)
+
+
+def _action_request(endpoint: str, params: Mapping[str, str | int]):
+    query = urllib.parse.urlencode(params)
+    return transport.request_for(endpoint + "?" + query, "application/json")
+
+
+def fetch_page(
+    after_id: str | None, rows: int, deadline: float, *, only_id: bool = False
+):
+    return _fetch_result(
+        page_request(after_id, rows, only_id=only_id), deadline
+    )
+
+
+def public_record(record: Any):
+    # Mapped fields such as resources.language must see the same files
+    # as the catalog, including during admission and reconciliation.
+    if isinstance(record, dict):
+        record = metadata.public_package(record)
+    return SITE.translate(record)
+
+
+def fetch_package(identifier: str, deadline: float):
+    endpoint = ENDPOINT.rsplit("/", 1)[0] + "/package_show"
+    request = _action_request(endpoint, {"id": identifier})
+    return public_record(_fetch_result(request, deadline))
+
+
+def _fetch_result(request: urllib.request.Request, deadline: float):
+    remaining = transport.remaining_time(deadline)
+    request_deadline = deadline - max(0, remaining - REQUEST_TIMEOUT_SECONDS)
+    try:
+        raw = transport.read_page(request, request_deadline)
+    except ssl.SSLCertVerificationError:
+        raise MetadataSourceError(
+            "CKAN certificate verification failed",
+            code="source_tls_certificate",
+        ) from None
+    return _decode_page(raw)
+
+
+def _decode_page(raw: bytearray):
+    try:
+        payload = strict_json(bytes(raw))
+    except ValueError:
+        raise MetadataSourceError(
+            "invalid CKAN JSON", code="source_json_invalid"
+        ) from None
+    if not isinstance(payload, dict) or payload.get("success") is not True:
+        raise MetadataSourceError(
+            "CKAN action failed", code="source_action_failed"
+        )
+    result = payload.get("result")
+    if not isinstance(result, dict):
+        raise MetadataSourceError(
+            "CKAN returned an invalid page", code="source_page_invalid"
+        )
+    return result
