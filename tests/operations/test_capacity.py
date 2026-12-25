@@ -156,6 +156,25 @@ class ClientTests(unittest.TestCase):
             with self.subTest(header=header):
                 self.assertEqual(expected, capacity._retry_seconds(header))
 
+    def test_expired_window_only_allows_session_cleanup(self):
+        for slow in ("/api/session", "/api/turn"):
+            with self.subTest(slow=slow):
+                site = FakeSite(self.clock, [turn_reply(1, relevant=1)])
+
+                def delayed(method, path, body=None, token=None):
+                    if path == slow:
+                        self.clock.advance(12)
+                    return site(method, path, body, token)
+
+                client = self.client(delayed, overview=True)
+                client.stop_at = int(self.clock()) + 10
+                client.run()
+                expected = [("POST", "/api/session")]
+                if slow == "/api/turn":
+                    expected.append(("POST", "/api/turn"))
+                expected.append(("DELETE", "/api/session"))
+                self.assertEqual(expected, [row[:2] for row in site.calls])
+
     def test_overview_follows_relevant_results_only(self):
         site = FakeSite(self.clock, [turn_reply(1, relevant=2), turn_reply(2)])
         client = self.client(site, overview=True)
@@ -425,6 +444,10 @@ class MeasureTests(unittest.TestCase):
             contextlib.redirect_stderr(stderr),
         ):
             self.assertEqual(0, capacity.main(["--origin", ORIGIN]))
+        estimate = 5 * (
+            60 + 2 * capacity.REQUEST_SECONDS + capacity.SETTLE_SECONDS
+        )
+        self.assertIn(f"estimated {estimate} s", stderr.getvalue())
         self.assertEqual(COOKIE, seen["cookie"])
         self.assertNotIn(COOKIE, stdout.getvalue() + stderr.getvalue())
         self.assertNotIn(ORIGIN, stdout.getvalue() + stderr.getvalue())

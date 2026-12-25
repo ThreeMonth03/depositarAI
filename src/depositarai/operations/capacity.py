@@ -210,15 +210,18 @@ class Client:
         self.samples = []
         self.token, self.version, self.max_turns = None, 0, 0
 
+    def _running(self):
+        return self.clock() < self.stop_at and not self.budget.halt.is_set()
+
     def run(self):
         searches = 0
         try:
-            while (
-                self.clock() < self.stop_at and not self.budget.halt.is_set()
-            ):
+            while self._running():
                 if self.token is None and not self._open():
-                    self.sleep(ERROR_PAUSE_SECONDS)
+                    self._wait(ERROR_PAUSE_SECONDS)
                     continue
+                if not self._running():
+                    break
                 query = QUERIES[(self.offset + searches) % len(QUERIES)]
                 self._pause(self._turn(query))
                 searches += 1
@@ -265,7 +268,12 @@ class Client:
                 value, private_diagnostics=self.private_diagnostics
             )
             self.version = value["version"]
-            if self.overview and sample.code == "ok" and _relevant(value):
+            if (
+                self.overview
+                and sample.code == "ok"
+                and _relevant(value)
+                and self._running()
+            ):
                 self._overview()
             if self.version == 0 or self.version >= self.max_turns:
                 self._close()
@@ -284,18 +292,23 @@ class Client:
         if sample.failed:
             self.budget.fail()
 
+    def _wait(self, seconds):
+        remaining = self.stop_at - self.clock()
+        if remaining > 0 and not self.budget.halt.is_set():
+            self.sleep(min(seconds, remaining))
+
     def _pause(self, outcome):
         sample, retry = outcome
         if sample.status == 429:
-            self.sleep(
+            self._wait(
                 _retry_seconds(retry) if self.patient else FLOOD_PAUSE_SECONDS
             )
         elif not sample.failed:
             if self.think:
-                self.sleep(self.think)
+                self._wait(self.think)
         else:
             self.budget.fail()
-            self.sleep(ERROR_PAUSE_SECONDS)
+            self._wait(ERROR_PAUSE_SECONDS)
 
 
 def _relevant(value):
@@ -559,11 +572,12 @@ def main(argv=None):
     options = vars(args)
     runs = len(args.levels) if args.scenario != "flood" else 0
     runs += args.scenario != "levels"
-    # Every request ends within REQUEST_SECONDS after its run's duration.
-    longest = runs * (args.duration + REQUEST_SECONDS + SETTLE_SECONDS)
+    # Allow one in-flight request and session cleanup. Socket timeouts
+    # don't bound the total time of a response.
+    estimate = runs * (args.duration + 2 * REQUEST_SECONDS + SETTLE_SECONDS)
     print(
         f"measuring {args.scenario}: levels {args.levels}, "
-        f"{args.duration} s each, at most {longest} s",
+        f"{args.duration} s each, estimated {estimate} s",
         file=sys.stderr,
     )
     if not args.private_diagnostics:
