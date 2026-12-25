@@ -512,6 +512,9 @@ class ContractTests(unittest.TestCase):
     def test_only_exact_names_bind_a_bundle(self):
         bundle = "a" * 64
         self.assertTrue(valid_catalog_index(catalog_index(bundle), bundle))
+        self.assertFalse(valid_catalog_index(catalog_index(bundle), ""))
+        with self.assertRaisesRegex(ValueError, "generation"):
+            catalog_index(bundle, generation="")
         self.assertFalse(valid_catalog_index(catalog_index(bundle), "b" * 64))
         self.assertFalse(valid_catalog_index("fess.20261210161000", bundle))
         _operation("POST", OFF_INDEX)

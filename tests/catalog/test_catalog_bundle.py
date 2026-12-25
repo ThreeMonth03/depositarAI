@@ -325,6 +325,9 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertEqual(spatial.UNKNOWN, condition["extent"])
         self.assertEqual("absent", condition["bbox"]["status"])
         self.assertNotIn("推定地區", bundle.documents[0]["content"])
+        package.update(tags=[], keywords=["雲林縣"])
+        corpus = catalog_metadata.normalize_package(package, {})[2]
+        self.assertEqual("10009", corpus["inferred_county"])
         package["spatial"] = {"type": "Point", "coordinates": [139, 35]}
         corpus = catalog_metadata.normalize_package(package, {})[2]
         self.assertNotIn("inferred_county", corpus)
@@ -1084,6 +1087,7 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertEqual(corpus["notes"], "Contact owner@example.org")
         self.assertEqual(corpus["bbox"]["status"], "complete")
         self.assertEqual(corpus["temporal"]["status"], "complete")
+        self.assertEqual(corpus["resources"][0]["last_modified"], "2022-01-02")
         self.assertEqual(corpus["keywords"], ["rainfall", "temperature"])
         self.assertEqual(corpus["language"], ["en", "zh_TW"])
         self.assertEqual(corpus["data_type"], ["CSV"])
@@ -1223,6 +1227,12 @@ class CatalogBundleTests(unittest.TestCase):
             ("DOI 10.5555/east-gauges 的資料集是什麼？", (), (UUID_1,)),
             ("Find doi:10.5555/ANOTHER-gauge(2)", (), (UUID_2,)),
             ("Look up the catalog link /dataset/2025.", (), (UUID_2,)),
+            (
+                f"{UUID_1} {UUID_2} raingauge-east",
+                (),
+                (UUID_1, UUID_2, UUID_1),
+            ),
+            (f"{UUID_1} {UUID_2} raingauge-east /dataset/2025", (), ()),
             ("Find monitoring files from 2025.", (), ()),
             ("Find archive-raingauge-east.csv in the inventory.", (), ()),
             ("Find the code caféraingauge-east.", (), ()),
@@ -1899,6 +1909,7 @@ class CatalogBundleTests(unittest.TestCase):
         changes = (
             ("private", True),
             ("state", "deleted"),
+            ("state", "draft"),
             ("type", "showcase"),
         )
         for index, (key, value) in enumerate(changes):
@@ -2052,7 +2063,7 @@ class CatalogBundleTests(unittest.TestCase):
         with self.assertRaisesRegex(policy.BundleError, "non-finite JSON"):
             builder.build_bundle(overflow, self.output)
 
-    def test_rejects_too_many_resources(self):
+    def test_resource_limit_and_duplicate_ids(self):
         package = _dataset()
         package["resources"] = [
             {"id": "resource-%d" % index, "url": "https://example/%d" % index}
@@ -2060,6 +2071,22 @@ class CatalogBundleTests(unittest.TestCase):
         ]
         source = self.write_jsonl([package], "resources.jsonl")
         with self.assertRaisesRegex(policy.BundleError, "resource limit"):
+            builder.build_bundle(source, self.output)
+
+        package["resources"].pop()
+        package["start_time"] = None
+        source = self.write_jsonl([package], "at-limit.jsonl")
+        result = builder.build_bundle(source, self.output)
+        corpus = self.read_jsonl(
+            Path(result["bundle_path"]) / "corpus.v2.jsonl.gz"
+        )[0]
+        self.assertEqual(len(corpus["resources"]), policy.MAX_RESOURCES)
+        self.assertEqual(corpus["temporal"]["status"], "partial")
+        self.assertEqual(corpus["temporal"]["end"], package["end_time"])
+
+        package["resources"][-1]["id"] = package["resources"][0]["id"]
+        source = self.write_jsonl([package], "duplicate-file.jsonl")
+        with self.assertRaisesRegex(policy.BundleError, "duplicate resource"):
             builder.build_bundle(source, self.output)
 
     def test_rejects_symlink_hardlink_and_writable_input(self):
