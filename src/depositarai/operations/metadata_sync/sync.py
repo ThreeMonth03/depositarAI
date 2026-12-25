@@ -38,7 +38,7 @@ from depositarai.catalog import metadata, spatial
 from depositarai.catalog.build import policy
 from depositarai.catalog.build import snapshot as snapshots
 from depositarai.catalog.build import storage as build_storage
-from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME, CatalogBundle
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.operations.metadata_sync import options, source, storage
 from depositarai.operations.shared import paths
 
@@ -891,38 +891,6 @@ def known_failure_diagnostic(error):
     return {}
 
 
-def _profile_keys(bundle):
-    return {
-        (row["dataset_id"], profile["resource_id"])
-        for row in bundle.documents
-        for profile in row["resource_context"]
-    }
-
-
-def _unchanged_profile_evidence(routed_bundle, catalog):
-    from depositarai.operations.documents.enrichment import EnrichmentError
-
-    path, origin = routed_bundle
-    mismatch = EnrichmentError("document_enrichment_source_mismatch")
-    manifest = storage.bundle_manifest(path, origin.manifest_sha256, mismatch)
-    artifacts = manifest["artifacts"]
-    source_descriptor = artifacts["source.jsonl.gz"]
-    if origin.source_records_sha256 != catalog.source_records_sha256:
-        raise mismatch
-    keys = _profile_keys(origin)
-    if keys != _profile_keys(catalog):
-        raise EnrichmentError("document_enrichment_coverage_mismatch")
-    return {
-        "origin_manifest_sha256": origin.manifest_sha256,
-        "target_manifest_sha256": catalog.manifest_sha256,
-        "source_snapshot_artifact_sha256": source_descriptor["sha256"],
-        "origin_resource_context_sha256": artifacts[RESOURCE_CONTEXT_NAME][
-            "sha256"
-        ],
-        "baseline_count": len(keys),
-    }
-
-
 def _build_with_profiles(
     target,
     snapshot_path,
@@ -933,7 +901,6 @@ def _build_with_profiles(
     profile_set,
     profile_baseline_bundle,
     routed_bundle: tuple[Path, CatalogBundle] | None,
-    require_unchanged_profiles,
     deadline,
 ):
     if routed_bundle is None and not (
@@ -990,8 +957,6 @@ def _build_with_profiles(
             Path(enriched["bundle_path"]),
             expected_manifest_sha256=enriched["manifest_sha256"],
         )
-    if require_unchanged_profiles:
-        report.update(_unchanged_profile_evidence(routed_bundle, catalog))
     return enriched, catalog, report
 
 
@@ -1124,7 +1089,6 @@ def sync(
     profile_set=None,
     profile_baseline_bundle=None,
     carry_profiles=False,
-    require_unchanged_profiles=False,
     retry_source=False,
     outer_deadline=None,
 ):
@@ -1140,7 +1104,6 @@ def sync(
         profile_set,
         profile_baseline_bundle,
         carry_profiles,
-        require_unchanged_profiles,
         baseline,
     )
     if snapshot is not None and fetch is not None:
@@ -1202,7 +1165,6 @@ def sync(
                 profile_set=profile_set,
                 profile_baseline_bundle=profile_baseline_bundle,
                 routed_bundle=routed_bundle,
-                require_unchanged_profiles=require_unchanged_profiles,
                 deadline=deadline,
             )
             latest = {

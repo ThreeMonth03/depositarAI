@@ -1267,9 +1267,8 @@ class ResourceEnrichmentTests(unittest.TestCase):
             fetch=self.fetch,
             baseline=(legacy["bundle_path"], legacy["manifest_sha256"]),
             carry_profiles=True,
-            require_unchanged_profiles=True,
         )
-        self.assertEqual(1, carried["resource_profiles"]["baseline_count"])
+        self.assertEqual(1, carried["resource_profiles"]["included_count"])
 
     def test_a_wrong_baseline_is_refused_before_a_request(self):
         selected = self.publish_set(self.many_profiles(1))

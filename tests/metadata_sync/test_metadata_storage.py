@@ -92,15 +92,12 @@ class MetadataStorageTests(unittest.TestCase):
     def test_callers_keep_their_own_error_for_an_unsafe_manifest(self):
         path, digest = self.bundle(b"{}", mode=0o600)
         pointer = {"manifest_sha256": digest, "snapshot_sha256": "0"}
-        origin = SimpleNamespace(manifest_sha256=digest)
         for error, read, *arguments in (
             (ValueError, batches._source_sha256, path, digest),
             (ValueError, enrichment._source_sha256, path, digest),
             (ValueError, controller._catalog_artifact, path, digest, "a"),
             (storage.SyncError, storage.cached_source_matches)
             + (path, None, b"", pointer),
-            (storage.SyncError, sync._unchanged_profile_evidence)
-            + ((path, origin), None),
         ):
             with self.subTest(read=read):
                 with self.assertRaises(ValueError) as caught:
@@ -175,20 +172,7 @@ class MetadataStorageTests(unittest.TestCase):
             return self.bundle(private_io.canonical(manifest), name=name)
 
         captured, digest = bundle("captured")
-        catalog = SimpleNamespace(
-            source_records_sha256="records",
-            manifest_sha256=digest,
-            documents=(),
-        )
-        other = SimpleNamespace(
-            **{**vars(catalog), "source_records_sha256": ""}
-        )
-        evidence = sync._unchanged_profile_evidence
-        self.assertEqual(
-            0, evidence((captured, catalog), catalog)["baseline_count"]
-        )
-        with self.assertRaisesRegex(enrichment.EnrichmentError, "mismatch"):
-            evidence((captured, catalog), other)
+        catalog = SimpleNamespace(source_records_sha256="records")
         record = {"catalog_manifest_sha256": digest}
 
         def baseline(name, **fields):

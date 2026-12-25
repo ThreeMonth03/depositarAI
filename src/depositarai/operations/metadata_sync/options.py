@@ -22,7 +22,6 @@ def check_profile_selection(
     profile_set,
     profile_baseline_bundle,
     carry_profiles=False,
-    require_unchanged_profiles=False,
     baseline=None,
 ):
     paths = (str, Path)
@@ -45,10 +44,6 @@ def check_profile_selection(
         "carry_profiles: expected a baseline, and no other profiles": (
             carry_profiles is False
             or (carry_profiles is True and baseline is not None and not chosen)
-        ),
-        "require_unchanged_profiles: expected carry_profiles too": (
-            require_unchanged_profiles in (False, carry_profiles)
-            and type(require_unchanged_profiles) is bool
         ),
     }.items():
         if not passed:
