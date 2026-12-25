@@ -9,7 +9,7 @@ import json
 import math
 import re
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from depositarai import private_io
@@ -446,18 +446,17 @@ def snapshot_resources(bundle_path, manifest_sha256):
     }
 
 
-def _valid_file_timestamp(value):
+def file_timestamp(value):
+    """Parse a CKAN instant, treating an omitted offset as UTC."""
     # fromisoformat also accepts dates alone and normalizes offset minutes
     # above 59. The lexical check rules those out before calendar validation.
-    if value is None or _FILE_TIMESTAMP.fullmatch(value) is None:
-        return False
-    if value.endswith("Z"):
-        value = value[:-1] + "+00:00"
+    if not isinstance(value, str) or not _FILE_TIMESTAMP.fullmatch(value):
+        return None
     try:
-        datetime.fromisoformat(value)
+        instant = datetime.fromisoformat(value)
     except ValueError:
-        return False
-    return True
+        return None
+    return instant if instant.tzinfo else instant.replace(tzinfo=timezone.utc)
 
 
 def version_signals(resource):
@@ -471,8 +470,8 @@ def carry_identity(resource):
         identity = source.source_identity(resource)
     except source.SourceError:
         return None
-    if identity["declared_size"] is None or not _valid_file_timestamp(
-        identity["declared_last_modified"]
+    if identity["declared_size"] is None or (
+        file_timestamp(identity["declared_last_modified"]) is None
     ):
         return None
     return identity, *version_signals(resource)

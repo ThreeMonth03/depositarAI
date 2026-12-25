@@ -92,10 +92,12 @@ def _is_due(entry, fingerprint, today):
 
 
 def _changed_at(resource):
-    """Return the last change of a file or of its name, as text."""
-    renamed = resource.get("metadata_modified")
-    changed = resource["last_modified"]
-    return max(changed, renamed) if isinstance(renamed, str) else changed
+    """Order by the latest valid instant, including an optional rename."""
+    changed = enrichment.file_timestamp(resource["last_modified"])
+    if changed is None:
+        raise ValueError("admitted file needs a valid last_modified")
+    renamed = enrichment.file_timestamp(resource.get("metadata_modified"))
+    return max(changed, renamed) if renamed else changed
 
 
 def waiting(files, texts, tried, today, *, byte_limit=None):

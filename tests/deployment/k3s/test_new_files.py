@@ -700,6 +700,25 @@ def names(due):
     return [resource["name"] for _, resource, _ in due]
 
 
+@pytest.mark.parametrize(
+    ("older", "newer", "renamed"),
+    [
+        ("08:00:00+08:00", "01:00:00Z", None),
+        ("00:00:00Z", "00:00:00.1Z", None),
+        ("00:00:00", "00:00:00.1Z", "invalid"),
+        ("00:00:00Z", "00:00:01Z", "2026-12-14T08:00:00+08:00"),
+    ],
+)
+def test_newest_instant_goes_first(older, newer, renamed):
+    first = file_entry(
+        1, last_modified="2026-12-14T" + older, metadata_modified=renamed
+    )
+    second = file_entry(2, last_modified="2026-12-14T" + newer)
+    for files in (entries([first, second]), entries([first], [second])):
+        due = new_files.waiting(files, {}, {}, date(2026, 12, 15))
+        assert names(due) == ["File 2", "File 1"]
+
+
 def test_each_dataset_gets_its_turn_and_keeps_its_room():
     today = date(2026, 12, 15)
     files = entries(
