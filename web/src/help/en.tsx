@@ -47,8 +47,8 @@ const usage = () => ({
         select “New search”.
       </p>
       <p>
-        Select the title of a dataset to open its source page, where you can
-        download the files.
+        Select the dataset title to open its source page and download the files
+        if available.
       </p>
     </>
   ),
@@ -87,9 +87,10 @@ const conditions = (clock?: string) => ({
         data.
       </p>
       <p>
-        In the filter bar, you can also filter by {choiceTexts.en.names}, or
-        draw an area on the map. The site can’t leave out a place, and it can’t
-        measure a distance from one, as in “within 5 km of Hualien”.
+        Available filters depend on the catalog. The filter bar may offer{" "}
+        {choiceTexts.en.names}. You can also draw an area on the map. The site
+        can’t leave out a place, and it can’t measure a distance from one, as in
+        “within 5 km of Hualien”.
       </p>
     </>
   ),

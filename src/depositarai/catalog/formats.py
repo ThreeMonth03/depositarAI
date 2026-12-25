@@ -11,6 +11,8 @@ from urllib.parse import unquote, urlsplit
 from depositarai.ckan_ids import UUID_PATTERN
 from depositarai.site import SITE
 
+from .resources import MAX_URL_CHARS
+
 # Per-resource format evidence keeps each source separate: the CKAN-declared
 # text, literal file extensions from the URL path, a recognized web-page link,
 # and the format a pinned extractor read from the resource content.
@@ -203,6 +205,8 @@ def literal_extension(value):
 
 def _web_url(url):
     """Split a well-formed http(s) URL without credentials, or return None."""
+    if not isinstance(url, str) or re.search(r"[\s\x00-\x1f\x7f\\]", url):
+        return None
     try:
         parts = urlsplit(url)
         if parts.port is not None and not 0 <= parts.port <= 65535:
@@ -290,10 +294,40 @@ def link_kind(url):
     parts = _web_url(url)
     if parts is None:
         return None
+    return _page_kind(parts)
+
+
+def _page_kind(parts):
     for kind, hosts, path in _LINKS:
         if parts.hostname in hosts and path.fullmatch(parts.path or "/"):
             return kind
     return None
+
+
+def file_url(url):
+    """Return a possible file link, or None for a known page or bad URL."""
+    if not isinstance(url, str) or len(url) > MAX_URL_CHARS:
+        return None
+    value = url.strip()
+    parts = _web_url(value)
+    if parts is not None and _page_kind(parts) is None:
+        return value
+    return None
+
+
+def alternate_urls(resource):
+    """Read CKAN's other links in field order, with None for gaps."""
+    return tuple(
+        url if isinstance(url, str) and len(url) <= MAX_URL_CHARS else None
+        for field in ("original_url", "ckan_url", "cache_url")
+        for url in (resource.get(field),)
+    )
+
+
+def file_urls(resource):
+    """Return possible file links, excluding known pages and invalid URLs."""
+    urls = (resource.get("url"), *resource.get("alternate_urls", ()))
+    return tuple(link for url in urls if (link := file_url(url)))
 
 
 def canonical_format(declared):

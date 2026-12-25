@@ -6,7 +6,10 @@ from pydantic import BaseModel
 from pydantic.json_schema import JsonSchemaMode, models_json_schema
 
 from depositarai.catalog.choices import CHOICES, Text
-from depositarai.catalog.resources import MAX_COLUMN_TOTAL_CHARS
+from depositarai.catalog.resources import (
+    MAX_COLUMN_TOTAL_CHARS,
+    PUBLISHER_SLUG,
+)
 from depositarai.catalog.spatial import areas, regions
 from depositarai.conditions.query import MAX_BOX_DEGREES
 from depositarai.limits import LIMITS
@@ -69,6 +72,7 @@ if __name__ == "__main__":
         },
         "site": {
             "address": BUILT_IN.address,
+            "publisherSlug": PUBLISHER_SLUG.pattern,
             "name": BUILT_IN.name,
             "title": BUILT_IN.title,
         },

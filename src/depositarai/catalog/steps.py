@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import coordinates, language, regions, spatial
+from .formats import file_urls
 
 MAX_POINTS = 20
 
@@ -26,6 +27,8 @@ class Record:
     remarks: tuple[str, ...] = ()
     # The texts of its CSV and PDF files, as far as the site has read them.
     files: tuple[str, ...] = ()
+    # Alternate links are only in the source, outside the cleaned record.
+    has_alternate_link: bool = False
     # Why a step left out what it had found. The manifest counts them.
     refused: set[str] = field(default_factory=set)
 
@@ -161,9 +164,8 @@ class Coordinates(Step):
         return found and spatial.points_extent(found, named)
 
 
-# How a record says that its files aren't public. A record with other words
-# gets "none", which is true as well. So this needs no list.
-_NOT_PUBLIC = "未公開"
+# The publisher explicitly invites readers to ask for the files.
+_NOT_PUBLIC = "未公開,意者請洽"
 
 
 class FileAccess(Step):
@@ -177,7 +179,7 @@ class FileAccess(Step):
 
     def find(self, record):
         files = record.catalog["resources"]
-        if any(file["url"] for file in files):
+        if record.has_alternate_link or any(map(file_urls, files)):
             return "available"
         if files and all(
             file["description"].startswith(_NOT_PUBLIC) for file in files

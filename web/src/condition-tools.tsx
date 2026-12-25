@@ -461,9 +461,11 @@ export function ConditionToolbar({
   const offered = (fields: CatalogField[]) =>
     fields.filter((field) => !facets || facets[field] || state[field]);
   const others = offered(otherFields);
+  const staysVisible = (field: CatalogField) =>
+    commonFields.includes(field) || !!state[field];
 
   function catalogButton(field: CatalogField) {
-    const isShown = moreOpen || commonFields.includes(field) || state[field];
+    const isShown = moreOpen || staysVisible(field);
     return filterButton(
       m.catalogNames[field],
       `${field}_include`,
@@ -607,7 +609,13 @@ export function ConditionToolbar({
                 aria-expanded={moreOpen}
                 aria-controls={moreId}
                 onClick={() => {
-                  if (moreOpen && trigger.current?.closest(".other-conditions"))
+                  const field = editor && catalogField(editor.group);
+                  if (
+                    moreOpen &&
+                    editor?.source === "filter" &&
+                    field &&
+                    !staysVisible(field)
+                  )
                     setEditor(null);
                   setMoreOpen(!moreOpen);
                 }}
@@ -643,6 +651,9 @@ export function ConditionToolbar({
             <MapSearch
               current={state.place ?? undefined}
               disabled={disabled}
+              onInvalidate={() => {
+                setValue(null);
+              }}
               onSelect={(area) =>
                 setValue(
                   area ? { group: "place", area } : editor.id ? "remove" : null,

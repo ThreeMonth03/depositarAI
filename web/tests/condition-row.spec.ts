@@ -144,13 +144,22 @@ test("a condition that is set keeps its button", async ({ page }) => {
     ["發布者", "資料類型"],
   );
 
+  await more(page).click();
+  await byName(page, "語言").click();
+  const mode = toolbar(page).getByRole("combobox", { name: "語言條件" });
+  await mode.selectOption("exclude");
+  await more(page).click();
+  await expect(mode).toBeVisible();
+  await expect(mode).toHaveValue("exclude");
+  await mode.press("Escape");
+
   // Its button goes when the condition goes, and the keyboard goes on.
   const chip = byName(page, "移除條件：語言 英文");
   await turn(page, () => chip.press("Enter"));
   await expectButtons(page, [...always, "更多"], others);
-  expect(
-    await page.evaluate(() => document.activeElement?.checkVisibility()),
-  ).toBe(true);
+  await expect(
+    page.getByRole("heading", { name: "搜尋結果" }).last(),
+  ).toBeFocused();
 });
 
 test("datasets without a file can be left out, by button and by question", async ({

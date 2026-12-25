@@ -9,8 +9,9 @@ from depositarai.ckan_ids import CKAN_UUID
 from depositarai.serialization import canonical_json
 from depositarai.site import SITE
 
-from .display import edition_labels, file_urls
+from .formats import alternate_urls, file_urls
 from .metadata import STRING_LIMITS, ordered_resources
+from .resources import edition_labels
 
 DOI_TEXT = r"10\.[0-9]{4,9}/[a-z0-9._/%~+;()-]+"
 _DOI = re.compile(DOI_TEXT, re.I | re.ASCII)
@@ -62,10 +63,7 @@ def _display_resource(resource, raw):
                 raw.get("file_name"), STRING_LIMITS["resource_name"]
             ),
             "edition": _display_editions(raw),
-            "alternate_urls": tuple(
-                _display_string(raw.get(field), STRING_LIMITS["resource_url"])
-                for field in ("original_url", "ckan_url", "cache_url")
-            ),
+            "alternate_urls": alternate_urls(raw),
         }
     )
 

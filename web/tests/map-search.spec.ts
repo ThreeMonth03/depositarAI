@@ -297,6 +297,11 @@ test("keyboard previews coordinates, cancels changes, applies a county and clear
   await expect(panel(page).getByRole("status")).toContainText(
     "已選取範圍：地圖框選",
   );
+  await expect(apply(page)).toBeEnabled();
+  await west.fill("139.6");
+  await expect(apply(page)).toBeDisabled();
+  await preview.press("Enter");
+  await expect(apply(page)).toBeEnabled();
   await panel(page)
     .getByRole("button", { name: "取消", exact: true })
     .press("Enter");
@@ -325,6 +330,8 @@ test("keyboard previews coordinates, cancels changes, applies a county and clear
   ]);
   await showFilters(page);
   await area(page).press("Enter");
+  await panel(page).getByRole("spinbutton", { name: "東界經度" }).fill("122");
+  await expect(apply(page)).toBeDisabled();
   await panel(page).getByRole("button", { name: "清除地區" }).press("Enter");
   await expect(
     latest(page).getByRole("button", { name: "移除條件：臺北市" }),

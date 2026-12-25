@@ -7,7 +7,7 @@ import type {
   ResourceContext,
   ResourceLink,
 } from "./api/endpoints";
-import { publisherPages, safeDatasetUrl } from "./api/endpoints";
+import { safeDatasetUrl, safePublisherUrl } from "./api/endpoints";
 import { languageLabel, valueLabel } from "./condition-tools";
 import { useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
@@ -188,7 +188,7 @@ function CardNotes({ card }: { card: Card }) {
     m.cardNotes;
   return card.notes?.map(({ condition, value, url }) => {
     const text = texts[condition]?.[value];
-    const href = url && safeDatasetUrl(url, publisherPages);
+    const href = url && safePublisherUrl(url);
     return (
       text && (
         <p className="card-note" key={`${condition} ${value}`}>

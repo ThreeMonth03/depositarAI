@@ -10,13 +10,14 @@ from urllib.parse import unquote, urlsplit
 from depositarai.api.shared.catalog_limits import MAX_CARD_LANGUAGES
 from depositarai.catalog.choices import CHOICES, Text
 from depositarai.catalog.coverage import file_years, title_coverage
-from depositarai.catalog.display import edition_labels, file_urls
+from depositarai.catalog.formats import file_urls
 from depositarai.catalog.policy import MAX_CATALOG_LABEL, catalog_label
 from depositarai.catalog.query import MAX_TOP_K
 from depositarai.catalog.resources import (
     MAX_COLUMN_TOTAL_CHARS,
     MAX_COLUMNS,
     MAX_INDEX_TEXT_CHARS,
+    edition_labels,
 )
 from depositarai.conditions.predicates import date_bounds, project
 from depositarai.serialization import canonical_json

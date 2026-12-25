@@ -164,7 +164,7 @@ _QUOTED_VALUE = re.compile(r"\s*[「『“\"][^」』”\"]{1,16}[」』”\"]")
 # A distance or a coordinate, and not only 附近.
 _MEASURED = re.compile(r"\d|公[里尺]|km|met(?:er|re)|mile", re.I)
 # The conditions whose values the table names in words.
-_WORDED = {choice.name: choice for choice in CHOICES if choice.words}
+_WORDED = {choice.name for choice in CHOICES if choice.words}
 _YEARS = range(MIN_CONDITION_YEAR, MAX_CONDITION_YEAR + 1)
 
 
@@ -780,7 +780,7 @@ def _with_directions(text, found):
             last = start is None or bool(DATE_CLAUSE.search(between))
             before = text[end : item.span[0]]
             after = between if last else ""
-            cue = _choice_refusal(item, before, after) or _direction(
+            cue = _choice_refusal(before, after) or _direction(
                 text, item, end, ends=last
             )
             yield item._replace(cue=cue)
@@ -788,13 +788,11 @@ def _with_directions(text, found):
             yield item
 
 
-def _choice_refusal(item, before, after):
-    cue = _kept_or(refusal(before, after), before, after)
-    # A refusal can lift a limit even when the table only lets
-    # a question set the positive value.
-    if cue == "exclude" and "exclude" not in _WORDED[item.field].from_question:
-        return "undecided"
-    return cue
+def _choice_refusal(before, after):
+    # The planner still decides whether to exclude, lift a limit or
+    # keep the phrase in the topic. A refusal rules out a request.
+    cue = "undecided" if refusal(before, after) else ""
+    return _kept_or(cue, before, after)
 
 
 def _without_refused(text, others, spans):

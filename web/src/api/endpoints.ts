@@ -10,6 +10,7 @@ import {
   isPublicAccess,
   isPublicTracePolicy,
 } from "../generated/public-validators.mjs";
+import site from "../generated/site";
 import { getSiteAddress, setSite } from "../locale";
 import { isMapArea } from "../map-area";
 import { fetchApi, request } from "./http";
@@ -134,16 +135,23 @@ export async function requestTracePolicy(): Promise<TracePolicy> {
 }
 
 const datasetPages = "/dataset/";
-export const publisherPages = "/organization/";
+const publisherSlug = new RegExp(`^${site.publisherSlug}$`);
+
+export function safePublisherUrl(value: string): string | undefined {
+  const prefix = getSiteAddress() + "/organization/";
+  if (
+    value.startsWith(prefix) &&
+    publisherSlug.test(value.slice(prefix.length))
+  )
+    return value;
+  return undefined;
+}
 
 /** Return a link to one of these pages of the source site, and no other. */
-export function safeDatasetUrl(
-  value: string,
-  pages = datasetPages,
-): string | undefined {
+export function safeDatasetUrl(value: string): string | undefined {
   try {
     const { href } = new URL(value);
-    if (href.startsWith(getSiteAddress() + pages)) return href;
+    if (href.startsWith(getSiteAddress() + datasetPages)) return href;
   } catch {
     /* invalid data is displayed as text only */
   }

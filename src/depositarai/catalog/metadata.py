@@ -10,6 +10,7 @@ from html.parser import HTMLParser
 from typing import Any, Optional
 
 from . import resources, steps
+from .formats import alternate_urls, file_url
 from .policy import INFERRED_CONDITION_ROWS
 from .spatial import catalog_extent
 
@@ -36,7 +37,7 @@ STRING_LIMITS = {
     "resource_description": 16_384,
     "resource_format": 128,
     "resource_mimetype": 256,
-    "resource_url": 2_048,
+    "resource_url": resources.MAX_URL_CHARS,
     "list_item": 512,
     "fess_important_content": 16_384,
     "fess_content": 50_000,
@@ -550,8 +551,15 @@ def fill_gaps(package, corpus, counters, *, files=(), recipe_version=None):
     :param files: The texts of the files, as the catalog stores them.
     :param recipe_version: Leave out the steps that came after this version.
     """
-    remarks = _resource_remarks(package.get("resources") or ())
-    record = steps.Record(corpus, tuple(remarks), tuple(files))
+    entries = package.get("resources") or ()
+    record = steps.Record(
+        corpus,
+        tuple(_resource_remarks(entries)),
+        tuple(files),
+        has_alternate_link=any(
+            file_url(url) for entry in entries for url in alternate_urls(entry)
+        ),
+    )
     for step in steps.STEPS:
         if recipe_version is None or step.since <= recipe_version:
             step.add(record)

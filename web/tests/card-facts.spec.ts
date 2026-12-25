@@ -190,11 +190,13 @@ test("a note links to a publisher of this site only", async ({ page }) => {
     [
       "https://example.org/organization/river-center",
       `${siteAddress}/dataset/river-center`,
+      `${siteAddress}/organization/lab%2Fother`,
+      `${siteAddress}/organization/lab/other`,
       undefined,
     ].map((url) => ({ notes: [{ ...onRequest, url }] })),
   );
   await expect(page.locator(".card-note")).toHaveText(
-    Array(3).fill(closed.en.asked),
+    Array(5).fill(closed.en.asked),
   );
   await expect(page.locator(".card-note a")).toHaveCount(0);
 });

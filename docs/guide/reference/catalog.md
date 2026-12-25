@@ -236,6 +236,9 @@ Choice(
 )
 ```
 
+Each filter checks the whole dataset, so one file may match the format and another
+may provide the download link.
+
 Also add `map_scale` to the two types at the top of the file. The button, the list with its
 counts, the search, the notices, the help page and the downloaded list read the table, so
 none of them needs a change. The other fields of an entry are optional:

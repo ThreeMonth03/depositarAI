@@ -310,6 +310,31 @@ class CatalogPresentationTests(unittest.TestCase):
             [row["edition"] for row in metadata["resources"]],
         )
 
+    def test_file_access_and_card_agree_on_links_in_a_sealed_bundle(self):
+        for fields, access in (
+            ({"original_url": "https://example.org/data"}, "available"),
+            ({"url": "a.csv"}, "none"),
+            ({"url": "https://"}, "none"),
+            ({"url": "https://youtu.be/clip"}, "none"),
+            ({"cache_url": "https://example.org/data".ljust(2049)}, "none"),
+        ):
+            with self.subTest(fields=fields):
+                raw = _record(1, "catalog-display")
+                raw["resources"][0].update(fields)
+                fixture = SealedCatalogFixture([raw])
+                self.addCleanup(fixture.close)
+                row = fixture.bundle.condition_metadata[raw["id"]]
+                display = catalog_display_metadata(
+                    fixture.path, fixture.manifest_sha256
+                )
+                card = card_presentation(
+                    fixture.bundle.documents[0],
+                    display[raw["id"]],
+                    card_coverage(row),
+                )
+                self.assertEqual("missing_links" in card, access == "none")
+                self.assertEqual(row["inferred_file_access"], access)
+
     def test_verified_bundle_bounds_raw_display_fields(self):
         raw = _record(1, "catalog-display")
         raw["resources"].append(
