@@ -175,7 +175,7 @@ def _bbox_coordinates(raw: Mapping[str, Any]):
     return west or 0.0, south or 0.0, east or 0.0, north or 0.0
 
 
-def _bbox_shape(box: tuple[float, ...]):
+def bbox_shape(box: tuple[float, ...]):
     west, south, east, north = box
     if west == east and south == north:
         return {"type": "Point", "coordinates": [west, south]}
@@ -240,7 +240,7 @@ def catalog_extent(
             issues.append("disjoint_bbox")
         return extent, issues
     if box is not None:
-        extent = _shaped_extent("bbox_derived", _bbox_shape(box), shape_codes)
+        extent = _shaped_extent("bbox_derived", bbox_shape(box), shape_codes)
         return extent, issues
     return UNKNOWN, issues
 
@@ -480,6 +480,30 @@ def _intersecting_townships(
             ):
                 matches.add(code)
     return sorted(matches)
+
+
+def township_coverage(shape: Mapping[str, Any]):
+    """Split towns touching a convex search polygon into whole and partial.
+
+    Every part of a multi-polygon must fit, including its outlying islands.
+    The catalog's tolerance for assigning a point to a town does not apply
+    to the boundary of the user's search.
+    """
+    work = _Work(uncapped=True)
+    touching = _intersecting_townships(shape, 0, work)
+    if not touching:
+        return frozenset(), frozenset()
+    rings = _membership_rings(shape["coordinates"])
+    incomplete = set()
+    # Check all parts, including those outside the search's bounding box.
+    for code in touching:
+        for _, part in _parts(boundaries()[code]):
+            if not part or not all(
+                _membership_contains(rings, point, work) for point in part[0]
+            ):
+                incomplete.add(code)
+                break
+    return frozenset(touching).difference(incomplete), frozenset(incomplete)
 
 
 def valid_radius(radius: float):

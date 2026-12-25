@@ -331,7 +331,8 @@ export function gap(card: Card, field: ConditionField): string {
     return card.temporal_coverage.source === "title"
       ? m.timeTitleImprecise
       : m.timeGaps[card.temporal_coverage.status];
-  if (field === "place") return m.placeMissing;
+  if (field === "place")
+    return card.coverage_source === "text" ? m.placeFromText : m.placeMissing;
   if (field === "formats") return m.someFormatsMissing;
   if (field === "extensions") return m.someExtensionsMissing;
   return m.conditionMissing(conditionName(field));

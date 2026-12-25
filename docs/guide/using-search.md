@@ -66,7 +66,10 @@ Suppose that you ask for data from 2024, and the publisher of a dataset hasn't s
 it covers. The dataset may be what you need, so the site doesn't hide it. It adds the mark
 **Unconfirmed: time**, and puts the dataset after those that surely fit.
 
-The same can happen with a place or a format. It often happens with a licence, because almost
+If you draw a box or search within a radius, a dataset that names only a
+district is unconfirmed when the area covers just part of that district.
+
+The same can happen with a format. It often happens with a licence, because almost
 two thirds of the datasets name none. Open the page of the dataset to find out. If it doesn't
 name any terms either, ask the publisher before you use the data.
 

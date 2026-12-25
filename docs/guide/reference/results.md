@@ -110,9 +110,10 @@ The search takes the location of a dataset from the first of these that has one:
 3. **A town or a county in the title or the description.**
 4. **A county in the tags.**
 
-A circle and an area on the map use the points in the files. All other searches for a place,
-such as 「淡水區附近」, compare towns. For them, a dataset has the towns of its points, and
-also those that its text names.
+A circle or a box on the map matches a shape or point that touches it.
+If only a town name is known, the whole town must fit. A town that fits
+only in part gives an unconfirmed result. Other searches, such as
+「淡水區附近」, use the towns of the points and those named in the text.
 
 Coordinates in a file can be wrong, or belong to something else. So a point only counts if
 it lies in Taiwan, and in the county that the record names. We skip a file that uses TWD67,

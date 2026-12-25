@@ -172,6 +172,30 @@ def test_a_search_near_a_place_and_on_the_map_finds_it(build, text):
     assert card["coverage_source"] == "files"
 
 
+def test_a_named_district_cannot_locate_a_station_in_two_boxes(build):
+    title = "臺北市信義區水質監測"
+    _, bundle = build(
+        ("水質", {"title": title}),
+        ("位置：25.0335, 121.5645", {"title": title}),
+    )
+    named, point = _extents(bundle)
+    assert named == {"provenance": "inferred_region", "codes": ("63000020",)}
+    assert point["provenance"] == "file_coordinates"
+    rows = [
+        writer.source_fields(bundle, doc, "0" * 64) for doc in bundle.documents
+    ]
+    for key, expected in (
+        ("bbox:121.5640000,25.0330000,121.5650000,25.0340000", [False, True]),
+        ("bbox:121.5750000,25.0280000,121.5760000,25.0290000", [False, False]),
+        ("radius:121.5645000,25.0335000,0.100000", [False, True]),
+        ("radius:121.5645000,25.0335000,5.000000", [True, True]),
+        ("bbox:121.5500000,25.0000000,121.6000000,25.0500000", [True, True]),
+        ("county:63000020", [True, True]),
+    ):
+        clause = index.area_filter(key)
+        assert [evaluate(clause, row) for row in rows] == expected, key
+
+
 def test_what_the_publisher_gives_wins(build):
     box = {"x_min": 121.4, "y_min": 25.0, "x_max": 121.5, "y_max": 25.1}
     text = MARK + "178000 2500000"

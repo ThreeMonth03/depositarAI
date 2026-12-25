@@ -272,6 +272,7 @@ const zhTW = (site: string, siteTitle: string) => ({
   someConditionsUnknown: "部分條件待確認",
   timeTitleImprecise: "標題的年份不夠精確",
   placeMissing: "資料沒有標示可確認的地區",
+  placeFromText: "資料只提到地名，沒有說明確切位置",
   someFormatsMissing: "有檔案無法判定格式",
   someExtensionsMissing: "有檔案無法判定副檔名",
   conditionMissing: (name: string) => `資料沒有標示${name}`,

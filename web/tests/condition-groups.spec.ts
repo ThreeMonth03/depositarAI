@@ -14,6 +14,7 @@ import type {
   PublicTurnReply,
 } from "../src/generated/public-types";
 import { getMessages } from "../src/locale";
+import { gap } from "../src/result-conditions";
 import { resultSections } from "../src/search/summary";
 import { privateAccess } from "./access-fixture";
 
@@ -193,6 +194,21 @@ function mixedMapSearch(locale = "zh-TW"): Search {
 }
 
 test.describe("resultSections", () => {
+  test("counts each map group once and explains a partial district", () => {
+    const search = mixedMapSearch();
+    const named: Card = {
+      ...search.cards[2],
+      coverage_source: "text",
+      coverage_counties: ["63000"],
+    };
+    const cards = search.cards.with(2, named);
+    const sections = resultSections({ ...search, cards });
+    expect(sections.locationCount).toBe(4);
+    expect(sections.unknownLocationCount).toBe(2);
+    expect(gap(named, "place")).toBe(getMessages().placeFromText);
+    expect(gap(search.cards[5], "place")).toBe(getMessages().placeMissing);
+  });
+
   test("only actual area filters separate unconfirmed locations", () => {
     const search = {
       cards: [

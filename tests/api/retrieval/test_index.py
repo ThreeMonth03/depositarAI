@@ -963,6 +963,32 @@ class WithdrawnRecallTests(unittest.TestCase):
         client.area_filter = index.area_filter("region:北部")
         return client
 
+    def test_both_branches_recall_partial_districts_with_unknown_places(self):
+        client = self.area_client(unknown=0, inside=3)
+        for (flat, _), key, code in zip(
+            self.indexed,
+            self.ids[:3],
+            ("63000020", "63000050", "67000320"),
+            strict=True,
+        ):
+            flat[spatial.TOWNSHIPS] = [code]
+            self.bundle.condition_metadata[key]["extent"]["codes"] = (code,)
+        client.area_ids = frozenset()
+        places = (
+            "bbox:121.5640000,25.0330000,121.5650000,25.0340000",
+            "bbox:121.5750000,25.0280000,121.5760000,25.0290000",
+            "radius:121.5645000,25.0335000,0.100000",
+        )
+        with patch.object(client, "_search", side_effect=self.search_response):
+            for place, branch in product(places, ("lexical", "vector")):
+                client.map_area = place.startswith("bbox:")
+                client.area_filter = index.area_filter(place)
+                vector = [0.1] * 768 if branch == "vector" else None
+                hits = client.retrieve(
+                    "水質", {"place": place}, branch, vector
+                )
+                self.assertEqual([self.ids[0]], [key for key, _ in hits])
+
     def test_both_branches_recall_a_match_behind_twenty_unknown_hits(self):
         client = self.area_client(unknown=20, inside=1)
         for branch in ("lexical", "vector"):

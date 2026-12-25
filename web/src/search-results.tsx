@@ -327,7 +327,7 @@ function ResultList({
           {noLocation.length > 0 && (
             <MoreResultSection
               title={m.areaNotConfirmed}
-              reason={m.sentenceEnd(m.placeMissing)}
+              reason={m.sentenceEnd(gaps(noLocation.map((i) => cards[i])))}
             >
               {renderSection(noLocation, "h4")}
             </MoreResultSection>
@@ -528,12 +528,9 @@ function ResultFilters({
   keywordOnly: boolean;
 }) {
   const m = useMessages();
-  const { mapArea, unknownLocationCount } = sections;
+  const { mapArea, locationCount, unknownLocationCount } = sections;
   const { chips, appliedCount } = filters;
   const applied = search.applied_conditions;
-  const locationCount = search.cards.filter(
-    (item) => item.condition_parts.place === "match",
-  ).length;
   return (
     <>
       {!conditionEditor && <FilterSummary chips={chips} topic={topic} />}

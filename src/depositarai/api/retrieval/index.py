@@ -53,7 +53,6 @@ from depositarai.conditions.query import (
     classify_parts,
     is_area_preference,
     is_map_area,
-    map_bounds,
     supplemental_formats,
     validate_conditions,
 )
@@ -67,7 +66,13 @@ from depositarai.transport.http import (
 )
 
 from .metadata import card_coverage, card_licence, card_presentation
-from .query import catalog_filter, one_of, retrieval_query
+from .query import (
+    catalog_filter,
+    drawn_area,
+    one_of,
+    retrieval_query,
+    with_inferred_towns,
+)
 from .results import (
     METADATA_FIELDS,
     RANKING,
@@ -380,7 +385,15 @@ def place_state(
         spatial.county_selection(key) and metadata.get("inferred_county")
     ):
         return "unknown"
-    return "match" if identifier in area_ids else "outside"
+    if identifier in area_ids:
+        return "match"
+    if extent["provenance"] == "inferred_region" and key.startswith(
+        ("bbox:", "radius:")
+    ):
+        _, _, partial = drawn_area(key)
+        if not partial.isdisjoint(extent["codes"]):
+            return "unknown"
+    return "outside"
 
 
 def condition_parts(
@@ -607,37 +620,11 @@ def area_filter(key: str):
                 "minimum_should_match": 1,
             }
         }
-    if key.startswith("bbox:"):
-        west, south, east, north = map_bounds(key)
-        area = {
-            "type": "Polygon",
-            "coordinates": [
-                [
-                    [west, south],
-                    [east, south],
-                    [east, north],
-                    [west, north],
-                    [west, south],
-                ]
-            ],
-        }
-    else:
-        _, area = spatial.area_definition(key)
+    area, whole, _ = drawn_area(key)
     shape = {
         "geo_shape": {spatial.FIELD: {"shape": area, "relation": "intersects"}}
     }
-    codes = spatial.intersecting_townships(area)
-    if not codes:
-        return shape
-    inferred = {
-        "bool": {
-            "filter": [
-                {"term": {spatial.PROVENANCE: "inferred_region"}},
-                {"terms": {spatial.TOWNSHIPS: codes}},
-            ]
-        }
-    }
-    return {"bool": {"should": [shape, inferred], "minimum_should_match": 1}}
+    return with_inferred_towns(shape, whole)
 
 
 @lru_cache(maxsize=32)

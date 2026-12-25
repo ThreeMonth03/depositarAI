@@ -295,6 +295,7 @@ const en = (site: string, siteTitle: string): Messages => ({
   someConditionsUnknown: "Some filters couldn’t be confirmed",
   timeTitleImprecise: "The title’s year is too broad",
   placeMissing: "No area is listed that could be confirmed",
+  placeFromText: "Only a place name is given, not where exactly",
   someFormatsMissing: "Some file formats are unknown",
   someExtensionsMissing: "Some file extensions are unknown",
   conditionMissing: (name: string) => `No ${name.toLowerCase()} is listed`,
