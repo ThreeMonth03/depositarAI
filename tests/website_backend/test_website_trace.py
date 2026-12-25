@@ -52,6 +52,7 @@ from depositarai.api.shared.stages import (
 )
 from depositarai.eligibility import EligibilityError
 from depositarai.extension import Table
+from depositarai.http_server.app_events import AppEventSink
 from depositarai.reranker.contract import (
     MODEL_ID,
     MODEL_REVISION,
@@ -391,7 +392,7 @@ class StageBackend(LargeReplayBackend):
             return await super().call(operation, payload, timeout)
         if self.overview_unavailable:
             return {"status": "unavailable", "sentences": [], "model_ms": 0.0}
-        sentences = checked_sentences(
+        sentences, counts = checked_sentences(
             [
                 draft(1, "收錄逐日的氣溫"),
                 draft(2, "聯繫 " + " ".join(PRIVATE_DRAFT_VALUES), "no"),
@@ -411,6 +412,7 @@ class StageBackend(LargeReplayBackend):
         return {
             "status": "ok" if sentences else "none",
             "sentences": sentences,
+            "sentence_counts": counts,
             "model_ms": 1.0,
         }
 
@@ -1460,6 +1462,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
                     "depositarai.website_backend.upstream.httpx.AsyncClient",
                     bridge.client,
                 ),
+                patch.object(AppEventSink, "submit") as submit,
                 patch(
                     "depositarai.api.conversation.overview.reply.require_eligible",
                     side_effect=EligibilityError("withdrawn"),
@@ -1471,6 +1474,12 @@ class ConsentedWebsiteTests(unittest.TestCase):
                     "/api/overview", json={"version": 1}, headers=headers
                 )
                 self.assertEqual(503, outcome.status_code)
+                event = submit.call_args.args[0].fields(False)
+                self.assertEqual("unavailable", event["outcome"])
+                self.assertEqual(
+                    {"kept": 1, "invalid_text": 1, "invalid_sources": 1},
+                    event["sentence_counts"],
+                )
             client.close()
             identifier = session["trace"]["shared_search_id"]
             stage = store.export(identifier)["events"][0]["overview"]
@@ -1728,6 +1737,45 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual(self.sessions.get(value["token"]).version, 2)
         self.assertEqual(self.sink.gaps[-1][-1], "projection_invalid")
         self.assertNotIn("private sentinel", reply.text)
+
+    def test_withdrawal_leaves_the_ordinary_summary_record(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            client, bridge, store = self._stage_website(Path(temporary))
+            with (
+                patch(
+                    "depositarai.website_backend.upstream.httpx.AsyncClient",
+                    bridge.client,
+                ),
+                patch.object(AppEventSink, "submit", autospec=True) as submit,
+            ):
+                session, headers = self.session(client)
+                self.assertEqual(200, self.turn(client, headers).status_code)
+                reply = client.request(
+                    "PATCH",
+                    "/api/session",
+                    json={"capture": False},
+                    headers=headers,
+                )
+                self.assertEqual(200, reply.status_code)
+                self._wait_trace_status(
+                    client, headers, "deletion_status", "complete"
+                )
+                summary = client.post(
+                    "/api/overview", json={"version": 1}, headers=headers
+                )
+                self.assertEqual(200, summary.status_code)
+            client.close()
+            turn, event = [
+                call.args[1].fields(False)
+                for call in submit.call_args_list
+                if call.args[0].source == "bff"
+            ]
+            self.assertEqual("turn", turn["event"])
+            self.assertEqual("overview", event["event"])
+            self.assertEqual("shown", event["outcome"])
+            for field in ("session_id", "turn_version"):
+                self.assertEqual(turn[field], event[field])
+            self.assertNotEqual(turn["request_id"], event["request_id"])
 
     def test_withdraw_deletes_the_saved_searches(self):
         client = self.start(EngineUpstream())

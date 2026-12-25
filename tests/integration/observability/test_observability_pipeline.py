@@ -18,7 +18,10 @@ from urllib.parse import urlencode
 
 import yaml
 
-from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.engine import (
+    ConversationEngine,
+    PlannerRetry,
+)
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.config import Settings
 from depositarai.http_server.app_events import (
@@ -35,6 +38,7 @@ from tests.deployment.observability.test_chart import (
     HELM,
     assert_loki_retention,
     assert_prometheus_retention,
+    chart_files,
     command,
     render,
 )
@@ -389,6 +393,105 @@ def promql_expectations(dashboard):
     return queries
 
 
+@unittest.skipUnless(HELM and PROMTOOL, "offline Helm and promtool needed")
+class ProductDashboardTests(unittest.TestCase):
+    def setUp(self):
+        result = render()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        files = chart_files(yaml.safe_load_all(result.stdout))
+        self.panels = {
+            panel["id"]: panel
+            for panel in json.loads(files["product.json"])["panels"]
+        }
+
+    def test_first_scrapes_and_resets(self):
+        series = [
+            ("turns_total", 'search_kind="text"', "1x60"),
+            ("turns_total", 'search_kind="plain"', "_x57 1x2"),
+            ("turns_total", 'search_kind="condition_edit"', "4x57 0 1x1"),
+            ("turns_total", 'search_kind="none"', "1x60"),
+            (
+                "planner_retries_total",
+                f'retry="{PlannerRetry.UNREADABLE}"',
+                "_x59 1",
+            ),
+            ("overviews_total", 'outcome="shown"', "_x57 1x2"),
+        ]
+        checks = [
+            (1, 0, [("{}", 2)]),
+            (1, 1, [("{}", 2)]),
+            (
+                1,
+                2,
+                [
+                    ('{search_kind="text"}', 0),
+                    ('{search_kind="plain"}', 1),
+                    ('{search_kind="condition_edit"}', 1),
+                ],
+            ),
+            (10, 0, [("{" + f'retry="{PlannerRetry.UNREADABLE}"' + "}", 1)]),
+            (11, 0, [('{outcome="shown"}', 1)]),
+        ]
+        self.check_queries(series, checks, counts=True)
+
+    def test_quality_shares_exclude_old_and_unmeasured_samples(self):
+        series = [
+            ("turns_total", 'quality="results"', "0+10x60"),
+            ("turns_total", 'search_kind="plain",quality="na"', "0+5x60"),
+            ("turns_total", 'search_kind="text",quality="zero"', "0+1x60"),
+            (
+                "turns_total",
+                'search_kind="condition_edit",quality="weak_only"',
+                "0+1x60",
+            ),
+            ("turns_total", 'search_kind="text",quality="results"', "0+2x60"),
+        ]
+        self.check_queries(
+            series, [(4, 0, [("{}", 0.25)]), (4, 1, [("{}", 0.25)])]
+        )
+
+    def check_queries(self, series, checks, *, counts=False):
+        queries = []
+        for panel, index, expected in checks:
+            expr = self.panels[panel]["targets"][index]["expr"]
+            # increase extrapolates to the edges of its time window.
+            queries.append(
+                {
+                    "expr": f"round({expr})" if counts else expr,
+                    "eval_time": "1h",
+                    "exp_samples": [
+                        {"labels": labels, "value": value}
+                        for labels, value in expected
+                    ],
+                }
+            )
+        path = (
+            Path(self.enterContext(tempfile.TemporaryDirectory()))
+            / "queries.yaml"
+        )
+        path.write_text(
+            yaml.safe_dump(
+                {
+                    "tests": [
+                        {
+                            "interval": "1m",
+                            "input_series": [
+                                {
+                                    "series": f"depositar_{name}{{{labels}}}",
+                                    "values": values,
+                                }
+                                for name, labels, values in series
+                            ],
+                            "promql_expr_test": queries,
+                        }
+                    ]
+                }
+            )
+        )
+        result = command(PROMTOOL, "test", "rules", str(path))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
 @unittest.skipUnless(
     ALLOY and LOKI and HELM, "local Alloy, Loki and Helm needed"
 )
@@ -655,13 +758,14 @@ class ProducerCollectorTests(unittest.TestCase):
                 "4" * 32, "4" * 64, "Water", status="ok", reason="agent_answer"
             ),
         ]
+        records = app_records("bff", rows)
+        # The previous website had scope_outcome but no has_search field.
+        old = {**records[0], "request_id": "5" * 32}
+        del old["has_search"]
+        records.append(old)
         start = fixture.end - SECOND
         fixture.push(
-            [
-                (start + i, row)
-                for i, row in enumerate(app_records("bff", rows))
-            ],
-            "web",
+            [(start + i, row) for i, row in enumerate(records)], "web"
         )
 
         def counts():
@@ -674,10 +778,10 @@ class ProducerCollectorTests(unittest.TestCase):
                 ).items()
             }
 
-        fixture.wait_for(lambda: sum(counts().values()) == 4)
+        fixture.wait_for(lambda: sum(counts().values()) == 5)
         self.assertEqual(
             {
-                ("text", "results"): 1,
+                ("text", "results"): 2,
                 ("condition_edit", "zero"): 1,
                 ("plain", "na"): 1,
                 ("none", "na"): 1,
@@ -723,6 +827,10 @@ class ProducerCollectorTests(unittest.TestCase):
                 ),
             ],
         )
+        turn.planner_retry_reason = PlannerRetry.UNREADABLE
+        turn.model_calls = {
+            "planner": {"attempts": 2, "queue_ms": 12, "service_ms": 700}
+        }
         api = app_records("api", [turn])
         edge = list(edge_records(self, True, request_id))
         self.assertEqual(
@@ -775,6 +883,9 @@ class ProducerCollectorTests(unittest.TestCase):
         expected = {
             "depositar_turns_total": 1,
             "depositar_overviews_total": 1,
+            "depositar_planner_queue_ms_count": 1,
+            "depositar_planner_service_ms_count": 1,
+            "depositar_planner_retries_total": 1,
             "depositar_turn_duration_seconds_count": 1,
             "depositar_interactions_total": 2,
             "depositar_feedback_replaced_total": 1,
@@ -786,6 +897,11 @@ class ProducerCollectorTests(unittest.TestCase):
             with self.subTest(metric=name):
                 samples = metric_samples(raw, name)
                 self.assertEqual(sum(samples.values()), total, samples)
+                if name == "depositar_planner_retries_total":
+                    (labels,) = samples
+                    self.assertEqual(
+                        PlannerRetry.UNREADABLE, dict(labels)["retry"]
+                    )
                 for labels in samples:
                     self.assertTrue(
                         dict(labels)

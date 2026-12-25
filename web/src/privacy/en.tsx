@@ -58,7 +58,7 @@ const records = (facts: Facts) => ({
 
 function account(keepsAddresses: Facts["keepsAddresses"]) {
   const recorded =
-    "We record your questions, the filters that you change, the datasets that you open and your feedback, in order to improve the search.";
+    "We record your questions, the filters that you change, what happened to the AI summary, the datasets that you open and your feedback, in order to improve the search.";
   if (keepsAddresses === false)
     return (
       <p data-promise="records-without-account">
@@ -516,8 +516,8 @@ const searchEvents = ({ keepsOriginals, days }: Facts) => ({
     <>
       <p>
         The site adds a record each time you ask a question, change a filter,
-        open a result or give feedback. We use the records to study how good the
-        search is.
+        open a result or give feedback. It also records each request for a
+        pending AI summary, even if you stop sharing your search.
       </p>
       {masked(keepsOriginals)}
       <Details label="What is recorded, and where">
@@ -526,7 +526,15 @@ const searchEvents = ({ keepsOriginals, days }: Facts) => ({
           rows={[
             [
               "You ask a question or change a filter",
-              "The time; whether you typed or changed a filter; the masked question and the filters that were applied; whether the question was in scope, and whether you chose to search anyway; how the site handled it, and why; the datasets that were listed, their order and the number of relevant results; the time for each step and for all of them; the outcome, its reason and the HTTP status code; the IDs of the request, the search and the turn",
+              "The time; whether you typed or changed a filter; the masked question and the filters that were applied; whether the question was in scope, and whether you chose to search anyway; how the site handled it, and why; the datasets that were listed, their order and the number of relevant results; the time for each step and for all of them; how often the site asked each model, how long it waited and why it asked again for a search plan; the outcome, its reason and the HTTP status code; the IDs of the request, the search and the turn",
+            ],
+            [
+              "The page requests a pending AI summary",
+              <span data-promise="summary-record">
+                The request, search and turn IDs link the summary to your search.
+                The site records the outcome and counts, by reason, how many
+                sentences it kept, replaced with dataset facts or dropped.
+              </span>,
             ],
             [
               "You open a result or give feedback",
@@ -910,7 +918,8 @@ const metrics = ({ days, features }: Facts) => ({
           There are also counts of outcomes, refusals, requests for
           clarification, later questions, filters by place and records that
           could not be written, and the share of searches with no results or
-          only weak ones.
+          only weak ones. The site counts summary requests by outcome and
+          retries of search plans by reason.
           {features.public_entry &&
             " For human checks, refusals at the entrance, blocks, errors and signs of abuse, there are totals of requests and events."}
         </p>

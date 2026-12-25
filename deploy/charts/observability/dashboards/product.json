@@ -31,7 +31,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(depositar_turns_total{search_kind=~\"text|condition_edit|plain\"}[1h]))",
+          "expr": "sum((increase(depositar_turns_total{search_kind=~\"text|condition_edit|plain\"}[1h]) or 0 * first_over_time(depositar_turns_total{search_kind=~\"text|condition_edit|plain\"}[1h])) + (first_over_time(depositar_turns_total{search_kind=~\"text|condition_edit|plain\"}[1h]) unless depositar_turns_total{search_kind=~\"text|condition_edit|plain\"} offset 1h or 0 * first_over_time(depositar_turns_total{search_kind=~\"text|condition_edit|plain\"}[1h])))",
           "legendFormat": "Searches per hour",
           "datasource": {
             "type": "prometheus",
@@ -40,7 +40,7 @@
         },
         {
           "refId": "B",
-          "expr": "sum(increase(depositar_turns_total[1h]))",
+          "expr": "sum((increase(depositar_turns_total[1h]) or 0 * first_over_time(depositar_turns_total[1h])) + (first_over_time(depositar_turns_total[1h]) unless depositar_turns_total offset 1h or 0 * first_over_time(depositar_turns_total[1h])))",
           "legendFormat": "BFF turns per hour",
           "datasource": {
             "type": "prometheus",
@@ -49,7 +49,7 @@
         },
         {
           "refId": "C",
-          "expr": "sum by (search_kind) (increase(depositar_turns_total{search_kind=~\"text|condition_edit|plain\"}[1h]))",
+          "expr": "sum by (search_kind) ((increase(depositar_turns_total{search_kind=~\"text|condition_edit|plain\"}[1h]) or 0 * first_over_time(depositar_turns_total{search_kind=~\"text|condition_edit|plain\"}[1h])) + (first_over_time(depositar_turns_total{search_kind=~\"text|condition_edit|plain\"}[1h]) unless depositar_turns_total{search_kind=~\"text|condition_edit|plain\"} offset 1h or 0 * first_over_time(depositar_turns_total{search_kind=~\"text|condition_edit|plain\"}[1h])))",
           "legendFormat": "{{search_kind}} per hour",
           "datasource": {
             "type": "prometheus",
@@ -57,7 +57,7 @@
           }
         }
       ],
-      "description": "Text, changed conditions and plain results. Counts start with the search flag."
+      "description": "Text, changed conditions and plain results. Earlier websites reported searches by scope and status."
     },
     {
       "id": 2,
@@ -155,7 +155,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(sum(rate(depositar_turns_total{quality=\"zero\"}[5m])) or vector(0)) / sum(rate(depositar_turns_total{quality!=\"na\"}[5m]))",
+          "expr": "(sum(rate(depositar_turns_total{search_kind=~\"text|condition_edit|plain\",quality=\"zero\"}[5m])) or vector(0)) / sum(rate(depositar_turns_total{search_kind=~\"text|condition_edit|plain\",quality!=\"na\"}[5m]))",
           "legendFormat": "Zero results",
           "datasource": {
             "type": "prometheus",
@@ -164,7 +164,7 @@
         },
         {
           "refId": "B",
-          "expr": "(sum(rate(depositar_turns_total{quality=\"weak_only\"}[5m])) or vector(0)) / sum(rate(depositar_turns_total{quality!=\"na\"}[5m]))",
+          "expr": "(sum(rate(depositar_turns_total{search_kind=~\"text|condition_edit|plain\",quality=\"weak_only\"}[5m])) or vector(0)) / sum(rate(depositar_turns_total{search_kind=~\"text|condition_edit|plain\",quality!=\"na\"}[5m]))",
           "legendFormat": "Weak results only",
           "datasource": {
             "type": "prometheus",
@@ -172,7 +172,7 @@
           }
         }
       ],
-      "description": "Shares among searches with a measured relevant count."
+      "description": "Shares among searches with a measured relevant count. Earlier samples without a search kind are excluded."
     },
     {
       "id": 5,
@@ -387,7 +387,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (retry) (increase(depositar_planner_retries_total[1h]))",
+          "expr": "sum by (retry) ((increase(depositar_planner_retries_total[1h]) or 0 * first_over_time(depositar_planner_retries_total[1h])) + (first_over_time(depositar_planner_retries_total[1h]) unless depositar_planner_retries_total offset 1h or 0 * first_over_time(depositar_planner_retries_total[1h])))",
           "legendFormat": "{{retry}}",
           "datasource": {
             "type": "prometheus",
@@ -419,14 +419,15 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (outcome) (increase(depositar_overviews_total[1h]))",
+          "expr": "sum by (outcome) ((increase(depositar_overviews_total[1h]) or 0 * first_over_time(depositar_overviews_total[1h])) + (first_over_time(depositar_overviews_total[1h]) unless depositar_overviews_total offset 1h or 0 * first_over_time(depositar_overviews_total[1h])))",
           "legendFormat": "{{outcome}}",
           "datasource": {
             "type": "prometheus",
             "uid": "observability-metrics"
           }
         }
-      ]
+      ],
+      "description": "Requests for pending summaries, including retries."
     }
   ]
 }

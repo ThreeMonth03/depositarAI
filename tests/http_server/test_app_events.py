@@ -203,7 +203,7 @@ class AppEventTests(unittest.TestCase):
                     reason="none",
                     plan=None,
                     timing_ms={},
-                    do_not_log=False,
+                    log_without_question=False,
                     search=SimpleNamespace(
                         applied_conditions=None, cards=[], relevant_count=None
                     )

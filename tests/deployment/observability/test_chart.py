@@ -14,10 +14,13 @@ from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
+from typing import get_args
 from unittest.mock import patch
 
 import yaml
 
+from depositarai.api.conversation.engine import PlannerRetry
+from depositarai.http_server.app_events import OverviewOutcome
 from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
@@ -966,6 +969,16 @@ class ChartTests(unittest.TestCase):
         self.assertIn('has_search = "to_string(has_search)"', collector)
         self.assertIn('search_kind = "search_kind"', collector)
 
+    def test_quality_shares_exclude_old_samples_and_unmeasured_searches(self):
+        panels = json.loads(self.files["product.json"])["panels"]
+        panel = next(p for p in panels if p["id"] == 4)
+        for target in panel["targets"]:
+            expr = target["expr"]
+            self.assertEqual(
+                2, expr.count('search_kind=~"text|condition_edit|plain"')
+            )
+            self.assertIn('quality!="na"', expr)
+
     def test_summaries_reach_qa_and_only_outcomes_reach_metrics(self):
         collector = self.files["config.alloy"].replace(r"\"", '"')
         qa = collector.split('loki.process "access"', 1)[0]
@@ -973,7 +986,10 @@ class ChartTests(unittest.TestCase):
         overview = collector.split('source="bff",event="overview"', 1)[1]
         overview = overview.split('source="bff",event="turn"', 1)[0]
         self.assertIn('values = ["outcome"]', overview)
-        self.assertIn("busy|unavailable|none|shown", overview)
+        self.assertIn(
+            'outcome=~"' + "|".join(get_args(OverviewOutcome)) + '"',
+            overview,
+        )
         self.assertNotIn("session_id", overview)
         self.assertNotIn("request_id", overview)
         self.assertIn("depositar_overviews_total", self.files["product.json"])
@@ -988,7 +1004,7 @@ class ChartTests(unittest.TestCase):
                 "depositar_planner_" + field, self.files["product.json"]
             )
         self.assertIn('values = ["retry"]', turns)
-        self.assertIn('retry=~"unreadable reply|', turns)
+        self.assertIn('retry=~"' + "|".join(PlannerRetry) + '"', turns)
         self.assertNotIn("request_id", turns)
         self.assertNotIn("session_id", turns)
 

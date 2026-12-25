@@ -400,24 +400,23 @@ async def admitted_overview(
             # while we wait. Redis gave us a detached copy of the session.
             current = await latest() if latest is not None else session
             if current.version != version:
+                if event is not None:
+                    event.outcome = "cancelled"
                 return problem(409, "overview_unavailable")
             options = _overview_options(session, link, client, network)
             result = await upstream.overview(request.model_dump(), **options)
-    except Busy as busy:
-        if event is not None:
-            event.outcome = "busy"
-        _restore_overview(session, version, saved)
-        return problem(429, "busy", busy.retry_after)
-    except UpstreamError as error:
-        if error.status == 429:
+    except (Busy, UpstreamError) as error:
+        if isinstance(error, Busy) or error.status == 429:
             if event is not None:
                 event.outcome = "busy"
-            # Not admitted upstream: keep the request for a retry.
+            # Neither queue admitted the request. Keep it for a retry.
             _restore_overview(session, version, saved)
-        else:
-            _finish_overview(trace, session, link, request, None)
+            return problem(429, "busy", error.retry_after)
+        _finish_overview(trace, session, link, request, None)
         return _upstream_problem(error, problem)
     except asyncio.CancelledError:
+        if event is not None:
+            event.outcome = "cancelled"
         _finish_overview(trace, session, link, request, None)
         raise
     _finish_overview(trace, session, link, request, result)
@@ -431,13 +430,14 @@ def _overview_reply(
     problem: Callable[..., WebsiteResponse],
     event: OverviewEvent | None,
 ):
+    if event is not None:
+        event.sentence_counts = result.counts
     if result.status == "unavailable" or any(
         sentence.sources[-1] > len(ranks) for sentence in result.sentences
     ):
         return problem(503, "upstream_unavailable")
     if event is not None:
         event.outcome = "shown" if result.sentences else "none"
-        event.sentence_counts = result.counts
     return Response(
         {
             "version": version,

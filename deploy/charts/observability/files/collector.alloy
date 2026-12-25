@@ -183,6 +183,7 @@ loki.process "quality_metrics" {
       status = "status",
       reason = "reason || ''",
       has_search = "to_string(has_search)",
+      scope = "scope_outcome || ''",
       map_area = "applied_conditions.place",
       version = "turn_version",
       relevant_count = "relevant_count == null && 'missing' || to_string(relevant_count)",
@@ -292,7 +293,7 @@ loki.process "quality_metrics" {
     }
 
     stage.match {
-      selector = "{outcome=~\"busy|unavailable|none|shown\"}"
+      selector = "{outcome=~\"busy|unavailable|none|shown|cancelled\"}"
 
       stage.label_keep {
         values = ["outcome"]
@@ -302,7 +303,7 @@ loki.process "quality_metrics" {
         metric.counter {
           name = "overviews_total"
           prefix = "depositar_"
-          description = "Website summary requests by outcome"
+          description = "Requests for pending summaries by outcome"
           match_all = true
           action = "inc"
           max_idle_duration = "24h"
@@ -324,9 +325,11 @@ loki.process "quality_metrics" {
       template = "{{ if and (eq .outcome \"rejected\") (regexMatch \"^(unsafe|off_topic)$\" .reason) }}{{ .reason }}{{ else if eq .outcome \"rejected\" }}other{{ else }}none{{ end }}"
     }
 
+    // Older websites reported text searches by scope and edits by status.
+    // An explicit false always wins, even for a successful turn.
     stage.template {
       source = "search_kind"
-      template = "{{ if ne .has_search \"true\" }}none{{ else if eq .outcome \"degraded\" }}plain{{ else if eq .input_kind \"condition_edit\" }}condition_edit{{ else }}text{{ end }}"
+      template = "{{ $old := and (eq .has_search \"null\") (or (eq .scope \"search\") (eq .outcome \"degraded\") (and (eq .input_kind \"condition_edit\") (eq .outcome \"ok\"))) }}{{ if not (or $old (eq .has_search \"true\")) }}none{{ else if eq .outcome \"degraded\" }}plain{{ else if eq .input_kind \"condition_edit\" }}condition_edit{{ else }}text{{ end }}"
     }
 
     stage.template {

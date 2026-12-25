@@ -217,12 +217,15 @@ class TurnEvent:
         return None
 
 
+OverviewOutcome = Literal["busy", "unavailable", "none", "shown", "cancelled"]
+
+
 @dataclass
 class OverviewEvent:
     request_id: str
     session_id: str
     turn_version: int
-    outcome: Literal["busy", "unavailable", "none", "shown"] = "unavailable"
+    outcome: OverviewOutcome = "unavailable"
     sentence_counts: dict[str, int] | None = None
 
     def fields(self, _keep_raw: bool):

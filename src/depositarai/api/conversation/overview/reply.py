@@ -54,6 +54,7 @@ class OverviewEngine:
             raise Busy("search in progress", self.turns.retry_after())
         async with self.slots.claim():
             start = time.monotonic()
+            counts = None
             try:
                 value = await self.backend.call(
                     "conversation_overview",
@@ -70,9 +71,7 @@ class OverviewEngine:
                         "total": round((time.monotonic() - start) * 1000, 3),
                     },
                 )
-                reply._sentence_counts = sentence_counts(
-                    value.get("sentence_counts")
-                )
+                counts = sentence_counts(value.get("sentence_counts"))
                 if reply.sentences:
                     require_eligible(request.dataset_ids, self.settings)
             except (BackendFailure, KeyError, TypeError, ValueError) as error:
@@ -82,7 +81,7 @@ class OverviewEngine:
                     request_id,
                     type(error).__name__,
                 )
-                return OverviewResponse(
+                reply = OverviewResponse(
                     status="unavailable",
                     sentences=[],
                     revision=self.settings.revision,
@@ -90,8 +89,8 @@ class OverviewEngine:
                         "total": round((time.monotonic() - start) * 1000, 3)
                     },
                 )
-            else:
-                return reply
+            reply._sentence_counts = counts
+            return reply
 
 
 def _worker_payload(request: OverviewRequest):

@@ -14,6 +14,7 @@ import httpx
 from depositarai.api.conversation.app import Overview
 from depositarai.api.conversation.app import create_app as create_api
 from depositarai.api.conversation.overview import ask as overview
+from depositarai.api.conversation.overview.sentences import checked_sentences
 from depositarai.api.conversation.wire.public_replies import (
     OVERVIEW_COUNTS_HEADER,
     OverviewRequest,
@@ -34,6 +35,7 @@ from depositarai.website_backend.upstream import (
     UpstreamError,
     _overview_counts,
 )
+from tests.api.conversation.test_overview import dataset
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import (
     IDS,
@@ -147,6 +149,15 @@ class LandUseFixture(ScoredFixture):
 
 class OverviewRoundTripTests(unittest.TestCase):
     def test_land_use_summary_states_the_confirmed_record(self):
+        for has_header in (True, False):
+            with self.subTest(has_header=has_header):
+                self.check_land_use_summary(has_header)
+
+    def check_land_use_summary(self, has_header):
+        async def previous_api(response):
+            if not has_header:
+                response.headers.pop(OVERVIEW_COUNTS_HEADER, None)
+
         with tempfile.TemporaryDirectory() as temporary:
             key = Path(temporary) / "key"
             key.write_text(KEY + "\n")
@@ -172,7 +183,9 @@ class OverviewRoundTripTests(unittest.TestCase):
                         httpx,
                         "AsyncClient",
                         side_effect=lambda **options: async_client(
-                            transport=transport, **options
+                            transport=transport,
+                            event_hooks={"response": [previous_api]},
+                            **options,
                         ),
                     ),
                 ):
@@ -212,7 +225,13 @@ class OverviewRoundTripTests(unittest.TestCase):
         self.assertEqual(1, summary["turn_version"])
         self.assertEqual(reply.headers["X-Request-ID"], summary["request_id"])
         self.assertEqual("shown", summary["outcome"])
-        self.assertEqual(1, summary["sentence_counts"]["invalid_text"])
+        if has_header:
+            self.assertEqual(
+                {"kept": 1, "metadata_fallback": 1, "invalid_text": 1},
+                summary["sentence_counts"],
+            )
+        else:
+            self.assertIsNone(summary["sentence_counts"])
         self.assertNotIn("question_raw", summary)
         self.assertEqual(
             {
@@ -324,7 +343,9 @@ class WebOverviewTests(unittest.TestCase):
             ],
             self.upstream.overviews,
         )
-        again = self.overview()
+        with patch.object(AppEventSink, "submit") as submit:
+            again = self.overview()
+        submit.assert_not_called()
         self.assertEqual(409, again.status_code)
         self.assertEqual("overview_unavailable", again.json()["error"]["code"])
         self.assertEqual(1, len(self.upstream.overviews))
@@ -746,17 +767,50 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([], upstream.overviews)
         self.assertIs(request, latest.overview)
 
-    def test_old_website_can_read_the_new_api_body(self):
-        value = OverviewResponse(
-            status="none", sentences=[], revision="b" * 40
+    async def test_cancellation_is_recorded_and_propagated(self):
+        request = OverviewRequest(
+            query="找氣候資料",
+            catalog_manifest_sha256="b" * 64,
+            dataset_ids=IDS[:2],
         )
-        value._sentence_counts = {"no_confirmed_source": 2}
+        upstream = OverviewUpstream(None)
+        upstream.overview_error = asyncio.CancelledError()
+        event = OverviewEvent("r", "s", 1)
+        with self.assertRaises(asyncio.CancelledError):
+            await admitted_overview(
+                self.pending(request),
+                1,
+                upstream,
+                FairQueue(1),
+                problem,
+                event=event,
+            )
+        self.assertEqual("cancelled", event.fields(False)["outcome"])
+
+    def test_wrong_language_survives_the_header_round_trip(self):
+        sentences, counts = checked_sentences(
+            [draft(1, "covers 綠島溪流的水溫")],
+            [dataset()],
+            "water",
+            english=True,
+        )
+        value = OverviewResponse(
+            status="ok", sentences=sentences, revision="b" * 40
+        )
+        value._sentence_counts = counts
         response = Overview().respond(value)
-        self.assertNotIn("sentence_counts", response.data)
-        previous = OverviewResponse.model_validate(response.data)
-        self.assertIsNone(previous.counts)
         self.assertEqual(
-            value.counts, _overview_counts(response[OVERVIEW_COUNTS_HEADER])
+            {"metadata_fallback": 1, "wrong_language": 1},
+            _overview_counts(response[OVERVIEW_COUNTS_HEADER]),
+        )
+        self.assertEqual(
+            {
+                "status": "ok",
+                "sentences": sentences,
+                "revision": "b" * 40,
+                "timing_ms": {},
+            },
+            response.data,
         )
 
     def test_untrusted_or_absent_counts_stay_unknown(self):
@@ -911,17 +965,21 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         session = self.pending(request)
         upstream = OverviewUpstream(None)
         upstream.overview_error = UpstreamError(429, 5)
+        first = OverviewEvent("r", "s", 1)
         busy = await admitted_overview(
-            session, 1, upstream, FairQueue(1), problem
+            session, 1, upstream, FairQueue(1), problem, event=first
         )
+        self.assertEqual("busy", first.outcome)
         self.assertEqual(429, busy.status_code)
         self.assertEqual("busy", busy.data["error"]["code"])
         self.assertEqual("5", busy.headers["Retry-After"])
         self.assertIs(request, session.overview)
         upstream.overview_error = None
+        second = OverviewEvent("r2", "s", 1)
         done = await admitted_overview(
-            session, 1, upstream, FairQueue(1), problem
+            session, 1, upstream, FairQueue(1), problem, event=second
         )
+        self.assertEqual("shown", second.outcome)
         self.assertEqual(200, done.status_code)
         self.assertIsNone(session.overview)
 

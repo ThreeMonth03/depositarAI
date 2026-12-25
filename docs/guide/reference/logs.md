@@ -143,15 +143,16 @@ and adds its wait. A missing measurement leaves the corresponding total
 
 ### Other lines
 
-- `overview` is the website's reply to a request for a summary. Join it to
-  the search by `session_id` and `turn_version`. Its own `request_id` leads
-  to the request. The `outcome` is `busy`, `unavailable`, `none` for an
-  empty reply, or `shown` for sentences sent to the page. A retry has its
-  own request and outcome. Grafana counts these replies by outcome.
+- `overview` counts requests for a pending summary after the site checks
+  ownership and turn version. A stale request leaves no such line. Join
+  the summary to the search by `session_id` and `turn_version`. Each retry
+  has its own `request_id` and `outcome`: `busy`, `cancelled`, `unavailable`,
+  `none` for an empty reply, or `shown` for sentences sent to the page.
 - `sentence_counts` in that line gives the number of drafts by
   [reason](results.md#why-a-sentence-is-missing). It is `null` if the check
   didn't run or the API didn't send counts. An empty object means the
-  check had no drafts.
+  check had no drafts. If a dataset is withdrawn after the check, the
+  counts stay but the site sends no sentences.
 - `app_event_drops` counts lost events. A search never waits for its log line. If too
   many wait to be written, the next ones are lost.
 
@@ -183,14 +184,18 @@ The code is in [app_events.py].
 - **Searches of visitors:** count `source=bff` turns with `has_search=true`.
   Grafana splits them into `text`, `condition_edit` and `plain` for a
   degraded reply. A plain reply counts once, even after a condition change.
-  Older lines lack the flag. The quality shares use only searches with a
-  measured `relevant_count`.
+  For older lines without the flag, Grafana counts `scope_outcome=search`,
+  successful condition edits and degraded replies. The quality shares
+  use only searches with a measured `relevant_count` and exclude samples
+  from before the collector added `search_kind`.
 - **One search in both programs:** join the lines by `request_id`.
 - **Clicks and ratings of an answer:** join by `session_id` and `turn_version`.
 - **Ratings:** only the last one counts. So add one for each `action`, and take one away
   for each `previous_action`.
 
 With the [monitoring chart], Loki stores these lines, and Grafana shows the counts.
+For turns, second plans and summaries, Grafana includes the first sample of
+a new series. Events lost before the first scrape cannot be recovered.
 
 ## Shared searches
 

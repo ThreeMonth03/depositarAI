@@ -5,6 +5,7 @@ from typing import Literal, get_args
 from pydantic import Field, PrivateAttr, field_validator, model_validator
 
 from depositarai.api.shared.schemas import StrictModel
+from depositarai.api.shared.stage_contract import OverviewDecision
 from depositarai.query_text import checked_query
 
 from .notice_codes import FixedCode, coded
@@ -88,16 +89,7 @@ class OverviewSentence(StrictModel):
 
 
 OVERVIEW_COUNTS_HEADER = "X-Depositar-Overview-Counts"
-_SENTENCE_REASONS = {
-    "kept",
-    "metadata_fallback",
-    "invalid_sources",
-    "invalid_text",
-    "wrong_language",
-    "sentence_limit",
-    "no_confirmed_source",
-    "no_match",
-}
+_SENTENCE_REASONS = frozenset(get_args(OverviewDecision))
 
 
 def sentence_counts(value: object):
