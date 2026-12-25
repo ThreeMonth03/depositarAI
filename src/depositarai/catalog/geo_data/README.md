@@ -1,5 +1,8 @@
 # Geographic search areas in Taiwan
 
+The catalog uses these shapes of counties, townships and regions to say where a dataset belongs. You
+need this page only to look up a source, or to build the files anew.
+
 ## Pinned sources
 
 All sources were downloaded on 2026-12-12 UTC.

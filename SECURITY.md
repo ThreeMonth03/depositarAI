@@ -1,5 +1,8 @@
 # Security
 
+This page is for you if you have found a security problem, or if you publish something here, such as
+a log or a screenshot.
+
 ## Report a problem
 
 Use the [private form](https://github.com/ThreeMonth03/depositarAI/security/advisories/new). Only you

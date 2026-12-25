@@ -61,11 +61,11 @@ of the entry has refused in the last hour, day or week. One request can count in
 
 | What you want | Setting |
 | --- | --- |
-| Alarms by e-mail | `grafana.healthchecks.secret`, see [the steps](../../../docs/guide/operations/alarms.md#get-the-alarms-by-e-mail). It can't be combined with `grafana.alertRulesConfigMap`. |
+| Alarms by e-mail | `grafana.healthchecks.secret`, see [the steps](../../../docs/guide/operations/alarms-by-e-mail.md). It can't be combined with `grafana.alertRulesConfigMap`. |
 | Countries, without storing an address | `collectCountry` here, and `countryCollector.namespace` and `.release` in the chart of the site |
 | Requests with address and browser | `observability_access` in the [`entryPolicy`](../../../docs/guide/reference/limits.md#quotas) of the site |
 | Questions in full | `rawQuestionEvents` in the chart of the site |
-| An alarm before a certificate ends | `productHealth.secretNames` with the Secrets of the site. For the office VM also `productHealth.edgeTargets`, each with `name`, `address`, `port` and `serverName`. |
+| An alarm before a certificate ends | `productHealth.secretNames` with the Secrets of the site. For the machine in front of the site also `productHealth.edgeTargets`, each with `name`, `address`, `port` and `serverName`. |
 | An alarm when the disk with the images gets full | [`imageFilesystem.claimName`](#the-disk-with-the-images) |
 
 Before you collect addresses or full questions,

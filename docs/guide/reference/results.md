@@ -45,8 +45,9 @@ The search looks at three places, in this order:
 
 1. **The period in the catalog.** A year stays a year, and a missing end stays
    missing.
-2. **The title,** only if the catalog has neither a start nor an end. Only years of
-   the Taiwanese calendar count there, such as 「111年度」 for 2022.
+2. **The title,** only if the catalog has neither a start nor an end. For depositar, only
+   years of the Taiwanese calendar count there, such as 「111年度」 for 2022. For another
+   CKAN site, only years with four digits count.
 3. **The names of the files,** only if the period says that the dataset doesn't fit.
 
 A period only has to overlap. Data from 2020 to 2025 fits a search for 2024.
@@ -244,7 +245,7 @@ There is no summary at all if no dataset is relevant, if the model takes longer 
 
 | You want to change | File | After it |
 | --- | --- | --- |
-| Which formats and endings are known | [formats.py] | Build a [new catalog](catalog.md#change-how-it-is-built). |
+| Which formats and endings are known | [formats.py] | Build a [new catalog](catalog-build.md). |
 | How years are read from titles and file names | [coverage.py] | Build a new catalog. |
 | When a period or a format fits | [predicates.py] | Build a new catalog. |
 | How the lists are joined | [pipeline.py] | [Measure the results](quality.md). |
@@ -261,4 +262,4 @@ There is no summary at all if no dataset is relevant, if the model takes longer 
 [predicates.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/conditions/predicates.py
 [ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py
 [sentences.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/sentences.py
-[summary model]: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#take-another-model-for-the-summary
+[summary model]: ../operations/models.md#take-another-model-for-the-summary

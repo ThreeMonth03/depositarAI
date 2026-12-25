@@ -116,7 +116,7 @@ class VisibilityTests(unittest.TestCase):
         self.assertEqual("checked", json.loads(output)["status"])
 
     def test_the_handbook_withdraws_with_either_hourly_unit(self):
-        page = (PAGES / "nightly-refresh.md").read_text()
+        page = (PAGES / "withdraw-a-dataset.md").read_text()
         command = page.split("check=$(sed", 1)[1].split("' _ ", 1)[0]
         command = command.split("\n", 1)[1]
         for unit in ("k3s-visibility check-visibility", "withdrawals check"):
@@ -658,7 +658,8 @@ def test_a_failed_withdrawal_names_its_cause(withdraw, broken, stage, cause):
         "k3s_visibility_blocked",
     )
     assert (report["stage"], report["cause"]) == (stage, cause)
-    assert "nightly-refresh.md#if-it-cant-be-taken-out" in report["next_step"]
+    page = "withdraw-a-dataset.md#if-it-cant-be-taken-out"
+    assert page in report["next_step"]
 
 
 def test_a_damaged_catalog_is_a_cause_too(withdraw, tmp_path, monkeypatch):
@@ -686,7 +687,7 @@ def test_a_damaged_catalog_is_a_cause_too(withdraw, tmp_path, monkeypatch):
 def test_the_handbook_has_an_answer_for_each_cause():
     causes = {*watchdog.CAUSES.values(), "slot_pending", "kubectl_failed"}
     causes |= {cause for _, cause in watchdog.KUBECTL_CAUSES}
-    page = repository_root() / "docs/guide/operations/nightly-refresh.md"
+    page = PAGES / "withdraw-a-dataset.md"
     row = re.compile(
         r"^\| `(\w+)` \| \w[^|]+ \| [\w\[`][^|]+ \|$", re.MULTILINE
     )

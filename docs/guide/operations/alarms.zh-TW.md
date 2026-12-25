@@ -9,21 +9,21 @@
 1. 開啟網站並搜尋一次，以確認訪客看到的情形。
 2. 如果最近 24 小時內有人發行新版或進行修復，先聯絡對方，再變更任何項目。如果聯絡不到對方，而訪客看到的內容有誤，就繼續處理。
 3. 確認目前的時間。臺灣時間 3:25 到 4:48，也就是 19:25 到 20:48 UTC，是每晚更新的時間，不可變更主機上的任何項目。如果訪客看到的內容有誤，就[顯示維護頁](release.md#show-the-maintenance-page)，並等到更新結束。
-4. 前往該告警的段落，從「首先」之後的指令開始。`depositar-office-vm` 的指令在辦公室 VM 上執行，其他告警的指令都在主機上執行。在主機上執行之前，先設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)。
+4. 前往該告警的段落，從「首先」之後的指令開始。`depositar-office-vm` 的指令在[前置機器](machine-in-front.md)（英文）上執行，也就是位於網站前方、負責轉送請求的機器。其他告警的指令都在執行網站的主機上執行。在主機上執行之前，先設定[指令中的名稱](../operations.zh-TW.md#names-in-the-commands)。
 
 <a id="checks-from-outside"></a>
 
 ## 從外部進行的檢查
 
-辦公室 VM 每五分鐘開啟一次網站，主機每五分鐘檢查一次最近的更新結果。兩者都會回報給 Healthchecks。Grafana 也會定期回報自己仍在執行。
+前置機器每五分鐘開啟一次網站，主機每五分鐘檢查一次最近的更新結果。兩者都會回報給 Healthchecks。Grafana 也會定期回報自己仍在執行。
 
 ### depositar-office-vm
 
-**意思。** 辦公室 VM 無法開啟健康檢查頁、首頁，或首頁使用的程式和樣式。它與訪客使用相同的路徑。
+**意思。** 前置機器無法開啟健康檢查頁、首頁，或首頁使用的程式和樣式。它與訪客使用相同的路徑。
 
 **是否緊急？** 是。訪客很可能也無法使用網站。
 
-**首先，** 以具有 `sudo` 權限的帳號登入辦公室 VM，查看最近幾次檢查的結果。每五分鐘會新增一行：
+**首先，** 以具有 `sudo` 權限的帳號登入前置機器，查看最近幾次檢查的結果。每五分鐘會新增一行：
 
 ```sh
 check=website
@@ -33,22 +33,22 @@ sudo journalctl --no-pager -n 3 _SYSTEMD_USER_UNIT="depositarai-heartbeat@$check
 | `code` | 處理方式 |
 | --- | --- |
 | 最後一行是 `ok` | 問題只短暫發生，`UP` 的信會自動寄出。 |
-| 最近十分鐘沒有新的一行 | VM 或檢查的排程曾經停止，網站本身可能正常。[重新啟用排程](open-to-visitors.md#set-up-the-checks-from-outside)。 |
+| 最近十分鐘沒有新的一行 | 前置機器或檢查的排程曾經停止，網站本身可能正常。[重新啟用排程](open-to-visitors.md#set-up-the-checks-from-outside)。 |
 | `health_failed`、`homepage_failed` 或 `asset_failed` | 網站有回應，但頁面不正常。如果出現維護頁，先[查明原因](#why-is-the-maintenance-page-on)。如果最近 24 小時內發行過新版，就[退回舊版](release.md#go-back)。其他情形從下列第 2 步開始。 |
 | `SSLCertVerificationError` | [確認網址的憑證是否已經到期](certificates.md#see-what-expires)。 |
 | 其他錯誤名稱 | 網站沒有在時限內回應，或回應中斷。繼續下列步驟。 |
 
 **如果仍未解決，** 請找出連線中斷的位置：
 
-1. **VM 上的 proxy：**
+1. **前置機器上的 proxy：**
 
     ```sh
     docker ps --all --filter name=depositar-office-edge
     ```
 
-    `STATUS` 應以 `Up` 開頭。如果不是，就用 `docker start` 加上最後一欄的名稱，重新啟動 proxy。如果它再次停止，可以用 `docker logs --tail 20` 加上這個名稱查看原因。如果清單是空的，就[重新設定 VM](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#set-up-the-vm)（英文）。
+    `STATUS` 應以 `Up` 開頭。如果不是，就用 `docker start` 加上最後一欄的名稱，重新啟動 proxy。如果它再次停止，可以用 `docker logs --tail 20` 加上這個名稱查看原因。如果清單是空的，就[重新設定這台機器](machine-in-front.md#set-up-the-machine)（英文）（英文）。
 
-2. **通道。** 只有 VM 使用 [SSH 通道](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#use-a-tunnel)時才需要檢查。在主機上，以執行通道的帳號查看。可能的帳號列在 `ls /var/lib/systemd/linger` 的結果中：
+2. **通道。** 只有前置機器使用 [SSH 通道](tunnel.md)（英文）時才需要檢查。在主機上，以執行通道的帳號查看。可能的帳號列在 `ls /var/lib/systemd/linger` 的結果中：
 
     ```sh
     systemctl --user is-active depositar-edge-tls-reverse.service
@@ -56,7 +56,7 @@ sudo journalctl --no-pager -n 3 _SYSTEMD_USER_UNIT="depositarai-heartbeat@$check
 
     結果應為 `active`。如果不是，就用 `systemctl --user restart` 加上相同的名稱重新啟動通道，再用 `journalctl --user -n 20 -u` 加上這個名稱查看停止的原因。proxy 和通道隨時都可以重新啟動，更新期間也可以。
 
-3. **主機上的程式。** 如果 VM 顯示自己的 502 或 504 錯誤頁，代表主機沒有回應。如果主機曾經關機，就依照[主機重新啟動之後](recovery.zh-TW.md#after-a-restart-of-the-machine)處理。否則找出[尚未就緒的 Pod](#search-workload-has-unready-or-missing-pods)，尤其是 `office-origin`、`public-edge` 或 `web-nginx`。
+3. **主機上的程式。** 如果前置機器顯示自己的 502 或 504 錯誤頁，代表主機沒有回應。如果主機曾經關機，就依照[主機重新啟動之後](recovery.zh-TW.md#after-a-restart-of-the-machine)處理。否則找出[尚未就緒的 Pod](#search-workload-has-unready-or-missing-pods)，尤其是 `office-origin`、`public-edge` 或 `web-nginx`。
 
 <a id="why-is-the-maintenance-page-on"></a>
 
@@ -65,7 +65,7 @@ sudo journalctl --no-pager -n 3 _SYSTEMD_USER_UNIT="depositarai-heartbeat@$check
 查明原因之前，請保留維護頁。修復失敗或主機重新啟動之後，保留維護頁是有原因的，[網站紀錄](recovery.zh-TW.md#the-site-record)應有說明。如果沒有，就確認維護頁從何時開始顯示，以及主機在那之後是否重新啟動過：
 
 ```sh
-ls -l "$EDGE_TLS_VM_DIR/maintenance"    # 在辦公室 VM 上：由誰、在何時顯示維護頁
+ls -l "$EDGE_TLS_VM_DIR/maintenance"    # 在前置機器上：由誰、在何時顯示維護頁
 uptime --since                          # 在主機上：何時啟動
 ```
 
@@ -75,7 +75,7 @@ uptime --since                          # 在主機上：何時啟動
 
 **意思。** 每晚的更新沒有完成，或正在等待你確認。網站仍使用最近一次成功更新的資料。
 
-**是否緊急？** 應在當天處理，但訪客不會察覺。下一次更新在臺灣時間凌晨 3:30 開始，也就是 19:30 UTC，請在此之前查看。如果[還有 `pending` 的 slot](recovery.zh-TW.md#finish-an-interrupted-refresh)，就無法開始下一次更新，也無法發行新版。
+**是否緊急？** 應在當天處理，但訪客通常不會察覺。下一次更新在臺灣時間凌晨 3:30 開始，也就是 19:30 UTC，請在此之前查看。如果[還有 `pending` 的 slot](recovery.zh-TW.md#finish-an-interrupted-refresh)，就無法開始下一次更新，也無法發行新版。
 
 **首先，** 在主機上查看結果和紀錄：
 
@@ -102,7 +102,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 ### 查看兩項檢查的結果
 
-發行、修復或重新啟動之後，請查看這兩項檢查。在 VM 上使用 [depositar-office-vm](#depositar-office-vm) 的指令。在主機上使用相同的指令，但將第一行改為 `check=refresh`。等到工作完成之後出現新的一行，它的結尾應為：
+發行、修復或重新啟動之後，請查看這兩項檢查。在前置機器上使用 [depositar-office-vm](#depositar-office-vm) 的指令。在主機上使用相同的指令，但將第一行改為 `check=refresh`。等到工作完成之後出現新的一行，它的結尾應為：
 
 ```json
 {"check": "website", "code": "ok", "delivery": "delivered"}
@@ -130,7 +130,7 @@ kubectl --namespace "$OBS_NAMESPACE" logs --since 20m --tail=-1 \
 
 - 如果 Pod 停留在等待狀態，可以用 `kubectl describe pod` 查看原因。其中一種原因是缺少存放 ping key 的 Secret。
 - 如果紀錄中有 `Notify for alerts failed`，就查看 `err=`。逾時或連線遭拒，代表對外的連線不通，須比對 `grafana.healthchecks.addresses` 和 [Healthchecks 的位址清單](https://healthchecks.io/ipv4.txt)。404 代表 ping key 有誤。
-- 如果一切看似正常，就刪除 Grafana 的 Pod，讓它重新啟動，指令見[更換 ping key](#change-the-ping-key) 的最後一行。
+- 如果一切看似正常，就刪除 Grafana 的 Pod，讓它重新啟動，指令見[更換 ping key](alarms-by-e-mail.zh-TW.md#change-the-ping-key) 的最後一行。
 
 ## 與搜尋有關的告警
 
@@ -164,7 +164,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
     kubectl --namespace "$SITE_NAMESPACE" delete pod "$pod"
     ```
 
-    如果新的 Pod 在十分鐘後仍未就緒，就保留維護頁。如果是 `conversation-api`，可以改用[前一天的資料集目錄](recovery.zh-TW.md#leave-a-wrong-catalog)。如果是 `opensearch-search`，可能是索引損壞。[重新建立索引](recovery.zh-TW.md#rebuild-from-empty-storage)需要數天，因此須先與另一人一起查看紀錄。
+    如果新的 Pod 在十分鐘後仍未就緒，就保留維護頁。如果是 `conversation-api`，可以改用[前一天的資料集目錄](recovery.zh-TW.md#leave-a-wrong-catalog)。如果是 `opensearch-search`，可能是索引損壞。[重新建立索引](recovery.zh-TW.md#the-index-is-gone-or-damaged)期間，網站有[數小時](install.md#tested)無法搜尋，因此須先與另一人一起查看紀錄。
 
 ### Half or more of edge turn responses are 5xx
 
@@ -178,7 +178,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 
 ### Many searches show only plain results
 
-**意思。** 回答模型負責理解訪客的條件，例如年份或格式。最近 30 分鐘內，至少有三次搜尋未能使用這個模型，而且占需要這個模型的搜尋一半以上。這些搜尋只依字面顯示結果。
+**意思。** 回答模型負責理解訪客的條件，例如年份或格式。最近 30 分鐘內，至少有三次搜尋未能使用這個模型，而且占需要這個模型的搜尋一半以上。這些搜尋只得到[原文搜尋](../architecture.zh-TW.md#from-a-question-to-a-list)的結果。
 
 **是否緊急？** 是，須立即處理。訪客仍可看到結果，但品質較差。如果模型已經停止回應，情況不會自行恢復。
 
@@ -196,7 +196,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs --since 30m --tail=-1 \
 | `unreadable reply`、`refinement without a change` | 模型有回應，但格式不符合搜尋的需要。如果剛更換模型或修改它的設定，請改回原本的設定。 |
 | 其他原因，例如 `BackendTimeout` | 模型沒有回應。 |
 
-**如果沒有回應的模型在你的叢集中執行，** 請刪除它的 Pod，叢集會啟動新的 Pod。模型重新載入 GPU 需要幾分鐘，期間所有搜尋都只依字面顯示結果：
+**如果沒有回應的模型在你的叢集中執行，** 請刪除它的 Pod，叢集會啟動新的 Pod。模型重新載入 GPU 需要幾分鐘，期間所有搜尋都只有原文搜尋的結果：
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" delete pod --selector app.kubernetes.io/component=answer-model
@@ -236,7 +236,7 @@ k3s 本身的憑證告警詳見[更新 k3s](k3s-update.md#the-alarm)（英文）
 
 **意思。** 網站每小時向來源確認一次哪些資料集不再公開，並將它們從搜尋中移除。這項檢查已有三小時沒有成功。
 
-**是否緊急？** 應在當天處理。已改為不公開的資料集可能仍會出現在搜尋結果中。如果你知道是哪一個，請立即[手動移除](nightly-refresh.md#withdraw-a-dataset)。
+**是否緊急？** 應在當天處理。已改為不公開的資料集可能仍會出現在搜尋結果中。如果你知道是哪一個，請立即[手動移除](withdraw-a-dataset.md)。
 
 **首先，** 在主機上查看這項檢查的紀錄：
 
@@ -254,7 +254,7 @@ as_refresh systemctl --user enable --now depositarai-k3s-visibility.timer
 **如果仍未解決，** 請在紀錄中尋找下列文字：
 
 - `anomaly`：一次有過多資料集消失，因此檢查沒有變更任何資料。如果這些資料集確實已經移除，就[接受這次變更](nightly-refresh.md#accept-a-large-change)。
-- `k3s_visibility_blocked`：檢查無法完成。`cause` 說明原因，處理方式請參考[這張表](nightly-refresh.md#if-it-cant-be-taken-out)。
+- `k3s_visibility_blocked`：檢查無法完成。`cause` 說明原因，處理方式請參考[這張表](withdraw-a-dataset.md#if-it-cant-be-taken-out)。
 
 <a id="unusual-traffic"></a>
 
@@ -330,116 +330,20 @@ request_lines web web
 request_lines conversation-api conversation-api
 ```
 
-指令的順序就是請求經過的路徑，從接收辦公室 VM 連線的程式，一直到搜尋 API。**最後一個有紀錄的部分，就是請求停止的位置。** 請比較 `event`、`status` 和 `duration_ms`，錯誤代碼的意思，詳見[訊息與代碼](messages.md#the-entry-answers-with-an-error)（英文）。
+指令的順序就是請求經過的路徑，從接收前置機器連線的程式，一直到搜尋 API。**最後一個有紀錄的部分，就是請求停止的位置。** 請比較 `event`、`status` 和 `duration_ms`，錯誤代碼的意思，詳見[訊息與代碼](messages.md#the-entry-answers-with-an-error)（英文）。
 
 - 第一次更新之後，最後一個名稱會變為 `conversation-api-<slot>`，可用 `kubectl get deployments` 查詢。
 - 指令只讀取一個 Pod 最新的紀錄檔。需要查看其他 Pod 時，改寫為 `pod/<name>`。較舊的檔案在主機的 `/var/log/pods`。
-- 在辦公室 VM 上，使用 `docker logs --since "$from_utc"` 和容器的 ID，並加上相同的 `jq` 指令。
+- 在前置機器上，使用 `docker logs --since "$from_utc"` 和容器的 ID，並加上相同的 `jq` 指令。
 
 <a id="get-the-alarms-by-e-mail"></a>
+<a id="set-it-up"></a>
+<a id="send-a-test-alarm"></a>
+<a id="what-leaves-the-site"></a>
+<a id="change-the-ping-key"></a>
 
 ## 以電子郵件接收告警
 
-Grafana 將告警回報給 Healthchecks，再由 Healthchecks 寄信給你。Healthchecks 已有[兩項從外部進行的檢查](open-to-visitors.md#set-up-the-checks-from-outside)。完成下列設定之前，告警只會顯示在 Grafana 中。
+[完成設定](alarms-by-e-mail.zh-TW.md)之前，告警只會顯示在 Grafana 中。該頁也說明如何傳送測試告警，以及如何更換 ping key。
 
-每個告警都有自己的檢查項目，因為 Healthchecks 只在狀態改變時寄信。如果所有告警共用一個項目，30 天後才到期的憑證就會遮蓋後續的其他告警。免費帳號可以建立 20 個項目，告警使用 12 個，從外部進行的檢查使用 2 個。
-
-<a id="set-it-up"></a>
-
-### 設定步驟
-
-請先將監控的命名空間和 Helm 發行名稱設為 `OBS_NAMESPACE` 和 `OBS_RELEASE`，並將監控的設定檔路徑設為 `OBS_SITE_VALUES`。
-
-1. 在 Healthchecks 開啟包含上述兩項檢查的專案，再開啟 **Settings**，並在 **API Access** 建立 **API key** 和 **ping key**。API key 可以變更所有檢查項目，只有下一步需要使用。ping key 只能用來回報狀態。
-2. 建立檢查項目。先單獨輸入下列一行，貼上 API key，再按 Enter。貼上的內容不會顯示：
-
-    ```bash
-    read -rs api_key && export api_key
-    ```
-
-    接著在準備安裝的版本的程式碼資料夾中執行：
-
-    ```bash
-    make_check() {
-      jq -n --arg slug "$1" --argjson timeout "$2" --argjson grace "$3" --arg name "$4" \
-        '{$slug, $name, $timeout, $grace, channels: "*", unique: ["slug"], api_key: env.api_key}' |
-        curl --fail --silent --show-error --max-time 20 --output /dev/null \
-          --write-out "%{http_code} $4\n" --data @- https://healthchecks.io/api/v3/checks/
-    }
-    awk '$2 == "uid:" {slug = $3} $1 == "title:" {sub(/^ *title: /, ""); print slug, $0}' \
-      deploy/charts/observability/files/*alert*.yaml |
-      while read -r slug name; do make_check "$slug" 31536000 3600 "$name"; done
-    make_check depositar-grafana 300 600 Grafana
-    make_check depositar-test 31536000 3600 "Test alarm"
-    unset api_key
-    ```
-
-    畫面應顯示 14 行 201。已經存在的項目會顯示 200。指令中的數字是檢查項目可以沒有回報的秒數：告警為一年，Grafana 的定期回報為 5 分鐘，另有 10 分鐘的寬限。完成後，在 Healthchecks 撤銷 API key。
-
-3. 將 ping key 存入 Secret。執行指令後，貼上 ping key，按 Enter，再按 Ctrl+D：
-
-    ```sh
-    kubectl --namespace "$OBS_NAMESPACE" create secret generic depositarai-healthchecks \
-      --from-file=ping-key=/dev/stdin
-    ```
-
-4. 將 Secret 的名稱寫入設定檔：
-
-    ```yaml
-    grafana:
-      healthchecks:
-        secret: depositarai-healthchecks
-    ```
-
-5. 取得站台鎖，再更新監控。監控的 Pod 會重新啟動，網站不受影響：
-
-    ```sh
-    helm upgrade "$OBS_RELEASE" deploy/charts/observability --namespace "$OBS_NAMESPACE" \
-      -f deploy/k3s/values-observability.yaml -f "$OBS_SITE_VALUES"
-    ```
-
-    最後幾行會說明告警的傳送對象。如果你曾在 Grafana 的頁面上變更傳送對象，這個步驟會以 chart 的設定取代。
-
-6. 幾分鐘後，Healthchecks 的 **Grafana** 項目應顯示為正常。如果一直顯示為新項目，處理方式見 [Grafana](#grafana)。接著傳送測試告警。
-
-如果日後的版本新增告警，請再執行一次第 2 步。如果省略，第一次告警會自動建立項目，但告警解除一天後，會多收到一封不必要的 `DOWN`。
-
-<a id="send-a-test-alarm"></a>
-
-### 傳送測試告警
-
-1. 建立通往 Grafana 的連線，並讓指令持續執行：
-
-    ```sh
-    kubectl --namespace "$OBS_NAMESPACE" port-forward "service/$OBS_RELEASE-obs-grafana" 3000
-    ```
-
-2. 開啟 `http://127.0.0.1:3000` 並登入。依序開啟 **Alerting**、**Notification configuration**、**Contact points**。在 **Healthchecks** 按 **View**，再按 **Test** 和 **Send test notification**。
-3. 一到兩分鐘內，你會收到 `DOWN | Test alarm`。
-4. 在 Healthchecks 開啟 **Test alarm** 項目，並按 **Ping Now!**。你會收到 `UP | Test alarm`。這個步驟不可省略，因為項目仍為 `DOWN` 時，下一次測試不會寄信。
-
-<a id="what-leaves-the-site"></a>
-
-### 傳送到外部的內容
-
-回報的內容包括告警名稱、告警是否仍在發生、本頁的連結，以及名稱為 `edge`、`key`、`rule`、`secret` 或 `workload` 的標籤。其中不包含訪客的提問或位址。
-
-NetworkPolicy 無法指定網域名稱。因此 chart 只允許 Grafana 的 Pod 連線到 `hc-ping.com` 的四個位址的 443 連接埠。如果這些位址上還有其他網站，Grafana 的 Pod 也能連線到那些網站。如果 Healthchecks 更換位址，回報會中斷，並由 [Grafana](#grafana) 這項檢查通知你。
-
-<a id="change-the-ping-key"></a>
-
-### 更換 ping key
-
-Grafana 也會將 ping key 存放在自己的資料庫中，它的管理者可以讀取。取得 ping key 的人可以傳送不實的回報，但無法讀取或變更檢查項目。更換時，請在 Healthchecks 撤銷舊的 ping key，建立新的，再取代 Secret。最後一個指令會重新啟動 Grafana，讓它讀取新的 ping key：
-
-```sh
-kubectl --namespace "$OBS_NAMESPACE" delete secret depositarai-healthchecks
-kubectl --namespace "$OBS_NAMESPACE" create secret generic depositarai-healthchecks \
-  --from-file=ping-key=/dev/stdin
-kubectl --namespace "$OBS_NAMESPACE" delete pod --selector \
-  "app.kubernetes.io/instance=$OBS_RELEASE,app.kubernetes.io/component=grafana"
-```
-
-如果要停止寄信，請清空 `grafana.healthchecks.secret`，更新監控，撤銷 ping key，再暫停檢查項目。
-
-<!-- English: 17d5d0b8a734 -->
+<!-- English: 9bd86e2df636 -->

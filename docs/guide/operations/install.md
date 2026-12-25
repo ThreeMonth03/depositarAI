@@ -1,7 +1,11 @@
 # Install the site
 
-This page takes you from an empty machine to the first search in your own CKAN catalog. You
-need no experience with Kubernetes. Afterwards, only this machine can open the site.
+This page is for you if you want to try the search with your own CKAN catalog. It leads from an
+empty machine to the first search. You need no experience with Kubernetes. Afterwards, only this
+machine can open the site.
+
+**The code has no licence yet.** Before you use it for a site of your own,
+[ask us](https://github.com/ThreeMonth03/depositarAI/issues/new?template=bug.yml).
 
 Some things don't work yet, so this site is for trying and not for visitors:
 
@@ -10,14 +14,14 @@ Some things don't work yet, so this site is for trying and not for visitors:
 - **Only some contents of files.** On the first day, the search knows the titles and descriptions.
   Every night adds [the texts of some CSV and PDF files](nightly-refresh.md#files-of-new-datasets),
   but only of files that are on the CKAN site itself.
-- **No AI summary without a graphics card.** The reranker chooses the datasets for it, and needs a
-  card from NVIDIA.
+- **No AI summary without a graphics card.** The reranker, a model that sorts the results
+  again, chooses the datasets for it. It needs a card from NVIDIA.
 - **Places only in Taiwan.** The search doesn't know the towns and regions of other countries, so it
   looks for their names only as text.
 - **Unknown quality.** We have measured the search only with our own models and with depositar. We
   don't know how well it works with other models or without the reranker. Nobody has measured how
   well one model alone recognizes messages that don't ask for data.
-  [The test of the models](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#test-the-models)
+  [The test of the models](models.md#test-the-models)
   gives a first impression.
 
 ## What you need
@@ -27,18 +31,20 @@ Some things don't work yet, so this site is for trying and not for visitors:
 | Machine | Linux on x86-64, with 4 cores and 16 GB of memory. We test the steps on Ubuntu 24.04. Nothing else should run on it. |
 | Disk | 60 GB free. The programs take about 15 GB of it. |
 | Rights | An ordinary account that may use `sudo` |
-| Language models | The address, the model name and the key of a service in the format of the OpenAI API. The search sends every question there. You can also run [models of your own](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#use-a-model-on-your-own-ollama). |
+| Language models | The address, the model name and the key of a service in the format of the OpenAI API. The search sends every question there, word for word. You can also run [models of your own](models.md#use-a-model-on-your-own-ollama). |
 | Catalog | A CKAN site with at most 10,000 public datasets, which this machine can reach over `https` |
 
-You don't need a graphics card. With one from NVIDIA, you can
-[run some models on this machine](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#choose-the-card-or-the-cpu).
+You don't need a graphics card. With one from NVIDIA, your site can show an AI summary, after you
+have
+[set up the reranker on it](models.md#use-your-own-card-for-the-reranker).
 
 Your own work takes about an hour. Then one command does the rest. For about 100 datasets, it took 4
 to 10 minutes. Most of the time for a larger catalog goes into the vectors that find descriptions
-with the same meaning. Most datasets need one to three. Machines with four cores computed between 0.8
-and 2 vectors in a second. For 5,000 datasets with two vectors each, that would be one and a half to
-three and a half hours. Later, the site needs you twice a year, when you [renew the
-certificates](#renew-the-certificates).
+with the same meaning. Most datasets need one to three. Machines with four cores computed between
+0.8 and 2 vectors in a second. For 5,000 datasets with two vectors each, that would be one and a
+half to three and a half hours. Later, look at the [room on the
+disk](nightly-refresh.md#make-room-on-the-disk) once a month, and [renew the
+certificates](update-the-site.md#renew-the-certificates) twice a year.
 
 ### Tested
 
@@ -67,9 +73,9 @@ another machine:
 
 - `~/my-site.yaml`, with your settings
 - the key of the model service, or where you get a new one
-- a list of the datasets that you [took out by hand](nightly-refresh.md#withdraw-a-dataset).
+- a list of the datasets that you [took out by hand](withdraw-a-dataset.md).
   Without it, they come back into the search.
-- your own agents and models, if you have any
+- your own [agents and tools](your-own-agents.md) and models, if you have any
 
 [What can't come back](recovery.md#what-cant-come-back) has the whole list.
 
@@ -179,7 +185,7 @@ One file has all settings of your site:
    descriptions of your datasets aren't in `notes`, and you don't say where they are, the search
    knows almost only the titles.
 3. Under `models`, write the address, the name of the model and who runs the service. [Use a service
-   on the internet](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#use-a-service-on-the-internet)
+   on the internet](models.md#use-a-service-on-the-internet)
    says which addresses are allowed. You need nothing else from that page now. The model must be able
    to reply in a JSON schema. It does all the work of a language model here, and the comments in the
    file say which other entries there are. The page **Data and privacy** of your site names the
@@ -196,7 +202,7 @@ One file has all settings of your site:
 
 ### Store the key
 
-For a site that runs already, [replace the key](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#replace-the-key-of-a-model-service).
+For a site that runs already, [replace the key](models.md#replace-the-key-of-a-model-service).
 
 ```sh
 kubectl create namespace "$SITE_NAMESPACE"
@@ -206,8 +212,9 @@ kubectl --namespace "$SITE_NAMESPACE" create secret generic model-key \
 
 ## Install
 
-The computing of the vectors stops if you close the shell. So start the command in `tmux`, or
-stay logged in:
+The computing of the vectors stops when your shell ends. `tmux` keeps a shell running without you:
+`tmux new -A -s install` opens one, and later brings you back to it. [Set the names](#set-the-names)
+there, and then start the installation.
 
 ### Start the installation
 
@@ -216,9 +223,10 @@ cd ~/depositarAI
 python3 scripts/depositarai.py install ~/my-site.yaml
 ```
 
-First, the command says where the questions of visitors will go, and whether there will be an AI
-summary. Then it asks the model one invented question. If the model doesn't reply in a JSON schema,
-the command stops before it changes anything. It doesn't ask a model that runs in the cluster.
+The first time, and after each change under `models`, the command says where the questions of
+visitors will go, and whether there will be an AI summary. Then it asks each service one invented
+question. If a reply doesn't follow a JSON schema, it stops, and your site gets none of the new
+settings. It doesn't ask a model that runs in the cluster.
 
 Then it makes the passwords and certificates, downloads the programs, copies the metadata of your
 catalog, computes the vectors and starts the site. If it stops for any reason, start it again: it
@@ -268,7 +276,7 @@ ssh -N -L 127.0.0.1:18083:127.0.0.1:18083 my-machine
    Without the reranker, nothing marks them.
 
 If the results don't fit the questions, the models may be too weak.
-[Test the models](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#test-the-models)
+[Test the models](models.md#test-the-models)
 asks them eight invented questions and explains what the answers mean.
 
 ## The refresh at night
@@ -286,9 +294,9 @@ The next morning, `status` in this file must be `refreshed` or `unchanged`:
 cat /var/lib/depositarai-refresh-status/last-run.json
 ```
 
-[See whether it worked](nightly-refresh.md#see-whether-it-worked) explains the other results. A
-night that fails doesn't stop the site. Before you use the commands on that page, set the [names
-for the refresh](../operations.md#on-a-site-from-install).
+[See whether it worked](nightly-refresh.md#see-whether-it-worked) explains the other results. After
+a night that failed, the site normally goes on with the old catalog. Before you use the commands on
+that page, set the [names for the refresh](../operations.md#on-a-site-from-install).
 
 - The refresh runs the code in `~/depositarAI`, and refuses to start if this isn't the version of
   the site. So start `install` on the same day as `git pull`.
@@ -298,89 +306,6 @@ for the refresh](../operations.md#on-a-site-from-install).
   [Make room](nightly-refresh.md#make-room-on-the-disk) before the disk is full.
 - With `refresh: {enabled: false}` in your settings, `install` turns the timers off.
 - The timers have fixed names, so only one site of a machine can have a refresh.
-
-## Change a setting or the version
-
-There is one command for everything. Change `~/my-site.yaml`, and start `install` again. It
-changes only what is different and keeps the catalog. The site doesn't answer for a minute.
-
-A new version can read the metadata in another way. The next refresh then makes the new catalog. If
-you have more than 200 datasets, [you must agree
-first](nightly-refresh.md#after-a-version-that-fills-a-new-field). After a change under `site`,
-except of `title`, [make the catalog anew](#make-the-catalog-anew) yourself.
-
-### Keep what runs now
-
-Do this before each new version, so that you can go back:
-
-```sh
-git -C ~/depositarAI rev-parse HEAD > ~/my-site-before.txt
-cp -p ~/my-site.yaml ~/my-site-before.yaml
-```
-
-### Get a new version
-
-If the new version needs another setting, change `~/my-site.yaml` first.
-
-```sh
-cd ~/depositarAI
-git switch main
-git pull --ff-only
-bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
-python3 scripts/depositarai.py install ~/my-site.yaml
-```
-
-### Go back to the version before
-
-If the new version doesn't work, install the one that ran before, with its settings:
-
-```sh
-cd ~/depositarAI
-git switch --detach "$(cat ~/my-site-before.txt)"
-bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
-python3 scripts/depositarai.py install ~/my-site-before.yaml
-```
-
-- If a refresh has already made a catalog that the old version can't read, `install` fails, and the
-  new version runs on. Then [make the catalog anew](#make-the-catalog-anew) with the old version.
-- Don't use `helm rollback`. After a [certificate has ended](#renew-the-certificates), `install`
-  removes the programs and starts them anew, and Helm then knows no earlier version.
-- If the new version has brought a newer OpenSearch, the old one can't read the files of the index
-  any more, and its Pod never gets ready. Then [build the index
-  again](recovery.md#the-index-is-gone-or-damaged).
-
-### Renew the certificates
-
-**Do this twice a year.** The certificates of Kubernetes and of the parts of the site are valid for
-one year. Without valid ones, the search finds nothing. These commands renew all of them, also if
-they have already ended. The site doesn't answer for some minutes.
-
-```sh
-sudo systemctl stop k3s
-sudo k3s certificate rotate
-sudo systemctl start k3s
-sudo install -m 0600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/config
-cd ~/depositarAI
-python3 scripts/depositarai.py install ~/my-site.yaml
-```
-
-### Make the catalog anew
-
-You need this after a change under `site`, except of `title`, if the index is damaged, and if [the
-refresh asks for it](nightly-refresh.md#when-the-index-must-be-built-again). These commands stop the refresh, remove
-the programs and the index, copy the metadata, and compute all vectors again. Nobody can search
-until they have ended. [Set the names](#set-the-names) first:
-
-```sh
-systemctl --user stop 'depositarai-k3s-*'
-helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
-kubectl --namespace "$SITE_NAMESPACE" delete deployments,pods --all
-sudo rm -rf "${site_folder:?}"/{index/*,cache,catalog.json,refresh.json}
-cd ~/depositarAI
-python3 scripts/depositarai.py install ~/my-site.yaml
-```
-
-A dataset that you have [taken out by hand](nightly-refresh.md#withdraw-a-dataset) stays out.
 
 ## If something goes wrong
 
@@ -393,33 +318,18 @@ If the site says that it searched with your original words, a model didn't answe
 kubectl --namespace "$SITE_NAMESPACE" logs service/conversation-api --tail=50
 ```
 
-## Remove the site
+<a id="change-a-setting-or-the-version"></a>
+<a id="keep-what-runs-now"></a>
+<a id="get-a-new-version"></a>
+<a id="go-back-to-the-version-before"></a>
+<a id="renew-the-certificates"></a>
+<a id="make-the-catalog-anew"></a>
+<a id="remove-the-site"></a>
+<a id="see-that-the-names-are-right"></a>
+<a id="delete-everything"></a>
 
-This deletes everything for good, also the passwords and the catalog. [Set the
-names](#set-the-names) of the site that you want to remove.
+## Update, change or remove the site
 
-### See that the names are right
-
-```sh
-kubectl get namespace --selector "depositarai-folder=$(cat "$site_folder/mark")"
-```
-
-**Go on only if** it shows the namespace that you have set. Otherwise the folder belongs to
-another site.
-
-### Delete everything
-
-If another disk is mounted at the folder `models`, unmount it first, or you lose the models on it.
-
-```sh
-systemctl --user stop 'depositarai-k3s-*'
-rm -f ~/.config/systemd/user/{,timers.target.wants/}depositarai-k3s-*
-systemctl --user daemon-reload
-kubectl delete namespace "$SITE_NAMESPACE"
-kubectl delete persistentvolume --ignore-not-found \
-  "$SITE_NAMESPACE"-{models,catalog,cache,dictionary,index,sessions,quota}
-sudo rm -r "$site_folder"
-rm -f ~/model-key.txt
-```
-
-To remove Kubernetes too, run `k3s-uninstall.sh`.
+The same command changes a setting and brings a new version. [Update, change or remove the
+site](update-the-site.md) says how, and also how you go back to the version before and renew the
+certificates twice a year.

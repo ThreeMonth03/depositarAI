@@ -18,18 +18,18 @@ it goes on where it was. If it stops with the same message, look here:
 | `values don't meet the specifications of the schema` | The lines after it name the setting that is wrong. |
 | `site file: …` | The message names the key under `site` that is wrong, and what it should be. [Use another CKAN site](another-ckan-site.md) explains the keys. |
 | `storage.folder must name a folder of this machine` | Write the folder for the data into your settings, for example `/srv/depositarai`. |
-| `the Secret … has no …` | [Store the key](install.md#store-the-key) again, with the name that stands in the settings. If the name begins with `catalogtls-`, somebody deleted a Secret of the site that runs. Then remove the programs with `helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"`, and start again. The data stays. With the [nightly refresh](install.md#the-refresh-at-night) on, [make the catalog anew](install.md#make-the-catalog-anew) instead. |
-| `the key in the Secret … isn't one word` | [Replace the key](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#replace-the-key-of-a-model-service) with one line of ASCII without spaces. |
-| `the test of models.… failed: …` | After `refused the key`, [correct the named Secret](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#replace-the-key-of-a-model-service). If the service needs a key, set `keySecret`. After `can't reach the service` or `has no such address or model`, correct your settings. After `refused the model or the form of the request` or `doesn't follow the JSON schema`, take another model or service, because this one can't do the work. |
+| `the Secret … has no …` | [Store the key](install.md#store-the-key) again, with the name that stands in the settings. If the name begins with `catalogtls-`, somebody deleted a Secret of the site that runs. Then remove the programs with `helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"`, and start again. The data stays. With the [nightly refresh](install.md#the-refresh-at-night) on, [make the catalog anew](update-the-site.md#make-the-catalog-anew) instead. |
+| `the key in the Secret … isn't one word` | [Replace the key](models.md#replace-the-key-of-a-model-service) with one line of ASCII without spaces. |
+| `the test of models.… failed: …` | After `refused the key`, [correct the named Secret](models.md#replace-the-key-of-a-model-service). If the service needs a key, set `keySecret`. After `can't reach the service` or `has no such address or model`, correct your settings. After `refused the model or the form of the request` or `doesn't follow the JSON schema`, take another model or service, because this one can't do the work. |
 | `every account of this machine may change …` | Your account runs the files of the agents. Take this right away from the others: `chmod o-w` with the path in the message. |
 | `agents check found the mistakes above` | Each line that starts with `wrong:` names one. Correct it in the folder of your agents, and [try the files](your-own-agents.md#try-it) before you start again. |
 | `… can't go to the site with the agents` | The folder of the agents may have only files, and their names only the letters A to Z, digits, `.`, `_` and `-`. Move everything else to another place. |
 | `the files of the agents have more than … bytes` | Keep large data in a program of your own, and let the tool [ask it as a service](your-own-agents.md#ask-another-service). |
 | `Kubernetes didn't store the …` | The line above it says why. For a Secret there is no such line, because the answer of Kubernetes can contain the passwords. `kubectl auth can-i create secrets --namespace "$SITE_NAMESPACE"` must say `yes`, and `kubectl get --raw /readyz` must say `ok`. Then start again. |
 | `the metadata couldn't be copied` | The word after it is a code. [The catalog](../reference/catalog.md#if-the-download-fails) says what to do. |
-| `no good Helm revision for the refreshed site` | Helm has no state of this site that worked. [Make the catalog anew](install.md#make-the-catalog-anew). |
+| `no good Helm revision for the refreshed site` | Helm has no state of this site that worked. [Make the catalog anew](update-the-site.md#make-the-catalog-anew). |
 | `the release failed` | The lines above it say why. Look for them [in the next table](#a-release-refuses-to-start). If Helm had already begun, [How it ended](release.md#how-it-ended) explains the result. |
-| `helm … failed`, `kubectl … failed` | The line above it says why. After `certificate has expired` or `You must be logged in to the server`, [renew the certificates](install.md#renew-the-certificates). After `connection refused`, start Kubernetes with `sudo systemctl start k3s`. If there is no line, the machine was too slow, so start again. |
+| `helm … failed`, `kubectl … failed` | The line above it says why. After `certificate has expired` or `You must be logged in to the server`, [renew the certificates](update-the-site.md#renew-the-certificates). After `connection refused`, start Kubernetes with `sudo systemctl start k3s`. If there is no line, the machine was too slow, so start again. |
 | `returned non-zero exit status` | A download or another program failed. The lines above it say why. |
 | `No such file or directory` | The message names a file or a program. If it is a program such as `helm`, [set the names](install.md#set-the-names) in this shell. If it is the folder of the site, [create it](install.md#install-kubernetes). |
 | `Permission denied`, `private_io_…` | Your account must own the folder of the site and everything in it. Nobody else may read it, so folders have the mode 0700, and files 0600. |
@@ -49,10 +49,10 @@ it goes on where it was. If it stops with the same message, look here:
 | `the certificate of the index has ended` | The nightly refresh is on, so the command can't start the index anew by itself. [Replace the certificate](certificates.md#replace-an-ended-certificate-of-the-index), and start again. |
 | `the machine isn't prepared for the nightly refresh` | Type the last two commands of [Install Kubernetes](install.md#install-kubernetes), and start again. |
 | `another site here has the nightly refresh` | Only one site of a machine can have it. For the others, write `refresh: {enabled: false}`. If the other site is gone, turn its timers off with `systemctl --user disable --now depositarai-k3s-{refresh,visibility}.timer`, and start again. |
-| `invalid public metadata cache marker` | The part `site` of your settings has changed. [Make the catalog anew](install.md#make-the-catalog-anew). |
+| `invalid public metadata cache marker` | The part `site` of your settings has changed. [Make the catalog anew](update-the-site.md#make-the-catalog-anew). |
 | `the timers of the refresh don't start` | The site runs, but without a refresh at night. The lines above the message say why. After you have repaired it, start `install` again. |
-| `the timer stays off until a comparison result names …` | The new version computes the vectors with another program than the one that made your index. A refresh would mix both, so it stays off. [Make the catalog anew](install.md#make-the-catalog-anew) when nobody needs the search for some hours. |
-| `the nightly refresh has lost its refresh.json` | Somebody deleted this file from the folder of the site. Put it back from a copy. If there is none, [make the catalog anew](install.md#make-the-catalog-anew). |
+| `the timer stays off until a comparison result names …` | The new version computes the vectors with another program than the one that made your index. A refresh would mix both, so it stays off. [Make the catalog anew](update-the-site.md#make-the-catalog-anew) when nobody needs the search for some hours. |
+| `the nightly refresh has lost its refresh.json` | Somebody deleted this file from the folder of the site. Put it back from a copy. If there is none, [make the catalog anew](update-the-site.md#make-the-catalog-anew). |
 | Any other message | We didn't expect it. [Tell us](https://github.com/ThreeMonth03/depositarAI/issues) what the last lines say. |
 
 ### The folder of a site on a new Kubernetes
@@ -86,11 +86,11 @@ Nothing has changed, and the site runs on.
 | `This host has a refresh timer` | The nightly refresh runs on this machine, so the release must know its folder. | Give the [refresh root](release.md#the-steps) to the release. |
 | `Helm can't read the installed values` | Helm doesn't reach the cluster. | The rest of the line says why. |
 | The timer, the service or the lock of the refresh | The refresh is on or still runs. Or the hourly check for withdrawn datasets has the lock: it starts at five past and can take 21 minutes. | Turn the timer off, wait until both have ended, and start again. |
-| `k3s_release_refresh_slot_mismatch` | The record of the refresh, the settings and the Service `conversation-api` name different slots. | If the record has a `pending` slot, [finish the refresh](recovery.md#finish-an-interrupted-refresh). Otherwise, find out which of the three is wrong. |
+| `k3s_release_refresh_slot_mismatch` | The record of the refresh, the settings and the Service `conversation-api` name different [copies of the catalog](nightly-refresh.md) (slots). | If the record has a `pending` slot, [finish the refresh](recovery.md#finish-an-interrupted-refresh). Otherwise, find out which of the three is wrong. |
 | `"capacity_preflight": "refused"` | The machine has no room for an old and a new Pod side by side. | Read `reasons`. With `cpu` or `memory`, compare `required_cpu_m` and `required_memory_mi` with what is free. With `pending_pods`, find out why a Pod of the site doesn't start. With `gpu_surge` or `gpu_capacity`, another Pod uses the GPU. |
 | `k3s_certificate_preflight_blocked` | A certificate ends within 14 days, or can't be read. | [Renew it](certificates.md#renew-a-certificate). The output names the Secret, the file and the date. |
 | `another API key in inputs.queryCredentials` | The website would get another key than the search API, and every search would fail. While the nightly refresh is on, a release can't change this key. | Name a Secret with the same `api_key` as before. |
-| `additional properties '…' not allowed` | The settings of the site have a name that this version doesn't know. | For a new version, [remove the name](release.md#remove-a-value-that-the-chart-no-longer-has). On the way back, remove nothing, because the settings are right and only the chart is too old. [Go back by hand](release.md#go-back-by-hand). |
+| `additional properties '…' not allowed` | The settings of the site have a name that this version doesn't know. | For a new version, [remove the name](release-by-hand.md#remove-a-value-that-the-chart-no-longer-has). On the way back, remove nothing, because the settings are right and only the chart is too old. [Go back by hand](release-by-hand.md#go-back-by-hand). |
 | `value must be true`, `value must be false`, `value must be ''` | The line names an old setting that has no effect any more: `cutover.enabled`, `cutover.gpuEnabled`, `cutover.redisEnabled`, `storage.className` or `route.enabled`. The chart accepts only the value that running sites have. | Delete this setting from your settings file. |
 | `set operator.name and operator.email` | Visitors must see who runs the site and where they can write to. | [Set both](release.md#once-say-who-runs-the-site). |
 | `set logCleanupConfirmed=true` | The privacy page promises that the machine deletes its old logs every day. The chart can't see whether it does, so you confirm it. | [See that the timer works](visitor-data.md#see-that-it-is-deleted), and [set the value](release.md#once-confirm-that-old-logs-are-deleted). |
@@ -108,16 +108,16 @@ error page. A program gets JSON with `error.code`:
 | Status and code | Who answers | What it means, and what to do |
 | --- | --- | --- |
 | 403 `challenge_required` | Browser check | The browser hasn't passed the check yet. The page does this by itself, but a program can't. |
-| 403 `forbidden` | Listener on the host | It doesn't accept the office VM. Compare its certificate and its address with `clientFingerprints` and `vmCIDR` in `entry.proxy`. |
+| 403 `forbidden` | Listener on the host | It doesn't accept the [machine in front of the site](machine-in-front.md). Compare its certificate and its address with `clientFingerprints` and `vmCIDR` in `entry.proxy`. |
 | 421 `misdirected_request` | Any | Somebody asked for another host name than the one in `entry.origin`. |
-| 429 `rate_limited`, or 429 without a code | Browser check, or the office VM | Too many requests at once from one address. `retry_after_seconds` says how long to wait. |
+| 429 `rate_limited`, or 429 without a code | Browser check, or the machine in front | Too many requests at once from one address. `retry_after_seconds` says how long to wait. |
 | 404 `not_found` | Any | There is no page at this address. Nothing is broken. |
 | 429 `guest_quota_exceeded`, `pool_quota_exceeded`, `global_quota_exceeded` | Quotas | Too many searches in this hour. See [which limit it was](#a-quota-is-used-up). |
 | 429 `quota_exceeded` | Quotas | Too many new conversations [in this hour](#a-quota-is-used-up). |
 | 500 | Any | Something broke inside this part. The entry usually shows it as 503. Look at the log of the part. |
-| 502 `bad_gateway`, 504 `gateway_timeout` | Listener, or the office VM | The next part doesn't answer, or not in time. If the site works on the host itself, look at the network between the two machines. |
+| 502 `bad_gateway`, 504 `gateway_timeout` | Listener, or the machine in front | The next part doesn't answer, or not in time. If the site works on the host itself, look at the network between the two machines. |
 | 503 `service_unavailable`, or the page "We can’t verify your browser at the moment" | Browser check | The next part doesn't answer, or the browser check itself doesn't. See which [Pod isn't ready](../operations.md#is-the-site-well). |
-| 503 `public_entry_maintenance` | Browser check, or the office VM | Somebody closed the site on purpose. |
+| 503 `public_entry_maintenance` | Browser check, or the machine in front | Somebody closed the site on purpose. |
 
 To see which part a request reached, [follow it through the logs](alarms.md#follow-one-request). You
 need its ID for that. The page doesn't show it. In the developer tools of the browser, it is the
@@ -151,7 +151,7 @@ one.
 | `quota_redis_disk_capacity` | `quota-redis-0` | There isn't enough room on the volume, so Redis doesn't start. [The data of the site](recovery.md#the-data-of-the-site) has two ways out. |
 | `Can't handle RDB format version` | Both | An older Redis can't read the files of a newer one. Go back to the newer image. |
 | `trace_prune_skipped` | `depositarai-trace-expiry.service` | The folder with the shared searches has something in it that doesn't belong there. [Look at it today](visitor-data.md#let-visitors-share-a-search). |
-| `k3s_visibility_blocked` | `depositarai-k3s-visibility.service`, or the command that takes out a dataset | The dataset can still be found. `cause` says what stopped the program, and [this table](nightly-refresh.md#if-it-cant-be-taken-out) says what to do. |
+| `k3s_visibility_blocked` | `depositarai-k3s-visibility.service`, or the command that takes out a dataset | The dataset can still be found. `cause` says what stopped the program, and [this table](withdraw-a-dataset.md#if-it-cant-be-taken-out) says what to do. |
 | `withdrawal_already_manual` | The command that takes out a dataset | An earlier command has taken the dataset out, and visitors don't find it any more. You have nothing to do. |
 | `product_operation_recovery_required` | Command `stage-catalog` | An earlier `stage-catalog` was cut off. Keep its folder as it is, and run `stage-catalog` again with a new `--state-root`. |
 | `site_notice_k3s_target_invalid` | Command `notice` | The site runs with another ConfigMap than `inputs.notice` names, or with none. [Release](release.md#the-steps) again. |
@@ -167,7 +167,7 @@ says whether the report reached Healthchecks:
 | `code`: `StalledError` | The check took longer than a minute. Look for a slow name lookup, network or website. |
 | `code`: `IncompleteRead` | A page was cut off, or has more than 4 MiB. |
 | `code`: `KeyError` or `AttributeError` | In the settings file, `HEARTBEAT_SITE` is missing or doesn't start with `https://`. |
-| `code`: another name of an error | The VM couldn't read the website. Look at the name lookup, the certificate, `HEARTBEAT_CA` and the network. |
+| `code`: another name of an error | The machine in front couldn't read the website. Look at the name lookup, the certificate, `HEARTBEAT_CA` and the network. |
 | `delivery`: `rejected` | Healthchecks doesn't know this Ping URL, or got too many reports. |
 | `delivery`: `FileNotFoundError`, `PermissionError` or `ValueError` | The file with the Ping URL is missing, others can read it, or it has something else in it. |
 | `delivery`: another name of an error | The machine couldn't reach Healthchecks. Look at its network. |

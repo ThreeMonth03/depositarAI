@@ -1,0 +1,148 @@
+# Update, change or remove the site
+
+This page is for a site that the command [`install`](install.md) made. Before you use the commands
+here, [set the names](install.md#set-the-names).
+
+## Change a setting
+
+Change `~/my-site.yaml`, and [start `install` again](install.md#start-the-installation). It changes
+only what is different and keeps the catalog. The site doesn't answer for a minute. After a change
+under `site`, except of `title`, [make the catalog anew](#make-the-catalog-anew) yourself.
+
+## Keep what runs now
+
+Do this before each new version, so that you can go back:
+
+```sh
+git -C ~/depositarAI rev-parse HEAD > ~/my-site-before.txt
+cp -p ~/my-site.yaml ~/my-site-before.yaml
+```
+
+## Get a new version
+
+[Keep what runs now](#keep-what-runs-now). If the new version needs another setting, change
+`~/my-site.yaml`. Then:
+
+```sh
+cd ~/depositarAI
+git switch main
+git pull --ff-only
+bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
+python3 scripts/depositarai.py install ~/my-site.yaml
+```
+
+A new version can read the metadata in another way. The next refresh then makes the new catalog. If
+you have more than 200 datasets, [you must agree
+first](nightly-refresh.md#after-a-version-that-fills-a-new-field).
+
+## Go back to the version before
+
+If the new version doesn't work, install the one that ran before, with its settings. If your site is
+open to visitors, first [show the maintenance page](release.md#show-the-maintenance-page):
+
+```sh
+cd ~/depositarAI
+git switch --detach "$(cat ~/my-site-before.txt)"
+bash scripts/operations/k3s-release-tools.sh ~/depositarai-tools
+python3 scripts/depositarai.py install ~/my-site-before.yaml
+```
+
+**It worked if** its last lines are those of [the first
+installation](install.md#start-the-installation), and a search gives results. Then leave
+`~/depositarAI` as it is until you install another version, because the refresh at night needs the
+code of the version that runs.
+
+**If `~/my-site-before.txt` is missing,** this prints one line for each version that Helm still
+knows, with its commit at the end:
+
+```sh
+helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
+  jq -r '.[] | "\(.revision) \(.status) \(.updated)"' |
+  while read -r revision state; do
+    commit=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" \
+      --revision "$revision" --output json </dev/null | jq -r .sourceRevision)
+    echo "$revision $state $commit"
+  done
+```
+
+The version that runs is `deployed`. From there, go up to the first line that says `superseded` and
+has another commit. Write this commit into `~/my-site-before.txt`, and begin again. If
+`~/my-site-before.yaml` is missing too, copy `~/my-site.yaml`, and take out what you have added for
+the new version. `helm get values` with `--revision` and the number at the start of the line shows
+the settings of that time.
+
+In two cases, the old version doesn't start. Then [make the catalog anew](#make-the-catalog-anew)
+with the old version, and write `~/my-site-before.yaml` in its last command:
+
+- A refresh has already made a catalog that the old version can't read. `install` fails, and the new
+  version runs on.
+- The new version has brought a newer OpenSearch. The old one can't read the files of the index any
+  more, and its Pod never gets ready.
+
+Don't use `helm rollback`. After a [certificate has ended](#renew-the-certificates), `install`
+removes the programs and starts them anew, and Helm then knows no earlier version.
+
+## Renew the certificates
+
+**Do this twice a year.** The certificates of Kubernetes and of the parts of the site are valid for
+one year. Without valid ones, the search finds nothing. These commands renew all of them, also if
+they have already ended. The site doesn't answer for some minutes.
+
+```sh
+sudo systemctl stop k3s
+sudo k3s certificate rotate
+sudo systemctl start k3s
+sudo install -m 0600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/config
+cd ~/depositarAI
+python3 scripts/depositarai.py install ~/my-site.yaml
+```
+
+## Make the catalog anew
+
+You need this after a change under `site`, except of `title`, if the index is damaged, and if
+[the refresh asks for it](nightly-refresh.md#when-the-index-must-be-built-again). These commands
+stop the refresh, remove the programs and the index, copy the metadata, and compute all vectors
+again. Nobody can search until they have ended. [Set the names](install.md#set-the-names) first:
+
+```sh
+systemctl --user stop 'depositarai-k3s-*'
+helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
+kubectl --namespace "$SITE_NAMESPACE" delete deployments,pods --all
+sudo rm -rf "${site_folder:?}"/{index/*,cache,catalog.json,refresh.json}
+cd ~/depositarAI
+python3 scripts/depositarai.py install ~/my-site.yaml
+```
+
+The list of the datasets that you have [taken out by hand](withdraw-a-dataset.md) is
+kept, so these stay out.
+
+## Remove the site
+
+This deletes everything for good, also the passwords and the catalog. [Set the
+names](install.md#set-the-names) of the site that you want to remove.
+
+### See that the names are right
+
+```sh
+kubectl get namespace --selector "depositarai-folder=$(cat "$site_folder/mark")"
+```
+
+**Go on only if** it shows the namespace that you have set. Otherwise the folder belongs to
+another site.
+
+### Delete everything
+
+If another disk is mounted at the folder `models`, unmount it first, or you lose the models on it.
+
+```sh
+systemctl --user stop 'depositarai-k3s-*'
+rm -f ~/.config/systemd/user/{,timers.target.wants/}depositarai-k3s-*
+systemctl --user daemon-reload
+kubectl delete namespace "$SITE_NAMESPACE"
+kubectl delete persistentvolume --ignore-not-found \
+  "$SITE_NAMESPACE"-{models,catalog,cache,dictionary,index,sessions,quota}
+sudo rm -r "$site_folder"
+rm -f ~/model-key.txt
+```
+
+To remove Kubernetes too, run `k3s-uninstall.sh`.

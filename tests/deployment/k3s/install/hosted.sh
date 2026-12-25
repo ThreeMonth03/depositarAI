@@ -197,7 +197,7 @@ search() { # Search for data about street lights, or about this word.
   names
   open_site
   ours first_search "$@"
-  follow 'Test the models' ../../REFERENCE.md
+  follow 'Test the models' models.md
 }
 
 revision() {
@@ -335,7 +335,7 @@ renew() { # The certificates of Kubernetes too, long before they end
   local after before
   names
   before=$(kubeconfig_end)
-  follow 'Renew the certificates'
+  follow 'Renew the certificates' update-the-site.md
   after=$(kubeconfig_end)
   echo "$before, and now $after"
   [[ $before != "$after" ]]
@@ -350,19 +350,19 @@ go_back() { # The version before runs on the same data, and then the new one aga
   # What the page asks for before each new version, as it was then
   settings "$before"
   git -C "$HOME/depositarAI" switch --quiet --detach "$before"
-  follow 'Keep what runs now'
+  follow 'Keep what runs now' update-the-site.md
   settings main
-  follow 'Go back to the version before'
+  follow 'Go back to the version before' update-the-site.md
   runs "$before"
   search 路燈 before
-  follow 'Get a new version'
+  follow 'Get a new version' update-the-site.md
   runs main
   search
 }
 
 lost_index() { # The index can be built again while the site is installed.
   names
-  follow 'Make the catalog anew'
+  follow 'Make the catalog anew' update-the-site.md
   search
 }
 
@@ -378,8 +378,8 @@ from_nothing() { # The same site can be made again in another folder.
 remove() { # Nothing of the site stays in the cluster, and its folder is gone.
   names
   show
-  follow 'See that the names are right' | grep "^$SITE_NAMESPACE "
-  follow 'Delete everything'
+  follow 'See that the names are right' update-the-site.md | grep "^$SITE_NAMESPACE "
+  follow 'Delete everything' update-the-site.md
   [[ ! -e $site_folder && ! -e $HOME/model-key.txt ]]
   kubectl get namespaces,persistentvolumes --output name | tee "$HOME/left"
   never grep -E "$SITE_NAMESPACE|persistentvolume" "$HOME/left"
@@ -440,7 +440,7 @@ another_catalog() { # The site reads a second CKAN site, after nights with the f
   refused 'invalid public metadata cache marker' "$HOME/my-site.yaml"
   search 海龜
   systemctl --user is-active depositarai-k3s-{refresh,visibility}.timer
-  follow 'Make the catalog anew'
+  follow 'Make the catalog anew' update-the-site.md
   search | tee "$HOME/second.log"
   grep -q 'https://second.example.org/dataset/' "$HOME/second.log"
   systemctl --user is-active depositarai-k3s-{refresh,visibility}.timer

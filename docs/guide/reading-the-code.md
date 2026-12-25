@@ -95,8 +95,8 @@ the name to find the other side:
 
 | Name | Goes to | Function |
 | --- | --- | --- |
-| `scope` | Scope model | `run` in [backend_operations.py] |
-| `conversation_…` | Answer model, for the subject check too on a site without a scope model. `conversation_overview` goes to the model for the summary, if there is one. | `ConversationBackend.dispatch` in [conversation_backend.py] |
+| `scope` | The model for the [subject check](reference/questions.md#when-a-message-is-refused) | `run` in [backend_operations.py] |
+| `conversation_…` | Answer model, for the subject check too if the site has no model of its own for it. `conversation_overview` goes to the model for the summary, if there is one. | `ConversationBackend.dispatch` in [conversation_backend.py] |
 | `retrieve` | OpenSearch and the embedding model | `search` in [index.py] |
 | `rerank` | Reranker | `run` in [backend_operations.py] |
 

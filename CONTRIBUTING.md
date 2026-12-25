@@ -1,7 +1,7 @@
 # Contributing
 
-Thank you for looking at depositar AI. English and Chinese are both fine, here and in
-every Issue. 中文和英文都可以。
+This page says how you ask a question, report a problem and send a change. English and Chinese
+are both fine, also in every Issue. 中文和英文都可以。
 
 ## Ask or report
 

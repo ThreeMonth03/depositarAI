@@ -1,8 +1,8 @@
 # Visitor data
 
 The site keeps some data about its visitors for a limited time, and then deletes it without your
-help. This page says what is kept, how you check that it is really deleted, and what you must do
-yourself.
+help, once you have [set up the deletion](#set-up-the-deletion). This page says what is kept, how
+you check that it is really deleted, and what you must do yourself.
 
 ## What is kept, and for how long
 
@@ -10,10 +10,10 @@ yourself.
 | --- | --- | --- |
 | A conversation: the questions, the conditions and the results | Session Redis | 30 minutes from its start, and about one hour longer in the file on the disk |
 | How often a visitor or a network has searched | Quota Redis | Until the counter ends, and about one hour longer in the file on the disk |
-| The browser check, with the network address and the start of the browser's name | Memory of Anubis, never on the disk | At most 35 minutes |
-| One event per search, AI summary request, click and rating. The question is masked, or also kept in full if you turn that on. | Logs of the Pods | Three files of 10 MiB for each container. A full file is deleted after a day or two. The one that is still being written stays until it is full, or until the Pod is replaced. |
+| The browser check, with the network address and the start of the browser's name | Memory of the program that checks (Anubis), never on the disk | At most 35 minutes |
+| One event per search, AI summary request, click and rating. The question is masked, or also kept in full if you turn that on. | Logs of the Pods | Three files of 10 MiB for each container. A full file is deleted within two days. The one that is still being written stays until it is full, or until the Pod is replaced. |
 | | Monitoring (Loki) | 1 year (365 days) |
-| Signs of abuse, and requests with network address and browser if you turn that on | Logs of the Pods, and of the office VM | As above |
+| Signs of abuse, and requests with network address and browser if you turn that on | Logs of the Pods, and of the [machine in front of the site](machine-in-front.md) | As above |
 | | Monitoring (Loki) | 6 months (180 days) |
 | A search that the visitor [shares with us](#let-visitors-share-a-search) | A folder of its own | 7 days |
 | Counts without persons: searches, errors, times, countries | Monitoring (Prometheus) | 13 months (395 days) |
@@ -42,7 +42,7 @@ so that no sentence there becomes wrong because of a setting:
 | Whether the logs also have the questions in full | `rawQuestionEvents` in the same values |
 | Whether they have network addresses | `entryPolicy.observability_access` in the same values. If you close the public entry, leave it on until the monitoring has deleted its old logs. |
 | For how many days the monitoring keeps its data | The chart of the monitoring writes its `retentionDays` and `collectCountry` into the ConfigMap `monitoring-records` in the namespace of the site. The website reads it again for each visitor. |
-| Whether [an AI service outside](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#use-a-service-on-the-internet) gets the questions, and who runs it | `models.answer.provider`, `models.scope.provider` and, if you set it, `models.summary.provider` in the same values. The chart doesn't accept a service without its provider. |
+| Whether [an AI service outside](models.md#use-a-service-on-the-internet) gets the questions, and who runs it | `models.answer.provider`, `models.scope.provider` and, if you set it, `models.summary.provider` in the same values. The chart doesn't accept a service without its provider. |
 | Which of your agents sends data outside, and who gets it | `services` in the [settings file of the agents](your-own-agents.md#ask-another-service). A service outside that runs the answer model gets the messages for the agents too. |
 | Whether there is an AI summary | `models.reranker.enabled` in the same values |
 | Whether visitors can download the catalog file | `inputs.catalogDownload` in the same values |
@@ -50,11 +50,11 @@ so that no sentence there becomes wrong because of a setting:
 | Whether visitors can [share a search](#let-visitors-share-a-search) | `trace.enabled` in the same values |
 | Whether it counts countries | It does if `collectCountry` is on there, and also if `observability_access` is on. With addresses in the logs, the monitoring counts the countries from them. |
 
-If this ConfigMap is missing, the page says that it can't show the periods at the moment, or
-whether countries are counted. This happens when the monitoring is older than the site, so [update
-the monitoring](alarms.md#get-the-alarms-by-e-mail) first. If your site has no monitoring at all,
-set `monitoringKeepsLogs=false`. Set it to `true` before the monitoring gets the first log of a visitor, or
-the page says that nobody keeps these logs.
+If this ConfigMap is missing, the page says that it can't show the periods at the moment, or whether
+countries are counted. This happens when the monitoring is older than the site, so [update the
+monitoring](alarms-by-e-mail.md#set-it-up) first. If your site has no monitoring at all, set
+`monitoringKeepsLogs=false`. Set it to `true` before the monitoring gets the first log of a visitor,
+or the page says that nobody keeps these logs.
 
 ## See that it is deleted
 
@@ -108,9 +108,9 @@ The monitoring keeps two kinds of logs, and Grafana shows them under two names. 
 feedback** has the searches, requests for AI summaries, clicks and ratings.
 **Access and abuse** has the requests that the entry refused or found unusual.
 
-1. **Find the question.** In [Grafana](alarms.md#send-a-test-alarm), open **Explore** and choose
-    **Questions and feedback**. Set the time to an hour before and after the search, and look for a
-    harmless word of the question:
+1. **Find the question.** In [Grafana](alarms-by-e-mail.md#send-a-test-alarm), open **Explore** and
+    choose **Questions and feedback**. Set the time to an hour before and after the search, and look
+    for a harmless word of the question:
 
     ```text
     {event="turn"} |= "水質"
@@ -161,9 +161,9 @@ record](../reference/logs.md#read-a-record).
     ```
 
     Delete a file with `.log.` in its name. A file that ends with `.log` is still in use, and its
-    path names the Pod. [Restart this part](release.md#restart-one-part), or wait for the next
-    release. For `conversation-api-<slot>`, delete the Pod. **Go on only if** the command prints
-    nothing.
+    path names the Pod. [Restart this part](release-by-hand.md#restart-one-part), or wait for the
+    next release. For `conversation-api-<slot>`, delete the Pod. **Go on only if** the command
+    prints nothing.
 
 2. **Delete the lines in Loki.** Open a way to it, and leave the command running:
 
@@ -264,7 +264,7 @@ If you stop using a part, its data must go too. Deleting a Pod or a Helm release
 2. Delete each claim with `kubectl --namespace "$namespace" delete pvc "$claim"`. If the policy is
    `Retain`, also delete the volume and its folder on the disk. Look at the disk: the folder must be
    gone. Loki has two claims, one for the events and one for the requests.
-3. Delete copies: exports, dumps, screenshots, and old folders of the office VM.
+3. Delete copies: exports, dumps, screenshots, and old folders of the machine in front.
 4. Leave the timers on until the logs and the shared searches of this part are gone.
 
 A Redis or a Loki that you stop only for a while deletes nothing meanwhile. So start it again in
@@ -339,5 +339,6 @@ passed, keep the site closed, collect no logs except for the test in step 3, and
    say that it deletes, and the counts in Prometheus must still be there. Then set the real times.
 4. **Shared searches,** if visitors may share them: the test in step 4 of [the section
    above](#let-visitors-share-a-search).
-5. **The office VM,** if there is one. Its proxy takes the maintenance page off only when its own
-   log is limited too.
+5. **The machine in front,** if there is one. Its proxy starts only if its own log is limited too.
+   [Take the maintenance page off](machine-in-front.md#take-the-maintenance-page-off) after all
+   other steps.

@@ -10,7 +10,7 @@ delete it.
 ## How the site is built
 
 ```text
-visitor → office VM → host with k3s
+visitor → machine in front → host with k3s
 
 on the host: entry → website server → search API → index and models
 ```
@@ -18,12 +18,12 @@ on the host: entry → website server → search API → index and models
 | Word | Meaning |
 | --- | --- |
 | Host | The machine that runs the whole site. It has k3s, a small Kubernetes, which manages containers. |
-| Office VM | The only address that visitors open. It passes requests on to the host, and shows the maintenance page. |
+| Machine in front | [The only machine that visitors reach](operations/machine-in-front.md). It passes requests on to the host, and shows the maintenance page. Settings and alarms call it `vm` or `office`. A site for yourself has none. |
 | Pod | One running program, such as the search API or the website server |
-| Slot | A copy of the catalog with its own index and its own search API. The nightly refresh builds a new one and then moves the searches to it. The first slot is called `seed`. |
-| Release | Putting a new version of the programs on the site. Helm does it, and keeps the last ten versions, which it calls revisions. So you can go back. |
+| Slot | A copy of the catalog with its own index and its own search API. The nightly refresh builds a new one and then moves the searches to it. The first one is called `seed`. |
+| Release | Putting a new version of the programs on the site. Helm does it, and keeps the last ten versions, which it calls revisions. |
 | Site lease | A lock file on the host. Only the person who holds it may change the site. |
-| Healthchecks | A service outside that writes to you when something is wrong. The office VM, the host and Grafana report to it. |
+| Healthchecks | A service outside that writes to you when something is wrong. The machine in front, the host and Grafana report to it. |
 | Grafana | The program that watches the search, the certificates and the disk from inside |
 
 [How it works](architecture.md) explains the parts.
@@ -54,8 +54,8 @@ time that it worked:
 
 | Result | What it means | What to do |
 | --- | --- | --- |
-| `refreshed` | The searches use the new catalog. | Nothing |
-| `unchanged` | Nothing changed at the source that matters for the search. | Nothing |
+| `refreshed` | The searches use the new catalog. | Nothing, unless `reason` starts with [`files_`](operations/nightly-refresh.md#files-of-new-datasets) |
+| `unchanged` | Nothing changed at the source that matters for the search. | The same |
 | `deferred` | There wasn't enough time or room, so the site keeps the old catalog tonight. | Nothing, if `last_success_at` is less than 50 hours old. If it is older or empty, find out why. |
 | `skipped` | A first run of that night was cut off early. The refresh starts only once a day. | The same as with `deferred` |
 | `paused` | Very much changed at once, or the model for the vectors is another one. The refresh waits for you. | Find out whether the source really changed that much, or whether the download went wrong. If the change is real, [accept it](operations/nightly-refresh.md#accept-a-large-change). |
@@ -70,8 +70,8 @@ unit=depositarai-k3s-refresh.service
 sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 ```
 
-After a failure, visitors notice nothing, because the site keeps the old catalog, and the next
-refresh tries again. **But look today whether [a slot is still
+After a failure, visitors normally notice nothing, because the site keeps the old catalog, and the
+next refresh tries again. **But look today whether [a slot is still
 `pending`](operations/recovery.md#finish-an-interrupted-refresh).** As long as there is one, no
 refresh and no release starts, and the hourly check fails too. The next refresh starts at 19:30
 UTC, which is 3:30 in Taiwan.
@@ -82,7 +82,7 @@ UTC, which is 3:30 in Taiwan.
 | --- | --- | --- | --- |
 | Nightly refresh | 19:30–20:48 | 3:30–4:48 | It gets the new catalog, and moves the searches to it at about 20:40, which is 4:40 in Taiwan. |
 | Hourly check | Five past every hour | The same | It takes datasets out of the search that are no longer public. This can take 21 minutes. |
-| Checks from outside | Every five minutes | The same | The office VM opens the website, and the host looks at how the last refresh ended. |
+| Checks from outside | Every five minutes | The same | The machine in front opens the website, and the host looks at how the last refresh ended. |
 | Deletion of old logs | Every day at midnight, by the clock of the host | The same | It deletes [old logs of the containers](operations/visitor-data.md#what-is-kept-and-for-how-long). |
 
 At these times, leave the site alone:
@@ -101,8 +101,8 @@ again when the check has ended.
 
 ## Before you change the site
 
-1. **One person at a time.** Take the site lease. Your private notes say where it is, and
-   [this step of a release](operations/release.md#show-the-maintenance-page) has the commands.
+1. **One person at a time.** Take the site lease. [This step of a
+   release](operations/release.md#show-the-maintenance-page) has the commands.
 2. **Choose the time.** [What runs when](#what-runs-when) has the hours in which you must
    leave the site alone.
 3. **The page first.** Show the maintenance page before you change something. When you are
@@ -111,12 +111,13 @@ again when the check has ended.
 ### Names in the commands
 
 Many commands on the pages for operators use the same names. Set them in each new shell on the
-host. Keep this first block filled in, in your private notes, so that you only have to paste it:
+host. Keep this first block filled in, in a file of your own beside the [site
+record](operations/recovery.md#the-site-record), so that you only have to paste it:
 
 ```sh
 export KUBECONFIG=~/.kube/depositarai    # lets kubectl and helm into the cluster
-SITE_NAMESPACE=depositarai-shadow        # where the site runs in k3s
-HELM_RELEASE=    # its name in: helm list --namespace depositarai-shadow
+SITE_NAMESPACE=  # where the site runs in k3s, as in: helm list --all-namespaces
+HELM_RELEASE=    # its name in the same list
 REFRESH_ROOT=    # the folder with the record of the nightly refresh
 SITE_LEASE=      # the lock file of the site lease, one and the same for all of you
 ```
@@ -142,7 +143,7 @@ as_refresh() {
 }
 ```
 
-On the office VM, you need only `EDGE_TLS_VM_DIR`, the folder of the running proxy.
+On the machine in front, you need only `EDGE_TLS_VM_DIR`, the folder of the running proxy.
 
 Only root can read the file that k3s writes for `KUBECONFIG`. So make a copy for your account
 once, and a new one after each update of k3s. If your home folder is on network storage, take a
@@ -160,7 +161,7 @@ If [`install`](operations/install.md) made your site, your own account runs the 
 
 ```sh
 export PATH=~/depositarai-tools/tools/bin:$PATH KUBECONFIG=~/.kube/config
-SITE_NAMESPACE=depositarai HELM_RELEASE=depositarai
+export SITE_NAMESPACE=depositarai HELM_RELEASE=depositarai
 REFRESH_ROOT=/srv/depositarai    # storage.folder in your settings
 REFRESH_CONFIG=$REFRESH_ROOT/refresh-settings.json
 SITE_LEASE=~/depositarai.lock    # an empty file, only for the site lease
@@ -177,6 +178,10 @@ day as `git pull`. If `install` stops, start it again, or the next night has no 
 
 ## Release a new version
 
+**Did `install` make your site?** Then follow [Get a new
+version](operations/update-the-site.md#get-a-new-version). The steps here are for a site that you
+release with `make release`.
+
 It takes about ten minutes, and visitors see the maintenance page meanwhile. [A new
 version, and the way back](operations/release.md#the-steps) has the reasons, all steps, and what
 to do about each result. In short:
@@ -192,8 +197,8 @@ to do about each result. In short:
     make release ARGS="--pull-only $SITE"
     ```
 
-3. **Take the site lease and show the maintenance page.** This command on the office VM shows
-    the page:
+3. **Take the site lease and show the maintenance page.** This command on the machine in front
+    shows the page:
 
     ```sh
     echo unknown >"$EDGE_TLS_VM_DIR/maintenance"
@@ -202,7 +207,7 @@ to do about each result. In short:
     Open the website in a browser. Go on only when you see the maintenance page.
 
 4. **Turn off the timer of the refresh, and release.** `release_receipt` at the end means
-    that it worked:
+    that the new version runs:
 
     ```sh
     as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
@@ -214,8 +219,8 @@ to do about each result. In short:
 
 5. **Only if the image of a model has changed:** ask the new model the same questions, and
    compare the answers.
-6. **Take the maintenance page off, and search at once.** If there are no results, show the
-    page again and [go back](#go-back) to the old version. The command runs on the office VM too:
+6. **Take the maintenance page off, and search at once.** If there are no results, show the page
+    again and [go back](#go-back) to the old version. The command runs on the machine in front too:
 
     ```sh
     rm -- "$EDGE_TLS_VM_DIR/maintenance"
@@ -235,13 +240,15 @@ to do about each result. In short:
 If visitors see something wrong, show the maintenance page first. From 19:25 to 20:48 UTC, which
 is 3:25 to 4:48 in Taiwan, leave it on and wait until the nightly refresh has ended.
 
-Then follow [Go back](operations/release.md#go-back) from the start. One command there shows which
-commit ran before, and you release that one again. Don't begin with the steps above, because they
-take the newest `main`.
+If `install` made your site, [go back with
+`install`](operations/update-the-site.md#go-back-to-the-version-before). Otherwise, follow [Go
+back](operations/release.md#go-back) from the start. Both show how you find the commit that ran
+before, and you put that one on the site again. Don't begin with the steps above, because they take
+the newest `main`.
 
 ## A dataset must disappear now
 
-[Take it out of the search](operations/nightly-refresh.md#withdraw-a-dataset) with two commands.
+[Take it out of the search](operations/withdraw-a-dataset.md) with two commands.
 It is gone about a minute later. If the hourly check is running, you have to wait for up to 21
 minutes, and during the nightly refresh until 20:48 UTC, which is 4:48 in Taiwan.
 
@@ -259,7 +266,7 @@ error code or a message that you don't know, look it up in
 
 | When to act | Subject of the e-mail | What it means |
 | --- | --- | --- |
-| **Now** | [`depositar-office-vm`](operations/alarms.md#depositar-office-vm) | The website doesn't open, probably for visitors too. Begin on the office VM. |
+| **Now** | [`depositar-office-vm`](operations/alarms.md#depositar-office-vm) | The website doesn't open, probably for visitors too. Begin on the machine in front. |
 | **Now** | [Search workload has unready…](operations/alarms.md#search-workload-has-unready-or-missing-pods) | A program of the search isn't ready. After a restart, this ends by itself within minutes. |
 | **Now** | [Half or more of edge turn responses…](operations/alarms.md#half-or-more-of-edge-turn-responses-are-5xx) | At least half of the answers to searches are errors of the server (5xx). Searches that fail in another way don't count. |
 | **Now** | [Many searches show only plain results](operations/alarms.md#many-searches-show-only-plain-results) | In half an hour, at least three searches, and at least half of those that needed the answer model, had to do without it. The model may hang, or too many people search at once. |
@@ -286,6 +293,6 @@ timer of the refresh.
 [Before you repair something](operations/recovery.md#before-you-repair-something) has the
 order and the reasons.
 
-Until you [set up the e-mails](operations/alarms.md#get-the-alarms-by-e-mail) once, the alarms of
-Grafana show only in Grafana. [A test alarm](operations/alarms.md#send-a-test-alarm) shows
+Until you [set up the e-mails](operations/alarms-by-e-mail.md) once, the alarms of
+Grafana show only in Grafana. [A test alarm](operations/alarms-by-e-mail.md#send-a-test-alarm) shows
 whether they reach you.

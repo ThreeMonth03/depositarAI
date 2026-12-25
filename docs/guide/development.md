@@ -163,11 +163,12 @@ nothing. If you want to know the result earlier, run `make ci-dev`.
 
 ## If a check fails
 
-On GitHub, the summary of the run shows the last lines of each failed check and the command that
-repeats it on your machine. A local run shows the same at its end. For `public-diff` and
+Open the red check in the list of your pull request. The summary of its run shows the last lines of
+each failed step and the command that repeats this step on your machine. For `public-diff` and
 `secret-scan` you see only the command, because their output can hold what must not become public.
 
-The command checks your last commit, so commit all changes and new files first:
+The command checks your last commit, so commit all changes and new files first. A local run shows
+the last lines of a failed check at its end:
 
 ```sh
 make ci-dev LANES=web-static
@@ -181,17 +182,31 @@ git fetch https://github.com/ThreeMonth03/depositarAI.git main
 CI_DEV_BASE=FETCH_HEAD make ci-dev LANES=web-static
 ```
 
-| Check | Name for `LANES` | What it looks at |
+`LANES` takes one or more of these names. `lint` on GitHub has five steps, and each has a name of
+its own:
+
+| Red on GitHub | Name for `LANES` | What it looks at |
 | --- | --- | --- |
-| `lint` | `lint` | Format and rules of Python and shell, links in pages |
+| `lint`, at "Scan the reachable Git history for secrets" | `secret-scan` | Keys and passwords in all commits |
+| `lint`, at "Look for private details in the new commits" | `public-diff` | Private addresses and e-mail addresses in new lines and commit messages |
+| `lint`, at "Verify the catalog recipe version and sample" | `catalog-recipe` | Whether a change of the catalog has [a new version](reference/catalog-build.md) |
+| `lint`, at "Run the lint checks" | `lint` | Format and rules of all files but the page, and links in pages |
+| `lint`, at "Check Python types" | `python-types` | Types in Python |
 | `web-static` | `web-static` | Format, types and rules of the page |
 | `website-browser` | `website-browser` | The page in a real browser |
-| `core-host`, `core-host-api` | `core-host`, `core-host-api` | The Python tests |
+| `core-host`, `core-host-api`, `core-host-contracts`, `k3s-offline` | The same name | The Python tests |
+| `observability-offline` | `observability-offline`, `observability-producers` | The tests of the monitoring |
+| `python-coverage` | `python-coverage` | Whether the Python tests run at least 80 % of your changed lines |
 | Build reader handbook | `docs` | This handbook |
 | Copy-paste ratchet | `duplication` | Code that you copied |
-| Check work description | – | The four headings of the pull request |
+| `core-api`, `website-fixture`, `website-nginx`, and names with `entry-` | The same name, [with Docker](#a-check-that-needs-docker) | The programs in their containers |
+| Trivy / rendered chart configuration | `chart-config` | The settings of the containers |
+| Check work description | – | The four headings of the pull request, and private details in its text |
+| Other names with Trivy, Python lock audit, Dependency Review | – | Known security holes in images and packages. Often, they aren't from your change. |
+| `validate`, `private-website`, Container image security | – | Nothing of their own. They are red because another check is. |
 
-If you can't find the reason, ask in the pull request.
+After a change of `tools.env`, `prepare-ci-image` is red in every pull request from a fork, and
+[BUILD.md] says what to do then. If you can't find a reason, ask in the pull request.
 
 ## Other changes
 
@@ -201,21 +216,26 @@ If you can't find the reason, ask in the pull request.
 | How a question is read | [How a question is read](reference/questions.md#change-something) | `make test TESTS=tests/api/conversation` |
 | Which results come first | [How results are ordered](reference/results.md#change-something) | `make test TESTS=tests/api/retrieval` |
 | Which fields a card has | [When the format changes](reference/api.md#when-the-format-changes) | `make test TESTS="tests/api/retrieval tests/website_backend"` |
-| How the catalog is built | [The catalog](reference/catalog.md#change-how-it-is-built) | `make test TESTS=tests/catalog` |
+| Which other questions a site answers | [Your own agents and tools](operations/your-own-agents.md), without a change in our code | `agents check`, as that page says |
+| How the catalog is built | [The catalog](reference/catalog-build.md) | `make test TESTS=tests/catalog` |
 | What the website server does | `src/depositarai/website_backend/` | `make test TESTS=tests/website_backend` |
-| A page of this handbook | `docs/guide/` | `make ci-dev LANES="docs lint"` |
+| A page of this handbook | `docs/guide/`, after [the rules for its pages](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/HANDBOOK.md) | `make ci-dev LANES="docs lint"` |
 
-One test of the page, `gateway.spec.ts`, needs nginx in a container. `make test` refuses it, and
-GitHub runs it in the check `website-nginx`. If you have Docker, you can run this check
-yourself, but never on a machine that runs a site:
+To find out which function does something, read [Follow one search](reading-the-code.md).
+The [map of the folders] says where a new file goes, [STYLE.md] how we write code, and
+[BUILD.md] how you change a dependency or an image.
+
+### A check that needs Docker
+
+Some checks control Docker, so they run on your machine only if you allow it. Never do that on a
+machine that runs a site:
 
 ```sh
 CI_DEV_DOCKER=1 make ci-dev LANES=website-nginx
 ```
 
-To find out which function does something, read [Follow one search](reading-the-code.md).
-The [map of the folders] says where a new file goes, [STYLE.md] how we write code, and
-[BUILD.md] how you change a dependency or an image.
+One test of the page, `gateway.spec.ts`, runs only in this check, because it needs nginx in a
+container. `make test` refuses it.
 
 ### Set up the Python checkout
 

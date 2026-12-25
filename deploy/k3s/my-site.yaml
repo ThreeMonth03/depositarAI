@@ -30,7 +30,7 @@ publicEntry: {enabled: false}
 monitoringKeepsLogs: false
 
 # The language models, here from one service in the format of the OpenAI API. The key
-# is in the Secret model-key. docs/REFERENCE.md#models has the other ways, such as
+# is in the Secret model-key. docs/guide/operations/models.md has the other ways, such as
 # a card in this machine.
 models:
   # Reads each question and writes the AI summary. Left out: our own model, on two
@@ -47,6 +47,7 @@ models:
   scope: {use: answer}
   # Sorts the results again, and chooses the datasets for the AI summary. Left out:
   # our own model, on an NVIDIA card. With false, there is no AI summary.
+  # docs/guide/operations/models.md#use-your-own-card-for-the-reranker says how to use your card.
   reranker: {enabled: false}
   # summary: a service of its own for the AI summary. Left out: the model of answer.
   # embedding: finds texts with the same meaning. Left out: our own model, on the CPU.

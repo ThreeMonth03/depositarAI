@@ -34,7 +34,7 @@ OLD_ACTIONS = {
 }
 RESUME = "visibility_resume"
 # What stopped the command, by the step that it reached. The section
-# "If it can't be taken out" of nightly-refresh.md has an answer for each.
+# "If it can't be taken out" of withdraw-a-dataset.md has an answer for each.
 CAUSES = {
     "config": "settings_unreadable",
     "initialize": "refresh_root_unusable",

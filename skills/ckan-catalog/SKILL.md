@@ -9,7 +9,8 @@ The whole public catalog of a site is in one file, `catalog.sqlite`. Query it
 with SQL. You don't need the site's search.
 
 If the file is missing, download `/catalog.sqlite.gz` from the depositar AI
-site and unpack it. The tab "Full catalog" of the site's help page links to it.
+site and unpack it. If the operator offers it, the tab "Full catalog" of the
+site's help page links to it.
 If you don't know the address of the site, ask the person. For another CKAN
 site, ask for the file. Don't collect the records from a CKAN site yourself:
 many of them ask programs to stay away from `/api/`.

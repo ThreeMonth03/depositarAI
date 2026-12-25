@@ -1,5 +1,8 @@
 # Agent workflow
 
+This page has the rules for coding agents. [MAINTAINING.md](docs/development/MAINTAINING.md)
+explains the same work to people, with examples.
+
 Read [CONTRIBUTING.md](CONTRIBUTING.md) for Issue, sub-issue and PR examples,
 [STYLE.md](STYLE.md) for code and documentation, and
 [SECURITY.md](SECURITY.md) before publishing evidence.

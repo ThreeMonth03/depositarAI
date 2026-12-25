@@ -1,5 +1,7 @@
 # Catalog analyzer dictionaries
 
+You need this page only if you change how the index splits a text into words.
+
 The dictionary files are unmodified resources from Fess 15.8.0
 (commit `219f3b5071697bd98e8efa3d174d21c78d883dff`), under
 `src/main/resources/fess_indices/fess/`. The release and its Apache License

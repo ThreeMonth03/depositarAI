@@ -9,6 +9,7 @@ DEFAULT_MAX_MISSING = 20
 DEFAULT_MAX_CHANGED = 200
 
 _PAGE = "docs/guide/operations/nightly-refresh.md"
+_WITHDRAW_PAGE = "docs/guide/operations/withdraw-a-dataset.md"
 # The limits that an operator can accept.
 ACCEPTABLE = {
     "refresh_missing_limit",
@@ -29,7 +30,7 @@ _NEEDS_NEW_INDEX = {
 }
 _LOOK_UP = (
     "Look up the cause, repair it, and run the command again "
-    f"(see {_PAGE}#if-it-cant-be-taken-out)"
+    f"(see {_WITHDRAW_PAGE}#if-it-cant-be-taken-out)"
 )
 _BUILD = (
     "If this change is right, build a new index "

@@ -32,27 +32,37 @@ nav:
       - Alarms: operations/alarms.md
       - Messages and Codes: operations/messages.md
       - New Version and Way Back: operations/release.md
+      - Changes by Hand: operations/release-by-hand.md
       - Nightly Refresh: operations/nightly-refresh.md
+      - Withdraw a Dataset: operations/withdraw-a-dataset.md
       - Visitor Data: operations/visitor-data.md
       - Repair: operations/recovery.md
       - Certificates: operations/certificates.md
       - Update k3s: operations/k3s-update.md
   - Set Up a Site:
       - Install the Site: operations/install.md
+      - Update, Change or Remove It: operations/update-the-site.md
+      - Choose the Models: operations/models.md
       - Another CKAN Site: operations/another-ckan-site.md
       - Your Own Agents and Tools: operations/your-own-agents.md
       - Open It to Visitors: operations/open-to-visitors.md
+      - Alarms by E-Mail: operations/alarms-by-e-mail.md
+      - The Machine in Front: operations/machine-in-front.md
+      - A Tunnel to This Machine: operations/tunnel.md
   - Change the Code:
       - Make Your First Change: development.md
       - Follow One Search: reading-the-code.md
   - Reference:
       - The API: reference/api.md
+      - The Requests of the Website: reference/website-api.md
       - How a Question Is Read: reference/questions.md
       - How Results Are Ordered: reference/results.md
       - The Catalog: reference/catalog.md
+      - Change How It Is Built: reference/catalog-build.md
       - Limits and Capacity: reference/limits.md
       - Logs and Events: reference/logs.md
       - Measuring Quality: reference/quality.md
+      - All Settings: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md
 
 theme:
   name: material

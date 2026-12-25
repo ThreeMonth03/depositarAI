@@ -5,7 +5,7 @@
 ## 網站的組成
 
 ```text
-訪客 → 辦公室 VM → 主機（k3s）
+訪客 → 前置機器 → 主機（k3s）
 
 主機內部：入口 → 網站伺服器 → 搜尋 API → 索引和模型
 ```
@@ -13,12 +13,12 @@
 | 名詞 | 意思 |
 | --- | --- |
 | 主機 | 執行整個網站的機器。主機上的 k3s 是小型的 Kubernetes，用來管理容器。 |
-| 辦公室 VM | 訪客連線的機器。它將請求轉送到主機，並在維護期間顯示維護頁。 |
+| 前置機器 | [訪客唯一能連線的機器](operations/machine-in-front.md)（英文）。它將請求轉送到主機，並在維護期間顯示維護頁。設定和告警將它稱為 `vm` 或 `office`。只供自己使用的網站沒有這台機器。 |
 | Pod | 一個執行中的程式，例如搜尋 API 或網站伺服器。 |
-| slot | 一份資料集目錄，以及它專用的索引和搜尋 API。每晚更新時會建立新的 slot，完成後再將搜尋切換過去。第一個 slot 名為 `seed`。 |
-| 發行 | 將新版程式部署到網站，英文稱為 release。發行由 Helm 執行。Helm 會保留最近十個版本，稱為 revision，因此可以退回舊版。 |
+| slot | 一份資料集目錄，以及它專用的索引和搜尋 API。每晚更新時會建立新的 slot，完成後再將搜尋切換過去。第一個名為 `seed`。 |
+| 發行 | 將新版程式部署到網站，英文稱為 release。發行由 Helm 執行。Helm 會保留最近十個版本，稱為 revision。 |
 | 站台鎖 | 主機上的一個檔案。只有持有站台鎖的人可以變更網站。 |
-| Healthchecks | 外部服務，會在發生問題時寄信通知你。辦公室 VM、主機和 Grafana 都向它回報狀態。 |
+| Healthchecks | 外部服務，會在發生問題時寄信通知你。前置機器、主機和 Grafana 都向它回報狀態。 |
 | Grafana | 從網站內部監看搜尋、憑證和磁碟的程式。 |
 
 各部分的作用詳見[運作方式](architecture.zh-TW.md)。
@@ -45,8 +45,8 @@ kubectl --namespace "$SITE_NAMESPACE" get pods
 
 | 結果 | 意思 | 處理方式 |
 | --- | --- | --- |
-| `refreshed` | 搜尋已切換到新的資料。 | 無須處理。 |
-| `unchanged` | 來源沒有影響搜尋的變更。 | 無須處理。 |
+| `refreshed` | 搜尋已切換到新的資料。 | 無須處理。如果 `reason` 以 [`files_`](operations/nightly-refresh.md#files-of-new-datasets) 開頭，就須查看說明。 |
+| `unchanged` | 來源沒有影響搜尋的變更。 | 與上一列相同。 |
 | `deferred` | 時間或主機資源不足，因此當晚沒有切換，網站繼續使用舊資料。 | `last_success_at` 在 50 小時以內時，無須處理。超過 50 小時，或這個欄位是空的，就須查明原因。 |
 | `skipped` | 當晚的第一次更新在初期中斷。更新每天只會開始一次。 | 與 `deferred` 相同。 |
 | `paused` | 一次變更的資料過多，或向量模型已經更換。更新已暫停，等待你確認。 | 確認來源是否確實大幅變更，或是下載的資料有誤。如果變更屬實，就[接受這次變更](operations/nightly-refresh.md#accept-a-large-change)。 |
@@ -59,7 +59,7 @@ unit=depositarai-k3s-refresh.service
 sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 ```
 
-更新失敗時，網站繼續使用舊的資料，訪客不會察覺，下一次更新也會自動重試。**不過，當天必須確認[是否還有 `pending` 的 slot](operations/recovery.zh-TW.md#finish-an-interrupted-refresh)。** 如果有，就無法開始更新，也無法發行新版，每小時的檢查也會失敗。下一次更新在臺灣時間凌晨 3:30 開始，也就是 19:30 UTC。
+更新失敗時，網站通常會繼續使用舊的資料，訪客不會察覺，下一次更新也會自動重試。**不過，當天必須確認[是否還有 `pending` 的 slot](operations/recovery.zh-TW.md#finish-an-interrupted-refresh)。** 如果有，就無法開始更新，也無法發行新版，每小時的檢查也會失敗。下一次更新在臺灣時間凌晨 3:30 開始，也就是 19:30 UTC。
 
 <a id="what-runs-when"></a>
 
@@ -69,7 +69,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 | --- | --- | --- | --- |
 | 每晚的更新 | 3:30–4:48 | 19:30–20:48 | 取得新的資料集目錄，約在臺灣時間 4:40 將搜尋切換過去。 |
 | 每小時的檢查 | 每小時的第 5 分鐘 | 相同 | 將已經不公開的資料集移出搜尋，最多需要 21 分鐘。 |
-| 外部檢查 | 每五分鐘 | 相同 | 辦公室 VM 檢查網站能否開啟，主機檢查最近一次更新的結果。 |
+| 外部檢查 | 每五分鐘 | 相同 | 前置機器檢查網站能否開啟，主機檢查最近一次更新的結果。 |
 | 刪除舊的紀錄 | 每天午夜，以主機的時鐘為準 | 相同 | 刪除[容器的舊紀錄](operations/visitor-data.md#what-is-kept-and-for-how-long)。 |
 
 在下列時間，不可變更網站：
@@ -85,7 +85,7 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 ## 變更網站之前
 
-1. **一次只由一人變更。** 先取得站台鎖。它的位置記錄在你們自己的維運筆記中，指令見[發行與退回](operations/release.md#show-the-maintenance-page)的 Show the maintenance page 一節（英文）。
+1. **一次只由一人變更。** 先取得站台鎖。指令見[發行與退回](operations/release.md#show-the-maintenance-page)的 Show the maintenance page 一節（英文）。
 2. **避開不可變更的時間。** 這些時間列在[自動執行的時間](#what-runs-when)。
 3. **先顯示維護頁。** 變更完成後，關閉維護頁並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
@@ -97,8 +97,8 @@ sudo journalctl --since "3 days ago" _SYSTEMD_USER_UNIT=$unit + USER_UNIT=$unit
 
 ```sh
 export KUBECONFIG=~/.kube/depositarai    # kubectl 和 helm 連線到叢集時使用的檔案
-SITE_NAMESPACE=depositarai-shadow        # 網站在 k3s 中的命名空間
-HELM_RELEASE=    # 發行名稱，查詢指令為 helm list --namespace depositarai-shadow
+SITE_NAMESPACE=  # 網站在 k3s 中的命名空間，查詢指令為 helm list --all-namespaces
+HELM_RELEASE=    # 發行名稱，使用相同的指令查詢
 REFRESH_ROOT=    # 存放每晚更新狀態檔的資料夾
 SITE_LEASE=      # 站台鎖的檔案，所有維運人員都必須使用同一個
 ```
@@ -121,7 +121,7 @@ as_refresh() {
 }
 ```
 
-在辦公室 VM 上，只需要設定 `EDGE_TLS_VM_DIR`，也就是執行中的 proxy 所使用的資料夾。
+在前置機器上，只需要設定 `EDGE_TLS_VM_DIR`，也就是執行中的 proxy 所使用的資料夾。
 
 `KUBECONFIG` 的檔案由 k3s 產生，但只有 root 可以讀取，因此需要先為你的帳號複製一份，每次更新 k3s 之後再重新複製。如果你的家目錄位於網路儲存空間，請改用主機磁碟上的資料夾：
 
@@ -138,7 +138,7 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 
 ```sh
 export PATH=~/depositarai-tools/tools/bin:$PATH KUBECONFIG=~/.kube/config
-SITE_NAMESPACE=depositarai HELM_RELEASE=depositarai
+export SITE_NAMESPACE=depositarai HELM_RELEASE=depositarai
 REFRESH_ROOT=/srv/depositarai    # 設定檔中的 storage.folder
 REFRESH_CONFIG=$REFRESH_ROOT/refresh-settings.json
 SITE_LEASE=~/depositarai.lock    # 空白檔案，只用於站台鎖
@@ -152,6 +152,8 @@ as_refresh() { (cd ~/depositarAI && "$@"); }
 
 ## 發行新版
 
+**如果網站是以 `install` 安裝的**，請改為依照 [Get a new version](operations/update-the-site.md#get-a-new-version)（英文）進行。本節的步驟適用於以 `make release` 發行的網站。
+
 發行約需十分鐘，期間訪客會看到維護頁。原因、完整步驟和各種結果的處理方式，詳見[發行與退回](operations/release.md#the-steps)（英文）。步驟摘要如下，其中的英文名稱都是該頁的小節：
 
 1. **準備。** 開啟 `tmux`，設定[指令中的名稱](#names-in-the-commands)，再依照 [Prepare](operations/release.md#prepare) 取得最新的 `main`。
@@ -161,7 +163,7 @@ as_refresh() { (cd ~/depositarAI && "$@"); }
     make release ARGS="--pull-only $SITE"
     ```
 
-3. **取得站台鎖，並顯示維護頁。** 在辦公室 VM 上執行下列指令，以顯示維護頁：
+3. **取得站台鎖，並顯示維護頁。** 在前置機器上執行下列指令，以顯示維護頁：
 
     ```sh
     echo unknown >"$EDGE_TLS_VM_DIR/maintenance"
@@ -179,7 +181,7 @@ as_refresh() { (cd ~/depositarAI && "$@"); }
     發行失敗時，程式通常會自動退回舊版。此時須查看最後一行訊息，並依照 [How it ended](operations/release.md#how-it-ended) 處理。
 
 5. **比較模型的回答。** 只有更換模型的映像時，才需要這個步驟。以相同的問題詢問新的模型，並與舊模型的回答比較。
-6. **關閉維護頁，並立即搜尋一次。** 如果沒有結果，就重新顯示維護頁，並[退回舊版](#go-back)。關閉維護頁的指令同樣在辦公室 VM 上執行：
+6. **關閉維護頁，並立即搜尋一次。** 如果沒有結果，就重新顯示維護頁，並[退回舊版](#go-back)。關閉維護頁的指令同樣在前置機器上執行：
 
     ```sh
     rm -- "$EDGE_TLS_VM_DIR/maintenance"
@@ -199,11 +201,11 @@ as_refresh() { (cd ~/depositarAI && "$@"); }
 
 如果訪客看到的內容有誤，請先顯示維護頁。臺灣時間 3:25 到 4:48，也就是 19:25 到 20:48 UTC 之間，則須保留維護頁，並等到每晚的更新結束。
 
-接著從頭依照[發行與退回](operations/release.md#go-back)的 Go back 一節（英文）進行。該節有一個指令可以查出前一個版本的 commit，再重新發行該版本。不要從上一節的步驟開始，因為那些步驟會取得最新的 `main`。
+如果網站是以 `install` 安裝的，請[以 `install` 退回舊版](operations/update-the-site.md#go-back-to-the-version-before)（英文）。其他網站則從頭依照[發行與退回](operations/release.md#go-back)的 Go back 一節（英文）進行。兩者都說明如何查出前一個版本的 commit，再重新安裝該版本。不要從上一節的步驟開始，因為那些步驟會取得最新的 `main`。
 
 ## 立即移除某個資料集
 
-用兩個指令就能[將資料集移出搜尋](operations/nightly-refresh.md#withdraw-a-dataset)，約一分鐘後生效。如果每小時的檢查正在執行，最多需要等待 21 分鐘。如果每晚的更新正在執行，則須等到臺灣時間 4:48，也就是 20:48 UTC。
+用兩個指令就能[將資料集移出搜尋](operations/withdraw-a-dataset.md)，約一分鐘後生效。如果每小時的檢查正在執行，最多需要等待 21 分鐘。如果每晚的更新正在執行，則須等到臺灣時間 4:48，也就是 20:48 UTC。
 
 如果發布者已將資料集刪除或改為不公開，每小時的檢查會自動將它移出搜尋。
 
@@ -215,7 +217,7 @@ as_refresh() { (cd ~/depositarAI && "$@"); }
 
 | 處理時限 | 信件主旨 | 意思 |
 | --- | --- | --- |
-| **立即處理** | [`depositar-office-vm`](operations/alarms.zh-TW.md#depositar-office-vm) | 辦公室 VM 無法開啟網站，訪客很可能也無法使用。先在辦公室 VM 上檢查。 |
+| **立即處理** | [`depositar-office-vm`](operations/alarms.zh-TW.md#depositar-office-vm) | 前置機器無法開啟網站，訪客很可能也無法使用。先在前置機器上檢查。 |
 | **立即處理** | [Search workload has unready…](operations/alarms.zh-TW.md#search-workload-has-unready-or-missing-pods) | 搜尋所需的程式尚未就緒。如果程式剛重新啟動，幾分鐘內會自行恢復。 |
 | **立即處理** | [Half or more of edge turn responses…](operations/alarms.zh-TW.md#half-or-more-of-edge-turn-responses-are-5xx) | 至少一半的搜尋回應是伺服器錯誤（5xx）。其他類型的失敗不計入。 |
 | **立即處理** | [Many searches show only plain results](operations/alarms.zh-TW.md#many-searches-show-only-plain-results) | 半小時內，至少有三次搜尋未能使用回答模型，而且占需要該模型的搜尋一半以上。模型可能停止回應，也可能是同時搜尋的人數過多。 |
@@ -239,6 +241,6 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 
 開始修復之前，請先取得站台鎖，再顯示維護頁，並停止更新的排程。完整步驟和原因詳見[修復之前](operations/recovery.zh-TW.md#before-you-repair-something)。
 
-在[設定電子郵件通知](operations/alarms.zh-TW.md#get-the-alarms-by-e-mail)之前，Grafana 的告警只會顯示在 Grafana 中。設定完成後，可以[傳送測試告警](operations/alarms.zh-TW.md#send-a-test-alarm)，確認能收到通知。
+在[設定電子郵件通知](operations/alarms-by-e-mail.zh-TW.md)之前，Grafana 的告警只會顯示在 Grafana 中。設定完成後，可以[傳送測試告警](operations/alarms-by-e-mail.zh-TW.md#send-a-test-alarm)，確認能收到通知。
 
-<!-- English: 0572d9170664 -->
+<!-- English: a64be387a882 -->

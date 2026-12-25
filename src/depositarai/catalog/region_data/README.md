@@ -1,5 +1,8 @@
 # Ministry of the Interior gazetteer
 
+The catalog uses this list to find names of places in the texts of a dataset. You need this page
+only to look up its source, or to build it anew.
+
 `places.tsv` comes from the Department of Land Administration's 2026
 Taiwan place name data. The
 [Open Government Data License, version 1.0](https://data.gov.tw/license)

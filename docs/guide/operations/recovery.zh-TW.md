@@ -4,9 +4,9 @@
 
 | 發生的情形 | 做法 |
 | --- | --- |
-| 新版本有問題 | [退回舊版](release.md#go-back)（英文） |
+| 新版本有問題 | 如果網站是以 `install` 安裝的，[以 `install` 退回舊版](update-the-site.md#go-back-to-the-version-before)（英文）。其他網站[重新發行舊版](release.md#go-back)（英文）。 |
 | 主機曾經關機 | [主機重新啟動之後](#after-a-restart-of-the-machine) |
-| 更新中斷，而且更新的狀態檔 `refresh.json` 中有 `pending` 的 slot | [完成中斷的更新](#finish-an-interrupted-refresh) |
+| 更新中斷，而且更新的狀態檔 `refresh.json` 將新的資料集目錄標示為 `pending` | [完成中斷的更新](#finish-an-interrupted-refresh) |
 | 更新成功，但新的資料集目錄有誤 | [停用有誤的資料集目錄](#leave-a-wrong-catalog) |
 | 磁碟已滿，或 Redis 無法啟動 | [儲存空間不足](#full-storage) |
 | 索引損壞 | [重新建立索引](#the-index-is-gone-or-damaged) |
@@ -32,7 +32,7 @@
 
     等到第二個指令顯示 `inactive` 或 `failed`，再繼續下一步。
 
-5. <a id="hold-the-lock"></a>在另一個視窗持有更新鎖，直到按下 Ctrl+C 為止。它與站台鎖不同，用來避免更新在修復期間執行：
+6. <a id="hold-the-lock"></a>在另一個視窗持有更新鎖，直到按下 Ctrl+C 為止。它與站台鎖不同，用來避免更新在修復期間執行：
 
     ```sh
     sudo flock --exclusive --nonblock "$REFRESH_ROOT" sleep infinity
@@ -47,7 +47,7 @@
 1. [比較網站的執行狀態](#see-what-is-running)與修復之前的紀錄。
 2. 釋放更新鎖，再[檢查更新的設定](nightly-refresh.md#check-it-without-running-it)。只有在搜尋使用正確的資料集目錄，而且只由一個 API 回應時，這項檢查才會通過。
 3. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
-4. [查看辦公室 VM 的檢查結果](alarms.zh-TW.md#read-both-checks)，結果應為 `ok`。
+4. [查看前置機器的檢查結果](alarms.zh-TW.md#read-both-checks)，結果應為 `ok`。
 5. 重新啟用更新的排程，並以 `exec 8<&-` 歸還站台鎖：
 
     ```sh
@@ -106,7 +106,7 @@ k3s 會自行啟動所有程式，幾分鐘後訪客就能搜尋。**因此請�
 3. 確認索引和兩個 Redis 使用的磁碟區與先前相同。
 4. 確認更新的狀態檔中沒有 `pending` 的 slot。如果主機在更新期間關機，就會留下這種 slot。請先[完成這次更新](#finish-an-interrupted-refresh)，否則下一項檢查不會通過。
 5. 確認[網站的執行狀態](#see-what-is-running)與[網站紀錄](#the-site-record)相符，而且[更新的檢查](nightly-refresh.md#check-it-without-running-it)通過。
-6. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。辦公室 VM 的[檢查結果](alarms.zh-TW.md#read-both-checks)應為 `ok`。
+6. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。前置機器的[檢查結果](alarms.zh-TW.md#read-both-checks)應為 `ok`。
 
 如果先前停止了更新的排程，現在重新啟用。
 
@@ -135,7 +135,7 @@ as_refresh python3 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --
 
 多數情形不需要改用舊的資料集目錄：
 
-- 如果只有少數資料集不應出現，可以[移除這些資料集](nightly-refresh.md#withdraw-a-dataset)，幾分鐘內就會生效。
+- 如果只有少數資料集不應出現，可以[移除這些資料集](withdraw-a-dataset.md)，幾分鐘內就會生效。
 - 如果是來源的資料有誤，下一次更新會重新讀取。
 - 如果是新版程式造成的錯誤，則須發行修正後的版本，並等待下一次更新。
 
@@ -207,13 +207,13 @@ df -h "$data_path"
 
 ## 無法復原的內容
 
-網站沒有備份，因為[安裝指令](install.md)可以重新產生幾乎所有內容，但需要數小時到數天。磁碟遺失時的影響如下：
+網站沒有備份，因為[安裝指令](install.md)可以重新產生幾乎所有內容，但需要[數小時](install.md#tested)。磁碟遺失時的影響如下：
 
 | 內容 | 影響 |
 | --- | --- |
-| [scope model](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#scope-model-and-answer-model) 的檔案 | 無法重新下載，因為我們尚未公開這個檔案。**如果沒有另外保存，就無法重建相同的網站。** 須事先在另一台機器上保存一份。 |
+| [判斷提問是否在找資料的模型](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#subject-check-and-answer-model)的檔案 | 無法重新下載，因為我們尚未公開這個檔案。**如果沒有另外保存，就無法重建相同的網站。** 須事先在另一台機器上保存一份。 |
 | 其他模型、映像、程式碼 | 不會遺失。可以從網際網路重新下載。 |
-| 資料集目錄和索引 | 不會遺失。網站會重新讀取來源並計算，需要十小時以上。 |
+| 資料集目錄和索引 | 不會遺失。網站會重新讀取來源並計算。 |
 | 手動移除的資料集 | 如果來源仍然公開這些資料集，它們會再次出現在搜尋中。因此須保留一份清單。 |
 | 進行中的搜尋和額度 | 訪客需要重新搜尋，額度也會重新計算。 |
 | 訪客提供的搜尋紀錄 | 全部遺失。 |
@@ -241,7 +241,7 @@ df -h "$data_path"
 
 ## 索引遺失或損壞
 
-如果網站是以 `install` 安裝的，請[重新建立資料集目錄](install.md#make-the-catalog-anew)（英文）。其他網站請[從零重建](#rebuild-from-empty-storage)。索引建立完成之前，網站無法搜尋。
+如果網站是以 `install` 安裝的，請[重新建立資料集目錄](update-the-site.md#make-the-catalog-anew)（英文）。其他網站請[從零重建](#rebuild-from-empty-storage)。索引建立完成之前，網站無法搜尋。
 
 <a id="rebuild-from-empty-storage"></a>
 
@@ -249,8 +249,8 @@ df -h "$data_path"
 
 這個方法會在新的資料夾中重新建立整個網站。開始之前，請先取得網站紀錄，並預留計算向量的時間。所需的時間見安裝頁的[準備事項](install.md#what-you-need)（英文）。
 
-1. 如果辦公室 VM 仍在執行，就顯示[維護頁](release.md#show-the-maintenance-page)，直到最後一步。
-2. 如果主機或磁碟是新的，請先[準備主機](install.md#prepare-the-machine)（英文）。如果 k3s 仍在執行，則改為完成[修復之前的其他步驟](#before-you-repair-something)，並以 `kubectl get persistentvolumes` 查看磁碟區。**網站的磁碟區政策都是 `Retain`，才能繼續**，因為這樣磁碟上的資料才會保留。接著移除舊的網站，並建立新的資料夾。指令中的名稱是 `install` 所取的名稱。如果您的名稱不同，請改用您的名稱：
+1. 如果[前置機器](machine-in-front.md)（英文）仍在執行，就顯示[維護頁](release.md#show-the-maintenance-page)，直到最後一步。
+2. 如果主機或磁碟是新的，請先[準備主機](install.md#prepare-the-machine)（英文）。如果 k3s 仍在執行，則改為完成[修復之前的其他步驟](#before-you-repair-something)，並以 `kubectl get persistentvolumes` 查看磁碟區。**網站的磁碟區政策都是 `Retain`，才能繼續**，因為這樣磁碟上的資料才會保留。接著移除舊的網站，並建立新的資料夾。指令中的名稱是 `install` 所取的名稱。如果你的名稱不同，請改用你的名稱：
 
     ```sh
     helm uninstall "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
@@ -270,8 +270,8 @@ df -h "$data_path"
 3. 依照網站紀錄填寫設定檔。`storage.folder` 填入新的資料夾。如果網站執行我們自己的模型，請把[模型檔案](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md)（英文）放進該資料夾的 `models`。
 4. 以新的資料夾[設定名稱](install.md#set-the-names)（英文），再[執行安裝指令](install.md#start-the-installation)（英文）。
 5. 每晚的更新會自動恢復，並改以你的帳號在新的資料夾中執行。如果先前由另一個帳號執行，請勿啟用該帳號的排程。
-6. 再次[移除清單上的資料集](nightly-refresh.md#withdraw-a-dataset)。
+6. 再次[移除清單上的資料集](withdraw-a-dataset.md)。
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: ccfcbe8da7ef -->
+<!-- English: 1bcbd3f51328 -->

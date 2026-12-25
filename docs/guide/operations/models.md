@@ -1,0 +1,322 @@
+# Choose the models
+
+This page is for operators. A search uses four models, and under `models` in the settings of the
+site, you say where each of them runs. This is what you can use today:
+
+| Model | What it does | What you can use |
+|---|---|---|
+| Answer model | Reads each question, and writes the AI summary | [A service on the internet](#use-a-service-on-the-internet), or [a model on your own Ollama](#use-a-model-on-your-own-ollama) |
+| Subject check | Says whether a message asks for data | [The answer model](#let-the-answer-model-do-the-subject-check), or another model of the same two kinds |
+| Reranker | Sorts the results again, and chooses the datasets for the summary | Ours, [on your own card](#use-your-own-card-for-the-reranker), or [none](#do-without-the-reranker) |
+| Embedding | Finds texts with the same meaning | Ours, on the CPU. `install` downloads it. |
+
+Without a setting, the chart starts our own model for each of them. You can't do that yet with the
+answer model and the subject check. We haven't published the file of the subject check, and our
+command downloads the answer model only together with it.
+
+## Use a service on the internet
+
+With this in the values, a service answers instead of your own answer model:
+
+```yaml
+models:
+  answer:
+    api: openai
+    address: https://models.example/v1
+    model: the-name-at-the-service
+    effort: low
+    keySecret: answer-model-key
+    provider: Example Models Ltd.
+```
+
+The service then gets the questions of your visitors, the subject of their search so far, and public
+information about the datasets that they find, including passages from the files. Visitors have to
+know that before they ask, so the page **Data and privacy** then names the service and says what it
+gets. If it only does the subject check (`models.scope`, with the same settings), it gets the
+question, the subject of the search and public information about datasets, but no files.
+
+1. Put the key into a file with one line, and the file into a Secret. If you follow [Install the
+   site](install.md#store-the-key), you have done this already, with the name
+   `model-key`:
+
+   ```sh
+   kubectl -n "$SITE_NAMESPACE" create secret generic answer-model-key \
+     --from-file=key="$HOME/model-key.txt"
+   ```
+
+2. Give the settings to the site. If `install` made it, write them into its settings file and [start
+   `install` again](update-the-site.md#change-a-setting). Otherwise see
+   [Change a setting](release.md#change-a-setting).
+3. [Test the models](#test-the-models).
+
+We have asked one question of this test each at Groq (`openai/gpt-oss-20b`) and at Google
+(`gemini-3.5-flash-lite`), and both replies were right.
+
+| Setting | Meaning |
+|---|---|
+| `api` | `openai` for a service that speaks the format of OpenAI's `/chat/completions`. `ollama`, the default, is for the model that this project chose. The search checks its digest, and the address has no `/v1`. |
+| `address` | Where it answers, up to `/v1`. It needs `https://`, unless it is a private IPv4 address or a service in the cluster. Over `http://`, the key and the questions can be read on the way. An `https://` address avoids that. |
+| `model` | The name of the model there. It must be able to reply in a JSON schema. |
+| `effort` | How long the model may think: `low`, `medium`, or empty if it doesn't know this setting |
+| `keySecret` | The Secret with the entry `key`. Leave it empty if the service needs none. |
+| `provider` | Who runs the service, as the page **Data and privacy** shows it to visitors. The chart refuses `openai` without it. For a service on your own machines, write `own`. |
+
+The network rules let the search reach a private IPv4 address only at its port. For a service in the
+cluster, they open its whole namespace, so give the models a namespace of their own. For a name on
+the internet, they open its port to all public addresses, because Kubernetes can't allow a host by
+its name. The embedding always stays in the site.
+
+## Replace the key of a model service
+
+Write the new key into `~/model-key.txt`, as in [Write the settings](install.md#write-the-settings).
+These commands replace the Secret `model-key`. If your `keySecret` has another name, use that one:
+
+```sh
+kubectl -n "$SITE_NAMESPACE" create secret generic model-key \
+  --from-file=key="$HOME/model-key.txt" --dry-run=client -o yaml |
+  kubectl -n "$SITE_NAMESPACE" replace -f -
+python3 scripts/depositarai.py install ~/my-site.yaml
+```
+
+`install` first asks the service one question with the new key. If the service refuses the key,
+nothing changes on the site, and the message names the Secret. Otherwise only the search API
+restarts. A service inside the cluster gets no question, so try a search yourself.
+
+The site keeps copies of earlier keys in Secrets of its namespace. Revoke the old key at the service.
+
+## Let the answer model do the subject check
+
+A model of its own checks whether a message asks for data. Without a card for it, the answer model
+can do this alone:
+
+```yaml
+models:
+  scope: {use: answer}
+```
+
+The answer model judges every message anyway, so this costs no extra call. A refused message can
+still be searched with one click, except for one about private persons, harm or secrets. If the
+answer model gives no usable reply, nothing is searched, and the page asks the visitor to try again.
+Nobody has measured how well this works without a model of its own. [The test of the
+models](#test-the-models) gives a first impression.
+
+## Take another model for the summary
+
+The answer model also writes the AI summary. With `models.summary`, a service of its own writes it,
+for example a larger model:
+
+```yaml
+models:
+  summary:
+    api: openai
+    address: https://models.example/v1
+    model: the-name-of-a-larger-model
+    keySecret: summary-model-key
+    provider: Example Models Ltd.
+```
+
+It takes the settings of the table above. The chart starts no model for it, so it always needs
+`api: openai` and an address, also for [a model on your own Ollama](#use-a-model-on-your-own-ollama).
+The service gets the question, or the subject and filters of the search, and public information about
+up to five datasets, including passages from their files. If it isn't your own service, the page
+**Data and privacy** names it and says what it gets.
+
+If your site runs an older version, bring it to this one first, and add `summary` in a second
+release. A page that is still open from the older version doesn't know this entry, and can say that
+no question goes to an outside service.
+
+## Models at the same address
+
+Requests to models at the same host and port wait in one line. Otherwise they would wait inside the
+server, where the search can't give each visitor a fair turn. `aiConcurrency.answer_slots` says how
+many of them run at once, one by default. If the server can work on two, set `answer_slots` and
+`answer_ollama_parallel` to 2. Use the same host name in each entry, because the search can't know
+that two names lead to the same server.
+
+## Use a model on your own Ollama
+
+With [Ollama](https://docs.ollama.com/) on a machine of your own, no question leaves your network:
+
+```yaml
+models:
+  answer:
+    api: openai
+    address: http://ollama.models.svc:11434/v1
+    model: gpt-oss:20b
+    effort: low
+    provider: own
+  scope: {use: answer}
+```
+
+The address is that of a service in the cluster, as here, or the private IPv4 address of a machine.
+`gpt-oss:20b` is the answer model of our own site. It needs [a large card or
+two](#choose-the-card-or-the-cpu). We have tried the `/v1` of Ollama only with a subject check, so
+[test the models](#test-the-models).
+
+- `own` is a promise to your visitors: this service runs on your own machines and passes no question
+  on. The chart accepts it only with one of these two kinds of address.
+- Set `OLLAMA_CONTEXT_LENGTH` to 16,384 in that Ollama. Its default can be 4,096 tokens, which is
+  enough only for a subject check.
+- Ollama asks nobody for a key. Let only the search API reach it.
+
+`models.reranker.address` is for our own reranker image on another machine, for example
+`http://reranker.models.svc:8001`.
+
+## Use your own card for the reranker
+
+With the reranker, your site shows an AI summary. A service or your own Ollama still answers the
+questions. The reranker needs one card from NVIDIA with 5.1 GB of free memory. We haven't tried
+these steps on a machine that was set up with `install`, because our own site hands out its cards in
+another way.
+
+1. Install the driver from NVIDIA and its
+   [container toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
+   **Go on only if** this lists your card. The number after `GPU` is the `device` in step 4:
+
+    ```sh
+    nvidia-smi -L
+    ```
+
+2. Restart k3s, because it looks for this toolkit [only when it
+   starts](https://docs.k3s.io/advanced). **Go on only if** the second command finds a line with
+   `nvidia`, and the third one the RuntimeClass:
+
+    ```sh
+    sudo systemctl restart k3s
+    sudo grep nvidia /var/lib/rancher/k3s/agent/etc/containerd/config.toml
+    kubectl get runtimeclass nvidia
+    ```
+
+3. Download [the files of the reranker](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/models/README.md#reranker) into the folder
+   `models/reranker` of your site, for example `/srv/depositarai/models/reranker`.
+
+4. Change the settings of your site. This is the whole part `models` with a service for the
+   questions. Under `requests`, one line is new. Without it, Kubernetes keeps 20 GB of memory free
+   for the reranker, and it never starts on a smaller machine:
+
+    ```yaml
+    models:
+      answer:
+        api: openai
+        address: https://models.example/v1
+        model: name-of-the-model
+        keySecret: model-key
+        provider: Example Ltd.
+      scope: {use: answer}
+      reranker: {enabled: true, device: "0"}
+
+    requests:
+      reranker: {cpu: 500m, memory: 4Gi}
+      # The other lines stay as they are.
+    ```
+
+5. [Start `install` again](install.md#start-the-installation), and search for a
+   dataset that you know. **It worked if** an AI summary stands above the results. If there is none,
+   look whether the Pod `reranker` runs, and at its log:
+
+    ```sh
+    kubectl -n "$SITE_NAMESPACE" get pods
+    kubectl -n "$SITE_NAMESPACE" logs deployment/reranker --tail=50
+    ```
+
+[The test of the models](#test-the-models) leaves out the reranker. Don't apply the files in
+`deploy/k3s/gpu/` to the cluster. They are for a site that lets Kubernetes choose the cards, and
+they forbid cards that you name yourself.
+
+## Test the models
+
+This command sends eight invented questions through the whole search, beside an empty catalog. Run
+it before you open the site, and after each change of a model:
+
+```sh
+kubectl -n "$SITE_NAMESPACE" exec service/conversation-api -- \
+  python -m depositarai.operations.shared.check_models
+```
+
+For each question you see whether the reply was right, the time, the calls and the tokens. At the end
+stands `Good enough to open the site` or `Not good enough to open the site`. One wrong reply of eight
+is allowed. The line before it, `Subject check`, says how many messages this check refused or let
+through by mistake.
+
+The nightly refresh starts a second search API with another name, such as
+`conversation-api-0123456789abcdef`. If the first one is gone, `kubectl -n "$SITE_NAMESPACE" get
+deployments` shows the name to use.
+
+The test finds a model that can't do the work. It doesn't measure how good the results are, and it
+leaves out the reranker. With a limited account, `--question 1` asks only one question, with 4 or 5
+calls, and `--pause 60` waits a minute between two questions.
+
+## How much quota a search needs
+
+| Model | Calls for each search |
+|---|---|
+| Answer model | 4. One more if the search quotes files, and one more if the first plan can't be used or changes nothing |
+| Subject check | 1, or 2 before it refuses a question. None with `use: answer`. |
+| Model for the summary, if you set one | 1. The answer model then needs one less. |
+
+A free account often allows about a hundred calls a day and a few thousand tokens a minute, for
+example at [Groq](https://console.groq.com/docs/rate-limits). If one service does all of it, a search
+takes 4 or 5 calls, so that is enough for this test, but only for about 20 searches a day. A public
+site needs a paid account, with a limit for the cost that you set at the service. The
+[quotas of the public entry](../reference/limits.md#quotas) keep single visitors from using it up.
+
+A call that failed isn't repeated. If the service says how long to wait, the search doesn't call it
+again before that.
+
+## Choose the card or the CPU
+
+`device` says where a model runs that the chart starts itself. For now, you can use it for the
+reranker and the embedding:
+
+| `device` | Meaning |
+|---|---|
+| empty | For the embedding, the CPU. For the others, whole cards that a [plug-in of Kubernetes](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#hand-out-the-graphics-cards) chooses: two for the answer model, one for each of the others. |
+| `"0"`, `"1,2"`, `GPU-…` | The cards with these numbers or names, as `nvidia-smi -L` lists them. Several models can share one. |
+| `all` | All cards. For the reranker, this works only on a machine with one card. |
+| `cpu` | No card. The present image of the reranker can't do this. |
+
+With named cards, Kubernetes doesn't count who uses which. So name them for every model that uses
+one, and check yourself that the memory is enough. The reranker needs exactly one card, so the chart
+refuses a list for it.
+
+| Model | Memory on a card | On the CPU |
+|---|---|---|
+| Subject check | 5.8 GB | About 6 GB, a guess. With four cores of a Xeon E5-2620 v4, half of the messages took more than 52 seconds, but a search waits only 20. |
+| Answer model | Up to 7.2 GB on each of two cards. On one card about 14 GB, a guess. | More than 16 GB, a guess, so raise `limits.answer-model.memory`. We guess that it is too slow for a search. |
+| Reranker | 5.1 GB | Not possible yet |
+| Embedding | Its file has 0.3 GB. We haven't tried a card, and don't know whether its vectors are the same there. | The normal place |
+
+What isn't called a guess was measured, on GTX 1080 Ti cards. Together the first three need about
+25 GB, so one card with 24 GB is too small for them. `limits` changes the most CPU and memory that a
+model may use.
+
+## Do without the reranker
+
+`models.reranker.enabled: false` starts no reranker. The results then keep the order of the index,
+and none of them is marked as a weak match. There is also no AI summary, because only datasets that
+the reranker found relevant get into one. We haven't measured how much worse the results are.
+
+## Several services behind one address
+
+[LiteLLM](https://docs.litellm.ai/docs/simple_proxy) gives several vendors one address in the format
+of OpenAI. You need it only if you want to change between them, or to set a limit for the cost in one
+place. Run it only inside the cluster, with the newest version pinned by its digest and without its
+admin page. It doesn't start without a key of its own, `LITELLM_MASTER_KEY`. Put the same key into
+the Secret that `keySecret` names. The keys of the vendors stay with LiteLLM. Set `num_retries: 0`,
+because each new try uses quota, and `drop_params: true`, because not every vendor knows `effort`. In
+`provider`, name the vendors, not LiteLLM, and never write `own`.
+
+## If something goes wrong
+
+The log of the search API names the reason once, for example `answer model: the service refused the
+key (HTTP 401)`. The test shows it after `Why:`.
+
+| What you see | What to do |
+|---|---|
+| `refused the key` | [Replace the key](#replace-the-key-of-a-model-service). |
+| `refused the model or the form of the request` | Look up the name of the model, and whether it can reply in a JSON schema. |
+| `has no quota left` | Raise the limit at the service. Until then, visitors get a plain search. If the model that does the subject check is the one without quota, they get no results, only a message that the search doesn't work at the moment. If it is the model for the summary, they get the results without a summary. |
+| `has no such address or model`, `doesn't reply in the OpenAI format` | Look up the address and the name of the model. For most services, the address ends in `/v1`. |
+| `the model refused to answer` | This can happen with a single question. If the test shows it, take another model. |
+| No reason, but `no usable reply` | The model is too slow or broke off its reply. Try a lower `effort`. |
+| The chart refuses the values | It names the setting and what it expects. |

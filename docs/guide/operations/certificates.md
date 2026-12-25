@@ -10,7 +10,7 @@ it ends.
 | --- | --- | --- |
 | [Entry and website](#renew-the-certificates-inside-the-site) | **90 days** | The Secrets `inputs.entryTLS`, `inputs.gatewayTLS` and `entry.proxy.tls` |
 | [Index](#renew-the-certificate-of-the-index) | One year | The Secret `inputs.catalogTLS` |
-| [Address of the site](#renew-the-certificate-of-the-address), which the browsers check | As its issuer decides | On the office VM |
+| [Address of the site](#renew-the-certificate-of-the-address), which the browsers check | As its issuer decides | On the [machine in front of the site](machine-in-front.md) |
 | [k3s](k3s-update.md) | One year | k3s looks after it, but renews it only when it starts. |
 
 A CA (certificate authority) signs these certificates and has a certificate of its own. It is valid
@@ -25,10 +25,10 @@ before the end.
 
 **Did `install` make your site?** Then the certificates of the entry, the website and the index are
 valid for a year, and their CAs for ten years. The command replaces both long before they end, so it
-is enough to [start it twice a year](install.md#renew-the-certificates). You need the commands on
-this page only for the listener and the address of the office VM. If the nightly refresh is on, you
-may also need those for [an ended certificate](#replace-an-ended-certificate-of-the-index) or [a new
-CA](#replace-a-ca) of the index.
+is enough to [start it twice a year](update-the-site.md#renew-the-certificates). You need the
+commands on this page only for the listener and the address of the machine in front. If the nightly
+refresh is on, you may also need those for [an ended
+certificate](#replace-an-ended-certificate-of-the-index) or [a new CA](#replace-a-ca) of the index.
 
 ## See what expires
 
@@ -111,7 +111,8 @@ the folders of the two CAs, and `NEW_FILES` is an empty folder with mode 0700.
 
 5. [See what expires](#see-what-expires) again. The new Secrets must not be in the list.
 6. Write the new names into `productHealth.secretNames` in the settings file of the monitoring, and
-   [update it](alarms.md#set-it-up). The e-mails come only for the Secrets that are named there.
+   [update it](alarms-by-e-mail.md#set-it-up). The e-mails come only for the Secrets that are named
+   there.
 
 If the release fails, the site goes back to the old Secrets by itself. If you see a problem later,
 do step 4 again with the old names.
@@ -195,9 +196,9 @@ certificate of the index has ended`. Without the refresh, `install` replaces it 
 
 ### Renew the certificate of the address
 
-This one isn't in the cluster, but on the office VM. Whoever looks after the VM asks the issuer for
-a new one, and starts the proxy again with it. The steps are in [Certificates of the office
-VM](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#certificates-of-the-office-vm).
+This one isn't in the cluster, but on the machine in front. Whoever looks after that machine asks
+the issuer for a new one, and starts the proxy again with it. [Renew the
+certificates](machine-in-front.md#renew-the-certificates) has the steps.
 
 ### Replace a CA
 
@@ -216,7 +217,7 @@ If `install` made your site, it replaces the CAs by itself, two years before the
 
 For the index, this is `root-ca.pem` in the Secret, and the file `ca` in the settings of the nightly
 refresh. OpenSearch and all search APIs read it. `conversation-api` gets a new Pod by [a restart
-with Helm](release.md#restart-one-part). For `conversation-api-<slot>`, delete the Pods.
+with Helm](release-by-hand.md#restart-one-part). For `conversation-api-<slot>`, delete the Pods.
 
 ## Make the first certificates
 
@@ -253,5 +254,5 @@ PYTHONPATH=src python3 -m depositarai.operations.deployment.tls \
 | `entry.proxy.tls` | | `ca.pem` under the name `office-hop-ca.pem`, `office-origin-hop.pem`, `office-origin-hop.key` |
 
 Nobody makes the Secret of `entry.proxy.tls` for you. After `install`, its files from `hop` are in
-`private/hop`. It also needs the [files of the office
-VM](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#certificates-of-the-office-vm).
+`private/hop`. It also needs [files for the machine in
+front](machine-in-front.md#make-the-certificates), and that page has the command.

@@ -20,7 +20,8 @@ flowchart LR
 
 1. **The search runs** at once if a place is free.
 2. **It waits** if all places are taken. The line is short, and each visitor and each
-   network can have only one search in it. One place is kept for the private entry.
+   network can have only one search in it. One place is kept for searches from the machine of the
+   site itself, which don't come through the entry for visitors.
 3. **It can become a plain search** if the line is full or the wait was too long. The API
    then looks for the words as they were typed, without conditions, reranker or
    summary. From a longer message, it takes the first 64 words. The page says that it is
@@ -45,11 +46,11 @@ privacy tells visitors most of these numbers. The code reads them from
 [`limits.json`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/limits.json).
 A test compares that file with this table.
 
-**A longer question needs more than a change of this file.** The reranker takes 512
-characters too (`reranker/contract.py`). The scope model has room for about 519 Chinese
-characters, and a longer message ends with `unavailable` (`SCOPE_NUM_CTX` in
-`model_policy.py`). A request has room for about 1,300 of them (4 KiB in
-`website_backend/app.py`, in each nginx and in APISIX).
+**A longer question needs more than a change of this file.** The reranker takes 512 characters too
+(`reranker/contract.py`). The model for the [subject check](questions.md#when-a-message-is-refused)
+has room for about 519 Chinese characters, and a longer message ends with `unavailable`
+(`SCOPE_NUM_CTX` in `model_policy.py`). A request has room for about 1,300 of them (4 KiB in
+`website_backend/app.py`, in each nginx and in APISIX, which counts the quotas).
 
 | Limit | Value | Name in `limits.json` |
 | --- | --- | --- |
@@ -86,16 +87,16 @@ the same time:
 
 | Part and what it counts | From one address | From everybody |
 | --- | --- | --- |
-| Office VM, connections | 16 | 4,096 |
-| Office VM, requests | 30 per second, 90 at once, 16 at the same time | |
-| Office VM, scripts and styles | 30 per second, 200 at once, 128 at the same time | 512 at the same time |
+| Machine in front, connections | 16 | 4,096 |
+| Machine in front, requests | 30 per second, 90 at once, 16 at the same time | |
+| Machine in front, scripts and styles | 30 per second, 200 at once, 128 at the same time | 512 at the same time |
 | Listener on the host, connections | | 48 |
 | Browser check, connections | 12 | 16 |
 | Browser check, requests | 20 per second, 40 at once | 100 per second, 100 at once |
 | Browser check, new searches, overviews, conversations and ratings | 2 per second, 6 at once | |
 | Browser check, scripts and styles | 20 per second, 120 at once | 50 per second, 120 at once, 12 at the same time |
 | Browser check, the catalog file | 2 per minute, 2 more at once, 1 at the same time | 4 at the same time |
-| APISIX, requests to the API | 10 per second, 40 at once, from one network | |
+| Quotas (APISIX), requests to the API | 10 per second, 40 at once, from one network | |
 
 The website server works on 32 requests at a time. A search may take 130 seconds, and
 each part outside waits ten seconds longer than the one behind it. A request may have
@@ -165,7 +166,7 @@ nothing.
 
 A visitor is a browser that has solved a small puzzle.
 
-1. Anubis gives the browser a pass that is valid for a day.
+1. The browser check, a program named Anubis, gives the browser a pass that is valid for a day.
 2. APISIX makes an identity from the pass and puts it into an encrypted cookie. If the
    cookie is deleted, the same pass gives the same identity again.
 3. The website server ties each conversation to this identity. So nobody can read a
@@ -178,10 +179,10 @@ A network is the first part of the address: a `/24` for IPv4 and a `/48` for IPv
 is about one school, office or home. Redis stores no address, only a value that is made
 from it with a secret.
 
-The address comes from the connection, or from a proxy that the settings name. Such a
-proxy must write the header `X-Real-IP` itself and replace what the browser sent there.
-The proxy on our own [office VM](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#set-up-the-vm) does this. From any other
-sender, the entry ignores this header.
+The address comes from the connection, or from a proxy that the settings name. Such a proxy must
+write the header `X-Real-IP` itself and replace what the browser sent there. The proxy on [the
+machine in front of the site](../operations/machine-in-front.md) does this. From any other sender,
+the entry ignores this header.
 
 ## Limits in the code
 
@@ -251,7 +252,7 @@ The Helm value `aiConcurrency` has five numbers:
 | Value | How many at once |
 | --- | --- |
 | `max_inflight_turns` | Searches in the API |
-| `scope_slots`, `scope_ollama_parallel` | Requests to the scope model: sent, and computed |
+| `scope_slots`, `scope_ollama_parallel` | Requests to the model for the subject check: sent, and computed |
 | `answer_slots`, `answer_ollama_parallel` | Requests to the answer model: sent, and computed |
 
 Requests to models [at the same address][same address] wait in one line, and `answer_slots`
@@ -278,4 +279,4 @@ the two searches. The reply has one of the warnings `rerank_busy`, `rerank_timeo
 `rerank_unavailable`. A few of these during a release are normal. If they stay, look at
 the GPU.
 
-[same address]: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#models-at-the-same-address
+[same address]: ../operations/models.md#models-at-the-same-address

@@ -78,8 +78,8 @@
 
 | 名稱 | 呼叫對象 | 函式 |
 | --- | --- | --- |
-| `scope` | 範圍模型 | [backend_operations.py] 的 `run` |
-| `conversation_…` | 回答模型。如果網站沒有範圍模型，也由它判斷提問是否在找資料。如果另外設定了撰寫摘要的模型，`conversation_overview` 會呼叫該模型。 | [conversation_backend.py] 的 `ConversationBackend.dispatch` |
+| `scope` | 判斷提問是否在找資料的模型 | [backend_operations.py] 的 `run` |
+| `conversation_…` | 回答模型。如果網站沒有上列的模型，也由它判斷提問是否在找資料。如果另外設定了撰寫摘要的模型，`conversation_overview` 會呼叫該模型。 | [conversation_backend.py] 的 `ConversationBackend.dispatch` |
 | `retrieve` | OpenSearch 和向量模型 | [index.py] 的 `search` |
 | `rerank` | 重排模型 | [backend_operations.py] 的 `run` |
 
@@ -219,4 +219,4 @@ make test TESTS="tests/website_backend tests/deployment/public_entry"
 [http.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/http.conf
 [abuse.conf]: https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/abuse.conf
 
-<!-- English: c43d833df259 -->
+<!-- English: 36b52cf72474 -->
