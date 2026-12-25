@@ -23,7 +23,6 @@ from depositarai.operations.deployment.refresh.record import (
     SlotPendingError,
     require_clear_journal,
 )
-from depositarai.operations.metadata_sync import visibility
 from depositarai.serialization import strict_json
 
 CHECK = "check"
@@ -165,6 +164,7 @@ def plan_changes(
     *,
     root: Path | str,
     resume: str | None,
+    fetched_at: float | None,
 ):
     if manual is None:
         accepted = difference.accepted(root)
@@ -172,8 +172,7 @@ def plan_changes(
         plan = withdrawals.plan_visibility(
             catalog,
             previous,
-            names=visibility.public_names,
-            state=confirmed_state,
+            fetched_at=fetched_at,
             deadline=deadline,
             resume=resume,
             accepted=frozenset(
@@ -184,7 +183,10 @@ def plan_changes(
             raise withdrawals.WithdrawalError("withdrawal_source_unavailable")
         checked_at = int(time.time()) if not plan["unknown"] else None
         return (
-            ("checked" if checked_at else "incomplete"),
+            {
+                "status": "checked" if checked_at else "incomplete",
+                "waiting_for_refresh": plan["waiting_for_refresh"],
+            },
             withdrawals.planned_datasets(plan),
             checked_at,
             plan["resume"],
@@ -194,7 +196,7 @@ def plan_changes(
         if dataset_id not in catalog:
             raise withdrawals.WithdrawalError("withdrawal_dataset_unknown")
         return (
-            "withdrawn",
+            {"status": "withdrawn"},
             withdrawals.manual_withdrawal(
                 previous, dataset_id, now=time.time()
             ),
@@ -202,18 +204,11 @@ def plan_changes(
             None,
         )
     return (
-        "restored",
+        {"status": "restored"},
         withdrawals.manual_restoration(previous, dataset_id),
         None,
         None,
     )
-
-
-def confirmed_state(dataset_id: str, deadline: float):
-    state = visibility.dataset_state(dataset_id, deadline)
-    if state == visibility.UNKNOWN:
-        raise withdrawals.WithdrawalError("withdrawal_source_unavailable")
-    return state
 
 
 def run(
@@ -244,12 +239,13 @@ def run(
         catalog = {} if command == RESTORE else catalog_datasets(active)
         progress.stage = "change_list"
         try:
-            status, datasets, checked_at, resume = plan_changes(
+            report, datasets, checked_at, resume = plan_changes(
                 manual,
                 catalog,
                 previous,
                 cluster.deadline - 10,
                 root=config["root"],
+                fetched_at=active.get("fetched_at"),
                 resume=configmap["data"].get(RESUME),
             )
         except withdrawals.MissingLimitError as error:
@@ -279,7 +275,7 @@ def run(
             # A withdrawn dataset must not stay in the file for download.
             refresh_export.offered(config["root"]).unlink(missing_ok=True)
         return {
-            "status": status,
+            **report,
             "eligibility": publish(
                 cluster,
                 configmap,

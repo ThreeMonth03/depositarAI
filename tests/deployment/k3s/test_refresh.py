@@ -50,6 +50,7 @@ from depositarai.operations.deployment.refresh.record import start_on
 from depositarai.operations.deployment.release import preflight
 from depositarai.operations.metadata_sync import (
     ckan,
+    scan_pair,
     storage,
     sync,
     visibility,
@@ -1208,6 +1209,78 @@ class RefreshTests(RefreshFixture):
         self.assertEqual("refreshed", self.run_window()["status"])
         lookup.assert_not_called()
 
+    def check_return(self, expected, *, waiting=0):
+        key = self.rows[0]["id"]
+        names = {row["name"] for row in self.rows}
+
+        def publish(_cluster, _map, _previous, datasets, **_options):
+            self.withdrawn = datasets
+            return {"count": len(datasets)}
+
+        with (
+            patch.object(watchdog, "time", self.time),
+            patch.object(watchdog.withdrawals, "time", self.time),
+            patch.object(watchdog, "publish", side_effect=publish),
+            patch.object(visibility, "public_names", return_value=names),
+            patch.object(visibility, "dataset_state", return_value="public"),
+        ):
+            result = watchdog.run(self.cfg, watchdog.CHECK)
+        self.assertEqual("checked", result["status"])
+        self.assertEqual(expected, key in self.withdrawn)
+        self.assertEqual(waiting, result["waiting_for_refresh"])
+
+    def withdraw_first(self):
+        self.set_window()
+        self.time.time.side_effect = lambda: self.wall.timestamp()
+        self.use_patch(scan_pair, "operator_time", self.time.time)
+        self.withdrawn[self.rows[0]["id"]] = {
+            "evidence": "private",
+            "observed_at": "2026-12-15T18:00:00Z",
+        }
+
+    def test_changed_text_waits_for_the_routed_catalog(self):
+        self.withdraw_first()
+        self.rows[0]["notes"] = "New public description"
+        self.check_return(True, waiting=1)
+        self.assertEqual("refreshed", self.run_window()["status"])
+        active = self.state()["active"]
+        catalog = CatalogBundle.load(
+            Path(active["bundle_path"]),
+            expected_manifest_sha256=active["manifest"],
+        )
+        self.assertIn(
+            "New public description", catalog.documents[0]["content"]
+        )
+        self.check_return(False)
+
+    def test_unchanged_manual_refresh_allows_return(self):
+        self.withdraw_first()
+        self.assertEqual("refreshed", self.run_window()["status"])
+        self.withdrawn[self.rows[0]["id"]]["observed_at"] = (
+            "2026-12-16T18:00:00Z"
+        )
+        self.set_window(day=16)
+        self.check_return(True, waiting=1)
+        self.assertEqual("unchanged", self.run_window(day=16)["status"])
+        self.check_return(False)
+
+    def test_failed_night_after_comparison_keeps_withdrawal(self):
+        self.withdraw_first()
+        self.block_candidate_writes = False
+        _, result = self.run_cli("--record-scheduled-result")
+        self.assertEqual("failed", result["status"])
+        self.assertEqual("2026-12-15", self.state()["day"])
+        self.check_return(True, waiting=1)
+
+    def test_missing_at_night_waits_for_the_next_catalog(self):
+        self.withdraw_first()
+        row = self.rows.pop(0)
+        self.assertEqual("refreshed", self.run_window()["status"])
+        self.rows.insert(0, row)
+        self.check_return(True)
+        self.assertEqual("refreshed", self.run_window(day=16)["status"])
+        self.check_return(False)
+
     def test_only_a_new_file_size_reaches_the_routed_catalog(self):
         self.extent(EXTENT_A)
         file: dict[str, str | int] = {
@@ -1798,7 +1871,7 @@ class RefreshTests(RefreshFixture):
             )
             return report
 
-        self.set_window()
+        self.withdraw_first()
         with patch.object(sync, "sync", side_effect=flagged_sync):
             code, report = self.run_cli()
         self.assertEqual(1, code)
@@ -1808,6 +1881,7 @@ class RefreshTests(RefreshFixture):
         self.assert_rolled_back()
         self.assertEqual([], self.patches)
         self.assertEqual({self.seed.index: self.seed}, self.indexes)
+        self.check_return(True, waiting=1)
 
     def test_an_embedding_image_without_a_digest_writes_nothing(self):
         self.set_window()

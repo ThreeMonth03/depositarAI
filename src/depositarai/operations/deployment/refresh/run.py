@@ -535,6 +535,8 @@ def prepare_catalog(
     result = difference.review(
         cluster, cfg, spec, report["diff"], bundle, checks
     )
+    if result["status"] == "unchanged":
+        return {**result, "fetched_at": report["fetched_at"]}
     if result["status"] != "changed":
         return result
     progress.stage = "scheduler_capacity"
@@ -557,6 +559,7 @@ def candidate_release(
 ):
     candidate = {
         **build_inputs.candidate(report, revision),
+        "fetched_at": report["fetched_at"],
         "generation": generation,
         "slot": generation,
     }
@@ -656,6 +659,11 @@ def refresh_once(
     try:
         result = prepare(cluster, cfg, state, save, schedule, progress)
         if "pending" not in state:
+            # The day records an attempt. Only a completed comparison
+            # can advance the source time of the unchanged catalog.
+            if result["status"] == "unchanged":
+                state["active"]["fetched_at"] = result.pop("fetched_at")
+                save()
             return result
         progress.stage = "wait_for_promotion"
         wait_for_promotion(schedule, deadline)

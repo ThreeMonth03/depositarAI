@@ -816,6 +816,7 @@ def refresh_once(cfg, seed):
             "sync",
             return_value={
                 "diff": same,
+                "fetched_at": 1797535800,
                 "source_count_checks": [{}],
                 "resource_profiles": {},
             },

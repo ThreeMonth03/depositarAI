@@ -52,11 +52,12 @@ class VisibilityTests(unittest.TestCase):
         self.enterContext(
             patch.object(refresh, "Cluster", return_value=self.cluster)
         )
+        self.active = {}
         self.enterContext(
             patch.object(
                 watchdog,
                 "routed_inputs",
-                return_value=({}, "eligibility-fixture"),
+                return_value=(self.active, "eligibility-fixture"),
             )
         )
         self.enterContext(
@@ -380,6 +381,8 @@ class VisibilityTests(unittest.TestCase):
         }
 
     def test_public_again_restores_automatic_entries_but_never_manual(self):
+        clock = self.enterContext(patch.object(withdrawals.time, "time"))
+        clock.return_value = 100
         watchdog.run({"root": "fixture"}, watchdog.WITHDRAW, IDS[0])
         self.check(["third"], [visibility.PRIVATE])
         self.assertEqual(
@@ -389,9 +392,28 @@ class VisibilityTests(unittest.TestCase):
         with self.assertRaises(withdrawals.WithdrawalError):
             self.check(CATALOG.values(), [visibility.UNKNOWN])
         self.assertEqual({IDS[0], IDS[1]}, self.listed().keys())
+        self.active["fetched_at"] = 200
+        clock.return_value = 300
         # The one answer goes to the automatic entry.
         self.check(CATALOG.values(), [visibility.PUBLIC])
         self.assertEqual({IDS[0]: "manual"}, self.listed())
+
+    def test_hidden_again_resets_the_time_needed_for_restoration(self):
+        clock = self.enterContext(patch.object(withdrawals.time, "time"))
+        clock.return_value = 100
+        self.check(["second", "third"], [visibility.PRIVATE])
+        self.active["fetched_at"] = 200
+        clock.return_value = 300
+        self.check(CATALOG.values(), [visibility.PRIVATE])
+        clock.return_value = 400
+        for fetched_at in (200, 300, 500, "invalid"):
+            self.active["fetched_at"] = fetched_at
+            report = self.check(CATALOG.values(), [visibility.PUBLIC])
+            self.assertEqual(1, report["waiting_for_refresh"])
+            self.assertEqual({IDS[0]: visibility.PRIVATE}, self.listed())
+        self.active["fetched_at"] = 301
+        self.check(CATALOG.values(), [visibility.PUBLIC])
+        self.assertEqual({}, self.listed())
 
     def test_confirmations_are_bounded_per_check(self):
         with patch.object(withdrawals, "MAX_CONFIRMATIONS", 1):
@@ -420,6 +442,8 @@ class VisibilityTests(unittest.TestCase):
 
     def test_resume_after_manual_changes_and_a_new_catalog(self):
         config = {"root": self.root}
+        clock = self.enterContext(patch.object(withdrawals.time, "time"))
+        clock.return_value = 100
         with patch.object(withdrawals, "MAX_CONFIRMATIONS", 1):
             watchdog.run(config, watchdog.WITHDRAW, IDS[0])
             self.check(["first"], [visibility.PUBLIC])
@@ -437,6 +461,8 @@ class VisibilityTests(unittest.TestCase):
             self.assertEqual(
                 {IDS[0]: visibility.PRIVATE, IDS[1]: "manual"}, self.listed()
             )
+            self.active["fetched_at"] = 200
+            clock.return_value = 300
             self.check(["first"], [visibility.PUBLIC])
             report = self.check(["first"], [visibility.PUBLIC])
         self.assertEqual("checked", report["status"])
@@ -483,6 +509,10 @@ class VisibilityTests(unittest.TestCase):
         self.assertEqual("checked", self.check(CATALOG.values(), [])["status"])
         self.assertEqual(kept, self.listed())
         # The next nightly catalog has the dataset again.
+        self.active["fetched_at"] = 1800000000
+        self.enterContext(
+            patch.object(withdrawals.time, "time", return_value=1800000001)
+        )
         returned = {**CATALOG, gone: "fourth"}
         with patch.object(watchdog, "catalog_datasets", return_value=returned):
             self.check(returned.values(), [visibility.PUBLIC])

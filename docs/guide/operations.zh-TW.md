@@ -212,6 +212,8 @@ sudo install -m 600 -o "$(id -un)" /etc/rancher/k3s/k3s.yaml ~/.kube/depositarai
 
 **如果沒有啟用每晚更新，就沒有每小時的檢查，上述的兩個指令也無法使用。** 如果設定為 `refresh: {enabled: false}`，請先[啟用每晚更新](operations/nightly-refresh.md#turn-it-on-or-off)，`install` 會產生這兩個指令需要的檔案。如果這台主機無法使用每晚更新，請顯示維護頁，等到來源已經移除該資料集，再[重新建立資料集目錄](operations/update-the-site.md#make-the-catalog-anew)。
 
+資料集重新公開後，要等下一次每晚更新完成才會重回搜尋，這樣訪客不會看到舊的內容。你手動移除的資料集則不會自動恢復。
+
 ## 處理告警
 
 所有告警都由 Healthchecks 以電子郵件寄出。主旨以 `DOWN` 開頭代表發生問題，以 `UP` 開頭代表問題已經解除，其後是告警的名稱。告警解除之前，不會再寄出第二封信。
@@ -247,4 +249,4 @@ Grafana 的告警信在結尾的 **Last Ping Body** 下方，另有一行文字�
 
 在[設定電子郵件通知](operations/alarms-by-e-mail.zh-TW.md)之前，Grafana 的告警只會顯示在 Grafana 中。設定完成後，可以[傳送測試告警](operations/alarms-by-e-mail.zh-TW.md#send-a-test-alarm)，確認能收到通知。
 
-<!-- English: 866284ad1723 -->
+<!-- English: 39ce8cc2a129 -->
