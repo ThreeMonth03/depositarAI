@@ -6,29 +6,17 @@ import secrets
 import zlib
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from typing import Annotated, Literal
 
-from pydantic import Field
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 from redis.exceptions import RedisError, ResponseError
 
-from depositarai.api.conversation.wire.public_replies import OverviewRequest
-from depositarai.api.conversation.wire.types import (
-    DatasetId,
-    PreviousAnswer,
-    SearchState,
-)
-from depositarai.api.retrieval.schemas import RetrievalText
-from depositarai.api.shared.schemas import OMITTED, Feedback, StrictModel
-from depositarai.catalog.query import MAX_QUERY_CHARS, MAX_TOP_K
+from depositarai.api.shared.schemas import Feedback
 from depositarai.http_server.abuse import mark_event
 from depositarai.serialization import strict_json
 from depositarai.website_backend.public_models import ErrorCode
 from depositarai.website_backend.session_limits import (
-    MAX_QUESTIONS,
-    MAX_SESSION_STATE_BYTES,
     MAX_SNAPSHOT_BYTES,
     MAX_TURN_ATTEMPTS,
     SESSION_CAPACITY,
@@ -36,11 +24,15 @@ from depositarai.website_backend.session_limits import (
     SNAPSHOT_TTL_SECONDS,
 )
 from depositarai.website_backend.sessions import (
+    SESSION_FIELDS,
     TRACE_VISITOR_WINDOW,
     CommittedTurn,
+    RecordIdentity,
+    RedisRecord,
     Session,
     SessionError,
     Sessions,
+    encode_session,
 )
 
 KEY_PREFIX = "depositar:session:"
@@ -201,13 +193,17 @@ end
 redis.call('DEL', KEYS[1])
 """
 
-_READ_TURN = """
+_READ_TURN = (
+    _EXPIRY
+    + """
 return {
     redis.call('GET', KEYS[1]),
     redis.call('GET', KEYS[2]),
-    redis.call('GET', KEYS[3])
+    redis.call('GET', KEYS[3]),
+    expires_at(KEYS[1])
 }
 """
+)
 
 _SAVE_SNAPSHOT = """
 local ttl = math.min(redis.call('PTTL', KEYS[1]), tonumber(ARGV[3]))
@@ -249,54 +245,12 @@ return previous
 """
 
 
-Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
-TurnId = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
-
-
-class _RecordIdentity(StrictModel):
-    owner: Digest | None
-    network: Digest | None
-
-
-class _Record(_RecordIdentity):
-    """What the next turn needs. A record with other fields is refused, and
-    then the page asks for a new search."""
-
-    # Raise this number if a field gets another meaning.
-    schema_version: Literal[5] = 5
-    state: SearchState
-    retrieval_text: RetrievalText | None
-    version: int = Field(ge=0, le=MAX_QUESTIONS)
-    has_previous_results: bool
-    previous_dataset_ids: tuple[DatasetId, ...] = Field(max_length=MAX_TOP_K)
-    focused_dataset_id: DatasetId | None
-    record_question: str | None = Field(max_length=MAX_QUERY_CHARS)
-    message: str | None = Field(max_length=MAX_QUERY_CHARS)
-    previous_answer: PreviousAnswer | None = OMITTED
-    overview: OverviewRequest | None
-    overview_version: int | None
-    client: TurnId
-    last_attempt: TurnId | None
-    snapshot_id: TurnId | None
-
-
-_SESSION_FIELDS = _Record.model_fields.keys() - {"schema_version"}
-
-
-def _encode(session):
-    fields = {name: getattr(session, name) for name in _SESSION_FIELDS}
-    value = _Record(**fields).model_dump_json().encode()
-    if len(value) > MAX_SESSION_STATE_BYTES:
-        raise ValueError("session state exceeds its reserved size")
-    return value
-
-
 def _decode(raw):
     try:
-        record = _Record.model_validate_json(raw)
+        record = RedisRecord.model_validate_json(raw)
     except ValueError:
         raise SessionError(410, "session_expired") from None
-    fields = {name: getattr(record, name) for name in _SESSION_FIELDS}
+    fields = {name: getattr(record, name) for name in SESSION_FIELDS}
     return Session(expires=0, **fields)
 
 
@@ -421,7 +375,7 @@ class RedisSessions(Sessions):
             result = await self._script(
                 _CREATE,
                 [key, CACHE_GENERATION, key + ":cache-generation", *indexes],
-                _encode(session),
+                encode_session(session, shared=True),
                 self.ttl * 1000,
                 int(session.owner is not None),
                 KEY_PREFIX + "network:",
@@ -449,7 +403,7 @@ class RedisSessions(Sessions):
         return raw, self._owned(raw, owner)
 
     async def read(self, token, owner):
-        return (await self._load(self._key(token), owner))[1]
+        return (await self._load_turn(self._key(token), owner))[1]
 
     async def save_feedback(self, token, session, feedback: Feedback):
         # The script shares the session's expiry and serializes concurrent
@@ -471,8 +425,10 @@ class RedisSessions(Sessions):
         )
         if record is None:
             raise SessionError(503, "session_store_unavailable")
-        raw, claim, attempts = record
-        return raw, self._owned(raw, owner), claim, attempts
+        raw, claim, attempts, expiry = record
+        session = self._owned(raw, owner)
+        session.expires_at_ms = expiry
+        return raw, session, claim, attempts
 
     async def reconcile(self, token, owner, version, attempts):
         key = self._key(token)
@@ -548,7 +504,7 @@ class RedisSessions(Sessions):
         # schema changes, so reset also revokes tokens from older releases.
         try:
             value = strict_json(raw)
-            identity = _RecordIdentity(
+            identity = RecordIdentity(
                 owner=value["owner"], network=value["network"]
             )
         except (ValueError, TypeError, KeyError, RecursionError):
@@ -614,7 +570,9 @@ class RedisSessions(Sessions):
         keys = [key, key + ":turn"]
         if claim:
             keys.append(key + ":attempts")
-        return await self._script(_UPDATE, keys, raw, _encode(value), claim)
+        return await self._script(
+            _UPDATE, keys, raw, encode_session(value, shared=True), claim
+        )
 
     async def _commit(self, key, owner, version, session, claim):
         # Only the new version can authorize an overview and its sources.
@@ -640,6 +598,8 @@ class RedisSessions(Sessions):
             key, owner, version, claim, attempt, protect_attempt
         )
         committed = False
+        # Size the history with the actual snapshot ID before publishing it.
+        session.snapshot_id = claim if attempt is not None else None
         try:
             yield session
             if session.version != version:

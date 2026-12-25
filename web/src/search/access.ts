@@ -45,6 +45,7 @@ export function useAccess({
   agent,
   hasConversation,
   endSearch,
+  onReady,
   fillBox,
   resend,
 }: {
@@ -53,6 +54,7 @@ export function useAccess({
   agent?: string;
   hasConversation: boolean;
   endSearch: (error?: LocalizedText) => void;
+  onReady: (signal: AbortSignal) => void;
   fillBox: (query: string, agent?: string) => void;
   resend: (pending: PendingQuery) => void;
 }) {
@@ -72,6 +74,7 @@ export function useAccess({
     setRequests((value) => value + 1);
   }, []);
   const endCurrentSearch = useEffectEvent(endSearch);
+  const firstAccess = useEffectEvent(onReady);
   const restoreText = useEffectEvent(fillBox);
   const resendQuery = useEffectEvent(resend);
   const verifyAccess = useEffectEvent(() => {
@@ -91,6 +94,7 @@ export function useAccess({
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     requestAccess()
       .then((value) => {
         if (!active) return;
@@ -102,6 +106,7 @@ export function useAccess({
             before.principal.id !== value.principal.id)
         )
           endCurrentSearch((m) => m.identityChanged);
+        if (!before) firstAccess(controller.signal);
         previous.current = value;
         setInfo(value);
         setStatus("ready");
@@ -122,6 +127,7 @@ export function useAccess({
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [requests]);
 

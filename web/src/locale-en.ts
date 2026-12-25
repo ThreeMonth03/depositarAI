@@ -471,6 +471,15 @@ const en = (site: string, siteTitle: string): Messages => ({
   turnConditionsUnapplied: (text: string) =>
     `${text} New filters haven’t been applied.`,
   searchAnyway: (query: string) => `Search for “${query}” anyway`,
+  restoreSearch: "Search again",
+  restoreSearchLabel: (version: number, description: string) =>
+    `Search again (search ${String(version)}): ${description}`,
+  earlierSearch: "Earlier search",
+  currentSearch: "Current search",
+  resumedSearch: "You can keep asking about this search.",
+  earlierSearchUnavailable: "This earlier search is no longer available.",
+  unchangedWithHistory:
+    "This message didn’t change the search. Select “Search again” beside earlier results.",
   previousResults: (label: string) => `View these results (${label})`,
   fillExample: (label: string) => `${label}: use this example`,
   searchExamples: [

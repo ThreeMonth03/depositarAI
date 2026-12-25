@@ -73,6 +73,7 @@ export type Code =
   | "origin_denied"
   | "overview_unavailable"
   | "public_entry_contract_changed"
+  | "earlier_search_unavailable"
   | "session_busy"
   | "session_capacity"
   | "session_changed"
@@ -107,10 +108,43 @@ export type Token = string;
 export type Version = 0;
 export type ExpiresIn = number;
 export type MaxTurns = number;
+export type Version1 = number;
+export type ExpiresIn1 = number;
+export type MaxTurns1 = number;
+export type Version2 = number;
+export type Mode1 = "any";
+/**
+ * @maxItems 4
+ */
+export type Include = string[];
+/**
+ * @maxItems 4
+ */
+export type Exclude = string[];
+export type Place = string;
+export type Start1 = string | null;
+export type End1 = string | null;
+export type Mode2 = "any" | "all";
+/**
+ * @maxItems 4
+ */
+export type Include1 = string[];
+/**
+ * @maxItems 4
+ */
+export type Exclude1 = string[];
+export type Calendar = "lunar";
+export type Text1 = string;
+export type Topic = string;
+/**
+ * @minItems 2
+ * @maxItems 5
+ */
+export type Searches = PublicSavedSearch[];
 export type Status1 = "failed" | "cleared";
 export type Status2 = "committed";
-export type Version1 = number;
-export type Version2 = number;
+export type Version3 = number;
+export type Version4 = number;
 export type Answer1 = string;
 /**
  * @maxItems 20
@@ -137,7 +171,7 @@ export type Code1 =
   | "version_unconfirmed"
   | "degraded"
   | "plan_unavailable";
-export type Text1 = string;
+export type Text2 = string;
 export type Code2 =
   "conditions_omitted" | "place_exclusion_unapplied" | "searched_as_text";
 export type Kind2 = "literal" | "excluded" | "category";
@@ -147,50 +181,26 @@ export type Value = string;
  */
 export type Labels1 = Label[];
 export type Explanation = "unsupported";
-export type Text2 = string;
-export type Code3 = "range_corrected";
-export type Start1 = string | null;
-export type End1 = string | null;
 export type Text3 = string;
+export type Code3 = "range_corrected";
+export type Start2 = string | null;
+export type End2 = string | null;
+export type Text4 = string;
 export type Code4 = "calendar_converted";
 export type Value1 = string;
 export type Date = string;
 export type Inferred = boolean;
-export type Text4 = string;
+export type Text5 = string;
 export type Code5 = "ambiguous_place";
 export type Value2 = string;
 export type Options = string[];
 export type Count = number;
-export type Text5 = string;
+export type Text6 = string;
 export type Code6 = "version_unlinked";
 export type Value3 = string;
 export type Date1 = string;
-export type Text6 = string;
 export type Text7 = string;
-export type Mode1 = "any";
-/**
- * @maxItems 4
- */
-export type Include = string[];
-/**
- * @maxItems 4
- */
-export type Exclude = string[];
-export type Place = string;
-export type Start2 = string | null;
-export type End2 = string | null;
-export type Mode2 = "any" | "all";
-/**
- * @maxItems 4
- */
-export type Include1 = string[];
-/**
- * @maxItems 4
- */
-export type Exclude1 = string[];
-export type Calendar = "lunar";
 export type Text8 = string;
-export type Topic = string;
 export type Place1 = string;
 export type Rank = number;
 export type DatasetId = string;
@@ -378,7 +388,12 @@ export type MaxFormats = number;
 export type MaxCatalogValues = 4;
 export type MinYear = number;
 export type MaxYear = number;
-export type Version3 = number;
+/**
+ * @minItems 2
+ * @maxItems 5
+ */
+export type SearchVersions = number[];
+export type Version5 = number;
 export type Status5 = "ok" | "none";
 export type Text15 = string;
 /**
@@ -516,20 +531,63 @@ export interface PublicSession {
   trace?: PublicTraceStatus;
 }
 export interface PublicSessionStatus {
+  resume?: PublicResume;
   status?: Status1;
   trace: PublicTraceStatus | null;
 }
+export interface PublicResume {
+  version: Version1;
+  expires_in: ExpiresIn1;
+  max_turns: MaxTurns1;
+  searches: Searches;
+}
+export interface PublicSavedSearch {
+  version: Version2;
+  state: PublicState;
+}
+export interface PublicState {
+  publisher?: CatalogGroup | null;
+  data_type?: CatalogGroup | null;
+  language?: CatalogGroup | null;
+  licence?: CatalogGroup | null;
+  file_access?: CatalogGroup | null;
+  place?: Place;
+  time: DateRange | null;
+  formats: ValueGroup | null;
+  extensions?: ValueGroup | null;
+  unapplied_time?: LunarText | null;
+  topic: Topic;
+}
+export interface CatalogGroup {
+  mode: Mode1;
+  include: Include;
+  exclude: Exclude;
+}
+export interface DateRange {
+  start: Start1;
+  end: End1;
+}
+export interface ValueGroup {
+  mode: Mode2;
+  include: Include1;
+  exclude: Exclude1;
+}
+export interface LunarText {
+  calendar: Calendar;
+  text: Text1;
+}
 export interface PublicCommittedTurn {
   status: Status2;
-  version: Version1;
+  version: Version3;
 }
 export interface PublicTurnReply {
-  version: Version2;
+  version: Version4;
   interaction?: PublicInteraction | null;
   result: PublicTurnResult;
   context_used: PublicContext;
   trace?: PublicTraceStatus;
   condition_tools?: PublicConditionTools;
+  search_versions?: SearchVersions;
 }
 export interface PublicInteraction {
   answer: Answer1;
@@ -554,13 +612,13 @@ export interface PublicTurnResult {
 export interface Coded {
   code: Code1;
   params: NoticeRecord;
-  text?: Text1;
+  text?: Text2;
 }
 export interface NoticeRecord {}
 export interface Coded1 {
   code: Code2;
   params: Labels;
-  text?: Text2;
+  text?: Text3;
 }
 export interface Labels {
   labels: Labels1;
@@ -573,16 +631,16 @@ export interface Label {
 export interface Coded2 {
   code: Code3;
   params: Bounds;
-  text?: Text3;
+  text?: Text4;
 }
 export interface Bounds {
-  start: Start1;
-  end: End1;
+  start: Start2;
+  end: End2;
 }
 export interface Coded3 {
   code: Code4;
   params: Conversion;
-  text?: Text4;
+  text?: Text5;
 }
 export interface Conversion {
   value: Value1;
@@ -592,7 +650,7 @@ export interface Conversion {
 export interface Coded4 {
   code: Code5;
   params: PlaceChoice;
-  text?: Text5;
+  text?: Text6;
 }
 export interface PlaceChoice {
   value: Value2;
@@ -602,44 +660,13 @@ export interface PlaceChoice {
 export interface Coded5 {
   code: Code6;
   params: FileVersion;
-  text?: Text6;
+  text?: Text7;
 }
 export interface FileVersion {
   value: Value3;
   date: Date1;
 }
 export interface TextNotice {
-  text: Text7;
-}
-export interface PublicState {
-  publisher?: CatalogGroup | null;
-  data_type?: CatalogGroup | null;
-  language?: CatalogGroup | null;
-  licence?: CatalogGroup | null;
-  file_access?: CatalogGroup | null;
-  place?: Place;
-  time: DateRange | null;
-  formats: ValueGroup | null;
-  extensions?: ValueGroup | null;
-  unapplied_time?: LunarText | null;
-  topic: Topic;
-}
-export interface CatalogGroup {
-  mode: Mode1;
-  include: Include;
-  exclude: Exclude;
-}
-export interface DateRange {
-  start: Start2;
-  end: End2;
-}
-export interface ValueGroup {
-  mode: Mode2;
-  include: Include1;
-  exclude: Exclude1;
-}
-export interface LunarText {
-  calendar: Calendar;
   text: Text8;
 }
 export interface PublicConditionChanges {
@@ -871,7 +898,7 @@ export interface PublicConditionIds {
   file_access_exclude?: FileAccessExclude;
 }
 export interface PublicOverviewReply {
-  version: Version3;
+  version: Version5;
   overview: PublicOverview;
 }
 export interface PublicOverview {

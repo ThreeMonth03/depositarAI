@@ -20,9 +20,9 @@ from .turn.mentions import Mention, says_more
 from .wire.catalog_edits import GROUP_EDITS
 from .wire.condition_edits import MAX_CONDITION_YEAR, MIN_CONDITION_YEAR
 from .wire.notice_codes import join_notices
-from .wire.planner_models import PlaceEdit, SearchAction, TurnPlan
+from .wire.planner_models import TurnPlan
 from .wire.public_replies import MESSAGES
-from .wire.types import PLACE_FIELDS, SearchState
+from .wire.types import SearchState
 
 MAX_NOTICES = 4
 _YEARS = MIN_CONDITION_YEAR, MAX_CONDITION_YEAR
@@ -39,64 +39,6 @@ class CommittedTurn:
     omitted: Sequence[str] = ()
     latest_first: bool = False
     translate: Callable[[str], Awaitable[tuple[str, ...]]] | None = None
-
-
-def executed_plan(
-    previous: SearchState, state: SearchState, action: SearchAction
-) -> TurnPlan:
-    """Return the edits that turn the previous search into this one."""
-    base = SearchState() if action == "new_search" else previous
-    subject = (state.topic, state.browse) != (base.topic, base.browse)
-    edits = {
-        name: _group_edit(getattr(base, name), getattr(state, name), *kinds)
-        for name, kinds in GROUP_EDITS.items()
-    }
-    place = PlaceEdit(**{name: getattr(state, name) for name in PLACE_FIELDS})
-    moved = any(
-        getattr(state, name) != getattr(base, name) for name in PLACE_FIELDS
-    )
-    return TurnPlan.model_validate(
-        {
-            "action": action,
-            "topic": state.topic if subject and state.topic else None,
-            "browse": subject and state.browse,
-            "place": place if moved else None,
-            **_time_edit(base, state),
-            **{
-                name: edit
-                for name, edit in edits.items()
-                if name in {"formats", "extensions"} or edit != "keep"
-            },
-        }
-    )
-
-
-def _time_edit(base, state):
-    operation = "clear"
-    if (base.time, base.unapplied_time) == (state.time, state.unapplied_time):
-        return {"time_op": "keep", "time": None}
-    if state.time:
-        operation = "set"
-    elif state.unapplied_time:
-        operation = "lunar"
-    return {
-        "time_op": operation,
-        "time": state.time,
-        "lunar_time": state.unapplied_time,
-    }
-
-
-def _group_edit(base, group, edit, include):
-    if base == group:
-        return "keep"
-    if group is None:
-        return edit(include="clear", exclude="clear")
-    return edit(
-        include=include(mode=group.mode, values=group.include)
-        if group.include
-        else "clear",
-        exclude=list(group.exclude) or "clear",
-    )
 
 
 def turn_notices(

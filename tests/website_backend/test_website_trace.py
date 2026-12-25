@@ -1027,8 +1027,16 @@ class ConsentedWebsiteTests(unittest.TestCase):
                         "edit": {"op": "remove", "id": condition_id},
                     },
                 )
+                restored = client.post(
+                    "/api/turn",
+                    headers=headers,
+                    json={
+                        "version": 2,
+                        "edit": {"op": "restore", "version": 1},
+                    },
+                )
         self.assertEqual(200, edit.status_code, edit.text)
-        event = validate_event(self.sink.events[-1])
+        event = validate_event(self.sink.events[-2])
         self.assertEqual(
             event["state_before"]["topic"], event["input"]["query"]
         )
@@ -1037,6 +1045,19 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertNotIn(condition_id, str(event))
         self.assertNotEqual("executed", event["stages"]["status"]["Propose"])
         self.assertIsNotNone(event["output"]["search"]["rerank_replay"])
+
+        self.assertEqual(200, restored.status_code, restored.text)
+        event = validate_event(self.sink.events[-1])
+        self.assertIsNone(event["state_before"]["time"])
+        self.assertEqual(
+            first.json()["result"]["state"]["time"]["start"],
+            event["state_after"]["time"]["start"],
+        )
+        self.assertEqual("new_search", event["execution"]["plan"]["action"])
+        self.assertEqual(
+            event["state_after"]["topic"], event["input"]["query"]
+        )
+        self.assertNotIn("history", event)
 
     def _check_replay_response_sizes(self, client, source, bridge):
         _, headers = self.session(client, capture=False)
@@ -1608,6 +1629,30 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual(self.sessions.get(value["token"]).version, 2)
         self.assertEqual(self.sink.gaps[-1][-1], "projection_invalid")
         self.assertNotIn("private sentinel", reply.text)
+
+    def test_withdraw_deletes_the_saved_searches(self):
+        client = self.start(EngineUpstream())
+        value, headers = self.session(client)
+        self.turn(client, headers)
+        self.turn(client, headers, version=1, query="只要 CSV")
+        session = self.sessions.get(value["token"])
+        self.assertEqual(2, len(session.history))
+        reply = client.request(
+            "PATCH", "/api/session", json={"capture": False}, headers=headers
+        )
+        self.assertEqual(200, reply.status_code)
+        self.assertEqual((), session.history)
+        self.assertNotIn(
+            "resume", client.get("/api/session", headers=headers).json()
+        )
+        response = client.post(
+            "/api/turn",
+            headers=headers,
+            json={"version": 2, "edit": {"op": "restore", "version": 1}},
+        )
+        self.assertEqual(
+            "earlier_search_unavailable", response.json()["error"]["code"]
+        )
 
     def test_withdraw_fences_inflight_upstream_without_waiting(self):
         upstream = GatedUpstream()

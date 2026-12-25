@@ -48,14 +48,18 @@ function conditionCaption(
 function NoticeLines({
   notices = [],
   className = "turn-notice",
+  canRestore = false,
 }: {
   notices?: TurnResult["notices"];
   className?: string;
+  canRestore?: boolean;
 }) {
   const m = useMessages();
   return notices.map((notice, index) => (
     <p className={className} key={index}>
-      {renderNotice(notice, m.notices)}
+      {canRestore && hasNoticeCode(notice, "search_unchanged")
+        ? m.unchangedWithHistory
+        : renderNotice(notice, m.notices)}
     </p>
   ));
 }
@@ -70,10 +74,12 @@ const CONDITION_NOTICE_CODES = new Set([
 
 export function ResultNotices({
   result,
+  canRestore,
   unconfirmed,
 }: {
   result: TurnResult;
   unconfirmed: boolean;
+  canRestore: boolean;
 }) {
   const m = useMessages();
   const [dismissed, setDismissed] = useState(false);
@@ -99,7 +105,7 @@ export function ResultNotices({
 
   return (
     <div className="result-notices">
-      <NoticeLines notices={visibleNotices} />
+      <NoticeLines notices={visibleNotices} canRestore={canRestore} />
       {label && !dismissed && (
         <div className="conditions place-exclusion-notice">
           <span className="condition-chip condition-control">

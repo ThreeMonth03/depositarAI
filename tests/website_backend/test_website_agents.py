@@ -13,8 +13,8 @@ from depositarai.api.conversation.wire.turn_replies import (
 )
 from depositarai.api.conversation.wire.types import PreviousAnswer, SearchState
 from depositarai.website_backend.app import create_app
-from depositarai.website_backend.redis_sessions import _decode, _encode
-from depositarai.website_backend.sessions import Session
+from depositarai.website_backend.redis_sessions import _decode
+from depositarai.website_backend.sessions import Session, encode_session
 from depositarai.website_backend.upstream import WebSettings
 from tests.support.asgi_client import ASGITestClient
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
@@ -114,7 +114,7 @@ def test_the_next_message_can_go_on_with_the_answer_of_an_agent(site):
 def test_the_shared_session_keeps_the_message_for_the_agent():
     before = PreviousAnswer(message="3 feet in metres?", agent="units")
     for previous in (before, None):
-        raw = _encode(Session(expires=0, previous_answer=previous))
+        raw = encode_session(Session(expires=0, previous_answer=previous))
         assert (b"previous_answer" in raw) == bool(previous)
         assert _decode(raw).previous_answer == previous
 

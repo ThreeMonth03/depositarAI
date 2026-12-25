@@ -3,6 +3,7 @@
 import asyncio
 import json
 import re
+import time
 from contextlib import asynccontextmanager, nullcontext
 from typing import ClassVar
 from urllib.parse import urlsplit
@@ -78,7 +79,7 @@ from .origin import (
 from .public_models import ErrorCode
 from .public_reply import browser_turn, filter_headers, public_reply
 from .session_limits import MAX_QUESTIONS
-from .sessions import CommittedTurn, SessionError
+from .sessions import CommittedTurn, SessionError, encode_session
 from .site_notice import public_notice
 from .stores import capture_store, session_store
 from .trace import SearchTrace, open_shared_session, utc_now
@@ -100,6 +101,10 @@ def _condition_tools(session, sessions):
 
 def _turn_metadata(response, session, sessions, revision, *, operator):
     response[BFF_REVISION] = revision
+    if len(session.history) > 1:
+        response.data["search_versions"] = [
+            saved.version for saved in session.history
+        ]
     if session.state.has_search:
         tools = _condition_tools(session, sessions)
         if operator:
@@ -468,8 +473,10 @@ def _record_turn(
         result["search_anyway"] = sessions.search_anyway_token(
             session, payload.query, judged=not upstream_result.private
         )
-    _turn_metadata(response, session, sessions, revision, operator=operator)
     if session.version == payload.version:
+        _turn_metadata(
+            response, session, sessions, revision, operator=operator
+        )
         return  # Nothing was committed, so there is no turn to rate.
     response.data["interaction"] = interaction_proofs(session, result)
     session.last_attempt = attempt[1] if attempt is not None else None
@@ -483,6 +490,10 @@ def _record_turn(
         if attempt is not None
         else None
     )
+    if session.history:
+        # Publish only versions that fit in the actual committed record.
+        encode_session(session)
+    _turn_metadata(response, session, sessions, revision, operator=operator)
 
 
 def _event_result(event, response):
@@ -635,7 +646,22 @@ async def _session_status(request, sessions, trace, upstream):
     header = request.headers.get("X-Search-Turn")
     if header is None:
         session = await sessions.read(token, owner)
-        return Response({"trace": trace.status(session)})
+        data = {"trace": trace.status(session)}
+        remaining = session.expires_at_ms / 1000 - time.time()
+        if len(session.history) > 1 and remaining > 0:
+            data["resume"] = {
+                "version": session.version,
+                "expires_in": remaining,
+                "max_turns": sessions.max_turns,
+                "searches": [
+                    {
+                        "version": saved.version,
+                        "state": saved.state.model_dump(),
+                    }
+                    for saved in session.history
+                ],
+            }
+        return Response(data)
     version, attempts = _lookup_attempts(header)
     session, status, reply = await sessions.reconcile(
         token, owner, version, attempts

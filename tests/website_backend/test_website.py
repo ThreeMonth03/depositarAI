@@ -837,6 +837,159 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(status, response.status_code, response.text)
         self.assertEqual(code, response.json()["error"]["code"])
 
+    def test_unchanged_search_still_offers_the_earlier_result(self):
+        backend = self.use_conversation_engine()
+        self.turn(query="找氣候資料")
+        backend.plan = {"kind": "refine", "topic": None}
+        response = self.turn(query="改找沙丘，格式照舊", version=1)
+        self.assertEqual(200, response.status_code, response.text)
+        reply = response.json()
+        self.assertEqual([1, 2], reply["search_versions"])
+        self.assertIn(
+            "search_unchanged",
+            [notice["code"] for notice in reply["result"]["notices"]],
+        )
+
+    def test_restore_uses_the_saved_search_and_then_the_fresh_results(self):
+        backend = self.use_conversation_engine()
+        first = self.turn(query="找氣候資料，只要 CSV").json()
+        saved = self.store.get(self.token).state
+        self.assertEqual(["CSV"], saved.formats.include)
+        group = first["condition_tools"]["ids"]["formats_include"]
+        second = self.edit({"op": "remove", "id": group}).json()
+        self.assertEqual([1, 2], second["search_versions"])
+        self.assertIsNone(second["result"]["state"]["formats"])
+        status = self.client.get("/api/session", headers=self.headers)
+        self.assertEqual(200, status.status_code)
+        resume = status.json()["resume"]
+        self.assertEqual(2, resume["version"])
+        self.assertEqual(
+            [first["result"]["state"], second["result"]["state"]],
+            [search["state"] for search in resume["searches"]],
+        )
+        self.assertNotIn("retrieval_text", str(resume))
+        self.assertNotIn("cards", str(resume))
+
+        def current_catalog(payload):
+            found = report(
+                payload["query"], count=2, conditions=payload["conditions"]
+            )
+            found["results"].pop(0)
+            return found
+
+        backend.retrieve = current_catalog
+        edit = {"op": "restore", "version": 1}
+        restored = self.edit(edit, version=2).json()
+        self.assertEqual(3, restored["version"])
+        self.assertEqual(first["result"]["state"], restored["result"]["state"])
+        self.assertEqual(3, len(self.upstream.calls))
+        session = self.store.get(self.token)
+        self.assertEqual((IDS[1],), session.previous_dataset_ids)
+        self.assertIsNone(session.message)
+        self.assertIsNone(session.focused_dataset_id)
+        self.assertIsNone(session.record_question)
+        self.assertEqual(saved, session.state)
+        self.assertNotIn("previous_message", self.upstream.calls[-1])
+        self.assertNotIn("previous_dataset_ids", self.upstream.calls[-1])
+        del backend.retrieve
+        backend.plan = {"kind": "refine", "topic": None}
+        later = self.turn(query="只要 2021 年", version=3).json()
+        self.assertEqual(saved.topic, later["result"]["state"]["topic"])
+        self.assertEqual(
+            ["CSV"], later["result"]["state"]["formats"]["include"]
+        )
+        self.assertEqual(
+            [IDS[1]], self.upstream.calls[-1]["previous_dataset_ids"]
+        )
+
+    def test_restore_twice_and_forward(self):
+        self.use_conversation_engine()
+        first = self.turn(query="找氣候資料").json()
+        add = {
+            "op": "add",
+            "value": {"group": "time", "start_year": 2021, "end_year": 2021},
+        }
+        second = self.edit(add).json()
+        third = self.edit(
+            {
+                "op": "add",
+                "value": {
+                    "group": "formats_include",
+                    "values": ["PDF"],
+                    "mode": "any",
+                },
+            },
+            version=2,
+        ).json()
+        self.assertEqual([1, 2, 3], third["search_versions"])
+        for version, target, expected in (
+            (3, 2, second),
+            (4, 1, first),
+            (5, 3, third),
+        ):
+            reply = self.edit({"op": "restore", "version": target}, version)
+            self.assertEqual(200, reply.status_code, reply.text)
+            self.assertEqual(
+                expected["result"]["state"], reply.json()["result"]["state"]
+            )
+        self.assertEqual([2, 3, 4, 5, 6], reply.json()["search_versions"])
+        self.assert_edit_error(
+            {"op": "restore", "version": 1},
+            "earlier_search_unavailable",
+            version=6,
+        )
+        self.assertEqual(6, len(self.upstream.calls))
+        self.client.delete("/api/session", headers=self.headers)
+        self.assert_edit_error(
+            {"op": "restore", "version": 2},
+            "session_expired",
+            version=6,
+            status=410,
+        )
+
+    def test_only_search_turns_are_available_to_restore(self):
+        self.use_conversation_engine()
+        self.turn()
+        self.edit({"op": "repeat"})
+        self.upstream.status = "rejected"
+        self.upstream.reason = "off_topic"
+
+        async def refused(payload, *keys, **options):
+            return await FakeUpstream.turn(
+                self.upstream, payload, *keys, **options
+            )
+
+        self.upstream.turn = refused
+        reply = self.turn(query="寫一首詩", version=2).json()
+        self.assertEqual(3, reply["version"])
+        self.assertEqual([1, 2], reply["search_versions"])
+        self.assert_edit_error(
+            {"op": "restore", "version": 3},
+            "earlier_search_unavailable",
+            version=3,
+        )
+
+    def test_restore_rejects_forged_current_and_unknown_versions(self):
+        self.use_conversation_engine()
+        self.turn()
+        self.edit({"op": "repeat"})
+        edit = {"op": "restore", "version": 1}
+        for field in ({"state": {}}, {"retrieval_text": {}}, {"query": "水"}):
+            self.assert_edit_error(
+                {**edit, **field}, "invalid_condition_edit", version=2
+            )
+            self.assert_edit_error(
+                edit, "invalid_condition_edit", version=2, **field
+            )
+        for target in (2, 3):
+            self.assert_edit_error(
+                {**edit, "version": target},
+                "earlier_search_unavailable",
+                version=2,
+            )
+        self.assert_edit_error(edit, "session_changed", version=1, status=409)
+        self.assertEqual(2, len(self.upstream.calls))
+
     def test_repeat_uses_committed_state_and_counts_as_one_turn(self):
         self.store.max_turns = 2
         self.use_conversation_engine()

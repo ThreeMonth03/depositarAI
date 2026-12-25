@@ -41,13 +41,12 @@ from depositarai.catalog.formats import MAX_EXTENSION_CHARS
 from depositarai.conditions.predicates import FORMATS
 from depositarai.secrets import read_secret
 from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
-from depositarai.website_backend import redis_sessions
+from depositarai.website_backend import redis_sessions, sessions
 from depositarai.website_backend.app import create_app
 from depositarai.website_backend.redis_sessions import (
     KEY_PREFIX,
     RedisSessions,
     _decode,
-    _encode,
 )
 from depositarai.website_backend.session_limits import (
     REDIS_MAX_MEMORY,
@@ -59,6 +58,7 @@ from depositarai.website_backend.sessions import (
     Session,
     SessionError,
 )
+from depositarai.website_backend.sessions import encode_session as _encode
 from depositarai.website_backend.stores import session_store
 from depositarai.website_backend.upstream import UpstreamError
 from depositarai.website_backend.visitor_data import Operator
@@ -89,8 +89,8 @@ class SessionSchemaTests(unittest.TestCase):
         self.assertEqual(
             (
                 34,
-                "49169f71e79395c110d615fd8bcdd4f5"
-                "c1d05970dacca3819a02c37f0836965c",
+                "ffe853c9cf636682166cb447d7049bf2"
+                "40422470a7ec089cd36ba812b87b884f",
             ),
             (CONVERSATION_CONTRACT_VERSION, fingerprint.hexdigest()),
             "Add an entry to CHANGES in transport/version.py. Review the "
@@ -106,9 +106,7 @@ class SessionSchemaTests(unittest.TestCase):
         for limit in (size, size - 1):
             with (
                 self.subTest(limit=limit),
-                mock.patch.object(
-                    redis_sessions, "MAX_SESSION_STATE_BYTES", limit
-                ),
+                mock.patch.object(sessions, "MAX_SESSION_STATE_BYTES", limit),
                 nullcontext()
                 if limit == size
                 else self.assertRaisesRegex(ValueError, "its reserved size"),
@@ -154,6 +152,51 @@ class SessionSchemaTests(unittest.TestCase):
                     snapshot_id="1" * 32,
                 )
                 self.assertEqual(saved, _decode(_encode(saved)))
+
+    def test_history_is_bounded_by_count_and_encoded_bytes(self):
+        session = Session(0)
+        for n in range(1, 8):
+            session.advance_turn()
+            session.state = SearchState(topic=f"{n}" + "水" * 200)
+            session.message = "Only the current message"
+            session.retrieval_text = RetrievalText(query=session.state.topic)
+            session.remember_search()
+        raw = _encode(session)
+        self.assertEqual([3, 4, 5, 6, 7], [s.version for s in session.history])
+        self.assertEqual(session, _decode(raw))
+        for search in json.loads(raw)["history"]:
+            self.assertEqual(
+                {"version", "state", "retrieval_text"}, search.keys()
+            )
+        with mock.patch.object(
+            sessions, "MAX_SESSION_STATE_BYTES", len(raw) - 1
+        ):
+            trimmed = _decode(_encode(session))
+        self.assertEqual([4, 5, 6, 7], [s.version for s in trimmed.history])
+        self.assertEqual(session, trimmed)
+        self.assertEqual(7, trimmed.version)
+        with self.assertRaises(SessionError):
+            trimmed.earlier_search(3)
+
+    def test_memory_and_redis_keep_their_own_owner_formats(self):
+        session = Session(0, owner="guest:" + "a" * 64)
+        session.state = SearchState(topic="water")
+        session.version = 1
+        session.remember_search()
+        raw = _encode(session)
+        with self.assertRaises(SessionError):
+            _decode(raw)
+        session.owner = "b" * 64
+        self.assertEqual(session, _decode(_encode(session, shared=True)))
+
+    def test_an_older_record_has_no_history(self):
+        session = Session(1, version=3, state=SearchState(topic="水"))
+        old = json.loads(_encode(session))
+        self.assertNotIn("history", old)
+        saved = _decode(json.dumps(old).encode())
+        self.assertEqual((), saved.history)
+        with self.assertRaises(SessionError):
+            saved.earlier_search(1)
 
     def test_a_record_of_another_version_asks_for_a_new_search(self):
         record = json.loads(_encode(Session(0)))

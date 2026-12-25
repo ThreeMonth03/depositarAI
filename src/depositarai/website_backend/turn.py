@@ -91,13 +91,20 @@ def _commit(session, result, turn):
         _commit_catalog_turn(session, result, query)
         return
     session.record_question = None
-    if result.status == "ok" or (
+    committed = result.status == "ok" or (
         result.status == "degraded" and result.retrieval_text is not None
-    ):
+    )
+    if committed:
         session.state = result.state
         session.retrieval_text = result.retrieval_text
         session.message = turn.message
     session.advance_turn()
+    if committed and result.search is not None:
+        session.remember_search()
+    _commit_results(session, result, query)
+
+
+def _commit_results(session, result, query):
     search = result.search
     if result.status in {"ok", "degraded"}:
         session.focused_dataset_id = None

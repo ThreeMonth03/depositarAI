@@ -24,7 +24,10 @@ from depositarai.trace.contract import (
     ConsentVersion,
     DeletionStatus,
 )
-from depositarai.website_backend.session_limits import MAX_QUESTIONS
+from depositarai.website_backend.session_limits import (
+    MAX_QUESTIONS,
+    MAX_SAVED_SEARCHES,
+)
 
 
 class PublicModel(BaseModel):
@@ -71,6 +74,7 @@ ErrorCode = Literal[
     "origin_denied",
     "overview_unavailable",
     "public_entry_contract_changed",
+    "earlier_search_unavailable",
     "session_busy",
     "session_capacity",
     "session_changed",
@@ -465,6 +469,13 @@ class PublicTurnReply(PublicModel):
     context_used: PublicContext
     trace: PublicTraceStatus | MISSING = MISSING
     condition_tools: PublicConditionTools | MISSING = MISSING
+    search_versions: (
+        Annotated[
+            list[Annotated[int, Field(ge=1, le=MAX_QUESTIONS)]],
+            Field(min_length=2, max_length=MAX_SAVED_SEARCHES),
+        ]
+        | MISSING
+    ) = MISSING
 
 
 class PublicOverviewSentence(PublicModel):
@@ -527,7 +538,22 @@ class PublicSession(PublicModel):
     trace: PublicTraceStatus | MISSING = MISSING
 
 
+class PublicSavedSearch(PublicModel):
+    version: int = Field(ge=1, le=MAX_QUESTIONS)
+    state: PublicState
+
+
+class PublicResume(PublicModel):
+    version: int = Field(ge=1, le=MAX_QUESTIONS)
+    expires_in: float = Field(gt=0)
+    max_turns: int = Field(ge=1, le=MAX_QUESTIONS)
+    searches: list[PublicSavedSearch] = Field(
+        min_length=2, max_length=MAX_SAVED_SEARCHES
+    )
+
+
 class PublicSessionStatus(PublicModel):
+    resume: PublicResume | MISSING = MISSING
     status: Literal["failed", "cleared"] | MISSING = MISSING
     trace: PublicTraceStatus | None
 

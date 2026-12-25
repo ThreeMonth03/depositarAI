@@ -9,6 +9,7 @@ from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
     ConditionValue,
     RepeatCondition,
+    RestoreCondition,
 )
 from depositarai.api.conversation.wire.types import MapArea, TurnRequest
 from depositarai.api.shared.schemas import StrictModel
@@ -48,9 +49,18 @@ class AddCondition(StrictModel):
     value: ConditionValue
 
 
+class RestoreByVersion(StrictModel):
+    op: Literal["restore"]
+    version: int = Field(ge=1, le=MAX_QUESTIONS)
+
+
 class UserConditionTurn(TurnSettings):
     edit: Annotated[
-        RemoveById | UpdateById | AddCondition | RepeatCondition,
+        RemoveById
+        | UpdateById
+        | AddCondition
+        | RepeatCondition
+        | RestoreByVersion,
         Field(discriminator="op"),
     ]
 
@@ -103,6 +113,13 @@ def upstream_turn(payload, session, sessions, context):
             judged=anyway and sessions.was_judged(session, payload),
             agent=payload.agent,
             **session.previous_turn(),
+            **fields,
+        )
+    if isinstance(payload.edit, RestoreByVersion):
+        saved = session.earlier_search(payload.edit.version)
+        return ConditionEditRequest(
+            edit=RestoreCondition(op="restore", state=saved.state),
+            retrieval_text=saved.retrieval_text,
             **fields,
         )
     edit = _condition_edit(payload.edit, sessions.condition_ids(session))

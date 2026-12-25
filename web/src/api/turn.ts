@@ -33,7 +33,8 @@ export type ConditionEdit =
   | { op: "remove"; id: string }
   | { op: "update"; id: string; value: ConditionValue }
   | { op: "add"; value: ConditionValue }
-  | { op: "repeat" };
+  | { op: "repeat" }
+  | { op: "restore"; version: number };
 
 export type TurnSubmission = (
   | { query: string; search_anyway?: string; agent?: string }

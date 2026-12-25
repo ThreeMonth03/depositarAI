@@ -1636,6 +1636,12 @@ figure.resource-context,
   background: var(--subtle);
 }
 
+.message > .show-more-results,
+.previous-results > .show-more-results {
+  margin-inline: 0;
+  max-width: 100%;
+}
+
 .previous-results > .results {
   margin-block-start: var(--space-2);
 }

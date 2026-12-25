@@ -143,6 +143,10 @@ export function useTrace(isOpen: (session: Session) => boolean) {
       clear,
       update,
       confirm,
+      restore: (saved: TraceStatus | undefined) => {
+        setStatus(saved ?? null);
+        setChosen(!!saved?.enabled);
+      },
       withdraw,
       isBusy: () => busy.current,
       // The website didn't confirm that it deleted the record.

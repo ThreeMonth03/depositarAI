@@ -30,7 +30,6 @@ from .agents.load import Extensions
 from .changes import conditions
 from .commit import (
     CommittedTurn,
-    executed_plan,
     pack_notices,
     record_commit,
     turn_notices,
@@ -60,9 +59,11 @@ from .wire.condition_edits import (
     ConditionEditRequest,
     InvalidCatalogConditionError,
     RepeatCondition,
+    RestoreCondition,
     SetCatalogCondition,
     SetCondition,
 )
+from .wire.planner_models import executed_plan
 from .wire.public_replies import MESSAGES, UNAVAILABLE
 from .wire.turn_replies import TurnResponse
 from .wire.types import SearchState
@@ -364,6 +365,9 @@ class ConversationEngine:
             record_planning("Read", ["condition_row"])
         with observe_stage("Check"):
             await self._check_catalog_values(request.edit)
+        if isinstance(request.edit, RestoreCondition):
+            state = request.edit.state
+            return CommittedTurn(request.plan(), state)
         if isinstance(request.edit, RepeatCondition):
             turn.shown_ids = request.previous_dataset_ids
             # The ID that the visitor typed can be all that finds a card.

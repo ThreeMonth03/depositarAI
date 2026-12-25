@@ -171,6 +171,11 @@ export function classifySearchError(
             recovery: "reset",
             message: (m) => m.conditionExpired,
           };
+        if (error.code === "earlier_search_unavailable")
+          return {
+            recovery: "retry",
+            message: (m) => m.earlierSearchUnavailable,
+          };
         if (error.code === "invalid_condition_edit")
           return {
             recovery: "retry",

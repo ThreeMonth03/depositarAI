@@ -18,9 +18,8 @@ const copy = {
       "「日本」只當成搜尋文字，沒有當成篩選條件。要用來篩選，請用條件列。",
     place: "地區",
     overlooked: "改找沙丘，格式照舊",
-    unchanged:
-      "這次輸入沒有改變搜尋，主題和條件都和剛才一樣。想找別的主題，請按「新搜尋」再輸入。",
-    button: "新搜尋",
+    unchanged: "這次輸入沒有改變搜尋。請按先前結果旁的「再次搜尋」。",
+    button: "再次搜尋",
     refused: "找氣候資料，不要 CC BY-SA",
     unset: "未套用：「CC BY-SA」（要依授權篩選，請用結果上方的「授權」按鈕）",
     licence: "授權",
@@ -37,8 +36,8 @@ const copy = {
     place: "Area",
     overlooked: "Look for sand dunes instead, keep the format",
     unchanged:
-      "This message didn’t change the search: the topic and the filters are the same as before. To look for something else, start a new search.",
-    button: "New search",
+      "This message didn’t change the search. Select “Search again” beside earlier results.",
+    button: "Search again",
     refused: "Find noise measurements, no CC BY-SA",
     unset:
       "Not applied: “CC BY-SA” (to filter by licence, use the Licence button above the results)",

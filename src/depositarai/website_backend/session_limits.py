@@ -2,6 +2,7 @@
 
 from depositarai.limits import LIMITS
 
+MAX_SAVED_SEARCHES = 5
 MAX_QUESTIONS = LIMITS["searchQuestions"]
 SESSION_CAPACITY = 1000
 # The longest texts in four-byte characters take about 19 KiB.
