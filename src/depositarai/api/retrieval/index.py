@@ -405,6 +405,24 @@ def condition_parts(
     )
 
 
+def inspect_target(
+    bundle: CatalogBundle,
+    conditions: Mapping[str, Any],
+    area_ids: frozenset[str] | None,
+    withdrawn: AbstractSet[str],
+    queries: Sequence[str] = (),
+):
+    """Check the same sealed metadata even for a prefiltered dataset."""
+    trace = current_trace.get()
+    if trace is not None and (key := trace.target) is not None:
+        trace.terms = queries
+        trace.filters = conditions
+        trace.withdrawn = key in withdrawn
+        trace.parts = condition_parts(
+            key, bundle.condition_metadata[key], conditions, area_ids
+        )
+
+
 def _classified_hit(
     identifier: str,
     metadata: Mapping[str, Any],
@@ -722,13 +740,15 @@ def search(payload: Mapping[str, Any], settings: Settings):
     client = IndexClient(bundle, withdrawn | outside_choices(bundle, checked))
     if "exact_ids" in payload:
         client.exact_urls = _exact_urls(client, payload["exact_ids"])
+    area_ids = None
     if place := checked.get("place"):
         client.area_filter = area_filter(place)
         client.map_area = is_map_area(place)
-        client.area_ids = area_members(settings, place)
+        area_ids = client.area_ids = area_members(settings, place)
     if added:
         ids = _supplemental_format_ids(settings)
         client.format_keys = {name: ids[name] for name in added}
+    inspect_target(bundle, conditions, area_ids, withdrawn, queries)
     from .pipeline import retrieve_with_embedding
 
     fused, branches, vector_fallback = retrieve_with_embedding(

@@ -183,17 +183,33 @@ class StageTrace:
     def __init__(self, *, metrics: bool = False):
         self.lock = Lock()
         self.metrics = metrics
+        # Only the local operator sets a target. None of these fields are
+        # part of turn_data(), even for a consented recording.
+        self.target: str | None = None
+        self.terms: Sequence[str] = ()
+        self.filters: Mapping[str, Any] = {}
+        self.parts: Mapping[str, str] = {}
+        self.withdrawn = False
+        self.version_excluded = False
+        self.exact = False
+        self.vector_used = False
+        self.pool_limit: int | None = None
+        self.retained = False
+        self.ranking_text: str | None = None
         self.planning = {}
         self.model_calls = {}
         self.rerank_calls = []
         self.status = dict.fromkeys(TURN_STAGES, "skipped")
         self.first_recall_failure = None
         self.supplemental_failures = 0
-        self.recall = {"bm25": {}, "vector": {}}
+        self.recall: dict[str, dict[int, dict[str, Any]]] = {
+            "bm25": {},
+            "vector": {},
+        }
         self.index_filter = {}
-        self.rrf = []
+        self.rrf: list[dict[str, Any]] = []
         self.conditions = []
-        self.rerank = []
+        self.rerank: list[dict[str, Any]] = []
         self.overview = []
         self.overview_count = 0
         self.overview_reason = "unavailable"

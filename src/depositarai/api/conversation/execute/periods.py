@@ -23,7 +23,11 @@ from depositarai.api.retrieval.conditions import (
     executable_conditions,
     public_conditions,
 )
-from depositarai.api.retrieval.index import area_members, condition_parts
+from depositarai.api.retrieval.index import (
+    area_members,
+    condition_parts,
+    inspect_target,
+)
 from depositarai.api.retrieval.pins import catalog_time
 from depositarai.api.retrieval.results import catalog_card
 from depositarai.api.retrieval.schemas import (
@@ -401,6 +405,7 @@ def browse_search(
     place = conditions.get("place")
     area_ids = _browse_area_members(settings, place) if place else None
     excluded = withdrawals(settings).ids
+    inspect_target(bundle, conditions, area_ids, excluded)
     metadata = bundle.condition_metadata
 
     def candidates():

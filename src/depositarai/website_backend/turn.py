@@ -55,7 +55,7 @@ class WebsiteResponse(Response):
         super().__init__(data, status=status, headers=headers)
 
 
-def _as_shown(result: TurnResponse):
+def as_shown(result: TurnResponse):
     """Put the cards in the order of the page, so that all count alike.
 
     First come the relevant cards that meet every condition, then the other
@@ -253,7 +253,7 @@ async def admitted_turn(
         trace_options = (
             {"capture_replay": True} if snapshot is not None else {}
         )
-        result = _as_shown(
+        result = as_shown(
             await upstream.turn(
                 data, client, network, score_session, **trace_options
             )
