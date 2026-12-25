@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 from copy import deepcopy
 from pathlib import Path
+from unittest.mock import Mock
 
 from depositarai.operations.metadata_sync import (
     profiles,
@@ -16,6 +17,14 @@ from tests.metadata_sync.sync_fixture import SyncFixture, dataset
 
 
 class ProfilesTests(SyncFixture):
+    def test_reader_without_carry_is_refused_before_download(self):
+        reader = Mock()
+        with self.assertRaisesRegex(storage.SyncError, "read_files"):
+            self.sync(selection=ProfileSelection(read_files=reader))
+        reader.assert_not_called()
+        self.assertEqual([], self.calls)
+        self.assertEqual([], list(self.cache.iterdir()))
+
     def test_profile_baseline_combination_refuses_before_cache_mutation(self):
         for options in (
             {

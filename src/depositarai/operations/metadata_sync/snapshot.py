@@ -23,6 +23,8 @@ from .download import Download
 from .options import SyncPolicy
 from .scan import PageFetch
 
+_INCOMING = "snapshot.jsonl.gz"
+
 
 @dataclass
 class Candidate:
@@ -33,36 +35,50 @@ class Candidate:
     cache_used_at: float | None = None
 
 
+def _retained_bytes(run: CacheRun, name: str, digest: str):
+    raw = storage.file_bytes(
+        run.folders["snapshots"],
+        name,
+        mode=0o400,
+        limit=policy.MAX_COMPRESSED_BYTES,
+    )
+    if hashlib.sha256(raw).hexdigest() != digest:
+        raise storage.SyncError("cached metadata snapshot digest mismatch")
+    return raw
+
+
+def verify_binding(
+    run: CacheRun,
+    snapshot: Path,
+    bundle_path: Path,
+    catalog: CatalogBundle,
+    latest: Mapping[str, Any],
+):
+    """Check the retained bytes against the catalog used by the receipt."""
+    raw = _retained_bytes(run, snapshot.name, latest["snapshot_sha256"])
+    matches = storage.cached_source_matches(bundle_path, catalog, raw, latest)
+    if not matches or len(catalog.documents) != latest["document_count"]:
+        raise storage.SyncError(
+            "cached snapshot and sealed bundle identities disagree"
+        )
+
+
 def _cached_snapshot(run: CacheRun, ttl_seconds: float):
     """Check the retained files even when the TTL has expired."""
     checked_at = scan_pair.operator_time()
     try:
         value = evidence.verified_latest(run, checked_at)
-        root, folders = run.root, run.folders
+        root = run.root
         snapshot = (
             root
             / "snapshots"
             / ("sha256-" + value["snapshot_sha256"] + ".jsonl.gz")
         )
-        raw = storage.file_bytes(
-            folders["snapshots"],
-            snapshot.name,
-            mode=0o400,
-            limit=policy.MAX_COMPRESSED_BYTES,
-        )
-        if hashlib.sha256(raw).hexdigest() != value["snapshot_sha256"]:
-            raise storage.SyncError("cached metadata snapshot digest mismatch")
         bundle_path = root / "bundles" / ("sha256-" + value["bundle_id"])
         catalog = CatalogBundle.load(
             bundle_path, expected_manifest_sha256=value["manifest_sha256"]
         )
-        if (
-            not storage.cached_source_matches(bundle_path, catalog, raw, value)
-            or len(catalog.documents) != value["document_count"]
-        ):
-            raise storage.SyncError(
-                "cached snapshot and sealed bundle identities disagree"
-            )
+        verify_binding(run, snapshot, bundle_path, catalog, value)
     except FileNotFoundError:
         if "latest.json" in os.listdir(run.root_fd):
             raise storage.SyncError(
@@ -78,7 +94,7 @@ def _retain_snapshot(run: CacheRun):
     root, snapshots_fd, run_fd = run.root, run.folders["snapshots"], run.run_fd
     raw = storage.file_bytes(
         run_fd,
-        "snapshot.jsonl.gz",
+        _INCOMING,
         mode=0o400,
         limit=policy.MAX_COMPRESSED_BYTES,
     )
@@ -87,27 +103,14 @@ def _retain_snapshot(run: CacheRun):
         root / "snapshots" / ("sha256-" + snapshot_sha + ".jsonl.gz")
     )
     try:
-        os.link(
-            "snapshot.jsonl.gz",
-            snapshot_path.name,
-            src_dir_fd=run_fd,
-            dst_dir_fd=snapshots_fd,
-            follow_symlinks=False,
+        build_storage.rename_noreplace(
+            run_fd, _INCOMING, snapshots_fd, snapshot_path.name
         )
     except FileExistsError:
-        existing = storage.file_bytes(
-            snapshots_fd,
-            snapshot_path.name,
-            mode=0o400,
-            limit=policy.MAX_COMPRESSED_BYTES,
-        )
-        if hashlib.sha256(existing).hexdigest() != snapshot_sha:
-            raise storage.SyncError(
-                "existing immutable metadata snapshot is corrupted"
-            ) from None
-    os.unlink("snapshot.jsonl.gz", dir_fd=run_fd)
-    os.fsync(run_fd)
+        _retained_bytes(run, snapshot_path.name, snapshot_sha)
+        os.unlink(_INCOMING, dir_fd=run_fd)
     os.fsync(snapshots_fd)
+    os.fsync(run_fd)
     return snapshot_path, snapshot_sha
 
 
@@ -126,7 +129,7 @@ def _write_snapshot(run: CacheRun, records: Sequence[Mapping[str, Any]]):
         for item in rows
     ):
         raise storage.SyncError("metadata snapshot exceeds its line limit")
-    build_storage.write_gzip_jsonl(run.run_fd, "snapshot.jsonl.gz", rows)
+    build_storage.write_gzip_jsonl(run.run_fd, _INCOMING, rows)
 
 
 def _build_baseline(target: storage.CatalogTarget, path: Path):
@@ -173,7 +176,7 @@ def select_candidate(
         )
 
     _write_snapshot(run, records)
-    incoming = run.root / "runs" / run.run_id / "snapshot.jsonl.gz"
+    incoming = run.root / "runs" / run.run_id / _INCOMING
     built, catalog = _build_baseline(target, incoming)
     snapshot_path, snapshot_sha = _retain_snapshot(run)
     latest = {

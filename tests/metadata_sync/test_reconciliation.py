@@ -187,6 +187,14 @@ class ReconciliationTests(unittest.TestCase):
                 )
                 self.assertEqual([self.first_id], self.lookups)
 
+    def test_disputed_record_must_agree_on_doi(self):
+        old = {**self.first, "doi": "10.1234/old"}
+        self.assert_refused(
+            [[self.common], [old, self.common]],
+            {self.first_id: {**self.show, "doi": "10.1234/new"}},
+            "source_content_changed",
+        )
+
     def test_disputed_record_must_agree_on_commercial_use(self):
         self.assert_refused(
             [[self.first, self.common], [self.common]],

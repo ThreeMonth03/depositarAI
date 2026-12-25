@@ -30,6 +30,7 @@ PUBLIC, NOT_FOUND, PRIVATE, UNKNOWN = (
     "private",
     "unknown",
 )
+GONE = frozenset({NOT_FOUND, PRIVATE})
 
 
 def _get(action: str, query: Mapping[str, str], deadline: float):

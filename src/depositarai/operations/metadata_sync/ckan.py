@@ -10,6 +10,7 @@ from typing import Any
 
 from depositarai.catalog import metadata
 from depositarai.catalog.build.codec import strict_json
+from depositarai.ckan_ids import CKAN_UUID
 from depositarai.site import SITE
 
 from . import transport
@@ -59,6 +60,24 @@ def fetch_package(identifier: str, deadline: float):
     endpoint = ENDPOINT.rsplit("/", 1)[0] + "/package_show"
     request = _action_request(endpoint, {"id": identifier})
     return public_record(_fetch_result(request, deadline))
+
+
+def outside_filter(identifier: str, deadline: float):
+    """Check a public dataset against the site's filter by ID."""
+    if not SITE.filter or not CKAN_UUID.fullmatch(identifier):
+        return False
+    request = _action_request(
+        ENDPOINT,
+        {
+            "include_private": "false",
+            "rows": 1,
+            "fl": "id",
+            "fq": f"{SITE.filter} AND id:{identifier}",
+        },
+    )
+    page = _fetch_result(request, deadline)
+    count = page.get("count")
+    return type(count) is int and count == 0 and page.get("results") == []
 
 
 def _fetch_result(request: urllib.request.Request, deadline: float):

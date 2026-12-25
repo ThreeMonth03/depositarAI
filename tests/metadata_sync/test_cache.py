@@ -4,12 +4,14 @@ services."""
 from __future__ import annotations
 
 import fcntl
+import gzip
 import json
 import os
 from pathlib import Path
 from unittest.mock import patch
 
 from depositarai.catalog.build import builder
+from depositarai.catalog.build import storage as build_storage
 from depositarai.catalog.build.policy import BundleError
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import CatalogError
@@ -24,6 +26,73 @@ from tests.metadata_sync.sync_fixture import SyncFixture, dataset
 
 
 class CacheTests(SyncFixture):
+    def test_interruption_after_snapshot_publication_allows_retry(self):
+        rename = build_storage.rename_noreplace
+
+        def interrupt(source_fd, source, dest_fd, dest):
+            rename(source_fd, source, dest_fd, dest)
+            if source == "snapshot.jsonl.gz":
+                raise KeyboardInterrupt
+
+        with (
+            patch.object(build_storage, "rename_noreplace", interrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.sync()
+        (retained,) = (self.cache / "snapshots").iterdir()
+        self.assertEqual(1, retained.stat().st_nlink)
+        self.assertEqual("ready", self.sync()["status"])
+
+    def test_rebuild_refuses_snapshot_replacement(self):
+        build = builder.build_bundle
+        different = gzip.compress(
+            b"".join(
+                compact_json(row) + b"\n"
+                for row in [dataset(title="Different"), dataset(2)]
+            )
+        )
+
+        def replace(path, *args, **options):
+            if ttl:
+                path.unlink()
+            else:
+                result = build(path, *args, **options)
+                path.unlink()
+            path.write_bytes(different)
+            path.chmod(0o400)
+            return build(path, *args, **options) if ttl else result
+
+        for ttl in (False, True):
+            with self.subTest(ttl=ttl):
+                if ttl:
+                    self.sync()
+                previous = self.pointer().read_bytes() if ttl else None
+                with (
+                    patch.object(builder, "build_bundle", replace),
+                    self.assertRaises(storage.SyncError),
+                ):
+                    self.sync(settings=SyncPolicy(ttl_seconds=3600))
+                if previous is None:
+                    self.assertFalse(self.pointer().exists())
+                else:
+                    self.assertEqual(previous, self.pointer().read_bytes())
+                self.assertEqual(
+                    int(ttl), len(list(self.cache.glob("runs/*/result.json")))
+                )
+
+    def test_ttl_refuses_agreeing_counts_that_disagree_with_bundle(self):
+        first = self.sync()
+        for path in (self.pointer(), Path(first["receipt_path"])):
+            value = json.loads(path.read_bytes())
+            value["document_count"] = 1
+            path.write_bytes(compact_json(value))
+        previous = self.pointer().read_bytes()
+        with self.assertRaisesRegex(storage.SyncError, "identities disagree"):
+            self.sync(settings=SyncPolicy(ttl_seconds=3600))
+        self.assertEqual(4, len(self.calls))
+        self.assertEqual(previous, self.pointer().read_bytes())
+        self.assertEqual(1, len(list(self.cache.glob("runs/*/result.json"))))
+
     def test_directory_replacement_during_download_cannot_publish(self):
         self.sync()
         previous = self.pointer().read_bytes()

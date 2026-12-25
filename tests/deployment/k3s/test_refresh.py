@@ -19,7 +19,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import DEFAULT, Mock, call, patch
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -47,7 +47,12 @@ from depositarai.operations.deployment.refresh import (
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh.record import start_on
 from depositarai.operations.deployment.release import preflight
-from depositarai.operations.metadata_sync import storage, sync
+from depositarai.operations.metadata_sync import (
+    ckan,
+    storage,
+    sync,
+    visibility,
+)
 from depositarai.operations.shared.paths import repository_root
 from depositarai.serialization import canonical_json
 from depositarai.transport.http import HTTPResponse, UrllibTransport
@@ -872,6 +877,81 @@ class RefreshFixture(unittest.TestCase):
 
 
 class RefreshTests(RefreshFixture):
+    def overcount(self):
+        page_for = keyset_page
+
+        def short_page(rows, after, limit):
+            page = page_for(rows, after, limit)
+            if after is None:
+                page["count"] += 1
+            return page
+
+        self.use_patch(sys.modules[__name__], "keyset_page", short_page)
+        return self.use_patch(visibility, "dataset_state")
+
+    def test_short_scans_keep_public_datasets_until_confirmed(self):
+        missing = self.rows.pop()["id"]
+        lookup = self.overcount()
+        for day, answer in enumerate(
+            [visibility.PUBLIC, visibility.UNKNOWN], 15
+        ):
+            if answer == visibility.UNKNOWN:
+                self.withdrawn[missing] = {
+                    "evidence": "manual",
+                    "observed_at": "2026-12-15T18:05:00Z",
+                }
+                self.use_patch(
+                    refresh.difference,
+                    "accepted",
+                    return_value={(missing, None)},
+                )
+            lookup.return_value = answer
+            self.set_window(day)
+            code, result = self.run_cli()
+            self.assertEqual((1, "paused"), (code, result["status"]))
+            self.assertEqual("refresh_unconfirmed_missing", result["reason"])
+            self.assertEqual(8, self.state()["active"]["documents"])
+        self.assertEqual([], self.patches)
+        lookup.return_value = visibility.NOT_FOUND
+        self.set_window(17)
+        code, result = self.run_cli()
+        self.assertEqual((0, "refreshed"), (code, result["status"]))
+        self.assertEqual(7, self.state()["active"]["documents"])
+        self.assertEqual(missing, lookup.call_args.args[0])
+
+    def test_overcount_alone_does_not_stop_the_refresh(self):
+        lookup = self.overcount()
+        self.assertEqual("refreshed", self.run_window()["status"])
+        lookup.assert_not_called()
+
+    def test_short_scans_check_membership_under_the_site_filter(self):
+        missing = self.rows.pop()
+        self.overcount().return_value = visibility.PUBLIC
+        site = replace(ckan.SITE, filter="organization:parks")
+        self.use_patch(ckan, "SITE", site)
+        query = self.use_patch(
+            ckan,
+            "_fetch_result",
+            return_value={"count": 1, "results": [missing]},
+        )
+        self.assertEqual("paused", self.run_window()["status"])
+        query.return_value = {"count": 0, "results": []}
+        self.assertEqual("refreshed", self.run_window(16)["status"])
+        params = parse_qs(urlsplit(query.call_args.args[0].full_url).query)
+        self.assertEqual(
+            [f"organization:parks AND id:{missing['id']}"], params["fq"]
+        )
+
+    def test_short_scans_use_hourly_confirmation_without_another_lookup(self):
+        missing = self.rows.pop()["id"]
+        self.withdrawn[missing] = {
+            "evidence": visibility.PRIVATE,
+            "observed_at": "2026-12-15T18:05:00Z",
+        }
+        lookup = self.overcount()
+        self.assertEqual("refreshed", self.run_window()["status"])
+        lookup.assert_not_called()
+
     def test_only_a_new_file_size_reaches_the_routed_catalog(self):
         self.extent(EXTENT_A)
         file: dict[str, str | int] = {

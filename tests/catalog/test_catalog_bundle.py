@@ -1919,7 +1919,7 @@ class CatalogBundleTests(unittest.TestCase):
         source = self.write_jsonl([_dataset()], "ceph.jsonl")
         with mock.patch.object(
             storage,
-            "_rename_noreplace",
+            "rename_noreplace",
             side_effect=OSError(errno.EINVAL, "operation unsupported"),
         ):
             first = builder.build_bundle(source, self.output)
@@ -1996,7 +1996,7 @@ class CatalogBundleTests(unittest.TestCase):
                     "portable-%d.jsonl" % index,
                 )
                 with mock.patch.object(
-                    storage, "_rename_noreplace", side_effect=failure
+                    storage, "rename_noreplace", side_effect=failure
                 ):
                     result = builder.build_bundle(source, output)
                 self.assertTrue(result["created"])
