@@ -59,6 +59,8 @@ def _fault(service):
             service.request(QUESTION), timeout=SECONDS, max_bytes=1024**2
         )
         reply = strict_json(service.reply(QUESTION, response))
+        if reply["done_reason"] != "stop":
+            return "the model's reply is incomplete"
         if strict_json(reply["message"]["content"].encode()) in REPLIES:
             return ""
     except SetupError as error:
