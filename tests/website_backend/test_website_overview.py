@@ -123,9 +123,7 @@ class LandUseFixture(ScoredFixture):
                 row.update(document)
             self.bundle = SimpleNamespace(
                 documents=value["results"][:2],
-                by_id={
-                    row["dataset_id"]: row for row in value["results"][:2]
-                },
+                by_id={row["dataset_id"]: row for row in value["results"][:2]},
                 condition_metadata={
                     IDS[0]: condition_document("2026-01", "2026-10"),
                     IDS[1]: condition_document(),

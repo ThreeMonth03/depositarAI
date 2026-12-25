@@ -121,9 +121,7 @@ class _BoundHTTP(urllib.request.HTTPHandler):
 class _BoundHTTPS(urllib.request.HTTPSHandler):
     _context: ssl.SSLContext
 
-    def __init__(
-        self, on_connect: _OnConnect, context: ssl.SSLContext | None
-    ):
+    def __init__(self, on_connect: _OnConnect, context: ssl.SSLContext | None):
         super().__init__(context=context)
         self._connection = partial(_BoundTLSConnection, on_connect=on_connect)
 
