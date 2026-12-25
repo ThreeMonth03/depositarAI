@@ -3,7 +3,7 @@
 import time
 from collections.abc import Sequence
 from dataclasses import KW_ONLY, dataclass, field
-from typing import Any
+from typing import Any, Generic, Literal, TypeVar
 
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.shared.admission import ScoreSession
@@ -19,12 +19,20 @@ from .wire.types import TurnRequest
 TURN_DEADLINE_S = 120
 
 
+_Request = TypeVar(
+    "_Request",
+    bound=TurnRequest | ConditionEditRequest,
+    default=TurnRequest | ConditionEditRequest,
+    covariant=True,
+)
+
+
 @dataclass
-class TurnContext:
+class TurnContext(Generic[_Request]):
     settings: Any
     backend: Any
     retrieval: RetrievalEngine
-    request: TurnRequest | ConditionEditRequest
+    _request: _Request
     request_id: str
     session: ScoreSession | None = None
     capture_replay: bool = False
@@ -50,6 +58,10 @@ class TurnContext:
     latest_first: bool = False
 
     @property
+    def request(self) -> _Request:
+        return self._request
+
+    @property
     def deadline(self) -> float:
         return self.arrived + TURN_DEADLINE_S
 
@@ -58,7 +70,9 @@ class TurnContext:
         context = self.request.context
         return context.model_dump() if context else None
 
-    async def call(self, operation, payload, timeout):
+    async def call(
+        self, operation: str, payload: dict[str, Any], timeout: float
+    ):
         """Call the backend and time the call under its operation."""
         self.stage = operation
         started = time.monotonic()
@@ -68,7 +82,18 @@ class TurnContext:
             before = self.timing.get(operation, 0)
             self.timing[operation] = before + _elapsed_ms(started)
 
-    def response(self, status, message, **fields) -> TurnResponse:
+    def response(
+        self,
+        status: Literal[
+            "ok",
+            "rejected",
+            "clarification_required",
+            "unavailable",
+            "degraded",
+        ],
+        message: str,
+        **fields: Any,
+    ) -> TurnResponse:
         """Build a reply that keeps the committed state by default."""
         self.timing["total"] = _elapsed_ms(self.started)
         before = self.request.state
@@ -90,5 +115,5 @@ class TurnContext:
         return reply
 
 
-def _elapsed_ms(started):
+def _elapsed_ms(started: float):
     return round((time.monotonic() - started) * 1000, 3)

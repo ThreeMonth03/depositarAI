@@ -22,7 +22,9 @@ from .civil_dates import (
 )
 
 
-def calendar_text(query: str, *, coverage_years=None) -> CalendarText:
+def calendar_text(
+    query: str, *, coverage_years: tuple[int, int] | None = None
+) -> CalendarText:
     """Read one date, or say why the text does not settle one."""
     query, _ = english_month_text(checked_query(query))
     unquoted = without_titles(query)
@@ -52,7 +54,7 @@ def calendar_text(query: str, *, coverage_years=None) -> CalendarText:
     return _civil_calendar(query, unquoted, dates, matches, notices)
 
 
-def corrected_range_notice(start, end):
+def corrected_range_notice(start: str, end: str):
     return coded(
         "range_corrected",
         f"已改為 {range_text(start, end)}。",
@@ -71,7 +73,9 @@ def _inferred_calendar_notice(notice: str) -> str:
     return text
 
 
-def reading_notices(period: str, coverage_years) -> tuple[str, ...]:
+def reading_notices(
+    period: str, coverage_years: tuple[int, int]
+) -> tuple[str, ...]:
     """Say how one written period was converted or put in order."""
     calendar = calendar_text(period)
     if calendar.reversed_range:

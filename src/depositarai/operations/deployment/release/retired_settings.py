@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from typing import Any
 
 from .commands import ReleaseError
 
@@ -34,7 +35,7 @@ RENAMES = {
 }
 
 
-def _parent(values, path, *, create=False):
+def _parent(values: dict[str, Any], path: str, *, create: bool = False):
     *parts, key = path.split(".")
     for part in parts:
         values = (
@@ -47,7 +48,7 @@ def _parent(values, path, *, create=False):
     return values, key
 
 
-def _over(installed, given):
+def _over(installed: Any, given: Any):
     if isinstance(installed, dict) and isinstance(given, dict):
         changes = {
             key: _over(installed.get(key), value)
@@ -57,7 +58,9 @@ def _over(installed, given):
     return given
 
 
-def _rename(values, installed, new, value):
+def _rename(
+    values: dict[str, Any], installed: dict[str, Any], new: str, value: Any
+):
     """Store the value of an old name. Return whether the new one agrees."""
     target, key = _parent(values, new, create=True)
     before, _ = _parent(installed, new)

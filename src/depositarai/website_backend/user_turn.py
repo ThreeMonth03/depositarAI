@@ -1,5 +1,6 @@
 """What the page sends for a turn, and what the private API gets."""
 
+from collections.abc import Mapping
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, Field, ValidationError
@@ -17,7 +18,7 @@ from depositarai.catalog.query import MAX_TOP_K
 from depositarai.query_text import checked_query
 
 from .session_limits import MAX_QUESTIONS
-from .sessions import SessionError
+from .sessions import Session, SessionError, Sessions
 
 
 class TurnSettings(StrictModel):
@@ -65,7 +66,7 @@ class UserConditionTurn(TurnSettings):
     ]
 
 
-def user_turn(data):
+def user_turn(data: object):
     """Check what the page sent."""
     if not isinstance(data, dict) or "edit" not in data:
         return UserTurn.model_validate(data)
@@ -82,7 +83,10 @@ def user_turn(data):
         raise SessionError(422, code) from None
 
 
-def _condition_edit(edit, ids):
+def _condition_edit(
+    edit: AddCondition | RepeatCondition | RemoveById | UpdateById,
+    ids: Mapping[str, str],
+):
     if isinstance(edit, (AddCondition, RepeatCondition)):
         return edit.model_dump()
     group = next((kind for kind, key in ids.items() if key == edit.id), None)
@@ -97,7 +101,12 @@ def _condition_edit(edit, ids):
     return edit.model_dump(exclude={"id"})
 
 
-def upstream_turn(payload, session, sessions, context):
+def upstream_turn(
+    payload: UserTurn | UserConditionTurn,
+    session: Session,
+    sessions: Sessions,
+    context: dict[str, str],
+):
     """Add the search so far, for the private API."""
     fields = {
         "state": session.state,

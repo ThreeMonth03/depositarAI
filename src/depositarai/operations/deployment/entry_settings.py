@@ -1,6 +1,7 @@
 """Render private ConfigMap data for k3s ingress and sessions."""
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from ipaddress import IPv4Address, ip_network
 from pathlib import Path
@@ -31,13 +32,13 @@ class K3sEntryPolicy:
     observability_access: bool = False
 
 
-def _replace(text, old, new):
+def _replace(text: str, old: str, new: str):
     if text.count(old) != 1:
         raise ValueError("k3s_asset_contract_changed")
     return text.replace(old, new, 1)
 
 
-def enable_country_observations(nginx, collector):
+def enable_country_observations(nginx: str, collector: str):
     """Send sampled addresses to the in-memory country counter."""
     label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
     if not re.fullmatch(rf"{label}\.{label}\.svc", collector):
@@ -80,7 +81,9 @@ def enable_country_observations(nginx, collector):
     )
 
 
-def _entry_settings(policy, internal_cidrs, dns):
+def _entry_settings(
+    policy: K3sEntryPolicy, internal_cidrs: Sequence[str], dns: str
+):
     routes = gateway_config.render_policy_routes(
         policy.quotas,
         public_origin=policy.public_origin,
@@ -118,7 +121,7 @@ def _entry_settings(policy, internal_cidrs, dns):
     return assets
 
 
-def _office_listener(nginx, networks):
+def _office_listener(nginx: str, networks: Sequence[str]):
     first = "    server {\n        listen 8080;\n"
     _, server, body = nginx.rpartition(first)
     if not server or not body.endswith("    }\n}\n"):
@@ -138,12 +141,12 @@ def _office_listener(nginx, networks):
 def render(
     policy: K3sEntryPolicy,
     *,
-    dns_service_ip,
-    internal_cidrs,
-    office_peer,
-    client_fingerprints,
-    country_collector=None,
-    namespace="depositarai-shadow",
+    dns_service_ip: str,
+    internal_cidrs: Sequence[str],
+    office_peer: str,
+    client_fingerprints: list[str],
+    country_collector: str | None = None,
+    namespace: str = "depositarai-shadow",
 ):
     """Render ConfigMap data using the Pod CIDRs for the office proxy hop."""
     if not internal_cidrs:

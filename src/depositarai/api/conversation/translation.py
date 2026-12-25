@@ -10,6 +10,8 @@ phrases in the expected script are used.
 """
 
 import re
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Any
 
 from depositarai.api.retrieval.engine import _chinese
 from depositarai.api.shared.answer_model import ask
@@ -97,7 +99,11 @@ class TranslationReplyError(ValueError):
     """A translation reply has an unexpected shape."""
 
 
-async def call_adapter(call, payload, timeout):
+async def call_adapter(
+    call: Callable[[str, dict[str, Any], float], Awaitable[Any]],
+    payload: dict[str, Any],
+    timeout: float,
+):
     try:
         return await call("conversation_translate", payload, timeout)
     except (RuntimeError, OSError) as error:
@@ -106,12 +112,12 @@ async def call_adapter(call, payload, timeout):
         raise
 
 
-def needs_translation(topic):
+def needs_translation(topic: str):
     """Whether a searched topic is not Chinese, by the ranking's own test."""
     return not _chinese(topic)
 
 
-def checked_translation(value):
+def checked_translation(value: object):
     """Return the Chinese topic of a translation reply, or None.
 
     A phrase that fails the query checks or is not mostly Chinese cannot
@@ -135,7 +141,7 @@ def checked_translation(value):
     return text
 
 
-def _english(text):
+def _english(text: str):
     """Return one checked English phrase, or None."""
     try:
         text = checked_query(text)
@@ -150,7 +156,7 @@ def _english(text):
     return text
 
 
-def checked_english(value):
+def checked_english(value: object):
     """Return the English forms of a Chinese topic, translation first.
 
     The first phrase is the translation, which also ranks English metadata;
@@ -179,7 +185,7 @@ def checked_english(value):
     return tuple(forms.values())
 
 
-def checked_forms(topic, value):
+def checked_forms(topic: str, value: object):
     """Return a topic's checked forms in the other language, translation
     first: the Chinese form of a topic not written in Chinese, or the
     English forms of a Chinese one. Empty when none is usable.
@@ -192,7 +198,7 @@ def checked_forms(topic, value):
     return checked_english(value)
 
 
-def generate(payload):
+def generate(payload: Mapping[str, Any]):
     """Return a topic's forms in the other language for ``{"topic": str}``.
 
     A topic not written in Chinese gets ``{"topic_zh": str | None}``; a

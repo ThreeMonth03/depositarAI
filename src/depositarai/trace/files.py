@@ -2,8 +2,10 @@
 
 import os
 import re
+from collections.abc import Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 from depositarai import private_io
 from depositarai.private_files import is_private_file
@@ -35,13 +37,13 @@ def is_gap_status(value: object) -> bool:
     return value in _GAP_STATUSES
 
 
-def session_id(value):
+def session_id(value: Any):
     if type(value) is not str or SESSION_ID.fullmatch(value) is None:
         raise ValueError("trace_session_id_invalid")
     return value
 
 
-def names(fd, maximum):
+def names(fd: int, maximum: int):
     result = []
     with os.scandir(fd) as entries:
         for entry in entries:
@@ -51,7 +53,13 @@ def names(fd, maximum):
     return result
 
 
-def regular(info, maximum, *, links=1, allow_empty=False):
+def regular(
+    info: os.stat_result,
+    maximum: int,
+    *,
+    links: int = 1,
+    allow_empty: bool = False,
+):
     if (
         not is_private_file(info, links=links)
         or not (0 if allow_empty else 1) <= info.st_size <= maximum
@@ -60,7 +68,7 @@ def regular(info, maximum, *, links=1, allow_empty=False):
 
 
 @contextmanager
-def locked_root(path, maximum, *, verify_names=True):
+def locked_root(path: str | Path, maximum: int, *, verify_names: bool = True):
     root = private_io.open_directory(Path(path), create=True)
     try:
         with private_io.lock_file(
@@ -82,7 +90,7 @@ def locked_root(path, maximum, *, verify_names=True):
 
 
 @contextmanager
-def child(root, identifier, *, create=False):
+def child(root: int, identifier: str, *, create: bool = False):
     fd = private_io.open_child_directory(
         root, session_id(identifier), create=create
     )
@@ -92,7 +100,9 @@ def child(root, identifier, *, create=False):
         os.close(fd)
 
 
-def read_manifest(fd, identifier, maximum=MAXIMA["max_turns"]):
+def read_manifest(
+    fd: int, identifier: str, maximum: int = MAXIMA["max_turns"]
+):
     raw = private_io.read_file(
         fd, "manifest.json", mode=0o600, max_bytes=MANIFEST_BYTES
     )
@@ -107,7 +117,7 @@ def read_manifest(fd, identifier, maximum=MAXIMA["max_turns"]):
     return value
 
 
-def _turns(value, maximum):
+def _turns(value: list[int], maximum: int):
     if (
         type(value) is not list
         or len(value) > maximum
@@ -117,7 +127,7 @@ def _turns(value, maximum):
         raise ValueError("trace_manifest_turns_invalid")
 
 
-def _gaps(value):
+def _gaps(value: Sequence[Mapping[str, Any]]):
     if type(value) is not list or len(value) > 100:
         raise ValueError("trace_manifest_gaps_invalid")
     for gap in value:
@@ -130,7 +140,7 @@ def _gaps(value):
             raise ValueError("trace_manifest_gap_invalid")
 
 
-def _record_bytes(name, event_bytes):
+def _record_bytes(name: str, event_bytes: int):
     if name in {"manifest.json", ".unsealed.json"}:
         return MANIFEST_BYTES
     match = EVENT_NAME.fullmatch(name)
@@ -139,7 +149,11 @@ def _record_bytes(name, event_bytes):
     raise ValueError("trace_directory_unowned")
 
 
-def _staging_alias(staged, records, event_bytes):
+def _staging_alias(
+    staged: os.stat_result,
+    records: Mapping[str, os.stat_result],
+    event_bytes: int,
+):
     aliases = [
         name
         for name, info in records.items()
@@ -156,7 +170,14 @@ def _staging_alias(staged, records, event_bytes):
     return next(iter(aliases), None)
 
 
-def _discard_staging(fd, name, expected, records, alias, event_bytes):
+def _discard_staging(
+    fd: int,
+    name: str,
+    expected: os.stat_result,
+    records: dict[str, os.stat_result],
+    alias: str | None,
+    event_bytes: int,
+):
     actual = os.stat(name, dir_fd=fd, follow_symlinks=False)
     if private_io.identity(actual) != private_io.identity(expected):
         raise ValueError("trace_file_changed")
@@ -180,7 +201,9 @@ def _discard_staging(fd, name, expected, records, alias, event_bytes):
 
 
 def recover_and_inventory(
-    fd, maximum=MAXIMA["max_turns"], event_bytes=MAXIMA["max_event_bytes"]
+    fd: int,
+    maximum: int = MAXIMA["max_turns"],
+    event_bytes: int = MAXIMA["max_event_bytes"],
 ):
     """Recover one interrupted publication while holding the writer lock.
 
@@ -209,12 +232,17 @@ def recover_and_inventory(
             links=2 if name == alias else 1,
             allow_empty=True,
         )
-    if staged:
+    if stage is not None:
         _discard_staging(fd, staged[0], stage, records, alias, event_bytes)
     return records
 
 
-def remove_session(root, identifier, files, expected_directory):
+def remove_session(
+    root: int,
+    identifier: str,
+    files: Mapping[str, os.stat_result],
+    expected_directory: tuple[int, ...],
+):
     """Remove inode-pinned files, retaining the expiry record until last."""
     with child(root, identifier) as fd:
         if private_io.directory_identity(os.fstat(fd)) != expected_directory:

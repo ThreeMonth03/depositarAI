@@ -1,6 +1,8 @@
 """Read what the wording around a written period says about it."""
 
 import re
+from collections.abc import Sequence
+from dataclasses import replace
 from itertools import pairwise
 from typing import Literal
 
@@ -17,6 +19,8 @@ from depositarai.api.conversation.dates.calendar_ranges import (
     stated_range_parts,
 )
 from depositarai.api.conversation.dates.civil_dates import (
+    _COMPACT_MONTH_RANGE,
+    _YEAR_PART,
     date_edit_text,
     stated_month_ranges,
 )
@@ -27,7 +31,8 @@ from depositarai.api.conversation.format_wording import (
 from depositarai.conditions.predicates import date_bounds
 
 from .file_polarity import UNNEEDED, file_polarity
-from .wording import refusal
+from .operands import Operand
+from .wording import BACK_LINK, RANGE_LINK, refusal
 
 # Adjacent cues can rule out a bare date without proving either endpoint.
 _BOUND_CLAUSE = re.compile(rf"{DATE_CLAUSE.pattern}|\n|\bbut\b|但是?", re.I)
@@ -97,7 +102,7 @@ _NEW_COVERAGE_CLAUSE = re.compile(
 )
 
 
-def _without_file_prefix(before):
+def _without_file_prefix(before: str):
     prefix, *rest = _NEW_COVERAGE_CLAUSE.split(before)
     if rest and excludes_formats(prefix):
         return rest[-1]
@@ -111,14 +116,66 @@ _LOCAL_EXCLUSION = re.compile(
 )
 
 
-def _excludes_range(before, after):
+def _excludes_range(before: str, after: str):
     before = _without_file_prefix(before)
     return excludes_period(before, after) or bool(
         _LOCAL_EXCLUSION.search(before)
     )
 
 
-def written_ranges(query, dates):
+def with_year_part(text: str, item: Operand):
+    """Include the quarter or the months that the values already reflect."""
+    end = item.span[1]
+    months = any("-" in value for value in item.values)
+    if part := (
+        _YEAR_PART.match(text, end)
+        or months
+        and _COMPACT_MONTH_RANGE.match(text, end)
+    ):
+        span = item.span[0], part.end()
+        return replace(item, span=span, text=text[slice(*span)])
+    return item
+
+
+def range_operands(text: str, dates: Sequence[Operand]):
+    """Give a written range one number, so that it needs only one role."""
+    ranges = written_ranges(text, dates)
+    chains = [[item] for item in dates[:1]]
+    for first, last in pairwise(dates):
+        between = text[first.span[1] : last.span[0]]
+        linked = (first.span, last.span) in ranges
+        if linked or _joined(first, between, last):
+            chains[-1].append(last)
+        else:
+            chains.append([last])
+    for first, *rest in chains:
+        if rest:
+            span = first.span[0], rest[-1].span[1]
+            values = _envelope((first, *rest))
+            yield Operand("time", span, text[slice(*span)], values)
+
+
+def _joined(first: Operand, between: str, last: Operand):
+    """Whether the words between two dates make them one period."""
+    if not (first.values and last.values):
+        return False
+    starts = [date_bounds(item.values[0])[0] for item in (first, last)]
+    # "2015 report on back pain, 2019" does not go back.
+    back = starts[0] > starts[1] and BACK_LINK.fullmatch(between)
+    return bool(RANGE_LINK.fullmatch(between) or back)
+
+
+def _envelope(dates: Sequence[Operand]):
+    """Let the last date set the end unless the chain goes back in time."""
+    starts = [date_bounds(item.values[0])[0] for item in dates]
+    first = dates[starts.index(min(starts))]
+    last = dates[-1]
+    if date_bounds(last.values[1])[1] < max(starts):
+        last = max(dates, key=lambda item: date_bounds(item.values[1])[1])
+    return first.values[0], last.values[1]
+
+
+def written_ranges(query: str, dates: Sequence[Operand]):
     """Return the pairs of dates that the shared readers take as a range."""
     pairs = set()
     for index, (first, last) in enumerate(pairwise(dates)):
@@ -132,7 +189,7 @@ def written_ranges(query, dates):
     return pairs
 
 
-def _written_range(text, first, last):
+def _written_range(text: str, first: Operand, last: Operand):
     days = date_bounds(first.values[0])[0], date_bounds(last.values[1])[1]
     return any(
         days == (date_bounds(bounds[0])[0], date_bounds(bounds[1])[1])
@@ -141,13 +198,13 @@ def _written_range(text, first, last):
     ) or days in stated_month_ranges(text)
 
 
-def replaces_period(before):
+def replaces_period(before: str):
     """Whether 改成 or "change it to" leads to the date."""
     named = _PERIOD_REPLACEMENT_PREFIX.sub("", date_edit_text(before))
     return bool(before) and not named
 
 
-def asks_only_for_period(before, after):
+def asks_only_for_period(before: str, after: str):
     """Whether the whole message asks for the date and says nothing else.
 
     In 只要2018年，取消就好 the last words take the year away.
@@ -160,7 +217,7 @@ def asks_only_for_period(before, after):
     )
 
 
-def near_time_bound(query, mention):
+def near_time_bound(query: str, mention: Operand):
     start, end = mention.span
     before = date_edit_text(_BOUND_CLAUSE.split(query[:start])[-1].strip())
     before = _PERIOD_REPLACEMENT_PREFIX.sub("", before, count=1)
@@ -181,7 +238,7 @@ Guard = Literal[
 ]
 
 
-def time_guard(query, mention) -> Guard | None:
+def time_guard(query: str, mention: Operand) -> Guard | None:
     """Return what the wording settles about a date, or None."""
     start, end = mention.span
     before, after = query[:start], query[end:]
@@ -215,7 +272,7 @@ def time_guard(query, mention) -> Guard | None:
 
 
 @_memoize_for_turn
-def _excluded_ranges(query):
+def _excluded_ranges(query: str):
     """Read the excluded ranges of a turn once, for every date in it."""
     return tuple(
         (clause, bounds)
@@ -225,7 +282,7 @@ def _excluded_ranges(query):
     )
 
 
-def _excluded_date(query, mention):
+def _excluded_date(query: str, mention: Operand):
     start, end = mention.span
     before, after = around = query[:start], query[end:]
     # A date that is not necessary is not needed either.

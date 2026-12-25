@@ -3,7 +3,7 @@
 import json
 import re
 import unicodedata
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from itertools import islice, pairwise
 from os.path import commonprefix
@@ -12,9 +12,14 @@ from typing import Any, Literal
 from depositarai.api.conversation.cues import stated_rank
 from depositarai.api.conversation.notices import area_label, period_label
 from depositarai.api.conversation.wire.types import SearchState
+from depositarai.api.retrieval.schemas import (
+    CatalogCondition,
+    ExtensionCondition,
+    FormatCondition,
+)
 from depositarai.api.shared.answer_model import closed_object
 from depositarai.api.shared.schemas import StrictModel
-from depositarai.catalog.choices import CHOICES
+from depositarai.catalog.choices import CHOICES, Choice
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from depositarai.ollama import AnswerModelClient
 from depositarai.query_text import checked_query
@@ -212,7 +217,7 @@ class Reply:
     foreign_topic: bool = False
 
 
-Values = tuple[Any, ...]
+Values = Sequence[str | int]
 Order = Callable[[Values], Values]
 Titles = Mapping[int, str]
 
@@ -250,7 +255,7 @@ def turn_message(
     return json.dumps(given, ensure_ascii=False)
 
 
-def _slots(mentions, state):
+def _slots(mentions: Sequence[Mention], state: SearchState):
     """Number the mentions; the rest stay unused and reach a notice.
 
     A kept limit needs no role, because its wording settles it.
@@ -259,7 +264,7 @@ def _slots(mentions, state):
     return {key: item for key, item in slots.items() if not keeps(state, item)}
 
 
-def _in_force(state, mentions):
+def _in_force(state: SearchState, mentions: Sequence[Mention]):
     named = _CATALOG_VALUES & {mention.field for mention in mentions}
     period = state.time and period_label(state.time.start, state.time.end)
     lunar = state.unapplied_time and state.unapplied_time.text
@@ -279,13 +284,17 @@ def _in_force(state, mentions):
     return {name: value for name, value in search.items() if value}
 
 
-def _choice_label(choice, group, named):
+def _choice_label(
+    choice: Choice, group: CatalogCondition | None, named: Set[str]
+):
     """Tell the values in our own words, and never those of the catalog.
 
     Of a filter with other values, the planner only needs to know that it is
     set, and only when the message lifts or keeps such a filter.
     """
-    values = {*group.include, *group.exclude} if group else set()
+    if group is None:
+        return None
+    values = {*group.include, *group.exclude}
     if values <= {*choice.value_labels}:
         return _file_label(group)
     if not named:
@@ -298,7 +307,9 @@ def _choice_label(choice, group, named):
     )
 
 
-def _file_label(group):
+def _file_label(
+    group: CatalogCondition | FormatCondition | ExtensionCondition | None,
+):
     if group is None:
         return None
     joiner = " and " if group.mode == "all" else " or "
@@ -316,10 +327,10 @@ def reply_schema(
 ) -> dict[str, Any]:
     """Constrain the reply. The order hook rearranges every enum alike."""
 
-    def choice(values, kind="string"):
+    def choice(values: Values, kind: str = "string"):
         return {"type": kind, "enum": list(order(values))}
 
-    def reply(kinds, topic):
+    def reply(kinds: Sequence[str], topic: Mapping[str, Any]):
         # The words of the message come first, so that they settle the kind.
         fields = {"topic": topic, "kind": choice(kinds)}
         if shown:
@@ -394,7 +405,7 @@ def read_reply(
     return Reply(kind, topic, raw["roles"], raw.get("record"), foreign)
 
 
-def _kind(raw, query, state):
+def _kind(raw: Mapping[str, Any], query: str, state: SearchState):
     """Read a question about none of the datasets as the search it names."""
     topic = _words(raw["topic"] or "")
     if (
@@ -408,21 +419,23 @@ def _kind(raw, query, state):
     return "refine" if state.has_search else "new_search"
 
 
-def _own_topic(roles, query, mentions):
+def _own_topic(
+    roles: Mapping[str, str], query: str, mentions: Sequence[Mention]
+):
     """Write the topic without the planner, and so without a shown title."""
     slots = numbered(mentions)
     aside = [slots[key] for key in slots if roles.get(key) != "topic"]
     return own_words(query, aside)[:MAX_TOPIC_CHARS] or None
 
 
-def _is_foreign(topic, query, subject, shown):
+def _is_foreign(topic: str | None, query: str, subject: str, shown: Titles):
     """Whether the topic is neither in the message nor in the subject."""
     titles = [_words(title) for title in shown.values()]
     given = _words(query, subject)
     return bool(topic) and not _taken_from(_words(topic), given, titles)
 
 
-def _joined(subject, topic):
+def _joined(subject: str, topic: str | None):
     """Add the words of a refinement to the subject in force.
 
     Nothing means that the subject stays. It also stays when both are too
@@ -436,27 +449,27 @@ def _joined(subject, topic):
     return whole if len(whole) <= MAX_QUERY_CHARS else None
 
 
-def _has(words, part):
+def _has(words: Sequence[str], part: Sequence[str]):
     """Whether a text has these words in a row: frog nests has frogs."""
     starts = range(len(words) - len(part) + 1)
     return any(all(map(_same_word, part, words[at:])) for at in starts)
 
 
-def _switches(topic, subject, query):
+def _switches(topic: str, subject: str, query: str):
     """Whether the message names another topic and not the one in force.
 
     改找石虎 ends the search for 水質 and its conditions, but 不是水質，是石虎
     corrects it.
     """
-    topic, subject, message = map(_words, (topic, subject, query))
+    proposed, current, message = map(_words, (topic, subject, query))
     return not (
-        _related(topic, subject)
-        or _new(topic, message)
-        or _related(subject, message)
+        _related(proposed, current)
+        or _new(proposed, message)
+        or _related(current, message)
     )
 
 
-def _related(words, others):
+def _related(words: Sequence[str], others: Sequence[str]):
     """Whether a text has all these words, a long one or two in a row."""
     return (
         not _new(words, others)
@@ -465,7 +478,7 @@ def _related(words, others):
     )
 
 
-def _matches(value, schema):
+def _matches(value: Any, schema: Mapping[str, Any]):
     """Check a value against the parts of JSON Schema that are used here."""
     if "anyOf" in schema:
         return any(_matches(value, option) for option in schema["anyOf"])
@@ -482,13 +495,15 @@ def _matches(value, schema):
     )
 
 
-def _words(*texts):
+def _words(*texts: str):
     """Split text into words; each Han character counts as one word."""
     text = unicodedata.normalize("NFKC", " ".join(texts)).casefold()
     return _WORD.findall(text.replace("臺", "台"))
 
 
-def _taken_from(topic, given, shown):
+def _taken_from(
+    topic: list[str], given: Sequence[str], shown: Sequence[list[str]]
+):
     """Whether a topic has the user's words and none from a shown title.
 
     Up to half of the words may be new, because the user may switch between
@@ -508,13 +523,13 @@ def _taken_from(topic, given, shown):
     return not copied and 2 * len(new) <= len(topic)
 
 
-def _new(topic, given):
+def _new(topic: Sequence[str], given: Sequence[str]):
     return [
         word for word in topic if not any(_same_word(word, w) for w in given)
     ]
 
 
-def _same_word(word, other):
+def _same_word(word: str, other: str):
     """Compare two words, and accept another ending: frog, frogs."""
     longest = max(len(word), len(other))
     return word == other or (

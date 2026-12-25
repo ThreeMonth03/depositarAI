@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 from depositarai import private_io
@@ -21,7 +22,7 @@ from .quality import capture
 from .store import TraceStore
 
 
-def _limits(path):
+def _limits(path: Path | None):
     if path is None:
         return TraceLimits()
     fd = private_io.open_directory(path.parent)
@@ -66,7 +67,7 @@ def _parser():
     return parser
 
 
-def _export(args, store):
+def _export(args: argparse.Namespace, store: TraceStore):
     value = store.export(args.session)
     events = value.pop("events")
     value["event_files"] = [
@@ -83,7 +84,7 @@ def _export(args, store):
     }
 
 
-def _quality(args, store):
+def _quality(args: argparse.Namespace, store: TraceStore):
     plan = load_cases(args.plan)
     bundle = CatalogBundle.load(
         args.bundle, expected_manifest_sha256=args.expected_manifest_sha256
@@ -104,7 +105,7 @@ def _quality(args, store):
     }
 
 
-def _replay(args):
+def _replay(args: argparse.Namespace):
     limits = _limits(args.limits)
     if args.export is not None and args.session is None:
         return replay.render(replay.read_export(args.export, limits))
@@ -115,7 +116,7 @@ def _replay(args):
     raise ValueError("trace_replay_source_invalid")
 
 
-def _execute(args):
+def _execute(args: argparse.Namespace):
     if args.command == "replay":
         return _replay(args)
     store = TraceStore(args.root, _limits(args.limits))
@@ -130,7 +131,7 @@ def _execute(args):
     return _quality(args, store)
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None):
     parser = _parser()
     args = parser.parse_args(argv)
     if args.command == "quality":

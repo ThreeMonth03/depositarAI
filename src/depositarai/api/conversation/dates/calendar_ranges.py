@@ -1,6 +1,7 @@
 """Parse month and range wording and construct civil intervals."""
 
 import re
+from collections.abc import Sequence
 
 from depositarai.conditions.predicates import date_bounds
 
@@ -17,14 +18,14 @@ from .civil_dates import (
 )
 
 
-def _date_text(value):
+def _date_text(value: str):
     year, *parts = value.split("-")
     # Four digits distinguish a civil year from an unmarked short year.
     rest = [f"{int(part)} {unit}" for part, unit in zip(parts, "月日")]
     return " ".join([f"{year} 年", *rest])
 
 
-def range_text(start, end):
+def range_text(start: str, end: str):
     """A range of two checked dates, or one date, as a reply shows it."""
     for value in (start, end):
         date_bounds(value)
@@ -35,13 +36,13 @@ def range_text(start, end):
     return f"{_date_text(start)}～{_date_text(end)}"
 
 
-def excluded_range_label(bounds):
+def excluded_range_label(bounds: tuple[None, str] | tuple[str, str | None]):
+    if bounds[0] is None:
+        return f"排除 {_date_text(bounds[1])}以前"
     start, end = bounds
-    if start and end:
+    if end:
         return f"排除 {range_text(start, end)}"
-    if start:
-        return f"排除 {_date_text(start)}起"
-    return f"排除 {_date_text(end)}以前"
+    return f"排除 {_date_text(start)}起"
 
 
 _RANGE_CLAUSE_BREAK = re.compile(rf"{DATE_CLAUSE.pattern}|\bbut\b|但是?", re.I)
@@ -78,14 +79,14 @@ _RANGE_EXCLUSION_SUFFIX = re.compile(
 )
 
 
-def _range_clause_text(text):
+def _range_clause_text(text: str):
     return _PARENTHETICAL.sub(
         lambda match: _RANGE_CLAUSE_BREAK.sub(" ", match[0]),
         without_quoted_titles(without_titles(text)),
     )
 
 
-def excludes_period(before, after):
+def excludes_period(before: str, after: str):
     """Read negation of the period within its own clause."""
     before = _RANGE_CLAUSE_BREAK.split(_range_clause_text(before))[-1]
     after = _RANGE_CLAUSE_BREAK.split(_range_clause_text(after), maxsplit=1)[0]
@@ -104,7 +105,7 @@ def excludes_period(before, after):
     )
 
 
-def stated_range_parts(query):
+def stated_range_parts(query: str):
     """Yield each literal civil range with the wording before and after it."""
     text, _ = english_month_text(query)
     masked = without_titles(text)
@@ -142,11 +143,11 @@ _BOUND_BEFORE_DATE = re.compile(rf"(?:{OPEN_TIME_PREFIX.pattern})$", re.I)
 _BOUND_AFTER_DATE = re.compile(OPEN_BOUND_SUFFIX, re.I)
 
 
-def upper_bound(word):
+def upper_bound(word: re.Match[str]):
     return bool(word["upper"] or word["earlier"])
 
 
-def open_bound_parts(before, after):
+def open_bound_parts(before: str, after: str):
     """Return one-ended date markers immediately before and after a date."""
     return _BOUND_BEFORE_DATE.search(before), _BOUND_AFTER_DATE.match(after)
 
@@ -158,7 +159,7 @@ _COVERAGE_UPPER = re.compile(
 )
 
 
-def coverage_bound(before, after):
+def coverage_bound(before: str, after: str):
     """Read the direction of an explicit open coverage bound."""
     prefix, suffix = open_bound_parts(before, after)
     if suffix and suffix[0].strip() not in {"至今", "迄今"}:
@@ -210,11 +211,11 @@ _OPEN_ENGLISH_MONTH = re.compile(
 )
 
 
-def _english_month_value(month, year):
+def _english_month_value(month: str, year: str):
     return f"{year}-{_ENGLISH_MONTHS[month.lower()]:02d}"
 
 
-def english_date_mentions(query):
+def english_date_mentions(query: str):
     """Read English month/day dates without replacing their written spans."""
     used = []
     for match in _ENGLISH_DAY_DATE.finditer(query):
@@ -229,7 +230,9 @@ def english_date_mentions(query):
             yield match.span(), _english_month_value(*match.groups())
 
 
-def _english_range_mentions(match, used):
+def _english_range_mentions(
+    match: re.Match[str], used: Sequence[tuple[int, int]]
+):
     first = match["first_year"] or match["last_year"]
     if first is None:
         return
@@ -243,11 +246,11 @@ def _english_range_mentions(match, used):
         yield span, _english_month_value(match[side], year)
 
 
-def _within_any(position, spans):
+def _within_any(position: int, spans: Sequence[tuple[int, int]]):
     return any(start <= position < end for start, end in spans)
 
 
-def _english_mixed_endpoint(text):
+def _english_mixed_endpoint(text: str):
     parts = text.split()
     return _english_month_value(*parts) if len(parts) == 2 else f"{text}年"
 
@@ -290,7 +293,11 @@ def english_month_text(query: str) -> tuple[str, tuple[str, str] | None]:
     return query, None
 
 
-def _english_mixed_edits(text):
+def _mark_year(value: str):
+    return value + "年" if len(value) == 4 else value
+
+
+def _english_mixed_edits(text: str):
     open_period = _OPEN_ENGLISH_MONTH.search(text)
     for match in _ENGLISH_MIXED_RANGE.finditer(text):
         first, last = match.groups()
@@ -302,7 +309,7 @@ def _english_mixed_edits(text):
             and _RANGE_EXCLUSION_PREFIX.search(after)
             and not excludes_period(before, after)
         ):
-            low, high = (v + "年" if len(v) == 4 else v for v in (low, high))
+            low, high = _mark_year(low), _mark_year(high)
             yield (*match.span(), f"{low} 到 {high}")
         elif (mixed and not open_period) or (
             (mixed or first.isdigit())

@@ -9,14 +9,20 @@ import json
 import math
 import re
 import time
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from depositarai import private_io
 from depositarai.catalog import metadata, resources
 from depositarai.catalog.build import normalize, snapshot
 from depositarai.catalog.build import policy as build_policy
-from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME, BundleError
+from depositarai.catalog.bundle import (
+    RESOURCE_CONTEXT_NAME,
+    BundleError,
+    CatalogBundle,
+)
 from depositarai.ckan_ids import CKAN_UUID
 from depositarai.operations.documents import (
     controller,
@@ -54,7 +60,7 @@ class EnrichmentError(ValueError):
     """
 
 
-def _read_profile(path):
+def _read_profile(path: str | Path):
     try:
         return controller.read_named_record(
             path, "", controller.MAX_RECORD_BYTES
@@ -63,7 +69,11 @@ def _read_profile(path):
         raise EnrichmentError("document_enrichment_profile_invalid") from error
 
 
-def check_files(profile_files, profile_set, baseline_bundle):
+def check_files(
+    profile_files: Sequence[str | Path],
+    profile_set: str | Path | None,
+    baseline_bundle: str | Path | None,
+):
     """Read the chosen files, to refuse a wrong one before any download."""
     for path in profile_files:
         _profile_fields(_read_profile(path)[1])
@@ -77,7 +87,9 @@ def check_files(profile_files, profile_set, baseline_bundle):
             )
 
 
-def _profile_fields(profile, manifest_sha256=None):
+def _profile_fields(
+    profile: Mapping[str, Any], manifest_sha256: str | None = None
+):
     """Check a profile, and its catalog as soon as that is known."""
     if (
         type(profile) is not dict
@@ -144,12 +156,17 @@ def _profile_fields(profile, manifest_sha256=None):
         raise EnrichmentError("document_enrichment_provenance_invalid")
 
 
-def _check_deadline(deadline):
+def _check_deadline(deadline: float | None):
     if deadline is not None and time.monotonic() >= deadline:
         raise EnrichmentError("document_enrichment_deadline_exceeded")
 
 
-def _references(paths, profile_set, manifest_sha256, deadline):
+def _references(
+    paths: Sequence[str | Path],
+    profile_set: str | Path | None,
+    manifest_sha256: str,
+    deadline: float | None,
+):
     if not isinstance(paths, (list, tuple)) or (
         paths and profile_set is not None
     ):
@@ -190,7 +207,7 @@ def _references(paths, profile_set, manifest_sha256, deadline):
     return references, [], None, None
 
 
-def _source_sha256(bundle_path, manifest_sha256):
+def _source_sha256(bundle_path: str | Path, manifest_sha256: str):
     mismatch = EnrichmentError("document_enrichment_source_mismatch")
     manifest = storage.bundle_manifest(
         bundle_path, manifest_sha256, mismatch, ValueError
@@ -199,13 +216,13 @@ def _source_sha256(bundle_path, manifest_sha256):
 
 
 def _grounded_selection(
-    paths,
-    bundle_path,
-    manifest_sha256,
-    snapshot_path,
+    paths: Sequence[str | Path],
+    bundle_path: str | Path,
+    manifest_sha256: str,
+    snapshot_path: str | Path,
     *,
-    profile_set,
-    deadline,
+    profile_set: str | Path | None,
+    deadline: float | None,
 ):
     """Ground references and failures in the sealed catalog and snapshot."""
     references, failures, set_digest, source_digest = _references(
@@ -251,7 +268,12 @@ def _grounded_selection(
     return references, failures, set_digest, selected, corpus
 
 
-def _grounded_member(reference, dataset_id, resource, manifest_sha256):
+def _grounded_member(
+    reference: Mapping[str, Any],
+    dataset_id: str,
+    resource: Mapping[str, Any],
+    manifest_sha256: str,
+):
     """Authenticate one reread profile and its resource-bound parser result."""
     digest, profile = _read_profile(reference["path"])
     _profile_fields(profile, manifest_sha256)
@@ -280,7 +302,11 @@ def _grounded_member(reference, dataset_id, resource, manifest_sha256):
     return digest, profile, origin, policy, identity, result
 
 
-def _skip_reason(result, identity, policy):
+def _skip_reason(
+    result: Mapping[str, Any],
+    identity: Mapping[str, Any],
+    policy: Mapping[str, Any],
+):
     """Return the first ineligible text reason after result authentication."""
     reason = None
     if result["status"] != "ok":
@@ -297,7 +323,9 @@ def _skip_reason(result, identity, policy):
     return reason
 
 
-def _add_context(entries, raw, context_bytes):
+def _add_context(
+    entries: list[dict[str, Any]], raw: dict[str, Any], context_bytes: int
+):
     context_bytes += len(private_io.canonical(raw)) - 1 + bool(entries)
     if context_bytes > MAX_CONTEXT_BYTES:
         raise EnrichmentError("document_enrichment_limit_exceeded")
@@ -313,13 +341,13 @@ def _add_context(entries, raw, context_bytes):
 
 
 def load_profiles(
-    paths,
-    bundle_path,
-    manifest_sha256,
-    snapshot_path,
+    paths: Sequence[str | Path],
+    bundle_path: str | Path,
+    manifest_sha256: str,
+    snapshot_path: str | Path,
     *,
-    profile_set=None,
-    deadline=None,
+    profile_set: str | Path | None = None,
+    deadline: float | None = None,
 ):
     """Return grounded enrichment plus an ID-only report; never fetch or parse
     files.
@@ -358,7 +386,7 @@ def load_profiles(
     contexts, report = {}, []
     report_bytes = len(private_io.canonical(failures)) + 1024
 
-    def report_row(row):
+    def report_row(row: Mapping[str, Any]):
         nonlocal report_bytes
         report_bytes += len(private_io.canonical(row))
         if report_bytes > MAX_REPORT_BYTES:
@@ -428,7 +456,7 @@ def load_profiles(
     }
 
 
-def catalog_lines(bundle_path, manifest_sha256, name):
+def catalog_lines(bundle_path: str | Path, manifest_sha256: str, name: str):
     """Return the lines of one file of a sealed catalog, one per dataset."""
     raw = controller._catalog_artifact(
         Path(bundle_path), manifest_sha256, name
@@ -436,7 +464,7 @@ def catalog_lines(bundle_path, manifest_sha256, name):
     return raw.split(b"\n")[:-1]
 
 
-def snapshot_resources(bundle_path, manifest_sha256):
+def snapshot_resources(bundle_path: str | Path, manifest_sha256: str):
     """Return the files of each dataset, as the source describes them."""
     lines = catalog_lines(bundle_path, manifest_sha256, "source.jsonl.gz")
     return {
@@ -447,7 +475,7 @@ def snapshot_resources(bundle_path, manifest_sha256):
     }
 
 
-def file_timestamp(value):
+def file_timestamp(value: Any):
     """Parse a CKAN instant, treating an omitted offset as UTC."""
     # fromisoformat also accepts dates alone and normalizes offset minutes
     # above 59. The lexical check rules those out before calendar validation.
@@ -460,13 +488,15 @@ def file_timestamp(value):
     return instant if instant.tzinfo else instant.replace(tzinfo=timezone.utc)
 
 
-def version_signals(resource):
+def version_signals(resource: Mapping[str, Any]):
     """Keep the optional CKAN version fields omitted from the corpus."""
     return resource.get("hash"), resource.get("metadata_modified")
 
 
-def carry_identity(resource):
+def carry_identity(resource: Mapping[str, Any] | None):
     """Name a version of a file, or None if its entry can't tell it."""
+    if resource is None:
+        return None
     try:
         identity = source.source_identity(resource)
     except source.SourceError:
@@ -478,12 +508,19 @@ def carry_identity(resource):
     return identity, *version_signals(resource)
 
 
-def _carry_dataset(entries, before, after, dataset_url):
+def _carry_dataset(
+    entries: Sequence[Mapping[str, Any]],
+    before: Mapping[str, Mapping[str, Any]],
+    after: Mapping[str, Mapping[str, Any]],
+    dataset_url: str,
+):
     carried = []
     for entry in entries:
         context = entry["context"]
         identifier = context["resource_id"]
         old, new = before[identifier], after.get(identifier)
+        if new is None:
+            continue
         old_identity, new_identity = carry_identity(old), carry_identity(new)
         if old_identity is None or new_identity is None:
             continue
@@ -511,7 +548,12 @@ def _carry_dataset(entries, before, after, dataset_url):
     return carried
 
 
-def carry_forward(bundle_path, bundle, built, candidate):
+def carry_forward(
+    bundle_path: str | Path,
+    bundle: CatalogBundle,
+    built: Mapping[str, Any],
+    candidate: CatalogBundle,
+):
     """Reuse admitted enrichment from the routed bundle after source checks.
 
     Both bundles have passed CatalogBundle.load. Read the exact artifact

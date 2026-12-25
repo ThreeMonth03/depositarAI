@@ -17,7 +17,7 @@ REWRITE_READY = (
 )
 
 
-def healthcheck(user, password_file):
+def healthcheck(user: str, password_file: str):
     """Require an authenticated ping and a recent completed AOF rewrite."""
     return [
         "CMD-SHELL",

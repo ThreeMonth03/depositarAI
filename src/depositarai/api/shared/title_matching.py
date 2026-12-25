@@ -16,7 +16,7 @@ _LATIN_FRAMING = re.compile(
 )
 
 
-def distinctive_title(title):
+def distinctive_title(title: str):
     """Require four content characters or two content-bearing terms."""
     terms = TITLE_TERM.findall(_HAN_FRAMING.sub(" ", title))
     han = sum(bool(re.fullmatch(HAN, term)) for term in terms)

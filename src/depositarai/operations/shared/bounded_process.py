@@ -5,21 +5,25 @@ This context owns the selector and pipes, and always terminates the spawned
 process group, including descendants left behind by an exited leader.
 """
 
+from __future__ import annotations
+
 import os
 import selectors
 import signal
+import subprocess
 import time
+from collections.abc import Callable, Iterable
 from contextlib import contextmanager, suppress
 
 
 def _pump(
-    selector,
-    chunks,
+    selector: selectors.BaseSelector,
+    chunks: dict[str, list[bytes]],
     *,
-    deadline,
-    max_bytes,
-    timeout_error,
-    output_error,
+    deadline: float,
+    max_bytes: int,
+    timeout_error: Callable[[], Exception],
+    output_error: Callable[[], Exception],
 ):
     """Drain both outputs under one absolute deadline."""
     size = 0
@@ -41,7 +45,7 @@ def _pump(
             chunks[key.data].append(part)
 
 
-def _cleanup(process, chunks):
+def _cleanup(process: subprocess.Popen[bytes], chunks: Iterable[str]):
     """Terminate the original group before closing its retained pipes."""
     # A child may retain the pipes after the leader exits. Address the
     # original process group even when the leader has already completed.
@@ -60,12 +64,12 @@ def _cleanup(process, chunks):
 
 @contextmanager
 def captured_pipes(
-    process,
+    process: subprocess.Popen[bytes],
     *,
-    timeout,
-    max_bytes,
-    timeout_error,
-    output_error,
+    timeout: float,
+    max_bytes: int,
+    timeout_error: Callable[[], Exception],
+    output_error: Callable[[], Exception],
 ):
     """Yield remaining wait time and raw stdout/stderr chunk lists.
 

@@ -13,7 +13,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import copy_context as _copy_context
-from typing import Protocol, TypeVar
+from typing import Any, Protocol, TypeVar
 
 from depositarai.catalog.policy import MAX_DOCUMENT_LINE_BYTES
 from depositarai.serialization import strict_json
@@ -27,7 +27,7 @@ from .backend_contract import (
     rerank_deadline,
 )
 from .catalog_limits import MAX_RETRIEVED
-from .stages import stage_status
+from .stages import StageName, stage_status
 
 # Requests and other replies are capped independently of HTTP input.
 MAX_WORKER_BYTES = 4 * 1024 * 1024
@@ -41,7 +41,7 @@ RETRIEVAL_TIMEOUT_S = 25
 
 
 @contextmanager
-def observe_stage(name):
+def observe_stage(name: StageName):
     stage_status(name, "unmeasured")
     try:
         yield
@@ -54,7 +54,7 @@ def observe_stage(name):
         stage_status(name, "executed")
 
 
-def _bounded(value, limit=None):
+def _bounded(value: object, limit: int | None = None):
     if limit is None:
         limit = MAX_WORKER_BYTES
     encoded = json.dumps(value, ensure_ascii=False, allow_nan=False).encode()
@@ -87,10 +87,10 @@ class LocalBackend:
     def __init__(
         self,
         *,
-        turn_slots=1,
-        scope_slots=None,
-        answer_slots=None,
-        observe_model=None,
+        turn_slots: int = 1,
+        scope_slots: int | None = None,
+        answer_slots: int | None = None,
+        observe_model: Callable[[str, str, float, float], None] | None = None,
     ):
         # Offline callers and adapter tests can use the raw worker. The API
         # factory provides its process-wide scheduling limits explicitly.
@@ -104,10 +104,10 @@ class LocalBackend:
                 observe=observe_model,
             )
 
-    def dispatch(self, operation, payload):
+    def dispatch(self, operation: str, payload: dict[str, Any]):
         raise NotImplementedError
 
-    def _exchange(self, operation, encoded):
+    def _exchange(self, operation: str, encoded: bytes):
         try:
             value = self.dispatch(operation, strict_json(encoded))
             limit = (

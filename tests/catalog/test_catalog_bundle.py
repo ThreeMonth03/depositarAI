@@ -16,8 +16,8 @@ from unittest import mock
 from depositarai.api.shared.catalog import clear, public_keys
 from depositarai.api.shared.config import Settings
 from depositarai.api.shared.identifiers import verified_public_keys
+from depositarai.catalog import geometry, regions, spatial
 from depositarai.catalog import metadata as catalog_metadata
-from depositarai.catalog import regions, spatial
 from depositarai.catalog.build import (
     builder,
     cli,
@@ -270,10 +270,10 @@ class CatalogBundleTests(unittest.TestCase):
             spatial=shape,
             x_min=None,
         )
-        self.assertEqual(shape, spatial.publisher_shape(shape))
-        budget = len(shape["coordinates"]) * spatial.VALIDITY_WORK_WEIGHT
-        with mock.patch.object(spatial, "GEOMETRY_WORK_BUDGET", budget):
-            self.assertEqual(shape, spatial.publisher_shape(shape))
+        self.assertEqual(shape, geometry.publisher_shape(shape))
+        budget = len(shape["coordinates"]) * geometry.VALIDITY_WORK_WEIGHT
+        with mock.patch.object(geometry, "GEOMETRY_WORK_BUDGET", budget):
+            self.assertEqual(shape, geometry.publisher_shape(shape))
             info = builder.build_bundle(
                 self.write_jsonl([boxed, unboxed]), self.output
             )
@@ -2888,7 +2888,7 @@ class AreaMembershipTests(unittest.TestCase):
         full_memberships = mock.Mock(return_value={"10004120"})
         with (
             tempfile.TemporaryDirectory() as temp,
-            mock.patch.object(spatial, "GEOMETRY_WORK_BUDGET", budget),
+            mock.patch.object(geometry, "GEOMETRY_WORK_BUDGET", budget),
             mock.patch.object(
                 check_area_membership,
                 "_full_boundary_memberships",
@@ -2900,7 +2900,7 @@ class AreaMembershipTests(unittest.TestCase):
                 "".join(json.dumps(package) + "\n" for package in packages),
                 encoding="utf-8",
             )
-            self.assertEqual(line, spatial.publisher_shape(line))
+            self.assertEqual(line, geometry.publisher_shape(line))
             counts = check_area_membership.compare_memberships(
                 snapshot, Path("town.zip")
             )

@@ -1,13 +1,17 @@
 """Read-only admission for an isolated k3s deployment on the storage node."""
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
 import re
 import subprocess
 import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, TypeVar
 
 from depositarai import private_io
 from depositarai.operations.deployment import certificate_check, opensearch_tls
@@ -38,7 +42,12 @@ class Copy:
     count: int
 
 
-def project(retained, copies, free, quota):
+def project(
+    retained: int,
+    copies: Sequence[Copy],
+    free: Space,
+    quota: Mapping[str, int | None],
+):
     """Count peak copies and preserve the model I/O free-space floor."""
     required = Space(
         sum(copy.space.bytes * copy.count for copy in copies),
@@ -55,7 +64,9 @@ def project(retained, copies, free, quota):
     }
 
 
-def capacity_code(peak, required, free, quota):
+def capacity_code(
+    peak: int, required: Space, free: Space, quota: Mapping[str, int | None]
+):
     if peak > HARD_LIMIT:
         return "model_cache_budget_exceeded"
     if 100 * peak > 95 * HARD_LIMIT:
@@ -74,19 +85,19 @@ def capacity_code(peak, required, free, quota):
     return "ok"
 
 
-def _record(row, *fields):
+def _record(row: Mapping[str, Any], *fields: str):
     if type(row) is not dict or set(row) != set(fields):
         raise ValueError("invalid record")
     return row
 
 
-def _integer(value):
+def _integer(value: object):
     if type(value) is not int or not 0 <= value < 2**63:
         raise ValueError("invalid integer")
     return value
 
 
-def _name(value):
+def _name(value: object):
     if (
         not isinstance(value, str)
         or not 1 <= len(value) <= 255
@@ -97,7 +108,7 @@ def _name(value):
     return value
 
 
-def _path(value):
+def _path(value: object):
     path = Path(_name(value))
     if (
         not path.is_absolute()
@@ -109,19 +120,29 @@ def _path(value):
     return path
 
 
-def _uuid(value):
+def _uuid(value: str):
     if not GPU_UUID.fullmatch(_name(value)):
         raise ValueError("invalid GPU UUID")
     return value.lower()
 
 
-def _list(values, convert, *, minimum=0, maximum=4096):
+T = TypeVar("T")
+U = TypeVar("U")
+
+
+def _list(
+    values: list[T],
+    convert: Callable[[T], U],
+    *,
+    minimum: int = 0,
+    maximum: int = 4096,
+) -> list[U]:
     if type(values) is not list or not minimum <= len(values) <= maximum:
         raise ValueError("invalid list")
     return [convert(value) for value in values]
 
 
-def _copy(value):
+def _copy(value: Mapping[str, Any]):
     row = _record(value, "bytes", "inodes", "count")
     space = Space(_integer(row["bytes"]), _integer(row["inodes"]))
     count = _integer(row["count"])
@@ -130,7 +151,7 @@ def _copy(value):
     return Copy(space, count)
 
 
-def _owner(row, resources):
+def _owner(row: Mapping[str, Any], resources: tuple[set[str], set[Path]]):
     row = _record(row, "id", "workload", "team", "gpu_uuids", "mounts")
     identifier = _name(row["id"])
     workload = _name(row["workload"])
@@ -151,7 +172,12 @@ def _owner(row, resources):
     }
 
 
-def conflicts(inventory, resources, *, observed_at):
+def conflicts(
+    inventory: Mapping[str, Any],
+    resources: tuple[set[str], set[Path]],
+    *,
+    observed_at: int,
+):
     """Consume one administrator-reviewed inventory per runtime."""
     _record(inventory, *RUNTIMES)
     owners = []
@@ -173,12 +199,12 @@ def conflicts(inventory, resources, *, observed_at):
     return owners
 
 
-def _fresh(observed_at, now):
+def _fresh(observed_at: int, now: int):
     if not 0 <= now - _integer(observed_at) <= MAX_AGE:
         raise ValueError("stale evidence")
 
 
-def _quota_remaining(quota, now):
+def _quota_remaining(quota: Mapping[str, Any], now: int):
     _record(quota, "observed_at", "user", "group", "project")
     _fresh(quota["observed_at"], now)
     available = {"bytes": [], "inodes": []}
@@ -199,7 +225,7 @@ def _quota_remaining(quota, now):
     }
 
 
-def _space(cache, now):
+def _space(cache: Mapping[str, Any], now: int):
     _record(
         cache,
         "root",
@@ -225,7 +251,7 @@ def _space(cache, now):
     )
 
 
-def measure(root, identity):
+def measure(root: Path, identity: tuple[int, int]):
     from depositarai.operations.model_integrity import bounded_model_io
 
     def scan():
@@ -251,7 +277,7 @@ def measure(root, identity):
     return used, Space(available, inodes)
 
 
-def evaluate(evidence, *, now):
+def evaluate(evidence: Mapping[str, Any], *, now: int):
     """Return a publishable status and a separate private owner list."""
     owners = []
     capacity = None
@@ -286,7 +312,7 @@ def evaluate(evidence, *, now):
     }, owners
 
 
-def _private_fd(path, flags):
+def _private_fd(path: Path, flags: int):
     with persistent_usage._usage_directory(path.parent) as parent:
         if not is_private_directory(os.fstat(parent)):
             raise ValueError("private directory required")
@@ -298,7 +324,7 @@ def _private_fd(path, flags):
         )
 
 
-def read_evidence(path):
+def read_evidence(path: Path):
     with os.fdopen(_private_fd(path, os.O_RDONLY), "rb") as source:
         if not is_private_file(os.fstat(source.fileno())):
             raise ValueError("private evidence required")
@@ -308,7 +334,7 @@ def read_evidence(path):
         return strict_json(data)
 
 
-def write_refusal(path, owners):
+def write_refusal(path: Path, owners: Sequence[Mapping[str, Any]]):
     with os.fdopen(
         _private_fd(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL), "w"
     ) as report:
@@ -318,7 +344,7 @@ def write_refusal(path, owners):
         report.write("\n")
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("evidence", type=Path, nargs="?")
     parser.add_argument("--private-refusal", type=Path)
@@ -386,7 +412,7 @@ def main(argv=None):
     return storage_preflight(args)
 
 
-def _active_refresh_slot(root):
+def _active_refresh_slot(root: Path):
     try:
         with refresh_record.as_owner(root):
             fd = private_io.open_directory(root)
@@ -407,7 +433,9 @@ def _slot_refusal():
     return {"status": "blocked", "code": REFRESH_SLOT_REFUSAL}
 
 
-def active_slot_preflight(parser, args):
+def active_slot_preflight(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+):
     if args.evidence or args.private_refusal:
         parser.error("--active-refresh-slot takes only the refresh root")
     slot = _active_refresh_slot(args.active_refresh_slot)
@@ -420,7 +448,11 @@ def active_slot_preflight(parser, args):
     return int(slot is None)
 
 
-def _refresh_slot_matches(workloads, root, get_resource):
+def _refresh_slot_matches(
+    workloads: Sequence[Mapping[str, Any]],
+    root: Path,
+    get_resource: Callable[[str, str], Mapping[str, Any]],
+):
     slot = _active_refresh_slot(root)
     if slot is None:
         return False
@@ -446,7 +478,9 @@ def _refresh_slot_matches(workloads, root, get_resource):
         return False
 
 
-def release_tls_preflight(parser, args):
+def release_tls_preflight(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+):
     """Check release certificate references and the slot on refresh sites."""
     if not all((args.evidence, args.kubeconfig, args.namespace)):
         parser.error(
@@ -455,7 +489,7 @@ def release_tls_preflight(parser, args):
     if args.private_refusal is not None:
         parser.error("--release-tls does not take --private-refusal")
 
-    def get_resource(kind, name):
+    def get_resource(kind: str, name: str):
         result = subprocess.run(
             [
                 "kubectl",
@@ -492,13 +526,13 @@ def release_tls_preflight(parser, args):
     return int(report["status"] == "blocked")
 
 
-def read_release_workloads(path, namespace):
+def read_release_workloads(path: Path, namespace: str):
     return release_workloads(
         opensearch_tls.read_bounded(path, MAX_INPUT), namespace
     )
 
 
-def release_workloads(manifest, namespace):
+def release_workloads(manifest: str | bytes, namespace: str):
     # Only release rendering needs YAML. The refresh service uses the stdlib.
     try:
         import yaml
@@ -520,7 +554,7 @@ def release_workloads(manifest, namespace):
     return workloads
 
 
-def storage_preflight(args):
+def storage_preflight(args: argparse.Namespace):
     try:
         evidence = read_evidence(args.evidence.absolute())
         status, owners = evaluate(evidence, now=int(time.time()))

@@ -16,8 +16,11 @@ from __future__ import annotations
 
 import math
 import time
+from collections.abc import Callable, Mapping, Sequence, Set
+from typing import Any
 
 from depositarai.ckan_ids import CKAN_UUID
+from depositarai.eligibility import Withdrawals
 from depositarai.operations.metadata_sync import source, visibility
 from depositarai.operations.shared.digests import canonical_json_sha256
 
@@ -39,21 +42,22 @@ class WithdrawalError(ValueError):
 class MissingLimitError(WithdrawalError):
     """Too many datasets are missing at once, and nobody accepted that."""
 
-    def __init__(self, datasets):
+    def __init__(self, datasets: list[str]):
         super().__init__("withdrawal_missing_limit")
         self.datasets = datasets
 
 
-def observed_at(now):
+def observed_at(now: float):
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
 
 
-def validate_dataset_id(dataset_id):
+def validate_dataset_id(dataset_id: str | None):
     if type(dataset_id) is not str or CKAN_UUID.fullmatch(dataset_id) is None:
         raise WithdrawalError("withdrawal_dataset_invalid")
+    return dataset_id
 
 
-def manual_withdrawal(previous, dataset_id, *, now):
+def manual_withdrawal(previous: Withdrawals, dataset_id: str, *, now: float):
     entry = previous.datasets.get(dataset_id)
     if entry is not None and entry["evidence"] == "manual":
         raise WithdrawalError("withdrawal_already_manual")
@@ -67,7 +71,7 @@ def manual_withdrawal(previous, dataset_id, *, now):
     return datasets
 
 
-def manual_restoration(previous, dataset_id):
+def manual_restoration(previous: Withdrawals, dataset_id: str):
     if dataset_id not in previous.datasets:
         raise WithdrawalError("withdrawal_not_listed")
     return {
@@ -77,7 +81,11 @@ def manual_restoration(previous, dataset_id):
     }
 
 
-def _candidates(catalog, datasets, public):
+def _candidates(
+    catalog: Mapping[str, str],
+    datasets: Mapping[str, Mapping[str, str]],
+    public: Set[str],
+):
     """Return newly missing datasets, and withdrawn ones to ask about again."""
     missing = sorted(
         key
@@ -92,7 +100,12 @@ def _candidates(catalog, datasets, public):
     return missing, automatic
 
 
-def _cursor(catalog, datasets, candidates, index):
+def _cursor(
+    catalog: Mapping[str, str],
+    datasets: Mapping[str, Mapping[str, str]],
+    candidates: Sequence[str],
+    index: int,
+):
     # The prefix is safe to skip only if it still describes the same checks.
     prefix = [
         (key, catalog[key], key in datasets) for key in candidates[:index]
@@ -101,7 +114,12 @@ def _cursor(catalog, datasets, candidates, index):
     return candidates[index] + ":" + digest
 
 
-def _start(catalog, datasets, candidates, resume):
+def _start(
+    catalog: Mapping[str, str],
+    datasets: Mapping[str, Mapping[str, str]],
+    candidates: Sequence[str],
+    resume: str | None,
+):
     key = (resume or "").partition(":")[0]
     if key in candidates:
         index = candidates.index(key)
@@ -110,7 +128,12 @@ def _start(catalog, datasets, candidates, resume):
     return 0
 
 
-def _resume(catalog, public, plan, key):
+def _resume(
+    catalog: Mapping[str, str],
+    public: Set[str],
+    plan: Mapping[str, Any],
+    key: str,
+):
     # Account for withdrawals and restorations published with the cursor.
     datasets = planned_datasets(plan)
     missing, automatic = _candidates(catalog, datasets, public)
@@ -119,14 +142,14 @@ def _resume(catalog, public, plan, key):
 
 
 def plan_visibility(
-    catalog,
-    previous,
+    catalog: Mapping[str, str],
+    previous: Withdrawals,
     *,
-    names,
-    state,
-    deadline,
-    accepted=frozenset(),
-    resume=None,
+    names: Callable[[float], Set[str]],
+    state: Callable[[str, float], str],
+    deadline: float,
+    accepted: Set[str] = frozenset(),
+    resume: str | None = None,
 ):
     """Decide changes from upstream answers without writing anything.
 
@@ -182,7 +205,7 @@ def plan_visibility(
     return plan
 
 
-def planned_datasets(plan):
+def planned_datasets(plan: Mapping[str, Any]):
     datasets = {
         key: entry
         for key, entry in plan["previous"].datasets.items()

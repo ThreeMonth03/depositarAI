@@ -10,6 +10,8 @@ names from an HTTP caller, and never imports research/deployment scripts.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable, Mapping
+from typing import Any
 
 from depositarai import private_io
 from depositarai.catalog import spatial
@@ -19,6 +21,8 @@ from depositarai.catalog.index_name import valid_catalog_index
 from depositarai.catalog.policy import MAX_DOCUMENTS
 from depositarai.conditions import index_fields as filters
 from depositarai.operations.catalog import chunks
+
+from .transport import OpenSearchClient
 
 PAGE_SIZE = 8
 VECTOR_DIMENSION = chunks.DIMENSIONS
@@ -49,13 +53,19 @@ class ProjectionError(ValueError):
     """Fixed-code failure without transport output or catalog text."""
 
 
-def require_index(index):
+def require_index(index: str):
     if not valid_catalog_index(index):
         raise ProjectionError("catalog_projection_index_invalid")
     return index
 
 
-def request(client, method, path, payload=None, **kwargs):
+def request(
+    client: OpenSearchClient,
+    method: str,
+    path: str,
+    payload: dict[str, Any] | str | None = None,
+    **kwargs: Any,
+):
     """Sanitize transport failures; raw upstream output never enters
     exceptions."""
     try:
@@ -75,21 +85,27 @@ def request(client, method, path, payload=None, **kwargs):
     return response
 
 
-def _ok(client, method, path, payload=None, **kwargs):
+def _ok(
+    client: OpenSearchClient,
+    method: str,
+    path: str,
+    payload: dict[str, Any] | None = None,
+    **kwargs: Any,
+):
     status, value = request(client, method, path, payload, **kwargs)
     if status != 200 or type(value) is not dict:
         raise ProjectionError("catalog_projection_request_failed")
     return value
 
 
-def same_json(left, right):
+def same_json(left: Any, right: Any):
     try:
         return private_io.canonical(left) == private_io.canonical(right)
     except (ValueError, TypeError, OverflowError, RecursionError):
         return False
 
 
-def _bundle(bundle):
+def _bundle(bundle: CatalogBundle):
     if (
         not isinstance(bundle, CatalogBundle)
         or not 1 <= len(bundle.documents) <= MAX_DOCUMENTS
@@ -99,7 +115,7 @@ def _bundle(bundle):
         raise ProjectionError("catalog_projection_bundle_invalid")
 
 
-def _condition_mapping(actual):
+def _condition_mapping(actual: Mapping[str, Any] | None):
     """Accept only the fixed schema, with OpenSearch's implicit object type.
 
     GET _mapping may omit the top-level ``type: object`` even though PUT sent
@@ -113,7 +129,9 @@ def _condition_mapping(actual):
     return same_json(actual, filters.mapping()["properties"][filters.FIELD])
 
 
-def _check_mapping(client, index, *, max_url_length):
+def _check_mapping(
+    client: OpenSearchClient, index: str, *, max_url_length: int
+):
     value = _ok(client, "GET", "/" + index + "/_mapping")
     if set(value) != {index}:
         raise ProjectionError("catalog_projection_index_changed")
@@ -149,7 +167,7 @@ def _check_mapping(client, index, *, max_url_length):
         raise ProjectionError("catalog_projection_mapping_changed")
 
 
-def complete_shards(value):
+def complete_shards(value: Mapping[str, Any]):
     shards = value.get("_shards", {})
     return (
         type(shards) is dict
@@ -162,12 +180,12 @@ def complete_shards(value):
     )
 
 
-def require_complete_shards(value):
+def require_complete_shards(value: Mapping[str, Any]):
     if not complete_shards(value):
         raise ProjectionError("catalog_projection_partial_shards")
 
 
-def _native_chunks(source, original_content):
+def _native_chunks(source: Mapping[str, Any], original_content: str):
     vectors = source.get(filters.VECTOR_PATH)
     if (
         source.get("content_chunk_status") != "done"
@@ -190,7 +208,13 @@ def _native_chunks(source, original_content):
 
 
 def _inventory_page(
-    client, index, start, count, *, full_source=False, query=None
+    client: OpenSearchClient,
+    index: str,
+    start: int,
+    count: int,
+    *,
+    full_source: bool = False,
+    query: dict[str, Any] | None = None,
 ):
     """One complete, untimed page of the index in URL order."""
     response = _ok(
@@ -227,7 +251,9 @@ def _inventory_page(
     return rows
 
 
-def _check_conditions(source, metadata, bundle_id):
+def _check_conditions(
+    source: Mapping[str, Any], metadata: Mapping[str, Any], bundle_id: str
+):
     if source.get(spatial.INFERRED_COUNTY) != metadata.get("inferred_county"):
         raise ProjectionError("catalog_projection_county_changed")
     if not same_json(
@@ -236,7 +262,7 @@ def _check_conditions(source, metadata, bundle_id):
         raise ProjectionError("catalog_projection_document_changed")
 
 
-def _check_row(row, index):
+def _check_row(row: Mapping[str, Any], index: str):
     """Check the index and the version of a row."""
     if (
         row.get("_index") != index
@@ -248,7 +274,15 @@ def _check_row(row, index):
         raise ProjectionError("catalog_projection_inventory_changed")
 
 
-def _inventory(client, bundle, index, *, capture=None, verify_payload=None):
+def _inventory(
+    client: OpenSearchClient,
+    bundle: CatalogBundle,
+    index: str,
+    *,
+    capture: Callable[[str, str, list[str], list[dict[str, Any]]], None]
+    | None = None,
+    verify_payload: Callable[[str, Mapping[str, Any]], None] | None = None,
+):
     expected = {row["dataset_id"]: row for row in bundle.documents}
     expected_hashes = {
         url: digest
@@ -321,7 +355,7 @@ def _inventory(client, bundle, index, *, capture=None, verify_payload=None):
     return sum(reused.values()), chunk_count, vector_digest
 
 
-def _check_document(source, document):
+def _check_document(source: Mapping[str, Any], document: Mapping[str, Any]):
     if (
         source["content"] != chunks.split(document["content"])
         or source.get("title") != document["title"]
@@ -331,7 +365,9 @@ def _check_document(source, document):
         raise ProjectionError("catalog_projection_document_changed")
 
 
-def _vector_report(bundle, index, count, vector_digest):
+def _vector_report(
+    bundle: CatalogBundle, index: str, count: int, vector_digest: str
+):
     return {
         "schema_version": 1,
         "status": "ready",
@@ -350,7 +386,7 @@ def _vector_report(bundle, index, count, vector_digest):
     }
 
 
-def complete_state_digest(bundle):
+def complete_state_digest(bundle: CatalogBundle):
     """Retain the terminal partition digest used by legacy query receipts."""
     return hashlib.sha256(
         private_io.canonical(
@@ -364,13 +400,14 @@ def complete_state_digest(bundle):
 
 
 def verify_vectors(
-    client,
-    bundle,
-    index,
+    client: OpenSearchClient,
+    bundle: CatalogBundle,
+    index: str,
     *,
-    capture=None,
-    counters=None,
-    verify_payload=None,
+    capture: Callable[[str, str, list[str], list[dict[str, Any]]], None]
+    | None = None,
+    counters: dict[str, int] | None = None,
+    verify_payload: Callable[[str, Mapping[str, Any]], None] | None = None,
 ):
     """Read all actual vectors and catalog identities, without changing the
     index.

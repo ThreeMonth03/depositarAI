@@ -4,8 +4,11 @@ Each enum starts with the value that changes nothing. The planner reads only
 the prompt, so the order of the values does not change its choice.
 """
 
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from typing import Any
 
+from depositarai.api.conversation.wire.types import SearchState
 from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES
 from depositarai.conditions.predicates import date_bounds
 
@@ -66,7 +69,7 @@ UNREAD_CUES = {
 }
 
 
-def allowed_roles(mention: Mention, state) -> tuple[str, ...]:
+def allowed_roles(mention: Mention, state: SearchState) -> tuple[str, ...]:
     """Return the roles that neither the wording nor the search rules out.
 
     The planner is offered these roles, and any other answer is refused.
@@ -97,7 +100,9 @@ def allowed_roles(mention: Mention, state) -> tuple[str, ...]:
     )
 
 
-def plain_roles(query, mentions, state) -> dict[str, str]:
+def plain_roles(
+    query: str, mentions: Sequence[Mention], state: SearchState
+) -> dict[str, str]:
     """Return the roles that need no planner: 那 2016 年呢 asks for 2016.
 
     A CSV beside the format in force could join or replace it, so it stays
@@ -121,7 +126,11 @@ def plain_roles(query, mentions, state) -> dict[str, str]:
     return roles
 
 
-def narrowed(mentions, roles, labels) -> tuple[Mention, ...]:
+def narrowed(
+    mentions: Sequence[Mention],
+    roles: Mapping[str, str],
+    labels: Mapping[str, Mapping[str, Any]],
+) -> tuple[Mention, ...]:
     """Let the narrower of two phrases win: 可以商用的 CC BY 資料 means CC BY.
 
     The values of one condition mean "or", so the wider phrase would bring
@@ -153,14 +162,14 @@ def narrowed(mentions, roles, labels) -> tuple[Mention, ...]:
     )
 
 
-def keeps(state, mention: Mention) -> bool:
+def keeps(state: SearchState, mention: Mention) -> bool:
     """Whether the wording alone settles that a condition stays."""
     return mention.cue == "keep" and (
         not mention.values or holds(state, mention)
     )
 
 
-def holds(state, mention: Mention) -> bool:
+def holds(state: SearchState, mention: Mention) -> bool:
     """Whether the search has the condition that a removal would name."""
     if mention.cue == "any":
         return True

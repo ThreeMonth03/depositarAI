@@ -1,5 +1,14 @@
 """Shared lexical/vector retrieval and reciprocal rank fusion."""
 
+from collections.abc import Mapping, Sequence
+from concurrent.futures import Future
+from typing import TYPE_CHECKING, Any
+
+from depositarai.api.shared.stages import StageName
+
+if TYPE_CHECKING:
+    from .index import IndexClient
+
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -23,6 +32,7 @@ from depositarai.api.shared.stages import current_trace, stage_status
 from depositarai.catalog.query import AREA_RESERVE
 
 LOGGER = logging.getLogger(__name__)
+Recall = Mapping[str, list[tuple[str, float]]]
 BRANCHES = ("lexical", "vector")
 _RRF_K = 61  # The RRF constant 60 plus one for zero-based ranks.
 # Leave deadline headroom for required recall and fusion.
@@ -35,7 +45,12 @@ _vector_workers = ThreadPoolExecutor(
 )
 
 
-def retrieve_with_embedding(client, queries, conditions, top_k):
+def retrieve_with_embedding(
+    client: "IndexClient",
+    queries: Sequence[str],
+    conditions: Mapping[str, Any],
+    top_k: int,
+):
     """Retrieve keyword hits and fuse any vector hits within their budget."""
     deadline = current_deadline.get() or CallDeadline(RETRIEVAL_TIMEOUT_S)
     return deadline.run(
@@ -43,7 +58,13 @@ def retrieve_with_embedding(client, queries, conditions, top_k):
     )
 
 
-def _retrieve_with_embedding(client, queries, conditions, top_k, deadline):
+def _retrieve_with_embedding(
+    client: "IndexClient",
+    queries: Sequence[str],
+    conditions: Mapping[str, Any],
+    top_k: int,
+    deadline: CallDeadline,
+):
     vector_deadline = CallDeadline(
         min(_VECTOR_BUDGET_S, deadline.remaining() / 2)
     )
@@ -67,7 +88,12 @@ def _retrieve_with_embedding(client, queries, conditions, top_k, deadline):
     return fused, found, vector_hits is None
 
 
-def _start_vector(client, queries, conditions, deadline):
+def _start_vector(
+    client: "IndexClient",
+    queries: Sequence[str],
+    conditions: Mapping[str, Any],
+    deadline: CallDeadline,
+):
     slots = _vector_slots
     if not slots.acquire(blocking=False):
         return None
@@ -87,7 +113,12 @@ def _start_vector(client, queries, conditions, deadline):
     return future
 
 
-def _optional_vector(client, queries, conditions, deadline):
+def _optional_vector(
+    client: "IndexClient",
+    queries: Sequence[str],
+    conditions: Mapping[str, Any],
+    deadline: CallDeadline,
+):
     try:
         vectors = deadline.run(_embed, client, queries)
         return deadline.run(
@@ -98,7 +129,9 @@ def _optional_vector(client, queries, conditions, deadline):
         return None
 
 
-def _vector_result(future, deadline):
+def _vector_result(
+    future: Future[Recall | None] | None, deadline: CallDeadline
+):
     if future is None:
         return None
     try:
@@ -108,7 +141,7 @@ def _vector_result(future, deadline):
 
 
 @contextmanager
-def _observe_recall(stage):
+def _observe_recall(stage: StageName):
     stage_status(stage, "unmeasured")
     try:
         yield
@@ -121,12 +154,16 @@ def _observe_recall(stage):
         raise
 
 
-def _embed(client, queries):
+def _embed(client: "IndexClient", queries: Sequence[str]):
     with _observe_recall("vector"):
         return client.embed(queries)
 
 
-def _lexical_recall(client, queries, conditions):
+def _lexical_recall(
+    client: "IndexClient",
+    queries: Sequence[str],
+    conditions: Mapping[str, Any],
+):
     return {
         query: _retrieve_hits(
             client, query, conditions, "lexical", None, form, len(queries)
@@ -135,7 +172,12 @@ def _lexical_recall(client, queries, conditions):
     }
 
 
-def _vector_recall(client, queries, conditions, vectors):
+def _vector_recall(
+    client: "IndexClient",
+    queries: Sequence[str],
+    conditions: Mapping[str, Any],
+    vectors: Sequence[list[float]],
+):
     return {
         query: _retrieve_hits(
             client, query, conditions, "vector", vector, form, len(queries)
@@ -146,7 +188,15 @@ def _vector_recall(client, queries, conditions, vectors):
     }
 
 
-def _retrieve_hits(client, query, conditions, branch, vector, form, count):
+def _retrieve_hits(
+    client: "IndexClient",
+    query: str,
+    conditions: Mapping[str, Any],
+    branch: str,
+    vector: list[float] | None,
+    form: int,
+    count: int,
+):
     deadline = current_deadline.get()
     if deadline is not None:
         deadline.remaining()
@@ -191,7 +241,14 @@ def _reciprocal_rank_fusion(
     return sorted(hits, key=lambda hit: hit.score, reverse=True)[:top_k]
 
 
-def _fuse(rankings, top_k, area_ids, *, reserve_unknown=False, exact_ids=()):
+def _fuse(
+    rankings: list[list[tuple[str, float]]],
+    top_k: int,
+    area_ids: frozenset[str] | None,
+    *,
+    reserve_unknown: bool = False,
+    exact_ids: Sequence[str] = (),
+):
     preserve = area_ids or exact_ids
     ranked = _reciprocal_rank_fusion(rankings, None if preserve else top_k)
     if not preserve:
@@ -210,7 +267,14 @@ def _fuse(rankings, top_k, area_ids, *, reserve_unknown=False, exact_ids=()):
     return [hit for hit in ranked if hit.id in selected]
 
 
-def _fuse_recall(client, queries, conditions, lexical, vector, top_k):
+def _fuse_recall(
+    client: "IndexClient",
+    queries: Sequence[str],
+    conditions: Mapping[str, Any],
+    lexical: Recall,
+    vector: Recall | None,
+    top_k: int,
+):
     # Keep the same tie order when both branches succeed. Failed vector
     # recall contributes no partial rankings, including earlier query forms.
     rankings, found = [], {branch: [] for branch in BRANCHES}

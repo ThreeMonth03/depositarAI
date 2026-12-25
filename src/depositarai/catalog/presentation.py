@@ -2,6 +2,8 @@
 
 import hashlib
 import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
@@ -20,7 +22,14 @@ _DOI_PREFIX = re.compile("^" + DOI_WRAPPER, re.I)
 _ARK = re.compile(r"ark:/?[0-9]+/[a-z0-9._/%~+-]+", re.I | re.ASCII)
 
 
-def public_key(value):
+@dataclass(frozen=True)
+class PublicKey:
+    value: str
+    kind: str
+    dataset_id: str
+
+
+def public_key(value: str):
     if CKAN_UUID.fullmatch(value.lower()):
         return value.lower()
     if value.startswith(SITE.address + "/dataset/"):
@@ -29,7 +38,7 @@ def public_key(value):
     return doi.lower() if _DOI.fullmatch(doi) else value
 
 
-def declared_identifiers(source):
+def declared_identifiers(source: Mapping[str, Any]):
     """Read only explicit dataset-level persistent identifiers."""
     ark = source.get("ark")
     if isinstance(ark, str) and len(ark) <= 256 and _ARK.fullmatch(ark):
@@ -42,11 +51,11 @@ def declared_identifiers(source):
                 yield doi, "doi"
 
 
-def _display_string(value, limit):
+def _display_string(value: Any, limit: int):
     return value if isinstance(value, str) and len(value) <= limit else None
 
 
-def _display_editions(raw):
+def _display_editions(raw: Mapping[str, Any]):
     return tuple(
         value
         for field in ("version", "edition")
@@ -55,7 +64,7 @@ def _display_editions(raw):
     )
 
 
-def _display_resource(resource, raw):
+def _display_resource(resource: Mapping[str, Any], raw: Mapping[str, Any]):
     return MappingProxyType(
         {
             **resource,
@@ -68,7 +77,9 @@ def _display_resource(resource, raw):
     )
 
 
-def display_row(row, source) -> MappingProxyType[str, Any]:
+def display_row(
+    row: Mapping[str, Any], source: Mapping[str, Any]
+) -> MappingProxyType[str, Any]:
     original = ordered_resources(
         source.get("resources") or (), {}, row["dataset_id"]
     )
@@ -86,7 +97,7 @@ def display_row(row, source) -> MappingProxyType[str, Any]:
     )
 
 
-def _file_evidence(resource):
+def _file_evidence(resource: Mapping[str, Any]):
     # The API reads the name and format even when a file has no link.
     return (
         resource["id"],
@@ -101,7 +112,11 @@ def _file_evidence(resource):
     )
 
 
-def presentation_digest(corpus, source, enrichment):
+def presentation_digest(
+    corpus: Mapping[str, Any],
+    source: Mapping[str, Any],
+    enrichment: Sequence[Mapping[str, Any]],
+):
     """Bind the evidence outside the index, excluding acquisition records."""
     row = display_row(corpus, source)
     files = row["resources"]

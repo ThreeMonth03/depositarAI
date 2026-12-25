@@ -10,8 +10,10 @@ import io
 import json
 import os
 import re
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 from depositarai import private_io
 from depositarai.catalog.bundle import CatalogBundle
@@ -50,11 +52,11 @@ class ProfileError(ValueError):
     """A profile boundary failed; the message is a fixed diagnostic code."""
 
 
-def digest(value):
+def digest(value: Any):
     return canonical_json_sha256(value)
 
 
-def _external_root(path):
+def _external_root(path: str | Path):
     path = Path(path)
     if (
         not path.is_absolute()
@@ -66,7 +68,7 @@ def _external_root(path):
     return path
 
 
-def read_named_record(path, prefix, max_bytes):
+def read_named_record(path: str | Path, prefix: str, max_bytes: int):
     """Read a private canonical record whose file name holds its digest."""
     path = Path(path)
     parent = _external_root(path.parent)
@@ -89,12 +91,12 @@ def read_named_record(path, prefix, max_bytes):
 
 
 def _selected_resources(
-    bundle_path,
-    manifest_sha256,
-    resource_ids,
+    bundle_path: str | Path,
+    manifest_sha256: str,
+    resource_ids: Sequence[str],
     *,
-    max_resources=MAX_RESOURCES,
-    metadata_only=False,
+    max_resources: int = MAX_RESOURCES,
+    metadata_only: bool = False,
 ):
     if (
         not isinstance(resource_ids, (list, tuple))
@@ -139,7 +141,7 @@ def _selected_resources(
     return selected
 
 
-def _catalog_artifact(bundle_path, manifest_sha256, name):
+def _catalog_artifact(bundle_path: Path, manifest_sha256: str, name: str):
     """Read an artifact of an already validated bundle with its manifest
     binding.
     """
@@ -168,7 +170,13 @@ def _catalog_artifact(bundle_path, manifest_sha256, name):
 
 
 @contextmanager
-def _state(path, *, create=True, read_only=False, on_lock=None):
+def _state(
+    path: Path,
+    *,
+    create: bool = True,
+    read_only: bool = False,
+    on_lock: Callable[[Callable[[], None]], None] | None = None,
+):
     """Hold private state and optionally expose its scoped lock verifier.
 
     The verifier checks the original/current held FD and its named entry;
@@ -204,7 +212,7 @@ def _state(path, *, create=True, read_only=False, on_lock=None):
         os.close(descriptor)
 
 
-def _read_record(descriptor, name):
+def _read_record(descriptor: int, name: str):
     try:
         return strict_json(
             private_io.read_file(
@@ -217,7 +225,7 @@ def _read_record(descriptor, name):
         raise ProfileError("document_profile_cache_invalid") from error
 
 
-def _publish(descriptor, name, value):
+def _publish(descriptor: int, name: str, value: Mapping[str, Any]):
     try:
         private_io.write_json(
             descriptor, name, value, max_bytes=MAX_RECORD_BYTES
@@ -229,7 +237,7 @@ def _publish(descriptor, name, value):
             raise ProfileError("document_profile_record_conflict") from None
 
 
-def _child(descriptor, name):
+def _child(descriptor: int, name: str):
     try:
         return private_io.open_child_directory(descriptor, name, create=True)
     except FileExistsError:
@@ -237,11 +245,11 @@ def _child(descriptor, name):
 
 
 def extraction_identity(
-    acquired,
-    image,
-    expected_format,
-    encoding,
-    header_policy,
+    acquired: Mapping[str, Any],
+    image: Mapping[str, Any],
+    expected_format: str,
+    encoding: str,
+    header_policy: str,
 ):
     return {
         "schema_version": 1,
@@ -255,15 +263,15 @@ def extraction_identity(
 
 
 def _extraction(
-    acquired,
-    image,
-    expected_format,
-    encoding,
-    header_policy,
-    descriptor,
-    container_name,
+    acquired: Mapping[str, Any],
+    image: Mapping[str, Any],
+    expected_format: str,
+    encoding: str,
+    header_policy: str,
+    descriptor: int,
+    container_name: str | None,
     *,
-    cache_only=False,
+    cache_only: bool = False,
 ):
     from depositarai.operations.documents import extractor
 
@@ -306,14 +314,14 @@ def _extraction(
 
 
 def profile_record(
-    dataset_id,
-    resource,
-    manifest_sha256,
-    acquired,
-    result,
-    image,
-    encoding,
-    header_policy,
+    dataset_id: str,
+    resource: Mapping[str, Any],
+    manifest_sha256: str,
+    acquired: Mapping[str, Any],
+    result: Mapping[str, Any],
+    image: Mapping[str, Any],
+    encoding: str,
+    header_policy: str,
 ):
     """Describe verified parser output using the selected manifest."""
     return {
@@ -337,7 +345,7 @@ def profile_record(
     }
 
 
-def publish_profile(profiles, profile):
+def publish_profile(profiles: int, profile: Mapping[str, Any]):
     """Publish a normal profile or verify identical existing bytes."""
     profile_sha256 = digest(profile)
     _publish(profiles, profile_sha256 + ".json", profile)
@@ -345,17 +353,17 @@ def publish_profile(profiles, profile):
 
 
 def process(
-    dataset_id,
-    resource,
-    manifest_sha256,
-    state_root,
-    image,
-    encoding,
-    header_policy,
-    extractions,
-    profiles,
+    dataset_id: str,
+    resource: Mapping[str, Any],
+    manifest_sha256: str,
+    state_root: Path,
+    image: Mapping[str, Any],
+    encoding: str,
+    header_policy: str,
+    extractions: int,
+    profiles: int,
     *,
-    container_name,
+    container_name: str,
 ):
     """Publish one immutable profile through the shared acquisition/parser
     path.

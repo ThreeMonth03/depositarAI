@@ -2,12 +2,14 @@
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Mapping
 from types import MappingProxyType
+from typing import Any
 
 from depositarai.catalog.presentation import (
     DOI_TEXT,
     DOI_WRAPPER,
+    PublicKey,
     declared_identifiers,
     public_key,
 )
@@ -25,14 +27,10 @@ _DATE = re.compile(r"[12][0-9]{3}(?:[-./][0-9]{1,4}){0,2}")
 _UNSPACED_SCRIPTS = ("CJK", "HIRAGANA", "KATAKANA", "BOPOMOFO", "HANGUL")
 
 
-@dataclass(frozen=True)
-class PublicKey:
-    value: str
-    kind: str
-    dataset_id: str
-
-
-def public_key_index(documents, source_records):
+def public_key_index(
+    documents: Iterable[Mapping[str, Any]],
+    source_records: Iterable[Mapping[str, Any]],
+):
     persistent = {
         row["id"].lower(): tuple(declared_identifiers(row))
         for row in source_records
@@ -55,7 +53,7 @@ def public_key_index(documents, source_records):
     return MappingProxyType(index)
 
 
-def _joins_word(character):
+def _joins_word(character: str):
     return (
         bool(character)
         and unicodedata.category(character)[0] in "LMN"
@@ -63,7 +61,11 @@ def _joins_word(character):
     )
 
 
-def verified_public_keys(index, query, withdrawn):
+def verified_public_keys(
+    index: Mapping[str, tuple[str, str] | None],
+    query: str,
+    withdrawn: Collection[str],
+):
     """Return only unique, non-withdrawn matches in the latest text."""
     matches = {}
     for match in _TOKEN.finditer(query):

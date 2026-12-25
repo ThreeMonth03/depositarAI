@@ -7,6 +7,7 @@ that it names.
 
 import json
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -94,7 +95,7 @@ class Server:
         if mcp_2025.is_needed(answer, "server/discover"):
             mcp_2025.ask(self, CLIENT, "ping", {})
 
-    def _ask(self, method, params):
+    def _ask(self, method: str, params: Mapping[str, Any]):
         headers = {"MCP-Protocol-Version": REVISION, "Mcp-Method": method}
         if "name" in params:
             headers["Mcp-Name"] = params["name"]
@@ -103,7 +104,13 @@ class Server:
             KNOWN.add(self.address)
         return answer
 
-    def post(self, headers, method, params=None, number=1) -> Answer:
+    def post(
+        self,
+        headers: Mapping[str, str],
+        method: str,
+        params: Mapping[str, Any] | None = None,
+        number: int = 1,
+    ) -> Answer:
         """Send a message. One without params is a notice."""
         message = {"jsonrpc": "2.0", "method": method}
         if params is not None:
@@ -111,7 +118,9 @@ class Server:
         body = json.dumps(message, allow_nan=False).encode()
         return self.send("POST", headers, body)
 
-    def send(self, verb, headers, body=None) -> Answer:
+    def send(
+        self, verb: str, headers: Mapping[str, str], body: bytes | None = None
+    ) -> Answer:
         headers = {
             "Accept": "application/json, text/event-stream",
             "Content-Type": "application/json",
@@ -142,7 +151,7 @@ class Server:
         return Answer(response.status, names, reply)
 
 
-def _find_reply(body):
+def _find_reply(body: bytes):
     """Return the reply. In a stream of events, others can stand before it."""
     lines = body.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
     events = [
@@ -163,7 +172,7 @@ def _find_reply(body):
     return _Reply()
 
 
-def _reason(answer):
+def _reason(answer: Answer):
     error, status = answer.reply.error, answer.status
     if error:
         return f"it says: {error.code} {error.message!r}"

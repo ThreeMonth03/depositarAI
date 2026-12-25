@@ -1,13 +1,18 @@
 """Ask the answer model who takes a message, and what an agent does next."""
 
 import json
+from collections.abc import Mapping, Sequence
 from datetime import datetime
+from typing import Any
 
 from depositarai.api.conversation.second_opinion import MAX_TOKENS
 from depositarai.api.conversation.translation import needs_translation
 from depositarai.api.conversation.wire.agent_settings import SEARCH
+from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.shared.answer_model import ask, closed_object
 from depositarai.conditions.clock import normalize_context
+
+from .load import LoadedAgent, LoadedTool
 
 CHOOSE = "conversation_choose_agent"
 STEP = "conversation_agent"
@@ -66,7 +71,7 @@ value. Here are the tools and their input fields as JSON Schema:
 """
 
 
-def choice_request(request, agents):
+def choice_request(request: TurnRequest, agents: Mapping[str, LoadedAgent]):
     """Return what the model needs to choose between these agents."""
     lines = [
         f"- {name}: {' '.join(agent.settings.when.split())}"
@@ -87,7 +92,7 @@ def choice_request(request, agents):
     }
 
 
-def _given(request):
+def _given(request: TurnRequest):
     previous = request.previous_answer
     return {
         "message": request.query,
@@ -96,7 +101,7 @@ def _given(request):
     }
 
 
-def visitor_time(request):
+def visitor_time(request: TurnRequest):
     """Return the clock that the page sends, as in Friday 2026-12-25 14:30."""
     if request.context is None:
         return None
@@ -105,7 +110,13 @@ def visitor_time(request):
     return f"{local:%A %Y-%m-%d %H:%M} ({clock['timezone']})"
 
 
-def step_request(request, agent, tools, steps, remaining):
+def step_request(
+    request: TurnRequest,
+    agent: LoadedAgent,
+    tools: Mapping[str, LoadedTool],
+    steps: Sequence[Mapping[str, Any]],
+    remaining: int,
+):
     """Offer the remaining uses, or only an answer when none are left."""
     # Ollama uses the form only to restrict the reply. The model never reads
     # it, so the prompt has the fields and their descriptions, too.
@@ -131,7 +142,7 @@ def step_request(request, agent, tools, steps, remaining):
     }
 
 
-def _batch_form(tools, remaining):
+def _batch_form(tools: Mapping[str, LoadedTool], remaining: int):
     choices = [
         closed_object(
             {"tool": {"type": "string", "enum": [name]}, "input": tool.form}
@@ -147,11 +158,11 @@ def _batch_form(tools, remaining):
     return closed_object({"uses": uses})
 
 
-def _fields(form):
+def _fields(form: Mapping[str, Any]):
     return json.dumps(form.get("properties", {}), ensure_ascii=False)
 
 
-def choose(request):
+def choose(request: dict[str, Any]):
     """Return which agent takes a message, or the search."""
     return ask(
         CHOOSE,
@@ -161,7 +172,7 @@ def choose(request):
     )
 
 
-def next_step(request):
+def next_step(request: dict[str, Any]):
     """Return the next uses of tools, or the answer.
 
     After its reasoning, gpt-oss asks for a tool in its own way instead of our

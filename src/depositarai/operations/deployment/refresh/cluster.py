@@ -1,0 +1,279 @@
+"""Read and change the running site through the Kubernetes API."""
+
+import json
+import subprocess
+import time
+from collections.abc import Mapping, Sequence
+from http.client import HTTPException
+from ipaddress import IPv4Address
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from depositarai.operations.deployment.refresh.record import (
+    API,
+    NAMESPACE,
+    SLOT,
+    name,
+)
+from depositarai.operations.deployment.release.commands import kubectl_wait
+from depositarai.operations.deployment.release.verify import (
+    read_routed_version,
+    version_matches,
+)
+from depositarai.secrets import read_secret
+from depositarai.serialization import strict_json
+from depositarai.transport.http import HTTPRequest, UrllibTransport
+from depositarai.transport.version import verify_ready
+
+READINESS_RETRY_DELAY = 3
+
+
+class APIStatusError(ValueError):
+    def __init__(self, status: int):
+        super().__init__("k3s_refresh_api_status")
+        self.http_status = status
+
+
+def check(condition: object):
+    if not condition:
+        raise ValueError("k3s_refresh_verification_failed")
+
+
+def remaining(deadline: float, limit: float):
+    seconds = min(deadline - time.monotonic(), limit)
+    if seconds <= 0:
+        raise TimeoutError("k3s_refresh_deadline")
+    return seconds
+
+
+def version_fields(release: Mapping[str, Any]):
+    return {
+        "revision": release["revision"],
+        "catalog_manifest_sha256": release["manifest"],
+    }
+
+
+class Cluster:
+    def __init__(self, config: Mapping[str, Any], deadline: float):
+        self.prefix = [
+            "kubectl",
+            "--kubeconfig",
+            config["kubeconfig"],
+            "--namespace",
+            NAMESPACE,
+        ]
+        self.key = read_secret(Path(config["api_key"]))
+        self.deadline = deadline
+
+    def call(
+        self,
+        *args: str,
+        body: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+        timeout: float = 35,
+        kubectl_timeout_margin: int | None = None,
+    ):
+        command = self.prefix + list(args)
+        seconds = remaining(self.deadline, timeout)
+        if kubectl_timeout_margin is not None:
+            try:
+                wait, seconds = kubectl_wait(seconds, kubectl_timeout_margin)
+            except TimeoutError:
+                raise TimeoutError("k3s_refresh_deadline") from None
+            command.append(wait)
+        try:
+            run = subprocess.run(
+                command,
+                input=None
+                if body is None
+                else json.dumps(body).encode("utf-8"),
+                capture_output=True,
+                timeout=seconds,
+                check=True,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            if args[:2] == ("rollout", "status"):
+                vars(error)["kubectl_subcommand"] = "rollout status"
+            elif args and args[0] in {"create", "delete", "get", "patch"}:
+                vars(error)["kubectl_subcommand"] = args[0]
+            raise
+        if args[-2:] != ("-o", "json"):
+            return None
+        if "--ignore-not-found" in args and not run.stdout.strip():
+            return None
+        return strict_json(run.stdout)
+
+    def get(self, kind: str, *args: str, timeout: float = 35) -> dict:
+        value = self.call("get", kind, *args, "-o", "json", timeout=timeout)
+        if not isinstance(value, dict):
+            raise ValueError("k3s_refresh_resource_response_invalid")
+        return value
+
+    def service(self, uid: str, *, timeout: float = 35):
+        service = self.get("service", API, timeout=timeout)
+        check(service["metadata"]["uid"] == uid)
+        return service
+
+    def endpoints(self, service: str):
+        slices = self.get(
+            "endpointslices", "-l", "kubernetes.io/service-name=" + service
+        )["items"]
+        return [
+            (endpoint["targetRef"]["uid"], str(IPv4Address(address)))
+            for item in slices
+            for endpoint in item["endpoints"]
+            if endpoint["conditions"]["ready"] is True
+            and not endpoint["conditions"].get("terminating")
+            for address in endpoint["addresses"]
+        ]
+
+    def peer(self, service: str):
+        [(_uid, peer)] = self.endpoints(service)
+        return peer
+
+    def probe(
+        self, peer: str, release: Mapping[str, Any], *, retry: bool = True
+    ):
+        while True:
+            check(version_matches(self.version(peer), version_fields(release)))
+            try:
+                ready = self.api_get(peer, "/readyz")
+            except (APIStatusError, TimeoutError) as error:
+                if not retry or (
+                    isinstance(error, APIStatusError)
+                    and error.http_status != 503
+                ):
+                    raise
+                time.sleep(remaining(self.deadline, READINESS_RETRY_DELAY))
+            else:
+                self.verify_ready(ready, release)
+                remaining(self.deadline, 1)
+                return
+
+    def version(self, peer: str):
+        return self.api_get(peer, "/v1/version")
+
+    def api_get(self, peer: str, path: str):
+        origin = f"http://{IPv4Address(peer)}:8000"
+        headers = (
+            ("Content-Type", "application/json"),
+            ("Authorization", "Bearer " + self.key),
+        )
+        url = origin + path
+        response = UrllibTransport().send(
+            HTTPRequest("GET", url, headers),
+            timeout=remaining(self.deadline, 30),
+            max_bytes=2 * 1024**2,
+        )
+        check(response.url == url)
+        if response.status != 200:
+            raise APIStatusError(response.status)
+        return strict_json(response.body)
+
+    def target(self, release: Mapping[str, Any]):
+        items = self.pods(release["slot"])
+        pods = [
+            pod
+            for pod in items
+            if not pod["metadata"].get("deletionTimestamp")
+        ]
+        check(len(pods) == 1)
+        pod = pods[0]
+        check(
+            any(
+                c["type"] == "Ready" and c["status"] == "True"
+                for c in pod["status"]["conditions"]
+            )
+        )
+        return pod["metadata"]["uid"], pod["status"]["podIP"]
+
+    def pods(self, slot: str):
+        return self.get("pods", "-l", f"{SLOT}={slot}")["items"]
+
+    def verify_route(self, release: Mapping[str, Any], uid: str):
+        target = self.target(release)
+        while True:
+            service = self.service(uid)
+            check(service["spec"]["selector"][SLOT] == release["slot"])
+            if self.endpoints(API) == [target]:
+                try:
+                    # Recheck the selector and endpoints on each routed try.
+                    self.probe_routed(service["spec"]["clusterIP"], release)
+                except (HTTPException, OSError, ValueError):
+                    pass
+                else:
+                    service = self.service(uid)
+                    check(service["spec"]["selector"][SLOT] == release["slot"])
+                    remaining(self.deadline, 1)
+                    return
+            time.sleep(remaining(self.deadline, 0.5))
+
+    def probe_routed(self, address: str, release: Mapping[str, Any]):
+        peer = str(IPv4Address(address))
+        version = read_routed_version(
+            peer, self.key, remaining(self.deadline, 30)
+        )
+        check(version_matches(version, version_fields(release)))
+        self.verify_ready(self.api_get(peer, "/readyz"), release)
+
+    def verify_ready(self, value: object, release: Mapping[str, Any]):
+        """Require the reranker, unless the settings turn it off."""
+        api = self.get("deployment", name(release["slot"]))
+        [container] = api["spec"]["template"]["spec"]["containers"]
+        off = {"name": "SEARCH_API_RERANK_ENABLED", "value": "0"}
+        reranker = off not in container["env"]
+        verify_ready(value, release["documents"], reranker=reranker)
+
+    def switch(
+        self,
+        service: Mapping[str, Any],
+        old: str,
+        new: str,
+        *,
+        timeout: float = 35,
+    ):
+        check(service["spec"]["selector"][SLOT] == old)
+        meta = service["metadata"]
+        patch = [
+            {"op": "test", "path": "/metadata/uid", "value": meta["uid"]},
+            {
+                "op": "test",
+                "path": "/metadata/resourceVersion",
+                "value": meta["resourceVersion"],
+            },
+            {"op": "test", "path": "/spec/selector/" + SLOT, "value": old},
+            {"op": "replace", "path": "/spec/selector/" + SLOT, "value": new},
+        ]
+        annotations = dict(meta.get("annotations", {}))
+        annotations["depositar.ai/catalog-switch"] = uuid4().hex
+        patch.append(
+            {
+                "op": "add",
+                "path": "/metadata/annotations",
+                "value": annotations,
+            }
+        )
+        self.call(
+            "patch",
+            "service",
+            API,
+            "--type=json",
+            "-p",
+            json.dumps(patch),
+            timeout=timeout,
+        )
+
+    def create(self, kind: str, object_name: str, **fields: object):
+        self.call(
+            "create",
+            "-f",
+            "-",
+            "-o",
+            "json",
+            body={
+                "apiVersion": "apps/v1" if kind == "Deployment" else "v1",
+                "kind": kind,
+                "metadata": {"name": object_name},
+                **fields,
+            },
+        )

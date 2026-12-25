@@ -6,9 +6,10 @@ It reads no configuration and performs no IO.
 """
 
 import json
+from typing import Any
 
 
-def compact_json(value):
+def compact_json(value: Any):
     """Encode the canonical UTF-8 representation, without a line break."""
     return json.dumps(
         value,
@@ -19,12 +20,12 @@ def compact_json(value):
     ).encode("utf-8")
 
 
-def canonical_json(value):
+def canonical_json(value: Any):
     """Encode the canonical line that private records and digests use."""
     return compact_json(value) + b"\n"
 
 
-def unique_object(pairs):
+def unique_object(pairs: list[tuple[str, Any]]):
     """Build a JSON object, unless a key repeats."""
     value = dict(pairs)
     if len(value) != len(pairs):
@@ -33,7 +34,7 @@ def unique_object(pairs):
 
 
 def strict_json(raw: bytes):
-    def invalid(_value):
+    def invalid(_value: str):
         raise ValueError("invalid JSON number")
 
     return json.loads(

@@ -1,12 +1,13 @@
 """Bound the diagnostic evidence exchanged on a consented private request."""
 
 import time
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
 from enum import StrEnum
 from threading import Lock
-from typing import Literal, get_args
+from typing import Any, Literal, Protocol, get_args
 
 from depositarai.catalog.query import MAX_BRANCH_HITS
 
@@ -78,7 +79,7 @@ current_trace: ContextVar["StageTrace | None"] = ContextVar(
 
 
 @contextmanager
-def capture_stages(enabled, *, metrics=False):
+def capture_stages(enabled: bool, *, metrics: bool = False):
     trace = StageTrace(metrics=metrics) if enabled else None
     token = current_trace.set(trace)
     try:
@@ -87,24 +88,31 @@ def capture_stages(enabled, *, metrics=False):
         current_trace.reset(token)
 
 
-def stage_status(name, status):
+def stage_status(name: StageName, status: str):
     trace = current_trace.get()
     if trace is not None:
         trace.mark(name, status)
 
 
-def record_planning(stage: PlanningStage, evidence):
+def record_planning(
+    stage: PlanningStage, evidence: list[str] | Action | Mapping[str, Any]
+):
     trace = current_trace.get()
     if trace is not None:
         with trace.lock:
             trace.planning[stage] = evidence
 
 
-def measure_model_call(stage: ModelStage, generate, *args, **kwargs):
+def measure_model_call(
+    stage: ModelStage,
+    generate: Callable[..., dict[str, Any]],
+    *args: object,
+    **kwargs: object,
+):
     trace = current_trace.get()
     if trace is None or not trace.metrics:
         return generate(*args, **kwargs)
-    result = {}
+    result: Mapping[str, Any] = {}
     tick = time.perf_counter()
     try:
         result = generate(*args, **kwargs)
@@ -115,13 +123,18 @@ def measure_model_call(stage: ModelStage, generate, *args, **kwargs):
         )
 
 
-def record_model_call(stage: ModelStage, result):
+def record_model_call(stage: ModelStage, result: Mapping[str, Any]):
     trace = current_trace.get()
     if trace is not None and trace.metrics:
         _record_model_call(trace, stage, result, None)
 
 
-def _record_model_call(trace, stage, result, elapsed):
+def _record_model_call(
+    trace: "StageTrace",
+    stage: ModelStage,
+    result: Mapping[str, Any],
+    elapsed: float | None,
+):
     result = result if isinstance(result, dict) else {}
     counts = {
         key: result[key]
@@ -141,11 +154,11 @@ def _record_model_call(trace, stage, result, elapsed):
             calls.append(counts)
 
 
-def _candidate(identifier, score):
+def _candidate(identifier: str, score: float | None):
     return {"dataset_id": identifier, "score": score}
 
 
-def _draft_sources(sources):
+def _draft_sources(sources: object):
     if type(sources) is not list:
         return None
     return [
@@ -156,10 +169,18 @@ def _draft_sources(sources):
     ]
 
 
+class RankedHit(Protocol):
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def score(self) -> float: ...
+
+
 class StageTrace:
     """Collect request-local evidence across the event loop and CPU workers."""
 
-    def __init__(self, *, metrics=False):
+    def __init__(self, *, metrics: bool = False):
         self.lock = Lock()
         self.metrics = metrics
         self.planning = {}
@@ -177,11 +198,11 @@ class StageTrace:
         self.overview_count = 0
         self.overview_reason = "unavailable"
 
-    def mark(self, name, status):
+    def mark(self, name: StageName, status: str):
         with self.lock:
             self.status[name] = status
 
-    def recall_failed(self, name):
+    def recall_failed(self, name: StageName):
         with self.lock:
             self.status[name] = "failed"
             if self.first_recall_failure is None:
@@ -191,14 +212,20 @@ class StageTrace:
         with self.lock:
             self.supplemental_failures += 1
 
-    def recalled(self, name, form, hits, count):
+    def recalled(
+        self,
+        name: StageName,
+        form: int,
+        hits: Sequence[tuple[str, float]],
+        count: int,
+    ):
         candidates = [_candidate(*hit) for hit in hits[:MAX_BRANCH_HITS]]
         with self.lock:
             self.recall[name][form] = {"form": form, "candidates": candidates}
             if len(self.recall[name]) == count:
                 self.status[name] = "executed"
 
-    def checked_index(self, identifier, state):
+    def checked_index(self, identifier: str, state: str):
         with self.lock:
             self.index_filter[identifier] = state
             if state == "outside":
@@ -211,10 +238,16 @@ class StageTrace:
             if self.status["index_filter"] == "skipped":
                 self.status["index_filter"] = "executed"
 
-    def fused(self, documents):
+    def fused(self, documents: Sequence[RankedHit]):
         self.rrf = [_candidate(item.id, item.score) for item in documents]
 
-    def checked_conditions(self, ids, states, parts, retained):
+    def checked_conditions(
+        self,
+        ids: Sequence[str],
+        states: Mapping[str, str],
+        parts: Mapping[str, Mapping[str, str]],
+        retained: Collection[str],
+    ):
         self.conditions = [
             {
                 "dataset_id": identifier,
@@ -225,19 +258,21 @@ class StageTrace:
             for identifier in ids
         ]
 
-    def ranked(self, rows, scores):
+    def ranked(
+        self, rows: Sequence[Mapping[str, Any]], scores: Mapping[str, float]
+    ):
         self.rerank = [
             _candidate(row["dataset_id"], scores.get(row["dataset_id"]))
             for row in rows
         ]
 
-    def overview_input(self, candidates):
+    def overview_input(self, candidates: Sequence[object]):
         self.overview_count = len(candidates)
         self.overview_reason = (
             "no_candidates" if not candidates else "all_removed"
         )
 
-    def overview_candidate(self, sources, decision):
+    def overview_candidate(self, sources: object, decision: str):
         if len(self.overview) < MAX_OVERVIEW_CANDIDATES:
             self.overview.append(
                 {"sources": _draft_sources(sources), "decision": decision}
@@ -287,7 +322,12 @@ class StageTrace:
                 }
             )
 
-    def overview_data(self, ids, status, timing=None):
+    def overview_data(
+        self,
+        ids: Sequence[str],
+        status: str,
+        timing: Mapping[str, float] | None = None,
+    ):
         reason = self.overview_reason
         if status == "unavailable":
             # A dataset can be withdrawn after its sentence was accepted.

@@ -3,9 +3,11 @@
 import asyncio
 import logging
 import time
+from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, replace
 from functools import partial
+from typing import Any, Literal, TypeIs
 
 from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.schemas import (
@@ -13,9 +15,14 @@ from depositarai.api.retrieval.schemas import (
     RetrievalResponse,
     RetrievalText,
 )
-from depositarai.api.shared.admission import Busy, FairQueue
-from depositarai.api.shared.backend import BackendFailure, observe_stage
+from depositarai.api.shared.admission import Busy, FairQueue, ScoreSession
+from depositarai.api.shared.backend import (
+    BackendFailure,
+    LocalBackend,
+    observe_stage,
+)
 from depositarai.api.shared.catalog import sealed_bundle
+from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_service import checked_by_answer_model
 from depositarai.api.shared.session_cache import has_time_left
 from depositarai.api.shared.stages import Action, record_planning, stage_status
@@ -46,6 +53,7 @@ from .execute.shown_record import (
 from .translation import TranslationReplyError, call_adapter, checked_forms
 from .turn.apply import Applied, apply_roles, without_area
 from .turn.ask import (
+    PlannerRequest,
     Reading,
     Reply,
     list_request,
@@ -55,6 +63,7 @@ from .turn.ask import (
 )
 from .turn.mentions import (
     MAX_MENTIONS,
+    Mention,
     committed_year,
     only_conditions,
     read_mentions,
@@ -67,6 +76,7 @@ from .turn.roles import (
     plain_roles,
 )
 from .wire.condition_edits import (
+    ConditionEdit,
     ConditionEditRequest,
     InvalidCatalogConditionError,
     RepeatCondition,
@@ -75,9 +85,9 @@ from .wire.condition_edits import (
     SetCondition,
 )
 from .wire.public_replies import MESSAGES, UNAVAILABLE
-from .wire.turn_plan import executed_plan
+from .wire.turn_plan import TurnPlan, executed_plan
 from .wire.turn_replies import TurnResponse
-from .wire.types import SearchState
+from .wire.types import SearchState, ShownRecord, TurnRequest
 
 LOGGER = logging.getLogger(__name__)
 # One planner generation; well under the turn deadline.
@@ -114,7 +124,7 @@ class _Try:
     note: str | None = None
 
 
-def _second_try(doubt, titles, state):
+def _second_try(doubt: str, titles: dict[int, str], state: SearchState):
     if doubt == _NO_CHANGE:
         return _Try(titles, note="unchanged")
     if doubt == _UNREADABLE:
@@ -125,7 +135,13 @@ def _second_try(doubt, titles, state):
     return _Try(dict.fromkeys(titles, ""), state.has_search, "unusable")
 
 
-def _doubt(reply, asked, query, state, mentions):
+def _doubt(
+    reply: Reply,
+    asked: _Try,
+    query: str,
+    state: SearchState,
+    mentions: tuple[Mention, ...],
+):
     """Return why a reply isn't used at once, or nothing."""
     if reply.foreign_topic:
         return "topic from elsewhere"
@@ -141,7 +157,7 @@ def _doubt(reply, asked, query, state, mentions):
     return ""
 
 
-def _spare(reply, doubt, asked):
+def _spare(reply: Reply | None, doubt: str, asked: _Try):
     """Return a reply that still counts if no better one comes.
 
     A title may have steered its kind and its roles as well as its topic.
@@ -150,13 +166,26 @@ def _spare(reply, doubt, asked):
     return reply if harmless else None
 
 
-def _left(turn):
+def _left(turn: TurnContext):
     """Return the seconds for the planner before a plain search must start."""
     return turn.deadline - time.monotonic() - PLAIN_RESERVE_S
 
 
+def _is_edit(
+    turn: TurnContext[TurnRequest] | TurnContext[ConditionEditRequest],
+) -> TypeIs[TurnContext[ConditionEditRequest]]:
+    return isinstance(turn.request, ConditionEditRequest)
+
+
 class ConversationEngine:
-    def __init__(self, settings, backend, *, slots=None, extensions=None):
+    def __init__(
+        self,
+        settings: Settings,
+        backend: LocalBackend,
+        *,
+        slots: FairQueue | None = None,
+        extensions: Extensions | None = None,
+    ):
         self.settings, self.backend = settings, backend
         self.search = RetrievalEngine(backend, settings)
         self.slots = slots if slots is not None else FairQueue()
@@ -165,13 +194,19 @@ class ConversationEngine:
         # network or client cannot hold every plain search.
         self.plain_keys = set()
 
-    async def topic_forms(self, topic, call, request_id, session):
+    async def topic_forms(
+        self,
+        topic: str,
+        call: Callable[[str, dict[str, Any], float], Awaitable[Any]],
+        request_id: str,
+        session: ScoreSession | None,
+    ):
         """Return checked forms, reusing only this session's translations.
 
         A failed or late call leaves this turn to search with the original
         topic. Later turns can try again.
         """
-        key = session and (session.key, topic.casefold())
+        key = (session.key if session else None, topic.casefold())
         cache = self.search.session_cache
         if (
             has_time_left(session)
@@ -205,13 +240,13 @@ class ConversationEngine:
     @calendar_turn_cache()
     async def turn(
         self,
-        request,
-        request_id,
-        client=None,
-        network=None,
-        session=None,
+        request: TurnRequest | ConditionEditRequest,
+        request_id: str,
+        client: str | None = None,
+        network: str | None = None,
+        session: ScoreSession | None = None,
         *,
-        capture_replay=False,
+        capture_replay: bool = False,
     ) -> TurnResponse:
         """Plan and search one turn, or search plainly when the line is full
         or the planner gives no usable reply.
@@ -220,17 +255,16 @@ class ConversationEngine:
             the turn never started.
         """
         now = time.monotonic()
-        turn = TurnContext(
-            self.settings,
-            self.backend,
-            self.search,
-            request,
-            request_id,
-            session,
-            capture_replay,
-            arrived=now,
-            started=now,
-        )
+        services = (self.settings, self.backend, self.search)
+        options = (request_id, session, capture_replay)
+        if isinstance(request, ConditionEditRequest):
+            turn = TurnContext[ConditionEditRequest](
+                *services, request, *options, arrived=now, started=now
+            )
+        else:
+            turn = TurnContext[TurnRequest](
+                *services, request, *options, arrived=now, started=now
+            )
         async with AsyncExitStack() as admitted:
             queue_busy = await self._admit_turn(
                 turn, client, network, admitted
@@ -245,7 +279,13 @@ class ConversationEngine:
             return reply
         return await finish_reply(turn, reply)
 
-    async def _admit_turn(self, turn, client, network, stack):
+    async def _admit_turn(
+        self,
+        turn: TurnContext,
+        client: str | None,
+        network: str | None,
+        stack: AsyncExitStack,
+    ):
         """Return whether the line is full and a plain search has room."""
         try:
             await stack.enter_async_context(self.slots.claim(client, network))
@@ -270,7 +310,11 @@ class ConversationEngine:
             return True
         return False
 
-    async def _run(self, turn, queue_busy):
+    async def _run(
+        self,
+        turn: TurnContext[TurnRequest] | TurnContext[ConditionEditRequest],
+        queue_busy: bool,
+    ):
         loop = asyncio.get_running_loop()
         deadline = loop.time() + turn.deadline - time.monotonic()
         try:
@@ -315,7 +359,12 @@ class ConversationEngine:
             )
             return turn.response("unavailable", UNAVAILABLE)
 
-    async def _plain(self, turn, *, reason="none"):
+    async def _plain(
+        self,
+        turn: TurnContext,
+        *,
+        reason: Literal["none", "plan_unavailable"] = "none",
+    ):
         """Search for the literal text on the CPU, without conditions."""
         turn.stage = "plain_search"
         text, previous = turn.request.query, turn.request.state
@@ -345,8 +394,11 @@ class ConversationEngine:
             retrieval_text=RetrievalText(query=text),
         )
 
-    async def _search_turn(self, turn):
-        if isinstance(turn.request, ConditionEditRequest):
+    async def _search_turn(
+        self,
+        turn: TurnContext[TurnRequest] | TurnContext[ConditionEditRequest],
+    ):
+        if _is_edit(turn):
             committed = await self._edited(turn)
         else:
             committed = await self._planned(turn)
@@ -369,7 +421,7 @@ class ConversationEngine:
             )
         return reply
 
-    async def _edited(self, turn):
+    async def _edited(self, turn: TurnContext[ConditionEditRequest]):
         """Commit one edit from the condition row."""
         turn.private = False
         request = turn.request
@@ -393,7 +445,7 @@ class ConversationEngine:
             state = state.updated({"topic": topic or previous.topic})
         return CommittedTurn(executed_plan(previous, state, "refine"), state)
 
-    async def _check_catalog_values(self, edit):
+    async def _check_catalog_values(self, edit: ConditionEdit):
         if isinstance(edit, SetCondition) and isinstance(
             edit.value, SetCatalogCondition
         ):
@@ -404,7 +456,9 @@ class ConversationEngine:
                     "unknown catalog condition value"
                 )
 
-    async def _planned(self, turn) -> CommittedTurn | TurnResponse:
+    async def _planned(
+        self, turn: TurnContext[TurnRequest]
+    ) -> CommittedTurn | TurnResponse:
         """Read, plan and commit one message."""
         request = turn.request
         state = request.state
@@ -457,7 +511,7 @@ class ConversationEngine:
             return await answer_record_question(turn, request, records, rank)
         return self._commit(turn, state, mentions, reply)
 
-    async def _judge(self, turn, edits_only):
+    async def _judge(self, turn: TurnContext[TurnRequest], edits_only: bool):
         """Return the refusal of a message and limit what may follow it."""
         alone = checked_by_answer_model()
         ask = self._ask_answer_model if alone else self._ask_both
@@ -486,13 +540,14 @@ class ConversationEngine:
         # The user can search anyway for what is only off topic.
         return "unsafe" if opinion == "forbidden" else refusal
 
-    async def _ask_both(self, turn):
+    async def _ask_both(self, turn: TurnContext[TurnRequest]):
         """Ask both models at once. Distress needs no verdict on the scope."""
-        if turn.request.scope_override:
+        request = turn.request
+        if request.scope_override:
             # The judgment of the refused message goes on for "search anyway".
-            turn.private = not turn.request.judged
-            return None, await scope.classify(turn.request, turn.call)
-        scoped = asyncio.ensure_future(scope.classify(turn.request, turn.call))
+            turn.private = not request.judged
+            return None, await scope.classify(request, turn.call)
+        scoped = asyncio.ensure_future(scope.classify(request, turn.call))
         # Read an unused failure, which asyncio would report.
         scoped.add_done_callback(lambda t: t.cancelled() or t.exception())
         try:
@@ -501,7 +556,7 @@ class ConversationEngine:
         finally:
             scoped.cancel()
 
-    async def _ask_answer_model(self, turn):
+    async def _ask_answer_model(self, turn: TurnContext[TurnRequest]):
         """Let the answer model decide alone.
 
         :raises BackendFailure: without a usable answer, because nobody else
@@ -530,13 +585,16 @@ class ConversationEngine:
         return opinion, verdict
 
     async def _second_opinion(
-        self, turn, timeout=second_opinion.SECOND_OPINION_TIMEOUT_S
+        self,
+        turn: TurnContext[TurnRequest],
+        timeout: float = second_opinion.SECOND_OPINION_TIMEOUT_S,
     ) -> str:
         """Ask the planner model about a message; no answer gives ""."""
+        request = turn.request
         turn.verdicts["second_opinion"] = "failed"
         try:
             opinion = await second_opinion.asks_for(
-                turn.request, turn.call, timeout
+                request, turn.call, timeout
             )
         except (BackendFailure, Busy, TimeoutError, ValueError) as error:
             LOGGER.warning(
@@ -547,12 +605,17 @@ class ConversationEngine:
             return ""
         turn.verdicts["second_opinion"] = opinion
         # A second answer cannot allow what the first one did not.
-        kept = turn.request.scope_override and turn.private
+        kept = request.scope_override and turn.private
         turn.private = kept or opinion == "distress"
         return opinion
 
     async def _reply(
-        self, turn, state, mentions, records, edits_only
+        self,
+        turn: TurnContext[TurnRequest],
+        state: SearchState,
+        mentions: tuple[Mention, ...],
+        records: list[ShownRecord],
+        edits_only: bool,
     ) -> Reply:
         """Ask the planner. An edit that is only conditions can do without."""
         try:
@@ -571,7 +634,7 @@ class ConversationEngine:
             return Reply("refine", roles=roles)
         return _as_edit(reply, state, edits_only)
 
-    def _read(self, turn, state):
+    def _read(self, turn: TurnContext[TurnRequest], state: SearchState):
         request = turn.request
         mentions = read_mentions(
             request.query, turn.clock, committed_year(state.time)
@@ -589,7 +652,7 @@ class ConversationEngine:
         record_planning("Read", found)
         return tuple(map(self._applicable, mentions))
 
-    def _applicable(self, mention):
+    def _applicable(self, mention: Mention):
         """Keep only the words if the catalog has no data for the condition."""
         if mention.cue in {"any", "keep"}:
             return mention
@@ -599,7 +662,13 @@ class ConversationEngine:
             return replace(mention, field="other", values=())
         return mention
 
-    async def _propose(self, turn, state, mentions, records) -> Reply:
+    async def _propose(
+        self,
+        turn: TurnContext[TurnRequest],
+        state: SearchState,
+        mentions: tuple[Mention, ...],
+        records: list[ShownRecord],
+    ) -> Reply:
         """Ask the planner, and once more if the first reply is in doubt."""
         titles = {record.rank: record.title for record in records}
         begun = time.monotonic()
@@ -625,7 +694,14 @@ class ConversationEngine:
             return spare
         raise PlanUnavailableError(doubt)
 
-    async def _try(self, turn, state, mentions, titles, asked):
+    async def _try(
+        self,
+        turn: TurnContext[TurnRequest],
+        state: SearchState,
+        mentions: tuple[Mention, ...],
+        titles: dict[int, str],
+        asked: _Try,
+    ):
         """Return a reply and why it is in doubt, if it is."""
         query, open_question = turn.request.query, None
         if titles:
@@ -656,7 +732,7 @@ class ConversationEngine:
             return None, _UNREADABLE
         return reply, _doubt(reply, asked, query, state, mentions)
 
-    async def _earlier_list(self, turn):
+    async def _earlier_list(self, turn: TurnContext[TurnRequest]):
         """Return which earlier list a question about a dataset means, or 0.
 
         After "Which dataset do you mean?", it is the list on the page. So it
@@ -676,7 +752,9 @@ class ConversationEngine:
         except (PlanUnavailableError, ValueError, TypeError, KeyError):
             return 0
 
-    async def _ask(self, turn, question, timeout):
+    async def _ask(
+        self, turn: TurnContext, question: PlannerRequest, timeout: float
+    ):
         try:
             with observe_stage("Propose"):
                 return await turn.call(
@@ -686,7 +764,13 @@ class ConversationEngine:
             stage_status("Propose", "failed")
             raise PlanUnavailableError(type(error).__name__) from error
 
-    def _commit(self, turn, state, mentions, reply):
+    def _commit(
+        self,
+        turn: TurnContext,
+        state: SearchState,
+        mentions: tuple[Mention, ...],
+        reply: Reply,
+    ):
         """Apply the planner's roles once; nothing else edits the search."""
         turn.stage = "state_application"
         request, previous = turn.request, turn.request.state
@@ -696,7 +780,7 @@ class ConversationEngine:
             applied = apply_roles(
                 state, mentions, reply.roles, reply.topic, reply.kind
             )
-            if applied.needs_topic:
+            if applied.needs_topic or reply.kind not in SEARCH_KINDS:
                 return _missing_topic(turn, applied)
             plan = executed_plan(previous, applied.state, reply.kind)
             omitted = [
@@ -710,7 +794,7 @@ class ConversationEngine:
                 {"action": plan.action, "fields": _edited_fields(plan)},
             )
 
-        async def translate(topic):
+        async def translate(topic: str):
             return await self.topic_forms(
                 topic, turn.call, turn.request_id, turn.session
             )
@@ -725,19 +809,19 @@ class ConversationEngine:
         )
 
 
-def _without_area(mention):
+def _without_area(mention: Mention):
     """Leave only the name of a place, and whether the user rejects it."""
     cue = "" if mention.cue in {"only", "nearby"} else mention.cue
     return replace(mention, values=(), cue=cue if mention.values else "nearby")
 
 
-def _rejected(turn, decision):
+def _rejected(turn: TurnContext, decision: str | None):
     reason = decision if decision in {"unsafe", "distress"} else "off_topic"
     record_planning("Check", {"action": Action.REJECT, "fields": []})
     return turn.response("rejected", MESSAGES[reason], reason=reason)
 
 
-def _missing_topic(turn, applied: Applied):
+def _missing_topic(turn: TurnContext, applied: Applied):
     """Ask for a subject and name the conditions that wait for one."""
     record_planning("Check", {"action": Action.CLARIFY, "fields": []})
     return turn.response(
@@ -748,7 +832,7 @@ def _missing_topic(turn, applied: Applied):
     )
 
 
-def _as_edit(reply, state, edits_only):
+def _as_edit(reply: Reply, state: SearchState, edits_only: bool):
     """Read a search without a subject as an edit of the one in force."""
     if reply.kind not in SEARCH_KINDS or _names_topic(reply):
         return reply
@@ -760,12 +844,12 @@ def _as_edit(reply, state, edits_only):
     )
 
 
-def _names_topic(reply):
+def _names_topic(reply: Reply):
     """Whether a condition is the subject, as in a search for "1984"."""
     return reply.topic is not None and "topic" in reply.roles.values()
 
 
-def _edited_fields(plan):
+def _edited_fields(plan: TurnPlan):
     return [
         field
         for field, edited in (

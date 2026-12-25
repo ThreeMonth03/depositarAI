@@ -35,12 +35,13 @@ from depositarai.api.shared.model_service import ModelService
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.model_policy import (
     MAX_REQUEST_BYTES,
+    OLLAMA_BASE_URL,
     PLANNER_MODEL,
     PLANNER_MODEL_DIGEST,
 )
 from depositarai.ollama import AnswerModelClient
 from depositarai.scope_classifier import scope_schema
-from depositarai.transport.http import HTTPResponse
+from depositarai.transport.http import HTTPRequest, HTTPResponse
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import ConversationFixture
 from tests.support.loopback import serve_loopback
@@ -54,6 +55,21 @@ LOGGER = "depositarai.api.shared.setup_errors"
 
 
 class PauseTests(unittest.TestCase):
+    def test_a_chat_request_without_a_body_is_rejected_before_sending(self):
+        settings = {
+            "SEARCH_API_ANSWER_API": "openai",
+            "SEARCH_API_ANSWER_ADDRESS": "https://example.test/v1",
+            "SEARCH_API_ANSWER_MODEL": "test",
+        }
+        with (
+            patch.dict(os.environ, settings, clear=True),
+            patch.object(model_service, "read_key", return_value=""),
+        ):
+            transport = ModelTransport("answer")
+        request = HTTPRequest("POST", OLLAMA_BASE_URL + "/api/chat", ())
+        with self.assertRaisesRegex(ValueError, "unapproved model operation"):
+            transport.send(request, timeout=SHORT, max_bytes=1024)
+
     def test_a_late_refusal_cannot_shorten_an_existing_pause(self):
         service = ModelService("https://models.example/v1", MODEL)
         with (

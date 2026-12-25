@@ -3,9 +3,11 @@
 import threading
 import time
 from collections import deque
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
+from typing import Any
 
 from depositarai.private_io import canonical
 
@@ -14,7 +16,7 @@ from .limits import TraceLimits
 from .store import TraceStore
 
 
-def _omit_replay(event):
+def _omit_replay(event: dict[str, Any]):
     search = event["output"]["search"]
     if search is None or search.get("rerank_replay") is None:
         return False
@@ -24,7 +26,7 @@ def _omit_replay(event):
     return True
 
 
-def _omit_stages(event):
+def _omit_stages(event: dict[str, Any]):
     if event.get("stages") is None:
         return False
     event["stages"] = None
@@ -51,7 +53,7 @@ class _Session:
 class TraceSink:
     """Keep request-thread work bounded and never wait on filesystem locks."""
 
-    def __init__(self, root: Path | None, limits=None):
+    def __init__(self, root: Path | None, limits: TraceLimits | None = None):
         self.root = root
         self.limits = limits or TraceLimits()
         self.store = (
@@ -82,7 +84,7 @@ class TraceSink:
         )
         self._thread.start()
 
-    def _session(self, identifier):
+    def _session(self, identifier: str):
         session = self._sessions.get(identifier)
         if session is None:
             if len(self._sessions) >= self.limits.max_sessions:
@@ -92,7 +94,7 @@ class TraceSink:
         session.expires = time.monotonic() + self.limits.ttl_seconds
         return session
 
-    def reserve(self, identifier, expires):
+    def reserve(self, identifier: str, expires: float):
         """Hold a writer slot for a new consenting session without disk IO."""
         with self._condition:
             if self._closed or not self._healthy:
@@ -104,7 +106,7 @@ class TraceSink:
             session.expires = expires
             return "ready"
 
-    def release_reservation(self, identifier):
+    def release_reservation(self, identifier: str):
         with self._condition:
             session = self._sessions.get(identifier)
             if session is not None and session.capture_status == "ready":
@@ -112,7 +114,7 @@ class TraceSink:
                 return True
             return False
 
-    def enqueue(self, value):
+    def enqueue(self, value: Mapping[str, Any]):
         """Freeze an allowlisted event and admit it without touching disk."""
         if self.root is None:
             return "disabled"
@@ -126,7 +128,7 @@ class TraceSink:
             return "unavailable"
         return self._enqueue(event, size)
 
-    def enqueue_overview(self, value):
+    def enqueue_overview(self, value: Mapping[str, Any]):
         """Amend the original turn through the same queue and epoch fence."""
         if self.root is None:
             return "disabled"
@@ -137,7 +139,7 @@ class TraceSink:
             return "unavailable"
         return self._enqueue(update, size)
 
-    def _enqueue(self, event, size):
+    def _enqueue(self, event: Mapping[str, Any], size: int):
         with self._condition:
             session = self._session(event["shared_search_id"])
             if session is None:
@@ -149,7 +151,7 @@ class TraceSink:
             self._condition.notify()
             return status
 
-    def _admit(self, event, size, session):
+    def _admit(self, event: Mapping[str, Any], size: int, session: _Session):
         if (
             session.deletion_status != "none"
             or event["epoch"] != session.epoch
@@ -174,13 +176,13 @@ class TraceSink:
         session.accepted += is_turn
         return "queued"
 
-    def _gap(self, session, turn, status):
+    def _gap(self, session: _Session, turn: int, status: str):
         if status == "revoked" or session.deletion_status != "none":
             return
         session.gaps[min(turn, 100)] = status
         session.has_gaps = True
 
-    def note_gap(self, identifier, epoch, turn, code):
+    def note_gap(self, identifier: str, epoch: int, turn: int, code: str):
         """Retain finite payload-free gaps independently of the data queue."""
         from .files import is_gap_status, session_id, valid_gap_turn
 
@@ -206,7 +208,7 @@ class TraceSink:
                 self._condition.notify()
             return code
 
-    def revoke(self, identifier, epoch):
+    def revoke(self, identifier: str, epoch: int):
         """Fence publication immediately and schedule asynchronous cleanup."""
         from .files import session_id
 
@@ -238,7 +240,7 @@ class TraceSink:
             self._condition.notify()
             return "pending"
 
-    def status(self, identifier):
+    def status(self, identifier: str):
         with self._condition:
             session = self._sessions.get(identifier)
             if session is None:
@@ -255,7 +257,7 @@ class TraceSink:
                 "deletion_status": session.deletion_status,
             }
 
-    def close(self, timeout=None):
+    def close(self, timeout: float | None = None):
         budget = self.limits.shutdown_seconds if timeout is None else timeout
         budget = min(max(float(budget), 0), self.limits.shutdown_seconds)
         with self._condition:
@@ -265,7 +267,7 @@ class TraceSink:
         if self._thread is not None:
             self._thread.join(budget)
 
-    def _allowed(self, event):
+    def _allowed(self, event: Mapping[str, Any]):
         with self._condition:
             session = self._sessions[event["shared_search_id"]]
             return (
@@ -342,7 +344,12 @@ class TraceSink:
                     self._inflight_size = 0
                     self._inflight = None
 
-    def _perform(self, store: TraceStore, operation, value):
+    def _perform(
+        self,
+        store: TraceStore,
+        operation: str,
+        value: Any,
+    ):
         if operation == "delete":
             self._delete(store, value)
         elif operation == "gaps":
@@ -359,7 +366,7 @@ class TraceSink:
             self._healthy = False
         self._next_prune = time.monotonic() + 30
 
-    def _write(self, store: TraceStore, event):
+    def _write(self, store: TraceStore, event: Mapping[str, Any]):
         identifier = event["shared_search_id"]
         if not self._allowed(event):
             return
@@ -389,12 +396,14 @@ class TraceSink:
                 ):
                     session.capture_status = "queued"
 
-    def _delete(self, store: TraceStore, identifier):
+    def _delete(self, store: TraceStore, identifier: str):
         store.delete(identifier)
         with self._condition:
             self._sessions[identifier].deletion_status = "complete"
 
-    def _gaps(self, store: TraceStore, identifier, gaps):
+    def _gaps(
+        self, store: TraceStore, identifier: str, gaps: Mapping[int, str]
+    ):
         for turn, status in sorted(gaps.items()):
             with self._condition:
                 session = self._sessions[identifier]
@@ -404,7 +413,11 @@ class TraceSink:
             store.gap(identifier, turn, status, first=not session.recorded)
             session.recorded = True
 
-    def _failure(self, operation, value):
+    def _failure(
+        self,
+        operation: str,
+        value: Any,
+    ):
         with self._condition:
             if operation == "delete":
                 self._sessions[value].deletion_status = "unavailable"
@@ -420,7 +433,7 @@ class TraceSink:
                     session.gaps.update(value[1])
                     session.retry_at = time.monotonic() + 1
 
-    def _seal_allowed(self, identifier, epoch):
+    def _seal_allowed(self, identifier: str, epoch: int):
         with self._condition:
             session = self._sessions[identifier]
             deadline = self._deadline

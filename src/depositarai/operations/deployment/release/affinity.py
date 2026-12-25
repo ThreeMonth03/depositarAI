@@ -4,12 +4,13 @@ import json
 import os
 import subprocess
 from collections import defaultdict
+from collections.abc import Sequence
 from pathlib import Path
 
 POD_CPUS = frozenset(range(16, 32))
 
 
-def cri_json(endpoint, *args):
+def cri_json(endpoint: str, *args: str):
     result = subprocess.run(
         ["k3s", "crictl", "--runtime-endpoint", endpoint, *args],
         capture_output=True,
@@ -20,7 +21,13 @@ def cri_json(endpoint, *args):
     return json.loads(result.stdout)
 
 
-def running_ids(endpoint, command, key, running, inactive):
+def running_ids(
+    endpoint: str,
+    command: Sequence[str],
+    key: str,
+    running: str,
+    inactive: set[str],
+):
     items = cri_json(endpoint, *command, "-o", "json")[key]
     states = {}
     for item in items:
@@ -38,7 +45,7 @@ def running_ids(endpoint, command, key, running, inactive):
     return ids
 
 
-def cri_pids(endpoint):
+def cri_pids(endpoint: str):
     sandboxes = running_ids(
         endpoint, ("pods",), "items", "SANDBOX_READY", {"SANDBOX_NOTREADY"}
     )
@@ -70,7 +77,7 @@ def cri_pids(endpoint):
     return pids
 
 
-def cpu_list(value):
+def cpu_list(value: str):
     cpus = set()
     for span in value.strip().split(","):
         first, _, last = span.partition("-")
@@ -81,7 +88,7 @@ def cpu_list(value):
     return cpus
 
 
-def cgroup_threads(root):
+def cgroup_threads(root: Path):
     """Capture all threads in a cgroup v2 subtree."""
     # Path.rglob can suppress traversal errors, which would hide live threads.
     files = [root]
@@ -95,7 +102,7 @@ def cgroup_threads(root):
     return threads
 
 
-def proc_stat(process):
+def proc_stat(process: Path):
     comm, _, tail = (
         (process / "stat").read_text(errors="replace").rpartition(")")
     )
@@ -103,7 +110,7 @@ def proc_stat(process):
     return comm.partition("(")[2], fields[0], int(fields[1]), fields[19]
 
 
-def runtime_shim(process, socket, namespace):
+def runtime_shim(process: Path, socket: str, namespace: str):
     argv = os.fsdecode((process / "cmdline").read_bytes()).split("\0")
     value = argv[argv.index("-namespace") + 1]
     if value != namespace:
@@ -112,7 +119,7 @@ def runtime_shim(process, socket, namespace):
     return os.path.realpath(address) == socket
 
 
-def shim_descendants(proc, socket, namespace):
+def shim_descendants(proc: Path, socket: str, namespace: str):
     children = defaultdict(list)
     shims = []
     for process in proc.iterdir():
@@ -142,7 +149,9 @@ def shim_descendants(proc, socket, namespace):
     return descendants
 
 
-def thread_snapshot(proc, roots, socket, namespace):
+def thread_snapshot(
+    proc: Path, roots: Sequence[Path], socket: str, namespace: str
+):
     active = cgroup_threads(roots[0])
     threads = active.union(*(cgroup_threads(root) for root in roots[1:]))
     for pid in shim_descendants(proc, socket, namespace):
@@ -160,7 +169,12 @@ def thread_snapshot(proc, roots, socket, namespace):
     return active, starts
 
 
-def check_affinity(endpoint, namespace, roots, proc=Path("/proc")):
+def check_affinity(
+    endpoint: str,
+    namespace: str,
+    roots: Sequence[Path],
+    proc: Path = Path("/proc"),
+):
     """Reconcile live CRI PIDs against the process tree and Pod cgroups."""
     try:
         if not endpoint.startswith("unix:///") or not namespace or not roots:

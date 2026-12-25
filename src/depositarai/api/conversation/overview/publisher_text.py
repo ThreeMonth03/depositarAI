@@ -107,12 +107,12 @@ _SENTENCE_END = re.compile(
 )
 
 
-def _phone_spans(text, start, stop):
+def _phone_spans(text: str, start: int, stop: int):
     for match in _PHONE.finditer(text, start, stop):
         yield match.span(match.lastgroup or 0)
 
 
-def _contact_spans(text):
+def _contact_spans(text: str):
     start = 0
     for match in _WEB_CONTACT.finditer(text):
         first = match.start()
@@ -122,11 +122,11 @@ def _contact_spans(text):
     yield from _phone_spans(text, start, len(text))
 
 
-def _contact_characters(text):
+def _contact_characters(text: str):
     return [unicodedata.normalize("NFKC", char) for char in text]
 
 
-def _remove_contacts(text):
+def _remove_contacts(text: str):
     characters = _contact_characters(text)
     # Compatibility characters can expand. Map detected spans back to the
     # original text so the retained fields keep their characters and width.
@@ -141,18 +141,18 @@ def _remove_contacts(text):
     return "".join(parts)
 
 
-def has_contact(text):
+def has_contact(text: str):
     """Recognize the same contacts that are removed from publisher fields."""
     spans = _contact_spans("".join(_contact_characters(text)))
     return next(spans, None) is not None
 
 
-def without_contacts(text):
+def without_contacts(text: str):
     """Remove contacts and collapse spacing in a publisher field."""
     return " ".join(_remove_contacts(text).split())
 
 
-def _line_sentences(line):
+def _line_sentences(line: str):
     start = 0
     for end in _SENTENCE_END.finditer(line):
         sentence = line[start : end.end()]
@@ -164,25 +164,25 @@ def _line_sentences(line):
     yield line[start:]
 
 
-def _notice_line(line):
+def _notice_line(line: str):
     return _BLOCK_MARKERS.sub("", line.translate(_WIDE_ASCII), count=1)
 
 
-def _notice_content(line):
+def _notice_content(line: str):
     heading = _HEADING.match(line)
     return line[heading.end() :] if heading else line
 
 
-def _starts_with_notice(sentence):
+def _starts_with_notice(sentence: str):
     return _NOTICE_LABEL.match(_notice_content(_notice_line(sentence)))
 
 
-def _is_notice_label(sentence):
+def _is_notice_label(sentence: str):
     label = _starts_with_notice(sentence)
     return label and _HEADING_TAIL.fullmatch(label.string[label.end() :])
 
 
-def _without_notices(text):
+def _without_notices(text: str):
     skip_paragraph = False
     for line in text.splitlines():
         normalized = _notice_line(line)
@@ -201,13 +201,13 @@ def _without_notices(text):
         )
 
 
-def clean_publisher_text(text, limit=None):
+def clean_publisher_text(text: str, limit: int | None = None):
     """Remove contacts and labelled notices from publisher evidence."""
     retained = " ".join(_without_notices(text[:_MAX_SOURCE_CHARS]))
     return without_contacts(" ".join(retained.split())[:limit])
 
 
-def clean_publisher_label(text, limit=_MAX_LABEL_CHARS):
+def clean_publisher_label(text: str, limit: int | None = _MAX_LABEL_CHARS):
     """Clean a short field: a file name, column, tag, title or publisher."""
     text = text[:_MAX_SOURCE_CHARS]
     if _SENTENCE_END.search(text):

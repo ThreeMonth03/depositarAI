@@ -1,9 +1,14 @@
 """Read and lock the k3s refresh journal shared by refresh and release."""
 
+from __future__ import annotations
+
 import os
 import pwd
+from collections.abc import Mapping
 from contextlib import contextmanager
-from datetime import datetime, time, timezone
+from datetime import date, datetime, time, timezone
+from pathlib import Path
+from typing import Any
 
 from depositarai import private_io
 from depositarai.serialization import strict_json
@@ -19,13 +24,13 @@ MAX_BYTES = 32768
 START = time(19, 30)
 
 
-def start_on(day):
+def start_on(day: date):
     """Return the time at which the refresh starts on that day."""
     return datetime.combine(day, START, timezone.utc)
 
 
 @contextmanager
-def as_owner(root):
+def as_owner(root: Path | str):
     """Let root act as the refresh account while it uses that account's files.
 
     So no path or link from the account reaches more than the account itself.
@@ -50,18 +55,20 @@ def as_owner(root):
         os.setgroups(groups)
 
 
-def read_record(fd):
+def read_record(fd: int):
     """Read an existing private journal under the opened refresh root."""
     return strict_json(
         private_io.read_file(fd, STATE, mode=0o600, max_bytes=MAX_BYTES)
     )
 
 
-def name(slot):
+def name(slot: str):
     return API if slot == "seed" else f"{API}-{slot}"
 
 
-def candidate_spec(spec, claim, candidate):
+def candidate_spec(
+    spec: dict[str, Any], claim: str, candidate: Mapping[str, Any]
+):
     """Let the API of a template serve the catalog of one slot."""
     new = name(candidate["slot"])
     spec["replicas"] = 1
@@ -87,7 +94,7 @@ def candidate_spec(spec, claim, candidate):
     return spec
 
 
-def served_catalog(spec):
+def served_catalog(spec: Mapping[str, Any]):
     """Return the claim and the catalog that candidate_spec gave a slot."""
     pod = spec["template"]["spec"]
     [api] = pod["containers"]

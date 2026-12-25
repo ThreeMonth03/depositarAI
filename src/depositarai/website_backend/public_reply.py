@@ -2,7 +2,12 @@
 
 import hmac
 import re
-from typing import get_args
+from collections.abc import Mapping, MutableMapping
+from pathlib import Path
+from typing import Any, get_args
+
+from django.http.response import ResponseHeaders
+from rest_framework.request import Request
 
 from depositarai.secrets import read_secret
 from depositarai.website_backend.public_models import (
@@ -50,7 +55,9 @@ _WARNINGS = dict.fromkeys(
 ) | {code: code for code in get_args(PublicWarning)}
 
 
-def public_reply(name, value, *, request=None):
+def public_reply(
+    name: str, value: Mapping[str, Any], *, request: Request | None = None
+):
     """Serialize only the selected model's public fields."""
     reply = (
         PUBLIC_RESPONSES[name]
@@ -71,23 +78,21 @@ def public_reply(name, value, *, request=None):
     if trace is not None:
         trace["notice_version"] = trace["consent_version"]
         trace["test_session_id"] = trace["shared_search_id"]
-        if (
-            trace["capture_status"] == "network_limit"
-            and request is not None
-            and "notice_version" in request.data
-        ):
-            trace["capture_status"] = "visitor_limit"
+        if trace["capture_status"] == "network_limit" and request is not None:
+            asked: Any = request.data
+            if "notice_version" in asked:
+                trace["capture_status"] = "visitor_limit"
     return reply
 
 
-def filter_headers(headers):
+def filter_headers(headers: ResponseHeaders | MutableMapping[str, str]):
     """Keep browser HTTP metadata and the entrance's quota-refund proof."""
     for name in list(headers):
         if name.lower() not in _HEADERS:
             del headers[name]
 
 
-def data_version(manifest, key):
+def data_version(manifest: object, key: str):
     """Identify one catalog under the site's private service key."""
     if not isinstance(manifest, str) or not re.fullmatch(
         r"[a-f0-9]{64}", manifest
@@ -103,7 +108,7 @@ def data_version(manifest, key):
     )
 
 
-def _browser_search(search, key_file):
+def _browser_search(search: dict[str, Any], key_file: Path):
     search = search.copy()
     # Older committed replies can contain the full private result.
     catalog = search.get("catalog_manifest_sha256")
@@ -124,7 +129,7 @@ def _browser_search(search, key_file):
     return search
 
 
-def _browser_notices(result):
+def _browser_notices(result: dict[str, Any]):
     details = result.pop("notice_details", None) or {}
     for name in ("message", "followup_notice"):
         if name in result:
@@ -145,7 +150,7 @@ def _browser_notices(result):
         )
 
 
-def browser_turn(value, key_file):
+def browser_turn(value: Mapping[str, Any], key_file: Path):
     """Project a live or recovered reply without mutating its stored result."""
     result = value["result"].copy()
     _browser_notices(result)

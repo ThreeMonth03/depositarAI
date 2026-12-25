@@ -8,6 +8,7 @@ says what is still missing.
 import json
 import os
 import shutil
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from tempfile import mkdtemp
 from typing import Any
@@ -36,14 +37,14 @@ SERVICE = "service.json"
 REPORT_SECONDS = build_index.MIN_BUILD_SECONDS
 
 
-def read(root, name) -> Any:
+def read(root: Path, name: str) -> Any:
     try:
         return build_records.read_record(root, name)
     except FileNotFoundError:
         return None
 
 
-def download(folder, revision, embedding_manifest):
+def download(folder: Path, revision: str, embedding_manifest: str):
     """Copy the metadata of this site once, and return what is known of it."""
     site = os.environ.get("DEPOSITAR_SITE", "")
     source = {"site": site, "recipe": RECIPE_VERSION}
@@ -66,7 +67,7 @@ def download(folder, revision, embedding_manifest):
     return record
 
 
-def _explain(cache):
+def _explain(cache: Path):
     """Say what the failed copy has written about itself."""
     for file in cache.glob("runs/*/failure.json"):
         failure = json.loads(file.read_bytes())
@@ -78,7 +79,7 @@ def _explain(cache):
         ) from None
 
 
-def _show_fields(records):
+def _show_fields(records: Sequence[Mapping[str, Any]]):
     """Show whether the paths in the settings lead to something."""
     # Without descriptions, the search knows almost only the titles.
     for field, path in {"notes": "notes", **SITE.fields}.items():
@@ -90,7 +91,13 @@ def _show_fields(records):
             print(f"{field}: {line}.")
 
 
-def build(folder, record, peers, embedding, installed_bundle_id=None):
+def build(
+    folder: Path,
+    record: Mapping[str, Any],
+    peers: tuple[str, str],
+    embedding: Mapping[str, Any],
+    installed_bundle_id: str | None = None,
+):
     """Fill the index, or go on with it, and create its read-only user.
 
     :param peers: the addresses of the index and of the embedding
@@ -126,12 +133,14 @@ def build(folder, record, peers, embedding, installed_bundle_id=None):
     access.provision_access(_client(service), context["bundle"], index, work)
 
 
-def _client(service, **options):
+def _client(service: Mapping[str, Any], **options: Any):
     admin, ca = admin_secret.materials({"service": service})
     return OpenSearchClient(service["index_peer"], ca, admin, **options)
 
 
-def _clean_up_and_check_index_reuse(service, work, index, is_installed):
+def _clean_up_and_check_index_reuse(
+    service: Mapping[str, Any], work: Path, index: str, is_installed: bool
+):
     """Remove stale access and delete an index that cannot be reused."""
     status, _ = _client(service).request("GET", f"/{index}", None)
     password, binding = work / access.SECRET_NAME, work / access.BINDING_NAME
@@ -164,7 +173,7 @@ def _clean_up_and_check_index_reuse(service, work, index, is_installed):
     return False
 
 
-def _fill(context, record):
+def _fill(context: Mapping[str, Any], record: Mapping[str, Any]):
     print(
         f"Computing {record['chunks']:,} vectors for {record['documents']:,} "
         "datasets. If you stop this command, start it again to go on.",

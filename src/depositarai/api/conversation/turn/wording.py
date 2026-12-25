@@ -1,7 +1,7 @@
 """Recognize condition wording that the other readers do not cover."""
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from typing import Literal
 
 from depositarai.api.conversation.cues import _LATEST
@@ -261,7 +261,7 @@ _EVERY = (
 _EACH = rf"(?:{_LIMIT}\s*(?:全部|全都|都)|\bno\s+{_LIMIT})"
 
 
-def _phrase(text):
+def _phrase(text: str):
     """Match a text of the choices. In English it can be a plural."""
     words = r"[\s-]+".join(map(re.escape, re.split(r"[\s-]+", text)))
     if not text.isascii():
@@ -416,7 +416,7 @@ _UNKNOWN_LIMIT = re.compile(
 )
 
 
-def plain_forms(query):
+def plain_forms(query: str):
     """Yield spans such as 五年內 with a form that the shared readers know."""
     # 民國九十九年 is a written year, not the end of 十九年內.
     years = [match.span() for match, _ in stated_years(query)]
@@ -429,7 +429,7 @@ def plain_forms(query):
                 yield (start, end), match.expand(form)
 
 
-def era_forms(query, years):
+def era_forms(query: str, years: Sequence[int]):
     """Yield each year such as 113年 that only the ROC calendar explains.
 
     With fewer than three digits, 30年 is more often a duration.
@@ -444,24 +444,24 @@ def era_forms(query, years):
             yield (start, start + 1), "民國1"
 
 
-def bound_noun(before, after):
+def bound_noun(before: str, after: str):
     """Read which end of the period the wording names, if any."""
     if match := _BOUND_BEFORE.search(before) or _BOUND_AFTER.match(after):
         return "start" if match["start"] else "end"
     return None
 
 
-def adds_period(before, after):
+def adds_period(before: str, after: str):
     """Whether 也要 or "as well" asks for a second period."""
     return bool(_ADDED_BEFORE.search(before) or _ADDED_AFTER.match(after))
 
 
-def lifts_value(clause):
+def lifts_value(clause: str):
     """Whether the words around a value take that value away."""
     return bool(_LIFTED_VALUE.fullmatch(clause.strip(" .!?。")))
 
 
-def tool_operands(query):
+def tool_operands(query: str):
     """Read programs and file types that the shared reader leaves out."""
     for match in _TOOL.finditer(query):
         values = format_word_values("excel") if match["excel"] else ()
@@ -473,7 +473,7 @@ def tool_operands(query):
 
 
 def lifted_fields(
-    query, places=()
+    query: str, places: Iterable[tuple[int, int]] = ()
 ) -> Iterator[tuple[tuple[int, int], LimitField]]:
     """Yield each span that lifts limits, with every field it names."""
     # The words of a named place lift nothing: 南部地區不限年份 is any year.
@@ -494,7 +494,7 @@ def lifted_fields(
                 yield (start, start + len(text)), field
 
 
-def kept_fields(query) -> Iterator[tuple[tuple[int, int], LimitField]]:
+def kept_fields(query: str) -> Iterator[tuple[tuple[int, int], LimitField]]:
     """Yield each span that keeps limits in force: 年份照舊, 其他不變."""
     for run in [*_KEPT_RUN.finditer(query), *_LIFT_RUN.finditer(query)]:
         text = _EDGES.sub("", run[0])
@@ -518,12 +518,12 @@ def kept_fields(query) -> Iterator[tuple[tuple[int, int], LimitField]]:
                 yield (start, start + len(text)), field
 
 
-def _negated(before):
+def _negated(before: str):
     match = _NEGATED.search(before)
     return bool(match and match["not"])
 
 
-def _named_fields(text) -> list[LimitField]:
+def _named_fields(text: str) -> list[LimitField]:
     """Name each limit in a run; "no limits" alone names every one."""
     named: list[LimitField] = [
         field
@@ -535,7 +535,7 @@ def _named_fields(text) -> list[LimitField]:
     return named
 
 
-def language_values(query):
+def language_values(query: str):
     """Yield each dataset language with the code that the catalog uses."""
     prefix = _DATASET_LANGUAGE_PREFIX.match(query)
     spans = [prefix.span(2)] if prefix else []
@@ -565,7 +565,7 @@ _CHOICE_WORD = re.compile(
 _CUBIC = re.compile(r"(?<=\d)\s*(?:cc|CC)\s+by\b(?!-|\s+\d\.\d)")
 
 
-def choice_words(query):
+def choice_words(query: str):
     """Yield each phrase that names values of a choice."""
     query = _CUBIC.sub(lambda match: " " * len(match[0]), query)
     for match in _CHOICE_WORD.finditer(query):
@@ -574,14 +574,14 @@ def choice_words(query):
                 yield match.span(), name, values
 
 
-def names_choice(text, name: CatalogField):
+def names_choice(text: str, name: CatalogField):
     """Whether a text names this choice, as in 授權, or one of its values."""
     return bool(re.search(_NAMES[name], text, re.I)) or any(
         found == name for _, found, _ in choice_words(text)
     )
 
 
-def latest_words(query):
+def latest_words(query: str):
     """Find the words that ask for the newest data first."""
     return (match.span() for match in _LATEST.finditer(query))
 
@@ -594,7 +594,7 @@ NEAR_OTHER = re.compile(
 )
 
 
-def is_connecting(text):
+def is_connecting(text: str):
     """Whether the text names no subject, as in 那…呢 or "only …, please"."""
     return not _CONNECTING.sub("", text)
 
@@ -647,7 +647,7 @@ _NO_REFUSAL = re.compile(
 )
 
 
-def same_clause(before, after):
+def same_clause(before: str, after: str):
     """Return the words of the clause on both sides of a value."""
     return (
         _RANGE_CLAUSE_BREAK.split(before)[-1],
@@ -655,7 +655,7 @@ def same_clause(before, after):
     )
 
 
-def keeps_value(before, after):
+def keeps_value(before: str, after: str):
     """Whether the message asks not to lose or change the value."""
     before, after = same_clause(before, after)
     text, at = before + after, len(before)
@@ -675,14 +675,14 @@ def keeps_value(before, after):
     return False
 
 
-def count_refusals(before, after):
+def count_refusals(before: str, after: str):
     """Count the refusals around a value: two in "no need to drop PDF"."""
     counted = [len(_ONE_REFUSAL.findall(side)) for side in (before, after)]
     rest = _ONE_REFUSAL.sub(" ", after)
     return sum(counted) + bool(_FOLLOWING_REFUSAL.search(rest))
 
 
-def refusal(before, after) -> Literal["", "exclude", "undecided"]:
+def refusal(before: str, after: str) -> Literal["", "exclude", "undecided"]:
     """Say whether a refusal in the clause of a value rejects the value.
 
     It does if only connecting words stand between, as in 不要給我 PDF or
@@ -712,19 +712,19 @@ _REPLACES = re.compile(
 )
 
 
-def replaces_others(before):
+def replaces_others(before: str):
     """Whether 改成 or "switch to" leads to a value."""
     return bool(_REPLACES.search(before))
 
 
-def publishers(query):
+def publishers(query: str):
     """Find publishers, which the committed state cannot hold yet."""
     for match in _PUBLISHER.finditer(query):
         named = _ASKING.sub("", match[0], count=1)
         yield match.end() - len(named), match.end()
 
 
-def unknown_limits(query):
+def unknown_limits(query: str):
     """Find lifted limits on something that no other reader knows."""
     for match in _UNKNOWN_LIMIT.finditer(query):
         if not _negated(query[: match.start()]):

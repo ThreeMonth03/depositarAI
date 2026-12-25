@@ -2,9 +2,11 @@
 
 import json
 import os
+from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
 from depositarai.operations.deployment.refresh.record import API, SLOT
 from depositarai.operations.deployment.release.commands import (
@@ -28,7 +30,7 @@ SYNC_SECONDS = 2 * RENDER_SECONDS + HELM_COMMAND_SECONDS + 80
 class SlotSync(ReleaseCommands):
     """Move the incumbent Helm revision to the refresh slot first."""
 
-    def incumbent(self, latest):
+    def incumbent(self, latest: Mapping[str, Any]):
         if _status(latest) == "deployed":
             return latest
         # Only an interrupted slot-sync may follow the incumbent.
@@ -44,7 +46,7 @@ class SlotSync(ReleaseCommands):
         self.resume = latest
         return previous
 
-    def sync_slot(self, previous):
+    def sync_slot(self, previous: Mapping[str, Any]):
         config = previous.get("config") or {}
         old = release_workloads(previous["manifest"], self.namespace)
         if _slot(previous) == self.slot:
@@ -113,7 +115,7 @@ class SlotSync(ReleaseCommands):
         self.resume = None
         return synced
 
-    def render_sync(self, chart, values, config):
+    def render_sync(self, chart: str, values: Path, config: Mapping[str, Any]):
         # Render offline: a pending revision blocks Helm's upgrade dry run.
         values.write_text(json.dumps(config), encoding="utf-8")
         output = self.helm(
@@ -129,7 +131,7 @@ class SlotSync(ReleaseCommands):
         return release_workloads(output.decode(), self.namespace)
 
 
-def _api_selector(workloads):
+def _api_selector(workloads: Sequence[Mapping[str, Any]]):
     [service] = [
         row
         for row in workloads
@@ -138,11 +140,11 @@ def _api_selector(workloads):
     return service["spec"]["selector"]
 
 
-def _slot(release):
+def _slot(release: Mapping[str, Any]):
     return stored_slot(release.get("config") or {})
 
 
-def stored_slot(config):
+def stored_slot(config: Mapping[str, Any]):
     refresh = config.get("refresh") or {}
     # Remove after 2027-03-31: rollback restores the old chart and values.
     old = config.get("cutover") or {}
@@ -156,7 +158,11 @@ def stored_slot(config):
     return refresh.get("slot")
 
 
-def _check_sync_diff(before, after, selector):
+def _check_sync_diff(
+    before: Sequence[Mapping[str, Any]],
+    after: Sequence[Mapping[str, Any]],
+    selector: Mapping[str, str],
+):
     _require(_api_selector(after) == selector, "slot-sync Service selector")
     # Compare every resource, including Secrets, with only the slot and seed
     # replicas masked. Helm hooks are disabled for this revision.

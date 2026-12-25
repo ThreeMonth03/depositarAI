@@ -8,13 +8,26 @@ import re
 import secrets
 import sys
 import time
+from collections.abc import Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import partial
 from queue import Full, Queue, ShutDown
 from threading import Thread
 
-from depositarai.http_server.responses import asgi_response
+from asgiref.typing import (
+    ASGI3Application,
+    ASGIReceiveCallable,
+    HTTPScope,
+    Scope,
+)
+
+from depositarai.http_server.responses import (
+    FailureResponse,
+    Send,
+    SendEvent,
+    asgi_response,
+)
 from depositarai.limits import LIMITS
 
 REQUEST_ID_HEADER = "X-Request-ID"
@@ -57,7 +70,7 @@ class AuditLogHandler(logging.Handler):
         )
         self._writer.start()
 
-    def emit(self, record):
+    def emit(self, record: logging.LogRecord):
         try:
             self.queue.put_nowait(record)
         except (Full, ShutDown):
@@ -86,7 +99,7 @@ class AuditLogHandler(logging.Handler):
         super().close()
 
 
-def _forwarded_id(headers):
+def _forwarded_id(headers: Iterable[tuple[bytes, bytes]]):
     candidates = [
         value for key, value in headers if key.lower() == _REQUEST_ID
     ]
@@ -134,9 +147,8 @@ class _Request:
     turn_signal: str | None = None
     admission_scope: str | None = None
 
-    async def send(self, send, message):
-        kind = message["type"]
-        if kind == "http.response.start":
+    async def send(self, send: Send, message: SendEvent):
+        if message["type"] == "http.response.start":
             headers = [
                 (key, value)
                 for key, value in message.get("headers", [])
@@ -147,15 +159,19 @@ class _Request:
                 headers.append(
                     (_TURN_SIGNAL, self.turn_signal.encode("ascii"))
                 )
-            message = {**message, "headers": headers}
+            message = message.copy()
+            message["headers"] = headers
         try:
             await send(message)
         except OSError:
             self.events.add("cancel")
             raise
-        if kind == "http.response.start" and "cancel" not in self.events:
+        if (
+            message["type"] == "http.response.start"
+            and "cancel" not in self.events
+        ):
             self.status = message["status"]
-        elif kind == "http.response.body":
+        elif message["type"] == "http.response.body":
             self.complete = not message.get("more_body", False)
 
     def log(self):
@@ -175,7 +191,7 @@ class _Request:
                 record["admission_scope"] = self.admission_scope
             _LOGGER.info(json.dumps(record, separators=(",", ":")))
 
-    def log_failure(self, error):
+    def log_failure(self, error: Exception):
         diagnostic = {
             "exception": type(error).__name__,
             "request_id": self.id,
@@ -189,7 +205,7 @@ _current: ContextVar[_Request | None] = ContextVar(
 )
 
 
-def adopt_authenticated_id(scope) -> None:
+def adopt_authenticated_id(scope: HTTPScope) -> None:
     """Reuse a validated ID after authenticating the forwarding hop."""
     request = _current.get()
     incoming = _forwarded_id(scope["headers"])
@@ -198,10 +214,10 @@ def adopt_authenticated_id(scope) -> None:
         request.observe_turn = [
             value for key, value in scope["headers"] if key == _OBSERVE_TURN
         ] == [b"1"]
-        scope["state"]["request_id"] = incoming
+        scope.setdefault("state", {})["request_id"] = incoming
 
 
-def mark_turn_signal(question, *, unsafe):
+def mark_turn_signal(question: str | None, *, unsafe: bool):
     """Expose a minimal outcome to the authenticated edge for this turn."""
     request = _current.get()
     if request is None or not request.observe_turn:
@@ -212,7 +228,7 @@ def mark_turn_signal(question, *, unsafe):
         request.turn_signal = _turn_fingerprint(normalized)
 
 
-def _turn_fingerprint(question):
+def _turn_fingerprint(question: str):
     # Rotate with the process-local audit key; it is never written out.
     return _turn_pseudonyms.digest(question.encode("utf-8"))
 
@@ -220,7 +236,7 @@ def _turn_fingerprint(question):
 _turn_pseudonyms = SourcePseudonyms()
 
 
-def log_unhandled(error) -> None:
+def log_unhandled(error: Exception) -> None:
     """Record safe diagnostics for a failure caught within Django."""
     request = _current.get()
     if request is not None:
@@ -255,11 +271,18 @@ def correlation_headers() -> dict[str, str]:
 class RequestAudit:
     """Carry one correlation ID and record the outcome at the ASGI boundary."""
 
-    def __init__(self, app, routes: dict[str, str], failure_response):
+    def __init__(
+        self,
+        app: ASGI3Application,
+        routes: dict[str, str],
+        failure_response: FailureResponse,
+    ):
         self.app, self.routes = app, routes
         self.failure_response = failure_response
 
-    async def __call__(self, scope, receive, send):
+    async def __call__(
+        self, scope: Scope, receive: ASGIReceiveCallable, send: Send
+    ):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         request = _Request(
@@ -274,7 +297,13 @@ class RequestAudit:
             _current.reset(token)
             request.log()
 
-    async def _observe(self, request, scope, receive, send):
+    async def _observe(
+        self,
+        request: _Request,
+        scope: HTTPScope,
+        receive: ASGIReceiveCallable,
+        send: Send,
+    ):
         async def observe_receive():
             message = await receive()
             if (
@@ -297,7 +326,14 @@ class RequestAudit:
             if "cancel" not in request.events:
                 await self._recover(request, scope, receive, send, error)
 
-    async def _recover(self, request, scope, receive, send, error):
+    async def _recover(
+        self,
+        request: _Request,
+        scope: HTTPScope,
+        receive: ASGIReceiveCallable,
+        send: Send,
+        error: Exception,
+    ):
         request.log_failure(error)
         try:
             if request.status is None:

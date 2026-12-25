@@ -2,17 +2,21 @@
 
 import asyncio
 import re
+from collections.abc import Mapping, Sequence
 from contextlib import (
     AbstractContextManager,
     asynccontextmanager,
     nullcontext,
 )
-from typing import ClassVar
+from pathlib import Path
+from typing import Any, ClassVar, Generic, TypeVar
 
-from django.http import HttpResponse, JsonResponse
+from django.core.handlers.asgi import ASGIRequest
+from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.urls import path, re_path
 from pydantic import TypeAdapter, ValidationError
 from rest_framework.exceptions import APIException
+from rest_framework.request import Request
 from rest_framework.response import Response
 
 from depositarai.api.retrieval.engine import RetrievalEngine, bounded_facets
@@ -37,7 +41,7 @@ from depositarai.api.shared.admission import (
     ScoreSession,
     Slots,
 )
-from depositarai.api.shared.backend import BackendFailure
+from depositarai.api.shared.backend import BackendFailure, LocalBackend
 from depositarai.api.shared.catalog import public_keys, withdrawals
 from depositarai.api.shared.config import (
     CONVERSATION_CONTRACT_VERSION,
@@ -57,18 +61,20 @@ from depositarai.api.shared.stages import (
     MAX_STAGE_BYTES,
     STAGE_METRICS_HEADER,
     STAGE_TRACE_HEADER,
+    StageTrace,
     capture_stages,
 )
 from depositarai.eligibility import CHECKED_AT, EligibilityError
 from depositarai.http_server.app_events import (
     EVENT_SESSION_HEADER,
     EVENT_SESSION_PATTERN,
+    AppEventSink,
     ModelExchangeEvent,
     TurnEvent,
     configured_events,
     observe_turn,
 )
-from depositarai.http_server.application import application
+from depositarai.http_server.application import Application, application
 from depositarai.http_server.request_audit import mark_event
 from depositarai.http_server.views import APIView, JSONRenderer
 from depositarai.serialization import canonical_json
@@ -82,7 +88,7 @@ from .wire.condition_edits import (
     InvalidCatalogConditionError,
 )
 from .wire.notice_codes import notice_details
-from .wire.public_replies import OverviewRequest
+from .wire.public_replies import OverviewRequest, OverviewResponse
 from .wire.turn_replies import (
     OVERVIEW_PUBLISHER_HEADER,
     TURN_CONTRACT_HEADER,
@@ -90,13 +96,17 @@ from .wire.turn_replies import (
 )
 from .wire.types import EligibilityCheck, EligibilityReply, TurnRequest
 
+_Payload = TypeVar(
+    "_Payload", TurnRequest | ConditionEditRequest, OverviewRequest
+)
 
-def error_response(status, request_id, retry_after=2):
+
+def error_response(status: int, request_id: str, retry_after: int = 2):
     data, headers = error_details(status, request_id, retry_after)
     return Response(data, status=status, headers=headers)
 
 
-def _turn_response_limit(data):
+def _turn_response_limit(data: Mapping[str, Any]):
     cards = (data.get("search") or {}).get("cards", ())
     return MAX_TURN_RESPONSE_BYTES + sum(
         published_language_bytes(card.get("language", []))
@@ -105,14 +115,14 @@ def _turn_response_limit(data):
     )
 
 
-def _turn_response_budget(data):
+def _turn_response_budget(data: Mapping[str, Any]):
     limit = _turn_response_limit(data)
     if (data.get("search") or {}).get("facets"):
         return limit - 32 * 1024
     return limit
 
 
-def _fit_turn_facets(data):
+def _fit_turn_facets(data: dict[str, Any]):
     search = data.get("search") or {}
     if not (facets := search.get("facets")):
         return
@@ -139,7 +149,10 @@ def _fit_turn_facets(data):
     search["facets"] = bounded_facets(facets, applied, available)
 
 
-def _compact_selected_facets(facets, applied):
+def _compact_selected_facets(
+    facets: Mapping[str, Sequence[Mapping[str, Any]]],
+    applied: Mapping[str, Any] | None,
+):
     """Reuse full selected labels already present in applied conditions."""
     compact = {}
     for field, options in facets.items():
@@ -155,7 +168,9 @@ def _compact_selected_facets(facets, applied):
     return compact
 
 
-def _fit_card_details(cards, available, reserve):
+def _fit_card_details(
+    cards: Sequence[dict[str, Any]], available: int, reserve: int
+):
     """Remove lower-ranked preview details at whole-item boundaries."""
     renderer = JSONRenderer()
     for field in ("resource_context", "resource_formats"):
@@ -169,7 +184,7 @@ def _fit_card_details(cards, available, reserve):
     return available
 
 
-def score_session(request, key) -> ScoreSession | None:
+def score_session(request: Request, key: str | None) -> ScoreSession | None:
     expiry = request.headers.get(SESSION_EXPIRY_HEADER)
     if expiry is None:
         return None
@@ -182,7 +197,7 @@ def score_session(request, key) -> ScoreSession | None:
     return None
 
 
-def admission_keys(request):
+def admission_keys(request: Request):
     """Return the caller's opaque client, network and session keys.
 
     Only the website sets them, over the authenticated service channel; a
@@ -202,7 +217,7 @@ def admission_keys(request):
 class PrivateView(APIView):
     """Keep expected framework errors within the private contract."""
 
-    def handle_exception(self, exc):
+    def handle_exception(self, exc: Exception):
         if not isinstance(exc, APIException):
             raise exc
         return error_response(
@@ -213,11 +228,11 @@ class PrivateView(APIView):
 class Health(PrivateView):
     http_method_names: ClassVar[list[str]] = ["get"]
 
-    async def get(self, _request):
+    async def get(self, _request: Request):
         return Response({"status": "ok"})
 
 
-def checked_timestamp(root):
+def checked_timestamp(root: Path | None):
     if root is not None:
         try:
             with (root / CHECKED_AT).open("rb") as handle:
@@ -230,7 +245,7 @@ def checked_timestamp(root):
     return 0
 
 
-async def eligibility_metrics(request, settings):
+async def eligibility_metrics(request: HttpRequest, settings: Settings):
     if request.method != "GET":
         return HttpResponse(status=405, headers={"Allow": "GET"})
     try:
@@ -255,7 +270,7 @@ class Version(PrivateView):
     # Not ``settings``: DRF views read their framework settings from it.
     service_settings: Settings | None = None
 
-    async def get(self, request):
+    async def get(self, request: Request):
         settings = self.service_settings
         assert settings is not None
         try:
@@ -282,17 +297,17 @@ class Version(PrivateView):
 
 class CheckEligibility(PrivateView):
     http_method_names: ClassVar[list[str]] = ["post"]
-    service_settings = None
+    service_settings: Settings | None = None
 
-    async def post(self, request):
+    async def post(self, request: Request):
+        settings = self.service_settings
+        assert settings is not None
         try:
             check = EligibilityCheck.model_validate(request.data)
         except ValidationError:
             return error_response(422, request.scope["state"]["request_id"])
         try:
-            eligible = withdrawals(self.service_settings).ids.isdisjoint(
-                check.dataset_ids
-            )
+            eligible = withdrawals(settings).ids.isdisjoint(check.dataset_ids)
         except EligibilityError:
             reply = EligibilityReply(status="unavailable")
             return Response(reply.model_dump(), status=503)
@@ -307,7 +322,7 @@ class Ready(PrivateView):
     readiness: BackendReadiness | None = None
     retrieval: RetrievalEngine | None = None
 
-    async def get(self, request):
+    async def get(self, request: Request):
         readiness, retrieval = self.readiness, self.retrieval
         assert readiness is not None and retrieval is not None
         try:
@@ -320,25 +335,30 @@ class Ready(PrivateView):
             return error_response(503, request.scope["state"]["request_id"])
 
 
-def _attach_stages(response, trace, payload):
+def _attach_stages(
+    response: Response,
+    trace: StageTrace | None,
+    payload: TurnRequest | ConditionEditRequest | OverviewRequest,
+):
     if trace is None:
         return
+    data: Any = response.data
     try:
         if isinstance(payload, OverviewRequest):
             stages = OverviewStage.model_validate(
                 trace.overview_data(
                     payload.dataset_ids,
-                    response.data["status"],
-                    response.data["timing_ms"],
+                    data["status"],
+                    data["timing_ms"],
                 )
             ).model_dump()
             limit = MAX_OVERVIEW_RESPONSE_BYTES
         else:
             stages = TurnStages.model_validate(trace.turn_data()).model_dump()
-            limit = _turn_response_budget(response.data)
+            limit = _turn_response_budget(data)
         if len(JSONRenderer().render(stages)) > MAX_STAGE_BYTES:
             return
-        data = {**response.data, "stage_trace": stages}
+        data = {**data, "stage_trace": stages}
         if len(JSONRenderer().render(data)) <= limit:
             response.data = data
     except (ValueError, TypeError, RecursionError):
@@ -346,17 +366,25 @@ def _attach_stages(response, trace, payload):
         pass
 
 
-class SlotSearch(PrivateView):
+_Reply = TypeVar("_Reply", TurnResponse, OverviewResponse)
+
+
+class SlotSearch(PrivateView, Generic[_Payload, _Reply]):
     """Validate one request and run it within the engine's admission."""
 
     http_method_names: ClassVar[list[str]] = ["post"]
-    request_model: TypeAdapter | None = None
+    request_model: TypeAdapter[_Payload] | None = None
     public_plain_slots = None
 
-    async def run(self, payload, request_id, keys):
+    async def run(
+        self,
+        payload: _Payload,
+        request_id: str,
+        keys: tuple[str | None, str | None, ScoreSession | None],
+    ):
         raise NotImplementedError
 
-    async def post(self, request):
+    async def post(self, request: Request):
         request_id = request.scope["state"]["request_id"]
         try:
             keys = admission_keys(request)
@@ -374,11 +402,21 @@ class SlotSearch(PrivateView):
             )
 
     def observe(
-        self, request, payload, request_id
+        self,
+        request: Request,
+        payload: _Payload,
+        request_id: str,
     ) -> AbstractContextManager[TurnEvent | None]:
         return nullcontext()
 
-    async def execute(self, request, payload, request_id, keys, event):
+    async def execute(
+        self,
+        request: Request,
+        payload: _Payload,
+        request_id: str,
+        keys: tuple[str | None, str | None, ScoreSession | None],
+        event: TurnEvent | None,
+    ):
         value = None
         with (
             capture_stages(
@@ -407,7 +445,7 @@ class SlotSearch(PrivateView):
                 event.returned(value)
         return response
 
-    def respond(self, value):
+    def respond(self, value: _Reply):
         if value.status == "degraded":
             mark_event("degraded")
         return Response(
@@ -415,7 +453,7 @@ class SlotSearch(PrivateView):
             status=503 if value.status == "unavailable" else 200,
         )
 
-    def response_data(self, value):
+    def response_data(self, value: _Reply):
         data = value.model_dump()
         if isinstance(value, TurnResponse) and (
             details := notice_details(value)
@@ -424,19 +462,25 @@ class SlotSearch(PrivateView):
         return data
 
 
-class Turn(SlotSearch):
+class Turn(SlotSearch[TurnRequest | ConditionEditRequest, TurnResponse]):
     engine: ConversationEngine | None = None
     request_model = TypeAdapter(TurnRequest | ConditionEditRequest)
     events = None
 
-    def observe(self, request, payload, request_id):
+    def observe(
+        self,
+        request: Request,
+        payload: TurnRequest | ConditionEditRequest,
+        request_id: str,
+    ):
         if self.events is None:
             return nullcontext()
         session_id = request.headers.get(EVENT_SESSION_HEADER, "")
+        data: Any = request.data
         return observe_turn(
             self.events,
             request_id,
-            request.data.get("query"),
+            data.get("query"),
             session_id=(
                 session_id
                 if EVENT_SESSION_PATTERN.fullmatch(session_id)
@@ -445,7 +489,12 @@ class Turn(SlotSearch):
             scope_override=getattr(payload, "scope_override", False),
         )
 
-    async def run(self, payload, request_id, keys):
+    async def run(
+        self,
+        payload: TurnRequest | ConditionEditRequest,
+        request_id: str,
+        keys: tuple[str | None, str | None, ScoreSession | None],
+    ):
         _, network, _ = keys
         engine = self.engine
         assert engine is not None
@@ -463,7 +512,7 @@ class Turn(SlotSearch):
         finally:
             PUBLIC_PLAIN_SLOTS.reset(token)
 
-    def response_data(self, value):
+    def response_data(self, value: TurnResponse):
         data = super().response_data(value)
         headers = self.request.headers
         if headers.get(OVERVIEW_PUBLISHER_HEADER) != "1" and data["search"]:
@@ -494,11 +543,16 @@ class Turn(SlotSearch):
         return data
 
 
-class Overview(SlotSearch):
+class Overview(SlotSearch[OverviewRequest, OverviewResponse]):
     engine: OverviewEngine | None = None
     request_model = TypeAdapter(OverviewRequest)
 
-    async def run(self, payload, request_id, keys):
+    async def run(
+        self,
+        payload: OverviewRequest,
+        request_id: str,
+        keys: tuple[str | None, str | None, ScoreSession | None],
+    ):
         # Overviews follow admitted turns one to one, so turn fairness
         # already bounds them per client.
         engine = self.engine
@@ -506,28 +560,40 @@ class Overview(SlotSearch):
         return await engine.overview(payload, request_id)
 
 
-async def missing_endpoint(request):
+async def missing_endpoint(request: ASGIRequest):
     data, headers = error_details(404, request.scope["state"]["request_id"])
     return JsonResponse(data, status=404, headers=headers)
 
 
-def _model_backend(settings, events):
-    def observe(*values):
-        events.submit(ModelExchangeEvent(*values))
-
+def _model_backend(settings: Settings, events: AppEventSink | None):
     tuned = max(
         settings.turn_slots, settings.scope_slots, settings.answer_slots
     )
+    observe_model = None
+    if tuned > 1 and events is not None:
+        submit = events.submit
+
+        def observe(
+            request_id: str, role: str, queue_ms: float, service_ms: float
+        ):
+            submit(ModelExchangeEvent(request_id, role, queue_ms, service_ms))
+
+        observe_model = observe
+
     return ConversationBackend(
         settings=settings,
         turn_slots=settings.turn_slots,
         scope_slots=settings.scope_slots,
         answer_slots=settings.answer_slots,
-        observe_model=observe if tuned > 1 and events is not None else None,
+        observe_model=observe_model,
     )
 
 
-def create_app(settings=None, backend=None, queue=None):
+def create_app(
+    settings: Settings | None = None,
+    backend: LocalBackend | None = None,
+    queue: FairQueue | None = None,
+):
     settings = settings or Settings.from_environment()
     events = configured_events("api")
     uses_local_backend = backend is None
@@ -554,7 +620,7 @@ def create_app(settings=None, backend=None, queue=None):
     )
 
     @asynccontextmanager
-    async def lifespan(_app):
+    async def lifespan(_app: Application):
         if uses_local_backend:
             # Scope needs the verified key index before its stage timer starts.
             await asyncio.to_thread(public_keys, settings)

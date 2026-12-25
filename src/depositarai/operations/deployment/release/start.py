@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Sequence
 
 from depositarai.operations.shared.paths import repository_root
 
@@ -21,7 +22,7 @@ TIME_LIMIT = "80min"
 SCRIPT = repository_root() / "scripts/operations/k3s-release-checkout.sh"
 
 
-def unit_command(arguments):
+def unit_command(arguments: Sequence[str]):
     """Build the systemd command that runs the release."""
     images = os.environ.get("K3S_IMAGE_STORE", "/var/lib/rancher/k3s")
     revision = subprocess.run(
@@ -44,7 +45,7 @@ def unit_command(arguments):
     ]
 
 
-def main(*arguments):
+def main(*arguments: str):
     unit = unit_command(arguments)
     # A unit of its own, because sudo doesn't let us stop its command.
     follow = ("sudo", "systemd-run", "--quiet", "--collect", "--pipe")

@@ -4,7 +4,10 @@ Adapted from CodeLibs LengthChunker and ChunkBoundaryFinder at
 219f3b5071697bd98e8efa3d174d21c78d883dff, licensed under Apache-2.0.
 """
 
+from __future__ import annotations
+
 from bisect import bisect_left, bisect_right
+from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
 
@@ -56,7 +59,7 @@ def _properties():
     }
 
 
-def _property(kind, character):
+def _property(kind: str, character: str):
     if not character:
         return None
     point = ord(character)
@@ -67,22 +70,22 @@ def _property(kind, character):
     return None
 
 
-def _space(character):
+def _space(character: str):
     return character in SPACE or bool(_property("@s", character))
 
 
-def _skip(character):
+def _skip(character: str):
     return character in CLOSING or _space(character)
 
 
-def _safe(text, cut):
+def _safe(text: str, cut: int):
     if cut == len(text):
         return True
     after, before = text[cut], text[cut - 1]
     return not (_continuation(after) or _joiner(before))
 
 
-def _continuation(character):
+def _continuation(character: str):
     return (
         character in GLUE + ZWJ + "\uff9e\uff9f\u0e33\u0eb3"
         or bool(_property("@m", character))
@@ -90,19 +93,21 @@ def _continuation(character):
     )
 
 
-def _joiner(character):
+def _joiner(character: str):
     return character in GLUE + ZWJ + "\r\u17d2" or any(
         low <= ord(character) <= high for low, high in JOINERS
     )
 
 
-def _script_boundary(before, after):
+def _script_boundary(before: str, after: str):
     left = _property("script", before)
     right = _property("script", after)
     return left and right and left != right
 
 
-def _strong(character, newline, space, blocked):
+def _strong(
+    character: str, newline: bool, space: bool, blocked: bool | str | None
+):
     return not blocked and (
         newline
         or character in TERMINATOR
@@ -110,7 +115,9 @@ def _strong(character, newline, space, blocked):
     )
 
 
-def _weak(character, closing, space, blocked):
+def _weak(
+    character: str, closing: bool, space: bool, blocked: bool | str | None
+):
     return (
         space
         or closing
@@ -120,7 +127,7 @@ def _weak(character, closing, space, blocked):
     )
 
 
-def _backward(text, offsets, start, ideal):
+def _backward(text: str, offsets: Sequence[int], start: int, ideal: int):
     floor = max(start + 1, bisect_left(offsets, offsets[ideal] - 160))
     weak = script = None
     cut = ideal
@@ -152,7 +159,14 @@ def _backward(text, offsets, start, ideal):
     return None, weak if weak is not None else script
 
 
-def _fallback(text, cut, weak, script, before, after):
+def _fallback(
+    text: str,
+    cut: int,
+    weak: int | None,
+    script: int | None,
+    before: str,
+    after: str,
+):
     if weak is None and _safe(text, cut):
         if after in OPENING:
             weak = cut
@@ -161,7 +175,7 @@ def _fallback(text, cut, weak, script, before, after):
     return weak, script
 
 
-def _forward(text, offsets, ideal):
+def _forward(text: str, offsets: Sequence[int], ideal: int):
     ceiling = min(offsets[-1], offsets[ideal] + 40)
     end = bisect_left(offsets, ceiling)
     for index in range(ideal, end):
@@ -185,7 +199,7 @@ def _forward(text, offsets, ideal):
     return None
 
 
-def _hard_cut(text, start, ideal):
+def _hard_cut(text: str, start: int, ideal: int):
     for cut in range(ideal, max(start, ideal - 16), -1):
         if _safe(text, cut):
             return cut
@@ -195,7 +209,7 @@ def _hard_cut(text, start, ideal):
     return ideal
 
 
-def split(text, *, max_chunks):
+def split(text: str, *, max_chunks: int):
     """Split valid Unicode using the deployed 800/160/40 UTF-16 windows."""
     if not text or all(_property("@s", character) for character in text):
         return []

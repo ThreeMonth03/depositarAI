@@ -1,7 +1,12 @@
 """Select the summary's datasets and project their catalog records."""
 
+from collections.abc import Mapping, Sequence
+from typing import Any
+
 from depositarai.api.retrieval.metadata import card_coverage
 from depositarai.api.shared.catalog import withdrawals
+from depositarai.api.shared.config import Settings
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.formats import canonical_format
 from depositarai.eligibility import EligibilityError
 
@@ -14,12 +19,14 @@ from .publisher_text import (
 MAX_TITLE_CHARS = 500
 
 
-def require_eligible(dataset_ids, settings):
+def require_eligible(dataset_ids: Sequence[str], settings: Settings):
     if not withdrawals(settings).ids.isdisjoint(dataset_ids):
         raise EligibilityError("overview dataset is withdrawn")
 
 
-def select_datasets(dataset_ids, bundle, settings):
+def select_datasets(
+    dataset_ids: Sequence[str], bundle: CatalogBundle, settings: Settings
+):
     """Return the model's view of each requested dataset, in card order."""
     documents = {
         document["dataset_id"]: document for document in bundle.documents
@@ -37,7 +44,9 @@ def select_datasets(dataset_ids, bundle, settings):
     ]
 
 
-def dataset_input(number, document, conditions):
+def dataset_input(
+    number: int, document: Mapping[str, Any], conditions: Mapping[str, Any]
+):
     """Project one sealed catalog document and its condition metadata into
     bounded model input."""
     temporal = conditions["temporal"]
@@ -71,7 +80,7 @@ def dataset_input(number, document, conditions):
     }
 
 
-def _formats(labels):
+def _formats(labels: Sequence[str]):
     """Return all known formats and the first of the other labels."""
     known = dict.fromkeys(filter(None, map(canonical_format, labels)))
     others = [label for label in labels if not canonical_format(label)]

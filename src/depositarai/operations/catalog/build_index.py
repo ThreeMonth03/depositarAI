@@ -1,8 +1,13 @@
 """Build one catalog index on k3s and record its completion."""
 
+from __future__ import annotations
+
 import time
+from collections.abc import Callable, Mapping
+from typing import Any
 
 from depositarai import private_io
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.index_name import catalog_index
 from depositarai.operations.catalog import (
     admin_secret,
@@ -23,7 +28,7 @@ ALWAYS_ALLOWED = 50
 COMPLETION = "catalog-build.json"
 
 
-def _inputs(context):
+def _inputs(context: Mapping[str, Any]):
     return {
         **build_records.catalog_identity(context),
         "profile": reuse._direct_profile(context["compose"]),
@@ -35,7 +40,7 @@ def _inputs(context):
     }
 
 
-def _direct_gate(context):
+def _direct_gate(context: Mapping[str, Any]):
     expected = _inputs(context)
     value = build_records.read_record(context["root"], COMPLETION)
     count = expected["document_count"]
@@ -55,7 +60,7 @@ def _direct_gate(context):
     return value
 
 
-def _valid_counts(value, count):
+def _valid_counts(value: Mapping[str, Any], count: int):
     reused, computed = (
         value.get("reused_documents"),
         value.get("computed_documents"),
@@ -68,7 +73,12 @@ def _valid_counts(value, count):
     )
 
 
-def build(context, *, wall_seconds=7200, outer_deadline=None):
+def build(
+    context: Mapping[str, Any],
+    *,
+    wall_seconds: int = 7200,
+    outer_deadline: float | None = None,
+):
     if (
         type(wall_seconds) is not int
         or not MIN_BUILD_SECONDS <= wall_seconds <= 36000
@@ -78,7 +88,9 @@ def build(context, *, wall_seconds=7200, outer_deadline=None):
         return _build(context, wall_seconds, outer_deadline)
 
 
-def _build(context, seconds, outer_deadline):
+def _build(
+    context: Mapping[str, Any], seconds: int, outer_deadline: float | None
+):
     service = context["service"]
     identity = _inputs(context)
     digest = build_records.digest_record(identity)
@@ -136,7 +148,13 @@ def _build(context, seconds, outer_deadline):
     return {**completion, "passes_this_invocation": int(existing is None)}
 
 
-def _donor(context, peer, ca, admin, deadline):
+def _donor(
+    context: Mapping[str, Any],
+    peer: str,
+    ca: bytes,
+    admin: str,
+    deadline: float,
+):
     bundle = context["bundle"]
     current = chunks.embedding_identity(context["compose"])
     if bundle.embedding_identity not in (None, current):
@@ -151,7 +169,11 @@ def _donor(context, peer, ca, admin, deadline):
     )
 
 
-def _admit(bundle, donor, service):
+def _admit(
+    bundle: CatalogBundle,
+    donor: writer.Donor,
+    service: Mapping[str, Any],
+):
     if len(bundle.documents) != service["document_count"]:
         raise CatalogBuildError("catalog_index_baseline_mismatch")
     if service["active"] is None:
@@ -166,7 +188,14 @@ def _admit(bundle, donor, service):
     return misses
 
 
-def _write(client, context, digest, donor, deadline, existing):
+def _write(
+    client: Callable[[], OpenSearchClient],
+    context: Mapping[str, Any],
+    digest: str,
+    donor: writer.Donor,
+    deadline: float,
+    existing: Mapping[str, Any] | None,
+):
     bundle = context["bundle"]
     intents = context["root"] / "write-intents"
     generation = context.get("generation")
@@ -195,7 +224,7 @@ def _write(client, context, digest, donor, deadline, existing):
     return result, False
 
 
-def _blocked(client, index):
+def _blocked(client: OpenSearchClient, index: str):
     status, value = verify_projection.request(client, "GET", f"/{index}")
     if status == 404:
         return False
@@ -205,7 +234,14 @@ def _blocked(client, index):
     return schema._settings(settings).get("blocks.write") == "true"
 
 
-def _accept(inputs, client, index, result, misses, blocked):
+def _accept(
+    inputs: Mapping[str, Any],
+    client: OpenSearchClient,
+    index: str,
+    result: Mapping[str, Any],
+    misses: int,
+    blocked: bool,
+):
     if (
         result["vector_chunk_count"] != inputs["vector_chunk_count"]
         or result["computed_documents"] != misses

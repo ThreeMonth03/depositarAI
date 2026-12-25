@@ -14,7 +14,9 @@ import json
 import math
 import time
 import urllib.parse
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 from depositarai.api.shared.service_address import service_address
 from depositarai.model_policy import (
@@ -32,6 +34,7 @@ from depositarai.serialization import strict_json
 from depositarai.transport.http import (
     HTTPRequest,
     HTTPResponse,
+    HTTPTransport,
     UrllibTransport,
 )
 
@@ -47,14 +50,14 @@ class ProbeTransport:
     allowlist.
     """
 
-    def __init__(self, role):
+    def __init__(self, role: str):
         if role not in {"scope", "planner"}:
             raise ValueError("probe_role_invalid")
         host = "scope-model" if role == "scope" else "answer-model"
         self.origin = service_address(host, 11434)
         self.transport = UrllibTransport()
 
-    def send(self, request, *, timeout, max_bytes):
+    def send(self, request: HTTPRequest, *, timeout: float, max_bytes: int):
         parsed = urllib.parse.urlsplit(request.url)
         if (
             request.url != OLLAMA_BASE_URL + parsed.path
@@ -77,7 +80,7 @@ class ProbeTransport:
         return dataclasses.replace(response, url=request.url)
 
 
-def _payload(role):
+def _payload(role: str):
     if role == "scope":
         return {
             "model": SCOPE_MODEL,
@@ -122,7 +125,7 @@ def _payload(role):
     }
 
 
-def _rows(value):
+def _rows(value: Any):
     if (
         type(value) is not dict
         or type(value.get("models")) is not list
@@ -134,7 +137,7 @@ def _rows(value):
     return value["models"]
 
 
-def _identity(value, model, digest):
+def _identity(value: Any, model: str, digest: str):
     matches = [
         row.get("digest")
         for row in _rows(value)
@@ -144,7 +147,7 @@ def _identity(value, model, digest):
         raise ValueError("probe_model_identity")
 
 
-def _resident(value, model, digest):
+def _resident(value: Any, model: str, digest: str):
     rows = [
         row
         for row in _rows(value)
@@ -163,7 +166,13 @@ def _resident(value, model, digest):
     return row
 
 
-def _validate_completion(raw, role, model, payload, row):
+def _validate_completion(
+    raw: Any,
+    role: str,
+    model: str,
+    payload: Mapping[str, Any],
+    row: Mapping[str, Any],
+):
     """Validate the fixed completion before checking final residency."""
     if (
         type(raw) is not dict
@@ -203,13 +212,27 @@ def _validate_completion(raw, role, model, payload, row):
         raise ValueError("probe_context_invalid")
 
 
-def _warm_role(row, role, model, digest, role_budget, transports, remaining):
+def _warm_role(
+    row: dict[str, Any],
+    role: str,
+    model: str,
+    digest: str,
+    role_budget: float,
+    transports: Mapping[str, HTTPTransport] | None,
+    remaining: Callable[[float], float],
+):
     """Run one pinned warmup, retaining progress in the caller-owned row."""
     transport = (
         ProbeTransport(role) if transports is None else transports[role]
     )
 
-    def request(method, path, *, payload=None, timeout=5):
+    def request(
+        method: str,
+        path: str,
+        *,
+        payload: Mapping[str, Any] | None = None,
+        timeout: float = 5,
+    ):
         body = (
             None
             if payload is None
@@ -284,11 +307,11 @@ def _warm_role(row, role, model, digest, role_budget, transports, remaining):
 
 def probe_models(
     *,
-    transports=None,
-    clock=time.monotonic,
-    budget_seconds=TOTAL_BUDGET_SECONDS,
-    parallel=False,
-    diagnose_failure=None,
+    transports: Mapping[str, HTTPTransport] | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    budget_seconds: float = TOTAL_BUDGET_SECONDS,
+    parallel: bool = False,
+    diagnose_failure: Callable[[Exception, int | None], str] | None = None,
 ):
     """Warm scope and planner once, return bounded sanitized evidence.
 
@@ -319,9 +342,9 @@ def probe_models(
         ),
     )
 
-    def warm(spec):
+    def warm(spec: tuple[str, str, str, int]):
         role, model, digest, role_budget = spec
-        row = {
+        row: dict[str, Any] = {
             "role": role,
             "model": model,
             "digest": digest,
@@ -331,7 +354,7 @@ def probe_models(
         tick = clock()
         deadline = min(started + budget_seconds, tick + role_budget)
 
-        def remaining(cap):
+        def remaining(cap: float):
             now = clock()
             left = deadline - now
             if not math.isfinite(now) or now < tick or left <= 0:

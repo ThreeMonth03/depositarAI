@@ -15,7 +15,13 @@ from depositarai.catalog.query import MAX_TOP_K
 from depositarai.conditions.query import PLACE_KEY
 from depositarai.query_text import checked_query
 
-from .catalog_edits import GROUP_EDITS, CatalogEdit
+from .catalog_edits import (
+    GROUP_EDITS,
+    CatalogEdit,
+    Group,
+    GroupEdit,
+    GroupInclude,
+)
 from .file_edits import (
     ExtensionEdit,
     FormatEdit,
@@ -176,7 +182,7 @@ def executed_plan(
     )
 
 
-def _time_edit(base, state):
+def _time_edit(base: SearchState, state: SearchState):
     operation = "clear"
     if (base.time, base.unapplied_time) == (state.time, state.unapplied_time):
         return {"time_op": "keep", "time": None}
@@ -191,14 +197,21 @@ def _time_edit(base, state):
     }
 
 
-def _group_edit(base, group, edit, include):
+def _group_edit(
+    base: Group | None,
+    group: Group | None,
+    edit: type[GroupEdit],
+    include: type[GroupInclude],
+):
     if base == group:
         return "keep"
     if group is None:
         return edit(include="clear", exclude="clear")
-    return edit(
-        include=include(mode=group.mode, values=group.include)
+    required = (
+        include.model_validate({"mode": group.mode, "values": group.include})
         if group.include
-        else "clear",
-        exclude=list(group.exclude) or "clear",
+        else "clear"
+    )
+    return edit.model_validate(
+        {"include": required, "exclude": list(group.exclude) or "clear"}
     )

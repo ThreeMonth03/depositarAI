@@ -1,9 +1,12 @@
 """Issue private local CAs and immutable TLS certificate generations."""
 
+from __future__ import annotations
+
 import argparse
 import re
 import secrets
 import shutil
+from collections.abc import Mapping
 from pathlib import Path
 
 from depositarai.operations.shared import openssl
@@ -25,7 +28,7 @@ OFFICE_HOP_PEERS = {"office-origin-hop": "client", "public-edge-hop": "server"}
 MOUNT_ROOT = "/run/secrets/local-tls"
 
 
-def create_ca(directory, *, days=1825):
+def create_ca(directory: Path, *, days: int = 1825):
     """Create a CA in a new directory owned by the local operator."""
     with _new_directory(directory):
         openssl.run(
@@ -52,7 +55,7 @@ def create_ca(directory, *, days=1825):
         )
 
 
-def _issue(ca, directory, name, usage, days):
+def _issue(ca: Path, directory: Path, name: str, usage: str, days: int):
     key, cert = directory / (name + ".key"), directory / (name + ".pem")
     request, extensions = directory / "request.csr", directory / "extensions"
     usages = {
@@ -106,7 +109,9 @@ def _issue(ca, directory, name, usage, days):
     extensions.unlink()
 
 
-def issue_generation(ca, directory, peers, *, days=90):
+def issue_generation(
+    ca: Path, directory: Path, peers: Mapping[str, str], *, days: int = 90
+):
     """Issue named DNS peers in a new directory and retain prior generations.
 
     Map each DNS name to server, client or peer (both extended key usages).
@@ -126,7 +131,7 @@ def issue_generation(ca, directory, peers, *, days=90):
             _issue(ca, directory, name, usage, days)
 
 
-def certificate_serial(path):
+def certificate_serial(path: Path | str):
     """Return the serial in the format used by nginx ssl_client_serial."""
     response = openssl.run("x509", "-in", path, "-noout", "-serial").strip()
     serial = response.removeprefix(b"serial=")

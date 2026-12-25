@@ -1,6 +1,9 @@
 """Check the options of a sync before it writes anything."""
 
+from __future__ import annotations
+
 import math
+from collections.abc import Sequence
 from pathlib import Path
 
 from depositarai.operations.metadata_sync import storage
@@ -8,7 +11,7 @@ from depositarai.operations.metadata_sync import storage
 MAX_TTL_SECONDS = 7 * 86400
 
 
-def check_ttl(ttl_seconds):
+def check_ttl(ttl_seconds: float):
     if (
         type(ttl_seconds) not in (int, float)
         or not math.isfinite(ttl_seconds)
@@ -18,11 +21,11 @@ def check_ttl(ttl_seconds):
 
 
 def check_profile_selection(
-    profile_files,
-    profile_set,
-    profile_baseline_bundle,
-    carry_profiles=False,
-    baseline=None,
+    profile_files: Sequence[str | Path],
+    profile_set: str | Path | None,
+    profile_baseline_bundle: str | Path | None,
+    carry_profiles: bool = False,
+    baseline: storage.Baseline | tuple[str | Path, str] | None = None,
 ):
     paths = (str, Path)
     chosen = profile_files or profile_set is not None

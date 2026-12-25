@@ -27,9 +27,11 @@ import time
 import urllib.error
 import urllib.request
 from collections import Counter
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any, Optional
 
 from depositarai.limits import LIMITS
 from depositarai.transport.http import _NoRedirect
@@ -60,7 +62,13 @@ OPERATOR_PREFIX = "/_depositar_operator"
 class Site:
     """Send website requests without proxies or redirects, verifying TLS."""
 
-    def __init__(self, origin, url=None, cookie=None, ca_file=None):
+    def __init__(
+        self,
+        origin: str,
+        url: str | None = None,
+        cookie: str | None = None,
+        ca_file: Path | None = None,
+    ):
         self.origin, self.base, self.cookie = origin, url or origin, cookie
         context = ssl.create_default_context(cafile=ca_file)
         self.opener = urllib.request.build_opener(
@@ -69,7 +77,13 @@ class Site:
             _NoRedirect(),
         )
 
-    def __call__(self, method, path, body=None, token=None):
+    def __call__(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        token: str | None = None,
+    ):
         """Return ``(status, Retry-After, body bytes)`` for one request."""
         headers = {"Origin": self.origin, "Accept": "application/json"}
         data = None
@@ -114,7 +128,7 @@ class Sample:
 class Budget:
     """Stop every client once unexpected failures pass the limit."""
 
-    def __init__(self, limit):
+    def __init__(self, limit: int):
         self.limit, self.failures = limit, 0
         self.halt, self._lock = threading.Event(), threading.Lock()
 
@@ -125,7 +139,7 @@ class Budget:
                 self.halt.set()
 
 
-def _decode(raw):
+def _decode(raw: bytes):
     try:
         value = json.loads(raw)
     except (ValueError, UnicodeError):
@@ -133,7 +147,7 @@ def _decode(raw):
     return value if isinstance(value, dict) else None
 
 
-def _answer_code(value, kind):
+def _answer_code(value: Mapping[str, Any], kind: str):
     result = value.get("result" if kind == "turn" else "overview")
     if not isinstance(result, dict):
         return "invalid_response"
@@ -148,7 +162,7 @@ def _answer_code(value, kind):
     return "invalid_response"
 
 
-def _code(status, value, kind):
+def _code(status: int, value: Mapping[str, Any] | None, kind: str):
     if not status:
         return "io"
     if value is None:
@@ -160,7 +174,9 @@ def _code(status, value, kind):
     return code if isinstance(code, str) and CODE.fullmatch(code) else "other"
 
 
-def _stages(value, *, private_diagnostics=False):
+def _stages(
+    value: Mapping[str, Any] | None, *, private_diagnostics: bool = False
+):
     result = (value or {}).get("result")
     timing = result.get("timing_ms") if isinstance(result, dict) else None
     if not isinstance(timing, dict):
@@ -176,7 +192,9 @@ def _stages(value, *, private_diagnostics=False):
     }
 
 
-def _retry_seconds(header):
+def _retry_seconds(header: str | None):
+    if header is None:
+        return 2.0
     try:
         seconds = float(header)
     except (TypeError, ValueError):
@@ -184,22 +202,28 @@ def _retry_seconds(header):
     return min(max(seconds, 1.0), MAX_RETRY_SECONDS) if seconds >= 0 else 2.0
 
 
+_SiteRequest = Callable[
+    [str, str, Optional[dict[str, Any]], Optional[str]],
+    tuple[int, Optional[str], bytes],
+]
+
+
 class Client:
     """One person who searches until ``stop_at``, in one session at a time."""
 
     def __init__(
         self,
-        site,
+        site: _SiteRequest,
         *,
-        stop_at,
-        budget,
-        offset=0,
-        think=0.0,
-        patient=True,
-        overview=False,
-        private_diagnostics=False,
-        clock=time.monotonic,
-        sleep=time.sleep,
+        stop_at: float,
+        budget: Budget,
+        offset: int = 0,
+        think: float = 0.0,
+        patient: bool = True,
+        overview: bool = False,
+        private_diagnostics: bool = False,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
     ):
         self.site, self.stop_at = site, stop_at
         self.budget, self.offset, self.think = budget, offset, think
@@ -228,7 +252,13 @@ class Client:
         finally:
             self._close()
 
-    def _request(self, kind, method, path, body=None):
+    def _request(
+        self,
+        kind: str,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+    ):
         started = self.clock()
         try:
             status, retry, raw = self.site(
@@ -258,7 +288,7 @@ class Client:
             self._request("session", "DELETE", "/api/session")
             self.token = None
 
-    def _turn(self, query):
+    def _turn(self, query: str):
         body = {"query": query, "version": self.version, "top_k": 5}
         sample, retry, value = self._request("turn", "POST", "/api/turn", body)
         sample.code = _code(sample.status, value, sample.kind)
@@ -292,12 +322,12 @@ class Client:
         if sample.failed:
             self.budget.fail()
 
-    def _wait(self, seconds):
+    def _wait(self, seconds: float):
         remaining = self.stop_at - self.clock()
         if remaining > 0 and not self.budget.halt.is_set():
             self.sleep(min(seconds, remaining))
 
-    def _pause(self, outcome):
+    def _pause(self, outcome: tuple[Sample, str | None]):
         sample, retry = outcome
         if sample.status == 429:
             self._wait(
@@ -311,13 +341,13 @@ class Client:
             self._wait(ERROR_PAUSE_SECONDS)
 
 
-def _relevant(value):
+def _relevant(value: Mapping[str, Any]):
     result = value.get("result")
     search = result.get("search") if isinstance(result, dict) else None
     return isinstance(search, dict) and bool(search.get("relevant_count"))
 
 
-def percentile(values, fraction):
+def percentile(values: Iterable[float], fraction: float):
     """Nearest-rank percentile, or None without values."""
     ordered = sorted(values)
     if not ordered:
@@ -325,11 +355,11 @@ def percentile(values, fraction):
     return ordered[max(0, math.ceil(fraction * len(ordered)) - 1)]
 
 
-def _rounded(value, digits=2):
+def _rounded(value: float | None, digits: int = 2):
     return None if value is None else round(value, digits)
 
 
-def _stage_medians(samples):
+def _stage_medians(samples: Sequence[Sample]):
     stages = {}
     for sample in samples:
         for name, ms in sample.stages.items():
@@ -340,7 +370,7 @@ def _stage_medians(samples):
     }
 
 
-def _latency(samples):
+def _latency(samples: Sequence[Sample]):
     seconds = [sample.seconds for sample in samples]
     return {
         "p50": _rounded(percentile(seconds, 0.5)),
@@ -349,7 +379,7 @@ def _latency(samples):
     }
 
 
-def _slowest_stage(medians):
+def _slowest_stage(medians: Mapping[str, float]):
     # Queue time and totals are not components.
     components = [
         name
@@ -359,7 +389,7 @@ def _slowest_stage(medians):
     return max(components, key=medians.__getitem__, default=None)
 
 
-def summarize(samples, window):
+def summarize(samples: Sequence[Sample], window: float):
     """Return throughput, latency, 429 and degraded ratios, stage medians.
 
     A degraded turn is a plain search the full line answered without the
@@ -395,12 +425,12 @@ def summarize(samples, window):
     return summary
 
 
-def _window(samples, started, duration):
+def _window(samples: Sequence[Sample], started: float, duration: float):
     ends = [sample.started + sample.seconds for sample in samples]
     return max([duration, *(end - started for end in ends)])
 
 
-def run_clients(clients, budget):
+def run_clients(clients: Sequence[Client], budget: Budget):
     """Run the clients in threads; return False if the error limit hit."""
     threads = [threading.Thread(target=client.run) for client in clients]
     for thread in threads:
@@ -410,7 +440,13 @@ def run_clients(clients, budget):
     return not budget.halt.is_set()
 
 
-def measure_levels(site, options, budget, clock, sleep):
+def measure_levels(
+    site: _SiteRequest,
+    options: Mapping[str, Any],
+    budget: Budget,
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
+):
     report = {}
     for index, level in enumerate(options["levels"]):
         if index:
@@ -439,7 +475,13 @@ def measure_levels(site, options, budget, clock, sleep):
     return report
 
 
-def measure_flood(site, options, budget, clock, sleep):
+def measure_flood(
+    site: _SiteRequest,
+    options: Mapping[str, Any],
+    budget: Budget,
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
+):
     started = clock()
     common = {
         "stop_at": started + options["duration"],
@@ -461,7 +503,13 @@ def measure_flood(site, options, budget, clock, sleep):
     }
 
 
-def measure(site, options, *, clock=time.monotonic, sleep=time.sleep):
+def measure(
+    site: _SiteRequest,
+    options: Mapping[str, Any],
+    *,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+):
     """Run the selected scenarios and return a report without secrets."""
     budget = Budget(options["max_errors"])
     report = {
@@ -492,7 +540,7 @@ def measure(site, options, *, clock=time.monotonic, sleep=time.sleep):
     return report
 
 
-def _levels(value):
+def _levels(value: str):
     try:
         levels = [int(part) for part in value.split(",")]
     except ValueError:
@@ -506,14 +554,14 @@ def _levels(value):
     return levels
 
 
-def _origin(value):
+def _origin(value: str):
     if ORIGIN.fullmatch(value) is None:
         raise argparse.ArgumentTypeError("expected scheme://host[:port]")
     return value
 
 
-def _bounded(kind, low, high):
-    def parse(value):
+def _bounded(kind: Callable[[str], float], low: float, high: float):
+    def parse(value: str):
         number = kind(value)
         if not low <= number <= high:
             raise argparse.ArgumentTypeError(f"expected {low} to {high}")
@@ -522,7 +570,7 @@ def _bounded(kind, low, high):
     return parse
 
 
-def parse_arguments(argv=None):
+def parse_arguments(argv: Sequence[str] | None = None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--origin", required=True, type=_origin, help="website origin"
@@ -567,7 +615,7 @@ def parse_arguments(argv=None):
     return parser.parse_args(argv)
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None):
     args = parse_arguments(argv)
     options = vars(args)
     runs = len(args.levels) if args.scenario != "flood" else 0

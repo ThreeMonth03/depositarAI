@@ -1,7 +1,9 @@
 """Convert numerals and era-qualified dates to Gregorian dates."""
 
 import re
+from collections.abc import Mapping
 from datetime import date
+from typing import Any
 
 from depositarai.conditions.predicates import date_bounds
 
@@ -43,7 +45,7 @@ FISCAL_YEAR = re.compile(
 )
 
 
-def number(value):
+def number(value: str):
     """Arabic, digit-by-digit Chinese, and
     ordinary Chinese numbers up to 9999.
     """
@@ -53,6 +55,11 @@ def number(value):
         return int(value)
     if all(c in _DIGITS for c in value):
         return int("".join(str(_DIGITS[c]) for c in value))
+    return _unit_number(value)
+
+
+def _unit_number(value: str):
+    """Read a Chinese numeral with units in descending order."""
     total, digit, previous_unit = 0, None, 10000
     for char in value:
         if char in _DIGITS:
@@ -70,12 +77,12 @@ def number(value):
     return total + (digit or 0)
 
 
-def fiscal_year_offset(text):
+def fiscal_year_offset(text: str):
     """Return the calendar-year offset of a whole fiscal-year phrase."""
     return _FISCAL_YEAR_OFFSETS.get("".join(text.split()))
 
 
-def _gregorian_year(year, era):
+def _gregorian_year(year: int, era: str | None):
     if era in _JAPANESE_ERAS:
         first, last = _JAPANESE_ERAS[era]
         result = first.year + year - 1
@@ -87,7 +94,7 @@ def _gregorian_year(year, era):
     return year + 1911 if era == "roc" else year
 
 
-def series_title_period(title, roc_coverage):
+def series_title_period(title: str, roc_coverage: Mapping[str, Any] | None):
     """Identify a dated series title and verify any short year separately."""
     match = _SERIES_TITLE.fullmatch(title)
     if not match:
@@ -114,7 +121,7 @@ def series_title_period(title, roc_coverage):
     return match["series"].casefold(), era, period
 
 
-def _civil_value(match, year):
+def _civil_value(match: re.Match[str], year: int | None):
     if value := match.groupdict().get("iso"):
         if "/" in value:
             year_text, *rest = value.split("/")
@@ -132,7 +139,7 @@ def _civil_value(match, year):
     return "-".join(parts)
 
 
-def _checked_civil_value(match, era):
+def _checked_civil_value(match: re.Match[str], era: str | None):
     value = _civil_value(match, _gregorian_year(number(match["year"]), era))
     low, high, precision = date_bounds(value)
     if era in _JAPANESE_ERAS and precision != "year":

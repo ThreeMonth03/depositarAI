@@ -1,9 +1,11 @@
 """Infer administrative areas from evidence in public catalog text."""
 
 import re
+from collections.abc import Iterable, Mapping, Sequence
 from functools import lru_cache
 from itertools import chain, takewhile
 from pathlib import Path
+from typing import Any
 
 from depositarai.catalog.policy import MAX_INFERRED_REGIONS
 
@@ -74,7 +76,12 @@ _SETTLEMENT_SUFFIXES = (
 )
 
 
-def _insert(trie, name, value):
+_Hit = tuple[int, int, str, tuple[str, ...]]
+
+
+def _insert(
+    trie: dict[str, Any], name: str, value: tuple[str, tuple[str, ...]]
+):
     for char in name:
         trie = trie.setdefault(char, {})
     trie[""] = value
@@ -95,18 +102,19 @@ def _gazetteer():
     return areas, trie
 
 
-def _longest_at(text, start, trie):
+def _longest_at(text: str, start: int, trie: Mapping[str, Any]):
     found = None
     for offset in range(start, len(text)):
-        trie = trie.get(text[offset])
-        if trie is None:
+        child = trie.get(text[offset])
+        if child is None:
             break
+        trie = child
         if "" in trie:
             found = (offset + 1, *trie[""])
     return found
 
 
-def _matches(text, trie, *, anchored):
+def _matches(text: str, trie: Mapping[str, Any], *, anchored: bool):
     start = 0
     parent_end = 0
     while start < len(text):
@@ -126,7 +134,9 @@ def _matches(text, trie, *, anchored):
         start = end
 
 
-def _location_shape(text, start, end, kind, parent_end):
+def _location_shape(
+    text: str, start: int, end: int, kind: str, parent_end: int
+):
     if kind == "settlement":
         return (
             start == parent_end
@@ -139,7 +149,7 @@ def _location_shape(text, start, end, kind, parent_end):
     )
 
 
-def _spans(text, *, description):
+def _spans(text: str, *, description: bool):
     for sentence in _SENTENCE.split(text):
         if _CONTACT.search(sentence):
             continue
@@ -153,7 +163,12 @@ def _spans(text, *, description):
             )
 
 
-def _scoped_matches(text, hits, areas, counties):
+def _scoped_matches(
+    text: str,
+    hits: Sequence[_Hit],
+    areas: Mapping[str, tuple[str, str, str, str]],
+    counties: set[str],
+):
     for start, end, kind, codes in hits:
         if kind == "county":
             continue
@@ -168,7 +183,12 @@ def _scoped_matches(text, hits, areas, counties):
             yield start, end, kind, parents
 
 
-def _resolve(text, hits, areas, counties):
+def _resolve(
+    text: str,
+    hits: Sequence[_Hit],
+    areas: Mapping[str, tuple[str, str, str, str]],
+    counties: set[str],
+):
     if len(counties) > 1:
         return
     matches = list(_scoped_matches(text, hits, areas, counties))
@@ -185,7 +205,7 @@ def _resolve(text, hits, areas, counties):
             yield start, end, next(iter(codes))
 
 
-def _infer(text, field):
+def _infer(text: str, field: str):
     areas, trie = _gazetteer()
     derived = {}
     explicit = set()
@@ -210,7 +230,7 @@ def _infer(text, field):
     return derived, explicit
 
 
-def infer_regions(title, notes):
+def infer_regions(title: str, notes: str):
     """Match the title first, then explicit description locations."""
     derived, explicit = _infer(title, "title")
     if not derived and len(explicit) <= 1:
@@ -244,11 +264,11 @@ def _county_names():
     return names, re.compile(alternatives), agency
 
 
-def _county_location_clause(clause):
+def _county_location_clause(clause: str):
     return not (_CONTACT.search(clause) or _COUNTY_ORGANIZATION.search(clause))
 
 
-def _without_county_attribution_asides(text):
+def _without_county_attribution_asides(text: str):
     parts = []
     start = depth = 0
     for match in _COUNTY_ASIDE_TOKEN.finditer(text):
@@ -266,7 +286,7 @@ def _without_county_attribution_asides(text):
     return " ".join((*parts, text[start:]))
 
 
-def _county_locations(text):
+def _county_locations(text: str):
     # A labeled aside can interrupt a list without ending its coverage.
     text = _without_county_attribution_asides(text)
     for sentence in _SENTENCE.split(text):
@@ -285,7 +305,9 @@ def _county_locations(text):
         yield location, ",".join(clauses)
 
 
-def _county_evidence(text, pattern, agency):
+def _county_evidence(
+    text: str, pattern: re.Pattern[str], agency: re.Pattern[str]
+):
     mentions = set()
     explicit = set()
     conflicts = set()
@@ -307,7 +329,7 @@ def _county_evidence(text, pattern, agency):
     return mentions, explicit, conflicts
 
 
-def infer_county(title, notes, labels):
+def infer_county(title: str, notes: str, labels: Iterable[str]):
     """Use corroborated exact county labels or explicit locations."""
     names, pattern, agency = _county_names()
     tagged = {label.replace("台", "臺") for label in labels} & names.keys()
@@ -362,7 +384,7 @@ def _query_counties():
     }
 
 
-def _query_place(word, county=None):
+def _query_place(word: str, county: str | None = None):
     areas, trie = _gazetteer()
     hit = _longest_at(word, 0, trie)
     if hit is None or hit[0] != len(word):
@@ -391,11 +413,11 @@ def _current_town_codes():
     }
 
 
-def current_place_code(code):
+def current_place_code(code: str):
     return _current_town_codes().get(code, code)
 
 
-def lookup_query_place(word):
+def lookup_query_place(word: str):
     """Resolve a complete location phrase and preserve ambiguous candidates."""
     word = "".join(word.casefold().replace("台", "臺").split())
     if word.startswith("臺灣") and len(word) > 2:
@@ -407,7 +429,7 @@ def lookup_query_place(word):
     )
 
 
-def _lookup_query_place(word):
+def _lookup_query_place(word: str):
     if not word:
         return ()
     counties = _query_counties()

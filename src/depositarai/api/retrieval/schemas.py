@@ -1,5 +1,6 @@
 """Internal retrieval inputs and the result embedded in a conversation turn."""
 
+from collections.abc import Sequence
 from typing import Annotated, Literal, get_args
 
 from pydantic import (
@@ -68,12 +69,14 @@ CALIBRATED_RELEVANCE_FLOOR = -10.0
 RELEVANCE_MARGIN = 8.0
 
 
-def relevance_cutoff(best_score):
+def relevance_cutoff(best_score: float):
     """Return the lowest score of a relevant dataset in this search."""
     return max(CALIBRATED_RELEVANCE_FLOOR, best_score - RELEVANCE_MARGIN)
 
 
-def valid_relevance_prefix(scores, count, cutoff=None):
+def valid_relevance_prefix(
+    scores: Sequence[float], count: int | None, cutoff: float | None = None
+):
     """Check the score bands, allowing one evidence-backed first card."""
     if count is None or not 0 <= count <= len(scores):
         return False
@@ -144,7 +147,7 @@ class _ValueGroup(StrictModel):
 
     @model_validator(mode="before")
     @classmethod
-    def canonical_mode(cls, value):
+    def canonical_mode(cls, value: object):
         # "all" over at most one value means the same as "any". Anything
         # else, including a malformed include, is left for field validation.
         if (
@@ -265,7 +268,7 @@ class RetrievalText(StrictModel):
 
     @field_validator("query", "query_zh")
     @classmethod
-    def valid_query(cls, value):
+    def valid_query(cls, value: str | None):
         try:
             if value is not None:
                 normalize_query(value)
@@ -275,7 +278,7 @@ class RetrievalText(StrictModel):
 
     @field_validator("query_en")
     @classmethod
-    def valid_forms(cls, value):
+    def valid_forms(cls, value: list[str]):
         for form in value:
             cls.valid_query(form)
         return value
@@ -287,7 +290,7 @@ class RetrievalRequest(RetrievalText):
 
     @field_validator("conditions")
     @classmethod
-    def executable_place(cls, conditions):
+    def executable_place(cls, conditions: Conditions):
         if is_area_preference(conditions.place):
             raise ValueError("place preferences are for display")
         return conditions
@@ -332,13 +335,13 @@ class FacetOption(StrictModel):
 
     @field_validator("value")
     @classmethod
-    def valid_label(cls, value):
+    def valid_label(cls, value: str):
         if not catalog_label(value):
             raise ValueError("invalid catalog label")
         return value
 
 
-def _expand_selected_option(option, labels):
+def _expand_selected_option(option: object, labels: Sequence[str]):
     if not isinstance(option, dict) or set(option) != {"selected", "count"}:
         return option
     index = option["selected"]
@@ -347,7 +350,7 @@ def _expand_selected_option(option, labels):
     return {"value": labels[index], "count": option["count"]}
 
 
-def checked_resource_url(value, message):
+def checked_resource_url(value: str, message: str):
     """Validate the canonical landing URL with the caller's error wording."""
     dataset, _, resource = value.rpartition("/resource/")
     if not dataset or resource_url(dataset, resource) != value:
@@ -362,7 +365,7 @@ class ResourceLink(StrictModel):
 
     @field_validator("url")
     @classmethod
-    def canonical_url(cls, value):
+    def canonical_url(cls, value: str):
         return checked_resource_url(value, "invalid resource landing URL")
 
 
@@ -392,7 +395,7 @@ class CardNote(StrictModel):
 
     @field_validator("url")
     @classmethod
-    def page_of_a_publisher(cls, value):
+    def page_of_a_publisher(cls, value: str | None):
         if value is not None and not is_publisher_url(value):
             raise ValueError("invalid publisher URL")
         return value
@@ -452,22 +455,22 @@ class Card(StrictModel):
 
     @field_validator("presentation", mode="before")
     @classmethod
-    def valid_presentation(cls, value):
+    def valid_presentation(cls, value: object):
         return validate_card_presentation(value) if value is not None else None
 
     @field_validator("licence", mode="before")
     @classmethod
-    def valid_licence(cls, value):
+    def valid_licence(cls, value: object):
         return validate_card_licence(value)
 
     @field_validator("language")
     @classmethod
-    def valid_published_languages(cls, value):
+    def valid_published_languages(cls, value: list[str]):
         return validate_published_languages(value)
 
     @field_validator("resource_context", mode="before")
     @classmethod
-    def valid_resource_context(cls, value):
+    def valid_resource_context(cls, value: object):
         return validate_resource_context(value)
 
     @model_validator(mode="after")
@@ -541,12 +544,12 @@ class RetrievalResponse(StrictModel):
     # Remove after 2027-03-31: older retrieval replies used a draft label.
     @field_validator("api_version", mode="before")
     @classmethod
-    def read_draft_version(cls, value):
+    def read_draft_version(cls, value: object):
         return "1" if value == "1-draft" else value
 
     @field_validator("facets", mode="before")
     @classmethod
-    def expand_selected_facets(cls, value, info: ValidationInfo):
+    def expand_selected_facets(cls, value: object, info: ValidationInfo):
         if not isinstance(value, dict):
             return value
         applied = info.data.get("applied_conditions")
@@ -615,7 +618,7 @@ class RetrievalResponse(StrictModel):
                 raise ValueError("card condition parts mismatch")
         return self
 
-    def reordered(self, order):
+    def reordered(self, order: Sequence[int]):
         """Return this search with its cards at these indexes, in order."""
         cards = [
             self.cards[index].model_copy(update={"rank": rank})

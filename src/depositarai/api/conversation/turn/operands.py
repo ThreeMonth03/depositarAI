@@ -3,6 +3,7 @@
 import re
 import unicodedata
 from calendar import monthrange
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
@@ -65,7 +66,7 @@ _ENGLISH_NARRATIVE_RECENT = re.compile(
 )
 
 
-def has_bare_recent(query):
+def has_bare_recent(query: str):
     """Recognize 最近 and "recent" without a number of years or months.
 
     近十年 already says how recent the data must be, and 我最近在寫論文 tells
@@ -77,7 +78,7 @@ def has_bare_recent(query):
     return cues.bare_recency(_NARRATIVE_RECENT.sub("", text))
 
 
-def _civil_slot_values(bounds):
+def _civil_slot_values(bounds: tuple[int, int]):
     start, end = (date.fromordinal(value) for value in bounds)
     if (start.month, start.day, end.month, end.day) == (1, 1, 12, 31):
         return f"{start.year:04d}", f"{end.year:04d}"
@@ -90,7 +91,7 @@ def _civil_slot_values(bounds):
     return start.isoformat(), end.isoformat()
 
 
-def _date_mentions(query):
+def _date_mentions(query: str):
     english = dict(english_date_mentions(query))
     civil: dict[tuple[int, int], tuple[str, ...]] = {
         match.span(): _civil_slot_values(bounds)
@@ -113,7 +114,7 @@ def _date_mentions(query):
         yield Operand("time", span, query[slice(*span)], values)
 
 
-def _format_mentions(query, suffix_spans):
+def _format_mentions(query: str, suffix_spans: Sequence[tuple[int, int]]):
     """Reuse stated_formats for aliases and explicit quoted edits."""
     stated = stated_formats(query)
     if not stated:
@@ -146,7 +147,7 @@ def _format_mentions(query, suffix_spans):
         offset += len(clause)
 
 
-def _stands_alone(start, text, quoted):
+def _stands_alone(start: int, text: str, quoted: Sequence[re.Match[str]]):
     """Whether a file word is outside titles, or quoted by itself."""
     for title in quoted:
         if title.start() <= start < title.end():
@@ -154,7 +155,7 @@ def _stands_alone(start, text, quoted):
     return True
 
 
-def _extension_mentions(query, dates):
+def _extension_mentions(query: str, dates: Sequence[Operand]):
     suffixes = {
         match.span(): match[0]
         for match in re.finditer(STANDALONE_SUFFIX.pattern, query, re.I)
@@ -184,7 +185,7 @@ def _extension_mentions(query, dates):
     ]
 
 
-def _extension_members(values):
+def _extension_members(values: str):
     start = 0
     while member := _EXTENSION_MEMBER.match(values, start):
         yield member.span()
@@ -194,7 +195,9 @@ def _extension_members(values):
         start = separator.end()
 
 
-def _mixed_extension_members(listed, suffixes):
+def _mixed_extension_members(
+    listed: re.Match[str], suffixes: dict[tuple[int, int], str]
+):
     offset = listed.start()
     values = {
         (offset + start, offset + end): listed[0][start:end]
@@ -214,7 +217,7 @@ def _mixed_extension_members(listed, suffixes):
         suffixes.update(bare)
 
 
-def written_operands(query):
+def written_operands(query: str):
     """Read every operand in written order, repeated ones too."""
     query = unicodedata.normalize("NFKC", query)
     dates = tuple(_date_mentions(query))

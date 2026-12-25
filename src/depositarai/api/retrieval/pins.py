@@ -3,7 +3,9 @@
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
+from typing import Any
 
 from depositarai.api.shared.title_matching import TITLE_TERM, distinctive_title
 
@@ -28,11 +30,11 @@ _TITLE_WRAPPER = re.compile(
 _MIN_TITLE_COVERAGE = 0.8
 
 
-def _literal(text):
+def _literal(text: str):
     return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
 
 
-def _bounded_identifier(query, value):
+def _bounded_identifier(query: str, value: str):
     return bool(
         re.search(
             rf"(?<![a-z0-9_.-]){re.escape(value)}(?![a-z0-9_-]|\.[a-z0-9])",
@@ -41,7 +43,7 @@ def _bounded_identifier(query, value):
     )
 
 
-def _exact_title(query, title):
+def _exact_title(query: str, title: str):
     if query == title:
         return True
     if not distinctive_title(title) and len(title.split()) < 2:
@@ -54,7 +56,7 @@ def _exact_title(query, title):
     return bool(re.search(start + re.escape(title) + end, query))
 
 
-def _exact_slug(query, slug):
+def _exact_slug(query: str, slug: str):
     if query == slug:
         return True
     return (
@@ -65,7 +67,9 @@ def _exact_slug(query, slug):
     ) or _bounded_identifier(query, "/dataset/" + slug)
 
 
-def _exact_identifier(row, query, exact_ids):
+def _exact_identifier(
+    row: Mapping[str, Any], query: str, exact_ids: Collection[str] | None
+):
     if exact_ids is not None:
         return row["dataset_id"] in exact_ids
     return _bounded_identifier(query, row["dataset_id"]) or _exact_slug(
@@ -73,11 +77,13 @@ def _exact_identifier(row, query, exact_ids):
     )
 
 
-def _title_terms(text):
+def _title_terms(text: str):
     return Counter(TITLE_TERM.findall(_TITLE_WRAPPER.sub("", text)))
 
 
-def _title_coverage(query, title, terms, requested):
+def _title_coverage(
+    query: str, title: str, terms: Counter[str], requested: str
+):
     if title == query or (title == requested and distinctive_title(title)):
         return 1.0
     if not _exact_title(query, title):
@@ -87,7 +93,7 @@ def _title_coverage(query, title, terms, requested):
     )
 
 
-def catalog_time(value):
+def catalog_time(value: str):
     """Read a time of the catalog, which leaves out that it is UTC."""
     try:
         stamp = datetime.fromisoformat(value)
@@ -96,7 +102,7 @@ def catalog_time(value):
     return stamp if stamp.tzinfo is not None else stamp.replace(tzinfo=UTC)
 
 
-def _title_tie(rows, relevant):
+def _title_tie(rows: Sequence[Mapping[str, Any]], relevant: Collection[str]):
     if len(rows) == 1:
         return rows[0]["dataset_id"]
     if len({_literal(row["title"]) for row in rows}) != 1:
@@ -116,7 +122,12 @@ def _title_tie(rows, relevant):
     return None
 
 
-def _title_candidate(rows, query, result, relevant):
+def _title_candidate(
+    rows: Sequence[Mapping[str, Any]],
+    query: str,
+    result: Mapping[str, Any],
+    relevant: Collection[str],
+):
     terms = _title_terms(query)
     # "Atlas Dataset" can be the whole title or ask for the "Atlas" dataset.
     named = re.sub(_SEARCH_VERB, "", query).strip(_TITLE_QUOTES)
@@ -139,12 +150,17 @@ def _title_candidate(rows, query, result, relevant):
     return _title_tie(best, relevant)
 
 
-def _verified_conditions(result, identifier):
+def _verified_conditions(result: Mapping[str, Any], identifier: str):
     states = result.get("_condition_states")
     return states is None or states.get(identifier) == "match"
 
 
-def exact_pin(rows, query, exact_ids, result):
+def exact_pin(
+    rows: Sequence[Mapping[str, Any]],
+    query: str,
+    exact_ids: Collection[str] | None,
+    result: Mapping[str, Any],
+):
     """Select an explicit identifier or eligible title match."""
     identifiers = [
         row["dataset_id"]

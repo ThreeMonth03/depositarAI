@@ -2,7 +2,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from depositarai.catalog import geometry_limits, language, spatial
+from depositarai.catalog import geometry, geometry_limits, language, spatial
 from depositarai.catalog.build import normalize
 
 
@@ -54,8 +54,8 @@ def _polygons():
 
 
 def test_publisher_position_budget_precedes_topology(monkeypatch):
-    topology = Mock(wraps=spatial._self_intersects)
-    monkeypatch.setattr(spatial, "_self_intersects", topology)
+    topology = Mock(wraps=geometry._self_intersects)
+    monkeypatch.setattr(geometry, "_self_intersects", topology)
     monkeypatch.setattr(geometry_limits, "MAX_GEOMETRY_POSITIONS", 7)
     source = {
         "spatial": _polygons(),

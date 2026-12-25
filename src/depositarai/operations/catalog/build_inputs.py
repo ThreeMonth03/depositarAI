@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from depositarai.catalog.build.identity import RECIPE_VERSION
 from depositarai.catalog.bundle import CatalogBundle
@@ -10,7 +12,7 @@ from depositarai.operations.catalog import chunks
 from depositarai.operations.metadata_sync import storage
 
 
-def candidate(report, revision):
+def candidate(report: Mapping[str, Any], revision: str):
     """Return what a build has to know about the catalog of a download."""
     bundle = CatalogBundle.load(
         Path(report["bundle_path"]),
@@ -30,7 +32,16 @@ def candidate(report, revision):
     }
 
 
-def service(candidate, *, active, state, password, ca, embedding, peers):
+def service(
+    candidate: Mapping[str, Any],
+    *,
+    active: Mapping[str, Any] | None,
+    state: str | Path,
+    password: str | Path,
+    ca: str | Path,
+    embedding: Mapping[str, Any],
+    peers: tuple[str, str],
+):
     """Name everything that the build of one index depends on.
 
     :param active: the catalog whose vectors can be used again, or None
@@ -55,7 +66,9 @@ def service(candidate, *, active, state, password, ca, embedding, peers):
     }
 
 
-def service_context(service, *, expected_recipe_version: int | None = None):
+def service_context(
+    service: Mapping[str, Any], *, expected_recipe_version: int | None = None
+):
     """Load the sealed bundle for a caller-verified Kubernetes runtime."""
     return {
         "service": service,

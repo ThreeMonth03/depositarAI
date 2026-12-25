@@ -6,13 +6,15 @@ The worker owns the transport and the deadlines.
 import hashlib
 import json
 import time
+from collections.abc import Mapping
+from typing import Any
 
 from depositarai.model_policy import (
     OLLAMA_BASE_URL,
     PLANNER_MODEL,
     PLANNER_MODEL_DIGEST,
 )
-from depositarai.transport.http import HTTPRequest
+from depositarai.transport.http import HTTPRequest, HTTPTransport
 
 OPTIONS = {"num_ctx": 16384, "num_predict": 2048, "temperature": 0, "seed": 11}
 
@@ -22,7 +24,7 @@ class AnswerModelClient:
     and the caller's prompt and schema.
     """
 
-    def __init__(self, transport):
+    def __init__(self, transport: HTTPTransport):
         self.transport = transport
         if not getattr(transport, "pinned", True):
             return  # The operator chose this model, so no digest is known.
@@ -40,13 +42,13 @@ class AnswerModelClient:
 
     def generate(
         self,
-        prompt,
-        query,
-        schema,
+        prompt: str,
+        query: str,
+        schema: Mapping[str, Any],
         *,
-        think="medium",
-        constrain_final=False,
-        max_tokens=OPTIONS["num_predict"],
+        think: str = "medium",
+        constrain_final: bool = False,
+        max_tokens: int = OPTIONS["num_predict"],
     ):
         """Use the same pinned model, bounded
         transport and completion checks.

@@ -5,8 +5,10 @@ import hashlib
 import shutil
 import sys
 import time
+from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 from depositarai import eligibility, private_io
 from depositarai.catalog import export
@@ -19,7 +21,7 @@ from depositarai.serialization import strict_json
 LATEST_START = timedelta(minutes=74)
 
 
-def offered(root):
+def offered(root: Path | str):
     """Name the file for download.
 
     The gateway of the website sees its folder and nothing else of the cache,
@@ -28,7 +30,7 @@ def offered(root):
     return Path(root) / "cache/download/catalog.sqlite.gz"
 
 
-def write(config, result):
+def write(config: Path, result: Mapping[str, Any]):
     """Replace the file after a refresh, also if the catalog is unchanged.
 
     The withdrawal list can have changed nevertheless. The result is recorded
@@ -38,7 +40,7 @@ def write(config, result):
         _attempt(config, LATEST_START)
 
 
-def replace_outdated(config):
+def replace_outdated(config: Path):
     """Write the file if it is missing or doesn't fit the present state.
 
     That is the routed catalog and its withdrawal list. They can change
@@ -47,25 +49,30 @@ def replace_outdated(config):
     _attempt(config, keep_current=True)
 
 
-def _attempt(config, latest_start=None, *, keep_current=False):
-    config = strict_json(config.read_bytes())
+def _attempt(
+    config: Path,
+    latest_start: timedelta | None = None,
+    *,
+    keep_current: bool = False,
+):
+    settings = strict_json(config.read_bytes())
     try:
         now = datetime.now(timezone.utc)
         if latest_start and now >= start_on(now) + latest_start:
             raise TimeoutError
-        _write(config, keep_current=keep_current)
+        _write(settings, keep_current=keep_current)
     except Exception as error:  # noqa: BLE001
         # An older file can have datasets that the source has deleted since.
         # The hourly visibility check writes a new one.
         detail = type(error).__name__
         try:
-            offered(config["root"]).unlink(missing_ok=True)
+            offered(settings["root"]).unlink(missing_ok=True)
         except OSError as refused:
             detail += f" older_file_not_deleted {type(refused).__name__}"
         print(f"k3s_refresh_catalog_file_failed {detail}", file=sys.stderr)
 
 
-def _write(config, *, keep_current):
+def _write(config: Mapping[str, Any], *, keep_current: bool):
     # Both modules need the refresh, which imports this one.
     from depositarai.operations.deployment.refresh import run as refresh
     from depositarai.operations.deployment.refresh import visibility
@@ -103,7 +110,7 @@ def _write(config, *, keep_current):
         part.replace(target)
 
 
-def _compress(plain, target):
+def _compress(plain: Path, target: Path):
     target.parent.mkdir(mode=0o700, exist_ok=True)
     part = target.with_suffix(".part")
     with (

@@ -1,5 +1,10 @@
 """Catalog refresh limits and sync outcomes shared by both operators."""
 
+from __future__ import annotations
+
+from collections.abc import Mapping, Set
+from typing import Any
+
 DEFAULT_MAX_MISSING = 20
 DEFAULT_MAX_CHANGED = 200
 
@@ -43,7 +48,7 @@ _FILES = (
 )
 
 
-def next_step(result):
+def next_step(result: Mapping[str, Any]):
     """Return what to do about the limit in this result.
 
     The texts are fixed, because every account of the host can read them.
@@ -63,12 +68,12 @@ def next_step(result):
 
 
 def review(
-    diff,
-    max_missing,
-    max_changed,
+    diff: Mapping[str, Any],
+    max_missing: int,
+    max_changed: int,
     *,
-    explicit_profiles=False,
-    waived=frozenset(),
+    explicit_profiles: bool = False,
+    waived: Set[str] = frozenset(),
 ):
     """Decide what a sync diff against the routed bundle allows.
 

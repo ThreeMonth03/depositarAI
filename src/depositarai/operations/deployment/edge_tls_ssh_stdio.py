@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
 """Serve a private SSH session with a deadline on client input."""
 
+from __future__ import annotations
+
 import os
 import signal
 import subprocess
 import sys
 from pathlib import Path
 from select import select
+from types import FrameType
 
 INPUT_TIMEOUT = 30
 
 
-def input_expired(_signum, _frame):
+def input_expired(_signum: int, _frame: FrameType | None):
     raise TimeoutError
 
 
-def relay_input(server):
+def relay_input(server: subprocess.Popen[bytes]):
+    if server.stdin is None:
+        raise BrokenPipeError
     while server.poll() is None:
         if not select([0], [], [], 1)[0]:
             continue

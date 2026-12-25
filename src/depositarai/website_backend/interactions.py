@@ -1,16 +1,19 @@
 """Validate browser feedback against targets issued with search replies."""
 
 import json
+from collections.abc import Mapping
 from hmac import compare_digest, digest
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
 from depositarai.api.shared.schemas import Feedback, StrictModel
 from depositarai.catalog.query import MAX_TOP_K
-from depositarai.http_server.app_events import InteractionEvent
+from depositarai.http_server.app_events import AppEventSink, InteractionEvent
 from depositarai.website_backend.session_limits import MAX_QUESTIONS
 from depositarai.website_backend.sessions import SessionError
+
+from .sessions import Session, Sessions
 
 
 class Interaction(StrictModel):
@@ -33,7 +36,12 @@ BrowserInteraction = Annotated[
 ]
 
 
-def _proof(session, version, rank=None, dataset_id=None):
+def _proof(
+    session: Session,
+    version: int,
+    rank: int | None = None,
+    dataset_id: str | None = None,
+):
     # The random server-owned client ID stays private. Include a purpose
     # and bind the signature to the committed answer or exact ranked card.
     message = json.dumps(
@@ -43,7 +51,7 @@ def _proof(session, version, rank=None, dataset_id=None):
     return digest(session.client.encode("ascii"), message, "sha256").hex()[:32]
 
 
-def interaction_proofs(session, result):
+def interaction_proofs(session: Session, result: Mapping[str, Any]):
     version = session.version
     cards = (result.get("search") or {}).get("cards", [])
     # An older replay snapshot can lack today's card fields.
@@ -63,7 +71,14 @@ def interaction_proofs(session, result):
     }
 
 
-async def record_interaction(sink, store, token, owner, payload, request_id):
+async def record_interaction(
+    sink: AppEventSink | None,
+    store: Sessions,
+    token: str,
+    owner: str | None,
+    payload: BrowserInteraction,
+    request_id: str,
+):
     session = await store.read(token, owner)
     dataset_id, rank = (
         (payload.dataset_id, payload.rank)

@@ -2,6 +2,8 @@
 cache.
 """
 
+from __future__ import annotations
+
 import hashlib
 import http.client
 import io
@@ -9,7 +11,9 @@ import math
 import re
 import subprocess
 import time
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 from depositarai.operations.documents import cache
@@ -34,7 +38,7 @@ class SourceError(ValueError):
         return str(self)
 
 
-def _url_parts(url):
+def _url_parts(url: str | None):
     """Parse URL syntax which no source policy or retry can make valid."""
     if type(url) is not str or not url:
         raise SourceError("document_source_url_malformed")
@@ -56,7 +60,7 @@ def _url_parts(url):
     return parts, port, url_bytes
 
 
-def _source_url_bytes(url):
+def _source_url_bytes(url: str | None):
     """Admit one public source URL without changing its identity bytes."""
     parts, port, url_bytes = _url_parts(url)
     site = urlsplit(SITE.address)
@@ -75,7 +79,7 @@ def _source_url_bytes(url):
     return url_bytes
 
 
-def source_identity(resource):
+def source_identity(resource: Mapping[str, Any] | None):
     """Bind reuse to this resource's declared source, not a whole catalog."""
     if type(resource) is not dict:
         raise SourceError("document_source_metadata_invalid")
@@ -123,7 +127,7 @@ def source_identity(resource):
     }
 
 
-def _run(command):
+def _run(command: Sequence[str]):
     try:
         process = subprocess.Popen(
             command,
@@ -154,7 +158,7 @@ def _run(command):
         return status, b"".join(stdout)
 
 
-def _header_value(headers, name, limit):
+def _header_value(headers: http.client.HTTPMessage, name: str, limit: int):
     values = headers.get_all(name, [])
     if not values:
         return None
@@ -168,7 +172,7 @@ def _header_value(headers, name, limit):
     return value
 
 
-def _complete_response(header_bytes, body):
+def _complete_response(header_bytes: bytes, body: bytes):
     """Validate final headers and complete body after HTTP 200 admission."""
     try:
         headers = http.client.parse_headers(
@@ -204,7 +208,7 @@ def _complete_response(header_bytes, body):
     }
 
 
-def _response(raw):
+def _response(raw: bytes):
     consumed = 0
     for _ in range(5):
         boundary = raw.find(b"\r\n\r\n")
@@ -227,7 +231,7 @@ def _response(raw):
     raise SourceError("document_source_headers_invalid")
 
 
-def fetch(resource):
+def fetch(resource: Mapping[str, Any]):
     """Fetch one complete allowed resource, returning bytes and safe
     headers.
     """
@@ -280,7 +284,13 @@ def fetch(resource):
     return _response(raw)
 
 
-def acquire(cache_root, resource, *, refresh=False, now=None):
+def acquire(
+    cache_root: str | Path,
+    resource: Mapping[str, Any],
+    *,
+    refresh: bool = False,
+    now: int | None = None,
+):
     """Reuse a verified fresh body, or acquire and publish one complete file.
 
     ``acquired_at`` is the original UTC epoch second on a cache hit. TTL reuse

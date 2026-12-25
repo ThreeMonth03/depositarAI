@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Mapping, Sequence
 from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -62,7 +63,7 @@ WAY_IN = (
 )
 
 
-def install(file):
+def install(file: Path):
     own = "the site needs a namespace of its own, and not default"
     _require(NAMESPACE != "default", own)
     # Remove after 2027-03-31: move only the overrides, before chart defaults.
@@ -136,7 +137,13 @@ def install(file):
     print("Then go to http://127.0.0.1:18083 on this machine.")
 
 
-def _whole(made, bundle, manifest, path, names):
+def _whole(
+    made: dict[str, Any],
+    bundle: str,
+    manifest: str,
+    path: str,
+    names: Mapping[str, str],
+):
     """Add a catalog and the names of its inputs to the values."""
     catalog = {"bundle": bundle, "manifest": manifest}
     return made | {
@@ -146,22 +153,28 @@ def _whole(made, bundle, manifest, path, names):
     }
 
 
-def _use_site(site):
-    site = site.encode() if isinstance(site, str) else compact_json(site)
+def _use_site(site: str | Mapping[str, Any]):
+    raw = site.encode() if isinstance(site, str) else compact_json(site)
     # Another title is no reason to copy the metadata again.
-    site = compact_json(read_site(site).source()).decode() if site else ""
+    site = compact_json(read_site(raw).source()).decode() if raw else ""
     if site != os.environ.get("DEPOSITAR_SITE", ""):
         # The modules read the site when they load, so this starts again.
         os.environ["DEPOSITAR_SITE"] = site
         os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
 
 
-def _get(kind, *name) -> Any:
+def _get(kind: str, *name: str) -> Any:
     text = settings.get(NAMESPACE, kind, *name, output="json")
     return strict_json(text) if text else None
 
 
-def _prepare(folder, values, own, services, has_refresh_journal):
+def _prepare(
+    folder: Path,
+    values: Mapping[str, Any],
+    own: dict[str, Any],
+    services: dict[str, Any],
+    has_refresh_journal: bool,
+):
     """Check the cluster, store the inputs, and return the values.
 
     :param own: the files of the agents, which are one more input
@@ -207,7 +220,7 @@ def _prepare(folder, values, own, services, has_refresh_journal):
     return made, restart
 
 
-def _read_key(name):
+def _read_key(name: str):
     """Return the key, or refuse one that the search API can't read later."""
     key = settings.secret_key(NAMESPACE, name, "key")
     try:
@@ -217,7 +230,7 @@ def _read_key(name):
         raise ValueError(words) from None
 
 
-def _owner(folder, keys):
+def _owner(folder: Path, keys: set[str]):
     """Refuse a folder or a namespace that belongs to another site.
 
     :return: the label for both, whether the namespace has it, and the mark
@@ -244,7 +257,7 @@ def _owner(folder, keys):
     return label, found, text
 
 
-def _claim(folder, label, found, text):
+def _claim(folder: Path, label: str, found: str | None, text: str):
     """Let this folder and the namespace belong together."""
     mark = folder / "mark"
     # The word `new` stays until the namespace has the label.
@@ -257,7 +270,7 @@ def _claim(folder, label, found, text):
     inputs.write(mark, label)
 
 
-def _others(keys):
+def _others(keys: set[str]):
     """Name each object in the namespace, except for these Secrets."""
     which = ("--namespaced", "--verbs=list,create", "--output=name")
     kinds = _run("kubectl", SCOPE, "api-resources", which, timeout=60)
@@ -266,15 +279,19 @@ def _others(keys):
     return set(names.decode().split()) - EMPTY - keys
 
 
-def _store(folder, objects, owner="kubectl"):
+def _store(
+    folder: Path,
+    objects: Mapping[str, Mapping[str, Any]],
+    owner: str = "kubectl",
+):
     """Send the objects to the cluster, and return their names."""
     file = folder / "private/objects.json"
     file.parent.mkdir(mode=0o700, exist_ok=True)
     how = ("--server-side", f"--field-manager={owner}", "-f", file)
 
-    def apply(*rows, show):
-        rows = {"apiVersion": "v1", "kind": "List", "items": rows}
-        inputs.write(file, json.dumps(rows))
+    def apply(*rows: Mapping[str, Any], show: bool):
+        listing = {"apiVersion": "v1", "kind": "List", "items": rows}
+        inputs.write(file, json.dumps(listing))
         _run("kubectl", SCOPE, "apply", how, timeout=60, log_stderr=show)
 
     try:
@@ -291,12 +308,12 @@ def _store(folder, objects, owner="kubectl"):
     return {key: row["metadata"]["name"] for key, row in objects.items()}
 
 
-def _helm(action, *words) -> Any:
+def _helm(action: str, *words: str) -> Any:
     words = (*words, "--output", "json")
     return strict_json(_run("helm", SCOPE, action, words, timeout=60))
 
 
-def _take_back(last, has_refresh_journal):
+def _take_back(last: Sequence[Mapping[str, Any]], has_refresh_journal: bool):
     """Undo a release that broke off and say whether we have a good one."""
     api = _get("service", API)
     slot = api and api["spec"].get("selector", {}).get(SLOT)
@@ -330,7 +347,7 @@ def _take_back(last, has_refresh_journal):
     return True
 
 
-def _replace_programs(folder, has_refresh_journal):
+def _replace_programs(folder: Path, has_refresh_journal: bool):
     """Check the certificate of the index after any rollback."""
     # Kubernetes never replaces the index while nobody trusts it.
     ca, ended = _index_certificate()
@@ -348,7 +365,15 @@ def _index_certificate():
     return ca, inputs.ends(node)
 
 
-def _release(folder, made, file, lock, refresh="", *, only_check=False):
+def _release(
+    folder: Path,
+    made: Mapping[str, Any],
+    file: Path,
+    lock: int,
+    refresh: str = "",
+    *,
+    only_check: bool = False,
+):
     """Release this commit with these values, and then the settings file.
 
     :param only_check: download the images, and change nothing in the site
@@ -371,11 +396,14 @@ def _release(folder, made, file, lock, refresh="", *, only_check=False):
     )
 
 
-def _builders(manifest):
+def _builders(manifest: str):
     """Return the addresses, the model and the present catalog of the site."""
-    services = ("opensearch-search", "filtered-embedding")
-    peers = [_get("service", name)["spec"]["clusterIP"] for name in services]
-    template = _get("deployment", services[1])["spec"]["template"]
+    embedding = "filtered-embedding"
+    peers = (
+        _get("service", "opensearch-search")["spec"]["clusterIP"],
+        _get("service", embedding)["spec"]["clusterIP"],
+    )
+    template = _get("deployment", embedding)["spec"]["template"]
     [container] = template["spec"]["containers"]
     environment = {row["name"]: row["value"] for row in container["env"]}
     model = {"image": container["image"], "environment": environment}

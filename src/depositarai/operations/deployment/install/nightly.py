@@ -8,8 +8,10 @@ import os
 import pwd
 import subprocess
 import sys
+from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
+from typing import Any
 
 from depositarai.operations.catalog import build_index, build_records
 from depositarai.operations.deployment.install import catalog, inputs
@@ -25,7 +27,7 @@ RELEASE = "depositarai.operations.deployment.release.run"
 LINGER = Path("/var/lib/systemd/linger")
 
 
-def require_prepared(folder):
+def require_prepared(folder: Path):
     """Refuse a machine on which the timers can't always run for this site."""
     lingers = (LINGER / pwd.getpwuid(os.getuid()).pw_name).exists()
     able = lingers and os.access(status.STATUS_FILE.parent, os.W_OK)
@@ -41,7 +43,13 @@ def holder():
     return units.installed_refresh()[1].parent if units.is_on() else None
 
 
-def turn_on(folder, namespace, record, embedding, files):
+def turn_on(
+    folder: Path,
+    namespace: str,
+    record: Mapping[str, Any],
+    embedding: Mapping[str, Any],
+    files: Mapping[str, Any],
+):
     """Write what the refresh reads, and start its timers.
 
     :param record: the first catalog of the site, and the version that runs

@@ -4,7 +4,9 @@ import logging
 import os
 import time
 import uuid
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import Any
 
 from depositarai import private_io
 from depositarai.serialization import strict_json
@@ -20,7 +22,7 @@ from .limits import MAXIMA, TraceLimits
 UNREADABLE = (OSError, ValueError, TypeError, KeyError, RecursionError)
 
 
-def _accepts_overview(event, update):
+def _accepts_overview(event: Mapping[str, Any], update: Mapping[str, Any]):
     return (
         event["overview"]["reason"] == "not_requested"
         and event["epoch"] == update["epoch"]
@@ -31,14 +33,20 @@ def _accepts_overview(event, update):
 
 # Remove after 2027-03-31: rollback needs the original manifest to
 # prune at expires_at rather than a full lifetime after the last write.
-def _manifest_bytes(manifest):
+def _manifest_bytes(manifest: dict[str, Any]):
     value = manifest.copy()
     value["test_session_id"] = value.pop("shared_search_id")
     return private_io.canonical(value)
 
 
 class TraceStore:
-    def __init__(self, root: Path, limits=None, *, clock=time.time):
+    def __init__(
+        self,
+        root: Path,
+        limits: TraceLimits | None = None,
+        *,
+        clock: Callable[[], float] = time.time,
+    ):
         self.root = Path(root)
         self.limits = limits or TraceLimits()
         self.clock = clock
@@ -47,7 +55,7 @@ class TraceStore:
     def _root(self):
         return files.locked_root(self.root, MAXIMA["max_sessions"])
 
-    def _manifest(self, identifier):
+    def _manifest(self, identifier: str):
         now = self.clock()
         return {
             "trace_version": 1,
@@ -60,7 +68,7 @@ class TraceStore:
             "writer_id": self.generation,
         }
 
-    def _read(self, fd, identifier):
+    def _read(self, fd: int, identifier: str):
         owned = files.recover_and_inventory(
             fd, self.limits.max_turns, self.limits.max_event_bytes
         )
@@ -82,13 +90,18 @@ class TraceStore:
                 raise ValueError("trace_marker_invalid")
         return manifest, owned
 
-    def _marker(self, manifest):
+    def _marker(self, manifest: Mapping[str, Any]):
         return {
             key: manifest[key]
             for key in ("trace_version", "shared_search_id", "writer_id")
         }
 
-    def _unseal(self, fd, manifest, owned):
+    def _unseal(
+        self,
+        fd: int,
+        manifest: Mapping[str, Any],
+        owned: Mapping[str, os.stat_result],
+    ):
         if ".unsealed.json" not in owned:
             private_io.write_json(
                 fd,
@@ -97,7 +110,7 @@ class TraceStore:
                 max_bytes=files.MANIFEST_BYTES,
             )
 
-    def _usage(self, root):
+    def _usage(self, root: int):
         total, count = 0, 0
         for identifier in files.names(root, MAXIMA["max_sessions"] + 1):
             if identifier == ".trace.lock":
@@ -108,7 +121,7 @@ class TraceStore:
             count += 1
         return total, count
 
-    def _ensure(self, root, identifier, *, first):
+    def _ensure(self, root: int, identifier: str, *, first: bool):
         try:
             with files.child(root, identifier):
                 pass
@@ -138,7 +151,12 @@ class TraceStore:
                 self._unseal(fd, manifest, {})
         return "ready"
 
-    def append(self, value, *, allowed=lambda: True):
+    def append(
+        self,
+        value: Mapping[str, Any],
+        *,
+        allowed: Callable[[], bool] = lambda: True,
+    ):
         """Publish one event only if its fence is still admitted.
 
         The worker calls ``allowed`` before entering publication. A concurrent
@@ -157,7 +175,13 @@ class TraceStore:
                 return status
             return self._append(root, event, raw, allowed)
 
-    def _append(self, root, event, raw, allowed):
+    def _append(
+        self,
+        root: int,
+        event: Mapping[str, Any],
+        raw: bytes,
+        allowed: Callable[[], bool],
+    ):
         identifier = event["shared_search_id"]
         with files.child(root, identifier) as fd:
             manifest, owned = self._read(fd, identifier)
@@ -198,7 +222,9 @@ class TraceStore:
             )
         return "captured"
 
-    def _capacity(self, root, owned, delta):
+    def _capacity(
+        self, root: int, owned: Mapping[str, os.stat_result], delta: int
+    ):
         session_bytes = sum(info.st_size for info in owned.values())
         if session_bytes + delta > self.limits.max_session_bytes:
             return "session_limit"
@@ -207,7 +233,12 @@ class TraceStore:
             return "total_limit"
         return None
 
-    def attach_overview(self, value, *, allowed=lambda: True):
+    def attach_overview(
+        self,
+        value: Mapping[str, Any],
+        *,
+        allowed: Callable[[], bool] = lambda: True,
+    ):
         """Atomically attach an overview to its consented turn."""
         update = OverviewUpdate.model_validate(value).model_dump()
         identifier = update["shared_search_id"]
@@ -220,7 +251,15 @@ class TraceStore:
         except FileNotFoundError:
             return "incomplete"
 
-    def _attach_overview(self, root, fd, manifest, owned, update, allowed):
+    def _attach_overview(
+        self,
+        root: int,
+        fd: int,
+        manifest: Mapping[str, Any],
+        owned: Mapping[str, os.stat_result],
+        update: Mapping[str, Any],
+        allowed: Callable[[], bool],
+    ):
         name = f"turn-{update['turn']:03d}.json"
         if (
             manifest["writer_id"] != self.generation
@@ -249,7 +288,9 @@ class TraceStore:
         )
         return "captured"
 
-    def gap(self, identifier, turn, status, *, first=True):
+    def gap(
+        self, identifier: str, turn: int, status: str, *, first: bool = True
+    ):
         files.session_id(identifier)
         if status == "revoked":
             return
@@ -298,7 +339,9 @@ class TraceStore:
                     max_bytes=files.MANIFEST_BYTES,
                 )
 
-    def _events(self, fd, identifier, owned):
+    def _events(
+        self, fd: int, identifier: str, owned: Mapping[str, os.stat_result]
+    ):
         events = []
         for name in sorted(owned):
             if name in {"manifest.json", ".unsealed.json"}:
@@ -306,7 +349,7 @@ class TraceStore:
             events.append(self._event_file(fd, identifier, name))
         return events
 
-    def _event_file(self, fd, identifier, name):
+    def _event_file(self, fd: int, identifier: str, name: str):
         raw = private_io.read_file(
             fd, name, mode=0o600, max_bytes=self.limits.max_event_bytes
         )
@@ -318,7 +361,7 @@ class TraceStore:
             raise ValueError("trace_event_identity_invalid")
         return event
 
-    def export(self, identifier):
+    def export(self, identifier: str):
         """Read raw turns, retaining explicit gaps without truncation."""
         files.session_id(identifier)
         with self._root() as root, files.child(root, identifier) as fd:
@@ -340,7 +383,9 @@ class TraceStore:
                 "events": events,
             }
 
-    def seal(self, identifier, *, allowed=lambda: True):
+    def seal(
+        self, identifier: str, *, allowed: Callable[[], bool] = lambda: True
+    ):
         """Seal a drained session owned by this writer generation."""
         with self._root() as root, files.child(root, identifier) as fd:
             manifest, owned = self._read(fd, identifier)
@@ -373,7 +418,7 @@ class TraceStore:
                 os.fsync(fd)
         return True
 
-    def inspect(self, identifier=None):
+    def inspect(self, identifier: str | None = None):
         if identifier is not None:
             identifiers = [files.session_id(identifier)]
         else:
@@ -397,7 +442,7 @@ class TraceStore:
             )
         return rows
 
-    def delete(self, identifier):
+    def delete(self, identifier: str):
         """Delete owned session files using inode-pinned unlink."""
         files.session_id(identifier)
         with self._root() as root:
@@ -407,14 +452,14 @@ class TraceStore:
                 return False
             return self._remove(root, identifier, expired_only=False)
 
-    def _expires_at(self, fd, identifier):
+    def _expires_at(self, fd: int, identifier: str):
         try:
             return files.read_manifest(fd, identifier)["expires_at"]
         except UNREADABLE:
             # The last change of the folder counts instead.
             return os.fstat(fd).st_mtime + self.limits.ttl_seconds
 
-    def _remove(self, root, identifier, *, expired_only):
+    def _remove(self, root: int, identifier: str, *, expired_only: bool):
         with files.child(root, identifier) as fd:
             owned = files.recover_and_inventory(fd)
             if (

@@ -5,9 +5,12 @@ from __future__ import annotations
 import asyncio
 import math
 import time
+from collections.abc import Callable
 
 from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
+
+from .backend import LocalBackend
 
 CACHE_SECONDS = 30
 BACKEND_SECONDS = 25
@@ -29,14 +32,20 @@ class BackendReadiness:
     share the probe and its deadline. Cache hits reuse the verified value.
     """
 
-    def __init__(self, backend, *, slots=None, clock=time.monotonic):
+    def __init__(
+        self,
+        backend: LocalBackend,
+        *,
+        slots: FairQueue | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ):
         self.backend, self.clock = backend, clock
         self.slots = slots if slots is not None else FairQueue()
         self._checked, self._value = None, None
         self._flight = None
         self._waiters = 0
 
-    def _cached(self, tick):
+    def _cached(self, tick: float):
         if not math.isfinite(tick):
             raise BackendFailure("readiness clock invalid")
         if (

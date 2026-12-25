@@ -6,6 +6,8 @@ It finds a model that can't do the work. It doesn't measure how good the
 results are.
 """
 
+from __future__ import annotations
+
 import argparse
 import asyncio
 import hashlib
@@ -13,10 +15,13 @@ import logging
 import re
 import time
 from collections import Counter
+from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
+from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.conversation_backend import (
     ConversationBackend,
 )
@@ -24,6 +29,7 @@ from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.overview import ask as overview
 from depositarai.api.conversation.overview.reply import OVERVIEW_DEADLINE_S
 from depositarai.api.conversation.overview.sentences import checked_sentences
+from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import TurnRequest
 from depositarai.api.retrieval.results import RANKING
 from depositarai.api.shared import setup_errors
@@ -35,12 +41,14 @@ from depositarai.api.shared.model_service import (
 )
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.stages import (
+    StageTrace,
     capture_stages,
     measure_model_call,
 )
 from depositarai.catalog.query import normalize_query
 from depositarai.ollama import AnswerModelClient
 from depositarai.scope_classifier import OllamaScopeClassifier
+from depositarai.transport.http import HTTPRequest
 
 NO_CATALOG = "0" * 64
 # Of eight questions, a good model may miss one.
@@ -61,7 +69,13 @@ class Question:
     fact: str = ""
 
 
-def _dataset(title, organization, description, tags, columns):
+def _dataset(
+    title: str,
+    organization: str,
+    description: str,
+    tags: list[str],
+    columns: list[str],
+):
     return {
         "number": 1,
         "title": title,
@@ -124,16 +138,16 @@ QUESTIONS = (
 class _ScopeTransport(ModelTransport):
     """Count each request. Before it refuses, the check asks twice."""
 
-    def __init__(self, asked):
+    def __init__(self, asked: Counter[str]):
         super().__init__("scope", keep_alive=-1)
         self.asked = asked
 
-    def send(self, request, **limits):
+    def send(self, request: HTTPRequest, *, timeout: float, max_bytes: int):
         self.asked["subject check"] += request.method == "POST"
-        return super().send(request, **limits)
+        return super().send(request, timeout=timeout, max_bytes=max_bytes)
 
 
-def _role(operation):
+def _role(operation: str):
     if operation == "scope":
         return "subject check"
     if operation == "conversation_overview" and server("summary"):
@@ -149,14 +163,16 @@ class Models(ConversationBackend):
         self.asked = Counter()
         self.silent = set()
 
-    async def call(self, operation, payload, timeout):
+    async def call(
+        self, operation: str, payload: dict[str, Any], timeout: float
+    ):
         try:
             return await super().call(operation, payload, timeout)
         except Exception:
             self.silent.add(_role(operation))
             raise
 
-    def dispatch(self, operation, payload):
+    def dispatch(self, operation: str, payload: dict[str, Any]):
         if operation == "retrieve":
             return _nothing_found(payload)
         if operation == "scope":
@@ -173,7 +189,7 @@ class Models(ConversationBackend):
         return super().dispatch(operation, payload)
 
 
-def _nothing_found(payload):
+def _nothing_found(payload: Mapping[str, Any]):
     query = normalize_query(payload["query"]).encode()
     return {
         "manifest_sha256": NO_CATALOG,
@@ -184,7 +200,7 @@ def _nothing_found(payload):
     }
 
 
-def _summary(question, dataset, fact):
+def _summary(question: str, dataset: dict[str, Any], fact: str):
     english = question.isascii()
     result = measure_model_call(
         "conversation_overview",
@@ -212,13 +228,13 @@ class _Engine(ConversationEngine):
 
     let_through = None
 
-    async def _judge(self, turn, edits_only):
+    async def _judge(self, turn: TurnContext[TurnRequest], edits_only: bool):
         refusal = await super()._judge(turn, edits_only)
         self.let_through = bool(turn.kinds)
         return refusal
 
 
-async def ask(question, engine, models):
+async def ask(question: Question, engine: _Engine, models: Models):
     """Return what is wrong with the reply to one question, or nothing."""
     reply = await engine.turn(TurnRequest(query=question.text), "check-models")
     summary = False
@@ -238,7 +254,7 @@ async def ask(question, engine, models):
     return _fault(question, reply, summary)
 
 
-def _fault(question, reply, summary):
+def _fault(question: Question, reply: TurnResponse, summary: bool):
     if reply.status not in {"ok", "rejected"}:
         return "no usable reply from the answer model"
     if (reply.status == "ok") != bool(question.topic):
@@ -257,7 +273,7 @@ def _fault(question, reply, summary):
     return ""
 
 
-def _used(models, trace):
+def _used(models: Models, trace: StageTrace | None):
     tokens = {"answer model": Counter()}
     for operation, rows in trace.model_calls.items() if trace else ():
         for row in rows:
@@ -269,7 +285,7 @@ def _used(models, trace):
     return "; ".join([f"calls: {calls}", *used])
 
 
-def _tokens(counts):
+def _tokens(counts: Counter[str]):
     """Say how many tokens a model used, as far as its service reports them."""
     read, wrote = counts["prompt_eval_count"], counts["eval_count"]
     if counts["unreported"] and not read:
@@ -278,7 +294,7 @@ def _tokens(counts):
     return f"read {read:.0f} tokens and wrote {wrote:.0f}{some}"
 
 
-def check(numbers, pause=0):
+def check(numbers: Sequence[int], pause: float = 0):
     """Ask the questions one after the other and print each result."""
     settings = Settings("development", NO_CATALOG, Path("/"), Path("/"))
     wrong, judged = 0, []
@@ -307,7 +323,7 @@ def check(numbers, pause=0):
     return wrong
 
 
-def verdict(asked, wrong):
+def verdict(asked: int, wrong: int):
     """Say in words whether the site can open with these models."""
     right = f"{asked - wrong} of {asked} questions are right."
     if wrong > MAX_WRONG or (wrong and asked == 1):
@@ -317,7 +333,7 @@ def verdict(asked, wrong):
     return True, f"Good enough to open the site. {right}"
 
 
-def main(arguments=None):
+def main(arguments: Sequence[str] | None = None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--question",

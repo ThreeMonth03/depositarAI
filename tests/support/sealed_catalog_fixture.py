@@ -6,7 +6,7 @@ import tempfile
 from operator import ge, gt, le, lt
 from pathlib import Path
 
-from depositarai.catalog import spatial
+from depositarai.catalog import geometry, spatial
 from depositarai.catalog.build import builder
 from depositarai.catalog.bundle import MANIFEST_NAME, CatalogBundle
 
@@ -18,7 +18,7 @@ def _has_point_in(polygon, shape):
     points = shape["coordinates"]
     area = spatial._membership_rings(polygon)
     return any(
-        spatial._membership_contains(area, point, spatial._Work(uncapped=True))
+        spatial._membership_contains(area, point, geometry.Work(uncapped=True))
         for point in ([points] if shape["type"] == "Point" else points)
     )
 

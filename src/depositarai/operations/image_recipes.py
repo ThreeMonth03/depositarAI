@@ -11,6 +11,8 @@ import os
 import re
 import subprocess
 from collections import defaultdict
+from collections.abc import Collection, Mapping, Sequence
+from typing import Any
 
 from depositarai.operations import dockerfile
 from depositarai.serialization import strict_json
@@ -34,7 +36,7 @@ CONTEXT_RULE = re.compile(
 )
 
 
-def __getattr__(name):
+def __getattr__(name: str):
     """Resolve existing pin attributes on access so imports stay IO-free."""
     if name == "PYTHON_BASE":
         return dockerfile.base("deploy/docker/api/Dockerfile", "python-base")
@@ -126,7 +128,7 @@ def tracked_files():
     return os.fsdecode(listing).split("\0")[:-1]
 
 
-def _context_rules(raw):
+def _context_rules(raw: bytes):
     """Read a deny-all ignore file as ordered (admitted, pattern) rules.
 
     A rule names one file, or every file of one type in one directory. New
@@ -152,7 +154,7 @@ def _context_rules(raw):
     ]
 
 
-def _context_files(rules, tracked):
+def _context_files(rules: Sequence[tuple[bool, str]], tracked: Sequence[str]):
     """Apply the rules in order; the last match decides, as in Docker."""
     names = defaultdict(list)
     for path in tracked:
@@ -173,7 +175,7 @@ def _context_files(rules, tracked):
     return frozenset(selected)
 
 
-def _check_stages(name, source, inputs):
+def _check_stages(name: str, source: str, inputs: Collection[str]):
     try:
         stages = dockerfile.external_stages(source)
         dockerfile.check_run_mount_sources(source)
@@ -190,7 +192,9 @@ def _check_stages(name, source, inputs):
         )
 
 
-def _resolve_recipe(name, target, tracked):
+def _resolve_recipe(
+    name: str, target: Mapping[str, Any], tracked: Sequence[str]
+):
     folder = "" if target["context"] == "." else target["context"] + "/"
     path = folder + target["dockerfile"]
     # Docker takes the ignore file of the Dockerfile before the general one.

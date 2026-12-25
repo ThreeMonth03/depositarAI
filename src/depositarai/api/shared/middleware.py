@@ -1,7 +1,11 @@
 """Authenticate before parsing; cap body bytes and never echo invalid input."""
 
 import hmac
+from collections.abc import Awaitable, Mapping
+from pathlib import Path
+from typing import Any, Callable
 
+from asgiref.typing import ASGIReceiveCallable, HTTPScope, Scope
 from django.http import JsonResponse
 
 from depositarai.http_server.body import (
@@ -15,7 +19,7 @@ from depositarai.http_server.request_audit import (
     RequestAudit,
     adopt_authenticated_id,
 )
-from depositarai.http_server.responses import json_response, with_headers
+from depositarai.http_server.responses import Send, json_response, with_headers
 from depositarai.secrets import read_secret
 
 ERRORS = {
@@ -54,7 +58,7 @@ ROUTE_CLASSES = {
 }
 
 
-def error_details(status, request_id, retry_after=2):
+def error_details(status: int, request_id: str, retry_after: int = 2):
     code, message = ERRORS.get(status, ERRORS[500])
     headers = {REQUEST_ID_HEADER: request_id, "Cache-Control": "no-store"}
     if status == 401:
@@ -70,24 +74,31 @@ def error_details(status, request_id, retry_after=2):
     )
 
 
-def internal_error(scope):
+def internal_error(scope: Mapping[str, Any]):
     data, headers = error_details(500, scope["state"]["request_id"])
     headers["X-Content-Type-Options"] = "nosniff"
     return JsonResponse(data, status=500, headers=headers)
 
 
 class BoundaryMiddleware:
-    def __init__(self, app, key_file, max_body_bytes=8192):
+    def __init__(
+        self,
+        app: Callable[..., Awaitable[None]],
+        key_file: Path,
+        max_body_bytes: int = 8192,
+    ):
         self.app, self.key_file = app, key_file
         self.max_body_bytes = max_body_bytes
         self.audit = RequestAudit(
             self._dispatch, ROUTE_CLASSES, internal_error
         )
 
-    async def __call__(self, scope, receive, send):
+    async def __call__(
+        self, scope: Scope, receive: ASGIReceiveCallable, send: Send
+    ):
         await self.audit(scope, receive, send)
 
-    def _authenticate(self, scope, headers):
+    def _authenticate(self, scope: HTTPScope, headers: Mapping[bytes, str]):
         if scope["path"] in ("/healthz", "/metrics"):
             return None
         try:
@@ -102,13 +113,19 @@ class BoundaryMiddleware:
         adopt_authenticated_id(scope)
         return None
 
-    async def _dispatch(self, scope, receive, send):
+    async def _dispatch(
+        self,
+        scope: Scope,
+        receive: ASGIReceiveCallable,
+        send: Callable[..., Awaitable[None]],
+    ):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         headers, ambiguous = request_headers(scope["headers"])
 
-        async def reject(status):
-            data, headers = error_details(status, scope["state"]["request_id"])
+        async def reject(status: int):
+            state = scope.get("state", {})
+            data, headers = error_details(status, state["request_id"])
             await json_response(data, status=status, headers=headers)(
                 scope, receive, send
             )

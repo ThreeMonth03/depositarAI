@@ -1,6 +1,8 @@
 """Explicit OpenSearch recipe for the sealed catalog."""
 
+from collections.abc import Mapping
 from copy import deepcopy
+from typing import Any
 
 from depositarai import private_io
 from depositarai.catalog import spatial
@@ -161,7 +163,7 @@ def index_definition():
     }
 
 
-def _settings(value, prefix=""):
+def _settings(value: Mapping[str, Any], prefix: str = ""):
     # OpenSearch returns settings as strings, even for numeric and bool
     # values. It may group dotted paths into objects.
     flattened = {}
@@ -181,11 +183,11 @@ def _settings(value, prefix=""):
     return flattened
 
 
-def _setting(value):
+def _setting(value: Any):
     return str(value).lower() if type(value) is bool else str(value)
 
 
-def _effective_mapping(mapping):
+def _effective_mapping(mapping: dict[str, Any]):
     mapping = deepcopy(mapping)
     properties = mapping["properties"]
     for field in (filters.FIELD, "resource_context"):
@@ -195,7 +197,7 @@ def _effective_mapping(mapping):
     return private_io.canonical(mapping)
 
 
-def matches(definition, observed):
+def matches(definition: Mapping[str, Any], observed: Mapping[str, Any]):
     """Compare the effective mapping and the sealed index settings."""
     try:
         mappings = _effective_mapping(observed["mappings"])

@@ -6,19 +6,28 @@ state. An operator can accept exactly this. What changes later counts toward
 the limits again.
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import logging
 import os
 import re
+from collections.abc import Mapping
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from depositarai import eligibility, private_io
 from depositarai.operations import refresh_policy
 from depositarai.operations.shared.digests import canonical_json_sha256
 from depositarai.serialization import strict_json
+
+if TYPE_CHECKING:
+    from depositarai.catalog.bundle import CatalogBundle
+
+    from .run import Cluster
 
 FILE = "differences.json"
 # Two differences with 10,000 datasets each.
@@ -28,16 +37,16 @@ LASTS = timedelta(hours=30)
 _LOGGER = logging.getLogger(__name__)
 
 
-def _digest(states):
+def _digest(states: Mapping[str, str | None]):
     return canonical_json_sha256(states)[:12]
 
 
-def _time(later=timedelta()):
+def _time(later: timedelta = timedelta()):
     now = datetime.now(timezone.utc) + later
     return now.isoformat(timespec="seconds")
 
 
-def _validate_approval(entry):
+def _validate_approval(entry: Mapping[str, Any]):
     until = entry["accepted_until"]
     if until is not None:
         date = datetime.fromisoformat(until)
@@ -51,7 +60,7 @@ def _validate_approval(entry):
             raise ValueError("expected a state digest or a missing dataset")
 
 
-def _read(fd):
+def _read(fd: int):
     """Read the differences. A file that can't be read accepts nothing.
 
     An approval is optional, but the hourly check must go on without it. Only
@@ -84,7 +93,7 @@ def _read(fd):
 
 
 @contextmanager
-def _differences(root, *, write=False):
+def _differences(root: Path | str, *, write: bool = False):
     """Give the last difference of each program. The caller has the lock."""
     fd = private_io.open_directory(Path(root))
     try:
@@ -98,7 +107,7 @@ def _differences(root, *, write=False):
         os.close(fd)
 
 
-def accepted(root):
+def accepted(root: Path | str):
     """Return the accepted datasets, each with its state."""
     with _differences(root) as found:
         return {
@@ -109,7 +118,13 @@ def accepted(root):
         }
 
 
-def stop(root, program, reason, states, titles):
+def stop(
+    root: Path | str,
+    program: str,
+    reason: str,
+    states: Mapping[str, str | None],
+    titles: Mapping[str, str],
+):
     """Write down what stopped a program, and return the name to accept it by.
 
     :param states: The new digest of each changed dataset, and None for each
@@ -126,7 +141,7 @@ def stop(root, program, reason, states, titles):
     return _digest(states)
 
 
-def confirmed_gone(cluster, spec):
+def confirmed_gone(cluster: Cluster, spec: Mapping[str, Any]):
     """Return what the hourly check found private or deleted at the source."""
     [volume] = [
         item
@@ -144,7 +159,13 @@ def confirmed_gone(cluster, spec):
     }
 
 
-def review(cluster, config, spec, diff, before):
+def review(
+    cluster: Cluster,
+    config: Mapping[str, Any],
+    spec: Mapping[str, Any],
+    diff: Mapping[str, Any],
+    before: CatalogBundle,
+):
     """Compare what changed at the source with the limits."""
     root = config["root"]
     states = dict.fromkeys(diff["missing"]) | {
@@ -168,7 +189,7 @@ def review(cluster, config, spec, diff, before):
     return result
 
 
-def _report(program, entry):
+def _report(program: str, entry: Mapping[str, Any]):
     missing = list(entry["states"].values()).count(None)
     return {
         "program": program,
@@ -182,7 +203,7 @@ def _report(program, entry):
     }
 
 
-def run(config, accept=None):
+def run(config: Mapping[str, Any], accept: str | None = None):
     """Show the last differences, or accept the one with this digest."""
     root = Path(config["root"])
     with (

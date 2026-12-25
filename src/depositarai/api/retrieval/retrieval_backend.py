@@ -2,6 +2,8 @@
 conversation state has been verified.
 """
 
+from typing import Any
+
 from depositarai.api.backend_operations import run as api_run
 from depositarai.api.shared.backend import LocalBackend
 from depositarai.api.shared.catalog import sealed_bundle
@@ -16,11 +18,11 @@ from .index import area_members, condition_parts
 class RetrievalBackend(LocalBackend):
     operations = LocalBackend.operations | {"condition_states"}
 
-    def dispatch(self, operation, payload):
+    def dispatch(self, operation: str, payload: dict[str, Any]):
         return run(operation, payload, Settings.from_environment())
 
 
-def run(operation, payload, settings):
+def run(operation: str, payload: dict[str, Any], settings: Settings):
     if operation not in RetrievalBackend.operations:
         raise ValueError("unsupported operation")
     if operation == "condition_states":

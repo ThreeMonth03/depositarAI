@@ -2,26 +2,31 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from depositarai import private_io
 from depositarai.catalog import embedding
 from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.codec import EmbeddingIdentity
 from depositarai.catalog.index_name import catalog_index
 from depositarai.operations.catalog import chunks, schema, verify_projection
 from depositarai.operations.catalog.errors import CatalogBuildError
 from depositarai.serialization import strict_json
 
+from .transport import OpenSearchClient
+
 # 3,699 datasets needed 262 MiB in December 2026.
 MAX_EXPORT_BYTES = 4 * 1024**3
 
 
-def _require(condition):
+def _require(condition: bool):
     if not condition:
         raise CatalogBuildError("catalog_vector_reuse_evidence_invalid")
 
 
-def _direct_profile(compose):
+def _direct_profile(compose: Mapping[str, Any]):
     ollama = compose["services"]["ollama-embedding"]
     return {
         "schema_version": 2,
@@ -44,7 +49,12 @@ def _direct_profile(compose):
     }
 
 
-def routed_lookup(client, candidate, active, current_identity):
+def routed_lookup(
+    client: OpenSearchClient,
+    candidate: CatalogBundle,
+    active: Mapping[str, Any],
+    current_identity: EmbeddingIdentity,
+):
     """Reuse verified vectors from the last write-blocked routed generation.
 
     Return the lookup and the number of unchanged datasets above the limit.
@@ -64,7 +74,12 @@ def routed_lookup(client, candidate, active, current_identity):
     titles = {row["dataset_id"]: row["title"] for row in bundle.documents}
     cache, stored_bytes, over_limit = {}, 0, 0
 
-    def capture(identifier, original, content, vectors):
+    def capture(
+        identifier: str,
+        original: str,
+        content: list[str],
+        vectors: list[dict[str, Any]],
+    ):
         nonlocal stored_bytes, over_limit
         target = targets.get(identifier)
         if (
@@ -86,7 +101,7 @@ def routed_lookup(client, candidate, active, current_identity):
     )
     _require(proof["vectors_sha256"] == active["vectors_sha256"])
 
-    def load(identifier, content):
+    def load(identifier: str, content: list[str]):
         raw = cache.get(identifier)
         if raw is not None:
             value = strict_json(raw)

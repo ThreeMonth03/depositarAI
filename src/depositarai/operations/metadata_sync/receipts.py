@@ -5,8 +5,10 @@ from __future__ import annotations
 import os
 import re
 import uuid
+from collections.abc import Callable, Mapping
 from contextlib import contextmanager, suppress
 from pathlib import Path
+from typing import Any
 
 from depositarai import private_io
 from depositarai.operations.shared import (
@@ -49,7 +51,7 @@ class StateStore:
         private_io.verify_directory(self.fd, self.root)
 
     @staticmethod
-    def _name(name):
+    def _name(name: str):
         if (
             type(name) is not str
             or not name.endswith(".json")
@@ -58,7 +60,7 @@ class StateStore:
         ):
             raise ValueError("product_state_name_invalid")
 
-    def read(self, name):
+    def read(self, name: str):
         self._name(name)
         self._check_directory()
         data = private_io.read_file(
@@ -73,7 +75,9 @@ class StateStore:
                 raise ValueError("product_state_nonfinite") from None
             raise
 
-    def write(self, name, value, *, replace=False):
+    def write(
+        self, name: str, value: Mapping[str, Any], *, replace: bool = False
+    ):
         self._name(name)
         self._check_directory()
         if replace:
@@ -84,11 +88,11 @@ class StateStore:
         )
 
 
-def sync_failure_name(operation_id):
+def sync_failure_name(operation_id: str):
     return f"sync-failure-{operation_id}.json"
 
 
-def operation_receipts(store):
+def operation_receipts(store: StateStore):
     """Read every receipt, including those of commands that are gone."""
     values = []
     for name in sorted(os.listdir(store.fd)):
@@ -108,7 +112,7 @@ def operation_receipts(store):
     return values
 
 
-def unmanaged_state_names(store):
+def unmanaged_state_names(store: StateStore):
     """Read locked state entries after checking the namespace."""
     # The retained FD identifies the leaf. Its ancestors must also prevent
     # other accounts from replacing path components.
@@ -117,7 +121,7 @@ def unmanaged_state_names(store):
     return set(os.listdir(store.fd))
 
 
-def _admit_operation(store):
+def _admit_operation(store: StateStore):
     """Validate all prior intents before a new receipt."""
     try:
         names = unmanaged_state_names(store)
@@ -142,7 +146,7 @@ def _admit_operation(store):
         raise ProductStateError(RECOVERY_REQUIRED)
 
 
-def _open_lock(root_fd, *, create):
+def _open_lock(root_fd: int, *, create: bool):
     """Open the lock, or create it to mark an empty folder as product state.
 
     `private_io.lock_file` would adopt a lock that somebody else creates or
@@ -166,7 +170,7 @@ def _open_lock(root_fd, *, create):
     return fd
 
 
-def _refuse_foreign_files(root_fd):
+def _refuse_foreign_files(root_fd: int):
     names = set(os.listdir(root_fd))
     if OLD_MARKER not in names and any(
         name not in OWN_NAMES
@@ -177,7 +181,7 @@ def _refuse_foreign_files(root_fd):
 
 
 @contextmanager
-def locked_state(root, *, create=False):
+def locked_state(root: str | Path, *, create: bool = False):
     """Open a private folder outside the checkout for one operation."""
     root = Path(root)
     if root == Path.home() or paths.paths_overlap(
@@ -204,7 +208,12 @@ def locked_state(root, *, create=False):
 
 
 @contextmanager
-def operation(store: StateStore, revision: str, *, record_failure):
+def operation(
+    store: StateStore,
+    revision: str,
+    *,
+    record_failure: Callable[[str, Exception], None],
+):
     """Leave a started receipt on SIGKILL; failures never become success
     receipts.
     """

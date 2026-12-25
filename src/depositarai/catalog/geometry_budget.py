@@ -5,12 +5,12 @@ import json
 import math
 import sys
 
-from depositarai.catalog import geometry_limits, spatial
+from depositarai.catalog import geometry, geometry_limits, spatial
 from depositarai.catalog.build.policy import BundleError
 from depositarai.catalog.build.snapshot import load_source
 
 
-def _distribution(counts, budget):
+def _distribution(counts: list[int], budget: int):
     counts.sort()
     maximum = counts[-1] if counts else 0
     return {
@@ -22,7 +22,7 @@ def _distribution(counts, budget):
     }
 
 
-def check_geometry_budget(snapshot, *, uncapped=False):
+def check_geometry_budget(snapshot: str, *, uncapped: bool = False):
     """Report work through the first rejected charge, or full uncapped work."""
     limits = (
         geometry_limits.MAX_GEOMETRY_PARTS,
@@ -30,14 +30,14 @@ def check_geometry_budget(snapshot, *, uncapped=False):
         geometry_limits.MAX_GEOMETRY_POSITIONS,
     )
     maxima = (0, 0, 0)
-    budget = spatial.GEOMETRY_WORK_BUDGET
+    budget = geometry.GEOMETRY_WORK_BUDGET
     structural_over_budget = work_over_budget = unmeasurable = 0
     weighted_counts = []
     for package in load_source(snapshot):
         raw = package.get("spatial")
         if raw is None or raw == "":
             continue
-        counts = spatial.publisher_complexity(raw)
+        counts = geometry.publisher_complexity(raw)
         if counts is None:
             unmeasurable += 1
             continue

@@ -1,6 +1,7 @@
 """Define committed search state and conversation request models."""
 
-from typing import Annotated, Literal
+from collections.abc import Mapping
+from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, Field, field_validator, model_validator
 
@@ -34,7 +35,7 @@ class LunarTime(StrictModel):
 
     @field_validator("text")
     @classmethod
-    def literal_text(cls, value):
+    def literal_text(cls, value: str):
         return checked_query(value)
 
 
@@ -87,11 +88,13 @@ class SearchState(CatalogConditions):
             self.place_source == "map" and is_map_area(self.place)
         )
 
-    def updated(self, patch):
+    def updated(self, patch: Mapping[str, Any]):
         """Return a validated copy with the named fields replaced."""
         return SearchState.model_validate({**self.model_dump(), **patch})
 
-    def with_place(self, area, *, source: PlaceSource | None = "text"):
+    def with_place(
+        self, area: str | None, *, source: PlaceSource | None = "text"
+    ):
         """Replace the area and its provenance together."""
         return self.updated(
             {
@@ -115,12 +118,14 @@ class SearchState(CatalogConditions):
 
     @field_validator("place")
     @classmethod
-    def map_bounds(cls, value):
-        return checked_map_area(value) if is_map_area(value) else value
+    def map_bounds(cls, value: str | None):
+        return (
+            checked_map_area(value) if value and is_map_area(value) else value
+        )
 
     @field_validator("topic")
     @classmethod
-    def topic_text(cls, value):
+    def topic_text(cls, value: str):
         return checked_query(value) if value else value
 
 
@@ -211,7 +216,7 @@ class TurnRequest(StrictModel):
 
     @field_validator("query", "record_question")
     @classmethod
-    def query_text(cls, value):
+    def query_text(cls, value: str | None):
         return checked_query(value) if value is not None else None
 
 

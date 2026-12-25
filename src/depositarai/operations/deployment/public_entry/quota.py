@@ -3,9 +3,10 @@ the adapter supplies validated request variables.
 """
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
-from .policy import MODE_OPEN_FILE
+from .policy import MODE_OPEN_FILE, EntryQuotas
 
 # The refund connects as the same restricted Redis user as limit-count.
 REDIS = {
@@ -34,11 +35,11 @@ SESSION_CEILINGS = (
 CEILINGS = (*TURN_CEILINGS, *SESSION_CEILINGS)
 
 
-def lua_source(name):
+def lua_source(name: str):
     return Path(__file__).with_name(name).read_text(encoding="utf-8")
 
 
-def rule_window(config, rule):
+def rule_window(config: EntryQuotas, rule: str):
     """Return the window in seconds of one turn rule.
 
     :param rule: a name from ``TURN_RULES``; a rule without its own window
@@ -48,7 +49,7 @@ def rule_window(config, rule):
     return config.quota_window_seconds if own is None else own
 
 
-def _turn_rule(config, rule, suffix):
+def _turn_rule(config: EntryQuotas, rule: str, suffix: str):
     period = f"$http_x_depositar_{rule}_period"
     count, scope = {
         "individual": (
@@ -73,7 +74,7 @@ def _turn_rule(config, rule, suffix):
     }
 
 
-def render_counter(config, *, session=False):
+def render_counter(config: EntryQuotas, *, session: bool = False):
     suffix = "$http_x_depositar_quota_bucket"
     if session:
         window = "$http_x_depositar_session_ttl"
@@ -121,7 +122,7 @@ def render_counter(config, *, session=False):
     }
 
 
-def render_refund(config, *, session=False):
+def render_refund(config: EntryQuotas, *, session: bool = False):
     """Name every counter of the route, in rule order, for a proven refund.
 
     The website proves a turn the API never admitted, or a session it had
@@ -131,10 +132,12 @@ def render_refund(config, *, session=False):
     return {"counters": [rule["key"] for rule in rules], **REDIS}
 
 
-def render_quota_selection(config, *, session=False, turn=False):
+def render_quota_selection(
+    tightened: Mapping[str, int], *, session: bool = False, turn: bool = False
+):
     """Select ceilings in the request chain after APISIX resolves secrets."""
     ceilings = SESSION_CEILINGS if session else TURN_CEILINGS
-    counts = ", ".join(str(config.tightened_quotas[name]) for name in ceilings)
+    counts = ", ".join(str(tightened[name]) for name in ceilings)
     lines = [
         "local core = require('apisix.core')",
         "local plugin = require('apisix.plugin')",
@@ -147,7 +150,7 @@ def render_quota_selection(config, *, session=False, turn=False):
     if not session:
         lines.append(
             " core.request.set_header(ctx, 'X-Depositar-Turn-Limit', "
-            f"'{config.tightened_quotas['quota_per_guest']}')"
+            f"'{tightened['quota_per_guest']}')"
         )
     if turn or session:
         lines.extend(

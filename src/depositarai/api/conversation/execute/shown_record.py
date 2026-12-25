@@ -3,6 +3,7 @@
 import asyncio
 
 from depositarai.api.conversation import catalog_answers, cues, file_quotes
+from depositarai.api.conversation.catalog_answers import Evidence
 from depositarai.api.conversation.context import TurnContext
 from depositarai.api.conversation.translation import needs_translation
 from depositarai.api.conversation.wire.public_replies import MESSAGES
@@ -101,7 +102,9 @@ async def answer_record_question(
     )
 
 
-def _meant_record(request, records, rank):
+def _meant_record(
+    request: TurnRequest, records: list[ShownRecord], rank: int | None
+):
     """Take the record in focus when the message names none."""
     for row in records:
         if row.rank == rank:
@@ -115,7 +118,12 @@ def _meant_record(request, records, rank):
     return next((row for row in records if row.dataset_id == focus), None)
 
 
-async def _answer_from_any(turn, records, rank, question):
+async def _answer_from_any(
+    turn: TurnContext,
+    records: list[ShownRecord],
+    rank: int | None,
+    question: str,
+):
     """Look into the files of all datasets when the message names none."""
     if rank is not None:
         # It names a dataset that is gone, so no other one can answer.
@@ -135,7 +143,7 @@ async def _answer_from_any(turn, records, rank, question):
     return _unreadable_files(turn) if about_files else _ask_which(turn)
 
 
-def _unreadable_files(turn):
+def _unreadable_files(turn: TurnContext):
     return turn.response(
         "rejected",
         MESSAGES["file_contents_unavailable"],
@@ -144,7 +152,7 @@ def _unreadable_files(turn):
     )
 
 
-def _ask_which(turn):
+def _ask_which(turn: TurnContext):
     return turn.response(
         "clarification_required",
         "Which displayed dataset do you mean? Please give its number or name."
@@ -155,7 +163,13 @@ def _ask_which(turn):
     )
 
 
-async def _adjacent_answer(turn, request, record, evidence, question):
+async def _adjacent_answer(
+    turn: TurnContext,
+    request: TurnRequest,
+    record: ShownRecord,
+    evidence: Evidence,
+    question: str,
+):
     """Cite the files of 上一期 or the next year, when the dataset has them."""
     adjacent = periods.adjacent_request(question)
     if not adjacent or cues.requests_file_rows(question):
@@ -181,7 +195,12 @@ async def _adjacent_answer(turn, request, record, evidence, question):
     return "answer", text, links
 
 
-async def _catalog_and_files(turn, record, evidence, question):
+async def _catalog_and_files(
+    turn: TurnContext,
+    record: ShownRecord,
+    evidence: Evidence,
+    question: str,
+):
     """Answer from the catalog, and quote the files if they may say more."""
     answered = await _model_answer(turn, evidence, question)
     status, text, links = answered
@@ -202,7 +221,7 @@ async def _catalog_and_files(turn, record, evidence, question):
     return answered, quoted
 
 
-async def _model_answer(turn, evidence, question):
+async def _model_answer(turn: TurnContext, evidence: Evidence, question: str):
     *_, offered, resources = evidence
     clock = normalize_context(turn.clock)
     output = {}

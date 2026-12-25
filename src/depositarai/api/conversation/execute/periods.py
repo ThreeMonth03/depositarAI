@@ -3,15 +3,22 @@
 import re
 import unicodedata
 from calendar import monthrange
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta, timezone
 from heapq import nlargest
+from typing import Any
 
 from depositarai.api.conversation import catalog_answers
+from depositarai.api.conversation.catalog_answers import Resource
 from depositarai.api.conversation.dates.calendar_eras import (
     series_title_period,
 )
 from depositarai.api.conversation.dates.civil_dates import stated_civil_periods
 from depositarai.api.conversation.dates.time import month_shift
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
+)
+from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval.engine import (
     executable_conditions,
     public_conditions,
@@ -25,15 +32,19 @@ from depositarai.api.retrieval.schemas import (
     RetrievalResponse,
 )
 from depositarai.api.shared.catalog import sealed_bundle, withdrawals
+from depositarai.api.shared.config import Settings
 from depositarai.api.shared.dates import Interval
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import BundleError, ProtocolError
 from depositarai.conditions.predicates import combine, date_bounds
 from depositarai.eligibility import EligibilityError
 
+_Period = tuple[Interval, str, str]
+
 _OLDEST = datetime.min.replace(tzinfo=timezone.utc)
 
 
-def _period(metadata):
+def _period(metadata: Mapping[str, Any]):
     stated = metadata.get("temporal", {})
     start, end = stated.get("start"), stated.get("end")
     issue = series_title_period(
@@ -49,7 +60,7 @@ def _period(metadata):
         return None
 
 
-def _date_spellings(value):
+def _date_spellings(value: str):
     """Use verified endpoints to remove a date marker from a series title."""
     spellings = {value, value.replace("-", ""), value.replace("-", "/")}
     if len(value) == 10:
@@ -77,7 +88,7 @@ _COVERAGE = re.compile(
 )
 
 
-def adjacent_request(query):
+def adjacent_request(query: str):
     """Read one explicit adjacent period, without treating today as a base."""
     matches = list(_ADJACENT.finditer(unicodedata.normalize("NFKC", query)))
     if len(matches) != 1:
@@ -91,7 +102,7 @@ def adjacent_request(query):
     return offset, unit
 
 
-def _resource_interval(row):
+def _resource_interval(row: Resource):
     if match := _COVERAGE.search(row.description):
         values = stated_civil_periods(row.description[match.end() :])
         if len(values) == 1:
@@ -118,7 +129,7 @@ def _resource_interval(row):
     return None
 
 
-def _edition(row):
+def _edition(row: Resource):
     if row.version_tag:
         return row.family, row.version_tag, "version_tag"
     if match := _EDITION.search(row.name):
@@ -130,7 +141,9 @@ def _edition(row):
     return None
 
 
-def _adjacent_editions(resources, named, offset):
+def _adjacent_editions(
+    resources: Sequence[Resource], named: Resource | None, offset: int
+):
     groups = {}
     for row in resources:
         if (edition := _edition(row)) is None:
@@ -158,7 +171,7 @@ def _adjacent_editions(resources, named, offset):
     return [(row, field) for key, row, field in entries if key == target]
 
 
-def _interval_cadence(interval):
+def _interval_cadence(interval: Interval):
     """A full civil span establishes its own cadence; a timestamp does not."""
     low, high = map(date.fromordinal, interval.compile())
     if low.day == 1 and high.day == monthrange(high.year, high.month)[1]:
@@ -166,7 +179,7 @@ def _interval_cadence(interval):
     return (0, (high - low).days + 1) if high > low else None
 
 
-def _cadence_from_dates(intervals, anchor):
+def _cadence_from_dates(intervals: Iterable[Interval], anchor: Interval):
     starts = sorted(
         {
             date.fromordinal(row.compile()[0])
@@ -186,7 +199,9 @@ def _cadence_from_dates(intervals, anchor):
     return (0, gaps.pop()) if len(gaps) == 1 else None
 
 
-def _shift_date(value, offset, cadence, *, end=False):
+def _shift_date(
+    value: str, offset: int, cadence: tuple[int, int], *, end: bool = False
+):
     months, days = cadence
     low, high, precision = date_bounds(value)
     current = date.fromordinal(high if end else low)
@@ -199,22 +214,31 @@ def _shift_date(value, offset, cadence, *, end=False):
     return shifted.isoformat()[: {"year": 4, "month": 7, "day": 10}[precision]]
 
 
-def _adjacent_interval(anchor, cadence, offset, year):
+def _adjacent_interval(
+    anchor: Interval, cadence: tuple[int, int], offset: int, year: bool
+):
     try:
         if year:
-            target = f"{int(anchor.start[:4]) + offset:04d}"
+            target = f"{int((anchor.start or '')[:4]) + offset:04d}"
             return Interval(start=target, end=target)
         return Interval(
-            start=_shift_date(anchor.start, offset, cadence),
+            start=_shift_date(anchor.start or "", offset, cadence),
             end=_shift_date(
-                anchor.end, offset, cadence, end=anchor.start != anchor.end
+                anchor.end or "",
+                offset,
+                cadence,
+                end=anchor.start != anchor.end,
             ),
         )
     except (ValueError, OverflowError):
         return None
 
 
-def _anchor_period(metadata, dated, named):
+def _anchor_period(
+    metadata: Mapping[str, Any],
+    dated: Sequence[tuple[Resource, _Period]],
+    named: _Period | None,
+):
     if named:
         return named[0]
     if coverage := _period(metadata):
@@ -235,7 +259,13 @@ def _anchor_period(metadata, dated, named):
     return None
 
 
-def _record_cadence(anchor, dated, named, metadata, shown):
+def _record_cadence(
+    anchor: Interval,
+    dated: Sequence[tuple[Resource, _Period]],
+    named: _Period | None,
+    metadata: Mapping[str, Any],
+    shown: Iterable[Mapping[str, Any]],
+):
     # A period spanning several files moves by its own length, even when
     # the files have the same precision as its endpoints.
     span = _interval_cadence(anchor)
@@ -266,7 +296,14 @@ def _record_cadence(anchor, dated, named, metadata, shown):
     return 12, 0
 
 
-def adjacent_resources(query, resources, metadata, shown, offset, unit):
+def adjacent_resources(
+    query: str,
+    resources: Sequence[Resource],
+    metadata: Mapping[str, Any],
+    shown: Iterable[Mapping[str, Any]],
+    offset: int,
+    unit: str,
+):
     """Return the files of the adjacent period with their citations."""
     named = catalog_answers._named_resource(query, resources)
     dated = [
@@ -294,7 +331,11 @@ def adjacent_resources(query, resources, metadata, shown, offset, unit):
     return _matching_resources(target, dated, named_period)
 
 
-def _matching_resources(target, dated, named):
+def _matching_resources(
+    target: Interval | None,
+    dated: Sequence[tuple[Resource, _Period]],
+    named: _Period | None,
+):
     if target is None:
         return []
     low, high = target.compile()
@@ -306,14 +347,16 @@ def _matching_resources(target, dated, named):
     ]
 
 
-def _covers_period(bounds, low, high, coverage):
+def _covers_period(
+    bounds: tuple[int, int], low: int, high: int, coverage: bool
+):
     start, end = bounds
     return (
         low <= start <= end <= high or coverage and start <= low <= high <= end
     )
 
 
-def _series_key(metadata, period):
+def _series_key(metadata: Mapping[str, Any], period: Interval):
     if not metadata.get("publisher") or period.start != period.end:
         return None
     title = metadata["title"].casefold()
@@ -322,7 +365,7 @@ def _series_key(metadata, period):
         return metadata["publisher"], issue[:2]
     matches = [
         part
-        for part in _date_spellings(period.start)
+        for part in _date_spellings(period.start or "")
         if len(part) > 4 and title.count(part) == 1
     ]
     if len(matches) != 1:
@@ -338,14 +381,20 @@ class BrowseAreaUnavailableError(ValueError):
     """The catalog is readable but browse area membership is unavailable."""
 
 
-def _browse_area_members(settings, place):
+def _browse_area_members(settings: Settings, place: str):
     try:
         return area_members(settings, place)
     except (BundleError, EligibilityError, ProtocolError, OSError, ValueError):
         raise BrowseAreaUnavailableError from None
 
 
-def browse_search(settings, request, state, request_id, context):
+def browse_search(
+    settings: Settings,
+    request: TurnRequest | ConditionEditRequest,
+    state: SearchState,
+    request_id: str,
+    context: dict[str, str] | None,
+):
     """Select matches first, then unconfirmed rows, newest in each group."""
     bundle = sealed_bundle(settings)
     conditions = executable_conditions(public_conditions(state.model_dump()))
@@ -367,7 +416,7 @@ def browse_search(settings, request, state, request_id, context):
             if status != "outside":
                 yield status == "match", row
 
-    def priority(item):
+    def priority(item: tuple[bool, Mapping[str, Any]]):
         matched, row = item
         updated = catalog_time(row["metadata_modified"]) or _OLDEST
         return matched, updated, row["dataset_id"]
@@ -387,7 +436,14 @@ def browse_search(settings, request, state, request_id, context):
     )
 
 
-def selected_search(settings, bundle, identifiers, state, request_id, context):
+def selected_search(
+    settings: Settings,
+    bundle: CatalogBundle,
+    identifiers: Sequence[str],
+    state: SearchState,
+    request_id: str,
+    context: dict[str, str] | None,
+):
     """Render only eligible catalog rows in the given order."""
     parsed = public_conditions(state.model_dump())
     conditions = executable_conditions(parsed)
@@ -418,24 +474,26 @@ def selected_search(settings, bundle, identifiers, state, request_id, context):
     if not withdrawals(settings).ids.isdisjoint(identifiers):
         return None
     parsed_conditions = Conditions.model_validate(parsed)
-    return RetrievalResponse(
-        request_id=request_id,
-        revision=settings.revision,
-        catalog_manifest_sha256=bundle.manifest_sha256,
-        mode="ai",
-        status="ok",
-        cards=cards,
-        ranking="catalog-selection",
-        rerank_status="not_run",
-        candidate_count=len(cards),
-        warnings=["unknown_condition_results_retained"]
-        if counts["unknown"]
-        else [],
-        timing_ms={},
-        context_used=context,
-        parsed_conditions=parsed_conditions,
-        applied_conditions=parsed_conditions if conditions else None,
-        filter_scope="catalog_selection" if conditions else "none",
-        condition_counts=ConditionCounts.model_validate(counts),
-        relevant_count=None,
+    return RetrievalResponse.model_validate(
+        {
+            "request_id": request_id,
+            "revision": settings.revision,
+            "catalog_manifest_sha256": bundle.manifest_sha256,
+            "mode": "ai",
+            "status": "ok",
+            "cards": cards,
+            "ranking": "catalog-selection",
+            "rerank_status": "not_run",
+            "candidate_count": len(cards),
+            "warnings": ["unknown_condition_results_retained"]
+            if counts["unknown"]
+            else [],
+            "timing_ms": {},
+            "context_used": context,
+            "parsed_conditions": parsed_conditions,
+            "applied_conditions": parsed_conditions if conditions else None,
+            "filter_scope": "catalog_selection" if conditions else "none",
+            "condition_counts": ConditionCounts.model_validate(counts),
+            "relevant_count": None,
+        }
     )

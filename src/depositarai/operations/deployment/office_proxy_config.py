@@ -1,5 +1,8 @@
 """Render the office VM HTTPS listener and its maintenance responses."""
 
+from __future__ import annotations
+
+from collections.abc import Sequence
 from ipaddress import IPv4Network
 
 from depositarai.operations.deployment import proxy_tls_config as tls
@@ -16,7 +19,7 @@ class VMClientAllowlistError(ValueError):
         super().__init__(self.code)
 
 
-def _vm_client_access(cidrs):
+def _vm_client_access(cidrs: Sequence[str]):
     if not isinstance(cidrs, (list, tuple)) or not cidrs:
         raise VMClientAllowlistError()
     rules = []
@@ -34,15 +37,15 @@ def _vm_client_access(cidrs):
 
 
 def render_vm(
-    public_origin,
-    origin_name,
-    origin_address,
-    origin_port,
+    public_origin: str,
+    origin_name: str,
+    origin_address: str,
+    origin_port: int,
     *,
-    transport=tls.DIRECT,
-    vm_bind_address=None,
-    client_cidrs=(),
-    hsts=True,
+    transport: str = tls.DIRECT,
+    vm_bind_address: str | None = None,
+    client_cidrs: Sequence[str] = (),
+    hsts: bool = True,
 ):
     origin_address = tls.transport_address(transport, origin_address)
     authority_parts = tls.public_authority(public_origin)

@@ -157,7 +157,7 @@ class TurnStages(StrictModel):
 
     @field_validator("status")
     @staticmethod
-    def complete_status(value):
+    def complete_status(value: dict[StageName, Status]):
         if set(value) != set(TURN_STAGES):
             raise ValueError("missing stage status")
         return value

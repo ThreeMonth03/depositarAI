@@ -50,12 +50,12 @@ class OverviewRequest(StrictModel):
 
     @field_validator("query", "submitted_query")
     @classmethod
-    def query_text(cls, value):
+    def query_text(cls, value: str | None):
         return checked_query(value) if value is not None else None
 
     @field_validator("dataset_ids")
     @classmethod
-    def distinct(cls, value):
+    def distinct(cls, value: list[DatasetId]):
         if len(set(value)) != len(value):
             raise ValueError("duplicate dataset")
         return value
@@ -79,7 +79,7 @@ class OverviewSentence(StrictModel):
 
     @field_validator("sources")
     @classmethod
-    def ordered_sources(cls, value):
+    def ordered_sources(cls, value: list[int]):
         if value != sorted(set(value)) or not all(
             type(i) is int and 1 <= i <= MAX_OVERVIEW_DATASETS for i in value
         ):

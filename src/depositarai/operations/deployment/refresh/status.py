@@ -8,8 +8,10 @@ Its directory belongs to the refresh account, and only that can write there.
 import os
 import sys
 import time
+from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 from depositarai.serialization import canonical_json, strict_json
 
@@ -47,7 +49,7 @@ class Progress:
         return self._stage
 
     @stage.setter
-    def stage(self, stage):
+    def stage(self, stage: str):
         """Begin a stage, and add up the seconds of the one before."""
         now = time.monotonic()
         if spent := round(now - self._since):
@@ -78,7 +80,7 @@ def _previous():
     return previous if isinstance(previous, dict) else {}
 
 
-def _last_success(previous):
+def _last_success(previous: Mapping[str, Any]):
     """Keep only a real time, because every local account can read it."""
     try:
         return datetime.fromisoformat(previous["last_success_at"]).isoformat()
@@ -86,7 +88,7 @@ def _last_success(previous):
         return None
 
 
-def _publish(result):
+def _publish(result: Mapping[str, Any]):
     now = datetime.now(timezone.utc).isoformat()
     previous = _previous()
     recorded_today = str(previous.get("ended_at"))[:10] == now[:10]
@@ -111,7 +113,7 @@ def _publish(result):
     temporary.replace(STATUS_FILE)
 
 
-def record(result):
+def record(result: Mapping[str, Any]):
     """Publish a scheduled result and return it with its final status.
 
     A failed write leaves the refresh result alone. The missing or old record

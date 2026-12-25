@@ -1,8 +1,10 @@
 """Validate the entry quotas and allowlist that a site keeps in Helm."""
 
 import ipaddress
+from collections.abc import Mapping
 from dataclasses import fields
 from math import gcd
+from typing import Any
 
 from depositarai.environment import number_fault
 from depositarai.operations.deployment.release.commands import ReleaseError
@@ -36,17 +38,17 @@ class PublicEntryError(ValueError):
     Neither repeats a secret or a text of the operator. Numbers are fine.
     """
 
-    def __init__(self, code, detail=""):
+    def __init__(self, code: str, detail: str = ""):
         super().__init__(code)
         self.detail = detail
 
 
-def _require(condition, code, detail=""):
+def _require(condition: bool, code: str, detail: str = ""):
     if not condition:
         raise PublicEntryError("public_entry_" + code, detail)
 
 
-def _fits(narrow, wide):
+def _fits(narrow: tuple[int, int], wide: tuple[int, int]):
     """Tell whether a narrower limit can bind before the wider one.
 
     Each limit is ``(count, window_seconds)``. Within one narrow window the
@@ -57,7 +59,7 @@ def _fits(narrow, wide):
     return count <= wide_count * -(-window // wide_window)
 
 
-def _network_share_fits(network, total):
+def _network_share_fits(network: tuple[int, int], total: tuple[int, int]):
     network_count, network_window = network
     total_count, total_window = total
     # With epoch-aligned counters, the latest possible start of a global
@@ -79,7 +81,7 @@ NESTING = (
 )
 
 
-def _validate_quota_limits(value, where=""):
+def _validate_quota_limits(value: Mapping[str, Any], where: str = ""):
     """Validate admission limits, their windows and their nesting."""
     for name, bounds in LIMIT_BOUNDS.items():
         if name in value and (fault := number_fault(value[name], *bounds)):
@@ -91,7 +93,7 @@ def _validate_quota_limits(value, where=""):
         (name, value[name]) for name in LIMIT_BOUNDS if name in value
     )
 
-    def limit(count):
+    def limit(count: str):
         name = WINDOWS.get(count, "session_window_seconds")
         window = limits.get(name)
         return limits[count], window or limits["quota_window_seconds"]
@@ -108,10 +110,10 @@ def _validate_quota_limits(value, where=""):
         )
 
 
-def _validate_quota_modes(value):
+def _validate_quota_modes(value: Mapping[str, Any]):
     if "tightened_quotas" not in value:
         return
-    tightened = value["tightened_quotas"]
+    tightened: dict[str, int] = value["tightened_quotas"]
     _require(
         type(tightened) is dict and tightened.keys() == set(CEILINGS),
         "tightened_quotas_invalid",
@@ -127,7 +129,7 @@ def _validate_quota_modes(value):
     )
 
 
-def _parse_abuse_settings(value, parsed):
+def _parse_abuse_settings(value: Mapping[str, Any], parsed: dict[str, Any]):
     if "observability_access" in value:
         _require(
             type(value["observability_access"]) is bool,
@@ -173,7 +175,7 @@ def _parse_abuse_settings(value, parsed):
     parsed["abuse_allowlist"] = tuple(networks)
 
 
-def validate_entry_policy(value):
+def validate_entry_policy(value: Mapping[str, Any]):
     """Validate ``entryPolicy``. A field without a value has its default."""
     # Remove after 2027-03-31: callers can supply a policy on its own.
     if isinstance(value, dict):

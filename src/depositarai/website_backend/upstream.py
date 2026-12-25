@@ -4,12 +4,13 @@ verification, no redirects or proxies.
 
 # Pydantic keeps the private attributes of a reply out of its JSON.
 # pyright: reportPrivateUsage=false
-
 import asyncio
 import os
 import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from pathlib import Path
+from typing import Any, TypeVar
 from urllib.parse import urlsplit
 
 import httpx
@@ -31,6 +32,7 @@ from depositarai.api.retrieval.metadata import (
     card_presentation_bytes,
     published_language_bytes,
 )
+from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.api.shared.admission import (
     CLIENT_HEADER,
     MAX_REPLAY_BYTES,
@@ -40,6 +42,7 @@ from depositarai.api.shared.admission import (
     RERANK_REPLAY_HEADER,
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,
+    ScoreSession,
 )
 from depositarai.api.shared.stage_contract import OverviewStage, TurnStages
 from depositarai.api.shared.stages import (
@@ -70,12 +73,28 @@ from depositarai.website_backend.visitor_data import (
     read_services,
 )
 
+_Reply = TypeVar(
+    "_Reply", bound=TurnResponse | OverviewResponse | EligibilityReply
+)
 TURN_TIMEOUT = 125
 OVERVIEW_TIMEOUT = 35
 READ_MARGIN_SECONDS = 3
 
 
-def _validate_stages(raw, model):
+def stage_trace(
+    reply: TurnResponse | OverviewResponse,
+) -> dict[str, Any] | None:
+    return reply._stage_trace
+
+
+def rerank_replay(search: RetrievalResponse) -> dict[str, Any] | None:
+    return search._rerank_replay
+
+
+def _validate_stages(
+    raw: object,
+    model: type[_Reply],
+):
     if raw is None:
         return None
     try:
@@ -88,7 +107,9 @@ def _validate_stages(raw, model):
     return None
 
 
-def _overview_matches(value, stage):
+def _overview_matches(
+    value: OverviewResponse, stage: Mapping[str, Any] | None
+):
     if stage is None:
         return False
     kept = [
@@ -112,7 +133,11 @@ def _overview_matches(value, stage):
     )
 
 
-def _upstream_value(raw, model, admission):
+def _upstream_value(
+    raw: bytes | bytearray,
+    model: type[_Reply],
+    admission: Mapping[str, str] | None,
+) -> _Reply:
     data = strict_json(bytes(raw))
     admission = admission or {}
     captured = admission.get(STAGE_TRACE_HEADER) == "1"
@@ -123,25 +148,34 @@ def _upstream_value(raw, model, admission):
         if model is TurnResponse:
             replay = data.pop(RERANK_REPLAY_FIELD, None)
     value = model.model_validate(data)
-    if model is TurnResponse and len(raw) > MAX_TURN_RESPONSE_BYTES:
-        cards = value.search.cards if value.search else ()
-        metadata_bytes = sum(
-            published_language_bytes(card.language)
-            + card_presentation_bytes(card.presentation)
-            for card in cards
-        )
-        if len(raw) - metadata_bytes > MAX_TURN_RESPONSE_BYTES:
-            raise ValueError("upstream response limit")
-    if captured:
+    if isinstance(value, TurnResponse) and len(raw) > MAX_TURN_RESPONSE_BYTES:
+        _check_turn_size(value, len(raw))
+    if captured and isinstance(value, (TurnResponse, OverviewResponse)):
         stage = _validate_stages(stage_trace, model)
-        if model is not OverviewResponse or _overview_matches(value, stage):
+        if not isinstance(value, OverviewResponse) or _overview_matches(
+            value, stage
+        ):
             value._stage_trace = stage
-    if model is TurnResponse and admission.get(RERANK_REPLAY_HEADER) == "1":
+    if (
+        isinstance(value, TurnResponse)
+        and admission.get(RERANK_REPLAY_HEADER) == "1"
+    ):
         _accept_replay(value, replay)
     return value
 
 
-def _accept_replay(result, raw):
+def _check_turn_size(value: TurnResponse, size: int):
+    cards = value.search.cards if value.search else ()
+    metadata_bytes = sum(
+        published_language_bytes(card.language)
+        + card_presentation_bytes(card.presentation)
+        for card in cards
+    )
+    if size - metadata_bytes > MAX_TURN_RESPONSE_BYTES:
+        raise ValueError("upstream response limit")
+
+
+def _accept_replay(result: TurnResponse, raw: object):
     search = result.search
     if (
         type(raw) is not dict
@@ -289,11 +323,11 @@ def _trace_limits():
 
 
 class UpstreamError(Exception):
-    def __init__(self, status=503, retry_after=2):
+    def __init__(self, status: int = 503, retry_after: int = 2):
         self.status, self.retry_after = status, retry_after
 
 
-def retry_hint(value):
+def retry_hint(value: str | None):
     """Keep the API's whole-second Retry-After, or use the default."""
     if value is not None and re.fullmatch(r"[1-9][0-9]?", value):
         return int(value)
@@ -301,7 +335,7 @@ def retry_hint(value):
 
 
 class Upstream:
-    def __init__(self, settings):
+    def __init__(self, settings: WebSettings):
         self.settings = settings
         # Keep HTTPX's public CA roots, without environment overrides. A
         # private
@@ -314,12 +348,12 @@ class Upstream:
 
     async def turn(
         self,
-        payload,
-        client=None,
-        network=None,
-        session=None,
+        payload: Mapping[str, Any],
+        client: str | None = None,
+        network: str | None = None,
+        session: ScoreSession | None = None,
         *,
-        capture_replay=False,
+        capture_replay: bool = False,
     ):
         """Run one turn with any opaque keys set by the website."""
         keys = {
@@ -349,7 +383,7 @@ class Upstream:
         )
 
     @staticmethod
-    def _score_headers(session):
+    def _score_headers(session: ScoreSession | None):
         if session is None:
             return {}
         return {
@@ -357,7 +391,7 @@ class Upstream:
             SESSION_EXPIRY_HEADER: str(session.expires_at_ms),
         }
 
-    async def eligible(self, dataset_ids):
+    async def eligible(self, dataset_ids: Sequence[str]):
         reply = await self._post(
             "/v1/eligibility",
             {"dataset_ids": dataset_ids},
@@ -368,7 +402,12 @@ class Upstream:
         return reply.status == "eligible"
 
     async def overview(
-        self, payload, *, capture_stages=False, client=None, network=None
+        self,
+        payload: Mapping[str, Any],
+        *,
+        capture_stages: bool = False,
+        client: str | None = None,
+        network: str | None = None,
     ):
         keys = {
             CLIENT_HEADER: client,
@@ -386,7 +425,14 @@ class Upstream:
         )
 
     async def _post(
-        self, path, payload, model, limit, deadline, *, admission=None
+        self,
+        path: str,
+        payload: Mapping[str, Any],
+        model: type[_Reply],
+        limit: int,
+        deadline: float,
+        *,
+        admission: Mapping[str, str] | None = None,
     ):
         try:
             async with asyncio.timeout(deadline):

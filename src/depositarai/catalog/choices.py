@@ -278,7 +278,9 @@ CATALOG_FIELDS = tuple(choice.name for choice in CHOICES)
 CKAN_CHOICES = tuple(choice for choice in CHOICES if choice.source)
 
 
-def empty_choices(records) -> frozenset[CatalogField]:
+def empty_choices(
+    records: Mapping[str, Mapping[str, Any]],
+) -> frozenset[CatalogField]:
     """Return the choices for which no record has a value.
 
     A catalog from before a new step has none for it yet, and another site
@@ -292,7 +294,7 @@ def empty_choices(records) -> frozenset[CatalogField]:
     )
 
 
-def group_by_values(records):
+def group_by_values(records: Mapping[str, Mapping[str, Any]]):
     """Return for each choice the record IDs under the values they have."""
     groups = {choice.name: {} for choice in CHOICES}
     for identifier, record in records.items():

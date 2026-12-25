@@ -9,8 +9,10 @@ import stat
 import subprocess
 import tempfile
 import uuid
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 from depositarai import private_io
 from depositarai.operations import dockerfile, image_recipes
@@ -99,13 +101,16 @@ _REPORT_KEYS = frozenset(
 )
 
 
-def receipt_base_image(source_sha256):
+def receipt_base_image(source_sha256: str):
     """Return the base image recorded by the specified extractor recipe."""
     if source_sha256 in LEGACY_SOURCE_IDENTITIES:
         return LEGACY_BASE_IMAGE
     if source_sha256 in _PREVIOUS_TEMURIN_SOURCES:
         return _PREVIOUS_TEMURIN_IMAGE
     return BASE_IMAGE
+
+
+_Runner = Callable[..., subprocess.CompletedProcess[bytes]]
 
 
 class ExtractorError(ValueError):
@@ -120,7 +125,7 @@ def operator_ids():
     return uid, gid
 
 
-def _string(value, maximum):
+def _string(value: str, maximum: int):
     if type(value) is not str or len(value) > maximum or "\x00" in value:
         raise ExtractorError("document_extractor_report_invalid")
     try:
@@ -129,7 +134,7 @@ def _string(value, maximum):
         raise ExtractorError("document_extractor_report_invalid") from None
 
 
-def _validate_fields(value):
+def _validate_fields(value: Mapping[str, Any]):
     """Check the closed report fields and their resource bounds."""
     error = "document_extractor_report_invalid"
     if type(value) is not dict or set(value) != _REPORT_KEYS:
@@ -172,7 +177,13 @@ def _validate_fields(value):
     return mime, columns, rows
 
 
-def _validate_content(value, status, mime, columns, rows):
+def _validate_content(
+    value: Mapping[str, Any],
+    status: str,
+    mime: str,
+    columns: list[str],
+    rows: int | None,
+):
     """Check status-dependent content, PDF fields and OCR semantics."""
     error = "document_extractor_report_invalid"
     if status in {"unsupported_format", "parse_error"}:
@@ -200,7 +211,12 @@ def _validate_content(value, status, mime, columns, rows):
         raise ExtractorError(error)
 
 
-def validate_report(value, *, expected_format=None, header_policy=None):
+def validate_report(
+    value: Mapping[str, Any],
+    *,
+    expected_format: str | None = None,
+    header_policy: str | None = None,
+):
     """Validate the closed output contract, including empty-content
     semantics.
     """
@@ -235,7 +251,14 @@ def validate_report(value, *, expected_format=None, header_policy=None):
     return {**value, "columns": list(columns)}
 
 
-def _run(argv, *, timeout, max_bytes, environment, cwd=None):
+def _run(
+    argv: Sequence[str],
+    *,
+    timeout: float,
+    max_bytes: int,
+    environment: Mapping[str, str],
+    cwd: Path | None = None,
+):
     process = subprocess.Popen(
         argv,
         stdin=subprocess.DEVNULL,
@@ -266,7 +289,14 @@ def _run(argv, *, timeout, max_bytes, environment, cwd=None):
         )
 
 
-def _call(argv, *, timeout, runner, max_bytes=MAX_REPORT_BYTES, **options):
+def _call(
+    argv: Sequence[str],
+    *,
+    timeout: float,
+    runner: _Runner | None,
+    max_bytes: int = MAX_REPORT_BYTES,
+    **options: Path,
+):
     environment = {
         "PATH": "/usr/local/bin:/usr/bin:/bin",
         "LANG": "C.UTF-8",
@@ -320,7 +350,11 @@ def _client():
         ]
 
 
-def _inspect(prefix, reference, runner):
+def _inspect(
+    prefix: list[str],
+    reference: str,
+    runner: _Runner | None,
+):
     result = _call(
         prefix + ["image", "inspect", "--format", "{{json .}}", reference],
         timeout=15,
@@ -337,12 +371,12 @@ def _inspect(prefix, reference, runner):
     return value
 
 
-def image_labels(source_sha256):
+def image_labels(source_sha256: str):
     """Return the labels that identify an image of this recipe."""
     return {_SOURCE_LABEL: source_sha256, _BASE_LABEL: BASE_IMAGE}
 
 
-def _image_identity(value, source_sha256):
+def _image_identity(value: Mapping[str, Any] | None, source_sha256: str):
     if type(value) is not dict or type(value.get("Config")) is not dict:
         raise ExtractorError("document_extractor_image_invalid")
     labels = value["Config"].get("Labels")
@@ -361,7 +395,7 @@ def _image_identity(value, source_sha256):
     }
 
 
-def _source_file(root, relative):
+def _source_file(root: Path, relative: str):
     path = root / relative
     descriptor = private_io.open_directory_path(path.parent)
     try:
@@ -372,7 +406,7 @@ def _source_file(root, relative):
         os.close(descriptor)
 
 
-def _source_files(source_root):
+def _source_files(source_root: str | Path):
     root = Path(source_root).absolute()
     try:
         return {name: _source_file(root, name) for name in _SOURCE_FILES}
@@ -380,14 +414,14 @@ def _source_files(source_root):
         raise ExtractorError("document_extractor_source_invalid") from None
 
 
-def source_identity(source_root):
+def source_identity(source_root: str | Path):
     """Hash the same bounded recipe bytes used to build the extraction
     helper.
     """
     return _source_identity(_source_files(source_root))
 
 
-def _source_identity(files):
+def _source_identity(files: Mapping[str, bytes]):
     return hashlib.sha256(
         private_io.canonical(
             {
@@ -398,7 +432,11 @@ def _source_identity(files):
     ).hexdigest()
 
 
-def build_image(source_root, *, runner=None):
+def build_image(
+    source_root: str | Path,
+    *,
+    runner: _Runner | None = None,
+):
     """Build or reuse the immutable helper identified by its exact source
     bytes.
     """
@@ -449,7 +487,7 @@ def build_image(source_root, *, runner=None):
         return _image_identity(_inspect(prefix, tag, runner), source_sha256)
 
 
-def _input_bytes(path):
+def _input_bytes(path: str | Path):
     path = Path(path).absolute()
     descriptor = None
     try:
@@ -469,7 +507,11 @@ def _input_bytes(path):
             os.close(descriptor)
 
 
-def _cleanup(prefix, name, runner):
+def _cleanup(
+    prefix: list[str],
+    name: str,
+    runner: _Runner | None,
+):
     result = _call(prefix + ["rm", "--force", name], timeout=10, runner=runner)
     if result.returncode and not any(
         marker in result.stderr
@@ -478,7 +520,11 @@ def _cleanup(prefix, name, runner):
         raise ExtractorError("document_extractor_cleanup_failed")
 
 
-def helper_exists(name, *, runner=None):
+def helper_exists(
+    name: str,
+    *,
+    runner: _Runner | None = None,
+):
     """Inspect only the exact durable attempt name; never remove a stale
     helper.
     """
@@ -502,7 +548,7 @@ def helper_exists(name, *, runner=None):
     return True
 
 
-def _helper_name(name):
+def _helper_name(name: str):
     if (
         type(name) is not str
         or re.fullmatch(r"depositarai-extract-[0-9a-f]{32}", name) is None
@@ -511,14 +557,14 @@ def _helper_name(name):
 
 
 def extract(
-    path,
-    expected_format,
-    encoding="utf-8",
-    header_policy="first_record",
+    path: str | Path,
+    expected_format: str,
+    encoding: str = "utf-8",
+    header_policy: str = "first_record",
     *,
-    image,
-    container_name=None,
-    runner=None,
+    image: Mapping[str, Any],
+    container_name: str | None = None,
+    runner: _Runner | None = None,
 ):
     """Snapshot one private file, extract it offline, and verify its bound
     output.

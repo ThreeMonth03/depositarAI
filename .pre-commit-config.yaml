@@ -29,6 +29,14 @@ repos:
         language: system
         types: [python]
         require_serial: true
+      - id: ruff-annotations
+        name: Type function parameters in src outside the list in ruff.toml
+        entry: >-
+          ruff check --force-exclude --no-cache --ignore-noqa --select ANN001
+        language: system
+        files: ^src/
+        types: [python]
+        require_serial: true
       - id: ruff-new-parameters
         name: Only the files in ruff.toml have functions with over 7 parameters
         entry: ruff check --force-exclude --no-cache --ignore-noqa --select PLR0913
@@ -39,7 +47,8 @@ repos:
         name: No function has more than 13 parameters
         entry: >-
           ruff check --force-exclude --no-cache --ignore-noqa --select PLR0913
-          --config lint.per-file-ignores={} --config lint.pylint.max-args=13
+          --isolated
+          --config lint.pylint.max-args=13
         language: system
         types: [python]
         require_serial: true

@@ -11,7 +11,14 @@ from __future__ import annotations
 import contextlib
 import socket
 import threading
+from collections.abc import Callable, Iterable
 from http.client import HTTPConnection
+from typing import Union
+
+SocketAddress = Union[
+    tuple[str, int], tuple[str, int, int, int], tuple[int, bytes]
+]
+AddressInfo = tuple[int, int, int, str, SocketAddress]
 
 
 class AbortableConnection(HTTPConnection):
@@ -30,7 +37,11 @@ class AbortableConnection(HTTPConnection):
             self.abort()
             raise TimeoutError("operator_connection_aborted")
 
-    def _connect_first(self, addresses, timeout):
+    def _connect_first(
+        self,
+        addresses: Iterable[AddressInfo],
+        timeout: Callable[[], float],
+    ):
         """Connect to the first address that accepts, within `timeout()`."""
         error = OSError("no usable address")
         for family, kind, protocol, _, address in addresses:

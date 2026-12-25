@@ -1,12 +1,16 @@
 """Issue and inspect the internal k3s index certificates."""
 
+import argparse
 import base64
 import json
 import os
 import re
 import secrets
 import sys
+from collections.abc import Mapping
 from ipaddress import ip_address
+from pathlib import Path
+from typing import Any
 
 from depositarai import private_io
 from depositarai.operations.shared import openssl
@@ -23,7 +27,7 @@ RSA_BITS = 2048
 MAX_SECRET_JSON = 2 * 1024**2
 
 
-def create_ca(directory):
+def create_ca(directory: Path):
     """Create a ten-year P-256 root in a new private directory."""
     with openssl.new_directory(directory):
         openssl.run(
@@ -50,7 +54,7 @@ def create_ca(directory):
         )
 
 
-def _extensions(dns_name, loopback_ip):
+def _extensions(dns_name: str, loopback_ip: str):
     if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,252}", dns_name):
         raise ValueError("index_tls_dns_invalid")
     if not ip_address(loopback_ip).is_loopback:
@@ -65,7 +69,7 @@ def _extensions(dns_name, loopback_ip):
     )
 
 
-def issue_node(ca, directory, *, dns_name, loopback_ip):
+def issue_node(ca: Path, directory: Path, *, dns_name: str, loopback_ip: str):
     """Issue a one-year RSA 2048 TLS server and transport peer."""
     extensions = _extensions(dns_name, loopback_ip)
     descriptor = private_io.open_directory(ca)
@@ -82,7 +86,13 @@ def issue_node(ca, directory, *, dns_name, loopback_ip):
         _sign_node(ca_cert, ca_key, directory, dns_name, extensions)
 
 
-def _sign_node(ca_cert, ca_key, directory, dns_name, extensions):
+def _sign_node(
+    ca_cert: bytes,
+    ca_key: bytes,
+    directory: Path,
+    dns_name: str,
+    extensions: str,
+):
     request = directory / "node.csr"
     config = directory / "extensions"
     issuer = directory / CA_CERT
@@ -133,7 +143,7 @@ def _sign_node(ca_cert, ca_key, directory, dns_name, extensions):
         file.unlink()
 
 
-def read_bounded(path, limit):
+def read_bounded(path: Path, limit: int):
     with path.open("rb") as stream:
         raw = stream.read(limit + 1)
     if len(raw) > limit:
@@ -141,7 +151,7 @@ def read_bounded(path, limit):
     return raw
 
 
-def build_bundle(old, new, output):
+def build_bundle(old: Path, new: Path, output: Path):
     """Write the distinct old and new roots in transition order."""
     roots = []
     for path in (old, new):
@@ -172,7 +182,7 @@ def build_bundle(old, new, output):
         os.close(directory)
 
 
-def secret_data(secret):
+def secret_data(secret: Mapping[str, Any]):
     """Validate the API shape before using names in operator diagnostics."""
     name = secret["metadata"]["name"]
     data = secret["data"]
@@ -186,7 +196,7 @@ def secret_data(secret):
     return name, data
 
 
-def expiry_rows(raw, *, secret):
+def expiry_rows(raw: bytes, *, secret: bool):
     """Return only certificate indices, expiration times and Secret keys."""
     if not secret:
         return _expiry_rows(raw)
@@ -199,7 +209,7 @@ def expiry_rows(raw, *, secret):
     return rows
 
 
-def _expiry_rows(raw, **identity):
+def _expiry_rows(raw: bytes, **identity: str):
     return [
         {
             **identity,
@@ -212,7 +222,7 @@ def _expiry_rows(raw, **identity):
     ]
 
 
-def command(args):
+def command(args: argparse.Namespace):
     try:
         if args.tls_action == "create-ca":
             create_ca(args.directory)

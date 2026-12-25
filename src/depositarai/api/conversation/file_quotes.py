@@ -11,8 +11,9 @@ import logging
 import re
 import time
 from collections import Counter
+from collections.abc import Sequence
 from operator import itemgetter
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
@@ -21,14 +22,17 @@ from depositarai.api.shared.admission import Busy
 from depositarai.api.shared.answer_model import ask
 from depositarai.api.shared.backend_contract import BackendFailure
 from depositarai.api.shared.catalog import file_texts
+from depositarai.api.shared.config import Settings
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.catalog.errors import BundleError
 from depositarai.catalog.public_values import public_value
 from depositarai.reranker.contract import MAX_CANDIDATES
 
 from . import catalog_answers, cues
+from .context import TurnContext
 from .translation import needs_translation
 from .wire.turn_replies import MAX_QUOTES, FileQuote
+from .wire.types import ShownRecord
 
 LOGGER = logging.getLogger(__name__)
 OPERATION = "conversation_file_quotes"
@@ -84,7 +88,9 @@ class Choice(StrictModel):
     passages: list[Annotated[int, Field(ge=1)]] = Field(max_length=MAX_QUOTES)
 
 
-def passages(settings, records, question):
+def passages(
+    settings: Settings, records: Sequence[ShownRecord], question: str
+):
     """Return the passages that share the most words with a question first.
 
     Each comes with its place in the texts of the shown datasets.
@@ -126,7 +132,9 @@ def passages(settings, records, question):
     return [(index, found[index][2]) for index in best]
 
 
-async def best_passages(turn, records, question):
+async def best_passages(
+    turn: TurnContext, records: Sequence[ShownRecord], question: str
+):
     """Return up to 12 passages for a question, in the order of the texts.
 
     The reranker chooses them, because it also reads a question in another
@@ -150,11 +158,11 @@ async def best_passages(turn, records, question):
     return [quote for _, quote in chosen]
 
 
-def _name(quote):
+def _name(quote: FileQuote):
     return f"{quote.file.name} ({quote.file.format})"
 
 
-def _log_failure(turn, error, stage):
+def _log_failure(turn: TurnContext, error: Exception, stage: str):
     LOGGER.warning(
         "conversation_file_quotes_failed request_id=%s kind=%s stage=%s",
         turn.request_id,
@@ -163,7 +171,7 @@ def _log_failure(turn, error, stage):
     )
 
 
-def model_input(question, offered):
+def model_input(question: str, offered: Sequence[FileQuote]):
     return {
         "question": question,
         "passages": [
@@ -178,7 +186,7 @@ def model_input(question, offered):
     }
 
 
-def generate(payload):
+def generate(payload: dict[str, Any]):
     """Return the model's choice.
 
     :raises ValueError: for an incomplete reply or one outside the schema.
@@ -192,7 +200,13 @@ def generate(payload):
     return Choice.model_validate(reply).model_dump()
 
 
-async def answer(turn, records, question, *, about_files):
+async def answer(
+    turn: TurnContext,
+    records: Sequence[ShownRecord],
+    question: str,
+    *,
+    about_files: bool,
+):
     """Quote the files of the shown datasets, if they answer the question.
 
     :param about_files: whether the catalog has no answer. Then the reply
@@ -235,7 +249,7 @@ async def answer(turn, records, question, *, about_files):
     return _reply(turn, shown, found=found) if shown else None
 
 
-def _reply(turn, passages, *, found):
+def _reply(turn: TurnContext, passages: list[FileQuote], *, found: bool):
     titles = {quote.dataset_id: quote.dataset_title for quote in passages}
     identifier, title = titles.popitem()
     several = bool(titles)
@@ -256,7 +270,7 @@ def _reply(turn, passages, *, found):
     )
 
 
-def _message(title, found, english):
+def _message(title: str | None, found: bool, english: bool):
     if english:
         lead = f"《{title}》\n" if title else ""
         if found:

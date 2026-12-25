@@ -69,17 +69,22 @@ def turn_notices(
     return pack_notices(notices)
 
 
-def _is_without_effect(query, previous, mentions, applied):
+def _is_without_effect(
+    query: str,
+    previous: SearchState,
+    mentions: tuple[Mention, ...],
+    applied: Applied,
+):
     """Whether the search stays as it was, although the message says more."""
     if applied.state != previous or "order" in applied.placed.values():
         return False
     return says_more(query, previous.topic, mentions)
 
 
-def _unread_clauses(query, mentions):
+def _unread_clauses(query: str, mentions: tuple[Mention, ...]):
     """Name the preferences and size limits that no reader handles."""
 
-    def unread(text):
+    def unread(text: str):
         return not any(mention.text in text for mention in mentions)
 
     if wishes := list(filter(unread, cues.preferences(query))):
@@ -132,7 +137,9 @@ def record_commit(
     )
 
 
-def _outcome(action, field, previous, state):
+def _outcome(
+    action: str, field: str, previous: SearchState, state: SearchState
+):
     value = getattr(state, field)
     if field == "time" and state.unapplied_time:
         return ConditionOutcome.KEYWORD

@@ -12,7 +12,9 @@ import contextlib
 import os
 import re
 import secrets
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 from depositarai import private_io
 from depositarai.catalog.bundle import CatalogBundle
@@ -22,6 +24,8 @@ from depositarai.conditions import index_fields as filters
 from depositarai.operations.catalog import verify_projection
 from depositarai.operations.catalog.transport import OFF_INDEX
 from depositarai.serialization import strict_json
+
+from .transport import OpenSearchClient
 
 SECRET_NAME = "index-query-password"
 BINDING_NAME = "binding.json"
@@ -35,7 +39,7 @@ class AccessError(ValueError):
     errors."""
 
 
-def role_definition(index):
+def role_definition(index: str):
     verify_projection.require_index(index)
     return {
         "cluster_permissions": [],
@@ -49,7 +53,7 @@ def role_definition(index):
     }
 
 
-def _binding(bundle, index):
+def _binding(bundle: CatalogBundle, index: str):
     verify_projection.require_index(index)
     if (
         not isinstance(bundle, CatalogBundle)
@@ -70,7 +74,13 @@ def _binding(bundle, index):
     }
 
 
-def _request(client, method, path, payload=None, **kwargs):
+def _request(
+    client: OpenSearchClient,
+    method: str,
+    path: str,
+    payload: dict[str, Any] | None = None,
+    **kwargs: str,
+):
     try:
         return verify_projection.request(
             client, method, path, payload, **kwargs
@@ -79,7 +89,9 @@ def _request(client, method, path, payload=None, **kwargs):
         raise AccessError("catalog_access_transport_failed") from None
 
 
-def _local(fd, root, expected, *, require_complete):
+def _local(
+    fd: int, root: Path, expected: Mapping[str, Any], *, require_complete: bool
+):
     private_io.verify_directory(fd, root)
     values = {}
     for name, limit in ((SECRET_NAME, 65), (BINDING_NAME, MAX_BINDING_BYTES)):
@@ -103,7 +115,7 @@ def _local(fd, root, expected, *, require_complete):
     return values[SECRET_NAME].decode("ascii").removesuffix("\n")
 
 
-def _remote(client, user):
+def _remote(client: OpenSearchClient, user: str):
     result = {}
     for kind in KINDS:
         status, body = _request(
@@ -121,14 +133,14 @@ def _remote(client, user):
     return result
 
 
-def _flags(value):
+def _flags(value: Mapping[str, Any]):
     return all(
         value.get(key, False) is False
         for key in ("reserved", "hidden", "static")
     )
 
 
-def _verify_remote(values, index, name):
+def _verify_remote(values: Mapping[str, Any], index: str, name: str):
     role, user, mapping = (values[kind] for kind in KINDS)
     if any(
         type(value) is not dict or not _flags(value)
@@ -204,7 +216,34 @@ def _verify_remote(values, index, name):
         raise AccessError("catalog_access_permissions_changed")
 
 
-def _probes(client, bundle, index, password, user):
+def _check_search(body: Mapping[str, Any] | None, bundle: CatalogBundle):
+    if body is None:
+        raise AccessError("catalog_access_search_incomplete")
+    try:
+        verify_projection.require_complete_shards(body)
+    except (verify_projection.ProjectionError, AttributeError):
+        raise AccessError("catalog_access_search_incomplete") from None
+    hits = body.get("hits")
+    if (
+        body.get("timed_out") is not False
+        or body.get("terminated_early", False) is not False
+        or type(hits) is not dict
+        or not verify_projection.same_json(
+            hits.get("total"),
+            {"value": len(bundle.documents), "relation": "eq"},
+        )
+        or hits.get("hits") != []
+    ):
+        raise AccessError("catalog_access_search_incomplete")
+
+
+def _probes(
+    client: OpenSearchClient,
+    bundle: CatalogBundle,
+    index: str,
+    password: str,
+    user: str,
+):
     wrong = "0" * 64 if password != "0" * 64 else "1" * 64
     checks = (
         (
@@ -264,22 +303,7 @@ def _probes(client, bundle, index, password, user):
         if status != expected:
             raise AccessError("catalog_access_privilege_probe_failed")
         if name == "search_allowed":
-            try:
-                verify_projection.require_complete_shards(body)
-            except (verify_projection.ProjectionError, AttributeError):
-                raise AccessError("catalog_access_search_incomplete") from None
-            hits = body.get("hits")
-            if (
-                body.get("timed_out") is not False
-                or body.get("terminated_early", False) is not False
-                or type(hits) is not dict
-                or not verify_projection.same_json(
-                    hits.get("total"),
-                    {"value": len(bundle.documents), "relation": "eq"},
-                )
-                or hits.get("hits") != []
-            ):
-                raise AccessError("catalog_access_search_incomplete")
+            _check_search(body, bundle)
         evidence.append(
             {
                 "name": name,
@@ -291,7 +315,13 @@ def _probes(client, bundle, index, password, user):
     return evidence
 
 
-def _proof(bundle, index, evidence, *, created):
+def _proof(
+    bundle: CatalogBundle,
+    index: str,
+    evidence: Sequence[Mapping[str, Any]],
+    *,
+    created: bool,
+):
     return {
         "schema_version": 1,
         "status": "ready",
@@ -304,7 +334,17 @@ def _proof(bundle, index, evidence, *, created):
     }
 
 
-def _verify(client, bundle, index, root, fd, password, user, *, created):
+def _verify(
+    client: OpenSearchClient,
+    bundle: CatalogBundle,
+    index: str,
+    root: Path,
+    fd: int,
+    password: str,
+    user: str,
+    *,
+    created: bool,
+):
     _verify_remote(_remote(client, user), index, user)
     evidence = _probes(client, bundle, index, password, user)
     private_io.verify_directory(fd, root)
@@ -321,7 +361,7 @@ def _verify(client, bundle, index, root, fd, password, user, *, created):
     return _proof(bundle, index, evidence, created=created)
 
 
-def remove_user(client, index):
+def remove_user(client: OpenSearchClient, index: str):
     """Delete the user of this index with its role, whatever exists of it."""
     for kind in reversed(KINDS):
         path = SECURITY_PATH + kind + "/" + scoped_query_user(index)
@@ -330,7 +370,12 @@ def remove_user(client, index):
             raise AccessError("catalog_access_removal_failed")
 
 
-def provision_access(client, bundle, index, private_root):
+def provision_access(
+    client: OpenSearchClient,
+    bundle: CatalogBundle,
+    index: str,
+    private_root: str | Path,
+):
     """Create one query identity, or verify an exact completed no-op rerun.
 
     The caller holds the product/catalog lock and journal. If interrupted after

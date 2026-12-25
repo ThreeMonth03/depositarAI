@@ -1,18 +1,22 @@
 """Same-origin website API. Browser tokens are not GPU service credentials."""
 
 import asyncio
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager, nullcontext
-from typing import ClassVar
+from typing import Any, ClassVar
 from urllib.parse import urlsplit
 
-from django.http import JsonResponse
+from asgiref.typing import ASGIReceiveCallable, HTTPScope, Scope
+from django.http import HttpResponseBase, JsonResponse
 from django.urls import path
 from pydantic import Field, TypeAdapter, ValidationError
 from rest_framework.exceptions import MethodNotAllowed
+from rest_framework.request import Request
 from rest_framework.response import Response
 
 from depositarai import site
 from depositarai.api.conversation.wire.public_replies import OverviewLanguage
+from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.shared.admission import (
     SEARCH_SLOTS,
     SEARCH_WAITING,
@@ -22,8 +26,13 @@ from depositarai.api.shared.admission import (
 )
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.conditions.clock import normalize_context
-from depositarai.http_server.app_events import configured_events, observe_turn
-from depositarai.http_server.application import application
+from depositarai.http_server.app_events import (
+    AppEventSink,
+    TurnEvent,
+    configured_events,
+    observe_turn,
+)
+from depositarai.http_server.application import Application, application
 from depositarai.http_server.body import (
     BodyError,
     json_body,
@@ -38,6 +47,7 @@ from depositarai.http_server.request_audit import (
     mark_event,
 )
 from depositarai.http_server.responses import (
+    Send,
     asgi_response,
     json_response,
     with_headers,
@@ -47,6 +57,7 @@ from depositarai.trace.contract import (
     CaptureChoice,
     WithdrawChoice,
 )
+from depositarai.trace.limits import TraceLimits
 from depositarai.trace.worker import TraceSink
 
 from .identity import (
@@ -75,13 +86,19 @@ from .session_status import (
     session_status,
     session_token,
 )
-from .sessions import CommittedTurn, SessionError, encode_session
+from .sessions import (
+    CommittedTurn,
+    Session,
+    SessionError,
+    Sessions,
+    encode_session,
+)
 from .site_notice import public_notice
 from .stores import capture_store, session_store
 from .trace import SearchTrace, open_shared_session, utc_now
 from .turn import WebsiteResponse, admitted_overview, admitted_turn
 from .upstream import Upstream, WebSettings
-from .user_turn import UserTurn, upstream_turn, user_turn
+from .user_turn import UserConditionTurn, UserTurn, upstream_turn, user_turn
 
 
 class UserOverview(StrictModel):
@@ -144,7 +161,7 @@ _RESPONSE_HEADERS = (
 )
 
 
-def problem(status, code: ErrorCode, retry_after=2):
+def problem(status: int, code: ErrorCode, retry_after: int = 2):
     mark_event(_PROBLEM_EVENTS.get(code))
     return WebsiteResponse(
         public_reply("error", {"error": {"code": code}}),
@@ -153,7 +170,7 @@ def problem(status, code: ErrorCode, retry_after=2):
     )
 
 
-def _boundary_problem(status, code: ErrorCode):
+def _boundary_problem(status: int, code: ErrorCode):
     return JsonResponse(
         public_reply("error", {"error": {"code": code}}),
         status=status,
@@ -161,17 +178,22 @@ def _boundary_problem(status, code: ErrorCode):
     )
 
 
-def _boundary_error(status, code: ErrorCode):
+def _boundary_error(status: int, code: ErrorCode):
     return asgi_response(_boundary_problem(status, code))
 
 
-def _internal_error(scope):
+def _internal_error(scope: HTTPScope):
     del scope
     return _boundary_problem(503, "unavailable")
 
 
 class WebBoundary:
-    def __init__(self, app, settings, identity):
+    def __init__(
+        self,
+        app: Callable[..., Awaitable[None]],
+        settings: WebSettings,
+        identity: EdgeIdentity,
+    ):
         origin = settings.origin
         native_public_origin = settings.native_public_origin
         self.app, self.origin, self.identity = app, origin, identity
@@ -186,10 +208,12 @@ class WebBoundary:
             self._dispatch, _ROUTE_CLASSES, _internal_error
         )
 
-    async def __call__(self, scope, receive, send):
+    async def __call__(
+        self, scope: Scope, receive: ASGIReceiveCallable, send: Send
+    ):
         await self.audit(scope, receive, send)
 
-    def _adopt_ingress_id(self, scope):
+    def _adopt_ingress_id(self, scope: HTTPScope):
         # Uvicorn disables proxy headers. The native mTLS listener is the
         # only public gateway on the private website network, and APISIX
         # replaces the edge credential before that listener forwards it.
@@ -203,7 +227,14 @@ class WebBoundary:
             return
         adopt_authenticated_id(scope)
 
-    def _admit(self, scope, headers, duplicate, origin, identity):
+    def _admit(
+        self,
+        scope: HTTPScope,
+        headers: Mapping[bytes, str],
+        duplicate: bool,
+        origin: str | None,
+        identity: EdgeIdentity,
+    ):
         path = scope["path"]
         if path != "/trace-policy.json" and not path.startswith("/api/"):
             return None
@@ -236,7 +267,14 @@ class WebBoundary:
         state["edge_identity"] = identity
         return None
 
-    async def _public(self, scope, receive, send, headers, duplicate):
+    async def _public(
+        self,
+        scope: HTTPScope,
+        receive: ASGIReceiveCallable,
+        send: Send,
+        headers: Mapping[bytes, str],
+        duplicate: bool,
+    ):
         if self.public_origin is None or not scope["path"].startswith(
             NATIVE_PUBLIC_PREFIX + "/"
         ):
@@ -253,7 +291,13 @@ class WebBoundary:
         await response(scope, receive, send)
         return None
 
-    async def _public_authenticated(self, scope, receive, send, headers):
+    async def _public_authenticated(
+        self,
+        scope: HTTPScope,
+        receive: ASGIReceiveCallable,
+        send: Send,
+        headers: Mapping[bytes, str],
+    ):
         authorization_probe = (
             scope["path"] == "/auth" and scope["method"] == "GET"
         )
@@ -281,7 +325,12 @@ class WebBoundary:
             return await _boundary_error(*rejection)(scope, receive, send)
         return await self._serve(scope, receive, send, headers)
 
-    async def _dispatch(self, scope, receive, send):
+    async def _dispatch(
+        self,
+        scope: Scope,
+        receive: ASGIReceiveCallable,
+        send: Callable[..., Awaitable[None]],
+    ):
         if scope["type"] != "http":
             try:
                 return await self.app(scope, receive, send)
@@ -295,15 +344,21 @@ class WebBoundary:
             return await self._public(scope, receive, send, headers, duplicate)
         if self.public_origin is None:
             self._adopt_ingress_id(scope)
-        scope = self._operator_scope(scope)
+        operator_scope = self._operator_scope(scope)
         rejection = self._admit(
-            scope, headers, duplicate, self.origin, self.private_identity
+            operator_scope,
+            headers,
+            duplicate,
+            self.origin,
+            self.private_identity,
         )
         if rejection is not None:
-            return await _boundary_error(*rejection)(scope, receive, send)
-        return await self._serve(scope, receive, send, headers)
+            return await _boundary_error(*rejection)(
+                operator_scope, receive, send
+            )
+        return await self._serve(operator_scope, receive, send, headers)
 
-    def _operator_scope(self, scope):
+    def _operator_scope(self, scope: HTTPScope) -> HTTPScope:
         # This direct container route is outside either ingress's proxy paths.
         path = scope["path"].removeprefix(OPERATOR_PREFIX)
         if (
@@ -318,8 +373,14 @@ class WebBoundary:
             }
         return scope
 
-    async def _serve(self, scope, receive, send, headers):
-        async def reject(status, code: ErrorCode):
+    async def _serve(
+        self,
+        scope: HTTPScope,
+        receive: ASGIReceiveCallable,
+        send: Send,
+        headers: Mapping[bytes, str],
+    ):
+        async def reject(status: int, code: ErrorCode):
             await _boundary_error(status, code)(scope, receive, send)
 
         scope.setdefault("state", {})["key_file"] = self.key_file
@@ -341,7 +402,13 @@ class WebBoundary:
 class WebsiteView(APIView):
     public_reply: ClassVar[dict[str, str]] = {}
 
-    def finalize_response(self, request, response, *args, **kwargs):
+    def finalize_response(
+        self,
+        request: Request,
+        response: HttpResponseBase,
+        *args: object,
+        **kwargs: object,
+    ):
         response = super().finalize_response(
             request, response, *args, **kwargs
         )
@@ -367,17 +434,18 @@ class WebsiteView(APIView):
         filter_headers(response.headers)
         return response
 
-    def _response_shape(self, request, response):
+    def _response_shape(self, request: Request, response: Response):
         if response.status_code >= 400:
             return "error"
-        shape = self.public_reply.get(request.method)
-        if shape == "sessionStatus" and "result" in response.data:
+        shape = self.public_reply[request.method]
+        data: Any = response.data
+        if shape == "sessionStatus" and "result" in data:
             return "turn"
-        if shape == "sessionStatus" and "version" in response.data:
+        if shape == "sessionStatus" and "version" in data:
             return "committed"
         return shape
 
-    def handle_exception(self, exc):
+    def handle_exception(self, exc: Exception):
         if isinstance(exc, SessionError):
             return problem(exc.status, exc.code)
         if isinstance(exc, ValidationError):
@@ -388,17 +456,17 @@ class WebsiteView(APIView):
 
 
 def _record_turn(
-    response,
-    session,
-    sessions,
-    attempt,
-    revision,
-    payload,
-    upstream_result,
+    response: WebsiteResponse,
+    session: Session,
+    sessions: Sessions,
+    attempt: tuple[int, str, bool] | None,
+    revision: str,
+    payload: UserTurn | UserConditionTurn,
+    upstream_result: TurnResponse | None,
     *,
-    operator,
+    operator: bool,
 ):
-    if response.status_code != 200:
+    if response.status_code != 200 or upstream_result is None:
         return
     result = response.data["result"]
     if (
@@ -435,7 +503,7 @@ def _record_turn(
     add_turn_metadata(response, session, sessions, revision, operator=operator)
 
 
-def _event_result(event, response):
+def _event_result(event: TurnEvent, response: WebsiteResponse):
     event.http_status = response.status_code
     if response.status_code == 200:
         event.turn_version = response.data["version"]
@@ -444,7 +512,7 @@ def _event_result(event, response):
         event.reason = response.data["error"]["code"]
 
 
-def _admission_keys(request, session, sessions):
+def _admission_keys(request: Request, session: Session, sessions: Sessions):
     # Both backends use the ordinary store's keying for verified requests.
     state = request.scope["state"]
     return {
@@ -454,15 +522,15 @@ def _admission_keys(request, session, sessions):
 
 
 async def _turn(
-    payload,
-    request,
-    upstream,
-    sessions,
-    admission,
-    slots,
-    trace,
-    revision,
-    event,
+    payload: UserTurn | UserConditionTurn,
+    request: Request,
+    upstream: Upstream,
+    sessions: Sessions,
+    admission: Sessions,
+    slots: Slots,
+    trace: SearchTrace,
+    revision: str,
+    event: TurnEvent,
 ):
     header = request.headers.get("X-Search-Turn")
     attempt = read_attempt(header) if header is not None else None
@@ -513,13 +581,21 @@ async def _turn(
 
 
 async def _observe_website_turn(
-    request, upstream, sessions, admission, slots, trace, revision, events
+    request: Request,
+    upstream: Upstream,
+    sessions: Sessions,
+    admission: Sessions,
+    slots: Slots,
+    trace: SearchTrace,
+    revision: str,
+    events: AppEventSink | None,
 ):
-    payload = user_turn(request.data)
+    data: Any = request.data
+    payload = user_turn(data)
     with observe_turn(
         events,
         request.scope["state"]["request_id"],
-        request.data.get("query"),
+        data.get("query"),
         require_session=True,
     ) as event:
         try:
@@ -540,9 +616,14 @@ async def _observe_website_turn(
         return response
 
 
-def _lifecycle(stores, sink, limits, events):
+def _lifecycle(
+    stores: Sequence[Sessions],
+    sink: TraceSink,
+    limits: TraceLimits,
+    events: AppEventSink | None,
+):
     @asynccontextmanager
-    async def lifespan(_app):
+    async def lifespan(_app: Application):
         async def reap():
             while True:
                 await asyncio.sleep(30)
@@ -572,20 +653,28 @@ def _lifecycle(stores, sink, limits, events):
     return lifespan
 
 
-async def _reset_session(request, sessions, trace):
+async def _reset_session(
+    request: Request, sessions: Sessions, trace: SearchTrace
+):
     token, owner = session_token(request), request.scope["state"]["owner"]
     value = await sessions.clear(token, owner, trace.withdraw)
     return Response({"status": "cleared", "trace": value})
 
 
-def _access_version(request):
+def _access_version(request: Request):
     # The public ingress removes browser-supplied X-Depositar headers.
     if request.headers.get("Accept") == "application/json; depositar-access=3":
         return "3"
     return request.headers.get("X-Depositar-Access-Version")
 
 
-def _session_open_error(request, error, trace, capture_limit, consent_version):
+def _session_open_error(
+    request: Request,
+    error: SessionError,
+    trace: SearchTrace,
+    capture_limit: str | None,
+    consent_version: str | None,
+):
     response = problem(error.status, error.code)
     if capture_limit is not None:
         response.data["trace"] = trace.status(
@@ -599,7 +688,9 @@ def _session_open_error(request, error, trace, capture_limit, consent_version):
     return response
 
 
-def _capture_problem(choice, settings, *, public):
+def _capture_problem(
+    choice: CaptureChoice, settings: WebSettings, *, public: bool
+):
     if not choice.capture:
         return None
     if not public and settings.trace_root is None:
@@ -609,7 +700,14 @@ def _capture_problem(choice, settings, *, public):
     return None
 
 
-def _session_view(sessions, captured, backend, trace, settings, upstream):
+def _session_view(
+    sessions: Sessions,
+    captured: Sessions,
+    backend: Callable[[Request], Sessions],
+    trace: SearchTrace,
+    settings: WebSettings,
+    upstream: Upstream,
+):
     class SessionView(WebsiteView):
         http_method_names: ClassVar[list[str]] = [
             "get",
@@ -624,12 +722,12 @@ def _session_view(sessions, captured, backend, trace, settings, upstream):
             "DELETE": "sessionStatus",
         }
 
-        async def get(self, request):
+        async def get(self, request: Request):
             return await session_status(
                 request, backend(request), trace, upstream
             )
 
-        async def post(self, request):
+        async def post(self, request: Request):
             choice = CaptureChoice.model_validate(request.data)
             public = request.scope["state"]["public_entry"]
             capture_error = _capture_problem(choice, settings, public=public)
@@ -684,20 +782,20 @@ def _session_view(sessions, captured, backend, trace, settings, upstream):
                 reply["revision"] = settings.revision
             return Response(reply)
 
-        async def patch(self, request):
+        async def patch(self, request: Request):
             WithdrawChoice.model_validate(request.data)
             session = await backend(request).read(
                 session_token(request), request.scope["state"]["owner"]
             )
             return Response({"trace": trace.withdraw(session)})
 
-        async def delete(self, request):
+        async def delete(self, request: Request):
             return await _reset_session(request, backend(request), trace)
 
     return SessionView
 
 
-def _refund_proof(request):
+def _refund_proof(request: Request):
     scope = request.scope
     return scope["state"]["edge_identity"].refund_proof(scope["headers"])
 
@@ -709,12 +807,14 @@ OVERVIEW_WAITING = 4
 OVERVIEW_WAIT_SECONDS = 15
 
 
-def _trace_policy_view(sessions, trace, settings):
+def _trace_policy_view(
+    sessions: Sessions, trace: SearchTrace, settings: WebSettings
+):
     class TracePolicyView(WebsiteView):
         http_method_names: ClassVar[list[str]] = ["get"]
         public_reply: ClassVar[dict[str, str]] = {"GET": "tracePolicy"}
 
-        async def get(self, request):
+        async def get(self, request: Request):
             public = request.scope["state"]["public_entry"]
             policy = trace.policy(sessions, replay_consent=True, public=public)
             records = await asyncio.to_thread(settings.records.public)
@@ -724,7 +824,12 @@ def _trace_policy_view(sessions, trace, settings):
     return TracePolicyView
 
 
-def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
+def create_app(
+    settings: WebSettings | None = None,
+    upstream: Upstream | None = None,
+    sessions: Sessions | None = None,
+    trace_sink: TraceSink | None = None,
+):
     settings = settings or WebSettings.from_environment()
     identity = EdgeIdentity(settings.edge_secret_file)
     upstream = upstream or Upstream(settings)
@@ -732,7 +837,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
     captured = capture_store(settings, sessions)
     stores = (sessions,) if captured is sessions else (captured, sessions)
 
-    def backend(request):
+    def backend(request: Request):
         if (
             captured is not sessions
             and session_token(request) in captured.items
@@ -758,7 +863,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
         http_method_names: ClassVar[list[str]] = ["get"]
         public_reply: ClassVar[dict[str, str]] = {"GET": "health"}
 
-        async def get(self, request):
+        async def get(self, request: Request):
             await sessions.check()
             return Response({"status": "ok"})
 
@@ -766,7 +871,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
         http_method_names: ClassVar[list[str]] = ["get"]
         public_reply: ClassVar[dict[str, str]] = {"GET": "access"}
 
-        async def get(self, request):
+        async def get(self, request: Request):
             version = _access_version(request)
             access = request.scope["state"]["access"]
             notice = await asyncio.to_thread(
@@ -790,7 +895,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
         http_method_names: ClassVar[list[str]] = ["post"]
         public_reply: ClassVar[dict[str, str]] = {"POST": "overview"}
 
-        async def post(self, request):
+        async def post(self, request: Request):
             payload = UserOverview.model_validate(request.data)
             store = backend(request)
             async with store.overview(
@@ -813,7 +918,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
         http_method_names: ClassVar[list[str]] = ["post"]
         public_reply: ClassVar[dict[str, str]] = {"POST": "turn"}
 
-        async def post(self, request):
+        async def post(self, request: Request):
             response = await _observe_website_turn(
                 request,
                 upstream,
@@ -835,7 +940,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
     class InteractionView(WebsiteView):
         http_method_names: ClassVar[list[str]] = ["post"]
 
-        async def post(self, request):
+        async def post(self, request: Request):
             payload = interaction_request.validate_python(request.data)
             store = backend(request)
             state = request.scope["state"]

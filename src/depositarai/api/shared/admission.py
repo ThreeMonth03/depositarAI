@@ -61,7 +61,7 @@ class ScoreSession:
 class Busy(RuntimeError):  # noqa: N818
     """The request cannot claim capacity within the admission bounds."""
 
-    def __init__(self, message="service busy", retry_after=2):
+    def __init__(self, message: str = "service busy", retry_after: int = 2):
         super().__init__(message)
         self.retry_after = retry_after
 
@@ -71,13 +71,13 @@ class Slots:
     requests fail immediately, never queue.
     """
 
-    def __init__(self, capacity, *, private_reserve=0):
+    def __init__(self, capacity: int, *, private_reserve: int = 0):
         self.capacity, self.used = capacity, 0
         self.public_capacity = capacity - private_reserve
         self.public_used = 0
 
     @asynccontextmanager
-    async def claim(self, *, public=False):
+    async def claim(self, *, public: bool = False):
         if self.used >= self.capacity or (
             public and self.public_used >= self.public_capacity
         ):
@@ -110,12 +110,12 @@ class FairQueue:
 
     def __init__(
         self,
-        capacity=SEARCH_SLOTS,
+        capacity: int = SEARCH_SLOTS,
         *,
-        waiting=SEARCH_WAITING,
-        private_reserve=0,
-        wait_seconds=SEARCH_WAIT_SECONDS,
-        clock=time.monotonic,
+        waiting: int = SEARCH_WAITING,
+        private_reserve: int = 0,
+        wait_seconds: float = SEARCH_WAIT_SECONDS,
+        clock: Callable[[], float] = time.monotonic,
         observe: Callable[[str], None] | None = None,
     ):
         self.capacity, self.waiting = capacity, waiting
@@ -140,7 +140,9 @@ class FairQueue:
         return min(high, max(low, math.ceil(self._average)))
 
     @asynccontextmanager
-    async def claim(self, client=None, network=None):
+    async def claim(
+        self, client: str | None = None, network: str | None = None
+    ):
         """Wait in line for a slot; raise ``Busy`` beyond the bounds.
 
         :param client: opaque client key; None for a direct caller.
@@ -166,7 +168,7 @@ class FairQueue:
         finally:
             self._clients.discard(key)
 
-    def _waiting_line(self, network):
+    def _waiting_line(self, network: str | None):
         private = self.private_reserve and network is None
         if self.used >= self.capacity:
             if len(self._line) + len(self._private) >= self.waiting:
@@ -177,13 +179,13 @@ class FairQueue:
                 raise Busy("waiting line full", self.retry_after())
         return self._private if private else self._line
 
-    def _throttled(self, scope, message):
+    def _throttled(self, scope: str, message: str):
         if self.observe is not None:
             self.observe(f"rate_limit_{scope}")
         return Busy(message, self.retry_after())
 
     @asynccontextmanager
-    async def priority(self, seconds):
+    async def priority(self, seconds: float):
         """Claim the next free slot ahead of clients, waiting ``seconds``."""
         if self.used >= self.capacity and self._first:
             raise Busy("priority claim pending")
@@ -193,7 +195,12 @@ class FairQueue:
         finally:
             self._release()
 
-    async def _acquire(self, line, seconds, network=None):
+    async def _acquire(
+        self,
+        line: list[asyncio.Future[None]],
+        seconds: float,
+        network: str | None = None,
+    ):
         # Waiters exist only while every slot is used, so a free slot means
         # nobody is ahead of this claim.
         if self.used < self.capacity:
@@ -225,7 +232,7 @@ class FairQueue:
                 del self._networks[network]
 
     @staticmethod
-    def _leave(line, turn):
+    def _leave(line: list[asyncio.Future[None]], turn: asyncio.Future[None]):
         if turn in line:
             line.remove(turn)
 
@@ -249,7 +256,7 @@ class FairQueue:
         self._private_next = False
         return self._handoff(self._private)
 
-    def _handoff(self, line):
+    def _handoff(self, line: list[asyncio.Future[None]]):
         while line:
             turn = line.pop(0)
             if not turn.done():
@@ -259,7 +266,7 @@ class FairQueue:
                 return True
         return False
 
-    def _observe(self, seconds):
+    def _observe(self, seconds: float):
         seconds = max(0.0, seconds)
         self._average = (
             seconds

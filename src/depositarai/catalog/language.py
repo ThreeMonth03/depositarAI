@@ -12,7 +12,7 @@ _LINK = re.compile(r"(?:https?://|www\.)\S+", re.I)
 _EMAIL = re.compile(r"\S+@\S+")
 
 
-def _language_token(match):
+def _language_token(match: re.Match[str]):
     token = match[0]
     if _EMAIL.fullmatch(token):
         return " "
@@ -66,15 +66,15 @@ def _text_language(title: str, description: str) -> Optional[InferredLanguage]:
     return None
 
 
-def _language_text_key(text):
+def _language_text_key(text: str):
     return "".join(char for char in text if char.isalpha()).casefold()
 
 
-def _language_sample(text):
+def _language_sample(text: str):
     return _LANGUAGE_ORDINAL.sub(" ", _TEXT_TOKEN.sub(_language_token, text))
 
 
-def _distinct_language_text(title, values):
+def _distinct_language_text(title: str, values: Iterable[str]):
     seen = {_language_text_key(title)}
     for value in values:
         value = _language_sample(value)

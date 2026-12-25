@@ -11,7 +11,11 @@ import urllib.parse
 
 from depositarai.model_policy import MAX_REQUEST_BYTES, OLLAMA_BASE_URL
 from depositarai.serialization import strict_json
-from depositarai.transport.http import HTTPResponse, UrllibTransport
+from depositarai.transport.http import (
+    HTTPRequest,
+    HTTPResponse,
+    UrllibTransport,
+)
 
 from .backend_contract import current_deadline
 from .model_service import ModelService
@@ -25,7 +29,7 @@ class ModelTransport:
     contract onto one fixed Docker peer.
     """
 
-    def __init__(self, role, *, keep_alive=None):
+    def __init__(self, role: str, *, keep_alive: int | None = None):
         if role not in {"scope", "answer", "summary"}:
             raise ValueError("invalid model role")
         if keep_alive is not None and (
@@ -51,7 +55,7 @@ class ModelTransport:
         """Whether this is our own model, on Ollama and with its digest."""
         return not self.service.model
 
-    def send(self, request, *, timeout, max_bytes):
+    def send(self, request: HTTPRequest, *, timeout: float, max_bytes: int):
         parsed = urllib.parse.urlsplit(request.url)
         if (
             request.url != OLLAMA_BASE_URL + parsed.path
@@ -92,9 +96,11 @@ class ModelTransport:
             result.status, result.headers, result.body, request.url
         )
 
-    def _ask_service(self, request, timeout, max_bytes):
+    def _ask_service(
+        self, request: HTTPRequest, timeout: float, max_bytes: int
+    ):
         """Ask once. Another try could use up the quota of the operator."""
-        if request.method != "POST":
+        if request.method != "POST" or request.body is None:
             raise ValueError("unapproved model operation")
         asked = strict_json(request.body)
         with noted(f"{self.role} model"):
@@ -113,7 +119,7 @@ class ModelTransport:
         return HTTPResponse(200, headers, body, request.url)
 
 
-def _resident(body):
+def _resident(body: bytes | None):
     """Ask Ollama to keep the model in memory after this request."""
     if not isinstance(body, bytes) or len(body) > MAX_REQUEST_BYTES:
         raise ValueError("invalid model request size")

@@ -1,12 +1,18 @@
 """Build one exact index using complete, create-only catalog documents."""
 
+from __future__ import annotations
+
 import hashlib
 import os
 import time
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import islice
+from pathlib import Path
+from typing import Any
 
 from depositarai import private_io
 from depositarai.catalog import embedding, spatial
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.codec import _json_wire_copy
 from depositarai.catalog.index_name import catalog_index
 from depositarai.catalog.policy import SHA256_RE
@@ -15,6 +21,8 @@ from depositarai.operations.catalog import chunks, schema, verify_projection
 from depositarai.operations.catalog.errors import CatalogBuildError
 from depositarai.operations.catalog.transport import MAX_REQUEST_BYTES
 from depositarai.transport.http import UrllibTransport
+
+from .transport import OpenSearchClient
 
 PAGE = 8
 # A visitor's search can wait for one request of a build, so each stays short.
@@ -32,12 +40,17 @@ DOCUMENT_FIELDS = (
 )
 
 
-def _require(valid, code):
+Donor = Callable[[str, list[str]], list[dict[str, Any]] | None]
+
+
+def _require(valid: bool, code: str):
     if not valid:
         raise CatalogBuildError(code)
 
 
-def source_fields(bundle, document, digest):
+def source_fields(
+    bundle: CatalogBundle, document: Mapping[str, Any], digest: str
+):
     """Bind document data and projection before any vector is applied."""
     metadata = bundle.condition_metadata[document["dataset_id"]]
     extent = metadata.get("extent", spatial.UNKNOWN)
@@ -59,13 +72,20 @@ def source_fields(bundle, document, digest):
     }
 
 
-def _batched(iterable, limit):
+def _batched(iterable: Iterable[str], limit: int):
     items = iter(iterable)
     while batch := list(islice(items, limit)):
         yield batch
 
 
-def _index(client, index, recipe, *, create=False, write_block=False):
+def _index(
+    client: OpenSearchClient,
+    index: str,
+    recipe: str,
+    *,
+    create: bool = False,
+    write_block: bool = False,
+):
     definition = schema.index_definition()
     if write_block:
         definition["settings"]["index"]["blocks.write"] = True
@@ -85,31 +105,29 @@ def _index(client, index, recipe, *, create=False, write_block=False):
             "catalog_direct_index_create_ack_invalid",
         )
         status, value = verify_projection.request(client, "GET", path)
-    _require(
-        status == 200 and type(value) is dict and set(value) == {index},
-        "catalog_direct_index_response_invalid",
-    )
+    if status != 200 or type(value) is not dict or set(value) != {index}:
+        raise CatalogBuildError("catalog_direct_index_response_invalid")
     _require(
         schema.matches(definition, value[index]),
         "catalog_direct_index_schema_mismatch",
     )
 
 
-def _digest(document):
+def _digest(document: Any):
     return hashlib.sha256(private_io.canonical(document)).hexdigest()
 
 
 class Intents:
     """Keep a digest per ID and retain the payload until read-back succeeds."""
 
-    def __init__(self, directory, recipe):
+    def __init__(self, directory: int, recipe: str):
         self.directory = directory
         self.recipe = recipe
 
-    def _name(self, identifier):
+    def _name(self, identifier: str):
         return _digest(identifier) + ".json"
 
-    def read(self, identifier):
+    def read(self, identifier: str):
         try:
             value = private_io.read_recoverable_json(
                 self.directory,
@@ -122,7 +140,7 @@ class Intents:
         self._validate(value)
         return value
 
-    def _validate(self, value):
+    def _validate(self, value: Mapping[str, Any]):
         _require(
             type(value) is dict
             and value.get("recipe") == self.recipe
@@ -137,7 +155,13 @@ class Intents:
                 "catalog_direct_intent_digest_mismatch",
             )
 
-    def _write(self, identifier, value, *, replace=False):
+    def _write(
+        self,
+        identifier: str,
+        value: Mapping[str, Any],
+        *,
+        replace: bool = False,
+    ):
         private_io.write_json(
             self.directory,
             self._name(identifier),
@@ -146,7 +170,7 @@ class Intents:
             max_bytes=MAX_REQUEST_BYTES + 1024,
         )
 
-    def intend(self, document):
+    def intend(self, document: dict[str, Any]):
         self._write(
             document["dataset_id"],
             {
@@ -157,7 +181,13 @@ class Intents:
         )
         return document
 
-    def verify(self, identifier, document, *, compact=False):
+    def verify(
+        self,
+        identifier: str,
+        document: Mapping[str, Any] | None,
+        *,
+        compact: bool = False,
+    ):
         value = self.read(identifier)
         if value is None or _digest(document) != value["sha256"]:
             raise CatalogBuildError("catalog_direct_readback_intent_mismatch")
@@ -166,7 +196,9 @@ class Intents:
             self._write(identifier, value, replace=True)
 
 
-def _expect_document(actual, data, content):
+def _expect_document(
+    actual: dict[str, Any], data: Mapping[str, Any], content: list[str]
+):
     _require(
         type(actual) is dict
         and set(actual)
@@ -186,15 +218,22 @@ def _expect_document(actual, data, content):
     chunks.validate(content, actual[filters.VECTOR_PATH], "".join(content))
 
 
-def _post(client, path, code, payload=None, **options):
+def _post(
+    client: OpenSearchClient,
+    path: str,
+    code: str,
+    payload: dict[str, Any] | str | None = None,
+    **options: bool,
+):
     status, value = verify_projection.request(
         client, "POST", path, payload, **options
     )
-    _require(status == 200 and type(value) is dict, code)
+    if status != 200 or type(value) is not dict:
+        raise CatalogBuildError(code)
     return value
 
 
-def _existing(client, index, identities):
+def _existing(client: OpenSearchClient, index: str, identities: Sequence[str]):
     response = _post(
         client,
         "/" + index + "/_mget",
@@ -221,7 +260,12 @@ def _existing(client, index, identities):
         yield source
 
 
-def _bulk(client, index, identifiers, body):
+def _bulk(
+    client: OpenSearchClient,
+    index: str,
+    identifiers: Sequence[str],
+    body: bytearray,
+):
     response = _post(
         client,
         "/" + index + "/_bulk",
@@ -238,24 +282,28 @@ def _bulk(client, index, identifiers, body):
         raise CatalogBuildError("catalog_direct_bulk_response_invalid")
     for identifier, row in zip(identifiers, rows, strict=True):
         item = row.get("create") if type(row) is dict else None
-        _require(
-            type(item) is dict
-            and set(row) == {"create"}
-            and item.get("_index") == index
-            and item.get("_id") == identifier
-            and type(item.get("status")) is int
-            and item.get("status") == 201
-            and item.get("result") == "created"
-            and "error" not in item,
-            "catalog_direct_bulk_item_invalid",
-        )
+        if (
+            type(item) is not dict
+            or set(row) != {"create"}
+            or item.get("_index") != index
+            or item.get("_id") != identifier
+            or type(item.get("status")) is not int
+            or item.get("status") != 201
+            or item.get("result") != "created"
+            or "error" in item
+        ):
+            raise CatalogBuildError("catalog_direct_bulk_item_invalid")
         _require(
             verify_projection.complete_shards(item),
             "catalog_direct_bulk_shards_invalid",
         )
 
 
-def _write(client, index, documents):
+def _write(
+    client: OpenSearchClient,
+    index: str,
+    documents: Sequence[Mapping[str, Any]],
+):
     body, identifiers = bytearray(), []
     for document in documents:
         identifier = document["dataset_id"]
@@ -275,11 +323,11 @@ def _write(client, index, documents):
         _bulk(client, index, identifiers, body)
 
 
-def slot_embedding(context, deadline):
+def slot_embedding(context: Mapping[str, Any], deadline: float):
     service = context["service"]
     peer = service.get("embedding_peer", "127.0.0.1")
 
-    def request(path, payload):
+    def request(path: str, payload: dict[str, Any] | None):
         body = b"" if payload is None else private_io.canonical(payload)
         seconds = min(180, deadline - time.monotonic())
         _require(
@@ -298,11 +346,15 @@ def slot_embedding(context, deadline):
 
 
 class SlotEmbedding:
-    def __init__(self, request, expected=None):
+    def __init__(
+        self,
+        request: Callable[[str, dict[str, Any] | None], dict[str, Any]],
+        expected: str | None = None,
+    ):
         self.request = request
         embedding.verify_model(self.request("/api/tags", None), expected)
 
-    def __call__(self, inputs):
+    def __call__(self, inputs: Sequence[str]):
         for group in _batched(inputs, INPUTS_PER_REQUEST):
             yield from embedding.decode(
                 self.request(
@@ -313,7 +365,11 @@ class SlotEmbedding:
             )
 
 
-def document_writes(pending, donor, embed):
+def document_writes(
+    pending: Sequence[tuple[Mapping[str, Any], list[str]]],
+    donor: Donor,
+    embed: Callable[[list[str]], Iterable[Sequence[float]]],
+):
     data, native, misses = [], [], []
     for fields, content in pending:
         hit = donor(fields["dataset_id"], content)
@@ -341,7 +397,14 @@ def document_writes(pending, donor, embed):
     )
 
 
-def _batch(client, index, data, donor, embed, intents):
+def _batch(
+    client: OpenSearchClient,
+    index: str,
+    data: Sequence[tuple[Mapping[str, Any], list[str]]],
+    donor: Donor,
+    embed: Callable[[list[str]], Iterable[Sequence[float]]],
+    intents: Intents,
+):
     identifiers = [record["dataset_id"] for record, _content in data]
     pending, retry = [], []
     for (fields, content), before in zip(
@@ -377,16 +440,16 @@ def _batch(client, index, data, donor, embed, intents):
 
 
 def write_documents(
-    client,
-    bundle,
+    client: Callable[[], OpenSearchClient],
+    bundle: CatalogBundle,
     *,
-    recipe,
-    intent_root,
-    donor,
-    embed,
-    limit,
-    deadline,
-    generation=None,
+    recipe: str,
+    intent_root: Path,
+    donor: Donor,
+    embed: Callable[[list[str]], Iterable[Sequence[float]]],
+    limit: int,
+    deadline: float,
+    generation: str | None = None,
 ):
     """Resume against durable intents, then verify the whole index."""
     index = catalog_index(bundle.bundle_id, generation)
@@ -406,7 +469,14 @@ def write_documents(
         os.close(fd)
 
 
-def verify_blocked(client, bundle, *, recipe, intent_root, generation=None):
+def verify_blocked(
+    client: OpenSearchClient,
+    bundle: CatalogBundle,
+    *,
+    recipe: str,
+    intent_root: Path,
+    generation: str | None = None,
+):
     """Recheck the blocked index against its original intents."""
     index = catalog_index(bundle.bundle_id, generation)
     _index(client, index, recipe, write_block=True)
@@ -417,7 +487,16 @@ def verify_blocked(client, bundle, *, recipe, intent_root, generation=None):
         os.close(fd)
 
 
-def _build(client, bundle, intents, donor, embed, limit, deadline, index):
+def _build(
+    client: Callable[[], OpenSearchClient],
+    bundle: CatalogBundle,
+    intents: Intents,
+    donor: Donor,
+    embed: Callable[[list[str]], Iterable[Sequence[float]]],
+    limit: int,
+    deadline: float,
+    index: str,
+):
     _index(client(), index, intents.recipe, create=True)
     hashes = {
         url: digest for url, _, digest in bundle.expected_inventory_entries
@@ -458,7 +537,13 @@ def _build(client, bundle, intents, donor, embed, limit, deadline, index):
     return result
 
 
-def _verified(client, bundle, index, intents, written):
+def _verified(
+    client: OpenSearchClient,
+    bundle: CatalogBundle,
+    index: str,
+    intents: Intents,
+    written: int,
+):
     counters = {}
     proof = verify_projection.verify_vectors(
         client, bundle, index, counters=counters, verify_payload=intents.verify

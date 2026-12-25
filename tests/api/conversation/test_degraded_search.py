@@ -137,6 +137,16 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["query"], normalize_query(request.query))
         self.assertEqual(payload["conditions"], {})
 
+    async def test_the_turn_keeps_its_request_after_admission(self):
+        engine, request = self.engine(waiting=0), self.request()
+        async with engine.slots.claim("a" * 64):
+            with patch.object(engine, "_run", wraps=engine._run) as run:
+                await engine.turn(request, "reply", "b" * 64)
+        turn = run.await_args.args[0]
+        with self.assertRaises(AttributeError):
+            turn.request = self.request("找鳥類資料")
+        self.assertIs(turn.request, request)
+
     async def plain(self, query):
         """Search one reply plainly while another client holds the line."""
         self.backend = CPUOnly()

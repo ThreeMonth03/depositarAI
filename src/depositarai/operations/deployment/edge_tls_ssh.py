@@ -2,7 +2,10 @@
 
 import os
 import re
+from collections.abc import Mapping
+from pathlib import Path
 from shlex import join
+from typing import Any
 
 from depositarai import private_io
 from depositarai.operations.deployment.proxy_tls_config import (
@@ -16,7 +19,7 @@ INNER_HOST = "depositar-edge-tls-inner"
 TARGET = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*")
 
 
-def _read_settings(fd, name):
+def _read_settings(fd: int, name: str):
     settings = strict_json(
         private_io.read_file(fd, name, mode=0o600, max_bytes=4096)
     )
@@ -33,7 +36,7 @@ def _read_settings(fd, name):
     return settings
 
 
-def _ssh(directory, key):
+def _ssh(directory: Path, key: str):
     return [
         SSH,
         "-F",
@@ -70,7 +73,7 @@ def _ssh(directory, key):
     ]
 
 
-def command(directory, settings, origin_port):
+def command(directory: Path, settings: Mapping[str, Any], origin_port: int):
     target = settings["ssh_target"]
     user, _ = target.split("@")
     proxy = [
@@ -96,7 +99,7 @@ def command(directory, settings, origin_port):
     ]
 
 
-def reverse_command(settings_path):
+def reverse_command(settings_path: Path):
     """Build the office tunnel from a private origin selection."""
     directory = settings_path.parent
     fd = private_io.open_directory(directory)

@@ -22,8 +22,9 @@ import socket
 import ssl
 import threading
 import time
+from collections.abc import Callable
 from contextlib import closing, contextmanager
-from typing import cast
+from typing import Any, cast
 
 from depositarai import private_io
 from depositarai.catalog.index_name import (
@@ -56,7 +57,7 @@ OLD_USER_PATHS = tuple(
 class TransportError(ValueError):
     """Fixed codes only; never include a URL, credential or response body."""
 
-    def __init__(self, code, *, transport="other"):
+    def __init__(self, code: str, *, transport: str = "other"):
         super().__init__(code)
         self.transport = transport
 
@@ -73,7 +74,7 @@ _SOCKET_FAILURES = {
 }
 
 
-def failure_kind(error):
+def failure_kind(error: Exception):
     """Classify a failure without reading its message or arguments."""
     if type(error) is TransportError:
         kind = error.transport
@@ -100,7 +101,7 @@ def failure_kind(error):
     return "other"
 
 
-def _response_depth(value):
+def _response_depth(value: Any):
     """Bound nesting explicitly; decoder recursion limits vary by Python
     version."""
     try:
@@ -110,7 +111,7 @@ def _response_depth(value):
         raise TransportError("catalog_transport_response_invalid") from None
 
 
-def _peer(value):
+def _peer(value: str):
     if type(value) is not str:
         raise TransportError("catalog_transport_peer_invalid")
     try:
@@ -125,7 +126,7 @@ def _peer(value):
     return value
 
 
-def _query_security_resource(path):
+def _query_security_resource(path: str):
     return (
         re.fullmatch(
             re.escape(SECURITY)
@@ -137,7 +138,12 @@ def _query_security_resource(path):
     )
 
 
-def _operation(method, path, shadow_index=None, retired_index=None):
+def _operation(
+    method: str,
+    path: str,
+    shadow_index: str | None = None,
+    retired_index: str | None = None,
+):
     if type(method) is not str or type(path) is not str or len(path) > 256:
         raise TransportError("catalog_transport_operation_invalid")
     if shadow_index is not None:
@@ -183,7 +189,7 @@ def _operation(method, path, shadow_index=None, retired_index=None):
         raise TransportError("catalog_transport_operation_invalid")
 
 
-def _credential_operation(username, method, path):
+def _credential_operation(username: str, method: str, path: str):
     probe = (
         method == "GET"
         and path == SECURITY + "internalusers"
@@ -210,7 +216,7 @@ def _credential_operation(username, method, path):
 
 
 class _PinnedHTTPSConnection(AbortableConnection, http.client.HTTPSConnection):
-    def __init__(self, peer, *, context: ssl.SSLContext, timeout):
+    def __init__(self, peer: str, *, context: ssl.SSLContext, timeout: float):
         super().__init__(HOST, PORT, context=context, timeout=timeout)
         self._peer = peer
         self._tls_context = context
@@ -234,15 +240,15 @@ class _PinnedHTTPSConnection(AbortableConnection, http.client.HTTPSConnection):
 class OpenSearchClient:
     def __init__(
         self,
-        peer,
-        ca_pem,
-        admin_password,
+        peer: str,
+        ca_pem: bytes,
+        admin_password: str,
         *,
-        clock=time.monotonic,
-        budget_seconds=TOTAL_SECONDS,
-        deadline=None,
-        shadow_index=None,
-        retired_index=None,
+        clock: Callable[[], float] = time.monotonic,
+        budget_seconds: float = TOTAL_SECONDS,
+        deadline: float | None = None,
+        shadow_index: str | None = None,
+        retired_index: str | None = None,
     ):
         self._shadow_index = shadow_index
         self._retired_index = retired_index
@@ -303,7 +309,13 @@ class OpenSearchClient:
         return min(REQUEST_SECONDS, self._deadline - tick)
 
     def _prepare_request(
-        self, method, path, payload, username, password, ndjson
+        self,
+        method: str,
+        path: str,
+        payload: dict[str, Any] | str | None,
+        username: str | None,
+        password: str | None,
+        ndjson: bool,
     ):
         """Validate an operation and return encoded body and auth bytes."""
         _operation(method, path, self._shadow_index, self._retired_index)
@@ -349,7 +361,12 @@ class OpenSearchClient:
         auth = base64.b64encode((username + ":" + password).encode("ascii"))
         return body, auth
 
-    def _read_response(self, response, channel, expired):
+    def _read_response(
+        self,
+        response: http.client.HTTPResponse,
+        channel: socket.socket,
+        expired: threading.Event,
+    ):
         """Bound framing and bytes while the caller owns the connection."""
         if (
             type(response.status) is not int
@@ -389,7 +406,12 @@ class OpenSearchClient:
             )
         return data
 
-    def _response_value(self, response, data, expired):
+    def _response_value(
+        self,
+        response: http.client.HTTPResponse,
+        data: bytearray,
+        expired: threading.Event,
+    ):
         if not 200 <= response.status <= 299:
             # Denial/absence probes only require status. Never return an
             # administrator error body, even if it happens to be JSON.
@@ -462,13 +484,13 @@ class OpenSearchClient:
 
     def request(
         self,
-        method,
-        path,
-        payload=None,
+        method: str,
+        path: str,
+        payload: dict[str, Any] | str | None = None,
         *,
-        username=None,
-        password=None,
-        ndjson=False,
+        username: str | None = None,
+        password: str | None = None,
+        ndjson: bool = False,
     ):
         body, auth = self._prepare_request(
             method, path, payload, username, password, ndjson

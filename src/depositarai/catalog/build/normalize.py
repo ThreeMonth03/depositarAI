@@ -272,7 +272,10 @@ def resource_enrichment(
     return validated
 
 
-def _display_formats(resources, enrichment):
+def _display_formats(
+    resources: Sequence[Mapping[str, Any]],
+    enrichment: Sequence[Mapping[str, Any]],
+):
     profiled = {
         entry["context"]["resource_id"]: entry["context"]["format"]
         for entry in enrichment
@@ -299,7 +302,7 @@ _PLACEHOLDER_TAGS = frozenset(
 _SHORT_NUMERIC_TAG = re.compile(r"[0-9]{1,3}")
 
 
-def search_tags(tags):
+def search_tags(tags: Iterable[str]):
     """Keep searchable tags without changing publisher metadata."""
     return [
         tag

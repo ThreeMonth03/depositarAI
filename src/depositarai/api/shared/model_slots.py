@@ -3,17 +3,28 @@
 import logging
 import time
 from collections import deque
+from collections.abc import Callable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from heapq import heappop, heappush
-from socket import SHUT_RDWR, SHUT_WR
+from socket import SHUT_RDWR, SHUT_WR, socket
 from threading import Condition
 
 from depositarai.serialization import strict_json
-from depositarai.transport.http import UrllibTransport
+from depositarai.transport.http import (
+    HTTPRequest,
+    HTTPResponse,
+    HTTPTransport,
+    UrllibTransport,
+)
 
-from .backend_contract import BackendBusy, BackendTimeout, current_deadline
+from .backend_contract import (
+    BackendBusy,
+    BackendTimeout,
+    CallDeadline,
+    current_deadline,
+)
 from .model_service import server
 
 LOGGER = logging.getLogger(__name__)
@@ -27,15 +38,21 @@ MIN_GENERATION_TOKENS_PER_SECOND = 1
 MAX_FIXED_OUTPUT_TOKENS = 2048
 READINESS_WAIT_SECONDS = 4
 MAX_WAITERS = 8
-model_network = ContextVar("model_network", default=None)
-_model_request_id = ContextVar("model_request_id", default=None)
+model_network: ContextVar[str | None] = ContextVar(
+    "model_network", default=None
+)
+_model_request_id: ContextVar[str | None] = ContextVar(
+    "model_request_id", default=None
+)
 readiness_call = ContextVar("readiness_call", default=False)
-current_model_slots = ContextVar("current_model_slots", default=None)
-held_model = ContextVar("held_model", default=None)
+current_model_slots: ContextVar["ModelSlots | None"] = ContextVar(
+    "current_model_slots", default=None
+)
+held_model: ContextVar[str | None] = ContextVar("held_model", default=None)
 
 
 @contextmanager
-def model_caller(request_id, network=None):
+def model_caller(request_id: str | None, network: str | None = None):
     network_token = model_network.set(network)
     id_token = _model_request_id.set(request_id)
     try:
@@ -59,7 +76,7 @@ class ModelLease:
 class ModelSlot:
     """Rotate source networks and alternate private and probe work."""
 
-    def __init__(self, capacity):
+    def __init__(self, capacity: int):
         self.capacity = capacity
         self._changed = Condition()
         self._public = {}
@@ -71,7 +88,7 @@ class ModelSlot:
         self._active = 0
         self._held_until = []
 
-    def _line(self, waiter):
+    def _line(self, waiter: Waiter):
         if waiter.priority:
             return self._priority
         if waiter.network is None:
@@ -100,7 +117,7 @@ class ModelSlot:
             return self._public[network][0]
         return None
 
-    def _advance(self, waiter, line):
+    def _advance(self, waiter: Waiter, line: deque[Waiter]):
         self._active += 1
         self._priority_next = not waiter.priority
         if waiter.priority:
@@ -111,7 +128,7 @@ class ModelSlot:
             del self._public[waiter.network]
             self._public[waiter.network] = line
 
-    def _acquire(self, waiter, deadline, expires):
+    def _acquire(self, waiter: Waiter, deadline: CallDeadline, expires: float):
         while True:
             now = time.monotonic()
             remaining = min(deadline.remaining(), expires - now)
@@ -131,7 +148,7 @@ class ModelSlot:
             self._changed.notify_all()
 
     @contextmanager
-    def claim(self, deadline, expires):
+    def claim(self, deadline: CallDeadline, expires: float):
         waiter = Waiter(model_network.get(), readiness_call.get())
         with deadline.on_cancel(self._wake_waiters), self._changed:
             if not waiter.priority and self._waiting() >= MAX_WAITERS:
@@ -167,7 +184,14 @@ class ModelSlot:
 
 
 class ModelSlots:
-    def __init__(self, *, turns=1, scope=1, answer=1, observe=None):
+    def __init__(
+        self,
+        *,
+        turns: int = 1,
+        scope: int = 1,
+        answer: int = 1,
+        observe: Callable[[str, str, float, float], None] | None = None,
+    ):
         self.observe = observe
         self.drain_seconds = (
             DRAIN_SECONDS if max(turns, scope, answer) > 1 else 0
@@ -178,7 +202,14 @@ class ModelSlots:
         )
 
     def exchange(
-        self, role, request, *, timeout, max_bytes, deadline, before=None
+        self,
+        role: str,
+        request: HTTPRequest,
+        *,
+        timeout: float,
+        max_bytes: int,
+        deadline: CallDeadline,
+        before: Callable[[], None] | None = None,
     ):
         if held_model.get() is not None:
             raise RuntimeError("nested model slot")
@@ -217,7 +248,7 @@ class ModelSlots:
                     )
 
 
-def _one_per_server(**sizes):
+def _one_per_server(**sizes: int):
     """Give each server one slot, also if several roles use it.
 
     Otherwise their requests would wait inside the server, where our order
@@ -230,7 +261,7 @@ def _one_per_server(**sizes):
     }
 
 
-def _elsewhere(request):
+def _elsewhere(request: HTTPRequest):
     """Whether a service in the OpenAI format works on this request.
 
     A slot protects our own GPU. What such a service still computes after we
@@ -239,7 +270,7 @@ def _elsewhere(request):
     return request.url.endswith("/chat/completions")
 
 
-def _terminal(role, request, response):
+def _terminal(role: str, request: HTTPRequest, response: HTTPResponse):
     if response.url != request.url:
         return False
     lengths = [
@@ -266,11 +297,11 @@ def _terminal(role, request, response):
     return True  # Buffered embedding and rerank responses are terminal.
 
 
-def _unconfirmed_hold_seconds(role, body):
+def _unconfirmed_hold_seconds(role: str, body: bytes | None):
     if role not in {"scope", "answer"}:
         return UNCONFIRMED_OVERHEAD_SECONDS
     try:
-        tokens = strict_json(body)["options"]["num_predict"]
+        tokens = strict_json(body or b"")["options"]["num_predict"]
     except (KeyError, TypeError, ValueError, RecursionError):
         tokens = MAX_FIXED_OUTPUT_TOKENS
     if type(tokens) is not int or not 0 < tokens <= MAX_FIXED_OUTPUT_TOKENS:
@@ -282,11 +313,17 @@ def _unconfirmed_hold_seconds(role, body):
 
 
 def _exchange(
-    role, lease, request, max_bytes, deadline, expires, drain_seconds
+    role: str,
+    lease: ModelLease,
+    request: HTTPRequest,
+    max_bytes: int,
+    deadline: CallDeadline,
+    expires: float,
+    drain_seconds: float,
 ):
     committed = confirmed = False
 
-    def connected(socket):
+    def connected(socket: socket):
         nonlocal committed
         deadline.remaining()
         if time.monotonic() >= expires:
@@ -326,7 +363,15 @@ def _exchange(
     return response
 
 
-def send_model(role, transport, request, *, timeout, max_bytes, before=None):
+def send_model(
+    role: str,
+    transport: HTTPTransport,
+    request: HTTPRequest,
+    *,
+    timeout: float,
+    max_bytes: int,
+    before: Callable[[], None] | None = None,
+):
     """Send a request when a slot is free.
 
     :param before: called after the wait. It can still stop the request.

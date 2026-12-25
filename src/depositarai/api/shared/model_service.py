@@ -9,16 +9,18 @@ import math
 import os
 import re
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from threading import Lock
+from typing import Any
 
 from depositarai.model_policy import MAX_REQUEST_BYTES
 from depositarai.secrets import SERVICE_KEY, read_secret
 from depositarai.serialization import strict_json
-from depositarai.transport.http import ADDRESS, HTTPRequest
+from depositarai.transport.http import ADDRESS, HTTPRequest, HTTPResponse
 
 from .setup_errors import SetupError
 
@@ -57,7 +59,7 @@ _REFUSALS = {
 }
 
 
-def server(role):
+def server(role: str):
     """Return the host and port where a role's model answers.
 
     It is empty for a model that the chart starts.
@@ -94,7 +96,7 @@ class ModelService:
     key: str = field(default="", repr=False)
 
     @classmethod
-    def from_environment(cls, role):
+    def from_environment(cls, role: str):
         """Read the settings of a role.
 
         :raises SetupError: naming the wrong one, but not its value.
@@ -119,7 +121,7 @@ class ModelService:
         if time.monotonic() < until:
             raise SetupError(reason)
 
-    def request(self, asked):
+    def request(self, asked: Mapping[str, Any]):
         """Turn a request for Ollama into one for this service.
 
         :raises SetupError: while the service has said to wait.
@@ -165,7 +167,7 @@ class ModelService:
             encoded,
         )
 
-    def reply(self, asked, response):
+    def reply(self, asked: Mapping[str, Any], response: HTTPResponse):
         """Turn the reply of this service into one of Ollama.
 
         :raises SetupError: for a refusal and for a reply in another format.
@@ -204,7 +206,7 @@ class ModelService:
             raise SetupError(fault) from None
 
 
-def read_key(name):
+def read_key(name: str):
     """Return the key of a service, or nothing if there is no such file.
 
     :raises SetupError: naming the file, but not its content.
@@ -222,7 +224,7 @@ def read_key(name):
         ) from None
 
 
-def _pause(address, model, wait, reason):
+def _pause(address: str, model: str, wait: int, reason: str):
     """Keep the latest deadline when several calls were already in flight."""
     key = (address, model)
     until = time.monotonic() + min(wait, MAX_PAUSE_SECONDS)
@@ -231,7 +233,7 @@ def _pause(address, model, wait, reason):
             _pauses[key] = (until, reason)
 
 
-def _refusal(response):
+def _refusal(response: HTTPResponse):
     """Return the reason in words and the seconds that we have to wait."""
     reason = _REFUSALS.get(response.status, "failed")
     reason = f"the service {reason} (HTTP {response.status})"
@@ -266,7 +268,7 @@ def _seconds(date: str) -> float | None:
         return None
 
 
-def _strict_form(schema):
+def _strict_form(schema: Mapping[str, Any]):
     """Meet the two rules of the strict form that our schemas can break.
 
     Every object has to be closed, and the root has to be an object.
@@ -280,7 +282,7 @@ def _strict_form(schema):
     return _closed(schema)
 
 
-def _closed(node):
+def _closed(node: object):
     if type(node) is list:
         return [_closed(item) for item in node]
     if type(node) is not dict:
@@ -291,7 +293,7 @@ def _closed(node):
     return node
 
 
-def _unpacked(text):
+def _unpacked(text: str):
     """Undo the object around a choice. The caller judges anything else."""
     try:
         value = strict_json(text.encode())

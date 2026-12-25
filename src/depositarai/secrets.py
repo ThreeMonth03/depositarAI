@@ -2,6 +2,7 @@
 
 import os
 import re
+from collections.abc import Sequence
 from pathlib import Path
 
 from depositarai.private_files import is_private_file, unchanged
@@ -11,7 +12,9 @@ HEX_KEY = r"[0-9a-f]{64}"
 SERVICE_KEY = r"[!-~]{1,4095}"
 
 
-def read_secret(path: Path, form=HEX_KEY, sizes=(64, 65)) -> str:
+def read_secret(
+    path: Path, form: str = HEX_KEY, sizes: Sequence[int] = (64, 65)
+) -> str:
     """Read a key of one line. A key of our own has 64 hexadecimal digits."""
     fd = os.open(
         path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK

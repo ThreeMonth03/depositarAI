@@ -3,7 +3,7 @@
 import re
 import unicodedata
 from collections import defaultdict
-from collections.abc import Collection
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from functools import partial
@@ -29,6 +29,7 @@ from depositarai.api.conversation.places.matching import (
     supported_anchor,
 )
 from depositarai.api.conversation.places.names import names_feature
+from depositarai.api.conversation.wire.catalog_edits import Group
 from depositarai.api.conversation.wire.types import (
     PLACE_FIELDS,
     LunarTime,
@@ -70,6 +71,7 @@ _OUTSIDE = re.compile(r"^\s*[以之]外(?:的)?")
 # "order" sorts the results without limiting them. A notice names the rest:
 # "topic" and "text" only look for the phrase, "text" because no filter can
 # hold the place, and "ended" ends a limit that the search cannot exclude.
+Edit = tuple[Mention, str]
 Placement = Literal["state", "topic", "text", "ended", "order", "notice"]
 _NOT_EXCLUDED = {"time", "place"}
 _CHOICES = {choice.name: choice for choice in CHOICES}
@@ -125,7 +127,9 @@ def apply_roles(
     return _applied(draft, slots, roles, kept)
 
 
-def _with_shared_roles(mentions, roles, state):
+def _with_shared_roles(
+    mentions: Sequence[Mention], roles: dict[str, str], state: SearchState
+):
     """Give the names of one area the same role, as in 只看宜蘭（Yilan）.
 
     The planner may mark only one of them. Its doubt still counts if the
@@ -148,7 +152,13 @@ def _with_shared_roles(mentions, roles, state):
     }
 
 
-def _subject(topic, slots, settled, loose, current):
+def _subject(
+    topic: str,
+    slots: Mapping[str, Mention],
+    settled: Mapping[str, str],
+    loose: Mapping[str, str],
+    current: str,
+):
     """Leave the conditions out of the topic, apart from the named ones."""
     named = [key for key, role in settled.items() if role in _NAMED_ROLES]
     named += loose
@@ -160,7 +170,12 @@ def _subject(topic, slots, settled, loose, current):
     )
 
 
-def _edited_placements(draft, slots, edited, roles) -> dict[str, Placement]:
+def _edited_placements(
+    draft: SearchState,
+    slots: Mapping[str, Mention],
+    edited: Collection[str],
+    roles: Mapping[str, str],
+) -> dict[str, Placement]:
     """Say whether an edit set its condition or only ended the limit to it.
 
     The search cannot exclude 宜蘭, so 不要宜蘭 only ends the limit.
@@ -175,7 +190,12 @@ def _edited_placements(draft, slots, edited, roles) -> dict[str, Placement]:
     }
 
 
-def _with_new_place(draft, subject, area, loose):
+def _with_new_place(
+    draft: SearchState,
+    subject: str,
+    area: str | None,
+    loose: Mapping[str, str],
+):
     """Drop the area that ends from the topic and add the loose places."""
     draft = draft.updated({"topic": without_area(draft.topic, area)})
     if not loose:
@@ -184,7 +204,12 @@ def _with_new_place(draft, subject, area, loose):
     return draft.with_place(None), subject
 
 
-def _without_waivers(topic, slots, roles, subject):
+def _without_waivers(
+    topic: str,
+    slots: Mapping[str, Mention],
+    roles: Mapping[str, str],
+    subject: str,
+):
     """Drop 不限時間 first: PDF 不限時間 is no longer name than PDF."""
     waived = [
         mention
@@ -194,7 +219,13 @@ def _without_waivers(topic, slots, roles, subject):
     return _without_conditions(topic, waived, (), subject)
 
 
-def _placements(draft, slots, settled, in_force, loose):
+def _placements(
+    draft: SearchState,
+    slots: Mapping[str, Mention],
+    settled: Mapping[str, str],
+    in_force: Mapping[str, Placement],
+    loose: Mapping[str, str],
+):
     """Say where the search holds each mention that it uses."""
     kept: dict[str, Placement] = {**in_force, **dict.fromkeys(loose, "text")}
     for key, role in settled.items():
@@ -207,7 +238,12 @@ def _placements(draft, slots, settled, in_force, loose):
     return kept
 
 
-def _base(state, kind, slots, settled):
+def _base(
+    state: SearchState,
+    kind: str,
+    slots: Mapping[str, Mention],
+    settled: Mapping[str, str],
+):
     """End the conditions in force, apart from those that the user keeps."""
     keeps = [key for key, role in settled.items() if role == "keep"]
     lifts = [
@@ -229,7 +265,7 @@ def _base(state, kind, slots, settled):
     return SearchState(topic=topic).updated(kept), keeps + lifts
 
 
-def _located(mention, state, kind):
+def _located(mention: Mention, state: SearchState, kind: str):
     """Give 那附近 the area in force; 3月 has no year in a new search."""
     if kind == "new_search" and state.time and YEARLESS.match(mention.text):
         return replace(mention, values=())
@@ -241,9 +277,18 @@ def _located(mention, state, kind):
     return mention
 
 
-def _applied(state, slots, roles, kept, *, needs_topic=False):
+def _applied(
+    state: SearchState,
+    slots: Mapping[str, Mention],
+    roles: Mapping[str, str],
+    kept: Mapping[str, Placement],
+    *,
+    needs_topic: bool = False,
+):
     """Name every mention that no condition or order holds."""
-    placed = {key: kept.get(key, "notice") for key in slots}
+    placed: dict[str, Placement] = {
+        key: kept.get(key, "notice") for key in slots
+    }
     left = {
         key: mention
         for key, mention in slots.items()
@@ -274,11 +319,11 @@ def _applied(state, slots, roles, kept, *, needs_topic=False):
     return Applied(state, notices, placed, tuple(left.values()), needs_topic)
 
 
-def _is_exclusion(mention, role):
+def _is_exclusion(mention: Mention, role: str | None):
     return mention.cue != "refused_twice" and "exclude" in {mention.cue, role}
 
 
-def _shown(state, mention, place):
+def _shown(state: SearchState, mention: Mention, place: Placement):
     """Whether a condition or the order of the results has the mention."""
     if place in {"text", "topic"}:
         # In "PDF readers as PDF", the second PDF filters by the first too.
@@ -286,7 +331,11 @@ def _shown(state, mention, place):
     return place in {"state", "order"}
 
 
-def _loose_places(slots, settled, edited):
+def _loose_places(
+    slots: Mapping[str, Mention],
+    settled: Mapping[str, str],
+    edited: Collection[str],
+):
     """Find the wanted places that no filter can hold, such as 日本."""
     places = {
         key: item for key, item in slots.items() if item.field == "place"
@@ -314,13 +363,13 @@ def without_area(
     return cues._EDGE_FILLER.sub("", " ".join(topic.split()))
 
 
-def _ends_with(mention, area):
+def _ends_with(mention: Mention, area: str | None):
     codes = {value.partition(":")[2] for value in mention.values}
     ends = codes == {area.partition(":")[2]} if area else len(codes) != 1
     return ends and names_place(mention)
 
 
-def _without_name(topic, name):
+def _without_name(topic: str, name: str):
     for match in reversed([*_occurrences(name, topic)]):
         before, after = _around(topic, match, "place")
         if not (
@@ -330,12 +379,12 @@ def _without_name(topic, name):
     return topic
 
 
-def _with_place_names(subject, names):
+def _with_place_names(subject: str, names: Iterable[str]):
     missing = [name for name in names if not _named_in(name, subject)]
     return " ".join([*missing, subject]).strip()[:MAX_QUERY_CHARS]
 
 
-def _with_subject(draft, subject):
+def _with_subject(draft: SearchState, subject: str):
     """Search for the subject, or browse by the conditions alone."""
     if subject:
         return draft.updated({"topic": subject, "browse": False})
@@ -349,7 +398,11 @@ def _with_subject(draft, subject):
     return draft.with_place(f"county:{code}") if kind == "prefer" else draft
 
 
-def _with_conditions(state, slots, settled):
+def _with_conditions(
+    state: SearchState,
+    slots: Mapping[str, Mention],
+    settled: Mapping[str, str],
+):
     """Edit each field at once, or leave it alone when its edits conflict."""
     applied = []
     for field, edit in _EDITS.items():
@@ -373,7 +426,7 @@ def _with_conditions(state, slots, settled):
     return state, applied
 
 
-def _without_superseded(chosen):
+def _without_superseded(chosen: Mapping[str, Edit]):
     """Leave out what a later "only" takes back: 也要 CSV，不，只要 XLSX.
 
     The roles in one list, as in 改成 CSV 和 XLSX, do not contradict.
@@ -390,13 +443,13 @@ def _without_superseded(chosen):
     return current
 
 
-def _keeps_file(mention, role):
+def _keeps_file(mention: Mention, role: str):
     """Whether one value of several stays, so the others can change."""
     one = not mention.values or mention.field in _NOT_EXCLUDED
     return role == "keep" and not one
 
 
-def _beside_kept(chosen):
+def _beside_kept(chosen: Mapping[str, Edit]):
     """Add the new format when the message keeps another: 別刪 PDF，要 CSV."""
     kept = any(_keeps_file(*edit) for edit in chosen.values())
     return {
@@ -405,11 +458,16 @@ def _beside_kept(chosen):
     }
 
 
-def _still_holds(state, mention, role):
+def _still_holds(state: SearchState, mention: Mention, role: str):
     return role == "remove" and mention.cue != "any" and holds(state, mention)
 
 
-def _settled_roles(slots, roles, state, topic):
+def _settled_roles(
+    slots: Mapping[str, Mention],
+    roles: Mapping[str, str],
+    state: SearchState,
+    topic: str,
+):
     """Settle each role and keep a format in the topic when it is in a name.
 
     PDF readers are a subject. A role that also asks for PDF files then
@@ -442,7 +500,7 @@ _WRITTEN_ROLES = {
 }
 
 
-def _accepted_role(mention, role, state):
+def _accepted_role(mention: Mention, role: str | None, state: SearchState):
     """Return the role that the planner and the wording agree about."""
     accepted = {*allowed_roles(mention, state)} - {"unsure"}
     if mention.cue == "refused_twice":
@@ -457,7 +515,7 @@ def _accepted_role(mention, role, state):
     return role if role in accepted else None
 
 
-def _settled_role(mention, role, state):
+def _settled_role(mention: Mention, role: str | None, state: SearchState):
     """Return a role that can be applied, completed by a written bound."""
     if keeps(state, mention):
         return "keep"
@@ -473,20 +531,20 @@ def _settled_role(mention, role, state):
     return _WRITTEN_ROLES.get(mention.cue, role) if role == "include" else role
 
 
-def _can_set(mention, role):
+def _can_set(mention: Mention, role: str | None):
     """Whether the table lets a question include or exclude this value."""
     choice = _CHOICES.get(mention.field)
     side = "exclude" if role == "exclude" else "include"
     return choice is None or role == "remove" or side in choice.from_question
 
 
-def _in_force(mention, role, state):
+def _in_force(mention: Mention, role: str | None, state: SearchState):
     side = "exclude" if role == "exclude" else "include"
     held = getattr(getattr(state, mention.field, None), side, ())
     return {*mention.values} <= {*held}
 
 
-def _edit_time(state, edits):
+def _edit_time(state: SearchState, edits: Sequence[Edit]):
     lifted = any(role == "remove" for _, role in edits)
     wanted = [edit for edit in edits if edit[1] != "remove"]
     lunar = [mention for mention, _ in wanted if mention.cue == "lunar"]
@@ -503,12 +561,16 @@ def _edit_time(state, edits):
 _BESIDE = {"added", "unclear_bound"}
 
 
-def _with_ends(interval, edits):
+def _with_ends(interval: Interval | None, edits: Sequence[Edit]):
     """Set the ends that the turn names and keep the other one."""
     if not edits:
         return interval
-    starts = {mention.values[0] for mention, role in edits if role == "from"}
-    ends = {mention.values[1] for mention, role in edits if role == "until"}
+    starts: set[str | None] = {
+        mention.values[0] for mention, role in edits if role == "from"
+    }
+    ends: set[str | None] = {
+        mention.values[1] for mention, role in edits if role == "until"
+    }
     if whole := _whole_periods(interval, edits):
         start, end = _joined_periods(whole)
         starts.add(start)
@@ -519,14 +581,14 @@ def _with_ends(interval, edits):
     return _with_dates(interval, start, end, edits)
 
 
-def _whole_periods(interval, edits):
+def _whole_periods(interval: Interval | None, edits: Sequence[Edit]):
     """Collect the periods to join, with the one in force for 再加上 2016 年.
 
     :raises ValueError: when a period narrows another one, as in 近十年，
         限定 2015 到 2024 年.
     """
     named = [mention for mention, role in edits if role == "include"]
-    whole = {mention.values for mention in named}
+    whole: set[tuple[str | None, ...]] = {mention.values for mention in named}
     if len(whole) > 1 and not {item.cue for item in named} <= _BESIDE:
         raise ValueError("one period does not join the other")
     if interval and any(mention.cue == "added" for mention, _ in edits):
@@ -534,7 +596,12 @@ def _whole_periods(interval, edits):
     return whole
 
 
-def _with_dates(interval, start, end, edits):
+def _with_dates(
+    interval: Interval | None,
+    start: str | None,
+    end: str | None,
+    edits: Sequence[Edit],
+):
     """Replace the given ends of the period in force."""
     try:
         return Interval(
@@ -548,13 +615,13 @@ def _with_dates(interval, start, end, edits):
         return Interval(start=start, end=end)
 
 
-def _joined_periods(periods):
+def _joined_periods(periods: Collection[tuple[str | None, ...]]):
     """Join 2019 and 2020, because no year lies between them.
 
     :raises ValueError: when the search would also cover other dates.
     """
 
-    def days(period):
+    def days(period: tuple[str | None, ...]):
         start, end = period
         return (
             date_bounds(start)[0] if start else 0,
@@ -570,7 +637,7 @@ def _joined_periods(periods):
     return first
 
 
-def _check_limits(edits):
+def _check_limits(edits: Sequence[Edit]):
     """Refuse edits that contradict a kept or lifted limit.
 
     格式照舊，也要 CSV adds a format. "Anywhere in Taipei" first lifts the
@@ -588,7 +655,12 @@ def _check_limits(edits):
         raise ValueError("the turn sets a restriction and then lifts it")
 
 
-def _edit_files(field, condition, state, edits):
+def _edit_files(
+    field: str,
+    condition: type[Group],
+    state: SearchState,
+    edits: Sequence[Edit],
+):
     wanted = [m for m, role in edits if role not in {"remove", "exclude"}]
     waived = any(mention.cue == "any" for mention, _ in edits)
     group = _with_values(
@@ -604,7 +676,11 @@ def _edit_files(field, condition, state, edits):
     return {field: group}
 
 
-def _with_values(group, edits, condition):
+def _with_values(
+    group: Group | None,
+    edits: Sequence[Edit],
+    condition: type[Group],
+):
     """Replace the required values once, then edit in written order."""
     replaced = any(role == "only" for _, role in edits)
     kept = None if replaced else group
@@ -620,14 +696,20 @@ def _with_values(group, edits, condition):
             target.update(dict.fromkeys(mention.values))
     if not (include or exclude):
         return None
-    return condition(
-        mode=getattr(kept, "mode", "any"),
-        include=list(include),
-        exclude=list(exclude),
+    return condition.model_validate(
+        {
+            "mode": getattr(kept, "mode", "any"),
+            "include": list(include),
+            "exclude": list(exclude),
+        }
     )
 
 
-def _satisfied(group, mention, role):
+def _satisfied(
+    group: Group | None,
+    mention: Mention,
+    role: str,
+):
     include = {*getattr(group, "include", ())}
     exclude = {*getattr(group, "exclude", ())}
     if role == "remove":
@@ -635,7 +717,7 @@ def _satisfied(group, mention, role):
     return {*mention.values} <= (exclude if role == "exclude" else include)
 
 
-def _edit_place(state, edits):
+def _edit_place(state: SearchState, edits: Sequence[Edit]):
     areas = {_area_key(*edit) for edit in edits if edit[1] != "remove"}
     if len({area.partition(":")[2] for area in areas}) > 1:
         raise ValueError("the search holds one area")
@@ -650,7 +732,7 @@ def _edit_place(state, edits):
     return {field: getattr(placed, field) for field in PLACE_FIELDS}
 
 
-def _area_key(mention, role):
+def _area_key(mention: Mention, role: str):
     # A name with several meanings has several values.
     ((kind, _, code),) = (value.partition(":") for value in mention.values)
     if kind == "county" and role == "near":
@@ -681,7 +763,7 @@ _EDITS = {
 }
 
 
-def _occurrences(text, topic):
+def _occurrences(text: str, topic: str):
     """Find the text as whole words; Han text has no word boundaries."""
     before = r"(?<![a-z0-9])" if text[:1].isascii() else ""
     after = r"(?![a-z0-9])" if text[-1:].isascii() else ""
@@ -689,11 +771,16 @@ def _occurrences(text, topic):
     return re.finditer(before + text + after, topic, re.I)
 
 
-def _named_in(text, topic):
+def _named_in(text: str, topic: str):
     return any(True for _ in _occurrences(text, topic))
 
 
-def _without_conditions(topic, conditions, named, subject):
+def _without_conditions(
+    topic: str,
+    conditions: Sequence[Mention],
+    named: Sequence[str],
+    subject: str,
+):
     """Drop the numbered conditions that the planner copied into the topic."""
     topic = _nearest_as_nearby(topic)
     # Match again each time, because nearby words go with a condition.
@@ -707,7 +794,14 @@ def _without_conditions(topic, conditions, named, subject):
     return cues._EDGE_FILLER.sub("", " ".join(topic.split()))
 
 
-def _copied(mention, topic, named, subject="", *, inside=False):
+def _copied(
+    mention: Mention,
+    topic: str,
+    named: Sequence[str],
+    subject: str = "",
+    *,
+    inside: bool = False,
+):
     """Find the phrase outside titles and named phrases, or inside a name.
 
     The place in 台中港 belongs to the topic even when it is also a condition,
@@ -731,7 +825,7 @@ def _copied(mention, topic, named, subject="", *, inside=False):
             yield match
 
 
-def _around(topic, match, field):
+def _around(topic: str, match: re.Match[str], field: str):
     """Return the topic on both sides of a condition and its bound words."""
     before, after = topic[: match.start()], topic[match.end() :]
     if field == "time":

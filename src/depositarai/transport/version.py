@@ -63,7 +63,7 @@ CHANGES = (
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 
 
-def verify_ready(value, documents, *, reranker):
+def verify_ready(value: object, documents: int, *, reranker: bool):
     # Without a reranker, the search API doesn't mention it.
     names = {"ready", "documents", *(["reranker_ready"] if reranker else ())}
     if (

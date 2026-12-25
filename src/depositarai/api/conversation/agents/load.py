@@ -3,11 +3,11 @@
 import json
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from django.utils.module_loading import import_string
 from pydantic import BaseModel
@@ -28,6 +28,8 @@ from depositarai.extension import Agent, Service, Tool
 from .catalog_search import CatalogSearch
 from .foreign_code import ForeignCode
 from .remote_tool import RemoteTool
+
+_Code = TypeVar("_Code", Agent, Tool)
 
 VARIABLE = "SEARCH_API_EXTENSIONS_FILE"
 # The model reads them for each step, beside the prompt and the results.
@@ -109,8 +111,8 @@ def load(
             if tool not in known
         ]
         with _noted(f"agents.{name}", mistakes):
-            code = _made(agent.path, Agent) if agent.path else Agent()
-            agents[name] = LoadedAgent(agent, code)
+            handler = _made(agent.path, Agent) if agent.path else Agent()
+            agents[name] = LoadedAgent(agent, handler)
             _check_offer(
                 [tools[tool] for tool in agent.tools if tool in tools]
             )
@@ -120,7 +122,7 @@ def load(
 
 
 @contextmanager
-def _noted(place, mistakes):
+def _noted(place: str, mistakes: list[str]):
     """Go on after a mistake, so that one run finds all of them."""
     try:
         yield
@@ -133,7 +135,7 @@ def _noted(place, mistakes):
         mistakes.append(f"{place}: {type(error).__name__}: {error}")
 
 
-def _made(path, base):
+def _made(path: str, base: type[_Code]) -> _Code:
     """Create an object of a class in the code of the operator."""
     found = import_string(path)
     if isinstance(found, type) and issubclass(found, base):
@@ -141,7 +143,7 @@ def _made(path, base):
     raise SettingsError(f"{path} is no subclass of {base.__name__}")
 
 
-def _checked(code, seconds):
+def _checked(code: Tool, seconds: float | None):
     """Find now what would otherwise fail before a visitor."""
     if not isinstance(code, CatalogSearch) and type(code).run is Tool.run:
         raise SettingsError("the class has no method run")
@@ -156,7 +158,7 @@ def _checked(code, seconds):
         raise SettingsError("the form Input contains itself") from None
 
 
-def _check_offer(tools):
+def _check_offer(tools: Iterable[LoadedTool]):
     """Refuse what would make every request of the agent too long."""
     size = sum(
         len(tool.code.purpose) + len(json.dumps(tool.form, ensure_ascii=False))
@@ -181,7 +183,7 @@ def input_form(form: type[BaseModel]) -> dict[str, Any]:
     return _plain(schema, schema.pop("$defs", {}))
 
 
-def _plain(node, definitions) -> Any:
+def _plain(node: Any, definitions: Mapping[str, Any]) -> Any:
     if isinstance(node, list):
         return [_plain(item, definitions) for item in node]
     if not isinstance(node, dict):

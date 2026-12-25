@@ -163,7 +163,7 @@ class McpTool(_AnyTool):
         return [self.mcp]
 
 
-def _kind(value):
+def _kind(value: object):
     """Say which of the two an operator means, before anything is checked."""
     return "[mcp]" if type(value) is dict and "mcp" in value else "[class]"
 
@@ -185,7 +185,7 @@ class AgentSettings(StrictModel):
 
     @field_validator("model")
     @classmethod
-    def no_other_model(cls, _value):
+    def no_other_model(cls, _value: object):
         raise ValueError("an agent can't have a model of its own yet")
 
 
@@ -198,21 +198,21 @@ class ExtensionSettings(StrictModel):
 
     @field_validator("agents")
     @classmethod
-    def search_is_ours(cls, agents):
+    def search_is_ours(cls, agents: dict[Name, AgentSettings]):
         if SEARCH in agents:
             raise ValueError(f"the name {SEARCH} means the site's own search")
         return agents
 
     @field_validator("tools")
     @classmethod
-    def catalog_search_is_ours(cls, tools):
+    def catalog_search_is_ours(cls, tools: dict[Name, _Tool]):
         if CATALOG_SEARCH in tools:
             raise ValueError(f"the site already has a tool {CATALOG_SEARCH}")
         return tools
 
     @field_validator("tools")
     @classmethod
-    def services_exist(cls, tools, info: ValidationInfo):
+    def services_exist(cls, tools: dict[Name, _Tool], info: ValidationInfo):
         # It isn't there if a service itself is wrong.
         known = info.data.get("services")
         missing = [

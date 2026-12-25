@@ -6,6 +6,8 @@ diagnostics. It does not download metadata, lock caches or authorize catalog
 promotion.
 """
 
+from __future__ import annotations
+
 import gzip
 import hashlib
 import logging
@@ -13,9 +15,11 @@ import os
 import re
 import shutil
 import zlib
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 from depositarai import private_io
 from depositarai.catalog.build import builder
@@ -57,7 +61,7 @@ class CatalogTarget:
     recipe_version: int | None = None
     embedding_identity: EmbeddingIdentity | None = None
 
-    def build(self, snapshot, **context):
+    def build(self, snapshot: Path, **context: Any):
         if self.recipe_version is not None:
             context["recipe_version"] = self.recipe_version
         if self.embedding_identity is not None:
@@ -67,7 +71,7 @@ class CatalogTarget:
         )
 
 
-def real_path(path):
+def real_path(path: str | Path):
     """Require an absolute real path without symlink components."""
     path = Path(path)
     if not path.is_absolute() or path.resolve() != path:
@@ -90,7 +94,7 @@ class Baseline:
         object.__setattr__(self, "catalog", catalog)
 
 
-def file_bytes(parent_fd, name, *, mode, limit):
+def file_bytes(parent_fd: int, name: str, *, mode: int, limit: int):
     """Read a bounded private file using the cache's diagnostic contract."""
     try:
         return private_io.read_file(
@@ -103,7 +107,11 @@ def file_bytes(parent_fd, name, *, mode, limit):
 
 
 def read_manifest(
-    bundle_fd, path, expected, changed, unsafe: type[ValueError] = SyncError
+    bundle_fd: int,
+    path: str | Path,
+    expected: str,
+    changed: Exception,
+    unsafe: type[ValueError] = SyncError,
 ):
     """Read the manifest of an open bundle, or raise `changed` if it doesn't
     have the expected digest. `unsafe` is the error type for its file.
@@ -121,7 +129,10 @@ def read_manifest(
 
 
 def bundle_manifest(
-    path, expected, changed, unsafe: type[ValueError] = SyncError
+    path: str | Path,
+    expected: str,
+    changed: Exception,
+    unsafe: type[ValueError] = SyncError,
 ):
     """Open a bundle only to read its manifest."""
     bundle_fd = private_io.open_directory(path, mode=0o500)
@@ -131,7 +142,12 @@ def bundle_manifest(
         os.close(bundle_fd)
 
 
-def cached_source_matches(bundle_path, catalog, raw, latest):
+def cached_source_matches(
+    bundle_path: Path,
+    catalog: CatalogBundle,
+    raw: bytes,
+    latest: Mapping[str, Any],
+):
     """Bind the retained snapshot to the verified bundle's source records."""
     changed = SyncError("cached bundle manifest changed after verification")
     manifest = bundle_manifest(bundle_path, latest["manifest_sha256"], changed)
@@ -144,7 +160,7 @@ def cached_source_matches(bundle_path, catalog, raw, latest):
     )
 
 
-def _snapshot_records_sha256(raw, expanded_bytes):
+def _snapshot_records_sha256(raw: bytes, expanded_bytes: int):
     digest = hashlib.sha256()
     try:
         with gzip.GzipFile(fileobj=BytesIO(raw), mode="rb") as stream:
@@ -158,14 +174,20 @@ def _snapshot_records_sha256(raw, expanded_bytes):
     return digest.hexdigest() if expanded_bytes == 0 else None
 
 
-def read_record(parent_fd, name):
+def read_record(parent_fd: int, name: str):
     """Read a mode-0600 record with the bounded metadata-source JSON policy."""
     return source.strict_json(
         file_bytes(parent_fd, name, mode=0o600, limit=MAX_RECORD_BYTES)
     )
 
 
-def write_record(parent_fd, name, value, *, replace=False):
+def write_record(
+    parent_fd: int,
+    name: str,
+    value: Mapping[str, Any],
+    *,
+    replace: bool = False,
+):
     """Publish a private cache record, replacing it only when explicitly
     allowed.
     """
@@ -177,7 +199,7 @@ def write_record(parent_fd, name, value, *, replace=False):
         raise SyncError("cache record publication invariant failed") from error
 
 
-def private_directory(parent_fd, name, *, create=False):
+def private_directory(parent_fd: int, name: str, *, create: bool = False):
     """Open an operator-owned mode-0700 child through a retained parent FD."""
     try:
         return private_io.open_child_directory(parent_fd, name, create=create)
@@ -187,7 +209,7 @@ def private_directory(parent_fd, name, *, create=False):
         ) from error
 
 
-def _old_runs(root_fd, runs_fd):
+def _old_runs(root_fd: int, runs_fd: int):
     """All but the latest runs, without those whose receipt a later sync
     reads.
     """
@@ -206,7 +228,7 @@ def _old_runs(root_fd, runs_fd):
     return [name for _, name in older if name not in in_use]
 
 
-def delete_old_runs(root_fd, runs_fd):
+def delete_old_runs(root_fd: int, runs_fd: int):
     """Leave room for a new run among the latest ones. The sync goes on
     without a deletion that fails.
     """

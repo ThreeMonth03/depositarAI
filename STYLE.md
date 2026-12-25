@@ -58,6 +58,8 @@ change first, and keep improvements of style in commits of their own.
   their own. Add a class, a file or a shared utility only for a distinct responsibility.
 - Types matter most for HTTP contracts, interfaces between modules, and important state. Update
   older annotations when you edit the code beside them.
+- When you change a file on the ANN001 list in `ruff.toml` for another reason,
+  type all its function parameters and remove its ANN001 exception.
 - A function has a McCabe complexity of at most 10 (`C901`). Split it by responsibility. `noqa`,
   a baseline or a broad exclusion is no way out.
 - No unused parameters, and no code that only a test names. If the standard library or a

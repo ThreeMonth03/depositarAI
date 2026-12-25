@@ -39,7 +39,7 @@ class VersionResource(StrictModel):
 
     @field_validator("url")
     @classmethod
-    def canonical_url(cls, value):
+    def canonical_url(cls, value: str):
         return checked_resource_url(value, "invalid version resource URL")
 
 

@@ -13,15 +13,19 @@ import os
 import sys
 import time
 import urllib.robotparser
+from collections.abc import Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from http.client import HTTPException
+from pathlib import Path
+from typing import Any, Protocol
 from urllib.parse import urljoin
 
 from depositarai import private_io
 from depositarai.catalog import resources
 from depositarai.catalog.build import normalize
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.errors import CatalogError
 from depositarai.operations.documents import enrichment, extractor
 from depositarai.operations.metadata_sync import source
@@ -67,11 +71,19 @@ class Limits:
                 raise ValueError(f"files.{name}: expected {least} or more")
 
 
+class _Reader(Protocol):
+    image: str
+
+    def wait(self) -> None: ...
+    def answers(self) -> bool: ...
+    def read(self, raw: bytes, file_format: str, encoding: str) -> Any: ...
+
+
 class StoppedError(Exception):
     """The reading ends early. The message is the reason for the result."""
 
 
-def _fingerprint(resource):
+def _fingerprint(resource: Mapping[str, Any]):
     """Name this version of a file, or None if it can't be in the catalog."""
     identity = enrichment.carry_identity(resource)
     if (
@@ -82,7 +94,7 @@ def _fingerprint(resource):
     return canonical_json_sha256(identity)
 
 
-def _is_due(entry, fingerprint, today):
+def _is_due(entry: Mapping[str, Any] | None, fingerprint: str, today: date):
     if entry is None or entry["fingerprint"] != fingerprint:
         return True
     if entry["tries"] >= NO_MORE_TRIES:
@@ -91,7 +103,7 @@ def _is_due(entry, fingerprint, today):
     return today >= date.fromisoformat(entry["day"]) + pause
 
 
-def _changed_at(resource):
+def _changed_at(resource: Mapping[str, Any]):
     """Order by the latest valid instant, including an optional rename."""
     changed = enrichment.file_timestamp(resource["last_modified"])
     if changed is None:
@@ -100,7 +112,14 @@ def _changed_at(resource):
     return max(changed, renamed) if renamed else changed
 
 
-def waiting(files, texts, tried, today, *, byte_limit=None):
+def waiting(
+    files: Mapping[str, Mapping[str, Mapping[str, Any]]],
+    texts: dict[str, list[dict[str, Any]]],
+    tried: Mapping[str, Mapping[str, Any]],
+    today: date,
+    *,
+    byte_limit: int | None = None,
+):
     """List the files that could be read tonight, in their order.
 
     Each dataset gets one file before any gets its second, the latest change
@@ -136,7 +155,7 @@ def waiting(files, texts, tried, today, *, byte_limit=None):
 class _Site:
     """Ask the source for one file at a time, as its robots.txt allows."""
 
-    def __init__(self, limits, deadline):
+    def __init__(self, limits: Limits, deadline: float):
         self.deadline = deadline
         self.bytes_left = limits.mebibytes * 1024**2
         self.pace = source.Pace(limits.pause_seconds)
@@ -149,10 +168,10 @@ class _Site:
         self.pace.seconds = max(limits.pause_seconds, asked)
         self.pace.wait_from_now()
 
-    def allows(self, url):
+    def allows(self, url: str):
         return self.rules.can_fetch(source.USER_AGENT, url)
 
-    def get(self, url):
+    def get(self, url: str):
         raw = self.pace.fetch(
             source.fetch_file,
             url,
@@ -167,7 +186,7 @@ class _Site:
         return time.monotonic() + needed < self.deadline
 
 
-def _encoding(raw, file_format):
+def _encoding(raw: bytes, file_format: str):
     """Tell the encodings apart that CSV files from Taiwan have."""
     if file_format == "CSV":
         if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
@@ -179,7 +198,13 @@ def _encoding(raw, file_format):
     return "utf-8"
 
 
-def _entry(reader, raw, resource, dataset_url, manifest_sha256):
+def _entry(
+    reader: _Reader,
+    raw: bytes,
+    resource: Mapping[str, Any],
+    dataset_url: str,
+    manifest_sha256: str,
+):
     """Return what came out of a file, and its entry for the catalog."""
     file_format = resource["format"].strip().upper()
     report = extractor.validate_report(
@@ -223,7 +248,7 @@ def _entry(reader, raw, resource, dataset_url, manifest_sha256):
     }
 
 
-def _load(fd):
+def _load(fd: int) -> dict[str, Any]:
     """Read files.json. The list starts again if the file is damaged."""
     try:
         raw = private_io.read_file(
@@ -244,7 +269,7 @@ def _load(fd):
 
 
 @contextmanager
-def _memory(root):
+def _memory(root: str | Path):
     """Give what earlier nights have tried. The refresh has the lock."""
     fd = private_io.open_directory(root)
 
@@ -266,7 +291,13 @@ def _memory(root):
 class PendingExtraction:
     """The step for ``stage-catalog``. The refresh goes on if it fails."""
 
-    def __init__(self, reader, limits, root, manifest_sha256):
+    def __init__(
+        self,
+        reader: _Reader,
+        limits: Limits,
+        root: str | Path,
+        manifest_sha256: str,
+    ):
         self.reader = reader
         self.limits = limits
         self.root = root
@@ -278,7 +309,13 @@ class PendingExtraction:
             ("read", "empty", "unreadable", "failed", "waiting"), 0
         )
 
-    def __call__(self, routed_bundle, built, texts, deadline):
+    def __call__(
+        self,
+        routed_bundle: tuple[Path, CatalogBundle],
+        built: Mapping[str, Any],
+        texts: dict[str, list[dict[str, Any]]],
+        deadline: float,
+    ):
         """Add the texts of some files to ``texts``, which has them by dataset.
 
         :param routed_bundle: The path and the catalog that the site uses.
@@ -304,7 +341,13 @@ class PendingExtraction:
         seconds = round(time.monotonic() - started)
         return {**self.counts, "seconds": seconds, **stopped_by}
 
-    def _read(self, routed_bundle, built, texts, deadline):
+    def _read(
+        self,
+        routed_bundle: tuple[Path, CatalogBundle],
+        built: Mapping[str, Any],
+        texts: dict[str, list[dict[str, Any]]],
+        deadline: float,
+    ):
         # The last night read files, but its catalog didn't get to the site.
         # Tonight goes without, in case the files were the reason.
         if self.memory.pop("catalog", None) == self.manifest_sha256:
@@ -354,7 +397,11 @@ class PendingExtraction:
         most = min(self.limits.per_night, room)
         self._read_all(due, site, texts, corpus, new[1], most)
 
-    def _forget(self, files, texts):
+    def _forget(
+        self,
+        files: Mapping[str, Mapping[str, Mapping[str, Any]]],
+        texts: dict[str, list[dict[str, Any]]],
+    ):
         """Keep only files that still need a text, also if one was read.
 
         So a text that breaks the build doesn't get a try every other night.
@@ -365,7 +412,7 @@ class PendingExtraction:
         tried = self.memory["tried"]
         self.memory["tried"] = {key: tried[key] for key in waits & {*tried}}
 
-    def _wait_for_reader(self, site):
+    def _wait_for_reader(self, site: _Site):
         # The last file can have ended the service, which then comes back.
         while not self.reader.answers():
             if not site.has_time():
@@ -374,7 +421,15 @@ class PendingExtraction:
         if not site.has_time():
             raise StoppedError("time_up")
 
-    def _read_all(self, files, site, texts, corpus, manifest_sha256, most):
+    def _read_all(
+        self,
+        files: Sequence[tuple[str, Mapping[str, Any], str]],
+        site: _Site,
+        texts: dict[str, list[dict[str, Any]]],
+        corpus: Mapping[str, Mapping[str, Any]],
+        manifest_sha256: str,
+        most: int,
+    ):
         failures = 0
         for dataset_id, resource, fingerprint in files:
             if not most:
@@ -399,7 +454,7 @@ class PendingExtraction:
             if failures == FAILURES_IN_A_ROW:
                 raise StoppedError(reason)
 
-    def _write_down(self, identifier, fingerprint):
+    def _write_down(self, identifier: str, fingerprint: str):
         """Count a try before it starts, in case it ends this program."""
         before = self.memory["tried"].get(identifier, {})
         again = before.get("fingerprint") == fingerprint
@@ -412,7 +467,14 @@ class PendingExtraction:
         self.memory["catalog"] = self.manifest_sha256
         self.save()
 
-    def _add(self, raw, resource, dataset, texts, manifest_sha256):
+    def _add(
+        self,
+        raw: bytes,
+        resource: Mapping[str, Any],
+        dataset: Mapping[str, Any],
+        texts: dict[str, list[dict[str, Any]]],
+        manifest_sha256: str,
+    ):
         """Add a text, or raise the error that would stop the whole build."""
         status, text = _entry(
             self.reader, raw, resource, dataset["url"], manifest_sha256

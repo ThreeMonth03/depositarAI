@@ -1,7 +1,7 @@
 """Define and apply typed file condition edits."""
 
 import re
-from typing import Annotated, Literal, TypeVar, overload
+from typing import TYPE_CHECKING, Annotated, Literal, TypeVar, overload
 
 from pydantic import AfterValidator, Field
 
@@ -91,7 +91,7 @@ def format_word_values(word: str) -> tuple[str, ...]:
     return (FORMAT_ALIASES.get(word, word),)
 
 
-def specifies_spreadsheet(family, member):
+def specifies_spreadsheet(family: set[str], member: set[str]):
     return (
         family == {"CSV", "XLSX"}
         and len(member) == 1
@@ -125,7 +125,7 @@ _EXCLUSION_END = (
 NEGATIVE_OPERATION = rf"{_ADD_EXCLUSION}|不[選选]|不使用|不是|避免"
 
 
-def exclusion_pattern(operand):
+def exclusion_pattern(operand: str):
     """Compile the same edit wording for format names and suffix operands."""
     lists = (
         rf"(?:{_REPLACE_EXCLUSION})\s*+(?P<replace>{operand})"
@@ -151,7 +151,7 @@ def exclusion_pattern(operand):
     return re.compile(rf"(?:{join})?(?:{lists}|{forward}|{reverse})", re.I)
 
 
-def _unique(values):
+def _unique(values: list[str]):
     if len(values) != len(set(values)):
         raise ValueError("duplicate condition values")
     return values
@@ -193,7 +193,7 @@ ExtensionText = Annotated[
 MAX_EXTENSION_VALUES = 4
 
 
-def _canonical_extensions(values):
+def _canonical_extensions(values: list[str]):
     # ".CSV" and "csv" are one literal value; keep it once, in order.
     return list(dict.fromkeys(literal_extension(value) for value in values))
 
@@ -234,6 +234,12 @@ class FormatConflict(ValueError):  # noqa: N818
     """One value would be both required and excluded."""
 
 
+if TYPE_CHECKING:
+    from .catalog_edits import CatalogEdit
+
+    _Edit = FormatEdit | ExtensionEdit | CatalogEdit | Literal["keep", "clear"]
+
+
 _Group = TypeVar(
     "_Group", bound=FormatCondition | ExtensionCondition | CatalogCondition
 )
@@ -241,19 +247,19 @@ _Group = TypeVar(
 
 @overload
 def apply_format_edit(
-    current: FormatCondition | None, edit
+    current: FormatCondition | None, edit: "_Edit"
 ) -> FormatCondition | None: ...
 
 
 @overload
 def apply_format_edit(
-    current: _Group | None, edit, condition: type[_Group]
+    current: _Group | None, edit: "_Edit", condition: type[_Group]
 ) -> _Group | None: ...
 
 
 def apply_format_edit(
     current: FormatCondition | ExtensionCondition | CatalogCondition | None,
-    edit,
+    edit: "_Edit",
     condition: type[
         FormatCondition | ExtensionCondition | CatalogCondition
     ] = FormatCondition,

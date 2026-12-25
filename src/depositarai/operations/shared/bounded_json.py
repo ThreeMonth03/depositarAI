@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Iterable
+from typing import Any
 
 MAX_DEPTH = 64
 MAX_NUMBER_BYTES = 64
@@ -35,7 +37,7 @@ _STEP = {91: 1, 123: 1, 93: -1, 125: -1}
 _MIN_FLOAT_ARRAY = 64
 
 
-def predecode(raw):
+def predecode(raw: bytes):
     """Reject deep nesting or long numeric tokens outside quoted text.
 
     Equivalent to scanning byte by byte, but the scan runs in the regular
@@ -54,7 +56,7 @@ def predecode(raw):
             raise BoundsError("operator_json_bounds_invalid")
 
 
-def decoded_depth(value):
+def decoded_depth(value: Any):
     """Observe depth/finite numbers, stopping above the fixed supported depth.
 
     Callers map the observed depth to their domain error codes. The supported
@@ -63,7 +65,7 @@ def decoded_depth(value):
     return _children_depth((value,), 0)
 
 
-def _children_depth(items, depth):
+def _children_depth(items: Iterable[Any], depth: int):
     # Dense vectors contain only float leaves. Check every coordinate with
     # built-in iteration and use the recursive walk for mixed arrays, which
     # can contain nested objects or arrays at any position.

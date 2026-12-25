@@ -7,6 +7,7 @@ import json
 import re
 import time
 
+from rest_framework.request import Request
 from rest_framework.response import Response
 
 from depositarai.api.conversation.wire.condition_edits import (
@@ -18,8 +19,10 @@ from depositarai.conditions.predicates import MAX_CATALOG_VALUES
 from depositarai.conditions.query import FORMATS
 
 from .interactions import interaction_proofs
-from .sessions import SessionError
-from .upstream import UpstreamError
+from .sessions import CommittedTurn, Session, SessionError, Sessions
+from .trace import SearchTrace
+from .turn import WebsiteResponse
+from .upstream import Upstream, UpstreamError
 
 TURN_ATTEMPT = re.compile(r"(v2:)?(0|[1-9][0-9]{0,2}):([0-9a-f]{32})")
 MAX_LOOKUP_ATTEMPTS = 4
@@ -27,7 +30,7 @@ BFF_REVISION = "X-BFF-Revision"
 CONDITION_EDITOR = "X-Search-Condition-Editor"
 
 
-def _condition_editor(session, sessions):
+def _condition_editor(session: Session, sessions: Sessions):
     return {
         "ids": sessions.condition_ids(session),
         "formats": list(FORMATS),
@@ -38,7 +41,14 @@ def _condition_editor(session, sessions):
     }
 
 
-def add_turn_metadata(response, session, sessions, revision, *, operator):
+def add_turn_metadata(
+    response: WebsiteResponse,
+    session: Session,
+    sessions: Sessions,
+    revision: str,
+    *,
+    operator: bool,
+):
     response[BFF_REVISION] = revision
     if session.history:
         response.data["search_versions"] = [
@@ -55,21 +65,21 @@ def add_turn_metadata(response, session, sessions, revision, *, operator):
     return response
 
 
-def session_token(request):
+def session_token(request: Request):
     auth = request.headers.get("authorization", "")
     if not auth.startswith("Bearer ") or len(auth) != 50:
         raise SessionError(401, "session_required")
     return auth[7:]
 
 
-def read_attempt(header):
+def read_attempt(header: str):
     match = TURN_ATTEMPT.fullmatch(header)
     if match is None:
         raise SessionError(422, "invalid_request")
     return int(match[2]), match[3], bool(match[1])
 
 
-def _lookup_attempts(header):
+def _lookup_attempts(header: str):
     parts = header.split(",", MAX_LOOKUP_ATTEMPTS)
     if len(parts) > MAX_LOOKUP_ATTEMPTS:
         raise SessionError(422, "invalid_request")
@@ -84,7 +94,7 @@ def _lookup_attempts(header):
     return version, (first, *(attempt for _, attempt, _ in candidates))
 
 
-async def _can_replay(reply, upstream):
+async def _can_replay(reply: CommittedTurn, upstream: Upstream):
     try:
         ids = reply.dataset_ids()
         return not ids or await upstream.eligible(ids)
@@ -92,7 +102,12 @@ async def _can_replay(reply, upstream):
         return False
 
 
-async def session_status(request, sessions, trace, upstream):
+async def session_status(
+    request: Request,
+    sessions: Sessions,
+    trace: SearchTrace,
+    upstream: Upstream,
+):
     token, owner = session_token(request), request.scope["state"]["owner"]
     header = request.headers.get("X-Search-Turn")
     if header is None:
@@ -134,7 +149,7 @@ async def session_status(request, sessions, trace, upstream):
             reply = None
     if reply is None:
         return Response({"status": "committed", "version": session.version})
-    response = Response(
+    response = WebsiteResponse(
         {
             "version": session.version,
             "result": reply.result,

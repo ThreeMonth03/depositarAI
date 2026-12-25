@@ -61,7 +61,7 @@ def with_preferred_area(
         return text
     chinese, english = _area_names(place.partition(":")[2])
 
-    def named(form):
+    def named(form: str):
         name = english if needs_translation(form) else chinese
         if not name or name.casefold() in form.casefold():
             return form
@@ -74,7 +74,7 @@ def with_preferred_area(
     )
 
 
-def _area_names(code):
+def _area_names(code: str):
     name = spatial.areas()[code][0]
     if len(name) == 2:
         # Several cities have a 東區, so the city stays with the name.

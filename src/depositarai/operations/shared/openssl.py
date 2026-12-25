@@ -9,6 +9,7 @@ import ssl
 import subprocess
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 
 from depositarai import private_io
 
@@ -37,12 +38,12 @@ def run(
     return result.stdout
 
 
-def private_directory(path):
+def private_directory(path: Path):
     os.close(private_io.open_directory(path))
 
 
 @contextmanager
-def new_directory(path):
+def new_directory(path: Path):
     """Reserve a private generation and remove partial issuance on failure."""
     private_directory(path.parent)
     path.mkdir(mode=0o700)
@@ -55,7 +56,7 @@ def new_directory(path):
         raise
 
 
-def certificates(raw, *, allow_other_pem=False):
+def certificates(raw: bytes, *, allow_other_pem: bool = False):
     """Read every PEM certificate in order and reject incomplete bundles."""
     if len(raw) > CERT_LIMIT:
         raise ValueError("tls_certificate_invalid")
@@ -70,7 +71,7 @@ def certificates(raw, *, allow_other_pem=False):
     return [pem + b"\n" for pem in certs]
 
 
-def expiry(pem):
+def expiry(pem: bytes):
     """Return one certificate's notAfter timestamp in UTC."""
     end = run("x509", "-noout", "-enddate", data=pem)
     seconds = ssl.cert_time_to_seconds(

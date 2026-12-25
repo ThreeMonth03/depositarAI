@@ -5,8 +5,9 @@ within the requested period as evidence of overlap.
 """
 
 import re
+from collections.abc import Collection, Mapping
 from functools import partial
-from typing import Literal, get_args
+from typing import Any, Literal, get_args
 
 from depositarai.catalog.formats import extension_format
 from depositarai.conditions.predicates import FORMATS as INDEX_FORMATS
@@ -141,15 +142,15 @@ PLACE_KEY = (
 )
 
 
-def is_area_preference(key):
+def is_area_preference(key: str | None):
     return key is not None and key.startswith("prefer:")
 
 
-def is_map_area(key):
+def is_map_area(key: str | None):
     return key is not None and re.fullmatch(MAP_AREA, key) is not None
 
 
-def map_bounds(key):
+def map_bounds(key: str):
     west, south, east, north = checked_bbox(
         [float(value) for value in key.removeprefix("bbox:").split(",")]
     )
@@ -161,7 +162,7 @@ def map_bounds(key):
     return west, south, east, north
 
 
-def checked_map_area(key):
+def checked_map_area(key: str):
     if not re.fullmatch(MAP_AREA, key):
         raise ValueError("invalid map area")
     if key.startswith("bbox:"):
@@ -176,7 +177,7 @@ def checked_map_area(key):
     return key
 
 
-def validate_conditions(conditions):
+def validate_conditions(conditions: Any):
     if isinstance(conditions, dict) and "place" in conditions:
         place = conditions["place"]
         if (
@@ -202,7 +203,7 @@ def validate_conditions(conditions):
     return validated
 
 
-def supplemental_formats(document):
+def supplemental_formats(document: Mapping[str, Any]):
     """Read supplemental formats from verified per-resource evidence."""
     if (evidence := document.get("resource_evidence")) is None:
         declared = document.get("resource_declared_formats") or ()
@@ -219,7 +220,9 @@ def supplemental_formats(document):
     )
 
 
-def _query_format_state(meta, name, declared):
+def _query_format_state(
+    meta: Mapping[str, Any], name: str, declared: Collection[str]
+):
     if name not in _ADDED:
         return format_state(meta, name)
     if name in declared:
@@ -227,7 +230,7 @@ def _query_format_state(meta, name, declared):
     return "absent" if meta["formats_complete"] else "unknown"
 
 
-def _query_format_terms(name, format_keys):
+def _query_format_terms(name: str, format_keys: Mapping[str, list[str]]):
     if name not in _ADDED:
         return _format_terms(name)
     c = _comparison
@@ -241,7 +244,11 @@ def _query_format_terms(name, format_keys):
     )
 
 
-def compile_filters(conditions, *, format_keys=None):
+def compile_filters(
+    conditions: Mapping[str, Any],
+    *,
+    format_keys: Mapping[str, list[str]] | None = None,
+):
     """Produce disjoint match/outside filters; unknown is their complement.
 
     They cover the time, the files and the box. The choices are not in them,
@@ -251,7 +258,13 @@ def compile_filters(conditions, *, format_keys=None):
     return _compile_filters(validate_conditions(conditions), terms)
 
 
-def classify_parts(meta, conditions, *, declared=(), place_state=None):
+def classify_parts(
+    meta: Mapping[str, Any],
+    conditions: Mapping[str, Any],
+    *,
+    declared: Collection[str] = (),
+    place_state: str | None = None,
+):
     """Per-condition states: imperative, independent of the filter AST."""
     query = validate_conditions(conditions)
     parts = {}

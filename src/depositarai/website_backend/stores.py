@@ -4,9 +4,10 @@ from depositarai.secrets import read_secret
 
 from .sessions import Sessions
 from .trace import allowance_key
+from .upstream import WebSettings
 
 
-def session_store(settings):
+def session_store(settings: WebSettings):
     host = settings.session_redis_host
     password = settings.session_redis_password_file
     if host is None and password is None:
@@ -22,7 +23,7 @@ def session_store(settings):
     )
 
 
-def capture_store(settings, sessions):
+def capture_store(settings: WebSettings, sessions: Sessions):
     # Trace withdrawal fences an in-process writer. Ordinary sessions keep
     # their configured backend and its admission rules.
     if settings.trace_root is not None and (

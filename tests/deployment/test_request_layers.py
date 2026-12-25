@@ -20,6 +20,9 @@ from depositarai.operations.deployment import (
     proxy_tls_config,
     tls,
 )
+from depositarai.operations.deployment.refresh import (
+    cluster as refresh_cluster,
+)
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.shared.paths import repository_root
 from depositarai.website_backend.app import OVERVIEW_WAIT_SECONDS
@@ -137,7 +140,7 @@ class TimeoutTests(unittest.TestCase):
     def test_readiness(self):
         cluster = SimpleNamespace(key="fixture", deadline=math.inf)
         with (
-            patch.object(refresh, "UrllibTransport") as transport,
+            patch.object(refresh_cluster, "UrllibTransport") as transport,
             self.assertRaises(TimeoutError),
         ):
             send = transport.return_value.send

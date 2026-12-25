@@ -1,6 +1,9 @@
 """Summarize the first observed operational failure in each trace turn."""
 
 import os
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
 
 from depositarai import private_io
 from depositarai.api.shared.stages import PLANNING_STAGES, TURN_STAGES
@@ -8,9 +11,10 @@ from depositarai.serialization import strict_json
 
 from . import files
 from .contract import TraceManifest, validate_event
+from .limits import TraceLimits
 
 
-def _read(fd, name, limit, remaining):
+def _read(fd: int, name: str, limit: int, remaining: int):
     if remaining < 1:
         raise ValueError("trace_replay_session_limit")
     return private_io.read_file(
@@ -18,7 +22,7 @@ def _read(fd, name, limit, remaining):
     )
 
 
-def read_export(path, limits):
+def read_export(path: str | Path, limits: TraceLimits):
     """Read the fixed, private directory layout made by trace export."""
     fd = private_io.open_directory(path)
     try:
@@ -39,7 +43,9 @@ def read_export(path, limits):
         os.close(fd)
 
 
-def _read_events(fd, names, limits, remaining):
+def _read_events(
+    fd: int, names: Sequence[str], limits: TraceLimits, remaining: int
+):
     events, seen = [], set()
     for name in names:
         if type(name) is not str or not files.EVENT_NAME.fullmatch(name):
@@ -56,7 +62,7 @@ def _read_events(fd, names, limits, remaining):
     return events
 
 
-def _events(trace, manifest):
+def _events(trace: Mapping[str, Any], manifest: Mapping[str, Any]):
     events = trace["events"]
     if (
         type(trace["trace_version"]) is not int
@@ -76,7 +82,9 @@ def _events(trace, manifest):
     return by_turn
 
 
-def _first_failure(stages, overview):
+def _first_failure(
+    stages: Mapping[str, Any] | None, overview: Mapping[str, Any]
+):
     if stages is not None:
         status = stages["status"]
         for name in PLANNING_STAGES:
@@ -94,14 +102,14 @@ def _first_failure(stages, overview):
     return None
 
 
-def _missing_overview(overview):
+def _missing_overview(overview: Mapping[str, Any]):
     return (
         overview["reason"] in {"unavailable", "evidence_unavailable"}
         or overview["status"] == "unmeasured"
     )
 
 
-def _unmeasured(stages, overview):
+def _unmeasured(stages: Mapping[str, Any] | None, overview: Mapping[str, Any]):
     missing = (
         ["turn stages"]
         if stages is None
@@ -116,7 +124,12 @@ def _unmeasured(stages, overview):
     return missing
 
 
-def _gaps(missing, stages, overview, has_gap):
+def _gaps(
+    missing: list[str],
+    stages: Mapping[str, Any] | None,
+    overview: Mapping[str, Any],
+    has_gap: bool,
+):
     if (
         stages is not None
         and stages["status"]["rerank"] == "executed"
@@ -133,7 +146,7 @@ def _gaps(missing, stages, overview, has_gap):
     return ", ".join(missing) or "—"
 
 
-def _row(turn, event, has_gap):
+def _row(turn: int, event: Mapping[str, Any] | None, has_gap: bool):
     if event is None:
         return f"| {turn} | unknown | turn event | trace |"
     stages, overview = event["stages"], event["overview"]
@@ -149,7 +162,7 @@ def _row(turn, event, has_gap):
     return f"| {turn} | {failure} | {missing} | trace |"
 
 
-def render(trace):
+def render(trace: Mapping[str, Any]):
     """Print only fixed stage labels and turn numbers, including gaps."""
     manifest = TraceManifest.model_validate(trace["manifest"]).model_dump()
     files.session_id(manifest["shared_search_id"])

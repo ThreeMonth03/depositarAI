@@ -34,7 +34,7 @@ class RelativeTime(StrictModel):
 
     @field_validator("text")
     @classmethod
-    def literal(cls, value):
+    def literal(cls, value: date):
         return checked_query(value)
 
     @model_validator(mode="after")
@@ -136,14 +136,14 @@ _UNITS = {
 }
 
 
-def _years_ago(match):
+def _years_ago(match: re.Match[str]):
     if match["zh"]:
         return number(match["zh"])
     value = match["en"].lower()
     return _EN_NUMBERS[value] if value in _EN_NUMBERS else int(value)
 
 
-def literal_spec(text):
+def literal_spec(text: str):
     """Closed supported phrases, used only to check the model's typed claim."""
     text = checked_query(text)
     match = _ROLLING.fullmatch(text)
@@ -168,7 +168,7 @@ def literal_spec(text):
     return _calendar_spec(text)
 
 
-def _calendar_spec(text):
+def _calendar_spec(text: str):
     if match := _YEARS_AGO.fullmatch(text):
         return "calendar", "year", -_years_ago(match)
     offset = fiscal_year_offset(text)
@@ -187,7 +187,7 @@ _COMPARED = re.compile(
 )
 
 
-def relative_spans(query):
+def relative_spans(query: str):
     """Read each relative period outside titles, in written order."""
     # Longest spans own their substrings: 今年截至今天 is not independent
     # 今年 + 今天.
@@ -212,7 +212,7 @@ def relative_spans(query):
     return sorted(spans, key=lambda match: match.start())
 
 
-def _relative_matches(query):
+def _relative_matches(query: str):
     spans = relative_spans(query)
     # A standalone 本年度 quarter uses the existing civil-interval planner.
     # Keep the cue when the query supplies another relative or civil period.
@@ -227,7 +227,7 @@ def _relative_matches(query):
     return spans
 
 
-def _coverage_matches(pattern, source):
+def _coverage_matches(pattern: re.Pattern[str], source: str):
     return (
         match
         for match in pattern.finditer(source)
@@ -235,14 +235,14 @@ def _coverage_matches(pattern, source):
     )
 
 
-def _has_civil_anchor(query, relative):
+def _has_civil_anchor(query: str, relative: re.Match[str]):
     """A month relative to a written civil date uses that date as anchor."""
     prefix = without_titles(query[: relative.start()])
     prefix = prefix.rstrip().removesuffix("的").rstrip()
     return any(match.end() == len(prefix) for match, _ in stated_years(prefix))
 
 
-def relative_literals(query):
+def relative_literals(query: str):
     """Return the temporal spans that use the relative-time planner."""
     return [match[0] for match in _relative_matches(query)]
 
@@ -255,13 +255,13 @@ _PRESENT_YEAR_END = re.compile(
 )
 
 
-def _year_to_present(query, match):
+def _year_to_present(query: str, match: re.Match[str]):
     if _FROM_YEAR.search(query, 0, match.start()):
         return _PRESENT_YEAR_END.match(query, match.end())
     return None
 
 
-def _fiscal_year_conflict(query, match):
+def _fiscal_year_conflict(query: str, match: re.Match[str]):
     query = without_titles(query)
     return FISCAL_YEAR.fullmatch(match[0]) is not None and bool(
         _FISCAL_YEAR_QUALIFIER.match(query, match.end())
@@ -269,14 +269,14 @@ def _fiscal_year_conflict(query, match):
     )
 
 
-def durations(query):
+def durations(query: str):
     """Rolling durations ending today (近十年, past 3 years) in the text."""
     return [
         text for text in relative_literals(query) if _ROLLING.fullmatch(text)
     ]
 
 
-def month_shift(value, offset):
+def month_shift(value: date, offset: int):
     month_index = value.year * 12 + value.month - 1 + offset
     year, month = divmod(month_index, 12)
     month += 1
@@ -285,7 +285,7 @@ def month_shift(value, offset):
     )
 
 
-def period(value, unit):
+def period(value: date, unit: Literal["year", "month", "week", "day"]):
     if unit == "year":
         return date(value.year, 1, 1), date(value.year, 12, 31)
     if unit == "month":
@@ -298,7 +298,9 @@ def period(value, unit):
     return value, value
 
 
-def resolve_relative(spec, context, query):
+def resolve_relative(
+    spec: RelativeTime, context: dict[str, str] | None, query: str
+):
     """Anchor exclusively to the validated
     caller clock; never wall-clock fallback.
     """
@@ -336,7 +338,7 @@ def resolve_relative(spec, context, query):
     }
 
 
-def _relative_bounds(spec, today):
+def _relative_bounds(spec: RelativeTime, today: date):
     value, unit = spec.value, spec.unit
     if spec.mode == "rolling":
         if unit in {"year", "month"}:

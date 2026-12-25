@@ -1,8 +1,12 @@
 """Byte budgets and read-only measurements for operational state."""
 
+from __future__ import annotations
+
 import os
 import stat
+from collections.abc import Iterable
 from contextlib import contextmanager
+from pathlib import Path
 
 from depositarai.private_files import DIRECTORY, open_directory_path
 
@@ -13,11 +17,11 @@ MODEL_SPACE_RESERVE_BYTES = 1024 * MIB
 RECEIPT_BYTES = 16 * MIB
 
 
-def operation_receipt_entry(name):
+def operation_receipt_entry(name: str):
     return name.startswith(("op-", "sync-failure-", ".record-"))
 
 
-def _entry_bytes(parent, name, *, allocated):
+def _entry_bytes(parent: int, name: str, *, allocated: bool):
     try:
         info = os.stat(name, dir_fd=parent, follow_symlinks=False)
         if stat.S_ISDIR(info.st_mode):
@@ -34,7 +38,9 @@ def _entry_bytes(parent, name, *, allocated):
     return 0
 
 
-def directory_bytes(fd, names=None, *, allocated=False):
+def directory_bytes(
+    fd: int, names: Iterable[str] | None = None, *, allocated: bool = False
+):
     """Measure selected entries without following symlinks or reading files."""
     own = 0
     if names is None:
@@ -46,7 +52,7 @@ def directory_bytes(fd, names=None, *, allocated=False):
 
 
 @contextmanager
-def _usage_directory(path):
+def _usage_directory(path: Path):
     if path.anchor != "/" or len(path.parts) < 2 or ".." in path.parts:
         raise ValueError("persistent_usage_path_unsafe")
     fd = open_directory_path(path)

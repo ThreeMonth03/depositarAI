@@ -19,11 +19,13 @@ import socket
 import ssl
 import stat
 import time
+from collections.abc import Callable, Mapping
 from concurrent.futures import Future
-from contextlib import contextmanager, suppress
+from contextlib import AbstractContextManager, contextmanager, suppress
 from operator import methodcaller
 from pathlib import Path
 from threading import Thread, Timer
+from typing import Any, BinaryIO
 from urllib.parse import urljoin, urlsplit
 
 from depositarai import private_io
@@ -57,11 +59,17 @@ BLOB_TIMEOUT = 2 * 60 * 60
 FETCH_ATTEMPTS = 3
 
 
+_OpenBlob = Callable[
+    [str, str, float],
+    AbstractContextManager[tuple[http.client.HTTPResponse, socket.socket]],
+]
+
+
 class BlobTransportError(OSError):
     """A retryable failure opening or reading a registry response."""
 
 
-def directory(path):
+def directory(path: str | Path):
     path = Path(path)
     if not path.is_absolute() or path.resolve() != path:
         raise ValueError("use an absolute path without symlink components")
@@ -70,7 +78,12 @@ def directory(path):
     return path
 
 
-def checked_file(path, expected, size=None, output=None):
+def checked_file(
+    path: Path,
+    expected: str,
+    size: int | None = None,
+    output: BinaryIO | None = None,
+):
     # Reject symlink ancestors as well as the leaf. Runtime roots are private,
     # operator-owned directories; a hostile root operator is outside this
     # scope.
@@ -104,7 +117,7 @@ def checked_file(path, expected, size=None, output=None):
     return before.st_size
 
 
-def verified_bytes(path, expected, *, max_bytes=128 * 1024):
+def verified_bytes(path: Path, expected: str, *, max_bytes: int = 128 * 1024):
     """Return the same bounded bytes which passed descriptor and hash
     checks.
     """
@@ -116,22 +129,22 @@ def verified_bytes(path, expected, *, max_bytes=128 * 1024):
     return output.getvalue()
 
 
-def _model_path(model):
+def _model_path(model: str):
     return model.replace(":", "/")
 
 
-def _manifest_path(model):
+def _manifest_path(model: str):
     return f"manifests/{REGISTRY}/library/{_model_path(model)}"
 
 
-def embedding_manifest_paths(model):
+def embedding_manifest_paths(model: str):
     return (
         _manifest_path(model),
         f"manifests-v2/ollama.com/library/{_model_path(model)}",
     )
 
 
-def _blob_records(raw):
+def _blob_records(raw: bytes):
     value = strict_json(raw)
     for descriptor in [value["config"], *value["layers"]]:
         digest, count = descriptor["digest"], descriptor["size"]
@@ -150,12 +163,12 @@ def _blob_records(raw):
         )
 
 
-def _add_blob(files, name, record):
+def _add_blob(files: dict[str, Any], name: str, record: Mapping[str, Any]):
     if files.setdefault(name, record) != record:
         raise ValueError("conflicting blob descriptor")
 
 
-def plan(source):
+def plan(source: str | Path):
     source = directory(source)
     files = {}
     for model, expected in PINS.items():
@@ -167,14 +180,14 @@ def plan(source):
     return files
 
 
-def _remaining(deadline):
+def _remaining(deadline: float):
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise TimeoutError("registry download deadline expired")
     return remaining
 
 
-def _registry_addresses(host, port, deadline):
+def _registry_addresses(host: str, port: int, deadline: float):
     _remaining(deadline)
     result = Future()
 
@@ -196,7 +209,7 @@ class _RegistryConnection(AbortableConnection, http.client.HTTPSConnection):
     # HTTPSConnection initializes the context used by our custom connect().
     _context: ssl.SSLContext
 
-    def __init__(self, host, deadline):
+    def __init__(self, host: str, deadline: float):
         super().__init__(host)
         self.deadline = deadline
         self._init_abortable()
@@ -217,7 +230,9 @@ class _RegistryConnection(AbortableConnection, http.client.HTTPSConnection):
             channel.do_handshake()
 
 
-def _open_registry_response(connection, target, deadline):
+def _open_registry_response(
+    connection: _RegistryConnection, target: str, deadline: float
+):
     try:
         connection.connect()
         channel = connection.sock
@@ -234,7 +249,7 @@ def _open_registry_response(connection, target, deadline):
 
 
 @contextmanager
-def _registry_response(host, target, deadline):
+def _registry_response(host: str, target: str, deadline: float):
     connection = _RegistryConnection(host, deadline)
     # Header and chunk framing reads may loop internally on a slow drip.
     watchdog = Timer(_remaining(deadline), connection.abort)
@@ -254,7 +269,7 @@ def _registry_response(host, target, deadline):
 
 
 @contextmanager
-def _registry_blob(model, digest, deadline):
+def _registry_blob(model: str, digest: str, deadline: float):
     name, _, _ = model.partition(":")
     url = f"https://{REGISTRY}/v2/library/{name}/blobs/sha256:{digest}"
     for _ in range(4):
@@ -280,7 +295,12 @@ def _registry_blob(model, digest, deadline):
     raise ValueError("too many registry redirects")
 
 
-def _read_registry_block(response, channel, size, deadline):
+def _read_registry_block(
+    response: http.client.HTTPResponse,
+    channel: socket.socket,
+    size: int,
+    deadline: float,
+):
     try:
         channel.settimeout(min(SOCKET_TIMEOUT, _remaining(deadline)))
         return response.read1(size)
@@ -289,7 +309,13 @@ def _read_registry_block(response, channel, size, deadline):
         raise BlobTransportError("registry read failed") from None
 
 
-def _stream_blob(open_blob, model, item, output, deadline):
+def _stream_blob(
+    open_blob: _OpenBlob,
+    model: str,
+    item: Mapping[str, Any],
+    output: BinaryIO,
+    deadline: float,
+):
     expected = item["bytes"]
     digest = hashlib.sha256()
     count = 0
@@ -316,7 +342,7 @@ def _stream_blob(open_blob, model, item, output, deadline):
         raise ValueError("registry blob digest mismatch")
 
 
-def _publish_stage_file(parent, leaf, descriptor):
+def _publish_stage_file(parent: int, leaf: str, descriptor: int):
     # Link the verified inode even if the temporary name has been replaced.
     # linkat follows this kernel-owned FD path and fails if leaf exists.
     try:
@@ -336,7 +362,14 @@ def _publish_stage_file(parent, leaf, descriptor):
         raise ValueError("staging destination changed during fetch")
 
 
-def _stage_file(root, relative, item, write, *, deadline=None):
+def _stage_file(
+    root: model_source._PinnedRoot,
+    relative: str,
+    item: Mapping[str, Any],
+    write: Callable[[BinaryIO], object],
+    *,
+    deadline: float | None = None,
+):
     parent, leaf = root.relative_parent(relative, private=True, create=True)
     try:
         checked_file(root.root / relative, item["sha256"], item["bytes"])
@@ -365,7 +398,13 @@ def _stage_file(root, relative, item, write, *, deadline=None):
     print("fetched", relative, item["bytes"], flush=True)
 
 
-def _fetch_blob(root, relative, model, item, open_blob):
+def _fetch_blob(
+    root: model_source._PinnedRoot,
+    relative: str,
+    model: str,
+    item: Mapping[str, Any],
+    open_blob: _OpenBlob,
+):
     deadline = time.monotonic() + BLOB_TIMEOUT
     for attempt in range(1, FETCH_ATTEMPTS + 1):
         try:
@@ -386,7 +425,12 @@ def _fetch_blob(root, relative, model, item, open_blob):
             return
 
 
-def _stage_local_blob(root, name, item, source):
+def _stage_local_blob(
+    root: model_source._PinnedRoot,
+    name: str,
+    item: Mapping[str, Any],
+    source: Path,
+):
     _stage_file(
         root,
         name,
@@ -397,7 +441,9 @@ def _stage_local_blob(root, name, item, source):
     )
 
 
-def import_embedding(source, destination, *, c1=False):
+def import_embedding(
+    source: Path, destination: str | Path, *, c1: bool = False
+):
     """Stage the local Q8_0 GGUF under the pinned Ollama model identity."""
     model, expected = embedding.MODEL, embedding.MODEL_DIGEST
     pins = PINNED_MANIFESTS / _model_path(model)
@@ -428,7 +474,9 @@ def import_embedding(source, destination, *, c1=False):
     return {"models": {model: expected}, "files": blobs | manifests}
 
 
-def _scope_blob_sources(path, records, source):
+def _scope_blob_sources(
+    path: Path, records: Mapping[str, Any], source: Path | None
+):
     if source is None:
         raise ValueError("API model fetch requires --source LOCAL_SCOPE_GGUF")
     config = next(iter(records))
@@ -438,7 +486,12 @@ def _scope_blob_sources(path, records, source):
     return {config: path.with_suffix(".config.json"), weights: source}
 
 
-def fetch(destination, *, source=None, open_blob=_registry_blob):
+def fetch(
+    destination: str | Path,
+    *,
+    source: Path | None = None,
+    open_blob: _OpenBlob = _registry_blob,
+):
     """Stage a model set from verified manifests and blobs."""
     pins = PINS
     manifests, blobs, blob_models, local_files = {}, {}, {}, {}
@@ -472,7 +525,9 @@ def fetch(destination, *, source=None, open_blob=_registry_blob):
     return {"models": pins, "files": blobs | manifest_records}
 
 
-def _verify_inventory(root, expected):
+def _verify_inventory(
+    root: model_source._PinnedRoot, expected: Mapping[str, set[str]]
+):
     root.verify()
     for relative, names in expected.items():
         with os.scandir(root.directory_fds[relative]) as entries:
@@ -488,7 +543,7 @@ def _verify_inventory(root, expected):
     root.verify()
 
 
-def verify(destination):
+def verify(destination: str | Path):
     destination = directory(destination)
     with model_source.open_private_root(destination) as root:
         receipt_info = os.stat(RECEIPT, dir_fd=root.fd, follow_symlinks=False)
@@ -520,7 +575,7 @@ def verify(destination):
         return receipt
 
 
-def prepare(source, destination):
+def prepare(source: str | Path, destination: str | Path):
     source = directory(source)
     destination = Path(destination)
     parent = directory(destination.parent)

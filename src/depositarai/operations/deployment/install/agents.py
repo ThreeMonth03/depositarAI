@@ -15,7 +15,7 @@ SETTINGS = "extensions.yaml"
 MAX_BYTES = 500_000
 
 
-def read(folder):
+def read(folder: str | Path | None):
     """Return the Secret with the files, and each service that gets data.
 
     :raises ValueError: if a mistake would stop the search API later

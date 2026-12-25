@@ -4,6 +4,8 @@ The question is invented. A good reply shows that the service takes the key,
 knows the model and keeps to a JSON schema.
 """
 
+from collections.abc import Mapping
+from typing import Any
 from urllib.parse import urlsplit
 
 from depositarai.api.shared.model_service import ModelService
@@ -25,7 +27,9 @@ QUESTION = {
 }
 
 
-def check(models, keys):
+def check(
+    models: Mapping[str, Mapping[str, Any]], keys: Mapping[str | None, str]
+):
     """Stop if the service of a role can't do what the search needs.
 
     :param models: the part `models` of the settings
@@ -56,7 +60,7 @@ def check(models, keys):
             raise ValueError(f"the test of models.{role} failed: {fault}")
 
 
-def _fault(service):
+def _fault(service: ModelService):
     """Return what is wrong with the reply, or nothing."""
     try:
         response = UrllibTransport().send(

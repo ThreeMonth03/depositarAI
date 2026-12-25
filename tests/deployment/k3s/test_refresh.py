@@ -40,6 +40,9 @@ from depositarai.operations.catalog import (
     writer,
 )
 from depositarai.operations.catalog import errors as catalog_errors
+from depositarai.operations.deployment.refresh import (
+    cluster as refresh_cluster,
+)
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh.record import start_on
 from depositarai.operations.deployment.release import preflight
@@ -388,6 +391,7 @@ class RefreshFixture(unittest.TestCase):
         self.time = self.use_patch(refresh, "time", wraps=time)
         self.time.monotonic.side_effect = lambda: self.tick
         self.time.sleep.side_effect = self.advance
+        self.use_patch(refresh_cluster, "time", self.time)
         self.use_patch(refresh.refresh_export, "time", self.time)
         self.use_patch(refresh.refresh_status, "time", self.time)
         self.use_patch(refresh.refresh_export, "datetime", self.clock)
@@ -401,7 +405,9 @@ class RefreshFixture(unittest.TestCase):
             side_effect=self.opensearch,
         )
         self.use_patch(UrllibTransport, "send", self.send)
-        self.use_patch(refresh, "read_routed_version", self.routed_version)
+        self.use_patch(
+            refresh_cluster, "read_routed_version", self.routed_version
+        )
 
     def cluster_at_deadline(self, _cfg, deadline):
         self.cluster.deadline = deadline
@@ -729,7 +735,7 @@ class RefreshFixture(unittest.TestCase):
             )
 
         process = SimpleNamespace(**vars(subprocess))
-        self.use_patch(refresh, "subprocess", process)
+        self.use_patch(refresh_cluster, "subprocess", process)
         return self.use_patch(process, "run", side_effect=run)
 
     def send(self, request, *, timeout, **_):

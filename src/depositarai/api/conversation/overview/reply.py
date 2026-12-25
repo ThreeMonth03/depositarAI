@@ -2,11 +2,17 @@
 
 import logging
 import time
+from collections.abc import Mapping, Sequence
+from typing import Any, Literal
 
 from depositarai.api.conversation.translation import needs_translation
-from depositarai.api.conversation.wire.public_replies import OverviewResponse
+from depositarai.api.conversation.wire.public_replies import (
+    OverviewRequest,
+    OverviewResponse,
+)
 from depositarai.api.shared.admission import Slots
-from depositarai.api.shared.backend import BackendFailure
+from depositarai.api.shared.backend import BackendFailure, LocalBackend
+from depositarai.api.shared.config import Settings
 
 from .evidence import require_eligible
 
@@ -20,11 +26,17 @@ OVERVIEW_DEADLINE_S = 30
 class OverviewEngine:
     """Run one bounded overview without holding a turn's admission slot."""
 
-    def __init__(self, settings, backend, *, slots=None):
+    def __init__(
+        self,
+        settings: Settings,
+        backend: LocalBackend,
+        *,
+        slots: Slots | None = None,
+    ):
         self.settings, self.backend = settings, backend
         self.slots = slots if slots is not None else Slots(1)
 
-    async def overview(self, request, request_id):
+    async def overview(self, request: OverviewRequest, request_id: str):
         async with self.slots.claim():
             start = time.monotonic()
             try:
@@ -64,7 +76,7 @@ class OverviewEngine:
                 return reply
 
 
-def _worker_payload(request):
+def _worker_payload(request: OverviewRequest):
     payload = request.model_dump(exclude={"locale"})
     if request.output_language is None:
         if request.locale == "en" or needs_translation(
@@ -76,7 +88,12 @@ def _worker_payload(request):
     return payload
 
 
-def worker_reply(status, timing, sentences=(), model_ms=0.0):
+def worker_reply(
+    status: Literal["ok", "none", "unavailable"],
+    timing: Mapping[str, float],
+    sentences: Sequence[Mapping[str, Any]] = (),
+    model_ms: float = 0.0,
+):
     return {
         "status": status,
         "timing_ms": timing,

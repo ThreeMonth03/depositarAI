@@ -4,8 +4,10 @@ import hashlib
 import hmac
 import secrets
 import zlib
+from collections.abc import Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from typing import Any
 
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
@@ -245,7 +247,7 @@ return previous
 """
 
 
-def _decode(raw):
+def _decode(raw: bytes):
     try:
         record = RedisRecord.model_validate_json(raw)
     except ValueError:
@@ -264,12 +266,12 @@ class RedisSessions(Sessions):
 
     def __init__(
         self,
-        host,
-        password,
+        host: str,
+        password: str,
         *,
-        port=6379,
+        port: int = 6379,
         trace_allowance_key: bytes | None = None,
-        **limits,
+        **limits: Any,
     ):
         super().__init__(**limits)
         if self.capacity > SESSION_CAPACITY:
@@ -289,8 +291,10 @@ class RedisSessions(Sessions):
         )
 
     async def _call(
-        self, *command, rejected_code: ErrorCode = "session_store_unavailable"
-    ):
+        self,
+        *command: str | int | bytes,
+        rejected_code: ErrorCode = "session_store_unavailable",
+    ) -> Any:
         try:
             return await self.redis.execute_command(*command)
         except RedisError as error:
@@ -301,20 +305,26 @@ class RedisSessions(Sessions):
             )
             raise SessionError(503, code) from None
 
-    async def _script(self, script, keys, *args, **options):
+    async def _script(
+        self,
+        script: str,
+        keys: Sequence[str],
+        *args: str | bytes | int,
+        **options: ErrorCode,
+    ):
         return await self._call(
             "EVAL", script, len(keys), *keys, *args, **options
         )
 
     @staticmethod
-    def _key(token):
+    def _key(token: str):
         digest = hashlib.sha256(token.encode("latin-1")).hexdigest()
         return KEY_PREFIX + "record:" + digest
 
-    def _identity(self, owner):
+    def _identity(self, owner: str | None):
         return None if owner is None else self._digest("identity:" + owner)
 
-    def _indexes(self, session):
+    def _indexes(self, session: Session):
         """Return the limit of each index, in the order that _CREATE reads."""
         indexes = {KEY_PREFIX + "live": self.capacity}
         if session.owner is not None:
@@ -331,7 +341,7 @@ class RedisSessions(Sessions):
     def has_persistent_trace_allowances(self):
         return self._trace_allowance_key is not None
 
-    def _trace_digest(self, value):
+    def _trace_digest(self, value: str):
         key = self._trace_allowance_key
         if key is None:
             raise SessionError(503, "capture_unavailable")
@@ -358,7 +368,14 @@ class RedisSessions(Sessions):
             == 1
         )
 
-    async def open(self, owner, *, network=None, capture=False, **_options):
+    async def open(
+        self,
+        owner: str | None,
+        *,
+        network: str | None = None,
+        capture: bool = False,
+        **_options: Any,
+    ):
         if capture:
             raise SessionError(503, "capture_unavailable")
         session = Session(
@@ -391,21 +408,25 @@ class RedisSessions(Sessions):
                 return token, session
         raise SessionError(503, "session_store_unavailable")
 
-    def _owned(self, raw, owner):
+    def _owned(self, raw: bytes | None, owner: str | None):
         if raw is not None:
             session = _decode(raw)
             if session.owner == self._identity(owner):
                 return session
         raise SessionError(410, "session_expired")
 
-    async def _load(self, key, owner):
+    async def _load(
+        self, key: str, owner: str | None
+    ) -> tuple[bytes, Session]:
         raw = await self._call("GET", key)
         return raw, self._owned(raw, owner)
 
-    async def read(self, token, owner):
+    async def read(self, token: str, owner: str | None):
         return (await self._load_turn(self._key(token), owner))[1]
 
-    async def save_feedback(self, token, session, feedback: Feedback):
+    async def save_feedback(
+        self, token: str, session: Session, feedback: Feedback
+    ):
         # The script shares the session's expiry and serializes concurrent
         # updates, retries and resets.
         key = self._key(token)
@@ -419,7 +440,7 @@ class RedisSessions(Sessions):
             raise SessionError(410, "session_expired")
         return previous.decode("ascii") or None
 
-    async def _load_turn(self, key, owner):
+    async def _load_turn(self, key: str, owner: str | None):
         record = await self._script(
             _READ_TURN, [key, key + ":turn", key + ":attempts"]
         )
@@ -430,7 +451,13 @@ class RedisSessions(Sessions):
         session.expires_at_ms = expiry
         return raw, session, claim, attempts
 
-    async def reconcile(self, token, owner, version, attempts):
+    async def reconcile(
+        self,
+        token: str,
+        owner: str | None,
+        version: int,
+        attempts: Sequence[str],
+    ):
         key = self._key(token)
         _, session, claim, ledger = await self._load_turn(key, owner)
         seen_version, *seen = (ledger or b"").decode("ascii").split(":")
@@ -450,10 +477,10 @@ class RedisSessions(Sessions):
         return session, status, reply
 
     @staticmethod
-    def _snapshot_key(key, snapshot_id):
+    def _snapshot_key(key: str, snapshot_id: str):
         return f"{key}:reply:{snapshot_id}"
 
-    async def _read_snapshot(self, key, snapshot_id):
+    async def _read_snapshot(self, key: str, snapshot_id: str):
         try:
             raw = await self._call("GET", self._snapshot_key(key, snapshot_id))
             if raw is None or len(raw) > MAX_SNAPSHOT_BYTES:
@@ -470,7 +497,9 @@ class RedisSessions(Sessions):
         except (SessionError, ValueError, RecursionError, zlib.error):
             return None
 
-    async def _save_snapshot(self, key, reply, claim):
+    async def _save_snapshot(
+        self, key: str, reply: CommittedTurn | None, claim: str
+    ):
         if reply is None:
             return
         try:
@@ -496,7 +525,7 @@ class RedisSessions(Sessions):
         except (SessionError, ValueError, RecursionError, zlib.error):
             pass
 
-    async def _read_identity(self, key, owner):
+    async def _read_identity(self, key: str, owner: str | None):
         raw = await self._call("GET", key)
         if raw is None:
             return None
@@ -513,7 +542,12 @@ class RedisSessions(Sessions):
             return raw, Session(expires=0, **identity.model_dump())
         return None
 
-    async def clear(self, token, owner, withdraw):
+    async def clear(
+        self,
+        token: str,
+        owner: str | None,
+        withdraw: Callable[[Session], dict[str, Any]],
+    ):
         key = self._key(token)
         for _ in range(CAS_ATTEMPTS):
             found = await self._read_identity(key, owner)
@@ -533,7 +567,13 @@ class RedisSessions(Sessions):
         raise SessionError(409, "session_changed")
 
     async def _claim(
-        self, key, owner, version, claim, attempt, protect_attempt
+        self,
+        key: str,
+        owner: str | None,
+        version: int,
+        claim: str,
+        attempt: str | None,
+        protect_attempt: bool,
     ):
         for _ in range(CAS_ATTEMPTS):
             raw, session, _, _ = await self._load_turn(key, owner)
@@ -566,7 +606,9 @@ class RedisSessions(Sessions):
                 return session
         raise SessionError(409, "session_changed")
 
-    async def _update(self, key, raw, value, claim=""):
+    async def _update(
+        self, key: str, raw: bytes, value: Session, claim: str = ""
+    ):
         keys = [key, key + ":turn"]
         if claim:
             keys.append(key + ":attempts")
@@ -574,7 +616,14 @@ class RedisSessions(Sessions):
             _UPDATE, keys, raw, encode_session(value, shared=True), claim
         )
 
-    async def _commit(self, key, owner, version, session, claim):
+    async def _commit(
+        self,
+        key: str,
+        owner: str | None,
+        version: int,
+        session: Session,
+        claim: str,
+    ):
         # Only the new version can authorize an overview and its sources.
         if session.overview_version != session.version:
             session.clear_overview()
@@ -591,7 +640,13 @@ class RedisSessions(Sessions):
 
     @asynccontextmanager
     async def turn(
-        self, token, version, owner, *, attempt=None, protect_attempt=True
+        self,
+        token: str,
+        version: int,
+        owner: str | None,
+        *,
+        attempt: str | None = None,
+        protect_attempt: bool = True,
     ):
         key, claim = self._key(token), secrets.token_hex(16)
         session = await self._claim(
@@ -622,7 +677,7 @@ class RedisSessions(Sessions):
                 if not committed:
                     raise
 
-    async def _take_overview(self, key, owner, version):
+    async def _take_overview(self, key: str, owner: str | None, version: int):
         for _ in range(CAS_ATTEMPTS):
             raw, session = await self._load(key, owner)
             if not session.can_overview(version):
@@ -631,7 +686,9 @@ class RedisSessions(Sessions):
                 return session
         raise SessionError(409, "overview_unavailable")
 
-    async def _restore_overview(self, key, owner, session):
+    async def _restore_overview(
+        self, key: str, owner: str | None, session: Session
+    ):
         raw, latest = await self._load(key, owner)
         if (
             latest.version
@@ -644,7 +701,7 @@ class RedisSessions(Sessions):
             )
 
     @asynccontextmanager
-    async def overview(self, token, owner, version):
+    async def overview(self, token: str, owner: str | None, version: int):
         key = self._key(token)
         session = await self._take_overview(key, owner, version)
         yield session

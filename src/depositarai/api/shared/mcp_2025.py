@@ -5,7 +5,15 @@ revision 2026-07-28 has neither. So this file, and the lines in mcp.py that
 name it, can go as soon as no operator needs such a server any more.
 """
 
+from __future__ import annotations
+
+from collections.abc import Mapping
 from contextlib import suppress
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .mcp import Answer, Server
+
 
 REVISION = "2025-11-25"
 _UNSUPPORTED = -32022
@@ -16,7 +24,7 @@ _NEWER = {-32020, -32021}
 OLD: set[str] = set()
 
 
-def is_needed(answer, method):
+def is_needed(answer: Answer, method: str):
     """Say whether a request of 2026 has met an older server."""
     status, error = answer.status, answer.reply.error
     if error and error.code == _NO_SUCH_METHOD:
@@ -30,7 +38,12 @@ def is_needed(answer, method):
     return not error or error.code not in _NEWER
 
 
-def ask(server, client, method, params):
+def ask(
+    server: Server,
+    client: Mapping[str, str],
+    method: str,
+    params: Mapping[str, Any],
+):
     """Return the answer, or nothing if this is no such server either.
 
     Each call has a session of its own. So no visitor gets what the server

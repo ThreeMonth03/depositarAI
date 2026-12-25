@@ -1,19 +1,49 @@
 """Isolate Django application routes and lifetimes."""
 
 import asyncio
-from contextlib import AsyncExitStack
+from collections.abc import Awaitable, Callable, Coroutine, Iterable
+from contextlib import AbstractAsyncContextManager, AsyncExitStack
 from threading import Lock
 from types import ModuleType
+from typing import Protocol, TypedDict
 
 from asgiref.sync import markcoroutinefunction
+from asgiref.typing import (
+    ASGIReceiveCallable,
+    ASGIReceiveEvent,
+    HTTPScope,
+    LifespanShutdownFailedEvent,
+    LifespanStartupFailedEvent,
+    Scope,
+)
 from django.core.asgi import get_asgi_application
+from django.core.handlers.asgi import ASGIRequest
+from django.http import HttpResponseBase
+from django.urls import URLPattern, URLResolver
 
 from depositarai.http_server.request_audit import log_unhandled
+from depositarai.http_server.responses import FailureResponse, Send
 from depositarai.http_server.settings import configure
 
 urlpatterns = ()
 _handler_lock = Lock()
 _handler = None
+
+Patterns = Iterable[URLPattern | URLResolver]
+Lifespan = Callable[["Application"], AbstractAsyncContextManager[object]]
+# create_task needs a coroutine, not an arbitrary awaitable.
+Receive = Callable[[], Coroutine[object, object, ASGIReceiveEvent]]
+
+
+_ApplicationScope = TypedDict(
+    "_ApplicationScope", {"depositar.application": "Application"}
+)
+
+
+class _RoutedRequest(Protocol):
+    scope: _ApplicationScope
+    urlconf: ModuleType
+    encoding: str
 
 
 class ApplicationMiddleware:
@@ -22,11 +52,14 @@ class ApplicationMiddleware:
     async_capable = True
     sync_capable = False
 
-    def __init__(self, get_response):
+    def __init__(
+        self,
+        get_response: Callable[[_RoutedRequest], Awaitable[HttpResponseBase]],
+    ):
         self.get_response = get_response
         markcoroutinefunction(self)
 
-    async def __call__(self, request):
+    async def __call__(self, request: _RoutedRequest):
         selected = request.scope["depositar.application"]
         request.urlconf = selected.urlconf
         # The existing JSON contracts require UTF-8, independent of an
@@ -35,7 +68,7 @@ class ApplicationMiddleware:
         request.encoding = "utf-8"
         return await self.get_response(request)
 
-    def process_exception(self, request, exception):
+    def process_exception(self, request: ASGIRequest, exception: Exception):
         """Handle view and render errors before Django converts them."""
         scope = request.scope
         failure_response = scope["depositar.application"].failure_response
@@ -48,13 +81,19 @@ class ApplicationMiddleware:
 class _Routes(ModuleType):
     """Identity-hashed URLconf for one Django application."""
 
-    def __init__(self, patterns):
+    def __init__(self, patterns: Patterns):
         super().__init__("depositar_routes")
         self.urlpatterns = tuple(patterns)
 
 
 class Application:
-    def __init__(self, patterns, *, lifespan=None, failure_response=None):
+    def __init__(
+        self,
+        patterns: Patterns,
+        *,
+        lifespan: Lifespan | None = None,
+        failure_response: FailureResponse | None = None,
+    ):
         global _handler
         configure()
         with _handler_lock:
@@ -68,7 +107,7 @@ class Application:
         # per factory avoids replacing another application's routes.
         self.urlconf = _Routes(patterns)
 
-    async def __call__(self, scope, receive, send):
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
         if scope["type"] == "lifespan":
             return await self._lifespan(receive, send)
         if scope["type"] != "http":
@@ -76,7 +115,7 @@ class Application:
         await self._http(scope, receive, send)
         return None
 
-    async def _http(self, scope, receive, send):
+    async def _http(self, scope: HTTPScope, receive: Receive, send: Send):
         scoped = {**scope, "depositar.application": self}
         disconnected = False
         pending_receive = None
@@ -106,44 +145,54 @@ class Application:
             disconnected = True
             if pending_receive is not None:
                 pending_receive.cancel()
-            while not task.done():
-                try:
-                    await asyncio.shield(task)
-                except asyncio.CancelledError:
-                    continue
-            # Retrieve any failure before propagating the caller's
-            # cancellation.
-            if not task.cancelled():
-                task.exception()
+            await _join_cancelled(task)
             raise
 
-    async def _lifespan(self, receive, send):
+    async def _lifespan(self, receive: ASGIReceiveCallable, send: Send):
         if (await receive())["type"] != "lifespan.startup":
             raise ValueError("Expected ASGI lifespan startup")
-        phase = "startup"
+        failure: LifespanStartupFailedEvent | LifespanShutdownFailedEvent = {
+            "type": "lifespan.startup.failed",
+            "message": "Application lifecycle failed.",
+        }
         try:
             async with AsyncExitStack() as stack:
                 if self.lifespan is not None:
                     await stack.enter_async_context(self.lifespan(self))
                 await send({"type": "lifespan.startup.complete"})
-                phase = "shutdown"
+                failure = {
+                    "type": "lifespan.shutdown.failed",
+                    "message": "Application lifecycle failed.",
+                }
                 if (await receive())["type"] != "lifespan.shutdown":
                     raise ValueError("Expected ASGI lifespan shutdown")
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001
             # The ASGI lifespan reports all startup and shutdown failures.
-            await send(
-                {
-                    "type": "lifespan." + phase + ".failed",
-                    "message": "Application lifecycle failed.",
-                }
-            )
+            await send(failure)
             raise RuntimeError("Application lifecycle failed.") from None
         await send({"type": "lifespan.shutdown.complete"})
 
 
-def application(patterns, *, lifespan=None, failure_response=None):
+async def _join_cancelled(task: asyncio.Task[None]) -> None:
+    """Wait for the handler even if the caller cancels again."""
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            continue
+    # Retrieve any failure before propagating the caller's cancellation.
+    if not task.cancelled():
+        task.exception()
+
+
+def application(
+    patterns: Patterns,
+    *,
+    lifespan: Lifespan | None = None,
+    failure_response: FailureResponse | None = None,
+):
     """Create a Django ASGI application with private routes and lifetime."""
     return Application(
         patterns, lifespan=lifespan, failure_response=failure_response

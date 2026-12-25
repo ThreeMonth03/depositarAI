@@ -9,18 +9,18 @@ from depositarai.private_files import DIRECTORY, directory_identity
 class PinnedDirectories(ExitStack):
     """Hold the folders from `/` downwards. Raise `changed` for the caller."""
 
-    def __init__(self, changed):
+    def __init__(self, changed: Exception):
         super().__init__()
         self.changed = changed
         self.links = []
         self.fds = []
         self._hold(os.open("/", DIRECTORY))
 
-    def _hold(self, fd):
+    def _hold(self, fd: int):
         self.callback(os.close, fd)
         self.fds.append(fd)
 
-    def open(self, name, parent):
+    def open(self, name: str, parent: int):
         """Open a folder inside a held one, without following a link.
 
         Return it with its state. The rules of the caller must use this state,

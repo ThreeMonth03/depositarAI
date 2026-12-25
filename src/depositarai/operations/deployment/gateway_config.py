@@ -2,6 +2,8 @@
 
 import json
 import re
+from collections.abc import Mapping, Sequence
+from typing import Any
 from urllib.parse import urlsplit
 
 from depositarai.operations.deployment import tls
@@ -22,6 +24,8 @@ from depositarai.operations.deployment.public_entry.quota import (
 )
 from depositarai.operations.shared.paths import repository_root
 
+from .public_entry.policy import EntryQuotas
+
 ASSETS = repository_root() / "deploy/config/public-entry"
 PUBLIC_GATEWAY_PORT = 8081
 APISIX_TLS_PORT = 9443
@@ -33,7 +37,7 @@ NETWORK_RATE = {"rate": 10, "burst": 40}
 DRAIN_SECONDS = 130
 
 
-def render_cluster_gateway(apisix_serial):
+def render_cluster_gateway(apisix_serial: str):
     """Render the k3s gateway and its product health listener."""
     private = """    server {
         listen 127.0.0.1:8080;
@@ -52,7 +56,7 @@ def render_cluster_gateway(apisix_serial):
     )
 
 
-def _mtls_gateway_server(listener, serial):
+def _mtls_gateway_server(listener: str, serial: str):
     if not re.fullmatch(r"[0-9A-F]{2,40}", serial):
         raise ValueError("native_public_contract_changed")
     mount = tls.MOUNT_ROOT
@@ -77,7 +81,7 @@ def _mtls_gateway_server(listener, serial):
 """
 
 
-def _gateway_config(upstream, private, public):
+def _gateway_config(upstream: str, private: str, public: str):
     return f"""worker_processes 1;
 pid /tmp/nginx.pid;
 error_log /dev/stderr crit;
@@ -94,7 +98,7 @@ http {{
 """
 
 
-def asset_json(value):
+def asset_json(value: Mapping[str, Any]):
     return (
         json.dumps(
             value, ensure_ascii=True, sort_keys=True, indent=2, allow_nan=False
@@ -104,13 +108,13 @@ def asset_json(value):
 
 
 def _sanitize(
-    public_origin,
+    public_origin: str,
     *,
-    gateway_tls,
-    api=False,
-    mutating=False,
-    cookie_auth=False,
-    turn=False,
+    gateway_tls: bool,
+    api: bool = False,
+    mutating: bool = False,
+    cookie_auth: bool = False,
+    turn: bool = False,
 ):
     """Validate boundary inputs and stash the search-session bearer."""
     authority = urlsplit(public_origin).netloc
@@ -187,7 +191,7 @@ end"""
     )
 
 
-def _apisix_start(gateway_tls):
+def _apisix_start(gateway_tls: bool):
     generation = ""
     if gateway_tls:
         generation = (
@@ -201,7 +205,7 @@ def _apisix_start(gateway_tls):
 REDIS_CONFIG = redis_disk.CONFIG
 
 
-def _request_limit(authenticated, versioned_assets):
+def _request_limit(authenticated: bool, versioned_assets: bool):
     # Every address of an IPv6 /48 is one place to the quota, so the
     # guest-only API limits that place, not each address.
     if authenticated:
@@ -211,7 +215,12 @@ def _request_limit(authenticated, versioned_assets):
 
 
 def render_policy_routes(
-    quotas, *, public_origin, trusted_networks, website, gateway_tls
+    quotas: EntryQuotas,
+    *,
+    public_origin: str,
+    trusted_networks: Sequence[str],
+    website: str,
+    gateway_tls: bool,
 ):
     """Render the public route policy for an explicit gateway and peers."""
     origin_host = urlsplit(public_origin).hostname
@@ -228,15 +237,15 @@ def render_policy_routes(
     routes = []
 
     def route(
-        identifier,
-        uri,
-        methods,
+        identifier: str,
+        uri: str,
+        methods: list[str],
         *,
-        api=False,
-        authenticated=False,
-        session=False,
-        turn=False,
-        versioned_assets=False,
+        api: bool = False,
+        authenticated: bool = False,
+        session: bool = False,
+        turn: bool = False,
+        versioned_assets: bool = False,
     ):
         plugins = {
             "serverless-pre-function": {
@@ -282,7 +291,9 @@ def render_policy_routes(
             ]
             if quotas.tightened_quotas:
                 identity.append(
-                    render_quota_selection(quotas, session=session, turn=turn)
+                    render_quota_selection(
+                        quotas.tightened_quotas, session=session, turn=turn
+                    )
                 )
             plugins["serverless-post-function"] = {
                 "phase": "rewrite",
@@ -290,9 +301,7 @@ def render_policy_routes(
             }
         if turn or session:
             plugins["limit-count"] = render_counter(quotas, session=session)
-        if turn or session:
             plugins["depositar-quota-response"] = {"translate": turn}
-        if turn or session:
             plugins["depositar-quota-refund"] = render_refund(
                 quotas, session=session
             )
@@ -415,7 +424,9 @@ access_log /dev/stdout depositar_abuse if=$audit_keep;
 """
 
 
-def _apisix_tls(apisix, edge_peer, serial, listener):
+def _apisix_tls(
+    apisix: dict[str, Any], edge_peer: str, serial: str, listener: str
+):
     mount = tls.MOUNT_ROOT
     nginx = apisix["nginx_config"]
     apisix["apisix"]["node_listen"] = [{"ip": "127.0.0.1", "port": 9080}]
@@ -480,7 +491,12 @@ proxy_ssl_verify on;
 
 
 def render_apisix_config(
-    routes, *, edge_peer, tls_client_serial=None, tls_address=None, dns=None
+    routes: Sequence[Mapping[str, Any]],
+    *,
+    edge_peer: str,
+    tls_client_serial: str | None = None,
+    tls_address: str | None = None,
+    dns: str | None = None,
 ):
     """Render APISIX settings from its ordered routes and ingress peers."""
     apisix_config = {

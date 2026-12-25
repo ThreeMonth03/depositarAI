@@ -8,8 +8,10 @@ import hashlib
 import os
 import re
 import uuid
+from collections.abc import Mapping, Sequence
 from contextlib import contextmanager, suppress
 from pathlib import Path
+from typing import Any
 
 from depositarai import private_io
 from depositarai.pinned_directories import PinnedDirectories
@@ -40,12 +42,12 @@ class SharedBatchCaptureError(ValueError):
     """
 
 
-def _require(condition, code):
+def _require(condition: bool | re.Match[str] | None, code: str):
     if not condition:
         raise SharedBatchCaptureError("shared_batch_capture_" + code)
 
 
-def _path(value):
+def _path(value: str | Path):
     path = Path(value)
     _require(
         path.is_absolute()
@@ -62,7 +64,7 @@ class _Directories(PinnedDirectories):
     Pin every ancestor, including names, rather than only the last directory.
     """
 
-    def __init__(self, path):
+    def __init__(self, path: str | Path):
         self.path = _path(path)
         super().__init__(
             SharedBatchCaptureError("shared_batch_capture_directory_changed")
@@ -85,7 +87,7 @@ class _Directories(PinnedDirectories):
             super().close()
 
 
-def _exists(fd, name):
+def _exists(fd: int, name: str):
     try:
         os.stat(name, dir_fd=fd, follow_symlinks=False)
     except FileNotFoundError:
@@ -93,7 +95,7 @@ def _exists(fd, name):
     return True
 
 
-def _outside_git(fds):
+def _outside_git(fds: Sequence[int]):
     for fd in fds:
         _require(
             not _exists(fd, ".git")
@@ -104,7 +106,7 @@ def _outside_git(fds):
         )
 
 
-def _cases(value):
+def _cases(value: Mapping[str, Any]):
     validate_cases(value)
     _require(
         len(value["cases"]) <= 3
@@ -115,7 +117,7 @@ def _cases(value):
     return copy.deepcopy(value)
 
 
-def load_cases(path):
+def load_cases(path: str | Path):
     """Read a private bounded plan, preserving raw queries and expectations."""
     directories = None
     try:
@@ -142,7 +144,9 @@ def load_cases(path):
 
 
 class _Capture:
-    def __init__(self, destination, excluded):
+    def __init__(
+        self, destination: str | Path, excluded: Sequence[str | Path]
+    ):
         self.destination = _path(destination)
         _require(
             type(excluded) in (list, tuple) and len(excluded) <= 128,
@@ -225,7 +229,13 @@ class _Capture:
 
         return fd
 
-    def write_json(self, name, value, *, max_bytes=MAX_OUTPUT_BYTES):
+    def write_json(
+        self,
+        name: str,
+        value: Mapping[str, Any],
+        *,
+        max_bytes: int = MAX_OUTPUT_BYTES,
+    ):
         """
         Stage no-clobber JSON; final names become visible only on context exit.
         """
@@ -242,14 +252,12 @@ class _Capture:
                 name not in self.pending and name not in self.published,
                 "output_exists",
             )
-            self.verify()
+            fd = self.verify()
             raw = private_io.canonical(value)
             _require(1 <= len(raw) <= max_bytes, "size_invalid")
             temporary = ".capture-" + uuid.uuid4().hex + ".json"
-            private_io.write_file(
-                self._fd, temporary, raw, max_bytes=max_bytes
-            )
-            info = os.stat(temporary, dir_fd=self._fd, follow_symlinks=False)
+            private_io.write_file(fd, temporary, raw, max_bytes=max_bytes)
+            info = os.stat(temporary, dir_fd=fd, follow_symlinks=False)
             entry = {
                 "temporary": temporary,
                 "identity": private_io.identity(info),
@@ -348,7 +356,9 @@ class _Capture:
 
 
 @contextmanager
-def capture_run(destination, *, excluded=()):
+def capture_run(
+    destination: str | Path, *, excluded: Sequence[str | Path] = ()
+):
     """Publish staged JSON only after body, pinned paths and final checks pass.
 
     The caller supplies all private input/operator/native/model roots to
