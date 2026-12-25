@@ -29,7 +29,7 @@
   <path d="M310 360L350 388" class="arrow"/>
   <rect x="30" y="390" width="200" height="58" rx="8" fill="#dcece5" stroke="#1a664d"/>
   <text x="130" y="415" class="name">模型</text>
-  <text x="130" y="435" class="note">四個，都在這台機器上</text>
+  <text x="130" y="435" class="note">最多四個，在這裡或外部</text>
   <rect x="250" y="390" width="200" height="58" rx="8" fill="#dcece5" stroke="#1a664d"/>
   <text x="350" y="415" class="name">搜尋索引</text>
   <text x="350" y="435" class="note">文字與意思</text>
