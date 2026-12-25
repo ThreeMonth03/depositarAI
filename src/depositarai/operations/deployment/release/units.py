@@ -192,8 +192,13 @@ def _show(name, *fields):
 
 
 def is_on():
-    """Tell whether systemd starts the nightly refresh by itself."""
-    return _show(TIMER, "UnitFileState")["UnitFileState"] == "enabled"
+    """Tell whether either timer can still start a check."""
+    for name in (TIMER, _timer(VISIBILITY)):
+        live = _show(name, "UnitFileState", "ActiveState")
+        enabled = live["UnitFileState"].startswith("enabled")
+        if enabled or live["ActiveState"] in {"active", "activating"}:
+            return True
+    return False
 
 
 def switch_timers(action):

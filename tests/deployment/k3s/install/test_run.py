@@ -121,6 +121,7 @@ class Machine:
         self.no_manager = False  # systemd doesn't run for this user
         self.image = IMAGE  # of the model for the vectors in this version
         self.timers = False  # whether those of the refresh are on
+        self.hourly_only = False
         self.refused = None  # the object that Kubernetes doesn't take
         self.days = 0  # so far in the future is the command
         self.real = subprocess.run
@@ -183,9 +184,13 @@ class Machine:
 
     def systemctl_(self, words, _options):
         if words[3] == "show":
-            state = "enabled" if self.timers else "disabled"
-            return f"UnitFileState={state}\n".encode()
+            hourly = words[-1] == units._timer(units.VISIBILITY)
+            on = self.timers or (self.hourly_only and hourly)
+            state = "enabled" if on else "disabled"
+            active = "active" if on else "inactive"
+            return f"UnitFileState={state}\nActiveState={active}\n".encode()
         assert words[-2:] == [units.TIMER, units._timer(units.VISIBILITY)]
+        self.hourly_only = False
         self.timers = words[3] == "enable"
         return b""
 
@@ -1249,6 +1254,17 @@ def test_the_settings_turn_the_refresh_off(machine, folder, refreshed):
     refreshed.write_text(refreshed.read_text().replace(REFRESH, OFF))
     installed(refreshed)
     assert machine.releases[-1][0][2] == str(folder) and not machine.timers
+
+
+def test_turning_off_the_refresh_also_stops_a_lone_hourly_check(
+    machine, refreshed
+):
+    installed(refreshed)
+    # The operator stopped the nightly timer before a repair.
+    machine.timers, machine.hourly_only = False, True
+    refreshed.write_text(refreshed.read_text().replace(REFRESH, OFF))
+    installed(refreshed)
+    assert not machine.hourly_only
 
 
 def test_a_machine_that_cannot_start_the_timers_says_so(machine, refreshed):
