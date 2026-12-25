@@ -423,7 +423,7 @@ again.
 | `mcp` | The name of the service |
 | `tool` | The name that the server gives the tool |
 | `purpose` | Tells the model what the tool is for |
-| `input` | What the model fills in. `type` is `string`, `integer`, `number` or `boolean`. With `enum`, only these texts are possible, and `list: true` means several values. The model may leave out a field with `optional: true`. |
+| `input` | What the model fills in. `type` is `string`, `integer`, `number` or `boolean`. With `enum`, only these texts are possible, and `list: true` means several values. The model may leave out a field with `optional: true`, and give no value (`null`) in one with `nullable: true`. |
 
 The site checks the input before the server gets it. If a field of the server needs more than this,
 the command leaves it out and says so. If the tool can't do without the field, it leaves out the tool.

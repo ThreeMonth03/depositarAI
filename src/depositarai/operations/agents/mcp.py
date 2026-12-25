@@ -131,6 +131,8 @@ def _entry(service, tool):
             notes.append(f"The field {name} is missing here: it {error}.")
             continue
         if optional:
+            # The site leaves the field out, so it never sends a null.
+            fields[name].pop("nullable", None)
             fields[name]["optional"] = True
     missing = set(form.get("required", [])) - fields.keys()
     if missing:
