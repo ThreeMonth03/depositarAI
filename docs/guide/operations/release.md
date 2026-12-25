@@ -195,8 +195,10 @@ and look up the result in the table above.
 `install`](update-the-site.md#go-back-to-the-version-before) too. An older `make release` can refuse
 the settings that a newer `install` has stored.
 
-You release the version before once more. The catalog and your settings stay as they are. On the
-maintainers' own site, [a version from before the end of
+You release the version before once more. The catalog and your settings stay as they are now. Older
+settings come back only when Helm itself goes back: after a release that failed, and when you [go
+back by hand](release-by-hand.md#go-back-by-hand). On the maintainers' own site, [a version from
+before the end of
 2026](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/OUR_SITE.md#going-back-to-a-commit-from-before-the-end-of-2026)
 needs other steps, so read these first.
 
@@ -267,12 +269,11 @@ If the release command itself doesn't work, [go back by hand](release-by-hand.md
 again](update-the-site.md#change-a-setting). The rest of this section is for a site that you
 release with `make release`.
 
-The site keeps its settings from release to release. Some have
-[new names](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#the-settings-of-a-new-site)
-now. Until March 31, 2027, the release and
-`install` also accept the old ones, and the release stores the new ones. If your settings have both
-names, their values must agree. Helm itself knows only the new names. If you go back, the site gets
-its previous settings back too, with their old names.
+The site keeps its settings from release to release. Some have [new
+names](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/REFERENCE.md#the-settings-of-a-new-site)
+now. Until March 31, 2027, the release and `install` also accept the old ones, and the release
+stores the new ones. If your settings have both names, their values must agree. Helm itself knows
+only the new names.
 
 To change one, add a Helm option to `ARGS` in
 both commands with `make release`: `--set` for one value, or a file:
