@@ -224,9 +224,56 @@ class StoreTests(unittest.TestCase):
         self.store.append(event())
         self.store.append(event(identifier=OTHER))
         smaller = TraceStore(self.root, replace(TraceLimits(), max_sessions=1))
+        self.assertEqual(
+            "session_limit", smaller.append(event(identifier="3" * 32))
+        )
         self.assertTrue(smaller.delete(IDENTIFIER))
         self.assertFalse(smaller.delete(IDENTIFIER))
         self.assertTrue((self.root / OTHER / "turn-001.json").is_file())
+
+    def test_old_records_count_and_expire_after_lowering_limits(self):
+        first = event()
+        first["output"]["message"] = "a" * 1000
+        new = event(identifier=OTHER)
+        size = len(canonical(validate_event(new)))
+        for limits in (
+            replace(TraceLimits(), max_turns=1),
+            replace(TraceLimits(), max_event_bytes=size),
+        ):
+            with self.subTest(limits=limits):
+                self.now[0] = 1000.0
+                self.store.append(first)
+                self.store.append(event(2))
+                folder = self.root / IDENTIFIER
+                used = sum(path.stat().st_size for path in folder.iterdir())
+                smaller = TraceStore(
+                    self.root,
+                    replace(limits, max_total_bytes=used),
+                    clock=lambda: self.now[0],
+                )
+                self.assertEqual("total_limit", smaller.append(new))
+                expiry = self.now[0] + self.store.limits.ttl_seconds
+                self.now[0] = expiry - 1
+                self.assertEqual(0, smaller.prune())
+                self.now[0] = expiry
+                self.assertEqual(1, smaller.prune())
+                self.store.append(first)
+                self.store.append(event(2))
+                self.assertTrue(smaller.delete(IDENTIFIER))
+
+    def test_old_record_allows_a_new_session_under_a_lower_turn_limit(self):
+        self.store.append(event())
+        self.store.append(event(2))
+        smaller = TraceStore(
+            self.root,
+            replace(TraceLimits(), max_turns=1),
+            clock=lambda: self.now[0],
+        )
+        self.assertEqual("captured", smaller.append(event(identifier=OTHER)))
+        self.assertEqual(
+            "session_limit", smaller.append(event(2, identifier=OTHER))
+        )
+        self.assertTrue(smaller.delete(IDENTIFIER))
 
     def test_a_record_with_an_unreadable_manifest_expires_and_is_deleted(self):
         folder = self.root / IDENTIFIER

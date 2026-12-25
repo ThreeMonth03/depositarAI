@@ -33,7 +33,7 @@ class TraceStore:
         self.generation = uuid.uuid4().hex
 
     def _root(self):
-        return files.locked_root(self.root, self.limits.max_sessions)
+        return files.locked_root(self.root, MAXIMA["max_sessions"])
 
     def _manifest(self, identifier):
         now = self.clock()
@@ -85,13 +85,11 @@ class TraceStore:
 
     def _usage(self, root):
         total, count = 0, 0
-        for identifier in files.names(root, self.limits.max_sessions + 1):
+        for identifier in files.names(root, MAXIMA["max_sessions"] + 1):
             if identifier == ".trace.lock":
                 continue
             with files.child(root, identifier) as fd:
-                owned = files.inventory(
-                    fd, self.limits.max_turns, self.limits.max_event_bytes
-                )
+                owned = files.inventory(fd)
                 total += sum(info.st_size for info in owned.values())
             count += 1
         return total, count
@@ -365,7 +363,7 @@ class TraceStore:
             with self._root() as root:
                 identifiers = sorted(
                     name
-                    for name in files.names(root, self.limits.max_sessions + 1)
+                    for name in files.names(root, MAXIMA["max_sessions"] + 1)
                     if name != ".trace.lock"
                 )
         rows = []
@@ -385,8 +383,7 @@ class TraceStore:
     def delete(self, identifier):
         """Delete owned session files using inode-pinned unlink."""
         files.session_id(identifier)
-        # An earlier release may have admitted more records than this one.
-        with files.locked_root(self.root, MAXIMA["max_sessions"]) as root:
+        with self._root() as root:
             try:
                 os.stat(identifier, dir_fd=root, follow_symlinks=False)
             except FileNotFoundError:
@@ -395,18 +392,14 @@ class TraceStore:
 
     def _expires_at(self, fd, identifier):
         try:
-            return files.read_manifest(fd, identifier, self.limits.max_turns)[
-                "expires_at"
-            ]
+            return files.read_manifest(fd, identifier)["expires_at"]
         except UNREADABLE:
             # The last change of the folder counts instead.
             return os.fstat(fd).st_mtime + self.limits.ttl_seconds
 
     def _remove(self, root, identifier, *, expired_only):
         with files.child(root, identifier) as fd:
-            owned = files.inventory(
-                fd, self.limits.max_turns, self.limits.max_event_bytes
-            )
+            owned = files.inventory(fd)
             if (
                 expired_only
                 and owned
