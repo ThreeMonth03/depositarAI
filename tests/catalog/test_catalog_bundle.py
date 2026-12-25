@@ -30,6 +30,7 @@ from depositarai.catalog import policy as catalog_policy
 from depositarai.catalog.build import (
     builder,
     cli,
+    codec,
     identity,
     normalize,
     policy,
@@ -2107,6 +2108,15 @@ class CatalogBundleTests(unittest.TestCase):
         source = self.write_jsonl([package], "slug-cap.jsonl")
         with self.assertRaisesRegex(policy.BundleError, "name exceeds"):
             builder.build_bundle(source, self.output)
+
+    def test_nesting_counts_only_brackets_outside_strings(self):
+        value = {"quoted": '"]}}[[[\\' * 100, "next": ["\\", '"']}
+        raw = json.dumps(value).encode()
+        self.assertEqual(value, codec.strict_json(raw))
+        with self.assertRaisesRegex(policy.BundleError, "nesting"):
+            codec.strict_json(b"[" * policy.MAX_NESTING + raw)
+        with self.assertRaisesRegex(policy.BundleError, "scalar"):
+            codec.strict_json(b'{"\\ud800":1}')
 
     def test_rejects_excessive_json_nesting(self):
         package = _dataset()

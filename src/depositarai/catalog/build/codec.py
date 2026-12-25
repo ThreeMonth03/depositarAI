@@ -3,6 +3,7 @@
 import hashlib
 import json
 import math
+import re
 from typing import Any
 
 from depositarai.serialization import compact_json, unique_object
@@ -23,14 +24,8 @@ def sha256_bytes(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
 
-def _string_state(byte: int, escaped: bool) -> tuple[bool, bool]:
-    """Return ``(in_string, escaped)`` after one byte inside a JSON string."""
-
-    if escaped:
-        return True, False
-    if byte == 0x5C:
-        return True, True
-    return byte != 0x22, False
+_STRUCTURAL = re.compile(rb'["\\\[\]{}]')
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
 
 
 def _depth_after(depth: int, byte: int) -> int:
@@ -52,10 +47,17 @@ def _depth_after(depth: int, byte: int) -> int:
 def check_json_nesting(data: bytes) -> None:
     depth = 0
     in_string = False
-    escaped = False
-    for byte in data:
+    escaped_at = -1
+    for match in _STRUCTURAL.finditer(data):
+        position = match.start()
+        byte = data[position]
         if in_string:
-            in_string, escaped = _string_state(byte, escaped)
+            if position == escaped_at:
+                continue
+            if byte == 0x5C:
+                escaped_at = position + 1
+            elif byte == 0x22:
+                in_string = False
         elif byte == 0x22:
             in_string = True
         else:
@@ -99,9 +101,7 @@ def reject_surrogates(value: Any) -> None:
     while pending:
         current = pending.pop()
         if isinstance(current, str):
-            if any(
-                0xD800 <= ord(character) <= 0xDFFF for character in current
-            ):
+            if _SURROGATE.search(current):
                 raise policy.BundleError(
                     "JSON strings must contain Unicode scalar values"
                 )
