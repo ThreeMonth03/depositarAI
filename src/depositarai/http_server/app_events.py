@@ -1,6 +1,7 @@
 """Versioned search and feedback records delivered to stdout best-effort."""
 
 import asyncio
+import calendar
 import json
 import os
 import re
@@ -30,10 +31,15 @@ _EMAIL = re.compile(
     r"(?:\.[a-z0-9-]+)+",
     re.IGNORECASE | re.ASCII,
 )
+_INTERNATIONAL_EMAIL = re.compile(
+    r"(?<![\w.!#$%&'*+/=?^_`{|}~-])[\w.!#$%&'*+/=?^_`{|}~-]+@[\w-]+"
+    r"(?:[.。][\w-]+)+"
+)
 # National IDs and both residence permit formats, including mistyped
 # check digits. Keep the same boundaries for all three.
 _TAIWAN_ID = re.compile(
-    r"(?<![a-z0-9])[a-z][1289a-z][0-9]{8}(?![a-z0-9])",
+    r"(?<![a-z0-9])[a-z](?:[ -]*[1289][ -]*|[ ]*[a-z][ ]*)"
+    r"[0-9]{8}(?![a-z0-9])",
     re.IGNORECASE | re.ASCII,
 )
 _PHONE = re.compile(
@@ -49,12 +55,64 @@ _PHONE = re.compile(
 )
 
 
+def _is_date(value: str):
+    # A compact date can also look like a Taiwanese landline.
+    value = value.replace(" ", "")
+    if not re.fullmatch(r"[12][0-9]{7}", value):
+        return False
+    year, month, day = int(value[:4]), int(value[4:6]), int(value[6:])
+    return 1 <= month <= 12 and 1 <= day <= calendar.monthrange(year, month)[1]
+
+
+def _adjacent_dates(text: str, match: re.Match[str]):
+    # A landline can start at the day of one date and swallow the next.
+    return bool(
+        re.match(r"0[1-9] ", match[0])
+        and re.search(
+            r"[12][0-9]{3}[-/][0-9]{1,2}[-/]$", text[: match.start()]
+        )
+        and _is_date(match[0][3:])
+    )
+
+
+def _spans(text: str):
+    for match in _EMAIL.finditer(text):
+        yield *match.span(), "[EMAIL]"
+    for match in _INTERNATIONAL_EMAIL.finditer(text):
+        # Keep surrounding Chinese prose for an ASCII address.
+        address = match[0]
+        plain = _EMAIL.search(address)
+        if plain is None or "." in address[plain.end() :]:
+            yield *match.span(), "[EMAIL]"
+    for match in _TAIWAN_ID.finditer(text):
+        yield *match.span(), "[TAIWAN_ID]"
+    for match in _PHONE.finditer(text):
+        if not _is_date(match[0]) and not _adjacent_dates(text, match):
+            yield *match.span(), "[PHONE]"
+
+
 def redact(text: str) -> str:
     """Mask contact and Taiwanese ID patterns in the analysis copy."""
     text = unicodedata.normalize("NFKC", text)
-    text = _EMAIL.sub("[EMAIL]", text)
-    text = _TAIWAN_ID.sub("[TAIWAN_ID]", text)
-    return _PHONE.sub("[PHONE]", text)
+    # Detect on one string. Keep the original dashes outside each match.
+    scan = "".join(
+        "-" if unicodedata.category(c) == "Pd" or c == "−" else c for c in text
+    )
+    spans: list[tuple[int, int, str]] = []
+    for start, end, label in sorted(_spans(scan)):
+        if spans and start < spans[-1][1]:
+            left, right, previous = spans[-1]
+            if label == "[EMAIL]":
+                previous = label
+            spans[-1] = left, max(end, right), previous
+        else:
+            spans.append((start, end, label))
+    parts = []
+    cursor = 0
+    for start, end, label in spans:
+        parts.extend((text[cursor:start], label))
+        cursor = end
+    return "".join(parts) + text[cursor:]
 
 
 def _analysis(value: object):

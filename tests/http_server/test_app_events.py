@@ -357,6 +357,41 @@ class AppEventTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(redact(value), expected)
 
+    def test_all_contacts_disappear_even_when_matches_overlap(self):
+        values = (
+            "a@例子.台灣",
+            "b@example.test",
+            "ｃ＠例子。台灣",
+            "Q8 12345678",
+            "X B12345678",
+            "Q-812345678",
+            "0912–000–000",
+            "0912−000−000",
+            "0912—000—000",
+            "Q812345678@example.test",
+            "0912-000-000@例子.台灣",
+        )
+        masked = redact("、".join(values))
+        for value in values:
+            self.assertNotIn(value, masked)
+        self.assertEqual(
+            masked.split("、"),
+            ["[EMAIL]"] * 3
+            + ["[TAIWAN_ID]"] * 3
+            + ["[PHONE]"] * 3
+            + ["[EMAIL]"] * 2,
+        )
+
+    def test_dates_coordinates_and_codes_outside_id_shapes(self):
+        text = (
+            "2024-05-06 2024/05/06 20240506 25.0330, 121.5654 "
+            "24.123456, 120.123456 測站 Q712345678 AB1234567 "
+            "dataset-AB123456789 12345678-1234-4321-abcd-123456789012 "
+            "2024-02-29 2023–2024 23.456789, 121.234567"
+        )
+        self.assertEqual(redact(text), text)
+        self.assertEqual(redact("測站 AB12345678"), "測站 [TAIWAN_ID]")
+
     def test_residence_numbers_use_the_same_boundaries_as_national_ids(self):
         for number in ("Q812345678", "z900012345", "XB12345678", "yd00012345"):
             with self.subTest(number=number):
@@ -374,9 +409,6 @@ class AppEventTests(unittest.TestCase):
             "網格 XB1234567",
             "圖幅 XB-12345678",
             "資料集 map-Q8123456780",
-            "Q8 12345678",
-            "X B12345678",
-            "Q-812345678",
         ):
             self.assertEqual(redact(code), code)
 
