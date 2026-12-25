@@ -29,7 +29,7 @@ function noticePeriod(value: string) {
 }
 
 // A notice never names the site.
-const texts = () => zhTW("");
+const texts = () => zhTW("", "");
 
 const notices: NoticeCatalog = {
   off_topic: () => "請描述你想找的公開資料集。",
@@ -76,8 +76,9 @@ const notices: NoticeCatalog = {
     `檔案版本 ${date} · ${value}。此目錄未提供檔案連結。`,
 };
 
-const zhTW = (site: string) => ({
+const zhTW = (site: string, siteTitle: string) => ({
   siteName: site,
+  siteTitle,
   notices,
   catalogSources: "目錄來源",
   csvExcerptLabel: "CSV 欄位節錄",
@@ -405,7 +406,7 @@ const zhTW = (site: string) => ({
   mapDraw: "框選範圍",
   mapUnavailable: "地圖無法載入。仍可選縣市或輸入座標。",
   mapDrawHint: "在地圖上從一角拖曳至對角。",
-  homeLink: "depositar AI 首頁",
+  homeLink: `${siteTitle} 首頁`,
   backToSearch: "返回搜尋",
   pageTopics: "本頁主題",
   helpPage: (facts: Omit<HelpFacts, "site">) => helpPage({ site, ...facts }),
@@ -481,7 +482,7 @@ const zhTW = (site: string) => ({
   languageTarget: "English",
   languageSwitch: "切換為英文",
   languageLoadFailed: "無法載入英文介面，請再試一次。",
-  siteDescription: "depositar AI：從一句話開始，透過搜尋與追問探索資料集。",
+  siteDescription: `${siteTitle}：從一句話開始，透過搜尋與追問探索資料集。`,
   cancel: "取消",
   accessChecking: "正在確認使用狀態…",
   accessUnavailable: "暫時無法確認使用狀態，請稍後再試。",

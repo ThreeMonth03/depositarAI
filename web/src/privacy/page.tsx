@@ -40,8 +40,8 @@ export default function PrivacyPage() {
 
   useLayoutEffect(() => {
     document.documentElement.lang = locale;
-    document.title = `${m.privacyTitle} | depositar AI`;
-  }, [locale, m.privacyTitle]);
+    document.title = `${m.privacyTitle} | ${m.siteTitle}`;
+  }, [locale, m.privacyTitle, m.siteTitle]);
 
   // Sentences depend on the settings of the site, so none is shown and then
   // replaced.

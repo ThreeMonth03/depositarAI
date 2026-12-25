@@ -29,12 +29,13 @@ MAX_RECORD_BYTES = 4 * 1024**2
 RUN_ID = re.compile(r"[0-9a-f]{32}")
 # Two weeks of nightly receipts.
 KEPT_RUNS = 14
+_OWN = {} if SITE.source() == BUILT_IN.source() else {"site": SITE.source()}
 # A cache with another marker belongs to another site or another site file.
 MARKER = {
     "schema_version": 1,
     "kind": "depositar-public-metadata-cache",
     "endpoint": source.ENDPOINT,
-    **({} if SITE == BUILT_IN else {"site": vars(SITE)}),
+    **_OWN,
 }
 
 

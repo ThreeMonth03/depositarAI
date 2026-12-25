@@ -27,7 +27,7 @@ function noticePeriod(value: string) {
 }
 
 // A notice never names the site.
-const texts = () => en("");
+const texts = () => en("", "");
 
 const notices: NoticeCatalog = {
   off_topic: () => texts().describePublicDataset,
@@ -80,8 +80,9 @@ const notices: NoticeCatalog = {
   version_unlinked: ({ value, date }) =>
     `File version ${date}: ${value}. The catalog has no link to this file.`,
 };
-const en = (site: string): Messages => ({
+const en = (site: string, siteTitle: string): Messages => ({
   siteName: site,
+  siteTitle,
   notices,
   catalogSources: "Catalog sources",
   csvExcerptLabel: "CSV field preview",
@@ -454,7 +455,7 @@ const en = (site: string): Messages => ({
   mapUnavailable:
     "The map couldn’t load. You can still choose a county or enter coordinates.",
   mapDrawHint: "Drag from one corner to the opposite corner on the map.",
-  homeLink: "depositar AI home",
+  homeLink: `${siteTitle} home`,
   backToSearch: "Back to search",
   pageTopics: "Topics on this page",
   helpPage: (facts: Omit<HelpFacts, "site">) => helpPage({ site, ...facts }),

@@ -55,6 +55,8 @@ class Model(Service):
         schema = body["response_format"]["json_schema"]["schema"]
         schema = schema["properties"].get("reply", schema)
         fields = schema.get("anyOf", [schema])[0]["properties"]
+        if "colour" in fields:  # The installation asks this first.
+            return said({"colour": "green"})
         kind = next(
             kind
             for kind in ("decision", "asks_for", "kind", "datasets", "topic")

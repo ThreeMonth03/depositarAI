@@ -357,6 +357,7 @@ class PublicSiteName(PublicModel):
 class PublicSite(PublicModel):
     address: str = Field(pattern=r"^https://")
     name: PublicSiteName
+    title: str | MISSING = MISSING
 
 
 class PublicOperator(PublicModel):

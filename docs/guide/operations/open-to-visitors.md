@@ -69,8 +69,11 @@ these files have to stay small and disappear after a day:
 
 ## Close the machine
 
-Only the office VM may reach the port of the site. A firewall has to stop everybody else, also at
-the ports of Kubernetes. These are 6443 and 10250 (TCP) and 8472 (UDP).
+Only the office VM may reach this machine. [Close the ports](install.md#close-the-ports) stops
+everybody else at the ports of Kubernetes, 6443 and 10250 (TCP) and 8472 (UDP). But `ufw` doesn't
+close the port of the site, because Kubernetes forwards it past those rules. There, the chart lets
+in only the address in `vmCIDR`. A firewall in front of the machine should stop everybody else at
+this port too.
 
 The chart lets each part of the site ask only the services that it needs. There is one way to the
 internet: if a language model runs there, the search API may reach every public address at the port
@@ -196,8 +199,8 @@ ordinary account, every five minutes.
 
     ```sh
     check=refresh
-    umask 077
-    mkdir -p ~/.config/depositarai ~/.config/systemd/user
+    install -d -m 0700 ~/.config/depositarai
+    mkdir -p ~/.config/systemd/user
     loginctl enable-linger
     ```
 
@@ -206,7 +209,7 @@ ordinary account, every five minutes.
     Keep it out of the settings file, which systemd can copy into its log.
 
     ```sh
-    cat > ~/.config/depositarai/heartbeat-$check.url
+    install -m 0600 /dev/stdin ~/.config/depositarai/heartbeat-$check.url
     ```
 
     Both forms of Ping URL work: `https://hc-ping.com/<uuid>` and

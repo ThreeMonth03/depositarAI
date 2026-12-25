@@ -404,7 +404,7 @@ function SearchApp() {
           <div className="thread" key={epoch}>
             <div className="viewport">
               {hasConversation ? (
-                <h1 className="sr-only">depositar AI</h1>
+                <h1 className="sr-only">{m.siteTitle}</h1>
               ) : (
                 <div className="home-brand">
                   <h1 className="home-title" aria-labelledby="home-name">

@@ -52,7 +52,11 @@ if __name__ == "__main__":
     contract = {
         "schema": browser_schema(),
         "choices": {locale: choice_texts(locale) for locale in Text._fields},
-        "site": {"address": BUILT_IN.address, "name": BUILT_IN.name},
+        "site": {
+            "address": BUILT_IN.address,
+            "name": BUILT_IN.name,
+            "title": BUILT_IN.title,
+        },
         "limits": {
             **LIMITS,
             # The page checks these too, but no text for visitors has them.

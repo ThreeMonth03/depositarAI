@@ -15,7 +15,7 @@ variables of the two programs, so you rarely set a variable yourself.
 
 | Value | What to give it |
 |---|---|
-| `site` | [Your CKAN site](guide/operations/another-ckan-site.md), as five keys or as a text in JSON. Without it, the site searches data.depositar.io. |
+| `site` | [Your CKAN site](guide/operations/another-ckan-site.md), as a list of keys or as a text in JSON. Without it, the site searches data.depositar.io. |
 | `storage.folder` | An empty folder of this machine for all data and passwords. The chart then makes the volumes in it. |
 | `models` | [Where the models run](#models) |
 | `agents.folder` | The folder with [your own agents and tools](guide/operations/your-own-agents.md#give-the-files-to-the-site) |

@@ -25,6 +25,7 @@ export type NoticeVersions = ("search-trace-v3" | "search-trace-v4")[];
 export type Address = string;
 export type Zh = string;
 export type En = string;
+export type Title = string;
 export type Name = string;
 export type Email = string;
 export type RawQuestions = boolean;
@@ -193,7 +194,7 @@ export type Topic = string;
 export type Place1 = string;
 export type Rank = number;
 export type DatasetId = string;
-export type Title = string;
+export type Title1 = string;
 export type Url = string;
 export type Snippet = string;
 export type OrganizationTitle = string;
@@ -419,6 +420,7 @@ export interface PublicTracePolicy {
 export interface PublicSite {
   address: Address;
   name: PublicSiteName;
+  title?: Title;
 }
 export interface PublicSiteName {
   zh: Zh;
@@ -659,7 +661,7 @@ export interface PublicSearch {
 export interface PublicCard {
   rank?: Rank;
   dataset_id: DatasetId;
-  title: Title;
+  title: Title1;
   url: Url;
   snippet: Snippet;
   organization_title: OrganizationTitle;

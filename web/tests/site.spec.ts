@@ -10,6 +10,7 @@ import { fixture, reply, results, sampleCards } from "./english-fixture";
 const site: PublicSite = {
   address: "https://open.example.org/data",
   name: { zh: "開放資料", en: "Open Data" },
+  title: "City Search",
 };
 const catalogLink = (page: Page) => page.locator(".site-footer .explore");
 
@@ -18,9 +19,10 @@ test("no text names our site where another one belongs", () => {
     [english, site.name.en],
     [chinese, site.name.zh],
   ] as const) {
-    const other = JSON.stringify(texts(name));
+    const other = JSON.stringify(texts(name, site.title!));
     expect(other).toContain(name);
-    expect(other).not.toMatch(/depositar(?! AI)/);
+    expect(other).toContain(site.title);
+    expect(other).not.toContain("depositar");
   }
 });
 
@@ -75,6 +77,12 @@ test("the page takes over another site that the website names", async ({
   );
   await expect(catalogLink(page)).toHaveText("Explore Open Data ↗");
   await expect(catalogLink(page)).toHaveAttribute("href", site.address);
+  const heading = page.getByRole("heading", { level: 1 });
+  await expect(heading).toHaveText("City Search");
+  await expect(page).toHaveTitle("City Search");
+  await expect(page.getByRole("link", { name: "City Search home" })).toHaveText(
+    "City Search",
+  );
 
   await page.getByRole("textbox").fill("bridges");
   await page.getByRole("textbox").press("Enter");
@@ -89,8 +97,48 @@ test("the page takes over another site that the website names", async ({
     0,
   );
 
+  await expect(heading).toHaveText("City Search");
+
   await page.getByRole("button", { name: "Switch to Chinese, 中文" }).click();
   await expect(catalogLink(page)).toHaveText("探索 開放資料 ↗");
+  await expect(
+    page.getByRole("link", { name: "City Search 首頁" }),
+  ).toBeVisible();
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+    "content",
+    /^City Search：/,
+  );
+});
+
+test("another site without a title keeps the one of the page", async ({
+  page,
+}) => {
+  const { title, ...untitled } = site;
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: { ...privateAccess, site: untitled } }),
+  );
+  await page.goto("/?lang=en");
+  await expect(catalogLink(page)).toHaveText("Explore Open Data ↗");
+  await expect(page).toHaveTitle("depositar AI");
+  await expect(page.getByText(title!)).toHaveCount(0);
+});
+
+test("the longest title fits on a narrow page", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  for (const title of [
+    "The Data Search of the Greenfield Valley",
+    "W".repeat(40),
+  ]) {
+    await page.route("**/api/access", (route) =>
+      route.fulfill({ json: { ...privateAccess, site: { ...site, title } } }),
+    );
+    await page.goto("/?lang=en");
+    await expect(page).toHaveTitle(title);
+    const wider = await page.evaluate(
+      () => document.documentElement.scrollWidth - innerWidth,
+    );
+    expect(wider).toBe(0);
+  }
 });
 
 test("the privacy page links to the other site", async ({ page }) => {
@@ -106,6 +154,7 @@ test("the privacy page links to the other site", async ({ page }) => {
     }),
   );
   await page.goto("/privacy?lang=zh-TW");
+  await expect(page).toHaveTitle("資料與隱私 | City Search");
   await expect(catalogLink(page)).toHaveText("探索 開放資料 ↗");
   await expect(catalogLink(page)).toHaveAttribute("href", site.address);
 });

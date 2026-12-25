@@ -260,7 +260,7 @@ df -h "$data_path"
       "$SITE_NAMESPACE"-{models,catalog,cache,dictionary,index,sessions,quota}
     kubectl label namespace "$SITE_NAMESPACE" depositarai-folder-
     sudo install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" /srv/depositarai-new
-    (umask 077 && printf new > /srv/depositarai-new/mark)
+    printf new | install -m 0600 /dev/stdin /srv/depositarai-new/mark
     ```
 
     舊網站的 Secret 會留在 namespace 中。最後一個指令讓新的資料夾仍可接管這個 namespace。如果[更新設定](nightly-refresh.md#the-settings)（英文）中的 `cache_claim` 不是 `cache`，也請刪除該 claim 及其磁碟區。
@@ -272,4 +272,4 @@ df -h "$data_path"
 7. 磁碟區已經更換，因此須確認[過期的資料仍會刪除](visitor-data.md#set-up-the-deletion)。
 8. 關閉維護頁，並立即搜尋一次。如果沒有結果，就重新顯示維護頁。
 
-<!-- English: 2a380be8316e -->
+<!-- English: 439a8012aea3 -->

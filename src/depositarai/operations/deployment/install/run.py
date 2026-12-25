@@ -22,6 +22,7 @@ from depositarai.operations.deployment.install import (
     agents,
     catalog,
     inputs,
+    models,
     nightly,
 )
 from depositarai.operations.deployment.refresh.record import (
@@ -65,6 +66,8 @@ def install(file):
         ["-f", file],
         CHART / "values.yaml",
         CHART / "values.schema.json",
+        CHART / "templates/_models.tpl",
+        check="shadow.checkModels",
     )
     _use_site(values["site"] or "")
     folder, refresh = values["storage"]["folder"], values["refresh"]
@@ -130,10 +133,10 @@ def _whole(made, bundle, manifest, path, names):
 
 
 def _use_site(site):
-    site = site if isinstance(site, str) else compact_json(site).decode()
+    site = site.encode() if isinstance(site, str) else compact_json(site)
+    # Another title is no reason to copy the metadata again.
+    site = compact_json(read_site(site).source()).decode() if site else ""
     if site != os.environ.get("DEPOSITAR_SITE", ""):
-        if site:
-            read_site(site.encode())
         # The modules read the site when they load, so this starts again.
         os.environ["DEPOSITAR_SITE"] = site
         os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
@@ -157,9 +160,12 @@ def _prepare(folder, values, own, services):
     )
     others = (*values["models"].values(), *services.values())
     keys = {other.get("keySecret") for other in others}
-    for name in filter(None, keys):
-        _check_key(name)
-    _claim(folder, {f"secret/{name}" for name in keys})
+    keys = {name: _read_key(name) for name in filter(None, keys)}
+    owner = _owner(folder, {f"secret/{name}" for name in keys})
+    # The certificates can be renewed while a service has a bad day.
+    if values["models"] != _installed_models():
+        models.check(values["models"], keys)
+    _claim(folder, *owner)
     inputs.make_files(folder)
     objects = inputs.objects(folder) | inputs.lists(NAMESPACE) | own
     volumes = {"modelCache": "models", "catalogBundle": "catalog"}
@@ -181,18 +187,28 @@ def _prepare(folder, values, own, services):
     }
 
 
-def _check_key(name):
-    """Refuse a key here that the search API can't read later."""
+def _installed_models():
+    """Return this part of the settings of the site that runs, or nothing."""
+    if not _helm("list", "--filter", f"^{RELEASE}$"):
+        return None
+    return _helm("get", "values", RELEASE, "--all").get("models")
+
+
+def _read_key(name):
+    """Return the key, or refuse one that the search API can't read later."""
     key = settings.secret_key(NAMESPACE, name, "key")
     try:
-        one_line(key, SERVICE_KEY)
+        return one_line(key, SERVICE_KEY)
     except ValueError:
         words = f"the key in the Secret {name} isn't one word"
         raise ValueError(words) from None
 
 
-def _claim(folder, keys):
-    """Let this folder and the namespace belong together, or change nothing."""
+def _owner(folder, keys):
+    """Refuse a folder or a namespace that belongs to another site.
+
+    :return: the label for both, whether the namespace has it, and the mark
+    """
     for pattern in ("*", "*/*", "private/*/*", "dictionary/*/*"):
         for path in folder.glob(pattern):
             _require(not path.is_symlink(), f"{path} is a link")
@@ -212,6 +228,12 @@ def _claim(folder, keys):
     )
     ours = found == label if found else text == "new" or not _others(keys)
     _require(ours, f"the namespace {NAMESPACE} has things of others")
+    return label, found, text
+
+
+def _claim(folder, label, found, text):
+    """Let this folder and the namespace belong together."""
+    mark = folder / "mark"
     # The word `new` stays until the namespace has the label.
     inputs.write(mark, text or label)
     if not found:

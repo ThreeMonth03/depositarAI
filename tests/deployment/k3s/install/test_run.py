@@ -18,6 +18,7 @@ import unittest
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from unittest.mock import patch
 
 import pytest
@@ -31,14 +32,17 @@ from depositarai.operations.deployment import certificates
 from depositarai.operations.deployment.install import (
     catalog,
     inputs,
+    models,
     nightly,
     run,
 )
 from depositarai.operations.deployment.refresh.record import SLOT, STATE
-from depositarai.operations.deployment.release import units
+from depositarai.operations.deployment.release import settings, units
 from depositarai.operations.metadata_sync import sync
 from depositarai.secrets import read_secret
 from depositarai.serialization import compact_json
+from depositarai.transport.http import HTTPResponse
+from tests.api.shared.test_model_service import completion, refusal
 from tests.deployment.k3s.test_chart import (
     CHART,
     DEPLOY,
@@ -104,6 +108,9 @@ class Machine:
         self.owners = {}  # of each label of the namespace
         self.helm = []  # the status of each revision of the release
         self.values = {}
+        self.settings = "{}"  # the file of the installed release
+        self.asked = []  # the address of each model service that was asked
+        self.reply = completion('{"colour": "green"}')
         self.releases = []
         self.checks = []
         self.changes = []
@@ -140,6 +147,13 @@ class Machine:
         answer = getattr(self, f"{name}_")(words, options)
         status = answer if isinstance(answer, int) else 0
         return subprocess.CompletedProcess(words, status, answer)
+
+    def send(self, request, **_limits):
+        """Answer the question to a model service."""
+        self.asked.append(request.url)
+        return HTTPResponse(
+            self.reply.status, (), self.reply.body, request.url
+        )
 
     def htpasswd_(self, words, options):
         assert words[1:] == ["-niBC", "12", "admin"]
@@ -183,7 +197,15 @@ class Machine:
         action, *rest = words[3:]
         if action == "get":
             assert rest[:2] == ["values", "depositarai"]
-            return json.dumps(self.values).encode()
+            if "--all" not in rest:
+                return json.dumps(self.values).encode()
+            with NamedTemporaryFile("w") as file:
+                file.write(self.settings)
+                file.flush()
+                every = settings.merged_values(
+                    "site", ("-f", file.name), CHART / "values.yaml"
+                )
+            return json.dumps(every).encode()
         rows = [
             {"name": "depositarai", "revision": number, "status": status}
             for number, status in enumerate(self.helm, 1)
@@ -282,7 +304,7 @@ class Machine:
         self.helm.append(status)
         self.before()
         self.releases.append((words[2:5], made, words[-1]))
-        self.values = made
+        self.values, self.settings = made, Path(words[-1]).read_text()
         services = ["opensearch-search", "filtered-embedding"]
         if not made.get("onlyIndex"):
             services.append("conversation-api")
@@ -352,7 +374,9 @@ def machine(file, tmp_path):
     result.parent.mkdir()
     lingers = tmp_path / pwd.getpwuid(os.getuid()).pw_name
     lingers.touch()
-    site = compact_json(yaml.safe_load(file.read_text())["site"]).decode()
+    site = yaml.safe_load(file.read_text())["site"]
+    del site["title"]
+    site = compact_json(site).decode()
     # Some systems let the group change every new file.
     before = os.umask(0o002)
     with (
@@ -364,6 +388,7 @@ def machine(file, tmp_path):
         ),
         patch.object(subprocess, "run", side_effect=machine.run),
         patch.object(inputs, "import_embedding"),
+        patch.object(models, "UrllibTransport", return_value=machine),
         patch.object(nightly, "LINGER", tmp_path),
         patch.object(nightly.status, "STATUS_FILE", result),
         patch.object(run, "require_clean_revision", return_value=REVISION),
@@ -857,6 +882,8 @@ def test_it_never_takes_a_namespace_with_other_things(
     reason = "the namespace depositarai has things of others"
     assert reason in refused(file, machine)
     assert not list(folder.iterdir())
+    # The key in this namespace can be the key of somebody else.
+    assert not machine.asked
 
 
 def test_it_never_takes_the_site_of_another_folder(machine, folder, file):
@@ -1116,6 +1143,33 @@ def test_settings_without_a_folder_are_refused(machine, file):
     assert status == 1 and "storage" in err
 
 
+def test_a_model_that_cannot_do_the_work_stops_first(machine, folder, file):
+    machine.reply = refusal(401)
+    assert "models.answer failed: the service refused the key" in refused(
+        file, machine
+    )
+    assert not list(folder.iterdir())
+
+
+def test_no_key_goes_over_http_to_the_internet(machine, file):
+    address = "http://models.example/v1"
+    file.write_text(file.read_text().replace(f"https{address[4:]}", address))
+    refused(file, machine)
+    assert machine.asked == []
+
+
+def test_only_other_models_are_asked_again(machine, file):
+    installed(file)
+    # The certificates can be renewed while the service is away.
+    machine.reply = refusal(500)
+    installed(file)
+    assert machine.asked == ["https://models.example/v1/chat/completions"]
+    text = file.read_text().replace("name-of-the-model", "another-model")
+    file.write_text(text)
+    assert "the service failed (HTTP 500)" in invoke(file)[2]
+    assert len(machine.asked) == 2
+
+
 def test_two_runs_never_work_in_one_folder(machine, folder, file):
     with private_io.locked_directory(folder):
         assert "Another install or the nightly" in refused(file, machine)
@@ -1134,7 +1188,9 @@ def test_another_site_starts_the_program_again(machine, file):
     ):
         assert invoke(file)[0] == 0
         site = json.loads(os.environ["DEPOSITAR_SITE"])
-    assert site == yaml.safe_load(file.read_text())["site"]
+    given = yaml.safe_load(file.read_text())["site"]
+    # The catalog stays the same under another title, so nobody needs it here.
+    assert given == {**site, "title": given["title"]}
     [(program, words)] = [call.args for call in again.call_args_list]
     assert (program, words) == (sys.executable, [program, *sys.orig_argv[1:]])
     assert not machine.releases
@@ -1144,7 +1200,10 @@ def test_the_refresh_starts_with_the_first_installation(
     machine, folder, refreshed
 ):
     out = installed(refreshed)
-    assert machine.timers and "every day at 19:30 UTC" in out
+    assert machine.timers
+    assert out.endswith(
+        commands_under("install.md", "Start the installation", "text")
+    )
     # Until then, the site has only its first catalog.
     assert [scope[2] for scope, _, _ in machine.releases] == ["", ""]
     state = json.loads((folder / STATE).read_text())

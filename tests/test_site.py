@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -10,7 +11,7 @@ from pathlib import Path
 from depositarai.api.conversation.overview import ask as overview
 from depositarai.catalog import metadata
 from depositarai.operations.metadata_sync import storage
-from depositarai.site import PUBLIC, SITE, SiteError, read_site
+from depositarai.site import _FIELDS, PUBLIC, SITE, SiteError, read_site
 from tests.metadata_sync.test_source import dataset
 from tests.support.site_report import FILE
 
@@ -90,6 +91,7 @@ class SiteFileTests(unittest.TestCase):
                     "site": {
                         "address": OTHER["address"],
                         "name": OTHER["name"],
+                        "title": "depositar AI",
                     }
                 },
                 "download": [
@@ -99,6 +101,19 @@ class SiteFileTests(unittest.TestCase):
             },
             json.loads(started.stdout),
         )
+
+    def test_a_title_is_for_visitors_and_keeps_the_catalog(self):
+        for given in (OTHER, vars(SITE)):
+            before, after = (
+                json.loads(start(json.dumps({**given, **title})).stdout)
+                for title in ({}, {"title": "City Search"})
+            )
+            with self.subTest(address=given["address"]):
+                shown = after.pop("reply")["site"]
+                self.assertEqual("City Search", shown["title"])
+                self.assertEqual(given["name"], shown["name"])
+                before.pop("reply")
+                self.assertEqual(before, after)
 
     def test_a_wrong_file_stops_the_start(self):
         started = start('{"address": "https://open.example.org"}')
@@ -148,6 +163,10 @@ class SiteFileTests(unittest.TestCase):
             {"name": {"zh": "", "en": "Open Data"}},
             {"name": {"zh": "a\nb", "en": "Open Data"}},
             {"name": {"zh": "a" * 61, "en": "Open Data"}},
+            {"title": ""},
+            {"title": None},
+            {"title": " Search"},
+            {"title": "a" * 41},
             {"filter": "organization:parks OR private:true"},
             {"filter": "*:*"},
             {"filter": None},
@@ -195,6 +214,35 @@ class SiteFileTests(unittest.TestCase):
 
 
 class TranslationTests(unittest.TestCase):
+    def test_the_page_names_each_field_that_the_catalog_reads(self):
+        page = (
+            Path(__file__)
+            .parents[1]
+            .joinpath("docs/guide/operations/another-ckan-site.md")
+        )
+        [table] = re.findall(
+            r"^\| Our field .*\n((?:\|.*\n)+)", page.read_text(), re.M
+        )
+        named = {
+            name
+            for row in table.splitlines()
+            for name in re.findall(r"`(\w+)`", row.split("|")[1])
+        }
+        self.assertEqual(_FIELDS, named)
+
+        def corpus(**fields):
+            return metadata.normalize_package(dataset(**fields), {})[2]
+
+        values = dict.fromkeys(_FIELDS, "Bridges")
+        values |= {key: ["a"] for key in ("keywords", "language", "data_type")}
+        values |= dict.fromkeys(
+            ("start_time", "end_time", "created_time"), "2020-02-03"
+        )
+        values["spatial"] = '{"type": "Point", "coordinates": [121.5, 25.0]}'
+        for field, value in values.items():
+            with self.subTest(field=field):
+                self.assertNotEqual(corpus(), corpus(**{field: value}))
+
     def test_a_record_of_depositar_stays_the_same(self):
         record = dataset(
             language=["zho"], start_time="2020-01-01T00:00:00", own="x"
