@@ -14,12 +14,14 @@ import threading
 import time
 import unittest
 from collections import Counter
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from statistics import median
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 from urllib.parse import quote
 
@@ -51,16 +53,18 @@ from depositarai.api.conversation.wire.types import (
     TurnRequest,
 )
 from depositarai.api.retrieval import index as retrieval_index
-from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.retrieval.metadata import (
     MAX_TURN_LANGUAGE_BYTES,
     MAX_TURN_PRESENTATION_BYTES,
     card_presentation_bytes,
 )
+from depositarai.api.retrieval.schemas import RetrievalResponse
 from depositarai.api.shared.admission import Busy, FairQueue, ScoreSession
 from depositarai.api.shared.backend import MAX_WORKER_BYTES, LocalBackend
 from depositarai.api.shared.config import Settings
 from depositarai.catalog.choices import CATALOG_FIELDS
+from depositarai.http_server.application import Application
 from depositarai.operations.shared.paths import repository_root
 from depositarai.reranker.contract import rank_scores
 from depositarai.website_backend import site_notice
@@ -120,7 +124,7 @@ from tests.support.web_support import (
 
 
 class PublicReplyUpstream(FakeUpstream):
-    async def turn(self, *args, **kwargs):
+    async def turn(self, *args: Any, **kwargs: Any):
         result = await super().turn(*args, **kwargs)
         result.timing_ms = {"total": 12, "planning": 9}
         if result.status in {"ok", "degraded"}:
@@ -133,7 +137,7 @@ class PublicReplyUpstream(FakeUpstream):
             ]
         return result
 
-    async def overview(self, _payload, **_kwargs):
+    async def overview(self, _payload: dict[str, Any], **_kwargs: Any):
         return OverviewResponse(
             status="ok",
             sentences=[{"text": "資料集說明。", "sources": [1]}],
@@ -182,14 +186,14 @@ class PublicReplyTests(unittest.TestCase):
         )
         self.assertNotIn("X-BFF-Revision", self.opened_session.headers)
 
-    def post_turn(self, *, path="/api/turn"):
+    def post_turn(self, *, path: str = "/api/turn"):
         return self.client.post(
             path,
             json={"query": "河川水質", "version": 0},
             headers=self.headers,
         )
 
-    def assert_public_turn(self, response):
+    def assert_public_turn(self, response: httpx.Response):
         self.assertEqual(response.status_code, 200, response.text)
         value = response.json()
         self.assertEqual(
@@ -529,7 +533,7 @@ class WebHTTPTests(unittest.TestCase):
         ).json()["token"]
         self.headers["Authorization"] = "Bearer " + self.token
 
-    def turn(self, **kwargs):
+    def turn(self, **kwargs: Any):
         return self.client.post(
             "/api/turn",
             json={"query": "氣候", "version": 0, **kwargs},
@@ -576,7 +580,7 @@ class WebHTTPTests(unittest.TestCase):
         engine = ConversationEngine(settings, backend)
         calls = []
 
-        async def run(payload, *_args, **_kwargs):
+        async def run(payload: dict[str, Any], *_args: Any, **_kwargs: Any):
             calls.append(payload)
             return await engine.turn(
                 TurnRequest.model_validate(payload), "test"
@@ -663,7 +667,9 @@ class WebHTTPTests(unittest.TestCase):
         backend = ConversationFixture()
         call = backend.call
 
-        async def scored(operation, payload, timeout):
+        async def scored(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             if operation == "rerank":
                 scores = [5.0 - i for i in range(len(payload["passages"]))]
                 return ranked_with_digests(scores)
@@ -677,7 +683,7 @@ class WebHTTPTests(unittest.TestCase):
         )
         replies = []
 
-        async def run(payload, *_args, **_kwargs):
+        async def run(payload: dict[str, Any], *_args: Any, **_kwargs: Any):
             replies.append(
                 await engine.turn(TurnRequest.model_validate(payload), "test")
             )
@@ -730,7 +736,7 @@ class WebHTTPTests(unittest.TestCase):
             backend,
         )
 
-        async def run(payload, *_keys):
+        async def run(payload: dict[str, Any], *_keys: Any):
             return await engine.turn(
                 TurnRequest.model_validate(payload), "test"
             )
@@ -769,7 +775,7 @@ class WebHTTPTests(unittest.TestCase):
             backend,
         )
 
-        async def run(payload, *_keys):
+        async def run(payload: dict[str, Any], *_keys: Any):
             return await engine.turn(
                 TurnRequest.model_validate(payload), "test"
             )
@@ -839,7 +845,7 @@ class WebHTTPTests(unittest.TestCase):
             Backend(),
         )
 
-        async def run(payload, *_keys):
+        async def run(payload: dict[str, Any], *_keys: Any):
             return await engine.turn(
                 TurnRequest.model_validate(payload), "test"
             )
@@ -863,7 +869,14 @@ class WebHTTPTests(unittest.TestCase):
         self.turn(query="找降雨資料", version=2).raise_for_status()
         self.assertNotIn("previous_search", self.upstream.calls[-1])
 
-    def edit(self, edit, version=1, *, attempt=None, **extra):
+    def edit(
+        self,
+        edit: dict[str, Any],
+        version: int = 1,
+        *,
+        attempt: str | None = None,
+        **extra: Any,
+    ):
         return self.client.post(
             "/api/turn",
             headers=self.headers
@@ -872,7 +885,9 @@ class WebHTTPTests(unittest.TestCase):
             json={"edit": edit, "version": version, **extra},
         )
 
-    def assert_edit_error(self, edit, code, status=422, **fields):
+    def assert_edit_error(
+        self, edit: dict[str, Any], code: str, status: int = 422, **fields: Any
+    ):
         response = self.edit(edit, **fields)
         self.assertEqual(status, response.status_code, response.text)
         self.assertEqual(code, response.json()["error"]["code"])
@@ -952,7 +967,7 @@ class WebHTTPTests(unittest.TestCase):
         self.assertNotIn("retrieval_text", str(resume))
         self.assertNotIn("cards", str(resume))
 
-        def current_catalog(payload):
+        def current_catalog(payload: dict[str, Any]):
             found = report(
                 payload["query"], count=2, conditions=payload["conditions"]
             )
@@ -1036,7 +1051,7 @@ class WebHTTPTests(unittest.TestCase):
         self.upstream.status = "rejected"
         self.upstream.reason = "off_topic"
 
-        async def refused(payload, *keys, **options):
+        async def refused(payload: dict[str, Any], *keys: Any, **options: Any):
             return await FakeUpstream.turn(
                 self.upstream, payload, *keys, **options
             )
@@ -1094,7 +1109,12 @@ class WebHTTPTests(unittest.TestCase):
         self.assert_edit_error(edit, "turn_limit", status=410, version=2)
         self.assertEqual(2, len(self.upstream.calls))
 
-    def rank_titles(self, backend, topic, scores):
+    def rank_titles(
+        self,
+        backend: ConversationFixture,
+        topic: str,
+        scores: Mapping[str, float],
+    ):
         """Find one dataset for each title and score it by its title."""
         backend.plan = {"kind": "new_search", "topic": topic}
         backend.retrieval = report(topic, count=len(scores))
@@ -1104,7 +1124,9 @@ class WebHTTPTests(unittest.TestCase):
             row["title"] = title
         answer = backend.call
 
-        async def call(operation, payload, timeout):
+        async def call(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             if operation == "retrieve":
                 backend.retrieval["conditions"] = payload["conditions"]
             if operation != "rerank":
@@ -1117,7 +1139,7 @@ class WebHTTPTests(unittest.TestCase):
 
         backend.call = call
 
-    def titles(self, response):
+    def titles(self, response: httpx.Response):
         self.assertEqual(200, response.status_code, response.text)
         cards = response.json()["result"]["search"]["cards"]
         return [card["title"] for card in cards]
@@ -1263,7 +1285,7 @@ class WebHTTPTests(unittest.TestCase):
         first = self.turn()
         self.assertTrue(first.json()["result"]["search"]["cards"])
 
-        async def eligible(_ids):
+        async def eligible(_ids: Sequence[str]):
             # The other tab commits while this lookup awaits the API.
             self.headers["X-Search-Turn"] = "v2:1:" + "b" * 32
             second = await asyncio.to_thread(self.turn, version=1)
@@ -1281,7 +1303,7 @@ class WebHTTPTests(unittest.TestCase):
         first = self.turn().raise_for_status()
         self.assertTrue(first.json()["result"]["search"]["cards"])
 
-        async def eligible(_ids):
+        async def eligible(_ids: Sequence[str]):
             reset = await asyncio.to_thread(
                 self.client.delete, "/api/session", headers=self.headers
             )
@@ -1299,7 +1321,7 @@ class WebHTTPTests(unittest.TestCase):
         self.turn().raise_for_status()
         expires = self.store.get(self.token).reply_expires
 
-        async def eligible(_ids):
+        async def eligible(_ids: Sequence[str]):
             self.store.clock = lambda: expires
             return True
 
@@ -1595,7 +1617,13 @@ class WebHTTPTests(unittest.TestCase):
                     payload["conditions"],
                 )
 
-    def assert_shown_coverage_edit(self, backend, query, original, excluded):
+    def assert_shown_coverage_edit(
+        self,
+        backend: ConversationFixture,
+        query: str,
+        original: SearchState,
+        excluded: Sequence[str],
+    ):
         result = self.reference_turn(query, 1)
         self.assertTrue(self.upstream.calls[-1]["previous_dataset_ids"])
         self.assertEqual(original.topic, result.state.topic)
@@ -1832,7 +1860,7 @@ class WebHTTPTests(unittest.TestCase):
         reply = self.reference_turn("找河川水質 PDF 資料", 2)
         self.assertEqual(["PDF"], reply.state.formats.include)
 
-    def use_conversation_engine(self, **settings):
+    def use_conversation_engine(self, **settings: Any):
         clock = patch(
             "depositarai.website_backend.app.utc_now",
             return_value="2026-09-18T00:00:00Z",
@@ -1851,7 +1879,12 @@ class WebHTTPTests(unittest.TestCase):
             backend,
         )
 
-        async def turn(payload, client=None, network=None, session=None):
+        async def turn(
+            payload: dict[str, Any],
+            client: str | None = None,
+            network: str | None = None,
+            session: ScoreSession | None = None,
+        ):
             self.upstream.calls.append(payload)
             model = ConditionEditRequest if "edit" in payload else TurnRequest
             return await engine.turn(
@@ -1866,11 +1899,11 @@ class WebHTTPTests(unittest.TestCase):
         return backend
 
     def test_preference_chip_round_trips_and_removes_without_filtering(self):
-        with patch.object(RetrievalEngine, "supports_place", True):
+        with patch.object(FacetLabels, "supports_place", True):
             backend = self.use_conversation_engine()
             self.assert_preference_session(backend)
 
-    def assert_preference_session(self, backend):
+    def assert_preference_session(self, backend: ConversationFixture):
         self.token = self.client.post(
             "/api/session", json={}, headers={"Origin": ORIGIN}
         ).json()["token"]
@@ -1941,7 +1974,7 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(reply.state, self.store.get(self.token).state)
         self.assertEqual("", "".join(reply.notices))
 
-    def reference_turn(self, query, version, status="ok"):
+    def reference_turn(self, query: str, version: int, status: str = "ok"):
         response = self.client.post(
             OPERATOR_PREFIX + "/api/turn",
             json={"query": query, "version": version},
@@ -1954,7 +1987,9 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(result.status, status, result.message)
         return result
 
-    def start_reference_session(self, backend, format_name):
+    def start_reference_session(
+        self, backend: ConversationFixture, format_name: str
+    ):
         self.token = self.client.post(
             "/api/session", json={}, headers={"Origin": ORIGIN}
         ).json()["token"]
@@ -2051,7 +2086,9 @@ class WebHTTPTests(unittest.TestCase):
         )
         self.assert_half_year_answer(backend, 2, state)
 
-    def assert_half_year_answer(self, backend, version, state):
+    def assert_half_year_answer(
+        self, backend: ConversationFixture, version: int, state: SearchState
+    ):
         backend.calls.clear()
         reply = self.reference_turn("2024年上半年", version)
         self.assertEqual(
@@ -2205,7 +2242,9 @@ class WebHTTPTests(unittest.TestCase):
                 self.assertEqual([conditions], sent)
                 self.assert_applied_conditions(conditions, reply.search)
 
-    def assert_applied_conditions(self, expected, search):
+    def assert_applied_conditions(
+        self, expected: Mapping[str, Any], search: RetrievalResponse
+    ):
         applied = search.applied_conditions
         files = applied and applied.formats
         self.assertEqual(expected.get("formats"), files and files.model_dump())
@@ -2746,7 +2785,7 @@ class RawWebBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 async def unread():
                     self.fail("Body read before origin/identity rejection")
 
-                async def send(message):
+                async def send(message: dict[str, Any]):
                     sent.append(message)
 
                 scope = {
@@ -2786,10 +2825,14 @@ class RawWebBoundaryTests(unittest.IsolatedAsyncioTestCase):
         async def receive():
             return next(incoming)
 
-        async def send(message):
+        async def send(message: dict[str, Any]):
             sent.append(message)
 
-        async def downstream(scope, replay, send):
+        async def downstream(
+            scope: dict[str, Any],
+            replay: Callable[[], Awaitable[dict[str, Any]]],
+            send: Callable[[dict[str, Any]], Awaitable[None]],
+        ):
             received.extend([await replay(), await replay()])
             await send(
                 {
@@ -2846,7 +2889,10 @@ class WebConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         original_turn = upstream.turn
 
         async def blocked_turn(
-            payload, client=None, network=None, session=None
+            payload: dict[str, Any],
+            client: str | None = None,
+            network: str | None = None,
+            session: ScoreSession | None = None,
         ):
             entered.set()
             await release.wait()
@@ -2930,7 +2976,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
             create_app(SETTINGS, self.upstream, self.store)
         )
 
-    def website(self, app):
+    def website(self, app: Application):
         client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://testserver",
@@ -2938,7 +2984,13 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(client.aclose)
         return client
 
-    async def turn(self, token, version=0, client=None, **headers):
+    async def turn(
+        self,
+        token: str,
+        version: int = 0,
+        client: httpx.AsyncClient | None = None,
+        **headers: Any,
+    ):
         return await (client or self.client).post(
             "/api/turn",
             json={"query": "氣候", "version": version},
@@ -3024,7 +3076,12 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(min(queued), 10)
         self.assertEqual(0, api.slots.used)
 
-    async def cache_burst(self, api, sessions, topics):
+    async def cache_burst(
+        self,
+        api: ConversationEngine,
+        sessions: Sequence[tuple[str, ScoreSession]],
+        topics: Sequence[str],
+    ):
         api.backend.entered.clear()
         api.backend.release.clear()
         turns = asyncio.gather(
@@ -3044,7 +3101,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
     def test_public_owner_sessions_share_one_key_per_process(self):
         alice, bob = "user:" + "a" * 64, "guest:" + "a" * 64
 
-        def create(store, owner):
+        def create(store: Sessions, owner: str):
             return store.get(store.create(owner), owner)
 
         session_a = create(self.store, alice)
@@ -3165,7 +3222,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         saved = await self.turn(token, **{"X-Search-Turn": f"0:{winner}"})
         self.assertEqual(saved.status_code, 200, saved.text)
 
-        async def lookup(ids):
+        async def lookup(ids: Sequence[str]):
             return await self.client.get(
                 "/api/session",
                 headers={
@@ -3263,7 +3320,10 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         original_turn = self.upstream.turn
 
         async def blocked_turn(
-            payload, client=None, network=None, session=None
+            payload: dict[str, Any],
+            client: str | None = None,
+            network: str | None = None,
+            session: ScoreSession | None = None,
         ):
             entered.set()
             await release.wait()
@@ -3286,7 +3346,13 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await asyncio.wait_for(task, 2)).status_code, 200)
         self.assertEqual(1, len(self.upstream.calls))
 
-    async def upstream_turn(self, handler, client, network=None, session=None):
+    async def upstream_turn(
+        self,
+        handler: Callable[[httpx.Request], httpx.Response],
+        client: str,
+        network: str | None = None,
+        session: ScoreSession | None = None,
+    ):
         factory = httpx.AsyncClient
         with (
             patch(
@@ -3316,7 +3382,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         ):
             seen = []
 
-            def handler(request):
+            def handler(request: httpx.Request):
                 seen.append(request.headers.get("x-depositar-client"))
                 headers = {} if value is None else {"Retry-After": value}
                 return httpx.Response(429, headers=headers)
@@ -3331,7 +3397,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(["c" * 64], seen)
         seen = []
 
-        def unkeyed(request):
+        def unkeyed(request: httpx.Request):
             seen.append(request.headers.get("x-depositar-client"))
             return httpx.Response(429)
 
@@ -3343,7 +3409,7 @@ class WebAdmissionTests(unittest.IsolatedAsyncioTestCase):
         seen = []
         session = ScoreSession("e" * 64, int(time.time() * 1000) + 60_000)
 
-        def handler(request):
+        def handler(request: httpx.Request):
             seen.append(
                 (
                     request.headers.get("x-depositar-client"),
@@ -3382,7 +3448,7 @@ class WebBodyDeadlineTests(unittest.IsolatedAsyncioTestCase):
         app = create_app(SETTINGS, upstream, store)
         original_wait = asyncio.wait_for
 
-        async def shortened_wait(awaitable, timeout):
+        async def shortened_wait(awaitable: Awaitable[Any], timeout: float):
             self.assertEqual(timeout, 5)
             return await original_wait(awaitable, timeout=0.01)
 
@@ -3495,7 +3561,7 @@ class WebsiteRouteTests(unittest.TestCase):
             self.assertEqual(baseline, value)
             return shown
 
-        def project(generation, payload):
+        def project(generation: str, payload: bytes):
             directory = projected / generation
             directory.mkdir()
             (directory / key.name).write_bytes(payload)
@@ -3718,7 +3784,7 @@ class TransportTests(unittest.TestCase):
         self.assertTrue(response.search.cards)
         return response.model_dump()
 
-    def invoke(self, handler):
+    def invoke(self, handler: Callable[[httpx.Request], httpx.Response]):
         factory = httpx.AsyncClient
         with (
             patch(
@@ -3748,7 +3814,7 @@ class TransportTests(unittest.TestCase):
             return value
 
     def test_fixed_endpoint_credential_and_schema(self):
-        def handler(request):
+        def handler(request: httpx.Request):
             self.assertEqual(
                 str(request.url), "http://conversation-api:8000/v1/turn"
             )
@@ -3780,7 +3846,7 @@ class TransportTests(unittest.TestCase):
             },
         }
 
-        def old_api(request):
+        def old_api(request: httpx.Request):
             self.assertIn(TURN_CONTRACT_HEADER, request.headers)
             return httpx.Response(200, json=old)
 
@@ -3908,7 +3974,7 @@ class TransportTests(unittest.TestCase):
                 )
                 self.assertEqual(value, result.model_dump())
 
-    def resource_context(self, dataset_url):
+    def resource_context(self, dataset_url: str):
         return [
             {
                 "resource_id": "11111111-1111-4111-8111-111111111111",
@@ -4075,7 +4141,7 @@ class TransportTests(unittest.TestCase):
         with self.assertRaises(UpstreamError):
             self.invoke(lambda _request: httpx.Response(200, json=wire))
 
-    def extreme_facet_response(self, selected, *, format_limit=9):
+    def extreme_facet_response(self, selected: str, *, format_limit: int = 9):
         backend = ConversationFixture()
         conditions = {"data_type": formats(exclude=[selected])}
         backend.plan = {"kind": "refine", "topic": "氣候"}
@@ -4193,7 +4259,13 @@ class TransportTests(unittest.TestCase):
             def __init__(self):
                 pass
 
-            def retrieve(self, _query, _conditions, branch, _vector):
+            def retrieve(
+                self,
+                _query: str,
+                _conditions: dict[str, Any],
+                branch: str,
+                _vector: Sequence[float] | None,
+            ):
                 if branch != "lexical":
                     raise AssertionError(
                         "vector lookup after embedding failure"
@@ -4201,11 +4273,13 @@ class TransportTests(unittest.TestCase):
                 return [(key, 1.0) for key in documents]
 
         class Worker(LocalBackend):
-            def dispatch(self, operation, payload):
+            def dispatch(self, operation: str, payload: dict[str, Any]):
                 return retrieval_index.search(payload, fixture.settings)
 
         class Backend(ConversationFixture):
-            async def call(self, operation, payload, timeout):
+            async def call(
+                self, operation: str, payload: dict[str, Any], timeout: float
+            ):
                 if operation == "retrieve":
                     return await Worker().call(operation, payload, timeout)
                 if operation == "rerank":
@@ -4282,13 +4356,15 @@ class TransportTests(unittest.TestCase):
         envelopes = []
 
         class Worker(LocalBackend):
-            def dispatch(self, operation, payload):
+            def dispatch(self, operation: str, payload: dict[str, Any]):
                 envelope = retrieval_index.search(payload, fixture.settings)
                 envelopes.append(envelope)
                 return envelope
 
         class Backend(ConversationFixture):
-            async def call(self, operation, payload, timeout):
+            async def call(
+                self, operation: str, payload: dict[str, Any], timeout: float
+            ):
                 if operation == "retrieve":
                     return await Worker().call(operation, payload, timeout)
                 return await super().call(operation, payload, timeout)
@@ -4362,7 +4438,9 @@ class TransportTests(unittest.TestCase):
             ],
         )
 
-    def browser_budget_response(self, fixture, response):
+    def browser_budget_response(
+        self, fixture: ConversationHTTPFixture, response: httpx.Response
+    ):
         settings = replace(SETTINGS, key_file=fixture.key_file)
         factory = httpx.AsyncClient
         with ASGITestClient(create_app(settings, Upstream(settings))) as web:
@@ -4393,7 +4471,7 @@ class TransportTests(unittest.TestCase):
         )
         return reply.json()["result"]
 
-    def extreme_facet_row(self, template, i):
+    def extreme_facet_row(self, template: dict[str, Any], i: int):
         prefix = "https://data.depositar.io/dataset/"
         length = 2048 - len(prefix) - len("/resource/") - 36
         suffix = f"{i:02d}"
@@ -4546,7 +4624,7 @@ class TransportTests(unittest.TestCase):
     def test_redirect_never_followed(self):
         calls = []
 
-        def handler(request):
+        def handler(request: httpx.Request):
             calls.append(request)
             return httpx.Response(
                 307, headers={"Location": "https://evil.test"}
@@ -4571,7 +4649,7 @@ class TransportTests(unittest.TestCase):
                 )
 
     def test_timeout_is_sanitized(self):
-        def handler(_request):
+        def handler(_request: httpx.Request):
             raise httpx.ReadTimeout("internal secret")
 
         with self.assertRaises(UpstreamError) as caught:
@@ -4628,7 +4706,7 @@ class PrivateUpstreamTLSTests(unittest.TestCase):
         cls.addClassCleanup(temporary.cleanup)
         cls.root = Path(temporary.name)
 
-        def openssl(*args):
+        def openssl(*args: str | Path):
             subprocess.run(
                 ["openssl", *args],
                 cwd=cls.root,
@@ -4705,7 +4783,7 @@ class PrivateUpstreamTLSTests(unittest.TestCase):
         ).encode()
 
         class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *_args):
+            def log_message(self, *_args: Any):
                 pass
 
             def do_POST(self):

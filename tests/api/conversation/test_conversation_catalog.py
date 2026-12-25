@@ -4,11 +4,13 @@ import asyncio
 import json
 from threading import Event
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 from depositarai.api.conversation.wire.types import SearchState
-from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.shared import catalog
+from depositarai.api.shared.config import Settings
 from depositarai.api.shared.stages import STAGE_TRACE_HEADER
 from depositarai.catalog.choices import CATALOG_FIELDS
 from tests.support.conversation_http import CLOCK, ConversationHTTPCase
@@ -64,7 +66,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         "find 文件管理 data in English",
     )
 
-    def catalog_text_snapshot(self, query, **body):
+    def catalog_text_snapshot(self, query: str, **body: Any):
         self.backend.calls.clear()
         response = self.client.post(
             "/v1/turn",
@@ -193,16 +195,16 @@ class ConversationHTTPTests(ConversationHTTPCase):
         release = Event()
         labels = {IDS[0]: {"publisher": ("Bay Lab",)}}
 
-        def read_labels(settings):
+        def read_labels(settings: Settings):
             self.assertEqual(self.settings, settings)
             self.assertTrue(release.wait(2))
             return labels
 
         async def preload():
-            engine = RetrievalEngine(self.backend, self.settings)
-            task = engine.start_facet_preload()
+            engine = FacetLabels(self.settings)
+            task = engine.start_preload()
             try:
-                await asyncio.wait_for(engine.preload_facets(), 2)
+                await asyncio.wait_for(engine.wait_for_preload(), 2)
             finally:
                 release.set()
             await asyncio.wait_for(task, 2)
@@ -218,7 +220,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
 
         with (
             patch(
-                "depositarai.api.retrieval.engine.FACET_PRELOAD_SECONDS", 0.01
+                "depositarai.api.retrieval.facets.FACET_PRELOAD_SECONDS", 0.01
             ),
             patch.object(
                 catalog, "read_facet_metadata", side_effect=read_labels
@@ -238,21 +240,23 @@ class ConversationHTTPTests(ConversationHTTPCase):
             },
         )
 
-        def read_bundle(*args, **kwargs):
+        def read_bundle(*args: Any, **kwargs: Any):
             if not entered.is_set():
                 entered.set()
                 release.wait(31)
             return bundle
 
-        original_load = RetrievalEngine._load_facets
+        original_load = FacetLabels._load_facets
 
-        async def load_facets(engine):
+        async def load_facets(engine: FacetLabels):
             await original_load(engine)
             done.set()
 
         backend_call = self.backend.call
 
-        async def check_catalog(operation, payload, timeout):
+        async def check_catalog(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             if operation == "ready":
                 self.assertTrue(await asyncio.to_thread(entered.wait, 2))
                 await asyncio.to_thread(catalog.sealed_bundle, self.settings)
@@ -264,7 +268,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             patch.object(
                 catalog.CatalogBundle, "load", side_effect=read_bundle
             ),
-            patch.object(RetrievalEngine, "_load_facets", load_facets),
+            patch.object(FacetLabels, "_load_facets", load_facets),
             patch.object(self.backend, "call", side_effect=check_catalog),
         ):
             try:

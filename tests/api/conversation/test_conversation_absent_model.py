@@ -4,6 +4,7 @@ import unittest
 from contextlib import AsyncExitStack, nullcontext
 from itertools import filterfalse, product
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from depositarai.api.conversation.engine import ConversationEngine
@@ -11,7 +12,7 @@ from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
-from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.retrieval.schemas import Conditions
 from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.backend import (
@@ -69,7 +70,7 @@ SETTINGS = Settings(
 )
 
 
-def prior_state(language):
+def prior_state(language: int):
     return {
         "topic": TOPICS[language],
         "time": {"start": "2024", "end": "2024"},
@@ -173,11 +174,13 @@ def generated_variants():
 
 
 class AbsentBackend(ConversationFixture):
-    def __init__(self, proposal):
+    def __init__(self, proposal: dict[str, Any] | BackendFailure | None):
         super().__init__()
         self.plan = proposal
 
-    async def call(self, operation, payload, timeout):
+    async def call(
+        self, operation: str, payload: dict[str, Any], timeout: float
+    ):
         if operation == "conversation_plan":
             if self.plan is None:
                 raise AssertionError("the queued-out turn called Propose")
@@ -191,19 +194,27 @@ def all_cases():
     return [*sweep_cases(), *generated_variants()]
 
 
-def keeps_the_search(case):
+def keeps_the_search(
+    case: tuple[tuple[int | str, ...], TurnRequest | ConditionEditRequest],
+):
     """Whether the planner failed after an earlier search."""
     key, request = case
     failed = key[-1] not in {"queue-full", "filter-bar"}
     return failed and request.state.has_search
 
 
-async def run_case(request, trigger, *, scope="search", retrieval_error=None):
+async def run_case(
+    request: TurnRequest | ConditionEditRequest,
+    trigger: str,
+    *,
+    scope: str = "search",
+    retrieval_error: BackendFailure | None = None,
+):
     backend = AbsentBackend(TEXT_TRIGGERS.get(trigger))
     backend.scope = {"decision": scope}
     backend.retrieval = retrieval_error
     engine = ConversationEngine(SETTINGS, backend, slots=FairQueue(waiting=0))
-    with patch.object(RetrievalEngine, "supports_place", True):
+    with patch.object(FacetLabels, "supports_place", True):
         async with AsyncExitStack() as stack:
             if trigger == "queue-full":
                 await stack.enter_async_context(engine.slots.claim("holder"))

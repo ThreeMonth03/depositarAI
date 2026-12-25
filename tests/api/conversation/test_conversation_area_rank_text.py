@@ -1,13 +1,15 @@
 """Keep area evidence and named features in the text that ranks a turn."""
 
+from collections.abc import Mapping
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 from depositarai.api.conversation.execute.card_order import _with_subject
 from depositarai.api.conversation.execute.ranking_text import (
     with_preferred_area,
 )
-from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.retrieval.schemas import RetrievalText
 from depositarai.api.shared import catalog
 from depositarai.reranker.contract import rank_scores
@@ -59,20 +61,20 @@ CATALOG = {
 SUBJECT_MATCHES = ("A", "B", "D", "E", "G", *(f"F{i}" for i in range(11)))
 
 
-def _rows(language):
+def _rows(language: str):
     for index, (label, title, town) in enumerate(CATALOG[language]["rows"], 1):
         row = result(index, 1.0)
         row.update(title=title, notes=title, tags=[])
         yield label, row, town
 
 
-def _extent(town):
+def _extent(town: str | None):
     if town is None:
         return {"extent": {"provenance": "unknown"}}
     return {"extent": {"provenance": "geometry", "codes": [town]}}
 
 
-def _contains(text, passage, term):
+def _contains(text: str, passage: str, term: str):
     return term in text.casefold() and term in passage.casefold()
 
 
@@ -85,7 +87,12 @@ class FixtureCatalog:
     score of some cards by label.
     """
 
-    def __init__(self, language, weights=(4.0, 1.0), scores=None):
+    def __init__(
+        self,
+        language: str,
+        weights: tuple[float, float] = (4.0, 1.0),
+        scores: Mapping[str, float] | None = None,
+    ):
         self.terms = CATALOG[language]
         self.weights, self.scores = weights, scores or {}
         self.titles = {title: label for label, title, _ in self.terms["rows"]}
@@ -93,13 +100,13 @@ class FixtureCatalog:
         self.rows = [row for _, row, _ in rows]
         self.labels = {row["dataset_id"]: label for label, row, _ in rows}
 
-    def shared(self, text, passage):
+    def shared(self, text: str, passage: str):
         return tuple(
             _contains(text, passage, self.terms[name])
             for name in ("subject", "place")
         )
 
-    def retrieve(self, payload):
+    def retrieve(self, payload: dict[str, Any]):
         text = " ".join((payload["query"], *payload.get("alternates", ())))
         found = report(payload["query"], 0, conditions=payload["conditions"])
         order = sorted(
@@ -111,7 +118,7 @@ class FixtureCatalog:
         ]
         return found
 
-    def rerank(self, payload):
+    def rerank(self, payload: dict[str, Any]):
         scores = []
         for passage in payload["passages"]:
             subject, place = self.shared(payload["query"], passage)
@@ -137,16 +144,16 @@ class AreaPreferenceRankingTests(ConversationHTTPCase):
             patch.object(catalog, "read_facet_metadata", return_value=metadata)
         )
         super().setUp()
-        self.enterContext(
-            patch.object(RetrievalEngine, "supports_place", True)
-        )
+        self.enterContext(patch.object(FacetLabels, "supports_place", True))
 
-    def ranked(self, language, query, topic, **scoring):
+    def ranked(self, language: str, query: str, topic: str, **scoring: Any):
         index = FixtureCatalog(language, **scoring)
         self.backend.plan = {"kind": "new_search", "topic": topic}
         backend_call = self.backend.call
 
-        async def call(operation, payload, timeout):
+        async def call(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             if operation == "retrieve":
                 return index.retrieve(payload)
             if operation == "rerank":

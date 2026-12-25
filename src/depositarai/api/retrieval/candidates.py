@@ -1,0 +1,109 @@
+"""Recall eligible candidates and check withdrawals across ranking."""
+
+from collections.abc import Callable, Collection, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from depositarai.api.shared.backend import RETRIEVAL_TIMEOUT_S, observe_stage
+from depositarai.api.shared.catalog import withdrawals
+from depositarai.api.shared.stages import current_trace
+from depositarai.catalog.query import normalize_query
+from depositarai.eligibility import EligibilityError
+
+from .languages import alternate_queries
+from .results import ValidatedSearch
+from .search_run import SearchRun
+
+
+@dataclass(frozen=True)
+class SearchHints:
+    """Evidence from the original wording and exclusions for this search."""
+
+    literal_query: str | None = None
+    exact_ids: Sequence[str] | None = None
+    exclude_version: Callable[[str], bool] | None = None
+    omit_dataset: str | None = None
+
+
+def _without_withdrawn(found: ValidatedSearch, withdrawn: Collection[str]):
+    if not withdrawn:
+        return found
+    return ValidatedSearch(
+        tuple(row for row in found.rows if row["dataset_id"] not in withdrawn),
+        found.query_sha256,
+    )
+
+
+async def retrieve(
+    run: SearchRun,
+    conditions: dict[str, Any],
+    maximum: int,
+    hints: SearchHints,
+):
+    """Exclude withdrawals at recall and again before verifying conditions."""
+    request = run.request
+    excluded = {hints.omit_dataset} if hints.omit_dataset else set()
+    payload = {
+        "query": normalize_query(request.query),
+        "top_k": maximum,
+        "conditions": conditions,
+        "withdrawn": sorted(withdrawals(run.settings).ids | excluded),
+    }
+    alternates = alternate_queries(request)
+    if alternates:
+        # Omitted otherwise: a search without them sends what it did.
+        payload["alternates"] = alternates
+    if hints.exact_ids:
+        payload["exact_ids"] = list(hints.exact_ids)
+    envelope = await run.call("retrieve", payload, RETRIEVAL_TIMEOUT_S)
+    found = ValidatedSearch.from_report(
+        request.query,
+        envelope,
+        conditions=conditions,
+        manifest_sha256=run.settings.manifest_sha256,
+        maximum=maximum,
+    )
+    if found.vector_fallback:
+        run.result["warnings"].append("vector_recall_unavailable")
+    checked = withdrawals(run.settings)
+    found = _without_withdrawn(found, checked.ids | excluded)
+    excludes = hints.exclude_version
+    if excludes is None:
+        return found
+    return ValidatedSearch(
+        tuple(row for row in found.rows if not excludes(row["title"])),
+        found.query_sha256,
+    )
+
+
+def filter_eligible(run: SearchRun, found: ValidatedSearch):
+    """Recheck after condition verification and trace the retained IDs."""
+    with observe_stage("eligibility"):
+        filtered = _without_withdrawn(found, withdrawals(run.settings).ids)
+    if (trace := current_trace.get()) is not None:
+        trace.checked_conditions(
+            [row["dataset_id"] for row in found.rows],
+            run.result.get("_condition_states", {}),
+            run.result.get("_condition_parts", {}),
+            {row["dataset_id"] for row in filtered.rows},
+        )
+    return filtered, len(filtered.rows) != len(found.rows)
+
+
+def confirm_eligible(
+    run: SearchRun,
+    found: ValidatedSearch,
+    changed: bool,
+):
+    """Refuse a stale ranking or a withdrawal that raced with ranking."""
+    if changed and run.result["rerank_status"] == "fallback":
+        raise EligibilityError("ranking unavailable after withdrawal change")
+    if not withdrawals(run.settings).ids.isdisjoint(
+        row["dataset_id"] for row in found.rows
+    ):
+        raise EligibilityError("withdrawals changed during ranking")
+
+
+def eligibility_unavailable(result: dict[str, Any]):
+    result.update(status="unavailable", warnings=["eligibility_unavailable"])
+    result.pop("rerank_relevance_cutoff", None)

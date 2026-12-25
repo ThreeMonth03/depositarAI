@@ -145,7 +145,7 @@ async def best_passages(
     )
     if turn.settings.rerank_enabled and len(offered) > MAX_PASSAGES:
         try:
-            order, _ = await turn.retrieval.rank_passages(
+            order, _ = await turn.retrieval.reranker.rank_passages(
                 [question] * len(offered),
                 [f"{_name(quote)}\n{quote.text}" for _, quote in offered],
                 turn.call,

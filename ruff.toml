@@ -64,7 +64,6 @@ docstring-code-format = false
 "scripts/ci/runner/ci_image.py" = ["PLR0913"]
 # Existing files with untyped parameters. Remove ANN001 as each is typed.
 # Keep the reranker/server.py exceptions for the next image change.
-"src/depositarai/api/retrieval/engine.py" = ["ANN001", "PLR0913"]
 "src/depositarai/api/retrieval/query.py" = ["PLR0913"]
 "src/depositarai/operations/capacity.py" = ["PLR0913"]
 "src/depositarai/operations/catalog/access.py" = ["PLR0913"]

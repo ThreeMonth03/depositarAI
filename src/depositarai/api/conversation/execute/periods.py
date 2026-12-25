@@ -19,7 +19,7 @@ from depositarai.api.conversation.wire.condition_edits import (
     ConditionEditRequest,
 )
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
-from depositarai.api.retrieval.engine import (
+from depositarai.api.retrieval.conditions import (
     executable_conditions,
     public_conditions,
 )

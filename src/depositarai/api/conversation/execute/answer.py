@@ -85,7 +85,7 @@ async def _ordered(
             followup = MESSAGES["recency_order"]
     if is_area_preference(reply.state.place):
         search, missing = await card_order.apply_area_preference(
-            search, reply, turn.retrieval.preferred_area_matches
+            search, reply, turn.retrieval.facets.preferred_area_matches
         )
         notices.extend(missing)
     if followup and MESSAGES["search_unchanged"] in notices:

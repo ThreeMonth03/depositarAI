@@ -1,7 +1,9 @@
 import json
 import unittest
+from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 from depositarai.api.conversation import engine
@@ -38,7 +40,7 @@ KAOHSIUNG = "64000"
 SETTINGS = Settings("a" * 40, "b" * 64, Path("/catalog"), Path("/unused"))
 
 
-def resource(index, name, fmt, **fields):
+def resource(index: int, name: str, fmt: str, **fields: Any):
     return {
         "id": IDS[index],
         "name": name,
@@ -52,7 +54,11 @@ def resource(index, name, fmt, **fields):
     }
 
 
-def selection(*citations, status="answer", order="as_selected"):
+def selection(
+    *citations: tuple[int, Sequence[str]],
+    status: str = "answer",
+    order: str = "as_selected",
+):
     return {
         "status": status,
         "order": order,
@@ -100,7 +106,9 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.selection = selection((1, ["format"]))
         backend_call = self.backend.call
 
-        async def call(operation, payload, timeout):
+        async def call(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             if operation == "conversation_catalog_answer":
                 self.backend.calls.append((operation, payload, timeout))
                 return (
@@ -112,7 +120,7 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
 
         self.backend.call = call
 
-    def start_patch(self, target):
+    def start_patch(self, target: str):
         mock = patch(target)
         self.addCleanup(mock.stop)
         return mock.start()
@@ -133,7 +141,15 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("測站點位 · 此目錄未提供檔案連結", reply.message)
         self.assertEqual([], reply.catalog_sources)
 
-    async def turn(self, query, rank=1, *, ids=IDS[:1], plan=None, **context):
+    async def turn(
+        self,
+        query: str,
+        rank: int = 1,
+        *,
+        ids: Sequence[str] = IDS[:1],
+        plan: dict[str, Any] | None = None,
+        **context: Any,
+    ):
         self.backend.calls.clear()
         self.backend.plan = plan or {"kind": "record_question", "record": rank}
         request = TurnRequest(
@@ -147,8 +163,8 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         )
         return await self.engine.turn(request, "test")
 
-    def choose(self, wanted, *fields):
-        def selected(payload):
+    def choose(self, wanted: str, *fields: str):
+        def selected(payload: dict[str, Any]):
             number = next(
                 row["number"]
                 for row in payload["resources"]
@@ -162,10 +178,12 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         """Return the titles that the planner saw, by their number."""
         return json.loads(self.backend.calls[1][1]["message"])["shown"]
 
-    def assert_calls(self, *names):
+    def assert_calls(self, *names: str):
         self.assertEqual(list(names), [op for op, *_ in self.backend.calls])
 
-    async def adjacent_turn(self, query, period=None, **kwargs):
+    async def adjacent_turn(
+        self, query: str, period: str | None = None, **kwargs: Any
+    ):
         if period is not None:
             self.bundle.condition_metadata[IDS[0]]["temporal"] = {
                 "start": period,
@@ -515,7 +533,7 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(reply.followup_notice)
 
     async def test_latest_keeps_ties_at_mixed_precision(self):
-        def choose_aerial(payload):
+        def choose_aerial(payload: dict[str, Any]):
             return selection(
                 *[
                     (row["number"], ["version_date"])
@@ -543,7 +561,7 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
             resource(5, "其他_2024-04.csv", "CSV"),
         )
 
-        def choose_first_edition(payload):
+        def choose_first_edition(payload: dict[str, Any]):
             number = next(
                 row["number"]
                 for row in payload["resources"]
@@ -713,7 +731,9 @@ class SearchSubjectTests(unittest.IsolatedAsyncioTestCase):
         self.backend = ConversationFixture()
         self.engine = ConversationEngine(SETTINGS, self.backend)
 
-    async def turn(self, query, current="", **plan):
+    async def turn(
+        self, query: str, current: str = "", **plan: dict[str, Any] | None
+    ):
         self.backend.plan = {**PLAN, **plan}
         request = TurnRequest(query=query, state={"topic": current})
         return await self.engine.turn(request, "test")
@@ -740,9 +760,7 @@ class SearchSubjectTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("Orchid Island juvenile fish", reply.state.topic)
         self.assertEqual("2021", reply.state.time.start)
 
-    @patch(
-        "depositarai.api.retrieval.engine.RetrievalEngine.supports_place", True
-    )
+    @patch("depositarai.api.retrieval.facets.FacetLabels.supports_place", True)
     async def test_area_update_preserves_or_replaces_the_subject(self):
         for query, old, kind, place, area, subject in (
             (

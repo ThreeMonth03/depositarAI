@@ -2,7 +2,7 @@
 
 from unittest.mock import patch
 
-from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.facets import FacetLabels
 from tests.support.conversation_http import CLOCK, ConversationHTTPCase
 from tests.support.dataset_fixtures import KEY
 
@@ -17,9 +17,7 @@ KAOHSIUNG_FILTER = f"county:{KAOHSIUNG_CODE}"
 class RankReplayTests(ConversationHTTPCase):
     def setUp(self):
         super().setUp()
-        self.enterContext(
-            patch.object(RetrievalEngine, "supports_place", True)
-        )
+        self.enterContext(patch.object(FacetLabels, "supports_place", True))
 
     def test_a_new_place_replaces_the_name_in_the_subject(self):
         for topic, followup, subject, chinese, english in (

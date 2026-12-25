@@ -1,6 +1,7 @@
 """Apply and validate typed edits to saved search conditions."""
 
 import unittest
+from typing import Any
 from unittest.mock import patch
 
 from depositarai.api.conversation.wire.file_edits import FormatConflict
@@ -119,7 +120,13 @@ class ContractTests(unittest.TestCase):
 
 
 class ConversationHTTPTests(ConversationHTTPCase):
-    def refine(self, query, state, topic=None, **roles):
+    def refine(
+        self,
+        query: str,
+        state: dict[str, Any],
+        topic: str | None = None,
+        **roles: Any,
+    ):
         """Change the search in force. A topic is the whole new subject."""
         self.backend.calls.clear()
         kind = "replace" if topic else "refine"
@@ -534,7 +541,7 @@ class ConditionEditHTTPTests(unittest.TestCase):
             extensions={"exclude": ["rar"]},
         ).model_dump()
 
-    def edit(self, edit, **fields):
+    def edit(self, edit: dict[str, Any], **fields: Any):
         self.api.backend.calls.clear()
         return self.api.client.post(
             "/v1/turn",
@@ -603,7 +610,7 @@ class ConditionEditHTTPTests(unittest.TestCase):
                     self.assertEqual([], self.api.backend.calls)
 
     def test_only_load_more_keeps_the_shown_datasets_first(self):
-        def listed(edit, **fields):
+        def listed(edit: dict[str, Any], **fields: Any):
             reply = self.edit(edit, top_k=5, **fields).json()
             return [card["dataset_id"] for card in reply["search"]["cards"]]
 
@@ -622,7 +629,7 @@ class ConditionEditHTTPTests(unittest.TestCase):
         edit = {"op": "restore", "state": target}
         backend = self.api.backend
 
-        def current_catalog(payload):
+        def current_catalog(payload: dict[str, Any]):
             found = report(
                 payload["query"], count=2, conditions=payload["conditions"]
             )
@@ -632,7 +639,7 @@ class ConditionEditHTTPTests(unittest.TestCase):
         backend.retrieve = current_catalog
         withdrawn = Withdrawals(1, {IDS[0]: {}}, "a" * 64)
         with patch(
-            "depositarai.api.retrieval.engine.withdrawals",
+            "depositarai.api.retrieval.candidates.withdrawals",
             return_value=withdrawn,
         ):
             reply = self.edit(

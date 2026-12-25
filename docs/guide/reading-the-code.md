@@ -68,7 +68,7 @@ ones first.
 | The search starts | `execute_search`, `RetrievalEngine.search` | [search.py], [retrieval engine.py] |
 | Both searches run in OpenSearch, with the conditions as filters | `retrieve_with_embedding` | [pipeline.py] |
 | The two lists become one | `_reciprocal_rank_fusion` | [pipeline.py] |
-| The reranker scores each dataset | `rerank_candidates` | [retrieval engine.py] |
+| The reranker scores each dataset | `rerank_candidates` | [rerank.py] |
 | The search API sorts the datasets, mainly by their scores | `ordered_rows` | [ranking.py] |
 | The website server puts the ones that fit all conditions first | `_as_shown` | [website turn.py] |
 
@@ -112,7 +112,7 @@ show the cases that are known already. `make test TESTS=…` runs them.
 | A dataset of another year in the list | `_time_state` in [predicates.py] | `tests/conditions` |
 | A normal question was refused | `_judge` in [engine.py] | `tests/api/conversation/test_second_opinion.py` |
 | A dataset is missing | `_retrieve_with_embedding` in [pipeline.py] | `tests/api/retrieval` |
-| A strange order | `_as_shown` in [website turn.py], which sorts last, then `ordered_rows` in [ranking.py]. The scores come from `rerank_candidates` in [retrieval engine.py]. | `tests/website_backend/test_website.py`, `tests/api/retrieval` |
+| A strange order | `_as_shown` in [website turn.py], which sorts last, then `ordered_rows` in [ranking.py]. The scores come from `rerank_candidates` in [rerank.py]. | `tests/website_backend/test_website.py`, `tests/api/retrieval` |
 | "I searched using your original words", without conditions | `_run` in [engine.py]. The log has `conversation_degraded` with the cause. | `tests/api/conversation/test_degraded_search.py` |
 | No summary, or a sentence without an explanation | `checked_sentences` in [sentences.py]. The log has `overview_validation` with the reasons. | `tests/api/conversation/test_overview.py` |
 | An error message | The [log lines of this request](reference/logs.md#follow-one-request) | |
@@ -244,6 +244,7 @@ replies. There is no database, no `manage.py` and no admin page. Start with
 [search.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/search.py
 [overview ask.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/ask.py
 [sentences.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/overview/sentences.py
+[rerank.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/rerank.py
 [retrieval engine.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/engine.py
 [pipeline.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/pipeline.py
 [ranking.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/ranking.py

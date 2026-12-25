@@ -7,10 +7,12 @@ import threading
 import time
 import unittest
 from collections import deque
-from contextlib import nullcontext
+from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock, patch
 
 from depositarai import eligibility
@@ -19,14 +21,18 @@ from depositarai.api.conversation import cues
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.places.matching import resolve_area
 from depositarai.api.conversation.wire.public_replies import MESSAGES
+from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
 from depositarai.api.retrieval import index
 from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.facets import FacetLabels
+from depositarai.api.retrieval.results import ValidatedSearch
 from depositarai.api.retrieval.retrieval_backend import RetrievalBackend
 from depositarai.api.retrieval.schemas import (
     CALIBRATED_RELEVANCE_FLOOR,
     RetrievalResponse,
 )
+from depositarai.api.retrieval.search_run import SearchRun
 from depositarai.api.shared import catalog
 from depositarai.api.shared.admission import (
     SESSION_EXPIRY_HEADER,
@@ -90,7 +96,7 @@ class ResourceVersionCueTests(unittest.TestCase):
     def test_month_version_does_not_retry_overlapping_page_cues(self):
         # The phrase also reads as two shorter cues. A grammar that retries
         # both readings doubles its work with every repetition.
-        def query(repetitions):
+        def query(repetitions: int):
             return "上個月的版本" + "還有同一頁" * repetitions + "資料"
 
         self.assertIsNone(cues.resource_version(query(12)))
@@ -117,15 +123,17 @@ class ColleagueSearchTests(unittest.TestCase):
         self.fixture = ConversationHTTPFixture(self)
         self.backend = self.fixture.backend
 
-    def turn(self, query, **body):
+    def turn(self, query: str, **body: Any):
         reply = self.fixture.turn(query=query, **body)
         self.assertEqual(200, reply.status_code, reply.text)
         return reply.json()
 
-    def score(self, scores):
+    def score(self, scores: Sequence[float]):
         original = self.backend.call
 
-        async def call(operation, payload, timeout):
+        async def call(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             value = await original(operation, payload, timeout)
             return rank_scores(scores) if operation == "rerank" else value
 
@@ -307,7 +315,7 @@ class ColleagueSearchTests(unittest.TestCase):
         ):
             with (
                 self.subTest(query=query),
-                patch.object(RetrievalEngine, "supports_place", False),
+                patch.object(FacetLabels, "supports_place", False),
             ):
                 self.backend.plan = {**PLAN, "topic": topic}
                 reply = self.turn(query)
@@ -403,7 +411,12 @@ class ColleagueSearchTests(unittest.TestCase):
                 )
 
     def assert_comparison(
-        self, query, topic, missing, first_title, second_title
+        self,
+        query: str,
+        topic: str,
+        missing: str,
+        first_title: str,
+        second_title: str,
     ):
         full_topic = f"{topic} {missing}"
         self.backend.plan = {**PLAN, "topic": full_topic}
@@ -822,14 +835,16 @@ class ColleagueSearchTests(unittest.TestCase):
             ("Find the ", "most recent weather data", "weather data", True),
         )
         self.score([3, 2, -13])
-        with patch.object(RetrievalEngine, "supports_place", True):
+        with patch.object(FacetLabels, "supports_place", True):
             for asking, planned, topic, latest in cases:
                 with self.subTest(planned=planned):
                     self.assert_recency_search(
                         asking + planned, planned, topic, latest
                     )
 
-    def assert_recency_search(self, query, planned, topic, latest):
+    def assert_recency_search(
+        self, query: str, planned: str, topic: str, latest: bool
+    ):
         self.backend.calls.clear()
         self.backend.plan = {**PLAN, "topic": planned}
         preferred = "淡水區" in query
@@ -880,7 +895,7 @@ class ColleagueSearchTests(unittest.TestCase):
             ("找離淡水區最近的水文測站", "near:65000100"),
             ("座標 (25.05, 121.5) 最近的測站", "near:65000020"),
         )
-        with patch.object(RetrievalEngine, "supports_place", True):
+        with patch.object(FacetLabels, "supports_place", True):
             for query, area in cases:
                 with self.subTest(query=query):
                     self.backend.calls.clear()
@@ -910,9 +925,9 @@ class ColleagueSearchTests(unittest.TestCase):
         }
 
         class SearchWithExtents(RetrievalEngine):
-            def __init__(self, *args):
+            def __init__(self, *args: Any):
                 super().__init__(*args)
-                self.facet_metadata = metadata
+                self.facets.metadata = metadata
 
         with patch(
             "depositarai.api.conversation.engine.RetrievalEngine",
@@ -971,7 +986,7 @@ class ColleagueSearchTests(unittest.TestCase):
 
     preference_scores = (4.03, -3.75, -3.85, -3.90, -4.00)
 
-    def preferred_area_turn(self, topic, match_code):
+    def preferred_area_turn(self, topic: str, match_code: str):
         outside = {"provenance": "geometry", "codes": ["10002040"]}
         inside = {"provenance": "geometry", "codes": [match_code]}
         unknown = {"provenance": "unknown"}
@@ -1000,7 +1015,9 @@ class ColleagueSearchTests(unittest.TestCase):
                 top_k=5,
             )
 
-    def assert_preference_order(self, reply, order):
+    def assert_preference_order(
+        self, reply: dict[str, Any], order: Sequence[int]
+    ):
         search = reply["search"]
         self.assertEqual(
             TAIPEI_PREFERENCE, search["applied_conditions"]["place"]
@@ -1022,14 +1039,16 @@ class ColleagueSearchTests(unittest.TestCase):
         )
         original = fixture.backend.call
 
-        async def call(operation, payload, timeout):
+        async def call(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             if operation == "rerank":
                 return rank_scores([3.0, -13.0, -14.0])
             return await original(operation, payload, timeout)
 
         with (
             patch.object(fixture.backend, "call", side_effect=call),
-            patch.object(RetrievalEngine, "supports_place", True),
+            patch.object(FacetLabels, "supports_place", True),
         ):
             response = fixture.turn(query="找雨量，只限北部", top_k=2)
         self.assertEqual(200, response.status_code, response.text)
@@ -1051,7 +1070,7 @@ class ColleagueSearchTests(unittest.TestCase):
         }
         read_attempted = threading.Event()
 
-        def unavailable_facets(settings):
+        def unavailable_facets(settings: Settings):
             read_attempted.set()
             raise OSError("facet fixture unavailable")
 
@@ -1099,7 +1118,7 @@ class ColleagueSearchTests(unittest.TestCase):
             "kind": "refine",
             "topic": "北海道雨量",
         }
-        with patch.object(RetrievalEngine, "supports_place", True):
+        with patch.object(FacetLabels, "supports_place", True):
             response = fixture.turn(
                 query="改成北海道",
                 state={"topic": "雨量", "place": "region:北部"},
@@ -1164,7 +1183,7 @@ class ColleagueSearchTests(unittest.TestCase):
                 self.assertEqual((expected, None, ()), resolve_area(query))
 
     def test_relative_follow_up_keeps_one_verified_anchor(self):
-        with patch.object(RetrievalEngine, "supports_place", True):
+        with patch.object(FacetLabels, "supports_place", True):
             for query, state, area in (
                 (
                     "Show me water quality stations nearby.",
@@ -1296,7 +1315,7 @@ class ColleagueSearchTests(unittest.TestCase):
 class TimedRankingBackend(ConversationFixture):
     """Run the production rank loop with fixed CPU-only inference costs."""
 
-    def __init__(self, *, stall):
+    def __init__(self, *, stall: bool):
         super().__init__()
         self.clock = 0.0
         self.stall = stall
@@ -1341,13 +1360,13 @@ class TimedRankingBackend(ConversationFixture):
 
     @staticmethod
     def tokenize(
-        prompts,
+        prompts: Sequence[str],
         *,
-        padding=False,
-        padding_side="left",
-        truncation=False,
-        max_length=None,
-        return_tensors=None,
+        padding: bool = False,
+        padding_side: str = "left",
+        truncation: bool = False,
+        max_length: int | None = None,
+        return_tensors: str | None = None,
     ):
         limit = max_length if truncation else None
         rows = [text.split()[:limit] for text in prompts]
@@ -1367,7 +1386,7 @@ class TimedRankingBackend(ConversationFixture):
             "attention_mask": Mock(to=Mock(return_value=masks)),
         }
 
-    def score(self, row, mask):
+    def score(self, row: list[str | None], mask: list[bool]):
         # Mask the fake pads, but let a position shift or excess context
         # change the score, as they can for a real model.
         active = tuple(
@@ -1375,7 +1394,13 @@ class TimedRankingBackend(ConversationFixture):
         )
         return self.scores[active[:512]] + mask.index(True) + len(active[512:])
 
-    def forward(self, input_ids, attention_mask, *, use_cache):
+    def forward(
+        self,
+        input_ids: list[list[str | None]],
+        attention_mask: list[list[bool]],
+        *,
+        use_cache: bool,
+    ):
         if use_cache:
             raise AssertionError("ranking must score independent pairs")
         self.batches.append(tuple(input_ids))
@@ -1387,7 +1412,9 @@ class TimedRankingBackend(ConversationFixture):
         ]
         return SimpleNamespace(logits=logits)
 
-    async def call(self, operation, payload, timeout):
+    async def call(
+        self, operation: str, payload: dict[str, Any], timeout: float
+    ):
         value = await super().call(operation, payload, timeout)
         if operation != "rerank":
             self.clock += {
@@ -1405,7 +1432,7 @@ class TimedRankingBackend(ConversationFixture):
 
 
 class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
-    async def first_turn(self, *, serial, stall=False):
+    async def first_turn(self, *, serial: bool, stall: bool = False):
         backend = TimedRankingBackend(stall=stall)
         if serial:
             # The serial baseline uses the observed CPU fixture cost per pair.
@@ -1417,12 +1444,16 @@ class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
             "a" * 40, "b" * 64, Path("catalog"), Path("key"), True
         )
         engine = ConversationEngine(settings, backend)
-        rank_candidates = engine.search.rerank_candidates
+        rank_candidates = engine.search.reranker.rerank_candidates
         candidates = []
 
-        async def capture(request, result, *args):
-            ranked = await rank_candidates(request, result, *args)
-            scores = result.get("_scores")
+        async def capture(
+            run: SearchRun,
+            found: ValidatedSearch,
+            session: ScoreSession | None,
+        ):
+            ranked = await rank_candidates(run, found, session)
+            scores = run.result.get("_scores")
             if scores is not None:
                 candidates.extend(
                     (row["dataset_id"], scores[row["dataset_id"]])
@@ -1439,8 +1470,9 @@ class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
             batch_mode,
             patch("depositarai.api.conversation.engine.time", backend),
             patch("depositarai.api.conversation.context.time", backend),
-            patch("depositarai.api.retrieval.engine.time", backend),
-            patch.object(engine.search, "rerank_candidates", capture),
+            patch("depositarai.api.retrieval.search_run.time", backend),
+            patch("depositarai.api.retrieval.rerank.time", backend),
+            patch.object(engine.search.reranker, "rerank_candidates", capture),
             patch.object(model, "time", backend),
         ):
             turn = await engine.turn(
@@ -1449,7 +1481,7 @@ class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
         return turn, backend, candidates
 
     @staticmethod
-    def evidence(turn):
+    def evidence(turn: TurnResponse):
         return turn.model_dump(
             exclude={"timing_ms": True, "search": {"timing_ms"}}
         )
@@ -1523,7 +1555,9 @@ class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
-    async def simulate_turns(self, cache_size, followup_prompt=PROMPT_SHA256):
+    async def simulate_turns(
+        self, cache_size: int, followup_prompt: str = PROMPT_SHA256
+    ):
         clock = [0.0]
         fake_time = SimpleNamespace(monotonic=lambda: clock[0])
         delays = {
@@ -1553,7 +1587,9 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
             scores[text, passage(row)] = score
         original = backend.call
 
-        async def call(operation, payload, timeout):
+        async def call(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             value = await original(operation, payload, timeout)
             if operation == "rerank":
                 clock[0] += 0.8 * len(payload["passages"])
@@ -1575,7 +1611,8 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch("depositarai.api.conversation.engine.time", fake_time),
             patch("depositarai.api.conversation.context.time", fake_time),
-            patch("depositarai.api.retrieval.engine.time", fake_time),
+            patch("depositarai.api.retrieval.search_run.time", fake_time),
+            patch("depositarai.api.retrieval.rerank.time", fake_time),
             patch.dict(SIZES, score=cache_size),
         ):
             first = await engine.turn(
@@ -1610,7 +1647,7 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
         cold, before, old_calls = await self.simulate_turns(0)
         warmup, after, new_calls = await self.simulate_turns(2048)
 
-        def evidence(turn):
+        def evidence(turn: TurnResponse):
             return turn.model_dump(
                 exclude={"timing_ms": True, "search": {"timing_ms"}}
             )
@@ -1665,15 +1702,21 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
 
 
 class RecordingIndex:
-    def __init__(self, rows):
+    def __init__(self, rows: list[dict[str, Any]]):
         self.by_id = {row["dataset_id"]: row for row in rows}
         self.calls = []
 
-    def embed(self, queries):
+    def embed(self, queries: Sequence[str]):
         self.calls.append(("embed", tuple(queries)))
         return [[float(i)] * 768 for i in range(len(queries))]
 
-    def retrieve(self, query, conditions, branch, vector):
+    def retrieve(
+        self,
+        query: str,
+        conditions: dict[str, Any],
+        branch: str,
+        vector: Sequence[float] | None,
+    ):
         if branch == "vector":
             self.calls.append((branch, query, conditions, vector[0]))
         else:
@@ -1685,7 +1728,7 @@ class RecordingIndex:
 
 
 class ConversationTranslatedRecallTests(unittest.IsolatedAsyncioTestCase):
-    async def first_turn(self, *, error=None):
+    async def first_turn(self, *, error: BackendFailure | None = None):
         backend = ConversationFixture()
         backend.english = {"topic_en": ["climate", "climatology"]}
         original = backend.call
@@ -1704,12 +1747,14 @@ class ConversationTranslatedRecallTests(unittest.IsolatedAsyncioTestCase):
         )
         clients = []
 
-        def client(*_args):
+        def client(*_args: Any):
             value = RecordingIndex(rows)
             clients.append(value)
             return value
 
-        async def call(operation, payload, timeout):
+        async def call(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             value = await original(operation, payload, timeout)
             if operation == "retrieve":
                 return index.search(payload, settings)
@@ -1778,12 +1823,19 @@ class ConversationRetrievalTests(unittest.TestCase):
         fixture_call = backend.call
         requests, expired = [], []
 
-        async def call(operation, payload, timeout):
+        async def call(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             if operation == "rerank":
                 return await local.call(operation, payload, timeout)
             return await fixture_call(operation, payload, timeout)
 
-        def forward(input_ids, attention_mask, *, use_cache):
+        def forward(
+            input_ids: list[list[str | None]],
+            attention_mask: list[list[bool]],
+            *,
+            use_cache: bool,
+        ):
             logits = backend.forward(
                 input_ids, attention_mask, use_cache=use_cache
             )
@@ -1791,7 +1843,13 @@ class ConversationRetrievalTests(unittest.TestCase):
                 backend.clock += INFERENCE_BUDGET_S
             return logits
 
-        def rank(query, passages, *, deadline, batch_slot):
+        def rank(
+            query: str,
+            passages: Sequence[str],
+            *,
+            deadline: float,
+            batch_slot: Callable[[float], AbstractContextManager[Any]],
+        ):
             requests.append(query)
             offset = backend.clock - time.monotonic()
             try:
@@ -1842,7 +1900,9 @@ class ConversationRetrievalTests(unittest.TestCase):
         original = backend.call
         timeout = False
 
-        async def call(operation, payload, seconds):
+        async def call(
+            operation: str, payload: dict[str, Any], seconds: float
+        ):
             if operation == "rerank":
                 if timeout:
                     raise BackendTimeout("fake reranker stalled")
@@ -1922,7 +1982,9 @@ class ConversationRetrievalTests(unittest.TestCase):
     def test_index_state_disagreement_does_not_commit_new_state(self):
         original = self.backend.call
 
-        async def disagree(operation, payload, timeout):
+        async def disagree(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             value = await original(operation, payload, timeout)
             if operation == "condition_states":
                 value["states"][next(iter(value["states"]))] = "outside"
@@ -1955,7 +2017,9 @@ class ConversationRetrievalTests(unittest.TestCase):
     def test_unknowns_are_visible_and_not_reported_as_confirmed_matches(self):
         original = self.backend.call
 
-        async def unknown(operation, payload, timeout):
+        async def unknown(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             value = await original(operation, payload, timeout)
             if operation == "condition_states":
                 value["states"] = dict.fromkeys(value["states"], "unknown")
@@ -1979,7 +2043,9 @@ class ConversationRetrievalTests(unittest.TestCase):
         original = self.backend.call
         unknown = set()
 
-        async def mixed(operation, payload, timeout):
+        async def mixed(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             value = await original(operation, payload, timeout)
             if operation == "condition_states":
                 for position, key in enumerate(value["states"]):
@@ -2014,7 +2080,9 @@ class ConversationRetrievalTests(unittest.TestCase):
         original = self.backend.call
         unknown, order = set(), []
 
-        async def scored(operation, payload, timeout):
+        async def scored(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             if operation == "rerank":
                 # Every third passage falls below the relevance floor.
                 return rank_scores(
@@ -2148,7 +2216,12 @@ class MetadataBackend(ConversationFixture):
         ("2026", "2026", "complete", []),
     )
 
-    def __init__(self, profiles=PROFILES):
+    def __init__(
+        self,
+        profiles: Sequence[
+            tuple[str | None, str | None, str, list[str]]
+        ] = PROFILES,
+    ):
         super().__init__()
         self.rows = report("氣候", count=len(profiles))["results"]
         self.metadata = {}
@@ -2167,13 +2240,15 @@ class MetadataBackend(ConversationFixture):
                 start, end, formats=declared
             )
 
-    def parts(self, identifier, conditions):
+    def parts(self, identifier: str, conditions: dict[str, Any]):
         return classify_parts(project(self.metadata[identifier]), conditions)
 
-    def condition(self, identifier, conditions):
+    def condition(self, identifier: str, conditions: dict[str, Any]):
         return combine(self.parts(identifier, conditions).values())
 
-    async def call(self, operation, payload, timeout):
+    async def call(
+        self, operation: str, payload: dict[str, Any], timeout: float
+    ):
         if operation not in {"retrieve", "condition_states", "rerank"}:
             return await super().call(operation, payload, timeout)
         self.calls.append((operation, deepcopy(payload), timeout))
@@ -2207,7 +2282,9 @@ class ConversationConditionRegressionTests(unittest.TestCase):
         self.backend = MetadataBackend()
         self.fixture = ConversationHTTPFixture(self, self.backend)
 
-    def turn(self, query, *, state=None, **plan):
+    def turn(
+        self, query: str, *, state: dict[str, Any] | None = None, **plan: Any
+    ):
         self.backend.plan = {**PLAN, **plan}
         response = self.fixture.turn(query=query, state=state or {}, top_k=20)
         self.assertEqual(response.status_code, 200, response.text)
@@ -2411,13 +2488,15 @@ class FormatConditionAcceptanceTests(unittest.TestCase):
         self.backend = MetadataBackend(self.PROFILES)
         self.fixture = ConversationHTTPFixture(self, self.backend)
 
-    def turn(self, query, *, state=None, **plan):
+    def turn(
+        self, query: str, *, state: dict[str, Any] | None = None, **plan: Any
+    ):
         self.backend.plan = {**PLAN, **plan}
         response = self.fixture.turn(query=query, state=state or {}, top_k=20)
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
-    def cards(self, value):
+    def cards(self, value: dict[str, Any]):
         return {
             IDS.index(c["dataset_id"]): (
                 c["condition_status"],
@@ -2542,7 +2621,7 @@ class RankedIndex(ConversationFixture):
     """An index of ranked datasets that excludes, during recall, the
     withdrawn IDs a retrieve request names."""
 
-    def __init__(self, count):
+    def __init__(self, count: int):
         super().__init__()
         template = report("氣候", count=1)["results"][0]
         self.rows = []
@@ -2559,7 +2638,9 @@ class RankedIndex(ConversationFixture):
                 }
             )
 
-    async def call(self, operation, payload, timeout):
+    async def call(
+        self, operation: str, payload: dict[str, Any], timeout: float
+    ):
         if operation != "retrieve":
             return await super().call(operation, payload, timeout)
         self.calls.append((operation, deepcopy(payload), timeout))
@@ -2589,7 +2670,7 @@ class WithdrawalTests(unittest.TestCase):
             eligibility_root=self.root,
         )
 
-    def withdraw(self, *ids, version=1):
+    def withdraw(self, *ids: str, version: int = 1):
         (self.root / eligibility.FILE_NAME).write_bytes(
             eligibility.encode(
                 version,
@@ -2629,7 +2710,9 @@ class WithdrawalTests(unittest.TestCase):
         warned = False
         ranked = []
 
-        async def call(operation, payload, timeout):
+        async def call(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             value = await original(operation, payload, timeout)
             if operation == "condition_states" and warned:
                 self.withdraw(IDS[0])
@@ -2661,7 +2744,9 @@ class WithdrawalTests(unittest.TestCase):
     def test_withdrawal_during_reranking_fails_closed(self):
         original = self.backend.call
 
-        async def call(operation, payload, timeout):
+        async def call(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             if operation == "rerank":
                 self.withdraw(IDS[0])
             return await original(operation, payload, timeout)
@@ -2675,7 +2760,9 @@ class WithdrawalTests(unittest.TestCase):
         before = self.fixture.turn().json()["search"]
         original = self.backend.call
 
-        async def call(operation, payload, timeout):
+        async def call(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             if operation == "rerank":
                 self.withdraw("00000000-0000-4000-8000-000000000099")
             return await original(operation, payload, timeout)

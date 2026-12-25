@@ -1,12 +1,14 @@
 """Change the search in force by a message that has only conditions."""
 
+from collections.abc import Awaitable, Callable
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 from depositarai.api.conversation.execute.periods import browse_search
 from depositarai.api.conversation.wire.public_replies import MESSAGES
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
-from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.facets import FacetLabels
 from depositarai.api.shared.backend import BackendTimeout
 from depositarai.catalog.query import MAX_QUERY_CHARS
 from tests.support.conversation_http import ConversationHTTPCase
@@ -67,7 +69,7 @@ def test_browsing_by_year_keeps_unknown_coverage_after_matches():
 
 
 class ConditionMessageTests(ConversationHTTPCase):
-    def outcome(self, query, state=SEARCH):
+    def outcome(self, query: str, state: dict[str, Any] = SEARCH):
         value = self.send(query=query, state=state).json()
         return value["status"], value["reason"], value
 
@@ -222,7 +224,7 @@ class ConditionMessageTests(ConversationHTTPCase):
             SearchState(topic="1984").model_dump(), value["state"]
         )
 
-    @patch.object(RetrievalEngine, "supports_place", True)
+    @patch.object(FacetLabels, "supports_place", True)
     def test_a_named_feature_keeps_its_name(self):
         """雲林溪流域 is a basin, also when Yunlin is the area in force."""
         for topic, area in (
@@ -348,7 +350,7 @@ class ConditionMessageTests(ConversationHTTPCase):
                 self.assertEqual("ok", status, value)
                 self.assertEqual(notices, value["notices"])
 
-    @patch.object(RetrievalEngine, "supports_place", True)
+    @patch.object(FacetLabels, "supports_place", True)
     def test_a_new_area_on_the_map_is_an_effect(self):
         self.backend.plan = {"kind": "refine", "topic": "河川水位"}
         for state, notices in (
@@ -363,7 +365,7 @@ class ConditionMessageTests(ConversationHTTPCase):
                 self.assertEqual(MAP, value["state"]["place"])
                 self.assertEqual(notices, value["notices"])
 
-    @patch.object(RetrievalEngine, "supports_place", True)
+    @patch.object(FacetLabels, "supports_place", True)
     def test_every_ambiguous_place_waits_for_a_subject(self):
         self.backend.plan = {"kind": "clarify"}
         names = ["中山區", "中正區", "信義區", "東區", "西區"]
@@ -494,13 +496,15 @@ class ConditionMessageTests(ConversationHTTPCase):
                 call = self.backend.call
 
                 async def answer(
-                    operation,
-                    payload,
-                    timeout,
+                    operation: str,
+                    payload: dict[str, Any],
+                    timeout: float,
                     *,
-                    call=call,
-                    query=query,
-                    wrong=wrong,
+                    call: Callable[
+                        [str, dict[str, Any], float], Awaitable[Any]
+                    ] = call,
+                    query: str = query,
+                    wrong: dict[str, Any] = wrong,
                 ):
                     second = payload.get("second_try")
                     self.backend.plan = (

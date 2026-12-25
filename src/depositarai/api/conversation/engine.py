@@ -405,7 +405,8 @@ class ConversationEngine:
         if isinstance(committed, TurnResponse):
             return committed
         if turn.request.state.place != committed.state.place and (
-            committed.state.has_map_area and not self.search.supports_place
+            committed.state.has_map_area
+            and not self.search.facets.supports_place
         ):
             return turn.response("unavailable", UNAVAILABLE)
         turn.plan = committed.plan
@@ -656,9 +657,9 @@ class ConversationEngine:
         """Keep only the words if the catalog has no data for the condition."""
         if mention.cue in {"any", "keep"}:
             return mention
-        if mention.field == "place" and not self.search.supports_place:
+        if mention.field == "place" and not self.search.facets.supports_place:
             return _without_area(mention)
-        if mention.field in self.search.empty_choices:
+        if mention.field in self.search.facets.empty_choices:
             return replace(mention, field="other", values=())
         return mention
 
@@ -775,7 +776,7 @@ class ConversationEngine:
         turn.stage = "state_application"
         request, previous = turn.request, turn.request.state
         with observe_stage("Commit"):
-            labels = self.search.facet_metadata or {}
+            labels = self.search.facets.metadata or {}
             mentions = narrowed(mentions, reply.roles, labels)
             applied = apply_roles(
                 state, mentions, reply.roles, reply.topic, reply.kind

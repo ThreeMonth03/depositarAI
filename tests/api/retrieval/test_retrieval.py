@@ -1,26 +1,28 @@
 """Protect retrieval, filters and reranking without HTTP or models."""
 
 import asyncio
+import contextlib
 import copy
 import dataclasses
 import json
 import time
 import unittest
+from collections.abc import Mapping, Sequence
 from math import ceil
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 import pytest
 from pydantic import ValidationError
 
 from depositarai.api import backend_operations
-from depositarai.api.retrieval.engine import (
-    RetrievalEngine,
-    rank_when_free,
-)
+from depositarai.api.retrieval.candidates import SearchHints
+from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.retrieval.pins import catalog_time
 from depositarai.api.retrieval.ranking import ordered_rows, ranking_calls
+from depositarai.api.retrieval.rerank import rank_when_free
 from depositarai.api.retrieval.retrieval_backend import RetrievalBackend
 from depositarai.api.retrieval.retrieval_backend import run as worker_run
 from depositarai.api.retrieval.schemas import (
@@ -45,6 +47,7 @@ from depositarai.reranker.contract import (
     rank_scores,
 )
 from depositarai.reranker.model import INFERENCE_BATCH_SIZE
+from depositarai.transport.http import HTTPRequest
 from tests.support.dataset_fixtures import (
     CONDITIONS,
     IDS,
@@ -58,6 +61,17 @@ from tests.support.dataset_fixtures import (
 CSV = {"formats": {"include": ["CSV"]}}
 # All tests share this session, so it must outlast a slow run of the suite.
 SESSION = ScoreSession("d" * 64, int(time.time() * 1000) + 24 * 3_600_000)
+
+
+@contextlib.contextmanager
+def _clock(seconds: Sequence[float]):
+    """One clock for the whole request and for the ranking inside it."""
+    clock = SimpleNamespace(monotonic=lambda: seconds[0])
+    with (
+        patch("depositarai.api.retrieval.search_run.time", clock),
+        patch("depositarai.api.retrieval.rerank.time", clock),
+    ):
+        yield
 
 
 class ConditionTieTests(unittest.TestCase):
@@ -158,7 +172,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         )
         self.engine = RetrievalEngine(self.backend, self.settings)
 
-    async def search(self, **request):
+    async def search(self, **request: Any):
         result = await self.engine.search(
             RetrievalRequest(query="氣候", **request), "test", SESSION
         )
@@ -545,7 +559,9 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         )
         self.backend.rerank = rank_scores([2.0, -15.0])
         value = await self.engine.search(
-            RetrievalRequest(query=query, top_k=2), "test", exact_ids=()
+            RetrievalRequest(query=query, top_k=2),
+            "test",
+            hints=SearchHints(exact_ids=()),
         )
         search = RetrievalResponse.model_validate(value)
         self.assertEqual(search.cards[0].dataset_id, IDS[0])
@@ -595,7 +611,9 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                         query=subject, top_k=2, conditions=conditions
                     ),
                     "test",
-                    literal_query="請找 2018 年台灣海龜目擊紀錄的 CSV",
+                    hints=SearchHints(
+                        literal_query="請找 2018 年台灣海龜目擊紀錄的 CSV"
+                    ),
                 )
                 value.pop("_pinned_first", None)
                 search = RetrievalResponse.model_validate(value)
@@ -643,7 +661,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                         query=query, top_k=2, conditions=conditions
                     ),
                     "test",
-                    literal_query=spoken,
+                    hints=SearchHints(literal_query=spoken),
                 )
                 value.pop("_pinned_first", None)
                 search = RetrievalResponse.model_validate(value)
@@ -667,7 +685,9 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(IDS[1::-1], [c.dataset_id for c in search.cards])
         self.assertEqual([1.0, -15.0], search.rerank_scores)
 
-    def fused_pool(self, count, scores, query="氣候"):
+    def fused_pool(
+        self, count: int, scores: Mapping[int, float], query: str = "氣候"
+    ):
         """Retrieve up to *count* rows in fused order, as many as asked.
 
         :param scores: the reranker score of each row, by its 1-based rank
@@ -686,7 +706,9 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             rows.append(row)
         original = type(self.backend).call.__get__(self.backend)
 
-        async def call(operation, payload, timeout):
+        async def call(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             if operation == "retrieve":
                 self.backend.calls.append((operation, payload, timeout))
                 retrieval = report(query, conditions=payload["conditions"])
@@ -760,17 +782,16 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 pooled = self.backend.call
                 clock, delays = [0.0], iter(durations)
 
-                async def call(operation, payload, timeout):
+                async def call(
+                    operation: str, payload: dict[str, Any], timeout: float
+                ):
                     value = await pooled(operation, payload, timeout)
                     if operation == "rerank":
                         clock[0] += next(delays)
                     return value
 
                 self.backend.call = call
-                with patch(
-                    "depositarai.api.retrieval.engine.time",
-                    SimpleNamespace(monotonic=lambda: clock[0]),
-                ):
+                with _clock(clock):
                     result = await self.engine.search(
                         RetrievalRequest(query="氣候", top_k=5), "test"
                     )
@@ -837,7 +858,11 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual([], ranking_calls([]))
 
-    def mixed_scripts(self, scores=None, query="coral reef"):
+    def mixed_scripts(
+        self,
+        scores: Mapping[str, Sequence[float]] | None = None,
+        query: str = "coral reef",
+    ):
         """Retrieve two English rows, then two Chinese rows.
 
         :param scores: the reranker scores for each query text's rows;
@@ -854,7 +879,9 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.backend.calls.clear()
         original = type(self.backend).call.__get__(self.backend)
 
-        async def call(operation, payload, timeout):
+        async def call(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             value = await original(operation, payload, timeout)
             if operation != "rerank":
                 return value
@@ -905,7 +932,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_mixed_language_passages_rank_by_score_across_calls(self):
         self.mixed_scripts({"coral reef": [-1.0, 1.0], "珊瑚礁": [3.0, 1.0]})
-        order, scores = await self.engine.rank_passages(
+        order, scores = await self.engine.reranker.rank_passages(
             ["coral reef", "珊瑚礁", "coral reef", "珊瑚礁"],
             ["one", "two", "three", "four"],
             self.backend.call,
@@ -1011,7 +1038,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
     async def test_cached_rank_depends_on_exact_input_and_identity(self):
         self.backend.rerank = rank_scores([2.0])
 
-        async def ranked(query="氣候"):
+        async def ranked(query: str = "氣候"):
             self.backend.calls.clear()
             result = await self.engine.search(
                 RetrievalRequest(query=query), "test", SESSION
@@ -1030,7 +1057,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.backend.retrieval["results"][0]["notes"] += " 新說明。"
         self.assertEqual([("氣候", 1)], await ranked())
         for name in ("MODEL_ID", "MODEL_REVISION"):
-            with patch(f"depositarai.api.retrieval.engine.{name}", "other"):
+            with patch(f"depositarai.api.retrieval.rerank.{name}", "other"):
                 self.assertEqual([("氣候", 1)], await ranked())
 
         self.engine.settings = dataclasses.replace(
@@ -1043,7 +1070,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_new_engine_never_reuses_scores_from_an_earlier_one(self):
         # A release replaces the API process and its engine. The new one must
         # rank again, even for the same session, catalog and model.
-        async def ranked(query, score):
+        async def ranked(query: str, score: float):
             self.backend.retrieval = report(query, count=1)
             self.backend.rerank = rank_scores([score])
             self.backend.calls.clear()
@@ -1127,7 +1154,9 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.backend.calls.clear()
         clock, original = [0.0], self.backend.call
 
-        async def call(operation, payload, timeout):
+        async def call(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             if operation == "rerank_capabilities":
                 clock[0] += 0.2
             if operation == "rerank":
@@ -1137,10 +1166,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             return await original(operation, payload, timeout)
 
         self.backend.call = call
-        with patch(
-            "depositarai.api.retrieval.engine.time",
-            SimpleNamespace(monotonic=lambda: clock[0]),
-        ):
+        with _clock(clock):
             result = await self.search()
         self.assertEqual("applied", result["rerank_status"])
         self.assertEqual([], result["warnings"])
@@ -1160,7 +1186,9 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.backend.calls.clear()
         clock, original = [0.0], self.backend.call
 
-        async def call(operation, payload, timeout):
+        async def call(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             if operation == "rerank":
                 clock[0] += min(4.25, timeout)
                 if timeout < 4.25:
@@ -1172,10 +1200,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             return await original(operation, payload, timeout)
 
         self.backend.call = call
-        with patch(
-            "depositarai.api.retrieval.engine.time",
-            SimpleNamespace(monotonic=lambda: clock[0]),
-        ):
+        with _clock(clock):
             result = await self.search()
         self.assertEqual([("氣候", 2)], self.rerank_calls())
         self.assertEqual(
@@ -1305,17 +1330,16 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
     async def test_worker_deadlines_shrink_with_remaining_request_budget(self):
         elapsed, original = [0], self.backend.call
 
-        async def call(operation, payload, timeout):
+        async def call(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             self.assertLessEqual(timeout, 120 - elapsed[0])
             result = await original(operation, payload, timeout)
             elapsed[0] += 115 if operation == "retrieve" else 1
             return result
 
         self.backend.call = call
-        with patch(
-            "depositarai.api.retrieval.engine.time",
-            SimpleNamespace(monotonic=lambda: elapsed[0]),
-        ):
+        with _clock(elapsed):
             result = await self.search(conditions=CSV)
         self.assertEqual(result["status"], "ok")
         self.assertEqual(self.backend.calls[1][2], 5)
@@ -1325,7 +1349,9 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         entered, release = asyncio.Event(), asyncio.Event()
         original = self.backend.call
 
-        async def call(operation, payload, timeout):
+        async def call(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             if operation == "rerank":
                 entered.set()
                 await release.wait()
@@ -1343,10 +1369,15 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             release.set()
             result = await first
         self.assertEqual(result["rerank_status"], "applied")
-        self.assertEqual(self.engine.rerank_slots.used, 0)
+        self.assertEqual(self.engine.reranker.slots.used, 0)
 
     def reranker_answers(
-        self, answers, *, wait=LOCK_WAIT_S, pause_delay=0, batch_seconds=0
+        self,
+        answers: Sequence[Exception | Mapping[str, Any] | None],
+        *,
+        wait: float = LOCK_WAIT_S,
+        pause_delay: float = 0,
+        batch_seconds: float = 0,
     ):
         """Answer each rerank attempt in turn on a simulated clock.
 
@@ -1359,7 +1390,9 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         clock, timeouts, pauses = [0.0], [], []
         answers, original = iter(answers), self.backend.call
 
-        async def call(operation, payload, timeout):
+        async def call(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             if operation != "rerank":
                 return await original(operation, payload, timeout)
             timeouts.append(timeout)
@@ -1374,7 +1407,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 return await original(operation, payload, timeout)
             return answer
 
-        async def sleep(seconds):
+        async def sleep(seconds: float):
             pauses.append(seconds)
             clock[0] += seconds + pause_delay
 
@@ -1391,8 +1424,14 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             ),
         ):
             patcher = patch(
-                "depositarai.api.retrieval.engine." + target, value
+                "depositarai.api.retrieval.rerank." + target, value
             )
+            if target == "time":
+                timer = patch(
+                    "depositarai.api.retrieval.search_run.time", value
+                )
+                timer.start()
+                self.addCleanup(timer.stop)
             patcher.start()
             self.addCleanup(patcher.stop)
         return clock, timeouts, pauses
@@ -1418,12 +1457,12 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         backend = LocalBackend()
         payload = {"query": "climate", "passages": ["fixture"]}
 
-        def dispatch(operation, payload):
+        def dispatch(operation: str, payload: dict[str, Any]):
             return backend_operations.run(
                 operation, payload, SimpleNamespace(rerank_enabled=True)
             )
 
-        def send(request, **_bounds):
+        def send(request: HTTPRequest, **_bounds: Any):
             sent.append(int(dict(request.headers)[DEADLINE_HEADER]))
             clock[0] += LOCK_WAIT_S
             busy = len(sent) < 3
@@ -1434,21 +1473,21 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 body=b'{"error":"busy"}' if busy else success,
             )
 
-        async def attempt(left):
+        async def attempt(left: float):
             # Delay crossing the API/adapter boundary on every attempt.
             clock[0] += 0.125
             return await backend.call("rerank", payload, left)
 
-        async def pause(seconds):
+        async def pause(seconds: float):
             clock[0] += seconds
 
         success = json.dumps(rank_scores([1])).encode()
         fake = SimpleNamespace(monotonic=lambda: clock[0])
         with (
-            patch("depositarai.api.retrieval.engine.time", fake),
+            patch("depositarai.api.retrieval.rerank.time", fake),
             patch("depositarai.api.shared.backend_contract.time", fake),
             patch(
-                "depositarai.api.retrieval.engine.asyncio",
+                "depositarai.api.retrieval.rerank.asyncio",
                 SimpleNamespace(sleep=pause, timeout=asyncio.timeout),
             ),
             patch.object(backend, "dispatch", dispatch),
@@ -1546,7 +1585,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
     async def test_cancellation_releases_retrieval_capacity(self):
         entered = asyncio.Event()
 
-        async def slow(*_args):
+        async def slow(*_args: Any):
             entered.set()
             await asyncio.Event().wait()
 
@@ -1562,7 +1601,9 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         entered = asyncio.Event()
         original = self.backend.call
 
-        async def slow_rerank(operation, payload, timeout):
+        async def slow_rerank(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             if operation == "rerank":
                 entered.set()
                 await asyncio.Event().wait()
@@ -1571,27 +1612,29 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.backend.call = slow_rerank
         task = asyncio.create_task(self.search())
         await asyncio.wait_for(entered.wait(), 1)
-        self.assertEqual(self.engine.rerank_slots.used, 1)
+        self.assertEqual(self.engine.reranker.slots.used, 1)
         task.cancel()
         with self.assertRaises(asyncio.CancelledError):
             await task
-        self.assertEqual(self.engine.rerank_slots.used, 0)
+        self.assertEqual(self.engine.reranker.slots.used, 0)
 
     async def test_deadline_releases_reranking_capacity(self):
         original = self.backend.call
 
-        async def slow_rerank(operation, payload, timeout):
+        async def slow_rerank(
+            operation: str, payload: dict[str, Any], timeout: float
+        ):
             if operation == "rerank":
                 await asyncio.Event().wait()
             return await original(operation, payload, timeout)
 
         with (
             patch.object(self.backend, "call", slow_rerank),
-            patch("depositarai.api.retrieval.engine.REQUEST_DEADLINE_S", 0.05),
+            patch("depositarai.api.retrieval.rerank.REQUEST_DEADLINE_S", 0.05),
         ):
             expired = await asyncio.wait_for(self.search(), 1)
         self.assertEqual(expired["warnings"], ["rerank_timeout"])
-        self.assertEqual(self.engine.rerank_slots.used, 0)
+        self.assertEqual(self.engine.reranker.slots.used, 0)
         self.assertEqual((await self.search())["rerank_status"], "applied")
 
 
@@ -1686,6 +1729,6 @@ def test_the_worker_checks_an_area_by_its_members():
         ("", None),
     ],
 )
-def test_a_catalog_time_without_a_zone_is_utc(written, read):
+def test_a_catalog_time_without_a_zone_is_utc(written: str, read: str):
     stamp = catalog_time(written)
     assert (stamp and stamp.isoformat()) == read

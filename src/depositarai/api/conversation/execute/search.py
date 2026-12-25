@@ -18,7 +18,8 @@ from depositarai.api.conversation.wire.public_replies import UNAVAILABLE
 from depositarai.api.conversation.wire.turn_plan import executed_plan
 from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.api.conversation.wire.types import SearchState, TurnRequest
-from depositarai.api.retrieval.engine import public_conditions
+from depositarai.api.retrieval.candidates import SearchHints
+from depositarai.api.retrieval.conditions import public_conditions
 from depositarai.api.retrieval.schemas import (
     Conditions,
     RetrievalRequest,
@@ -101,9 +102,13 @@ async def _rank(turn: TurnContext, committed: CommittedTurn):
         turn.session,
         capture_replay=turn.capture_replay,
         request_deadline=turn.deadline,
-        literal_query=message or request.query,
-        exact_ids=turn.exact_ids,
-        exclude_version=message and cues.version_exclusion(message),
+        hints=SearchHints(
+            literal_query=message or request.query,
+            exact_ids=turn.exact_ids,
+            exclude_version=cues.version_exclusion(message)
+            if message
+            else None,
+        ),
     )
     result["context_used"] = normalize_context(turn.clock)
     replay = result.pop("rerank_replay", None)
