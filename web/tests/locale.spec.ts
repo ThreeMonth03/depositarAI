@@ -10,6 +10,7 @@ import chineseTexts from "../src/locale-zh-tw";
 import { noticeLabels } from "../src/search/notices";
 import { privateAccess } from "./access-fixture";
 import {
+  conditions,
   expectEnglish,
   fixture,
   reply,
@@ -148,6 +149,34 @@ test("site links carry the active language after returning to an older history e
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "資料與隱私",
   );
+});
+
+test("a full-length publisher name can be removed", async ({ page }) => {
+  const publisher = {
+    mode: "any" as const,
+    include: ["研".repeat(512)],
+    exclude: [],
+  };
+  const applied = { ...conditions, publisher };
+  await fixture(page, (route) =>
+    reply(
+      route,
+      results({
+        applied_conditions: route.request().postDataJSON().edit
+          ? conditions
+          : applied,
+      }),
+    ),
+  );
+  await page.goto("/?lang=en");
+  await page.getByRole("textbox").fill("Water quality");
+  await page.getByRole("textbox").press("Enter");
+  const remove = page.getByRole("button", {
+    name: /^Remove filter: Publisher/,
+  });
+  await remove.press("Enter");
+  await expect(page.locator(".message.assistant")).toHaveCount(2);
+  await expect(remove).toHaveCount(0);
 });
 
 test("switching languages updates existing filter actions and result labels", async ({

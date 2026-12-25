@@ -149,6 +149,8 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
       setNotice(error ? { message: error, tone: "error" } : null);
     },
     fillBox(query, toAgent) {
+      // Keep the visitor's new text and its destination together.
+      if (boxText()) return;
       setDraft(query);
       setAgent(agentOf(toAgent));
     },
@@ -274,10 +276,12 @@ export function useSearchSession(showHelp: boolean, boxText: () => string) {
     choice: { searchAnyway?: string; agent?: string } = { agent },
   ) {
     const text = localize(query);
-    if (endIfDue(edit ? undefined : text)) return undefined;
+    // An edit sends its ID or values. Its label stays in the transcript.
+    const typed = edit ? "" : text;
+    if (endIfDue(typed)) return undefined;
     const needsSession = [edit, choice.searchAnyway].some(Boolean);
     if (!canSubmit(text, needsSession)) return undefined;
-    if (queryTooLong(text)) {
+    if (queryTooLong(typed)) {
       setRetryQuery(null);
       setError((m) => m.queryLength(MAX_QUERY_LENGTH));
       return undefined;

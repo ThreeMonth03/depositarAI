@@ -66,7 +66,6 @@ export function newTurnAttempt(): string {
 }
 
 export const BUSY_RETRY_ATTEMPTS = 3;
-const BUSY_RETRY_MAX_SECONDS = 15;
 const BUSY_RETRY_BUDGET_MS = 60_000;
 const BUSY_HINT_MAX_SECONDS = 60;
 
@@ -140,7 +139,7 @@ export async function retryWhileBusy<T>(
     } catch (error) {
       const hint = getRetryAfter(error);
       if (hint === null || retries >= attempts || !isCurrent()) throw error;
-      const baseMs = Math.min(hint, BUSY_RETRY_MAX_SECONDS) * 1000;
+      const baseMs = hint * 1000;
       const slackMs = deadline - performance.now() - baseMs;
       if (slackMs <= 0) throw error;
       // Leave room for timer delivery when the server's hint barely fits.
@@ -291,7 +290,7 @@ async function retryInterruptedTurn(
   let pending = false;
 
   while (isCurrent() && remaining() > 0) {
-    const hint = Math.min(busyRetryAfter(failure) ?? 0, BUSY_RETRY_MAX_SECONDS);
+    const hint = busyRetryAfter(failure) ?? 0;
     const delayMs = withJitter(Math.max(backoffMs, hint * 1000));
     const canResend = resend !== null && delayMs < remaining();
     // Keep time for a final read if the next backoff would use the budget.
@@ -410,7 +409,14 @@ async function awaitReply(
       signal,
     );
   } catch (error) {
-    if (busyRetryAfter(error) === null && !isEntryLost(error)) throw error;
+    // A refusal of the lookup says nothing about the original POST. Only
+    // pass through errors that already require a new search.
+    if (
+      error instanceof ApiError &&
+      ([401, 409, 410].includes(error.status) ||
+        error.code === "session_store_unavailable")
+    )
+      throw error;
     throw new Error("turn_reconciliation_failed", { cause: error });
   } finally {
     onWait(null);

@@ -289,7 +289,7 @@ export function Results({
     applied?.language,
   );
   const topic = result.status === "ok" ? result.state.topic : null;
-  const zeroConfirmed = !hasConfirmed && (filtered || mapArea);
+  const zeroConfirmed = !hasConfirmed && filtered;
   const areaPreference = isAreaPreference(
     applied?.place ?? conditionEditor?.state.place,
   );

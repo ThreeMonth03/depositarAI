@@ -17,14 +17,17 @@ import { getMessages } from "./locale";
 import { areaLabel, isAreaPreference } from "./map-area";
 
 function lastDay(year: number, month: number): number {
-  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+  // Date.UTC treats years 0–99 as 1900–1999. Leap years repeat every 400.
+  return new Date(Date.UTC(year + 400, month, 0)).getUTCDate();
 }
 
 function timeBound(value: string | null, end: boolean): string | null {
-  if (value?.length === 4) return `${value}-${end ? "12-31" : "01-01"}`;
-  if (value?.length !== 7) return value;
-  const [year, month] = value.split("-").map(Number);
-  return `${value}-${end ? String(lastDay(year, month)) : "01"}`;
+  if (!value) return value;
+  const [year, month, day] = value.split("-");
+  if (!month) return `${year}-${end ? "12-31" : "01-01"}`;
+  const date =
+    day ?? (end ? String(lastDay(Number(year), Number(month))) : "1");
+  return `${year}-${month.padStart(2, "0")}-${date.padStart(2, "0")}`;
 }
 
 // Write an interval in the coarsest whole unit it covers: 2035-01-01 to

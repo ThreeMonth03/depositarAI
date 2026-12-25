@@ -2,7 +2,28 @@ import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import type { Access } from "../src/api/endpoints";
+import { ApiError } from "../src/api/errors";
+import { retryWhileBusy } from "../src/api/turn";
 import { anonymousAccess, privateAccess } from "./access-fixture";
+
+test("a busy search respects the full retry hint", async () => {
+  const controller = new AbortController();
+  const waits: number[] = [];
+  const pending = retryWhileBusy(
+    () => Promise.reject(new ApiError(429, "busy", 30)),
+    () => true,
+    3,
+    (wait) => {
+      if (wait) waits.push(wait.seconds);
+      controller.abort();
+    },
+    undefined,
+    undefined,
+    controller.signal,
+  );
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  expect(waits).toEqual([30]);
+});
 
 // A busy reply means the service did not admit the search. The page waits
 // for the advertised time and sends the same request again by itself; a

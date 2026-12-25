@@ -140,6 +140,31 @@ test("an explicit English URL survives first-visit verification", async ({
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
 });
 
+test("verification uses the language chosen in Help before Back", async ({
+  page,
+}) => {
+  const visits = await stubVerification(page, (route) =>
+    route.fulfill({ status: 302, headers: { Location: "/?lang=zh-TW" } }),
+  );
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: anonymousAccess }),
+  );
+  await page.route("**/api/session", (route) =>
+    visits.length
+      ? session(route, "verification-test")
+      : requireVerification(route),
+  );
+  await page.route("**/api/turn", (route) => reply(route, 1));
+  await page.goto("/?lang=en");
+  await page.getByRole("banner").getByRole("link", { name: "Help" }).click();
+  await page.getByRole("button", { name: /Switch to Chinese/ }).click();
+  await page.goBack();
+  await expect(input(page)).toBeEnabled();
+  await search(page, "河川水質");
+  await expect(page.locator(".assistant")).toContainText(replyMessage);
+  expect(visits).toEqual(["/verify?lang=zh-TW"]);
+});
+
 test("a refused follow-up stays visible until the user chooses to verify and replays once", async ({
   page,
   context,
@@ -695,17 +720,28 @@ test("a query that comes back leaves the text that the visitor is typing", async
   const decideReplay = await holdReplay(page);
   await stubVerification(page);
   const turns = await refuseFirstSession(page);
+  await page.route("**/api/access", (route) =>
+    route.fulfill({
+      json: {
+        ...anonymousAccess,
+        agents: [{ name: "units", title: { zh: "單位換算", en: "Units" } }],
+      },
+    }),
+  );
   await page.goto("/");
   const visit = page.waitForRequest("**/verify");
   await search(page, "驗證前的查詢");
   await visit;
   await expect(page).toHaveURL(/\/$/);
+  const agent = page.getByRole("button", { name: "單位換算" });
+  await agent.click();
   await input(page).fill("正在寫的下一題");
   // Another copy of this tab has sent the query.
   await page.evaluate(() => localStorage.clear());
   await decideReplay();
   await expect(page.getByRole("button", { name: "送出搜尋" })).toBeEnabled();
   await expect(input(page)).toHaveValue("正在寫的下一題");
+  await expect(agent).toHaveAttribute("aria-pressed", "true");
   expect(turns).toEqual([]);
 });
 
