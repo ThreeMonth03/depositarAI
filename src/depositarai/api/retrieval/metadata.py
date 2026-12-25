@@ -3,7 +3,7 @@
 import hashlib
 import re
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
@@ -116,7 +116,7 @@ def published_language_bytes(labels: list[str]) -> int:
     return len(_LANGUAGE_FIELD) + len(canonical_json(labels)) - 1
 
 
-def card_presentation_bytes(value):
+def card_presentation_bytes(value: Mapping[str, Any] | None):
     """Count the optional presentation object in compact turn JSON."""
     if not value:
         return 0
@@ -140,7 +140,7 @@ def bounded_text(value: Any, maximum: int) -> bool:
     )
 
 
-def _valid_summary(value):
+def _valid_summary(value: object):
     return (
         type(value) is dict
         and set(value) == {"source", "text"}
@@ -151,7 +151,7 @@ def _valid_summary(value):
     )
 
 
-def _valid_years(value):
+def _valid_years(value: object):
     return (
         type(value) is list
         and 1 <= len(value) <= MAX_FILENAME_YEARS
@@ -160,7 +160,7 @@ def _valid_years(value):
     )
 
 
-def _valid_missing_links(value):
+def _valid_missing_links(value: object):
     return (
         type(value) is list
         and 1 <= len(value) <= MAX_MISSING_LINKS
@@ -169,7 +169,7 @@ def _valid_missing_links(value):
     )
 
 
-def _valid_duplicate_key(value):
+def _valid_duplicate_key(value: object):
     return type(value) is str and re.fullmatch(r"[0-9a-f]{64}", value)
 
 
@@ -181,7 +181,7 @@ _PRESENTATION_FIELDS = {
 }
 
 
-def validate_card_presentation(value):
+def validate_card_presentation(value: object):
     """Check and copy the optional data carried by a result card."""
     if type(value) is not dict or value.keys() - _PRESENTATION_FIELDS.keys():
         raise ValueError("invalid card presentation")
@@ -196,7 +196,7 @@ def validate_card_presentation(value):
     return copy
 
 
-def _display_text(value, maximum):
+def _display_text(value: object, maximum: int):
     if not isinstance(value, str) or len(value) > maximum:
         return ""
     text = _LINK_OR_EMAIL.sub(r"\1 ", unicodedata.normalize("NFKC", value))
@@ -217,7 +217,9 @@ def catalog_comparison_key(value: str) -> str:
     )
 
 
-def _independent_text(value, maximum, *labels, minimum=1):
+def _independent_text(
+    value: object, maximum: int, *labels: str, minimum: int = 1
+):
     text = _display_text(value, maximum)
     key = catalog_comparison_key(text)
     if (
@@ -229,11 +231,13 @@ def _independent_text(value, maximum, *labels, minimum=1):
     return text
 
 
-def _ellipsize(text, limit):
+def _ellipsize(text: str, limit: int):
     return text if len(text) <= limit else text[: limit - 3].rstrip() + "..."
 
 
-def _summary_candidates(document, metadata):
+def _summary_candidates(
+    document: Mapping[str, Any], metadata: Mapping[str, Any]
+):
     title = document["title"]
     for field in ("remarks", "process_step"):
         yield (
@@ -269,7 +273,7 @@ def _summary_candidates(document, metadata):
         )
 
 
-def derived_summary(document, metadata):
+def derived_summary(document: Mapping[str, Any], metadata: Mapping[str, Any]):
     """Use the first independent text in the catalog fallback order."""
     if _independent_text(
         document["notes"], DISPLAY_STRING_LIMITS["notes"], document["title"]
@@ -285,7 +289,7 @@ def derived_summary(document, metadata):
     )
 
 
-def _basename(url):
+def _basename(url: str):
     try:
         path = urlsplit(url).path
     except ValueError:
@@ -293,7 +297,9 @@ def _basename(url):
     return unquote(path.rsplit("/", 1)[-1])
 
 
-def _filenames(resources, urls=()):
+def _filenames(
+    resources: Sequence[Mapping[str, Any]], urls: Sequence[str] = ()
+):
     names = (
         name
         for resource in resources
@@ -308,7 +314,7 @@ def _filenames(resources, urls=()):
     ]
 
 
-def _filename_years(names, modified):
+def _filename_years(names: list[str], modified: str | None):
     modified = modified or "2098"
     years = set(file_years(names, modified))
     for name in names:
@@ -319,7 +325,12 @@ def _filename_years(names, modified):
     return sorted(year for year in years if year <= 2099)
 
 
-def _editions(document, metadata, resources, names):
+def _editions(
+    document: Mapping[str, Any],
+    metadata: Mapping[str, Any],
+    resources: Sequence[Mapping[str, Any]],
+    names: Sequence[str],
+):
     title = unicodedata.normalize("NFKC", document["title"])
     markers = (
         match["label"]
@@ -336,7 +347,14 @@ def _editions(document, metadata, resources, names):
     )
 
 
-def _duplicate_key(document, metadata, coverage, urls, names, years):
+def _duplicate_key(
+    document: Mapping[str, Any],
+    metadata: Mapping[str, Any],
+    coverage: Mapping[str, Any],
+    urls: Sequence[str],
+    names: Sequence[str],
+    years: Sequence[int],
+):
     title = catalog_comparison_key(document["title"])
     publisher = document["organization_id"]
     if not urls or not title or not publisher:
@@ -354,7 +372,11 @@ def _duplicate_key(document, metadata, coverage, urls, names, years):
     return hashlib.sha256(canonical_json(identity)).hexdigest()
 
 
-def card_presentation(document, metadata, coverage):
+def card_presentation(
+    document: Mapping[str, Any],
+    metadata: Mapping[str, Any],
+    coverage: Mapping[str, Any],
+):
     """Project display evidence without changing published or ranked fields."""
     resources = metadata["resources"]
     resource_urls = [file_urls(resource) for resource in resources]

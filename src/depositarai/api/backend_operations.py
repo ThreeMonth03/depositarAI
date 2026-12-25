@@ -3,7 +3,10 @@
 import json
 import os
 import time
+from collections.abc import Mapping
+from typing import Any
 
+from depositarai.api.shared.config import Settings
 from depositarai.api.shared.identifiers import verified_public_keys
 from depositarai.model_policy import (
     OLLAMA_BASE_URL,
@@ -23,7 +26,11 @@ from depositarai.reranker.contract import (
 )
 from depositarai.scope_classifier import OllamaScopeClassifier
 from depositarai.serialization import strict_json
-from depositarai.transport.http import HTTPRequest, UrllibTransport
+from depositarai.transport.http import (
+    HTTPRequest,
+    HTTPResponse,
+    UrllibTransport,
+)
 
 from .shared import setup_errors
 from .shared.backend import LocalBackend
@@ -50,7 +57,7 @@ def _reranker():
     return address or service_address("reranker", 8001), not address
 
 
-def run(operation, payload, settings):
+def run(operation: str, payload: Mapping[str, Any], settings: Settings):
     if operation not in LocalBackend.operations:
         raise ValueError("unsupported operation")
     if operation == "rerank":
@@ -102,7 +109,7 @@ def run(operation, payload, settings):
     raise ValueError("unknown worker operation")
 
 
-def _scope(payload, settings):
+def _scope(payload: Mapping[str, Any], settings: Settings):
     query = payload["query"]
     literal = payload.get("literal_query", query)
     if not query.endswith(literal):
@@ -120,7 +127,7 @@ def _scope(payload, settings):
     )
 
 
-def _rerank_reply(response, url):
+def _rerank_reply(response: HTTPResponse, url: str):
     if response.url != url:
         raise ValueError("reranker unavailable")
     value = strict_json(response.body)
@@ -133,7 +140,7 @@ def _rerank_reply(response, url):
     raise ValueError("reranker unavailable")
 
 
-def _record_rerank_metrics(response, url, tick):
+def _record_rerank_metrics(response: HTTPResponse, url: str, tick: float):
     trace = current_trace.get()
     if trace is None or not trace.metrics:
         return
@@ -146,7 +153,7 @@ def _record_rerank_metrics(response, url, tick):
             )
 
 
-def _rerank_batch_metrics(response, url):
+def _rerank_batch_metrics(response: HTTPResponse, url: str):
     if response.url != url:
         return []
     headers = [
@@ -168,7 +175,7 @@ def _rerank_batch_metrics(response, url):
     ]
 
 
-def _valid_batch_metrics(row):
+def _valid_batch_metrics(row: object):
     return (
         type(row) is list
         and len(row) == 2
@@ -176,7 +183,7 @@ def _valid_batch_metrics(row):
     )
 
 
-def _check_model(role, name, digest):
+def _check_model(role: str, name: str, digest: str):
     """Ask Ollama whether it has the model that this version expects.
 
     :raises SetupError: when Ollama has another model.
@@ -200,7 +207,7 @@ def _check_model(role, name, digest):
         )
 
 
-def _ready(settings):
+def _ready(settings: Settings):
     """Check required catalog and models before optional reranker health."""
     from .retrieval.index import search
 

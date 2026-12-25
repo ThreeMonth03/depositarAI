@@ -17,7 +17,7 @@ class SetupError(ValueError):
 
 
 @contextmanager
-def noted(part):
+def noted(part: str):
     """Log a reason once, and again only after it has changed.
 
     Another number in the same sentence is no change.

@@ -3,6 +3,8 @@ conditions into one OpenSearch query.
 """
 
 import math
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from depositarai.catalog import spatial
 from depositarai.catalog.embedding import DIMENSIONS
@@ -26,7 +28,7 @@ from depositarai.conditions.query import (
 )
 
 
-def _unknown_area(key):
+def _unknown_area(key: str):
     unknown = {"term": {spatial.PROVENANCE: "unknown"}}
     if spatial.county_selection(key):
         return {
@@ -38,18 +40,18 @@ def _unknown_area(key):
     return unknown
 
 
-def one_of(identifiers):
+def one_of(identifiers: Sequence[str]):
     """Match these datasets. The index names a document by its dataset."""
     return {"ids": {"values": identifiers}}
 
 
-def _one_of(name, values):
+def _one_of(name: str, values: Sequence[str]):
     if name == "_id":
         return one_of(values)
     return {"terms": {FIELD + "." + name: values}}
 
 
-def _translate(node):
+def _translate(node: Mapping[str, Any]):
     """Translate only the AST produced locally by compile_filters()."""
     if "conditions" in node:
         children = [_translate(c) for c in node["conditions"]]
@@ -88,7 +90,11 @@ def _translate(node):
     raise ValueError("unsupported internal comparison")
 
 
-def condition_filter(conditions, *, format_keys=None):
+def condition_filter(
+    conditions: Mapping[str, Any],
+    *,
+    format_keys: Mapping[str, Sequence[str]] | None = None,
+):
     """Leave out the datasets that the time or the files rule out.
 
     The choices have no filter here. See index.outside_choices for them.
@@ -110,7 +116,7 @@ def condition_filter(conditions, *, format_keys=None):
     }
 
 
-def catalog_filter(bundle_id):
+def catalog_filter(bundle_id: str):
     validate_bundle_id(bundle_id)
     return {
         "bool": {
@@ -126,7 +132,13 @@ def catalog_filter(bundle_id):
     }
 
 
-def _ranked_query(branch, literal, vector, filt, exact_urls):
+def _ranked_query(
+    branch: str,
+    literal: str,
+    vector: list[float] | None,
+    filt: Mapping[str, Any],
+    exact_urls: Sequence[str],
+):
     if branch == "exact":
         ranked = {"terms": {"url": list(exact_urls)}}
     elif branch == "lexical":
@@ -172,19 +184,19 @@ def _ranked_query(branch, literal, vector, filt, exact_urls):
 
 
 def retrieval_query(
-    query,
-    conditions,
-    bundle_id,
+    query: str,
+    conditions: Mapping[str, Any],
+    bundle_id: str,
     *,
-    branch,
-    top_k=MAX_TOP_K,
-    vector=None,
-    dataset_filter=None,
-    format_keys=None,
-    area_filter=None,
-    in_area_only=False,
-    unknown_area_only=False,
-    exact_urls=(),
+    branch: str,
+    top_k: int = MAX_TOP_K,
+    vector: list[float] | None = None,
+    dataset_filter: Mapping[str, Any] | None = None,
+    format_keys: Mapping[str, Sequence[str]] | None = None,
+    area_filter: Mapping[str, Any] | None = None,
+    in_area_only: bool = False,
+    unknown_area_only: bool = False,
+    exact_urls: Sequence[str] = (),
 ):
     """Both lexical and nested ANN paths choose among the SAME datasets.
 

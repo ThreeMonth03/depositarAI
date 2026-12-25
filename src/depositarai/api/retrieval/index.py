@@ -6,11 +6,13 @@ import math
 import os
 import ssl
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from functools import cached_property, lru_cache
 from pathlib import Path
+from typing import Any
 
 from depositarai import eligibility
 from depositarai.api.shared.admission import PLAIN_SEARCH_SLOTS, SEARCH_SLOTS
@@ -23,11 +25,13 @@ from depositarai.api.shared.catalog_limits import (
     MAX_PUBLIC_KEYS,
     MAX_RETRIEVED,
 )
+from depositarai.api.shared.config import Settings
 from depositarai.api.shared.model_slots import send_model
 from depositarai.api.shared.service_address import service_address
 from depositarai.api.shared.setup_errors import SetupError
-from depositarai.api.shared.stages import current_trace
+from depositarai.api.shared.stages import RankedHit, current_trace
 from depositarai.catalog import embedding, spatial
+from depositarai.catalog.bundle import CatalogBundle
 from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.codec import _json_wire_copy
 from depositarai.catalog.errors import UnsafeQueryError
@@ -57,7 +61,12 @@ from depositarai.conditions.query import (
 from depositarai.private_files import is_private_file
 from depositarai.secrets import read_secret
 from depositarai.serialization import strict_json
-from depositarai.transport.http import UrllibTransport, _NoRedirect
+from depositarai.transport.http import (
+    HTTPRequest,
+    HTTPTransport,
+    UrllibTransport,
+    _NoRedirect,
+)
 
 from .metadata import card_coverage, card_licence, card_presentation
 from .query import catalog_filter, one_of, retrieval_query
@@ -76,7 +85,7 @@ _area_recall_workers = ThreadPoolExecutor(
 )
 
 
-def load_binding(path, bundle):
+def load_binding(path: Path, bundle: CatalogBundle):
     fd = os.open(
         path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
     )
@@ -112,10 +121,10 @@ def load_binding(path, bundle):
 
 
 class EmbeddingTransport:
-    def __init__(self, transport):
+    def __init__(self, transport: HTTPTransport):
         self.transport = transport
 
-    def send(self, request, *, timeout, max_bytes):
+    def send(self, request: HTTPRequest, *, timeout: float, max_bytes: int):
         return send_model(
             "embedding",
             self.transport,
@@ -130,9 +139,11 @@ class IndexClient:
     area_ids: frozenset[str] | None = None
     area_filter: Mapping[str, object] | None = None
     map_area = False
-    exact_urls = ()
+    exact_urls: tuple[str, ...] = ()
 
-    def __init__(self, bundle, excluded):
+    def __init__(
+        self, bundle: CatalogBundle, excluded: AbstractSet[str] | tuple[()]
+    ):
         self.bundle = bundle
         self.excluded = excluded
         self.binding = load_binding(Path("/run/index/binding.json"), bundle)
@@ -151,7 +162,13 @@ class IndexClient:
         self.by_id = {r["dataset_id"]: r for r in bundle.documents}
 
     @staticmethod
-    def json_request(transport, url, payload=None, *, authorization=None):
+    def json_request(
+        transport: HTTPTransport,
+        url: str,
+        payload: Mapping[str, Any] | None = None,
+        *,
+        authorization: str | None = None,
+    ):
         headers = (("Authorization", authorization),) if authorization else ()
         deadline = current_deadline.get()
         timeout = 11 if deadline is None else min(11, deadline.remaining())
@@ -163,7 +180,7 @@ class IndexClient:
             if deadline is not None:
                 deadline.remaining()
 
-    def embed(self, queries):
+    def embed(self, queries: Sequence[str]):
         """Return the embedding of each query text, from one request."""
         origin = service_address("filtered-embedding", 11434)
         tags = self.json_request(
@@ -189,7 +206,7 @@ class IndexClient:
         )
         return [list(by_prompt[prompt]) for prompt in prompts]
 
-    def _search(self, body):
+    def _search(self, body: Mapping[str, Any]):
         password = read_secret(Path("/run/secrets/index_query_password"))
         token = base64.b64encode(
             (self.binding["username"] + ":" + password).encode()
@@ -199,7 +216,7 @@ class IndexClient:
             self.transport, url, body, authorization="Basic " + token
         )
 
-    def area_members(self, clause):
+    def area_members(self, clause: Mapping[str, Any]):
         """Get geometry intersections once before both recall branches."""
         response = self._search(
             {
@@ -234,7 +251,13 @@ class IndexClient:
             raise ValueError("area hits disagree with the sealed catalog")
         return members
 
-    def retrieve(self, query, conditions, branch, vector):
+    def retrieve(
+        self,
+        query: str,
+        conditions: Mapping[str, Any],
+        branch: str,
+        vector: list[float] | None,
+    ):
         args = (query, conditions, branch, vector)
         area_ids = self.area_ids
         if not area_ids:
@@ -260,7 +283,9 @@ class IndexClient:
         reserve = min(AREA_RESERVE, MAX_RETRIEVED - len(hits))
         return hits + [hit for hit in inside if hit[0] not in known][:reserve]
 
-    def _in_area_wait(self, hits, area_ids: frozenset[str]):
+    def _in_area_wait(
+        self, hits: Sequence[tuple[str, float]], area_ids: frozenset[str]
+    ):
         deadline = current_deadline.get()
         # Map search needs the in-area ranking and the unknown ranking.
         if self.map_area:
@@ -286,7 +311,13 @@ class IndexClient:
         return named if name_kept else {"bool": {"must_not": [named]}}
 
     def _recall(
-        self, query, conditions, branch, vector, *, in_area_only=False
+        self,
+        query: str,
+        conditions: Mapping[str, Any],
+        branch: str,
+        vector: list[float] | None,
+        *,
+        in_area_only: bool = False,
     ):
         body = retrieval_query(
             query,
@@ -341,11 +372,16 @@ class IndexClient:
             )
         return hits
 
-    def exact_recall(self, query, conditions):
+    def exact_recall(self, query: str, conditions: Mapping[str, Any]):
         return self._recall(query, conditions, "exact", None)
 
 
-def place_state(identifier, metadata, area_ids, key):
+def place_state(
+    identifier: str,
+    metadata: Mapping[str, Any],
+    area_ids: frozenset[str],
+    key: str,
+):
     extent = metadata.get("extent", spatial.UNKNOWN)
     if extent["provenance"] == "unknown" and not (
         spatial.county_selection(key) and metadata.get("inferred_county")
@@ -354,7 +390,12 @@ def place_state(identifier, metadata, area_ids, key):
     return "match" if identifier in area_ids else "outside"
 
 
-def condition_parts(identifier, metadata, conditions, area_ids):
+def condition_parts(
+    identifier: str,
+    metadata: Mapping[str, Any],
+    conditions: Mapping[str, Any],
+    area_ids: frozenset[str] | None,
+):
     """Check a catalog row against each condition.
 
     The place condition needs the IDs of the datasets in its area.
@@ -371,7 +412,12 @@ def condition_parts(identifier, metadata, conditions, area_ids):
     )
 
 
-def _classified_hit(identifier, metadata, conditions, area_ids):
+def _classified_hit(
+    identifier: str,
+    metadata: Mapping[str, Any],
+    conditions: Mapping[str, Any],
+    area_ids: frozenset[str] | None,
+):
     parts = condition_parts(identifier, metadata, conditions, area_ids)
     status = combine(parts.values())
     trace = current_trace.get()
@@ -382,7 +428,7 @@ def _classified_hit(identifier, metadata, conditions, area_ids):
     return status
 
 
-def complete_hits(response):
+def complete_hits(response: Mapping[str, Any]):
     shards = response.get("_shards", {})
     if (
         response.get("timed_out") is not False
@@ -397,7 +443,13 @@ def complete_hits(response):
 
 
 def validate_hits(
-    response, bundle, index, conditions, excluded, *, area_ids=None
+    response: Mapping[str, Any],
+    bundle: CatalogBundle,
+    index: str,
+    conditions: Mapping[str, Any],
+    excluded: AbstractSet[str] | tuple[()],
+    *,
+    area_ids: frozenset[str] | None = None,
 ):
     """Return ``(dataset ID, score)`` for hits that obey the sealed catalog.
 
@@ -451,7 +503,7 @@ def validate_hits(
     return result
 
 
-def withdrawn_ids(value):
+def withdrawn_ids(value: object):
     """Validate the withdrawn dataset IDs a retrieve request excludes.
 
     :raises ValueError: unless *value* is a list of at most
@@ -470,7 +522,7 @@ def withdrawn_ids(value):
     return frozenset(value)
 
 
-def alternate_queries(value, query):
+def alternate_queries(value: object, query: str):
     """Validate the other forms a retrieve request also searches with.
 
     :param query: the request's normalized query.
@@ -494,7 +546,7 @@ def alternate_queries(value, query):
 
 
 @lru_cache(maxsize=1)
-def _supplemental_format_ids(settings):
+def _supplemental_format_ids(settings: Settings):
     bundle = sealed_bundle(settings)
     result = {name: [] for name in ADDED_FORMATS}
     for row in bundle.documents:
@@ -504,7 +556,7 @@ def _supplemental_format_ids(settings):
     return result
 
 
-def outside_choices(bundle, query):
+def outside_choices(bundle: CatalogBundle, query: Mapping[str, Any]):
     """Return the IDs of the datasets that a choice in the query rules out."""
     return frozenset(
         identifier
@@ -516,19 +568,21 @@ def outside_choices(bundle, query):
     )
 
 
-def _exact_urls(client, value):
+def _exact_urls(client: "IndexClient", value: object):
     if type(value) is not list or len(value) > MAX_PUBLIC_KEYS:
         raise ValueError("invalid exact recall IDs")
     ids = withdrawn_ids(value)
     if not ids <= client.by_id.keys():
         raise ValueError("exact recall IDs disagree with the sealed catalog")
     return tuple(
-        sorted(client.by_id[key]["url"] for key in ids - client.excluded)
+        sorted(
+            client.by_id[key]["url"] for key in ids.difference(client.excluded)
+        )
     )
 
 
 @lru_cache(maxsize=32)
-def area_filter(key):
+def area_filter(key: str):
     if not key.startswith(("radius:", "bbox:")):
         code, towns = _code_area(key)
         townships = {"terms": {spatial.TOWNSHIPS: towns}}
@@ -577,14 +631,14 @@ def area_filter(key):
 
 
 @lru_cache(maxsize=32)
-def area_members(settings, key):
+def area_members(settings: Settings, key: str):
     bundle = sealed_bundle(settings)
     if key.startswith(("radius:", "bbox:")):
         return IndexClient(bundle, ()).area_members(area_filter(key))
     return code_area_members(bundle.condition_metadata, key)
 
 
-def _code_area(key):
+def _code_area(key: str):
     if key.startswith("county:") or is_area_preference(key):
         code = key.split(":", 1)[1]
         if code not in spatial.areas():
@@ -593,7 +647,9 @@ def _code_area(key):
     return None, spatial.area_definition(key)[1]
 
 
-def code_area_members(metadata_by_id, key):
+def code_area_members(
+    metadata_by_id: Mapping[str, Mapping[str, Any]], key: str
+):
     county, towns = _code_area(key)
     codes = set(towns)
     return frozenset(
@@ -606,7 +662,13 @@ def code_area_members(metadata_by_id, key):
     )
 
 
-def _result_rows(fused, branches, documents, conditions, display_metadata):
+def _result_rows(
+    fused: Sequence[RankedHit],
+    branches: Mapping[str, Sequence[str]],
+    documents: Mapping[str, Mapping[str, Any]],
+    conditions: Mapping[str, Mapping[str, Any]],
+    display_metadata: Mapping[str, Mapping[str, Any]],
+):
     for hit in fused:
         document = documents[hit.id]
         row = {k: _json_wire_copy(document[k]) for k in METADATA_FIELDS}
@@ -633,7 +695,7 @@ def _result_rows(fused, branches, documents, conditions, display_metadata):
         yield row
 
 
-def search(payload, settings):
+def search(payload: Mapping[str, Any], settings: Settings):
     """Retrieve fused candidates for one bounded request.
 
     ``alternates`` is optional: other forms of the query, such as its

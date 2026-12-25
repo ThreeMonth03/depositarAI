@@ -7,6 +7,7 @@ Optional facet preload verifies the same artifacts without taking the lock.
 
 import threading
 from functools import lru_cache
+from pathlib import Path
 from types import MappingProxyType
 
 from depositarai import eligibility
@@ -22,6 +23,8 @@ from depositarai.catalog.bundle import (
 from depositarai.catalog.presentation import display_row
 from depositarai.serialization import strict_json
 
+from .config import Settings
+
 _bundle_lock = threading.Lock()
 _withdrawal_lock = threading.Lock()
 _public_key_lock = threading.Lock()
@@ -29,7 +32,7 @@ _cached = {}
 _readers = {}
 
 
-def sealed_bundle(settings):
+def sealed_bundle(settings: Settings):
     # Read the binding once so the cache key and the verified copy agree.
     path, manifest = key = (settings.bundle_path, settings.manifest_sha256)
     with _bundle_lock:
@@ -45,7 +48,7 @@ def sealed_bundle(settings):
         return bundle
 
 
-def read_facet_metadata(settings):
+def read_facet_metadata(settings: Settings):
     """Read verified facet labels independently of the shared bundle lock."""
     return CatalogBundle.load(
         settings.bundle_path,
@@ -54,7 +57,7 @@ def read_facet_metadata(settings):
     ).condition_metadata
 
 
-def _verified_rows(path, manifest_sha256, path_name):
+def _verified_rows(path: Path, manifest_sha256: str, path_name: str):
     """Read metadata rows bound to the same verified manifest."""
     manifest = _read_manifest(path, manifest_sha256)
     artifact = manifest["artifacts"][path_name]
@@ -70,12 +73,12 @@ def _verified_rows(path, manifest_sha256, path_name):
     return map(strict_json, lines)
 
 
-def _verified_corpus(path, manifest_sha256):
+def _verified_corpus(path: Path, manifest_sha256: str):
     return _verified_rows(path, manifest_sha256, "corpus.v2.jsonl.gz")
 
 
 @lru_cache(maxsize=1)
-def catalog_display_metadata(path, manifest_sha256):
+def catalog_display_metadata(path: Path, manifest_sha256: str):
     """Read presentation evidence from the already validated bundle."""
     source = _verified_rows(path, manifest_sha256, "source.jsonl.gz")
     corpus = _verified_corpus(path, manifest_sha256)
@@ -88,7 +91,7 @@ def catalog_display_metadata(path, manifest_sha256):
 
 
 @lru_cache(maxsize=1)
-def file_texts(path, manifest_sha256):
+def file_texts(path: Path, manifest_sha256: str):
     """Read what the refresh found in the files of each dataset.
 
     The first question about a file pays for it. It takes about 70 MiB.
@@ -107,7 +110,7 @@ def file_texts(path, manifest_sha256):
 
 
 @lru_cache(maxsize=1)
-def _public_keys(settings):
+def _public_keys(settings: Settings):
     bundle = sealed_bundle(settings)
     rows = _verified_rows(
         settings.bundle_path, bundle.manifest_sha256, "source.jsonl.gz"
@@ -115,13 +118,13 @@ def _public_keys(settings):
     return public_key_index(bundle.documents, rows)
 
 
-def public_keys(settings):
+def public_keys(settings: Settings):
     """Index verified catalog identifiers once per release binding."""
     with _public_key_lock:
         return _public_keys(settings)
 
 
-def withdrawals(settings):
+def withdrawals(settings: Settings):
     """Return the current withdrawal list for this process's binding.
 
     Without a configured root (tests and development) nothing is withdrawn.

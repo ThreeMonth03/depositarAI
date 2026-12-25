@@ -6,6 +6,7 @@ another site.
 """
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -39,13 +40,13 @@ class Operator:
             raise ValueError("WEB_OPERATOR_EMAIL: expected an e-mail address")
 
 
-def read_operator(environment):
+def read_operator(environment: Mapping[str, str]):
     name = environment.get("WEB_OPERATOR_NAME", "")
     email = environment.get("WEB_OPERATOR_EMAIL", "")
     return Operator(name, email) if name or email else None
 
 
-def read_services(environment):
+def read_services(environment: Mapping[str, str]):
     """Return what the reply says about the services outside.
 
     It names one for each language model, or None for a model of this site.
@@ -82,7 +83,7 @@ OLD_SWITCHES = {
 }
 
 
-def switch(environment, name, default="0"):
+def switch(environment: Mapping[str, str], name: str, default: str = "0"):
     old = OLD_SWITCHES.get(name)
     if old and old in environment:
         default = environment[old]
@@ -94,7 +95,7 @@ def switch(environment, name, default="0"):
     return value == "1"
 
 
-def read_features(environment):
+def read_features(environment: Mapping[str, str]):
     """Return what the reply says if the site lacks one of the features."""
     features = {
         "ai_summary": switch(environment, "WEB_AI_SUMMARY", "1"),
@@ -105,7 +106,7 @@ def read_features(environment):
     return {} if all(features.values()) else {"features": features}
 
 
-def _monitoring(path):
+def _monitoring(path: Path):
     try:
         with path.open("rb") as handle:
             raw = strict_json(handle.read(MAX_BYTES + 1))
@@ -127,7 +128,7 @@ class RecordSettings:
     monitoring_file: Path = MONITORING_FILE
 
     @classmethod
-    def from_environment(cls, environment):
+    def from_environment(cls, environment: Mapping[str, str]):
         return cls(
             raw_questions=switch(environment, "DEPOSITAR_APP_EVENTS_RAW_TEXT"),
             addresses=switch(environment, "WEB_ENTRY_KEEPS_ADDRESSES"),

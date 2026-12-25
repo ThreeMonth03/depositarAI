@@ -5,7 +5,9 @@ import hmac
 import ipaddress
 import re
 import secrets
+from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 from depositarai.api.shared.admission import NETWORK_HEADER
@@ -32,7 +34,7 @@ EDGE_PEER_NETWORKS = tuple(
 )
 
 
-def private_edge_peer(client):
+def private_edge_peer(client: tuple[str, int] | None):
     """Check the actual socket peer on the private IPv4 deployment network."""
     if not client:
         return False
@@ -43,7 +45,7 @@ def private_edge_peer(client):
     return any(address in network for network in EDGE_PEER_NETWORKS)
 
 
-def client_network(headers):
+def client_network(headers: Iterable[tuple[bytes, bytes]]):
     """Return the entrance's canonical source network, or None without one.
 
     Only one exact, canonical network of the entrance's prefix lengths is
@@ -120,7 +122,7 @@ class AccessIdentity:
 
 
 class EdgeIdentity:
-    def __init__(self, secret_file=None):
+    def __init__(self, secret_file: Path | None = None):
         # Read once at startup, before serving or allocating browser sessions.
         self.secret = None if secret_file is None else read_secret(secret_file)
 
@@ -128,7 +130,7 @@ class EdgeIdentity:
     def required(self):
         return self.secret is not None
 
-    def check_key(self, headers):
+    def check_key(self, headers: Iterable[tuple[bytes, bytes]]):
         values = [value for name, value in headers if name.lower() == EDGE_KEY]
         secret = self.secret
         if (
@@ -138,7 +140,7 @@ class EdgeIdentity:
         ):
             raise SessionError(401, "authentication_required")
 
-    def authenticate(self, headers):
+    def authenticate(self, headers: Iterable[tuple[bytes, bytes]]):
         if not self.required:
             return AccessIdentity(Principal("private"), "private")
         self.check_key(headers)
@@ -177,7 +179,7 @@ class EdgeIdentity:
             raise SessionError(401, "authentication_required") from None
         return AccessIdentity(principal, mode, turns, window, network)
 
-    def refund_proof(self, headers):
+    def refund_proof(self, headers: Iterable[tuple[bytes, bytes]]):
         """Prove to the entrance that this request's turn never ran.
 
         Call only for a turn the API never admitted. The proof is an HMAC of
@@ -202,7 +204,7 @@ class EdgeIdentity:
         ).hexdigest()
 
     @staticmethod
-    def _limit(value, minimum, maximum):
+    def _limit(value: str, minimum: int, maximum: int):
         if re.fullmatch(r"[1-9][0-9]{0,5}", value) is None:
             raise ValueError("invalid access limit")
         number = int(value)

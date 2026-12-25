@@ -39,6 +39,7 @@ from depositarai.api.conversation.wire.public_replies import (
     MESSAGES,
     OverviewResponse,
 )
+from depositarai.api.conversation.wire.turn_plan import TurnPlan
 from depositarai.api.conversation.wire.turn_replies import (
     TRACE_ONLY,
     TURN_CONTRACT_HEADER,
@@ -75,6 +76,7 @@ from depositarai.website_backend.public_reply import (
     filter_headers,
 )
 from depositarai.website_backend.sessions import SessionError, Sessions
+from depositarai.website_backend.turn import _commit_catalog_turn
 from depositarai.website_backend.upstream import (
     MAX_TURN_RESPONSE_BYTES,
     Upstream,
@@ -447,6 +449,28 @@ class PublicReplyTests(unittest.TestCase):
 
 
 class SessionTests(unittest.TestCase):
+    def test_catalog_reference_with_search_plan_starts_a_new_question(self):
+        store = Sessions()
+        session = store.get(store.create())
+        session.record_question = "First question"
+        reply = TurnResponse(
+            status="ok",
+            reason="catalog_reference",
+            message="Which dataset?",
+            revision="test",
+            state=SearchState(),
+            plan=TurnPlan(
+                action="refine",
+                topic=None,
+                time_op="keep",
+                time=None,
+                formats="keep",
+            ),
+        )
+        _commit_catalog_turn(session, reply, "New question")
+        self.assertEqual(session.record_question, "New question")
+        self.assertEqual(session.version, 1)
+
     def test_unique_tokens_and_isolation(self):
         store = Sessions()
         a, b = store.create(), store.create()

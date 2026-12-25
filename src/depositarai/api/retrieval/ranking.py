@@ -1,7 +1,7 @@
 """Split and join calls to the reranker, and order cards by its scores."""
 
-from collections.abc import Mapping
-from typing import TypeVar
+from collections.abc import Mapping, Sequence
+from typing import Any, TypeVar
 
 from depositarai.reranker.contract import MAX_CANDIDATES
 
@@ -13,7 +13,7 @@ RERANK_TIE_GAP = 0.30
 Candidate = TypeVar("Candidate")
 
 
-def ranking_calls(texts):
+def ranking_calls(texts: Sequence[str]):
     """Split rows into reranker calls: one query text and at most
     ``MAX_CANDIDATES`` passages each.
 
@@ -31,7 +31,12 @@ def ranking_calls(texts):
     return calls
 
 
-def merged_ranking(parts, count):
+def merged_ranking(
+    parts: Sequence[
+        tuple[Sequence[int], Sequence[int], Sequence[float] | None]
+    ],
+    count: int,
+):
     """Combine the rankings of disjoint row groups into one.
 
     The reranker scores each passage on its own, so scores from separate
@@ -45,10 +50,10 @@ def merged_ranking(parts, count):
     """
     if len(parts) == 1:
         return parts[0][1:]
-    if any(scores is None for _, _, scores in parts):
-        raise ValueError("rankings without scores cannot be merged")
     scores = [0.0] * count
     for indices, _, values in parts:
+        if values is None:
+            raise ValueError("rankings without scores cannot be merged")
         for index, value in zip(indices, values, strict=True):
             scores[index] = value
     return sorted(range(count), key=lambda i: (-scores[i], i)), scores
@@ -68,7 +73,7 @@ def score_bands(scores: Mapping[Candidate, float]) -> dict[Candidate, int]:
     return bands
 
 
-def ordered_rows(rows, result):
+def ordered_rows(rows: Sequence[Mapping[str, Any]], result: Mapping[str, Any]):
     states = result.get("_condition_states", {})
     relevant = result.get("_relevant")
     parts = result.get("_condition_parts", {})
@@ -76,7 +81,7 @@ def ordered_rows(rows, result):
     # Use the full scored pool so the bands survive candidate truncation.
     bands = score_bands(result.get("_scores", {}))
 
-    def key(row):
+    def key(row: Mapping[str, Any]):
         identifier = row["dataset_id"]
         return (
             pinned is not None and identifier != pinned,

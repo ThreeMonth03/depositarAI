@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from argparse import Namespace
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -52,7 +53,7 @@ def _time(value: str) -> datetime:
     raise NoticeError("site_notice_invalid_time")
 
 
-def _text(value):
+def _text(value: object):
     if (
         type(value) is not str
         or not 1 <= len(value) <= 120
@@ -66,20 +67,22 @@ def _text(value):
     return value
 
 
-def _validate(start, end, kind, text, now) -> tuple[SiteNotice, datetime]:
+def _validate(
+    start: str, end: str, kind: str, text: str, now: datetime
+) -> tuple[SiteNotice, datetime]:
     if kind not in KINDS:
         raise NoticeError("site_notice_invalid_kind")
-    start, end = _time(start), _time(end)
-    if start >= end or end > now + MAX_AHEAD:
+    start_at, end_at = _time(start), _time(end)
+    if start_at >= end_at or end_at > now + MAX_AHEAD:
         raise NoticeError("site_notice_invalid_window")
     return (
         {
-            "start": start.isoformat().replace("+00:00", "Z"),
-            "end": end.isoformat().replace("+00:00", "Z"),
+            "start": start_at.isoformat().replace("+00:00", "Z"),
+            "end": end_at.isoformat().replace("+00:00", "Z"),
             "kind": kind,
             "text": _text(text),
         },
-        end,
+        end_at,
     )
 
 
@@ -116,7 +119,7 @@ def public_notice(projected_root: Path | None) -> SiteNotice | None:
         return None
 
 
-def new_notice(options) -> SiteNotice:
+def new_notice(options: Namespace) -> SiteNotice:
     """Normalize a notice whose end time is still in the future."""
     now = datetime.now(timezone.utc)
     notice, end = _validate(

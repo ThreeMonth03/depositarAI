@@ -1,5 +1,6 @@
 """Strict validation and feedback contracts shared by the API and BFF."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, TypeVar
 
@@ -17,7 +18,7 @@ OMITTED = Field(default=None, exclude_if=lambda value: value is None)
 _Model = TypeVar("_Model", bound=BaseModel)
 
 
-def with_choices(kind: Any, default: Any, suffixes=("",)):
+def with_choices(kind: Any, default: Any, suffixes: Sequence[str] = ("",)):
     """Add a field to the model for each choice that the catalog declares."""
 
     def extend(model: type[_Model]) -> type[_Model]:

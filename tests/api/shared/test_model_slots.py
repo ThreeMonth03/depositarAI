@@ -17,6 +17,7 @@ from depositarai.api.shared.backend import (
 from depositarai.api.shared.backend_contract import CallDeadline
 from depositarai.api.shared.model_slots import (
     ModelSlots,
+    _unconfirmed_hold_seconds,
     held_model,
     model_caller,
     send_model,
@@ -33,6 +34,13 @@ ROLES = {
     "retrieve": "embedding",
     "ready": "embedding",
 }
+
+
+def test_missing_body_keeps_the_conservative_hold():
+    maximum = b'{"options":{"num_predict":2048}}'
+    assert _unconfirmed_hold_seconds("answer", None) == (
+        _unconfirmed_hold_seconds("answer", maximum)
+    )
 
 
 @pytest.mark.parametrize(

@@ -2,14 +2,17 @@
 
 import asyncio
 from collections import OrderedDict
+from collections.abc import Mapping
+from typing import Any, TypeGuard
 
 from .admission import ScoreSession
 
 # The most values that one process keeps of each kind.
+CacheKey = tuple[str | None, str | int] | tuple[str, str, str, str, bytes]
 SIZES = {"score": 2048, "translation": 256}
 
 
-def has_time_left(session: ScoreSession | None) -> bool:
+def has_time_left(session: ScoreSession | None) -> TypeGuard[ScoreSession]:
     return session is not None and session.seconds_left() > 0
 
 
@@ -22,7 +25,7 @@ class SessionCache:
     def __init__(self):
         self.kinds = {kind: OrderedDict() for kind in SIZES}
 
-    def get(self, kind, key):
+    def get(self, kind: str, key: CacheKey):
         """Return a kept value, or None."""
         kept = self.kinds[kind]
         if key not in kept:
@@ -30,7 +33,12 @@ class SessionCache:
         kept.move_to_end(key)
         return kept[key][0]
 
-    def put(self, kind, session, values):
+    def put(
+        self,
+        kind: str,
+        session: ScoreSession | None,
+        values: Mapping[CacheKey, Any],
+    ):
         """Keep values; the least recently used ones of the kind give way."""
         if not has_time_left(session):
             return

@@ -130,7 +130,7 @@ def _positive_score(value: Any) -> bool:
     return math.isfinite(converted) and converted > 0
 
 
-def _copy_catalog_context(row):
+def _copy_catalog_context(row: Mapping[str, Any]):
     try:
         context = {
             "licence": validate_card_licence(row["licence"]),
@@ -153,7 +153,7 @@ def _copy_catalog_context(row):
         return context
 
 
-def _inferred_language(row):
+def _inferred_language(row: Mapping[str, Any]):
     if "inferred_language" not in row:
         return {}
     inferred = row["inferred_language"]
@@ -313,14 +313,16 @@ def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:
 _AREA_SOURCES = {"file_coordinates": "files", "inferred_region": "text"}
 
 
-def add_card_facts(card, row, metadata):
+def add_card_facts(
+    card: dict[str, Any], row: Mapping[str, Any], metadata: Mapping[str, Any]
+):
     """Add what the catalog has found out about the dataset of this row."""
     _add_area(card, metadata)
     if notes := _notes(metadata, row["organization_name"]):
         card["notes"] = notes
 
 
-def _add_area(card, metadata):
+def _add_area(card: dict[str, Any], metadata: Mapping[str, Any]):
     """Expose county identifiers from the verified catalog extent."""
     extent = metadata.get("extent", spatial.UNKNOWN)
     if extent["provenance"] != "unknown":
@@ -334,7 +336,7 @@ def _add_area(card, metadata):
         card["coverage_source"] = "text"
 
 
-def _notes(metadata, publisher):
+def _notes(metadata: Mapping[str, Any], publisher: str):
     """Name the values about which the table of choices has a text.
 
     :param publisher: The name of the publisher in its address on the source
@@ -352,7 +354,9 @@ def _notes(metadata, publisher):
     return notes
 
 
-def catalog_card(document, metadata, rank):
+def catalog_card(
+    document: Mapping[str, Any], metadata: Mapping[str, Any], rank: int
+):
     """Render a directly selected sealed record in the normal card shape."""
     row = {
         **document,

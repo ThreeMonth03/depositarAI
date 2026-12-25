@@ -3,10 +3,17 @@
 import re
 import secrets
 import time
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from datetime import datetime, timezone
-from typing import get_args
+from pathlib import Path
+from typing import Any, get_args
 
+from depositarai.api.conversation.wire.public_replies import (
+    OverviewRequest,
+    OverviewResponse,
+)
+from depositarai.api.conversation.wire.turn_replies import TurnResponse
 from depositarai.http_server.request_audit import mark_event
 from depositarai.secrets import read_secret
 from depositarai.trace.contract import (
@@ -20,10 +27,14 @@ from depositarai.trace.contract import (
     OverviewUpdate,
     validate_event,
 )
+from depositarai.trace.worker import TraceSink
 from depositarai.website_backend.identity import AccessIdentity
 from depositarai.website_backend.sessions import SessionError
 from depositarai.website_backend.site_notice import ALLOWANCE_KEY_FILE
 from depositarai.website_backend.upstream import TURN_TIMEOUT
+
+from .sessions import Session, Sessions
+from .upstream import WebSettings, rerank_replay, stage_trace
 
 SEARCH_FIELDS = {
     "request_id",
@@ -52,7 +63,7 @@ CARD_FIELDS = {
 }
 
 
-def source_revision(value):
+def source_revision(value: str):
     return value if re.fullmatch(r"[0-9a-f]{40}", value) else None
 
 
@@ -60,11 +71,11 @@ def utc_now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def _search_projection(result):
+def _search_projection(result: TurnResponse):
     if result.search is None:
         return None
     value = result.search.model_dump(include=SEARCH_FIELDS)
-    value["rerank_replay"] = result.search._rerank_replay
+    value["rerank_replay"] = rerank_replay(result.search)
     scores = result.search.rerank_scores or [None] * len(result.search.cards)
     value["cards"] = [
         {**card.model_dump(include=CARD_FIELDS), "rerank_score": score}
@@ -73,7 +84,7 @@ def _search_projection(result):
     return value
 
 
-def _output(session, result):
+def _output(session: Session, result: TurnResponse):
     value = result.model_dump(
         include={"status", "reason", "message", "state", "notices"}
     )
@@ -86,7 +97,7 @@ def _output(session, result):
     }
 
 
-def _overview_stage(status, reason, dataset_ids):
+def _overview_stage(status: str, reason: str, dataset_ids: Sequence[str]):
     return {
         "status": status,
         "reason": reason,
@@ -96,7 +107,7 @@ def _overview_stage(status, reason, dataset_ids):
     }
 
 
-def _unavailable_stages(stages):
+def _unavailable_stages(stages: Mapping[str, Any] | None):
     missing = list(UNAVAILABLE_TRACE)
     if stages is None:
         return [*missing, "stage_observations"]
@@ -112,7 +123,7 @@ def _unavailable_stages(stages):
     return [name for name in missing if not fields.get(name, False)]
 
 
-def allowance_key(directory):
+def allowance_key(directory: Path):
     """Load the operator's dedicated key, or leave public capture off."""
     try:
         return bytes.fromhex(read_secret(directory / ALLOWANCE_KEY_FILE))
@@ -123,10 +134,10 @@ def allowance_key(directory):
 class SearchTrace:
     """Keep consent fencing on the event loop and all disk IO in the sink."""
 
-    def __init__(self, settings, sink):
+    def __init__(self, settings: WebSettings, sink: TraceSink):
         self.settings, self.sink = settings, sink
 
-    def unavailable_reason(self, store, *, public):
+    def unavailable_reason(self, store: Sessions, *, public: bool):
         if public and self.settings.operator is None:
             return "deletion_contact_missing"
         if self.settings.trace_root is None or (
@@ -135,7 +146,7 @@ class SearchTrace:
             return "unavailable"
         return None
 
-    def policy(self, store, *, replay_consent, public):
+    def policy(self, store: Sessions, *, replay_consent: bool, public: bool):
         reason = self.unavailable_reason(store, public=public)
         operator = self.settings.operator
         return {
@@ -169,7 +180,7 @@ class SearchTrace:
     def retention_days(self):
         return self.settings.trace_limits.ttl_seconds / 86400
 
-    def reserve(self, session):
+    def reserve(self, session: Session):
         try:
             # The last admitted turn can finish after the session expires.
             status = self.sink.reserve(
@@ -180,10 +191,16 @@ class SearchTrace:
             return "unavailable"
         return None if status == "ready" else status
 
-    def release_reservation(self, session):
+    def release_reservation(self, session: Session):
         self.sink.release_reservation(session.shared_search_id)
 
-    def status(self, session=None, *, start_limit=None, consent_version=None):
+    def status(
+        self,
+        session: Session | None = None,
+        *,
+        start_limit: str | None = None,
+        consent_version: str | None = None,
+    ):
         if session is not None and session.shared_search_id is not None:
             try:
                 value = self.sink.status(session.shared_search_id)
@@ -216,7 +233,7 @@ class SearchTrace:
             "deletion_status": session.deletion_status if session else "none",
         }
 
-    def withdraw(self, session):
+    def withdraw(self, session: Session):
         if (
             session.shared_search_id is None
             or session.deletion_status == "complete"
@@ -241,7 +258,7 @@ class SearchTrace:
             session.deletion_status = "unavailable"
         return self.status(session)
 
-    def begin(self, session, data):
+    def begin(self, session: Session, data: Mapping[str, Any]):
         if not session.capture_enabled or session.trace_paused:
             return None
         session.trace_attempt += 1
@@ -262,7 +279,7 @@ class SearchTrace:
             "pending_before": None,
         }
 
-    def gap(self, session, code):
+    def gap(self, session: Session, code: str):
         session.capture_status = "unavailable"
         if not session.capture_enabled:
             return
@@ -277,7 +294,13 @@ class SearchTrace:
             # A failed gap write must allow the search to finish.
             pass
 
-    def finish(self, session, snapshot, result, started):
+    def finish(
+        self,
+        session: Session,
+        snapshot: dict[str, Any] | None,
+        result: TurnResponse | None,
+        started: float,
+    ):
         if snapshot is None:
             return
         if result is None or result.log_without_question:
@@ -306,14 +329,20 @@ class SearchTrace:
             # Diagnostics never include payloads or exception text.
             self.gap(session, "unavailable")
 
-    def finish_overview(self, session, link, request, result):
+    def finish_overview(
+        self,
+        session: Session,
+        link: tuple[int, int, str] | None,
+        request: OverviewRequest,
+        result: OverviewResponse | None,
+    ):
         if link is None or not session.capture_enabled or session.trace_paused:
             return
         turn, epoch, request_id = link
         if epoch != session.trace_epoch:
             return
         try:
-            stage = result._stage_trace if result is not None else None
+            stage = stage_trace(result) if result is not None else None
             if (
                 stage is not None
                 and stage["dataset_ids"] != request.dataset_ids
@@ -347,10 +376,16 @@ class SearchTrace:
                 pass
             session.capture_status = "unavailable"
 
-    def _event(self, session, snapshot, result, started):
+    def _event(
+        self,
+        session: Session,
+        snapshot: dict[str, Any],
+        result: TurnResponse,
+        started: float,
+    ):
         output = _output(session, result)
         search = output["search"]
-        stages = result._stage_trace
+        stages = stage_trace(result)
         missing = _unavailable_stages(stages)
         timing = {"bff_total": max(0.0, (time.monotonic() - started) * 1000)}
         if "total" in result.timing_ms:
@@ -408,7 +443,11 @@ class SearchTrace:
 
 
 async def open_shared_session(
-    sessions, captured, access: AccessIdentity, trace, consent_version
+    sessions: Sessions,
+    captured: Sessions,
+    access: AccessIdentity,
+    trace: SearchTrace,
+    consent_version: str | None,
 ):
     """Open a session that is recorded, or say why there is none."""
     network, owner = access.network, access.principal.owner

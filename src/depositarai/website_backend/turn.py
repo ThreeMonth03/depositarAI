@@ -4,25 +4,38 @@ import asyncio
 import time
 import unicodedata
 from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any
 
 from rest_framework.response import Response
 
+from depositarai.api.conversation.wire.condition_edits import (
+    ConditionEditRequest,
+)
 from depositarai.api.conversation.wire.notice_codes import notice_details
 from depositarai.api.conversation.wire.public_replies import (
     MAX_OVERVIEW_DATASETS,
     OverviewLanguage,
     OverviewRequest,
+    OverviewResponse,
 )
 from depositarai.api.conversation.wire.turn_plan import CatalogTurnPlan
 from depositarai.api.conversation.wire.turn_replies import (
     TRACE_ONLY,
     WITHOUT_SEARCH,
+    TurnResponse,
 )
-from depositarai.api.conversation.wire.types import PreviousAnswer
-from depositarai.api.shared.admission import Busy
+from depositarai.api.conversation.wire.types import PreviousAnswer, TurnRequest
+from depositarai.api.retrieval.schemas import RetrievalResponse
+from depositarai.api.shared.admission import Busy, FairQueue, ScoreSession
 from depositarai.conditions.clock import normalize_context
+from depositarai.http_server.app_events import TurnEvent
 from depositarai.http_server.request_audit import mark_event
 from depositarai.website_backend.upstream import UpstreamError
+
+from .sessions import Session
+from .trace import SearchTrace
+from .upstream import Upstream
 
 _MAX_SOURCES_PER_ORGANIZATION = 2
 
@@ -30,7 +43,7 @@ _MAX_SOURCES_PER_ORGANIZATION = 2
 class WebsiteResponse(Response):
     """Carry a JSON object that the website can enrich before rendering."""
 
-    data: dict[str, object]
+    data: dict[str, Any]
 
     def __init__(
         self,
@@ -42,7 +55,7 @@ class WebsiteResponse(Response):
         super().__init__(data, status=status, headers=headers)
 
 
-def _as_shown(result):
+def _as_shown(result: TurnResponse):
     """Put the cards in the order of the page, so that all count alike.
 
     First come the relevant cards that meet every condition, then the other
@@ -70,7 +83,11 @@ def _as_shown(result):
     return result.model_copy(update={"search": search.reordered(order)})
 
 
-def _settle(session, result, turn):
+def _settle(
+    session: Session,
+    result: TurnResponse,
+    turn: TurnRequest | ConditionEditRequest,
+):
     if result.reason == "distress":
         # The next turn starts where this one did, and a lost reply can be
         # asked for again.
@@ -82,7 +99,11 @@ def _settle(session, result, turn):
     _commit(session, result, turn)
 
 
-def _commit(session, result, turn):
+def _commit(
+    session: Session,
+    result: TurnResponse,
+    turn: TurnRequest | ConditionEditRequest,
+):
     query = turn.query
     session.previous_answer = result.answer and PreviousAnswer(
         message=query, agent=result.answer.agent
@@ -104,7 +125,7 @@ def _commit(session, result, turn):
     _commit_results(session, result, query)
 
 
-def _commit_results(session, result, query):
+def _commit_results(session: Session, result: TurnResponse, query: str):
     search = result.search
     if result.status in {"ok", "degraded"}:
         session.focused_dataset_id = None
@@ -123,7 +144,7 @@ def _commit_results(session, result, query):
         session.overview_version = session.version
 
 
-def _overview_query(result, query):
+def _overview_query(result: TurnResponse, query: str):
     """Return the request that the summary answers.
 
     A new search names its own subject. A follow-up can leave it out, as in
@@ -137,19 +158,20 @@ def _overview_query(result, query):
     return query
 
 
-def _is_catalog_turn(result):
+def _is_catalog_turn(result: TurnResponse):
     return (
         isinstance(result.plan, CatalogTurnPlan)
         or result.reason in WITHOUT_SEARCH
     )
 
 
-def _commit_catalog_turn(session, result, query):
+def _commit_catalog_turn(session: Session, result: TurnResponse, query: str):
     if result.catalog_record_id in session.previous_dataset_ids:
         session.focused_dataset_id = result.catalog_record_id
     if result.reason == "catalog_reference":
         if not session.record_question or not (
-            result.plan and result.plan.continue_record_question
+            isinstance(result.plan, CatalogTurnPlan)
+            and result.plan.continue_record_question
         ):
             session.record_question = query
     else:
@@ -157,7 +179,7 @@ def _commit_catalog_turn(session, result, query):
     session.advance_turn()
 
 
-def _overview_cards(search):
+def _overview_cards(search: RetrievalResponse):
     organizations = Counter()
     selected = []
     # In the order of the page, confirmed records take a publisher's places.
@@ -174,7 +196,9 @@ def _overview_cards(search):
     return selected
 
 
-def _overview_request(search, query, submitted_query):
+def _overview_request(
+    search: RetrievalResponse, query: str, submitted_query: str
+):
     cards = _overview_cards(search)[:MAX_OVERVIEW_DATASETS]
     confirmed = None
     # A retrieval reply labels every card for the same applied conditions.
@@ -193,7 +217,9 @@ def _overview_request(search, query, submitted_query):
     )
 
 
-def _upstream_problem(error, problem):
+def _upstream_problem(
+    error: UpstreamError, problem: Callable[..., WebsiteResponse]
+):
     """A 429 means the API did not admit the turn: the browser may wait."""
     if error.status == 429:
         return problem(429, "busy", error.retry_after)
@@ -203,17 +229,17 @@ def _upstream_problem(error, problem):
 
 
 async def admitted_turn(
-    turn,
-    session,
-    upstream,
-    trace,
-    context,
-    problem,
+    turn: TurnRequest | ConditionEditRequest,
+    session: Session,
+    upstream: Upstream,
+    trace: SearchTrace,
+    context: dict[str, str],
+    problem: Callable[..., WebsiteResponse],
     *,
-    client=None,
-    network=None,
-    score_session=None,
-    event,
+    client: str | None = None,
+    network: str | None = None,
+    score_session: ScoreSession | None = None,
+    event: TurnEvent,
 ):
     started, result = time.monotonic(), None
     snapshot, response = None, None
@@ -268,7 +294,7 @@ async def admitted_turn(
     return response, result
 
 
-def _link_overview(session, snapshot):
+def _link_overview(session: Session, snapshot: Mapping[str, Any] | None):
     if session.overview is not None and snapshot is not None:
         session.overview_trace = (
             snapshot["turn"],
@@ -277,18 +303,24 @@ def _link_overview(session, snapshot):
         )
 
 
-def _overview_link(trace, session):
+def _overview_link(trace: SearchTrace | None, session: Session):
     if trace is not None and session.capture_enabled:
         return session.overview_trace
     return None
 
 
-def _finish_overview(trace, session, link, request, result):
+def _finish_overview(
+    trace: SearchTrace | None,
+    session: Session,
+    link: tuple[int, int, str] | None,
+    request: OverviewRequest,
+    result: OverviewResponse | None,
+):
     if trace is not None:
         trace.finish_overview(session, link, request, result)
 
 
-def _overview_ranks(request, card_ids):
+def _overview_ranks(request: OverviewRequest, card_ids: Sequence[str]):
     ranks = {dataset_id: rank for rank, dataset_id in enumerate(card_ids, 1)}
     if len(ranks) != len(card_ids) or not ranks.keys() >= set(
         request.dataset_ids
@@ -298,7 +330,7 @@ def _overview_ranks(request, card_ids):
     return selected if selected == sorted(selected) else []
 
 
-def _overview_sentences(result, ranks):
+def _overview_sentences(result: OverviewResponse, ranks: Sequence[int]):
     return [
         {
             "text": sentence.text,
@@ -308,7 +340,9 @@ def _overview_sentences(result, ranks):
     ]
 
 
-def _restore_overview(session, version, request):
+def _restore_overview(
+    session: Session, version: int, request: OverviewRequest
+):
     if (
         session.version == version == session.overview_version
         and session.overview is None
@@ -317,23 +351,23 @@ def _restore_overview(session, version, request):
 
 
 async def admitted_overview(
-    session,
-    version,
-    upstream,
-    line,
-    problem,
+    session: Session,
+    version: int,
+    upstream: Upstream,
+    line: FairQueue,
+    problem: Callable[..., WebsiteResponse],
     *,
-    trace=None,
+    trace: SearchTrace | None = None,
     locale: OverviewLanguage | None = None,
-    client=None,
-    network=None,
+    client: str | None = None,
+    network: str | None = None,
 ):
     """Summarize the latest turn once; never change the search session.
 
     :param line: the website's fair overview line, claimed with the
         session's admission ``client`` and source ``network`` keys.
     """
-    if not session.can_overview(version):
+    if not session.can_overview(version) or session.overview is None:
         return problem(409, "overview_unavailable")
     saved, session.overview = session.overview, None
     request = saved.model_copy(update={"locale": locale})
@@ -342,7 +376,7 @@ async def admitted_overview(
     link = _overview_link(trace, session)
     try:
         async with line.claim(client, network):
-            options = (
+            options: dict[str, Any] = (
                 {"capture_stages": True}
                 if link is not None and session.capture_enabled
                 else {}

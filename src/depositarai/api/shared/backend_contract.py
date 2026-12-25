@@ -1,15 +1,19 @@
 """Backend failures and deadlines shared by callers and adapters."""
 
 import time
+from collections.abc import Callable
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
-from socket import SHUT_RDWR
+from socket import SHUT_RDWR, socket
 from threading import Event, Lock
+from typing import Any
 
 current_deadline: ContextVar["CallDeadline | None"] = ContextVar(
     "backend_deadline", default=None
 )
-rerank_deadline = ContextVar("rerank_deadline", default=None)
+rerank_deadline: ContextVar[float | None] = ContextVar(
+    "rerank_deadline", default=None
+)
 
 
 # Log events record this class name.
@@ -26,7 +30,7 @@ class BackendBusy(BackendFailure):
 
 
 @contextmanager
-def before_rerank_deadline(expires):
+def before_rerank_deadline(expires: float):
     """Carry the ranking deadline into an adapter call and its retries."""
     token = rerank_deadline.set(expires)
     try:
@@ -38,7 +42,7 @@ def before_rerank_deadline(expires):
 class CallDeadline:
     """Carry one backend call's deadline and cancellation across threads."""
 
-    def __init__(self, timeout, *, expires=None):
+    def __init__(self, timeout: float, *, expires: float | None = None):
         self.expires = (
             time.monotonic() + timeout if expires is None else expires
         )
@@ -56,7 +60,7 @@ class CallDeadline:
             raise BackendTimeout("backend deadline exceeded")
         return remaining
 
-    def run(self, operation, *args):
+    def run(self, operation: Callable[..., Any], *args: object):
         token = current_deadline.set(self)
         try:
             self.remaining()
@@ -64,14 +68,14 @@ class CallDeadline:
         finally:
             current_deadline.reset(token)
 
-    def bind_socket(self, connection, *, shutdown=SHUT_RDWR):
+    def bind_socket(self, connection: socket, *, shutdown: int = SHUT_RDWR):
         """Signal cancellation on the socket; a caller may keep reading."""
         with self._socket_lock:
             self.remaining()
             self._socket = (connection, shutdown)
 
     @contextmanager
-    def on_cancel(self, notify):
+    def on_cancel(self, notify: Callable[[], None]):
         with self._socket_lock:
             self.remaining()
             self._cancel_hooks.add(notify)
