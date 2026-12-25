@@ -149,6 +149,8 @@ def _increment(
 
 def _clean_unicode(extracted: str, counters: MutableMapping[str, Any]) -> str:
     """Remove controls and normalize whitespace in extracted text."""
+    if extracted.isascii() and extracted.isprintable():
+        return _WHITESPACE_RE.sub(" ", extracted).strip()
     clean_chars: list[str] = []
     control_count = 0
     bidi_count = 0

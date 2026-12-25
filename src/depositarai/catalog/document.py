@@ -25,6 +25,8 @@ def _safe_text(value: Any, maximum: int) -> str:
         raise BundleError("catalog document text field is invalid")
     if unicodedata.normalize("NFKC", value) != value:
         raise BundleError("catalog document text is not NFKC-normalized")
+    if value.isprintable():
+        return value
     if any(character in _BIDI_CONTROLS for character in value):
         raise BundleError("catalog document contains a bidi control")
     if any(
