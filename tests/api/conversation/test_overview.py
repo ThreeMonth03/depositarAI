@@ -1104,6 +1104,9 @@ class GenerateTests(unittest.TestCase):
                 IDS[1]: conditions(None, None),
             },
         )
+        self.bundle.by_id = {
+            row["dataset_id"]: row for row in self.bundle.documents
+        }
         patcher = patch.object(
             overview, "sealed_bundle", return_value=self.bundle
         )
@@ -1173,6 +1176,7 @@ class GenerateTests(unittest.TestCase):
     def test_the_words_of_a_follow_up_order_the_facts_not_the_model(self):
         names = ("CSV", "JSON", "ZIP", "PDF")
         self.bundle.documents = (document(IDS[0], resource_formats=names),)
+        self.bundle.by_id = {IDS[0]: self.bundle.documents[0]}
         subject = "水質 ZIP、JSON、CSV"
         calls = []
         for values, formats in (

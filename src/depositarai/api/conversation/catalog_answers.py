@@ -295,6 +295,12 @@ def _catalog_rows(settings: Settings, identifiers: Iterable[str]):
     metadata = catalog_display_metadata(
         settings.bundle_path, settings.manifest_sha256
     )
+    # A single record needs no ordering. Keep catalog order for a group.
+    if len(eligible) == 1:
+        identifier = eligible.pop()
+        if identifier in bundle.by_id:
+            yield bundle.by_id[identifier], metadata[identifier]
+        return
     for document in bundle.documents:
         identifier = document["dataset_id"]
         if identifier in eligible:

@@ -57,6 +57,13 @@ class CatalogBundle:
     )
 
     @cached_property
+    def by_id(self) -> Mapping[str, Mapping[str, Any]]:
+        """Look up a document by the unique ID verified at load time."""
+        return MappingProxyType(
+            {row["dataset_id"]: row for row in self.documents}
+        )
+
+    @cached_property
     def ids_by_choice(self) -> dict[str, dict[tuple[str, ...], list[str]]]:
         """The dataset IDs for each set of values that a choice reads."""
         return group_by_values(self.condition_metadata)

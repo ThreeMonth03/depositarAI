@@ -28,9 +28,7 @@ def select_datasets(
     dataset_ids: Sequence[str], bundle: CatalogBundle, settings: Settings
 ):
     """Return the model's view of each requested dataset, in card order."""
-    documents = {
-        document["dataset_id"]: document for document in bundle.documents
-    }
+    documents = bundle.by_id
     if not set(dataset_ids) <= documents.keys():
         raise ValueError("overview dataset is not in the sealed catalog")
     require_eligible(dataset_ids, settings)

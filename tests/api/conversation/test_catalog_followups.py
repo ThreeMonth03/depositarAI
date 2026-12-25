@@ -94,6 +94,7 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         )
         self.bundle = bundle.return_value = SimpleNamespace(
             documents=self.docs,
+            by_id={row["dataset_id"]: row for row in self.docs},
             condition_metadata={
                 row["dataset_id"]: {"title": row["title"]} for row in self.docs
             },

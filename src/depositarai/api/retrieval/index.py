@@ -159,7 +159,7 @@ class IndexClient:
             urllib.request.HTTPSHandler(context=context),
         )
         self.embedding_transport = UrllibTransport()
-        self.by_id = {r["dataset_id"]: r for r in bundle.documents}
+        self.by_id = bundle.by_id
 
     @staticmethod
     def json_request(
@@ -460,12 +460,11 @@ def validate_hits(
     hits = complete_hits(response)
     if type(hits) is not list or len(hits) > MAX_TOP_K:
         raise ValueError("invalid index hits")
-    by_id = {r["dataset_id"]: r for r in bundle.documents}
     seen, result = set(), []
     for hit in hits:
         source = hit["_source"]
         identifier = source["dataset_id"]
-        document = by_id[identifier]
+        document = bundle.by_id[identifier]
         expected = filters.metadata(
             bundle.condition_metadata[identifier], bundle.bundle_id
         )

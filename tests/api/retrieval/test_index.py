@@ -64,6 +64,7 @@ class IndexBoundaryTests(unittest.TestCase):
         }
         self.bundle = SimpleNamespace(
             documents=[self.doc],
+            by_id={IDS[0]: self.doc},
             bundle_id="a" * 64,
             manifest_sha256="b" * 64,
             condition_metadata={IDS[0]: condition_document("2025", "2025")},
@@ -100,6 +101,10 @@ class IndexBoundaryTests(unittest.TestCase):
             self.bundle.condition_metadata[IDS[0]], "a" * 64
         )
         self.assertEqual(len(self.check_hits(self.response)), 1)
+
+    def test_hit_validation_uses_the_bundle_index_without_scanning_rows(self):
+        self.bundle.documents = ()
+        self.assertEqual(self.check_hits(self.response), [(IDS[0], 1.0)])
 
     def test_geographic_filter_preserves_unknown_in_both_recall_paths(self):
         clause = index.area_filter("region:東部")
@@ -765,6 +770,7 @@ class WithdrawnRecallTests(unittest.TestCase):
             self.indexed.append((flat, source))
         self.bundle = SimpleNamespace(
             documents=documents,
+            by_id={row["dataset_id"]: row for row in documents},
             bundle_id="a" * 64,
             manifest_sha256="b" * 64,
             condition_metadata=metadata,
@@ -1056,6 +1062,9 @@ class WithdrawnRecallTests(unittest.TestCase):
             {"dataset_id": identifier, "url": url}
             for identifier, url in zip(identifiers, urls, strict=True)
         ]
+        self.bundle.by_id = {
+            row["dataset_id"]: row for row in self.bundle.documents
+        }
         # A longer list is never sent: the search then names the rest.
         excluded = identifiers[: len(identifiers) // 2]
         client = self.client(excluded)
