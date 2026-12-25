@@ -725,14 +725,15 @@ class CollectTests(unittest.TestCase):
 
     def test_short_nonfinal_page_still_advances_to_empty_page(self):
         first, second = dataset(), dataset(2)
-        records, check = self.collect(
-            [
-                {"count": 1, "results": [first]},
-                {"count": 2, "results": [second]},
-                {"count": 0, "results": []},
-            ],
-            rows=2,
-        )
+        with patch.object(source.policy, "MAX_ROWS", 2):
+            records, check = self.collect(
+                [
+                    {"count": 1, "results": [first]},
+                    {"count": 2, "results": [second]},
+                    {"count": 0, "results": []},
+                ],
+                rows=2,
+            )
         self.assertEqual([first, second], records)
         self.assertEqual(
             {

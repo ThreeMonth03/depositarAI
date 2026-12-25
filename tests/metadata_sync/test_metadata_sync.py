@@ -544,6 +544,24 @@ class CatalogSyncTests(unittest.TestCase):
         )
         self.assertTrue(self.pointer().is_file())
 
+    def test_three_timeouts_leave_the_last_good_catalog_in_place(self):
+        self.sync()
+        previous = self.pointer().read_bytes()
+        attempts = []
+
+        def unavailable(*_args):
+            attempts.append(None)
+            raise TimeoutError
+
+        with (
+            patch.object(syncer.time, "sleep"),
+            self.assertRaises(syncer.MetadataDownloadError) as caught,
+        ):
+            syncer.sync(self.cache, fetch=unavailable, retry_source=True)
+        self.assertEqual("timeout", caught.exception.code)
+        self.assertEqual(3, len(attempts))
+        self.assertEqual(previous, self.pointer().read_bytes())
+
     def test_consistency_retry_requires_time_for_a_full_pair(self):
         now = 1000.0
         scans = iter([self.rows, self.rows[:1]])
@@ -972,6 +990,17 @@ class CatalogSyncTests(unittest.TestCase):
                     self.sync(**options)
                 self.assertEqual([], list(self.cache.iterdir()))
                 self.assertEqual([], self.calls)
+
+    def test_twenty_files_reach_profile_validation_before_download(self):
+        files = [self.root / str(n) for n in range(21)]
+        with self.assertRaisesRegex(storage.SyncError, "profile_files"):
+            self.sync(profile_files=files)
+        with self.assertRaisesRegex(
+            ValueError, "^document_enrichment_profile_invalid$"
+        ):
+            self.sync(profile_files=files[:20])
+        self.assertEqual([], self.calls)
+        self.assertEqual([], list(self.cache.iterdir()))
 
     def test_profile_baseline_comparison_keeps_types_and_remaining_fields(
         self,
@@ -1467,6 +1496,25 @@ class CatalogSyncTests(unittest.TestCase):
         self.assertIn("title", diff["changed"][0]["fields"])
         self.assertEqual(1, diff["unchanged_count"])
         self.assertFalse(report["promotion_allowed"])
+
+    def test_review_flags_exactly_a_tenth_missing_but_only_more_than_double(
+        self,
+    ):
+        self.rows = [dataset(n) for n in range(1, 11)]
+        baseline = self.baseline(self.sync())
+        self.rows.pop()
+        diff = self.sync(baseline=baseline)["diff"]
+        self.assertIn(
+            "at_least_ten_percent_of_baseline_missing", diff["review_reasons"]
+        )
+
+        self.rows = [dataset(n) for n in range(1, 21)]
+        for size, expected in ((20, "changed"), (21, "paused")):
+            with self.subTest(size=size):
+                diff = self.sync(baseline=baseline)["diff"]
+                status, _, _ = refresh_policy.review(diff, 20, 200)
+                self.assertEqual(expected, status)
+            self.rows.append(dataset(size + 1))
 
     def test_filter_changes_without_document_changes_require_review(self):
         dated = {

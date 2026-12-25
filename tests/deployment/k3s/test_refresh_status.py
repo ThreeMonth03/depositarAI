@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
+from depositarai.operations.catalog.errors import CatalogBuildError
 from depositarai.operations.deployment.refresh import run as refresh
 from depositarai.operations.deployment.refresh import status as refresh_status
 from depositarai.operations.deployment.refresh.record import start_on
@@ -85,6 +86,15 @@ def test_scheduled_outcome_reaches_the_check(site, result, exit_code, code):
 def test_manual_runs_do_not_change_the_record(site, options):
     site.refresh(ValueError("blocked"))
     site.refresh({"status": "refreshed"}, options=options)
+    assert site.check() == "refresh_failed"
+
+
+def test_the_alert_says_when_the_index_needs_rebuilding(site):
+    code = "catalog_shadow_cache_miss_limit"
+    assert site.refresh(CatalogBuildError(code)) == 1
+    record = json.loads(site.status_file.read_bytes())
+    assert record["reason"] == code
+    assert "build a new index" in record["next_step"]
     assert site.check() == "refresh_failed"
 
 
