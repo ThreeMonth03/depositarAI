@@ -126,6 +126,10 @@ A bundle holds the contents of at most three files for each dataset: up to 32 co
 names of a CSV file, and up to 8,192 characters of a PDF file. The program that reads
 the files is in `deploy/docker/extractor`.
 
+The build also looks for [coordinates in these texts](results.md#places). It can't tell what
+a coordinate belongs to. So if a file holds the forms of several projects, the dataset gets
+the places of all of them.
+
 ## Build one yourself
 
 `sync` downloads all public records and builds a bundle from them. It never touches a
@@ -179,6 +183,45 @@ The next refresh then builds a new catalog, even if nothing changed at the sourc
 same goes for the data files of the build, such as the table of places, and for the
 settings of the index. A change that only affects how a question is read needs no new
 version. CI compares the sample and fails if you forget it.
+
+### Add a field of your own
+
+Suppose you want to know the scale of a map, and your source has no field for it. Then
+add a *step*. This is a small class in [steps.py], which reads a record and fills one
+field:
+
+```python
+class Scale(Step):
+    """The scale of a map, such as 1:25000."""
+
+    field = "inferred_scale"
+    since = 4
+
+    def given(self, catalog):
+        return False
+
+    def find(self, record):
+        found = re.search(r"1:(\d+)", record.catalog["title"])
+        return found and int(found[1])
+```
+
+- `since` is the new `RECIPE_VERSION`. A site that runs already keeps its old catalog until
+  the next refresh, and nobody expects the field there.
+- `given` says whether the publisher has filled this in. Then the step doesn't run,
+  because the publisher knows it better.
+- `find` returns the value, or `None` if the text leaves a doubt. All texts that it gets
+  are cleaned: without HTML and without control characters. `record.files` has the texts of
+  the files.
+- If `find` leaves something out, it can call `self.refuse(record, "too_many")`. The
+  manifest of the catalog then counts these datasets. List such words in `reasons`.
+
+Put `Scale()` into the list `STEPS` at the end of the file, and raise `RECIPE_VERSION` as
+above. The rest works by itself. The build saves the value with the record, the check of a
+finished bundle computes it again, and the search finds it in `condition_metadata`. To let
+visitors choose by it, add an entry to [choices.py].
+
+If the new field fills more than 200 datasets, the refresh stops once and [waits for
+you](../operations/nightly-refresh.md#after-a-version-that-fills-a-new-field).
 
 **What a refresh reuses.** It copies the vectors of all datasets with the same title and
 text, if the embedding model, the template and the settings for the pieces are the same
@@ -250,3 +293,5 @@ After `anomaly`, look at the source. If the datasets are really gone, you can
 [accept the change](../operations/nightly-refresh.md#accept-a-large-change).
 
 [identity.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/build/identity.py
+[steps.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/steps.py
+[choices.py]: https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/choices.py

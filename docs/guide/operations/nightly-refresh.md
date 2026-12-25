@@ -69,7 +69,7 @@ says:
 | `reason` | What it means | What to do |
 | --- | --- | --- |
 | `refresh_missing_limit` | More than 20 datasets are gone. Those that the hourly check has taken out don't count. | [Look at them, and accept it](#accept-a-large-change). |
-| `refresh_changed_limit` | More than 200 datasets have changed. | The same |
+| `refresh_changed_limit` | More than 200 datasets have changed. | The same. If you have just released a new version, read [this](#after-a-version-that-fills-a-new-field) first. |
 | `refresh_count_anomaly` | There are more than twice as many datasets as before. | See whether the source is right. If so, [build the index again](#when-the-index-must-be-built-again). |
 | `catalog_embedding_identity_changed` | The vectors of the index come from another model. | [Build the index again](#when-the-index-must-be-built-again). |
 
@@ -104,6 +104,24 @@ the source about each missing dataset before it takes it out.
 
 If the log says `differences_unreadable`, delete `differences.json`. The next run that stops at a
 limit writes it again.
+
+### After a version that fills a new field
+
+A new version of the code can fill a field in many datasets at once, for example a location that it
+finds in their files. The pull request says so, and `RECIPE_VERSION` in
+[identity.py](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/build/identity.py)
+is higher than before. Then the change isn't at the source, but it counts toward the same limit:
+
+| When | What happens | What you do |
+| --- | --- | --- |
+| Release | The new version still uses the old catalog, so visitors don't see the new field yet. | Nothing |
+| First night | The refresh stops with `refresh_changed_limit`. Visitors keep the old catalog. | [Accept the change](#accept-a-large-change) before the next night. The number should be about the one in the pull request. |
+| Second night | The refresh builds the new catalog and moves the searches to it. | Search for something that only the new field can find. |
+
+With 200 datasets or fewer, the first night already does what the second one does here.
+
+From then on, [the way back](release.md#go-back) is longer, because the older version can't read the
+new catalog.
 
 ## Files of new datasets
 

@@ -200,6 +200,12 @@ needs other steps, so read these first.
   catalog](recovery.md#leave-a-wrong-catalog). The refresh moves the searches to it at about 20:40
   UTC, which is 4:40 in Taiwan. Before that, it can't be tonight's catalog.
 
+**Is the catalog newer than the version before?** This is so if the bad version has a higher
+`RECIPE_VERSION` in `src/depositarai/catalog/build/identity.py`, and the nightly refresh has [built a
+new catalog](nightly-refresh.md#after-a-version-that-fills-a-new-field) since. The older version can't
+read it. So first [go back to the old catalog](recovery.md#leave-a-wrong-catalog), which exists only
+until the next refresh. After that, only a corrected version helps.
+
 **What time is it?** From 19:25 to 20:48 UTC, which is 3:25 to 4:48 in Taiwan, do only the first
 step, and wait with the others until the nightly refresh has ended. At any other time, begin at
 once.

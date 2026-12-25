@@ -1396,16 +1396,16 @@ figure.resource-context,
   margin-block-start: var(--space-4);
 }
 
-.unknown-area {
+.chip-details {
   color: var(--muted);
   font-size: var(--text-xs);
 }
 
-.unknown-area > summary {
+.chip-details > summary {
   width: fit-content;
 }
 
-.unknown-area p {
+.chip-details p {
   margin: var(--space-1) 0 0;
 }
 

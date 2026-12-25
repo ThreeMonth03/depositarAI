@@ -209,6 +209,8 @@ class SearchRuntimeStaticTests(unittest.TestCase):
             [line for line in config.splitlines() if key in line],
         )
         self.assertNotIn("plugins.security.restapi.admin.enabled", config)
+        # The image has a Kafka client, which only this log could use.
+        self.assertIn("\nplugins.security.audit.type: none\n", config)
         roles = (template_dir / "roles.yml").read_text(encoding="utf-8")
         self.assertNotIn("restapi:admin", roles)
         mapping = (template_dir / "roles_mapping.yml").read_text(

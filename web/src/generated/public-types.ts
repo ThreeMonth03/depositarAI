@@ -211,6 +211,7 @@ export type Source = "metadata" | "title";
  * @maxItems 22
  */
 export type CoverageCounties = string[];
+export type CoverageSource = "files" | "text";
 export type Source1 =
   "remarks" | "process_step" | "resource_description" | "archived_extract";
 export type Text10 = string;
@@ -668,6 +669,7 @@ export interface PublicCard {
   metadata_modified?: MetadataModified;
   temporal_coverage: PublicCoverage;
   coverage_counties?: CoverageCounties;
+  coverage_source?: CoverageSource;
   presentation?: PublicCardPresentation;
   language?: Language;
   inferred_language?: InferredLanguage;

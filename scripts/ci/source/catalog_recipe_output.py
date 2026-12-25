@@ -78,8 +78,8 @@ def _bundle_output(built):
     }
 
 
-def build_sample(root):
-    rows, profiles = sample()
+def build_sample(root, *, located=True):
+    rows, profiles = sample(located=located)
     source = root / "sample.jsonl"
     source.write_bytes(b"".join(canonical_json(row) for row in rows))
     output = root / "bundles"

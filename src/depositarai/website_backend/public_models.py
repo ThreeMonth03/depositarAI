@@ -244,6 +244,7 @@ class PublicCard(PublicModel):
         ]
         | MISSING
     ) = MISSING
+    coverage_source: Literal["files", "text"] | MISSING = MISSING
     presentation: PublicCardPresentation | MISSING = MISSING
     language: Annotated[list[CatalogLabel], Field(max_length=32)] | MISSING = (
         MISSING

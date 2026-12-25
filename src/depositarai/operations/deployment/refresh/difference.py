@@ -131,7 +131,7 @@ def review(cluster, config, spec, diff, before):
     """Compare what changed at the source with the limits."""
     root = config["root"]
     states = dict.fromkeys(diff["missing"]) | {
-        item["dataset_id"]: item["after_sha256"] for item in diff["changed"]
+        item["dataset_id"]: item["after_state"] for item in diff["changed"]
     }
     waived = frozenset(key for key, _ in states.items() & accepted(root))
     if diff["missing"]:

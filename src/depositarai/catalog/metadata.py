@@ -9,8 +9,8 @@ from collections.abc import Mapping, MutableMapping
 from html.parser import HTMLParser
 from typing import Any, Optional
 
-from . import regions, resources
-from .policy import INFERRED_CONDITION_ROWS, InferredLanguage, derived_coverage
+from . import resources, steps
+from .policy import INFERRED_CONDITION_ROWS
 from .spatial import catalog_extent
 
 
@@ -497,67 +497,6 @@ def package_identity(
         raise MetadataError("dataset slug has no public link") from exc
 
 
-_TEXT_TOKEN = re.compile(r"\S+")
-_LINK = re.compile(r"(?:https?://|www\.)\S+", re.I)
-_EMAIL = re.compile(r"\S+@\S+")
-
-
-def _language_token(match):
-    token = match[0]
-    if _EMAIL.fullmatch(token):
-        return " "
-    return _LINK.sub(" ", token)
-
-
-_LANGUAGE_ORDINAL = re.compile(r"第\s*\d+\s*[号號巻卷]")
-_WORDS = re.compile(r"[a-z]+", re.I | re.ASCII)
-# Distinct function words give stronger evidence than names or loanwords.
-_ENGLISH_WORDS = frozenset(
-    (
-        *("the", "and", "of", "to", "in", "for", "with", "from", "by", "as"),
-        *("is", "are", "was", "were", "has", "have", "this", "these"),
-        *("those", "which", "each", "that", "their", "they", "its", "between"),
-    )
-)
-
-
-def _english(text: str) -> bool:
-    words = _WORDS.findall(text.lower())
-    clues = [word for word in words if word in _ENGLISH_WORDS]
-    return (
-        len(words) >= 8
-        and len(set(clues)) >= 4
-        and len(clues) * 5 >= len(words)
-    )
-
-
-def _infer_language(
-    title: str, description: str
-) -> Optional[InferredLanguage]:
-    """Infer Chinese from Han share or English from Latin prose."""
-    title = _TEXT_TOKEN.sub(_language_token, title)
-    description = _TEXT_TOKEN.sub(_language_token, description)
-    text = title + " " + description
-    letters = [unicodedata.name(char, "") for char in text if char.isalpha()]
-    han = sum(name.startswith("CJK ") for name in letters)
-    latin = sum(name.startswith("LATIN ") for name in letters)
-    chinese = sum(name.startswith("BOPOMOFO ") for name in letters)
-    # Kana, Hangul and other scripts make the language ambiguous. A short
-    # Latin acronym is fine in Chinese prose, but a separate English passage
-    # can indicate bilingual metadata even when it is a small share overall.
-    if han + latin + chinese != len(letters):
-        return None
-    if (
-        han >= 8
-        and han * 100 >= len(letters) * 85
-        and not (_english(title) or _english(description))
-    ):
-        return "zho"
-    if latin and latin == len(letters) and _english(text):
-        return "eng"
-    return None
-
-
 def _resource_remarks(resources):
     for resource in resources:
         remarks = resource.get("remarks")
@@ -565,53 +504,48 @@ def _resource_remarks(resources):
             yield _clean_text(remarks, "remarks", {}, "resource.remarks")
 
 
-def _language_text_key(text):
-    return "".join(char for char in text if char.isalpha()).casefold()
-
-
-def _language_sample(text):
-    return _LANGUAGE_ORDINAL.sub(" ", _TEXT_TOKEN.sub(_language_token, text))
-
-
-def _distinct_language_text(title, values):
-    seen = {_language_text_key(title)}
-    for value in values:
-        value = _language_sample(value)
-        letters = _language_text_key(value)
-        if letters and letters not in seen:
-            seen.add(letters)
-            yield value
-
-
-def _add_inferred_language(package, corpus):
-    if package.get("language"):
-        return
-    title, notes = corpus["title"], corpus["notes"]
-    inferred = _infer_language(title, notes)
-    if inferred is None:
-        values = (
-            notes,
-            corpus["remarks"],
-            *(
-                resource[field]
-                for resource in corpus["resources"]
-                for field in ("name", "description")
-            ),
-            *_resource_remarks(package.get("resources") or ()),
-        )
-        title = _language_sample(title)
-        supplement = list(_distinct_language_text(title, values))
-        inferred = _infer_language(title, " ".join(supplement))
-        # Several short Han labels can all be shared by Chinese and Japanese.
-        if inferred == "zho" and not any(
-            _infer_language("", value) == "zho" for value in supplement
-        ):
-            return
-    if inferred is not None:
-        corpus["inferred_language"] = inferred
-
-
 def normalize_package(
+    package: Any,
+    counters: MutableMapping[str, Any],
+    *,
+    shape_codes=None,
+    verified_spatial=None,
+    files=(),
+    recipe_version=None,
+) -> tuple[str, str, dict[str, Any]]:
+    """Clean a record, and fill what the publisher left out."""
+    dataset_id, dataset_url, corpus = clean_package(
+        package,
+        counters,
+        shape_codes=shape_codes,
+        verified_spatial=verified_spatial,
+    )
+    fill_gaps(
+        package, corpus, counters, files=files, recipe_version=recipe_version
+    )
+    return dataset_id, dataset_url, corpus
+
+
+def fill_gaps(package, corpus, counters, *, files=(), recipe_version=None):
+    """Run the steps.
+
+    :param files: The texts of the files, as the catalog stores them.
+    :param recipe_version: Leave out the steps that came after this version.
+    """
+    remarks = _resource_remarks(package.get("resources") or ())
+    record = steps.Record(corpus, tuple(remarks), tuple(files))
+    for step in steps.STEPS:
+        if recipe_version is None or step.since <= recipe_version:
+            step.add(record)
+    for reason in record.refused:
+        _increment(counters, reason)
+    _increment(counters, INFERRED_CONDITION_ROWS)
+    _increment(counters, "extent_" + corpus["extent"]["provenance"])
+    if "invalid_geometry" in corpus["spatial_issues"]:
+        _increment(counters, "extent_invalid_geometry")
+
+
+def clean_package(
     package: Any,
     counters: MutableMapping[str, Any],
     *,
@@ -740,63 +674,24 @@ def normalize_package(
         "state": "active",
         "dataset_type": "dataset",
     }
-    if inferred_regions := regions.infer_regions(
-        corpus["title"], corpus["notes"]
-    ):
-        corpus["inferred_regions"] = inferred_regions
     _add_extent(
-        package,
-        corpus,
-        counters,
-        shape_codes,
-        verified_spatial,
-        geometry_fallback_ids,
+        package, corpus, shape_codes, verified_spatial, geometry_fallback_ids
     )
-    _add_inferred_conditions(package, corpus, counters)
-    _add_derived_coverage(corpus)
     return dataset_id, dataset_url, corpus
 
 
-def _add_derived_coverage(corpus):
-    if period := derived_coverage(corpus):
-        corpus["derived_coverage"] = period
-
-
 def _add_extent(
-    package,
-    corpus,
-    counters,
-    shape_codes,
-    verified_spatial,
-    geometry_fallback_ids,
+    package, corpus, shape_codes, verified_spatial, geometry_fallback_ids
 ):
-    if not package.get("spatial"):
-        verified_spatial = None
-    extent, issues = verified_spatial or catalog_extent(
-        package,
-        corpus.get("inferred_regions", ()),
-        shape_codes=shape_codes,
-        on_budget_fallback=(
-            None
-            if geometry_fallback_ids is None
-            else lambda: geometry_fallback_ids.append(corpus["dataset_id"])
-        ),
-    )
-    corpus["extent"] = extent
-    corpus["spatial_issues"] = issues
-    _increment(counters, "extent_" + extent["provenance"])
-    if "invalid_geometry" in issues:
-        _increment(counters, "extent_invalid_geometry")
-
-
-def _add_inferred_conditions(package, corpus, counters):
-    _increment(counters, INFERRED_CONDITION_ROWS)
-    _add_inferred_language(package, corpus)
-    if corpus["extent"]["provenance"] == "unknown" and (
-        county := regions.infer_county(
-            corpus["title"],
-            corpus["notes"],
-            corpus["tags"] + corpus["keywords"],
+    corpus["extent"], corpus["spatial_issues"] = (
+        verified_spatial
+        or catalog_extent(
+            package,
+            shape_codes=shape_codes,
+            on_budget_fallback=(
+                None
+                if geometry_fallback_ids is None
+                else lambda: geometry_fallback_ids.append(corpus["dataset_id"])
+            ),
         )
-    ):
-        corpus["inferred_county"] = county
+    )

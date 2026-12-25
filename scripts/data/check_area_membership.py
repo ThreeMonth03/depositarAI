@@ -43,7 +43,7 @@ def compare_memberships(snapshot, town_archive):
     with snapshot.open(encoding="utf-8") as packages:
         for line in packages:
             extent, _ = spatial.catalog_extent(
-                json.loads(line), (), on_budget_fallback=count_fallback
+                json.loads(line), on_budget_fallback=count_fallback
             )
             if extent["provenance"] != "geometry":
                 continue

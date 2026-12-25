@@ -2,7 +2,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from depositarai.catalog import geometry_limits, metadata, spatial
+from depositarai.catalog import geometry_limits, language, spatial
 from depositarai.catalog.build import normalize
 
 
@@ -39,7 +39,8 @@ def test_normal_projection_preserves_token_boundaries_and_redaction():
 
 def test_publisher_language_evidence_ignores_contact_and_link_text():
     text = "由地方機關提供測站觀測資料 https://www.depositarai.test/info"
-    assert metadata._infer_language(text, "contact@depositarai.test") == "zho"
+    contact = "contact@depositarai.test"
+    assert language.infer_language(text, contact, ()) == "zho"
 
 
 def _polygons():
@@ -64,7 +65,7 @@ def test_publisher_position_budget_precedes_topology(monkeypatch):
         "y_max": 1,
     }
 
-    extent, issues = spatial.catalog_extent(source, (), shape_codes=())
+    extent, issues = spatial.catalog_extent(source, shape_codes=())
 
     assert extent["provenance"] == "bbox_derived"
     assert issues == ["invalid_geometry"]

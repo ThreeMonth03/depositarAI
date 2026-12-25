@@ -79,6 +79,30 @@ allows any use. A search for commercial use asks only for `isopen`.
 Almost two thirds of our datasets name no licence, or only the ID `notspecified`. For
 them it can't be known.
 
+### Places
+
+The search takes the location of a dataset from the first of these that has one:
+
+1. **The shape or the box in the catalog.**
+2. **Coordinates in its files,** if the site has
+   [read them](catalog.md#contents-of-csv-and-pdf-files). They can be in TWD97, which are
+   two numbers in metres, or in degrees.
+3. **A town or a county in the title or the description.**
+4. **A county in the tags.**
+
+A circle and an area on the map use the points in the files. All other searches for a place,
+such as 「淡水區附近」, compare towns. For them, a dataset has the towns of its points, and
+also those that its text names.
+
+Coordinates in a file can be wrong, or belong to something else. So a point only counts if
+it lies in Taiwan, and in the county that the record names. We skip a file that uses TWD67,
+because this older system is about 800 metres off. A dataset with more than 20 points
+probably isn't about one place, so it keeps the town that its text names, or none.
+
+The card shows only the city or county, and says if we found it in the files or in the
+text. It doesn't list the points, because a report can name the place of a protected animal
+or plant. A quote from a public file can still contain a coordinate.
+
 ## Two searches, one list
 
 One search looks for the same words, and the other for a similar meaning. Both use

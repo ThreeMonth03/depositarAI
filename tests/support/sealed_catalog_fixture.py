@@ -6,8 +6,21 @@ import tempfile
 from operator import ge, gt, le, lt
 from pathlib import Path
 
+from depositarai.catalog import spatial
 from depositarai.catalog.build import builder
 from depositarai.catalog.bundle import MANIFEST_NAME, CatalogBundle
+
+
+def _has_point_in(polygon, shape):
+    """Tell if one of the points lies in an area of the map."""
+    if not shape:
+        return False
+    points = shape["coordinates"]
+    area = spatial._membership_rings(polygon)
+    return any(
+        spatial._membership_contains(area, point, spatial._Work(uncapped=True))
+        for point in ([points] if shape["type"] == "Point" else points)
+    )
 
 
 def evaluate(query, flat):
@@ -26,20 +39,17 @@ def evaluate(query, flat):
         return flat["_id"] in expected
     if kind == "exists":
         return expected in flat and flat[expected] is not None
+    # An array matches when any one of its values does.
+    values = actual if isinstance(actual, list) else [actual]
     if kind == "term":
-        return (
-            expected in actual
-            if isinstance(actual, list)
-            else actual == expected
-        )
+        return expected in values
     if kind == "terms":
-        # A keyword array matches when any one of its values does.
-        values = actual if isinstance(actual, list) else [actual]
         return any(value in expected for value in values)
+    if kind == "geo_shape":
+        return _has_point_in(expected["shape"]["coordinates"], actual)
     if kind == "range":
         # One range matches when a single value meets all its bounds.
         compare = {"lt": lt, "lte": le, "gt": gt, "gte": ge}
-        values = actual if isinstance(actual, list) else [actual]
         return any(
             value is not None
             and all(

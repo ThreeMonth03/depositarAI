@@ -358,7 +358,7 @@ for (const locale of ["zh-TW", "en"] as const)
         await expect(weak.locator(".unknown > summary")).toHaveText(
           en ? "Unconfirmed: time" : "時間待確認",
         );
-        await expect(weak.locator(".unknown-area > summary")).toHaveText(
+        await expect(weak.locator(".chip-details > summary")).toHaveText(
           en ? "Location unconfirmed" : "地點待確認",
         );
         await expect(ranks).toHaveText(["01", "02", "03", "04", "05", "06"]);

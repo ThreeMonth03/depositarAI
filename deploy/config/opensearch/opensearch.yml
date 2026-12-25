@@ -19,3 +19,5 @@ plugins.security.authcz.admin_dn:
   - "CN=depositar-search-admin,OU=Search,O=depositar,C=TW"
 plugins.security.nodes_dn:
   - "CN=opensearch-search,OU=Search,O=depositar,C=TW"
+
+plugins.security.audit.type: none

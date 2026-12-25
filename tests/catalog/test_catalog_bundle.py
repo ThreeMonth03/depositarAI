@@ -248,13 +248,13 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertIn("10004120", extent["codes"])
 
         package["spatial"] = {"type": "Point", "coordinates": [139, 35]}
-        extent, issues = spatial.catalog_extent(package, ())
+        extent, issues = spatial.catalog_extent(package)
         self.assertEqual("geometry", extent["provenance"])
         self.assertEqual(["disjoint_bbox"], issues)
 
         package.pop("spatial")
         package.update(x_min=-180, x_max=180, y_min=-90, y_max=90)
-        extent, issues = spatial.catalog_extent(package, ())
+        extent, issues = spatial.catalog_extent(package)
         self.assertEqual(spatial.UNKNOWN, extent)
         self.assertEqual(["invalid_bbox"], issues)
 
@@ -331,15 +331,14 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertEqual("geometry", corpus["extent"]["provenance"])
 
     def assert_bundle_rejects_condition_change(self, package, change, error):
-        normalize_package = catalog_metadata.normalize_package
+        fill_gaps = catalog_metadata.fill_gaps
 
-        def normalize_record(record, counters, **options):
-            result = normalize_package(record, counters, **options)
-            change(result[2], counters)
-            return result
+        def fill(record, corpus, counters, **options):
+            fill_gaps(record, corpus, counters, **options)
+            change(corpus, counters)
 
         with mock.patch.object(
-            catalog_metadata, "normalize_package", side_effect=normalize_record
+            catalog_metadata, "fill_gaps", side_effect=fill
         ):
             result = builder.build_bundle(
                 self.write_jsonl([package]), self.output
@@ -714,6 +713,10 @@ class CatalogBundleTests(unittest.TestCase):
         result = builder.build_bundle(source, self.output)
         with mock.patch.object(regions, "infer_regions", return_value=[]):
             legacy = builder.build_bundle(source, self.output)
+            comparable = CatalogBundle.load(
+                legacy["bundle_path"],
+                expected_manifest_sha256=legacy["manifest_sha256"],
+            )
         path, before = (Path(row["bundle_path"]) for row in (result, legacy))
         self.assertEqual(
             (before / "source.jsonl.gz").read_bytes(),
@@ -751,40 +754,43 @@ class CatalogBundleTests(unittest.TestCase):
         loaded = CatalogBundle.load(
             path, expected_manifest_sha256=result["manifest_sha256"]
         )
-        comparable = CatalogBundle.load(
-            before, expected_manifest_sha256=legacy["manifest_sha256"]
-        )
-        self.assertEqual(
-            comparable.condition_metadata, loaded.condition_metadata
-        )
+        metadata = dict(loaded.condition_metadata[UUID_1])
+        del metadata["inferred_regions"]
+        self.assertEqual(comparable.condition_metadata[UUID_1], metadata)
+        with self.assertRaisesRegex(BundleError, "inferred regions disagrees"):
+            CatalogBundle.load(
+                before, expected_manifest_sha256=legacy["manifest_sha256"]
+            )
 
     def test_inferred_regions_require_evidence_and_projection(self):
         dataset = dict(_dataset(), title="司馬庫斯聯絡道路調查")
         source = self.write_jsonl([dataset])
         cases = (
-            ([{"county": "新竹縣"}], "inferred regions are invalid"),
-            ([], "inferred regions are invalid"),
+            ([{"county": "新竹縣"}], "inferred regions disagrees"),
+            ([], "inferred regions disagrees"),
             (None, "indexed content omits inferred regions"),
         )
         for value, error in cases:
             with self.subTest(value=value):
                 # A malformed or empty optional field must reach the bundle
                 # reader so it can reject even a correctly hashed artifact.
-                original = catalog_metadata.normalize_package
+                original = catalog_metadata.fill_gaps
 
-                def package(
-                    raw, counters, _original=original, _value=value, **options
+                def fill(
+                    raw,
+                    corpus,
+                    counters,
+                    _original=original,
+                    _value=value,
+                    **options,
                 ):
-                    result = _original(raw, counters, **options)
+                    _original(raw, corpus, counters, **options)
                     if _value is not None:
-                        result[2]["inferred_regions"] = _value
-                    return result
+                        corpus["inferred_regions"] = _value
 
                 with (
                     mock.patch.object(
-                        catalog_metadata,
-                        "normalize_package",
-                        side_effect=package,
+                        catalog_metadata, "fill_gaps", side_effect=fill
                     ),
                     mock.patch.object(
                         normalize, "inferred_region_text", return_value=""
@@ -1526,65 +1532,6 @@ class CatalogBundleTests(unittest.TestCase):
         with self.assertRaises(BundleError):
             file_years([None], "2025-06-01")
 
-    def test_derived_coverage_records_precision_without_driving_time_filters(
-        self,
-    ):
-        package = _dataset()
-        package.update(
-            start_time=None,
-            end_time=None,
-            title="River measurements (2019–2021)",
-            notes="觀測期間：2019年5月1日至2021年6月。",
-            metadata_modified="2022-07-01",
-        )
-        info = builder.build_bundle(self.write_jsonl([package]), self.output)
-        bundle = CatalogBundle.load(
-            info["bundle_path"],
-            expected_manifest_sha256=info["manifest_sha256"],
-        )
-        metadata = bundle.condition_metadata[UUID_1]
-        self.assertEqual(
-            {
-                "start": "2019-05-01",
-                "end": "2021-06",
-                "source": "description",
-                "start_precision": "day",
-                "end_precision": "month",
-            },
-            metadata["derived_coverage"],
-        )
-        self.assertIsNone(metadata["temporal"]["start"])
-        self.assertEqual("absent", project(metadata)["time_status"])
-
-        package["notes"] = "Released in 2022."
-        _, _, corpus = catalog_metadata.normalize_package(package, {})
-        self.assertEqual(
-            {
-                "start": "2019",
-                "end": "2021",
-                "source": "title",
-                "start_precision": "year",
-                "end_precision": "year",
-            },
-            corpus["derived_coverage"],
-        )
-
-        for change in (
-            {"start_time": "2019"},
-            {"title": "2019–2021 and 2022 river measurements"},
-            {"notes": "Observation period: 2020–2022."},
-            {
-                "title": "River measurements (2019-05 to 2021-06)",
-                "notes": "Observation period: 2019-04 to 2021-06.",
-            },
-            {"notes": "觀測期間：2019年2月30日至2021年6月。"},
-        ):
-            with self.subTest(change=change):
-                _, _, corpus = catalog_metadata.normalize_package(
-                    {**package, **change}, {}
-                )
-                self.assertNotIn("derived_coverage", corpus)
-
     def test_title_roc_period_stands_in_only_for_absent_coverage(self):
         packages = []
         for number, (start, end) in enumerate(
@@ -2299,7 +2246,7 @@ class CatalogBundleTests(unittest.TestCase):
         selected = {UUID_1: []}
         events, retained = [], []
         open_root, open_lock = storage._open_output_root, storage._open_lock
-        normalize_package = catalog_metadata.normalize_package
+        clean_package = catalog_metadata.clean_package
 
         class Selection(Mapping):
             def __iter__(self):
@@ -2321,7 +2268,7 @@ class CatalogBundleTests(unittest.TestCase):
 
         def normalize_record(row, counters, **options):
             events.append("normalize")
-            return normalize_package(row, counters, **options)
+            return clean_package(row, counters, **options)
 
         def root_descriptor(path):
             descriptor = open_root(path)
@@ -2345,7 +2292,7 @@ class CatalogBundleTests(unittest.TestCase):
             ),
             mock.patch.object(
                 catalog_metadata,
-                "normalize_package",
+                "clean_package",
                 side_effect=normalize_record,
             ),
             mock.patch.object(storage, "_make_staging_directory") as staged,
@@ -2381,12 +2328,12 @@ class CatalogBundleTests(unittest.TestCase):
         selected = {UUID_1: [], RESOURCE_UUID: []}
         events, retained = [], []
         failure = ValueError("synthetic enrichment failure")
-        normalize_package = catalog_metadata.normalize_package
+        clean_package = catalog_metadata.clean_package
         open_root, open_lock = storage._open_output_root, storage._open_lock
 
         def normalize_record(row, counters, **options):
             events.append("normalize")
-            return normalize_package(row, counters, **options)
+            return clean_package(row, counters, **options)
 
         def enrich(corpus, context, counters, *, sealed):
             events.append("enrich")
@@ -2413,7 +2360,7 @@ class CatalogBundleTests(unittest.TestCase):
             ),
             mock.patch.object(
                 catalog_metadata,
-                "normalize_package",
+                "clean_package",
                 side_effect=normalize_record,
             ),
             mock.patch.object(

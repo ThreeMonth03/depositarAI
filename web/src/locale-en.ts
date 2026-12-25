@@ -200,6 +200,10 @@ const en = (site: string): Messages => ({
   areaMore: (label: string, count: number) => `${label} +${count} more`,
   mappedArea: "Mapped area",
   unknownArea: "Location unconfirmed",
+  areaSource: {
+    files: "The location comes from coordinates in the files.",
+    text: "The location comes from the title, the description or the tags.",
+  },
   calendarDate: (value: string) => {
     const [year, month, day] = value.split("-");
     if (!month) return year;

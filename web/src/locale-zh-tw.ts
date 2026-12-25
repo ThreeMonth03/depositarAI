@@ -188,6 +188,10 @@ const zhTW = (site: string) => ({
   areaMore: (label: string, count: number) => `${label}等 ${count} 處`,
   mappedArea: "有地理範圍",
   unknownArea: "地點待確認",
+  areaSource: {
+    files: "地點取自資料檔案中的座標。",
+    text: "地點取自標題、說明或標籤。",
+  },
   calendarDate: (value: string) => {
     const [year, month, day] = value.split("-");
     return `${year} 年${month ? ` ${Number(month)} 月` : ""}${day ? ` ${Number(day)} 日` : ""}`;

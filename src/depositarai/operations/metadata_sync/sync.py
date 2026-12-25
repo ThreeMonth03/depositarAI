@@ -34,7 +34,7 @@ from pathlib import Path
 from ssl import SSLCertVerificationError
 
 from depositarai import private_io
-from depositarai.catalog import metadata, spatial
+from depositarai.catalog import metadata, spatial, steps
 from depositarai.catalog.build import policy
 from depositarai.catalog.build import snapshot as snapshots
 from depositarai.catalog.build import storage as build_storage
@@ -217,27 +217,21 @@ def _extent_key(extent):
     }
 
 
-def _changed_fields(before, after, identifier, a, b):
+def _found_by_steps(bundle, identifier):
+    found = bundle.condition_metadata[identifier]
+    return {step.field: found.get(step.field) for step in steps.STEPS} | {
+        "extent": _extent_key(found.get("extent", spatial.UNKNOWN))
+    }
+
+
+def _changed_fields(old, new, a, b):
     fields = {
         key
         for key in a.keys() | b.keys()
         if key not in {"depositar_bundle_id", "depositar_document_sha256"}
         and a.get(key) != b.get(key)
     }
-    old, new = (
-        bundle.condition_metadata[identifier] for bundle in (before, after)
-    )
-    fields.update(
-        field
-        for field in ("inferred_county", "inferred_language")
-        if old.get(field) != new.get(field)
-    )
-    old_extent = old.get("extent", spatial.UNKNOWN)
-    new_extent = new.get("extent", spatial.UNKNOWN)
-    if old_extent != new_extent and _extent_key(old_extent) != _extent_key(
-        new_extent
-    ):
-        fields.add("extent")
+    fields.update(field for field in old if old[field] != new[field])
     return sorted(fields)
 
 
@@ -251,7 +245,9 @@ def compare(before, after):
     changed = []
     for identifier in sorted(old.keys() & new.keys()):
         a, b = old[identifier], new[identifier]
-        fields = _changed_fields(before, after, identifier, a, b)
+        was = _found_by_steps(before, identifier)
+        now = _found_by_steps(after, identifier)
+        fields = _changed_fields(was, now, a, b)
         if (
             fields
             or a["depositar_document_sha256"] != b["depositar_document_sha256"]
@@ -262,6 +258,10 @@ def compare(before, after):
                     "fields": fields,
                     "before_sha256": a["depositar_document_sha256"],
                     "after_sha256": b["depositar_document_sha256"],
+                    # The points, for example, aren't in the document.
+                    "after_state": hashlib.sha256(
+                        repr((b["depositar_document_sha256"], now)).encode()
+                    ).hexdigest(),
                 }
             )
     reasons = []

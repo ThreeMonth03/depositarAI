@@ -88,7 +88,7 @@ class SpatialBudgetTests(unittest.TestCase):
             "y_min": 24.55,
             "y_max": 24.59,
         }
-        expected, _ = spatial.catalog_extent(package, ())
+        expected, _ = spatial.catalog_extent(package)
         ring = [[0, 0], [2, 0], [2, 1], [0, 1], [0, 0]]
         shape = {"type": "Polygon", "coordinates": [ring]}
         work = spatial._Work()
@@ -99,7 +99,7 @@ class SpatialBudgetTests(unittest.TestCase):
             self.assertEqual(shape, spatial.publisher_shape(shape))
         with patch.object(spatial, "GEOMETRY_WORK_BUDGET", validity - 1):
             extent, issues = spatial.catalog_extent(
-                {**package, "spatial": shape}, ()
+                {**package, "spatial": shape}
             )
         self.assertEqual(["invalid_geometry"], issues)
         self.assertEqual(expected, extent)
@@ -118,12 +118,12 @@ class SpatialBudgetTests(unittest.TestCase):
         total = validity.units + membership.units
         package = {"spatial": shape}
         with patch.object(spatial, "GEOMETRY_WORK_BUDGET", total):
-            extent, issues = spatial.catalog_extent(package, ())
+            extent, issues = spatial.catalog_extent(package)
             self.assertEqual([], issues)
             self.assertEqual("geometry", extent["provenance"])
         with patch.object(spatial, "GEOMETRY_WORK_BUDGET", total - 1):
             self.assertIsNotNone(spatial.publisher_shape(shape))
-            extent, issues = spatial.catalog_extent(package, ())
+            extent, issues = spatial.catalog_extent(package)
             self.assertEqual(["invalid_geometry"], issues)
             self.assertEqual(spatial.UNKNOWN, extent)
 
@@ -175,7 +175,7 @@ class SpatialBudgetTests(unittest.TestCase):
                 self.assertEqual(
                     exact, spatial.intersecting_townships(shape, tolerance=0)
                 )
-                extent, issues = spatial.catalog_extent({"spatial": shape}, ())
+                extent, issues = spatial.catalog_extent({"spatial": shape})
                 self.assertEqual([], issues)
                 self.assertEqual(nearby, extent["codes"])
 

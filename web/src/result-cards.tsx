@@ -186,7 +186,7 @@ function DatasetChip({
 }) {
   if (explanation) {
     return (
-      <details className="unknown-area">
+      <details className="chip-details">
         <summary className="dataset-chip" aria-label={name}>
           {label}
         </summary>
@@ -201,7 +201,10 @@ function DatasetChip({
   );
 }
 
-function AreaCoverage({ counties }: { counties?: string[] }) {
+function AreaCoverage({
+  coverage_counties: counties,
+  coverage_source: source,
+}: Card) {
   const m = useMessages();
   const names = counties?.flatMap((code) => areaLabel(`county:${code}`) ?? []);
   if (!names) {
@@ -218,7 +221,13 @@ function AreaCoverage({ counties }: { counties?: string[] }) {
     names.length > 2
       ? m.areaMore(names.slice(0, 2).join(m.listSeparator), names.length - 2)
       : full;
-  return <DatasetChip label={short} name={m.coverageArea(full)} />;
+  return (
+    <DatasetChip
+      label={short}
+      name={m.coverageArea(full)}
+      explanation={source && m.areaSource[source]}
+    />
+  );
 }
 
 /**
@@ -387,7 +396,7 @@ export function ResultCard({
             name={m.coverageTime(timeCoverage)}
           />
         )}
-        <AreaCoverage counties={card.coverage_counties} />
+        <AreaCoverage {...card} />
         {card.resource_formats.map((format) => (
           <DatasetChip
             key={format}

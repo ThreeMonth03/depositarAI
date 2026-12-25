@@ -122,6 +122,54 @@ test("the site sends both facts with a search", async ({ page }) => {
   ]);
 });
 
+const sources = {
+  "zh-TW": {
+    city: "高雄市",
+    files: "地點取自資料檔案中的座標。",
+    text: "地點取自標題、說明或標籤。",
+  },
+  en: {
+    city: "Kaohsiung City",
+    files: "The location comes from coordinates in the files.",
+    text: "The location comes from the title, the description or the tags.",
+  },
+};
+
+for (const language of ["zh-TW", "en"] as const)
+  for (const width of [390, 1280])
+    test(`a card says where we read its location: ${language} ${width}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const coverage_counties = ["64000"];
+      await show(page, language, [
+        { coverage_counties, coverage_source: "files" },
+        { coverage_counties, coverage_source: "text" },
+        { coverage_counties },
+      ]);
+      const { city, files, text } = sources[language];
+      const cards = page.locator(".result-card");
+      const places = cards.locator(".chip-details");
+      await expect(places).toHaveCount(2);
+      await expect(places.locator("summary")).toHaveText([city, city]);
+      for (const [index, explanation] of [files, text].entries()) {
+        const place = places.nth(index);
+        await expect(place.getByText(explanation)).toBeHidden();
+        await place.locator("summary").press("Enter");
+        await expect(place.getByText(explanation)).toBeVisible();
+      }
+      // The publisher gave the third one.
+      await expect(cards.nth(2).getByText(city, { exact: true })).toBeVisible();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      await page.locator(".results").screenshot({
+        path: `test-results/ui-preview/area-source-${language}-${width}.png`,
+        animations: "disabled",
+        style: ".composer { visibility: hidden }",
+      });
+    });
+
 for (const language of ["zh-TW", "en"] as const)
   for (const width of [390, 1280])
     for (const colorScheme of ["light", "dark"] as const)
