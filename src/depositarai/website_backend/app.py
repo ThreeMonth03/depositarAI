@@ -743,7 +743,11 @@ async def _session_status(request, sessions, trace, upstream):
         )
     if status == "failed":
         return Response({"status": status, "trace": trace.status(session)})
-    if reply is None or not await _can_replay(reply, upstream):
+    replayable = reply is not None and await _can_replay(reply, upstream)
+    # In-memory sessions can advance while the eligibility check runs.
+    if session.version != version + 1:
+        raise SessionError(409, "session_changed")
+    if not replayable or reply is None:
         return Response({"status": "committed", "version": session.version})
     response = Response(
         {

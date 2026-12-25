@@ -199,6 +199,14 @@ class StoreTests(unittest.TestCase):
         )
         self.assertEqual(foreign.read_text(), "preserve")
 
+    def test_deletion_works_after_the_session_limit_is_lowered(self):
+        self.store.append(event())
+        self.store.append(event(identifier=OTHER))
+        smaller = TraceStore(self.root, replace(TraceLimits(), max_sessions=1))
+        self.assertTrue(smaller.delete(IDENTIFIER))
+        self.assertFalse(smaller.delete(IDENTIFIER))
+        self.assertTrue((self.root / OTHER / "turn-001.json").is_file())
+
     def test_a_record_with_an_unreadable_manifest_expires_and_is_deleted(self):
         folder = self.root / IDENTIFIER
 

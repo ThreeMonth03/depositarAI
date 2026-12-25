@@ -16,6 +16,7 @@ from depositarai.api.retrieval.engine import RetrievalEngine
 from depositarai.api.shared.backend import BackendFailure
 from depositarai.api.shared.identifiers import public_key_index
 from depositarai.reranker.contract import rank_scores
+from depositarai.trace.worker import TraceSink
 from depositarai.website_backend.app import create_app
 from depositarai.website_backend.sessions import Sessions
 from depositarai.website_backend.upstream import Upstream
@@ -29,6 +30,7 @@ from tests.support.dataset_fixtures import (
     result,
 )
 from tests.support.web_support import ORIGIN, SETTINGS
+from tests.trace.fixtures import NOTICE_VERSION
 
 SUBJECT = "潮間帶調查"
 NEWEST = "找最新的潮間帶調查資料"
@@ -148,9 +150,9 @@ class LoadMoreTests(unittest.TestCase):
                 ),
             )
         )
-        upstream = Upstream(replace(SETTINGS, key_file=api.key_file))
+        self.upstream = Upstream(replace(SETTINGS, key_file=api.key_file))
         self.client = ASGITestClient(
-            create_app(SETTINGS, upstream, Sessions()),
+            create_app(SETTINGS, self.upstream, Sessions()),
             raise_app_exceptions=False,
         )
         self.addCleanup(self.client.close)
@@ -301,6 +303,28 @@ class LoadMoreTests(unittest.TestCase):
         first = self.send(query="找宜蘭縣的潮間帶調查")
         self.assertEqual(list(range(1, 11)), first)
         self.assertEqual([*first, 13, 11, 12, 14], self.load_more())
+
+    def test_a_shared_browse_records_load_more_without_a_subject(self):
+        root = self.root / "records"
+        sink = TraceSink(root)
+        settings = replace(SETTINGS, trace_root=root)
+        app = create_app(settings, self.upstream, Sessions(), sink)
+        self.client = self.enterContext(ASGITestClient(app))
+        opened = self.client.post(
+            "/api/session",
+            headers={"Origin": ORIGIN},
+            json={"capture": True, "notice_version": NOTICE_VERSION},
+        ).json()
+        self.headers["Authorization"] = "Bearer " + opened["token"]
+        self.catalog.plan = {"kind": "new_search", "topic": None}
+        self.send(query="CSV、2020 年")
+        self.load_more()
+        self.client.close()
+        record = sink.store.export(opened["trace"]["test_session_id"])
+        self.assertEqual([], record["manifest"]["gaps"])
+        first, more = record["events"]
+        self.assertEqual(first["state_after"], more["state_before"])
+        self.assertEqual("", more["input"]["query"])
 
     def test_a_list_without_a_subject_keeps_its_cards(self):
         self.catalog.plan = {"kind": "new_search", "topic": None}

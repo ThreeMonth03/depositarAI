@@ -30,6 +30,7 @@ from depositarai.website_backend.session_limits import (
     MAX_QUESTIONS,
     MAX_TURN_ATTEMPTS,
     SESSION_CAPACITY,
+    SNAPSHOT_TTL_SECONDS,
 )
 
 TRACE_VISITOR_WINDOW = LIMITS["sharingHours"] * 60 * 60
@@ -113,6 +114,7 @@ class Session:
     admitted_attempts: set[str] = field(default_factory=set)
     snapshot_id: str | None = None
     last_turn: CommittedTurn | None = None
+    reply_expires: float = 0.0
     # Server-owned identity used for owner-less admission and cache scoping.
     client: str = field(default_factory=lambda: secrets.token_hex(16))
     cache_generation: int = 0
@@ -207,6 +209,8 @@ class Sessions:
         now = self.clock()
         for token in list(self.items):
             session = self.items[token]
+            if session.reply_expires <= now:
+                session.last_turn = None
             if session.expires <= now and not (
                 session.owner is not None and session.busy
             ):
@@ -449,6 +453,8 @@ class Sessions:
         finally:
             if session.version != version:
                 session.admitted_attempts.clear()
+                if session.last_turn is not None:
+                    session.reply_expires = self.clock() + SNAPSHOT_TTL_SECONDS
             elif (
                 session.upstream_busy
                 and attempt is not None

@@ -409,6 +409,28 @@ class PublicIdentityHTTPTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(self.store.get(token, "guest:" + ALICE).version, 1)
 
+    def test_a_saved_reply_expires_before_the_session(self):
+        now = [0]
+        self.store.clock = lambda: now[0]
+        token = self.store.create("guest:" + ALICE)
+        attempt = {"X-Search-Turn": "v2:0:" + "a" * 32}
+        now[0] = 100
+        result = self.turn(token, headers=attempt.items())
+        self.assertEqual(200, result.status_code)
+        headers = {
+            **self.headers,
+            "Authorization": "Bearer " + token,
+            **attempt,
+        }
+        now[0] = 699
+        before = self.client.get("/api/session", headers=headers)
+        self.assertEqual(result.json(), before.json())
+        now[0] = 700
+        after = self.client.get("/api/session", headers=headers)
+        self.assertEqual({"status": "committed", "version": 1}, after.json())
+        self.assertIsNone(self.store.items[token].last_turn)
+        self.assertEqual(200, self.turn(token, version=1).status_code)
+
     def test_a_kept_reply_is_only_for_its_own_session(self):
         guest = "guest:" + ALICE
         token, other = (self.store.create(guest) for _ in range(2))

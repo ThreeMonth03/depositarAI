@@ -11,7 +11,7 @@ from depositarai.serialization import strict_json
 
 from . import files
 from .contract import OverviewUpdate, validate_event
-from .limits import TraceLimits
+from .limits import MAXIMA, TraceLimits
 
 UNREADABLE = (OSError, ValueError, TypeError, KeyError, RecursionError)
 
@@ -374,10 +374,11 @@ class TraceStore:
     def delete(self, identifier):
         """Delete owned session files using inode-pinned unlink."""
         files.session_id(identifier)
-        with self._root() as root:
-            if identifier not in files.names(
-                root, self.limits.max_sessions + 1
-            ):
+        # An earlier release may have admitted more records than this one.
+        with files.locked_root(self.root, MAXIMA["max_sessions"]) as root:
+            try:
+                os.stat(identifier, dir_fd=root, follow_symlinks=False)
+            except FileNotFoundError:
                 return False
             return self._remove(root, identifier, expired_only=False)
 
