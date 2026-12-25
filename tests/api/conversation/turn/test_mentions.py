@@ -345,6 +345,13 @@ def test_words_before_a_relative_period_keep_its_value(before, period, values):
     assert read_as[period.strip()] == values
 
 
+@pytest.mark.parametrize("scale", ["1:5000", "1：2000", "1 : 10000"])
+def test_map_scale_stays_in_the_topic_beside_a_year(scale):
+    query = f"找{scale}地形圖，2024年"
+    assert read(query) == [("time", "2024年", ("2024", "2024"), "")]
+    assert read(scale) == []
+
+
 def test_a_number_after_a_relative_day_is_no_part_of_it():
     expected = [("time", "昨天", ("2025-06-17", "2025-06-17"), "")]
     assert read("昨天100筆蜂箱") == expected
